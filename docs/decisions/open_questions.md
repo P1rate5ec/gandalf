@@ -1,0 +1,55 @@
+# Assumptions and open questions register
+
+Dated 2026-11-12. Nothing here is invented: every row is either a question for the client
+or a safe default the system uses until the question is answered. Defaults live in
+`config/business/` so answering a question is a data change, not a code change.
+
+Status: `open` (no answer), `default` (running on the safe default), `answered`.
+
+## Business
+
+| ID | Question | Safe default until answered | Status |
+|---|---|---|---|
+| Q-01 | Legal business name and the name the receptionist should say | Greeting uses a configured placeholder; the simulator refuses to start a *staging* call while it is unset | open |
+| Q-02 | Construction services offered, and jobs you do not take | Receptionist takes the inquiry and promises a callback; states no service list | default |
+| Q-03 | Service area (cities, postal codes, radius) | Captures job location; never says "we cover that" | default |
+| Q-04 | Business hours, holidays, timezone | Timezone unset blocks booking; hours "unknown" means callback only | open |
+| Q-05 | Languages callers use | English only; other languages get a callback task | default |
+| Q-06 | Emergency policy: what counts as urgent, who is called, at what hours | Any danger language triggers the generic emergency script (advise local emergency services) plus an urgent task; no diagnosis | default |
+| Q-07 | Estimate workflow: site visit or phone, duration, who attends, lead time | Creates an estimate request for the owner; books a visit only when availability rules exist | default |
+| Q-08 | Appointment rules: bookable days and hours, slot length, buffer, max per day, who is the resource | No rules means no self-service booking; a callback is created instead | default |
+| Q-09 | Pricing: list prices, taxes, deposits, refund rules, who may discount | No price is spoken unless it is in the catalog; negotiation disabled | default |
+| Q-10 | Product categories, where inventory lives (spreadsheet, POS, nothing), how often it changes | Empty catalog; product questions become product-inquiry leads | default |
+| Q-11 | Delivery or pickup options, fees, areas | Unknown; receptionist does not promise delivery | default |
+| Q-12 | Who takes transferred calls, on which number, during which hours | No transfer target means callback or voicemail fallback | open |
+
+## Existing tools and accounts
+
+| ID | Question | Safe default | Status |
+|---|---|---|---|
+| Q-13 | Mobile carrier and plan for the existing number; does it support conditional call forwarding | No change to the real number (requires Bobby's approval and the client's) | open |
+| Q-14 | Keep the number on the cell (forward to the AI line) or port it | Recommend forwarding first: reversible in seconds from the handset | open |
+| Q-15 | Calendar in use (Google, Apple, paper) | Internal calendar in the CRM; adapter seam ready | default |
+| Q-16 | Email, accounting, existing contact list to import | None assumed; import is a Phase 3 workflow | default |
+| Q-17 | Payment method today (cash, e-transfer, card terminal) | No payment links; payments stay human | default |
+
+## Legal and privacy (for the client's counsel; not resolved in code)
+
+| ID | Question | Conservative default | Status |
+|---|---|---|---|
+| Q-18 | Operating jurisdiction (country, state or province) | Treat every call as all-party-consent: announce AI and recording at the start | open |
+| Q-19 | May calls be recorded; may transcripts be kept; for how long | Audio recording **off**; transcripts kept 90 days (configurable); deletion workflow provided | default |
+| Q-20 | Required AI-disclosure wording | Greeting always says the caller is speaking with an automated AI assistant | default |
+| Q-21 | Consent basis for confirmation texts or emails | Only sent when the caller asks on the call; only transactional content; sending is disabled until a messaging provider and consent wording are approved | default |
+| Q-22 | Outbound follow-up calls by AI | Not built in Phase 1; owner-approved only | default |
+| Q-23 | Who is the privacy contact for access and deletion requests | Unknown; requests become owner tasks | open |
+
+## Engineering assumptions (mine; override freely)
+
+| ID | Assumption | Why | Invalidated by |
+|---|---|---|---|
+| A-01 | Low volume: tens of calls a day, at most a few at once | Small business with one cellphone | Measured concurrency above ~5 |
+| A-02 | One business, one tenant | Single client | A second client or brand |
+| A-03 | Callers are on mobile phones in noisy places | Construction | Call recordings showing otherwise |
+| A-04 | The owner is not technical and will use voice and a simple web page | Brief says little online infrastructure | Client feedback |
+| A-05 | Staging and production telephony will use a separate new number, never the client's real number, until launch is approved | Reversibility | Client insists on a direct cutover |

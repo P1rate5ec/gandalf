@@ -1,0 +1,24 @@
+# Session 2026-11-12 — Phase 0 discovery and receptionist core
+
+## Objective
+
+Inspect the starting state, evaluate the voice stack, lock initial decisions, and build the
+provider-independent core of the customer-facing receptionist with tests.
+
+## Inherited claims re-derived
+
+| Claim | Command | Result |
+|---|---|---|
+| Project root is empty / greenfield | `ls -la /Users/bobby/nick`; `git status` | Empty directory, not a git repository (02:41 local). Greenfield confirmed. |
+| Provider credentials available locally | `env \| cut -d= -f1 \| grep -iE '<provider names>'` | None for telephony, speech or model providers. Live provider tests are blocked by external access. |
+| Local toolchain | `node -v`, `pnpm -v`, `psql --version`, `docker --version`, `ffmpeg -version` | Node 26.13.0, pnpm 10.33.4, psql 17.11, Docker 29.9.2, ffmpeg 9.0.2, macOS `say`, local `whisper` CLI. |
+
+## Log
+
+- Read the rulebook (Read tool), the agent handoff, the methods router; loaded `method-product-app`.
+- Handoff notes a weekly review is due (no 2026-W46 agenda); told Bobby once.
+- Launched four background research agents (standard tier): managed voice platforms,
+  speech-to-speech APIs, open frameworks and component models, recording/AI-disclosure law.
+- `git init -b main`; copied the nine-stage template; wrote `CLAUDE.md`, `CONTEXT.md`.
+
+(appended as the session proceeds)

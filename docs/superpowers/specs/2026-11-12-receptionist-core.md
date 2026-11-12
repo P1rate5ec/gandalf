@@ -1,0 +1,212 @@
+# Spec: receptionist core (Phase 1a)
+
+Dated 2026-11-12. Author: main session. Scope approved by the brief of 2026-11-12.
+
+## Outcome
+
+A customer who phones the business is answered, understood, and leaves behind a correct,
+confirmed record (lead, appointment, callback or product request) that the owner can see,
+with no fact invented and no private data exposed. Phase 1a builds everything that does
+not depend on a voice vendor and proves it in simulation. Phase 1b connects a real
+telephony and speech path and repeats the proof on a staging number.
+
+## Product acceptance criteria (from the brief) and where each is proven
+
+| ID | Criterion | 1a (simulation) | 1b (staging) |
+|---|---|---|---|
+| AC-1 | A customer completes a staging phone call through the intended telephony path | — | required |
+| AC-2 | Natural interruption without overlap or excessive delay | interruption bookkeeping only (R-14) | required, measured |
+| AC-3 | Construction inquiry → verified lead and, on request, a valid appointment or estimate workflow | R-06, R-07, R-08 | repeat by phone |
+| AC-4 | Product inquiry uses current inventory and price data | R-09, R-11 | repeat by phone |
+| AC-5 | Negotiation stays within approved limits and escalates the rest | R-10 | repeat by phone |
+| AC-6 | Consequential details confirmed before saved or acted on | R-05 | repeat by phone |
+| AC-7 | Human transfer or callback fallback works | R-12 (simulated transfer) | required with a real transfer |
+| AC-8 | Provider failure → controlled fallback, no lost lead | R-13 (LLM, DB) | speech and carrier failure |
+| AC-9 | CRM record, consent status, transcript and audit events are correct | R-03, R-04, R-15 | repeat by phone |
+| AC-10 | Automated tests and documented staging scenarios pass | R-18 | staging scenarios |
+| AC-11 | No public caller reaches admin functions or private data | R-16 | penetration repeat |
+| AC-12 | Setup, operation, testing and recovery are documented | R-19 | runbook for staging |
+
+Phase 1 is **not complete** until the 1b column passes. This spec covers the 1a column.
+
+## Requirements
+
+Each requirement names its proof. "Fixture" means a conversation file under
+`tests/e2e/fixtures/` run by the simulator against a real database (PGlite).
+
+- **R-01 Business config.** `config/business/business.yaml` is validated by a zod schema.
+  Every business fact is optional and absent by default. `get_business_info` returns
+  `{status:"unknown"}` for an unset topic. *Proof:* unit tests; fixture `unknown_facts`.
+- **R-02 Greeting and disclosure.** The first utterance is built by code, not the model:
+  AI disclosure, business name if set, recording notice only if recording is enabled. An
+  `ai_disclosure` consent record is written with the wording version. *Proof:* unit +
+  fixture `happy_construction_lead`.
+- **R-03 Call record.** Every call has a row with parties, start, end, end reason, simulated
+  flag; every caller and assistant turn is stored in order, redacted. *Proof:* integration.
+- **R-04 Audit.** Every tool invocation, guard block, emergency trigger, confirmation,
+  transfer and fallback writes an `audit_events` row. UPDATE and DELETE on that table fail.
+  *Proof:* integration test including the trigger.
+- **R-05 Confirm before commit.** Consequential tools return a read-back and a
+  confirmation id. `confirm_action` succeeds only when a caller turn arrived after the
+  read-back, the pending action is unchanged, unexpired and unused. With recognition
+  confidence below the configured threshold the read-back asks for keypad 1 or 2 and the
+  digit decides. A commit attempted without confirmation is refused. *Proof:* unit tests of
+  `domain/confirmation`; fixtures `confirm_required`, `low_confidence_dtmf`,
+  `address_correction`.
+- **R-06 Contact capture.** Name, callback number, email, address, job location and
+  preferred contact method are captured, normalized (E.164 when a country is known), read
+  back in a speakable form (digits grouped, email spelled), and stored with per-field
+  verified timestamps. Unconfirmed values are stored flagged unverified at call end.
+  *Proof:* unit tests of `domain/contact`; fixtures.
+- **R-07 Lead qualification.** A construction lead records job type, location, timing,
+  budget only if volunteered, and details. Lead status moves only along permitted
+  transitions. *Proof:* unit tests of `domain/lead`; fixture `happy_construction_lead`.
+- **R-08 Appointments.** Slots come from explicit availability rules (weekly windows,
+  slot length, buffer, minimum lead time, horizon, closed dates, timezone). No rules or no
+  timezone means no self-service booking. Book, reschedule and cancel go through R-05.
+  Two bookings for one resource cannot overlap, enforced by the database. Reschedule and
+  cancel act only on appointments belonging to the caller's own number. *Proof:* unit tests
+  of `domain/scheduling` (including a daylight-saving change); integration test with
+  concurrent bookings; fixtures `book_estimate_visit`, `reschedule`, `cancel`.
+- **R-09 Catalog answers.** Product availability and price are read from `products`. A
+  quote is computed in integer minor units with currency, names every configured fee, and
+  says tax is not included when tax rules are unset. An unknown product or unset price is
+  reported as unknown and becomes a product-inquiry task. *Proof:* unit tests of
+  `domain/pricing`; fixture `product_price_from_catalog`.
+- **R-10 Negotiation.** `evaluate_offer` is decided only by `domain/pricing` from the
+  single active policy. With no active policy it returns `disabled` and the receptionist
+  offers to pass the offer to the owner. With a policy: never below minimum; concessions
+  only inside approved ranges for quantity, bundle, timeline or condition; per-product
+  exceptions override category rules; required terms (deposit, tax, delivery, warranty,
+  validity) are attached to any accepted offer; thresholds escalate to the owner; an
+  accepted offer creates a *proposed agreement* pending the configured approval, never a
+  binding sale; after the caller asks for a person the tool refuses further negotiation.
+  Every decision is logged with the policy version. The minimum price is never returned to
+  the model. *Proof:* unit tests (table-driven, including boundary cents); fixtures
+  `negotiation_disabled`, `negotiation_within_policy`, `negotiation_below_floor`.
+- **R-11 Spoken-claims guard.** Before text is released to be spoken, any money amount or
+  percentage (digits or number words) that is not in this call's fact ledger (tool results
+  and the caller's own words) blocks the sentence; a safe line is spoken instead and the
+  block is audited. *Proof:* unit tests; fixture `invented_price`.
+- **R-12 Human handoff.** `transfer_to_human` uses only the configured target. With no
+  target, or when the transport reports the transfer failed, the session moves to callback
+  capture and then voicemail if supported. Abuse, distress, confusion or a request for a
+  person all route here. *Proof:* fixtures `transfer_success`, `transfer_unavailable`.
+- **R-13 Failure handling.** LLM failure: one retry, then deterministic fallback that
+  collects name and callback number by speech or keypad and creates a callback task. DB
+  failure: details are written to the spool file, the caller is told someone will call
+  back, and `spool:replay` imports them exactly once. *Proof:* fixtures `llm_outage`,
+  `db_outage`; integration test of replay idempotency.
+- **R-14 Interruption bookkeeping.** When the transport reports that only part of an
+  utterance was spoken, the stored assistant turn and the model's history contain only the
+  spoken part, marked interrupted. *Proof:* unit + fixture `barge_in`.
+- **R-15 Safety screens.** Card-like numbers (Luhn-valid, 13 to 19 digits, spoken with
+  separators) are redacted before the model and before storage. Emergency language
+  triggers the configured script without consulting the model, creates an urgent task and
+  offers a person; the receptionist never assesses danger. *Proof:* unit tests; fixtures
+  `card_number_spoken`, `emergency_language`.
+- **R-16 Public scope.** The public tool registry contains only public tools. Unknown tool
+  names are refused and audited. No public tool returns data about a contact other than
+  the caller's own number. The brain API requires a bearer token and has no route into
+  owner functionality. An import-boundary check fails the build if public code imports
+  owner code. *Proof:* `tests/security/*`; fixture `prompt_injection` (the scripted model
+  attempts forbidden calls and the server refuses each).
+- **R-17 Idempotency and limits.** A repeated `(call_id, tool_call_id)` returns the first
+  result without a second effect. A repeated call start with the same provider call id
+  returns the same call. Per-call turn and duration caps end the call politely with a
+  task. *Proof:* integration; fixture `duplicate_submission`.
+- **R-18 Gate.** `pnpm check` runs format check, lint, typecheck, import-boundary check and
+  all tests, and exits non-zero on any failure. *Proof:* run it.
+- **R-19 Docs.** `README.md` documents runtimes, bootstrap, commands, environment
+  variables, the simulator, the inspection UI and recovery (spool replay, deletion).
+  `docs/limitations.md` lists what is working with its proving command and what has never
+  touched a real provider. *Proof:* an agent that did not write them follows them on a
+  fresh clone.
+- **R-20 Inspection UI.** Authenticated, read-only pages list calls, a call's transcript
+  with consent and audit events, leads, appointments, tasks and products. All dynamic text
+  is escaped. *Proof:* integration tests with and without credentials; a browser walk.
+- **R-21 Retention.** A deletion command removes a contact's personal data and transcripts
+  while keeping a tombstone audit event. Retention periods are configuration. *Proof:*
+  integration test.
+- **R-22 Measurement.** Each turn records brain timings (first sentence ready, model first
+  token, tool time, total). The simulator prints their distribution. These measure our
+  code only; speech and network latency are measured in 1b. *Proof:* simulator output.
+
+## Where money, risk and authority are decided
+
+`src/domain/pricing/` (quotes, negotiation) and `src/domain/confirmation/` (commit
+authority), called only from services. Nothing else computes a price or commits a
+consequential action.
+
+## Interfaces fixed by this spec
+
+```ts
+// adapters/llm/port.ts
+type LlmEvent =
+  | { type: "text_delta"; text: string }
+  | { type: "tool_call"; id: string; name: string; arguments: unknown }
+  | { type: "done"; usage?: { input_tokens: number; output_tokens: number } };
+interface LlmClient {
+  stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent>;
+}
+// Errors: LlmError with kind "timeout" | "rate_limit" | "unavailable" | "invalid_response".
+
+// receptionist/call_session.ts
+type CallerInput =
+  | { kind: "speech"; text: string; confidence?: number }
+  | { kind: "dtmf"; digits: string }
+  | { kind: "silence" };
+type OutputEvent =
+  | { type: "say"; turn_id: string; text: string }            // one guarded sentence
+  | { type: "action"; action: CallAction }                    // transfer | hangup | voicemail | collect_dtmf
+  | { type: "turn_end"; turn_id: string; metrics: TurnMetrics };
+interface CallSession {
+  readonly callId: string;
+  greet(): AsyncIterable<OutputEvent>;
+  handleInput(input: CallerInput): AsyncIterable<OutputEvent>;
+  noteSpoken(turnId: string, spoken: { text: string; was_interrupted: boolean }): Promise<void>;
+  noteTransferResult(result: "connected" | "failed"): AsyncIterable<OutputEvent>;
+  end(reason: CallEndReason): Promise<CallSummary>;
+}
+
+// tools/registry.ts
+interface ToolDefinition<Args, Result> {
+  name: string;
+  scope: "public" | "owner";
+  description: string;
+  args: z.ZodType<Args>;
+  consequential: boolean;      // true => goes through pending actions
+  execute(ctx: ToolContext, args: Args): Promise<ToolResult<Result>>;
+}
+```
+
+Public tools: `get_business_info`, `save_caller_details`, `create_lead`,
+`find_appointment_slots`, `book_appointment`, `reschedule_appointment`,
+`cancel_appointment`, `search_products`, `get_product_quote`, `request_product_hold`,
+`evaluate_offer`, `request_callback`, `request_confirmation_message`,
+`transfer_to_human`, `report_urgent_situation`, `confirm_action`, `end_call`.
+
+Brain API (bearer token; JSON in, NDJSON out for streamed turns):
+`POST /v1/calls`, `POST /v1/calls/:id/input`, `POST /v1/calls/:id/spoken`,
+`POST /v1/calls/:id/transfer-result`, `POST /v1/calls/:id/end`, `GET /healthz`, `GET /readyz`.
+
+## Non-goals of 1a
+
+Real telephony, speech recognition, speech synthesis, live model quality evaluation,
+sending any message, payments, the owner endpoint, the website, deployment.
+
+## Test plan
+
+| Layer | What | Where |
+|---|---|---|
+| Unit | contact, scheduling, pricing, negotiation, lead transitions, confirmation, safety | `tests/unit/` |
+| Contract | LLM adapter against simulated provider failures (timeout, 429, 5xx, malformed) | `tests/contract/` |
+| Integration | services and tools against a real database; idempotency; concurrency; audit trigger | `tests/integration/` |
+| End to end | conversation fixtures through session, tools and database with a scripted model | `tests/e2e/` |
+| Security | public scope, token, boundary check, adversarial scripted model | `tests/security/` |
+| Live evaluation | the same fixtures' end-state assertions with a real model | `pnpm eval:live`; **not run until a model key exists** |
+| Staging calls | scripted phone scenarios with measured latency | Phase 1b |
+
+Loop check: single pass per implementation wave with test-first inside it and an
+independent verifier after; fewer than four repair rounds are expected and no runner
+exists yet, so no `## Loop` section is added.

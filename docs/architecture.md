@@ -1,0 +1,170 @@
+# Architecture
+
+Dated 2026-11-12. Decisions and their rejected options are in `docs/decisions/`.
+
+## System diagram
+
+```mermaid
+flowchart LR
+  caller([Customer phone]) -->|PSTN| carrier[Carrier DID / SIP trunk]
+  cell([Client's existing cell number]) -. call forwarding .-> carrier
+  carrier --> voice[Voice transport adapter<br/>speech in, speech out, turn-taking, DTMF, transfer]
+  voice -->|caller turns, events| brain[Receptionist brain<br/>public scope only]
+  brain -->|text to speak, actions| voice
+  brain --> llm[LLM adapter]
+  brain --> ptools[Public tool registry]
+  ptools --> svc[Application services]
+  svc --> dom[Domain rules<br/>scheduling, pricing, negotiation, safety, state machines]
+  svc --> db[(PostgreSQL<br/>CRM, calls, audit)]
+  svc --> outbox[Messaging outbox<br/>approval-gated]
+  owner([Owner]) -->|separate number or app, strong auth| ownerep[Owner endpoint<br/>separate process and credentials]
+  ownerep --> otools[Owner tool registry]
+  otools --> svc
+  admin([Admin browser]) --> inspect[Inspection UI<br/>read-only, authenticated]
+  inspect --> db
+  brain -. on DB outage .-> spool[Fallback lead spool<br/>append-only file]
+```
+
+The dashed owner side is Phase 2. The two registries share services and domain rules but
+never share a process, a credential, or an import path (invariant 1).
+
+## Why this shape
+
+- **The brain is ours and speaks text.** Dialogue policy, tools, guards and persistence do
+  not know which vendor carries the audio. A voice vendor plugs in at one seam
+  (`VoiceTransport`), so the vendor decision can be made by measurement and reversed later.
+- **The model interprets; services decide.** The model can only request typed tools. The
+  server validates arguments, checks scope, enforces read-back before commit, computes
+  prices and availability, and writes the audit trail.
+- **A modular monolith, not services.** One TypeScript package, one database. Volume is
+  tens of calls a day (A-01). Module boundaries are import rules, checked in CI. Splitting
+  later is cheap; operating five services now is not.
+
+## Stack
+
+| Piece | Choice | Reason | Rejected |
+|---|---|---|---|
+| Language | TypeScript, strict, Node 22+ | Rulebook default for event-driven services; one language for brain, tools, admin and later website | Python (better only if the voice framework forces it; the brain is reachable over HTTP either way) |
+| HTTP | Fastify | Typed, schema-first, small; websocket support when a telephony media stream needs it | Express (untyped by default), Next.js for the API (ties the brain to a web framework) |
+| Database | PostgreSQL | Transactional booking, constraints for no-double-booking and idempotency, append-only audit by trigger | SQLite (weak concurrency story for two processes), a hosted CRM (lock-in, cannot enforce our invariants) |
+| Local and test DB | PGlite (Postgres in-process) by default, real Postgres when `DATABASE_URL` is set | A fresh clone runs the full suite with no Docker or service | Docker-only tests (slower feedback, more setup) |
+| Data access | Drizzle ORM with SQL migrations | Types without codegen; hand-written SQL for constraints and triggers is first-class | Prisma (cannot express exclusion constraints or triggers in its schema) |
+| Validation | zod | One schema for tool arguments, config, env, HTTP | — |
+| Tests | Vitest | Fast, TS-native | — |
+| Lint and format | Biome + `tsc --noEmit` | One fast tool | ESLint + Prettier (two tools, same outcome here) |
+| Package manager | pnpm, lockfile committed | Installed, strict | — |
+
+## Modules
+
+```text
+src/
+  domain/         pure rules, no I/O: contact, scheduling, pricing, lead, safety, confirmation
+  db/             schema, migrations, client factory (PGlite | Postgres)
+  services/       transactional use-cases: intake, booking, catalog, calls, tasks, audit, outbox
+  tools/
+    registry.ts   typed tool definition with a scope
+    public/       the only tools the receptionist can see
+    owner/        Phase 2; never imported by public code
+  receptionist/   call session, dialogue loop, prompt builder, fallback mode
+  adapters/       ports and implementations: llm, voice, telephony, messaging, clock, ids
+  http/           public brain API, admin inspection UI
+  config/         env and business-config loaders
+tests/            unit, contract, integration, e2e (conversation fixtures), security
+config/business/  what the receptionist may say (Layer 3)
+```
+
+Import rule: `domain` imports nothing but itself; `services` import `domain` and `db`;
+`tools` import `services`; `receptionist` imports `tools/public`, `adapters` ports and
+`domain/safety`; nothing imports a vendor SDK except a file under `adapters/`.
+
+## Turn lifecycle (cascaded transport or simulator)
+
+1. Transport delivers a caller turn: text, optional recognition confidence, or DTMF digits.
+2. `domain/safety` redacts card-like numbers, then screens for emergency language. A hit
+   speaks the configured emergency script at once, raises an urgent task, and offers a
+   person. The model is not consulted for the script.
+3. The dialogue loop sends history, the system prompt built from `config/business/`, and
+   the public tool definitions to the LLM adapter (streaming).
+4. Tool calls are validated (zod), scope-checked, deduplicated by `(call_id, tool_call_id)`,
+   executed by services, and audited. Consequential tools return a read-back and a
+   confirmation id instead of committing.
+5. Before any text is spoken, the spoken-claims guard rejects money amounts and
+   percentages that no tool returned in this call.
+6. The transport reports what was actually spoken; an interruption truncates the stored
+   assistant turn to the words the caller heard.
+7. On hang-up or failure the session is finalized: everything captured is persisted,
+   unverified details are flagged, and a follow-up task exists if the caller's need is open.
+
+A speech-to-speech transport (model speaks directly) can use steps 4 and 7 unchanged, but
+steps 2, 5 and 6 become weaker; see the voice-stack decision.
+
+## Confirm-before-commit protocol
+
+Consequential tools (save contact details, book, reschedule or cancel an appointment,
+hold a product) create a *pending action* and return its read-back text. `confirm_action`
+commits only if (a) at least one caller turn arrived after the read-back was issued,
+(b) the pending action was not changed since, and (c) it has not expired. Whether the
+caller's words meant "yes" is the model's bounded judgment; the ordering is the server's.
+When recognition confidence is low the read-back offers "press 1 to confirm, 2 to change",
+and the DTMF digit decides without the model. Both paths are audited.
+
+## Failure policy
+
+| Failure | Behaviour |
+|---|---|
+| LLM error or timeout | One retry, then deterministic fallback mode: apologise, collect name and callback number (speech or keypad), create a callback task |
+| Tool or service error | The model is told the action failed; it may not claim success; a callback task is raised |
+| Database unavailable | Captured details go to the append-only spool file; caller is promised a callback; `spool:replay` imports later, idempotently |
+| Transfer target missing or not answering | Callback capture, then voicemail if the transport supports it |
+| Speech provider failure | Transport-level fallback (carrier voicemail or forward to the cell); defined per transport in Phase 1b |
+| Caller silent | Two re-prompts, then a polite close and a task if anything was captured |
+
+## Data model (Phase 1)
+
+```mermaid
+erDiagram
+  contacts ||--o{ job_sites : has
+  contacts ||--o{ leads : raises
+  contacts ||--o{ appointments : books
+  contacts ||--o{ tasks : about
+  calls ||--o{ call_turns : contains
+  calls ||--o{ tool_invocations : ran
+  calls ||--o{ consent_records : captured
+  calls ||--o{ leads : produced
+  calls ||--o{ pending_actions : proposed
+  leads ||--o{ appointments : schedules
+  products ||--o{ product_requests : requested
+  contacts ||--o{ product_requests : makes
+  negotiation_policies ||--o{ negotiation_events : governs
+  calls ||--o{ outbound_messages : requested
+```
+
+| Table | Purpose | Notable constraints |
+|---|---|---|
+| `contacts` | People and how to reach them, with per-field verified timestamps | unique `phone_e164` when present |
+| `job_sites` | Addresses tied to a contact | — |
+| `calls` | One row per call: parties, timing, end reason, AI-disclosure time, recording consent, simulated flag | unique `(provider, provider_call_id)` |
+| `call_turns` | Redacted transcript with sequence, interruption and confidence | unique `(call_id, seq)` |
+| `leads` | Construction, product or general inquiries with a validated status | status transitions enforced in `domain/lead` |
+| `appointments` | Booked time on a resource | exclusion constraint: no overlapping `booked` rows per resource |
+| `tasks` | Callbacks, estimate requests, urgent items, reviews | status enum |
+| `products` | Authoritative catalog: price in minor units, currency, quantity, active flag | unique `sku` |
+| `product_requests` | Holds, quotes and order inquiries awaiting the owner | — |
+| `negotiation_policies` | Versioned, owner-approved rules; at most one `active` | partial unique index on `active` |
+| `negotiation_events` | Every offer, decision and concession with the policy version | append-only |
+| `pending_actions` | Read-back awaiting confirmation | expires; single use |
+| `tool_invocations` | Idempotency and audit of every tool call | unique `(call_id, tool_call_id)` |
+| `consent_records` | AI disclosure, recording, messaging consent with wording version | — |
+| `outbound_messages` | Outbox; nothing is sent without approval and a provider | unique idempotency key |
+| `audit_events` | Append-only trail of sensitive actions | trigger rejects UPDATE and DELETE |
+
+Phase 3 adds companies, opportunities, jobs, quotes, orders, fulfilment, roles, import and
+export. Every table above is designed to survive that expansion unchanged.
+
+## Environments
+
+| Environment | Telephony | Data | Status |
+|---|---|---|---|
+| Local | Simulated transport, scripted or live LLM | PGlite or local Postgres, seeded records flagged `is_seeded` | built in this slice |
+| Staging | A new test number, never the client's | Separate database | blocked on accounts |
+| Production | Client's number via forwarding or port | Managed Postgres with backups | not started |
