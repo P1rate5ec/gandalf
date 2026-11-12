@@ -26,6 +26,10 @@ export interface ReplayReport {
 	already_imported: number;
 	failed: { spool_id: string; error_class: string }[];
 	corrupt_lines: CorruptSpoolLine[];
+	/** Replayed records removed from the spool file afterwards. */
+	compacted: number;
+	/** True when compaction was skipped because the file changed meanwhile. */
+	compaction_skipped: boolean;
 }
 
 function capturedDetails(
@@ -144,6 +148,8 @@ export async function replaySpool(
 		already_imported: 0,
 		failed: [],
 		corrupt_lines: pending.corrupt_lines,
+		compacted: 0,
+		compaction_skipped: false,
 	};
 	const done: string[] = [];
 	for (const record of pending.records) {
@@ -165,5 +171,13 @@ export async function replaySpool(
 		}
 	}
 	if (done.length > 0) await spool.markReplayed(done);
+	// Last step, after the imports are committed and marked: drop replayed records
+	// from disk. Also runs when nothing new was replayed, so a run that crashed
+	// before compacting is finished by the next one.
+	if (spool.compact !== undefined) {
+		const compaction = await spool.compact();
+		report.compacted = compaction.removed;
+		report.compaction_skipped = compaction.skipped;
+	}
 	return report;
 }

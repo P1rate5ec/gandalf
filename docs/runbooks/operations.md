@@ -8,8 +8,10 @@ rest are derived from the source and say so.
 
 Conventions: run commands from the repository root. The local database is `var/pglite`
 (git-ignored) unless `PGLITE_DATA_DIR` or `DATABASE_URL` says otherwise. The outage spool
-is `var/spool` unless `SPOOL_DIR` says otherwise (`brain` and `chat` read `SPOOL_DIR`;
-`spool:replay` takes `--dir`).
+is `var/spool` unless `SPOOL_DIR` says otherwise (`brain` and `contact:delete` read `SPOOL_DIR`;
+`spool:replay` takes `--dir`). An empty `PGLITE_DATA_DIR` counts as unset for every command.
+A missing required variable prints one line naming it and exits 1 (no stack trace); which
+command needs which variable is in the README environment section.
 
 ## 1. Migrate the database
 
@@ -26,9 +28,9 @@ is `var/spool` unless `SPOOL_DIR` says otherwise (`brain` and `chat` read `SPOOL
    database before migrating anything that matters (see section 9: no backup procedure
    exists yet).
 
-Detail: `db:migrate` reads `PGLITE_DATA_DIR` with `??`, the other commands with `||`, so an
-empty-string `PGLITE_DATA_DIR` would be honoured by `db:migrate` and ignored by the rest.
-Do not set it to an empty string.
+Every command, including `db:migrate`, resolves the PGlite directory through one helper
+(`resolveDataDir` in `src/cli/open_database.ts`): unset and empty both mean `var/pglite`.
+Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
 
 ## 2. Seed demo data, and tell seeded rows apart
 
@@ -41,35 +43,42 @@ Do not set it to an empty string.
    `seeded` badge. Seeded contacts are named "Demo Caller One/Two/Three" with numbers
    `+12025550101` to `+12025550103`; the seeded call uses provider `demo`. Simulator and
    chat calls carry a `simulated` badge (`is_simulated`).
-4. Do not run `pnpm seed` again after deleting a seeded contact (section 4). Observed: the
-   "already seeded" check looks only for the contact with number `+12025550101`; with that
-   one blanked the check passes and the insert of the other numbers fails with a unique
-   violation (`contacts_phone_e164_key`), exit 1 with a stack trace.
+4. Seeding is idempotent after `contact:delete` too. Decision: any seeded contact, including one
+   whose data was blanked, counts as "already seeded", so nothing is inserted and a deleted
+   demo contact is never re-created or refilled (that would put personal data back into a
+   deliberately deleted row). Observed: seed, delete one seeded contact with `--confirm`,
+   seed again: exit 0, "demo data already present; nothing changed. 1 deleted demo
+   contact(s) stay deleted." To get the full demo set back, start over (step 5).
 5. To start over locally, stop every process using the database, delete the database
    directory (`var/pglite`), and run `pnpm db:setup` again. That destroys all local data.
 
 ## 3. Inspect a call
 
-1. Start the UI: `ADMIN_PASSWORD='<8+ chars>' BRAIN_API_TOKEN='<16+ chars>' pnpm admin`.
-   Both variables are required by the environment schema. It listens on `127.0.0.1:4301`.
+1. Start the UI: `ADMIN_PASSWORD='<8+ chars>' pnpm admin`. Only `ADMIN_PASSWORD` is
+   required. It listens on `127.0.0.1:4301` (`ADMIN_PORT` changes it).
 2. Open `http://127.0.0.1:4301/calls` in a browser and sign in with user `admin` and the
    password. Choose a call to open `/calls/<call id>`: transcript, consent records and audit
    events. `/tasks` shows callbacks and urgent items; `/leads`, `/appointments`,
    `/products` and `/offers` list the rest.
 3. The UI is read-only (only GET routes exist) and every route needs the credentials.
-4. Gap: the UI shows contact names, not contact ids, and no command lists contacts. The
-   `--contact-id` that section 4 needs has to be read from the database directly; there is
-   no documented, supported way to do that in this repository.
+4. Contact ids: open `/contacts`. Each row shows the name, phone and email masked, verified
+   flags, `seeded` and `deleted` labels, and the contact id in a monospace cell (select it
+   and copy). `/contacts/<id>` shows the full record, job sites and links to that contact's
+   calls, leads, appointments and tasks; a call's detail page shows its linked contact id.
+   Observed with `curl`: `/contacts` returned 401 without credentials and 200 with; an
+   invalid id returned 404. The list holds the newest 200 contacts.
 5. Stop it with SIGTERM or Ctrl-C. Observed: logs `admin_shutdown` and exits.
 
 ## 4. Delete a contact's data
 
-1. Obtain the contact's UUID (see the gap in section 3, step 4).
+1. Obtain the contact's UUID from the inspection UI: `/contacts`, copy the id cell (section 3,
+   step 4). A deleted contact stays listed, labelled `deleted`.
 2. Dry run: `pnpm contact:delete --contact-id <uuid>`. Observed output for a seeded
    contact: "dry run, nothing changed. Would delete or blank:" followed by counts of calls,
    turns, job_sites, leads, tasks, appointments, messages_cancelled, pending_actions and
    tool_invocations, then "Re-run with --confirm to apply. This cannot be undone." Exit 0.
-   It prints counts only, never the contact's data.
+   It prints counts only, never the contact's data. If the outage spool (`SPOOL_DIR`, default
+   `var/spool`) holds un-replayed records, it also prints a warning with their count only.
 3. Check the counts. Calls are matched by the contact link and also by the contact's phone
    number as caller ID, so calls from that number that were never linked are included.
 4. Apply: `pnpm contact:delete --contact-id <uuid> --confirm`. Observed: exit 0, same
@@ -87,13 +96,18 @@ Do not set it to an empty string.
    blanked; and an audit event `contact_deleted` records the contact id and the counts.
    Audit rows cannot be updated or deleted (database trigger), so earlier audit rows are
    not scrubbed; what earlier audit rows contain was not examined here.
-7. Not covered by this command: the outage spool file (section 5) is not touched, and may
-   still contain that person's name, number, address and conversation text in clear text.
-   Any backup or copy of the database also still holds the data. Handling these is a
-   manual step; no tool for it exists.
-8. Retention by age: `retention.transcript_days` (default 90) is configuration, and
-   `purgeExpiredTranscripts` exists in `src/services/retention.ts`, but no command or
-   scheduler calls it. Automatic expiry therefore does not run today.
+7. Not covered by this command: records still in the outage spool that have not been
+   replayed. The command warns with their count; run `pnpm spool:replay` (section 5), then
+   check the contact again. Replayed records are removed from the spool file by the replay
+   (section 5, step 8). Any backup or copy of the database also still holds the data.
+   Handling backups is a manual step; no tool for it exists.
+8. Retention by age: `retention.transcript_days` (default 90) is configuration.
+   `pnpm retention:purge` shows what would be blanked (dry run, counts only);
+   `pnpm retention:purge --confirm` blanks the text of transcript turns of calls that started
+   before the cutoff (turns become `[expired]`). Observed: the dry run on a scratch database
+   exits 0 and printed 0 turns; the `--confirm` path is covered by tests only, not run
+   outside them. Scheduling it (for example a daily job) is NOT set up: nothing runs it
+   automatically, so an operator must run it until a schedule exists.
 
 ## 5. Replay the outage spool
 
@@ -105,7 +119,7 @@ append-only file, and the caller is told someone will call back. Replay imports 
    directory 0700) and, after a replay, `replayed.json` (ids already imported).
 2. Make sure the database is reachable (`pnpm db:migrate` is a quick test).
 3. Run `pnpm spool:replay` (or `pnpm spool:replay --dir <path>`). It prints one line:
-   `spool:replay: replayed N, skipped M (already imported), failed F, corrupt lines C`,
+   `spool:replay: replayed N, skipped M (already imported), failed F, corrupt lines C, removed from spool file R`,
    then a stderr line for each corrupt line (line number and reason) and each failed
    record (spool id and error class). Observed against an empty spool: all zeros, exit 0.
 4. Exit codes: 0 when nothing was corrupt or failed; 1 when any line was corrupt or any
@@ -119,9 +133,20 @@ append-only file, and the caller is told someone will call back. Replay imports 
    simulated, end reason `internal_failure`), its turns, unverified caller details, and a
    task "Callback (recovered from outage)" whose body says the details are unverified.
    Review these in the inspection UI under `/tasks`.
-7. Corrupt lines are reported on every run and stay in the file (replay never rewrites or
-   deletes `leads.jsonl`); exit 1 will repeat until the line is dealt with by hand.
-8. The spool holds personal data in clear text and is never purged; see section 4, step 7.
+7. Corrupt lines are reported on every run and stay in the file (replay never drops them);
+   exit 1 will repeat until the line is dealt with by hand.
+8. Compaction: after the imports and the replayed-ids marker are committed, replay rewrites
+   `leads.jsonl` without the replayed records (temp file, fsync, atomic rename, mode 0600)
+   and clears their entries in `replayed.json`, so replayed personal data does not stay on
+   disk in clear text. Un-replayed and corrupt lines are kept. If the process dies between
+   the import and the compaction, the records are still in the file; the next run skips
+   them by their idempotency key and compacts them. If another process appends to the file
+   during the rewrite, compaction is skipped with a message (run again); a window of a few
+   microseconds between the check and the rename remains, so replay when the brain is not
+   taking spool writes. Covered by unit and integration tests; not observed against a real
+   outage spool.
+9. Records that failed to import stay in the spool, in clear text, until a later run
+   imports them.
 
 ## 6. The model provider fails mid-call
 
@@ -174,8 +199,8 @@ process changes nothing. A restart is required.
    number of live calls; `/readyz` does not include it.
 4. Verify: the old token returns 401 and the new one succeeds on `GET /readyz`.
    Repeated wrong tokens from one address are rate limited (429).
-5. Each command that calls `loadEnv()` needs both variables set, so `pnpm brain` also
-   needs a valid `ADMIN_PASSWORD` and `pnpm admin` a valid `BRAIN_API_TOKEN`.
+5. Each command needs only its own variable: `pnpm brain` needs `BRAIN_API_TOKEN` (and the
+   model provider settings), `pnpm admin` needs `ADMIN_PASSWORD`.
 
 ## 9. Backups
 

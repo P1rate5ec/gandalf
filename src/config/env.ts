@@ -3,9 +3,12 @@ import { z } from "zod";
 /** Validated process environment. Errors name variables, never their values. */
 
 export class EnvError extends Error {
-	constructor(message: string) {
-		super(message);
+	/** One line per problem; each names a variable and never its value. */
+	readonly problems: readonly string[];
+	constructor(problems: readonly string[]) {
+		super(`Invalid environment:\n- ${problems.join("\n- ")}`);
 		this.name = "EnvError";
+		this.problems = problems;
 	}
 }
 
@@ -27,8 +30,9 @@ const SECRET_KEYS = [
 const envSchema = z
 	.object({
 		DATABASE_URL: z.string().min(1).optional(),
-		BRAIN_API_TOKEN: z.string().min(16),
-		ADMIN_PASSWORD: z.string().min(8),
+		// Optional here; each command lists what it needs through `loadEnv(.., { require })`.
+		BRAIN_API_TOKEN: z.string().min(16).optional(),
+		ADMIN_PASSWORD: z.string().min(8).optional(),
 		ADMIN_HOST: z.string().min(1).default("127.0.0.1"),
 		ADMIN_PORT: z.coerce.number().int().min(1).max(65535).default(4301),
 		BRAIN_HOST: z.string().min(1).default("127.0.0.1"),
@@ -55,34 +59,58 @@ const envSchema = z
 		}
 	});
 
-export type Env = Readonly<z.output<typeof envSchema>>;
+type BaseEnv = z.output<typeof envSchema>;
+export type EnvName = keyof BaseEnv;
+export type Env = Readonly<BaseEnv>;
+/** The environment with the named variables guaranteed present. */
+export type EnvWith<K extends EnvName> = Readonly<
+	BaseEnv & { [P in K]-?: NonNullable<BaseEnv[P]> }
+>;
+
+export interface LoadEnvOptions<K extends EnvName> {
+	/** Variables this command cannot run without. The schema stays the one source of names, defaults and validation. */
+	readonly require?: readonly K[];
+}
+
+/** Only the variable name and a fixed reason: zod messages can echo input. */
+function fail(
+	issues: readonly z.core.$ZodIssue[],
+	missing: readonly string[],
+): never {
+	const lines = issues.map((issue) => {
+		const name = issue.path.map(String).join(".") || "(environment)";
+		const reason =
+			issue.code === "custom"
+				? issue.message
+				: issue.code === "invalid_type"
+					? "is missing or has the wrong type"
+					: "has an invalid value";
+		return `${name} ${reason}`;
+	});
+	const required = missing
+		.filter((name) => !issues.some((issue) => issue.path[0] === name))
+		.map((name) => `${name} is required but not set`);
+	throw new EnvError([...required, ...lines]);
+}
 
 /**
  * Parse an environment. Empty strings count as unset (so `.env.example`
  * placeholders behave). The result serializes with secrets redacted.
  */
-export function loadEnv(
+export function loadEnv<K extends EnvName = never>(
 	source: Readonly<Record<string, string | undefined>> = process.env,
-): Env {
+	options: LoadEnvOptions<K> = {},
+): EnvWith<K> {
 	const cleaned: Record<string, string> = {};
 	for (const [key, value] of Object.entries(source)) {
 		if (value !== undefined && value !== "") cleaned[key] = value;
 	}
 	const result = envSchema.safeParse(cleaned);
-	if (!result.success) {
-		// Only the variable name and a fixed reason: zod messages can echo input.
-		const lines = result.error.issues.map((issue) => {
-			const name = issue.path.map(String).join(".") || "(environment)";
-			const reason =
-				issue.code === "custom"
-					? issue.message
-					: issue.code === "invalid_type"
-						? "is missing or has the wrong type"
-						: "has an invalid value";
-			return `${name} ${reason}`;
-		});
-		throw new EnvError(`Invalid environment:\n- ${lines.join("\n- ")}`);
-	}
+	const missing = (options.require ?? []).filter(
+		(name) => cleaned[name] === undefined,
+	);
+	if (!result.success) fail(result.error.issues, missing);
+	if (missing.length > 0) fail([], missing);
 	const env: Record<string, unknown> = { ...result.data };
 	Object.defineProperty(env, "toJSON", {
 		enumerable: false,
@@ -97,5 +125,5 @@ export function loadEnv(
 				]),
 			),
 	});
-	return Object.freeze(env) as Env;
+	return Object.freeze(env) as EnvWith<K>;
 }

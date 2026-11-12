@@ -1,9 +1,10 @@
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type {
 	CorruptSpoolLine,
 	LeadSpool,
+	SpoolCompaction,
 	SpoolReadResult,
 	SpoolRecord,
 } from "./port.js";
@@ -107,21 +108,86 @@ export class FileLeadSpool implements LeadSpool {
 				...new Set([...(await this.readReplayed()), ...spool_ids]),
 			];
 			await mkdir(this.directory, { recursive: true, mode: 0o700 });
-			const temp = `${this.replayedPath}.${process.pid}.tmp`;
+			await this.writeReplayed(merged);
+		});
+	}
+
+	/**
+	 * Removes replayed records from leads.jsonl: temp file (0600), fsync, atomic
+	 * rename, then the sidecar entries for the removed records are cleared.
+	 *
+	 * Crash safety. The order is: replay commits its import and audit row, then
+	 * markReplayed writes the sidecar, then this compaction. If the process dies
+	 * between the import commit and compaction, the records are still in the
+	 * file; the next run skips each one by its idempotency key (the spool_id audit
+	 * row, or the sidecar) and compacts them then. A crash during compaction
+	 * leaves either the old file (rename not reached) or the new one (rename is
+	 * atomic); the stale sidecar ids are harmless and are cleared on the next run.
+	 *
+	 * Concurrency. In-process writes are serialized. Another process appending
+	 * (the brain during an outage) is not locked out: the file is re-checked just
+	 * before the rename and compaction is skipped if it changed. A window of a few
+	 * microseconds between that check and the rename remains; run the replay while
+	 * the database is back and the brain is not taking spool writes.
+	 */
+	compact(): Promise<SpoolCompaction> {
+		return this.serialize(async () => {
+			const before = await statIfExists(this.spoolPath);
+			if (before === undefined) return { removed: 0, skipped: false };
+			const text = await readFile(this.spoolPath, "utf8");
+			const replayed = new Set(await this.readReplayed());
+			const kept: string[] = [];
+			let removed = 0;
+			for (const line of text.split("\n")) {
+				if (line === "") continue;
+				if (replayed.has(spoolIdOf(line))) removed++;
+				else kept.push(line);
+			}
+			if (removed === 0) return { removed: 0, skipped: false };
+			const temp = `${this.spoolPath}.${process.pid}.tmp`;
 			const handle = await open(temp, "w", FILE_MODE);
 			try {
-				await handle.writeFile(JSON.stringify(merged), "utf8");
+				await handle.writeFile(
+					kept.map((line) => `${line}\n`).join(""),
+					"utf8",
+				);
 				await handle.sync();
 			} finally {
 				await handle.close();
 			}
+			const now = await stat(this.spoolPath);
+			if (now.size !== before.size || now.mtimeMs !== before.mtimeMs) {
+				await unlink(temp).catch(() => undefined);
+				return { removed: 0, skipped: true };
+			}
 			try {
-				await rename(temp, this.replayedPath);
+				await rename(temp, this.spoolPath);
 			} catch (error) {
 				await unlink(temp).catch(() => undefined);
 				throw error;
 			}
+			await this.writeReplayed(
+				[...replayed].filter((id) => keptIds(kept).has(id)),
+			);
+			return { removed, skipped: false };
 		});
+	}
+
+	private async writeReplayed(ids: string[]): Promise<void> {
+		const temp = `${this.replayedPath}.${process.pid}.tmp`;
+		const handle = await open(temp, "w", FILE_MODE);
+		try {
+			await handle.writeFile(JSON.stringify(ids), "utf8");
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		try {
+			await rename(temp, this.replayedPath);
+		} catch (error) {
+			await unlink(temp).catch(() => undefined);
+			throw error;
+		}
 	}
 
 	private async readReplayed(): Promise<string[]> {
@@ -152,4 +218,27 @@ async function readIfExists(path: string): Promise<string | undefined> {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
 		throw error;
 	}
+}
+
+async function statIfExists(path: string) {
+	try {
+		return await stat(path);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+		throw error;
+	}
+}
+
+/** The spool_id of a schema-valid record line; "" for a corrupt line (which is always kept). */
+function spoolIdOf(line: string): string {
+	try {
+		const parsed = spoolRecordSchema.safeParse(JSON.parse(line));
+		return parsed.success ? parsed.data.spool_id : "";
+	} catch {
+		return "";
+	}
+}
+
+function keptIds(lines: readonly string[]): Set<string> {
+	return new Set(lines.map(spoolIdOf).filter((id) => id !== ""));
 }

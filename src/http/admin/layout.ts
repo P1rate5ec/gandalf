@@ -5,6 +5,7 @@ import { STYLESHEET } from "./styles.js";
 const NAV: readonly { href: string; label: string }[] = [
 	{ href: "/", label: "Overview" },
 	{ href: "/calls", label: "Calls" },
+	{ href: "/contacts", label: "Contacts" },
 	{ href: "/leads", label: "Leads" },
 	{ href: "/appointments", label: "Appointments" },
 	{ href: "/tasks", label: "Tasks" },

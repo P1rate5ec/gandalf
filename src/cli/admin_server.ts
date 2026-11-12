@@ -8,10 +8,11 @@ import {
 import { loadEnv } from "../config/env.js";
 import { buildAdminApp } from "../http/admin/app.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { runCli } from "./run_cli.js";
 
 /** `pnpm admin`: the read-only inspection UI. Binds to ADMIN_HOST (default 127.0.0.1) on ADMIN_PORT (default 4301). */
 async function main(): Promise<void> {
-	const env = loadEnv();
+	const env = loadEnv(process.env, { require: ["ADMIN_PASSWORD"] });
 	const logger = createLogger({ level: env.LOG_LEVEL });
 	const handle = await openDatabase(process.env);
 	const app = buildAdminApp({
@@ -41,4 +42,4 @@ async function main(): Promise<void> {
 	logger.info({ event: "admin_listening", url, driver: handle.driver });
 }
 
-if (isDirectRun(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await runCli("admin", main);

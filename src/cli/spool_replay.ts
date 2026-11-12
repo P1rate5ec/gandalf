@@ -9,6 +9,7 @@ import {
 import type { ServiceDeps } from "../services/deps.js";
 import { replaySpool } from "../services/spool_replay.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { runCli } from "./run_cli.js";
 
 export const DEFAULT_SPOOL_DIR = "var/spool";
 
@@ -40,8 +41,13 @@ export async function runSpoolReplay(
 	}
 	const report = await replaySpool(new FileLeadSpool(dir), ctx.deps);
 	ctx.stdout(
-		`spool:replay: replayed ${report.imported}, skipped ${report.already_imported} (already imported), failed ${report.failed.length}, corrupt lines ${report.corrupt_lines.length}\n`,
+		`spool:replay: replayed ${report.imported}, skipped ${report.already_imported} (already imported), failed ${report.failed.length}, corrupt lines ${report.corrupt_lines.length}, removed from spool file ${report.compacted}\n`,
 	);
+	if (report.compaction_skipped) {
+		ctx.stderr(
+			"spool:replay: the spool file changed during replay, so compaction was skipped; run again.\n",
+		);
+	}
 	for (const line of report.corrupt_lines) {
 		ctx.stderr(
 			`spool:replay: corrupt line ${line.line_number}: ${line.reason}\n`,
@@ -73,4 +79,4 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await runCli("spool:replay", main);

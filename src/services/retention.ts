@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, ne, or } from "drizzle-orm";
+import { and, count, eq, inArray, lt, ne, or } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
 	appointments,
@@ -243,4 +243,32 @@ export async function purgeExpiredTranscripts(
 		});
 		return { turns: purged.length, cutoff };
 	});
+}
+
+/** Dry run of `purgeExpiredTranscripts`: same selection, counts only, no writes. */
+export async function previewExpiredTranscripts(
+	deps: ServiceDeps,
+	now: Date,
+): Promise<{ turns: number; calls: number; cutoff: Date }> {
+	const cutoff = new Date(
+		now.getTime() - deps.config.retention.transcript_days * MS_PER_DAY,
+	);
+	const oldCalls = (
+		await deps.db
+			.select({ id: calls.id })
+			.from(calls)
+			.where(lt(calls.startedAt, cutoff))
+	).map((r) => r.id);
+	if (oldCalls.length === 0) return { turns: 0, calls: 0, cutoff };
+	const [row] = await deps.db
+		.select({ n: count() })
+		.from(callTurns)
+		.where(
+			and(
+				inArray(callTurns.callId, oldCalls),
+				ne(callTurns.text, EXPIRED),
+				ne(callTurns.text, DELETED),
+			),
+		);
+	return { turns: row?.n ?? 0, calls: oldCalls.length, cutoff };
 }

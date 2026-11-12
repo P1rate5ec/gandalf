@@ -52,10 +52,49 @@ describe("loadEnv", () => {
 		expect(env.LOG_LEVEL).toBe("info");
 	});
 
-	test("missing required variables are named", () => {
-		const message = envMessage({});
-		expect(message).toContain("BRAIN_API_TOKEN");
-		expect(message).toContain("ADMIN_PASSWORD");
+	test("a command names only the variables it needs", () => {
+		expect(() => loadEnv({})).not.toThrow();
+		expect(() =>
+			loadEnv({ BRAIN_API_TOKEN: TOKEN }, { require: ["BRAIN_API_TOKEN"] }),
+		).not.toThrow();
+		expect(() =>
+			loadEnv({ ADMIN_PASSWORD: PASSWORD }, { require: ["ADMIN_PASSWORD"] }),
+		).not.toThrow();
+	});
+
+	test("missing required variables are named, one problem each", () => {
+		try {
+			loadEnv({}, { require: ["BRAIN_API_TOKEN", "ADMIN_PASSWORD"] });
+			throw new Error("expected rejection");
+		} catch (error) {
+			expect(error).toBeInstanceOf(EnvError);
+			const problems = (error as EnvError).problems;
+			expect(problems).toHaveLength(2);
+			expect(problems[0]).toContain("BRAIN_API_TOKEN");
+			expect(problems[1]).toContain("ADMIN_PASSWORD");
+		}
+	});
+
+	test("a required variable that is not listed is not demanded", () => {
+		try {
+			loadEnv({}, { require: ["BRAIN_API_TOKEN"] });
+			throw new Error("expected rejection");
+		} catch (error) {
+			expect((error as EnvError).problems.join("\n")).not.toContain(
+				"ADMIN_PASSWORD",
+			);
+		}
+	});
+
+	test("a supplied but too-short secret is still rejected when not required, without its value", () => {
+		try {
+			loadEnv({ BRAIN_API_TOKEN: "x7q" });
+			throw new Error("expected rejection");
+		} catch (error) {
+			const problems = (error as EnvError).problems.join("\n");
+			expect(problems).toContain("BRAIN_API_TOKEN");
+			expect(problems).not.toContain("x7q");
+		}
 	});
 
 	test("anthropic provider requires its key", () => {

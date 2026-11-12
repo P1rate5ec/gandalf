@@ -8,6 +8,7 @@ import {
 import { seedDemoData } from "../services/demo_seed.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { runCli } from "./run_cli.js";
 
 export interface SeedContext {
 	deps: ServiceDeps;
@@ -51,7 +52,11 @@ export async function runSeed(
 	}
 	const r = result.value;
 	if (r.already_seeded) {
-		ctx.stdout("seed: demo data already present; nothing changed.\n");
+		const deleted =
+			r.deleted_demo_contacts > 0
+				? ` ${r.deleted_demo_contacts} deleted demo contact(s) stay deleted.`
+				: "";
+		ctx.stdout(`seed: demo data already present; nothing changed.${deleted}\n`);
 		return 0;
 	}
 	ctx.stdout(
@@ -82,4 +87,4 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await runCli("seed", main);

@@ -4,9 +4,11 @@ import { z } from "zod";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import {
 	getCallView,
+	getContactView,
 	getOverview,
 	listAppointmentRows,
 	listCallRows,
+	listContactRows,
 	listLeadRows,
 	listOffers,
 	listProductRows,
@@ -17,6 +19,7 @@ import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { callPage, messagePage } from "./view_call.js";
+import { contactPage, contactsPage } from "./view_contacts.js";
 import {
 	appointmentsPage,
 	callsPage,
@@ -139,6 +142,24 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		}
 		return send(reply, callPage(found.value, fmt));
 	});
+	app.get("/contacts", async (_request, reply) =>
+		send(reply, contactsPage(await listContactRows(services), fmt)),
+	);
+	app.get<{ Params: { id: string } }>(
+		"/contacts/:id",
+		async (request, reply) => {
+			const found = isUuid(request.params.id)
+				? await getContactView(services, request.params.id)
+				: undefined;
+			if (found === undefined || !found.ok) {
+				return reply
+					.code(404)
+					.type(HTML_TYPE)
+					.send(messagePage(fmt, "Not found", "No such contact.").value);
+			}
+			return send(reply, contactPage(found.value, fmt));
+		},
+	);
 	app.get("/leads", async (_request, reply) =>
 		send(reply, leadsPage(await listLeadRows(services), fmt)),
 	);

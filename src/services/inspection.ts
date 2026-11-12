@@ -496,3 +496,138 @@ export async function previewContactDeletion(
 		tool_invocations: invocations,
 	});
 }
+
+export interface ContactListRow {
+	id: string;
+	full_name: string | null;
+	phone_e164: string | null;
+	email: string | null;
+	name_verified: boolean;
+	phone_verified: boolean;
+	email_verified: boolean;
+	is_seeded: boolean;
+	is_deleted: boolean;
+	created_at: Date;
+}
+
+const contactListColumns = {
+	id: contacts.id,
+	full_name: contacts.fullName,
+	phone_e164: contacts.phoneE164,
+	email: contacts.email,
+	name_verified: sql<boolean>`${contacts.nameVerifiedAt} is not null`,
+	phone_verified: sql<boolean>`${contacts.phoneVerifiedAt} is not null`,
+	email_verified: sql<boolean>`${contacts.emailVerifiedAt} is not null`,
+	is_seeded: contacts.isSeeded,
+	is_deleted: sql<boolean>`${contacts.deletedAt} is not null`,
+	created_at: contacts.createdAt,
+};
+
+/** Newest first, bounded. Includes tombstoned (deleted) contacts so their ids stay findable. */
+export async function listContactRows(
+	deps: ServiceDeps,
+): Promise<ContactListRow[]> {
+	return deps.db
+		.select(contactListColumns)
+		.from(contacts)
+		.orderBy(desc(contacts.createdAt), desc(contacts.id))
+		.limit(LIST_LIMIT);
+}
+
+export interface ContactView {
+	contact: typeof contacts.$inferSelect;
+	job_sites: (typeof jobSites.$inferSelect)[];
+	calls: CallListRow[];
+	leads: LeadRow[];
+	appointments: AppointmentRow[];
+	tasks: TaskRow[];
+}
+
+/** One contact with the records that reference it by contact id. Read-only. */
+export async function getContactView(
+	deps: ServiceDeps,
+	contact_id: string,
+): Promise<Result<ContactView, { code: "not_found" }>> {
+	if (!isUuid(contact_id)) return err({ code: "not_found" });
+	const [contact] = await deps.db
+		.select()
+		.from(contacts)
+		.where(eq(contacts.id, contact_id));
+	if (contact === undefined) return err({ code: "not_found" });
+	const [sites, callRows, leadRows, appointmentRows, taskRows] =
+		await Promise.all([
+			deps.db
+				.select()
+				.from(jobSites)
+				.where(eq(jobSites.contactId, contact_id))
+				.orderBy(desc(jobSites.createdAt))
+				.limit(LIST_LIMIT),
+			deps.db
+				.select(callListColumns)
+				.from(calls)
+				.where(eq(calls.contactId, contact_id))
+				.orderBy(desc(calls.startedAt), desc(calls.id))
+				.limit(LIST_LIMIT),
+			deps.db
+				.select({
+					id: leads.id,
+					created_at: leads.createdAt,
+					kind: leads.kind,
+					status: leads.status,
+					job_type: leads.jobType,
+					location_text: leads.locationText,
+					timing_text: leads.timingText,
+					budget_text: leads.budgetText,
+					details: leads.details,
+					is_verified: leads.isVerified,
+					is_seeded: leads.isSeeded,
+					contact_name: contacts.fullName,
+					call_id: leads.callId,
+				})
+				.from(leads)
+				.leftJoin(contacts, eq(contacts.id, leads.contactId))
+				.where(eq(leads.contactId, contact_id))
+				.orderBy(desc(leads.createdAt), desc(leads.id))
+				.limit(LIST_LIMIT),
+			deps.db
+				.select({
+					id: appointments.id,
+					starts_at: appointments.startsAt,
+					ends_at: appointments.endsAt,
+					status: appointments.status,
+					purpose: appointments.purpose,
+					resource_id: appointments.resourceId,
+					is_seeded: appointments.isSeeded,
+					contact_name: contacts.fullName,
+				})
+				.from(appointments)
+				.innerJoin(contacts, eq(contacts.id, appointments.contactId))
+				.where(eq(appointments.contactId, contact_id))
+				.orderBy(desc(appointments.startsAt))
+				.limit(LIST_LIMIT),
+			deps.db
+				.select({
+					id: tasks.id,
+					kind: tasks.kind,
+					status: tasks.status,
+					priority: tasks.priority,
+					title: tasks.title,
+					body: tasks.body,
+					created_at: tasks.createdAt,
+					is_seeded: tasks.isSeeded,
+					call_id: tasks.callId,
+				})
+				.from(tasks)
+				.where(eq(tasks.contactId, contact_id))
+				.orderBy(desc(tasks.createdAt), desc(tasks.id))
+				.limit(LIST_LIMIT),
+		]);
+	return ok({
+		contact,
+		job_sites: sites,
+		calls: callRows,
+		leads: leadRows,
+		appointments: appointmentRows,
+		tasks: taskRows,
+	});
+}

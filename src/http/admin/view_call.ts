@@ -32,7 +32,8 @@ export function callPage(view: CallView, fmt: Formatter): SafeHtml {
 <dt>Direction</dt><dd>${call.direction}</dd>
 <dt>From</dt><dd class="mono">${text(call.fromE164)}</dd>
 <dt>To</dt><dd class="mono">${text(call.toE164)}</dd>
-<dt>Contact</dt><dd>${text(view.contact_name)}</dd>
+<dt>Contact</dt><dd>${call.contactId === null ? text(view.contact_name) : html`<a href="/contacts/${call.contactId}">${text(view.contact_name)}</a>`}</dd>
+<dt>Contact id</dt><dd class="mono copy">${text(call.contactId)}</dd>
 <dt>Provider</dt><dd>${call.provider}</dd>
 <dt>Started</dt><dd>${fmt.time(call.startedAt)}</dd>
 <dt>Ended</dt><dd>${fmt.time(call.endedAt)}</dd>

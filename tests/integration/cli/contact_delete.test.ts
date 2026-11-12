@@ -1,5 +1,9 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { FileLeadSpool } from "../../../src/adapters/spool/file_spool.js";
 import { runContactDelete } from "../../../src/cli/contact_delete.js";
 import {
 	auditEvents,
@@ -62,9 +66,17 @@ afterEach(async () => {
 	await deps.close();
 });
 
+let spoolDir: string;
+beforeEach(() => {
+	spoolDir = mkdtempSync(join(tmpdir(), "cd-spool-"));
+});
+afterEach(() => {
+	rmSync(spoolDir, { recursive: true, force: true });
+});
+
 const run = async (argv: string[]) => {
 	const c = capture();
-	const code = await runContactDelete(argv, { deps, ...c.io });
+	const code = await runContactDelete(argv, { deps, spoolDir, ...c.io });
 	return { code, ...c };
 };
 
@@ -129,5 +141,36 @@ describe("pnpm contact:delete", () => {
 		const again = await run(["--contact-id", contactId, "--confirm"]);
 		expect(again.code).toBe(1);
 		expect(again.err.join("")).toMatch(/already/i);
+	});
+
+	test("warns with a count only when the spool holds un-replayed records", async () => {
+		const quiet = await run(["--contact-id", contactId]);
+		expect(quiet.out.join("")).not.toMatch(/spool/i);
+		const spool = new FileLeadSpool(spoolDir);
+		for (const n of [1, 2]) {
+			await spool.append({
+				spool_id: `00000000-0000-4000-8000-00000000000${n}`,
+				recorded_at: "2030-01-07T15:00:00.000Z",
+				call: {
+					provider: "p",
+					provider_call_id: `pc-${n}`,
+					from_e164: "+15550100123",
+					to_e164: null,
+				},
+				captured: { name: "Spooled Person" },
+				turns: [],
+				reason: "database_unavailable",
+			});
+		}
+		for (const argv of [
+			["--contact-id", contactId],
+			["--contact-id", contactId, "--confirm"],
+		]) {
+			const r = await run(argv);
+			expect(r.code).toBe(0);
+			const text = r.out.join("");
+			expect(text).toMatch(/2 un-replayed spool record/);
+			expect(text).not.toContain("Spooled Person");
+		}
 	});
 });

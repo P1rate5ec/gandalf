@@ -14,6 +14,7 @@ import { buildBrainApp } from "../http/brain/app.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 const LEXICON_URL = new URL(
@@ -36,7 +37,7 @@ export function brainStartupProblem(env: Env): string | undefined {
 
 /** `pnpm brain`: the public brain HTTP API. Binds to BRAIN_HOST (default 127.0.0.1) on BRAIN_PORT (default 4300). */
 async function main(): Promise<void> {
-	const env = loadEnv();
+	const env = loadEnv(process.env, { require: ["BRAIN_API_TOKEN"] });
 	const problem = brainStartupProblem(env);
 	if (problem !== undefined) {
 		process.stderr.write(`${problem}\n`);
@@ -85,4 +86,4 @@ async function main(): Promise<void> {
 	logger.info({ event: "brain_listening", url, driver: handle.driver });
 }
 
-if (isDirectRun(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await runCli("brain", main);

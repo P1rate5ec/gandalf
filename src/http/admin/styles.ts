@@ -118,6 +118,7 @@ th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; colo
 tbody tr:hover { background: var(--muted-bg); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--font-mono); font-size: 0.82rem; }
+.copy { user-select: all; }
 .badge { display: inline-block; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.45rem; border-radius: var(--radius); background: var(--muted-bg); color: var(--ink-soft); white-space: nowrap; }
 .badge-urgent { background: var(--urgent-bg); color: var(--urgent); }
 .badge-open { background: var(--open-bg); color: var(--open); }

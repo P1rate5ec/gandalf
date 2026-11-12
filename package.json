@@ -24,6 +24,7 @@
     "eval:live": "tsx src/cli/eval_live.ts",
     "contact:delete": "tsx src/cli/contact_delete.ts",
     "spool:replay": "tsx src/cli/spool_replay.ts",
+    "retention:purge": "tsx src/cli/retention_purge.ts",
     "sim": "tsx src/cli/sim.ts",
     "sim:all": "tsx src/cli/sim.ts --all",
     "test:e2e": "vitest run tests/e2e"

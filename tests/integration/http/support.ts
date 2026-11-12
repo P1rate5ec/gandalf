@@ -34,6 +34,7 @@ export interface AdminFixture {
 	deps: TestDeps;
 	app: FastifyInstance;
 	callId: string;
+	contactId: string;
 	simulatedCallId: string;
 	close(): Promise<void>;
 }
@@ -205,6 +206,7 @@ export async function createAdminFixture(
 		deps,
 		app,
 		callId: call.id,
+		contactId: contact.id,
 		simulatedCallId: simulated.id,
 		close: async () => {
 			await app.close();
@@ -254,6 +256,8 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/",
 		"/calls",
 		`/calls/${fx.callId}`,
+		"/contacts",
+		`/contacts/${fx.contactId}`,
 		"/leads",
 		"/appointments",
 		"/tasks",

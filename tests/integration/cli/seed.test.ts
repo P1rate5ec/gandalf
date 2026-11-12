@@ -12,6 +12,7 @@ import {
 	products,
 	tasks,
 } from "../../../src/db/schema.js";
+import { deleteContactData } from "../../../src/services/retention.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { capture } from "./support.js";
 
@@ -82,6 +83,28 @@ describe("pnpm seed", () => {
 		const again = await run([]);
 		expect(again.code).toBe(0);
 		expect(await counts()).toEqual(first);
+		expect(again.out.join("")).toMatch(/already/i);
+	});
+
+	test("is idempotent after a seeded contact was deleted: the tombstone stays, nothing is resurrected", async () => {
+		await run([]);
+		const [victim] = await deps.db
+			.select()
+			.from(contacts)
+			.where(eq(contacts.phoneE164, "+12025550101"));
+		const deleted = await deleteContactData(deps, victim?.id ?? "", "admin");
+		expect(deleted.ok).toBe(true);
+		const before = await counts();
+		const again = await run([]);
+		expect(again.code, again.err.join("")).toBe(0);
+		expect(await counts()).toEqual(before);
+		const [row] = await deps.db
+			.select()
+			.from(contacts)
+			.where(eq(contacts.id, victim?.id ?? ""));
+		expect(row?.fullName).toBeNull();
+		expect(row?.phoneE164).toBeNull();
+		expect(row?.deletedAt).not.toBeNull();
 		expect(again.out.join("")).toMatch(/already/i);
 	});
 

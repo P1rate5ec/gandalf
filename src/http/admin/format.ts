@@ -13,6 +13,14 @@ export function maskPhone(e164: string | null): string {
 	return digits.length < 4 ? "****" : `****${digits.slice(-4)}`;
 }
 
+/** Keeps the first character of the local part and the domain: `p***@example.test`. */
+export function maskEmail(email: string | null): string {
+	if (email === null) return "-";
+	const at = email.lastIndexOf("@");
+	if (at < 1) return "****";
+	return `${email.slice(0, 1)}***${email.slice(at)}`;
+}
+
 export function formatMoney(
 	cents: number | null,
 	currency: string | null,

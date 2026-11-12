@@ -36,7 +36,7 @@ import type { ServiceDeps } from "../services/deps.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { loadEmergencyLexicon } from "./brain_server.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
-import { isDirectRun } from "./open_database.js";
+import { isDirectRun, resolveDataDir } from "./open_database.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 export interface ChatContext {
@@ -265,7 +265,7 @@ export async function runChatCli(ctx: ChatCliContext): Promise<number> {
 		return 1;
 	}
 	const handle = await createDatabase({
-		dataDir: ctx.env.PGLITE_DATA_DIR || "var/pglite",
+		dataDir: resolveDataDir(ctx.env),
 	});
 	try {
 		await migrate(handle.db);

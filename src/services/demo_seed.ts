@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 import {
 	appointments,
 	calls,
@@ -36,6 +36,8 @@ export interface SeedReport {
 	appointments: number;
 	tasks: number;
 	products: number;
+	/** Seeded contacts whose personal data was deleted; they stay deleted. */
+	deleted_demo_contacts: number;
 }
 
 export async function seedDemoData(
@@ -52,11 +54,20 @@ export async function seedDemoData(
 		if (realCount > 0 && !options.forceDemo) {
 			return err({ code: "real_contacts_present" as const, count: realCount });
 		}
-		const [existing] = await tx
-			.select({ id: contacts.id })
+		/*
+		 * Idempotency decision: any seeded contact row, including one tombstoned by
+		 * `contact:delete`, means the demo set was already seeded. A tombstoned
+		 * demo contact is never re-created or re-filled: that would put personal
+		 * data back into a row an operator deliberately deleted (R-21).
+		 */
+		const [seededRows] = await tx
+			.select({
+				total: count(),
+				deleted: sql<number>`count(*) filter (where ${contacts.deletedAt} is not null)::int`,
+			})
 			.from(contacts)
-			.where(eq(contacts.phoneE164, `${DEMO_PHONE_PREFIX}0101`));
-		if (existing !== undefined) {
+			.where(eq(contacts.isSeeded, true));
+		if ((seededRows?.total ?? 0) > 0) {
 			return ok({
 				already_seeded: true,
 				contacts: 0,
@@ -65,6 +76,7 @@ export async function seedDemoData(
 				appointments: 0,
 				tasks: 0,
 				products: 0,
+				deleted_demo_contacts: seededRows?.deleted ?? 0,
 			});
 		}
 		const now = t.clock.now();
@@ -202,6 +214,7 @@ export async function seedDemoData(
 			appointments: 1,
 			tasks: 2,
 			products: productRows.length,
+			deleted_demo_contacts: 0,
 		});
 	});
 }

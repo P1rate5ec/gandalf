@@ -1,4 +1,11 @@
-import { appendFileSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
+import {
+	appendFileSync,
+	copyFileSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -64,13 +71,46 @@ describe("pnpm spool:replay", () => {
 	test("skipped counts records already imported", async () => {
 		const spool = new FileLeadSpool(dir);
 		await spool.append(record(1));
+		copyFileSync(join(dir, "leads.jsonl"), join(dir, "leads.before"));
 		await run([]);
-		// The replayed marker is lost (a crash after import, before marking): the
-		// record is skipped as already imported, never duplicated.
+		// Simulated crash after the import committed but before the spool was
+		// marked and compacted: the original file and no marker. The record is
+		// skipped as already imported (audit key), never duplicated.
+		copyFileSync(join(dir, "leads.before"), join(dir, "leads.jsonl"));
 		unlinkSync(join(dir, "replayed.json"));
 		const again = await run([]);
 		expect(again.out.join("")).toMatch(/skipped\D+1/i);
 		expect((await deps.db.select().from(calls)).length).toBe(1);
+	});
+
+	test("after replay no replayed record text remains on disk; a second replay is a no-op", async () => {
+		const spool = new FileLeadSpool(dir);
+		await spool.append(record(1));
+		await spool.append(record(2));
+		const first = await run([]);
+		expect(first.code).toBe(0);
+		const text = readFileSync(join(dir, "leads.jsonl"), "utf8");
+		expect(text).not.toContain("Pat Caller");
+		expect(text).not.toContain("+15550100123");
+		expect(text).not.toContain("hello");
+		const second = await run([]);
+		expect(second.code).toBe(0);
+		expect(second.out.join("")).toMatch(/replayed\D+0/i);
+		expect((await deps.db.select().from(calls)).length).toBe(2);
+	});
+
+	test("corrupt lines survive compaction and are still reported on the next run", async () => {
+		const spool = new FileLeadSpool(dir);
+		await spool.append(record(1));
+		appendFileSync(join(dir, "leads.jsonl"), "{ this is not json\n");
+		const first = await run([]);
+		expect(first.code).toBe(1);
+		expect(readFileSync(join(dir, "leads.jsonl"), "utf8")).toBe(
+			"{ this is not json\n",
+		);
+		const second = await run([]);
+		expect(second.code).toBe(1);
+		expect(second.err.join("")).toMatch(/corrupt line 1/);
 	});
 
 	test("a corrupt line still replays the good records, then exits 1", async () => {

@@ -73,27 +73,38 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm test` | `vitest run`, every test | Not run |
 | `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run |
 | `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
-| `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite | `db:setup` ran, exit 0 ("migrations applied (pglite)") |
-| `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production` | Ran twice, exit 0 both times (second time: "already present; nothing changed") |
+| `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite. The data directory is resolved by the same helper as every other command (an empty `PGLITE_DATA_DIR` means `var/pglite`) | `db:setup` ran against a scratch directory, exit 0 ("migrations applied (pglite)"); also run with an empty `PGLITE_DATA_DIR`, exit 0, database created under `var/pglite` |
+| `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production`. Idempotent: any existing seeded contact, including one blanked by `contact:delete`, counts as "already seeded" and nothing is inserted (a deleted demo contact is never re-created) | Ran, exit 0; ran again after deleting a seeded contact: exit 0, "1 deleted demo contact(s) stay deleted" |
 | `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
 | `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran twice (see Known findings): exit 1 with 37 passed and 2 failed, then exit 0 with 39 passed |
-| `pnpm admin` | Start the read-only inspection UI | Ran, see below |
-| `pnpm brain` | Start the brain HTTP API (needs a real model key) | Ran without a key only: refuses, exit 1 |
+| `pnpm admin` | Start the read-only inspection UI (needs `ADMIN_PASSWORD` only) | Ran, see below; without `ADMIN_PASSWORD`: one line naming it, exit 1 |
+| `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; not `ADMIN_PASSWORD`) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
 | `pnpm chat` | Terminal conversation with a real model | Ran without a key only: refuses, exit 1 |
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
-| `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`) | Ran with a nonexistent id (exit 1) and no arguments (exit 2); never with `--confirm` |
-| `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database | Ran against an empty spool: exit 0 |
+| `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
+| `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
+| `pnpm retention:purge [--confirm]` | Blank transcript text older than `retention.transcript_days`; dry run (counts only) unless `--confirm`. Nothing schedules it yet | Ran the dry run on a scratch database: 0 turns, exit 0; `--confirm` not run outside tests |
 
 ## Environment variables
 
-Read from `src/config/env.ts` (a zod schema, `loadEnv`). Empty strings count as unset. An
-invalid environment throws `EnvError` naming the variable and never its value. The servers
-call `loadEnv()` once at start, so a changed value needs a restart.
+Read from `src/config/env.ts` (one zod schema, `loadEnv`). Empty strings count as unset.
+Each command lists the variables it cannot run without (`loadEnv(process.env, { require })`);
+the schema stays the single source of names, defaults and validation. A missing or invalid
+variable prints one line per problem, `<command>: <NAME> <reason>`, naming the variable and
+never its value, and exits 1 with no stack trace. The servers load the environment once at
+start, so a changed value needs a restart.
+
+| Command | Required variables |
+|---|---|
+| `pnpm brain` | `BRAIN_API_TOKEN`, plus the model provider variables (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`) |
+| `pnpm admin` | `ADMIN_PASSWORD` |
+| `seed`, `contact:delete`, `spool:replay`, `retention:purge`, `db:migrate`, `sim` | none |
+| `chat`, `eval:live` | the model provider variables (read by the live model resolver) |
 
 | Name | Required? | Default | Purpose |
 |---|---|---|---|
-| `BRAIN_API_TOKEN` | Yes, at least 16 characters | none | Bearer token the brain API requires |
-| `ADMIN_PASSWORD` | Yes, at least 8 characters | none | HTTP Basic password for the inspection UI (user name is `admin`) |
+| `BRAIN_API_TOKEN` | `pnpm brain` only; at least 16 characters | none | Bearer token the brain API requires |
+| `ADMIN_PASSWORD` | `pnpm admin` only; at least 8 characters | none | HTTP Basic password for the inspection UI (user name is `admin`) |
 | `DATABASE_URL` | No | unset | Postgres connection string. When unset, PGlite on disk is used |
 | `ADMIN_HOST` | No | `127.0.0.1` | Bind address of the inspection UI |
 | `ADMIN_PORT` | No | `4301` | Port of the inspection UI |
@@ -107,18 +118,16 @@ call `loadEnv()` once at start, so a changed value needs a restart.
 | `NODE_ENV` | No | `development` | `development`, `test`, `production`. `seed` refuses `production` |
 
 Two variables are read directly from `process.env` by the CLIs and are not in the zod
-schema: `PGLITE_DATA_DIR` (PGlite directory, default `var/pglite`) and `SPOOL_DIR` (outage
-spool directory, default `var/spool`; read by `brain` and `chat` only, while `spool:replay`
-takes `--dir` and defaults to `var/spool`).
+schema: `PGLITE_DATA_DIR` (PGlite directory; unset or empty means `var/pglite`, resolved by
+`resolveDataDir` in `src/cli/open_database.ts` for every command) and `SPOOL_DIR` (outage
+spool directory, default `var/spool`; read by `brain` and `contact:delete`, while
+`spool:replay` takes `--dir` and defaults to `var/spool`).
 
 `BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
 `listen`. `.env.example` exists in the repository root; it was not read while writing this
 document (the session cannot read `.env*` files), so it may lag the schema. Treat
 `src/config/env.ts` as authoritative.
 
-Both `BRAIN_API_TOKEN` and `ADMIN_PASSWORD` are required by the schema for every command
-that calls `loadEnv()`, which includes `pnpm brain` even though the brain never uses the
-admin password, and `pnpm admin` even though the admin UI never uses the brain token.
 Never put real values in a file that is committed; `.env` and `.env.*` are git-ignored.
 
 ## Business facts
@@ -160,11 +169,14 @@ The simulator prints this note itself. Fixture format and how to add one:
 ## Inspection UI
 
 `pnpm admin` serves read-only pages: overview, `/calls` and `/calls/:id` (transcript,
-consent, audit events), `/leads`, `/appointments`, `/tasks`, `/products`, `/offers`, plus
+consent, audit events, and the linked contact id), `/contacts` (name, masked phone and
+email, verified flags, `seeded` and `deleted` labels, and the contact id in a monospace
+cell you can select and copy) and `/contacts/:id` (details, job sites, and that contact's
+calls, leads, appointments and tasks), `/leads`, `/appointments`, `/tasks`, `/products`, `/offers`, plus
 `/healthz` and `/readyz`. Only GET routes exist.
 
 ```sh
-ADMIN_PASSWORD='<at least 8 characters>' BRAIN_API_TOKEN='<at least 16 characters>' pnpm admin
+ADMIN_PASSWORD='<at least 8 characters>' pnpm admin
 ```
 
 It binds to `127.0.0.1:4301` unless `ADMIN_HOST` / `ADMIN_PORT` say otherwise. Every route,
@@ -334,9 +346,11 @@ From `CLAUDE.md` (read it in full):
   39 passed on an immediate second run with no change by this author; other contributors
   were editing the code at the time. The two failing names were not captured. Re-run it
   before trusting either result.
-- `pnpm brain` without `BRAIN_API_TOKEN` and `ADMIN_PASSWORD` ends with an uncaught
-  `EnvError` stack trace and exit 1, and demands `ADMIN_PASSWORD` even though the brain does
-  not use it.
+- Fixed since the first version of this document: `pnpm brain` demanded `ADMIN_PASSWORD`,
+  `pnpm admin` demanded `BRAIN_API_TOKEN`, and a missing variable ended in an `EnvError`
+  stack trace (see Environment variables); `pnpm seed` crashed after a seeded contact was
+  deleted; `db:migrate` treated an empty `PGLITE_DATA_DIR` differently from the other
+  commands.
 - `docs/limitations.md` did not exist when this README was written.
 - `tests/e2e/fixtures/` still contains four `*.failing.yaml.txt` files beside their fixed
   `*.yaml` counterparts.

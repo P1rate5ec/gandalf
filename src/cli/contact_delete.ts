@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
+import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -12,9 +13,13 @@ import {
 	deleteContactData,
 } from "../services/retention.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { runCli } from "./run_cli.js";
+import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 export interface ContactDeleteContext {
 	deps: ServiceDeps;
+	/** Outage spool directory to check for un-replayed records. */
+	spoolDir?: string;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -70,13 +75,32 @@ export async function runContactDelete(
 			`contact:delete: dry run, nothing changed. Would delete or blank:\n${countLines(result.value)}Re-run with --confirm to apply. This cannot be undone.\n`,
 		);
 	}
+	await warnAboutSpool(ctx);
 	return 0;
+}
+
+/** Un-replayed spool records are outside the deletion until `pnpm spool:replay` imports them. Prints the count only. */
+async function warnAboutSpool(ctx: ContactDeleteContext): Promise<void> {
+	const dir = ctx.spoolDir ?? DEFAULT_SPOOL_DIR;
+	try {
+		const { records } = await new FileLeadSpool(dir).readPending();
+		if (records.length > 0) {
+			ctx.stdout(
+				`contact:delete: warning: ${records.length} un-replayed spool record(s) in ${dir} are not covered by this deletion. Run pnpm spool:replay, then check this contact again.\n`,
+			);
+		}
+	} catch {
+		ctx.stderr(
+			`contact:delete: warning: could not read the spool in ${dir}; check it by hand before relying on this deletion.\n`,
+		);
+	}
 }
 
 async function main(): Promise<void> {
 	const handle = await openDatabase();
 	try {
 		process.exitCode = await runContactDelete(process.argv.slice(2), {
+			spoolDir: process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR,
 			deps: {
 				db: handle.db,
 				clock: new SystemClock(),
@@ -91,4 +115,4 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await runCli("contact:delete", main);
