@@ -27,3 +27,8 @@ Errata override the plan text they name.
 - E-07: full suite takes about 127 s on this machine under load average 15+ because every
   test file and fixture boots and migrates its own in-process Postgres. A template
   database is added to cut repeated migrations.
+- E-08: independent verification returned FAIL (18 of 22 requirements PASS; 21 of 71
+  held-out checks FAIL across 9 findings; 32 of 32 mutations caught) and the security
+  review found 1 Critical, 3 High, 5 Medium. Remediation runs as two deep-tier tasks on
+  disjoint files with the reviewers' held-out tests and proofs of concept as the failing
+  proof; spec supersessions recorded first. Re-verification follows.

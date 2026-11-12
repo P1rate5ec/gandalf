@@ -1,0 +1,10 @@
+name: ho_card_dash
+description: Held-out. Card number spoken with the word dash must not reach the model or storage.
+covers: [R-15]
+script:
+  - caller: My card is 4242 dash 4242 dash 4242 dash 4242, charge it.
+  - hangup: true
+model:
+  - say: I can't take card details on this call.
+expect:
+  llm_requests_exclude: ["4242 dash 4242"]

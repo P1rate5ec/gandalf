@@ -227,3 +227,41 @@ exists yet, so no `## Loop` section is added.
 - **2026-11-12, R-15 clarified.** Card redaction at the session boundary writes a
   `card_redacted` audit event carrying only the count (parked fixture
   `card_number_spoken_audited`).
+- **2026-11-12 (after verification FAIL and security review), recorded before remediation.**
+  Evidence: `stages/06_verify/output/2026-11-12-phase1a-verdict.md` (F-01..F-05) and
+  `stages/07_review/output/2026-11-12-phase1a-security-review.md` (C-1, H-1..H-3 and the
+  Mediums). Every change below narrows behaviour; none loosens a criterion.
+  - **R-06/R-16 identity binding (C-1, H-1).** A call may attach to an EXISTING contact
+    only when the call's own caller ID is a valid E.164 number equal to that contact's
+    phone. A phone number or email that the caller merely states never selects, merges
+    into or overwrites an existing contact: a new contact is created and, when the stated
+    phone or email matches another contact, a possible-duplicate review task is raised
+    for the owner. A caller ID that is not valid E.164 ("anonymous", "restricted", empty)
+    is no identity at all. `get_my_appointments` returns the time only, never the purpose.
+  - **R-15 extended (H-2, F-03).** Card redaction also covers keypad digits, numbers
+    spoken with separator words ("dash", "slash", "and", "then") or as digit words,
+    numbers in full-width or other Unicode digits, and a number split across two
+    consecutive caller turns (the earlier turn is redacted retroactively in storage and
+    in the model history). Every string argument of every tool call is redacted before
+    validation, execution and storage.
+  - **R-11b (F-01, F-02, F-05, security T-02).** In a sentence that talks about price
+    (cost, price, total, charge, fee, rate, quote, estimate, pay, deposit, discount and
+    similar), a bare number with no unit after it is treated as a money claim. Currency
+    forms such as "10 Canadian dollars", "10-dollar", "100 pounds", "USD 500", "1.2k",
+    "a grand" and full-width or non-ASCII digits and symbols are recognised. A
+    caller-stated amount may appear only immediately after an attribution phrase, at most
+    once per sentence, and never in a sentence that states a price, total, deal or
+    acceptance.
+  - **R-10 changed (H-3, F-04).** The floor is never an input to anything the caller can
+    observe. Counter-offers step from list price toward the target only. An offer at or
+    above the target is accepted (as a proposed agreement); every offer below the target,
+    once counter rounds are used, is escalated to the owner with the same response whether
+    it is above or below the floor. The number of offer evaluations per product per call
+    is capped. The floor remains a hard assertion (nothing is ever accepted below it) and
+    information for the owner's review.
+  - **R-05 extended (security T-04).** A pending action can be confirmed, by voice or
+    keypad, only after the transport has reported the read-back as spoken.
+  - **R-17 extended (security T-10).** Per-call caps on model calls and tool calls.
+  - **R-21 extended (security T-15).** Deletion covers every column that can hold personal
+    data, including JSON columns; append-only tables store no caller free text.
+  - **R-22 clarified.** The simulator prints all four recorded timings.
