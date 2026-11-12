@@ -60,3 +60,43 @@ provider-independent core of the customer-facing receptionist with tests.
   deleted the throwaway password, added invariant 12 and D-012 (`62f4fd1`). The login
   becomes an interactive setup only he runs. Browser walk: overview page observed only;
   transcript, contacts and 375 px views NOT checked (signed-in walks are now his).
+- Remediation committed `e125ddd` (`pnpm check` exit 0, 1573 tests; sim 49/49; gitleaks
+  history exit 0; `pnpm audit --prod` clean). Includes the owner-only inspection login.
+- **Round 2, same reviewers at `e125ddd`.** Verifier: FAIL on Mediums only (19 of 22
+  requirements PASS; round-1 held-out 71/71 now pass; round-2 held-out 135 of 154 pass;
+  mutations 23 of 27 caught). Security: 0 Critical, 1 High (multi-input card numbers),
+  4 Medium. Reports committed `0e38ef6`; spec supersessions for the fixes recorded.
+- Bobby (quoted): "ok wrap up for the day, make a new private github repo called gandalf
+  and push it, and safely wrap up what youre doing". Stopped the final remediation agent;
+  it had only copied the reviewers' round-2 tests into the suite (13 files, no source
+  change). Parked on branch `wip/round2-remediation` (`a42abfd`, expected to fail the
+  gate). `main` holds the last green, twice-reviewed tree.
+
+## Verification summary (final for the session)
+
+| What | Command | Result |
+|---|---|---|
+| Gate at `e125ddd` | `pnpm check < /dev/null` | exit 0, 90 files, 1573 tests (also reproduced by the verifier in a fresh clone) |
+| Simulator | `pnpm sim:all` | 49 passed, 0 failed |
+| Secrets over history | `pnpm secrets` | exit 0 |
+| Dependencies | `pnpm audit --prod` | no known vulnerabilities |
+| Independent verdict | round-2 verdict file | FAIL (Mediums); AC-1 and audio half of AC-2 BLOCKED |
+| Security review | round-2 report | 0 Critical, 1 High, 4 Medium open |
+
+## Push status
+
+See the last line of this file, written after the push command ran.
+
+## Blockers
+
+Provider accounts and keys (carrier, speech, model) need Bobby's approval; client answers
+to Q-01..Q-23; the session cannot read or write `.env*` files.
+
+## Next steps (claims to re-derive, not facts)
+
+1. Finish the round-2 remediation on `wip/round2-remediation` against the copied tests
+   (O-1 to O-8 in `docs/limitations.md`; agreed fixes are the last spec supersession
+   block), then one more independent check.
+2. Bobby runs `pnpm admin:set-login` and walks the inspection UI in a browser.
+3. Decide accounts for the voice bake-off (ADR 0001) and start Phase 1b.
+4. Client answers the open questions.

@@ -1,22 +1,61 @@
 # Status and limitations
 
-Dated 2026-11-12. Nothing is listed as working without the command that proves it.
-Layers: **implemented** (code exists), **tested in simulation** (automated tests or the
-simulator ran it here), **working in staging** (a real phone call on a test number),
-**verified in production**. No row has reached the last two layers.
+Dated 2026-11-12, end of the first build session. Nothing is listed as working without
+the command that proves it. Layers: **implemented**, **tested in simulation**, **working
+in staging** (a real call on a test number), **verified in production**. Nothing has
+reached the last two layers.
 
-## Working (tested in simulation on this machine)
+## Verdict on this head
+
+Phase 1a (the provider-independent core) is **not accepted yet**. The independent
+verifier's round-2 verdict at `e125ddd` is **FAIL on Medium findings** (19 of 22
+requirements pass; no Critical or High from the verifier). The security re-review at the
+same head reports **0 Critical, 1 High, 4 Medium**. The open findings are listed below
+and their failing tests are on branch `wip/round2-remediation`. Phase 1 as a whole also
+needs Phase 1b (a real staging call), which is blocked on accounts.
+
+Reports: `stages/06_verify/output/2026-11-12-phase1a-verdict-round2.md`,
+`stages/07_review/output/2026-11-12-phase1a-security-review-round2.md`.
+
+## Working (tested in simulation on this machine, at `e125ddd`)
 
 | Capability | Proof | Note |
 |---|---|---|
-| Whole gate: format, lint, types, import boundaries, all tests | `pnpm check` | Count and exit code in the latest session log |
-| Conversation fixtures, every scenario in the spec | `pnpm sim:all` | The model is **scripted**; this proves the server around the model, not a model |
-| No double booking, append-only audit, idempotency keys | `pnpm exec vitest run tests/integration/db` | Proven on PGlite only |
-| Public scope: a caller cannot reach owner tools or another customer's data | `pnpm exec vitest run tests/security` | Adversarial scripted model |
-| Brain HTTP API: token auth, exact route list, streaming first sentence before turn end | `pnpm exec vitest run tests/integration/http` | Real socket on localhost for the streaming test |
-| Inspection UI: auth on every route, read-only, escaped output | same command | Browser walk recorded in the session log |
-| Outage handling: model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | — |
-| Negotiation engine and "never speak an unbacked figure" guard | `tests/unit/pricing`, `tests/unit/safety`, negotiation fixtures | Negotiation is disabled until an owner-approved policy row exists |
+| Whole gate: format, lint, types, import boundaries, all tests | `pnpm check` (exit 0, 90 files, 1573 tests, in a fresh clone by the verifier) | About 90 s here under load |
+| 49 simulated calls covering the spec's scenarios | `pnpm sim:all` (49 passed) | The model is **scripted**: this proves the server around the model, not a model |
+| No double booking, append-only audit, idempotency | `pnpm exec vitest run tests/integration/db` | PGlite only |
+| A caller cannot reach owner tools, or another customer's records by stating their phone or email | `tests/security`, `tests/regression/b_contact_takeover.test.ts` | Holds for callers who do not spoof caller ID; see O-2 |
+| Negotiation: floor not recoverable by the round-1 probing attack; accept only at or above target; always a proposed agreement for the owner | `tests/regression/negotiation_floor_probe.test.ts`, `tests/security/public_scope.test.ts` | See O-3 for a remaining signal. Negotiation is disabled until an owner-approved policy exists |
+| Confirm before commit, only after the read-back was reported spoken | `tests/unit/confirmation`, fixture `confirm_before_read_back_heard` | A transport must call `/spoken`; a dishonest transport defeats it |
+| Brain HTTP API: token auth, exact route list, streaming | `pnpm exec vitest run tests/integration/http` | In-process, plus one localhost socket test |
+| Inspection UI: auth on every route, read-only, escaped output | same command | In-process only. See "Inspection login" |
+| Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | — |
+| Secret scan over history, dependency audit | `pnpm secrets` (exit 0), `pnpm audit --prod` (no known vulnerabilities) | Secret scan is not part of `pnpm check` |
+
+## Open findings (not fixed on `main`)
+
+| ID | Severity | Finding | Source |
+|---|---|---|---|
+| O-1 | High | A card number given over three or more inputs, over two keypad entries, as speech plus keypad, or one keypad digit per input reaches the model and the stored transcript in full. Single-input and two-turn cases are redacted | Security R2-H1 |
+| O-2 | Medium | With a spoofed caller ID an attacker can rewrite that line's contact (verified name, email) and, because migration 0003 marks existing numbers as "stated", take the line over | Security R2-M1 |
+| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called | Verifier F-R2-01 |
+| O-4 | Medium | The spoken-price guard misses shorthand ("It's 4.5k.") and 11 of 18 tested evasions without a price word ("you're looking at 4500") | Verifier F-R2-02 |
+| O-5 | Medium | A caller's figure followed by an unlisted acceptance ("You offered $900, no problem.") is spoken | Verifier F-R2-03 |
+| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day | Security M-3, M-4, M-5 |
+| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists) | Both round-2 reports |
+| O-8 | Low | Two test gaps where a mutation survived (N06, N11) | Verifier round 2 |
+
+The agreed fixes are written as spec supersessions (last block of the spec) and were
+about to start when the session ended.
+
+## Inspection login
+
+Only Bobby creates the username and password (`CLAUDE.md` invariant 12). `pnpm
+admin:set-login` is interactive and TTY-only; `pnpm admin` refuses to start without the
+login file. **No one has run the setup command and no check of the new login on a real
+socket or in a browser has been made**; an earlier browser walk covered the overview
+page only, with the retired mechanism. Honest limit: this is a procedural control.
+Anyone with access to the files can write the login file directly.
 
 ## Implemented, never run against the real thing
 
@@ -24,42 +63,40 @@ simulator ran it here), **working in staging** (a real phone call on a test numb
 |---|---|---|
 | Anthropic model client | Contract-tested against a local fake server only | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
-| Real PostgreSQL | Code path exists (`DATABASE_URL`); **no test has run on it**. Concurrency tests ran on single-connection PGlite | A local or managed Postgres and a test run |
-| Messaging (SMS, email confirmations, payment links) | Outbox only; `DisabledMessageSender`; nothing can be sent | Provider choice, consent wording (Q-21), approval |
+| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite | A Postgres instance and a test run |
+| Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
 
 ## Not built
 
-| Item | Why | Phase |
+| Item | Phase |
+|---|---|
+| Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | 1b |
+| Measured voice latency, interruption quality, recognition accuracy. The only timings are brain-only with a scripted model | 1b |
+| Call transfer and voicemail on a real carrier (the session only emits the actions) | 1b |
+| Live evaluation of a real model on the fixtures | 1b |
+| Owner-only voice endpoint | 2 |
+| Full CRM, import/export, roles; website | 3, 4 |
+| Deployment, environments, backups, monitoring, alerting, scheduled retention purge | 1b onward |
+
+## Known weaknesses by design
+
+| ID | Weakness | Mitigation today |
 |---|---|---|
-| Any telephony, speech recognition, speech synthesis, or voice transport adapter | Needs accounts; vendor chosen by measured bake-off (ADR 0001). The seam is the brain HTTP API and `CallSession`; no adapter code exists | 1b |
-| Measured voice latency, interruption quality, recognition accuracy on noisy calls | Cannot be measured without the above. The only latency numbers are brain-only with a scripted model | 1b |
-| Voicemail recording, call transfer on a real carrier | Session emits the actions; nothing executes them | 1b |
-| Live evaluation of a real model on the fixtures | No key | 1b |
-| Owner-only voice endpoint | Phase 2. `src/tools/owner` does not exist; the boundary test already forbids public code from importing it | 2 |
-| Full CRM (companies, jobs, quotes, orders, roles, import/export), website | Phases 3 and 4 | 3, 4 |
-| Deployment, staging and production environments, backups, monitoring, alerting, cost alarms | Nothing is deployed. No backup procedure exists | 1b onward |
-| Rate limiting by caller number, spend caps | Per-call turn and duration caps exist; carrier- and provider-side limits do not | 1b |
-
-## Known weaknesses in what exists
-
-| ID | Weakness | Effect | Removal path |
-|---|---|---|---|
-| L-01 | Confirming a pending action and running its commit are two transactions | If the commit throws, the action is spent and the caller hears an error; nothing is half-written, but the caller must repeat the step | Wrap confirm + commit in one transaction |
-| L-02 | Live call sessions are held in memory in one process | A restart drops in-flight sessions; `/end` still closes the call record | Acceptable at A-01 volume; revisit with the transport |
-| L-03 | Whether the caller said "yes" by voice is the model's judgment | A model could confirm a read-back the caller did not affirm; ordering, expiry, single use and the keypad path are enforced by the server | Keypad confirmation for high-impact actions by default once measured on real calls |
-| L-04 | The spoken-claims guard checks figures, not meaning | It blocks unbacked numbers; it cannot stop a model from wording a backed number misleadingly | Proposed agreements always need owner approval; live evaluation in 1b |
-| L-05 | Emergency screen is a phrase list | Misses phrasing outside the list; false positives are harmless by design | Review the lexicon against real transcripts; the model is also instructed to call `report_urgent_situation` |
-| L-06 | Caller ID is the only identity for self-service reschedule and cancel | Spoofing can cancel someone's visit; it reveals only date and time, and the owner is notified | Set `self_service_changes: owner_task_only`, or add a confirmation code |
-| L-07 | Claimed negotiation conditions (pickup, pay in full) are trusted | A caller can claim a condition to earn its concession | They are written into the proposed agreement, which the owner approves |
-| L-08 | Phone numbers without a country cannot be normalized until `default_country` is set (Q-18) | Stored as raw digits, flagged unverified | Answer Q-18 |
-| L-09 | Several source files exceed the 300 to 400 line review threshold | Maintainability | Decompose `calls.ts`, `intake.ts`, `contacts.ts`, `registry.ts` |
-| L-10 | Test-first was not observed everywhere (errata E-05) | Some tests were written with or after the code | Mitigated by revert-and-fail checks reported per area and by the independent verification |
-| L-11 | The suite boots one in-process Postgres per test file | About 1 to 2 minutes for the gate on this machine under load | Shared database per worker with transactional isolation |
-| L-12 | This session cannot read or write `.env*` files | `.env.example` may lag the environment schema; `src/config/env.ts` is authoritative | Bobby updates the example file |
-| L-13 | Legal questions Q-18 to Q-23 are open | Defaults are conservative (disclosure always, recording off) but are not legal advice | Client's counsel |
+| L-01 | Confirm and commit are two transactions | A failed commit spends the confirmation; nothing is half-written |
+| L-02 | Live sessions are held in memory in one process | `/end` still closes the call record after a restart |
+| L-03 | Whether the caller said "yes" by voice is the model's judgment | Ordering, expiry, single use, read-back-spoken and the keypad path are server-enforced |
+| L-04 | The spoken-price guard filters wording; it does not understand meaning | No sale can be concluded by speech: agreements are proposals for the owner |
+| L-05 | The emergency screen is a phrase list | Biased to match; the model is also told to raise urgent situations |
+| L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
+| L-07 | Claimed negotiation conditions are trusted | They are written into the proposal the owner approves |
+| L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
+| L-09 | Several files exceed the 300 to 400 line review threshold (`inspection.ts`, `calls.ts`, `intake.ts`, `contacts.ts`, `registry.ts`, `spoken_claims_guard.ts`) | Decompose |
+| L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
+| L-11 | This session cannot read or write `.env*` files | `src/config/env.ts` is authoritative; `.env.example` likely lags (no `BRAIN_HOST`, `BRAIN_PORT`, `ADMIN_LOGIN_FILE`; may still list `ADMIN_PASSWORD`) |
+| L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
 
 ## Gates that need Bobby
 
-`[gate]` creating any vendor account or paid plan; `[gate]` buying a test number;
-`[gate]` any change to the client's real number; `[gate]` any deploy; `[gate]` any push to
-a remote; `[gate]` enabling messaging or negotiation; `[gate]` the first real call.
+`[gate]` any vendor account or paid plan; `[gate]` a test phone number; `[gate]` any
+change to the client's real number; `[gate]` any deploy; `[gate]` enabling messaging or
+negotiation; `[gate]` the first real call; `[gate]` merging `wip/round2-remediation`.
