@@ -1,0 +1,85 @@
+import type { LlmClient } from "../adapters/llm/port.js";
+import type { LeadSpool } from "../adapters/spool/port.js";
+import type { EmergencyLexicon } from "../domain/safety/index.js";
+import type { CallEndReason } from "../domain/shared/enums.js";
+import type { ServiceDeps } from "../services/deps.js";
+import type { ToolRegistry } from "../tools/registry.js";
+
+/** What the voice transport (or the simulator) hands the brain. */
+export type CallerInput =
+	| { kind: "speech"; text: string; confidence?: number }
+	| { kind: "dtmf"; digits: string }
+	| { kind: "silence" };
+
+export type CallAction =
+	| { kind: "transfer"; target_e164: string }
+	| { kind: "hangup" }
+	| { kind: "voicemail" }
+	| { kind: "collect_dtmf"; terminator: "#"; max_digits: number };
+
+/** Brain timings of one assistant turn (R-22), from the injected monotonic clock. */
+export interface TurnMetrics {
+	/** First model request start to its first text delta or tool call; null when no model was called. */
+	llm_ttft_ms: number | null;
+	/** Caller input received to the first `say` event; null when nothing was said. */
+	first_sentence_ms: number | null;
+	tool_ms: number;
+	llm_calls: number;
+	total_ms: number;
+}
+
+export type OutputEvent =
+	| { type: "say"; turn_id: string; text: string }
+	| { type: "action"; action: CallAction }
+	| { type: "turn_end"; turn_id: string; metrics: TurnMetrics };
+
+export interface CallSummary {
+	call_id: string;
+	end_reason: CallEndReason;
+	contact_id: string | null;
+	lead_ids: string[];
+	appointment_ids: string[];
+	task_ids: string[];
+	product_request_ids: string[];
+	is_urgent: boolean;
+	turn_count: number;
+	metrics: TurnMetrics[];
+}
+
+export interface CallSession {
+	readonly callId: string;
+	greet(): AsyncIterable<OutputEvent>;
+	handleInput(input: CallerInput): AsyncIterable<OutputEvent>;
+	noteSpoken(
+		turnId: string,
+		spoken: { text: string; was_interrupted: boolean },
+	): Promise<void>;
+	noteTransferResult(
+		result: "connected" | "failed",
+	): AsyncIterable<OutputEvent>;
+	end(reason: CallEndReason): Promise<CallSummary>;
+}
+
+/** Narrow logging surface; never pass caller text or prompts to it. */
+export interface SessionLogger {
+	warn(fields: Record<string, unknown>, message: string): void;
+}
+
+export interface CallSessionDeps {
+	services: ServiceDeps;
+	llm: LlmClient;
+	registry: ToolRegistry;
+	lexicon: EmergencyLexicon;
+	spool: LeadSpool;
+	logger?: SessionLogger;
+	monotonic_ms: () => number;
+	llm_timeout_ms: number;
+}
+
+export interface CallSessionParams {
+	provider: string;
+	provider_call_id: string;
+	from_e164: string | null;
+	to_e164: string | null;
+	is_simulated: boolean;
+}

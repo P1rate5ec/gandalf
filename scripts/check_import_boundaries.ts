@@ -324,6 +324,20 @@ function ruleViolations(fileInSrc: string, target: Target): string[] {
 				isAdapterPort(target.path));
 		if (!ok) rules.push("tools-layer");
 	}
+	if (
+		isUnder(fileInSrc, "http/admin") &&
+		(target.kind === "src" || target.kind === "outside")
+	) {
+		// The inspection UI reads through services; it never touches tables or call-handling code.
+		const ok =
+			target.kind === "src" &&
+			(isUnder(target.path, "services") ||
+				isUnder(target.path, "domain") ||
+				isUnder(target.path, "config") ||
+				isUnder(target.path, "http/admin") ||
+				isAdapterPort(target.path));
+		if (!ok) rules.push("http-admin-layer");
+	}
 	if (target.kind === "package") {
 		if (!inAdapters && VENDOR_PATTERNS.some((p) => p.test(target.specifier))) {
 			rules.push("vendor-sdk-only-in-adapters");

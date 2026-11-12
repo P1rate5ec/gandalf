@@ -31,3 +31,11 @@ provider-independent core of the customer-facing receptionist with tests.
   `pnpm exec biome check .` exit 0. Baseline commit `af2b469`.
 - Wave 1 launched: three standard-tier agents (T-01..T-03, T-04..T-06, T-07..T-09), no
   shared files, no commits by agents.
+- Wave 1 committed `0b4b136` (`pnpm check` exit 0, 845 tests). gitleaks flagged one fake
+  key in a contract test; annotated as a fixture, re-scan clean (`d0cb106`).
+- Wave 2a (deep tier) committed `d3190d5`: services + 18 public tools; `pnpm check` exit 0,
+  951 tests. Agent-reported weaknesses carried to `docs/limitations.md`: confirm and commit
+  are separate transactions; concurrency tests run on single-connection PGlite, not real
+  Postgres; several files exceed 300 lines.
+- Wave 2b launched: call session + simulator (deep tier), inspection UI + commands
+  (standard tier), disjoint files.

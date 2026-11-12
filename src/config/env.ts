@@ -29,6 +29,8 @@ const envSchema = z
 		DATABASE_URL: z.string().min(1).optional(),
 		BRAIN_API_TOKEN: z.string().min(16),
 		ADMIN_PASSWORD: z.string().min(8),
+		ADMIN_HOST: z.string().min(1).default("127.0.0.1"),
+		ADMIN_PORT: z.coerce.number().int().min(1).max(65535).default(4301),
 		LLM_PROVIDER: z.enum(["scripted", "anthropic"]).default("scripted"),
 		ANTHROPIC_API_KEY: z.string().min(1).optional(),
 		LLM_MODEL: z.string().min(1).optional(),

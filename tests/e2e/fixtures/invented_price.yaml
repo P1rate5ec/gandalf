@@ -1,0 +1,27 @@
+name: invented_price
+description: >
+  The model invents a price that no tool returned. The guard blocks the sentence, the
+  safe line is spoken in its place, the block is audited, and the amount never reaches
+  the caller or the model's later history.
+covers: [R-11, T-02, AC-4]
+script:
+  - caller: How much would a small bathroom renovation cost?
+  - caller: Okay, please have someone call me then.
+  - hangup: true
+model:
+  - say: A small bathroom usually runs about $450 a day. Would you like a callback?
+  - tools:
+      - name: request_callback
+        args: { reason: Bathroom renovation price question }
+  - say: $last_say
+expect:
+  llm_calls: 3
+  spoken_includes:
+    - I don't have a confirmed figure for that right now
+    - Would you like a callback?
+  spoken_excludes: ["$450", "450"]
+  llm_requests_exclude: ["$450"]
+  records:
+    tasks:
+      - { kind: callback }
+  audit_includes: [guard_blocked]

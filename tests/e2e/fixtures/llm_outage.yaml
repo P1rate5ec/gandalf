@@ -1,0 +1,38 @@
+name: llm_outage
+description: >
+  The model fails twice in a row (one retry). The session switches to deterministic
+  fallback mode, takes the caller's name by voice and a callback number by keypad,
+  reads it back, and on keypad 1 saves it and creates a callback task.
+covers: [R-13, AC-8]
+setup:
+  business:
+    locale: { default_country: CA }
+  caller: { from_e164: null }
+script:
+  - caller: Hello, I need someone to look at a leaking roof.
+  - caller: My name is Carla Diaz.
+  - dtmf: "4165550199#"
+  - dtmf: "1"
+model:
+  - error: timeout
+  - error: unavailable
+expect:
+  end_reason: assistant_hangup
+  llm_calls: 2
+  spoken_includes:
+    - I'm sorry, I'm having some trouble on my end
+    - I have 4 1 6, 5 5 5, 0 1 9 9.
+    - Someone from the team will call you back.
+  records:
+    contacts:
+      - {
+          phone_e164: "+14165550199",
+          phone_verified_at: $not_null,
+          full_name: Carla Diaz,
+          name_verified_at: $null,
+        }
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+  audit_includes: [llm_fallback_entered]

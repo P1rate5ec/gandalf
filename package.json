@@ -15,7 +15,15 @@
     "boundaries": "tsx scripts/check_import_boundaries.ts",
     "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/db/migrate_cli.ts"
+    "db:migrate": "tsx src/db/migrate_cli.ts",
+    "db:setup": "tsx src/db/migrate_cli.ts",
+    "seed": "tsx src/cli/seed.ts",
+    "admin": "tsx src/cli/admin_server.ts",
+    "contact:delete": "tsx src/cli/contact_delete.ts",
+    "spool:replay": "tsx src/cli/spool_replay.ts",
+    "sim": "tsx src/cli/sim.ts",
+    "sim:all": "tsx src/cli/sim.ts --all",
+    "test:e2e": "vitest run tests/e2e"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

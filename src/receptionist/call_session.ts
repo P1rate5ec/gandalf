@@ -1,0 +1,221 @@
+import { redactCardNumbers } from "../domain/safety/index.js";
+import type { CallEndReason } from "../domain/shared/enums.js";
+import {
+	markTurnSpoken,
+	recordDisclosure,
+	startCall,
+} from "../services/calls.js";
+import {
+	DependencyUnavailableError,
+	isDatabaseUnavailable,
+} from "./dependency_error.js";
+import {
+	enterSpoolMode,
+	SPOOL_REASON,
+	saveFallbackCapture,
+} from "./fallback_flow.js";
+import {
+	finalizeWithDatabase,
+	spoolSummary,
+	writeSpoolOnce,
+} from "./finalize.js";
+import { buildGreeting } from "./greeting.js";
+import { handleCallerInput, modelTurn } from "./input_handlers.js";
+import { EVENTS, LINES } from "./lines.js";
+import { buildTurnContext } from "./prompt.js";
+import { SessionCore, type TurnState } from "./session_core.js";
+import type {
+	CallerInput,
+	CallSession,
+	CallSessionDeps,
+	CallSessionParams,
+	CallSummary,
+	OutputEvent,
+} from "./types.js";
+
+export type {
+	CallAction,
+	CallerInput,
+	CallSession,
+	CallSessionDeps,
+	CallSessionParams,
+	CallSummary,
+	OutputEvent,
+	TurnMetrics,
+} from "./types.js";
+
+/**
+ * The provider-independent brain of one call. It exchanges text and events with a
+ * voice transport; it never sees audio.
+ *
+ * End reason: when the session itself ended the call (end_call, silence close,
+ * limit, completed fallback, a connected transfer), that reason wins over the one
+ * the transport passes to end(); otherwise the transport's reason is used.
+ */
+export function createCallSession(
+	deps: CallSessionDeps,
+	params: CallSessionParams,
+): CallSession {
+	return new ReceptionistSession(deps, params);
+}
+
+class ReceptionistSession implements CallSession {
+	private readonly core: SessionCore;
+	private ending: Promise<CallSummary> | undefined;
+
+	constructor(deps: CallSessionDeps, params: CallSessionParams) {
+		this.core = new SessionCore(deps, params);
+	}
+
+	get callId(): string {
+		return this.core.callId;
+	}
+
+	greet(): AsyncIterable<OutputEvent> {
+		return this.runTurn((turn) => this.greeting(turn));
+	}
+
+	handleInput(input: CallerInput): AsyncIterable<OutputEvent> {
+		return this.runTurn((turn) => this.input(turn, input));
+	}
+
+	noteTransferResult(
+		result: "connected" | "failed",
+	): AsyncIterable<OutputEvent> {
+		return this.runTurn((turn) => this.transferResult(turn, result));
+	}
+
+	async noteSpoken(
+		turnId: string,
+		spoken: { text: string; was_interrupted: boolean },
+	): Promise<void> {
+		const { core } = this;
+		const text = redactCardNumbers(spoken.text).text;
+		const entry = core.transcript.find((e) => e.turn_id === turnId);
+		if (entry !== undefined) entry.text = text;
+		core.history.rewriteTurn(turnId, text, spoken.was_interrupted);
+		const rowId = core.turnRows.get(turnId);
+		if (rowId === undefined || core.mode === "spool") return;
+		try {
+			await markTurnSpoken(core.services, rowId, {
+				text,
+				was_interrupted: spoken.was_interrupted,
+			});
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			core.pendingSpool = true;
+		}
+	}
+
+	end(reason: CallEndReason): Promise<CallSummary> {
+		this.ending ??= this.finish(reason);
+		return this.ending;
+	}
+
+	private async finish(reason: CallEndReason): Promise<CallSummary> {
+		const { core } = this;
+		const finalReason = core.endReasonOverride ?? reason;
+		core.hungUp = true;
+		if (core.mode === "spool" || core.callId === "") {
+			await writeSpoolOnce(core, SPOOL_REASON);
+			return spoolSummary(core, finalReason);
+		}
+		try {
+			if (
+				core.mode === "fallback" &&
+				!core.fallbackSaved &&
+				core.fallback.hasAnything()
+			) {
+				await saveFallbackCapture(core);
+				core.fallbackSaved = true;
+			}
+			return await finalizeWithDatabase(core, finalReason);
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			core.mode = "spool";
+			await writeSpoolOnce(core, SPOOL_REASON);
+			return spoolSummary(core, finalReason);
+		}
+	}
+
+	/** Runs one assistant turn: body, persistence, actions, turn_end. A database outage anywhere enters spool mode. */
+	private async *runTurn(
+		body: (turn: TurnState) => AsyncGenerator<OutputEvent>,
+	): AsyncGenerator<OutputEvent> {
+		const { core } = this;
+		const turn = core.beginTurn();
+		try {
+			yield* body(turn);
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			yield* enterSpoolMode(core, turn, error);
+		}
+		let metrics: Awaited<ReturnType<SessionCore["persistTurn"]>>;
+		try {
+			metrics = await core.persistTurn(turn);
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			yield* enterSpoolMode(core, turn, error);
+			metrics = await core.persistTurn(turn);
+		}
+		if (turn.texts.length > 0 || metrics.llm_calls > 0)
+			core.metrics.push(metrics);
+		for (const action of turn.actions) yield { type: "action", action };
+		yield { type: "turn_end", turn_id: turn.id, metrics };
+	}
+
+	private async *greeting(turn: TurnState): AsyncGenerator<OutputEvent> {
+		const { core } = this;
+		if (core.greeted) return;
+		core.greeted = true;
+		const { services, params } = core;
+		core.startedAtMs = services.clock.now().getTime();
+		const { call } = await startCall(services, params);
+		core.callId = call.id;
+		core.startedAtMs = call.startedAt.getTime();
+		core.history.addEvent(
+			buildTurnContext(services.config, services.clock.now()),
+		);
+		yield* core.speakCode(turn, buildGreeting(services.config));
+		core.disclosureSpoken = true;
+		await recordDisclosure(
+			services,
+			call.id,
+			services.config.disclosure.wording_version,
+		);
+	}
+
+	private async *input(
+		turn: TurnState,
+		input: CallerInput,
+	): AsyncGenerator<OutputEvent> {
+		const { core } = this;
+		if (!core.greeted) yield* this.greeting(turn);
+		if (core.hungUp || core.awaitingTransfer) return;
+		if (core.pendingSpool) {
+			core.pendingSpool = false;
+			throw new DependencyUnavailableError("database failed after a turn");
+		}
+		yield* handleCallerInput(core, turn, input);
+	}
+
+	/** R-12: a connected transfer ends the call; a failed one continues with callback capture. */
+	private async *transferResult(
+		turn: TurnState,
+		result: "connected" | "failed",
+	): AsyncGenerator<OutputEvent> {
+		const { core } = this;
+		if (!core.awaitingTransfer) return;
+		core.awaitingTransfer = false;
+		if (result === "connected") {
+			core.endReasonOverride = "transferred";
+			core.hungUp = true;
+			await core.audit("transfer_connected", {});
+			return;
+		}
+		await core.audit("transfer_failed", {});
+		yield* core.speakCode(turn, [LINES.transfer_failed]);
+		core.history.addEvent(EVENTS.transfer_failed);
+		yield* modelTurn(core, turn);
+	}
+}

@@ -1,0 +1,233 @@
+import { LlmError, type LlmErrorKind } from "../adapters/llm/port.js";
+import {
+	guardSpokenClaims,
+	SAFE_REPLACEMENT_LINE,
+	SentenceSplitter,
+} from "../domain/safety/index.js";
+import type { ToolResult } from "../tools/registry.js";
+import { LINES } from "./lines.js";
+import { buildSystemPrompt } from "./prompt.js";
+import type { SessionCore, TurnState } from "./session_core.js";
+import type { OutputEvent } from "./types.js";
+
+/** Model rounds (one model call plus its tool calls) allowed in one caller turn. */
+export const MAX_TOOL_ROUNDS = 6;
+const MAX_OUTPUT_TOKENS = 400;
+const TEMPERATURE = 0.3;
+
+export type LoopOutcome =
+	| { kind: "completed" }
+	/** A transfer or end_call effect ended the turn. */
+	| { kind: "terminal" }
+	| { kind: "llm_failed"; error_kind: LlmErrorKind; error_class: string };
+
+type ToolCall = { id: string; name: string; arguments: unknown };
+
+type Attempt =
+	| { ok: true; text: string; tool_calls: ToolCall[] }
+	| {
+			ok: false;
+			text: string;
+			error_kind: LlmErrorKind;
+			error_class: string;
+	  };
+
+/** Every sentence the model produces passes the spoken-claims guard before it is emitted (R-11). */
+async function* emitGuarded(
+	core: SessionCore,
+	turn: TurnState,
+	sentence: string,
+	emitted: string[],
+): AsyncGenerator<OutputEvent> {
+	const verdict = guardSpokenClaims(sentence, core.ledger);
+	if (verdict.ok) {
+		emitted.push(sentence);
+		yield core.emit(turn, sentence);
+		return;
+	}
+	await core.audit("guard_blocked", {
+		violation_kinds: [...new Set(verdict.violations.map((v) => v.kind))],
+		violation_count: verdict.violations.length,
+		replaced: !turn.replaced,
+	});
+	if (turn.replaced) return;
+	turn.replaced = true;
+	emitted.push(SAFE_REPLACEMENT_LINE);
+	yield core.emit(turn, SAFE_REPLACEMENT_LINE);
+}
+
+function classify(
+	error: unknown,
+	timedOut: boolean,
+): { kind: LlmErrorKind; error_class: string } {
+	const error_class = error instanceof Error ? error.name : typeof error;
+	if (timedOut) return { kind: "timeout", error_class };
+	if (error instanceof LlmError)
+		return {
+			kind: error.kind === "aborted" ? "timeout" : error.kind,
+			error_class,
+		};
+	// Fail closed: an unexpected adapter error is treated as an unusable response.
+	return { kind: "invalid_response", error_class };
+}
+
+async function* streamOnce(
+	core: SessionCore,
+	turn: TurnState,
+): AsyncGenerator<OutputEvent, Attempt> {
+	const { deps } = core;
+	const request = {
+		system: buildSystemPrompt(deps.services.config, {
+			has_caller_id: core.params.from_e164 !== null,
+		}),
+		messages: core.history.snapshot(),
+		tools: deps.registry.specs(),
+		max_output_tokens: MAX_OUTPUT_TOKENS,
+		temperature: TEMPERATURE,
+	};
+	const controller = new AbortController();
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		controller.abort(new Error("llm timeout"));
+	}, deps.llm_timeout_ms);
+	const splitter = new SentenceSplitter();
+	const emitted: string[] = [];
+	const tool_calls: ToolCall[] = [];
+	turn.timer.llmRequestStarted();
+	try {
+		for await (const event of deps.llm.stream(request, controller.signal)) {
+			if (timedOut) throw new LlmError("timeout", "llm timeout");
+			if (event.type === "text_delta") {
+				turn.timer.llmFirstEvent();
+				for (const sentence of splitter.push(event.text))
+					yield* emitGuarded(core, turn, sentence, emitted);
+			} else if (event.type === "tool_call") {
+				turn.timer.llmFirstEvent();
+				tool_calls.push({
+					id: event.id,
+					name: event.name,
+					arguments: event.arguments,
+				});
+			} else {
+				break;
+			}
+		}
+	} catch (error) {
+		const failure = classify(error, timedOut);
+		return {
+			ok: false,
+			text: emitted.join(" "),
+			error_kind: failure.kind,
+			error_class: failure.error_class,
+		};
+	} finally {
+		clearTimeout(timer);
+	}
+	for (const sentence of splitter.flush())
+		yield* emitGuarded(core, turn, sentence, emitted);
+	return { ok: true, text: emitted.join(" "), tool_calls };
+}
+
+/** JSON text the model sees for a tool result: status, code, data, say. Never internal errors. */
+function toolMessage(result: ToolResult, spoken: string | undefined): string {
+	return JSON.stringify({
+		status: result.status,
+		...(result.code !== undefined ? { code: result.code } : {}),
+		...(result.data !== undefined ? { data: result.data } : {}),
+		...(result.say !== undefined ? { say: result.say } : {}),
+		...(spoken !== undefined ? { spoken_to_caller_by_system: spoken } : {}),
+	});
+}
+
+/** Applies a tool result's session effects; returns whether the turn must end now and anything spoken. */
+function* applyEffects(
+	core: SessionCore,
+	turn: TurnState,
+	result: ToolResult,
+): Generator<OutputEvent, { terminal: boolean; spoken?: string }> {
+	let terminal = false;
+	let spoken: string | undefined;
+	for (const effect of result.effects ?? []) {
+		if (effect.type === "mark_urgent") core.isUrgent = true;
+		else if (effect.type === "caller_asked_for_human")
+			core.callerAskedForHuman = true;
+		else if (effect.type === "speak_verbatim") {
+			const splitter = new SentenceSplitter();
+			for (const sentence of [
+				...splitter.push(effect.text),
+				...splitter.flush(),
+			])
+				yield core.emit(turn, sentence);
+			spoken = effect.text;
+		} else if (effect.type === "transfer") {
+			if (result.say !== undefined) yield core.emit(turn, result.say);
+			turn.actions.push({ kind: "transfer", target_e164: effect.target_e164 });
+			core.awaitingTransfer = true;
+			terminal = true;
+		} else if (effect.type === "end_call") {
+			turn.actions.push({ kind: "hangup" });
+			core.endReasonOverride ??= "assistant_hangup";
+			core.hungUp = true;
+			terminal = true;
+		}
+	}
+	return spoken === undefined ? { terminal } : { terminal, spoken };
+}
+
+function rememberIds(core: SessionCore, result: ToolResult): void {
+	const id = result.data?.product_request_id;
+	if (typeof id === "string") core.productRequestIds.add(id);
+}
+
+/**
+ * One caller turn handled by the model: stream, guard, run tools, repeat up to
+ * MAX_TOOL_ROUNDS. A failed model call is retried once when nothing was emitted in
+ * that attempt; otherwise the caller of this loop switches to fallback mode.
+ */
+export async function* runModelTurn(
+	core: SessionCore,
+	turn: TurnState,
+): AsyncGenerator<OutputEvent, LoopOutcome> {
+	const { deps } = core;
+	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+		let attempt = yield* streamOnce(core, turn);
+		if (!attempt.ok && attempt.text === "")
+			attempt = yield* streamOnce(core, turn);
+		if (!attempt.ok) {
+			core.history.addAssistant(turn.id, attempt.text);
+			return {
+				kind: "llm_failed",
+				error_kind: attempt.error_kind,
+				error_class: attempt.error_class,
+			};
+		}
+		core.history.addAssistant(turn.id, attempt.text, attempt.tool_calls);
+		if (attempt.tool_calls.length === 0) return { kind: "completed" };
+		let terminal = false;
+		for (const call of attempt.tool_calls) {
+			const started = deps.monotonic_ms();
+			const result = await deps.registry.execute(
+				core.toolContext(),
+				call.name,
+				call.arguments,
+				call.id,
+			);
+			turn.timer.addToolMs(deps.monotonic_ms() - started);
+			core.ledger.addFromToolResult(result);
+			rememberIds(core, result);
+			const effect = yield* applyEffects(core, turn, result);
+			core.history.addTool(
+				call.id,
+				call.name,
+				toolMessage(result, effect.spoken),
+				result.status === "error",
+			);
+			if (effect.terminal) terminal = true;
+		}
+		if (terminal) return { kind: "terminal" };
+	}
+	await core.audit("tool_round_cap_reached", { rounds: MAX_TOOL_ROUNDS });
+	yield* core.speakCode(turn, [LINES.tool_round_cap]);
+	return { kind: "completed" };
+}

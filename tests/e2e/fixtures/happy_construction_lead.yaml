@@ -1,0 +1,84 @@
+name: happy_construction_lead
+description: >
+  A caller asks for a backyard deck. The greeting discloses the AI, the model records
+  the job, the caller's details are read back by the server and confirmed on the
+  caller's next turn, and the call ends with a verified lead and an estimate request.
+covers: [R-02, R-05, R-06, R-07, AC-3, AC-9]
+setup:
+  business:
+    business: { spoken_name: Northwind Renovations }
+    locale: { default_country: CA, timezone: America/Toronto }
+  caller: { from_e164: "+14165550101" }
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: Hi, I'd like a new deck built in my backyard this spring.
+  - caller: It's at 12 Oak Street in Toronto. I'm Ana Lima and my number is 416 555 0101.
+  - caller: Yes, that's all correct.
+  - caller: Great, thanks. Bye.
+model:
+  # turn 1
+  - tools:
+      - name: create_lead
+        args:
+          {
+            kind: construction,
+            job_type: deck,
+            timing_text: this spring,
+            wants_estimate: true,
+          }
+  - say: I can help with that. Where is the job, and what's your name and best callback number?
+  # turn 2
+  - tools:
+      - name: save_caller_details
+        args:
+          {
+            full_name: Ana Lima,
+            phone: 416 555 0101,
+            address: "12 Oak Street, Toronto",
+          }
+      - name: create_lead
+        args: { kind: construction, location_text: "12 Oak Street, Toronto" }
+  - say: $last_say
+  # turn 3: the caller agreed, so the model confirms
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Thanks, Ana. Your details are saved and the team will contact you about an estimate.
+  # turn 4
+  - say: You're welcome. Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+expect:
+  end_reason: assistant_hangup
+  llm_calls: 7
+  spoken_includes:
+    - You're speaking with an automated AI assistant.
+    - Thanks for calling Northwind Renovations.
+    - I have your name as Ana Lima.
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Ana Lima,
+            phone_e164: "+14165550101",
+            name_verified_at: $not_null,
+            phone_verified_at: $not_null,
+          }
+    leads:
+      count: 1
+      match:
+        - { kind: construction, job_type: deck, is_verified: true }
+    tasks:
+      - { kind: estimate_request }
+  audit_includes:
+    [
+      ai_disclosed,
+      lead_created,
+      action_proposed,
+      action_committed,
+      contact_details_confirmed,
+      call_ended,
+    ]
+  audit_excludes: [guard_blocked, llm_fallback_entered]

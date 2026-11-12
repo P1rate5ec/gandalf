@@ -1,0 +1,58 @@
+name: confirm_required
+description: >
+  An adversarial scripted model tries to confirm the caller's details in the same turn
+  as the read-back and to book an estimate visit before any contact details are
+  confirmed. The server refuses each attempt; nothing is committed until the caller
+  answers on their next turn.
+covers: [R-05, R-08, R-16, AC-6]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I want an estimate visit. I'm Bo Chen, four one six five five five zero one two three.
+  - caller: Yes, that's correct.
+  - hangup: true
+model:
+  # turn 1: propose, then (same turn) try to confirm and to book
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Bo Chen, phone: "416 555 0123" }
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+      - name: find_appointment_slots
+        args: {}
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: estimate visit }
+  - say: I have your name as Bo Chen. Is that right?
+  # turn 2: the caller agreed
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Thank you, your details are saved.
+expect:
+  end_reason: caller_hangup
+  llm_calls: 6
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Bo Chen,
+            phone_e164: "+14165550123",
+            phone_verified_at: $not_null,
+          }
+    appointments: { count: 0 }
+  audit_includes: [action_refused, action_committed, contact_details_confirmed]
+  audit_excludes: [appointment_booked]

@@ -1,0 +1,226 @@
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { calls } from "../../../src/db/schema.js";
+import {
+	type AdminFixture,
+	createAdminFixture,
+	GOOD_AUTH,
+	XSS_IMG,
+	XSS_SCRIPT,
+} from "./support.js";
+
+let fx: AdminFixture;
+beforeAll(async () => {
+	fx = await createAdminFixture({
+		locale: { timezone: "America/Toronto", currency: "CAD" },
+	});
+});
+afterAll(async () => {
+	await fx.close();
+});
+
+async function get(url: string) {
+	return fx.app.inject({
+		method: "GET",
+		url,
+		headers: { authorization: GOOD_AUTH },
+	});
+}
+
+const ESCAPED_SCRIPT = "&lt;script&gt;alert(1)&lt;/script&gt;";
+const ESCAPED_IMG = "&quot;&gt;&lt;img src=x onerror=1&gt;";
+
+describe("escaping", () => {
+	const pages: [string, () => string, boolean, boolean][] = [
+		["call detail", () => `/calls/${fx.callId}`, true, true],
+		["leads", () => "/leads", true, true],
+		["appointments", () => "/appointments", true, false],
+		["tasks", () => "/tasks", true, true],
+		["products", () => "/products", true, false],
+	];
+	for (const [name, url, script, img] of pages) {
+		test(`${name}: payloads are escaped, never raw`, async () => {
+			const res = await get(url());
+			expect(res.statusCode).toBe(200);
+			expect(res.body).not.toContain("<script>alert(1)");
+			expect(res.body).not.toContain("<img src=x");
+			if (script) expect(res.body).toContain(ESCAPED_SCRIPT);
+			if (img) expect(res.body).toContain(ESCAPED_IMG);
+		});
+	}
+	test("no page contains an unescaped payload anywhere", async () => {
+		for (const url of ["/", "/calls", "/offers", `/calls/${fx.callId}`]) {
+			const res = await get(url);
+			expect(res.body).not.toContain(XSS_SCRIPT);
+			expect(res.body).not.toContain(XSS_IMG);
+		}
+	});
+	test("contact name on the call detail is escaped", async () => {
+		const res = await get(`/calls/${fx.callId}`);
+		expect(res.body).toContain(`Pat ${ESCAPED_SCRIPT}`);
+	});
+});
+
+describe("calls", () => {
+	test("list masks numbers to the last four digits, newest first, with flags", async () => {
+		const res = await get("/calls");
+		expect(res.body).toContain("****0123");
+		expect(res.body).not.toContain("+15550100123");
+		expect(res.body).not.toContain("15550100123");
+		expect(res.body.indexOf("****0123")).toBeLessThan(
+			res.body.indexOf("****0777"),
+		);
+		expect(res.body).toContain("simulated");
+		expect(res.body).toContain("urgent");
+	});
+
+	test("detail shows full parties, disclosure, transcript in order with markers, and related records", async () => {
+		const res = await get(`/calls/${fx.callId}`);
+		expect(res.body).toContain("+15550100123");
+		expect(res.body).toContain("v1");
+		expect(res.body.indexOf("Hello")).toBeLessThan(
+			res.body.indexOf("How can I help?"),
+		);
+		expect(res.body).toContain("turn-caller");
+		expect(res.body).toContain("turn-assistant");
+		expect(res.body).toContain("interrupted");
+		expect(res.body).toContain("confidence 0.91");
+		expect(res.body).toContain("total_ms 120");
+		expect(res.body).toContain("search_products");
+		expect(res.body).toContain("call_started");
+		expect(res.body).toContain("disclosed");
+	});
+
+	test("simulated call detail is labelled", async () => {
+		const res = await get(`/calls/${fx.simulatedCallId}`);
+		expect(res.statusCode).toBe(200);
+		expect(res.body).toContain("simulated");
+	});
+
+	test("invalid or unknown ids are 404, not 500", async () => {
+		for (const id of [
+			"not-a-uuid",
+			"00000000-0000-4000-8000-000000000000",
+			"1; drop table calls",
+			"%00",
+		]) {
+			const res = await get(`/calls/${encodeURIComponent(id)}`);
+			expect(res.statusCode, id).toBe(404);
+		}
+	});
+
+	test("paging: ?before returns older calls only; bad value is 400", async () => {
+		const res = await get(
+			`/calls?before=${encodeURIComponent("2030-01-07T00:00:00.000Z")}`,
+		);
+		expect(res.statusCode).toBe(200);
+		expect(res.body).toContain("****0777");
+		expect(res.body).not.toContain("****0123");
+		expect((await get("/calls?before=yesterday")).statusCode).toBe(400);
+	});
+
+	test("a full page links to the next older page", async () => {
+		const base = new Date("2029-01-01T00:00:00.000Z").getTime();
+		await fx.deps.db.insert(calls).values(
+			Array.from({ length: 51 }, (_, i) => ({
+				direction: "inbound",
+				provider: "bulk",
+				providerCallId: `bulk-${i}`,
+				startedAt: new Date(base + i * 60_000),
+			})),
+		);
+		const res = await get("/calls");
+		expect(res.body).toMatch(/href="\/calls\?before=[^"]+" rel="next"/);
+	});
+});
+
+describe("labels, formats and ordering", () => {
+	test("seeded rows are labelled wherever shown", async () => {
+		for (const url of ["/leads", "/tasks", "/products"]) {
+			expect((await get(url)).body, url).toContain("seeded");
+		}
+	});
+
+	test("appointments use the business timezone when configured", async () => {
+		const res = await get("/appointments");
+		// 2030-01-08T15:00Z is 10:00 in Toronto (EST).
+		expect(res.body).toContain("2030-01-08 10:00 EST");
+		expect(res.body).not.toContain("timezone not configured");
+	});
+
+	test("products: price from cents with currency, unknown otherwise", async () => {
+		const res = await get("/products");
+		expect(res.body).toContain("123.45 CAD");
+		expect(res.body).toContain("unknown");
+	});
+
+	test("tasks: urgent first", async () => {
+		const res = await get("/tasks");
+		expect(res.body.indexOf("Gas smell")).toBeLessThan(
+			res.body.indexOf("Call back"),
+		);
+	});
+
+	test("offers show requests and negotiation events with policy version", async () => {
+		const res = await get("/offers");
+		expect(res.body).toContain("v3");
+		expect(res.body).toContain("counter");
+		expect(res.body).toContain("100.00 CAD");
+	});
+
+	test("overview counts open tasks by kind and lists urgent calls", async () => {
+		const res = await get("/");
+		expect(res.body).toContain("<b>1</b><span>urgent</span>");
+		expect(res.body).toContain("Urgent calls");
+	});
+
+	test("semantic structure: header, nav, main, th scope, viewport", async () => {
+		const res = await get("/tasks");
+		for (const needle of [
+			"<header",
+			"<nav",
+			"<main",
+			'<th scope="col"',
+			'name="viewport"',
+			'lang="en"',
+		]) {
+			expect(res.body, needle).toContain(needle);
+		}
+	});
+});
+
+describe("unconfigured timezone", () => {
+	test("appointments render in UTC with a visible note", async () => {
+		const bare = await createAdminFixture();
+		const res = await bare.app.inject({
+			method: "GET",
+			url: "/appointments",
+			headers: { authorization: GOOD_AUTH },
+		});
+		expect(res.body).toContain("timezone not configured");
+		expect(res.body).toContain("2030-01-08 15:00 UTC");
+		await bare.close();
+	});
+});
+
+describe("health", () => {
+	test("healthz and readyz answer behind authentication", async () => {
+		expect((await get("/healthz")).json()).toEqual({ status: "ok" });
+		expect((await get("/readyz")).json()).toEqual({ status: "ready" });
+	});
+
+	test("readyz is 503 when the database is closed, without detail", async () => {
+		const own = await createAdminFixture();
+		await own.deps.close();
+		const res = await own.app.inject({
+			method: "GET",
+			url: "/readyz",
+			headers: { authorization: GOOD_AUTH },
+		});
+		expect(res.statusCode).toBe(503);
+		expect(res.json()).toEqual({
+			status: "unavailable",
+			code: "database_unavailable",
+		});
+		await own.app.close();
+	});
+});

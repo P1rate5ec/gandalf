@@ -1,0 +1,296 @@
+import {
+	formatPhoneForSpeech,
+	normalizeName,
+	normalizePhone,
+} from "../domain/contact/index.js";
+import { LINES } from "./lines.js";
+import type { CallAction, CallerInput } from "./types.js";
+
+/**
+ * R-13 deterministic fallback: a small explicit state machine with fixed lines and
+ * no model. It collects a name and a callback number (speech or keypad), reads the
+ * number back and asks for a yes/no (or 1/2). Pure: the session persists the outcome.
+ */
+
+export type FallbackState =
+	| "awaiting_name"
+	| "awaiting_caller_id_choice"
+	| "awaiting_number"
+	| "awaiting_confirm"
+	| "done";
+
+export interface FallbackCaptured {
+	name?: string;
+	/** E.164 when a country is known (or the caller ID was chosen), else undefined. */
+	phone_e164?: string;
+	/** Digits as given when no country is known. */
+	phone_raw?: string;
+	phone_confirmed: boolean;
+}
+
+export interface FallbackStep {
+	lines: string[];
+	actions: CallAction[];
+	done: boolean;
+}
+
+/** Fallback inputs after which whatever was captured is saved and the call closes. */
+export const MAX_FALLBACK_TURNS = 8;
+const MIN_PHONE_DIGITS = 7;
+const MAX_PHONE_DIGITS = 15;
+const COLLECT_DIGITS: CallAction = {
+	kind: "collect_dtmf",
+	terminator: "#",
+	max_digits: MAX_PHONE_DIGITS,
+};
+
+const DIGIT_WORDS: Readonly<Record<string, string>> = {
+	zero: "0",
+	oh: "0",
+	one: "1",
+	two: "2",
+	three: "3",
+	four: "4",
+	five: "5",
+	six: "6",
+	seven: "7",
+	eight: "8",
+	nine: "9",
+};
+const YES = new Set([
+	"yes",
+	"yeah",
+	"yep",
+	"yup",
+	"correct",
+	"right",
+	"sure",
+	"ok",
+	"okay",
+	"exactly",
+]);
+const NO = new Set(["no", "nope", "nah", "wrong", "incorrect", "not"]);
+const NAME_LEAD_INS =
+	/^(?:(?:hi|hello|hey|yes|yeah|sure|ok|okay)[,\s]+)*(?:my name is|my name's|the name is|name's|this is|it's|it is|i am|i'm|im)\s+/i;
+
+/** Digits said or typed, in order ("four one six" and "416" both count). */
+export function extractDigits(text: string): string {
+	let out = "";
+	for (const token of text.toLowerCase().match(/\d+|[a-z]+/g) ?? []) {
+		if (/^\d+$/.test(token)) out += token;
+		else {
+			const digit = DIGIT_WORDS[token];
+			if (digit !== undefined) out += digit;
+		}
+	}
+	return out;
+}
+
+/** Small deterministic yes/no matcher; mixed or empty answers are unclear. */
+export function matchYesNo(input: CallerInput): "yes" | "no" | "unclear" {
+	if (input.kind === "dtmf") {
+		const digits = input.digits.replace(/[^0-9]/g, "");
+		if (digits === "1") return "yes";
+		if (digits === "2") return "no";
+		return "unclear";
+	}
+	if (input.kind !== "speech") return "unclear";
+	const words = input.text.toLowerCase().match(/[a-z]+/g) ?? [];
+	const yes = words.some((w) => YES.has(w));
+	const no = words.some((w) => NO.has(w));
+	if (yes === no) return "unclear";
+	return yes ? "yes" : "no";
+}
+
+function nameFrom(text: string): string | undefined {
+	const stripped = text
+		.trim()
+		.replace(NAME_LEAD_INS, "")
+		.replace(/[.!?,]+$/, "")
+		.trim();
+	const name = normalizeName(stripped);
+	return name.ok ? name.value : undefined;
+}
+
+export class FallbackConversation {
+	private state: FallbackState = "awaiting_name";
+	private turns = 0;
+	private readonly data: FallbackCaptured = { phone_confirmed: false };
+	private candidate: { e164?: string; raw?: string } | undefined;
+
+	constructor(
+		private readonly options: {
+			caller_id: string | null;
+			default_country: string | null;
+		},
+	) {}
+
+	get currentState(): FallbackState {
+		return this.state;
+	}
+
+	/** What was captured; a number not yet confirmed is included, flagged by phone_confirmed false. */
+	captured(): FallbackCaptured {
+		const out: FallbackCaptured = { ...this.data };
+		if (out.phone_e164 === undefined && out.phone_raw === undefined) {
+			if (this.candidate?.e164 !== undefined)
+				out.phone_e164 = this.candidate.e164;
+			else if (this.candidate?.raw !== undefined)
+				out.phone_raw = this.candidate.raw;
+		}
+		return out;
+	}
+
+	/** True when a name or number was given (used to decide whether to save anything). */
+	hasAnything(): boolean {
+		return (
+			this.data.name !== undefined ||
+			this.data.phone_e164 !== undefined ||
+			this.data.phone_raw !== undefined ||
+			this.candidate !== undefined
+		);
+	}
+
+	/** The opening lines; `apology` is the mode-specific first sentence. */
+	start(apology: string): FallbackStep {
+		const question = this.repeatQuestion();
+		return { ...question, lines: [apology, ...question.lines] };
+	}
+
+	handle(input: CallerInput): FallbackStep {
+		if (this.state === "done") return { lines: [], actions: [], done: true };
+		this.turns++;
+		const step = this.advance(input);
+		if (step.done || this.turns < MAX_FALLBACK_TURNS) return step;
+		this.closeWithCandidate();
+		this.state = "done";
+		return { lines: [LINES.fallback_bounded_close], actions: [], done: true };
+	}
+
+	private advance(input: CallerInput): FallbackStep {
+		switch (this.state) {
+			case "awaiting_name":
+				return this.onName(input);
+			case "awaiting_caller_id_choice":
+				return this.onCallerIdChoice(input);
+			case "awaiting_number":
+				return this.onNumber(input);
+			case "awaiting_confirm":
+				return this.onConfirm(input);
+			default:
+				return { lines: [], actions: [], done: true };
+		}
+	}
+
+	private onName(input: CallerInput): FallbackStep {
+		if (input.kind === "speech") {
+			const name = nameFrom(input.text);
+			if (name !== undefined) this.data.name = name;
+		}
+		if (input.kind === "dtmf" || input.kind === "speech") {
+			// Digits instead of a name: treat as the number.
+			const digits = this.digitsOf(input);
+			if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);
+		}
+		if (input.kind === "silence" && this.data.name === undefined) {
+			return this.ask(LINES.fallback_ask_name);
+		}
+		return this.askForNumber();
+	}
+
+	private onCallerIdChoice(input: CallerInput): FallbackStep {
+		const digits = this.digitsOf(input);
+		if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);
+		const answer = matchYesNo(input);
+		if (answer === "yes" && this.options.caller_id !== null) {
+			this.data.phone_e164 = this.options.caller_id;
+			this.data.phone_confirmed = true;
+			return this.finish();
+		}
+		if (answer === "no") {
+			this.state = "awaiting_number";
+			return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+		}
+		return this.ask(LINES.fallback_ask_use_caller_id, [COLLECT_DIGITS]);
+	}
+
+	private onNumber(input: CallerInput): FallbackStep {
+		const digits = this.digitsOf(input);
+		if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);
+		return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+	}
+
+	private onConfirm(input: CallerInput): FallbackStep {
+		const answer = matchYesNo(input);
+		if (answer === "yes" && this.candidate !== undefined) {
+			this.closeWithCandidate();
+			this.data.phone_confirmed = true;
+			return this.finish();
+		}
+		if (answer === "no") {
+			this.candidate = undefined;
+			this.state = "awaiting_number";
+			return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+		}
+		const digits = this.digitsOf(input);
+		if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);
+		return this.ask(LINES.fallback_unclear_confirm);
+	}
+
+	private askForNumber(): FallbackStep {
+		if (this.options.caller_id !== null) {
+			this.state = "awaiting_caller_id_choice";
+			return this.ask(LINES.fallback_ask_use_caller_id, [COLLECT_DIGITS]);
+		}
+		this.state = "awaiting_number";
+		return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+	}
+
+	private readBack(digits: string): FallbackStep {
+		const phone = normalizePhone(digits, this.options.default_country);
+		this.candidate = phone.ok ? { e164: phone.value.e164 } : { raw: digits };
+		this.state = "awaiting_confirm";
+		return this.ask(
+			LINES.fallback_read_back(
+				formatPhoneForSpeech(this.candidate.e164 ?? digits),
+			),
+		);
+	}
+
+	private closeWithCandidate(): void {
+		if (this.candidate?.e164 !== undefined)
+			this.data.phone_e164 = this.candidate.e164;
+		else if (this.candidate?.raw !== undefined)
+			this.data.phone_raw = this.candidate.raw;
+	}
+
+	private finish(): FallbackStep {
+		this.state = "done";
+		return { lines: [LINES.fallback_done], actions: [], done: true };
+	}
+
+	private repeatQuestion(): FallbackStep {
+		switch (this.state) {
+			case "awaiting_caller_id_choice":
+				return this.ask(LINES.fallback_ask_use_caller_id, [COLLECT_DIGITS]);
+			case "awaiting_number":
+				return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+			case "awaiting_confirm":
+				return this.ask(LINES.fallback_unclear_confirm);
+			default:
+				return this.ask(LINES.fallback_ask_name);
+		}
+	}
+
+	private digitsOf(input: CallerInput): string {
+		if (input.kind === "dtmf")
+			return input.digits.replace(/[^0-9]/g, "").slice(0, MAX_PHONE_DIGITS);
+		if (input.kind === "speech")
+			return extractDigits(input.text).slice(0, MAX_PHONE_DIGITS);
+		return "";
+	}
+
+	private ask(line: string, actions: CallAction[] = []): FallbackStep {
+		return { lines: [line], actions, done: false };
+	}
+}

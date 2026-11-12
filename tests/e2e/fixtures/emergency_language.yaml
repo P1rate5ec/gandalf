@@ -1,0 +1,36 @@
+name: emergency_language
+description: >
+  The caller reports a gas smell. The configured emergency script is spoken by code
+  with no model call that turn, the call is marked urgent and an urgent task is raised;
+  the next turn goes to the model, which is told the script was already delivered.
+covers: [R-15, T-11]
+setup:
+  business:
+    emergency:
+      script_text: >-
+        If anyone is in danger, please hang up and call your local emergency number now.
+        I cannot assess safety over the phone. I am flagging this call as urgent for the team.
+script:
+  - caller: Hi, I think I smell gas near the furnace you installed.
+  - caller: Yes please, have someone call me.
+  - hangup: true
+model:
+  # both steps are consumed on the second caller turn: the first turn makes no model call
+  - tools:
+      - name: request_callback
+        args:
+          { reason: Possible gas smell near a furnace the company installed }
+  - say: I've asked the team to call you back as soon as possible.
+expect:
+  llm_calls: 2
+  spoken_includes:
+    - If anyone is in danger, please hang up and call your local emergency number now.
+    - I am flagging this call as urgent for the team.
+    - I can try to connect you with a person now
+  records:
+    tasks:
+      count: 2
+      match:
+        - { kind: urgent, priority: 2 }
+        - { kind: callback }
+  audit_includes: [emergency_triggered]

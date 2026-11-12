@@ -1,0 +1,162 @@
+import { FactLedger } from "../domain/safety/index.js";
+import type { CallEndReason } from "../domain/shared/enums.js";
+import { recordAudit } from "../services/audit.js";
+import { appendTurn } from "../services/calls.js";
+import type { ServiceDeps } from "../services/deps.js";
+import type { CallContext, ToolContext } from "../tools/registry.js";
+import { FallbackConversation } from "./fallback_mode.js";
+import { History } from "./history.js";
+import { TurnTimer } from "./metrics.js";
+import type {
+	CallAction,
+	CallSessionDeps,
+	CallSessionParams,
+	OutputEvent,
+	TurnMetrics,
+} from "./types.js";
+
+/** normal: the model talks; fallback: no model, database still used; spool: no model, no database. */
+export type SessionMode = "normal" | "fallback" | "spool";
+
+export interface TranscriptEntry {
+	role: "caller" | "assistant";
+	text: string;
+	turn_id?: string;
+}
+
+/** One assistant turn being produced. */
+export class TurnState {
+	readonly texts: string[] = [];
+	readonly actions: CallAction[] = [];
+	/** SAFE_REPLACEMENT_LINE spoken in this turn (at most once). */
+	replaced = false;
+	readonly timer: TurnTimer;
+
+	constructor(
+		readonly id: string,
+		now: () => number,
+	) {
+		this.timer = new TurnTimer(now);
+	}
+}
+
+/** Mutable per-call state shared by the session's collaborators. One per call; no I/O of its own beyond helpers. */
+export class SessionCore {
+	callId = "";
+	startedAtMs = 0;
+	mode: SessionMode = "normal";
+	readonly history = new History();
+	readonly ledger = new FactLedger();
+	readonly fallback: FallbackConversation;
+	latestCallerSeq = 0;
+	lastConfidence: number | undefined;
+	lastInputKind: CallContext["last_input_kind"] = "none";
+	callerInputs = 0;
+	silenceCount = 0;
+	substantiveSpeech = false;
+	greeted = false;
+	disclosureSpoken = false;
+	/** The database failed outside a turn (noteSpoken); the next turn enters spool mode. */
+	pendingSpool = false;
+	emergencyDelivered = false;
+	isUrgent = false;
+	callerAskedForHuman = false;
+	awaitingTransfer = false;
+	hungUp = false;
+	endReasonOverride: CallEndReason | undefined;
+	llmFailureKind: string | undefined;
+	spoolWritten = false;
+	/** The fallback machine's capture was saved through services. */
+	fallbackSaved = false;
+	readonly transcript: TranscriptEntry[] = [];
+	readonly metrics: TurnMetrics[] = [];
+	readonly turnRows = new Map<string, string>();
+	readonly productRequestIds = new Set<string>();
+	private turnCounter = 0;
+
+	constructor(
+		readonly deps: CallSessionDeps,
+		readonly params: CallSessionParams,
+	) {
+		this.fallback = new FallbackConversation({
+			caller_id: params.from_e164,
+			default_country: deps.services.config.locale.default_country ?? null,
+		});
+	}
+
+	get services(): ServiceDeps {
+		return this.deps.services;
+	}
+
+	beginTurn(): TurnState {
+		this.turnCounter++;
+		return new TurnState(`turn-${this.turnCounter}`, this.deps.monotonic_ms);
+	}
+
+	/** One sentence out to the transport. Every caller of this either guarded the text or built it in code. */
+	emit(turn: TurnState, text: string): OutputEvent {
+		turn.texts.push(text);
+		turn.timer.sentenceEmitted();
+		return { type: "say", turn_id: turn.id, text };
+	}
+
+	/** Code-built lines: emitted and recorded in the model's history as spoken. */
+	speakCode(turn: TurnState, lines: readonly string[]): OutputEvent[] {
+		const events = lines.map((line) => this.emit(turn, line));
+		if (this.mode === "normal" && lines.length > 0)
+			this.history.addAssistant(turn.id, lines.join(" "));
+		return events;
+	}
+
+	async audit(action: string, data: Record<string, unknown>): Promise<void> {
+		if (this.mode === "spool" || this.callId === "") return;
+		await recordAudit(this.services.db, {
+			actor_type: "receptionist",
+			action,
+			call_id: this.callId,
+			data,
+			at: this.services.clock.now(),
+		});
+	}
+
+	toolContext(): ToolContext {
+		const call: CallContext = {
+			call_id: this.callId,
+			from_e164: this.params.from_e164,
+			latest_caller_seq: this.latestCallerSeq,
+			last_input_kind: this.lastInputKind,
+		};
+		if (this.lastConfidence !== undefined)
+			call.last_caller_confidence = this.lastConfidence;
+		return { deps: this.services, call };
+	}
+
+	/** Stores the finished assistant turn (no database in spool mode) and returns its metrics. */
+	async persistTurn(turn: TurnState): Promise<TurnMetrics> {
+		const metrics = turn.timer.finish();
+		const text = turn.texts.join(" ");
+		if (text === "") return metrics;
+		const index = this.transcript.findIndex((e) => e.turn_id === turn.id);
+		const entry: TranscriptEntry = {
+			role: "assistant",
+			text,
+			turn_id: turn.id,
+		};
+		if (index < 0) this.transcript.push(entry);
+		else this.transcript[index] = entry;
+		if (this.mode !== "spool" && this.callId !== "") {
+			const row = await appendTurn(this.services, this.callId, {
+				role: "assistant",
+				kind: "speech",
+				text,
+				metrics: { ...metrics },
+			});
+			this.turnRows.set(turn.id, row.id);
+		}
+		return metrics;
+	}
+
+	elapsedCallMs(): number {
+		return this.services.clock.now().getTime() - this.startedAtMs;
+	}
+}

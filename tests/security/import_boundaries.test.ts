@@ -220,6 +220,46 @@ export const p = [c, s, r, h];`,
 	});
 });
 
+describe("rule 7: the admin UI reads through services only", () => {
+	test("clean: services, config, domain, adapter ports and itself", () => {
+		const v = check({
+			"src/services/s.ts": "export const s = 1;",
+			"src/config/c.ts": "export const c = 1;",
+			"src/domain/d.ts": "export const d = 1;",
+			"src/adapters/clock/port.ts": "export const p = 1;",
+			"src/http/admin/other.ts": "export const o = 1;",
+			"src/http/admin/a.ts": `import { s } from "../../services/s.js";
+import { c } from "../../config/c.js";
+import { d } from "../../domain/d.js";
+import { p } from "../../adapters/clock/port.js";
+import { o } from "./other.js";
+import Fastify from "fastify";
+import { createHash } from "node:crypto";
+export const a = [s, c, d, p, o, Fastify, createHash];`,
+		});
+		expect(v).toEqual([]);
+	});
+	test("violation: db, receptionist, owner code and tools", () => {
+		const v = check({
+			"src/db/schema.ts": "export const s = 1;",
+			"src/receptionist/r.ts": "export const r = 1;",
+			"src/tools/owner/o.ts": "export const o = 1;",
+			"src/tools/public/p.ts": "export const p = 1;",
+			"src/http/admin/a.ts": `import { s } from "../../db/schema.js";
+import { r } from "../../receptionist/r.js";
+import { o } from "../../tools/owner/o.js";
+import { p } from "../../tools/public/p.js";
+export const a = [s, r, o, p];`,
+		});
+		expect(rulesOf(v)).toEqual([
+			"http-admin-layer",
+			"http-admin-layer",
+			"http-admin-layer",
+			"http-admin-layer",
+		]);
+	});
+});
+
 describe("rule 5: vendor SDKs only in adapters", () => {
 	const vendors = [
 		"@anthropic-ai/sdk",

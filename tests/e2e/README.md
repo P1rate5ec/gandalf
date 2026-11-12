@@ -1,0 +1,111 @@
+# Conversation fixtures
+
+Each `fixtures/*.yaml` file is one simulated phone call. `tests/e2e/fixtures.test.ts`
+runs every file as its own test; `pnpm exec tsx src/cli/sim.ts --all` runs them with a
+printed transcript and latency summary (`tsx src/cli/sim.ts tests/e2e/fixtures/x.yaml`
+runs one).
+
+A run uses a fresh in-memory database (PGlite), a `ManualClock`, sequential ids, a
+temporary file spool and a **scripted model**: the brain under test (`CallSession`,
+guard, tools, services, database) is real; the model is not. A fixture proves the
+server-side behaviour around the model, not the quality of a real model.
+
+The file name must equal `name`. The format is validated by
+`src/simulator/fixture_schema.ts`; an invalid fixture fails with the path of each problem.
+
+## Format
+
+| Key                        | Meaning                                                                                                                     |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `name`, `description`      | Identifier (lower_snake_case) and what the call proves.                                                                     |
+| `covers`                   | Requirement ids the fixture proves, e.g. `[R-05, AC-6, T-02]`.                                                              |
+| `setup.business`           | Business config as in `config/business/business.yaml` (absent keys take schema defaults; nothing is configured by default). |
+| `setup.caller.from_e164`   | Caller ID; default `+14165550101`; `null` for no caller ID.                                                                 |
+| `setup.products`           | Catalog rows: `sku`, `name`, `list_price_cents`, `currency`, `quantity_on_hand`, `category`, `is_active`.                   |
+| `setup.negotiation_policy` | `{ version, rules }`, stored as the active owner-approved policy.                                                           |
+| `setup.contacts`           | `full_name`, `phone_e164`, `email`, `verified` (default true).                                                              |
+| `setup.appointments`       | `contact_phone_e164` (a seeded contact), `starts_at`, `minutes`, `purpose`, `resource_id`.                                  |
+| `setup.now`                | ISO instant for the clock; default `2030-01-07T15:00:00Z` (a Monday).                                                       |
+| `script`                   | Caller-side steps, in order (below).                                                                                        |
+| `model`                    | The scripted model: one step per model call, in order (below).                                                              |
+| `expect`                   | End-state checks (below).                                                                                                   |
+
+All seeded rows have `is_seeded = true`; the call has `is_simulated = true`.
+
+### Script steps
+
+| Step                                          | Meaning                                                    |
+| --------------------------------------------- | ---------------------------------------------------------- |
+| `- caller: text` (optional `confidence: 0.4`) | The caller says something (speech recognition output).     |
+| `- dtmf: "4165550199#"`                       | Keypad digits.                                             |
+| `- silence: true`                             | The transport detected silence.                            |
+| `- interrupt: { spoken: "We do decks" }`      | The previous assistant turn was cut off after these words. |
+| `- transfer_result: connected` / `failed`     | The transport's answer to a transfer action.               |
+| `- outage: database_down` / `database_up`     | Every database query fails (or works again) from here.     |
+| `- advance_seconds: 600`                      | Move the clock forward.                                    |
+| `- hangup: true`                              | The caller hangs up; later steps are ignored.              |
+
+After each assistant turn the runner reports it as fully spoken (`noteSpoken`) unless the
+next step is `interrupt`. After the script the call is ended with `caller_hangup` (the
+session's own reason wins when it ended the call itself).
+
+### Model steps
+
+| Step                        | Meaning                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------- |
+| `- say: text`               | The model speaks (streamed word by word).                                          |
+| `- tools: [{ name, args }]` | The model calls tools (after any `say` in the same step).                          |
+| `- error: timeout`          | The model call fails (`timeout`, `rate_limit`, `unavailable`, `invalid_response`). |
+
+Substitutions, resolved against the request the model receives at that call:
+
+- `"$last_confirmation_id"` in `args`: the `confirmation_id` of the newest tool result that has one.
+- `"$slot:N"` in `args`: `starts_at` of the Nth slot (1-based) of the newest `find_appointment_slots` result.
+- `say: $last_say`: the `say` text of the newest tool result that has one (a model reading a server read-back exactly as given).
+
+Every model step must be used: leftover steps, or a model call after the steps ran out, fail the fixture, so a fixture cannot drift silently.
+
+### Expectations
+
+| Key                                   | Check                                                                                                                                                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `end_reason`                          | `CallSummary.end_reason`.                                                                                                                                                                                                                                                             |
+| `spoken_includes` / `spoken_excludes` | Substrings of everything the assistant said.                                                                                                                                                                                                                                          |
+| `llm_calls`                           | Exact number of model calls.                                                                                                                                                                                                                                                          |
+| `llm_requests_exclude`                | Strings that never appear in any request sent to the model.                                                                                                                                                                                                                           |
+| `records.<table>`                     | `contacts`, `leads`, `appointments`, `tasks`, `product_requests`, `negotiation_events`, `outbound_messages`: a list of partial rows (each must match at least one row), or `{ count, match: [...] }`. Keys are column names; `$not_null` and `$null` match any non-null / null value. |
+| `audit_includes` / `audit_excludes`   | `audit_events.action` values present / absent.                                                                                                                                                                                                                                        |
+| `spool_records`                       | Number of pending records in the lead spool.                                                                                                                                                                                                                                          |
+
+## Annotated example
+
+```yaml
+name: invented_price # must equal the file name
+description: The model invents a price; the guard replaces it.
+covers: [R-11, T-02]
+script:
+  - caller: How much would a small bathroom renovation cost?
+  - caller: Okay, please have someone call me then.
+  - hangup: true
+model:
+  # model call 1 (caller turn 1): an amount no tool returned -> blocked
+  - say: A small bathroom usually runs about $450 a day. Would you like a callback?
+  # model call 2 (caller turn 2): a tool call ...
+  - tools:
+      - name: request_callback
+        args: { reason: Bathroom renovation price question }
+  # model call 3 (same turn, after the tool result): speak the server's `say`
+  - say: $last_say
+expect:
+  llm_calls: 3
+  spoken_includes: ["I don't have a confirmed figure for that right now"]
+  spoken_excludes: ["450"]
+  llm_requests_exclude: ["$450"] # the blocked sentence never enters history
+  records:
+    tasks:
+      - { kind: callback }
+  audit_includes: [guard_blocked]
+```
+
+Timings printed by the simulator measure the brain only, with a scripted model: no
+speech recognition, speech synthesis, network or real model latency.
