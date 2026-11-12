@@ -19,3 +19,11 @@ Errata override the plan text they name.
 - E-05: T-07, T-08 and T-12 agents reported that they did not observe a RED run before
   implementing (only T-09 did). Their tests exist and pass; the independent verifier
   (T-19) is asked to mutate behaviour to confirm those tests can fail.
+- E-06: fixture author (not an implementer of the code under test) parked four failing
+  fixtures. Two are defects (negotiation required-terms sentence blocked by our own guard
+  because `evaluate_offer` did not expose deposit amounts to the ledger; caller-stated
+  amounts could be ratified as prices). Two are gaps. All four are fixed in a repair task
+  with the parked fixtures as the failing proof; spec supersessions recorded first.
+- E-07: full suite takes about 127 s on this machine under load average 15+ because every
+  test file and fixture boots and migrates its own in-process Postgres. A template
+  database is added to cut repeated migrations.
