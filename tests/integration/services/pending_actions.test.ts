@@ -6,7 +6,9 @@ import {
 	confirm,
 	declineByDtmf,
 	latestProposed,
+	noteReadBackSpoken,
 	propose,
+	readBackWasSpoken,
 } from "../../../src/services/pending_actions.js";
 import { auditRows, createTestDeps, type TestDeps } from "./support.js";
 
@@ -35,17 +37,31 @@ afterEach(async () => {
 const callerSays = (text = "yes") =>
 	appendTurn(deps, callId, { role: "caller", kind: "speech", text });
 
+const READ_BACK = "Tuesday at ten. Is that right?";
+
+/**
+ * Proposes and, as the transport would after playing the turn, reports the read-back
+ * as spoken (R-05 extended, T-04). `spoken: false` models a read-back never heard.
+ */
 async function proposeBooking(
 	requires_dtmf = false,
 	payload: Record<string, unknown> = { starts_at: "2030-01-08T15:00:00.000Z" },
+	spoken = true,
 ) {
-	return propose(deps, {
+	const action = await propose(deps, {
 		call_id: callId,
 		tool_name: "book_appointment",
 		payload,
-		read_back: "Tuesday at ten. Is that right?",
+		read_back: READ_BACK,
 		requires_dtmf,
 	});
+	if (spoken)
+		await noteReadBackSpoken(deps, {
+			call_id: callId,
+			turn_row_id: null,
+			spoken_text: `Sure. ${READ_BACK}`,
+		});
+	return action;
 }
 
 describe("pending actions (R-05)", () => {
@@ -240,5 +256,87 @@ describe("pending actions (R-05)", () => {
 			.where(eq(pendingActions.id, second.action_id));
 		expect(row?.status).toBe("cancelled");
 		expect(await latestProposed(deps, callId)).toBeUndefined();
+	});
+});
+
+describe("read-back must be spoken before confirmation (R-05 extended, T-04)", () => {
+	test("never reported spoken: voice and keypad confirmation are both refused", async () => {
+		const voice = await proposeBooking(false, undefined, false);
+		await callerSays();
+		expect(
+			await confirm(deps, {
+				call_id: callId,
+				action_id: voice.action_id,
+				source: "model",
+			}),
+		).toMatchObject({ ok: false, error: { code: "read_back_not_spoken" } });
+		const keypad = await proposeBooking(true, { starts_at: "x" }, false);
+		await callerSays("1");
+		expect(
+			await confirm(deps, {
+				call_id: callId,
+				action_id: keypad.action_id,
+				source: "dtmf",
+				dtmf_digits: "1",
+			}),
+		).toMatchObject({ ok: false, error: { code: "read_back_not_spoken" } });
+	});
+
+	test("interrupted before the read-back finished: still not confirmable; a later full playback is", async () => {
+		const action = await proposeBooking(false, undefined, false);
+		expect(
+			await noteReadBackSpoken(deps, {
+				call_id: callId,
+				turn_row_id: null,
+				spoken_text: "Tuesday at",
+			}),
+		).toEqual([]);
+		await callerSays();
+		const refused = await confirm(deps, {
+			call_id: callId,
+			action_id: action.action_id,
+			source: "model",
+		});
+		expect(refused).toMatchObject({ error: { code: "read_back_not_spoken" } });
+		expect(
+			await noteReadBackSpoken(deps, {
+				call_id: callId,
+				turn_row_id: null,
+				spoken_text: READ_BACK,
+			}),
+		).toEqual([action.action_id]);
+		// The caller turn before the playback does not count: a new answer is needed.
+		expect(
+			await confirm(deps, {
+				call_id: callId,
+				action_id: action.action_id,
+				source: "model",
+			}),
+		).toMatchObject({ error: { code: "no_caller_turn_since_read_back" } });
+		await callerSays();
+		expect(
+			(
+				await confirm(deps, {
+					call_id: callId,
+					action_id: action.action_id,
+					source: "model",
+				})
+			).ok,
+		).toBe(true);
+		const [row] = await deps.db.select().from(pendingActions);
+		expect(row?.readBackSpokenAt).not.toBeNull();
+		expect(await auditRows(deps.db, "read_back_spoken")).toHaveLength(1);
+	});
+
+	test("readBackWasSpoken: whole read-back, words in order; case, punctuation and spacing ignored", () => {
+		expect(readBackWasSpoken(READ_BACK, "tuesday AT ten - is that right")).toBe(
+			true,
+		);
+		expect(readBackWasSpoken(READ_BACK, "Press 1 for our hours.")).toBe(false);
+		expect(readBackWasSpoken(READ_BACK, "Tuesday at ten.")).toBe(false);
+		expect(
+			readBackWasSpoken(READ_BACK, "Tuesday at tenfold. Is that right?"),
+		).toBe(false);
+		expect(readBackWasSpoken("", "anything")).toBe(false);
 	});
 });

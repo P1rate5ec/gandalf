@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import {
 	type ConfirmError,
@@ -33,7 +33,82 @@ function toDomain(row: ActionRow): PendingAction {
 		issued_after_caller_seq: row.issuedAfterCallerSeq,
 		requires_dtmf: row.requiresDtmf,
 		expires_at: row.expiresAt,
+		read_back_spoken: row.readBackSpokenAt !== null,
 	};
+}
+
+/**
+ * Comparable form of spoken text: NFKC, lower case, every run of characters that is
+ * not a letter or digit collapsed to one space. Punctuation, case and spacing that
+ * speech synthesis or a transport may change do not matter; words and digits do.
+ */
+export function normalizeSpokenText(text: string): string {
+	return text
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(/[^\p{L}\p{N}]+/gu, " ")
+		.trim();
+}
+
+/**
+ * R-05 extended (security T-04, M-2). A read-back counts as SPOKEN when the text the
+ * transport reports as actually played for one assistant turn contains the whole
+ * stored read-back, word for word after normalizeSpokenText, as one contiguous run.
+ * An interruption before the read-back finished therefore leaves it unspoken (the
+ * reported text stops inside it); an interruption after it finished does not. A
+ * paraphrase by the model does not count. On marking, the caller-turn ordering point
+ * moves to now, so the confirming answer must come after the caller heard it.
+ */
+export function readBackWasSpoken(read_back: string, spoken: string): boolean {
+	const needle = normalizeSpokenText(read_back);
+	if (needle === "") return false;
+	return ` ${normalizeSpokenText(spoken)} `.includes(` ${needle} `);
+}
+
+/** Marks every still-proposed, unexpired, not-yet-spoken action of the call whose read-back is in `spoken`. */
+export async function noteReadBackSpoken(
+	deps: ServiceDeps,
+	input: { call_id: string; turn_row_id: string | null; spoken_text: string },
+): Promise<string[]> {
+	const now = deps.clock.now();
+	return inTransaction(deps, async (tx, txDeps) => {
+		await lockCall(tx, input.call_id);
+		const waiting = await tx
+			.select()
+			.from(pendingActions)
+			.where(
+				and(
+					eq(pendingActions.callId, input.call_id),
+					eq(pendingActions.status, "proposed"),
+					isNull(pendingActions.readBackSpokenAt),
+					gt(pendingActions.expiresAt, now),
+				),
+			);
+		const marked: string[] = [];
+		const callerSeq = await latestCallerSeq(txDeps, input.call_id);
+		for (const row of waiting) {
+			if (!readBackWasSpoken(row.readBack, input.spoken_text)) continue;
+			await tx
+				.update(pendingActions)
+				.set({
+					readBackSpokenAt: now,
+					readBackTurnId: input.turn_row_id,
+					issuedAfterCallerSeq: Math.max(row.issuedAfterCallerSeq, callerSeq),
+				})
+				.where(eq(pendingActions.id, row.id));
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "read_back_spoken",
+				entity_type: "pending_action",
+				entity_id: row.id,
+				call_id: input.call_id,
+				data: { tool_name: row.toolName },
+				at: now,
+			});
+			marked.push(row.id);
+		}
+		return marked;
+	});
 }
 
 /** Stores a read-back awaiting confirmation; earlier proposals of the same tool in the call are superseded. */

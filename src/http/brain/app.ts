@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { CallerInput } from "../../receptionist/types.js";
+import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ToolRegistry } from "../../tools/registry.js";
@@ -15,7 +16,7 @@ import {
 	LiveCalls as LiveCallsImpl,
 	type LlmSource,
 } from "./live_calls.js";
-import { ndjsonStream } from "./ndjson.js";
+import { ndjsonLine, ndjsonStream } from "./ndjson.js";
 import {
 	callerInputBody,
 	endBody,
@@ -34,11 +35,25 @@ import {
  * Routes (bearer token on all but /healthz; JSON in, NDJSON out for streamed turns):
  *   POST /v1/calls                       start (idempotent) -> {type:"call"} + greeting events
  *   POST /v1/calls/:id/input             one CallerInput    -> OutputEvent lines, flushed as produced
- *   POST /v1/calls/:id/spoken            what was really spoken -> 204
+ *   POST /v1/calls/:id/spoken            what was really spoken -> 204. REQUIRED after every
+ *                                        assistant turn: a read-back (R-05) can be confirmed,
+ *                                        by voice or keypad, only after /spoken reported it as
+ *                                        played in full (T-04); without it every confirmation
+ *                                        is refused with read_back_not_spoken.
  *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
  *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
  *   GET  /healthz                        liveness, no data, no auth
  *   GET  /readyz                         database readiness and LLM configured
+ *
+ * Caller ID: from_e164 / to_e164 accept any string up to 256 characters and are
+ * normalised to null unless valid E.164 ("anonymous", SIP URIs, national formats).
+ * Auth: the bearer token is read ONLY from the Authorization header (never the query
+ * string). After 10 bad tokens from one address in 5 minutes that address gets 429, even
+ * with the right token. Addresses listed in `trusted_transport_addresses` (the voice
+ * transport's own egress) are exempt from the limiter, so an attacker sharing a NAT
+ * address cannot lock the transport out (L-1). `trustProxy` is off: forwarding headers such as
+ * X-Forwarded-For are ignored and cannot pick the limiter key. Put the brain behind a
+ * proxy only after setting trustProxy to that proxy's address.
  *
  * Live sessions are held in memory in this process (see live_calls.ts): single-process state.
  */
@@ -71,6 +86,8 @@ export interface BrainAppDeps {
 	readonly llm_timeout_ms: number;
 	readonly limits?: BrainLimits;
 	readonly scheduler?: IdleScheduler;
+	/** Remote addresses (exact match on request.ip) the failure limiter never throttles. */
+	readonly trusted_transport_addresses?: readonly string[];
 }
 
 export interface BrainControl {
@@ -112,6 +129,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const token = deps.api_token;
 	const { services, logger } = deps;
 	const limiter = new FailureLimiter(services.clock);
+	const trusted = new Set(deps.trusted_transport_addresses ?? []);
 	const live: LiveCalls | undefined =
 		deps.llm === undefined
 			? undefined
@@ -129,16 +147,22 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 
 	const app = Fastify({
 		logger: false,
+		trustProxy: false,
 		exposeHeadRoutes: false,
 		bodyLimit: MAX_BODY_BYTES,
 		routerOptions: { maxParamLength: 512 },
 	});
 
+	// JSON only: any other media type (text/plain included) is a 415, not a parse attempt.
+	app.removeContentTypeParser("text/plain");
+
 	app.addHook("onRequest", async (request, reply) => {
 		reply.header("cache-control", "no-store");
 		const config = request.routeOptions.config as { public?: boolean };
 		if (config?.public === true) return;
-		if (limiter.isLimited(request.ip)) {
+		// L-1: a configured transport address is never throttled by the limiter.
+		const exempt = trusted.has(request.ip);
+		if (!exempt && limiter.isLimited(request.ip)) {
 			return reply
 				.code(429)
 				.header("retry-after", "300")
@@ -147,7 +171,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		const header = request.headers.authorization;
 		const given = parseBearer(header);
 		if (given !== undefined && sameSecret(given, token)) return;
-		if (header !== undefined) limiter.recordFailure(request.ip);
+		if (header !== undefined && !exempt) limiter.recordFailure(request.ip);
 		return reply.code(401).send({ code: "unauthorized" });
 	});
 
@@ -182,13 +206,17 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		const result = await calls().start({
 			provider: body.provider,
 			provider_call_id: body.provider_call_id,
-			from_e164: body.from_e164 ?? null,
-			to_e164: body.to_e164 ?? null,
+			from_e164: callerIdOrNull(body.from_e164),
+			to_e164: callerIdOrNull(body.to_e164),
 		});
 		if (result.resumed) {
 			logger?.info({ call_id: result.call_id, event: "call_resumed" }, "call");
 			ndjsonReply(reply);
-			return `${JSON.stringify({ type: "call", call_id: result.call_id, resumed: true })}\n`;
+			return ndjsonLine({
+				type: "call",
+				call_id: result.call_id,
+				resumed: true,
+			});
 		}
 		logger?.info({ call_id: result.call_id, event: "call_started" }, "call");
 		const stream = await ndjsonStream(

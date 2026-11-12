@@ -122,6 +122,7 @@ describe("supersede", () => {
 			read_back: "r",
 			status,
 			issued_after_caller_seq: 1,
+			read_back_spoken: true,
 			requires_dtmf: false,
 			expires_at: new Date("2026-11-12T10:00:00Z"),
 		};

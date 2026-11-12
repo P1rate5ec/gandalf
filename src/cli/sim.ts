@@ -63,8 +63,13 @@ async function main(): Promise<void> {
 					.sort()
 					.map((f) => join(resolve(dirArg ?? DEFAULT_DIR), f))
 			: [resolve(target)];
-	const firstSentence: number[] = [];
-	const total: number[] = [];
+	// R-22: all four recorded brain timings (null values, e.g. no model call, are skipped).
+	const timings = {
+		llm_ttft_ms: [] as number[],
+		first_sentence_ms: [] as number[],
+		tool_ms: [] as number[],
+		total_ms: [] as number[],
+	};
 	let failed = 0;
 	for (const path of paths) {
 		let name = path;
@@ -74,9 +79,11 @@ async function main(): Promise<void> {
 			const run = await runFixture(fixture);
 			printRun(name, run);
 			for (const m of run.metrics) {
+				if (m.llm_ttft_ms !== null) timings.llm_ttft_ms.push(m.llm_ttft_ms);
 				if (m.first_sentence_ms !== null)
-					firstSentence.push(m.first_sentence_ms);
-				total.push(m.total_ms);
+					timings.first_sentence_ms.push(m.first_sentence_ms);
+				timings.tool_ms.push(m.tool_ms);
+				timings.total_ms.push(m.total_ms);
 			}
 			if (run.failures.length > 0) failed++;
 		} catch (error) {
@@ -89,8 +96,8 @@ async function main(): Promise<void> {
 		}
 	}
 	write(`fixtures: ${paths.length - failed} passed, ${failed} failed`);
-	write(distribution("first_sentence_ms", firstSentence));
-	write(distribution("total_ms", total));
+	for (const [label, values] of Object.entries(timings))
+		write(distribution(label, values));
 	write(
 		"note: these timings measure the brain only (session, guard, tools, database) with a scripted model; they include no speech recognition, speech synthesis, network or real model latency.",
 	);

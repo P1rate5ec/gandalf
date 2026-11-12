@@ -1,19 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { Clock } from "../../adapters/clock/port.js";
+import { type AdminLogin, verifyLogin } from "./login_store.js";
 
 export const AUTH_REALM = "inspection";
-export const ADMIN_USER = "admin";
 const MAX_FAILURES = 10;
 const WINDOW_MS = 5 * 60_000;
 const MAX_TRACKED_ADDRESSES = 10_000;
-
-const digest = (text: string): Buffer =>
-	createHash("sha256").update(text, "utf8").digest();
-
-/** Constant-time over equal-length digests. */
-function sameSecret(given: string, expected: string): boolean {
-	return timingSafeEqual(digest(given), digest(expected));
-}
 
 export function parseBasic(
 	header: string | undefined,
@@ -29,21 +20,31 @@ export function parseBasic(
 
 export type AuthDecision = "allowed" | "unauthorized" | "rate_limited";
 
-/** HTTP Basic check plus an in-memory failed-attempt limit per remote address. */
+/**
+ * HTTP Basic check against the stored login (user name and scrypt hash), plus an
+ * in-memory failed-attempt limit per remote address. Nothing about a successful
+ * check is cached. Verifications still in flight count against the limit, so a
+ * burst of slow checks cannot all start before the first failure is recorded.
+ */
 export class AdminAuth {
 	private readonly failures = new Map<string, number[]>();
+	private readonly inFlight = new Map<string, number>();
 
 	constructor(
-		private readonly password: string,
+		private readonly login: AdminLogin,
 		private readonly clock: Clock,
 	) {}
 
-	check(address: string, header: string | undefined): AuthDecision {
+	async check(
+		address: string,
+		header: string | undefined,
+	): Promise<AuthDecision> {
 		const now = this.clock.now().getTime();
 		const recent = (this.failures.get(address) ?? []).filter(
 			(at) => now - at < WINDOW_MS,
 		);
-		if (recent.length >= MAX_FAILURES) {
+		const pending = this.inFlight.get(address) ?? 0;
+		if (recent.length + pending >= MAX_FAILURES) {
 			this.failures.set(address, recent);
 			return "rate_limited";
 		}
@@ -51,18 +52,27 @@ export class AdminAuth {
 		if (given === undefined) {
 			// No credentials yet (a browser's first request) is a challenge, not a failure.
 			if (header === undefined) return "unauthorized";
-			this.recordFailure(address, recent, now);
+			this.recordFailure(address, now);
 			return "unauthorized";
 		}
-		// Both comparisons always run: no early exit on the user name.
-		const userOk = sameSecret(given.user, ADMIN_USER);
-		const passwordOk = sameSecret(given.password, this.password);
-		if (userOk && passwordOk) return "allowed";
-		this.recordFailure(address, recent, now);
+		this.inFlight.set(address, pending + 1);
+		let ok = false;
+		try {
+			ok = await verifyLogin(this.login, given.user, given.password);
+		} finally {
+			const left = (this.inFlight.get(address) ?? 1) - 1;
+			if (left <= 0) this.inFlight.delete(address);
+			else this.inFlight.set(address, left);
+		}
+		if (ok) return "allowed";
+		this.recordFailure(address, this.clock.now().getTime());
 		return "unauthorized";
 	}
 
-	private recordFailure(address: string, recent: number[], now: number): void {
+	private recordFailure(address: string, now: number): void {
+		const recent = (this.failures.get(address) ?? []).filter(
+			(at) => now - at < WINDOW_MS,
+		);
 		if (
 			!this.failures.has(address) &&
 			this.failures.size >= MAX_TRACKED_ADDRESSES

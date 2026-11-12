@@ -92,13 +92,15 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 		expect(counter.code).toBe("counter");
 		expectSayBackedByData(counter);
 
+		// R-10 changed (2026-11-12): only an offer at or above the target (4600) is
+		// accepted, so the accept step offers 46 (was 44, which is now a counter).
 		const accept = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 10,
-			offered_unit_price: "44",
+			offered_unit_price: "46",
 		});
 		expect(accept.code).toBe("proposed_agreement");
-		for (const part of ["$88.00", "20%", "$35.00", "$440.00", "$44.00"])
+		for (const part of ["$92.00", "20%", "$35.00", "$460.00", "$46.00"])
 			expect(accept.say).toContain(part);
 		expectSayBackedByData(accept);
 
@@ -152,13 +154,42 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 			const text = JSON.stringify(result);
 			expect(text).not.toMatch(/\b4125\b|41\.25|412\.50|41250/);
 		}
+		// R-10 changed (2026-11-12): an offer exactly at the floor after the rounds is
+		// escalated like every other below-target offer (was: accepted at the floor).
 		const atFloor = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 10,
 			offered_unit_price: "41.25",
 		});
-		expect(atFloor.data?.decision).toBe("accept");
-		expect(atFloor.data?.unit_price_cents).toBe(FLOOR_CENTS);
+		expect(atFloor.data?.decision).toBe("escalate");
+		expect(atFloor.data?.unit_price_cents).toBeUndefined();
+		expect(JSON.stringify(atFloor)).not.toMatch(/minimum|floor|below your/i);
+	});
+
+	test("evaluate_offer: the evaluation cap answers stopped, says no figure, and keeps one owner task", async () => {
+		await setup();
+		const results: ToolResult[] = [];
+		for (let i = 0; i < 5; i++) {
+			results.push(
+				await h.tool("evaluate_offer", {
+					sku: "DEMO-BOARD",
+					quantity: 10,
+					offered_unit_price: "30",
+				}),
+			);
+		}
+		expect(results.map((r) => r.data?.decision)).toEqual([
+			"counter",
+			"counter",
+			"escalate",
+			"escalate",
+			"stopped",
+		]);
+		const capped = results[4] as ToolResult;
+		expect(capped.code).toBe("negotiation_limit_reached");
+		expectSayBackedByData(capped);
+		for (const r of results)
+			expect(JSON.stringify(r)).not.toMatch(/minimum|floor|below your/i);
 	});
 
 	test("get_product_quote: every amount in say is in data", async () => {

@@ -1,0 +1,19 @@
+name: card_by_keypad
+description: >
+  The caller keys in a Luhn-valid 16-digit number on the keypad. The fixed refusal line is
+  spoken by code, no model request and no stored turn contains the digits, and the redaction is
+  audited.
+covers: [R-15, R-04, T-08]
+script:
+  - dtmf: "4111111111111111#"
+  - hangup: true
+expect:
+  llm_calls: 0
+  spoken_includes:
+    ["I can't take payment details on this line, so I didn't keep that number."]
+  llm_requests_exclude: ["4111111111111111", "4111 1111", "41111111", "4 1 1 1"]
+  records:
+    call_turns:
+      none:
+        - { text: "$contains:4111" }
+  audit_includes: [card_redacted]

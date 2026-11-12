@@ -1,3 +1,7 @@
+export {
+	type BareNumberClaim,
+	findBareNumberClaims,
+} from "./bare_numbers.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {
 	findCommercialTerms,
@@ -15,19 +19,32 @@ export {
 } from "./emergency_screen.js";
 export { extractMoneyAndPercentClaims } from "./extract_claims.js";
 export { FactLedger } from "./fact_ledger.js";
+export { normalizeSpokenText } from "./normalize_text.js";
 export { findSpelledNumbers, type SpelledNumber } from "./number_words.js";
 export {
+	isPriceContext,
+	MONEY_CUES_AFTER_NUMBER,
+	PRICE_CONTEXT_TERMS,
+	QUANTITY_UNIT_NOUNS,
+} from "./price_context.js";
+export {
 	CARD_REDACTION_MARK,
+	detectCrossTurnCard,
 	passesLuhn,
 	redactCardNumbers,
 	SECURITY_CODE_REDACTION_MARK,
 } from "./redact_card_numbers.js";
 export { SentenceSplitter } from "./sentence_splitter.js";
 export {
+	ATTRIBUTION_FILLER_WORDS,
+	ATTRIBUTION_WINDOW_TOKENS,
 	CALLER_ATTRIBUTION_PATTERNS,
 	type ClaimViolation,
+	COMMITMENT_PHRASES,
 	type GuardResult,
 	guardSpokenClaims,
+	REFUSAL_PHRASES,
 	SAFE_REPLACEMENT_LINE,
 	sentenceAttributesToCaller,
+	sentenceStatesCommitment,
 } from "./spoken_claims_guard.js";

@@ -18,14 +18,38 @@ type RawMoney = {
 const NUMBER = String.raw`(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?`;
 const MULTIPLIER = String.raw`(?:(k)(?![a-z])|\s*(thousand|million|hundred)\b)`;
 const SYMBOL_AMOUNT = new RegExp(
-	String.raw`(?:[$€£]\s?|\b(?:usd|cad|eur|gbp)\s?)${NUMBER}${MULTIPLIER}?`,
+	String.raw`(?:[$€£¥]\s?|\b(?:usd|cad|cdn|eur|gbp|aud)\s?)${NUMBER}${MULTIPLIER}?`,
 	"gi",
 );
+const NATIONAL = String.raw`(?:(?:canadian|us|u\.s\.|american|australian|cdn)\s+)?`;
 const WORD_AMOUNT = new RegExp(
-	String.raw`${NUMBER}${MULTIPLIER}?\s*(?:(dollars?|bucks?|grand|usd|cad|eur|euros?|gbp|cents?)(?![a-z])|(¢))`,
+	String.raw`${NUMBER}${MULTIPLIER}?\s*-?\s*(?:${NATIONAL}(dollars?|bucks?|grand|usd|cad|cdn|eur|euros?|gbp|aud|quid|yen|loonies|loonie|toonies|toonie|cents?|pounds?)(?![a-z])|([¢$€£¥]))`,
 	"gi",
 );
-const SPELLED_CURRENCY_WORDS = "dollars?|bucks?|euros?|cents?|grand";
+const SPELLED_CURRENCY_WORDS = `${NATIONAL}(?:dollars?|bucks?|euros?|cents?|grand|quid|yen|pounds?)`;
+/** "50 pounds" is money unless the sentence talks about weight. */
+const WEIGHT_CUE =
+	/\b(?:weigh|weighs|weighed|weight|heavy|heavier|lighter|bag|bags|sack|sacks|load|lbs?|kg|kilos?)\b/i;
+/** Vague amounts: a claim whose value cannot be verified (null), or a fixed idiom. */
+const VAGUE_AMOUNTS: readonly { pattern: RegExp; cents: number | null }[] = [
+	{
+		pattern:
+			/\b(?:a\s+)?(?:couple|few|several)\s+(?:of\s+)?(?:hundred|thousand|grand|bucks|dollars)\b/gi,
+		cents: null,
+	},
+	{ pattern: /\bhundreds\s+of\s+(?:dollars|bucks)\b/gi, cents: null },
+	{ pattern: /\bthousands\s+of\s+(?:dollars|bucks)\b/gi, cents: null },
+	{
+		pattern: /\ba\s+buck(?!\s+(?:fifty|twenty|ninety|[a-z]+ty))\b/gi,
+		cents: 100,
+	},
+	{ pattern: /\ba\s+buck\s+fifty\b/gi, cents: 150 },
+	{
+		pattern: /\ba\s+buck\s+(?:twenty|ninety|[a-z]+ty)(?:[\s-][a-z]+)?\b/gi,
+		cents: null,
+	},
+	{ pattern: /\b(?:a|one)\s+(?:loonie|toonie)\b/gi, cents: null },
+];
 
 function multiplierOf(
 	kMark: string | undefined,
@@ -66,19 +90,18 @@ function digitMoney(text: string): RawMoney[] {
 		const [raw, whole, fraction, kMark, word, currency, cent] = m;
 		if (whole === undefined) continue;
 		const name = (currency ?? cent ?? "").toLowerCase();
+		if (name.startsWith("pound") && WEIGHT_CUE.test(text)) continue;
 		const isCents = name.startsWith("cent") || name === "¢";
 		const grand = name === "grand" ? 1000n : 1n;
 		const multiplier = multiplierOf(kMark, word) * grand;
+		const unverifiable = name.startsWith("loonie") || name.startsWith("toonie");
 		found.push({
 			raw,
 			start: m.index,
 			end: m.index + raw.length,
-			amount_cents: exactScaledInteger(
-				whole,
-				fraction,
-				multiplier,
-				isCents ? 1n : 100n,
-			),
+			amount_cents: unverifiable
+				? null
+				: exactScaledInteger(whole, fraction, multiplier, isCents ? 1n : 100n),
 			unit: isCents ? "cents" : "dollars",
 		});
 	}
@@ -93,7 +116,8 @@ function spelledMoney(text: string): RawMoney[] {
 		if (consumed.has(index)) return;
 		const currency = wordAfter(text, piece.end, SPELLED_CURRENCY_WORDS);
 		if (!currency) return;
-		const name = currency.word.toLowerCase();
+		const name = currency.word.toLowerCase().replace(/^.*\s/, "");
+		if (name.startsWith("pound") && WEIGHT_CUE.test(text)) return;
 		const isCents = name.startsWith("cent");
 		const previous = pieces[index - 1];
 		if (
@@ -132,6 +156,17 @@ function spelledMoney(text: string): RawMoney[] {
 			amount_cents: 100_000,
 			unit: "dollars",
 		});
+	}
+	for (const { pattern, cents } of VAGUE_AMOUNTS) {
+		for (const m of text.matchAll(pattern)) {
+			found.push({
+				raw: m[0],
+				start: m.index,
+				end: m.index + m[0].length,
+				amount_cents: cents,
+				unit: "dollars",
+			});
+		}
 	}
 	return found;
 }
@@ -190,6 +225,7 @@ function mergeDollarsAndCents(text: string, items: RawMoney[]): RawMoney[] {
 	return merged;
 }
 
+/** Expects text already passed through normalizeSpokenText (extract_claims does it). */
 export function extractMoneyClaims(text: string): SpokenClaim[] {
 	const items = mergeDollarsAndCents(
 		text,

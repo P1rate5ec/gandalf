@@ -138,3 +138,11 @@ export const CONSENT_KINDS = [
 	"email",
 ] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
+
+/**
+ * How a contact's phone_e164 became known (R-06/R-16 identity binding): from the
+ * call's own caller ID line, or only because a caller said it. A stated number is
+ * never an identity for self-service.
+ */
+export const PHONE_OWNERSHIPS = ["caller_id", "stated"] as const;
+export type PhoneOwnership = (typeof PHONE_OWNERSHIPS)[number];

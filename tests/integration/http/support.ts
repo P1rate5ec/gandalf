@@ -18,17 +18,31 @@ import {
 	toolInvocations,
 } from "../../../src/db/schema.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import {
+	type AdminLogin,
+	hashNewLogin,
+} from "../../../src/http/admin/login_store.js";
 import { recordAudit } from "../../../src/services/audit.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 
-export const ADMIN_PASSWORD = "correct-horse-battery";
+// In-memory test data only: a fixture login record held in the test process. It is not a
+// login for any running instance and is never written to disk or served on a socket.
+export const FIXTURE_USER = "fixture.inspector";
+export const FIXTURE_PASSWORD = "fixture-correct-horse-battery";
+const FIXTURE_COST = { N: 1024, r: 8, p: 1, key_len: 32 } as const;
+let fixtureLogin: Promise<AdminLogin> | undefined;
+/** One cheap-cost record shared by every admin test (the production cost is covered in the login-store tests). */
+export function buildFixtureLogin(): Promise<AdminLogin> {
+	fixtureLogin ??= hashNewLogin(FIXTURE_USER, FIXTURE_PASSWORD, FIXTURE_COST);
+	return fixtureLogin;
+}
 export const XSS_SCRIPT = "<script>alert(1)</script>";
 export const XSS_IMG = `"><img src=x onerror=1>`;
 
 export function basic(user: string, password: string): string {
 	return `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
 }
-export const GOOD_AUTH = basic("admin", ADMIN_PASSWORD);
+export const GOOD_AUTH = basic(FIXTURE_USER, FIXTURE_PASSWORD);
 
 export interface AdminFixture {
 	deps: TestDeps;
@@ -200,7 +214,10 @@ export async function createAdminFixture(
 		decision: "counter",
 		result: {},
 	});
-	const app = buildAdminApp({ services: deps, admin_password: ADMIN_PASSWORD });
+	const app = buildAdminApp({
+		services: deps,
+		login: await buildFixtureLogin(),
+	});
 	await app.ready();
 	return {
 		deps,

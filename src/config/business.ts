@@ -165,6 +165,10 @@ export const businessConfigSchema = z
 				silence_reprompts: nonNegativeInt.default(2),
 				low_confidence_threshold: z.number().min(0).max(1).default(0.6),
 				pending_action_ttl_seconds: positiveInt.default(180),
+				/** R-17 extended (T-10): model requests per call (retries included). */
+				max_model_calls_per_call: positiveInt.default(120),
+				/** R-17 extended (T-10): tool executions per call. */
+				max_tool_calls_per_call: positiveInt.default(200),
 			})
 			.prefault({}),
 		retention: z

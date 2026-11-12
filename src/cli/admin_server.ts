@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
@@ -7,13 +8,48 @@ import {
 } from "../config/business.js";
 import { loadEnv } from "../config/env.js";
 import { buildAdminApp } from "../http/admin/app.js";
+import {
+	type AdminLogin,
+	type LoginReadFailure,
+	readLoginFile,
+} from "../http/admin/login_store.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 
+const LOGIN_PROBLEMS: Readonly<Record<LoginReadFailure, string>> = {
+	missing:
+		"admin: no inspection login exists yet. Run `pnpm admin:set-login` yourself in a terminal.",
+	unreadable:
+		"admin: the inspection login file cannot be read; refusing to start.",
+	invalid:
+		"admin: the inspection login file is invalid; refusing to start. Run `pnpm admin:set-login` yourself to replace it.",
+	insecure_permissions:
+		"admin: the inspection login file has group or world permissions (it must be mode 0600); refusing to start.",
+};
+
+export type AdminLoginResolution =
+	| { ok: true; login: AdminLogin }
+	| { ok: false; message: string };
+
+/** Loads the one login or explains in one line why the server must not start. Never echoes anything from the file. */
+export function resolveAdminLogin(path: string): AdminLoginResolution {
+	const result = readLoginFile(path);
+	return result.ok
+		? { ok: true, login: result.login }
+		: { ok: false, message: LOGIN_PROBLEMS[result.reason] };
+}
+
 /** `pnpm admin`: the read-only inspection UI. Binds to ADMIN_HOST (default 127.0.0.1) on ADMIN_PORT (default 4301). */
 async function main(): Promise<void> {
-	const env = loadEnv(process.env, { require: ["ADMIN_PASSWORD"] });
+	const env = loadEnv(process.env);
+	const resolved = resolveAdminLogin(resolve(env.ADMIN_LOGIN_FILE));
+	if (!resolved.ok) {
+		process.stderr.write(`${resolved.message}\n`);
+		process.exitCode = 1;
+		return;
+	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
+	logger.info({ event: "admin_login_loaded" });
 	const handle = await openDatabase(process.env);
 	const app = buildAdminApp({
 		services: {
@@ -22,7 +58,7 @@ async function main(): Promise<void> {
 			ids: new RandomIdGenerator(),
 			config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 		},
-		admin_password: env.ADMIN_PASSWORD,
+		login: resolved.login,
 		logger,
 	});
 	let stopping = false;

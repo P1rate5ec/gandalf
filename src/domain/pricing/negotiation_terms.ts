@@ -37,9 +37,15 @@ export type ResolvedTerms =
 			list_cents: number;
 			concessions: Concession[];
 			unknown_conditions: string[];
-			/** INTERNAL. Never copy into a Decision. */
+			/** INTERNAL. Never copy into a Decision, never let it shape one (R-10). */
 			floor_cents: number;
 			target_cents: number;
+			/**
+			 * The configured target (after concessions) is below the floor. The policy is
+			 * misconfigured for this product; evaluateOffer escalates every offer instead of
+			 * clamping, because a clamped target would be the floor itself.
+			 */
+			target_below_floor: boolean;
 	  };
 
 function quantityConcession(
@@ -87,8 +93,11 @@ function bundleConcession(
  * claimed and listed; bundles: the best fully matched one). Floor:
  *   max(minimum_price, list minus (max_discount + concessions)), rounded up to a cent;
  *   with only a minimum, the floor is that minimum.
- * Target: the rule's target (or list price when none) minus the same concession
- * amount, clamped into [floor, list].
+ * Target: with target_discount_bps, list minus (target discount + concessions),
+ * rounded up (so a target discount at or below max_discount can never fall below the
+ * bps floor); with target_price_cents, that price minus the concession amount; with
+ * neither, list minus concessions. Capped at list. A target below the floor is NOT
+ * clamped up (that would make the floor observable); it is flagged target_below_floor.
  */
 export function resolveTerms(input: TermsInput): ResolvedTerms {
 	const { policy, product } = input;
@@ -127,14 +136,13 @@ export function resolveTerms(input: TermsInput): ResolvedTerms {
 	const floor = Math.max(rule.minimum_price_cents ?? 0, bpsFloor);
 	if (floor > list) return { disabled: "policy_floor_above_list" };
 
-	const baseTarget =
-		rule.target_price_cents ??
-		(rule.target_discount_bps === undefined
-			? list
-			: priceAfterDiscount(list, rule.target_discount_bps));
 	const concessionCents =
 		list - priceAfterDiscount(list, Math.min(extraBps, BPS_DENOMINATOR));
-	const target = Math.min(list, Math.max(floor, baseTarget - concessionCents));
+	const rawTarget =
+		rule.target_price_cents !== undefined
+			? rule.target_price_cents - concessionCents
+			: priceAfterDiscount(list, (rule.target_discount_bps ?? 0) + extraBps);
+	const target = Math.min(list, rawTarget);
 	return {
 		rule,
 		list_cents: list,
@@ -142,5 +150,6 @@ export function resolveTerms(input: TermsInput): ResolvedTerms {
 		unknown_conditions: unknownConditions,
 		floor_cents: floor,
 		target_cents: target,
+		target_below_floor: target < floor,
 	};
 }

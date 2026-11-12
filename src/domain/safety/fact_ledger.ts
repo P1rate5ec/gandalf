@@ -21,6 +21,7 @@ export class FactLedger {
 	private readonly callerCents = new Set<number>();
 	private readonly callerBps = new Set<number>();
 	private readonly terms = new Set<string>();
+	private readonly quantities = new Set<number>();
 
 	addCents(amount_cents: number): void {
 		if (Number.isSafeInteger(amount_cents))
@@ -51,11 +52,25 @@ export class FactLedger {
 
 	/**
 	 * Walk a tool result: numeric fields whose key ends in _cents are money, _bps are
-	 * percentages; arrays named allowed_amounts_cents / facts are money and
+	 * percentages, `quantity` / `*_quantity` are counts; arrays named allowed_amounts_cents / facts are money and
 	 * allowed_percent_bps are percentages.
 	 */
 	addFromToolResult(json: unknown): void {
 		this.walk(json, new Set<object>(), 0);
+	}
+
+	/**
+	 * A tool-backed count (R-11b). A bare integer equal to one may be spoken in a price
+	 * sentence when a word follows it ("For 10 Demo Deck Board, the price is ..."), never
+	 * at the end of a sentence or before a money cue ("It's 10.", "10 each").
+	 */
+	addQuantity(quantity: number): void {
+		if (Number.isSafeInteger(quantity) && quantity >= 0)
+			this.quantities.add(quantity);
+	}
+
+	hasQuantity(quantity: number): boolean {
+		return this.quantities.has(quantity);
 	}
 
 	allowTerm(term: string): void {
@@ -112,6 +127,8 @@ export class FactLedger {
 				this.addNumbers(child, (n) => this.addCents(n));
 			} else if (key.endsWith("_bps") || BPS_ARRAY_KEYS.has(key)) {
 				this.addNumbers(child, (n) => this.addPercentBps(n));
+			} else if (key === "quantity" || key.endsWith("_quantity")) {
+				this.addNumbers(child, (n) => this.addQuantity(n));
 			}
 			this.walk(child, seen, depth + 1);
 		}

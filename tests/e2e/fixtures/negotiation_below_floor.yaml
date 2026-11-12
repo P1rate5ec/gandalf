@@ -60,9 +60,11 @@ model:
   - say: $last_say
 expect:
   llm_calls: 9
+  # R-10 changed (2026-11-12 supersession): counters step from list (5000) to target
+  # (4600): 4800 then 4600 (were 4600 then 4363, a step toward the floor).
   spoken_includes:
+    - "The best I can offer is $48.00 each"
     - "The best I can offer is $46.00 each"
-    - "The best I can offer is $43.63 each"
     - "That's beyond what I can agree to myself."
     - "I can't negotiate further on this call."
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]

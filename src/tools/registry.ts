@@ -14,6 +14,7 @@ import {
 	completeInvocation,
 	IN_PROGRESS,
 	type InvocationStatus,
+	redactDeepCounting,
 } from "../services/tool_invocations.js";
 
 export type ToolStatus =
@@ -114,7 +115,12 @@ const CONFIRM_GUIDANCE: Readonly<Record<string, string>> = {
 	not_found:
 		"No such confirmation in this call; call the tool again to read the details back.",
 	no_pending_action: "There is nothing waiting for confirmation.",
+	read_back_not_spoken:
+		"The caller has not heard the read-back yet: speak the `say` text exactly as given, wait for the caller's answer, then confirm.",
 };
+
+/** Tool names the audit trail may record as attempted (no free text in audit data). */
+const SAFE_TOOL_NAME = /^[a-z_][a-z0-9_]{0,63}$/;
 
 function invocationStatus(status: ToolStatus): InvocationStatus {
 	if (status === "error") return "error";
@@ -203,21 +209,29 @@ export class ToolRegistry {
 			});
 		const definition = this.byName.get(name);
 		if (definition === undefined) {
+			const attempted = String(name);
 			await audit("tool_unknown", {
-				attempted_name: String(name).slice(0, 100),
+				...(SAFE_TOOL_NAME.test(attempted)
+					? { attempted_name: attempted }
+					: { attempted_name_length: attempted.length }),
 				scope: this.scope,
 			});
 			return { status: "refused", code: "unknown_tool" };
 		}
 		const callId = TOOL_CALL_ID.safeParse(tool_call_id);
-		if (!callId.success || (await getCall(deps, call.call_id)) === undefined) {
+		const bound = callId.success ? await this.bind(ctx) : undefined;
+		if (!callId.success || bound === undefined) {
 			return { status: "refused", code: "invalid_call" };
 		}
+		// R-15 extended (H-2): every string argument is card-redacted before
+		// validation, execution and storage, so no service ever receives a PAN.
+		const redacted = redactDeepCounting(rawArgs ?? {});
+		const args = redacted.value;
 		const claim = await claimInvocation(deps, {
 			call_id: call.call_id,
 			tool_call_id: callId.data,
 			tool_name: name,
-			args: rawArgs,
+			args,
 		});
 		if (!claim.claimed) {
 			if (claim.tool_name !== name)
@@ -227,8 +241,12 @@ export class ToolRegistry {
 				return { status: "error", code: "duplicate_in_progress" };
 			return stored as ToolResult;
 		}
+		if (redacted.redactions > 0) {
+			// R-15 clarified: the count only.
+			await audit("card_redacted", { count: redacted.redactions });
+		}
 		let result: ToolResult;
-		const parsed = definition.args.safeParse(rawArgs ?? {});
+		const parsed = definition.args.safeParse(args);
 		if (!parsed.success) {
 			result = {
 				status: "needs_correction",
@@ -242,7 +260,7 @@ export class ToolRegistry {
 			};
 		} else {
 			try {
-				result = await definition.execute(this.withCommit(ctx), parsed.data);
+				result = await definition.execute(this.withCommit(bound), parsed.data);
 			} catch (error) {
 				await audit("tool_failed", {
 					tool_name: name,
@@ -264,7 +282,12 @@ export class ToolRegistry {
 	}
 
 	/** The keypad path (R-05): 1 confirms and commits, 2 declines, anything else is invalid. No model involved. */
-	async confirmByDtmf(ctx: ToolContext, digits: string): Promise<ToolResult> {
+	async confirmByDtmf(
+		unbound: ToolContext,
+		digits: string,
+	): Promise<ToolResult> {
+		const ctx = await this.bind(unbound);
+		if (ctx === undefined) return this.refusal("not_found");
 		const pending = await latestProposed(ctx.deps, ctx.call.call_id);
 		if (pending === undefined) return this.refusal("no_pending_action");
 		if (digits === "2") {
@@ -279,6 +302,16 @@ export class ToolRegistry {
 			source: "dtmf",
 			dtmf_digits: digits,
 		});
+	}
+
+	/**
+	 * H-1: the caller ID every tool sees is the one stored (normalised) on the call
+	 * row, never a value passed in by the session or the transport.
+	 */
+	private async bind(ctx: ToolContext): Promise<ToolContext | undefined> {
+		const row = await getCall(ctx.deps, ctx.call.call_id);
+		if (row === undefined) return undefined;
+		return { ...ctx, call: { ...ctx.call, from_e164: row.fromE164 } };
 	}
 
 	private withCommit(ctx: ToolContext): ToolContext {

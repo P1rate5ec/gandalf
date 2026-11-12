@@ -54,10 +54,10 @@ Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
 
 ## 3. Inspect a call
 
-1. Start the UI: `ADMIN_PASSWORD='<8+ chars>' pnpm admin`. Only `ADMIN_PASSWORD` is
-   required. It listens on `127.0.0.1:4301` (`ADMIN_PORT` changes it).
-2. Open `http://127.0.0.1:4301/calls` in a browser and sign in with user `admin` and the
-   password. Choose a call to open `/calls/<call id>`: transcript, consent records and audit
+1. Make sure the login exists (section 3a), then start the UI: `pnpm admin`. It refuses to
+   start without the login file. It listens on `127.0.0.1:4301` (`ADMIN_PORT` changes it).
+2. Open `http://127.0.0.1:4301/calls` in a browser and sign in with the user name and
+   password Bobby chose. Choose a call to open `/calls/<call id>`: transcript, consent records and audit
    events. `/tasks` shows callbacks and urgent items; `/leads`, `/appointments`,
    `/products` and `/offers` list the rest.
 3. The UI is read-only (only GET routes exist) and every route needs the credentials.
@@ -181,17 +181,39 @@ provider.
 5. If the brain cannot write the spool either (disk full, permissions) the behaviour was
    not examined; treat it as unknown.
 
-## 8. Rotate `BRAIN_API_TOKEN` and `ADMIN_PASSWORD`
+## 3a. Create or replace the inspection login (only Bobby performs this)
 
-Both are read once, at start, by `loadEnv()` in `src/cli/brain_server.ts` and
-`src/cli/admin_server.ts`, and held in memory. Changing the environment of a running
+No agent creates, chooses, reads, types or submits this login (invariant 12). Nothing here
+has been run by an agent; the first real run is Bobby's.
+
+1. In a terminal, from the repository root: `pnpm admin:set-login`. It refuses to run
+   without a TTY, and never accepts the password as an argument, environment variable or
+   pipe.
+2. Type the user name (3-64 characters from `A-Z a-z 0-9 . _ -`), then the password twice
+   (nothing is echoed; at least 12 characters, not the user name, not one character
+   repeated). Ctrl-C cancels (exit 130, terminal restored).
+3. It prints only the file path and the user name. The file is `var/admin_login.json`
+   (or `ADMIN_LOGIN_FILE`), mode 0600, holding a salted scrypt hash. Never commit it; `var/`
+   and `admin_login.json` are git-ignored.
+4. Rotate by running the command again: it says the file exists and needs the word
+   `replace` typed. Restart `pnpm admin` afterwards (the file is read at start).
+5. If the file is lost, or the password is forgotten: delete the file and run
+   `pnpm admin:set-login` again. There is no recovery of the old password by design.
+6. `pnpm admin` refuses to start (one line, exit 1) if the file is missing, invalid, or
+   readable by group or others.
+
+## 8. Rotate `BRAIN_API_TOKEN` and the inspection login
+
+`BRAIN_API_TOKEN` is read once, at start, by `loadEnv()` in `src/cli/brain_server.ts`, and
+held in memory. The inspection login is rotated with section 3a (`ADMIN_PASSWORD` is no
+longer read). Changing the environment of a running
 process changes nothing. A restart is required.
 
-1. Generate a new value with a secure random generator (token at least 16 characters,
-   password at least 8). Do not put it in git, a ticket or a log.
-2. `ADMIN_PASSWORD`: stop `pnpm admin` (SIGTERM), start it with the new value in its
-   environment. Existing sessions do not matter: HTTP Basic sends the password on every
-   request. Tell the people who use the UI.
+1. Generate a new token with a secure random generator (at least 16 characters). Do not put
+   it in git, a ticket or a log.
+2. Inspection login: Bobby runs section 3a, then restarts `pnpm admin` (SIGTERM, start).
+   Existing sessions do not matter: HTTP Basic sends the credentials on every request. Tell
+   the people who use the UI.
 3. `BRAIN_API_TOKEN`: update the value everywhere the transport stores it, then restart
    `pnpm brain` with the new value. A restart ends every live call (shutdown finalizes
    live sessions with end reason `internal_failure` and in-memory conversation state is
@@ -199,8 +221,8 @@ process changes nothing. A restart is required.
    number of live calls; `/readyz` does not include it.
 4. Verify: the old token returns 401 and the new one succeeds on `GET /readyz`.
    Repeated wrong tokens from one address are rate limited (429).
-5. Each command needs only its own variable: `pnpm brain` needs `BRAIN_API_TOKEN` (and the
-   model provider settings), `pnpm admin` needs `ADMIN_PASSWORD`.
+5. Each command needs only its own secret: `pnpm brain` needs `BRAIN_API_TOKEN` (and the
+   model provider settings), `pnpm admin` needs the login file.
 
 ## 9. Backups
 

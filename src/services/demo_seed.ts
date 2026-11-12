@@ -86,6 +86,7 @@ export async function seedDemoData(
 				["One", "Two", "Three"].map((word, index) => ({
 					fullName: `Demo Caller ${word}`,
 					phoneE164: `${DEMO_PHONE_PREFIX}0${101 + index}`,
+					phoneOwnership: "stated" as const,
 					notes: "Fictional demo contact.",
 					isSeeded: true,
 				})),

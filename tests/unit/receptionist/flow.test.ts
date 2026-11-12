@@ -9,7 +9,9 @@ import {
 	confirmLatest,
 	type Harness,
 	openSession,
+	played,
 	said,
+	sayLatestReadBack,
 	tools,
 	turnsOf,
 } from "./support.js";
@@ -36,22 +38,26 @@ describe("confirm before commit (R-05)", () => {
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
 				confirmLatest("c1"),
-				{ events: say("I have Ana Lima. Is that right?") },
+				// R-05 extended (T-04): the model speaks the server read-back as given.
+				sayLatestReadBack(),
 				confirmLatest("c2"),
 				{ events: say("Thanks, that's saved.") },
 			],
 		});
 		await collect(h.session.greet());
-		await collect(
-			h.session.handleInput({
-				kind: "speech",
-				text: "I'm Ana Lima, four one six five five five zero one zero one",
-			}),
+		await played(
+			h,
+			await collect(
+				h.session.handleInput({
+					kind: "speech",
+					text: "I'm Ana Lima, four one six five five five zero one zero one",
+				}),
+			),
 		);
 		const firstConfirm = h.scripted.requests[2]?.messages.at(-1);
-		expect(JSON.stringify(firstConfirm)).toContain(
-			"no_caller_turn_since_read_back",
-		);
+		// Supersession R-05 extended (T-04): in the same turn the read-back has not
+		// been reported spoken yet, which is now checked before caller-turn ordering.
+		expect(JSON.stringify(firstConfirm)).toContain("read_back_not_spoken");
 		expect(await verifiedContacts(h)).toHaveLength(0);
 		await collect(
 			h.session.handleInput({ kind: "speech", text: "yes, that's right" }),
@@ -66,21 +72,20 @@ describe("confirm before commit (R-05)", () => {
 			config: CA,
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				{
-					events: say(
-						"I have Ana Lima. To confirm, press 1. To change it, press 2.",
-					),
-				},
+				sayLatestReadBack(),
 				{ events: say("Thank you, that's confirmed.") },
 			],
 		});
 		await collect(h.session.greet());
-		await collect(
-			h.session.handleInput({
-				kind: "speech",
-				text: "Ana Lima, four one six five five five oh one oh one",
-				confidence: 0.3,
-			}),
+		await played(
+			h,
+			await collect(
+				h.session.handleInput({
+					kind: "speech",
+					text: "Ana Lima, four one six five five five oh one oh one",
+					confidence: 0.3,
+				}),
+			),
 		);
 		expect(JSON.stringify(h.scripted.requests[1]?.messages)).toContain(
 			"keypad",
@@ -107,17 +112,20 @@ describe("confirm before commit (R-05)", () => {
 			config: CA,
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				{ events: say("Press 1 to confirm or 2 to change.") },
+				sayLatestReadBack(),
 				{ events: say("What should I change?") },
 			],
 		});
 		await collect(h.session.greet());
-		await collect(
-			h.session.handleInput({
-				kind: "speech",
-				text: "Ana Lima",
-				confidence: 0.2,
-			}),
+		await played(
+			h,
+			await collect(
+				h.session.handleInput({
+					kind: "speech",
+					text: "Ana Lima",
+					confidence: 0.2,
+				}),
+			),
 		);
 		await collect(h.session.handleInput({ kind: "dtmf", digits: "2" }));
 		expect(JSON.stringify(h.scripted.requests[2]?.messages)).toContain(

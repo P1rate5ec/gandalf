@@ -52,6 +52,9 @@ describe("defaults: everything unknown", () => {
 			silence_reprompts: 2,
 			low_confidence_threshold: 0.6,
 			pending_action_ttl_seconds: 180,
+			// Supersession R-17 extended (T-10): per-call model and tool call caps.
+			max_model_calls_per_call: 120,
+			max_tool_calls_per_call: 200,
 		});
 		expect(config.retention).toEqual({ transcript_days: 90, audio_days: 30 });
 	});

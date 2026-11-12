@@ -5,6 +5,7 @@ import {
 	recordDisclosure,
 	startCall,
 } from "../services/calls.js";
+import { noteReadBackSpoken } from "../services/pending_actions.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
@@ -101,6 +102,12 @@ class ReceptionistSession implements CallSession {
 				text,
 				was_interrupted: spoken.was_interrupted,
 			});
+			// R-05 extended (T-04): a read-back becomes confirmable only once heard.
+			await noteReadBackSpoken(core.services, {
+				call_id: core.callId,
+				turn_row_id: rowId,
+				spoken_text: text,
+			});
 		} catch (error) {
 			if (!isDatabaseUnavailable(error)) throw error;
 			core.pendingSpool = true;
@@ -172,6 +179,9 @@ class ReceptionistSession implements CallSession {
 		core.startedAtMs = services.clock.now().getTime();
 		const { call } = await startCall(services, params);
 		core.callId = call.id;
+		// H-1: from here on the stored, normalised caller ID is the only identity.
+		core.callerId = call.fromE164;
+		core.fallback.setCallerId(call.fromE164);
 		core.startedAtMs = call.startedAt.getTime();
 		core.history.addEvent(
 			buildTurnContext(services.config, services.clock.now()),

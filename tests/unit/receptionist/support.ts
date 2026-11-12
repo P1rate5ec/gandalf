@@ -5,6 +5,7 @@ import { SequentialIdGenerator } from "../../../src/adapters/ids/sequential.js";
 import {
 	ScriptedLlmClient,
 	type ScriptedStep,
+	say,
 } from "../../../src/adapters/llm/scripted.js";
 import type {
 	LeadSpool,
@@ -197,4 +198,35 @@ export function confirmLatest(id: string): ScriptedStep {
 			];
 		},
 	};
+}
+
+/** Speaks the `say` of the newest tool message in the request (the server read-back). */
+export function sayLatestReadBack(): ScriptedStep {
+	return {
+		respond: (request) => {
+			let text = "";
+			for (const m of request.messages) {
+				if (m.role !== "tool") continue;
+				const parsed = JSON.parse(m.content) as { say?: unknown };
+				if (typeof parsed.say === "string") text = parsed.say;
+			}
+			return say(text);
+		},
+	};
+}
+
+/**
+ * What a transport does after playing a turn: report the words as spoken (R-14) so
+ * that a read-back in them becomes confirmable (R-05 extended, T-04).
+ */
+export async function played(
+	harness: Harness,
+	events: OutputEvent[],
+	interrupted?: string,
+): Promise<OutputEvent[]> {
+	await harness.session.noteSpoken(turnIdOf(events), {
+		text: interrupted ?? said(events).join(" "),
+		was_interrupted: interrupted !== undefined,
+	});
+	return events;
 }

@@ -39,7 +39,7 @@ the Phase 2 owner endpoint sketched because its separation shapes Phase 1.
 | T-10 | Abuse and cost: spam calls, very long calls, call floods | Per-call turn and duration caps, per-number rate limit, daily spend alarm (provider-side limits in Phase 1b) | unit test of caps; provider limits not yet configured |
 | T-11 | Unsafe advice in an emergency | Deterministic emergency screen and fixed script; the model is told never to assess danger; the guard path does not depend on the model answering | fixture `emergency_language` |
 | T-12 | Brain API reachable from the internet without auth | Bearer service token, constant-time compare, binds to localhost by default, rate limited | integration test |
-| T-13 | Inspection UI leaks customer data | Authenticated, read-only, localhost default; no customer data in URLs | integration test |
+| T-13 | Inspection UI leaks customer data | Authenticated (user name and password both checked against a salted scrypt hash in an owner-only 0600 file created only by Bobby through `pnpm admin:set-login`; the server refuses to start without it), failed-attempt rate limit, read-only, localhost default; no customer data in URLs | integration test |
 | T-14 | Tampering with the audit trail | Database trigger rejects UPDATE and DELETE on `audit_events` | integration test |
 | T-15 | Data kept forever | Retention settings and a deletion command for a contact; audio recording off by default | integration test of deletion |
 | T-16 | Owner impersonation by phone (Phase 2) | Not caller-ID alone: allow-listed number **and** a secret (PIN or TOTP by keypad) with lockout; step-up for high-impact actions; separate number and process | Phase 2 |

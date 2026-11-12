@@ -43,6 +43,7 @@ function decide(approval: string, offered = 9600) {
 		claimed_conditions: ["pickup"],
 		bundle_skus: [],
 		prior_rounds: 0,
+		prior_evaluations: 0,
 		caller_asked_for_human: false,
 	});
 }
@@ -104,6 +105,7 @@ describe("summarizeProposedAgreement", () => {
 			claimed_conditions: [],
 			bundle_skus: [],
 			prior_rounds: 0,
+			prior_evaluations: 0,
 			caller_asked_for_human: false,
 		});
 		const text = summarizeProposedAgreement(d, product, 1);

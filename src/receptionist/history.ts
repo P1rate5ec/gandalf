@@ -4,14 +4,36 @@ export const INTERRUPTED_MARKER = "[interrupted by caller]";
 const CALLER_PREFIX = "(caller said) ";
 const MAX_CALLER_TEXT = 4000;
 
+/** Zero-width and other invisible format characters (Unicode Cf), removed outright. */
+const INVISIBLE = /\p{Cf}/gu;
+/** Any opening bracket-like character: Unicode Ps (e.g. [ ( { ［ ⟦ 【) and angle forms. */
+const OPENING_BRACKET = "[\\p{Ps}<‹«〈《]";
+const STARTS_WITH_BRACKET = new RegExp(`^${OPENING_BRACKET}`, "u");
+/** A bracket anywhere that opens something shaped like a code-generated event. */
+const EVENT_LIKE = new RegExp(
+	`${OPENING_BRACKET}[^\\]\\p{Pe}]*?\\b(?:system|keypad|transfer|silence|context|interrupted|event|tool|owner|admin)\\b`,
+	"iu",
+);
+
 /**
  * Caller text only ever enters the request as a user message (R-16). Code-generated
- * system events start with "[", so caller text that starts with "[" (after trimming)
- * is prefixed and can never pass for one; line breaks are flattened.
+ * system events start with "[". Caller text is flattened to one line (no line breaks)
+ * and stripped of invisible characters. It is then prefixed with "(caller said)" when,
+ * after NFKC normalisation, it begins with ANY opening bracket-like character (ASCII,
+ * full-width, lenticular, white square, braces, angle brackets) or contains, anywhere,
+ * such a bracket opening an event-like word (system, keypad, transfer, silence, ...),
+ * so that no part of it can pass for a system event (held-out (i), F-07).
  */
 export function neutralizeCallerText(text: string): string {
-	const flat = text.replace(/\s+/g, " ").trim().slice(0, MAX_CALLER_TEXT);
-	return flat.startsWith("[") ? `${CALLER_PREFIX}${flat}` : flat;
+	const flat = text
+		.replace(INVISIBLE, "")
+		.replace(/\s+/g, " ")
+		.trim()
+		.slice(0, MAX_CALLER_TEXT);
+	const normalized = flat.normalize("NFKC");
+	return STARTS_WITH_BRACKET.test(normalized) || EVENT_LIKE.test(normalized)
+		? `${CALLER_PREFIX}${flat}`
+		: flat;
 }
 
 interface AssistantEntry {
@@ -25,9 +47,20 @@ interface AssistantEntry {
 export class History {
 	private readonly messages: LlmMessage[] = [];
 	private readonly assistant: AssistantEntry[] = [];
+	private lastCallerIndex = -1;
 
 	addCaller(text: string): void {
+		this.lastCallerIndex = this.messages.length;
 		this.messages.push({ role: "user", text: neutralizeCallerText(text) });
+	}
+
+	/** Replaces the most recent caller message (cross-turn card redaction, R-15). */
+	rewriteLastCaller(text: string): void {
+		if (this.lastCallerIndex < 0) return;
+		this.messages[this.lastCallerIndex] = {
+			role: "user",
+			text: neutralizeCallerText(text),
+		};
 	}
 
 	/** Only code may call this, with a line that starts with "[". */

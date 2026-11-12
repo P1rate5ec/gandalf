@@ -18,6 +18,7 @@ import { checkDatabase } from "../../services/readiness.js";
 import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
+import { type AdminLogin, adminLoginSchema } from "./login_store.js";
 import { callPage, messagePage } from "./view_call.js";
 import { contactPage, contactsPage } from "./view_contacts.js";
 import {
@@ -32,7 +33,7 @@ import {
 
 export interface AdminAppDeps {
 	readonly services: ServiceDeps;
-	readonly admin_password: string;
+	readonly login: AdminLogin;
 	readonly logger?: Logger;
 }
 
@@ -55,15 +56,15 @@ const CALLS_PAGE_SIZE = 50;
  * behind authentication (nothing is public); it answers liveness only.
  */
 export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
-	const password = deps.admin_password;
-	if (typeof password !== "string" || password.trim() === "") {
+	const parsed = adminLoginSchema.safeParse(deps.login);
+	if (!parsed.success) {
 		throw new Error(
-			"ADMIN_PASSWORD is not configured: refusing to build the inspection UI",
+			"No valid inspection login was provided: refusing to build the inspection UI",
 		);
 	}
 	const { services } = deps;
 	const fmt = createFormatter(services.config);
-	const auth = new AdminAuth(password, services.clock);
+	const auth = new AdminAuth(parsed.data, services.clock);
 	const app = Fastify({
 		exposeHeadRoutes: false,
 		...(deps.logger === undefined
@@ -75,7 +76,10 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
 			reply.header(name, value);
 		}
-		const decision = auth.check(request.ip, request.headers.authorization);
+		const decision = await auth.check(
+			request.ip,
+			request.headers.authorization,
+		);
 		if (decision === "allowed") return;
 		if (decision === "rate_limited") {
 			return reply.code(429).header("retry-after", "300").send("");
@@ -96,7 +100,17 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 			),
 	);
 	app.setErrorHandler((error, request, reply) => {
-		request.log.error({ err: error }, "inspection request failed");
+		// L-3: the error class and code only; a query error can embed SQL and parameters.
+		const code = (error as { code?: unknown } | null)?.code;
+		request.log.error(
+			{
+				event: "inspection_request_failed",
+				error_class:
+					error instanceof Error ? error.constructor.name : typeof error,
+				...(typeof code === "string" ? { error_code: code.slice(0, 64) } : {}),
+			},
+			"inspection request failed",
+		);
 		return reply
 			.code(500)
 			.type(HTML_TYPE)

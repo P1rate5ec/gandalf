@@ -19,7 +19,15 @@ export type LoopOutcome =
 	| { kind: "completed" }
 	/** A transfer or end_call effect ended the turn. */
 	| { kind: "terminal" }
-	| { kind: "llm_failed"; error_kind: LlmErrorKind; error_class: string };
+	| { kind: "llm_failed"; error_kind: LlmErrorKind; error_class: string }
+	/** R-17 extended (T-10): a per-call cap on model or tool calls was hit. */
+	| { kind: "limit_reached"; limit: "model_calls" | "tool_calls" };
+
+function modelCapReached(core: SessionCore): boolean {
+	return (
+		core.modelCalls >= core.services.config.limits.max_model_calls_per_call
+	);
+}
 
 type ToolCall = { id: string; name: string; arguments: unknown };
 
@@ -76,9 +84,10 @@ async function* streamOnce(
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent, Attempt> {
 	const { deps } = core;
+	core.modelCalls++;
 	const request = {
 		system: buildSystemPrompt(deps.services.config, {
-			has_caller_id: core.params.from_e164 !== null,
+			has_caller_id: core.callerId !== null,
 		}),
 		messages: core.history.snapshot(),
 		tools: deps.registry.specs(),
@@ -190,9 +199,12 @@ export async function* runModelTurn(
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent, LoopOutcome> {
 	const { deps } = core;
+	const limits = core.services.config.limits;
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+		if (modelCapReached(core))
+			return { kind: "limit_reached", limit: "model_calls" };
 		let attempt = yield* streamOnce(core, turn);
-		if (!attempt.ok && attempt.text === "")
+		if (!attempt.ok && attempt.text === "" && !modelCapReached(core))
 			attempt = yield* streamOnce(core, turn);
 		if (!attempt.ok) {
 			core.history.addAssistant(turn.id, attempt.text);
@@ -206,6 +218,9 @@ export async function* runModelTurn(
 		if (attempt.tool_calls.length === 0) return { kind: "completed" };
 		let terminal = false;
 		for (const call of attempt.tool_calls) {
+			if (core.toolCalls >= limits.max_tool_calls_per_call)
+				return { kind: "limit_reached", limit: "tool_calls" };
+			core.toolCalls++;
 			const started = deps.monotonic_ms();
 			const result = await deps.registry.execute(
 				core.toolContext(),

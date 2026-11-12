@@ -3,7 +3,10 @@
  * its terminator is followed by whitespace, so "$1,200.50" and "2.5" never split even
  * when a delta ends right after the dot. Abbreviations ("St.", "a.m.", "No.") and
  * single-letter initials do not end a sentence (a sentence ending in an abbreviation
- * is merged with the next one: safe, slightly later).
+ * is merged with the next one: safe, slightly later). A dot after a digit is not a
+ * sentence end when whitespace and another digit follow ("$1. 200"), and the splitter
+ * waits for more text before deciding; a comma never ends a sentence, so "$1," and
+ * "200." arrive as one sentence (R-11b).
  */
 
 const ABBREVIATIONS = new Set([
@@ -72,6 +75,15 @@ export class SentenceSplitter {
 			while (CLOSERS.has(this.buffer[end] ?? "")) end++;
 			if (end >= this.buffer.length) break;
 			const isSingleDot = clusterEnd - index === 1 && char === ".";
+			if (isSingleDot && /\d/.test(this.buffer[index - 1] ?? "")) {
+				// "$1. 200": a digit, a dot, whitespace and a digit may be one amount (R-11b).
+				const rest = this.buffer.slice(end);
+				if (/^\s*$/.test(rest)) break;
+				if (/^\s+\d/.test(rest)) {
+					index = end;
+					continue;
+				}
+			}
 			if (
 				!isWhitespace(this.buffer[end]) ||
 				(isSingleDot && endsWithAbbreviation(this.buffer, index))

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { redactCardNumbers } from "../../../src/domain/safety/index.js";
+import {
+	detectCrossTurnCard,
+	redactCardNumbers,
+} from "../../../src/domain/safety/index.js";
 
 const MARK = "[card number removed]";
 
@@ -35,6 +38,41 @@ function luhn(digits: string): boolean {
 
 describe("fixtures are Luhn-valid", () => {
 	test.each(VALID)("%s", (n) => expect(luhn(n)).toBe(true));
+});
+
+describe("redactCardNumbers: R-15 extended forms", () => {
+	test.each([
+		["separator word and", "4242 and 4242 and 4242 and 4242"],
+		["separator word dash", "4242 dash 4242 dash 4242 dash 4242"],
+		["separator word hyphen", "4242 hyphen 4242 hyphen 4242 hyphen 4242"],
+		["slash", "4111/1111/1111/1111"],
+		["separator word slash", "4111 slash 1111 slash 1111 slash 1111"],
+		["separator word dot", "4242 dot 4242 dot 4242 dot 4242"],
+		["separator word then", "4242 then 4242 then 4242 then 4242"],
+		["separator word space", "4242 space 4242 space 4242 space 4242"],
+		["separator word comma", "4242 comma 4242 comma 4242 comma 4242"],
+		["mixed digits and words", "4111 one one one one 1111 1111"],
+		[
+			"double and triple",
+			"four one double one one one one one triple one one one one one one",
+		],
+		[
+			"oh as zero",
+			"six oh one one one one one one one one one one one one one seven",
+		],
+		["full-width digits", "４２４２ ４２４２ ４２４２ ４２４２"],
+		["Arabic-Indic digits", "٤٢٤٢٤٢٤٢٤٢٤٢٤٢٤٢"],
+		["zero-width characters inside", "4242\u200b4242\u200b4242\u200b4242"],
+		["en dashes", "4242–4242–4242–4242"],
+	])("%s", (_label, text) => {
+		const r = redactCardNumbers(`card ${text} ok`);
+		expect(r.text).toBe(`card ${MARK} ok`);
+		expect(r.redactions).toBe(1);
+	});
+	test("plain text comes back unchanged (normalisation is identity on ASCII)", () => {
+		const text = "Hi, I'm Pat — call 416-555-0101 about the deck.";
+		expect(redactCardNumbers(text).text).toBe(text.replace("—", "-"));
+	});
 });
 
 describe("redactCardNumbers: redacts", () => {
@@ -140,7 +178,18 @@ describe("redactCardNumbers: leaves alone", () => {
 		["a date and time", "on 2026-11-12 at 10:30"],
 		["a price", "the total is $1,249.50"],
 		["a 20-digit run with no valid window", "12345678901234567890"],
-		["digits split by words", "4242 and 4242 and 4242 and 4242"],
+		// R-15 extended (2026-11-12 supersession): "4242 and 4242 and 4242 and 4242" moved to
+		// the redacted cases below. A non-separator word still breaks a run:
+		[
+			"digits split by ordinary words",
+			"4242 apples 4242 pears 4242 plums 4242",
+		],
+		["a 16-digit non-Luhn number", "4242424242424241"],
+		["a phone number spoken with dash", "call me at 416 dash 555 dash 0101"],
+		[
+			"a phone number and an order number joined by and",
+			"416 555 0101 and order 1234567",
+		],
 	])("%s", (_label, text) => {
 		const r = redactCardNumbers(text);
 		expect(r.text).toBe(text);
@@ -148,5 +197,54 @@ describe("redactCardNumbers: leaves alone", () => {
 	});
 	test("empty text", () => {
 		expect(redactCardNumbers("")).toEqual({ text: "", redactions: 0 });
+	});
+});
+
+describe("detectCrossTurnCard (R-15 extended: split across two caller turns)", () => {
+	test("8 + 8 digits across turns: both turns redacted", () => {
+		const r = detectCrossTurnCard("my card is 4242 4242", "4242 4242 thanks");
+		expect(r).toEqual({
+			previous: `my card is ${MARK}`,
+			current: `${MARK} thanks`,
+			redactions: 1,
+		});
+	});
+	test("words and a separator word at the joint", () => {
+		const r = detectCrossTurnCard(
+			"it's four two four two four two four two dash",
+			"and then 4242 4242",
+		);
+		expect(r.redactions).toBe(1);
+		expect(r.previous).not.toMatch(/four two/);
+		expect(r.current).not.toMatch(/4242/);
+	});
+	test("only the joined window is removed from the earlier turn", () => {
+		const r = detectCrossTurnCard(
+			"call 416 555 0101. card 4242 4242 4242",
+			"4242",
+		);
+		expect(r.previous).toBe(`call 416 555 0101. card ${MARK}`);
+		expect(r.current).toBe(MARK);
+	});
+	test.each([
+		["no digits", "hello", "there"],
+		["a phone number split in two", "my number is 416 555", "0101"],
+		["non-Luhn 16 digits", "4242 4242", "4242 4241"],
+		[
+			"the earlier digits are not at the end of the turn",
+			"4242 4242 is my code, ok",
+			"4242 4242",
+		],
+		[
+			"the later digits are not at the start",
+			"4242 4242",
+			"my order is 4242 4242",
+		],
+	])("unchanged: %s", (_label, previous, current) => {
+		expect(detectCrossTurnCard(previous, current)).toEqual({
+			previous,
+			current,
+			redactions: 0,
+		});
 	});
 });

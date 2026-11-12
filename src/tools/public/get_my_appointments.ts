@@ -7,7 +7,7 @@ export const getMyAppointmentsTool = defineTool({
 	name: "get_my_appointments",
 	scope: "public",
 	description: describe(
-		"List the upcoming appointments booked under the number the caller is calling from. It takes no arguments and can only ever show the caller's own appointments. Use it before rescheduling or cancelling.",
+		"List the upcoming appointments (times only) booked under the number the caller is calling from. It takes no arguments and can only ever show the caller's own appointments. Use it before rescheduling or cancelling.",
 	),
 	args: z.strictObject({}),
 	consequential: false,
@@ -19,7 +19,6 @@ export const getMyAppointmentsTool = defineTool({
 			appointment_id: item.id,
 			starts_at: item.starts_at.toISOString(),
 			label: slotLabel(ctx, item),
-			purpose: item.purpose,
 		}));
 		if (appointments.length === 0) {
 			return {

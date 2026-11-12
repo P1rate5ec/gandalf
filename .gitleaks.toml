@@ -1,0 +1,12 @@
+# Secret scanning (security T-09, I-1). Extends gitleaks' default rules.
+# The only allowlist entry: the fake test key ("sk-test-...") that once lived in the
+# Anthropic adapter contract test (historical commit 0b4b136). It is allowlisted for the
+# generic-api-key rule and for that one path only; every other rule and path is scanned.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "Fake key in the LLM adapter contract test (history)"
+paths = ['''^tests/contract/llm/anthropic_contract\.test\.ts$''']

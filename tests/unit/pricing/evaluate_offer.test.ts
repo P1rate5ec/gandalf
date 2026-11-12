@@ -55,6 +55,7 @@ function input(
 		claimed_conditions: [],
 		bundle_skus: [],
 		prior_rounds: 0,
+		prior_evaluations: 0,
 		caller_asked_for_human: false,
 		...overrides,
 	};
@@ -210,6 +211,9 @@ describe("evaluateOffer: gating", () => {
 	);
 });
 
+// R-10 changed (2026-11-12 supersession, H-3/F-04): counters step from LIST toward the
+// TARGET (ask_k = L - floor((L - T)(k + 1) / R)), only offers >= target are accepted, and
+// below-target offers escalate once rounds are used, above or below the floor alike.
 describe("evaluateOffer: decision table (list 10000, target 9500, floor 9000)", () => {
 	type Row = { offer: number; prior: number; expected: string };
 	const rows: Row[] = [
@@ -217,22 +221,22 @@ describe("evaluateOffer: decision table (list 10000, target 9500, floor 9000)", 
 		{ offer: 20_000, prior: 0, expected: "accept:20000" },
 		{ offer: 9501, prior: 0, expected: "accept:9501" },
 		{ offer: 9500, prior: 0, expected: "accept:9500" },
-		{ offer: 9499, prior: 0, expected: "counter:9500" },
-		{ offer: 9000, prior: 0, expected: "counter:9500" },
-		{ offer: 8999, prior: 0, expected: "counter:9500" },
-		{ offer: 1, prior: 0, expected: "counter:9500" },
+		{ offer: 9499, prior: 0, expected: "counter:9750" },
+		{ offer: 9000, prior: 0, expected: "counter:9750" },
+		{ offer: 8999, prior: 0, expected: "counter:9750" },
+		{ offer: 1, prior: 0, expected: "counter:9750" },
 		{ offer: 9500, prior: 1, expected: "accept:9500" },
-		{ offer: 9251, prior: 1, expected: "accept:9251" },
-		{ offer: 9250, prior: 1, expected: "accept:9250" },
-		{ offer: 9249, prior: 1, expected: "counter:9250" },
-		{ offer: 9000, prior: 1, expected: "counter:9250" },
-		{ offer: 100, prior: 1, expected: "counter:9250" },
+		{ offer: 9251, prior: 1, expected: "counter:9500" },
+		{ offer: 9250, prior: 1, expected: "counter:9500" },
+		{ offer: 9249, prior: 1, expected: "counter:9500" },
+		{ offer: 9000, prior: 1, expected: "counter:9500" },
+		{ offer: 100, prior: 1, expected: "counter:9500" },
 		{ offer: 9500, prior: 2, expected: "accept:9500" },
-		{ offer: 9001, prior: 2, expected: "accept:9001" },
-		{ offer: 9000, prior: 2, expected: "accept:9000" },
+		{ offer: 9001, prior: 2, expected: "escalate:-" },
+		{ offer: 9000, prior: 2, expected: "escalate:-" },
 		{ offer: 8999, prior: 2, expected: "escalate:-" },
 		{ offer: 1, prior: 5, expected: "escalate:-" },
-		{ offer: 9000, prior: 9, expected: "accept:9000" },
+		{ offer: 9000, prior: 9, expected: "escalate:-" },
 	];
 	test.each(rows)(
 		"offer $offer, prior $prior => $expected",
@@ -253,11 +257,14 @@ describe("evaluateOffer: decision table (list 10000, target 9500, floor 9000)", 
 		expect(d.reasons).toContain("rounds_exhausted");
 		expect(d.requires_owner_approval).toBe(true);
 	});
-	test("zero rounds: accept at or above the floor, else escalate", () => {
+	test("zero rounds: accept at or above the target, else escalate", () => {
 		const policy = makePolicy({ max_counter_rounds: 0 });
 		expect(
+			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 9500 }))),
+		).toBe("accept:9500");
+		expect(
 			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 9000 }))),
-		).toBe("accept:9000");
+		).toBe("escalate:-");
 		expect(
 			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 8999 }))),
 		).toBe("escalate:-");
@@ -290,7 +297,7 @@ describe("evaluateOffer: concessions", () => {
 		).toBe("accept:9200");
 		expect(
 			summary(evaluateOffer({ ...o, offered_unit_price_cents: 9199 })),
-		).toBe("counter:9200");
+		).toBe("counter:9600");
 		expect(
 			summary(
 				evaluateOffer({
@@ -299,7 +306,7 @@ describe("evaluateOffer: concessions", () => {
 					prior_rounds: 2,
 				}),
 			),
-		).toBe("accept:8700");
+		).toBe("escalate:-");
 		expect(
 			summary(
 				evaluateOffer({
@@ -376,24 +383,13 @@ describe("evaluateOffer: concessions", () => {
 			bundle_skus: ["B"],
 		});
 		expect(debugEffectiveFloor(o)).toBe(9200);
-		expect(
-			summary(
-				evaluateOffer({
-					...o,
-					offered_unit_price_cents: 9199,
-					prior_rounds: 2,
-				}),
-			),
-		).toBe("escalate:-");
-		expect(
-			summary(
-				evaluateOffer({
-					...o,
-					offered_unit_price_cents: 9200,
-					prior_rounds: 2,
-				}),
-			),
-		).toBe("accept:9200");
+		// The concessions push the target (8900) below the minimum (9200): the policy is
+		// misconfigured for this offer, and EVERY offer escalates (none is clamped to it).
+		for (const offered of [9199, 9200, 10_000]) {
+			const d = evaluateOffer({ ...o, offered_unit_price_cents: offered });
+			expect(summary(d)).toBe("escalate:-");
+			expect(d.reasons).toEqual(["owner_review_required"]);
+		}
 	});
 	test("when both floors are given the higher price wins", () => {
 		const lowMin = makePolicy({
@@ -456,18 +452,22 @@ describe("evaluateOffer: concessions", () => {
 		});
 		expect(
 			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 9599 }))),
-		).toBe("counter:9600");
+		).toBe("counter:9800");
 		expect(
 			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 9600 }))),
 		).toBe("accept:9600");
 	});
-	test("a target below the effective floor is clamped up to the floor", () => {
+	test("a target below the effective floor is never clamped: every offer escalates", () => {
 		const policy = makePolicy({
 			default_rule: { max_discount_bps: 1000, target_price_cents: 8000 },
 		});
-		expect(
-			summary(evaluateOffer(input({ policy, offered_unit_price_cents: 100 }))),
-		).toBe("counter:9000");
+		for (const offered of [100, 9000, 10_000]) {
+			expect(
+				summary(
+					evaluateOffer(input({ policy, offered_unit_price_cents: offered })),
+				),
+			).toBe("escalate:-");
+		}
 	});
 });
 
@@ -575,8 +575,8 @@ describe("evaluateOffer: accept payload", () => {
 			input({ quantity: 2, offered_unit_price_cents: 9000 }),
 		);
 		expect(d.kind).toBe("counter");
-		expect(d.unit_price_cents).toBe(9500);
-		expect(d.total_cents).toBe(19_000);
+		expect(d.unit_price_cents).toBe(9750);
+		expect(d.total_cents).toBe(19_500);
 		expect(d.required_terms).toBeNull();
 		expect(d.requires_owner_approval).toBe(false);
 	});
@@ -604,6 +604,7 @@ describe("evaluateOffer: the floor never leaks", () => {
 	test("no number in a counter, accept or escalate equals the floor or the max discount", () => {
 		const floor = 9000;
 		const cases = [
+			input({ offered_unit_price_cents: 9000, prior_rounds: 2 }),
 			input({ offered_unit_price_cents: 5000 }),
 			input({ offered_unit_price_cents: 5000, prior_rounds: 1 }),
 			input({ offered_unit_price_cents: 5000, prior_rounds: 2 }),
@@ -620,11 +621,12 @@ describe("evaluateOffer: the floor never leaks", () => {
 			expect(JSON.stringify(d)).not.toContain("minimum");
 		}
 	});
-	test("an accepted offer that is exactly the floor may show that amount (it is the offer)", () => {
+	test("an offer exactly at the floor after the rounds is escalated, like any below-target offer", () => {
 		const d = evaluateOffer(
 			input({ offered_unit_price_cents: 9000, prior_rounds: 2 }),
 		);
-		expect(d.unit_price_cents).toBe(9000);
+		expect(d.kind).toBe("escalate");
+		expect(d.unit_price_cents).toBeUndefined();
 	});
 	test("the only way to read the floor is debugEffectiveFloor", () => {
 		expect(debugEffectiveFloor(input())).toBe(9000);

@@ -119,11 +119,16 @@ export class FallbackConversation {
 	private candidate: { e164?: string; raw?: string } | undefined;
 
 	constructor(
-		private readonly options: {
-			caller_id: string | null;
-			default_country: string | null;
+		private options: {
+			readonly caller_id: string | null;
+			readonly default_country: string | null;
 		},
 	) {}
+
+	/** The stored call row's caller ID replaces the one known at construction (H-1). */
+	setCallerId(caller_id: string | null): void {
+		this.options = { ...this.options, caller_id };
+	}
 
 	get currentState(): FallbackState {
 		return this.state;
@@ -267,6 +272,11 @@ export class FallbackConversation {
 	private finish(): FallbackStep {
 		this.state = "done";
 		return { lines: [LINES.fallback_done], actions: [], done: true };
+	}
+
+	/** The question for the current state again (after an input that was refused). */
+	currentQuestion(): FallbackStep {
+		return this.repeatQuestion();
 	}
 
 	private repeatQuestion(): FallbackStep {

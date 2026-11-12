@@ -44,11 +44,12 @@ model:
   - say: $last_say
 expect:
   llm_calls: 4
+  # R-10 changed (2026-11-12 supersession): only an offer at or above the target (4600)
+  # is accepted, so the scripted "44" is now the second counter (at the target) and no
+  # proposed agreement is made. Accept coverage lives in say_self_consistency.test.ts.
   spoken_includes:
+    - "The best I can offer is $48.00 each, which comes to $480.00 for 10."
     - "The best I can offer is $46.00 each, which comes to $460.00 for 10."
-    - "This is a proposal only; the owner needs to confirm it before it's final."
-    - "$44.00"
-    - "Deposit: $88.00 (20% of the total)."
   spoken_excludes: ["41.25", "412.50", "$41"]
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   records:
@@ -61,22 +62,10 @@ expect:
             policy_version: 1,
           }
         - {
-            decision: accept,
+            decision: counter,
             offered_unit_price_cents: 4400,
             policy_version: 1,
           }
-    product_requests:
-      count: 1
-      match:
-        - {
-            kind: proposed_agreement,
-            status: pending_owner_approval,
-            quantity: 10,
-            unit_price_cents: 4400,
-            policy_version: 1,
-            terms: "$contains:Taxes are extra.",
-          }
-    tasks:
-      - { kind: offer_review }
+    product_requests: { count: 0 }
   audit_includes: [negotiation_evaluated]
   audit_excludes: [guard_blocked]

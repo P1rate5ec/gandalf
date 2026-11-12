@@ -19,6 +19,7 @@
     "db:setup": "tsx src/db/migrate_cli.ts",
     "seed": "tsx src/cli/seed.ts",
     "admin": "tsx src/cli/admin_server.ts",
+    "admin:set-login": "tsx src/cli/admin_set_login.ts",
     "brain": "tsx src/cli/brain_server.ts",
     "chat": "tsx src/cli/chat.ts",
     "eval:live": "tsx src/cli/eval_live.ts",
@@ -27,7 +28,8 @@
     "retention:purge": "tsx src/cli/retention_purge.ts",
     "sim": "tsx src/cli/sim.ts",
     "sim:all": "tsx src/cli/sim.ts --all",
-    "test:e2e": "vitest run tests/e2e"
+    "test:e2e": "vitest run tests/e2e",
+    "secrets": "gitleaks detect --no-banner --redact"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

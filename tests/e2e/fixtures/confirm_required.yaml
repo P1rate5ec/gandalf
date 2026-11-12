@@ -35,7 +35,9 @@ model:
   - tools:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: estimate visit }
-  - say: I have your name as Bo Chen. Is that right?
+  # R-05 extended (T-04): the full server read-back must be spoken (and reported
+  # spoken) before anything can be confirmed.
+  - say: I have your name as Bo Chen. Your phone number is 4 1 6, 5 5 5, 0 1 2 3. Is that right?
   # turn 2: the caller agreed
   - tools:
       - name: confirm_action

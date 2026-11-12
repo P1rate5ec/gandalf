@@ -77,8 +77,9 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production`. Idempotent: any existing seeded contact, including one blanked by `contact:delete`, counts as "already seeded" and nothing is inserted (a deleted demo contact is never re-created) | Ran, exit 0; ran again after deleting a seeded contact: exit 0, "1 deleted demo contact(s) stay deleted" |
 | `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
 | `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran twice (see Known findings): exit 1 with 37 passed and 2 failed, then exit 0 with 39 passed |
-| `pnpm admin` | Start the read-only inspection UI (needs `ADMIN_PASSWORD` only) | Ran, see below; without `ADMIN_PASSWORD`: one line naming it, exit 1 |
-| `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; not `ADMIN_PASSWORD`) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
+| `pnpm admin:set-login` | Create or replace the inspection login. Interactive, run by Bobby in a terminal: refuses unless stdin and stdout are a TTY; prompts for the user name and the password twice (no echo); never takes the password from an argument, environment variable or pipe; writes a salted scrypt hash to `ADMIN_LOGIN_FILE` (default `var/admin_login.json`, mode 0600). Asks you to type `replace` before overwriting | Not run by any agent. Covered by tests with injected prompts only (see Inspection UI) |
+| `pnpm admin` | Start the read-only inspection UI. Refuses to start (one line, exit 1) until the login file exists | Refusal path covered by tests (in process and as a real process that exits before listening). Starting it with a login has not been done by any agent |
+| `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; no inspection login needed) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
 | `pnpm chat` | Terminal conversation with a real model | Ran without a key only: refuses, exit 1 |
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
@@ -97,14 +98,15 @@ start, so a changed value needs a restart.
 | Command | Required variables |
 |---|---|
 | `pnpm brain` | `BRAIN_API_TOKEN`, plus the model provider variables (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`) |
-| `pnpm admin` | `ADMIN_PASSWORD` |
+| `pnpm admin` | none from the environment; the login file made by `pnpm admin:set-login` must exist |
+| `pnpm admin:set-login` | none |
 | `seed`, `contact:delete`, `spool:replay`, `retention:purge`, `db:migrate`, `sim` | none |
 | `chat`, `eval:live` | the model provider variables (read by the live model resolver) |
 
 | Name | Required? | Default | Purpose |
 |---|---|---|---|
 | `BRAIN_API_TOKEN` | `pnpm brain` only; at least 16 characters | none | Bearer token the brain API requires |
-| `ADMIN_PASSWORD` | `pnpm admin` only; at least 8 characters | none | HTTP Basic password for the inspection UI (user name is `admin`) |
+| `ADMIN_LOGIN_FILE` | No | `var/admin_login.json` | Path of the inspection login file (salted hash, mode 0600), read by `pnpm admin` and written by `pnpm admin:set-login`. `var/` is git-ignored, and so is any file named `admin_login.json` |
 | `DATABASE_URL` | No | unset | Postgres connection string. When unset, PGlite on disk is used |
 | `ADMIN_HOST` | No | `127.0.0.1` | Bind address of the inspection UI |
 | `ADMIN_PORT` | No | `4301` | Port of the inspection UI |
@@ -176,19 +178,37 @@ calls, leads, appointments and tasks), `/leads`, `/appointments`, `/tasks`, `/pr
 `/healthz` and `/readyz`. Only GET routes exist.
 
 ```sh
-ADMIN_PASSWORD='<at least 8 characters>' pnpm admin
+pnpm admin:set-login   # Bobby, once, in a terminal: choose the user name and password
+pnpm admin
 ```
 
+**Only Bobby creates the login** (invariant 12 in `CLAUDE.md`). `pnpm admin:set-login` is
+interactive and refuses to run without a terminal; the password is typed twice with no echo
+and is stored only as a salted scrypt hash (N=2^15, r=8, p=1, 32-byte key) in the login file.
+Rules, checked by code: user name 3-64 characters from `A-Z a-z 0-9 . _ -`; password at
+least 12 characters, not equal to the user name, not one character repeated. Running the
+command again rotates the login (it asks you to type `replace` first). `pnpm admin` reads
+the file at start, so restart it after a change, and refuses to start without a valid,
+owner-only (0600) file.
+
+**Migration note: `ADMIN_PASSWORD` is no longer read.** Setting it does nothing, and the
+user name is no longer fixed to `admin`.
+
 It binds to `127.0.0.1:4301` unless `ADMIN_HOST` / `ADMIN_PORT` say otherwise. Every route,
-including `/healthz` and unknown paths, needs HTTP Basic credentials: user `admin`, password
-`ADMIN_PASSWORD`. Observed with `curl` against a running instance: without credentials
-every checked path returned 401 (`/`, `/calls`, `/leads`, `/appointments`, `/tasks`,
-`/products`, `/offers`, `/healthz`, `/readyz`, an unknown path); with correct credentials
-they returned 200, except the unknown path, which returned 404; a wrong password returned
-401; a `POST /` with credentials returned 404. After 10 failed attempts from one address in
-5 minutes the UI answers 429 (from `src/http/admin/auth.ts`; the limit was not triggered in
-this test). Rows created by `pnpm seed` or a simulator carry `seeded` and `simulated`
-badges. SIGTERM to the node process shut it down cleanly (logged `admin_shutdown`, exit).
+including `/healthz` and unknown paths, needs HTTP Basic credentials: both the user name and
+the password must match the stored login. After 10 failed attempts from one address in
+5 minutes the UI answers 429 (`src/http/admin/auth.ts`); verifications still in flight count
+toward that limit, and a successful check is never cached. Rows created by `pnpm seed` or a
+simulator carry `seeded` and `simulated` badges. SIGTERM to the node process shuts it down
+cleanly (logged `admin_shutdown`, exit).
+
+**What has and has not been checked.** No agent has run `pnpm admin:set-login` or created a
+login file outside a test's temporary directory, and no real-socket check of the new login
+flow has been made: that is Bobby's step. What exists is in-process evidence only: tests that
+use Fastify `inject` against a login record built in memory from fixture strings (unit tests
+for the store, the setup logic driven by injected prompts, and the server's refusal to start).
+The earlier `curl` observations in this document were made with the retired
+`ADMIN_PASSWORD` mechanism and no longer describe the login.
 It reads the same database as the other commands, so run it after `pnpm db:setup`.
 
 ## Brain API
@@ -346,7 +366,7 @@ From `CLAUDE.md` (read it in full):
   39 passed on an immediate second run with no change by this author; other contributors
   were editing the code at the time. The two failing names were not captured. Re-run it
   before trusting either result.
-- Fixed since the first version of this document: `pnpm brain` demanded `ADMIN_PASSWORD`,
+- Fixed since the first version of this document: `pnpm brain` demanded the old admin password variable,
   `pnpm admin` demanded `BRAIN_API_TOKEN`, and a missing variable ended in an `EnvError`
   stack trace (see Environment variables); `pnpm seed` crashed after a seeded contact was
   deleted; `db:migrate` treated an empty `PGLITE_DATA_DIR` differently from the other

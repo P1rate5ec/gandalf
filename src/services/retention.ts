@@ -9,6 +9,7 @@ import {
 	leads,
 	outboundMessages,
 	pendingActions,
+	productRequests,
 	tasks,
 	toolInvocations,
 } from "../db/schema.js";
@@ -31,6 +32,7 @@ export interface DeletionCounts {
 	messages_cancelled: number;
 	pending_actions: number;
 	tool_invocations: number;
+	product_requests: number;
 }
 
 /**
@@ -55,8 +57,10 @@ export async function deleteContactData(
 		if (contact.deletedAt !== null)
 			return err({ code: "already_deleted" as const });
 
+		// Calls from the contact's number count as theirs only when that number is the
+		// contact's own line (caller_id); a merely stated number may be someone else's.
 		const callCondition =
-			contact.phoneE164 === null
+			contact.phoneE164 === null || contact.phoneOwnership !== "caller_id"
 				? eq(calls.contactId, contact_id)
 				: or(
 						eq(calls.contactId, contact_id),
@@ -73,6 +77,7 @@ export async function deleteContactData(
 			.set({
 				fullName: null,
 				phoneE164: null,
+				phoneOwnership: null,
 				phoneRaw: null,
 				email: null,
 				preferredContactMethod: null,
@@ -111,6 +116,7 @@ export async function deleteContactData(
 		const leadRows = await tx
 			.update(leads)
 			.set({
+				jobType: null,
 				details: null,
 				timingText: null,
 				budgetText: null,
@@ -179,6 +185,17 @@ export async function deleteContactData(
 						.where(invocationCond)
 						.returning({ id: toolInvocations.id });
 
+		const requestCalls = inCalls(productRequests.callId);
+		const requestRows = await tx
+			.update(productRequests)
+			.set({ terms: null, updatedAt: now })
+			.where(
+				requestCalls === undefined
+					? eq(productRequests.contactId, contact_id)
+					: or(eq(productRequests.contactId, contact_id), requestCalls),
+			)
+			.returning({ id: productRequests.id });
+
 		const counts: DeletionCounts = {
 			calls: callIds.length,
 			turns: turns.length,
@@ -189,6 +206,7 @@ export async function deleteContactData(
 			messages_cancelled: cancelled.length,
 			pending_actions: actions.length,
 			tool_invocations: invocations.length,
+			product_requests: requestRows.length,
 		};
 		await recordAudit(tx, {
 			actor_type: actor,

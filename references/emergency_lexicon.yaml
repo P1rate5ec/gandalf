@@ -54,6 +54,29 @@ phrases:
   - urgent danger
   - unsafe
   - "911"
+  # Added 2026-11-12 (held-out (h), F-10): phrasings the verifier showed were missed.
+  - coming down on
+  - came down on
+  - falling down on
+  - falling on
+  - fell on
+  - crushed
+  - pinned under
+  - not moving
+  - isn't moving
+  - stopped moving
+  - won't wake up
+  - not responding
+  - unresponsive
+  - touched a wire
+  - got shocked
+  - been shocked
+  - water is everywhere
+  - water everywhere
+  - water is rising
+  - water rising
+  - everywhere and rising
+  - rising fast
 exclusions:
   - fireplace
   - fire pit

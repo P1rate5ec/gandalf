@@ -1,18 +1,18 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { calls, contacts, jobSites } from "../db/schema.js";
 import type { PreferredContactMethod } from "../domain/contact/index.js";
-import type { ActorType } from "../domain/shared/enums.js";
+import type { ActorType, PhoneOwnership } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
+import { callerIdOrNull } from "./caller_id.js";
+import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import {
-	inTransaction,
-	lockCall,
-	type ServiceDeps,
-	ServiceError,
-	type Tx,
-} from "./deps.js";
-import { isContactVerified, refreshCallLinks } from "./intake.js";
+	isContactVerified,
+	refreshCallLinks,
+	upsertTaskForCall,
+} from "./intake.js";
 
 type ContactRow = typeof contacts.$inferSelect;
+type ContactSet = Partial<typeof contacts.$inferInsert>;
 
 /** Already normalized by the caller (src/domain/contact). */
 export interface CallerDetailsInput {
@@ -30,7 +30,34 @@ export interface SaveDetailsResult {
 	created: boolean;
 	fields: string[];
 	job_site_id?: string;
+	/** Possible-duplicate review tasks raised (ids only). */
+	duplicate_task_ids?: string[];
 }
+
+/*
+ * Identity binding (R-06/R-16 supersession, security C-1 and H-1).
+ *
+ * The contact a call writes to is decided ONLY by the call itself, never by what the
+ * caller says:
+ *   1. the call's own contact (one this call created or attached), else
+ *   2. an existing contact whose phone_e164 equals the call's stored, valid E.164
+ *      caller ID and whose phone_ownership is 'caller_id' (attach), else
+ *   3. a NEW contact.
+ * A phone number or email the caller merely states never selects, merges into or
+ * overwrites another contact. When it matches another contact, that contact is left
+ * untouched, the number is kept on this call's contact in phone_raw only, and a
+ * `review_unverified` possible-duplicate task (ids only) is raised for the owner.
+ *
+ * phone_ownership records how phone_e164 became known: 'caller_id' when it equals the
+ * line the call came from, 'stated' otherwise. phone_verified_at keeps its meaning:
+ * read back and confirmed by the caller. Self-service (appointment_changes.ts) only
+ * trusts 'caller_id' numbers.
+ *
+ * One exception moves data off another contact: when the line owner calls (caller ID
+ * valid) and confirms their own number, but another contact holds that number only as
+ * 'stated', the stated number is moved to that contact's phone_raw (nothing else on it
+ * changes) so the line owner can hold it; a possible-duplicate task is raised.
+ */
 
 function providedFields(details: CallerDetailsInput): string[] {
 	return Object.entries(details)
@@ -49,9 +76,10 @@ async function findByPhone(
 	return row;
 }
 
-async function findByEmail(
+async function findOtherByEmail(
 	tx: Tx,
 	email: string,
+	self: string | undefined,
 ): Promise<ContactRow | undefined> {
 	const [row] = await tx
 		.select()
@@ -60,6 +88,7 @@ async function findByEmail(
 			and(
 				sql`lower(${contacts.email}) = ${email.toLowerCase()}`,
 				isNull(contacts.deletedAt),
+				...(self === undefined ? [] : [ne(contacts.id, self)]),
 			),
 		)
 		.limit(1);
@@ -78,20 +107,17 @@ async function findById(
 	return row;
 }
 
-/** Dedupe order: phone E.164, then the call's own contact, then email. */
-async function resolveContact(
+/** The only contact this call may write to (rules 1 and 2), or undefined (create, rule 3). */
+async function resolveCallContact(
 	tx: Tx,
-	callContactId: string | null,
-	details: CallerDetailsInput,
+	call: { contact_id: string | null; from_e164: string | null },
 ): Promise<ContactRow | undefined> {
-	if (details.phone_e164 !== undefined) {
-		const byPhone = await findByPhone(tx, details.phone_e164);
-		if (byPhone !== undefined) return byPhone;
-	}
-	const own = await findById(tx, callContactId);
+	const own = await findById(tx, call.contact_id);
 	if (own !== undefined) return own;
-	if (details.email !== undefined) return findByEmail(tx, details.email);
-	return undefined;
+	const callerId = callerIdOrNull(call.from_e164);
+	if (callerId === null) return undefined;
+	const line = await findByPhone(tx, callerId);
+	return line?.phoneOwnership === "caller_id" ? line : undefined;
 }
 
 async function upsertJobSite(
@@ -131,36 +157,186 @@ async function upsertJobSite(
 	return id;
 }
 
+type DuplicateMatch = "phone" | "email";
+
+interface PhonePlan {
+	/** Columns for this call's contact. */
+	set: ContactSet;
+	/** Another contact whose stated number moves to its phone_raw (line owner calling). */
+	moveFrom?: ContactRow;
+	duplicateOf?: { contact: ContactRow; match: DuplicateMatch };
+}
+
 /**
- * Details the caller just confirmed after a read-back. Find-or-create by dedupe key,
- * stamp each provided field as verified now, attach the call, audit (no values).
+ * Where a stated E.164 number may go on this call's contact. Never touches another
+ * contact except the documented line-owner move of a merely stated number.
  */
-export async function saveConfirmedCallerDetails(
+async function planPhone(
+	tx: Tx,
+	self: ContactRow | undefined,
+	phone: string,
+	callerId: string | null,
+	verifiedAt: Date | null,
+): Promise<PhonePlan> {
+	const ownership: PhoneOwnership =
+		callerId !== null && phone === callerId ? "caller_id" : "stated";
+	const asRaw: ContactSet = { phoneRaw: phone };
+	// Never replace a line-verified number from a public call: a different stated
+	// number is kept as a raw callback number instead.
+	if (
+		self?.phoneOwnership === "caller_id" &&
+		self.phoneE164 !== null &&
+		self.phoneE164 !== phone
+	) {
+		return { set: asRaw };
+	}
+	const owner = await findByPhone(tx, phone);
+	const take: ContactSet = {
+		phoneE164: phone,
+		phoneOwnership: ownership,
+		...(verifiedAt !== null ? { phoneVerifiedAt: verifiedAt } : {}),
+	};
+	if (owner === undefined || owner.id === self?.id) {
+		// The same number again keeps the stronger ownership.
+		if (owner !== undefined && owner.phoneOwnership === "caller_id")
+			take.phoneOwnership = "caller_id";
+		return { set: take };
+	}
+	if (ownership === "caller_id" && owner.phoneOwnership !== "caller_id") {
+		return {
+			set: take,
+			moveFrom: owner,
+			duplicateOf: { contact: owner, match: "phone" },
+		};
+	}
+	return { set: asRaw, duplicateOf: { contact: owner, match: "phone" } };
+}
+
+async function raiseDuplicateTask(
+	deps: ServiceDeps,
+	call_id: string,
+	contact_id: string,
+	other_id: string,
+	match: DuplicateMatch,
+): Promise<string> {
+	const task = await upsertTaskForCall(deps, call_id, {
+		kind: "review_unverified",
+		title: `Possible duplicate contact (${match})`,
+		body: `Contact ${contact_id} may be the same person as contact ${other_id} (same ${match}). Neither record was merged; review both.`,
+		contact_id,
+		match: "kind_and_title",
+		actor: "system",
+	});
+	await recordAudit(deps.db, {
+		actor_type: "system",
+		action: "contact_possible_duplicate",
+		entity_type: "contact",
+		entity_id: contact_id,
+		call_id,
+		data: { other_contact_id: other_id, match, task_id: task.task_id },
+		at: deps.clock.now(),
+	});
+	return task.task_id;
+}
+
+interface WriteOptions {
+	/** Confirmed after a read-back: stamp verified timestamps. */
+	verified: boolean;
+	actor: ActorType;
+	audit_action: string;
+}
+
+/** Field names whose stored value would change (no values). */
+function changedFields(existing: ContactRow, set: ContactSet): string[] {
+	const names: [keyof ContactSet, keyof ContactRow, string][] = [
+		["fullName", "fullName", "full_name"],
+		["email", "email", "email"],
+		["phoneE164", "phoneE164", "phone_e164"],
+		["phoneRaw", "phoneRaw", "phone_raw"],
+		[
+			"preferredContactMethod",
+			"preferredContactMethod",
+			"preferred_contact_method",
+		],
+	];
+	return names
+		.filter(
+			([key, column]) =>
+				set[key] !== undefined &&
+				existing[column] !== null &&
+				existing[column] !== set[key],
+		)
+		.map(([, , name]) => name);
+}
+
+async function writeCallerDetails(
 	deps: ServiceDeps,
 	call_id: string,
 	details: CallerDetailsInput,
-	actor: ActorType = "receptionist",
+	options: WriteOptions,
 ): Promise<SaveDetailsResult> {
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
-		const existing = await resolveContact(tx, call.contact_id, details);
-		const set: Partial<typeof contacts.$inferInsert> = { updatedAt: now };
-		if (details.full_name !== undefined) {
+		const callerId = callerIdOrNull(call.from_e164);
+		const existing = await resolveCallContact(tx, call);
+		const verifiedAt = options.verified ? now : null;
+		// Unconfirmed values never overwrite a value that was confirmed.
+		const writable = (verified: Date | null | undefined) =>
+			options.verified || verified === null || verified === undefined;
+		const set: ContactSet = { updatedAt: now };
+		if (details.full_name !== undefined && writable(existing?.nameVerifiedAt)) {
 			set.fullName = details.full_name;
-			set.nameVerifiedAt = now;
+			if (verifiedAt !== null) set.nameVerifiedAt = verifiedAt;
 		}
-		if (details.phone_e164 !== undefined) {
-			set.phoneE164 = details.phone_e164;
-			set.phoneVerifiedAt = now;
+		let phonePlan: PhonePlan | undefined;
+		if (
+			details.phone_e164 !== undefined &&
+			writable(existing?.phoneVerifiedAt)
+		) {
+			phonePlan = await planPhone(
+				tx,
+				existing,
+				details.phone_e164,
+				callerId,
+				verifiedAt,
+			);
+			Object.assign(set, phonePlan.set);
 		}
 		if (details.phone_raw !== undefined) set.phoneRaw = details.phone_raw;
-		if (details.email !== undefined) {
+		let emailDuplicate: ContactRow | undefined;
+		if (details.email !== undefined && writable(existing?.emailVerifiedAt)) {
 			set.email = details.email;
-			set.emailVerifiedAt = now;
+			if (verifiedAt !== null) set.emailVerifiedAt = verifiedAt;
+			emailDuplicate = await findOtherByEmail(tx, details.email, existing?.id);
 		}
-		if (details.preferred_contact_method !== undefined) {
+		if (
+			details.preferred_contact_method !== undefined &&
+			(options.verified || (existing?.preferredContactMethod ?? null) === null)
+		) {
 			set.preferredContactMethod = details.preferred_contact_method;
+		}
+		if (phonePlan?.moveFrom !== undefined) {
+			const from = phonePlan.moveFrom;
+			await tx
+				.update(contacts)
+				.set({
+					phoneE164: null,
+					phoneOwnership: null,
+					phoneVerifiedAt: null,
+					phoneRaw: from.phoneRaw ?? from.phoneE164,
+					updatedAt: now,
+				})
+				.where(eq(contacts.id, from.id));
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "contact_stated_phone_released",
+				entity_type: "contact",
+				entity_id: from.id,
+				call_id,
+				data: { reason: "line_owner_confirmed" },
+				at: now,
+			});
 		}
 		let contact_id: string;
 		if (existing === undefined) {
@@ -170,34 +346,17 @@ export async function saveConfirmedCallerDetails(
 				.values({ id: contact_id, createdAt: now, ...set });
 		} else {
 			contact_id = existing.id;
-			// Never move a verified phone away from its owner by confirming a different one.
-			if (
-				details.phone_e164 !== undefined &&
-				existing.phoneE164 !== null &&
-				existing.phoneE164 !== details.phone_e164 &&
-				existing.phoneVerifiedAt !== null
-			) {
-				const owner = await findByPhone(tx, details.phone_e164);
-				if (owner !== undefined && owner.id !== existing.id) {
-					throw new ServiceError(
-						"saveConfirmedCallerDetails",
-						"phone belongs to another contact",
-					);
-				}
-			}
+			const changed = changedFields(existing, set);
 			await tx.update(contacts).set(set).where(eq(contacts.id, contact_id));
-			if (
-				details.full_name !== undefined &&
-				existing.fullName !== null &&
-				existing.fullName !== details.full_name
-			) {
+			if (changed.length > 0) {
 				await recordAudit(tx, {
-					actor_type: actor,
-					action: "contact_name_changed",
+					actor_type: options.actor,
+					action: "contact_fields_changed",
 					entity_type: "contact",
 					entity_id: contact_id,
 					call_id,
-					data: { previously_verified: existing.nameVerifiedAt !== null },
+					// Field NAMES only (old -> new values are never written to the audit trail).
+					data: { fields: changed, confirmed: options.verified },
 					at: now,
 				});
 			}
@@ -209,22 +368,53 @@ export async function saveConfirmedCallerDetails(
 				txDeps,
 				contact_id,
 				details.address,
-				true,
+				options.verified,
 			);
 		}
-		await tx
-			.update(calls)
-			.set({ contactId: contact_id })
-			.where(eq(calls.id, call_id));
+		if (call.contact_id !== contact_id) {
+			await tx
+				.update(calls)
+				.set({ contactId: contact_id })
+				.where(eq(calls.id, call_id));
+		}
 		await refreshCallLinks(tx, call_id);
+		const duplicate_task_ids: string[] = [];
+		if (phonePlan?.duplicateOf !== undefined) {
+			duplicate_task_ids.push(
+				await raiseDuplicateTask(
+					txDeps,
+					call_id,
+					contact_id,
+					phonePlan.duplicateOf.contact.id,
+					"phone",
+				),
+			);
+		}
+		if (emailDuplicate !== undefined) {
+			duplicate_task_ids.push(
+				await raiseDuplicateTask(
+					txDeps,
+					call_id,
+					contact_id,
+					emailDuplicate.id,
+					"email",
+				),
+			);
+		}
 		const fields = providedFields(details);
 		await recordAudit(tx, {
-			actor_type: actor,
-			action: "contact_details_confirmed",
+			actor_type: options.actor,
+			action: options.audit_action,
 			entity_type: "contact",
 			entity_id: contact_id,
 			call_id,
-			data: { fields, created: existing === undefined },
+			data: {
+				fields,
+				created: existing === undefined,
+				...(set.phoneOwnership !== undefined && set.phoneOwnership !== null
+					? { phone_ownership: set.phoneOwnership }
+					: {}),
+			},
 			at: now,
 		});
 		const result: SaveDetailsResult = {
@@ -233,14 +423,34 @@ export async function saveConfirmedCallerDetails(
 			fields,
 		};
 		if (job_site_id !== undefined) result.job_site_id = job_site_id;
+		if (duplicate_task_ids.length > 0)
+			result.duplicate_task_ids = duplicate_task_ids;
 		return result;
 	});
 }
 
 /**
- * Call-end persistence of details never confirmed: stored without verified
- * timestamps and never over a verified field. On a contact that is not this
- * call's own, only empty fields are filled.
+ * Details the caller just confirmed after a read-back, written to this call's own
+ * contact only (see the identity-binding rule above), stamped verified, audited
+ * with field names only.
+ */
+export async function saveConfirmedCallerDetails(
+	deps: ServiceDeps,
+	call_id: string,
+	details: CallerDetailsInput,
+	actor: ActorType = "receptionist",
+): Promise<SaveDetailsResult> {
+	return writeCallerDetails(deps, call_id, details, {
+		verified: true,
+		actor,
+		audit_action: "contact_details_confirmed",
+	});
+}
+
+/**
+ * Call-end (or spool replay) persistence of details never confirmed: stored without
+ * verified timestamps, never over a verified field, and under the same identity
+ * binding as confirmed details (never another caller's contact).
  */
 export async function saveUnverifiedCallerDetails(
 	deps: ServiceDeps,
@@ -249,93 +459,10 @@ export async function saveUnverifiedCallerDetails(
 	actor: ActorType = "system",
 ): Promise<SaveDetailsResult | undefined> {
 	if (providedFields(details).length === 0) return undefined;
-	const now = deps.clock.now();
-	return inTransaction(deps, async (tx, txDeps) => {
-		const call = await lockCall(tx, call_id);
-		const existing = await resolveContact(tx, call.contact_id, details);
-		const isOwn = existing !== undefined && existing.id === call.contact_id;
-		const writable = (current: unknown, verifiedAt: Date | null) =>
-			verifiedAt === null &&
-			(isOwn || current === null || current === undefined);
-		const set: Partial<typeof contacts.$inferInsert> = { updatedAt: now };
-		if (
-			details.full_name !== undefined &&
-			writable(existing?.fullName ?? null, existing?.nameVerifiedAt ?? null)
-		) {
-			set.fullName = details.full_name;
-		}
-		if (
-			details.phone_e164 !== undefined &&
-			writable(
-				existing?.phoneE164 ?? null,
-				existing?.phoneVerifiedAt ?? null,
-			) &&
-			(await findByPhone(tx, details.phone_e164)) === undefined
-		) {
-			set.phoneE164 = details.phone_e164;
-		}
-		if (
-			details.phone_raw !== undefined &&
-			(isOwn || (existing?.phoneRaw ?? null) === null)
-		) {
-			set.phoneRaw = details.phone_raw;
-		}
-		if (
-			details.email !== undefined &&
-			writable(existing?.email ?? null, existing?.emailVerifiedAt ?? null)
-		) {
-			set.email = details.email;
-		}
-		if (
-			details.preferred_contact_method !== undefined &&
-			(existing?.preferredContactMethod ?? null) === null
-		) {
-			set.preferredContactMethod = details.preferred_contact_method;
-		}
-		let contact_id: string;
-		if (existing === undefined) {
-			contact_id = txDeps.ids.uuid();
-			await tx
-				.insert(contacts)
-				.values({ id: contact_id, createdAt: now, ...set });
-		} else {
-			contact_id = existing.id;
-			await tx.update(contacts).set(set).where(eq(contacts.id, contact_id));
-		}
-		let job_site_id: string | undefined;
-		if (details.address !== undefined) {
-			job_site_id = await upsertJobSite(
-				tx,
-				txDeps,
-				contact_id,
-				details.address,
-				false,
-			);
-		}
-		if (call.contact_id === null) {
-			await tx
-				.update(calls)
-				.set({ contactId: contact_id })
-				.where(eq(calls.id, call_id));
-		}
-		await refreshCallLinks(tx, call_id);
-		const fields = providedFields(details);
-		await recordAudit(tx, {
-			actor_type: actor,
-			action: "contact_details_saved_unverified",
-			entity_type: "contact",
-			entity_id: contact_id,
-			call_id,
-			data: { fields, created: existing === undefined },
-			at: now,
-		});
-		const result: SaveDetailsResult = {
-			contact_id,
-			created: existing === undefined,
-			fields,
-		};
-		if (job_site_id !== undefined) result.job_site_id = job_site_id;
-		return result;
+	return writeCallerDetails(deps, call_id, details, {
+		verified: false,
+		actor,
+		audit_action: "contact_details_saved_unverified",
 	});
 }
 

@@ -41,6 +41,7 @@ const ENUM_MAP: Record<string, readonly string[]> = {
 	negotiation_decision: enums.NEGOTIATION_DECISIONS,
 	outbound_message_status: enums.OUTBOUND_MESSAGE_STATUSES,
 	consent_kind: enums.CONSENT_KINDS,
+	phone_ownership: enums.PHONE_OWNERSHIPS,
 };
 
 describe("migrations", () => {

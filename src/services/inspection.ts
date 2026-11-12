@@ -386,7 +386,7 @@ export async function previewContactDeletion(
 			.select({ id: calls.id })
 			.from(calls)
 			.where(
-				contact.phoneE164 === null
+				contact.phoneE164 === null || contact.phoneOwnership !== "caller_id"
 					? eq(calls.contactId, contact_id)
 					: or(
 							eq(calls.contactId, contact_id),
@@ -412,6 +412,7 @@ export async function previewContactDeletion(
 		cancelled,
 		actions,
 		invocations,
+		requests,
 	] = await Promise.all([
 		total(
 			deps.db
@@ -483,6 +484,19 @@ export async function previewContactDeletion(
 						.where(inArray(toolInvocations.callId, callIds)),
 				)
 			: 0,
+		total(
+			deps.db
+				.select({ n: count() })
+				.from(productRequests)
+				.where(
+					inCalls
+						? or(
+								eq(productRequests.contactId, contact_id),
+								inArray(productRequests.callId, callIds),
+							)
+						: eq(productRequests.contactId, contact_id),
+				),
+		),
 	]);
 	return ok({
 		calls: callIds.length,
@@ -493,6 +507,7 @@ export async function previewContactDeletion(
 		appointments: appointmentCount,
 		messages_cancelled: cancelled,
 		pending_actions: actions,
+		product_requests: requests,
 		tool_invocations: invocations,
 	});
 }

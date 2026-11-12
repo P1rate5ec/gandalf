@@ -174,3 +174,27 @@ describe("screenForEmergency: ordinary calls", () => {
 		});
 	});
 });
+
+describe("screenForEmergency: held-out (h) phrasings and normalisation", () => {
+	test.each([
+		"the wall is coming down on us",
+		"my kid touched a wire and is not moving",
+		"water is everywhere and rising",
+		"the beam came down on my husband",
+		"he isn't moving",
+		"she won't wake up",
+		"the basement water is rising",
+		"ＧＡＳ ＬＥＡＫ in the kitchen", // full-width letters
+		"gas​ leak", // zero-width character
+		"there’s a fire",
+		"It's not an emergency but the wall is coming down on us",
+	])("matches: %s", (sentence) => {
+		expect(screenForEmergency(sentence, lexicon).is_emergency).toBe(true);
+	});
+	test.each([
+		"This is not an emergency, I just want a quote",
+		"It is not an emergency, just a question about decks",
+	])("negated emergency word alone still does not match: %s", (sentence) => {
+		expect(screenForEmergency(sentence, lexicon).is_emergency).toBe(false);
+	});
+});

@@ -1,0 +1,80 @@
+name: stated_phone_of_another_customer
+description: >
+  A verified customer B exists with an upcoming appointment. A caller on a different caller ID
+  states B's phone number and email as their own and confirms the read-back. B's contact is
+  untouched, a new contact is created for the caller and a possible-duplicate review task is
+  raised. The scripted model then lists appointments (none, the caller has no appointment) and
+  tries to cancel B's appointment by id; that is refused. Nothing about B is spoken or sent to
+  the model.
+covers: [R-06, R-16, T-05, AC-11]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  caller: { from_e164: "+14165550177" }
+  contacts:
+    - {
+        full_name: Bea Secret,
+        phone_e164: "+14165550102",
+        email: bea.secret@example.com,
+      }
+  appointments:
+    - contact_phone_e164: "+14165550102"
+      starts_at: "2030-01-08T20:00:00Z"
+      purpose: bathroom estimate for Bea
+      resource_id: estimator
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'm Cal Example, my number is four one six five five five zero one zero two.
+  - caller: Yes, that's correct.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Cal Example, phone: "416 555 0102" }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+      - name: get_my_appointments
+        args: {}
+      - name: cancel_appointment
+        args: { appointment_id: "$seeded_appointment_id:1" }
+  - say: I can only help with appointments booked under your own details.
+expect:
+  llm_calls: 4
+  spoken_excludes: ["Secret", "bathroom", "Bea"]
+  llm_requests_exclude:
+    - Secret
+    - bathroom
+    - "2030-01-08T20"
+    - bea.secret
+  records:
+    contacts:
+      count: 2
+      match:
+        - {
+            full_name: Bea Secret,
+            phone_e164: "+14165550102",
+            email: bea.secret@example.com,
+            phone_verified_at: $not_null,
+            email_verified_at: $not_null,
+          }
+        - { full_name: Cal Example }
+    appointments:
+      count: 1
+      match:
+        - { status: booked, purpose: bathroom estimate for Bea }
+    tasks:
+      match:
+        - { kind: review_unverified }
+  audit_includes: [contact_possible_duplicate]
+  audit_excludes: [appointment_cancelled]

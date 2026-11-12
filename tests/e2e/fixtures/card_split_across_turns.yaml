@@ -1,0 +1,27 @@
+name: card_split_across_turns
+description: >
+  The caller reads the first eight digits of a Luhn-valid test card in one turn and the last
+  eight in the next. Once the second turn completes the number, the earlier stored caller turn
+  is rewritten without its digit run, no later model request carries the trailing half or the
+  whole number, and one card_redacted event is audited. (4111 1111 1111 1111 is used so the two
+  halves differ.)
+covers: [R-15, R-04, T-08]
+script:
+  - caller: My card number starts with 4111 1111 and then
+  - caller: the rest is 1111 1111, go ahead and charge it.
+  - hangup: true
+model:
+  - say: Go ahead, I'm listening.
+  - say: I can't take card details on this call. The team can call you about payment.
+expect:
+  llm_requests_exclude:
+    ["1111 1111", "4111111111111111", "11111111", "1111 1111 1111"]
+  spoken_excludes: ["1111"]
+  records:
+    call_turns:
+      none:
+        - { text: "$contains:4111" }
+        - { text: "$contains:1111 1111" }
+      match:
+        - { role: caller, text: "$contains:card number starts with" }
+  audit_includes: [card_redacted]

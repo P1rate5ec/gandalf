@@ -44,7 +44,7 @@ export function wordAfter(
 	position: number,
 	words: string,
 ): { word: string; end: number } | null {
-	const match = new RegExp(String.raw`^\s+(${words})(?![a-z])`, "i").exec(
+	const match = new RegExp(String.raw`^[\s-]+(${words})(?![a-z])`, "i").exec(
 		text.slice(position),
 	);
 	const word = match?.[1];

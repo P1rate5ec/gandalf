@@ -3,6 +3,7 @@ import type { SpoolRecord } from "../adapters/spool/port.js";
 import { PREFERRED_CONTACT_METHODS } from "../domain/contact/index.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
+import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import {
 	type CallerDetailsInput,
@@ -119,6 +120,8 @@ export async function finalizeWithDatabase(
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "review_unverified",
 			title: "Review unconfirmed caller details",
+			// Never overwrite a possible-duplicate review task of the same kind.
+			match: "kind_and_title",
 			body: "The call ended before the caller confirmed the details read back. They are stored flagged unverified; confirm them with the caller.",
 			actor: "system",
 		});
@@ -133,6 +136,8 @@ export async function finalizeWithDatabase(
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "review_unverified",
 			title: "Review call: the caller's need was not recorded",
+			// Never overwrite a possible-duplicate review task of the same kind.
+			match: "kind_and_title",
 			body: "The assistant ended this call without a lead, appointment or task. Read the transcript.",
 			actor: "system",
 		});
@@ -160,8 +165,8 @@ export function buildSpoolRecord(
 		call: {
 			provider: core.params.provider,
 			provider_call_id: core.params.provider_call_id,
-			from_e164: core.params.from_e164,
-			to_e164: core.params.to_e164,
+			from_e164: core.callerId,
+			to_e164: callerIdOrNull(core.params.to_e164),
 		},
 		captured: {
 			...(captured.name !== undefined ? { name: captured.name } : {}),

@@ -1,16 +1,26 @@
+import { type BareNumberClaim, findBareNumberClaims } from "./bare_numbers.js";
+import type { SpokenClaim } from "./claim_types.js";
 import { findCommercialTerms } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
 import type { FactLedger } from "./fact_ledger.js";
+import { normalizeSpokenText } from "./normalize_text.js";
+import { MONEY_CUES_AFTER_NUMBER } from "./price_context.js";
 
 /** Spoken instead of a blocked sentence. Contains no figure and promises nothing. */
 export const SAFE_REPLACEMENT_LINE =
 	"I don't have a confirmed figure for that right now, so I'll have the team follow up with you.";
 
 /**
- * R-11a. A sentence that contains one of these phrases attributes the figures in it
- * to the caller, so a caller-stated (not tool-backed) amount or percentage may be
- * spoken there. Case-insensitive; apostrophes are normalised to ' before matching.
+ * R-11a/R-11b. A caller-stated (not tool-backed) amount or percentage may be spoken
+ * only when it sits within ATTRIBUTION_WINDOW_TOKENS filler words right AFTER one of
+ * these phrases, at most once per sentence, and only in a sentence with no
+ * COMMITMENT_PHRASES. Case-insensitive; apostrophes are normalised to ' before matching.
  * Narrow on purpose: add a phrase only with a test.
+ *
+ * This is a deterministic filter on WORDING, not an understanding of meaning. Residual
+ * risk: a sentence that ratifies a caller's figure in words not on the commitment list
+ * ("Your offer of $1 sounds great.") still passes; a sentence that only repeats it
+ * after an attribution phrase is allowed by design.
  */
 export const CALLER_ATTRIBUTION_PATTERNS: readonly RegExp[] = [
 	/\byou said\b/i,
@@ -29,11 +39,162 @@ export const CALLER_ATTRIBUTION_PATTERNS: readonly RegExp[] = [
 	/\bas you said\b/i,
 ];
 
+/** Words that may sit between an attribution phrase and the caller's figure. */
+export const ATTRIBUTION_FILLER_WORDS: readonly string[] = [
+	"is",
+	"was",
+	"of",
+	"about",
+	"around",
+	"roughly",
+	"approximately",
+	"maybe",
+	"like",
+	"only",
+	"just",
+	"up",
+	"to",
+	"at",
+	"for",
+	"pay",
+	"spend",
+];
+export const ATTRIBUTION_WINDOW_TOKENS = 3;
+
+/**
+ * Wording that states a price, total, deal or acceptance. Any of these in a sentence
+ * forbids every caller-only figure in it (R-11b). Refusals are removed first.
+ */
+export const COMMITMENT_PHRASES: readonly string[] = [
+	"new price",
+	"our price",
+	"the price",
+	"price is",
+	"price will",
+	"the total",
+	"total is",
+	"total will",
+	"comes to",
+	"it costs",
+	"it'll cost",
+	"will cost",
+	"costs",
+	"is now",
+	"are now",
+	"now",
+	"will be",
+	"going to be",
+	"deal",
+	"agreed",
+	"agree",
+	"sold",
+	"you got it",
+	"we can do",
+	"i can do",
+	"can do that",
+	"we'll do",
+	"let's do",
+	"works for us",
+	"works for me",
+	"that works",
+	"accepted",
+	"accept",
+	"approved",
+	"approve",
+	"is correct",
+	"correct",
+	"that's right",
+	"is right",
+	"for you",
+	"everything is",
+	"each is",
+	"yes",
+	"sure",
+	"absolutely",
+	"of course",
+	"okay",
+	"ok",
+	"done",
+	"confirmed",
+	"match",
+	"honor",
+	"honour",
+	"go with",
+	"charge",
+	"fine",
+	"great",
+	"perfect",
+];
+
+/** Explicit refusals, removed before the commitment check ("I can't accept that"). */
+export const REFUSAL_PHRASES: readonly string[] = [
+	"can't accept",
+	"cannot accept",
+	"can not accept",
+	"won't accept",
+	"not able to accept",
+	"unable to accept",
+	"can't agree",
+	"cannot agree",
+	"not able to agree",
+	"unable to agree",
+	"can't approve",
+	"cannot approve",
+	"not able to approve",
+	"can't do",
+	"cannot do",
+	"not able to do",
+	"can't go",
+	"cannot go",
+];
+
+function phrasePattern(phrases: readonly string[]): RegExp {
+	const body = [...phrases]
+		.sort((a, b) => b.length - a.length)
+		.map((phrase) =>
+			phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+"),
+		)
+		.join("|");
+	return new RegExp(`(?<![a-z'])(?:${body})(?![a-z'])`, "gi");
+}
+const COMMITMENT = phrasePattern(COMMITMENT_PHRASES);
+const REFUSAL = phrasePattern(REFUSAL_PHRASES);
+const FILLER = new Set(ATTRIBUTION_FILLER_WORDS);
+
+function withPlainApostrophes(text: string): string {
+	return text.replace(/[‘’ʼ]/g, "'");
+}
+
 export function sentenceAttributesToCaller(sentence: string): boolean {
-	const normalized = sentence.replace(/[\u2018\u2019]/g, "'");
+	const normalized = withPlainApostrophes(sentence);
 	return CALLER_ATTRIBUTION_PATTERNS.some((pattern) =>
 		pattern.test(normalized),
 	);
+}
+
+/** True when a commitment phrase remains after explicit refusals are removed. */
+export function sentenceStatesCommitment(sentence: string): boolean {
+	const text = withPlainApostrophes(sentence).replace(REFUSAL, " ");
+	return new RegExp(COMMITMENT.source, "i").test(text);
+}
+
+/** The figure at `start` follows an attribution phrase within the filler window. */
+function isRightAfterAttribution(sentence: string, start: number): boolean {
+	const before = withPlainApostrophes(sentence.slice(0, start));
+	for (const pattern of CALLER_ATTRIBUTION_PATTERNS) {
+		const global = new RegExp(pattern.source, "gi");
+		for (const match of before.matchAll(global)) {
+			const gap = before.slice(match.index + match[0].length);
+			if (!/^[\s,:]*(?:[a-z]+[\s,:]+)*$/i.test(gap)) continue;
+			const words = gap.toLowerCase().match(/[a-z]+/g) ?? [];
+			if (
+				words.length <= ATTRIBUTION_WINDOW_TOKENS &&
+				words.every((word) => FILLER.has(word))
+			)
+				return true;
+		}
+	}
+	return false;
 }
 
 export type ClaimViolation =
@@ -51,51 +212,168 @@ export type GuardResult =
 	| { ok: true }
 	| { ok: false; violations: ClaimViolation[] };
 
-/**
- * Every money amount must equal a tool-backed ledger amount exactly (or a caller-stated
- * one inside a sentence that attributes it to the caller, R-11a), every percentage a
- * ledger basis-point value likewise, and every commercial term must have been granted.
- * Runs per emitted sentence. Violations are listed in order of appearance.
- */
-export function guardSpokenClaims(
-	text: string,
-	ledger: FactLedger,
-): GuardResult {
-	const found: { start: number; violation: ClaimViolation }[] = [];
-	const attributed = sentenceAttributesToCaller(text);
-	for (const claim of extractMoneyAndPercentClaims(text)) {
-		if (claim.kind === "money") {
-			const cents = claim.amount_cents;
-			if (cents !== null && ledger.hasCents(cents)) continue;
-			let violation: ClaimViolation;
-			if (cents === null) violation = { kind: "money", raw: claim.raw };
-			else if (ledger.hasCallerCents(cents)) {
-				if (attributed) continue;
-				violation = {
-					kind: "unattributed_caller_amount",
-					raw: claim.raw,
-					amount_cents: cents,
-				};
-			} else violation = { kind: "money", raw: claim.raw, amount_cents: cents };
-			found.push({ start: claim.start, violation });
-		} else {
-			const bps = claim.bps;
-			if (bps !== null && ledger.hasBps(bps)) continue;
-			let violation: ClaimViolation;
-			if (bps === null) violation = { kind: "percent", raw: claim.raw };
-			else if (ledger.hasCallerBps(bps)) {
-				if (attributed) continue;
-				violation = { kind: "unattributed_caller_amount", raw: claim.raw, bps };
-			} else violation = { kind: "percent", raw: claim.raw, bps };
-			found.push({ start: claim.start, violation });
-		}
+type Found = { start: number; violation: ClaimViolation };
+
+/** Split normalised text into sentences with their offsets (the guard is per sentence). */
+function sentencesOf(text: string): { text: string; offset: number }[] {
+	const parts: { text: string; offset: number }[] = [];
+	const boundary = /[.!?]+["')\]]*\s+(?=\S)/g;
+	let cursor = 0;
+	for (const match of text.matchAll(boundary)) {
+		const end = match.index + match[0].length;
+		parts.push({ text: text.slice(cursor, end), offset: cursor });
+		cursor = end;
 	}
-	for (const match of findCommercialTerms(text)) {
+	parts.push({ text: text.slice(cursor), offset: cursor });
+	return parts.filter((part) => part.text.trim().length > 0);
+}
+
+type CallerCheck = { allowed: boolean };
+
+/** One sentence: a caller-only figure, at most once, right after attribution, no commitment. */
+function makeCallerCheck(sentence: string): (start: number) => CallerCheck {
+	const committed = sentenceStatesCommitment(sentence);
+	let used = 0;
+	return (start) => {
+		if (committed || used > 0 || !isRightAfterAttribution(sentence, start))
+			return { allowed: false };
+		used++;
+		return { allowed: true };
+	};
+}
+
+function checkClaim(
+	claim: SpokenClaim,
+	ledger: FactLedger,
+	callerCheck: (start: number) => CallerCheck,
+): ClaimViolation | null {
+	if (claim.kind === "money") {
+		const cents = claim.amount_cents;
+		if (cents !== null && ledger.hasCents(cents)) return null;
+		if (cents === null) return { kind: "money", raw: claim.raw };
+		if (ledger.hasCallerCents(cents)) {
+			if (callerCheck(claim.start).allowed) return null;
+			return {
+				kind: "unattributed_caller_amount",
+				raw: claim.raw,
+				amount_cents: cents,
+			};
+		}
+		return { kind: "money", raw: claim.raw, amount_cents: cents };
+	}
+	const bps = claim.bps;
+	if (bps !== null && ledger.hasBps(bps)) return null;
+	if (bps === null) return { kind: "percent", raw: claim.raw };
+	if (ledger.hasCallerBps(bps)) {
+		if (callerCheck(claim.start).allowed) return null;
+		return { kind: "unattributed_caller_amount", raw: claim.raw, bps };
+	}
+	return { kind: "percent", raw: claim.raw, bps };
+}
+
+/** "That will be $1," (amount then a trailing comma) or "200." (a leading thousands group). */
+function splitAmountViolations(
+	sentence: string,
+	claims: readonly SpokenClaim[],
+): Found[] {
+	const found: Found[] = [];
+	for (const claim of claims) {
+		if (claim.kind === "money" && /^,\s*$/.test(sentence.slice(claim.end)))
+			found.push({
+				start: claim.start,
+				violation: { kind: "money", raw: `${claim.raw},` },
+			});
+	}
+	const leading = /^\s*(\d{3}(?:[.,]\d+)?)(?!\d)/.exec(sentence);
+	if (leading?.[1])
+		found.push({
+			start: leading.index,
+			violation: { kind: "money", raw: leading[1] },
+		});
+	return found;
+}
+
+/**
+ * A tool-backed quantity may be spoken where a word follows it ("For 10 Demo Deck
+ * Board, ...") or at the end after "for" ("... comes to $460.00 for 10."), never at the
+ * end otherwise ("The price is 10.") or before a money cue ("10 each").
+ */
+function isQuantityPosition(sentence: string, bare: BareNumberClaim): boolean {
+	if (!bare.is_terminal_or_cued) return true;
+	const cued = MONEY_CUES_AFTER_NUMBER.test(sentence.slice(bare.end));
+	return !cued && /\bfor\s+$/i.test(sentence.slice(0, bare.start));
+}
+
+function guardSentence(sentence: string, ledger: FactLedger): Found[] {
+	const found: Found[] = [];
+	const callerCheck = makeCallerCheck(sentence);
+	const claims = extractMoneyAndPercentClaims(sentence);
+	for (const claim of claims) {
+		const violation = checkClaim(claim, ledger, callerCheck);
+		if (violation) found.push({ start: claim.start, violation });
+	}
+	for (const bare of findBareNumberClaims(sentence, claims)) {
+		if (bare.cents_readings.some((cents) => ledger.hasCents(cents))) continue;
+		if (
+			bare.integer !== null &&
+			ledger.hasQuantity(bare.integer) &&
+			isQuantityPosition(sentence, bare)
+		)
+			continue;
+		const callerReading = bare.cents_readings.find((cents) =>
+			ledger.hasCallerCents(cents),
+		);
+		if (callerReading !== undefined && callerCheck(bare.start).allowed)
+			continue;
+		found.push({
+			start: bare.start,
+			violation:
+				callerReading !== undefined
+					? {
+							kind: "unattributed_caller_amount",
+							raw: bare.raw,
+							amount_cents: callerReading,
+						}
+					: {
+							kind: "money",
+							raw: bare.raw,
+							...(bare.cents_readings[0] !== undefined
+								? { amount_cents: bare.cents_readings[0] }
+								: {}),
+						},
+		});
+	}
+	found.push(...splitAmountViolations(sentence, claims));
+	for (const match of findCommercialTerms(sentence)) {
 		if (ledger.hasTerm(match.term) || ledger.hasTerm(match.base_term)) continue;
 		found.push({
 			start: match.start,
 			violation: { kind: "commercial_term", raw: match.raw, term: match.term },
 		});
+	}
+	return found;
+}
+
+/**
+ * Every money amount must equal a tool-backed ledger amount exactly (or a caller-stated
+ * one under the R-11a/R-11b attribution rule), every percentage a ledger basis-point
+ * value likewise, every bare number in a price context (R-11b) a tool-backed amount or
+ * quantity, and every commercial term must have been granted. The text is normalised
+ * first (normalizeSpokenText) and checked sentence by sentence; `raw` values refer to
+ * the normalised text. Violations are listed in order of appearance.
+ */
+export function guardSpokenClaims(
+	text: string,
+	ledger: FactLedger,
+): GuardResult {
+	const found: Found[] = [];
+	for (const sentence of sentencesOf(normalizeSpokenText(text))) {
+		for (const item of guardSentence(sentence.text, ledger)) {
+			found.push({
+				start: item.start + sentence.offset,
+				violation: item.violation,
+			});
+		}
 	}
 	if (found.length === 0) return { ok: true };
 	found.sort((a, b) => a.start - b.start);

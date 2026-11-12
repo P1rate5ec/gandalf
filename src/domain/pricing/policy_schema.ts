@@ -120,36 +120,3 @@ export function resolveRule(
 	}
 	return policy.default_rule;
 }
-
-export type CatalogIssue = {
-	code: "floor_above_list_price";
-	sku: string;
-	message: string;
-};
-
-/** Policy validation that needs the catalog: a floor above a list price is a config error. */
-export function validatePolicyAgainstCatalog(
-	policy: NegotiationPolicy,
-	products: readonly {
-		sku: string;
-		category: string;
-		list_price_cents: number | null;
-	}[],
-): CatalogIssue[] {
-	const issues: CatalogIssue[] = [];
-	for (const product of products) {
-		const rule = resolveRule(policy, product);
-		if (
-			rule?.minimum_price_cents !== undefined &&
-			product.list_price_cents !== null &&
-			rule.minimum_price_cents > product.list_price_cents
-		) {
-			issues.push({
-				code: "floor_above_list_price",
-				sku: product.sku,
-				message: `Minimum price exceeds the list price of ${product.sku}.`,
-			});
-		}
-	}
-	return issues;
-}

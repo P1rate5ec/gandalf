@@ -17,6 +17,7 @@ import type {
 } from "../domain/shared/enums.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
+import { normalizeCallerId } from "./caller_id.js";
 import {
 	inTransaction,
 	isUuid,
@@ -30,7 +31,6 @@ import {
 export type CallRow = typeof calls.$inferSelect;
 export type TurnRow = typeof callTurns.$inferSelect;
 
-const E164 = /^\+[1-9]\d{6,14}$/;
 const MAX_TURN_TEXT = 8000;
 
 export interface StartCallInput {
@@ -48,13 +48,10 @@ export async function startCall(
 	input: StartCallInput,
 ): Promise<{ call: CallRow; created: boolean }> {
 	const now = deps.clock.now();
-	// A caller ID that is not E.164 must never select a contact: store none.
-	const from =
-		input.from_e164 !== null && E164.test(input.from_e164)
-			? input.from_e164
-			: null;
-	const to =
-		input.to_e164 !== null && E164.test(input.to_e164) ? input.to_e164 : null;
+	// H-1: a caller ID that is not valid E.164 is no identity at all: store none.
+	const fromId = normalizeCallerId(input.from_e164);
+	const from = fromId.e164;
+	const to = normalizeCallerId(input.to_e164).e164;
 	const inserted = await deps.db
 		.insert(calls)
 		.values({
@@ -81,6 +78,10 @@ export async function startCall(
 			data: {
 				caller_id_present: from !== null,
 				is_simulated: input.is_simulated,
+				// H-1: the length of a discarded raw caller ID, never the value.
+				...(fromId.discarded
+					? { caller_id_discarded_length: fromId.raw_length }
+					: {}),
 			},
 			at: now,
 		});
@@ -182,6 +183,33 @@ export async function markTurnSpoken(
 		.returning({ id: callTurns.id });
 	if (updated.length === 0)
 		throw new ServiceError("markTurnSpoken", "turn not found");
+}
+
+/**
+ * R-15 extended: a card number split across two caller turns is redacted
+ * retroactively in the earlier, already stored caller turn. Only caller turns of
+ * the given call can be rewritten; the new text is redacted again.
+ */
+export async function rewriteCallerTurn(
+	deps: ServiceDeps,
+	call_id: string,
+	turn_id: string,
+	text: string,
+): Promise<void> {
+	const redacted = redactCardNumbers(text.slice(0, MAX_TURN_TEXT));
+	const updated = await deps.db
+		.update(callTurns)
+		.set({ text: redacted.text })
+		.where(
+			and(
+				eq(callTurns.id, turn_id),
+				eq(callTurns.callId, call_id),
+				eq(callTurns.role, "caller"),
+			),
+		)
+		.returning({ id: callTurns.id });
+	if (updated.length === 0)
+		throw new ServiceError("rewriteCallerTurn", "caller turn not found");
 }
 
 /** Sequence number of the latest caller turn, 0 when the caller has not spoken. */

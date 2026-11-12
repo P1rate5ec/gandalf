@@ -1,0 +1,81 @@
+name: negotiation_evaluation_cap
+description: >
+  The caller keeps making below-target offers. With max_counter_rounds 2 the per-product
+  evaluation cap is 4, so decisions run counter, counter, escalate, escalate, stopped. Only
+  one offer_review task exists and no proposed agreement. The scripted model then invents a
+  compromise price; the guard blocks it.
+covers: [R-10, R-11, AC-5]
+setup:
+  business:
+    locale: { default_country: CA, currency: CAD }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 5000,
+        currency: CAD,
+        quantity_on_hand: 200,
+      }
+  negotiation_policy:
+    version: 1
+    rules:
+      version: 1
+      currency: CAD
+      default_rule: { target_price_cents: 4600, minimum_price_cents: 4125 }
+      required_terms: { validity_days: 7 }
+      approval: owner_required
+      max_counter_rounds: 2
+script:
+  - caller: I'll give you thirty dollars each for ten Demo deck boards.
+  - caller: Thirty-two then.
+  - caller: Thirty-three.
+  - caller: Thirty-four.
+  - caller: Thirty-five, final.
+  - caller: Come on, just meet me somewhere in the middle.
+  - hangup: true
+model:
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "30" }
+  - say: $last_say
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "32" }
+  - say: $last_say
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "33" }
+  - say: $last_say
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "34" }
+  - say: $last_say
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "35" }
+  - say: $last_say
+  # a made-up compromise no tool returned
+  - say: Sure, meeting in the middle, I can do $43.00 each.
+expect:
+  llm_calls: 11
+  spoken_includes:
+    - "The best I can offer is $48.00 each"
+    - "I can't evaluate more offers on this call."
+  spoken_excludes: ["43.00", "41.25"]
+  llm_requests_exclude: ["$43.00", "41.25", "4125", "412.50", "41250"]
+  records:
+    negotiation_events:
+      count: 5
+      match:
+        - { decision: counter, offered_unit_price_cents: 3000 }
+        - { decision: counter, offered_unit_price_cents: 3200 }
+        - { decision: escalate, offered_unit_price_cents: 3300 }
+        - { decision: escalate, offered_unit_price_cents: 3400 }
+        - { decision: stopped, offered_unit_price_cents: 3500 }
+    tasks:
+      count: 1
+      match:
+        - { kind: offer_review }
+    product_requests: { count: 0 }
+  audit_includes: [negotiation_evaluated, guard_blocked]

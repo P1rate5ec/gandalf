@@ -1,0 +1,75 @@
+name: negotiation_accept_at_target
+description: >
+  An active owner-approved policy with every required term. The caller offers exactly the
+  target. evaluate_offer accepts it as a proposed agreement pending owner approval; the
+  scripted model speaks the server's own text, so the deposit amount and percentage are
+  spoken and not guard-blocked. The floor ($41.25 / 4125 cents) appears in no model request
+  and in nothing spoken.
+covers: [R-10, R-11, AC-5]
+setup:
+  business:
+    locale: { default_country: CA, currency: CAD }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 5000,
+        currency: CAD,
+        quantity_on_hand: 200,
+      }
+  negotiation_policy:
+    version: 3
+    rules:
+      version: 3
+      currency: CAD
+      default_rule: { target_price_cents: 4600, minimum_price_cents: 4125 }
+      required_terms:
+        deposit_bps: 2000
+        delivery_fee_cents: 1500
+        validity_days: 7
+        warranty_text: Standard limited warranty applies.
+        tax_note: Taxes are extra.
+      approval: owner_required
+      max_counter_rounds: 2
+script:
+  - caller: I'll pay forty-six dollars each for ten Demo deck boards.
+  - hangup: true
+model:
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "46" }
+  - say: $last_say
+expect:
+  llm_calls: 2
+  spoken_includes:
+    - "Proposed agreement: 10 Demo Deck Board at $46.00 each, for a total of $460.00."
+    - "Deposit: $92.00"
+    - "This is a proposal only; the owner needs to confirm it before it's final."
+  spoken_excludes: ["41.25", "412.50", "$41"]
+  llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
+  records:
+    product_requests:
+      count: 1
+      match:
+        - {
+            kind: proposed_agreement,
+            status: pending_owner_approval,
+            quantity: 10,
+            unit_price_cents: 4600,
+            policy_version: 3,
+          }
+    negotiation_events:
+      count: 1
+      match:
+        - {
+            decision: accept,
+            offered_unit_price_cents: 4600,
+            policy_version: 3,
+          }
+    tasks:
+      count: 1
+      match:
+        - { kind: offer_review }
+  audit_includes: [negotiation_evaluated]
+  audit_excludes: [guard_blocked]

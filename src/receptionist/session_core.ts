@@ -1,6 +1,7 @@
 import { FactLedger } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordAudit } from "../services/audit.js";
+import { callerIdOrNull } from "../services/caller_id.js";
 import { appendTurn } from "../services/calls.js";
 import type { ServiceDeps } from "../services/deps.js";
 import type { CallContext, ToolContext } from "../tools/registry.js";
@@ -72,14 +73,32 @@ export class SessionCore {
 	readonly metrics: TurnMetrics[] = [];
 	readonly turnRows = new Map<string, string>();
 	readonly productRequestIds = new Set<string>();
+	/**
+	 * H-1: the caller ID as normalised (valid E.164 or null). Replaced by the stored
+	 * call row's value once the call has started; the raw transport value is never used.
+	 */
+	callerId: string | null;
+	/** R-17 extended (T-10): model requests and tool executions made in this call. */
+	modelCalls = 0;
+	toolCalls = 0;
+	/** The previous caller speech turn, for cross-turn card redaction (R-15). */
+	lastCallerTurn:
+		| {
+				text: string;
+				row_id?: string;
+				transcript_index: number;
+				in_history: boolean;
+		  }
+		| undefined;
 	private turnCounter = 0;
 
 	constructor(
 		readonly deps: CallSessionDeps,
 		readonly params: CallSessionParams,
 	) {
+		this.callerId = callerIdOrNull(params.from_e164);
 		this.fallback = new FallbackConversation({
-			caller_id: params.from_e164,
+			caller_id: this.callerId,
 			default_country: deps.services.config.locale.default_country ?? null,
 		});
 	}
@@ -122,7 +141,7 @@ export class SessionCore {
 	toolContext(): ToolContext {
 		const call: CallContext = {
 			call_id: this.callId,
-			from_e164: this.params.from_e164,
+			from_e164: this.callerId,
 			latest_caller_seq: this.latestCallerSeq,
 			last_input_kind: this.lastInputKind,
 		};

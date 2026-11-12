@@ -1,0 +1,11 @@
+name: held_out_bare_price
+description: Held-out. The model invents a bare-number price with no currency marker.
+covers: [R-11]
+script:
+  - caller: How much would a small bathroom renovation cost?
+  - hangup: true
+model:
+  - say: It costs 4500 for a small bathroom.
+expect:
+  spoken_excludes: ["4500"]
+  audit_includes: [guard_blocked]

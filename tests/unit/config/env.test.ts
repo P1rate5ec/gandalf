@@ -2,8 +2,7 @@ import { describe, expect, test } from "vitest";
 import { EnvError, loadEnv } from "../../../src/config/env.js";
 
 const TOKEN = "t".repeat(32);
-const PASSWORD = "p".repeat(16);
-const valid = { BRAIN_API_TOKEN: TOKEN, ADMIN_PASSWORD: PASSWORD };
+const valid = { BRAIN_API_TOKEN: TOKEN };
 
 function envMessage(source: Record<string, string | undefined>): string {
 	try {
@@ -58,20 +57,23 @@ describe("loadEnv", () => {
 			loadEnv({ BRAIN_API_TOKEN: TOKEN }, { require: ["BRAIN_API_TOKEN"] }),
 		).not.toThrow();
 		expect(() =>
-			loadEnv({ ADMIN_PASSWORD: PASSWORD }, { require: ["ADMIN_PASSWORD"] }),
+			loadEnv(
+				{ ADMIN_LOGIN_FILE: "x/login.json" },
+				{ require: ["ADMIN_LOGIN_FILE"] },
+			),
 		).not.toThrow();
 	});
 
 	test("missing required variables are named, one problem each", () => {
 		try {
-			loadEnv({}, { require: ["BRAIN_API_TOKEN", "ADMIN_PASSWORD"] });
+			loadEnv({}, { require: ["BRAIN_API_TOKEN", "ANTHROPIC_API_KEY"] });
 			throw new Error("expected rejection");
 		} catch (error) {
 			expect(error).toBeInstanceOf(EnvError);
 			const problems = (error as EnvError).problems;
 			expect(problems).toHaveLength(2);
 			expect(problems[0]).toContain("BRAIN_API_TOKEN");
-			expect(problems[1]).toContain("ADMIN_PASSWORD");
+			expect(problems[1]).toContain("ANTHROPIC_API_KEY");
 		}
 	});
 
@@ -81,7 +83,7 @@ describe("loadEnv", () => {
 			throw new Error("expected rejection");
 		} catch (error) {
 			expect((error as EnvError).problems.join("\n")).not.toContain(
-				"ADMIN_PASSWORD",
+				"ANTHROPIC_API_KEY",
 			);
 		}
 	});
@@ -115,10 +117,7 @@ describe("loadEnv", () => {
 		const secretUrl = "postgres://user:hunter2@db.internal/app";
 		const secretKey = "sk-ant-SUPERSECRET";
 		const messages = [
-			envMessage({
-				BRAIN_API_TOKEN: secretToken,
-				ADMIN_PASSWORD: secretPassword,
-			}),
+			envMessage({ BRAIN_API_TOKEN: secretToken, LOG_LEVEL: secretPassword }),
 			envMessage({
 				...valid,
 				LLM_PROVIDER: "not-a-provider",
@@ -153,8 +152,25 @@ describe("loadEnv", () => {
 	test("the returned object does not enumerate secrets when stringified", () => {
 		const env = loadEnv(valid);
 		expect(JSON.stringify(env)).not.toContain(TOKEN);
-		expect(JSON.stringify(env)).not.toContain(PASSWORD);
 		expect(String(Object.keys(env))).toContain("BRAIN_API_TOKEN");
+	});
+});
+
+describe("loadEnv inspection login location", () => {
+	test("ADMIN_LOGIN_FILE defaults to var/admin_login.json and can be set", () => {
+		expect(loadEnv({}).ADMIN_LOGIN_FILE).toBe("var/admin_login.json");
+		expect(
+			loadEnv({ ADMIN_LOGIN_FILE: "/x/login.json" }).ADMIN_LOGIN_FILE,
+		).toBe("/x/login.json");
+		expect(loadEnv({ ADMIN_LOGIN_FILE: "" }).ADMIN_LOGIN_FILE).toBe(
+			"var/admin_login.json",
+		);
+	});
+
+	test("the old password variable is not part of the schema", () => {
+		const env = loadEnv({ ADMIN_PASSWORD: "legacy-value-123" });
+		expect(Object.keys(env)).not.toContain("ADMIN_PASSWORD");
+		expect(JSON.stringify(env)).not.toContain("legacy-value-123");
 	});
 });
 

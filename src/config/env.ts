@@ -23,7 +23,6 @@ const LOG_LEVELS = [
 const SECRET_KEYS = [
 	"DATABASE_URL",
 	"BRAIN_API_TOKEN",
-	"ADMIN_PASSWORD",
 	"ANTHROPIC_API_KEY",
 ] as const;
 
@@ -32,7 +31,8 @@ const envSchema = z
 		DATABASE_URL: z.string().min(1).optional(),
 		// Optional here; each command lists what it needs through `loadEnv(.., { require })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
-		ADMIN_PASSWORD: z.string().min(8).optional(),
+		// Where the inspection login (salted hash) lives; created only by `pnpm admin:set-login`.
+		ADMIN_LOGIN_FILE: z.string().min(1).default("var/admin_login.json"),
 		ADMIN_HOST: z.string().min(1).default("127.0.0.1"),
 		ADMIN_PORT: z.coerce.number().int().min(1).max(65535).default(4301),
 		BRAIN_HOST: z.string().min(1).default("127.0.0.1"),

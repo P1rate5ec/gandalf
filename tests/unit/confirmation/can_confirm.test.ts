@@ -17,6 +17,7 @@ function action(overrides: Partial<PendingAction> = {}): PendingAction {
 		read_back: "Friday at 3 pm.",
 		status: "proposed",
 		issued_after_caller_seq: 4,
+		read_back_spoken: true,
 		requires_dtmf: false,
 		expires_at: EXPIRES,
 		...overrides,

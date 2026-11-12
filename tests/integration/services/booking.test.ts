@@ -207,13 +207,12 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		});
 		const mine = await listUpcomingForCaller(deps, A_PHONE);
 		expect(mine).toHaveLength(1);
+		// Supersession R-06/R-16 (C-1): the time only, never the purpose.
 		expect(Object.keys(mine[0] ?? {}).sort()).toEqual([
 			"ends_at",
 			"id",
-			"purpose",
 			"starts_at",
 		]);
-		expect(mine[0]?.purpose).toBe("a-visit");
 		expect(await listUpcomingForCaller(deps, null)).toEqual([]);
 		expect(await listUpcomingForCaller(deps, "+19995550000")).toEqual([]);
 	});

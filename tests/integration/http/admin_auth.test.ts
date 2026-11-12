@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import { hashNewLogin } from "../../../src/http/admin/login_store.js";
 import {
-	ADMIN_PASSWORD,
 	type AdminFixture,
 	basic,
+	buildFixtureLogin,
 	checksumAllTables,
 	createAdminFixture,
+	FIXTURE_PASSWORD,
+	FIXTURE_USER,
 	GOOD_AUTH,
 	listRoutes,
 } from "./support.js";
@@ -30,9 +33,11 @@ describe("authentication on every route", () => {
 
 	test("401 with a wrong password, wrong user, or malformed header", async () => {
 		const bad = [
-			basic("admin", "wrong-password"),
-			basic("root", ADMIN_PASSWORD),
-			basic("admin", ""),
+			basic(FIXTURE_USER, "wrong-password"),
+			basic("root", FIXTURE_PASSWORD),
+			basic(FIXTURE_USER.toUpperCase(), FIXTURE_PASSWORD),
+			basic("admin", FIXTURE_PASSWORD),
+			basic(FIXTURE_USER, ""),
 			"Basic !!!not-base64",
 			"Bearer abc",
 			"Basic",
@@ -65,14 +70,17 @@ describe("authentication on every route", () => {
 	});
 
 	test("a password containing a colon still authenticates", async () => {
-		const app = buildAdminApp({
-			services: fx.deps,
-			admin_password: "pa:ss:word1",
+		const colon = await hashNewLogin("colon.user", "pa:ss:word1:xyz", {
+			N: 1024,
+			r: 8,
+			p: 1,
+			key_len: 32,
 		});
+		const app = buildAdminApp({ services: fx.deps, login: colon });
 		const res = await app.inject({
 			method: "GET",
 			url: "/healthz",
-			headers: { authorization: basic("admin", "pa:ss:word1") },
+			headers: { authorization: basic("colon.user", "pa:ss:word1:xyz") },
 		});
 		expect(res.statusCode).toBe(200);
 		await app.close();
@@ -80,24 +88,48 @@ describe("authentication on every route", () => {
 });
 
 describe("fail closed and rate limit", () => {
-	test("refuses to build without a password", () => {
-		for (const admin_password of ["", "   ", undefined as unknown as string]) {
+	test("refuses to build without a login record", async () => {
+		const good = await buildFixtureLogin();
+		const bad: unknown[] = [
+			undefined,
+			null,
+			{},
+			"",
+			{ ...good, hash_b64: "" },
+			{ ...good, version: 2 },
+		];
+		for (const login of bad) {
 			expect(() =>
-				buildAdminApp({ services: fx.deps, admin_password }),
-			).toThrow(/ADMIN_PASSWORD/);
+				buildAdminApp({ services: fx.deps, login: login as never }),
+			).toThrow(/login/i);
 		}
+	});
+
+	test("the old password variable is not read", async () => {
+		const app = buildAdminApp({
+			services: fx.deps,
+			login: await buildFixtureLogin(),
+			admin_password: "legacy-password-value",
+		} as never);
+		const res = await app.inject({
+			method: "GET",
+			url: "/healthz",
+			headers: { authorization: basic("admin", "legacy-password-value") },
+		});
+		expect(res.statusCode).toBe(401);
+		await app.close();
 	});
 
 	test("429 after 10 failures in 5 minutes, even with the right password, and recovers after the window", async () => {
 		const app = buildAdminApp({
 			services: fx.deps,
-			admin_password: ADMIN_PASSWORD,
+			login: await buildFixtureLogin(),
 		});
 		for (let i = 0; i < 10; i++) {
 			const res = await app.inject({
 				method: "GET",
 				url: "/",
-				headers: { authorization: basic("admin", `wrong-${i}`) },
+				headers: { authorization: basic(FIXTURE_USER, `wrong-${i}`) },
 			});
 			expect(res.statusCode).toBe(401);
 		}
@@ -115,6 +147,55 @@ describe("fail closed and rate limit", () => {
 			headers: { authorization: GOOD_AUTH },
 		});
 		expect(later.statusCode).toBe(200);
+		await app.close();
+	});
+});
+
+describe("slow hash and the limiter", () => {
+	test("a burst of concurrent wrong guesses is cut off at the limit, not one scrypt per request", async () => {
+		const app = buildAdminApp({
+			services: fx.deps,
+			login: await buildFixtureLogin(),
+		});
+		const results = await Promise.all(
+			Array.from({ length: 30 }, (_, i) =>
+				app.inject({
+					method: "GET",
+					url: "/",
+					headers: { authorization: basic(FIXTURE_USER, `burst-${i}`) },
+				}),
+			),
+		);
+		const codes = results.map((r) => r.statusCode);
+		expect(codes.filter((c) => c === 401)).toHaveLength(10);
+		expect(codes.filter((c) => c === 429)).toHaveLength(20);
+		await app.close();
+	});
+
+	test("a success is not remembered: the same header fails once the address is limited", async () => {
+		const app = buildAdminApp({
+			services: fx.deps,
+			login: await buildFixtureLogin(),
+		});
+		const ok = await app.inject({
+			method: "GET",
+			url: "/healthz",
+			headers: { authorization: GOOD_AUTH },
+		});
+		expect(ok.statusCode).toBe(200);
+		for (let i = 0; i < 10; i++) {
+			await app.inject({
+				method: "GET",
+				url: "/healthz",
+				headers: { authorization: basic(FIXTURE_USER, `w-${i}`) },
+			});
+		}
+		const again = await app.inject({
+			method: "GET",
+			url: "/healthz",
+			headers: { authorization: GOOD_AUTH },
+		});
+		expect(again.statusCode).toBe(429);
 		await app.close();
 	});
 });

@@ -3,6 +3,7 @@ import {
 	latestCallerSeq,
 	startCall,
 } from "../../../src/services/calls.js";
+import { noteReadBackSpoken } from "../../../src/services/pending_actions.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
 import type {
 	CallContext,
@@ -86,18 +87,41 @@ export class CallHarness {
 		return { deps: this.deps, call };
 	}
 
+	/**
+	 * Runs a tool the way a session would. A read-back in `say` is then reported as
+	 * spoken by the transport (R-05 extended, T-04), as a real call does after the
+	 * assistant turn is played; pass `speak: false` to model a turn whose read-back
+	 * the caller never heard.
+	 */
 	async tool(
 		name: string,
 		args: unknown,
 		toolCallId?: string,
+		options: { speak?: boolean } = {},
 	): Promise<ToolResult> {
 		this.toolCalls++;
-		return this.registry.execute(
+		const result = await this.registry.execute(
 			await this.ctx(),
 			name,
 			args,
 			toolCallId ?? `tc-${this.toolCalls}`,
 		);
+		if (
+			options.speak !== false &&
+			result.status === "needs_confirmation" &&
+			result.say !== undefined
+		)
+			await this.spoken(result.say);
+		return result;
+	}
+
+	/** The transport reports `text` as played to the caller (no stored assistant turn). */
+	async spoken(text: string): Promise<string[]> {
+		return noteReadBackSpoken(this.deps, {
+			call_id: this.callId,
+			turn_row_id: null,
+			spoken_text: text,
+		});
 	}
 
 	async dtmf(digits: string): Promise<ToolResult> {

@@ -57,6 +57,8 @@ export async function seedFixture(
 			id,
 			fullName: c.full_name ?? null,
 			phoneE164: c.phone_e164 ?? null,
+			// A seeded customer's number stands for a line that called before.
+			phoneOwnership: c.phone_e164 !== undefined ? "caller_id" : null,
 			email: c.email ?? null,
 			nameVerifiedAt: c.full_name !== undefined ? verifiedAt : null,
 			phoneVerifiedAt: c.phone_e164 !== undefined ? verifiedAt : null,

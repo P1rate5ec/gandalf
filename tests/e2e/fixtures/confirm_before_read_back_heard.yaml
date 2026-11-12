@@ -1,0 +1,49 @@
+name: confirm_before_read_back_heard
+description: >
+  The assistant's read-back is cut off by the caller before it finished. The caller says yes
+  and the scripted model calls confirm_action; the server refuses with read_back_not_spoken and
+  nothing is committed. The model re-issues the read-back, it is fully spoken, and the
+  caller's next yes commits the details.
+covers: [R-05, AC-6, T-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Bo Chen, four one six five five five zero one two three.
+  - interrupt: { spoken: I have your name as Bo Chen }
+  - caller: Yes.
+  - caller: Yes, that's right.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Bo Chen, phone: "416 555 0123" }
+  - say: $last_say
+  # turn 2: the caller said yes, but only part of the read-back was heard
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Bo Chen, phone: "416 555 0123" }
+  - say: $last_say
+  # turn 3: the full read-back was spoken, the caller agrees
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Thank you, your details are saved.
+expect:
+  llm_calls: 7
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Bo Chen,
+            phone_e164: "+14165550123",
+            phone_verified_at: $not_null,
+          }
+    audit_events:
+      match:
+        - { action: action_refused, data: "$contains:read_back_not_spoken" }
+  audit_includes: [action_refused, action_committed, contact_details_confirmed]

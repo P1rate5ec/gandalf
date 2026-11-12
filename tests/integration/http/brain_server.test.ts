@@ -4,7 +4,6 @@ import { loadEnv } from "../../../src/config/env.js";
 
 const base = {
 	BRAIN_API_TOKEN: "t".repeat(32),
-	ADMIN_PASSWORD: "p".repeat(16),
 };
 
 describe("pnpm brain startup", () => {

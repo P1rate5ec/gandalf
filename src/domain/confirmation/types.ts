@@ -13,6 +13,11 @@ export type PendingAction = {
 	issued_after_caller_seq: number;
 	requires_dtmf: boolean;
 	expires_at: Date;
+	/**
+	 * R-05 extended (T-04): the transport reported the read-back as spoken in full
+	 * (see services/pending_actions.ts noteReadBackSpoken). Until then nothing confirms.
+	 */
+	read_back_spoken: boolean;
 };
 
 /** Public tools that must go through a pending action and a later confirmation. */

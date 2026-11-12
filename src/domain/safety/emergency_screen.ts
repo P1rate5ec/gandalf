@@ -1,4 +1,5 @@
 import type { EmergencyLexicon } from "./emergency_lexicon.js";
+import { normalizeSpokenText } from "./normalize_text.js";
 
 /** Lowercase, drop apostrophes, turn every other non-alphanumeric run into one space. */
 export function normalizeForMatching(text: string): string {
@@ -33,7 +34,7 @@ export function screenForEmergency(
 	text: string,
 	lexicon: EmergencyLexicon,
 ): { is_emergency: boolean; matched: string[] } {
-	const haystack = ` ${normalizeForMatching(text)} `;
+	const haystack = ` ${normalizeForMatching(normalizeSpokenText(text))} `;
 	const exclusionSpans = lexicon.exclusions.flatMap((exclusion) => {
 		const normalized = normalizeForMatching(exclusion);
 		return normalized ? findOccurrences(haystack, normalized) : [];

@@ -293,7 +293,8 @@ describe("evaluateOffer (R-10)", () => {
 		await activatePolicy(POLICY);
 		const floorCents = floor();
 		const low = floorCents - 100;
-		// Quantity 3 so no other amount (asks 10000/9050, totals 30000/27150) contains the floor's digits.
+		// Quantity 3 so no other amount (the policy has no target, so both asks are the list
+		// price 10000, totals 30000) contains the floor's digits.
 		const first = await evaluateOffer(deps, offer(low, 3));
 		const second = await evaluateOffer(deps, offer(low, 3));
 		const third = await evaluateOffer(deps, offer(low, 3));
@@ -312,16 +313,118 @@ describe("evaluateOffer (R-10)", () => {
 		).toHaveLength(1);
 	});
 
-	test("an offer exactly at the floor after the rounds is accepted (the only case the floor appears)", async () => {
+	// R-10 changed (2026-11-12 supersession): was "an offer exactly at the floor after the
+	// rounds is accepted"; now below-target offers escalate above or below the floor alike.
+	test("after the rounds, offers at, above and below the floor get the same escalation", async () => {
 		await activatePolicy(POLICY);
 		const floorCents = floor();
 		await evaluateOffer(deps, offer(floorCents - 1));
 		await evaluateOffer(deps, offer(floorCents - 1));
-		const atFloor = await evaluateOffer(deps, offer(floorCents));
-		expect(atFloor).toMatchObject({
-			ok: true,
-			value: { decision: { kind: "accept", unit_price_cents: floorCents } },
+		const results = [];
+		// Two more evaluations reach the cap (max_counter_rounds + 2 = 4).
+		for (const cents of [floorCents - 1, floorCents + 1]) {
+			const r = await evaluateOffer(deps, offer(cents));
+			if (!r.ok) throw new Error("unexpected");
+			results.push(r.value.decision);
+		}
+		expect(results[0]).toMatchObject({
+			kind: "escalate",
+			reasons: ["rounds_exhausted"],
 		});
+		expect(results[1]).toEqual(results[0]);
+		expect(await deps.db.select().from(productRequests)).toHaveLength(0);
+	});
+
+	test("the offer_review task tells the OWNER whether the last offer was below the floor", async () => {
+		await activatePolicy(POLICY);
+		const floorCents = floor();
+		await evaluateOffer(deps, offer(floorCents - 1));
+		await evaluateOffer(deps, offer(floorCents - 1));
+		const below = await evaluateOffer(deps, offer(floorCents - 1));
+		let [task] = await deps.db
+			.select()
+			.from(tasks)
+			.where(eq(tasks.kind, "offer_review"));
+		expect(task?.body).toContain("below your minimum price");
+		expect(JSON.stringify(below)).not.toMatch(/minimum|floor/i);
+		const above = await evaluateOffer(deps, offer(floorCents + 1));
+		[task] = await deps.db
+			.select()
+			.from(tasks)
+			.where(eq(tasks.kind, "offer_review"));
+		expect(task?.body).toContain("at or above your minimum price");
+		expect(JSON.stringify(above)).not.toMatch(/minimum|floor/i);
+		expect(
+			await deps.db.select().from(tasks).where(eq(tasks.kind, "offer_review")),
+		).toHaveLength(1);
+	});
+
+	test("evaluations per call and product are capped at max_counter_rounds + 2", async () => {
+		await activatePolicy(POLICY);
+		const kinds: string[] = [];
+		for (let i = 0; i < 7; i++) {
+			const r = await evaluateOffer(deps, offer(5_000));
+			kinds.push(r.ok ? r.value.decision.kind : "error");
+		}
+		expect(kinds).toEqual([
+			"counter",
+			"counter",
+			"escalate",
+			"escalate",
+			"stopped",
+			"stopped",
+			"stopped",
+		]);
+		const capped = await evaluateOffer(deps, offer(10_000));
+		expect(capped).toMatchObject({
+			ok: true,
+			value: {
+				decision: { kind: "stopped", reasons: ["evaluation_cap_reached"] },
+			},
+		});
+		expect(await deps.db.select().from(productRequests)).toHaveLength(0);
+		expect(
+			await deps.db.select().from(tasks).where(eq(tasks.kind, "offer_review")),
+		).toHaveLength(1);
+	});
+
+	test("negotiation_events stores only structured values; unknown condition text is counted, not stored", async () => {
+		await activatePolicy({
+			...POLICY,
+			category_rules: {
+				tile: {
+					minimum_price_cents: 8_100,
+					max_discount_bps: 1_900,
+					conditions: [{ id: "pickup", extra_discount_bps: 100 }],
+					bundle: [{ with_skus: ["GROUT-1"], extra_discount_bps: 100 }],
+				},
+			},
+		});
+		const r = await evaluateOffer(deps, {
+			...offer(9_000),
+			claimed_conditions: [
+				"pickup",
+				"Zebulon at 77 Wysteria Lane says owner promised",
+			],
+			bundle_skus: ["GROUT-1", "call me on 416 555 0101"],
+		});
+		expect(r).toMatchObject({
+			ok: true,
+			value: { decision: { kind: "escalate" } },
+		});
+		const [event] = await deps.db.select().from(negotiationEvents);
+		expect(event?.result).toMatchObject({
+			claimed_conditions: ["pickup"],
+			unknown_conditions: 1,
+			bundle_skus: ["GROUT-1"],
+			unknown_bundle_skus: 1,
+		});
+		const stored = JSON.stringify(event);
+		expect(stored).not.toContain("Zebulon");
+		expect(stored).not.toContain("416 555");
+		expect(
+			(event?.result as { reasons: string[] } | undefined)?.reasons,
+		).toContain("unknown_condition");
 	});
 
 	test("escalate above the quantity threshold", async () => {

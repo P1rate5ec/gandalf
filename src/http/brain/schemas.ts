@@ -9,8 +9,13 @@ export const MAX_DTMF_DIGITS = 32;
 export const startCallBody = z.strictObject({
 	provider: z.string().min(1).max(64),
 	provider_call_id: z.string().min(1).max(256),
-	from_e164: z.string().max(32).nullable().optional(),
-	to_e164: z.string().max(32).nullable().optional(),
+	/**
+	 * Any string a transport sends (a carrier may legitimately send "anonymous", a SIP
+	 * URI, or nothing). The brain accepts it and normalises it to null unless it is a
+	 * valid E.164 number (H-1, services/caller_id.ts); it is never an identity otherwise.
+	 */
+	from_e164: z.string().max(256).nullable().optional(),
+	to_e164: z.string().max(256).nullable().optional(),
 });
 
 export const callerInputBody = z.discriminatedUnion("kind", [

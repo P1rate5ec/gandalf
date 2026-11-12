@@ -81,7 +81,11 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 		expect(JSON.stringify(audit)).not.toContain("Ana");
 	});
 
-	test("dedupes by phone: a second call attaches to the same contact", async () => {
+	// Supersession R-06/R-16 identity binding (C-1): the three tests below replace
+	// "dedupes by phone", "dedupes by email" and "a just-confirmed new name on an
+	// existing phone updates the name": a stated phone or email never selects or
+	// overwrites an existing contact; only the call's own valid caller ID attaches.
+	test("a stated phone owned by another contact never attaches: new contact, number in phone_raw, duplicate task", async () => {
 		await saveConfirmedCallerDetails(deps, callId, {
 			full_name: "Ana Lima",
 			phone_e164: "+14165550101",
@@ -90,39 +94,146 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 		const second = await saveConfirmedCallerDetails(deps, other, {
 			phone_e164: "+14165550101",
 		});
-		expect(second.created).toBe(false);
-		expect(await deps.db.select().from(contacts)).toHaveLength(1);
-		const [contact] = await deps.db.select().from(contacts);
-		expect(contact?.fullName).toBe("Ana Lima");
+		expect(second.created).toBe(true);
+		const rows = await deps.db.select().from(contacts);
+		expect(rows).toHaveLength(2);
+		const ana = rows.find((c) => c.phoneE164 === "+14165550101");
+		expect(ana?.fullName).toBe("Ana Lima");
+		expect(ana?.phoneOwnership).toBe("caller_id");
+		const fresh = rows.find((c) => c.id === second.contact_id);
+		expect(fresh?.phoneE164).toBeNull();
+		expect(fresh?.phoneRaw).toBe("+14165550101");
+		const dup = (await deps.db.select().from(tasks)).filter(
+			(t) => t.kind === "review_unverified",
+		);
+		expect(dup.map((t) => t.title)).toEqual([
+			"Possible duplicate contact (phone)",
+		]);
+		expect(dup[0]?.title).not.toMatch(/\+?\d{7,}/);
+		expect(second.duplicate_task_ids).toHaveLength(1);
 	});
 
-	test("dedupes by email when no phone is given", async () => {
+	test("a stated email of another contact: new contact plus a possible-duplicate task, the other untouched", async () => {
 		await saveConfirmedCallerDetails(deps, callId, {
 			full_name: "Ana Lima",
 			email: "ana@example.com",
 		});
-		const other = await newCall("c2");
+		const other = await newCall("c2", "+14165559999");
 		const second = await saveConfirmedCallerDetails(deps, other, {
+			full_name: "Mallory",
 			email: "ANA@example.com",
 		});
-		expect(second.created).toBe(false);
+		expect(second.created).toBe(true);
+		const rows = await deps.db.select().from(contacts);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((c) => c.id !== second.contact_id)?.fullName).toBe(
+			"Ana Lima",
+		);
+		const titles = (await deps.db.select().from(tasks)).map((t) => t.title);
+		expect(titles).toContain("Possible duplicate contact (email)");
 	});
 
-	test("a just-confirmed new name on an existing phone updates the name and audits the change", async () => {
+	test("a call FROM the contact's own line attaches and may update name; audited with field names only", async () => {
 		await saveConfirmedCallerDetails(deps, callId, {
 			full_name: "Ana Lima",
 			phone_e164: "+14165550101",
 		});
-		const other = await newCall("c2");
-		await saveConfirmedCallerDetails(deps, other, {
+		const fromOwnLine = await newCall("c2", "+14165550101");
+		const second = await saveConfirmedCallerDetails(deps, fromOwnLine, {
 			full_name: "Ana Souza",
+			email: "ana.souza@example.com",
+		});
+		expect(second.created).toBe(false);
+		const rows = await deps.db.select().from(contacts);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.fullName).toBe("Ana Souza");
+		const changes = await auditRows(deps.db, "contact_fields_changed");
+		expect(changes).toHaveLength(1);
+		expect(changes[0]?.data).toEqual({
+			fields: ["full_name"],
+			confirmed: true,
+		});
+		expect(JSON.stringify(changes[0]?.data)).not.toContain("Ana");
+	});
+
+	test("a stated number different from the caller ID is stored as 'stated'; equal to the caller ID as 'caller_id'", async () => {
+		const stated = await saveConfirmedCallerDetails(deps, callId, {
+			full_name: "Ana Lima",
+			phone_e164: "+14165550188",
+		});
+		const own = await saveConfirmedCallerDetails(
+			deps,
+			await newCall("c2", "+14165550177"),
+			{ full_name: "Bo", phone_e164: "+14165550177" },
+		);
+		const rows = await deps.db.select().from(contacts);
+		expect(rows.find((c) => c.id === stated.contact_id)?.phoneOwnership).toBe(
+			"stated",
+		);
+		expect(
+			rows.find((c) => c.id === stated.contact_id)?.phoneVerifiedAt,
+		).not.toBeNull();
+		expect(rows.find((c) => c.id === own.contact_id)?.phoneOwnership).toBe(
+			"caller_id",
+		);
+	});
+
+	test("the line owner confirming their own number takes it from a contact that only stated it", async () => {
+		// The attacker, calling from their own line, pre-registers the victim's number.
+		const attackerCall = await newCall("atk", "+14165559999");
+		const attacker = await saveConfirmedCallerDetails(deps, attackerCall, {
+			full_name: "Mallory",
+			phone_e164: "+14165550155",
+		});
+		const victimCall = await newCall("victim", "+14165550155");
+		const victim = await saveConfirmedCallerDetails(deps, victimCall, {
+			full_name: "Ana Lima",
+			phone_e164: "+14165550155",
+		});
+		expect(victim.created).toBe(true);
+		expect(victim.contact_id).not.toBe(attacker.contact_id);
+		const rows = await deps.db.select().from(contacts);
+		const mine = rows.find((c) => c.id === victim.contact_id);
+		const theirs = rows.find((c) => c.id === attacker.contact_id);
+		expect(mine?.phoneE164).toBe("+14165550155");
+		expect(mine?.phoneOwnership).toBe("caller_id");
+		expect(theirs?.fullName).toBe("Mallory");
+		expect(theirs?.phoneE164).toBeNull();
+		expect(theirs?.phoneRaw).toBe("+14165550155");
+		expect(victim.duplicate_task_ids).toHaveLength(1);
+	});
+
+	test("an own line-verified phone is never replaced by a different stated number", async () => {
+		await saveConfirmedCallerDetails(deps, callId, {
+			full_name: "Ana Lima",
 			phone_e164: "+14165550101",
 		});
+		await saveConfirmedCallerDetails(deps, callId, {
+			phone_e164: "+14165550122",
+		});
 		const [contact] = await deps.db.select().from(contacts);
-		expect(contact?.fullName).toBe("Ana Souza");
-		const changes = await auditRows(deps.db, "contact_name_changed");
-		expect(changes).toHaveLength(1);
-		expect(JSON.stringify(changes[0]?.data)).not.toContain("Ana");
+		expect(contact?.phoneE164).toBe("+14165550101");
+		expect(contact?.phoneOwnership).toBe("caller_id");
+		expect(contact?.phoneRaw).toBe("+14165550122");
+	});
+
+	test("unverified details at call end follow the same binding: never another contact", async () => {
+		await saveConfirmedCallerDetails(deps, callId, {
+			full_name: "Ana Lima",
+			phone_e164: "+14165550101",
+			email: "ana@example.com",
+		});
+		const other = await newCall("c2", "+14165559999");
+		await saveUnverifiedCallerDetails(deps, other, {
+			full_name: "Mallory",
+			phone_e164: "+14165550101",
+			email: "ana@example.com",
+		});
+		const rows = await deps.db.select().from(contacts);
+		expect(rows).toHaveLength(2);
+		const ana = rows.find((c) => c.phoneE164 === "+14165550101");
+		expect(ana?.fullName).toBe("Ana Lima");
+		expect(ana?.nameVerifiedAt).not.toBeNull();
 	});
 
 	test("country-unknown digits go to phone_raw without a verified E.164", async () => {

@@ -4,6 +4,7 @@ import { canTransitionAppointment } from "../domain/lead/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
 import { checkSlot, isSlotTakenError, type SlotError } from "./booking.js";
+import { callerIdOrNull } from "./caller_id.js";
 import {
 	type DbOrTx,
 	inTransaction,
@@ -22,26 +23,40 @@ export interface UpcomingAppointment {
 	id: string;
 	starts_at: Date;
 	ends_at: Date;
-	purpose: string | null;
 }
 
-/** Ownership: a booked future appointment of the contact whose verified phone is the caller ID. */
-function ownedCondition(appointment_id: string, from_e164: string, now: Date) {
+/**
+ * Self-service matching rule (R-06/R-16 identity binding, C-1): an appointment is the
+ * caller's own only when it belongs to a live contact whose phone_e164 equals the
+ * call's stored, valid E.164 caller ID, whose phone_ownership is 'caller_id' (the
+ * number was confirmed on a call FROM that line) and whose phone was confirmed. A
+ * number a caller merely stated ('stated', or NULL for rows of unknown provenance)
+ * never grants self-service, so pre-registering someone else's number achieves nothing.
+ */
+function callerOwnsContact(from_e164: string) {
 	return and(
-		eq(appointments.id, appointment_id),
-		eq(appointments.status, "booked"),
-		gt(appointments.startsAt, now),
 		eq(contacts.phoneE164, from_e164),
+		eq(contacts.phoneOwnership, "caller_id"),
 		isNotNull(contacts.phoneVerifiedAt),
 		isNull(contacts.deletedAt),
 	);
 }
 
-/** Only id, times and purpose of the caller's own upcoming appointments (R-08, T-05). */
+function ownedCondition(appointment_id: string, from_e164: string, now: Date) {
+	return and(
+		eq(appointments.id, appointment_id),
+		eq(appointments.status, "booked"),
+		gt(appointments.startsAt, now),
+		callerOwnsContact(from_e164),
+	);
+}
+
+/** Only id and times of the caller's own upcoming appointments, never the purpose (R-08, T-05). */
 export async function listUpcomingForCaller(
 	deps: ServiceDeps,
-	from_e164: string | null,
+	raw_from_e164: string | null,
 ): Promise<UpcomingAppointment[]> {
+	const from_e164 = callerIdOrNull(raw_from_e164);
 	if (from_e164 === null) return [];
 	const now = deps.clock.now();
 	return deps.db
@@ -49,7 +64,6 @@ export async function listUpcomingForCaller(
 			id: appointments.id,
 			starts_at: appointments.startsAt,
 			ends_at: appointments.endsAt,
-			purpose: appointments.purpose,
 		})
 		.from(appointments)
 		.innerJoin(contacts, eq(contacts.id, appointments.contactId))
@@ -57,9 +71,7 @@ export async function listUpcomingForCaller(
 			and(
 				eq(appointments.status, "booked"),
 				gt(appointments.startsAt, now),
-				eq(contacts.phoneE164, from_e164),
-				isNotNull(contacts.phoneVerifiedAt),
-				isNull(contacts.deletedAt),
+				callerOwnsContact(from_e164),
 			),
 		)
 		.orderBy(appointments.startsAt)
@@ -75,12 +87,13 @@ async function loadOwned(
 	now: Date,
 	lock: boolean,
 ): Promise<OwnedRow | undefined> {
-	if (from_e164 === null || !isUuid(appointment_id)) return undefined;
+	const callerId = callerIdOrNull(from_e164);
+	if (callerId === null || !isUuid(appointment_id)) return undefined;
 	const query = db
 		.select({ appointment: appointments })
 		.from(appointments)
 		.innerJoin(contacts, eq(contacts.id, appointments.contactId))
-		.where(ownedCondition(appointment_id, from_e164, now));
+		.where(ownedCondition(appointment_id, callerId, now));
 	const [row] = lock
 		? await query.for("update", { of: appointments })
 		: await query;
@@ -106,7 +119,6 @@ export async function isOwnedUpcoming(
 				id: row.id,
 				starts_at: row.startsAt,
 				ends_at: row.endsAt,
-				purpose: row.purpose,
 			};
 }
 

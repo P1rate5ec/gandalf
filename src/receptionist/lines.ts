@@ -34,6 +34,8 @@ export const LINES = {
 		"Sorry, please say yes or press 1, or say no or press 2.",
 	fallback_done:
 		"Thank you. Someone from the team will call you back. Goodbye.",
+	no_payment_details:
+		"I'm sorry, I can't take payment details on this line, so I didn't keep that number. The team will arrange payment with you directly.",
 	fallback_bounded_close:
 		"Thank you. The team will follow up with you. Goodbye.",
 } as const;
@@ -45,6 +47,8 @@ export const EVENTS = {
 	transfer_failed:
 		"[transfer failed: no one answered. Offer to take the caller's details for a callback with request_callback.]",
 	silence: "[silence: the caller said nothing]",
+	keypad_card_removed:
+		"[keypad: the caller typed a number that looked like a payment card; it was removed, not stored, and the caller was told payment details cannot be taken on this line. Do not ask for it again.]",
 	keypad: (digits: string, outcome: string) =>
 		`[keypad: caller pressed ${digits}${outcome === "" ? "" : `; ${outcome}`}]`,
 } as const;

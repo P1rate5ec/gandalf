@@ -8,6 +8,8 @@ import {
 import {
 	type Decision,
 	evaluateOffer as decideOffer,
+	type EvaluateOfferInput,
+	isOfferBelowFloor,
 	type NegotiationPolicy,
 	parseNegotiationPolicy,
 } from "../domain/pricing/index.js";
@@ -73,22 +75,87 @@ async function loadActivePolicy(
 	return policy;
 }
 
-async function priorCounterRounds(
+async function priorEventCount(
 	deps: ServiceDeps,
 	call_id: string,
 	product_id: string,
+	onlyCounters: boolean,
 ): Promise<number> {
+	const conditions = [
+		eq(negotiationEvents.callId, call_id),
+		eq(negotiationEvents.productId, product_id),
+	];
+	if (onlyCounters) conditions.push(eq(negotiationEvents.decision, "counter"));
 	const [row] = await deps.db
 		.select({ n: count() })
 		.from(negotiationEvents)
-		.where(
-			and(
-				eq(negotiationEvents.callId, call_id),
-				eq(negotiationEvents.productId, product_id),
-				eq(negotiationEvents.decision, "counter"),
-			),
-		);
+		.where(and(...conditions));
 	return row?.n ?? 0;
+}
+
+/** Condition ids and bundle skus that the active policy defines (any rule). */
+function knownPolicyIds(policy: NegotiationPolicy | null): {
+	conditions: Set<string>;
+	skus: Set<string>;
+} {
+	const conditions = new Set<string>();
+	const skus = new Set<string>();
+	if (policy === null) return { conditions, skus };
+	const rules = [
+		...(policy.default_rule ? [policy.default_rule] : []),
+		...Object.values(policy.category_rules),
+		...Object.values(policy.product_rules),
+	];
+	for (const rule of rules) {
+		for (const item of rule.conditions) conditions.add(item.id);
+		for (const item of rule.bundle)
+			for (const sku of item.with_skus) skus.add(sku);
+	}
+	return { conditions, skus };
+}
+
+/**
+ * T-15 / R-21: negotiation_events is append-only and can never be erased, so it holds
+ * only structured values: ids the policy defines, cents, bps and enums. Caller- or
+ * model-supplied text that the policy does not define is counted, never stored.
+ */
+function structuredResult(
+	decision: Decision,
+	input: OfferInput,
+	policy: NegotiationPolicy | null,
+): Record<string, unknown> {
+	const known = knownPolicyIds(policy);
+	const claimed = [...new Set(input.claimed_conditions)];
+	const bundle = [...new Set(input.bundle_skus)];
+	return {
+		reasons: decision.reasons,
+		concessions: decision.concessions,
+		unit_price_cents: decision.unit_price_cents ?? null,
+		total_cents: decision.total_cents ?? null,
+		claimed_conditions: claimed.filter((id) => known.conditions.has(id)),
+		unknown_conditions: claimed.filter((id) => !known.conditions.has(id))
+			.length,
+		bundle_skus: bundle.filter((sku) => known.skus.has(sku)),
+		unknown_bundle_skus: bundle.filter((sku) => !known.skus.has(sku)).length,
+	};
+}
+
+/** Owner-only task text, from server data. Never returned to the model or the caller. */
+function offerReviewBody(
+	decision: Decision,
+	belowFloor: boolean | null,
+): string {
+	const floorLine =
+		belowFloor === null
+			? ""
+			: belowFloor
+				? " The last offer was below your minimum price."
+				: " The last offer was at or above your minimum price.";
+	if (decision.kind === "accept")
+		return `A proposed agreement within policy awaits your approval.${floorLine}`;
+	if (decision.kind === "stopped")
+		return `The caller made more offers than this call allows; negotiation was stopped (${decision.reasons.join(", ")}).${floorLine}`;
+	return `The offer needs your decision (${decision.reasons.join(", ")}).${floorLine}`;
 }
 
 async function callerAskedForHuman(
@@ -108,7 +175,12 @@ async function callerAskedForHuman(
 	return rows.length > 0;
 }
 
-/** R-10: decided only by src/domain/pricing; every decision is logged with the policy version. */
+/**
+ * R-10: decided only by src/domain/pricing; every decision is logged with the policy
+ * version. Evaluations per (call, product) are capped at max_counter_rounds + 2 (the
+ * domain returns "stopped" beyond it). The floor reaches only the owner's offer_review
+ * task body, never the OfferOutcome.
+ */
 export async function evaluateOffer(
 	deps: ServiceDeps,
 	input: OfferInput,
@@ -116,7 +188,7 @@ export async function evaluateOffer(
 	const product = await findActiveProduct(deps, input.sku);
 	if (product === undefined) return err({ code: "unknown_product" });
 	const policy = await loadActivePolicy(deps, input.call_id);
-	const decision = decideOffer({
+	const domainInput: EvaluateOfferInput = {
 		policy,
 		product: {
 			sku: product.sku,
@@ -128,9 +200,16 @@ export async function evaluateOffer(
 		offered_unit_price_cents: input.offered_unit_price_cents,
 		claimed_conditions: input.claimed_conditions,
 		bundle_skus: input.bundle_skus,
-		prior_rounds: await priorCounterRounds(deps, input.call_id, product.id),
+		prior_rounds: await priorEventCount(deps, input.call_id, product.id, true),
+		prior_evaluations: await priorEventCount(
+			deps,
+			input.call_id,
+			product.id,
+			false,
+		),
 		caller_asked_for_human: await callerAskedForHuman(deps, input.call_id),
-	});
+	};
+	const decision = decideOffer(domainInput);
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
 		await tx.insert(negotiationEvents).values({
@@ -140,14 +219,7 @@ export async function evaluateOffer(
 			quantity: input.quantity,
 			offeredUnitPriceCents: input.offered_unit_price_cents,
 			decision: decision.kind,
-			result: {
-				reasons: decision.reasons,
-				concessions: decision.concessions,
-				unit_price_cents: decision.unit_price_cents ?? null,
-				total_cents: decision.total_cents ?? null,
-				claimed_conditions: input.claimed_conditions,
-				bundle_skus: input.bundle_skus,
-			},
+			result: structuredResult(decision, input, policy),
 			createdAt: now,
 		});
 		const outcome: OfferOutcome = {
@@ -177,14 +249,15 @@ export async function evaluateOffer(
 			});
 			outcome.product_request_id = id;
 		}
-		if (decision.kind === "accept" || decision.kind === "escalate") {
+		const capped =
+			decision.kind === "stopped" &&
+			decision.reasons.includes("evaluation_cap_reached");
+		if (decision.kind === "accept" || decision.kind === "escalate" || capped) {
+			// One task per (call, product): later evaluations update it, never add another.
 			await upsertTaskForCall(txDeps, input.call_id, {
 				kind: "offer_review",
 				title: `Offer review: ${product.sku}`,
-				body:
-					decision.kind === "accept"
-						? "A proposed agreement within policy awaits your approval."
-						: `The offer needs your decision (${decision.reasons.join(", ")}).`,
+				body: offerReviewBody(decision, isOfferBelowFloor(domainInput)),
 				match: "kind_and_title",
 			});
 		}

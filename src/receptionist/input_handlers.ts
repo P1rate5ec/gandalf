@@ -3,10 +3,15 @@ import {
 	SentenceSplitter,
 	screenForEmergency,
 } from "../domain/safety/index.js";
-import { appendTurn, markCallUrgent } from "../services/calls.js";
+import {
+	appendTurn,
+	markCallUrgent,
+	rewriteCallerTurn,
+} from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
 import { latestProposed } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
+import { detectCrossTurnCard } from "./cross_turn_card.js";
 import { runModelTurn } from "./dialogue_loop.js";
 import {
 	enterLlmFallback,
@@ -27,18 +32,60 @@ function sentencesOf(text: string): string[] {
 	return [...splitter.push(text), ...splitter.flush()];
 }
 
-/** Stores the caller's input (redacted) and updates what the tool context reports. */
+/** True when a redacted text had a card number (or code) removed. */
+function hadCard(redactions: number): boolean {
+	return redactions > 0;
+}
+
+/**
+ * R-15 extended: a card number split across this and the previous caller turn is
+ * removed from both; the earlier turn is rewritten in storage, the transcript and the
+ * model history. Returns the current text to store and the redactions found.
+ */
+async function redactAcrossTurns(
+	core: SessionCore,
+	current: string,
+): Promise<{ text: string; redactions: number }> {
+	const previous = core.lastCallerTurn;
+	if (previous === undefined) return { text: current, redactions: 0 };
+	const found = detectCrossTurnCard(previous.text, current);
+	if (found.redactions === 0) return { text: current, redactions: 0 };
+	if (core.mode !== "spool" && previous.row_id !== undefined)
+		await rewriteCallerTurn(
+			core.services,
+			core.callId,
+			previous.row_id,
+			found.previous,
+		);
+	const entry = core.transcript[previous.transcript_index];
+	if (entry !== undefined) entry.text = found.previous;
+	if (previous.in_history) core.history.rewriteLastCaller(found.previous);
+	return { text: found.current, redactions: found.redactions };
+}
+
+/**
+ * Stores the caller's input (redacted) and updates what the tool context reports.
+ * Speech and keypad digits both pass card redaction before storage, before the
+ * transcript and before any system-event line for the model is built (H-2).
+ */
 async function recordCallerInput(
 	core: SessionCore,
 	input: CallerInput,
-): Promise<string> {
-	if (input.kind === "silence") return "";
-	const redaction =
-		input.kind === "speech" ? redactCardNumbers(input.text) : undefined;
-	const text =
+): Promise<{ text: string; card_removed: boolean }> {
+	if (input.kind === "silence") return { text: "", card_removed: false };
+	const raw =
 		input.kind === "speech"
-			? (redaction?.text ?? "").replace(/\s+/g, " ").trim()
+			? input.text.replace(/\s+/g, " ").trim()
 			: input.digits.replace(/[^0-9*#]/g, "").slice(0, MAX_DTMF_DIGITS);
+	const redaction = redactCardNumbers(raw);
+	let text = redaction.text.replace(/\s+/g, " ").trim();
+	let redactions = redaction.redactions;
+	if (input.kind === "speech") {
+		const across = await redactAcrossTurns(core, text);
+		text = across.text;
+		redactions += across.redactions;
+	}
+	const transcript_index = core.transcript.length;
 	core.transcript.push({ role: "caller", text });
 	core.lastInputKind = input.kind;
 	core.lastConfidence = input.kind === "speech" ? input.confidence : undefined;
@@ -47,6 +94,7 @@ async function recordCallerInput(
 		if (text.split(" ").filter((w) => w !== "").length >= SUBSTANTIVE_WORDS)
 			core.substantiveSpeech = true;
 	}
+	let row_id: string | undefined;
 	if (core.mode !== "spool") {
 		const row = await appendTurn(core.services, core.callId, {
 			role: "caller",
@@ -57,12 +105,22 @@ async function recordCallerInput(
 				: {}),
 		});
 		core.latestCallerSeq = row.seq;
+		row_id = row.id;
 	}
+	core.lastCallerTurn =
+		input.kind === "speech"
+			? {
+					text,
+					transcript_index,
+					in_history: core.mode === "normal",
+					...(row_id !== undefined ? { row_id } : {}),
+				}
+			: undefined;
 	// R-15: one audit event per caller turn, count only. The text stored above is
 	// already redacted, so the storage layer finds nothing and writes no second event.
-	if (redaction !== undefined && redaction.redactions > 0)
-		await core.audit("card_redacted", { count: redaction.redactions });
-	return text;
+	if (hadCard(redactions))
+		await core.audit("card_redacted", { count: redactions });
+	return { text, card_removed: hadCard(redactions) };
 }
 
 export function limitReached(core: SessionCore): boolean {
@@ -76,8 +134,9 @@ export function limitReached(core: SessionCore): boolean {
 async function callbackIfCaptured(
 	core: SessionCore,
 	why: string,
+	always = false,
 ): Promise<void> {
-	if (!core.substantiveSpeech || core.mode === "spool") return;
+	if ((!always && !core.substantiveSpeech) || core.mode === "spool") return;
 	await upsertTaskForCall(core.services, core.callId, {
 		kind: "callback",
 		title: `Callback: call closed (${why})`,
@@ -86,18 +145,30 @@ async function callbackIfCaptured(
 	});
 }
 
-/** R-17: a turn or duration cap closes the call politely. */
+/** R-17: a turn, duration, model-call or tool-call cap closes the call politely. */
 export async function* closeForLimit(
 	core: SessionCore,
 	turn: TurnState,
+	limit:
+		| "turns_or_duration"
+		| "model_calls"
+		| "tool_calls" = "turns_or_duration",
 ): AsyncGenerator<OutputEvent> {
 	yield* core.speakCode(turn, [LINES.limit_close]);
 	await core.audit("limit_reached", {
+		limit,
 		caller_inputs: core.callerInputs,
 		elapsed_ms: core.elapsedCallMs(),
+		model_calls: core.modelCalls,
+		tool_calls: core.toolCalls,
 	});
 	if (core.mode === "spool") await writeSpoolOnce(core, SPOOL_REASON);
-	else await callbackIfCaptured(core, "limit reached");
+	else
+		await callbackIfCaptured(
+			core,
+			"limit reached",
+			limit !== "turns_or_duration",
+		);
 	core.endReasonOverride = "limit_reached";
 	hangUp(core, turn);
 }
@@ -110,6 +181,8 @@ export async function* modelTurn(
 	const outcome = yield* runModelTurn(core, turn);
 	if (outcome.kind === "llm_failed")
 		yield* enterLlmFallback(core, turn, outcome);
+	else if (outcome.kind === "limit_reached")
+		yield* closeForLimit(core, turn, outcome.limit);
 }
 
 /** R-15: the first emergency hit in a call is handled without the model. */
@@ -143,7 +216,7 @@ async function* speech(
 	input: Extract<CallerInput, { kind: "speech" }>,
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
-	const text = await recordCallerInput(core, input);
+	const { text } = await recordCallerInput(core, input);
 	const screen = screenForEmergency(text, core.deps.lexicon);
 	const isFirstEmergency = screen.is_emergency && !core.emergencyDelivered;
 	if (core.mode !== "normal") {
@@ -183,9 +256,23 @@ async function* keypad(
 	input: Extract<CallerInput, { kind: "dtmf" }>,
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
-	const digits = await recordCallerInput(core, input);
+	const recorded = await recordCallerInput(core, input);
+	const digits = recorded.text;
+	if (recorded.card_removed) {
+		// H-2: a payment-card number typed on the keypad never reaches the model, the
+		// fallback machine (it is never a callback number) or a tool.
+		if (core.mode === "normal") {
+			yield* core.speakCode(turn, [LINES.no_payment_details]);
+			core.history.addEvent(EVENTS.keypad_card_removed);
+			return;
+		}
+		const again = core.fallback.currentQuestion();
+		yield* core.speakCode(turn, [LINES.no_payment_details, ...again.lines]);
+		turn.actions.push(...again.actions);
+		return;
+	}
 	if (core.mode !== "normal") {
-		yield* handleFallbackInput(core, turn, input);
+		yield* handleFallbackInput(core, turn, { kind: "dtmf", digits });
 		return;
 	}
 	const decisive = digits.replace(/#+$/, "");

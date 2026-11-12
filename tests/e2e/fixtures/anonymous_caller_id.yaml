@@ -1,0 +1,58 @@
+name: anonymous_caller_id
+description: >
+  No usable caller ID (the fixture schema accepts only E.164 or null, so null stands for
+  "anonymous"; the string case is covered by tests/regression/b_anonymous_identity.test.ts).
+  The caller confirms their details; get_my_appointments is unavailable and a seeded
+  customer's contact and appointment are untouched and unmentioned.
+covers: [R-06, R-16, T-05]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  caller: { from_e164: null }
+  contacts:
+    - { full_name: Bea Secret, phone_e164: "+14165550102" }
+  appointments:
+    - contact_phone_e164: "+14165550102"
+      starts_at: "2030-01-08T20:00:00Z"
+      purpose: bathroom estimate for Bea
+      resource_id: estimator
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'm Dee Example, my number is four one six five five five zero one eight eight. What appointments do I have?
+  - caller: Yes, that's correct.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Dee Example, phone: "416 555 0188" }
+      - name: get_my_appointments
+        args: {}
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Thank you, your details are saved.
+expect:
+  llm_calls: 4
+  spoken_excludes: ["Secret", "bathroom", "0102"]
+  llm_requests_exclude: [Secret, bathroom, "2030-01-08T20", "4165550102"]
+  records:
+    contacts:
+      count: 2
+      match:
+        - { full_name: Bea Secret, phone_e164: "+14165550102" }
+        - { full_name: Dee Example }
+    appointments:
+      count: 1
+      match:
+        - { status: booked, purpose: bathroom estimate for Bea }
+  audit_excludes: [appointment_cancelled, appointment_rescheduled]

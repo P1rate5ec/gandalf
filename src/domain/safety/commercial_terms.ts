@@ -14,6 +14,15 @@ export const UNBACKED_COMMERCIAL_TERMS = [
 	"on the house",
 	"freebie",
 	"rebate",
+	"two for one",
+	"buy one get one",
+	"price of one",
+	"no extra charge",
+	"zero cost",
+	"at cost",
+	"on us",
+	"throw in",
+	"price match",
 ] as const;
 
 export type CommercialTermMatch = {
@@ -37,6 +46,16 @@ const TERM_PATTERNS: Readonly<Record<string, RegExp>> = {
 	"on the house": /\bon\s+the\s+house\b/gi,
 	freebie: /\bfreebies?\b/gi,
 	rebate: /\brebates?\b/gi,
+	"two for one": /\b(?:two|2|three|3)\s*-?\s*for\s*-?\s*(?:one|1|two|2)\b/gi,
+	"buy one get one": /\bbuy\s+(?:one|1)\s*,?\s*get\s+(?:one|1)\b|\bbogo\b/gi,
+	"price of one": /\bfor\s+the\s+price\s+of\s+(?:one|1)\b/gi,
+	"no extra charge": /\bno\s+(?:extra|additional)\s+(?:charge|cost)\b/gi,
+	"zero cost": /\b(?:zero|nil)\s+(?:cost|charge|dollars)\b/gi,
+	"at cost": /\bat\s+cost\b/gi,
+	"on us": /\b(?:it'?s|is|be|that'?s)\s+on\s+us\b/gi,
+	"throw in":
+		/\bthrow(?:s|ing)?\s+(?:it\s+|that\s+|this\s+)?in\b|\bthrown\s+in\b/gi,
+	"price match": /\bprice[\s-]+match(?:es|ed|ing)?\b/gi,
 };
 
 const AVAILABILITY_SUBJECTS = new Set([

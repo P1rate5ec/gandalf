@@ -6,6 +6,7 @@ export type ConfirmErrorCode =
 	| "expired"
 	| "already_resolved"
 	| "payload_changed"
+	| "read_back_not_spoken"
 	| "dtmf_required"
 	| "dtmf_declined"
 	| "dtmf_invalid";
@@ -26,7 +27,7 @@ function fail(code: ConfirmErrorCode, message: string) {
 
 /**
  * Commit authority for a pending action. Check order is fixed: status, expiry,
- * payload, caller-turn ordering, then the confirmation channel. A hostile or
+ * payload, read-back spoken, caller-turn ordering, then the confirmation channel. A hostile or
  * malformed input can only ever produce an error, never a confirmation.
  */
 export function canConfirm(
@@ -45,6 +46,13 @@ export function canConfirm(
 	}
 	if (ctx.current_payload_hash !== action.payload_hash) {
 		return fail("payload_changed", "The details changed after the read-back.");
+	}
+	// Strict: only an explicit true counts (a missing or malformed flag refuses).
+	if (action.read_back_spoken !== true) {
+		return fail(
+			"read_back_not_spoken",
+			"The read-back has not been reported as spoken to the caller.",
+		);
 	}
 	if (!(ctx.latest_caller_seq > action.issued_after_caller_seq)) {
 		return fail(

@@ -64,6 +64,7 @@ export const outboundMessageStatus = pgEnum(
 	e.OUTBOUND_MESSAGE_STATUSES,
 );
 export const consentKind = pgEnum("consent_kind", e.CONSENT_KINDS);
+export const phoneOwnership = pgEnum("phone_ownership", e.PHONE_OWNERSHIPS);
 
 const id = () => uuid("id").primaryKey().default(sql`gen_random_uuid()`);
 const ts = (name: string) => timestamp(name, { withTimezone: true });
@@ -78,6 +79,8 @@ export const contacts = pgTable(
 		fullName: text("full_name"),
 		phoneE164: text("phone_e164"),
 		phoneRaw: text("phone_raw"),
+		/** Set whenever phone_e164 is: 'caller_id' (the line itself) or 'stated' (only said). */
+		phoneOwnership: phoneOwnership("phone_ownership"),
 		email: text("email"),
 		preferredContactMethod: text("preferred_contact_method"),
 		nameVerifiedAt: ts("name_verified_at"),
@@ -321,6 +324,10 @@ export const pendingActions = pgTable("pending_actions", {
 	issuedAfterCallerSeq: integer("issued_after_caller_seq").notNull(),
 	requiresDtmf: boolean("requires_dtmf").notNull().default(false),
 	expiresAt: ts("expires_at").notNull(),
+	/** R-05 extended (T-04): when the transport reported the read-back as spoken in full. */
+	readBackSpokenAt: ts("read_back_spoken_at"),
+	/** The stored assistant turn (call_turns.id) that carried the spoken read-back. */
+	readBackTurnId: uuid("read_back_turn_id"),
 	createdAt: createdAt(),
 	resolvedAt: ts("resolved_at"),
 	result: jsonb("result"),

@@ -78,6 +78,9 @@ export const evaluateOfferTool = defineTool({
 		const spoken = amounts(decision);
 		const base = {
 			decision: decision.kind,
+			// The caller's own quantity, echoed so the guard can let the accept summary
+			// ("Proposed agreement: 10 ...") name it (R-11b tool-backed quantity).
+			quantity: input.quantity,
 			requires_owner_approval: decision.requires_owner_approval,
 			currency: decision.currency,
 			...(decision.unit_price_cents !== undefined
@@ -102,6 +105,14 @@ export const evaluateOfferTool = defineTool({
 					say: "I'm not able to agree a different price myself, but I can pass your offer to the owner to review.",
 				};
 			case "stopped":
+				if (decision.reasons.includes("evaluation_cap_reached")) {
+					return {
+						status: "refused",
+						code: "negotiation_limit_reached",
+						data: base,
+						say: "I've noted your offers and passed them to the owner, who will review them and get back to you. I can't evaluate more offers on this call.",
+					};
+				}
 				return {
 					status: "refused",
 					code: "negotiation_stopped",
@@ -126,6 +137,7 @@ export const evaluateOfferTool = defineTool({
 					status: "ok",
 					code: "counter",
 					data: base,
+					// The trailing quantity is tool-backed (data.quantity), so R-11b lets it through.
 					say: `The best I can offer is ${spoken.unit} each, which comes to ${spoken.total} for ${input.quantity}.`,
 				};
 			case "escalate":

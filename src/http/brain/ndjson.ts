@@ -1,6 +1,17 @@
 import { Readable } from "node:stream";
 
 /**
+ * One NDJSON line: JSON.stringify never emits a raw line feed or carriage return
+ * inside a value, and U+2028 / U+2029 (line terminators for some readers) are
+ * escaped as well, so caller text or tool output can never produce an extra line.
+ */
+export function ndjsonLine(value: unknown): string {
+	return `${JSON.stringify(value)
+		.replace(/\u2028/g, "\\u2028")
+		.replace(/\u2029/g, "\\u2029")}\n`;
+}
+
+/**
  * Turns an async sequence of events into a flushed NDJSON byte stream. The first event
  * is awaited before the response starts, so a failure before any output becomes a
  * normal error response. A failure after output ends the stream with an error line.
@@ -34,15 +45,15 @@ export async function ndjsonStream(
 	};
 	async function* lines(): AsyncGenerator<string> {
 		try {
-			for (const item of head()) yield `${JSON.stringify(item)}\n`;
+			for (const item of head()) yield ndjsonLine(item);
 			let current = first;
 			while (current.done !== true) {
-				yield `${JSON.stringify(current.value)}\n`;
+				yield ndjsonLine(current.value);
 				try {
 					current = await events.next();
 				} catch (error) {
 					hooks.onError(error);
-					yield `${JSON.stringify({ type: "error", code: "internal_error" })}\n`;
+					yield ndjsonLine({ type: "error", code: "internal_error" });
 					return;
 				}
 			}

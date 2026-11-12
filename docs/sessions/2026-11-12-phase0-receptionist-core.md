@@ -39,3 +39,24 @@ provider-independent core of the customer-facing receptionist with tests.
   Postgres; several files exceed 300 lines.
 - Wave 2b launched: call session + simulator (deep tier), inspection UI + commands
   (standard tier), disjoint files.
+- Wave 2b `9489a4a` (1053 tests), wave 3 `2923976` (1131 tests; brain HTTP API, 35 fixtures,
+  4 parked failing fixtures from the fixture author).
+- Repair of the 4 parked fixtures + template test database + README/runbooks `4f9f346`
+  (`pnpm check` exit 0, 1163 tests, 67 s; `pnpm sim:all` 39/39 on four consecutive runs).
+- Operator gaps `5e26e8e` (1191 tests).
+- **Independent verification (deep tier, wrote no code): FAIL** at `5e26e8e`. 18 of 22
+  requirements PASS, 4 FAIL (R-11, R-15, R-19, R-22); 71 held-out checks, 21 FAIL across
+  9 findings; 32 of 32 mutations caught. AC-1 and the audio half of AC-2 BLOCKED.
+  Verdict: `stages/06_verify/output/2026-11-12-phase1a-verdict.md`.
+- **Security review (deep tier, read-only): 1 Critical, 3 High, 5 Medium, 6 Low.** C-1
+  contact takeover by stated email/phone; H-1 shared "anonymous" identity; H-2 card numbers
+  via keypad and tool arguments; H-3 negotiation floor recoverable in 16 offers.
+  `pnpm audit --prod` exit 0. Report and proofs of concept: `stages/07_review/output/`.
+- Spec supersessions recorded before remediation (`5e7e0c8`). Remediation by two deep-tier
+  workers on disjoint files; combined tree: 1535 of 1536 tests pass, the one failure being
+  a security test whose expectation R-10's supersession made obsolete (being rewritten).
+- Bobby's instruction mid-session (quoted): "no give me the sole ability to create the
+  username and password so i can create them". Stopped the local inspection server,
+  deleted the throwaway password, added invariant 12 and D-012 (`62f4fd1`). The login
+  becomes an interactive setup only he runs. Browser walk: overview page observed only;
+  transcript, contacts and 375 px views NOT checked (signed-in walks are now his).
