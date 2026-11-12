@@ -1,0 +1,293 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import {
+	checkImportBoundaries,
+	extractModuleSpecifiers,
+	formatViolation,
+	type Violation,
+} from "../../scripts/check_import_boundaries.js";
+
+const roots: string[] = [];
+afterEach(() => {
+	for (const root of roots.splice(0))
+		rmSync(root, { recursive: true, force: true });
+});
+
+/** Build a tiny project: { "src/a/b.ts": "import ..." } and check it. */
+function check(files: Record<string, string>): Violation[] {
+	const root = mkdtempSync(join(tmpdir(), "boundaries-"));
+	roots.push(root);
+	for (const [rel, content] of Object.entries(files)) {
+		const abs = join(root, rel);
+		mkdirSync(dirname(abs), { recursive: true });
+		writeFileSync(abs, content);
+	}
+	return checkImportBoundaries(root);
+}
+
+const rulesOf = (violations: Violation[]) => violations.map((v) => v.rule);
+
+describe("extractModuleSpecifiers", () => {
+	test("finds static, type, side-effect, re-export, dynamic and multi-line imports", () => {
+		const source = `
+import a from "pkg-a";
+import type { B } from 'pkg-b';
+import "side-effect";
+import {
+	c,
+	d,
+} from "./multi.js";
+export * from "./star.js";
+export { e } from "./named.js";
+export type { F } from "./type.js";
+const lazy = await import("dyn-pkg");
+const old = require("cjs-pkg");
+`;
+		expect(extractModuleSpecifiers(source)).toEqual([
+			"pkg-a",
+			"pkg-b",
+			"side-effect",
+			"./multi.js",
+			"./star.js",
+			"./named.js",
+			"./type.js",
+			"dyn-pkg",
+			"cjs-pkg",
+		]);
+	});
+
+	test("ignores comments, strings, template text and local exports", () => {
+		const source = `
+// import x from "commented-line";
+/* import y from "commented-block"; */
+const s = 'import z from "in-string"';
+const t = \`import w from "in-template \${1 + 1}"\`;
+export const local = 1;
+export function f() {}
+const re = /import q from "x"/;
+import real from "real-pkg";
+`;
+		expect(extractModuleSpecifiers(source)).toEqual(["real-pkg"]);
+	});
+});
+
+describe("rule 1: domain is pure", () => {
+	test("clean: domain imports domain and allowed packages", () => {
+		const v = check({
+			"src/domain/shared/a.ts": "export const a = 1;",
+			"src/domain/lead/b.ts": `import { a } from "../shared/a.js";
+import { z } from "zod";
+import yaml from "yaml";
+import { parsePhoneNumber } from "libphonenumber-js";
+export const b = [a, z, yaml, parsePhoneNumber];`,
+		});
+		expect(v).toEqual([]);
+	});
+	test("violation: domain imports db, node built-ins and other packages", () => {
+		const v = check({
+			"src/db/schema.ts": "export const s = 1;",
+			"src/domain/x.ts": `import { s } from "../db/schema.js";
+import { readFileSync } from "node:fs";
+import path from "path";
+import lodash from "lodash";
+export const x = [s, readFileSync, path, lodash];`,
+		});
+		expect(rulesOf(v)).toEqual([
+			"domain-pure",
+			"domain-pure",
+			"domain-pure",
+			"domain-pure",
+		]);
+		expect(formatViolation(v[0] as Violation)).toBe(
+			"src/domain/x.ts -> src/db/schema.ts (domain-pure)",
+		);
+	});
+});
+
+describe("rule 2: services layering", () => {
+	test("clean", () => {
+		const v = check({
+			"src/domain/a.ts": "export const a = 1;",
+			"src/db/client.ts": "export const c = 1;",
+			"src/config/business.ts": "export const b = 1;",
+			"src/adapters/llm/port.ts": "export interface P {}",
+			"src/services/other.ts": "export const o = 1;",
+			"src/services/s.ts": `import { a } from "../domain/a.js";
+import { c } from "../db/client.js";
+import { b } from "../config/business.js";
+import type { P } from "../adapters/llm/port.js";
+import { o } from "./other.js";
+import { sql } from "drizzle-orm";
+export const s = [a, c, b, o, sql];`,
+		});
+		expect(v).toEqual([]);
+	});
+	test("violation: services import adapter implementations, tools, receptionist", () => {
+		const v = check({
+			"src/adapters/llm/scripted.ts": "export const x = 1;",
+			"src/tools/t.ts": "export const t = 1;",
+			"src/receptionist/r.ts": "export const r = 1;",
+			"src/services/s.ts": `import { x } from "../adapters/llm/scripted.js";
+import { t } from "../tools/t.js";
+import { r } from "../receptionist/r.js";
+export const s = [x, t, r];`,
+		});
+		expect(rulesOf(v)).toEqual([
+			"services-layer",
+			"services-layer",
+			"services-layer",
+		]);
+	});
+});
+
+describe("rule 3: public code never reaches owner code", () => {
+	const owner = {
+		"src/tools/owner/secret.ts": "export const secret = 1;",
+		"src/owner/endpoint.ts": "export const endpoint = 1;",
+	};
+	for (const importer of [
+		"src/tools/public/p.ts",
+		"src/receptionist/r.ts",
+		"src/http/brain/b.ts",
+		"src/simulator/sim.ts",
+	]) {
+		const depth = importer.split("/").length - 1;
+		const up = "../".repeat(depth - 1);
+		test(`violation from ${importer}`, () => {
+			const v = check({
+				...owner,
+				[importer]: `import { secret } from "${up}tools/owner/secret.js";
+import { endpoint } from "${up}owner/endpoint.js";
+export const p = [secret, endpoint];`,
+			});
+			// src/owner/** is additionally outside what tools may import (rule 4).
+			expect(
+				rulesOf(v).filter((r) => r === "no-owner-from-public"),
+			).toHaveLength(2);
+		});
+	}
+	test("clean: owner code may import owner code and services", () => {
+		const v = check({
+			"src/services/s.ts": "export const s = 1;",
+			"src/tools/owner/a.ts": `import { s } from "../../services/s.js";
+import { secret } from "./b.js";
+export const a = [s, secret];`,
+			"src/tools/owner/b.ts": "export const secret = 1;",
+			"src/tools/public/p.ts": `import { s } from "../../services/s.js";
+export const p = s;`,
+		});
+		expect(v).toEqual([]);
+	});
+});
+
+describe("rule 4: tools layering", () => {
+	test("clean", () => {
+		const v = check({
+			"src/services/s.ts": "export const s = 1;",
+			"src/domain/d.ts": "export const d = 1;",
+			"src/config/c.ts": "export const c = 1;",
+			"src/adapters/clock/port.ts": "export interface Clock {}",
+			"src/tools/registry.ts": "export const r = 1;",
+			"src/tools/public/p.ts": `import { s } from "../../services/s.js";
+import { d } from "../../domain/d.js";
+import { c } from "../../config/c.js";
+import type { Clock } from "../../adapters/clock/port.js";
+import { r } from "../registry.js";
+export const p = [s, d, c, r];`,
+		});
+		expect(v).toEqual([]);
+	});
+	test("violation: tools import db, adapter implementations, receptionist, http", () => {
+		const v = check({
+			"src/db/client.ts": "export const c = 1;",
+			"src/adapters/clock/system.ts": "export const s = 1;",
+			"src/receptionist/r.ts": "export const r = 1;",
+			"src/http/h.ts": "export const h = 1;",
+			"src/tools/public/p.ts": `import { c } from "../../db/client.js";
+import { s } from "../../adapters/clock/system.js";
+import { r } from "../../receptionist/r.js";
+import { h } from "../../http/h.js";
+export const p = [c, s, r, h];`,
+		});
+		expect(rulesOf(v)).toEqual([
+			"tools-layer",
+			"tools-layer",
+			"tools-layer",
+			"tools-layer",
+		]);
+	});
+});
+
+describe("rule 5: vendor SDKs only in adapters", () => {
+	const vendors = [
+		"@anthropic-ai/sdk",
+		"openai",
+		"twilio",
+		"telnyx",
+		"livekit-client",
+		"@livekit/agents",
+		"@deepgram/sdk",
+		"elevenlabs",
+		"@elevenlabs/client",
+		"@cartesia/cartesia-js",
+		"stripe",
+		"@google/genai",
+		"googleapis",
+	];
+	test("clean: adapters may import vendors", () => {
+		const lines = vendors.map((v, i) => `import v${i} from "${v}";`).join("\n");
+		expect(check({ "src/adapters/llm/anthropic.ts": lines })).toEqual([]);
+	});
+	for (const vendor of vendors) {
+		test(`violation: ${vendor} outside adapters`, () => {
+			const v = check({
+				"src/services/s.ts": `import x from "${vendor}";\nexport const s = x;`,
+			});
+			expect(rulesOf(v)).toEqual(["vendor-sdk-only-in-adapters"]);
+		});
+	}
+	test("a package that merely starts with a vendor-like word is not a vendor", () => {
+		expect(
+			check({
+				"src/services/s.ts": `import x from "openai-compatible-thing";\nexport const s = x;`,
+			}),
+		).toEqual([]);
+	});
+});
+
+describe("rule 6: database packages only in db and services", () => {
+	test("clean in src/db and src/services", () => {
+		const v = check({
+			"src/db/c.ts": `import pg from "pg";
+import { PGlite } from "@electric-sql/pglite";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
+import { drizzle } from "drizzle-orm/pglite";
+export const c = [pg, PGlite, btree_gist, drizzle];`,
+			"src/services/s.ts": `import { eq } from "drizzle-orm";
+export const s = eq;`,
+		});
+		expect(v).toEqual([]);
+	});
+	for (const pkg of [
+		"pg",
+		"@electric-sql/pglite",
+		"drizzle-orm",
+		"drizzle-orm/pg-core",
+	]) {
+		test(`violation: ${pkg} in src/http`, () => {
+			const v = check({
+				"src/http/h.ts": `import x from "${pkg}";\nexport const h = x;`,
+			});
+			expect(rulesOf(v)).toEqual(["db-packages-only-in-db-and-services"]);
+		});
+	}
+});
+
+describe("real source tree", () => {
+	test("has no violations", () => {
+		const root = join(import.meta.dirname, "..", "..");
+		expect(checkImportBoundaries(root).map(formatViolation)).toEqual([]);
+	});
+});

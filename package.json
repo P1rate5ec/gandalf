@@ -13,9 +13,12 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "boundaries": "tsx scripts/check_import_boundaries.ts",
-    "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run"
+    "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate_cli.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
     "@electric-sql/pglite": "^0.5.16",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",

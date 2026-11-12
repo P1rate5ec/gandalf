@@ -1,0 +1,205 @@
+import {
+	exactScaledInteger,
+	isPrecededByPoint,
+	type SpokenClaim,
+	wordAfter,
+} from "./claim_types.js";
+import { findSpelledNumbers, type SpelledNumber } from "./number_words.js";
+
+type MoneyUnit = "dollars" | "cents";
+type RawMoney = {
+	raw: string;
+	start: number;
+	end: number;
+	amount_cents: number | null;
+	unit: MoneyUnit;
+};
+
+const NUMBER = String.raw`(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?`;
+const MULTIPLIER = String.raw`(?:(k)(?![a-z])|\s*(thousand|million|hundred)\b)`;
+const SYMBOL_AMOUNT = new RegExp(
+	String.raw`(?:[$€£]\s?|\b(?:usd|cad|eur|gbp)\s?)${NUMBER}${MULTIPLIER}?`,
+	"gi",
+);
+const WORD_AMOUNT = new RegExp(
+	String.raw`${NUMBER}${MULTIPLIER}?\s*(?:(dollars?|bucks?|grand|usd|cad|eur|euros?|gbp|cents?)(?![a-z])|(¢))`,
+	"gi",
+);
+const SPELLED_CURRENCY_WORDS = "dollars?|bucks?|euros?|cents?|grand";
+
+function multiplierOf(
+	kMark: string | undefined,
+	word: string | undefined,
+): bigint {
+	if (kMark) return 1000n;
+	switch (word?.toLowerCase()) {
+		case "thousand":
+			return 1000n;
+		case "million":
+			return 1_000_000n;
+		case "hundred":
+			return 100n;
+		default:
+			return 1n;
+	}
+}
+
+function digitMoney(text: string): RawMoney[] {
+	const found: RawMoney[] = [];
+	for (const m of text.matchAll(SYMBOL_AMOUNT)) {
+		const [raw, whole, fraction, kMark, word] = m;
+		if (whole === undefined) continue;
+		found.push({
+			raw,
+			start: m.index,
+			end: m.index + raw.length,
+			amount_cents: exactScaledInteger(
+				whole,
+				fraction,
+				multiplierOf(kMark, word),
+				100n,
+			),
+			unit: "dollars",
+		});
+	}
+	for (const m of text.matchAll(WORD_AMOUNT)) {
+		const [raw, whole, fraction, kMark, word, currency, cent] = m;
+		if (whole === undefined) continue;
+		const name = (currency ?? cent ?? "").toLowerCase();
+		const isCents = name.startsWith("cent") || name === "¢";
+		const grand = name === "grand" ? 1000n : 1n;
+		const multiplier = multiplierOf(kMark, word) * grand;
+		found.push({
+			raw,
+			start: m.index,
+			end: m.index + raw.length,
+			amount_cents: exactScaledInteger(
+				whole,
+				fraction,
+				multiplier,
+				isCents ? 1n : 100n,
+			),
+			unit: isCents ? "cents" : "dollars",
+		});
+	}
+	return found;
+}
+
+function spelledMoney(text: string): RawMoney[] {
+	const pieces = findSpelledNumbers(text);
+	const found: RawMoney[] = [];
+	const consumed = new Set<number>();
+	pieces.forEach((piece, index) => {
+		if (consumed.has(index)) return;
+		const currency = wordAfter(text, piece.end, SPELLED_CURRENCY_WORDS);
+		if (!currency) return;
+		const name = currency.word.toLowerCase();
+		const isCents = name.startsWith("cent");
+		const previous = pieces[index - 1];
+		if (
+			!isCents &&
+			name !== "grand" &&
+			isColloquialPair(text, previous, piece) &&
+			previous
+		) {
+			consumed.add(index - 1);
+			const dropped = found.findIndex((item) => item.start === previous.start);
+			if (dropped >= 0) found.splice(dropped, 1);
+			found.push({
+				raw: text.slice(previous.start, currency.end),
+				start: previous.start,
+				end: currency.end,
+				amount_cents: previous.value * 100 + piece.value,
+				unit: "dollars",
+			});
+			return;
+		}
+		const unknownDecimal = isPrecededByPoint(text, piece.start);
+		const base = name === "grand" ? piece.value * 1000 : piece.value;
+		found.push({
+			raw: text.slice(piece.start, currency.end),
+			start: piece.start,
+			end: currency.end,
+			amount_cents: unknownDecimal ? null : isCents ? base : base * 100,
+			unit: isCents ? "cents" : "dollars",
+		});
+	});
+	for (const m of text.matchAll(/\ba grand\b/gi)) {
+		found.push({
+			raw: m[0],
+			start: m.index,
+			end: m.index + m[0].length,
+			amount_cents: 100_000,
+			unit: "dollars",
+		});
+	}
+	return found;
+}
+
+/** "twelve fifty dollars": two adjacent pieces, 1..99 then 10..99, read as dollars and cents. */
+function isColloquialPair(
+	text: string,
+	first: SpelledNumber | undefined,
+	second: SpelledNumber,
+): boolean {
+	return (
+		first !== undefined &&
+		first.value >= 1 &&
+		first.value <= 99 &&
+		second.value >= 10 &&
+		second.value <= 99 &&
+		/^\s+$/.test(text.slice(first.end, second.start))
+	);
+}
+
+function withoutOverlaps(items: RawMoney[]): RawMoney[] {
+	const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
+	const kept: RawMoney[] = [];
+	for (const item of sorted) {
+		const last = kept[kept.length - 1];
+		if (!last || item.start >= last.end) kept.push(item);
+	}
+	return kept;
+}
+
+/** "12 dollars and 50 cents" is one claim of 1250 cents. */
+function mergeDollarsAndCents(text: string, items: RawMoney[]): RawMoney[] {
+	const merged: RawMoney[] = [];
+	for (const item of items) {
+		const last = merged[merged.length - 1];
+		if (
+			last &&
+			last.unit === "dollars" &&
+			item.unit === "cents" &&
+			last.amount_cents !== null &&
+			item.amount_cents !== null &&
+			item.amount_cents < 100 &&
+			/^\s*(?:,\s*)?(?:and\s+)?$/i.test(text.slice(last.end, item.start))
+		) {
+			merged[merged.length - 1] = {
+				raw: text.slice(last.start, item.end),
+				start: last.start,
+				end: item.end,
+				amount_cents: last.amount_cents + item.amount_cents,
+				unit: "dollars",
+			};
+			continue;
+		}
+		merged.push(item);
+	}
+	return merged;
+}
+
+export function extractMoneyClaims(text: string): SpokenClaim[] {
+	const items = mergeDollarsAndCents(
+		text,
+		withoutOverlaps([...digitMoney(text), ...spelledMoney(text)]),
+	);
+	return items.map((item) => ({
+		kind: "money",
+		raw: item.raw,
+		start: item.start,
+		end: item.end,
+		amount_cents: item.amount_cents,
+	}));
+}

@@ -1,0 +1,33 @@
+# Business configuration
+
+`business.yaml` is the only place business facts enter the receptionist. It ships
+empty on purpose: every fact is **unknown** until the owner approves it, and the
+receptionist says someone will follow up rather than guess. Validation lives in
+`src/config/business.ts`; unknown keys, bad times, negative cents and bad
+timezones are rejected with the offending path.
+
+Fill in a section only with an answer the client has given, and record who
+approved it. Question IDs are in `docs/decisions/open_questions.md`.
+
+| Section | What it controls | Question IDs |
+|---|---|---|
+| `business` (`name`, `spoken_name`) | Name said in the greeting | Q-01 |
+| `locale` (`default_country`, `timezone`, `currency`, `languages`) | Phone number parsing, time zone for speaking times, money currency, languages | Q-04, Q-05, Q-18 |
+| `disclosure` | AI disclosure wording and version, recording on/off and notice text | Q-18, Q-19, Q-20 |
+| `topics` (`services`, `service_area`, `hours`, `emergency_policy`, `estimate_process`, `payment_methods`, `delivery`, `returns`, `warranty`, ...) | Approved free-form answers, each `{answer, approved_by?, approved_on?}`. A missing topic is unknown | Q-02, Q-03, Q-04, Q-06, Q-07, Q-09, Q-11, Q-17, Q-23 |
+| `hours` (`weekly`, `closed_dates`) | Structured business hours | Q-04 |
+| `scheduling` | Self-service booking: `enabled`, `resource_id`, `weekly` windows, `slot_minutes`, `buffer_minutes`, `min_lead_minutes`, `max_days_ahead`, `closed_dates`, `self_service_changes`. When `enabled: true`, `locale.timezone` and at least one `weekly` window are required | Q-04, Q-07, Q-08, Q-15 |
+| `handoff` (`transfer_target_e164`, `voicemail_enabled`) | Who takes transferred calls | Q-12 |
+| `emergency` (`script_text`, `notify_task`) | Spoken emergency script (conservative default) and the urgent task | Q-06 |
+| `pricing` (`tax.mode`, `tax.rate_bps`, `fees`) | Tax treatment and named fees, in integer cents | Q-09, Q-11, Q-17 |
+| `limits` | Call length, turn cap, silence re-prompts, low-confidence threshold, confirmation time-to-live | none (engineering defaults) |
+| `retention` (`transcript_days`, `audio_days`) | How long transcripts and audio are kept | Q-19, Q-23 |
+| `messaging` (`enabled`) | Confirmation texts or emails; stays off until a provider and consent wording are approved | Q-21, Q-22 |
+
+Notes:
+
+- Times are 24-hour `HH:MM`; `day` is 0 (Sunday) to 6 (Saturday); dates are `YYYY-MM-DD`.
+- Money is integer minor units (`amount_cents`) with `locale.currency`.
+- Product prices and stock live in the database catalog, not here (Q-10).
+- Questions Q-13 to Q-16 (carrier, number porting, calendar, accounts) are not
+  configuration; they are operational decisions for Bobby and the client.

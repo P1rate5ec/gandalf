@@ -1,0 +1,73 @@
+# Layer 3 reference: emergency language lexicon for domain/safety screenForEmergency.
+# Loaded by the caller (parseEmergencyLexicon) and passed in as data.
+#
+# Matching: case-insensitive, whole words, punctuation and apostrophes ignored
+# ("there's a fire" matches "Theres a fire!"). Bias: a false positive is cheap
+# (the emergency script is safe to hear); a false negative is not. When in doubt, add
+# the phrase. An exclusion cancels a match only when the matched phrase occurs
+# entirely inside the excluded phrase's occurrence; a real hazard elsewhere in the
+# same sentence still matches.
+version: 1
+phrases:
+  - gas leak
+  - smell gas
+  - smells gas
+  - smell of gas
+  - smells like gas
+  - gas smell
+  - carbon monoxide
+  - on fire
+  - caught fire
+  - catching fire
+  - there's a fire
+  - house fire
+  - fire in the
+  - smoke
+  - sparking
+  - sparks
+  - electrocuted
+  - electric shock
+  - exposed wires
+  - live wire
+  - collapse
+  - collapsed
+  - collapsing
+  - caving in
+  - cave in
+  - about to fall
+  - ceiling fell
+  - ceiling collapsed
+  - trapped
+  - injured
+  - bleeding
+  - unconscious
+  - passed out
+  - can't breathe
+  - cannot breathe
+  - not breathing
+  - flooding
+  - flooded
+  - burst pipe
+  - water pouring
+  - sewage
+  - emergency
+  - urgent danger
+  - unsafe
+  - "911"
+exclusions:
+  - fireplace
+  - fire pit
+  - fire-rated
+  - fire rated
+  - fire door
+  - smoke detector installation
+  - smoke detector install
+  - smoke alarm installation
+  - smoke alarm install
+  - fire alarm installation
+  - fire alarm install
+  - emergency exit sign
+  - no emergency
+  - not an emergency
+  - isn't an emergency
+  - is not an emergency

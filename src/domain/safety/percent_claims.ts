@@ -1,0 +1,53 @@
+import {
+	exactScaledInteger,
+	isPrecededByPoint,
+	type SpokenClaim,
+	wordAfter,
+} from "./claim_types.js";
+import { findSpelledNumbers } from "./number_words.js";
+
+const DIGIT_PERCENT =
+	/(?<![\d.])(\d+)(?:\.(\d+))?\s*(?:%|(?:percent|per\s+cent)(?![a-z]))/gi;
+const FRACTION_OFF: readonly { pattern: RegExp; bps: number }[] = [
+	{ pattern: /\b(?:a\s+)?half[\s-]+(?:off|price)\b/gi, bps: 5000 },
+	{ pattern: /\b(?:a\s+)?quarter\s+off\b/gi, bps: 2500 },
+	{ pattern: /\bthree[\s-]+quarters\s+off\b/gi, bps: 7500 },
+];
+
+export function extractPercentClaims(text: string): SpokenClaim[] {
+	const claims: SpokenClaim[] = [];
+	for (const m of text.matchAll(DIGIT_PERCENT)) {
+		const [raw, whole, fraction] = m;
+		if (whole === undefined) continue;
+		claims.push({
+			kind: "percent",
+			raw,
+			start: m.index,
+			end: m.index + raw.length,
+			bps: exactScaledInteger(whole, fraction, 1n, 100n),
+		});
+	}
+	for (const piece of findSpelledNumbers(text)) {
+		const word = wordAfter(text, piece.end, "percent|per\\s+cent");
+		if (!word) continue;
+		claims.push({
+			kind: "percent",
+			raw: text.slice(piece.start, word.end),
+			start: piece.start,
+			end: word.end,
+			bps: isPrecededByPoint(text, piece.start) ? null : piece.value * 100,
+		});
+	}
+	for (const { pattern, bps } of FRACTION_OFF) {
+		for (const m of text.matchAll(pattern)) {
+			claims.push({
+				kind: "percent",
+				raw: m[0],
+				start: m.index,
+				end: m.index + m[0].length,
+				bps,
+			});
+		}
+	}
+	return claims;
+}

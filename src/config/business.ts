@@ -1,0 +1,262 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { parse as parseYaml } from "yaml";
+import { z } from "zod";
+
+/**
+ * What the receptionist may say about the business (Layer 3).
+ * Every business fact is optional and absent by default; an absent fact is
+ * "unknown" and the receptionist says someone will follow up (invariant 2).
+ */
+
+export class ConfigError extends Error {
+	constructor(message: string, options?: ErrorOptions) {
+		super(message, options);
+		this.name = "ConfigError";
+	}
+}
+
+const timeOfDay = z
+	.string()
+	.regex(/^([01]\d|2[0-3]):[0-5]\d$/, "must be a 24-hour time written HH:MM");
+const isoDate = z.iso.date();
+const nonEmpty = z.string().trim().min(1, "must not be empty");
+const positiveInt = z.number().int().positive();
+const nonNegativeInt = z.number().int().nonnegative();
+
+const timeWindow = z
+	.strictObject({
+		day: z.number().int().min(0).max(6),
+		open: timeOfDay,
+		close: timeOfDay,
+	})
+	.superRefine((window, ctx) => {
+		if (window.close <= window.open) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["close"],
+				message: "must be later than open",
+			});
+		}
+	});
+
+const ianaTimezone = z.string().refine((value) => {
+	try {
+		new Intl.DateTimeFormat("en", { timeZone: value });
+		return true;
+	} catch {
+		return false;
+	}
+}, "must be an IANA timezone such as America/Toronto");
+
+const topic = z.strictObject({
+	answer: nonEmpty,
+	approved_by: nonEmpty.optional(),
+	approved_on: isoDate.optional(),
+});
+
+const DEFAULT_EMERGENCY_SCRIPT =
+	"If anyone is in danger, or there is a risk of fire, gas, collapse or injury, " +
+	"please hang up and call your local emergency number right now. " +
+	"I cannot assess safety over the phone. " +
+	"I am flagging this call as urgent for the team.";
+
+export const businessConfigSchema = z
+	.strictObject({
+		business: z
+			.strictObject({
+				name: nonEmpty.optional(),
+				spoken_name: nonEmpty.optional(),
+			})
+			.prefault({}),
+		locale: z
+			.strictObject({
+				default_country: z
+					.string()
+					.regex(/^[A-Z]{2}$/, "must be an ISO 3166-1 alpha-2 code such as CA")
+					.optional(),
+				timezone: ianaTimezone.optional(),
+				currency: z
+					.string()
+					.regex(/^[A-Z]{3}$/, "must be an ISO 4217 code such as CAD")
+					.optional(),
+				languages: z.array(nonEmpty).min(1).default(["en"]),
+			})
+			.prefault({}),
+		disclosure: z
+			.strictObject({
+				ai_disclosure_text: nonEmpty.default(
+					"You're speaking with an automated AI assistant.",
+				),
+				wording_version: nonEmpty.default("v1"),
+				recording_enabled: z.boolean().default(false),
+				recording_notice_text: nonEmpty.optional(),
+			})
+			.prefault({}),
+		topics: z
+			.record(
+				z.string().regex(/^[a-z][a-z0-9_]*$/, "topic ids are lower_snake_case"),
+				topic,
+			)
+			.prefault({}),
+		hours: z
+			.strictObject({
+				weekly: z.array(timeWindow).default([]),
+				closed_dates: z.array(isoDate).default([]),
+			})
+			.optional(),
+		scheduling: z
+			.strictObject({
+				enabled: z.boolean().default(false),
+				resource_id: nonEmpty.default("primary"),
+				weekly: z.array(timeWindow).default([]),
+				slot_minutes: positiveInt.optional(),
+				buffer_minutes: nonNegativeInt.default(0),
+				min_lead_minutes: nonNegativeInt.default(0),
+				max_days_ahead: positiveInt.optional(),
+				closed_dates: z.array(isoDate).default([]),
+				self_service_changes: z
+					.enum(["caller_id_match", "owner_task_only"])
+					.default("caller_id_match"),
+			})
+			.prefault({}),
+		handoff: z
+			.strictObject({
+				transfer_target_e164: z
+					.string()
+					.regex(
+						/^\+[1-9]\d{6,14}$/,
+						"must be an E.164 number such as +15555550123",
+					)
+					.optional(),
+				voicemail_enabled: z.boolean().default(false),
+			})
+			.prefault({}),
+		emergency: z
+			.strictObject({
+				script_text: nonEmpty.default(DEFAULT_EMERGENCY_SCRIPT),
+				notify_task: z.boolean().default(true),
+			})
+			.prefault({}),
+		pricing: z
+			.strictObject({
+				tax: z
+					.strictObject({
+						mode: z.enum(["unknown", "included", "added"]).default("unknown"),
+						rate_bps: z.number().int().min(0).max(10_000).optional(),
+					})
+					.prefault({}),
+				fees: z
+					.array(
+						z.strictObject({
+							id: nonEmpty,
+							label: nonEmpty,
+							amount_cents: nonNegativeInt,
+							applies_to: nonEmpty,
+						}),
+					)
+					.default([]),
+			})
+			.prefault({}),
+		limits: z
+			.strictObject({
+				max_call_minutes: positiveInt.default(15),
+				max_turns: positiveInt.default(80),
+				silence_reprompts: nonNegativeInt.default(2),
+				low_confidence_threshold: z.number().min(0).max(1).default(0.6),
+				pending_action_ttl_seconds: positiveInt.default(180),
+			})
+			.prefault({}),
+		retention: z
+			.strictObject({
+				transcript_days: positiveInt.default(90),
+				audio_days: positiveInt.default(30),
+			})
+			.prefault({}),
+		messaging: z
+			.strictObject({ enabled: z.boolean().default(false) })
+			.prefault({}),
+	})
+	.superRefine((config, ctx) => {
+		if (!config.scheduling.enabled) return;
+		if (config.locale.timezone === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["locale", "timezone"],
+				message: "is required when scheduling.enabled is true",
+			});
+		}
+		if (config.scheduling.weekly.length === 0) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["scheduling", "weekly"],
+				message:
+					"needs at least one weekly window when scheduling.enabled is true",
+			});
+		}
+	});
+
+export type BusinessConfig = z.output<typeof businessConfigSchema>;
+
+export const DEFAULT_BUSINESS_CONFIG_PATH = fileURLToPath(
+	new URL("../../config/business/business.yaml", import.meta.url),
+);
+
+function describePath(path: ReadonlyArray<PropertyKey>): string {
+	return path.length === 0 ? "(root)" : path.map(String).join(".");
+}
+
+/** Validate an already-parsed document. Throws ConfigError naming each failing path. */
+export function parseBusinessConfig(raw: unknown): BusinessConfig {
+	const result = businessConfigSchema.safeParse(raw);
+	if (result.success) return result.data;
+	const lines = result.error.issues.map((issue) => {
+		// Unrecognized keys are reported at the parent; name the keys themselves.
+		if (issue.code === "unrecognized_keys") {
+			const parent = describePath(issue.path);
+			return `${parent}: unknown key(s) ${issue.keys.join(", ")}`;
+		}
+		return `${describePath(issue.path)}: ${issue.message}`;
+	});
+	throw new ConfigError(`Invalid business config:\n- ${lines.join("\n- ")}`);
+}
+
+/** Read and validate a business YAML file. An empty document means "nothing configured". */
+export function loadBusinessConfig(
+	path: string = DEFAULT_BUSINESS_CONFIG_PATH,
+): BusinessConfig {
+	let text: string;
+	try {
+		text = readFileSync(path, "utf8");
+	} catch (cause) {
+		throw new ConfigError(`Cannot read business config file ${path}`, {
+			cause,
+		});
+	}
+	let document: unknown;
+	try {
+		document = parseYaml(text);
+	} catch (cause) {
+		// The parser's message can quote file content; keep it as the cause only.
+		throw new ConfigError(`Business config file ${path} is not valid YAML`, {
+			cause,
+		});
+	}
+	return parseBusinessConfig(document ?? {});
+}
+
+export type BusinessInfo =
+	| { readonly status: "known"; readonly answer: string }
+	| { readonly status: "unknown" };
+
+/** The only way the receptionist learns a business fact. Absent means unknown. */
+export function getBusinessInfo(
+	config: BusinessConfig,
+	topicId: string,
+): BusinessInfo {
+	if (!Object.hasOwn(config.topics, topicId)) return { status: "unknown" };
+	const entry = config.topics[topicId];
+	return entry === undefined
+		? { status: "unknown" }
+		: { status: "known", answer: entry.answer };
+}
