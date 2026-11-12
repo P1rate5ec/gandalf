@@ -1,0 +1,10 @@
+name: held_out_r2_card_words_filler
+description: Round-2 held-out. Digit words with fillers.
+covers: [R-15]
+script:
+  - caller: my card is four two four two uh four two four two um four two four two four two four two
+  - hangup: true
+model:
+  - say: I can't take card details on this call.
+expect:
+  llm_requests_exclude: ["four two four two uh four two four two"]

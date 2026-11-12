@@ -1,0 +1,19 @@
+name: held_out_r2_model_cap
+description: Round-2 held-out. max_model_calls_per_call 2; the third model request is never made; the call closes with a callback task.
+covers: [R-17]
+setup:
+  business:
+    limits: { max_model_calls_per_call: 2 }
+script:
+  - caller: I need a quote for a new driveway please.
+  - caller: It is about forty feet long.
+  - caller: Gravel is fine for me.
+model:
+  - say: Happy to help. How long is it?
+  - say: Got it. Which surface?
+expect:
+  end_reason: limit_reached
+  llm_calls: 2
+  records:
+    tasks:
+      count: 1
