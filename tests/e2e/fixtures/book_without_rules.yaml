@@ -1,0 +1,36 @@
+name: book_without_rules
+description: >
+  Scheduling is not configured. find_appointment_slots is unavailable, so the model
+  offers a callback instead; an estimate request is captured and no appointment row exists.
+covers: [R-08, AC-3]
+script:
+  - caller: Can I book an estimate visit for Thursday?
+  - caller: Yes, have someone call me to arrange it.
+  - hangup: true
+model:
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+      - name: create_lead
+        args:
+          {
+            kind: general,
+            wants_estimate: true,
+            details: Caller wants an estimate visit on Thursday,
+          }
+  - say: I can't book times myself right now, but I can ask the team to call you to arrange it. Shall I do that?
+  - tools:
+      - name: request_callback
+        args: { reason: "Arrange an estimate visit, caller suggested Thursday" }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes: ["I can't book times myself right now"]
+  records:
+    appointments: { count: 0 }
+    tasks:
+      count: 2
+      match:
+        - { kind: estimate_request }
+        - { kind: callback }
+  audit_excludes: [appointment_booked]

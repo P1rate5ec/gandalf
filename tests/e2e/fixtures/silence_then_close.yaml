@@ -1,0 +1,32 @@
+name: silence_then_close
+description: >
+  After describing a need the caller goes silent. The session re-prompts up to the configured
+  limit, then closes politely and hangs up; because a lead was captured earlier, a callback
+  task exists when the call ends.
+covers: [R-17]
+setup:
+  business:
+    limits: { silence_reprompts: 2 }
+script:
+  - caller: I need a quote for repainting my house.
+  - silence: true
+  - silence: true
+  - silence: true
+model:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: repainting }
+  - say: Happy to help with that. Are you still there?
+expect:
+  end_reason: assistant_hangup
+  llm_calls: 2
+  actions_include: ['"kind":"hangup"']
+  records:
+    leads:
+      count: 1
+      match:
+        - { kind: construction, job_type: repainting }
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }

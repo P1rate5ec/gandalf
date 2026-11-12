@@ -25,6 +25,22 @@ describe("loadEnv", () => {
 		expect(env.ANTHROPIC_API_KEY).toBeUndefined();
 	});
 
+	test("brain API binds to localhost:4300 by default and accepts overrides", () => {
+		const env = loadEnv(valid);
+		expect(env.BRAIN_HOST).toBe("127.0.0.1");
+		expect(env.BRAIN_PORT).toBe(4300);
+		const custom = loadEnv({
+			...valid,
+			BRAIN_HOST: "10.0.0.5",
+			BRAIN_PORT: "4400",
+		});
+		expect(custom.BRAIN_HOST).toBe("10.0.0.5");
+		expect(custom.BRAIN_PORT).toBe(4400);
+		expect(envMessage({ ...valid, BRAIN_PORT: "70000" })).toContain(
+			"BRAIN_PORT",
+		);
+	});
+
 	test("treats empty strings as unset", () => {
 		const env = loadEnv({
 			...valid,

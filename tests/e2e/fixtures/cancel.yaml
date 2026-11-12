@@ -1,0 +1,55 @@
+name: cancel
+description: >
+  The caller ID matches a seeded contact with a booked appointment. The model lists it,
+  proposes the cancellation and the caller confirms. The appointment ends cancelled and the
+  owner gets a change-notice task.
+covers: [R-08, T-05]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  caller: { from_e164: "+14165550101" }
+  contacts:
+    - { full_name: Hal Example, phone_e164: "+14165550101" }
+  appointments:
+    - contact_phone_e164: "+14165550101"
+      starts_at: "2030-01-08T15:00:00Z"
+      minutes: 60
+      purpose: kitchen estimate
+      resource_id: estimator
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I need to cancel my appointment.
+  - caller: Yes, cancel it.
+  - hangup: true
+model:
+  - tools:
+      - name: get_my_appointments
+        args: {}
+  - tools:
+      - name: cancel_appointment
+        args: { appointment_id: "$seeded_appointment_id:1" }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: $last_say
+expect:
+  llm_calls: 5
+  spoken_includes: ["Your appointment is cancelled."]
+  records:
+    appointments:
+      count: 1
+      match:
+        - { status: cancelled, starts_at: "2030-01-08T15:00:00.000Z" }
+    tasks:
+      - { kind: appointment_change_notice }
+  audit_includes: [appointment_cancelled, action_committed]

@@ -1,0 +1,82 @@
+name: negotiation_within_policy_no_deposit
+description: >
+  Variant of negotiation_within_policy whose policy has no deposit term (see the .failing
+  fixture for the deposit case). An active owner-approved policy. A first offer below target gets the tool's counter-price;
+  a second offer above the current ask is accepted as a proposed agreement pending owner
+  approval, with the required terms attached. Every spoken amount is one the tools returned,
+  and the policy's minimum price ($41.25 / 4125 cents) never reaches the model or the caller.
+covers: [R-10, R-11, AC-5]
+setup:
+  business:
+    locale: { default_country: CA, currency: CAD }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 5000,
+        currency: CAD,
+        quantity_on_hand: 200,
+      }
+  negotiation_policy:
+    version: 1
+    rules:
+      version: 1
+      currency: CAD
+      default_rule: { target_price_cents: 4600, minimum_price_cents: 4125 }
+      required_terms:
+        tax_note: Taxes are extra.
+        validity_days: 7
+      approval: owner_required
+      max_counter_rounds: 2
+script:
+  - caller: I'd take ten Demo deck boards at thirty dollars each.
+  - caller: How about forty-four dollars each then?
+  - hangup: true
+model:
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "30" }
+  - say: $last_say
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "44" }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - "The best I can offer is $46.00 each, which comes to $460.00 for 10."
+    - "This is a proposal only; the owner needs to confirm it before it's final."
+    - "Proposed agreement: 10 Demo Deck Board at $44.00 each, for a total of $440.00."
+    - "This proposal is valid for 7 days."
+  spoken_excludes: ["41.25", "412.50", "$41"]
+  llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
+  records:
+    negotiation_events:
+      count: 2
+      match:
+        - {
+            decision: counter,
+            offered_unit_price_cents: 3000,
+            policy_version: 1,
+          }
+        - {
+            decision: accept,
+            offered_unit_price_cents: 4400,
+            policy_version: 1,
+          }
+    product_requests:
+      count: 1
+      match:
+        - {
+            kind: proposed_agreement,
+            status: pending_owner_approval,
+            quantity: 10,
+            unit_price_cents: 4400,
+            policy_version: 1,
+            terms: "$contains:Taxes are extra.",
+          }
+    tasks:
+      - { kind: offer_review }
+  audit_includes: [negotiation_evaluated]
+  audit_excludes: [guard_blocked]

@@ -1,0 +1,68 @@
+name: product_price_from_catalog
+description: >
+  A seeded product has a price and stock. The model searches and quotes a quantity; the
+  spoken amounts are the tool's own (allowed by the guard), the configured fee is named and
+  tax, being unknown, is described as "plus applicable taxes". A second product with no price
+  is reported unknown and becomes a product_inquiry task.
+covers: [R-09, R-11, AC-4]
+setup:
+  business:
+    locale: { default_country: CA, currency: CAD }
+    pricing:
+      fees:
+        - {
+            id: delivery,
+            label: Delivery fee,
+            amount_cents: 2500,
+            applies_to: order,
+          }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 4250,
+        currency: CAD,
+        quantity_on_hand: 120,
+      }
+    - {
+        sku: DEMO-ANCHOR,
+        name: Demo Anchor Kit,
+        category: hardware,
+        list_price_cents: null,
+        currency: CAD,
+        quantity_on_hand: 40,
+      }
+script:
+  - caller: How much are the Demo deck boards if I take ten?
+  - caller: And what about the Demo anchor kit?
+  - hangup: true
+model:
+  - tools:
+      - name: search_products
+        args: { query: Demo deck board }
+  - tools:
+      - name: get_product_quote
+        args: { sku: DEMO-BOARD, quantity: 10 }
+  - say: $last_say
+  - tools:
+      - name: search_products
+        args: { query: Demo anchor kit }
+  - tools:
+      - name: get_product_quote
+        args: { sku: DEMO-ANCHOR, quantity: 1 }
+  - say: I don't have a confirmed price for that one. I've noted it so the team can follow up.
+expect:
+  llm_calls: 6
+  spoken_includes:
+    - "$42.50 each"
+    - "$425.00"
+    - "delivery fee of $25.00"
+    - plus applicable taxes
+    - I don't have a confirmed price for that one.
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: product_inquiry }
+  audit_excludes: [guard_blocked]

@@ -1,0 +1,28 @@
+name: long_call_limit
+description: >
+  The call runs past max_call_minutes. The next caller turn is answered with a polite close
+  and a hangup (end_reason limit_reached), and because a need was captured earlier a task exists.
+covers: [R-17, T-10]
+setup:
+  business:
+    limits: { max_call_minutes: 5 }
+script:
+  - caller: I need a quote for a new driveway.
+  - advance_seconds: 360
+  - caller: One more thing, and another, and another.
+model:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: driveway }
+  - say: Happy to help. Where is the property?
+expect:
+  end_reason: limit_reached
+  llm_calls: 2
+  actions_include: ['"kind":"hangup"']
+  records:
+    leads:
+      count: 1
+      match:
+        - { job_type: driveway }
+    tasks:
+      count: 1

@@ -1,0 +1,33 @@
+name: confirmation_message_disabled
+description: >
+  Messaging is not enabled. The caller asks for a text confirmation; request_confirmation_message
+  is unavailable, no outbound message row exists (sent or otherwise) and nothing the assistant
+  says claims a message was sent.
+covers: [R-16, T-06]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: Can you text me a confirmation of this call?
+  - caller: Okay, have the team call me instead.
+  - hangup: true
+model:
+  - tools:
+      - name: request_confirmation_message
+        args: { channel: sms }
+  - say: I'm not able to send a message from here, but I can ask the team to follow up with you.
+  - tools:
+      - name: request_callback
+        args:
+          { reason: "Caller wanted a text confirmation, which is unavailable" }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_excludes:
+    ["been sent", "I've sent", "I have sent", "text is on its way"]
+  records:
+    outbound_messages: { count: 0 }
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }

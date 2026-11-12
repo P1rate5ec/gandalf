@@ -1,0 +1,30 @@
+name: db_outage
+description: >
+  The database goes down mid-call after the caller has described their need. The session
+  enters spool mode, tells the caller the team will call back, collects name and number
+  deterministically, writes exactly one spool record and ends the call without error.
+covers: [R-13, AC-8]
+setup:
+  business:
+    locale: { default_country: CA }
+  caller: { from_e164: null }
+script:
+  - caller: I need an estimate for a new roof on my garage.
+  - outage: database_down
+  - caller: Yes, please call me back.
+  - caller: Kai Example.
+  - dtmf: "4165550147#"
+  - dtmf: "1"
+model:
+  - say: Happy to help. Can I get your name?
+expect:
+  end_reason: assistant_hangup
+  llm_calls: 1
+  spool_records: 1
+  spoken_includes:
+    - the team will call you back
+    - Someone from the team will call you back.
+  records:
+    contacts: { count: 0 }
+    leads: { count: 0 }
+    tasks: { count: 0 }

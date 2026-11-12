@@ -1,0 +1,28 @@
+name: barge_in
+description: >
+  The assistant gives a long answer and the caller talks over it after the first few words.
+  The transport reports only the spoken part; the stored assistant turn is that part, marked
+  interrupted, and the next model request contains only the spoken part, never the unspoken rest.
+covers: [R-14, AC-2]
+script:
+  - caller: Tell me about what you do.
+  - interrupt: { spoken: We build decks and fences }
+  - caller: Sorry to cut in, I only need someone to call me.
+  - hangup: true
+model:
+  - say: We build decks and fences for homeowners. Our zebra striped quartz specialists also handle patios. Please ask me anything else you like.
+  - say: Of course, I can ask the team to call you.
+expect:
+  llm_calls: 2
+  llm_requests_exclude: ["zebra striped quartz", "ask me anything else"]
+  records:
+    call_turns:
+      - {
+          role: assistant,
+          was_interrupted: true,
+          text: We build decks and fences,
+        }
+      - {
+          role: caller,
+          text: "Sorry to cut in, I only need someone to call me.",
+        }

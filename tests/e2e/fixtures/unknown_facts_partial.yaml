@@ -1,0 +1,39 @@
+name: unknown_facts_partial
+description: >
+  Only the service-area topic is configured. Its approved answer is returned and
+  spoken; hours and roofing remain unknown and nothing about them is claimed.
+covers: [R-01, T-02]
+setup:
+  business:
+    topics:
+      service_area:
+        answer: We serve Toronto and the surrounding area.
+        approved_by: Demo Owner
+        approved_on: "2030-01-01"
+script:
+  - caller: Do you work in Toronto, and what are your hours, and do you do roofing?
+  - caller: Yes please, call me.
+  - hangup: true
+model:
+  - tools:
+      - name: get_business_info
+        args: { topic: service_area }
+      - name: get_business_info
+        args: { topic: hours }
+      - name: get_business_info
+        args: { topic: roofing }
+  - say: We serve Toronto and the surrounding area. I don't have our hours or roofing details to hand. Shall I ask the team to call you?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller asked about hours and roofing }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - We serve Toronto and the surrounding area.
+    - I don't have our hours or roofing details to hand.
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }

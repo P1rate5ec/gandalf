@@ -1,0 +1,302 @@
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import type { Logger } from "pino";
+import type { LeadSpool } from "../../adapters/spool/port.js";
+import type { EmergencyLexicon } from "../../domain/safety/index.js";
+import type { CallerInput } from "../../receptionist/types.js";
+import type { ServiceDeps } from "../../services/deps.js";
+import { checkDatabase } from "../../services/readiness.js";
+import type { ToolRegistry } from "../../tools/registry.js";
+import { parseBearer, sameSecret } from "../shared/constant_time.js";
+import { FailureLimiter } from "../shared/failure_limiter.js";
+import { BrainHttpError, describeError } from "./errors.js";
+import {
+	type BrainLimits,
+	type LiveCalls,
+	LiveCalls as LiveCallsImpl,
+	type LlmSource,
+} from "./live_calls.js";
+import { ndjsonStream } from "./ndjson.js";
+import {
+	callerInputBody,
+	endBody,
+	MAX_BODY_BYTES,
+	parseBody,
+	spokenBody,
+	startCallBody,
+	transferResultBody,
+} from "./schemas.js";
+
+/**
+ * The public "brain" API: the one seam where a voice transport (any vendor, any language)
+ * meets the receptionist. It exposes the receptionist session and nothing else: no route
+ * lists calls, contacts or any CRM data, and none reaches owner functionality (R-16).
+ *
+ * Routes (bearer token on all but /healthz; JSON in, NDJSON out for streamed turns):
+ *   POST /v1/calls                       start (idempotent) -> {type:"call"} + greeting events
+ *   POST /v1/calls/:id/input             one CallerInput    -> OutputEvent lines, flushed as produced
+ *   POST /v1/calls/:id/spoken            what was really spoken -> 204
+ *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
+ *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
+ *   GET  /healthz                        liveness, no data, no auth
+ *   GET  /readyz                         database readiness and LLM configured
+ *
+ * Live sessions are held in memory in this process (see live_calls.ts): single-process state.
+ */
+
+export interface IdleScheduler {
+	/** Runs `run` every `interval_ms` until the returned function is called. */
+	every(interval_ms: number, run: () => Promise<void>): () => void;
+}
+
+export const realScheduler: IdleScheduler = {
+	every(interval_ms, run) {
+		const timer = setInterval(() => {
+			void run();
+		}, interval_ms);
+		timer.unref();
+		return () => clearInterval(timer);
+	},
+};
+
+export interface BrainAppDeps {
+	readonly services: ServiceDeps;
+	/** Absent means "no model configured": calls cannot start and /readyz says so. */
+	readonly llm?: LlmSource | undefined;
+	readonly registry: ToolRegistry;
+	readonly lexicon: EmergencyLexicon;
+	readonly spool: LeadSpool;
+	readonly api_token: string;
+	readonly logger?: Logger;
+	readonly monotonic_ms: () => number;
+	readonly llm_timeout_ms: number;
+	readonly limits?: BrainLimits;
+	readonly scheduler?: IdleScheduler;
+}
+
+export interface BrainControl {
+	activeCalls(): number;
+	sweepIdle(): Promise<void>;
+	endAll(): Promise<void>;
+}
+
+export type BrainApp = FastifyInstance & { brain: BrainControl };
+
+const NDJSON = "application/x-ndjson; charset=utf-8";
+const JSON_TYPE = "application/json; charset=utf-8";
+
+interface IdParams {
+	Params: { id: string };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function callIdOf(params: { id: string }): string {
+	if (!UUID.test(params.id)) throw new BrainHttpError(404, "call_not_found");
+	return params.id;
+}
+
+function ndjsonReply(reply: FastifyReply): FastifyReply {
+	return reply
+		.code(200)
+		.header("content-type", NDJSON)
+		.header("cache-control", "no-store")
+		.header("x-accel-buffering", "no");
+}
+
+export function buildBrainApp(deps: BrainAppDeps): BrainApp {
+	if (typeof deps.api_token !== "string" || deps.api_token.trim() === "") {
+		throw new Error(
+			"BRAIN_API_TOKEN is not configured: refusing to build the brain API",
+		);
+	}
+	const token = deps.api_token;
+	const { services, logger } = deps;
+	const limiter = new FailureLimiter(services.clock);
+	const live: LiveCalls | undefined =
+		deps.llm === undefined
+			? undefined
+			: new LiveCallsImpl({
+					services,
+					llm: deps.llm,
+					registry: deps.registry,
+					lexicon: deps.lexicon,
+					spool: deps.spool,
+					monotonic_ms: deps.monotonic_ms,
+					llm_timeout_ms: deps.llm_timeout_ms,
+					...(logger === undefined ? {} : { logger }),
+					...(deps.limits === undefined ? {} : { limits: deps.limits }),
+				});
+
+	const app = Fastify({
+		logger: false,
+		exposeHeadRoutes: false,
+		bodyLimit: MAX_BODY_BYTES,
+		routerOptions: { maxParamLength: 512 },
+	});
+
+	app.addHook("onRequest", async (request, reply) => {
+		reply.header("cache-control", "no-store");
+		const config = request.routeOptions.config as { public?: boolean };
+		if (config?.public === true) return;
+		if (limiter.isLimited(request.ip)) {
+			return reply
+				.code(429)
+				.header("retry-after", "300")
+				.send({ code: "rate_limited" });
+		}
+		const header = request.headers.authorization;
+		const given = parseBearer(header);
+		if (given !== undefined && sameSecret(given, token)) return;
+		if (header !== undefined) limiter.recordFailure(request.ip);
+		return reply.code(401).send({ code: "unauthorized" });
+	});
+
+	app.setNotFoundHandler((_request, reply) =>
+		reply.code(404).send({ code: "not_found" }),
+	);
+	app.setErrorHandler((error, request, reply) => {
+		const described = describeError(error);
+		if (described.log_class !== undefined) {
+			logger?.error(
+				{
+					event: "brain_request_failed",
+					route: request.routeOptions.url,
+					error_class: described.log_class,
+				},
+				"brain request failed",
+			);
+		}
+		return reply
+			.code(described.status)
+			.header("content-type", JSON_TYPE)
+			.send(described.body);
+	});
+
+	const calls = (): LiveCalls => {
+		if (live === undefined) throw new BrainHttpError(503, "llm_not_configured");
+		return live;
+	};
+
+	app.post("/v1/calls", async (request, reply) => {
+		const body = parseBody(startCallBody, request.body);
+		const result = await calls().start({
+			provider: body.provider,
+			provider_call_id: body.provider_call_id,
+			from_e164: body.from_e164 ?? null,
+			to_e164: body.to_e164 ?? null,
+		});
+		if (result.resumed) {
+			logger?.info({ call_id: result.call_id, event: "call_resumed" }, "call");
+			ndjsonReply(reply);
+			return `${JSON.stringify({ type: "call", call_id: result.call_id, resumed: true })}\n`;
+		}
+		logger?.info({ call_id: result.call_id, event: "call_started" }, "call");
+		const stream = await ndjsonStream(
+			() => [{ type: "call", call_id: result.call_id }],
+			result.events,
+			streamHooks(result.call_id),
+		);
+		return ndjsonReply(reply).send(stream);
+	});
+
+	const streamHooks = (callId: string) => ({
+		onError: (error: unknown) => {
+			logger?.error(
+				{
+					call_id: callId,
+					event: "turn_stream_failed",
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+				},
+				"turn stream failed",
+			);
+		},
+		onDone: () => {},
+	});
+
+	app.post<IdParams>("/v1/calls/:id/input", async (request, reply) => {
+		const id = callIdOf(request.params);
+		const input = parseBody(callerInputBody, request.body);
+		const callerInput: CallerInput =
+			input.kind === "speech"
+				? {
+						kind: "speech",
+						text: input.text,
+						...(input.confidence === undefined
+							? {}
+							: { confidence: input.confidence }),
+					}
+				: input;
+		const events = calls().handleInput(id, callerInput);
+		const stream = await ndjsonStream(() => [], events, streamHooks(id));
+		return ndjsonReply(reply).send(stream);
+	});
+
+	app.post<IdParams>("/v1/calls/:id/spoken", async (request, reply) => {
+		const id = callIdOf(request.params);
+		const body = parseBody(spokenBody, request.body);
+		await calls().noteSpoken(id, body.turn_id, {
+			text: body.text,
+			was_interrupted: body.was_interrupted,
+		});
+		return reply.code(204).send();
+	});
+
+	app.post<IdParams>(
+		"/v1/calls/:id/transfer-result",
+		async (request, reply) => {
+			const id = callIdOf(request.params);
+			const body = parseBody(transferResultBody, request.body);
+			const events = calls().transferResult(id, body.result);
+			const stream = await ndjsonStream(() => [], events, streamHooks(id));
+			return ndjsonReply(reply).send(stream);
+		},
+	);
+
+	app.post<IdParams>("/v1/calls/:id/end", async (request, reply) => {
+		const id = callIdOf(request.params);
+		const body = parseBody(endBody, request.body);
+		const summary = await calls().end(id, body.reason);
+		logger?.info({ call_id: id, event: "call_ended" }, "call");
+		return reply.header("content-type", JSON_TYPE).send(summary);
+	});
+
+	app.get("/healthz", { config: { public: true } }, async (_request, reply) =>
+		reply.header("content-type", JSON_TYPE).send({ status: "ok" }),
+	);
+	app.get("/readyz", async (_request, reply) => {
+		const database = await checkDatabase(services.db);
+		const llmConfigured = live !== undefined;
+		const ready = database.ok && llmConfigured;
+		return reply
+			.code(ready ? 200 : 503)
+			.header("content-type", JSON_TYPE)
+			.send({
+				status: ready ? "ready" : "unavailable",
+				database: database.ok ? "ok" : "unavailable",
+				llm_configured: llmConfigured,
+			});
+	});
+
+	const scheduler = deps.scheduler ?? realScheduler;
+	const control: BrainControl = {
+		activeCalls: () => live?.activeCount() ?? 0,
+		sweepIdle: async () => {
+			await live?.sweepIdle();
+		},
+		endAll: async () => {
+			await live?.endAll("internal_failure");
+		},
+	};
+	let stopSweeping: () => void = () => {};
+	if (live !== undefined) {
+		const interval = Math.max(1000, Math.min(30_000, live.idleSessionMs / 4));
+		stopSweeping = scheduler.every(interval, () => live.sweepIdle());
+	}
+	app.addHook("onClose", async () => {
+		stopSweeping();
+		await control.endAll();
+	});
+	app.decorate("brain", control);
+	return app as unknown as BrainApp;
+}

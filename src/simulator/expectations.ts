@@ -4,11 +4,15 @@ import type { Database } from "../db/client.js";
 import {
 	appointments,
 	auditEvents,
+	callTurns,
 	contacts,
+	jobSites,
 	leads,
 	negotiationEvents,
 	outboundMessages,
+	pendingActions,
 	productRequests,
+	products,
 	tasks,
 } from "../db/schema.js";
 import type { CallSummary } from "../receptionist/types.js";
@@ -17,6 +21,9 @@ import type { Fixture, RecordTable } from "./fixture_schema.js";
 /** Matcher values usable in record expectations. */
 export const NOT_NULL = "$not_null";
 export const NULL = "$null";
+/** "$contains:text" / "$not_contains:text": substring test on a text (or JSON-stringified) value. */
+export const CONTAINS_PREFIX = "$contains:";
+export const NOT_CONTAINS_PREFIX = "$not_contains:";
 
 type Row = Record<string, unknown>;
 
@@ -42,6 +49,11 @@ async function rowsOf(db: Database, table: RecordTable): Promise<Row[]> {
 		product_requests: productRequests,
 		negotiation_events: negotiationEvents,
 		outbound_messages: outboundMessages,
+		call_turns: callTurns,
+		job_sites: jobSites,
+		pending_actions: pendingActions,
+		audit_events: auditEvents,
+		products,
 	} as const;
 	const rows = (await db.select().from(sources[table])) as Record<
 		string,
@@ -50,9 +62,21 @@ async function rowsOf(db: Database, table: RecordTable): Promise<Row[]> {
 	return rows.map(toSnakeRow);
 }
 
+function asText(value: unknown): string {
+	if (value === null || value === undefined) return "";
+	return typeof value === "string" ? value : JSON.stringify(value);
+}
+
 function valueMatches(expected: unknown, actual: unknown): boolean {
 	if (expected === NOT_NULL) return actual !== null && actual !== undefined;
 	if (expected === NULL) return actual === null || actual === undefined;
+	if (typeof expected === "string" && expected.startsWith(CONTAINS_PREFIX))
+		return asText(actual).includes(expected.slice(CONTAINS_PREFIX.length));
+	if (typeof expected === "string" && expected.startsWith(NOT_CONTAINS_PREFIX))
+		return (
+			actual !== undefined &&
+			!asText(actual).includes(expected.slice(NOT_CONTAINS_PREFIX.length))
+		);
 	if (typeof expected === "object" && expected !== null)
 		return JSON.stringify(expected) === JSON.stringify(actual);
 	return expected === actual;
@@ -70,6 +94,8 @@ export interface EvaluationInput {
 	spool: LeadSpool;
 	model: ScriptedLlmClient;
 	spoken: string;
+	/** JSON of every action the session emitted to the transport, in order. */
+	actions: string[];
 	summary: CallSummary | undefined;
 }
 
@@ -93,6 +119,13 @@ export async function evaluateExpectations(
 			failures.push(`spoken_includes: never said "${text}"`);
 	for (const text of expect.spoken_excludes)
 		if (spoken.includes(text)) failures.push(`spoken_excludes: said "${text}"`);
+	const actionsText = input.actions.join("\n");
+	for (const text of expect.actions_include)
+		if (!actionsText.includes(text))
+			failures.push(`actions_include: no action containing ${text}`);
+	for (const text of expect.actions_exclude)
+		if (actionsText.includes(text))
+			failures.push(`actions_exclude: an action contained ${text}`);
 	const llmCalls = input.model.requests.length;
 	if (expect.llm_calls !== undefined && llmCalls !== expect.llm_calls)
 		failures.push(`llm_calls: expected ${expect.llm_calls}, got ${llmCalls}`);
@@ -106,8 +139,8 @@ export async function evaluateExpectations(
 	][]) {
 		if (expectation === undefined) continue;
 		const rows = await rowsOf(db, table);
-		const { count, match } = Array.isArray(expectation)
-			? { count: undefined, match: expectation }
+		const { count, match, none } = Array.isArray(expectation)
+			? { count: undefined, match: expectation, none: [] }
 			: expectation;
 		if (count !== undefined && rows.length !== count)
 			failures.push(
@@ -117,6 +150,12 @@ export async function evaluateExpectations(
 			if (!rows.some((row) => rowMatches(partial, row)))
 				failures.push(
 					`records.${table}: no row matches ${JSON.stringify(partial)}`,
+				);
+		}
+		for (const partial of none) {
+			if (rows.some((row) => rowMatches(partial, row)))
+				failures.push(
+					`records.${table}: a row matches ${JSON.stringify(partial)} but none may`,
 				);
 		}
 	}

@@ -338,6 +338,33 @@ function ruleViolations(fileInSrc: string, target: Target): string[] {
 				isAdapterPort(target.path));
 		if (!ok) rules.push("http-admin-layer");
 	}
+	if (
+		isUnder(fileInSrc, "http/brain") &&
+		(target.kind === "src" || target.kind === "outside")
+	) {
+		// The public brain API reaches the receptionist, its services and tools; never tables, vendors, the simulator or the admin UI.
+		const ok =
+			target.kind === "src" &&
+			(isUnder(target.path, "services") ||
+				isUnder(target.path, "domain") ||
+				isUnder(target.path, "config") ||
+				isUnder(target.path, "receptionist") ||
+				isUnder(target.path, "tools") ||
+				isUnder(target.path, "http/brain") ||
+				isUnder(target.path, "http/shared") ||
+				isAdapterPort(target.path));
+		if (!ok) rules.push("http-brain-layer");
+	}
+	if (
+		isUnder(fileInSrc, "http/shared") &&
+		(target.kind === "src" || target.kind === "outside")
+	) {
+		// Helpers shared by the HTTP surfaces know nothing of either surface.
+		const ok =
+			target.kind === "src" &&
+			(isUnder(target.path, "http/shared") || isAdapterPort(target.path));
+		if (!ok) rules.push("http-shared-layer");
+	}
 	if (target.kind === "package") {
 		if (!inAdapters && VENDOR_PATTERNS.some((p) => p.test(target.specifier))) {
 			rules.push("vendor-sdk-only-in-adapters");

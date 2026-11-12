@@ -1,0 +1,56 @@
+name: double_booking_attempt
+description: >
+  A seeded appointment already occupies Monday 11:00 local. The scripted model tries to
+  book that exact instant for a new caller; the server refuses with alternatives and
+  nothing is proposed. Exactly one booked appointment remains for the slot.
+covers: [R-08, T-07]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  caller: { from_e164: "+14165550102" }
+  contacts:
+    - { full_name: Sam Example, phone_e164: "+14165550199" }
+  appointments:
+    - contact_phone_e164: "+14165550199"
+      starts_at: "2030-01-07T16:00:00Z"
+      minutes: 60
+      purpose: seeded estimate visit
+      resource_id: estimator
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'm Gia Example, 416 555 0102. Please book me for 11 this morning.
+  - caller: Yes, that's right.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Gia Example, use_caller_id_as_phone: true }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+      - name: book_appointment
+        args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes: ["That time is no longer available."]
+  records:
+    appointments:
+      count: 1
+      match:
+        - {
+            status: booked,
+            starts_at: "2030-01-07T16:00:00.000Z",
+            purpose: seeded estimate visit,
+          }
+  audit_excludes: [appointment_booked]

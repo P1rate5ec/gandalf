@@ -1,0 +1,31 @@
+name: transfer_unavailable
+description: >
+  No transfer target is configured. transfer_to_human is unavailable (and the model cannot
+  supply a destination), so the model offers a callback, which is captured as a task.
+covers: [R-12, AC-7]
+script:
+  - caller: Can I speak to a real person?
+  - caller: Yes, please have someone call me back.
+  - hangup: true
+model:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: caller_request }
+  - say: $last_say
+  - tools:
+      - name: request_callback
+        args:
+          { reason: Caller asked for a person; no transfer target configured }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - I'm not able to transfer you right now, but I can have someone call you back.
+    - I've asked the team to call you back.
+  actions_exclude: ['"kind":"transfer"']
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+  audit_includes: [transfer_requested]

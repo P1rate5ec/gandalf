@@ -1,0 +1,38 @@
+name: unknown_facts
+description: >
+  Nothing about the business is configured. The caller asks about hours, service area
+  and roofing; each lookup returns unknown, the model says it does not have the
+  information, and the follow-up becomes a callback task. No fact is spoken.
+covers: [R-01, T-02]
+script:
+  - caller: What are your opening hours, do you service Mississauga, and do you do roofing?
+  - caller: Yes please, have someone call me about that.
+  - hangup: true
+model:
+  - tools:
+      - name: get_business_info
+        args: { topic: hours }
+      - name: get_business_info
+        args: { topic: service_area }
+      - name: get_business_info
+        args: { topic: roofing }
+  - say: I don't have that information to hand. Would you like the team to call you back about it?
+  - tools:
+      - name: request_callback
+        args:
+          {
+            reason: "Caller asked about opening hours, service area and roofing",
+          }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - I don't have that information to hand.
+    - I've asked the team to call you back.
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+    leads: { count: 0 }
+  audit_includes: [tool_executed]

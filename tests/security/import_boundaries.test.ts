@@ -260,6 +260,73 @@ export const a = [s, r, o, p];`,
 	});
 });
 
+describe("rule 4b: the brain API and its shared helpers stay narrow", () => {
+	test("http/brain may use services, domain, receptionist, tools, shared helpers and adapter ports", () => {
+		const v = check({
+			"src/services/s.ts": "export const s = 1;",
+			"src/domain/d.ts": "export const d = 1;",
+			"src/receptionist/r.ts": "export const r = 1;",
+			"src/tools/registry.ts": "export const t = 1;",
+			"src/http/shared/h.ts": "export const h = 1;",
+			"src/adapters/llm/port.ts": "export type L = 1;",
+			"src/http/brain/a.ts": `import { s } from "../../services/s.js";
+import { d } from "../../domain/d.js";
+import { r } from "../../receptionist/r.js";
+import { t } from "../../tools/registry.js";
+import { h } from "../shared/h.js";
+import type { L } from "../../adapters/llm/port.js";
+import Fastify from "fastify";
+export const a = [s, d, r, t, h, Fastify];
+export type X = L;`,
+		});
+		expect(v).toEqual([]);
+	});
+
+	test("http/brain may not import the database, adapter implementations, the simulator or the admin UI", () => {
+		const v = check({
+			"src/db/schema.ts": "export const s = 1;",
+			"src/adapters/llm/scripted.ts": "export const x = 1;",
+			"src/simulator/runner.ts": "export const y = 1;",
+			"src/http/admin/app.ts": "export const z = 1;",
+			"src/http/brain/a.ts": `import { s } from "../../db/schema.js";
+import { x } from "../../adapters/llm/scripted.js";
+import { y } from "../../simulator/runner.js";
+import { z } from "../admin/app.js";
+export const a = [s, x, y, z];`,
+		});
+		expect(rulesOf(v)).toEqual([
+			"http-brain-layer",
+			"http-brain-layer",
+			"http-brain-layer",
+			"http-brain-layer",
+		]);
+	});
+
+	test("http/brain may not import owner code (public side)", () => {
+		const v = check({
+			"src/tools/owner/o.ts": "export const o = 1;",
+			"src/http/brain/a.ts": `import { o } from "../../tools/owner/o.js";
+export const a = o;`,
+		});
+		expect(rulesOf(v)).toContain("no-owner-from-public");
+	});
+
+	test("http/shared imports only itself and adapter ports", () => {
+		const v = check({
+			"src/services/s.ts": "export const s = 1;",
+			"src/adapters/clock/port.ts": "export type C = 1;",
+			"src/http/brain/b.ts": "export const b = 1;",
+			"src/http/shared/h.ts": `import { s } from "../../services/s.js";
+import { b } from "../brain/b.js";
+import type { C } from "../../adapters/clock/port.js";
+import { createHash } from "node:crypto";
+export const h = [s, b, createHash];
+export type X = C;`,
+		});
+		expect(rulesOf(v)).toEqual(["http-shared-layer", "http-shared-layer"]);
+	});
+});
+
 describe("rule 5: vendor SDKs only in adapters", () => {
 	const vendors = [
 		"@anthropic-ai/sdk",

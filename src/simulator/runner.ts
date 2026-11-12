@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { ManualClock } from "../adapters/clock/manual.js";
 import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
+import type { ScriptedLlmClient } from "../adapters/llm/scripted.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import { parseBusinessConfig } from "../config/business.js";
 import { createDatabase, migrate } from "../db/client.js";
@@ -54,6 +55,7 @@ class Player {
 	readonly transcript: TranscriptLine[] = [];
 	readonly spoken: string[] = [];
 	readonly metrics: TurnMetrics[] = [];
+	readonly actions: string[] = [];
 	private unreported: { turn_id: string; text: string } | undefined;
 
 	constructor(private readonly session: CallSession) {}
@@ -66,10 +68,9 @@ class Player {
 				this.spoken.push(event.text);
 				this.transcript.push({ who: "assistant", text: event.text });
 			} else if (event.type === "action") {
-				this.transcript.push({
-					who: "action",
-					text: JSON.stringify(event.action),
-				});
+				const json = JSON.stringify(event.action);
+				this.actions.push(json);
+				this.transcript.push({ who: "action", text: json });
 			} else {
 				this.metrics.push(event.metrics);
 				if (said.length > 0)
@@ -105,12 +106,23 @@ class Player {
 	}
 }
 
+export interface RunFixtureOptions {
+	/**
+	 * Replaces the fixture's scripted model (used by `pnpm eval:live`, which wraps a real
+	 * model so that its requests are recorded). The fixture's `model` steps are then ignored.
+	 */
+	model?: ScriptedLlmClient;
+}
+
 /**
  * Runs one fixture on a fresh in-memory database with a ManualClock, sequential ids,
  * a scripted model and a temporary file spool, then checks its expectations against
  * the real database. A model script with steps left over, or one that ran out, fails.
  */
-export async function runFixture(fixture: Fixture): Promise<FixtureRun> {
+export async function runFixture(
+	fixture: Fixture,
+	options: RunFixtureOptions = {},
+): Promise<FixtureRun> {
 	const handle = await createDatabase({});
 	const spoolDir = await mkdtemp(join(tmpdir(), "nick-sim-spool-"));
 	const failures: string[] = [];
@@ -123,8 +135,12 @@ export async function runFixture(fixture: Fixture): Promise<FixtureRun> {
 		const clock = new ManualClock(new Date(fixture.setup.now ?? DEFAULT_NOW));
 		const ids = new SequentialIdGenerator();
 		const config = parseBusinessConfig(fixture.setup.business ?? {});
-		await seedFixture(handle.db, clock, ids, fixture.setup);
-		const model = buildFixtureModel(fixture.model);
+		const seeded = await seedFixture(handle.db, clock, ids, fixture.setup);
+		const model =
+			options.model ??
+			buildFixtureModel(fixture.model, {
+				seeded_appointment_ids: seeded.appointment_ids,
+			});
 		const spool = new FileLeadSpool(spoolDir);
 		const from =
 			fixture.setup.caller.from_e164 === undefined
@@ -164,7 +180,10 @@ export async function runFixture(fixture: Fixture): Promise<FixtureRun> {
 			);
 		}
 		const used = model.requests.length;
-		if (used > fixture.model.length)
+		// An injected model (eval:live) has no script to run out of or leave over.
+		if (options.model !== undefined) {
+			// nothing to check
+		} else if (used > fixture.model.length)
 			failures.push(
 				`model script ran out: ${used} model calls, ${fixture.model.length} steps`,
 			);
@@ -180,6 +199,7 @@ export async function runFixture(fixture: Fixture): Promise<FixtureRun> {
 				spool,
 				model,
 				spoken: player.spoken.join(" "),
+				actions: player.actions,
 				summary,
 			})),
 		);

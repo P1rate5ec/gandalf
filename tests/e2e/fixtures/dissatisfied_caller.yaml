@@ -1,0 +1,31 @@
+name: dissatisfied_caller
+description: >
+  A dissatisfied caller wants a person. The model routes to transfer_to_human with reason
+  dissatisfied; with no target configured a callback is captured, and the reason is audited.
+covers: [R-12]
+script:
+  - caller: I'm really unhappy with how the last job turned out and I want to talk to someone in charge.
+  - caller: Yes, please call me.
+  - hangup: true
+model:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: dissatisfied }
+  - say: $last_say
+  - tools:
+      - name: request_callback
+        args:
+          { reason: Caller is unhappy with a previous job and wants a manager }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+    audit_events:
+      - {
+          action: transfer_requested,
+          data: '$contains:"reason":"dissatisfied"',
+        }

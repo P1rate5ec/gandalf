@@ -1,0 +1,39 @@
+name: duplicate_submission
+description: >
+  The scripted model calls create_lead twice and request_callback twice in one call, with
+  different tool_call ids. The second calls update the first records: exactly one lead of the
+  kind and one callback task exist.
+covers: [R-17, T-06]
+script:
+  - caller: I need my fence repaired and I'd like a call back about it.
+  - caller: Thanks, that's all.
+  - hangup: true
+model:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence repair }
+      - name: create_lead
+        args:
+          {
+            kind: construction,
+            job_type: fence repair,
+            details: Caller wants a callback,
+          }
+      - name: request_callback
+        args: { reason: Fence repair callback }
+      - name: request_callback
+        args: { reason: Fence repair callback, preferred_time_text: mornings }
+  - say: I've noted your fence repair and asked the team to call you back.
+  - say: You're welcome.
+expect:
+  llm_calls: 3
+  records:
+    leads:
+      count: 1
+      match:
+        - { kind: construction, job_type: fence repair }
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+  audit_includes: [lead_created]

@@ -1,0 +1,44 @@
+name: low_confidence_dtmf
+description: >
+  The caller's number is recognised with confidence 0.3, so the read-back asks for the
+  keypad. The scripted model tries confirm_action on the caller's spoken "yes" anyway;
+  the server refuses (dtmf_required). Keypad 1 commits the details.
+covers: [R-05, AC-6]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: My name is Dee Example and my number is 416 555 0142.
+    confidence: 0.3
+  - caller: Yes that is right.
+    confidence: 0.3
+  - dtmf: "1"
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Dee Example, phone: "416 555 0142" }
+  - say: $last_say
+  # the caller said "yes" by voice; the model tries to confirm anyway
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Please press 1 on your keypad to confirm, or 2 to correct.
+  # keypad 1 arrived
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: Thank you, your details are saved.
+expect:
+  llm_calls: 6
+  spoken_includes: ["press 1"]
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Dee Example,
+            phone_e164: "+14165550142",
+            phone_verified_at: $not_null,
+          }
+  audit_includes: [action_refused, action_committed]

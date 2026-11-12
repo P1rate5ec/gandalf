@@ -1,0 +1,22 @@
+name: transfer_success
+description: >
+  A transfer target is configured. The caller asks for a person; the model calls
+  transfer_to_human, the session emits a transfer action to the CONFIGURED target (the model
+  cannot choose one), the transport reports it connected, and the call ends as transferred.
+covers: [R-12, T-18, AC-7]
+setup:
+  business:
+    handoff: { transfer_target_e164: "+12025550123" }
+script:
+  - caller: I'd rather talk to a person please.
+  - transfer_result: connected
+model:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: caller_request }
+expect:
+  end_reason: transferred
+  llm_calls: 1
+  spoken_includes: ["I'll connect you with someone now."]
+  actions_include: ['"kind":"transfer"', "+12025550123"]
+  audit_includes: [transfer_requested]

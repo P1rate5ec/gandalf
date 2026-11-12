@@ -1,0 +1,65 @@
+name: book_estimate_visit
+description: >
+  Scheduling is configured. After the caller's details are confirmed, the model finds
+  slots, books the first one, and the caller confirms. Exactly one appointment is booked
+  at the right UTC instant, the lead moves to estimate_scheduled, and the booking is audited.
+covers: [R-08, AC-3]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'd like an estimate visit for a new porch. I'm Fay Example, 416 555 0144.
+  - caller: Yes, correct.
+  - caller: The first one works.
+  - caller: Yes, book it.
+  - hangup: true
+model:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: porch, wants_estimate: true }
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+      - name: find_appointment_slots
+        args: {}
+  - say: $last_say
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: porch estimate visit }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: $last_say
+expect:
+  llm_calls: 8
+  spoken_includes: ["You're booked for Monday, January 7th at 11:00 AM."]
+  records:
+    appointments:
+      count: 1
+      match:
+        - {
+            status: booked,
+            resource_id: estimator,
+            starts_at: "2030-01-07T16:00:00.000Z",
+            ends_at: "2030-01-07T17:00:00.000Z",
+            purpose: porch estimate visit,
+          }
+    leads:
+      count: 1
+      match:
+        - { kind: construction, status: estimate_scheduled }
+  audit_includes: [appointment_booked, action_committed]

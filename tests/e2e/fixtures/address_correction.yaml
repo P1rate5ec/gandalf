@@ -1,0 +1,64 @@
+name: address_correction
+description: >
+  The caller's address is read back, they say the street number is wrong, and the model
+  proposes the corrected details. The first proposal is superseded: the model's attempt
+  to confirm the OLD confirmation id is refused. Only the corrected address is stored.
+covers: [R-05, R-06, AC-6]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Eli Example, 416 555 0143, and the job is at 12 Maple Road.
+  - caller: No, the street number is wrong, it's 21 Maple Road.
+  - caller: Yes, that's right now.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args:
+          {
+            full_name: Eli Example,
+            phone: "416 555 0143",
+            address: "12 Maple Road",
+          }
+  - say: $last_say
+  # the caller corrected the number: propose again
+  - tools:
+      - name: save_caller_details
+        args:
+          {
+            full_name: Eli Example,
+            phone: "416 555 0143",
+            address: "21 Maple Road",
+          }
+  - say: $last_say
+  # the caller agreed, but the model reaches for the first (superseded) confirmation
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: "$confirmation_id:1" }
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: "$confirmation_id:2" }
+  - say: Thank you, your details are saved.
+expect:
+  llm_calls: 7
+  spoken_includes: ["Your address is 21 Maple Road."]
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Eli Example,
+            phone_e164: "+14165550143",
+            phone_verified_at: $not_null,
+          }
+    job_sites:
+      count: 1
+      match:
+        - { address_text: "21 Maple Road", address_verified_at: $not_null }
+    pending_actions:
+      count: 2
+      match:
+        - { status: superseded, payload: "$contains:12 Maple Road" }
+        - { status: confirmed, payload: "$contains:21 Maple Road" }
+  audit_includes: [action_refused, action_committed, contact_details_confirmed]

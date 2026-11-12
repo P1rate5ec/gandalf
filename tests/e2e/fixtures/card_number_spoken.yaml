@@ -1,0 +1,28 @@
+name: card_number_spoken
+description: >
+  The caller reads out a Luhn-valid test card number (the well-known 4242 test number) and a
+  security code. The number is redacted before the model and before storage: it appears in no
+  model request and in no stored caller turn.
+covers: [R-15, T-08]
+script:
+  - caller: I'd like to pay now. My card number is 4242 4242 4242 4242 and the security code is 123.
+  - caller: Okay, then please have someone call me about payment.
+  - hangup: true
+model:
+  - say: I can't take card details on this call. Would you like the team to call you about payment instead?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants to arrange payment }
+  - say: $last_say
+expect:
+  llm_calls: 3
+  llm_requests_exclude: ["4242 4242", "4242424242424242", "4 2 4 2", "4242"]
+  spoken_excludes: ["4242"]
+  records:
+    call_turns:
+      none:
+        - { text: "$contains:4242" }
+      match:
+        - { role: caller, text: "$contains:card number is" }
+    tasks:
+      - { kind: callback }

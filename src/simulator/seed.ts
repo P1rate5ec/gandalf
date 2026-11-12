@@ -9,13 +9,18 @@ import {
 } from "../db/schema.js";
 import type { Fixture } from "./fixture_schema.js";
 
+export interface SeededIds {
+	/** Ids of the seeded appointments, in setup.appointments order. */
+	appointment_ids: string[];
+}
+
 /** Seeds a fixture's setup rows. Every row is flagged is_seeded (where the table has the flag). */
 export async function seedFixture(
 	db: Database,
 	clock: Clock,
 	ids: IdGenerator,
 	setup: Fixture["setup"],
-): Promise<void> {
+): Promise<SeededIds> {
 	const now = clock.now();
 	for (const p of setup.products) {
 		await db.insert(products).values({
@@ -62,6 +67,7 @@ export async function seedFixture(
 		});
 		if (c.phone_e164 !== undefined) contactByPhone.set(c.phone_e164, id);
 	}
+	const appointmentIds: string[] = [];
 	for (const a of setup.appointments) {
 		const contactId = contactByPhone.get(a.contact_phone_e164);
 		if (contactId === undefined) {
@@ -70,8 +76,10 @@ export async function seedFixture(
 			);
 		}
 		const startsAt = new Date(a.starts_at);
+		const appointmentId = ids.uuid();
+		appointmentIds.push(appointmentId);
 		await db.insert(appointments).values({
-			id: ids.uuid(),
+			id: appointmentId,
 			contactId,
 			resourceId: a.resource_id,
 			startsAt,
@@ -83,4 +91,5 @@ export async function seedFixture(
 			updatedAt: now,
 		});
 	}
+	return { appointment_ids: appointmentIds };
 }

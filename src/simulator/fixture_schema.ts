@@ -11,6 +11,9 @@ import { z } from "zod";
  * Substitutions inside model steps (resolved against the request the model receives):
  * - "$last_confirmation_id": data.confirmation_id of the newest tool result that has one.
  * - "$slot:N": starts_at of the Nth slot (1-based) of the newest find_appointment_slots result.
+ * - "$confirmation_id:N": the Nth (1-based, in order of appearance) confirmation_id in tool results, so a
+ *   model can try to reuse an earlier, superseded confirmation.
+ * - "$seeded_appointment_id:N": the id of the Nth seeded appointment (setup.appointments order).
  * - say: "$last_say": the `say` text of the newest tool result that has one (a model that reads
  *   a server read-back exactly as given).
  */
@@ -93,6 +96,8 @@ const recordExpectation = z.union([
 	z.strictObject({
 		count: z.int().min(0).optional(),
 		match: z.array(z.record(z.string(), z.unknown())).default([]),
+		/** No row may match any of these partial rows. */
+		none: z.array(z.record(z.string(), z.unknown())).default([]),
 	}),
 ]);
 
@@ -104,6 +109,11 @@ export const RECORD_TABLES = [
 	"product_requests",
 	"negotiation_events",
 	"outbound_messages",
+	"call_turns",
+	"job_sites",
+	"pending_actions",
+	"audit_events",
+	"products",
 ] as const;
 export type RecordTable = (typeof RECORD_TABLES)[number];
 
@@ -133,6 +143,9 @@ export const fixtureSchema = z.strictObject({
 			spoken_excludes: z.array(z.string()).default([]),
 			llm_calls: z.int().min(0).optional(),
 			llm_requests_exclude: z.array(z.string()).default([]),
+			/** Substrings of the JSON of the actions (transfer, hangup, ...) the session emitted to the transport. */
+			actions_include: z.array(z.string()).default([]),
+			actions_exclude: z.array(z.string()).default([]),
 			records: z
 				.partialRecord(z.enum(RECORD_TABLES), recordExpectation)
 				.default({}),

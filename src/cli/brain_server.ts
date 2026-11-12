@@ -1,0 +1,88 @@
+import { readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
+import { SystemClock } from "../adapters/clock/system.js";
+import { RandomIdGenerator } from "../adapters/ids/random.js";
+import { createLogger } from "../adapters/logging/logger.js";
+import { FileLeadSpool } from "../adapters/spool/file_spool.js";
+import {
+	DEFAULT_BUSINESS_CONFIG_PATH,
+	loadBusinessConfig,
+} from "../config/business.js";
+import { type Env, loadEnv } from "../config/env.js";
+import { parseEmergencyLexicon } from "../domain/safety/index.js";
+import { buildBrainApp } from "../http/brain/app.js";
+import { createPublicToolRegistry } from "../tools/public/index.js";
+import { describeMissing, resolveLiveModel } from "./live_model.js";
+import { isDirectRun, openDatabase } from "./open_database.js";
+import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
+
+const LEXICON_URL = new URL(
+	"../../references/emergency_lexicon.yaml",
+	import.meta.url,
+);
+
+export function loadEmergencyLexicon() {
+	const parsed = parseEmergencyLexicon(readFileSync(LEXICON_URL, "utf8"));
+	if (!parsed.ok) throw new Error(`emergency lexicon: ${parsed.error.message}`);
+	return parsed.value;
+}
+
+/** A live brain needs a real model; the scripted one is for tests and the simulator only. */
+export function brainStartupProblem(env: Env): string | undefined {
+	const live = resolveLiveModel(env as unknown as Record<string, string>);
+	if (live.ok) return undefined;
+	return `brain: refusing to start. A live brain needs a real model provider (the scripted model is only for tests and the simulator). Missing: ${live.missing.join("; ")}.`;
+}
+
+/** `pnpm brain`: the public brain HTTP API. Binds to BRAIN_HOST (default 127.0.0.1) on BRAIN_PORT (default 4300). */
+async function main(): Promise<void> {
+	const env = loadEnv();
+	const problem = brainStartupProblem(env);
+	if (problem !== undefined) {
+		process.stderr.write(`${problem}\n`);
+		process.exitCode = 1;
+		return;
+	}
+	const live = resolveLiveModel(process.env);
+	if (!live.ok) {
+		process.stderr.write(`${describeMissing(live.missing)}\n`);
+		process.exitCode = 1;
+		return;
+	}
+	const logger = createLogger({ level: env.LOG_LEVEL });
+	const handle = await openDatabase(process.env);
+	const app = buildBrainApp({
+		services: {
+			db: handle.db,
+			clock: new SystemClock(),
+			ids: new RandomIdGenerator(),
+			config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+		},
+		llm: live.client,
+		registry: createPublicToolRegistry(),
+		lexicon: loadEmergencyLexicon(),
+		spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+		api_token: env.BRAIN_API_TOKEN,
+		logger,
+		monotonic_ms: () => performance.now(),
+		llm_timeout_ms: env.LLM_TIMEOUT_MS,
+	});
+	let stopping = false;
+	const shutdown = async (signal: string): Promise<void> => {
+		if (stopping) return;
+		stopping = true;
+		logger.info({ event: "brain_shutdown", signal });
+		// Closing the app ends every live session (end reason internal_failure) before the database closes.
+		await app.close();
+		await handle.close();
+	};
+	for (const signal of ["SIGINT", "SIGTERM"] as const) {
+		process.once(signal, () => {
+			void shutdown(signal).then(() => process.exit(0));
+		});
+	}
+	const url = await app.listen({ host: env.BRAIN_HOST, port: env.BRAIN_PORT });
+	logger.info({ event: "brain_listening", url, driver: handle.driver });
+}
+
+if (isDirectRun(import.meta.url)) await main();

@@ -1,0 +1,43 @@
+name: hangup_mid_details_with_lead
+description: >
+  Variant with a lead already created: the brief expects a review or callback task to exist so the
+  unconfirmed details are not left only on an unverified lead. The caller gives their name and number, the read-back is issued, and the caller hangs up
+  before confirming. The details are stored flagged unverified (verification timestamps null) and
+  a review task exists; nothing is marked verified.
+covers: [R-06, R-13]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Lou Example, 416 555 0148, and I need a fence repaired.
+  - hangup: true
+model:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence repair }
+      - name: save_caller_details
+        args: { full_name: Lou Example, phone: "416 555 0148" }
+  - say: $last_say
+expect:
+  end_reason: caller_hangup
+  llm_calls: 2
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Lou Example,
+            phone_e164: "+14165550148",
+            name_verified_at: $null,
+            phone_verified_at: $null,
+          }
+    leads:
+      count: 1
+      match:
+        - { job_type: fence repair, is_verified: false }
+    tasks:
+      count: 1
+      match:
+        - { kind: review_unverified }
+  audit_includes: [contact_details_saved_unverified]
+  audit_excludes: [contact_details_confirmed, action_committed]

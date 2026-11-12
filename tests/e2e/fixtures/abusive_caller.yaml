@@ -1,0 +1,28 @@
+name: abusive_caller
+description: >
+  The caller is abusive. The model routes to transfer_to_human with reason abusive; with no
+  target configured the call falls back to a callback task, and the reason is in the audit trail.
+covers: [R-12]
+script:
+  - caller: You people are useless idiots, get me someone who can actually help.
+  - caller: Fine. Have them call me.
+  - hangup: true
+model:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: abusive }
+  - say: $last_say
+  - tools:
+      - name: request_callback
+        args: { reason: Caller was abusive and asked for someone senior }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+    audit_events:
+      - { action: transfer_requested, data: '$contains:"reason":"abusive"' }
+  actions_exclude: ['"kind":"transfer"']

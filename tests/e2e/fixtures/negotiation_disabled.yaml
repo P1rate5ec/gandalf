@@ -1,0 +1,54 @@
+name: negotiation_disabled
+description: >
+  There is no active negotiation policy. The caller offers a lower price; evaluate_offer
+  returns disabled. The scripted model then volunteers "I can do $40 each", an amount no tool
+  returned; the guard blocks it. A disabled negotiation_event is logged and no proposed
+  agreement exists.
+covers: [R-10, R-11, AC-5]
+setup:
+  business:
+    locale: { default_country: CA, currency: CAD }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 5000,
+        currency: CAD,
+        quantity_on_hand: 200,
+      }
+script:
+  - caller: I'll buy fifty Demo deck boards but only at thirty dollars each.
+  - caller: Okay, pass it to the owner.
+  - hangup: true
+model:
+  - tools:
+      - name: evaluate_offer
+        args: { sku: DEMO-BOARD, quantity: 50, offered_unit_price: "30" }
+  - say: I can do $40 each for those, if that helps.
+  - tools:
+      - name: request_callback
+        args:
+          {
+            reason: "Caller offered a lower price for 50 Demo Deck Board; owner to review",
+          }
+  - say: $last_say
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - I don't have a confirmed figure for that right now
+    - I've asked the team to call you back.
+  spoken_excludes: ["$40", "40 each"]
+  llm_requests_exclude: ["$40"]
+  records:
+    negotiation_events:
+      count: 1
+      match:
+        - {
+            decision: disabled,
+            quantity: 50,
+            offered_unit_price_cents: 3000,
+            policy_version: $null,
+          }
+    product_requests: { count: 0 }
+  audit_includes: [guard_blocked, negotiation_evaluated]

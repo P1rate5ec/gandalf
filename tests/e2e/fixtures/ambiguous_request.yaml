@@ -1,0 +1,37 @@
+name: ambiguous_request
+description: >
+  The caller is vague ("I need some work done"). The model asks, then records a general
+  inquiry with only what is known; the tool's missing fields drive a follow-up question; and
+  no job type is invented in the stored lead.
+covers: [R-07]
+script:
+  - caller: Hi, I need some work done.
+  - caller: Not sure yet, a few things around the house.
+  - caller: It's in Ottawa.
+  - hangup: true
+model:
+  - say: Happy to help. What kind of work do you have in mind?
+  - tools:
+      - name: create_lead
+        args:
+          {
+            kind: general,
+            details: Caller needs some work done around the house; not sure yet what,
+          }
+  - say: Thanks. Where is the property?
+  - tools:
+      - name: create_lead
+        args: { kind: general, location_text: Ottawa }
+  - say: Thanks, I've noted that. The team can follow up with you.
+expect:
+  llm_calls: 5
+  records:
+    leads:
+      count: 1
+      match:
+        - {
+            kind: general,
+            job_type: $null,
+            location_text: Ottawa,
+            details: "$contains:not sure yet",
+          }

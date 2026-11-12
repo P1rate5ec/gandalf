@@ -1,0 +1,55 @@
+name: request_product_hold
+description: >
+  The caller asks the shop to hold some items. A hold needs confirmed contact details first;
+  the model's first attempt is refused. After the details and then the hold are confirmed, a
+  product_request is pending owner approval and the spoken text never promises a reservation.
+covers: [R-09, AC-4]
+setup:
+  business:
+    locale: { default_country: CA }
+  products:
+    - {
+        sku: DEMO-BOARD,
+        name: Demo Deck Board,
+        category: decking,
+        list_price_cents: 4250,
+        currency: CAD,
+        quantity_on_hand: 120,
+      }
+script:
+  - caller: Can you hold five Demo deck boards for me until Friday?
+  - caller: I'm Ivy Example, 416 555 0145.
+  - caller: Yes, that's right.
+  - caller: Yes, please send the hold request.
+  - hangup: true
+model:
+  - tools:
+      - name: request_product_hold
+        args: { sku: DEMO-BOARD, quantity: 5 }
+  - say: I'll need your name and a callback number first. What are they?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ivy Example, phone: "416 555 0145" }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+      - name: request_product_hold
+        args: { sku: DEMO-BOARD, quantity: 5 }
+  - say: $last_say
+  - tools:
+      - name: confirm_action
+        args: { confirmation_id: $last_confirmation_id }
+  - say: $last_say
+expect:
+  llm_calls: 8
+  spoken_includes: ["not a guaranteed reservation"]
+  spoken_excludes: ["reserved", "is held", "guaranteed for you"]
+  records:
+    product_requests:
+      count: 1
+      match:
+        - { status: pending_owner_approval, quantity: 5 }
+    contacts:
+      - { full_name: Ivy Example, phone_verified_at: $not_null }
+  audit_includes: [hold_requested, action_committed]
