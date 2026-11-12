@@ -1,0 +1,390 @@
+import { and, asc, desc, eq, isNull, lt, max, sql } from "drizzle-orm";
+import {
+	auditEvents,
+	calls,
+	callTurns,
+	consentRecords,
+	pendingActions,
+	toolInvocations,
+} from "../db/schema.js";
+import { redactCardNumbers } from "../domain/safety/index.js";
+import type {
+	ActorType,
+	CallEndReason,
+	RecordingConsent,
+	TurnKind,
+	TurnRole,
+} from "../domain/shared/enums.js";
+import { err, ok, type Result } from "../domain/shared/result.js";
+import { recordAudit } from "./audit.js";
+import {
+	inTransaction,
+	isUuid,
+	lockCall,
+	type ServiceDeps,
+	ServiceError,
+	SQLSTATE_UNIQUE_VIOLATION,
+	sqlState,
+} from "./deps.js";
+
+export type CallRow = typeof calls.$inferSelect;
+export type TurnRow = typeof callTurns.$inferSelect;
+
+const E164 = /^\+[1-9]\d{6,14}$/;
+const MAX_TURN_TEXT = 8000;
+
+export interface StartCallInput {
+	provider: string;
+	provider_call_id: string;
+	from_e164: string | null;
+	to_e164: string | null;
+	is_simulated: boolean;
+	actor?: ActorType;
+}
+
+/** Idempotent on (provider, provider_call_id): a repeat returns the existing call (R-17). */
+export async function startCall(
+	deps: ServiceDeps,
+	input: StartCallInput,
+): Promise<{ call: CallRow; created: boolean }> {
+	const now = deps.clock.now();
+	// A caller ID that is not E.164 must never select a contact: store none.
+	const from =
+		input.from_e164 !== null && E164.test(input.from_e164)
+			? input.from_e164
+			: null;
+	const to =
+		input.to_e164 !== null && E164.test(input.to_e164) ? input.to_e164 : null;
+	const inserted = await deps.db
+		.insert(calls)
+		.values({
+			id: deps.ids.uuid(),
+			direction: "inbound",
+			provider: input.provider,
+			providerCallId: input.provider_call_id,
+			fromE164: from,
+			toE164: to,
+			startedAt: now,
+			isSimulated: input.is_simulated,
+			createdAt: now,
+		})
+		.onConflictDoNothing({ target: [calls.provider, calls.providerCallId] })
+		.returning();
+	const created = inserted[0];
+	if (created !== undefined) {
+		await recordAudit(deps.db, {
+			actor_type: input.actor ?? "system",
+			action: "call_started",
+			entity_type: "call",
+			entity_id: created.id,
+			call_id: created.id,
+			data: {
+				caller_id_present: from !== null,
+				is_simulated: input.is_simulated,
+			},
+			at: now,
+		});
+		return { call: created, created: true };
+	}
+	const [existing] = await deps.db
+		.select()
+		.from(calls)
+		.where(
+			and(
+				eq(calls.provider, input.provider),
+				eq(calls.providerCallId, input.provider_call_id),
+			),
+		);
+	if (existing === undefined) {
+		throw new ServiceError("startCall", "conflicting call row disappeared");
+	}
+	return { call: existing, created: false };
+}
+
+export interface AppendTurnInput {
+	role: TurnRole;
+	kind: TurnKind;
+	text: string;
+	stt_confidence?: number;
+	was_interrupted?: boolean;
+	metrics?: Record<string, unknown>;
+}
+
+/**
+ * Stores one transcript turn with the next sequence number of the call. Card
+ * numbers are redacted here as defence in depth; the original is never stored.
+ */
+export async function appendTurn(
+	deps: ServiceDeps,
+	call_id: string,
+	input: AppendTurnInput,
+): Promise<TurnRow> {
+	const redacted = redactCardNumbers(input.text.slice(0, MAX_TURN_TEXT));
+	const now = deps.clock.now();
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await inTransaction(deps, async (tx) => {
+				await lockCall(tx, call_id);
+				const [last] = await tx
+					.select({ seq: max(callTurns.seq) })
+					.from(callTurns)
+					.where(eq(callTurns.callId, call_id));
+				const seq = (last?.seq ?? 0) + 1;
+				const [row] = await tx
+					.insert(callTurns)
+					.values({
+						id: deps.ids.uuid(),
+						callId: call_id,
+						seq,
+						role: input.role,
+						kind: input.kind,
+						text: redacted.text,
+						wasInterrupted: input.was_interrupted ?? false,
+						sttConfidence: input.stt_confidence ?? null,
+						metrics: input.metrics ?? null,
+						createdAt: now,
+					})
+					.returning();
+				if (row === undefined)
+					throw new ServiceError("appendTurn", "insert returned no row");
+				if (redacted.redactions > 0) {
+					await recordAudit(tx, {
+						actor_type: "system",
+						action: "card_redacted",
+						entity_type: "call_turn",
+						entity_id: row.id,
+						call_id,
+						data: { count: redacted.redactions, role: input.role, seq },
+						at: now,
+					});
+				}
+				return row;
+			});
+		} catch (error) {
+			// The row lock makes this rare; a unique clash is retried a bounded number of times.
+			if (sqlState(error) !== SQLSTATE_UNIQUE_VIOLATION || attempt >= 2)
+				throw error;
+		}
+	}
+}
+
+/** Replaces an assistant turn's text with what the caller actually heard (R-14). */
+export async function markTurnSpoken(
+	deps: ServiceDeps,
+	turn_id: string,
+	spoken: { text: string; was_interrupted: boolean },
+): Promise<void> {
+	const redacted = redactCardNumbers(spoken.text.slice(0, MAX_TURN_TEXT));
+	const updated = await deps.db
+		.update(callTurns)
+		.set({ text: redacted.text, wasInterrupted: spoken.was_interrupted })
+		.where(eq(callTurns.id, turn_id))
+		.returning({ id: callTurns.id });
+	if (updated.length === 0)
+		throw new ServiceError("markTurnSpoken", "turn not found");
+}
+
+/** Sequence number of the latest caller turn, 0 when the caller has not spoken. */
+export async function latestCallerSeq(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<number> {
+	const [row] = await deps.db
+		.select({ seq: max(callTurns.seq) })
+		.from(callTurns)
+		.where(and(eq(callTurns.callId, call_id), eq(callTurns.role, "caller")));
+	return row?.seq ?? 0;
+}
+
+/** Writes the ai_disclosure consent record and the disclosure time, once per call. */
+export async function recordDisclosure(
+	deps: ServiceDeps,
+	call_id: string,
+	wording_version: string,
+): Promise<void> {
+	const now = deps.clock.now();
+	await inTransaction(deps, async (tx) => {
+		await lockCall(tx, call_id);
+		const updated = await tx
+			.update(calls)
+			.set({ aiDisclosedAt: now })
+			.where(and(eq(calls.id, call_id), isNull(calls.aiDisclosedAt)))
+			.returning({ id: calls.id });
+		if (updated.length === 0) return;
+		await tx.insert(consentRecords).values({
+			id: deps.ids.uuid(),
+			callId: call_id,
+			kind: "ai_disclosure",
+			status: "disclosed",
+			wordingVersion: wording_version,
+			createdAt: now,
+		});
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: "ai_disclosed",
+			entity_type: "call",
+			entity_id: call_id,
+			call_id,
+			data: { wording_version },
+			at: now,
+		});
+	});
+}
+
+export async function setRecordingConsent(
+	deps: ServiceDeps,
+	call_id: string,
+	consent: RecordingConsent,
+	wording_version: string,
+): Promise<void> {
+	const now = deps.clock.now();
+	await inTransaction(deps, async (tx) => {
+		await lockCall(tx, call_id);
+		await tx
+			.update(calls)
+			.set({ recordingConsent: consent })
+			.where(eq(calls.id, call_id));
+		if (consent === "granted" || consent === "declined") {
+			await tx.insert(consentRecords).values({
+				id: deps.ids.uuid(),
+				callId: call_id,
+				kind: "recording",
+				status: consent === "granted" ? "given" : "declined",
+				wordingVersion: wording_version,
+				createdAt: now,
+			});
+		}
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: "recording_consent_set",
+			entity_type: "call",
+			entity_id: call_id,
+			call_id,
+			data: { consent, wording_version },
+			at: now,
+		});
+	});
+}
+
+/** Idempotent: the first end wins. */
+export async function endCall(
+	deps: ServiceDeps,
+	call_id: string,
+	reason: CallEndReason,
+	summary?: string,
+): Promise<void> {
+	const now = deps.clock.now();
+	await inTransaction(deps, async (tx) => {
+		const updated = await tx
+			.update(calls)
+			.set({
+				endedAt: now,
+				endReason: reason,
+				...(summary !== undefined ? { summary } : {}),
+			})
+			.where(and(eq(calls.id, call_id), isNull(calls.endedAt)))
+			.returning({ id: calls.id });
+		if (updated.length === 0) return;
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: "call_ended",
+			entity_type: "call",
+			entity_id: call_id,
+			call_id,
+			data: { reason },
+			at: now,
+		});
+	});
+}
+
+export async function markCallUrgent(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<void> {
+	await deps.db
+		.update(calls)
+		.set({ urgent: true })
+		.where(eq(calls.id, call_id));
+}
+
+export async function getCall(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<CallRow | undefined> {
+	if (!isUuid(call_id)) return undefined;
+	const [row] = await deps.db.select().from(calls).where(eq(calls.id, call_id));
+	return row;
+}
+
+export interface CallDetail {
+	call: CallRow;
+	turns: TurnRow[];
+	consents: (typeof consentRecords.$inferSelect)[];
+	tool_invocations: (typeof toolInvocations.$inferSelect)[];
+	pending_actions: (typeof pendingActions.$inferSelect)[];
+	audit_events: (typeof auditEvents.$inferSelect)[];
+}
+
+/** Everything the inspection UI shows about one call. */
+export async function getCallDetail(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<Result<CallDetail, { code: "not_found" }>> {
+	const call = await getCall(deps, call_id);
+	if (call === undefined) return err({ code: "not_found" });
+	const [turns, consents, invocations, actions, audit] = await Promise.all([
+		deps.db
+			.select()
+			.from(callTurns)
+			.where(eq(callTurns.callId, call_id))
+			.orderBy(asc(callTurns.seq)),
+		deps.db
+			.select()
+			.from(consentRecords)
+			.where(eq(consentRecords.callId, call_id))
+			.orderBy(asc(consentRecords.createdAt)),
+		deps.db
+			.select()
+			.from(toolInvocations)
+			.where(eq(toolInvocations.callId, call_id))
+			.orderBy(asc(toolInvocations.createdAt)),
+		deps.db
+			.select()
+			.from(pendingActions)
+			.where(eq(pendingActions.callId, call_id))
+			.orderBy(asc(pendingActions.createdAt)),
+		deps.db
+			.select()
+			.from(auditEvents)
+			.where(eq(auditEvents.callId, call_id))
+			.orderBy(asc(auditEvents.id)),
+	]);
+	return ok({
+		call,
+		turns,
+		consents,
+		tool_invocations: invocations,
+		pending_actions: actions,
+		audit_events: audit,
+	});
+}
+
+const MAX_PAGE = 200;
+
+/** Newest first; `before` pages on started_at. */
+export async function listCalls(
+	deps: ServiceDeps,
+	options: { limit: number; before?: Date },
+): Promise<CallRow[]> {
+	const limit = Math.min(Math.max(1, Math.floor(options.limit)), MAX_PAGE);
+	return deps.db
+		.select()
+		.from(calls)
+		.where(
+			options.before === undefined
+				? sql`true`
+				: lt(calls.startedAt, options.before),
+		)
+		.orderBy(desc(calls.startedAt), desc(calls.id))
+		.limit(limit);
+}

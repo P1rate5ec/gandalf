@@ -169,6 +169,8 @@ export const leads = pgTable("leads", {
 	status: leadStatus("status").notNull().default("new"),
 	jobType: text("job_type"),
 	jobSiteId: uuid("job_site_id").references(() => jobSites.id),
+	/** Job location as the caller said it; a lead may exist before any contact or job site. */
+	locationText: text("location_text"),
 	timingText: text("timing_text"),
 	budgetText: text("budget_text"),
 	details: text("details"),
@@ -312,6 +314,8 @@ export const pendingActions = pgTable("pending_actions", {
 		.references(() => calls.id),
 	toolName: text("tool_name").notNull(),
 	payload: jsonb("payload").notNull(),
+	/** stablePayloadHash(payload) at proposal time; re-checked at confirmation. */
+	payloadHash: text("payload_hash").notNull(),
 	readBack: text("read_back").notNull(),
 	status: pendingActionStatus("status").notNull().default("proposed"),
 	issuedAfterCallerSeq: integer("issued_after_caller_seq").notNull(),

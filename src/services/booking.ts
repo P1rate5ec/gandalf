@@ -1,0 +1,276 @@
+import { and, eq, gt, lt, ne } from "drizzle-orm";
+import type { BusinessConfig } from "../config/business.js";
+import { appointments, leads } from "../db/schema.js";
+import {
+	type AvailabilityRules,
+	type BookableError,
+	generateSlots,
+	type Interval,
+	isBookableSlot,
+	type Slot,
+	validateRules,
+} from "../domain/scheduling/index.js";
+import { err, ok, type Result } from "../domain/shared/result.js";
+import { recordAudit } from "./audit.js";
+import { getConfirmedContactForCall } from "./contacts.js";
+import {
+	type DbOrTx,
+	inTransaction,
+	isUuid,
+	type ServiceDeps,
+	SQLSTATE_EXCLUSION_VIOLATION,
+	sqlState,
+} from "./deps.js";
+import { advanceLead } from "./intake.js";
+
+const MS_PER_MINUTE = 60_000;
+const MS_PER_DAY = 86_400_000;
+const DEFAULT_SLOT_LIMIT = 5;
+const MAX_SLOT_LIMIT = 20;
+
+export type SchedulingRules = AvailabilityRules & { resource_id: string };
+
+/** Availability rules from config, or why self-service booking is off (fail closed, R-08). */
+export function schedulingRules(
+	config: BusinessConfig,
+): Result<SchedulingRules, { reason: string }> {
+	const scheduling = config.scheduling;
+	if (!scheduling.enabled) return err({ reason: "disabled" });
+	const timezone = config.locale.timezone;
+	if (timezone === undefined) return err({ reason: "no_timezone" });
+	if (
+		scheduling.slot_minutes === undefined ||
+		scheduling.max_days_ahead === undefined
+	) {
+		return err({ reason: "incomplete_rules" });
+	}
+	if (scheduling.weekly.length === 0)
+		return err({ reason: "no_weekly_windows" });
+	const rules: AvailabilityRules = {
+		timezone,
+		weekly: scheduling.weekly.map((window) => ({
+			day: window.day,
+			start: window.open,
+			end: window.close,
+		})),
+		slot_minutes: scheduling.slot_minutes,
+		buffer_minutes: scheduling.buffer_minutes,
+		min_lead_minutes: scheduling.min_lead_minutes,
+		max_days_ahead: scheduling.max_days_ahead,
+		closed_dates: [
+			...scheduling.closed_dates,
+			...(config.hours?.closed_dates ?? []),
+		],
+	};
+	const valid = validateRules(rules);
+	if (!valid.ok) return err({ reason: valid.error.code });
+	return ok({ ...valid.value, resource_id: scheduling.resource_id });
+}
+
+/** The PostgreSQL exclusion-constraint violation that guards against double booking. */
+export function isSlotTakenError(error: unknown): boolean {
+	return sqlState(error) === SQLSTATE_EXCLUSION_VIOLATION;
+}
+
+async function bookedIntervals(
+	db: DbOrTx,
+	rules: SchedulingRules,
+	range: Interval,
+	excludeId?: string,
+): Promise<Interval[]> {
+	const pad = rules.buffer_minutes * MS_PER_MINUTE;
+	const conditions = [
+		eq(appointments.resourceId, rules.resource_id),
+		eq(appointments.status, "booked"),
+		gt(appointments.endsAt, new Date(range.starts_at.getTime() - pad)),
+		lt(appointments.startsAt, new Date(range.ends_at.getTime() + pad)),
+	];
+	if (excludeId !== undefined) conditions.push(ne(appointments.id, excludeId));
+	const rows = await db
+		.select({ starts_at: appointments.startsAt, ends_at: appointments.endsAt })
+		.from(appointments)
+		.where(and(...conditions));
+	return rows;
+}
+
+export type FindSlotsResult =
+	| { status: "disabled"; reason: string }
+	| { status: "ok"; slots: Slot[]; timezone: string };
+
+export async function findSlots(
+	deps: ServiceDeps,
+	options: { from?: Date; to?: Date; limit?: number },
+): Promise<FindSlotsResult> {
+	const rules = schedulingRules(deps.config);
+	if (!rules.ok) return { status: "disabled", reason: rules.error.reason };
+	const now = deps.clock.now();
+	const from = options.from ?? now;
+	const to =
+		options.to ??
+		new Date(now.getTime() + (rules.value.max_days_ahead + 1) * MS_PER_DAY);
+	const limit = Math.min(
+		Math.max(1, options.limit ?? DEFAULT_SLOT_LIMIT),
+		MAX_SLOT_LIMIT,
+	);
+	const booked = await bookedIntervals(deps.db, rules.value, {
+		starts_at: from,
+		ends_at: to,
+	});
+	const slots = generateSlots(rules.value, { from, to }, booked, now, limit);
+	return { status: "ok", slots, timezone: rules.value.timezone };
+}
+
+export type SlotError =
+	| { code: "scheduling_disabled"; reason: string }
+	| { code: "not_bookable"; reason: BookableError["code"] }
+	| { code: "slot_taken" };
+
+function slotError(error: BookableError): SlotError {
+	return error.code === "overlaps"
+		? { code: "slot_taken" }
+		: { code: "not_bookable", reason: error.code };
+}
+
+/** Re-validates a requested start against the rules and current bookings. */
+export async function checkSlot(
+	deps: ServiceDeps,
+	starts_at: Date,
+	excludeAppointmentId?: string,
+): Promise<Result<Interval, SlotError>> {
+	const rules = schedulingRules(deps.config);
+	if (!rules.ok)
+		return err({ code: "scheduling_disabled", reason: rules.error.reason });
+	const interval = {
+		starts_at,
+		ends_at: new Date(
+			starts_at.getTime() + rules.value.slot_minutes * MS_PER_MINUTE,
+		),
+	};
+	const booked = await bookedIntervals(
+		deps.db,
+		rules.value,
+		interval,
+		excludeAppointmentId,
+	);
+	const result = isBookableSlot(
+		rules.value,
+		interval,
+		booked,
+		deps.clock.now(),
+	);
+	return result.ok ? ok(result.value) : err(slotError(result.error));
+}
+
+export type BookError =
+	| SlotError
+	| { code: "contact_not_confirmed" }
+	| { code: "lead_not_in_call" };
+
+export interface BookInput {
+	call_id: string;
+	contact_id: string;
+	starts_at: Date;
+	purpose: string;
+	lead_id?: string;
+}
+
+export interface Booked {
+	appointment_id: string;
+	starts_at: Date;
+	ends_at: Date;
+	lead_transition?: { ok: true } | { ok: false; code: string };
+}
+
+export async function bookAppointment(
+	deps: ServiceDeps,
+	input: BookInput,
+): Promise<Result<Booked, BookError>> {
+	const rules = schedulingRules(deps.config);
+	if (!rules.ok)
+		return err({ code: "scheduling_disabled", reason: rules.error.reason });
+	const confirmed = await getConfirmedContactForCall(deps, input.call_id);
+	if (confirmed === undefined || confirmed.contact_id !== input.contact_id) {
+		return err({ code: "contact_not_confirmed" });
+	}
+	const now = deps.clock.now();
+	try {
+		return await inTransaction(deps, async (tx, txDeps) => {
+			const slot = await checkSlot(txDeps, input.starts_at);
+			if (!slot.ok) return slot;
+			if (input.lead_id !== undefined) {
+				const leadOk = await leadBelongsToCall(
+					txDeps,
+					input.lead_id,
+					input.call_id,
+				);
+				if (!leadOk) return err({ code: "lead_not_in_call" as const });
+			}
+			const appointment_id = txDeps.ids.uuid();
+			await tx.insert(appointments).values({
+				id: appointment_id,
+				contactId: input.contact_id,
+				leadId: input.lead_id ?? null,
+				resourceId: rules.value.resource_id,
+				startsAt: slot.value.starts_at,
+				endsAt: slot.value.ends_at,
+				status: "booked",
+				purpose: input.purpose.slice(0, 300),
+				createdByCallId: input.call_id,
+				createdAt: now,
+				updatedAt: now,
+			});
+			const booked: Booked = {
+				appointment_id,
+				starts_at: slot.value.starts_at,
+				ends_at: slot.value.ends_at,
+			};
+			if (input.lead_id !== undefined) {
+				const moved = await advanceLead(
+					txDeps,
+					input.lead_id,
+					"estimate_scheduled",
+					"receptionist",
+				);
+				booked.lead_transition = moved.ok
+					? { ok: true }
+					: { ok: false, code: moved.error.code };
+			}
+			await recordAudit(tx, {
+				actor_type: "receptionist",
+				action: "appointment_booked",
+				entity_type: "appointment",
+				entity_id: appointment_id,
+				call_id: input.call_id,
+				data: {
+					resource_id: rules.value.resource_id,
+					lead_linked: input.lead_id !== undefined,
+				},
+				at: now,
+			});
+			return ok(booked);
+		});
+	} catch (error) {
+		if (!isSlotTakenError(error)) throw error;
+		await recordAudit(deps.db, {
+			actor_type: "receptionist",
+			action: "booking_slot_taken",
+			call_id: input.call_id,
+			data: { detected_by: "exclusion_constraint" },
+			at: now,
+		});
+		return err({ code: "slot_taken" });
+	}
+}
+
+async function leadBelongsToCall(
+	deps: ServiceDeps,
+	lead_id: string,
+	call_id: string,
+): Promise<boolean> {
+	if (!isUuid(lead_id)) return false;
+	const [row] = await deps.db
+		.select({ id: leads.id })
+		.from(leads)
+		.where(and(eq(leads.id, lead_id), eq(leads.callId, call_id)));
+	return row !== undefined;
+}

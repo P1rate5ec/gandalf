@@ -1,0 +1,143 @@
+import { z } from "zod";
+import {
+	type Decision,
+	formatMoneyForSpeech,
+	summarizeProposedAgreement,
+} from "../../domain/pricing/index.js";
+import { evaluateOffer } from "../../services/negotiation.js";
+import { defineTool, type ToolResult } from "../registry.js";
+import { describe, shortText } from "./common.js";
+import { parseMajorUnitsToCents } from "./money_input.js";
+
+const args = z.strictObject({
+	sku: shortText(64),
+	quantity: z.int().min(1).max(100_000),
+	offered_unit_price: z
+		.union([z.string().max(32), z.number()])
+		.describe(
+			'The caller\'s offered price PER UNIT in major units, for example "85" or "85.50". Never convert to cents.',
+		),
+	claimed_conditions: z
+		.array(shortText(50))
+		.max(10)
+		.optional()
+		.describe(
+			"Conditions the caller offers, for example pickup, pay_in_full, flexible_timeline.",
+		),
+	bundle_skus: z
+		.array(shortText(64))
+		.max(10)
+		.optional()
+		.describe("Other skus the caller would buy together with this one."),
+});
+
+function amounts(decision: Decision): { unit?: string; total?: string } {
+	const currency = decision.currency;
+	if (currency === null) return {};
+	return {
+		...(decision.unit_price_cents !== undefined
+			? { unit: formatMoneyForSpeech(decision.unit_price_cents, currency) }
+			: {}),
+		...(decision.total_cents !== undefined
+			? { total: formatMoneyForSpeech(decision.total_cents, currency) }
+			: {}),
+	};
+}
+
+export const evaluateOfferTool = defineTool({
+	name: "evaluate_offer",
+	scope: "public",
+	description: describe(
+		"Evaluate a price offer from the caller. Only this tool decides negotiation; never offer a discount, counter-price or deal it did not return.",
+		"An accepted offer is only a proposed agreement that the owner must confirm; never say a sale is final.",
+	),
+	args,
+	consequential: false,
+	async execute(ctx, input): Promise<ToolResult> {
+		const cents = parseMajorUnitsToCents(input.offered_unit_price);
+		if (!cents.ok) {
+			return {
+				status: "needs_correction",
+				code: "invalid_amount",
+				data: {
+					fields: ["offered_unit_price"],
+					guidance: "Ask for the offer as a price per unit, for example 85.50.",
+				},
+			};
+		}
+		const outcome = await evaluateOffer(ctx.deps, {
+			call_id: ctx.call.call_id,
+			sku: input.sku,
+			quantity: input.quantity,
+			offered_unit_price_cents: cents.value,
+			claimed_conditions: input.claimed_conditions ?? [],
+			bundle_skus: input.bundle_skus ?? [],
+		});
+		if (!outcome.ok) return { status: "unknown", code: "unknown_product" };
+		const { decision, product } = outcome.value;
+		const spoken = amounts(decision);
+		const base = {
+			decision: decision.kind,
+			requires_owner_approval: decision.requires_owner_approval,
+			currency: decision.currency,
+			...(decision.unit_price_cents !== undefined
+				? { unit_price_cents: decision.unit_price_cents }
+				: {}),
+			...(decision.total_cents !== undefined
+				? { total_cents: decision.total_cents }
+				: {}),
+			...(spoken.unit !== undefined ? { unit_price_spoken: spoken.unit } : {}),
+			...(spoken.total !== undefined ? { total_spoken: spoken.total } : {}),
+		};
+		switch (decision.kind) {
+			case "disabled":
+				return {
+					status: "unavailable",
+					code: "negotiation_disabled",
+					data: base,
+					say: "I'm not able to agree a different price myself, but I can pass your offer to the owner to review.",
+				};
+			case "stopped":
+				return {
+					status: "refused",
+					code: "negotiation_stopped",
+					data: base,
+					say: "I can't negotiate further on this call. A person from the team will follow up with you about the price.",
+				};
+			case "accept": {
+				const summary = summarizeProposedAgreement(
+					decision,
+					product,
+					input.quantity,
+				);
+				return {
+					status: "ok",
+					code: "proposed_agreement",
+					data: base,
+					say: `${summary} This is a proposal only; the owner needs to confirm it before it's final.`,
+				};
+			}
+			case "counter":
+				return {
+					status: "ok",
+					code: "counter",
+					data: base,
+					say: `The best I can offer is ${spoken.unit} each, which comes to ${spoken.total} for ${input.quantity}.`,
+				};
+			case "escalate":
+				return {
+					status: "ok",
+					code: "escalated",
+					data: base,
+					say: "That's beyond what I can agree to myself. I've passed your offer to the owner, who will review it and get back to you.",
+				};
+			default:
+				return {
+					status: "needs_correction",
+					code: "invalid_offer",
+					data: base,
+					say: "I couldn't evaluate that offer. Could you tell me the quantity and the price per unit?",
+				};
+		}
+	},
+});

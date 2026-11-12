@@ -1,0 +1,45 @@
+import { ToolRegistry } from "../registry.js";
+import { bookAppointmentTool } from "./book_appointment.js";
+import { cancelAppointmentTool } from "./cancel_appointment.js";
+import { confirmActionTool } from "./confirm_action.js";
+import { createLeadTool } from "./create_lead.js";
+import { endCallTool } from "./end_call.js";
+import { evaluateOfferTool } from "./evaluate_offer.js";
+import { findAppointmentSlotsTool } from "./find_appointment_slots.js";
+import { getBusinessInfoTool } from "./get_business_info.js";
+import { getMyAppointmentsTool } from "./get_my_appointments.js";
+import { getProductQuoteTool } from "./get_product_quote.js";
+import { reportUrgentSituationTool } from "./report_urgent_situation.js";
+import { requestCallbackTool } from "./request_callback.js";
+import { requestConfirmationMessageTool } from "./request_confirmation_message.js";
+import { requestProductHoldTool } from "./request_product_hold.js";
+import { rescheduleAppointmentTool } from "./reschedule_appointment.js";
+import { saveCallerDetailsTool } from "./save_caller_details.js";
+import { searchProductsTool } from "./search_products.js";
+import { transferToHumanTool } from "./transfer_to_human.js";
+
+export const PUBLIC_TOOL_DEFINITIONS = [
+	getBusinessInfoTool,
+	saveCallerDetailsTool,
+	createLeadTool,
+	findAppointmentSlotsTool,
+	bookAppointmentTool,
+	getMyAppointmentsTool,
+	rescheduleAppointmentTool,
+	cancelAppointmentTool,
+	searchProductsTool,
+	getProductQuoteTool,
+	requestProductHoldTool,
+	evaluateOfferTool,
+	requestCallbackTool,
+	requestConfirmationMessageTool,
+	transferToHumanTool,
+	reportUrgentSituationTool,
+	confirmActionTool,
+	endCallTool,
+] as const;
+
+/** The only tools the receptionist can see. Service dependencies arrive per call in ToolContext. */
+export function createPublicToolRegistry(): ToolRegistry {
+	return new ToolRegistry("public", PUBLIC_TOOL_DEFINITIONS);
+}
