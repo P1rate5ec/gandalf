@@ -22,3 +22,12 @@ provider-independent core of the customer-facing receptionist with tests.
 - `git init -b main`; copied the nine-stage template; wrote `CLAUDE.md`, `CONTEXT.md`.
 
 (appended as the session proceeds)
+- Research returned (4 reports, copied to `docs/research/`). All latency numbers in them
+  are vendor claims; several primary pages could not be fetched and are flagged in each
+  report. Nothing was measured.
+- Wrote `docs/architecture.md`, `docs/threat_model.md`, `docs/decisions/open_questions.md`,
+  `docs/decisions/0001-voice-stack.md`, the Phase 1a spec and plan, `knowledge/decisions.md`.
+- Toolchain bootstrapped: `pnpm exec tsc --noEmit` exit 0; `pnpm exec vitest run` 1 passed;
+  `pnpm exec biome check .` exit 0. Baseline commit `af2b469`.
+- Wave 1 launched: three standard-tier agents (T-01..T-03, T-04..T-06, T-07..T-09), no
+  shared files, no commits by agents.
