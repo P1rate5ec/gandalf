@@ -1,0 +1,17 @@
+import { expect, it } from "vitest";
+import { say } from "../../../src/adapters/llm/scripted.js";
+import { callTurns } from "../../../src/db/schema.js";
+import { collect, openSession } from "./support.js";
+
+it("POC-5: a card number typed on the keypad reaches the model request unredacted", async () => {
+	const h = await openSession({ steps: [{ events: say("Thanks.") }] });
+	try {
+		await collect(h.session.greet());
+		await collect(h.session.handleInput({ kind: "dtmf", digits: "4111111111111111" }));
+		const req = JSON.stringify(h.scripted.requests[0]?.messages);
+		console.log("model saw:", req.match(/\[keypad[^\]]*\]/)?.[0]);
+		const stored = (await h.db.select().from(callTurns)).map((t) => t.text);
+		console.log("stored turns:", JSON.stringify(stored));
+		expect(req).not.toContain("4111111111111111");
+	} finally { await h.close(); }
+});
