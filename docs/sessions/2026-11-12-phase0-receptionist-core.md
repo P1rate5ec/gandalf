@@ -100,3 +100,9 @@ to Q-01..Q-23; the session cannot read or write `.env*` files.
 2. Bobby runs `pnpm admin:set-login` and walks the inspection UI in a browser.
 3. Decide accounts for the voice bake-off (ADR 0001) and start Phase 1b.
 4. Client answers the open questions.
+
+Push status (2026-11-12, on Bobby's instruction quoted above): private GitHub repository
+`gandalf` created with `gh repo create gandalf --private --source=. --remote=origin --push`
+(exit 0; `gh repo view` reports visibility PRIVATE). `main` pushed at `4b4cb3e` plus this
+log line in the following commit; `wip/round2-remediation` pushed at `a42abfd`. Nothing
+is deployed.
