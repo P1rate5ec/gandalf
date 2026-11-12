@@ -33,9 +33,11 @@ async function recordCallerInput(
 	input: CallerInput,
 ): Promise<string> {
 	if (input.kind === "silence") return "";
+	const redaction =
+		input.kind === "speech" ? redactCardNumbers(input.text) : undefined;
 	const text =
 		input.kind === "speech"
-			? redactCardNumbers(input.text).text.replace(/\s+/g, " ").trim()
+			? (redaction?.text ?? "").replace(/\s+/g, " ").trim()
 			: input.digits.replace(/[^0-9*#]/g, "").slice(0, MAX_DTMF_DIGITS);
 	core.transcript.push({ role: "caller", text });
 	core.lastInputKind = input.kind;
@@ -56,6 +58,10 @@ async function recordCallerInput(
 		});
 		core.latestCallerSeq = row.seq;
 	}
+	// R-15: one audit event per caller turn, count only. The text stored above is
+	// already redacted, so the storage layer finds nothing and writes no second event.
+	if (redaction !== undefined && redaction.redactions > 0)
+		await core.audit("card_redacted", { count: redaction.redactions });
 	return text;
 }
 

@@ -8,7 +8,7 @@ import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
 import type { ScriptedLlmClient } from "../adapters/llm/scripted.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import { parseBusinessConfig } from "../config/business.js";
-import { createDatabase, migrate } from "../db/client.js";
+import { createMigratedMemoryDatabase } from "../db/template.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { createCallSession } from "../receptionist/call_session.js";
 import type {
@@ -123,14 +123,13 @@ export async function runFixture(
 	fixture: Fixture,
 	options: RunFixtureOptions = {},
 ): Promise<FixtureRun> {
-	const handle = await createDatabase({});
+	const handle = await createMigratedMemoryDatabase();
 	const spoolDir = await mkdtemp(join(tmpdir(), "nick-sim-spool-"));
 	const failures: string[] = [];
 	const transcript: TranscriptLine[] = [];
 	let summary: CallSummary | undefined;
 	let player: Player | undefined;
 	try {
-		await migrate(handle.db);
 		const outage = makeSwitchableDatabase(handle.db);
 		const clock = new ManualClock(new Date(fixture.setup.now ?? DEFAULT_NOW));
 		const ids = new SequentialIdGenerator();

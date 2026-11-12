@@ -24,8 +24,10 @@ export {
 } from "./redact_card_numbers.js";
 export { SentenceSplitter } from "./sentence_splitter.js";
 export {
+	CALLER_ATTRIBUTION_PATTERNS,
 	type ClaimViolation,
 	type GuardResult,
 	guardSpokenClaims,
 	SAFE_REPLACEMENT_LINE,
+	sentenceAttributesToCaller,
 } from "./spoken_claims_guard.js";

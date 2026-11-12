@@ -1,4 +1,5 @@
-import { createDatabase, type Database, migrate } from "../../src/db/client.js";
+import type { Database } from "../../src/db/client.js";
+import { createMigratedMemoryDatabase } from "../../src/db/template.js";
 
 export interface TestDatabase {
 	readonly db: Database;
@@ -15,7 +16,6 @@ export interface TestDatabase {
  * `pnpm db:migrate` with DATABASE_URL set.
  */
 export async function createTestDatabase(): Promise<TestDatabase> {
-	const handle = await createDatabase({});
-	await migrate(handle.db);
+	const handle = await createMigratedMemoryDatabase();
 	return { db: handle.db, close: () => handle.close() };
 }

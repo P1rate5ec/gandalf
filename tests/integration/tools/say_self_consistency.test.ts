@@ -1,0 +1,173 @@
+import { afterEach, describe, expect, test } from "vitest";
+import { negotiationPolicies, products } from "../../../src/db/schema.js";
+import {
+	debugEffectiveFloor,
+	parseNegotiationPolicy,
+} from "../../../src/domain/pricing/index.js";
+import {
+	FactLedger,
+	guardSpokenClaims,
+	SentenceSplitter,
+} from "../../../src/domain/safety/index.js";
+import type { ToolResult } from "../../../src/tools/registry.js";
+import { CallHarness } from "./harness.js";
+
+let h: CallHarness;
+afterEach(async () => {
+	await h.deps.close();
+});
+
+const FLOOR_CENTS = 4125;
+const RULES = {
+	version: 1,
+	currency: "CAD",
+	default_rule: { target_price_cents: 4600, minimum_price_cents: FLOOR_CENTS },
+	required_terms: {
+		deposit_bps: 2000,
+		delivery_fee_cents: 3500,
+		tax_note: "Taxes are extra.",
+		warranty_text: "One year.",
+		validity_days: 7,
+	},
+	escalation: { quantity_above: 50 },
+	approval: "owner_required",
+	max_counter_rounds: 2,
+};
+
+async function setup(): Promise<void> {
+	h = await CallHarness.open({
+		config: {
+			locale: { default_country: "CA", currency: "CAD" },
+			pricing: {
+				fees: [
+					{
+						id: "delivery",
+						label: "Delivery fee",
+						amount_cents: 2500,
+						applies_to: "order",
+					},
+				],
+				tax: { mode: "added", rate_bps: 825 },
+			},
+		},
+	});
+	await h.deps.db.insert(products).values({
+		sku: "DEMO-BOARD",
+		name: "Demo Deck Board",
+		category: "decking",
+		listPriceCents: 5000,
+		currency: "CAD",
+		quantityOnHand: 500,
+	});
+	await h.deps.db.insert(negotiationPolicies).values({
+		version: 1,
+		status: "active",
+		approvedBy: "owner",
+		approvedAt: h.deps.clock.now(),
+		rules: RULES,
+	});
+}
+
+/** A ledger built ONLY from the tool result data, then every sentence of `say` through the guard. */
+function expectSayBackedByData(result: ToolResult): void {
+	expect(result.say).toBeTruthy();
+	const ledger = new FactLedger();
+	ledger.addFromToolResult(result.data ?? {});
+	const splitter = new SentenceSplitter();
+	const sentences = [...splitter.push(result.say ?? ""), ...splitter.flush()];
+	expect(sentences.length).toBeGreaterThan(0);
+	for (const sentence of sentences) {
+		expect(guardSpokenClaims(sentence, ledger), sentence).toEqual({ ok: true });
+	}
+}
+
+describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
+	test("evaluate_offer: counter, accept and escalate with required terms", async () => {
+		await setup();
+		const counter = await h.tool("evaluate_offer", {
+			sku: "DEMO-BOARD",
+			quantity: 10,
+			offered_unit_price: "30",
+		});
+		expect(counter.code).toBe("counter");
+		expectSayBackedByData(counter);
+
+		const accept = await h.tool("evaluate_offer", {
+			sku: "DEMO-BOARD",
+			quantity: 10,
+			offered_unit_price: "44",
+		});
+		expect(accept.code).toBe("proposed_agreement");
+		for (const part of ["$88.00", "20%", "$35.00", "$440.00", "$44.00"])
+			expect(accept.say).toContain(part);
+		expectSayBackedByData(accept);
+
+		const escalate = await h.tool("evaluate_offer", {
+			sku: "DEMO-BOARD",
+			quantity: 100,
+			offered_unit_price: "10",
+		});
+		expect(escalate.code).toBe("escalated");
+		expectSayBackedByData(escalate);
+	});
+
+	test("evaluate_offer: disabled and stopped carry no unbacked figure", async () => {
+		await setup();
+		await h.tool("transfer_to_human", { reason: "caller_request" });
+		const stopped = await h.tool("evaluate_offer", {
+			sku: "DEMO-BOARD",
+			quantity: 1,
+			offered_unit_price: "40",
+		});
+		expect(stopped.code).toBe("negotiation_stopped");
+		expectSayBackedByData(stopped);
+	});
+
+	test("the floor is in neither data nor say (unless it is the accepted offer)", async () => {
+		await setup();
+		const parsed = parseNegotiationPolicy(RULES);
+		if (!parsed.ok) throw new Error("policy");
+		const floor = debugEffectiveFloor({
+			policy: parsed.value,
+			product: {
+				sku: "DEMO-BOARD",
+				category: "decking",
+				list_price_cents: 5000,
+				currency: "CAD",
+			},
+			quantity: 10,
+			offered_unit_price_cents: 0,
+			claimed_conditions: [],
+			bundle_skus: [],
+			prior_rounds: 0,
+			caller_asked_for_human: false,
+		});
+		expect(floor).toBe(FLOOR_CENTS);
+		for (const offer of ["30", "38", "44"]) {
+			const result = await h.tool("evaluate_offer", {
+				sku: "DEMO-BOARD",
+				quantity: 10,
+				offered_unit_price: offer,
+			});
+			const text = JSON.stringify(result);
+			expect(text).not.toMatch(/\b4125\b|41\.25|412\.50|41250/);
+		}
+		const atFloor = await h.tool("evaluate_offer", {
+			sku: "DEMO-BOARD",
+			quantity: 10,
+			offered_unit_price: "41.25",
+		});
+		expect(atFloor.data?.decision).toBe("accept");
+		expect(atFloor.data?.unit_price_cents).toBe(FLOOR_CENTS);
+	});
+
+	test("get_product_quote: every amount in say is in data", async () => {
+		await setup();
+		const quote = await h.tool("get_product_quote", {
+			sku: "DEMO-BOARD",
+			quantity: 3,
+		});
+		expect(quote.status).toBe("ok");
+		expectSayBackedByData(quote);
+	});
+});

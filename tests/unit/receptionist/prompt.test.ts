@@ -60,6 +60,14 @@ describe("buildSystemPrompt", () => {
 		expect(prompt).not.toMatch(/floor|minimum price/i);
 	});
 
+	it("tells the model to attribute caller-stated figures and never restate them as prices (R-11a)", () => {
+		const prompt = buildSystemPrompt(RICH, { has_caller_id: true });
+		expect(prompt).toMatch(/attributing it to them/);
+		expect(prompt).toMatch(
+			/Never restate it as a price, total, discount or agreement/,
+		);
+	});
+
 	it("never contains the caller's number", () => {
 		const prompt = buildSystemPrompt(RICH, { has_caller_id: true });
 		expect(prompt).not.toMatch(/\+\d{7,}/);

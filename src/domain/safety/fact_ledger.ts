@@ -9,13 +9,17 @@ function normalizeTerm(term: string): string {
 }
 
 /**
- * Per-call ledger of amounts the assistant may speak: tool results, deterministic
- * code, and the caller's own words. Mutable on purpose (one ledger per call); holds
+ * Per-call ledger of amounts the assistant may speak, in two classes (R-11a):
+ * tool-backed (tool results and deterministic code; speakable freely) and
+ * caller-stated (from addFromCallerText; speakable only when the same sentence
+ * attributes them to the caller, see spoken_claims_guard). Mutable on purpose (one ledger per call); holds
  * no I/O. Non-integer or unsafe inputs are ignored, never rounded into existence.
  */
 export class FactLedger {
 	private readonly cents = new Set<number>();
 	private readonly bps = new Set<number>();
+	private readonly callerCents = new Set<number>();
+	private readonly callerBps = new Set<number>();
 	private readonly terms = new Set<string>();
 
 	addCents(amount_cents: number): void {
@@ -27,14 +31,20 @@ export class FactLedger {
 		if (Number.isSafeInteger(bps)) this.bps.add(Math.abs(bps));
 	}
 
-	/** Amounts the caller said may be repeated back. Commercial terms are never granted this way. */
+	/**
+	 * Amounts the caller said. They go to the caller-stated class only: they may be
+	 * repeated back as the caller's own figure, never as a price. Commercial terms are
+	 * never granted this way.
+	 */
 	addFromCallerText(text: string): void {
 		for (const claim of extractMoneyAndPercentClaims(text)) {
 			if (claim.kind === "money" && claim.amount_cents !== null) {
-				this.addCents(claim.amount_cents);
+				if (Number.isSafeInteger(claim.amount_cents))
+					this.callerCents.add(Math.abs(claim.amount_cents));
 			}
 			if (claim.kind === "percent" && claim.bps !== null) {
-				this.addPercentBps(claim.bps);
+				if (Number.isSafeInteger(claim.bps))
+					this.callerBps.add(Math.abs(claim.bps));
 			}
 		}
 	}
@@ -59,6 +69,15 @@ export class FactLedger {
 
 	hasBps(bps: number): boolean {
 		return this.bps.has(bps);
+	}
+
+	/** Caller-stated only (a tool-backed amount is not reported here unless the caller also said it). */
+	hasCallerCents(amount_cents: number): boolean {
+		return this.callerCents.has(amount_cents);
+	}
+
+	hasCallerBps(bps: number): boolean {
+		return this.callerBps.has(bps);
 	}
 
 	hasTerm(term: string): boolean {

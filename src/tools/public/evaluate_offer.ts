@@ -86,6 +86,10 @@ export const evaluateOfferTool = defineTool({
 			...(decision.total_cents !== undefined
 				? { total_cents: decision.total_cents }
 				: {}),
+			// Everything the server-built `say` speaks (unit price, total, deposit amount and
+			// percentage, delivery fee), from the domain decision; never a floor or minimum.
+			allowed_amounts_cents: decision.speakable.allowed_amounts_cents,
+			allowed_percent_bps: decision.speakable.allowed_percent_bps,
 			...(spoken.unit !== undefined ? { unit_price_spoken: spoken.unit } : {}),
 			...(spoken.total !== undefined ? { total_spoken: spoken.total } : {}),
 		};

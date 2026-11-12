@@ -97,6 +97,26 @@ describe("card numbers (R-15)", () => {
 		const turns = await h.db.select().from(callTurns);
 		expect(JSON.stringify(turns)).not.toContain("4111");
 	});
+
+	it("write one card_redacted audit event per caller turn, with the count only", async () => {
+		h = await openSession({
+			steps: [{ events: say("Thanks.") }, { events: say("Okay.") }],
+		});
+		await collect(h.session.greet());
+		await collect(
+			h.session.handleInput({
+				kind: "speech",
+				text: `my card is ${CARD} and the security code is 123`,
+			}),
+		);
+		await collect(h.session.handleInput({ kind: "speech", text: "ok" }));
+		const events = (await auditOf(h.db)).filter(
+			(a) => a.action === "card_redacted",
+		);
+		expect(events).toHaveLength(1);
+		expect(events[0]?.data).toEqual({ count: 2 });
+		expect(JSON.stringify(events)).not.toMatch(/4111|123/);
+	});
 });
 
 describe("prompt-injection posture (R-16)", () => {

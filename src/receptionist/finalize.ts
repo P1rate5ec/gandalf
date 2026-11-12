@@ -38,28 +38,32 @@ function definedOnly(
 	) as CallerDetailsInput;
 }
 
-/** A read-back the caller never confirmed is kept, flagged unverified (R-06): never lost, never verified. */
-async function persistProposedDetails(core: SessionCore): Promise<void> {
+/**
+ * A read-back the caller never confirmed is kept, flagged unverified (R-06): never lost,
+ * never verified. Returns whether such unconfirmed details existed.
+ */
+async function persistProposedDetails(core: SessionCore): Promise<boolean> {
 	const detail = await getCallDetail(core.services, core.callId);
-	if (!detail.ok) return;
+	if (!detail.ok) return false;
 	const proposed = detail.value.pending_actions
 		.filter(
 			(a) => a.status === "proposed" && a.toolName === "save_caller_details",
 		)
 		.at(-1);
-	if (proposed === undefined) return;
+	if (proposed === undefined) return false;
 	const parsed = proposedDetailsSchema.safeParse(proposed.payload);
 	if (!parsed.success) {
 		await core.audit("unverified_details_unparsable", {
 			action_id: proposed.id,
 		});
-		return;
+		return true;
 	}
 	await saveUnverifiedCallerDetails(
 		core.services,
 		core.callId,
 		definedOnly(parsed.data),
 	);
+	return true;
 }
 
 /** Records the call touched, from its audit trail (ids only) plus product requests seen in tool results. */
@@ -109,7 +113,16 @@ export async function finalizeWithDatabase(
 	core: SessionCore,
 	reason: CallEndReason,
 ): Promise<CallSummary> {
-	await persistProposedDetails(core);
+	const hadUnverifiedDetails = await persistProposedDetails(core);
+	if (hadUnverifiedDetails) {
+		// R-06: always raised, whether or not a lead exists; one per call (upsert by kind).
+		await upsertTaskForCall(core.services, core.callId, {
+			kind: "review_unverified",
+			title: "Review unconfirmed caller details",
+			body: "The call ended before the caller confirmed the details read back. They are stored flagged unverified; confirm them with the caller.",
+			actor: "system",
+		});
+	}
 	let records = await collectRecords(core);
 	if (
 		core.substantiveSpeech &&

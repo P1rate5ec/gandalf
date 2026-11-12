@@ -133,7 +133,20 @@ describe("spoken-claims guard (R-11)", () => {
 		expect(lines).toEqual(["That board is $500."]);
 	});
 
-	it("allows an amount the caller said", async () => {
+	it("allows an amount the caller said only when the sentence attributes it to them (R-11a)", async () => {
+		h = await openSession({
+			steps: [{ events: say("Got it, your budget is $500.") }],
+		});
+		await collect(h.session.greet());
+		const lines = said(
+			await collect(
+				h.session.handleInput({ kind: "speech", text: "My budget is $500." }),
+			),
+		);
+		expect(lines).toEqual(["Got it, your budget is $500."]);
+	});
+
+	it("blocks a caller-stated amount restated without attribution (R-11a)", async () => {
 		h = await openSession({
 			steps: [{ events: say("Got it, a budget of $500.") }],
 		});
@@ -143,7 +156,7 @@ describe("spoken-claims guard (R-11)", () => {
 				h.session.handleInput({ kind: "speech", text: "My budget is $500." }),
 			),
 		);
-		expect(lines).toEqual(["Got it, a budget of $500."]);
+		expect(lines).toEqual([SAFE_REPLACEMENT_LINE]);
 	});
 
 	it("text before a tool call in the same response is guarded and emitted", async () => {

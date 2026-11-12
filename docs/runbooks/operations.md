@@ -1,0 +1,198 @@
+# Operations runbook
+
+Procedures that exist in code today, for the local setup only (PGlite on disk, or a
+Postgres reached through `DATABASE_URL`). Nothing here has run against a deployed system,
+a real Postgres server, or a real model provider: there are none. Commands marked
+"observed" were executed against a throwaway local database while this was written; the
+rest are derived from the source and say so.
+
+Conventions: run commands from the repository root. The local database is `var/pglite`
+(git-ignored) unless `PGLITE_DATA_DIR` or `DATABASE_URL` says otherwise. The outage spool
+is `var/spool` unless `SPOOL_DIR` says otherwise (`brain` and `chat` read `SPOOL_DIR`;
+`spool:replay` takes `--dir`).
+
+## 1. Migrate the database
+
+1. Run `pnpm db:migrate` (identical to `pnpm db:setup`). With `DATABASE_URL` unset it
+   migrates PGlite; with it set it migrates that Postgres. Observed (PGlite): prints
+   `migrations applied (pglite)`, exit 0.
+2. Migrations are SQL files in `src/db/migrations/`. A schema change is made by editing
+   `src/db/schema.ts` and running `pnpm db:generate` (not run here), then reviewing the
+   generated SQL; hand-written constraints and triggers live in the same folder.
+3. Every server and CLI (`admin`, `brain`, `seed`, `contact:delete`, `spool:replay`, `chat`)
+   also migrates on start (`openDatabase` in `src/cli/open_database.ts`). A separate
+   `db:migrate` is therefore only needed to prepare a database ahead of time.
+4. There is no documented rollback of a migration in this repository. Take a copy of the
+   database before migrating anything that matters (see section 9: no backup procedure
+   exists yet).
+
+Detail: `db:migrate` reads `PGLITE_DATA_DIR` with `??`, the other commands with `||`, so an
+empty-string `PGLITE_DATA_DIR` would be honoured by `db:migrate` and ignored by the rest.
+Do not set it to an empty string.
+
+## 2. Seed demo data, and tell seeded rows apart
+
+1. Run `pnpm seed`. Observed: inserts 3 contacts, 1 call, 1 lead, 1 appointment, 2 tasks,
+   3 products, exit 0. Running it again prints "demo data already present; nothing
+   changed", exit 0.
+2. It refuses (exit 1) when `NODE_ENV=production`, and when the database already holds
+   non-seeded contacts unless you pass `--force-demo`. An unknown flag exits 2.
+3. Seeded rows have `is_seeded = true` in the database. In the inspection UI they carry a
+   `seeded` badge. Seeded contacts are named "Demo Caller One/Two/Three" with numbers
+   `+12025550101` to `+12025550103`; the seeded call uses provider `demo`. Simulator and
+   chat calls carry a `simulated` badge (`is_simulated`).
+4. Do not run `pnpm seed` again after deleting a seeded contact (section 4). Observed: the
+   "already seeded" check looks only for the contact with number `+12025550101`; with that
+   one blanked the check passes and the insert of the other numbers fails with a unique
+   violation (`contacts_phone_e164_key`), exit 1 with a stack trace.
+5. To start over locally, stop every process using the database, delete the database
+   directory (`var/pglite`), and run `pnpm db:setup` again. That destroys all local data.
+
+## 3. Inspect a call
+
+1. Start the UI: `ADMIN_PASSWORD='<8+ chars>' BRAIN_API_TOKEN='<16+ chars>' pnpm admin`.
+   Both variables are required by the environment schema. It listens on `127.0.0.1:4301`.
+2. Open `http://127.0.0.1:4301/calls` in a browser and sign in with user `admin` and the
+   password. Choose a call to open `/calls/<call id>`: transcript, consent records and audit
+   events. `/tasks` shows callbacks and urgent items; `/leads`, `/appointments`,
+   `/products` and `/offers` list the rest.
+3. The UI is read-only (only GET routes exist) and every route needs the credentials.
+4. Gap: the UI shows contact names, not contact ids, and no command lists contacts. The
+   `--contact-id` that section 4 needs has to be read from the database directly; there is
+   no documented, supported way to do that in this repository.
+5. Stop it with SIGTERM or Ctrl-C. Observed: logs `admin_shutdown` and exits.
+
+## 4. Delete a contact's data
+
+1. Obtain the contact's UUID (see the gap in section 3, step 4).
+2. Dry run: `pnpm contact:delete --contact-id <uuid>`. Observed output for a seeded
+   contact: "dry run, nothing changed. Would delete or blank:" followed by counts of calls,
+   turns, job_sites, leads, tasks, appointments, messages_cancelled, pending_actions and
+   tool_invocations, then "Re-run with --confirm to apply. This cannot be undone." Exit 0.
+   It prints counts only, never the contact's data.
+3. Check the counts. Calls are matched by the contact link and also by the contact's phone
+   number as caller ID, so calls from that number that were never linked are included.
+4. Apply: `pnpm contact:delete --contact-id <uuid> --confirm`. Observed: exit 0, same
+   counts, "deleted personal data". One transaction.
+5. Exit codes: 0 success; 1 no such contact or already deleted ("contact was already
+   deleted", observed on a second `--confirm`); 2 missing or unknown arguments (usage).
+6. What remains afterwards (from `src/services/retention.ts`): the contact row stays with
+   name, phone, email, notes and verified timestamps blanked and `deleted_at` set; call
+   rows stay with caller number and summary blanked; every transcript turn stays with its
+   text replaced by `[deleted]`; lead rows stay with details, timing, budget and location
+   blanked; task rows stay with the title "Details removed (contact deleted)" and no body;
+   appointment rows stay with the purpose blanked (time and resource remain); job-site
+   addresses become `[deleted]`; pending actions and tool-invocation arguments are
+   emptied; pending outbound messages are cancelled and all message addresses and bodies
+   blanked; and an audit event `contact_deleted` records the contact id and the counts.
+   Audit rows cannot be updated or deleted (database trigger), so earlier audit rows are
+   not scrubbed; what earlier audit rows contain was not examined here.
+7. Not covered by this command: the outage spool file (section 5) is not touched, and may
+   still contain that person's name, number, address and conversation text in clear text.
+   Any backup or copy of the database also still holds the data. Handling these is a
+   manual step; no tool for it exists.
+8. Retention by age: `retention.transcript_days` (default 90) is configuration, and
+   `purgeExpiredTranscripts` exists in `src/services/retention.ts`, but no command or
+   scheduler calls it. Automatic expiry therefore does not run today.
+
+## 5. Replay the outage spool
+
+When the database is unreachable during a call the brain writes what it captured to an
+append-only file, and the caller is told someone will call back. Replay imports it later.
+
+1. Locate the spool: directory `var/spool` by default, or `SPOOL_DIR` if the brain was
+   started with it. It holds `leads.jsonl` (one JSON record per line, file mode 0600,
+   directory 0700) and, after a replay, `replayed.json` (ids already imported).
+2. Make sure the database is reachable (`pnpm db:migrate` is a quick test).
+3. Run `pnpm spool:replay` (or `pnpm spool:replay --dir <path>`). It prints one line:
+   `spool:replay: replayed N, skipped M (already imported), failed F, corrupt lines C`,
+   then a stderr line for each corrupt line (line number and reason) and each failed
+   record (spool id and error class). Observed against an empty spool: all zeros, exit 0.
+4. Exit codes: 0 when nothing was corrupt or failed; 1 when any line was corrupt or any
+   record failed (good records are still imported); 2 for bad arguments.
+5. Idempotency (from the source, and covered by the spec's integration test, which was not
+   run here): each record has a `spool_id`. A record is skipped if an audit event
+   `spool_record_imported` for that id exists, or if the id is in `replayed.json`, so
+   running replay twice does not import twice. If `replayed.json` is unreadable replay
+   throws instead of guessing, because treating it as empty would import every lead again.
+6. What an imported record becomes: a call (provider and call id from the record, not
+   simulated, end reason `internal_failure`), its turns, unverified caller details, and a
+   task "Callback (recovered from outage)" whose body says the details are unverified.
+   Review these in the inspection UI under `/tasks`.
+7. Corrupt lines are reported on every run and stay in the file (replay never rewrites or
+   deletes `leads.jsonl`); exit 1 will repeat until the line is dealt with by hand.
+8. The spool holds personal data in clear text and is never purged; see section 4, step 7.
+
+## 6. The model provider fails mid-call
+
+Derived from `src/receptionist/dialogue_loop.ts`, `fallback_mode.ts` and `fallback_flow.ts`
+(and the `llm_outage` fixture, which passes in `pnpm sim:all`); never observed with a real
+provider.
+
+1. A failed model call is retried once, only when that attempt had streamed no text. If it
+   still fails, or had already produced text, the session switches to the deterministic
+   fallback: fixed lines, no model.
+2. The fallback asks for a name and a callback number (speech or keypad), reads the number
+   back and asks for yes/no (or 1/2). After 8 fallback inputs whatever was captured is
+   saved and the call closes.
+3. What the owner sees afterwards: in the inspection UI, a call with its transcript, and
+   under `/tasks` a task of kind callback titled "Callback requested (assistant fallback)".
+   Anything not confirmed is stored flagged unverified.
+4. Provider errors are classified `timeout`, `rate_limit`, `unavailable`,
+   `invalid_response`. `LLM_TIMEOUT_MS` (default 8000) is the per-call timeout.
+5. Operator action: read the tasks, call the people back. There is no alert; nothing
+   notifies anyone that a fallback happened. Check `/tasks` and `/calls` yourself.
+
+## 7. The database goes down mid-call
+
+1. The session recognises "database unavailable" narrowly (connection-class SQLSTATEs,
+   refused or reset sockets, timeouts) and switches to spool mode; other errors are not
+   treated this way.
+2. Captured details are appended to the spool (section 5) when the call ends, and the
+   caller is promised a callback.
+3. While the database is down the brain's `/readyz` returns 503 with `database:
+   "unavailable"`, and the inspection UI's `/readyz` returns 503.
+4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.
+5. If the brain cannot write the spool either (disk full, permissions) the behaviour was
+   not examined; treat it as unknown.
+
+## 8. Rotate `BRAIN_API_TOKEN` and `ADMIN_PASSWORD`
+
+Both are read once, at start, by `loadEnv()` in `src/cli/brain_server.ts` and
+`src/cli/admin_server.ts`, and held in memory. Changing the environment of a running
+process changes nothing. A restart is required.
+
+1. Generate a new value with a secure random generator (token at least 16 characters,
+   password at least 8). Do not put it in git, a ticket or a log.
+2. `ADMIN_PASSWORD`: stop `pnpm admin` (SIGTERM), start it with the new value in its
+   environment. Existing sessions do not matter: HTTP Basic sends the password on every
+   request. Tell the people who use the UI.
+3. `BRAIN_API_TOKEN`: update the value everywhere the transport stores it, then restart
+   `pnpm brain` with the new value. A restart ends every live call (shutdown finalizes
+   live sessions with end reason `internal_failure` and in-memory conversation state is
+   lost), so rotate when no call is in progress. There is no HTTP endpoint that reports the
+   number of live calls; `/readyz` does not include it.
+4. Verify: the old token returns 401 and the new one succeeds on `GET /readyz`.
+   Repeated wrong tokens from one address are rate limited (429).
+5. Each command that calls `loadEnv()` needs both variables set, so `pnpm brain` also
+   needs a valid `ADMIN_PASSWORD` and `pnpm admin` a valid `BRAIN_API_TOKEN`.
+
+## 9. Backups
+
+No backup procedure exists for the local database. There is no script, schedule, export or
+restore test in this repository, and none has been designed or run. Do not rely on
+`var/pglite` surviving. Copying that directory while a process has it open has not been
+tested and must not be assumed safe.
+
+What a production setup will need (a requirement, not something built): a managed Postgres
+with automated backups and point-in-time recovery, a restore that has actually been
+rehearsed, a documented retention period consistent with `retention.transcript_days` (a
+backup keeps deleted data until it ages out), and a way to carry out contact deletions
+against backups. `docs/architecture.md` lists managed Postgres with backups as the
+production target; its status there is "not started".
+
+## 10. Not covered
+
+Deploying, telephony changes, rotating provider keys at a vendor, monitoring and alerting,
+and the owner endpoint do not exist in this repository. The staging plan is
+`docs/runbooks/staging_call.md`.

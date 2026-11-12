@@ -29,14 +29,14 @@ describe("FactLedger", () => {
 		l.addCents(-500);
 		expect(l.hasCents(500)).toBe(true);
 	});
-	test("addFromCallerText allows amounts and percents the caller said", () => {
+	test("addFromCallerText records amounts and percents the caller said (caller class)", () => {
 		const l = new FactLedger();
 		l.addFromCallerText(
 			"Could you do $900, maybe ten percent off, or eight hundred dollars?",
 		);
-		expect(l.hasCents(90_000)).toBe(true);
-		expect(l.hasCents(80_000)).toBe(true);
-		expect(l.hasBps(1000)).toBe(true);
+		expect(l.hasCallerCents(90_000)).toBe(true);
+		expect(l.hasCallerCents(80_000)).toBe(true);
+		expect(l.hasCallerBps(1000)).toBe(true);
 	});
 	test("caller words never grant commercial terms", () => {
 		const l = new FactLedger();

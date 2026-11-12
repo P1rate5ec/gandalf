@@ -1,0 +1,342 @@
+# Nick AI OS
+
+An AI phone receptionist and a small CRM core for a construction company that also
+buys and resells products. The receptionist is a text "brain": it takes the caller's words
+as text, calls typed tools backed by a database, and returns text to speak. This repository
+contains that brain, its database, a read-only inspection web page, and a simulator that
+drives the brain with scripted conversations.
+
+What it is not yet: there is no real telephony and no speech recognition or synthesis (no
+voice transport adapter exists under `src/adapters/`). The receptionist has never been run
+against a real language model in this repository. There is no owner endpoint, no website,
+and nothing is deployed anywhere.
+
+Scope and honesty rules live in `CLAUDE.md`. Routing for contributors is in `CONTEXT.md`.
+Dated facts about what has and has not been observed belong in `docs/limitations.md`
+(maintained separately; link only, see the status table below).
+
+## Status by layer
+
+Four different claims are kept apart. The dated record, with the command that proves each
+item, is [docs/limitations.md](docs/limitations.md). This table is a summary of what the
+code in this repository supports; it is not itself the evidence.
+
+| Layer | Meaning | State |
+|---|---|---|
+| Implemented | The code exists | Brain session, public tools, services, database schema and migrations, brain HTTP API, inspection UI, CLIs, simulator, Anthropic model adapter |
+| Tested in simulation | Passes with a scripted model and an in-process database | Conversation fixtures under `tests/e2e/fixtures/` plus unit, contract, integration and security tests |
+| Working in staging | Observed on a staging number with real speech | Nothing. Blocked on accounts and approvals (see `docs/runbooks/staging_call.md`) |
+| Verified in production | Observed in production | Nothing. Nothing is deployed |
+
+Never run against a real provider: the Anthropic adapter (`src/adapters/llm/anthropic.ts`),
+`pnpm chat`, `pnpm eval:live`, a live `pnpm brain`, and the Postgres driver path against a
+real server. Their behaviour with a real provider is unknown.
+
+## Requirements
+
+- Node.js 26 or newer (`engines.node` is `>=26`; `.nvmrc` says `26`). Node 26 is required
+  for the built-in `Temporal` API (`docs/plan_errata.md`, E-01). Observed here: v26.13.0.
+- pnpm 10.33.4 (`packageManager` in `package.json`). Observed here: 10.33.4.
+- No Docker and no database server: by default the database is PGlite (Postgres in
+  process), stored on disk under `var/pglite` (git-ignored). Set `DATABASE_URL` to use a
+  real Postgres instead.
+
+## Bootstrap
+
+```sh
+pnpm install --frozen-lockfile
+pnpm db:setup        # create or migrate the local database (var/pglite)
+pnpm seed            # optional: fictional demo rows, flagged is_seeded
+pnpm sim tests/e2e/fixtures/happy_construction_lead.yaml   # run one simulated call
+```
+
+pnpm prints a warning that build scripts of `esbuild` were ignored; the commands above ran
+without them.
+
+Note: `pnpm sim -- <file>` does not work here. pnpm passes the literal `--` to the script,
+which then tries to read a fixture named `--`. Use `pnpm sim <file>` (or
+`pnpm exec tsx src/cli/sim.ts <file>`).
+
+## Commands
+
+"Ran" means it was executed in this repository while writing this document, with the result
+stated. "Not run" means it was read from `package.json` and the source only.
+
+| Command | What it does | Ran? |
+|---|---|---|
+| `pnpm install --frozen-lockfile` | Install dependencies from the lockfile | Ran, exit 0 |
+| `pnpm check` | The single gate: `biome check .`, `tsc --noEmit`, the import-boundary check, then `vitest run` | Not run (full suite takes minutes under load; `docs/plan_errata.md` E-07 reports about 127 s) |
+| `pnpm lint` | `biome check .` | Not run |
+| `pnpm format` | `biome check --write .` (rewrites files) | Not run |
+| `pnpm typecheck` | `tsc --noEmit` | Not run |
+| `pnpm boundaries` | `tsx scripts/check_import_boundaries.ts`: fails if a file imports across a forbidden layer | Ran, exit 0 ("import boundaries: ok") |
+| `pnpm test` | `vitest run`, every test | Not run |
+| `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run |
+| `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
+| `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite | `db:setup` ran, exit 0 ("migrations applied (pglite)") |
+| `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production` | Ran twice, exit 0 both times (second time: "already present; nothing changed") |
+| `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
+| `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran twice (see Known findings): exit 1 with 37 passed and 2 failed, then exit 0 with 39 passed |
+| `pnpm admin` | Start the read-only inspection UI | Ran, see below |
+| `pnpm brain` | Start the brain HTTP API (needs a real model key) | Ran without a key only: refuses, exit 1 |
+| `pnpm chat` | Terminal conversation with a real model | Ran without a key only: refuses, exit 1 |
+| `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
+| `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`) | Ran with a nonexistent id (exit 1) and no arguments (exit 2); never with `--confirm` |
+| `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database | Ran against an empty spool: exit 0 |
+
+## Environment variables
+
+Read from `src/config/env.ts` (a zod schema, `loadEnv`). Empty strings count as unset. An
+invalid environment throws `EnvError` naming the variable and never its value. The servers
+call `loadEnv()` once at start, so a changed value needs a restart.
+
+| Name | Required? | Default | Purpose |
+|---|---|---|---|
+| `BRAIN_API_TOKEN` | Yes, at least 16 characters | none | Bearer token the brain API requires |
+| `ADMIN_PASSWORD` | Yes, at least 8 characters | none | HTTP Basic password for the inspection UI (user name is `admin`) |
+| `DATABASE_URL` | No | unset | Postgres connection string. When unset, PGlite on disk is used |
+| `ADMIN_HOST` | No | `127.0.0.1` | Bind address of the inspection UI |
+| `ADMIN_PORT` | No | `4301` | Port of the inspection UI |
+| `BRAIN_HOST` | No | `127.0.0.1` | Bind address of the brain API |
+| `BRAIN_PORT` | No | `4300` | Port of the brain API |
+| `LLM_PROVIDER` | No | `scripted` | `scripted` or `anthropic`. `scripted` is for tests and the simulator only; `brain`, `chat` and `eval:live` refuse it |
+| `ANTHROPIC_API_KEY` | Only when `LLM_PROVIDER=anthropic` | none | Model provider key |
+| `LLM_MODEL` | Needed by the live model resolver when the provider is `anthropic` (the schema marks it optional) | none | Model name. This repository does not choose one |
+| `LLM_TIMEOUT_MS` | No | `8000` | Per-model-call timeout in milliseconds |
+| `LOG_LEVEL` | No | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` |
+| `NODE_ENV` | No | `development` | `development`, `test`, `production`. `seed` refuses `production` |
+
+Two variables are read directly from `process.env` by the CLIs and are not in the zod
+schema: `PGLITE_DATA_DIR` (PGlite directory, default `var/pglite`) and `SPOOL_DIR` (outage
+spool directory, default `var/spool`; read by `brain` and `chat` only, while `spool:replay`
+takes `--dir` and defaults to `var/spool`).
+
+`BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
+`listen`. `.env.example` exists in the repository root; it was not read while writing this
+document (the session cannot read `.env*` files), so it may lag the schema. Treat
+`src/config/env.ts` as authoritative.
+
+Both `BRAIN_API_TOKEN` and `ADMIN_PASSWORD` are required by the schema for every command
+that calls `loadEnv()`, which includes `pnpm brain` even though the brain never uses the
+admin password, and `pnpm admin` even though the admin UI never uses the brain token.
+Never put real values in a file that is committed; `.env` and `.env.*` are git-ignored.
+
+## Business facts
+
+`config/business/business.yaml` is the only way business facts reach the receptionist. It
+ships with every fact unset; an unset fact is reported to the model as `{status:"unknown"}`
+and the receptionist says someone will follow up. It is validated by a strict schema in
+`src/config/business.ts`: unknown keys, bad times, negative cents and bad time zones are
+rejected with the offending path. Fill in a value only with an answer the client gave. The
+sections, what each controls and the matching question ids are in
+`config/business/README.md`. Open questions for the client, and the safe default used
+until each is answered, are in `docs/decisions/open_questions.md`. Product prices and stock
+live in the database, not in this file.
+
+## Run a simulated call
+
+```sh
+pnpm sim tests/e2e/fixtures/happy_construction_lead.yaml
+```
+
+A fixture is one scripted call: caller lines, the scripted model's responses, and expected
+end state. It runs the real session, guards, tools, services and an in-memory PGlite
+database with a manual clock; only the model is scripted. The output (observed run, exit 0):
+
+- the transcript, one line per sentence, with `assistant`, `caller` and `action` rows
+  (the greeting is built by code and starts with the AI disclosure);
+- a `records:` line: end reason, contact id, and counts of leads, appointments, tasks and
+  product requests;
+- `PASS` or `FAIL` followed by each failed expectation;
+- `fixtures: N passed, M failed`, then `first_sentence_ms` and `total_ms` distributions
+  (n, min, p50, p95, max).
+
+Read the numbers carefully. They measure our code only: session logic, guard, tools and
+database, with a scripted model. They include no speech recognition, no speech synthesis,
+no network and no real model latency, so they say nothing about how long a caller waits.
+The simulator prints this note itself. Fixture format and how to add one:
+`tests/e2e/README.md`.
+
+## Inspection UI
+
+`pnpm admin` serves read-only pages: overview, `/calls` and `/calls/:id` (transcript,
+consent, audit events), `/leads`, `/appointments`, `/tasks`, `/products`, `/offers`, plus
+`/healthz` and `/readyz`. Only GET routes exist.
+
+```sh
+ADMIN_PASSWORD='<at least 8 characters>' BRAIN_API_TOKEN='<at least 16 characters>' pnpm admin
+```
+
+It binds to `127.0.0.1:4301` unless `ADMIN_HOST` / `ADMIN_PORT` say otherwise. Every route,
+including `/healthz` and unknown paths, needs HTTP Basic credentials: user `admin`, password
+`ADMIN_PASSWORD`. Observed with `curl` against a running instance: without credentials
+every checked path returned 401 (`/`, `/calls`, `/leads`, `/appointments`, `/tasks`,
+`/products`, `/offers`, `/healthz`, `/readyz`, an unknown path); with correct credentials
+they returned 200, except the unknown path, which returned 404; a wrong password returned
+401; a `POST /` with credentials returned 404. After 10 failed attempts from one address in
+5 minutes the UI answers 429 (from `src/http/admin/auth.ts`; the limit was not triggered in
+this test). Rows created by `pnpm seed` or a simulator carry `seeded` and `simulated`
+badges. SIGTERM to the node process shut it down cleanly (logged `admin_shutdown`, exit).
+It reads the same database as the other commands, so run it after `pnpm db:setup`.
+
+## Brain API
+
+The seam where a voice transport meets the receptionist. Source: `src/http/brain/app.ts`
+and `schemas.ts`. Start it with `pnpm brain`; it refuses to start without a real model
+(`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`). It has never been started
+with a model in this repository.
+
+| Route | Auth | Body | Response |
+|---|---|---|---|
+| `POST /v1/calls` | Bearer | `{provider, provider_call_id, from_e164?, to_e164?}` | NDJSON: `{"type":"call","call_id":...}` then greeting events. Repeating the same provider and call id returns `{"type":"call",...,"resumed":true}` |
+| `POST /v1/calls/:id/input` | Bearer | `{"kind":"speech","text":...,"confidence"?:0..1}`, `{"kind":"dtmf","digits":"123#"}` or `{"kind":"silence"}` | NDJSON of output events |
+| `POST /v1/calls/:id/spoken` | Bearer | `{turn_id, text, was_interrupted}` | 204 |
+| `POST /v1/calls/:id/transfer-result` | Bearer | `{"result":"connected"\|"failed"}` | NDJSON of output events |
+| `POST /v1/calls/:id/end` | Bearer | `{"reason": <end reason>}` | JSON call summary; repeating it is safe |
+| `GET /healthz` | none | | `{"status":"ok"}` |
+| `GET /readyz` | Bearer | | 200 `ready`, or 503 when the database is unavailable or no model is configured |
+
+End reasons: `caller_hangup`, `assistant_hangup`, `transferred`, `voicemail`,
+`limit_reached`, `provider_failure`, `internal_failure`. `:id` must be a UUID. Bodies are
+limited to 64 KiB, speech text to 2000 characters, DTMF to 32 characters of `0-9*#`; unknown
+body keys are rejected with 400 naming the field path and issue code, never the value.
+Output events are one JSON object per line: `say` (`turn_id`, `text`, one guarded sentence),
+`action` (`transfer` with `target_e164`, `hangup`, `voicemail`, `collect_dtmf`), and
+`turn_end` (`turn_id`, per-turn timings). The response is flushed as events are produced.
+Repeated failed bearer attempts from one address are rate limited (429). Live sessions are
+held in memory of the one brain process: a restart loses them, and two brain processes
+behind one transport are not supported (`src/http/brain/live_calls.ts`).
+
+Illustrative example (not run here, because no model key exists; the shapes come from the
+source):
+
+```sh
+curl -sN -X POST http://127.0.0.1:4300/v1/calls \
+  -H "Authorization: Bearer $BRAIN_API_TOKEN" -H 'content-type: application/json' \
+  -d '{"provider":"example","provider_call_id":"call-001","from_e164":"+14165550101"}'
+# {"type":"call","call_id":"<uuid>"}
+# {"type":"say","turn_id":"...","text":"You're speaking with an automated AI assistant."}
+# ...
+
+curl -sN -X POST "http://127.0.0.1:4300/v1/calls/$CALL_ID/input" \
+  -H "Authorization: Bearer $BRAIN_API_TOKEN" -H 'content-type: application/json' \
+  -d '{"kind":"speech","text":"I need a deck built this spring","confidence":0.92}'
+
+curl -s -X POST "http://127.0.0.1:4300/v1/calls/$CALL_ID/end" \
+  -H "Authorization: Bearer $BRAIN_API_TOKEN" -H 'content-type: application/json' \
+  -d '{"reason":"caller_hangup"}'
+```
+
+## Talking to it with a real model
+
+`pnpm chat` is a terminal conversation using the real model client. It needs
+`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY` and `LLM_MODEL` in the environment. It always
+uses the on-disk PGlite database (`PGLITE_DATA_DIR`, default `var/pglite`) and ignores
+`DATABASE_URL`, so it cannot write to a real Postgres. Its calls are marked simulated.
+Commands inside the chat: `/dtmf <digits>`, `/silence`, `/interrupt <words heard>`,
+`/transfer connected|failed`, `/end`; plain text is caller speech. It prints per-turn
+latency that includes real model time but no speech time.
+
+This has never been run in this repository. Without a key it prints
+`chat: not run: no model provider configured. Missing: LLM_PROVIDER (unset or "scripted"; a
+real provider is required: anthropic).` and exits 1 (observed). `pnpm eval:live` runs the
+fixtures' caller scripts against the real model and spends real tokens; its pass criteria
+are end reason, records, audit events, spool records and the exclusion checks, while
+wording and model-call counts are informational. Without a key it prints "not run" and
+exits 2 (observed).
+
+## Tests
+
+| Layer | Where | What |
+|---|---|---|
+| Unit | `tests/unit/` | Domain rules: contact, scheduling, pricing, lead, confirmation, safety, config, adapters, receptionist, simulator |
+| Contract | `tests/contract/llm/` | The model adapter against simulated provider failures |
+| Integration | `tests/integration/` | Services, tools, HTTP apps and CLIs against a real (PGlite) database |
+| End to end | `tests/e2e/` | Conversation fixtures through session, tools and database with a scripted model |
+| Security | `tests/security/` | Public tool scope, import boundaries |
+| Live evaluation | `pnpm eval:live` | Same fixtures with a real model; never run |
+
+To add a fixture, create `tests/e2e/fixtures/<name>.yaml` where the file name equals
+`name`, following `tests/e2e/README.md` (script steps, scripted model steps, expectations;
+every model step must be used). It is picked up automatically by `fixtures.test.ts` and by
+`pnpm sim:all`. A file ending `.failing.yaml.txt` is parked and not run. Test helpers are in
+`tests/support/`.
+
+## Project layout
+
+```text
+src/domain/       pure rules, no I/O (contact, scheduling, pricing, lead, safety, confirmation)
+src/db/           schema, SQL migrations, PGlite/Postgres client, migrate CLI
+src/services/     transactional use cases (intake, booking, catalog, calls, tasks, audit, retention, spool replay, inspection)
+src/tools/        typed tool registry; public/ is all the receptionist can see
+src/receptionist/ call session, dialogue loop, prompt, fallback modes
+src/adapters/     ports and implementations: clock, ids, llm, logging, messaging (disabled), spool
+src/http/         brain/ (public API), admin/ (inspection UI), shared/
+src/config/       env and business-config loaders
+src/simulator/    fixture schema and runner
+src/cli/          the command entry points
+config/business/  what the receptionist may say
+references/       stable references (for example the emergency lexicon)
+tests/            see Tests
+docs/             architecture, threat model, decisions, runbooks
+```
+
+Import rules, enforced by `scripts/check_import_boundaries.ts` (rule names in brackets):
+`domain` imports only `domain` and a short package allowlist [domain-pure]; `services`
+import only `domain`, `db`, `services`, `config` and adapter ports [services-layer]; `tools`
+import `services`, `domain`, `tools`, `config` and ports [tools-layer]; `http/admin` reads
+only through `services`, `domain`, `config` and itself [http-admin-layer]; `http/brain` may
+reach `receptionist`, `tools`, `services`, `domain`, `config`, `http/shared` and ports
+[http-brain-layer]; `http/shared` imports nothing else [http-shared-layer]; code under
+`tools/public`, `receptionist`, `http/brain` and `simulator` must never import
+`tools/owner` or `owner` [no-owner-from-public]; vendor SDKs only under `adapters/`
+[vendor-sdk-only-in-adapters]; database packages only under `db/` and `services/`
+[db-packages-only-in-db-and-services]. Neither `src/tools/owner` nor `src/owner` exists
+yet (Phase 2). `docs/architecture.md` describes a `VoiceTransport` seam under adapters;
+no such file exists yet.
+
+## Rules a contributor must not break
+
+From `CLAUDE.md` (read it in full):
+
+1. The public receptionist and the owner endpoint stay separate: no import from
+   `src/tools/owner/` or `src/owner/` in public code.
+2. Business facts come from `config/business/` and the database; unconfigured means unknown.
+3. Model output is untrusted. Writes go through typed, schema-validated, permission-checked
+   tools; consequential details commit only after read-back and a later caller confirmation.
+4. Money and authority are decided only in `src/domain/pricing/` and
+   `src/domain/confirmation/`, in integer minor units with a currency. Negotiation is off
+   without an owner-approved active policy.
+5. Vendors are reached only through `src/adapters/`.
+6. No secrets, and no card numbers, in git, logs, prompts or transcripts.
+7. Fail closed and never lose the lead: provider outages end in a controlled fallback.
+8. Nothing leaves this machine without Bobby's explicit word: no deploy, push, paid
+   account, DNS or phone-number change, real call or real customer message.
+9. Claim only the layer observed (implemented, simulated, staging, production).
+10. The implementer does not verify their own work. Time is UTC internally.
+
+## Decisions and open questions
+
+- `docs/decisions/0001-voice-stack.md`: the voice architecture decision and bake-off protocol.
+- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-23).
+- `docs/superpowers/specs/2026-11-12-receptionist-core.md`: Phase 1 spec, requirements R-01
+  to R-22, with its dated Supersessions.
+- `docs/plan_errata.md`: deviations from the plan.
+- `docs/architecture.md`, `docs/threat_model.md`: design and threats.
+- `docs/limitations.md`: the dated record of what is working and what is not.
+- `docs/runbooks/operations.md`, `docs/runbooks/staging_call.md`: operating procedures and
+  the unexecuted staging plan.
+
+## Known findings from writing this document
+
+- `pnpm sim -- <fixture>` fails because pnpm forwards `--` (see Bootstrap).
+- `pnpm sim:all` exited 1 with 37 passed and 2 failed on the first run, then exited 0 with
+  39 passed on an immediate second run with no change by this author; other contributors
+  were editing the code at the time. The two failing names were not captured. Re-run it
+  before trusting either result.
+- `pnpm brain` without `BRAIN_API_TOKEN` and `ADMIN_PASSWORD` ends with an uncaught
+  `EnvError` stack trace and exit 1, and demands `ADMIN_PASSWORD` even though the brain does
+  not use it.
+- `docs/limitations.md` did not exist when this README was written.
+- `tests/e2e/fixtures/` still contains four `*.failing.yaml.txt` files beside their fixed
+  `*.yaml` counterparts.
