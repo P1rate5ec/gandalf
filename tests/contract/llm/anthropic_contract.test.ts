@@ -20,7 +20,7 @@ import {
 	toolStart,
 } from "./fake_provider.js";
 
-const API_KEY = "sk-test-SECRET-KEY-123";
+const API_KEY = "sk-test-SECRET-KEY-123"; // gitleaks:allow (fake key for leak assertions)
 const request: LlmRequest = {
 	system: "You are the receptionist.",
 	messages: [{ role: "user", text: "Hi" }],
