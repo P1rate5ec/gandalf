@@ -24,3 +24,8 @@ Newer entries supersede older ones by a new entry, never by editing.
 - **D-010 Node 26 is the minimum runtime** (built-in `Temporal` for timezone math).
 - **D-011 The main session commits each wave with explicit files; implementing agents do
   not commit** (parallel agents share one working tree).
+- **D-012 Only Bobby creates login credentials (his instruction, 2026-11-12).** The
+  inspection UI moves from an `ADMIN_PASSWORD` environment variable with a fixed username
+  to credentials he sets through an interactive command, stored as a salted hash. Agents
+  never create or submit them. Supersedes the throwaway-password real-socket checks done
+  earlier in this session.

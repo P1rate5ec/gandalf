@@ -42,7 +42,12 @@ Read tool before scaffolding anything). Method: `method-product-app` (nine stage
     security review are done by an actor that wrote none of the code under test.
 11. **Time is UTC inside.** The business timezone is configuration and is applied only
     when speaking or displaying.
-12. **Record as you go.** Open `docs/sessions/YYYY-MM-DD-<topic>.md` first; append
+12. **Only Bobby creates login credentials.** No agent generates, chooses, reads, types or
+    submits a username or password for any running instance, local ones included (his
+    instruction, 2026-11-12). The inspection UI's login is created by an interactive setup
+    command that he runs; the server refuses to start without it. Signed-in browser walks
+    are his, or he signs in himself in the pane.
+13. **Record as you go.** Open `docs/sessions/YYYY-MM-DD-<topic>.md` first; append
     decisions to `knowledge/decisions.md`; finish with the wiki log and project page.
 
 ## Commands
