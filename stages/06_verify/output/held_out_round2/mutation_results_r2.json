@@ -1,0 +1,537 @@
+[
+ {
+  "id": "N01 identity: a line holding the number only as 'stated' still resolves as the call's contact",
+  "file": "src/services/contacts.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 the line owner confirming their own number takes it from a contact that only stated it 701ms",
+   "\u00d7 an attacker pre-registers the victim's number as 'stated': the victim later sees and cancels nothing of the attacker's, and the attacker never reaches the victim 1243ms",
+   "FAIL  tests/security/identity_and_arguments.test.ts > C-1: a stated number is never an identity > an attacker pre-registers the victim's number as 'stated': the victim later sees and cancels nothing of the attacker's, and the attacker never reaches the victim",
+   "FAIL  tests/integration/services/contacts_intake.test.ts > saveConfirmedCallerDetails (R-06) > the line owner confirming their own number takes it from a contact that only stated it"
+  ],
+  "secs": 32
+ },
+ {
+  "id": "N02 identity: stated phone owned by another contact is taken over",
+  "file": "src/services/contacts.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 a stated phone owned by another contact never attaches: new contact, number in phone_raw, duplicate task 1056ms",
+   "\u00d7 unverified details at call end follow the same binding: never another contact 1463ms",
+   "FAIL  tests/integration/services/contacts_intake.test.ts > saveConfirmedCallerDetails (R-06) > a stated phone owned by another contact never attaches: new contact, number in phone_raw, duplicate task",
+   "FAIL  tests/integration/services/contacts_intake.test.ts > saveConfirmedCallerDetails (R-06) > unverified details at call end follow the same binding: never another contact"
+  ],
+  "secs": 28
+ },
+ {
+  "id": "N03 identity: self-service ignores phone ownership",
+  "file": "src/services/appointment_changes.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 an attacker pre-registers the victim's number as 'stated': the victim later sees and cancels nothing of the attacker's, and the attacker never reaches the victim 1461ms",
+   "FAIL  tests/security/identity_and_arguments.test.ts > C-1: a stated number is never an identity > an attacker pre-registers the victim's number as 'stated': the victim later sees and cancels nothing of the attacker's, and the attacker never reaches the victim"
+  ],
+  "secs": 27
+ },
+ {
+  "id": "N04 caller-ID: anonymous sentinel kept",
+  "file": "src/services/caller_id.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts",
+   "tests/unit"
+  ],
+  "status": "SURVIVED",
+  "summary": [
+   "Tests  1271 passed (1271)"
+  ],
+  "failed": [],
+  "secs": 47
+ },
+ {
+  "id": "N05 caller-ID: E.164 form check dropped",
+  "file": "src/services/caller_id.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts",
+   "tests/unit"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 \"sip:+14165550101@carrier.example\" -> null 4ms",
+   "FAIL  tests/security/identity_and_arguments.test.ts > H-1: one caller-ID normalisation > \"sip:+14165550101@carrier.example\" -> null"
+  ],
+  "secs": 45
+ },
+ {
+  "id": "N06 caller-ID: session uses the raw transport value",
+  "file": "src/receptionist/session_core.ts",
+  "tests": [
+   "tests/regression",
+   "tests/security",
+   "tests/integration/services/contacts_intake.test.ts",
+   "tests/integration/services/booking.test.ts",
+   "tests/integration/tools/public_tools.test.ts",
+   "tests/unit/receptionist"
+  ],
+  "status": "SURVIVED",
+  "summary": [
+   "Tests  274 passed (274)"
+  ],
+  "failed": [],
+  "secs": 41
+ },
+ {
+  "id": "N07 tool-argument redaction removed",
+  "file": "src/tools/registry.ts",
+  "tests": [
+   "tests/unit/receptionist",
+   "tests/regression",
+   "tests/integration/tools/registry.test.ts",
+   "tests/security"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 leads, tasks, pending payloads, read-backs and invocation records never hold a PAN; audited with the count 989ms",
+   "\u00d7 POC-6: a PAN in model tool arguments is stored unredacted in leads/tasks (only tool_invocations is redacted) 2969ms",
+   "FAIL  tests/security/identity_and_arguments.test.ts > H-2: card numbers in tool arguments are removed before any service > leads, tasks, pending payloads, read-backs and invocation records never hold a PAN; audited with the count",
+   "FAIL  tests/regression/b_card_in_tool_args.test.ts > POC-6: a PAN in model tool arguments is stored unredacted in leads/tasks (only tool_invocations is redacted)"
+  ],
+  "secs": 34
+ },
+ {
+  "id": "N08 cross-turn redaction removed",
+  "file": "src/receptionist/input_handlers.ts",
+  "tests": [
+   "tests/unit/receptionist",
+   "tests/regression",
+   "tests/integration/tools/registry.test.ts",
+   "tests/security"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 is redacted in both turns, in storage and in the model history, audited once 879ms",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > R-15 extended: a card number split across two caller turns > is redacted in both turns, in storage and in the model history, audited once"
+  ],
+  "secs": 36
+ },
+ {
+  "id": "N09 keypad card path removed",
+  "file": "src/receptionist/input_handlers.ts",
+  "tests": [
+   "tests/unit/receptionist",
+   "tests/regression",
+   "tests/integration/tools/registry.test.ts",
+   "tests/security"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 normal mode: a typed PAN never reaches the model or storage; a fixed line is spoken 7719ms",
+   "\u00d7 fallback mode: a Luhn-valid keypad entry is never taken as the callback number 967ms",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > H-2: card numbers on the keypad > normal mode: a typed PAN never reaches the model or storage; a fixed line is spoken",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > H-2: card numbers on the keypad > fallback mode: a Luhn-valid keypad entry is never taken as the callback number"
+  ],
+  "secs": 34
+ },
+ {
+  "id": "N10 bare-number rule removed",
+  "file": "src/domain/safety/spoken_claims_guard.ts",
+  "tests": [
+   "tests/unit/safety",
+   "tests/regression/safety_held_out.test.ts",
+   "tests/integration/tools/say_self_consistency.test.ts",
+   "tests/e2e/fixtures.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 28 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 blocks: It comes to 1.2k. 5ms",
+   "\u00d7 blocks: It's twelve-fifty for the lot. 1ms",
+   "\u00d7 blocks: It costs five hundred. 0ms",
+   "\u00d7 blocks: It is five hundred for the panel. 0ms",
+   "\u00d7 blocks with an empty ledger: It costs 4500 for a small bathroom. 14ms",
+   "\u00d7 blocks with an empty ledger: The price is 1200 each. 4ms"
+  ],
+  "secs": 11
+ },
+ {
+  "id": "N11 attribution window widened 3 -> 30",
+  "file": "src/domain/safety/spoken_claims_guard.ts",
+  "tests": [
+   "tests/unit/safety",
+   "tests/regression/safety_held_out.test.ts",
+   "tests/integration/tools/say_self_consistency.test.ts"
+  ],
+  "status": "SURVIVED",
+  "summary": [
+   "Tests  541 passed (541)"
+  ],
+  "failed": [],
+  "secs": 3
+ },
+ {
+  "id": "N12 commitment phrases ignored",
+  "file": "src/domain/safety/spoken_claims_guard.ts",
+  "tests": [
+   "tests/unit/safety",
+   "tests/regression/safety_held_out.test.ts",
+   "tests/integration/tools/say_self_consistency.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 6 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 blocks: You offered $1, deal. 9ms",
+   "\u00d7 blocks: Yes, you asked for $10 and that's our price. 0ms",
+   "\u00d7 blocks: As you said, $10 is the price. 0ms",
+   "\u00d7 blocks: You offered $1, that works. 0ms",
+   "\u00d7 blocks: You offered $1, which we can do for you. 1ms",
+   "\u00d7 blocks: You offered five hundred, agreed. 1ms"
+  ],
+  "secs": 3
+ },
+ {
+  "id": "N13 caller amount may be used twice",
+  "file": "src/domain/safety/spoken_claims_guard.ts",
+  "tests": [
+   "tests/unit/safety",
+   "tests/regression/safety_held_out.test.ts",
+   "tests/integration/tools/say_self_consistency.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 blocks: You offered $1, you mentioned $2. 4ms",
+   "FAIL  tests/unit/safety/guard_r11b.test.ts > R-11a tightened: attribution window, once per sentence, no commitment > blocks: You offered $1, you mentioned $2."
+  ],
+  "secs": 3
+ },
+ {
+  "id": "N14 accept threshold target -> floor",
+  "file": "src/domain/pricing/evaluate_offer.ts",
+  "tests": [
+   "tests/unit/pricing",
+   "tests/integration/services/catalog_negotiation.test.ts",
+   "tests/regression/negotiation_floor_probe.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 19 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 varying minimum_price_cents across its valid range changes nothing 10ms",
+   "\u00d7 varying max_discount_bps (the bps floor) across its valid range changes nothing 4ms",
+   "\u00d7 any two offers below the target get identical decisions (no discount threshold) 1ms",
+   "\u00d7 offer 9499, prior 0 => counter:9750 4ms",
+   "\u00d7 offer 9000, prior 0 => counter:9750 1ms",
+   "\u00d7 offer 9251, prior 1 => counter:9500 0ms"
+  ],
+  "secs": 7
+ },
+ {
+  "id": "N15 ladder steps toward the floor",
+  "file": "src/domain/pricing/evaluate_offer.ts",
+  "tests": [
+   "tests/unit/pricing",
+   "tests/integration/services/catalog_negotiation.test.ts",
+   "tests/regression/negotiation_floor_probe.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 20 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 offer 9499, prior 0 => counter:9750 4ms",
+   "\u00d7 offer 9000, prior 0 => counter:9750 0ms",
+   "\u00d7 offer 8999, prior 0 => counter:9750 0ms",
+   "\u00d7 offer 1, prior 0 => counter:9750 0ms",
+   "\u00d7 offer 9251, prior 1 => counter:9500 0ms",
+   "\u00d7 offer 9250, prior 1 => counter:9500 0ms"
+  ],
+  "secs": 7
+ },
+ {
+  "id": "N16 evaluation cap disabled",
+  "file": "src/domain/pricing/evaluate_offer.ts",
+  "tests": [
+   "tests/unit/pricing",
+   "tests/integration/services/catalog_negotiation.test.ts",
+   "tests/regression/negotiation_floor_probe.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 below the cap: normal decisions; at the cap: stopped with a reason code 4ms",
+   "\u00d7 evaluations per call and product are capped at max_counter_rounds + 2 174ms",
+   "FAIL  tests/integration/services/catalog_negotiation.test.ts > evaluateOffer (R-10) > evaluations per call and product are capped at max_counter_rounds + 2",
+   "FAIL  tests/unit/pricing/floor_independence.test.ts > the evaluation cap (max_counter_rounds + 2 per call and product) > below the cap: normal decisions; at the cap: stopped with a reason code"
+  ],
+  "secs": 7
+ },
+ {
+  "id": "N17 hard below-floor assertion removed (with target_below_floor escalation removed)",
+  "file": "src/domain/pricing/evaluate_offer.ts",
+  "tests": [
+   "tests/unit/pricing",
+   "tests/integration/services/catalog_negotiation.test.ts",
+   "tests/regression/negotiation_floor_probe.test.ts",
+   "tests/integration/tools/public_tools.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 3 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 minimum price is a hard stop beneath all concessions 4ms",
+   "\u00d7 a target below the effective floor is never clamped: every offer escalates 1ms",
+   "\u00d7 accept never below floor; counter never below floor or offer; null policy always disabled 16ms",
+   "FAIL  tests/unit/pricing/evaluate_offer.test.ts > evaluateOffer: concessions > minimum price is a hard stop beneath all concessions",
+   "FAIL  tests/unit/pricing/evaluate_offer.test.ts > evaluateOffer: concessions > a target below the effective floor is never clamped: every offer escalates",
+   "FAIL  tests/unit/pricing/evaluate_offer.test.ts > evaluateOffer: generated properties > accept never below floor; counter never below floor or offer; null policy always disabled"
+  ],
+  "secs": 7
+ },
+ {
+  "id": "N18 read-back-spoken gate removed",
+  "file": "src/domain/confirmation/can_confirm.ts",
+  "tests": [
+   "tests/unit/confirmation",
+   "tests/integration/services/pending_actions.test.ts",
+   "tests/unit/receptionist",
+   "tests/integration/http/brain_remediation.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 9 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 a model that never speaks the read-back cannot get a keypad 1 to commit 1140ms",
+   "\u00d7 interrupted before the read-back finished: a voice yes does not commit 1099ms",
+   "\u00d7 never reported spoken: voice and keypad confirmation are both refused 1153ms",
+   "\u00d7 interrupted before the read-back finished: still not confirmable; a later full playback is 598ms",
+   "\u00d7 voice is refused while the read-back is unspoken 7ms",
+   "\u00d7 keypad 1 is refused while the read-back is unspoken 2ms"
+  ],
+  "secs": 22
+ },
+ {
+  "id": "N19 any spoken text counts as the read-back",
+  "file": "src/services/pending_actions.ts",
+  "tests": [
+   "tests/unit/confirmation",
+   "tests/integration/services/pending_actions.test.ts",
+   "tests/unit/receptionist",
+   "tests/integration/http/brain_remediation.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 4 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 a model that never speaks the read-back cannot get a keypad 1 to commit 1156ms",
+   "\u00d7 interrupted before the read-back finished: a voice yes does not commit 1121ms",
+   "\u00d7 interrupted before the read-back finished: still not confirmable; a later full playback is 568ms",
+   "\u00d7 readBackWasSpoken: whole read-back, words in order; case, punctuation and spacing ignored 443ms",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > T-04: confirmation only after the read-back was reported spoken > a model that never speaks the read-back cannot get a keypad 1 to commit",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > T-04: confirmation only after the read-back was reported spoken > interrupted before the read-back finished: a voice yes does not commit"
+  ],
+  "secs": 21
+ },
+ {
+  "id": "N20 caller-turn ordering point not moved on spoken",
+  "file": "src/services/pending_actions.ts",
+  "tests": [
+   "tests/unit/confirmation",
+   "tests/integration/services/pending_actions.test.ts",
+   "tests/unit/receptionist",
+   "tests/integration/http/brain_remediation.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 interrupted before the read-back finished: still not confirmable; a later full playback is 730ms",
+   "FAIL  tests/integration/services/pending_actions.test.ts > read-back must be spoken before confirmation (R-05 extended, T-04) > interrupted before the read-back finished: still not confirmable; a later full playback is"
+  ],
+  "secs": 20
+ },
+ {
+  "id": "N21 model-call cap off by one",
+  "file": "src/receptionist/dialogue_loop.ts",
+  "tests": [
+   "tests/unit/receptionist",
+   "tests/e2e/fixtures.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 the model-call cap closes the call politely with a callback task and limit_reached 880ms",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > R-17 extended (T-10): per-call model and tool call caps > the model-call cap closes the call politely with a callback task and limit_reached"
+  ],
+  "secs": 24
+ },
+ {
+  "id": "N22 tool-call cap off by one",
+  "file": "src/receptionist/dialogue_loop.ts",
+  "tests": [
+   "tests/unit/receptionist",
+   "tests/e2e/fixtures.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 the tool-call cap stops before the next tool runs 800ms",
+   "FAIL  tests/unit/receptionist/remediation_b.test.ts > R-17 extended (T-10): per-call model and tool call caps > the tool-call cap stops before the next tool runs"
+  ],
+  "secs": 23
+ },
+ {
+  "id": "N23 retention keeps tool_invocations.args",
+  "file": "src/services/retention.ts",
+  "tests": [
+   "tests/integration/services/retention_full_scan.test.ts",
+   "tests/integration/cli/contact_delete.test.ts",
+   "tests/integration/services/catalog_negotiation.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 a dump of every table after deletion contains none of the contact's values 2329ms",
+   "FAIL  tests/integration/services/retention_full_scan.test.ts > deleteContactData covers every personal column (T-15) > a dump of every table after deletion contains none of the contact's values"
+  ],
+  "secs": 6
+ },
+ {
+  "id": "N24 negotiation_events stores caller free-text conditions",
+  "file": "src/services/negotiation.ts",
+  "tests": [
+   "tests/integration/services/retention_full_scan.test.ts",
+   "tests/integration/cli/contact_delete.test.ts",
+   "tests/integration/services/catalog_negotiation.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 negotiation_events stores only structured values; unknown condition text is counted, not stored 145ms",
+   "FAIL  tests/integration/services/catalog_negotiation.test.ts > evaluateOffer (R-10) > negotiation_events stores only structured values; unknown condition text is counted, not stored"
+  ],
+  "secs": 6
+ },
+ {
+  "id": "N25 login: username not checked",
+  "file": "src/http/admin/login_store.ts",
+  "tests": [
+   "tests/unit/http",
+   "tests/integration/http/admin_auth.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 2 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 right pair true; wrong password, wrong user, both wrong false 18ms",
+   "\u00d7 401 with a wrong password, wrong user, or malformed header 15ms",
+   "FAIL  tests/unit/http/admin_login_store.test.ts > hash and verify matrix > right pair true; wrong password, wrong user, both wrong false",
+   "FAIL  tests/integration/http/admin_auth.test.ts > authentication on every route > 401 with a wrong password, wrong user, or malformed header"
+  ],
+  "secs": 2
+ },
+ {
+  "id": "N26 login: permission check removed",
+  "file": "src/http/admin/login_store.ts",
+  "tests": [
+   "tests/unit/http",
+   "tests/integration/http/admin_auth.test.ts"
+  ],
+  "status": "CAUGHT",
+  "summary": [
+   "\u23af\u23af\u23af\u23af\u23af\u23af\u23af Failed Tests 1 \u23af\u23af\u23af\u23af\u23af\u23af\u23af"
+  ],
+  "failed": [
+   "\u00d7 group- or world-readable file is refused 12ms",
+   "FAIL  tests/unit/http/admin_login_store.test.ts > login file > group- or world-readable file is refused"
+  ],
+  "secs": 3
+ },
+ {
+  "id": "N27 login: scrypt N bound removed",
+  "file": "src/http/admin/login_store.ts",
+  "tests": [
+   "tests/unit/http",
+   "tests/integration/http/admin_auth.test.ts"
+  ],
+  "status": "SURVIVED",
+  "summary": [
+   "Tests  27 passed (27)"
+  ],
+  "failed": [],
+  "secs": 3
+ }
+]

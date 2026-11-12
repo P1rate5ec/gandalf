@@ -265,3 +265,26 @@ exists yet, so no `## Loop` section is added.
   - **R-21 extended (security T-15).** Deletion covers every column that can hold personal
     data, including JSON columns; append-only tables store no caller free text.
   - **R-22 clarified.** The simulator prints all four recorded timings.
+- **2026-11-12 (after round-2 verification and security re-review), recorded before the
+  final remediation.** Evidence: `stages/06_verify/output/2026-11-12-phase1a-verdict-round2.md`
+  (F-R2-01..03) and `stages/07_review/output/2026-11-12-phase1a-security-review-round2.md`
+  (R2-H1, R2-M1). All narrowing.
+  - **R-15 (R2-H1).** Keypad digits accumulate in the session until the entry ends (a
+    pound key, a silence, or speech) and are checked as one unit; a single 1 or 2 is acted
+    on immediately only while a read-back awaits confirmation. A card number spread over
+    any number of consecutive caller inputs, speech or keypad, is detected by a rolling
+    digit window and every contributing input is redacted in storage and in the model
+    history.
+  - **R-06/R-16 (R2-M1).** A call whose caller ID matches an existing contact may add
+    details that contact lacks; it may not overwrite a verified name, email or address.
+    A differing value is stored as a requested change with an owner review task.
+    `scheduling.self_service_changes` defaults to `owner_task_only`; `caller_id_match`
+    is an explicit owner choice because caller ID can be spoofed.
+  - **R-10 (F-R2-01).** A policy in which any combination of its own concessions could
+    bring the target below the floor is invalid and is treated as no policy (negotiation
+    disabled, audited). With a valid policy no decision depends on the floor.
+  - **R-11b (F-R2-02, F-R2-03).** Shorthand amounts ("4.5k", "a grand") and bare numbers
+    of one hundred or more with no unit, date, time, address or phone context are money
+    claims in any sentence. A caller-stated amount may be echoed only in a question that
+    checks what the caller said, or in a sentence containing an explicit refusal or
+    hand-off phrase from a fixed list; anything else blocks the sentence.

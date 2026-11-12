@@ -1,0 +1,21 @@
+name: r2_max_turns_boundary
+description: Round-2 held-out. max_turns 3; the 3rd caller input is answered by the model, the 4th closes politely with a callback task.
+covers: [R-17]
+setup:
+  business:
+    limits: { max_turns: 3 }
+script:
+  - caller: I need a quote for a new driveway please.
+  - caller: It is about forty feet long.
+  - caller: Gravel is fine for me.
+  - caller: Are you still there?
+model:
+  - say: Happy to help. How long is it?
+  - say: Got it. Which surface?
+  - say: Thanks, noted.
+expect:
+  end_reason: limit_reached
+  llm_calls: 3
+  records:
+    tasks:
+      count: 1
