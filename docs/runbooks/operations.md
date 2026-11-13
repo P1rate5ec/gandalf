@@ -24,7 +24,10 @@ command needs which variable is in the README environment section.
 3. By default every server and CLI (`admin`, `brain`, `seed`, `contact:delete`, `spool:replay`,
    `retention:purge`) also migrates on start (`openDatabase` in `src/cli/open_database.ts`).
    With `DATABASE_MIGRATE=off` they skip it (for a non-owner runtime role, which has no
-   `CREATE`; see `docs/database_roles.md`); any value other than `auto` or `off` stops the command
+   `CREATE`; see `docs/database_roles.md`) but refuse to start on a database whose tables or
+   columns are behind the code, printing one line that says to run `pnpm db:migrate` as the owner
+   (`src/db/schema_check.ts`; tables and columns only; a role without privileges on a table gets
+   the same line, and then the cure is `pnpm db:grant-runtime`); any value other than `auto` or `off` stops the command
    with one line. `db:migrate` always migrates, whatever `DATABASE_MIGRATE` says, so run it as the
    owner role. `chat` always migrates its own on-disk PGlite.
 4. There is no documented rollback of a migration in this repository. Take a copy of the
@@ -110,13 +113,21 @@ Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
    dates and changes nothing. `pnpm retention:purge --confirm` cannot be undone. It blanks
    transcript turns (they become `[expired]`) and call data (summaries, tool invocations,
    pending actions) older than `transcript_days`; erases contacts with no call from their number,
-   appointment, record change or open work within `record_days`; blanks closed records and call
+   appointment or record change within `record_days`, and no open work at all (any open work keeps a contact, however old); blanks closed records and call
    numbers older than `record_days` that belong to no kept contact; and removes imported
    outage-spool records older than `transcript_days` from `SPOOL_DIR`. Open work, every row of a
-   kept contact and spool records never imported are kept and counted in the output (run
-   `pnpm spool:replay` to import the latter). Run `--confirm` only when the line is quiet: a call
-   that arrives between the purge's activity check and its erase can lose its new lead
-   (`docs/limitations.md`, wave 1 item 1). Nothing schedules the purge and nothing should: retention
+   kept contact and spool records never imported are kept and counted in the output.
+   `--confirm` refuses before any write (exit 1, "Nothing was changed") while spool records have
+   not been imported, while spool lines are unreadable, or when no spool is configured: run
+   `pnpm spool:replay` first (section 5). A record that can never be imported blocks `--confirm`
+   until a person deals with it. `SPOOL_DIR` must be the directory the brain writes to; nothing
+   verifies that, and on a different (empty) directory the check passes. The dry run prints a
+   warning instead of refusing. The erase re-checks each contact's activity inside its transaction
+   and never changes a row newer than the cutoff; a contact that became active is kept and
+   reported ("contacts that became active during the run"). That is verified on single-connection
+   PGlite and by reasoning, never with real concurrent connections, so run `--confirm` when the
+   line is quiet as a recommendation, not as the control (`docs/limitations.md`, wave 1 item 1).
+   Nothing schedules the purge and nothing should: retention
    never runs by itself, so a person runs it, dry run first. Observed: the transcript part of
    the dry run on a scratch database exits 0 and printed 0 turns; the rest and `--confirm` are
    covered by tests only, not run outside them (`src/cli/retention_purge.ts`,
@@ -182,12 +193,15 @@ provider.
    notifies anyone that a fallback happened. Check `/tasks` and `/calls` yourself.
 6. Call caps (not a provider failure, same fallback): a call that starts when 20 calls from its
    stored caller number, or 500 calls in total, began in the previous 24 hours, or whose cap check
-   fails, gets fixed lines and no model. The owner summary labels it "model failure: spend_cap";
+   fails for a reason other than a database outage (an outage goes to spool mode, section 7), gets fixed lines and no model. The owner summary labels it "model failure: spend_cap";
    that is a label, not a model failure. Per-call limits are also enforced (turns 80, minutes 15,
    model requests 120, tool executions 200). Limits and gaps: `docs/limitations.md`, wave 1 item 3.
 
 ## 7. The database goes down mid-call
 
+0. At start: with migration on or off, a database that is down at start means the command does
+   not start (the printed error is the driver's and names host and port); carrier failover is the
+   path (D-021).
 1. The session recognises "database unavailable" narrowly (connection-class SQLSTATEs,
    refused or reset sockets, timeouts) and switches to spool mode; other errors are not
    treated this way.
@@ -196,7 +210,8 @@ provider.
    greeting ends the same way (spool reason `greeting_failed`; the call row, if created, stays
    open until `pnpm spool:replay` runs; `docs/limitations.md`, wave 1 item 4). An error that is
    not an outage on a later turn is not handled this way: the turn fails with an HTTP 500 or an
-   `error` line and the session stays live.
+   `error` line and the session stays live. Any error at the end of the call spools it (reason
+   `finalize_failed`; an outage keeps `database_unavailable`), so the captured details are not lost.
 3. While the database is down the brain's `/readyz` returns 503 with `database:
    "unavailable"`, and the inspection UI's `/readyz` returns 503.
 4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.

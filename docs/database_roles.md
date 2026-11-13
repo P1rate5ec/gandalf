@@ -143,6 +143,18 @@ command tries to migrate on start, which the runtime role cannot do (it has no `
 `DATABASE_MIGRATE` accepts only unset, `auto` (migrate) or `off`; any other value stops the
 command with one line naming the variable.
 
+With `off`, the command also refuses to start on a database whose tables or columns are behind
+the code: it reads `information_schema.columns` for schema `public` and compares it with
+`src/db/schema.ts` (`src/db/schema_check.ts`, `openDatabase`), prints
+`<command>: database schema is behind the code; run pnpm db:migrate as the owner role` and exits 1.
+Limits: it checks tables and columns only (not enum values, constraints, indexes or triggers).
+`information_schema.columns` lists only tables the role holds a privilege on, so a runtime role
+that lacks privileges on a table sees it as missing and gets the same line, although the cure is
+re-running `pnpm db:grant-runtime` as the owner. With the database down at start the command does
+not start (as with migration on), and the error printed is the driver's, which names host and port.
+This is tested on PGlite only (`tests/integration/cli/w1_schema_gate.test.ts`); the case on a real
+server with the runtime role is `tests/postgres/w1_schema_gate.pgtest.ts`, never run (BLOCKED, `pnpm test:pg`).
+
 **Re-run `pnpm db:grant-runtime` as the owner after every migration.** Re-running re-applies
 the grants to the tables the migration added (the default privileges already give them
 `SELECT, INSERT, UPDATE`) and runs the check again. It does **not** make a new table

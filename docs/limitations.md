@@ -30,9 +30,17 @@ that wrote none of the code, for tasks 1 to 5 (including 3b and 3c). Task 6 was 
 independent agent over three rounds and approved after the checker was widened twice
 (commits `770db5f`, `8362517`, `8a7afcd`; recorded in
 `docs/sessions/2026-11-13-k1-build-continued.md`, Task 6 review and fix rounds 1 and 2). That is
-a review, not a verification. The wave-close gate has run (below); the independent read of these
-documents against the code is in progress (the reviewer has read them once and reads the fixes
-next).
+a review, not a verification. The documents were read against the code by an independent agent
+and approved after one round of corrections (session log, Task 7 review); the wave-close pass of
+2026-11-13 gets its own read.
+
+**Whole-wave review and Task 8.** An independent agent that wrote and reviewed none of the tasks
+reviewed the whole wave. It did not close the wave at first: it reproduced three ways to lose a
+lead or erase data wrongly. Task 8 (commit `6cbc14a`, decision D-021 in `knowledge/decisions.md`)
+fixed them; the reviewer's scoped re-review says ready to close
+(`docs/sessions/2026-11-13-k1-build-continued.md`). The gate recorded below at `88a2611` predates
+Task 8. A fresh-clone gate at the final commit is recorded in the session log once it has run: see
+the session log entry "Wave 1 close, final gate".
 
 **Wave-close gate run (2026-11-13).** Recorded in `docs/sessions/2026-11-13-k1-build-continued.md`
 under "Wave 1 close, independent gate run": an agent that wrote none of the code cloned the branch
@@ -42,17 +50,18 @@ real model, call or PostgreSQL server). Results: `pnpm check` exit 0, `Test File
 `fixtures: 49 passed, 0 failed`; `pnpm test:pg` exit 3, `test:pg BLOCKED: PG_TEST_ADMIN_URL is not
 set; no PostgreSQL server was given.`; `git diff --stat a5fce96 HEAD` over the spoken-claims guard,
 `price_context.ts`, `tests/unit/safety`, `vitest.config.ts`, `biome.json` and the import-boundary
-script: empty. A passing gate on PGlite does not verify any real-PostgreSQL, real-model or
+script: empty (all at `88a2611`, before Task 8). A passing gate on PGlite does not verify any real-PostgreSQL, real-model or
 real-call behaviour.
 
 | Task | What the code now does | Where | Proof (simulation only) |
 |---|---|---|---|
-| 1 (O-3) | A negotiation policy whose concessions can push a price below the floor is refused at activation and treated as no policy at use; policy lists are length-limited. No code path from a call activates a policy | `src/services/negotiation_policy.ts` (`activateNegotiationPolicy`), `src/services/negotiation.ts` (`loadActivePolicy`), `src/domain/pricing/policy_schema.ts` (`POLICY_LIST_LIMITS`) | `tests/integration/services/negotiation_policy_activation.test.ts`, `tests/integration/services/negotiation_policy_gate.test.ts`, `tests/unit/pricing/policy_catalog_combinations.test.ts`, `tests/unit/pricing/policy_list_limits.test.ts`, `tests/regression/w1_floor_oracle.test.ts` |
+| 1 (O-3) | A negotiation policy whose concessions can push a price below the floor is refused at activation and treated as no policy at use; policy lists are length-limited. No code path from a call activates a policy | `src/services/owner/negotiation_policy.ts` (`activateNegotiationPolicy`), `src/services/negotiation.ts` (`loadActivePolicy`), `src/domain/pricing/policy_schema.ts` (`POLICY_LIST_LIMITS`) | `tests/integration/services/negotiation_policy_activation.test.ts`, `tests/integration/services/negotiation_policy_gate.test.ts`, `tests/unit/pricing/policy_catalog_combinations.test.ts`, `tests/unit/pricing/policy_list_limits.test.ts`, `tests/regression/w1_floor_oracle.test.ts` |
 | 2 (O-6) | `pnpm retention:purge` also erases inactive contacts, blanks old call data, closed old records and call numbers, and removes imported outage-spool records; dry run by default | `src/services/retention_age.ts`, `src/services/retention_age_plan.ts`, `src/cli/retention_purge.ts` | `tests/integration/services/retention_age.test.ts`, `tests/integration/cli/retention_purge_records.test.ts`, `tests/security/w1_purge_only_by_command.test.ts` |
 | 3, 3b (O-6) | Calls over 20 from one stored number, or over 500 in total, in the rolling 24 hours before a call get code-spoken lines and no model; a cap check that fails for any reason except a database outage is treated as a capped call | `src/services/spend_caps.ts`, `src/receptionist/call_session.ts`, `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_spend_caps.test.ts`, `tests/unit/receptionist/w1_spend_caps_entry.test.ts`, `tests/unit/config/w1_spend_cap_config.test.ts` |
 | 3c | A database error that is not an outage, during the greeting, ends in the disclosure, an apology and capture to the spool file (reason `greeting_failed`) instead of a dropped call | `src/receptionist/call_session.ts` (`runTurn`, `recover`), `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_greeting_failure.test.ts`, `tests/integration/http/w1_greeting_failure_http.test.ts` |
 | 4 (O-8) | Two surviving-mutant gaps closed by tests only; no code changed | n/a | `tests/unit/receptionist/w1_caller_id_spool.test.ts` (N06), `tests/regression/w1_attribution_window.test.ts` (N11); mutant runs by the reviewer are in the session log |
 | 5, 6 | `pnpm test:pg` (real-PostgreSQL runner), `pnpm db:grant-runtime` (grants and privilege checker for a non-owner runtime role), `DATABASE_MIGRATE` | `src/cli/run_pg_tests.ts`, `src/cli/db_grant_runtime.ts`, `src/db/runtime_role.ts`, `src/cli/open_database.ts` | PGlite tests `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`, `tests/integration/cli/db_grant_runtime.test.ts` (and `tests/unit/db/runtime_role.test.ts`, `tests/integration/cli/open_database_migrate.test.ts`) test the checker's and the command's logic against PGlite's catalog only; PGlite runs as a superuser that owns everything. Enforcement by PostgreSQL is **not proven**: `pnpm test:pg` BLOCKED, exit 3, 2026-11-13. Decisions D-018 (code beyond "documented"), D-020 (PGlite tests beside the BLOCKED proofs) in `knowledge/decisions.md` |
+| 8 (wave close, D-021) | `--confirm` refuses while spool records are not imported; the purge erase re-checks activity inside its transaction and never changes a row newer than the cutoff; `call_data_expired` audit row for the call-data step; with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is refused with one line (`pnpm db:migrate` as the owner); the end of a call spools on any error; the policy-activation service is importable only from the owner side and commands. Schema check limits: tables and columns only (not enum values, constraints, indexes or triggers); a runtime role that lacks privileges on a table sees it as missing and gets the same message although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start (as with migration on) and the printed error is the driver's, which names host and port | `src/cli/retention_purge.ts`, `src/services/retention.ts` (`eraseInactiveContact`), `src/services/retention_erase.ts`, `src/services/retention_age.ts`, `src/cli/open_database.ts`, `src/db/schema_check.ts`, `src/receptionist/call_session.ts` (`finish`), `src/services/owner/negotiation_policy.ts`, `scripts/check_import_boundaries.ts` (rule `owner-services-only`) | `tests/integration/cli/w1_purge_spool_gate.test.ts`, `tests/integration/services/w1_purge_activity_race.test.ts`, `tests/integration/cli/w1_schema_gate.test.ts`, `tests/unit/receptionist/w1_finalize_failure.test.ts`, `tests/security/w1_owner_policy_boundary.test.ts`; reviewed by the whole-wave reviewer and approved on scoped re-review; PGlite only, the real-PostgreSQL case is BLOCKED |
 
 ### Real-PostgreSQL proofs (tasks 5 and 6): BLOCKED
 
@@ -95,13 +104,30 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
 
 ### Accepted limits and open items from wave 1
 
-1. **Age purge, activity-check race (task 2).** `pnpm retention:purge --confirm` reads which
-   contacts are active and then erases; a call that arrives between that read and the erase can
-   lose that call's new lead. No guard exists inside the erase transaction yet
-   (`src/services/retention_age.ts`, `purgeExpiredPersonalData`; `src/services/retention_age_plan.ts`).
-   Operator rule: run the dry run first, and run `--confirm` when the line is quiet.
-2. **Spool records never imported are kept** until `pnpm spool:replay` imports them; the purge
-   counts them and prints their age. Both retention periods (`transcript_days` 90,
+1. **Age purge, activity-check race (task 2). Superseded by Task 8 (D-021); original text kept.**
+   *Original:* `pnpm retention:purge --confirm` reads which contacts are active and then erases; a
+   call that arrives between that read and the erase can lose that call's new lead. No guard exists
+   inside the erase transaction yet (`src/services/retention_age.ts`, `purgeExpiredPersonalData`;
+   `src/services/retention_age_plan.ts`). Operator rule: run the dry run first, and run `--confirm`
+   when the line is quiet. *Replaced by:* the age erase re-checks activity inside its own
+   transaction after locking the contact and never changes a row newer than the cutoff
+   (`src/services/retention.ts` `eraseInactiveContact`, `src/services/retention_erase.ts`); a
+   contact that became active is kept and reported as "contacts that became active during the
+   run". Running `--confirm` when the line is quiet is now a recommendation, not the control.
+   **Still not covered:** this is verified by ordering on single-connection PGlite and by reasoning
+   about PostgreSQL read-committed; it has never been executed with real concurrent connections. A
+   contact write that read the contact before an erase committed can put details back on an erased
+   contact (`src/services/contacts.ts` `writeCallerDetails` has no `deleted_at IS NULL`
+   condition); this applies to `pnpm contact:delete` too and is to be fixed with contact identity
+   in wave 3.
+2. **`--confirm` refuses while spool records are not imported (Task 8).** Before any write,
+   `pnpm retention:purge --confirm` reads the spool and exits 1 with nothing changed when records
+   have not been imported, when lines are unreadable, or when no spool is configured; the dry
+   run prints a warning instead (`src/cli/retention_purge.ts`). Run `pnpm spool:replay` first. A
+   record that can never be imported blocks `--confirm` until a person deals with it. `SPOOL_DIR`
+   must be the directory the brain writes to; nothing verifies that, and on a different (empty)
+   directory the check passes. Spool records never imported are otherwise kept
+   until `pnpm spool:replay` imports them; the purge counts them and prints their age. Both retention periods (`transcript_days` 90,
    `record_days` 730) are placeholders until Q-19 is answered. The purge runs only when a
    person runs it; nothing schedules it.
 3. **Call caps (tasks 3, 3b).**
@@ -137,7 +163,11 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      rethrows and the route answers HTTP 500 `{"code":"internal_error"}`; if output was already
      produced, the stream ends with a `{"type":"error","code":"internal_error"}` line. In both the
      session stays live and no spoken reply or fallback follows. The end-of-call follow-up task covers a
-     caller who said something substantive (`src/receptionist/finalize.ts`).
+     caller who said something substantive (`src/receptionist/finalize.ts`). Mid-call turns are
+     unchanged by Task 8. The end of the call is now covered: any error there spools the call
+     (reason `finalize_failed`; an outage keeps `database_unavailable`) and `end()` resolves
+     (`src/receptionist/call_session.ts`, `finish`). Replay of such a record attaches to the same
+     call and can leave one extra callback task (Task 8 review).
    - When a driver sends caller input before the greeting and the greeting fails (or the database
      is down), that first input is not kept and is not screened for an emergency
      (`src/receptionist/call_session.ts`, `input`). The HTTP brain always greets first.
@@ -151,6 +181,23 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
    spoken line still says the offer will be passed to the owner (`src/services/negotiation.ts`,
    `loadActivePolicy`). An owner task on drift must exist before negotiation is switched on (K2).
    Negotiation is not live.
+
+### Deferred from the whole-wave review: open, each with its owner
+
+- Replayed calls are dated at replay time, so a replayed backlog counts toward the day's caps and
+  restarts the retention clock (`src/services/spool_replay.ts`, `startCall` sets the start to
+  now). Owner: wave 2.
+- The spool file rewrite can race a brain appending at the same moment across processes
+  (`src/adapters/spool/file_spool.ts`). Must be closed before any live call. Owner: K2.
+- The disclosure timestamp is not set by replay (`src/services/spool_replay.ts` has no
+  `recordDisclosure`). Owner: K2, with Q-21.
+- There is no safe minimum for the retention periods (`src/config/business.ts`: any positive
+  number is accepted). Owner: with Q-19.
+- The dry run of `pnpm retention:purge` applies pending migrations before it reports (schema
+  only, no data), unless `DATABASE_MIGRATE=off`.
+- Activation of a negotiation policy accepts a blank `approved_by` and audits no actor id, and
+  two activations at once end in a database error (`src/services/owner/negotiation_policy.ts`).
+  Owner: K2, before negotiation is live.
 
 ## Working (tested in simulation on this machine, at `e125ddd`)
 
@@ -177,11 +224,11 @@ was reviewed. O-1, O-2, O-4 and O-5 are unchanged and belong to waves 2 to 4.
 |---|---|---|---|
 | O-1 | High | A card number given over three or more inputs, over two keypad entries, as speech plus keypad, or one keypad digit per input reaches the model and the stored transcript in full. Single-input and two-turn cases are redacted | Security R2-H1 |
 | O-2 | Medium | With a spoofed caller ID an attacker can rewrite that line's contact (verified name, email) and, because migration 0003 marks existing numbers as "stated", take the line over | Security R2-M1 |
-| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
+| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/owner/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
 | O-4 | Medium | The spoken-price guard misses shorthand ("It's 4.5k.") and 11 of 18 tested evasions without a price word ("you're looking at 4500") | Verifier F-R2-02 |
 | O-5 | Medium | A caller's figure followed by an unlisted acceptance ("You offered $900, no problem.") is spoken | Verifier F-R2-03 |
 | O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section | Security M-3, M-4, M-5 |
-| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; not yet independently verified (the read by someone who did not write them is pending) | Both round-2 reports |
+| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; the documents were read against the code by an independent agent and approved after one round of corrections (session log); the wave-close pass has its own read | Both round-2 reports |
 | O-8 | Low | Two test gaps where a mutation survived (N06, N11). *Wave 1 on `k1/kernel` (2026-11-13):* added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close | Verifier round 2 |
 | R2-L2 | Low | The admin login has a per-address bound on failed attempts and in-flight scrypt checks, but no global bound on concurrent scrypt checks (`src/http/admin/auth.ts`, the check at lines 40 to 70) | Security round 2 |
 | R2-L3 | Low | Migration 0003's backfill marks every existing number `stated`, so a pre-migration customer gets a new contact and their old appointments become unreachable (`src/db/migrations/0003_identity_binding_and_read_back_spoken.sql`, the `UPDATE "contacts"` statement). It matters for any import | Security round 2 |

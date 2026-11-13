@@ -246,3 +246,29 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   skipped; the end of a call spools on any error; the activation service moves to `src/owner/`
   behind the import boundary; the call-data erasure gets its own audit row; one definition of the
   blank markers. Same three roles as every task. Test author dispatched (opus).
+- **Task 8** (wave-close fixes). Test author (opus): failing proofs for all seven parts, RED
+  commit `25caccc` (21 fail, 33 pass; every control shown to fail on a temporary mutation). It
+  found five existing tests that the fixes force to change beyond the two parts first named;
+  authorised, each change listed. Implementer (opus): six parts green, then stopped, correctly,
+  on the seventh: moving the activation service to `src/owner/` broke an existing import rule
+  (database packages only under `src/db` and `src/services`). **Decision (coordinator): the rule
+  is not loosened.** The service lives at `src/services/owner/negotiation_policy.ts` and the
+  boundary script gains one rule (`owner-services-only`); the test author amended that part's
+  proofs (`77be7d2`), including one that pins the old rule so nobody loosens it later.
+  Implementation commit `6cbc14a`; its gate run: `pnpm check` exit 0 with 1,765 tests,
+  `pnpm sim:all` 49 passed, `pnpm test:pg` exit 3.
+- **Task 8 re-review** (the whole-wave reviewer): all eight findings addressed; no new Critical or
+  Important. Its probes, re-run: the purge now refuses with an unimported spool record and leaves
+  the contact intact; a call arriving mid-purge keeps its lead and number and the contact is
+  reported as having become active; an empty database is refused with migration off, and a
+  correctly granted runtime role is not falsely refused; a database error at the end of a call
+  yields one spool record with the caller's words. The boundary script's diff is exactly one added
+  rule. `pnpm contact:delete` is unchanged. **Verdict: wave 1 ready to close.** **Task 8
+  complete**, commits `e5c0cd8..6cbc14a`.
+- Further decisions: with migration off and the database down at start, the brain does not start
+  (as with migration on; carrier failover is the path). D-021 recorded. The wave 1 record was
+  appended to the supersession block of the Phase 1a spec (`ac3234c`).
+- Carried to wave 2: the schema gate must also compare enum labels, because migration 0004
+  changes them; the wording and error-class items in the files wave 2 rewrites. Carried to wave 3:
+  a contact write can put details back on an erased contact (no `deleted_at IS NULL` condition).
+- Running now: the docs pass for Task 8 (sonnet writer) and the final fresh-clone gate (sonnet).
