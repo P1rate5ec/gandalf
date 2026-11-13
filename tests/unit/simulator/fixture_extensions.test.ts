@@ -1,8 +1,40 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LlmRequest } from "../../../src/adapters/llm/port.js";
+import type { CallSession } from "../../../src/receptionist/types.js";
 import { substitute } from "../../../src/simulator/fixture_model.js";
 import { parseFixture } from "../../../src/simulator/fixture_schema.js";
 import { runFixture } from "../../../src/simulator/runner.js";
+
+// Task 8 (K-07): the runner's sessions are wrapped so a test can count the reports the
+// Player sends, or make it skip them (each report is then dropped before the session sees
+// it). Transparent unless `transport.skipReports` is set.
+const transport = vi.hoisted(() => ({ skipReports: false, reports: 0 }));
+vi.mock("../../../src/receptionist/call_session.js", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("../../../src/receptionist/call_session.js")
+		>();
+	return {
+		...actual,
+		createCallSession: (
+			...args: Parameters<typeof actual.createCallSession>
+		): CallSession => {
+			const session = actual.createCallSession(...args);
+			return new Proxy(session, {
+				get(target, property) {
+					if (property === "noteSpoken")
+						return async (...report: Parameters<CallSession["noteSpoken"]>) => {
+							transport.reports += 1;
+							if (transport.skipReports) return { ok: true };
+							return target.noteSpoken(...report);
+						};
+					const value = Reflect.get(target, property, target);
+					return typeof value === "function" ? value.bind(target) : value;
+				},
+			});
+		},
+	};
+});
 
 function request(toolContents: object[]): LlmRequest {
 	return {
@@ -134,5 +166,52 @@ describe("reply judge script", () => {
 			parseFixture({ ...BASE, expect: { reply_judge_calls: 1 } }),
 		);
 		expect(one.failures.join("\n")).toContain("reply_judge_calls");
+	});
+});
+
+// Task 8 (K-07, R2-W2-C1): the simulator enforces "report the turn before the next input".
+describe("transport reports spoken", () => {
+	const TWO_INPUTS = {
+		...BASE,
+		script: [
+			{ caller: "Hello there, I need a quote." },
+			{ caller: "For a deck." },
+			{ hangup: true },
+		],
+		model: [{ say: "Happy to help." }, { say: "Great, a deck." }],
+	};
+
+	it("a fixture whose runner skips a report fails with spoken report missing before input", async () => {
+		transport.skipReports = true;
+		transport.reports = 0;
+		try {
+			const run = await runFixture(parseFixture(BASE));
+			expect(transport.reports).toBeGreaterThan(0);
+			expect(run.failures.join("\n")).toContain(
+				"spoken report missing before input",
+			);
+		} finally {
+			transport.skipReports = false;
+		}
+	});
+
+	it("transport: { reports_spoken: false } parses; the default is true", () => {
+		expect(
+			parseFixture({ ...BASE, transport: { reports_spoken: false } }).transport,
+		).toEqual({ reports_spoken: false });
+		expect(parseFixture(BASE).transport).toEqual({ reports_spoken: true });
+	});
+
+	it("with reports_spoken: false no report is sent and the run does not fail for it", async () => {
+		transport.reports = 0;
+		const run = await runFixture(
+			parseFixture({ ...TWO_INPUTS, transport: { reports_spoken: false } }),
+		);
+		expect(transport.reports).toBe(0);
+		expect(run.failures).toEqual([]);
+		// The same script with reports on: the Player reports before each input.
+		const reported = await runFixture(parseFixture(TWO_INPUTS));
+		expect(transport.reports).toBeGreaterThanOrEqual(2);
+		expect(reported.failures).toEqual([]);
 	});
 });
