@@ -53,3 +53,18 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 | A-03 | Callers are on mobile phones in noisy places | Construction | Call recordings showing otherwise |
 | A-04 | The owner is not technical and will use voice and a simple web page | Brief says little online infrastructure | Client feedback |
 | A-05 | Staging and production telephony will use a separate new number, never the client's real number, until launch is approved | Reversibility | Client insists on a direct cutover |
+
+## Added 2026-11-13 (from the receptionist capability catalogue; for Bobby's meeting with the client)
+
+| ID | Question | Safe default until answered | Status |
+|---|---|---|---|
+| Q-24 | Which kinds of caller matter most, and which calls he most hates missing | Every caller type is taken as a message with a task | open |
+| Q-25 | Starting prices or ranges he is willing to have said aloud for construction work | None is said; an estimate visit or callback is offered | default |
+| Q-26 | Appointment types (estimate visit, pickup, delivery, a call with him) and which the agent may book by itself | No types configured; booking requests go to the owner | default |
+| Q-27 | Product pricing policy: list, target, lowest acceptable, what earns a concession, when to ask him; may a deal at or above target close on the call | Negotiation disabled; offers are passed to the owner | default |
+| Q-28 | Regular suppliers and subcontractors, and what the agent may tell them | Nothing is disclosed; their calls are taken as messages | default |
+| Q-29 | How and when he wants to be alerted, and for what | A task in the inspection pages; no alert is sent | default |
+| Q-30 | What a caller may be told about an existing job, and how they prove who they are | Nothing is disclosed; the request goes to the owner | default |
+| Q-31 | Does the business buy goods offered by callers, and within what limits | Offers to sell are taken as messages | default |
+| Q-32 | May the agent place calls or send texts on his behalf, to whom, and when | No outbound calls or texts | default |
+| Q-33 | Which documents may be sent on request (insurance certificate, quote copy, invoice) | None is sent | default |

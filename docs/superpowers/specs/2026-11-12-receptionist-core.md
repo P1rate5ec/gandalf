@@ -288,3 +288,33 @@ exists yet, so no `## Loop` section is added.
     claims in any sentence. A caller-stated amount may be echoed only in a question that
     checks what the caller said, or in a sentence containing an explicit refusal or
     hand-off phrase from a fixed list; anything else blocks the sentence.
+- **2026-11-13, superseded by the LLM-first kernel design (Bobby's approval, D-014 and D-015).**
+  Evidence: `stages/07_review/output/2026-11-13-grok-independent-critique.md`, its re-derivation
+  `2026-11-13-grok-claims-rederived.md`, `docs/research/reports/AI receptionist competitor landscape 2026.md`,
+  and the three plan reviews under `stages/03_plan/output/`. Unlike the blocks above, this one
+  **changes behaviour as well as narrowing it**, on the owner's explicit approval.
+  - **R-05, R-06, R-08, R-11 (with R-11a and R-11b), R-15 and R-16** are superseded by requirements
+    K-01 to K-12 of `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md`, including its
+    section 5.4 amendments. In short: a single `consequential` flag becomes harm tiers; prices,
+    read-backs and outcomes are spoken by code from tool results; the model has no confirm tool
+    and a reply check or the keypad establishes the caller's agreement; at most one action is
+    pending per call; caller ID is a hint; "confirmed on this call" replaces "verified" for
+    callers; card numbers are never taken.
+  - **Withdrawn before being built:** the round-2 supersessions for R-15 (rolling cross-input digit
+    window in front of the model) and R-11b (wider money-claim filter). The spoken-claims guard is
+    frozen at its current behaviour as a last line (K-11).
+  - **K-05 as reinterpreted by the one-pending-action amendment:** "keypad acts on the read-back
+    the caller most recently heard" now means the keypad and a spoken yes act only on the call's
+    one pending action, and only when its read-back was the last thing heard.
+  - **R-10** stands, with O-3's fix (K-13) and offer grounding (K-12) added; negotiation goes live
+    with the receptionist once a pricing policy is approved (D-017).
+  - **R-21** is extended by K-13: age-based purge of every personal-data column and of imported
+    spool records, run only by a person's command.
+  - **Tests and scenarios whose expected behaviour changes** are rewritten in the failing-proof
+    step by an actor who does not implement the unit, never by the implementer. Wave 1: the
+    default-object expectations in `tests/unit/config/business.test.ts` (new `retention` and
+    `limits` keys, additive). Wave 2: the inventory in task 1 of
+    `docs/superpowers/plans/2026-11-13-k1-w2-protocol.md` (34 scenarios and 27 test files touched,
+    15 test cases deleted and each named there). Wave 3: everything built on verified marks,
+    `get_my_appointments`, cancel and reschedule by caller ID, and
+    `tests/regression/b_contact_takeover.test.ts`, whose intent is kept and strengthened.

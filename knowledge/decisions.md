@@ -29,3 +29,41 @@ Newer entries supersede older ones by a new entry, never by editing.
   to credentials he sets through an interactive command, stored as a salted hash. Agents
   never create or submit them. Supersedes the throwaway-password real-socket checks done
   earlier in this session.
+
+## 2026-11-13
+
+- **D-014 Direction B: LLM-first kernel, widened by tools (Bobby, in session, 2026-11-13).**
+  The model leads every conversation; the product grows by adding tools and knowledge; code keeps
+  the facts, the authority and the record. Word filters stop being the primary control. Rejected:
+  A (grok's plan as written: keypad-only confirmation and literal transcript grounding, found in
+  no product) and C (subscribe to a receptionist and build only the difference: nothing reusable).
+  Evidence and options: `docs/superpowers/plans/2026-11-13-replan-decision-brief.md`. For this
+  project the rulebook's "use a model only where needed" rule is set aside by Bobby's instruction
+  of the same day. The design that carries this out is not approved yet.
+- **D-015 LLM-first kernel design approved as written (Bobby, in session, 2026-11-13).**
+  `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md`, including its ten author's
+  calls: one business per deployment; bookings start as `draft` per appointment type; the model
+  leads but does not compute prices or hold authority; a spoken yes established by a narrow reply
+  check commits tier 2 and the model has no confirm tool; premature success in a tool-less reply is
+  measured, not blocked; quotes carry a "confirmed in writing" line; a spoofed caller ID can add a
+  new request but read or change nothing; the card disposition accepts a named residue; the owner
+  side starts as a signed-in app; negotiation stays off until the resale phase. Approval covers the
+  design, not any build step, push, account, key or call.
+- **D-016 The owner gets a Hermes-style voice and text agent (Bobby, in session, 2026-11-13).**
+  "i want the owner of the company to have a voice/text agent that can do tasks and handle all
+  aspects that are online and use the computer etc things like that, sort of like a hermes agent,
+  we could even plug hermes agent in and optimize it for this". Phase 3 of the kernel design is
+  amended from "signed-in app, voice later" to this. Hermes Agent is evaluated as the runtime
+  before anything is built. Coordinator's constraints, to be confirmed in that phase's design: the
+  channel proves identity (never caller ID); the agent reaches the business only through the owner
+  tool registry; sends, spends, deletes and price changes go through approvals; caller text
+  reaches it as data. Bobby also confirmed the customer-facing call agent's plan and expects it to
+  negotiate, make appointments and schedule.
+- **D-017 Negotiation goes live with the receptionist (Bobby, in session, 2026-11-13).** "Yes,
+  with receptionist ... it needs to be able to negotiate with customers and talk to suppliers and
+  think of all the things that a construction company would need." Supersedes call 10 of the
+  approved design (negotiation off until the resale phase): it is switched on in phase K2 once a
+  pricing policy is approved. An accepted offer remains a proposal the owner confirms unless he
+  and the client decide otherwise. The client-specific details are settled when Bobby meets the
+  client. The caller types the receptionist must handle are listed in
+  `docs/superpowers/specs/2026-11-13-receptionist-capability-catalogue.md` (a proposal, not a spec).

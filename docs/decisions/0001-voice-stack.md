@@ -118,3 +118,40 @@ without the client's and Bobby's approval.
 - A vendor ships verifiable pre-playback text gating for speech-to-speech.
 - Volume or staffing makes running a framework not worth it: move to A in custom-LLM mode;
   the brain does not change.
+
+## Addendum 2026-11-13 — inputs for the bake-off from the voice-naturalness research
+
+Bobby's instruction (in session): make the receptionist "sound as real as possible and ... talk as
+naturally as possible, maybe we use elevenlabs but also just look into whats available in the
+market". Evidence: `docs/research/reports/Natural sounding voice agent options.md` (search-grade,
+mostly vendor material; every ranking and price dated there). Nothing below is a decision; the
+decisions above stand and the bake-off still chooses.
+
+- **Decision 1 is reinforced, not reopened.** Vendor documentation still says voice-native models
+  cannot be made to speak a script word for word, and the kernel design needs prices, read-backs
+  and outcomes spoken exactly. In the one blind test of whole agents found, a speech-to-speech
+  model was preferred most and completed the fewest tasks; a cascade was close on preference.
+- **Voice candidates for the blind listening test** (text-to-speech behind our own brain):
+  ElevenLabs' current low-latency model first, as Bobby suggested and as the independent blind-vote
+  board ranks it; then Cartesia, Inworld, Rime and one Google voice. Check the live board on test
+  day: the lead changed several times in five months.
+- **Add one architecture candidate:** a "half-cascade", where a realtime model listens (so it hears
+  tone and timing) but returns text, and our chosen voice speaks it. It keeps exact speech and an
+  exact record.
+- **The test must run through the real phone path.** Every public ranking scores clean wideband
+  audio; none scores 8 kHz phone audio, where synthetic voices and recognition both degrade. Bobby
+  ranks blind recordings made over an actual call, including on a noisy mobile.
+- **Measure timing before voice.** The research's strongest signal is that callers judge
+  naturalness by response delay and turn-taking more than by which voice speaks. Add to the
+  measurements: the full distribution of response delay (median, 95th and 99th percentile), time
+  to stop on interruption, false interruptions, and end-of-turn behaviour while a caller reads out
+  a number or address. The proposed pass bar of 1.5 s at the 95th percentile should be tested
+  against a target nearer 0.8 s at the median.
+- **Things our design makes easy, to use deliberately:** lines spoken by code (greeting,
+  disclosure, read-back frames, outcome lines) can be pre-rendered once in the chosen voice so
+  they play instantly; numbers, prices, dates, phone numbers and addresses are written out for
+  speech by our code, not left to the voice engine; a short spoken acknowledgement covers the wait
+  while a tool runs; replies are kept short.
+- **Unchanged:** the receptionist says it is an AI at the start of every call (D-007).
+- **Gates, all Bobby's and none requested yet:** a voice-vendor account for each candidate, a test
+  number, and the choice of voice itself.
