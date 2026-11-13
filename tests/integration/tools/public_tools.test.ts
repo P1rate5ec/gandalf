@@ -1,5 +1,6 @@
+import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
-import { appointments, contacts } from "../../../src/db/schema.js";
+import { appointments, auditEvents, contacts } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
 import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import { SCHEDULING_CONFIG } from "../services/support.js";
@@ -137,7 +138,20 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		expect((await h.deps.db.select().from(contacts))[0]?.email).toBeNull();
 		// Nothing heard is pending any more: a key changes nothing.
 		expect(await h.dtmf("1")).toEqual({ kind: "nothing" });
-		expect(await h.auditActions()).not.toContain("action_refused");
+		// The only refusal in the call is the direct second confirm above (already_resolved);
+		// keypad 2 and the last key left none.
+		const refused = await h.deps.db
+			.select()
+			.from(auditEvents)
+			.where(
+				and(
+					eq(auditEvents.callId, h.callId),
+					eq(auditEvents.action, "action_refused"),
+				),
+			);
+		expect(refused.map((a) => a.data)).toEqual([
+			{ code: "already_resolved", source: "dtmf" },
+		]);
 	});
 
 	test("an invalid keypad digit changes nothing", async () => {

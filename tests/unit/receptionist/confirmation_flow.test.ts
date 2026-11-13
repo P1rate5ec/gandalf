@@ -20,6 +20,7 @@ import {
 	SAVED_LINE,
 	unclearCount,
 } from "./confirmation_flow_support.js";
+import { outcomeOf } from "./keypad_flow_support.js";
 import { actionRow, audits, proposingCall } from "./one_pending_support.js";
 import {
 	actionsOf,
@@ -262,8 +263,10 @@ describe("the awaited reply decides the action (task 10)", () => {
 		expect(unclearCount(coreOf(h), call.actionId) ?? 0).toBe(0);
 		// The next model request (after keypad 1) holds the caller's words, the failure event
 		// (never agreement) and the code's prompt as one assistant entry.
-		await played(h, events);
-		await collect(h.session.handleInput({ kind: "dtmf", digits: "1" }));
+		await played(h, events); // heard to the end: the keypad prompt is awaited (task 12)
+		const after = await collect(
+			h.session.handleInput({ kind: "dtmf", digits: "1" }),
+		);
 		const next = h.scripted.requests.at(-1);
 		const users = userTexts(next);
 		expect(users).toContain("Hmm maybe.");
@@ -271,13 +274,25 @@ describe("the awaited reply decides the action (task 10)", () => {
 		expect(users.indexOf(REPLY_NOT_CHECKED(TOOL))).toBeGreaterThan(
 			users.indexOf("Hmm maybe."),
 		);
-		expect(JSON.stringify(next?.messages)).not.toContain("the caller agreed");
+		// Review focus 1: nothing up to the key told the model the caller agreed. Task 12: the
+		// only agreement is keypad 1's own outcome event, the last user message, after the
+		// failure event.
+		const agreed = users.filter((t) => t.includes("the caller agreed"));
+		expect(agreed).toEqual([users.at(-1)]);
+		expect(outcomeOf(users.at(-1) ?? "").status).toBe("ok");
+		expect(users.lastIndexOf(REPLY_NOT_CHECKED(TOOL))).toBeLessThan(
+			users.length - 1,
+		);
 		expect(
 			assistantTexts(next).filter(
 				(t) => t === prompt || t === keypad(call.content),
 			),
 		).toHaveLength(1);
 		expect((await actionRow(h, call.actionId)).status).toBe("confirmed");
+		expect((await audits(h, "action_committed"))[0]?.data).toMatchObject({
+			confirmed_by: "dtmf",
+		});
+		expect(said(after)[0]).toBe(SAVED_LINE);
 	});
 
 	test("a yes with nothing awaited goes to the model and commits nothing", async () => {
