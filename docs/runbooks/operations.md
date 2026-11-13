@@ -8,7 +8,7 @@ rest are derived from the source and say so.
 
 Conventions: run commands from the repository root. The local database is `var/pglite`
 (git-ignored) unless `PGLITE_DATA_DIR` or `DATABASE_URL` says otherwise. The outage spool
-is `var/spool` unless `SPOOL_DIR` says otherwise (`brain` and `contact:delete` read `SPOOL_DIR`;
+is `var/spool` unless `SPOOL_DIR` says otherwise (`brain`, `chat`, `contact:delete` and `retention:purge` read `SPOOL_DIR`;
 `spool:replay` takes `--dir`). An empty `PGLITE_DATA_DIR` counts as unset for every command.
 A missing required variable prints one line naming it and exits 1 (no stack trace); which
 command needs which variable is in the README environment section.
@@ -21,9 +21,12 @@ command needs which variable is in the README environment section.
 2. Migrations are SQL files in `src/db/migrations/`. A schema change is made by editing
    `src/db/schema.ts` and running `pnpm db:generate` (not run here), then reviewing the
    generated SQL; hand-written constraints and triggers live in the same folder.
-3. Every server and CLI (`admin`, `brain`, `seed`, `contact:delete`, `spool:replay`, `chat`)
-   also migrates on start (`openDatabase` in `src/cli/open_database.ts`). A separate
-   `db:migrate` is therefore only needed to prepare a database ahead of time.
+3. By default every server and CLI (`admin`, `brain`, `seed`, `contact:delete`, `spool:replay`,
+   `retention:purge`) also migrates on start (`openDatabase` in `src/cli/open_database.ts`).
+   With `DATABASE_MIGRATE=off` they skip it (for a non-owner runtime role, which has no
+   `CREATE`; see `docs/database_roles.md`); any value other than `auto` or `off` stops the command
+   with one line. `db:migrate` always migrates, whatever `DATABASE_MIGRATE` says, so run it as the
+   owner role. `chat` always migrates its own on-disk PGlite.
 4. There is no documented rollback of a migration in this repository. Take a copy of the
    database before migrating anything that matters (see section 9: no backup procedure
    exists yet).
@@ -101,13 +104,23 @@ Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
    check the contact again. Replayed records are removed from the spool file by the replay
    (section 5, step 8). Any backup or copy of the database also still holds the data.
    Handling backups is a manual step; no tool for it exists.
-8. Retention by age: `retention.transcript_days` (default 90) is configuration.
-   `pnpm retention:purge` shows what would be blanked (dry run, counts only);
-   `pnpm retention:purge --confirm` blanks the text of transcript turns of calls that started
-   before the cutoff (turns become `[expired]`). Observed: the dry run on a scratch database
-   exits 0 and printed 0 turns; the `--confirm` path is covered by tests only, not run
-   outside them. Scheduling it (for example a daily job) is NOT set up: nothing runs it
-   automatically, so an operator must run it until a schedule exists.
+8. Retention by age: `retention.transcript_days` (default 90) and `retention.record_days`
+   (default 730) are configuration, and **both are placeholders until Q-19 is answered**.
+   Always run `pnpm retention:purge` without `--confirm` first: the dry run prints counts and
+   dates and changes nothing. `pnpm retention:purge --confirm` cannot be undone. It blanks
+   transcript turns (they become `[expired]`) and call data (summaries, tool invocations,
+   pending actions) older than `transcript_days`; erases contacts with no call from their number,
+   appointment, record change or open work within `record_days`; blanks closed records and call
+   numbers older than `record_days` that belong to no kept contact; and removes imported
+   outage-spool records older than `transcript_days` from `SPOOL_DIR`. Open work, every row of a
+   kept contact and spool records never imported are kept and counted in the output (run
+   `pnpm spool:replay` to import the latter). Run `--confirm` only when the line is quiet: a call
+   that arrives between the purge's activity check and its erase can lose its new lead
+   (`docs/limitations.md`, wave 1 item 1). Nothing schedules the purge and nothing should: retention
+   never runs by itself, so a person runs it, dry run first. Observed: the transcript part of
+   the dry run on a scratch database exits 0 and printed 0 turns; the rest and `--confirm` are
+   covered by tests only, not run outside them (`src/cli/retention_purge.ts`,
+   `src/services/retention_age.ts`, `retention_age_plan.ts`).
 
 ## 5. Replay the outage spool
 
@@ -167,6 +180,11 @@ provider.
    `invalid_response`. `LLM_TIMEOUT_MS` (default 8000) is the per-call timeout.
 5. Operator action: read the tasks, call the people back. There is no alert; nothing
    notifies anyone that a fallback happened. Check `/tasks` and `/calls` yourself.
+6. Call caps (not a provider failure, same fallback): a call that starts when 20 calls from its
+   stored caller number, or 500 calls in total, began in the previous 24 hours, or whose cap check
+   fails, gets fixed lines and no model. The owner summary labels it "model failure: spend_cap";
+   that is a label, not a model failure. Per-call limits are also enforced (turns 80, minutes 15,
+   model requests 120, tool executions 200). Limits and gaps: `docs/limitations.md`, wave 1 item 3.
 
 ## 7. The database goes down mid-call
 
@@ -174,7 +192,11 @@ provider.
    refused or reset sockets, timeouts) and switches to spool mode; other errors are not
    treated this way.
 2. Captured details are appended to the spool (section 5) when the call ends, and the
-   caller is promised a callback.
+   caller is promised a callback. A database error that is not an outage but happens during the
+   greeting ends the same way (spool reason `greeting_failed`; the call row, if created, stays
+   open until `pnpm spool:replay` runs; `docs/limitations.md`, wave 1 item 4). An error that is
+   not an outage on a later turn is not handled this way: the turn fails with an HTTP 500 or an
+   `error` line and the session stays live.
 3. While the database is down the brain's `/readyz` returns 503 with `database:
    "unavailable"`, and the inspection UI's `/readyz` returns 503.
 4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.
@@ -233,7 +255,7 @@ tested and must not be assumed safe.
 
 What a production setup will need (a requirement, not something built): a managed Postgres
 with automated backups and point-in-time recovery, a restore that has actually been
-rehearsed, a documented retention period consistent with `retention.transcript_days` (a
+rehearsed, a documented retention period consistent with `retention.transcript_days` and `retention.record_days` (a
 backup keeps deleted data until it ages out), and a way to carry out contact deletions
 against backups. `docs/architecture.md` lists managed Postgres with backups as the
 production target; its status there is "not started".

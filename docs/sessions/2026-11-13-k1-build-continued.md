@@ -199,3 +199,19 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - **Task 7** (docs, sonnet writer): draft done on four files; the writer found six places where
   the plan's wording did not match the code and wrote what the code does (listed in the ledger).
   Resumed to make the Task 6 statements final; an independent read against the code follows.
+- **Task 7 docs committed** (`88a2611`): the Task 6 statements made final; independent read
+  against the code dispatched (opus).
+- **Wave 1 close, independent gate run.** A separate agent that wrote none of the code (sonnet; it
+  only runs commands) cloned the branch fresh at `88a2611`, installed offline and ran the gate.
+  The coordinator read its raw logs. Results:
+  - `pnpm check`: exit 0. `Test Files  117 passed (117)`, `Tests  1730 passed (1730)`. No file
+    under `tests/postgres/` in the run.
+  - `pnpm sim:all`: exit 0. `fixtures: 49 passed, 0 failed`.
+  - `pnpm test:pg`: exit 3. `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`
+  - `git diff --stat a5fce96 HEAD` over the spoken-claims guard, `price_context.ts`,
+    `tests/unit/safety`, `vitest.config.ts`, `biome.json` and the import-boundary script: empty.
+  - Test count did not fall: 854 listed test cases at the wave's start (`a5fce96`), 995 at the
+    head; the implementers' pass counts went from 1,601 after Task 1 to 1,730.
+  - The plan's `grep retention_age src` check lists two more lines than it predicted (the plan
+    file accepted in Task 2, and a comment). The property it stands for holds: only
+    `src/cli/retention_purge.ts` imports the purge.

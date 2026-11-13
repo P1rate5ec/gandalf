@@ -85,7 +85,7 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
 | `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
 | `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm` when the line is quiet, because the purge reads which contacts are active and then erases, and a call that arrives in between can lose its new lead (`docs/limitations.md`). `--confirm` cannot be undone. Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
-| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login. Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
+| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
 | `pnpm db:grant-runtime --runtime <role> --owner <role>` | Apply the seven grant statements for a non-owner runtime role, as the owner (`DATABASE_URL` connects as the owner role), in one transaction; it refuses a runtime role that could change or disable the audit-trail protection through ownership, membership or leftover privileges, and rolls back if the role is still unsafe afterwards. It never creates a role or a password. PostgreSQL 15 or later. What the checker refuses and does not check: `docs/database_roles.md` | Logic tested on PGlite only (`tests/integration/cli/db_grant_runtime.test.ts`, `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`); its real connection helper has never run against a server and PostgreSQL enforcement is unproven (`pnpm test:pg` BLOCKED) |
 
 ## Environment variables
@@ -102,6 +102,8 @@ start, so a changed value needs a restart.
 | `pnpm brain` | `BRAIN_API_TOKEN`, plus the model provider variables (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`) |
 | `pnpm admin` | none from the environment; the login file made by `pnpm admin:set-login` must exist |
 | `pnpm admin:set-login` | none |
+| `db:grant-runtime` | `DATABASE_URL`, connecting as the owner role (plus `--runtime` and `--owner` arguments) |
+| `test:pg` | `PG_TEST_ADMIN_URL` (unset means BLOCKED, exit 3) |
 | `seed`, `contact:delete`, `spool:replay`, `retention:purge`, `db:migrate`, `sim` | none |
 | `chat`, `eval:live` | the model provider variables (read by the live model resolver) |
 
@@ -124,14 +126,14 @@ start, so a changed value needs a restart.
 Four variables are read directly from `process.env` by the CLIs and are not in the zod
 schema: `PGLITE_DATA_DIR` (PGlite directory; unset or empty means `var/pglite`, resolved by
 `resolveDataDir` in `src/cli/open_database.ts` for every command), `SPOOL_DIR` (outage
-spool directory, default `var/spool`; read by `brain`, `contact:delete` and `retention:purge`, while
-`spool:replay` takes `--dir` and defaults to `var/spool`), `DATABASE_MIGRATE` and
+spool directory, default `var/spool`; read by `brain`, `chat`, `contact:delete` and `retention:purge`, while
+`spool:replay` takes `--dir` and defaults to `var/spool`; `chat` reads it too, `src/cli/chat.ts`), `DATABASE_MIGRATE` and
 `PG_TEST_ADMIN_URL`:
 
 | Name | Default | Purpose |
 |---|---|---|
-| `DATABASE_MIGRATE` | unset, which means `auto` | `auto` (or unset or empty) applies pending migrations whenever a command opens the database; `off` skips that, for a runtime role that has no `CREATE` (`docs/database_roles.md`). Any other value is a one-line error naming the variable. `pnpm db:migrate` always migrates, whatever this says (`src/cli/open_database.ts`) |
-| `PG_TEST_ADMIN_URL` | unset | Connection string of a PostgreSQL 15 or later superuser login, used only by `pnpm test:pg`. Unset means BLOCKED (exit 3). The URL is never printed |
+| `DATABASE_MIGRATE` | unset, which means `auto` | `auto` (or unset or empty) applies pending migrations when `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge` open the database; `off` skips that, for a runtime role that has no `CREATE` (`docs/database_roles.md`). `chat` always migrates its own on-disk PGlite and ignores this variable, and `sim` uses a fresh in-memory database (`src/cli/chat.ts`, `src/simulator/runner.ts`). Any other value is a one-line error naming the variable. `pnpm db:migrate` always migrates, whatever this says (`src/cli/open_database.ts`) |
+| `PG_TEST_ADMIN_URL` | unset | Connection string of a PostgreSQL 15 or later superuser login that Bobby supplies (no agent creates a role or a password), used only by `pnpm test:pg`. Unset means BLOCKED (exit 3). The URL is never printed |
 
 `BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
 `listen`. `.env.example` exists in the repository root; it was not read while writing this

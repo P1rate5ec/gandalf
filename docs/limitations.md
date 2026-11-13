@@ -7,7 +7,7 @@ the command that proves it. Layers: **implemented**, **tested in simulation**, *
 in staging** (a real call on a test number), **verified in production**. Nothing has
 reached the last two layers.
 
-## Verdict on this head
+## Verdict at `e125ddd` (2026-11-12, end of the first build session)
 
 Phase 1a (the provider-independent core) is **not accepted yet**. The independent
 verifier's round-2 verdict at `e125ddd` is **FAIL on Medium findings** (19 of 22
@@ -28,10 +28,22 @@ most. The session logs (`docs/sessions/2026-11-13-replan-research.md`,
 `docs/sessions/2026-11-13-k1-build-continued.md`) record an independent review, by an agent
 that wrote none of the code, for tasks 1 to 5 (including 3b and 3c). Task 6 was reviewed by an
 independent agent over three rounds and approved after the checker was widened twice
-(commits `770db5f`, `8362517`, `8a7afcd`; coordinator's statement, the session log records the
-first review round and the widening decision). That is a review, not a verification: the read of
-this document against the code, the fresh-clone gate run and `pnpm sim:all` at wave close have
-not happened yet.
+(commits `770db5f`, `8362517`, `8a7afcd`; recorded in
+`docs/sessions/2026-11-13-k1-build-continued.md`, Task 6 review and fix rounds 1 and 2). That is
+a review, not a verification. The wave-close gate has run (below); the independent read of these
+documents against the code is in progress (the reviewer has read them once and reads the fixes
+next).
+
+**Wave-close gate run (2026-11-13).** Recorded in `docs/sessions/2026-11-13-k1-build-continued.md`
+under "Wave 1 close, independent gate run": an agent that wrote none of the code cloned the branch
+fresh at `88a2611`, installed offline and ran the gate, on PGlite and scripted models only (no
+real model, call or PostgreSQL server). Results: `pnpm check` exit 0, `Test Files  117 passed (117)`,
+`Tests  1730 passed (1730)`, no file under `tests/postgres/` in the run; `pnpm sim:all` exit 0,
+`fixtures: 49 passed, 0 failed`; `pnpm test:pg` exit 3, `test:pg BLOCKED: PG_TEST_ADMIN_URL is not
+set; no PostgreSQL server was given.`; `git diff --stat a5fce96 HEAD` over the spoken-claims guard,
+`price_context.ts`, `tests/unit/safety`, `vitest.config.ts`, `biome.json` and the import-boundary
+script: empty. A passing gate on PGlite does not verify any real-PostgreSQL, real-model or
+real-call behaviour.
 
 | Task | What the code now does | Where | Proof (simulation only) |
 |---|---|---|---|
@@ -104,6 +116,8 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
    - The owner-facing call summary labels a capped call "model failure: spend_cap" (and
      "model failure: spend_cap_check_failed"). The wording in `src/receptionist/finalize.ts`
      (`summaryText`) predates the caps. It is a label, not a model failure.
+   - A caller ID that is not strict E.164 is stored as null (`src/services/caller_id.ts`), so
+     that call counts only toward the daily total (`src/services/spend_caps.ts`).
    - A cap check that fails for a reason other than a database outage is treated as a capped
      call (audit `spend_cap_check_failed`, error class only) so the call is never dropped
      (`src/receptionist/call_session.ts`, `src/receptionist/fallback_flow.ts`; decision D-019 in
@@ -118,9 +132,11 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
    - The replay's task text says "Captured during an outage (greeting_failed)"; "outage" is wrong
      for that reason. Wording only.
    - **Still open:** a database error that is not an outage on a turn after the greeting is not
-     caught: the stream ends with an `error` event (`internal_error`, `src/http/brain/ndjson.ts`),
-     the session stays live, and no spoken reply or fallback follows
-     (`src/receptionist/call_session.ts`, `recover`). The end-of-call follow-up task covers a
+     caught (`src/receptionist/call_session.ts`, `recover`). Two cases (`src/http/brain/ndjson.ts`,
+     `src/http/brain/errors.ts`): if the error comes before the turn's first event, `ndjsonStream`
+     rethrows and the route answers HTTP 500 `{"code":"internal_error"}`; if output was already
+     produced, the stream ends with a `{"type":"error","code":"internal_error"}` line. In both the
+     session stays live and no spoken reply or fallback follows. The end-of-call follow-up task covers a
      caller who said something substantive (`src/receptionist/finalize.ts`).
    - When a driver sends caller input before the greeting and the greeting fails (or the database
      is down), that first input is not kept and is not screened for an emergency
@@ -161,17 +177,18 @@ was reviewed. O-1, O-2, O-4 and O-5 are unchanged and belong to waves 2 to 4.
 |---|---|---|---|
 | O-1 | High | A card number given over three or more inputs, over two keypad entries, as speech plus keypad, or one keypad digit per input reaches the model and the stored transcript in full. Single-input and two-turn cases are redacted | Security R2-H1 |
 | O-2 | Medium | With a spoofed caller ID an attacker can rewrite that line's contact (verified name, email) and, because migration 0003 marks existing numbers as "stated", take the line over | Security R2-M1 |
-| O-3 | Medium | Wave 1 implemented, not yet independently verified: a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
+| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
 | O-4 | Medium | The spoken-price guard misses shorthand ("It's 4.5k.") and 11 of 18 tested evasions without a price word ("you're looking at 4500") | Verifier F-R2-02 |
 | O-5 | Medium | A caller's figure followed by an unlisted acceptance ("You offered $900, no problem.") is spoken | Verifier F-R2-03 |
-| O-6 | Medium | Wave 1 implemented, not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven): age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section | Security M-3, M-4, M-5 |
-| O-7 | Low | Wave 1 rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; not yet independently verified (the read by someone who did not write them is pending) | Both round-2 reports |
-| O-8 | Low | Wave 1 added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close | Verifier round 2 |
+| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section | Security M-3, M-4, M-5 |
+| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; not yet independently verified (the read by someone who did not write them is pending) | Both round-2 reports |
+| O-8 | Low | Two test gaps where a mutation survived (N06, N11). *Wave 1 on `k1/kernel` (2026-11-13):* added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close | Verifier round 2 |
 | R2-L2 | Low | The admin login has a per-address bound on failed attempts and in-flight scrypt checks, but no global bound on concurrent scrypt checks (`src/http/admin/auth.ts`, the check at lines 40 to 70) | Security round 2 |
 | R2-L3 | Low | Migration 0003's backfill marks every existing number `stated`, so a pre-migration customer gets a new contact and their old appointments become unreachable (`src/db/migrations/0003_identity_binding_and_read_back_spoken.sql`, the `UPDATE "contacts"` statement). It matters for any import | Security round 2 |
 | R2-L6 | Low | The login-file trust check is mode-only: no uid, parent-directory or no-follow check (`src/http/admin/login_store.ts`, `readLoginFile`, the `0o077` mode test at line 198) | Security round 2 |
 
-The agreed fixes are written as spec supersessions (last block of the spec). Wave 1 of them is
+The agreed fixes are written as spec supersessions (last block of the spec) and were
+about to start when the session ended (2026-11-12). Update 2026-11-13: wave 1 of them is
 implemented on `k1/kernel` as described above.
 
 ## Inspection login
@@ -189,7 +206,7 @@ Anyone with access to the files can write the login file directly.
 |---|---|---|
 | Anthropic model client | Contract-tested against a local fake server only | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
-| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 | A PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
+| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. Superseded 2026-11-13 by the following: `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 | A PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
 | Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
 
 ## Not built
