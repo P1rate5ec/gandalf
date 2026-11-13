@@ -11,7 +11,13 @@ import {
 import { _fallbackDetectForTests } from "../../../src/receptionist/cross_turn_card.js";
 import { neutralizeCallerText } from "../../../src/receptionist/history.js";
 import { LINES } from "../../../src/receptionist/lines.js";
+import type { OutputEvent } from "../../../src/receptionist/types.js";
 import { expectAwaitedYesIsChecked } from "./confirmation_flow_support.js";
+import {
+	expectKeyThenNothingSaved,
+	NOTHING_SAVED,
+} from "./keypad_flow_support.js";
+import { userTexts } from "./reask_support.js";
 import {
 	auditOf,
 	collect,
@@ -157,6 +163,9 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 	// K-02: the server speaks the read-back itself, so a model can no longer withhold it.
 	// T-04's intent now rests on the transport: a read-back the caller never heard (its
 	// turn never reported played) cannot be committed by keypad 1; once reported, it can.
+	// Task 12: the key decides only the awaited, heard read-back. With nothing awaited no commit
+	// is even tried: the key reaches the model followed by the nothing-saved event.
+	let keyEvents: OutputEvent[] = [];
 	async function keypadReadBackTurn(report: boolean): Promise<string> {
 		h = await openSession({
 			config: CA,
@@ -178,30 +187,60 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 			}),
 		);
 		if (report) await played(h, turn);
-		await collect(h.session.handleInput({ kind: "dtmf", digits: "1" }));
+		const [row] = await h.db.select().from(pendingActions);
+		expect(row?.status).toBe("proposed");
+		expect(row?.readBackSpokenAt === null).toBe(!report);
+		keyEvents = await collect(
+			h.session.handleInput({ kind: "dtmf", digits: "1" }),
+		);
 		return said(turn).join(" ");
 	}
 
 	it("a read-back the transport never reports as played cannot be committed by keypad 1", async () => {
 		const spoken = await keypadReadBackTurn(false);
+		if (h === undefined) throw new Error("no harness");
 		expect(spoken).toContain("I have your name as Ana Lima.");
-		const verified = (await h?.db.select().from(contacts))?.filter(
+		const verified = (await h.db.select().from(contacts)).filter(
 			(c) => c.nameVerifiedAt !== null,
 		);
 		expect(verified).toHaveLength(0);
-		expect(JSON.stringify(h?.scripted.requests[1]?.messages)).toContain(
+		const audit = (await auditOf(h.db)).map((a) => a.action);
+		for (const absent of [
+			"action_confirmed",
+			"action_committed",
+			"action_refused",
+		])
+			expect(audit, absent).not.toContain(absent);
+		expect(
+			(await h.db.select().from(pendingActions)).map((r) => r.status),
+		).toEqual(["proposed"]);
+		// The key reached the model, told that nothing was saved; then code repeats the read-back.
+		expectKeyThenNothingSaved(h.scripted.requests[1], "1");
+		expect(JSON.stringify(h.scripted.requests[1]?.messages)).not.toContain(
 			"read_back_not_spoken",
+		);
+		expect(said(keyEvents).join(" ")).toContain(
+			"I have your name as Ana Lima.",
 		);
 	});
 
 	it("the same read-back reported played in full is committed by keypad 1", async () => {
 		const spoken = await keypadReadBackTurn(true);
+		if (h === undefined) throw new Error("no harness");
 		expect(spoken).toContain("I have your name as Ana Lima.");
-		const verified = (await h?.db.select().from(contacts))?.filter(
+		const verified = (await h.db.select().from(contacts)).filter(
 			(c) => c.nameVerifiedAt !== null,
 		);
 		expect(verified).toHaveLength(1);
-		expect(JSON.stringify(h?.scripted.requests[1]?.messages)).not.toContain(
+		const committed = (await auditOf(h.db)).filter(
+			(a) => a.action === "action_committed",
+		);
+		expect(committed).toHaveLength(1);
+		expect(committed[0]?.data).toMatchObject({ confirmed_by: "dtmf" });
+		// The outcome is spoken by code; the model is not told that nothing was saved.
+		expect(said(keyEvents)[0]).toBe("Thank you, I've saved your details.");
+		expect(userTexts(h.scripted.requests[1])).not.toContain(NOTHING_SAVED);
+		expect(JSON.stringify(h.scripted.requests[1]?.messages)).not.toContain(
 			"read_back_not_spoken",
 		);
 	});

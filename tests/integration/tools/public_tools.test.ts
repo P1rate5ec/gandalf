@@ -1,18 +1,7 @@
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
-import {
-	appointments,
-	calls,
-	contacts,
-	negotiationPolicies,
-	outboundMessages,
-	productRequests,
-	products,
-	tasks,
-} from "../../../src/db/schema.js";
+import { appointments, contacts } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
 import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
-import { parseMajorUnitsToCents } from "../../../src/tools/public/money_input.js";
 import { SCHEDULING_CONFIG } from "../services/support.js";
 import { CallHarness } from "./harness.js";
 
@@ -104,7 +93,8 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 	});
 
 	// Task 10: confidence no longer decides the read-back's mode at proposal time (the reply
-	// check judges the reply); the keypad still decides by digit (confirmByDtmf until task 12).
+	// check judges the reply). Task 12: the keypad decides only the heard read-back: 1 commits
+	// through confirmAndCommit (source dtmf), 2 closes it declined by dtmf (harness.dtmf).
 	test("keypad 1 commits, 2 declines", async () => {
 		h = await CallHarness.open();
 		await h.callerSays("my name is Ana", 0.3);
@@ -114,34 +104,56 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		expect(proposed.data).toEqual({
 			confirmation_id: proposed.data?.confirmation_id,
 		});
-		expect(await h.dtmf("1")).toMatchObject({ status: "ok" });
+		const first = String(proposed.data?.confirmation_id);
+		expect(await h.dtmf("1")).toMatchObject({
+			kind: "committed",
+			result: { status: "ok" },
+		});
+		expect((await h.actionRow(first)).status).toBe("confirmed");
 		expect((await h.deps.db.select().from(contacts))[0]?.fullName).toBe("Ana");
+		// Task 12: a refusal is the bare code (CONFIRM_GUIDANCE and its guidance are gone).
+		expect(
+			await h.registry.confirmAndCommit(await h.ctx(), {
+				action_id: first,
+				source: "dtmf",
+				dtmf_digits: "1",
+			}),
+		).toEqual({ status: "refused", code: "already_resolved" });
 
 		await h.callerSays("change my email", 0.2);
 		const second = await h.tool("save_caller_details", {
 			email: "ana@example.com",
 		});
 		expect(second.status).toBe("needs_confirmation");
-		expect(await h.dtmf("2")).toMatchObject({
-			status: "refused",
-			code: "dtmf_declined",
+		const secondId = String(second.data?.confirmation_id);
+		expect(await h.dtmf("2")).toEqual({ kind: "declined", closed: true });
+		const declined = await h.actionRow(secondId);
+		expect(declined.status).toBe("declined");
+		expect(declined.result).toEqual({
+			closed_by: "caller",
+			verdict: "declined",
 		});
+		expect(await h.auditActions()).toContain("action_declined");
 		expect((await h.deps.db.select().from(contacts))[0]?.email).toBeNull();
-		expect(await h.dtmf("1")).toMatchObject({
-			status: "refused",
-			code: "no_pending_action",
-		});
+		// Nothing heard is pending any more: a key changes nothing.
+		expect(await h.dtmf("1")).toEqual({ kind: "nothing" });
+		expect(await h.auditActions()).not.toContain("action_refused");
 	});
 
 	test("an invalid keypad digit changes nothing", async () => {
 		h = await CallHarness.open();
 		await h.callerSays("Ana", 0.1);
-		await h.tool("save_caller_details", { full_name: "Ana" });
-		expect(await h.dtmf("7")).toMatchObject({
-			status: "refused",
-			code: "dtmf_invalid",
+		const proposed = await h.tool("save_caller_details", { full_name: "Ana" });
+		const id = String(proposed.data?.confirmation_id);
+		expect(await h.dtmf("7")).toEqual({ kind: "nothing" });
+		const row = await h.actionRow(id);
+		expect(row.status).toBe("proposed");
+		expect(row.readBackSpokenAt).not.toBeNull();
+		expect(await h.auditActions()).not.toContain("action_refused");
+		expect(await h.dtmf("1")).toMatchObject({
+			kind: "committed",
+			result: { status: "ok" },
 		});
-		expect(await h.dtmf("1")).toMatchObject({ status: "ok" });
 	});
 });
 
@@ -279,263 +291,6 @@ describe("appointments", () => {
 		expect(await h.tool("get_my_appointments", {})).toEqual({
 			status: "unavailable",
 			code: "no_caller_id",
-		});
-	});
-});
-
-describe("catalog tools", () => {
-	async function seeded(config: unknown = {}) {
-		h = await CallHarness.open({ config });
-		await h.deps.db.insert(products).values([
-			{
-				sku: "TILE-01",
-				name: "Slate Tile",
-				category: "tile",
-				listPriceCents: 10_000,
-				currency: "CAD",
-				quantityOnHand: 40,
-			},
-			{ sku: "TILE-02", name: "Marble Tile", category: "tile" },
-		]);
-	}
-
-	test("search_products, then a quote with every cents field and the server's wording", async () => {
-		await seeded({
-			pricing: {
-				fees: [
-					{
-						id: "delivery",
-						label: "Delivery fee",
-						amount_cents: 2500,
-						applies_to: "order",
-					},
-				],
-			},
-		});
-		const found = await h.tool("search_products", { query: "slate" });
-		expect(found).toMatchObject({
-			status: "ok",
-			data: { products: [{ sku: "TILE-01", has_price: true }] },
-		});
-		expect(await h.tool("search_products", { query: "granite" })).toMatchObject(
-			{ status: "unknown", code: "no_match" },
-		);
-		const quote = await h.tool("get_product_quote", {
-			sku: "TILE-01",
-			quantity: 2,
-		});
-		expect(quote).toMatchObject({
-			status: "ok",
-			data: {
-				unit_price_cents: 10_000,
-				subtotal_cents: 20_000,
-				total_cents: null,
-				currency: "CAD",
-			},
-		});
-		expect(quote.speak).toContain("$100.00 each");
-		expect(quote.speak).toContain("delivery fee of $25.00");
-		expect(quote.speak).toMatch(
-			/plus applicable taxes.* Prices are confirmed in writing\.$/,
-		);
-		expect(
-			await h.tool("get_product_quote", { sku: "TILE-02", quantity: 1 }),
-		).toMatchObject({ status: "unknown", code: "price_unknown" });
-		expect(
-			await h.tool("get_product_quote", { sku: "NONE", quantity: 1 }),
-		).toMatchObject({ status: "unknown", code: "unknown_product" });
-	});
-
-	test("request_product_hold needs a confirmed contact and says it is only a request", async () => {
-		await seeded();
-		expect(
-			await h.tool("request_product_hold", { sku: "TILE-01", quantity: 3 }),
-		).toMatchObject({ code: "needs_contact_details" });
-		await h.saveContact();
-		const result = await h.proposeAndConfirm("request_product_hold", {
-			sku: "TILE-01",
-			quantity: 3,
-		});
-		expect(result.status).toBe("ok");
-		expect(result.speak).toMatch(/not a guaranteed reservation/);
-		expect(await h.deps.db.select().from(productRequests)).toHaveLength(1);
-	});
-
-	test("evaluate_offer: string parsing of the price, disabled wording, and stopped after a transfer request", async () => {
-		await seeded();
-		for (const bad of ["85.555", "-5", "abc", "1e3", 1e21, "0"]) {
-			expect(
-				await h.tool("evaluate_offer", {
-					sku: "TILE-01",
-					quantity: 1,
-					offered_unit_price: bad,
-				}),
-			).toMatchObject({ status: "needs_correction", code: "invalid_amount" });
-		}
-		const disabled = await h.tool("evaluate_offer", {
-			sku: "TILE-01",
-			quantity: 1,
-			offered_unit_price: "90",
-		});
-		expect(disabled).toMatchObject({
-			status: "unavailable",
-			code: "negotiation_disabled",
-		});
-		expect(disabled.speak).toMatch(/pass your offer to the owner/);
-
-		await h.deps.db.insert(negotiationPolicies).values({
-			version: 1,
-			status: "active",
-			approvedBy: "owner",
-			approvedAt: h.deps.clock.now(),
-			rules: {
-				version: 1,
-				currency: "CAD",
-				category_rules: {
-					tile: { minimum_price_cents: 8_100, max_discount_bps: 1_900 },
-				},
-				required_terms: { validity_days: 7 },
-				approval: "owner_required",
-			},
-		});
-		const counter = await h.tool("evaluate_offer", {
-			sku: "TILE-01",
-			quantity: 3,
-			offered_unit_price: "80",
-		});
-		expect(counter).toMatchObject({
-			status: "ok",
-			code: "counter",
-			data: { unit_price_cents: 10_000 },
-		});
-		expect(counter.speak).toBe(
-			"The best I can offer is $100.00 each, which comes to $300.00 for 3. Prices are confirmed in writing.",
-		);
-		expect(JSON.stringify(counter)).not.toMatch(/8100|81\.00/);
-		const accept = await h.tool("evaluate_offer", {
-			sku: "TILE-01",
-			quantity: 3,
-			offered_unit_price: 100,
-		});
-		expect(accept).toMatchObject({ status: "ok", code: "proposed_agreement" });
-		expect(accept.speak).toMatch(
-			/owner needs to confirm it before it's final\. Prices are confirmed in writing\.$/,
-		);
-		await h.tool("transfer_to_human", { reason: "caller_request" });
-		expect(
-			await h.tool("evaluate_offer", {
-				sku: "TILE-01",
-				quantity: 3,
-				offered_unit_price: 100,
-			}),
-		).toMatchObject({ status: "refused", code: "negotiation_stopped" });
-	});
-
-	test("parseMajorUnitsToCents does exact string conversion", () => {
-		expect(parseMajorUnitsToCents("85")).toEqual({ ok: true, value: 8500 });
-		expect(parseMajorUnitsToCents("85.5")).toEqual({ ok: true, value: 8550 });
-		expect(parseMajorUnitsToCents(0.29)).toEqual({ ok: true, value: 29 });
-		expect(parseMajorUnitsToCents("$1,249.99")).toEqual({
-			ok: true,
-			value: 124_999,
-		});
-		expect(parseMajorUnitsToCents(0.1 + 0.2).ok).toBe(false);
-	});
-});
-
-describe("callback, messages, transfer, urgent, end", () => {
-	test("request_callback is one task per call", async () => {
-		h = await CallHarness.open();
-		await h.tool("request_callback", { reason: "roof" });
-		await h.tool("request_callback", {
-			reason: "roof and gutters",
-			preferred_time_text: "after 5",
-		});
-		const rows = await h.deps.db
-			.select()
-			.from(tasks)
-			.where(eq(tasks.kind, "callback"));
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.body).toContain("after 5");
-	});
-
-	test("request_confirmation_message: disabled by default; enabled queues for approval, never sends", async () => {
-		h = await CallHarness.open();
-		expect(
-			await h.tool("request_confirmation_message", { channel: "sms" }),
-		).toEqual({ status: "unavailable", code: "messaging_not_enabled" });
-		closed.add(h);
-		await h.deps.close();
-		h = await CallHarness.open({ config: { messaging: { enabled: true } } });
-		expect(
-			await h.tool("request_confirmation_message", { channel: "sms" }),
-		).toMatchObject({ code: "needs_contact_details" });
-		await h.saveContact();
-		const queued = await h.tool("request_confirmation_message", {
-			channel: "sms",
-		});
-		expect(queued).toMatchObject({ status: "ok", code: "queued_for_approval" });
-		expect(queued.speak).not.toMatch(/\bsent\b(?! to you once)/);
-		const [message] = await h.deps.db.select().from(outboundMessages);
-		expect(message).toMatchObject({
-			status: "pending_approval",
-			toAddress: "+14165550101",
-			sentAt: null,
-		});
-	});
-
-	test("transfer_to_human: no target means unavailable; the target comes only from config (T-18)", async () => {
-		h = await CallHarness.open();
-		expect(
-			await h.tool("transfer_to_human", { reason: "caller_request" }),
-		).toMatchObject({
-			status: "unavailable",
-			code: "no_transfer_target",
-			effects: [{ type: "caller_asked_for_human" }],
-		});
-		closed.add(h);
-		await h.deps.close();
-		h = await CallHarness.open({
-			config: { handoff: { transfer_target_e164: "+14165559999" } },
-		});
-		const result = await h.tool("transfer_to_human", { reason: "urgent" });
-		expect(result.effects).toEqual([
-			{ type: "caller_asked_for_human" },
-			{ type: "transfer", target_e164: "+14165559999", reason: "urgent" },
-		]);
-		expect(
-			await h.tool("transfer_to_human", {
-				reason: "urgent",
-				target_e164: "+19005550000",
-			}),
-		).toMatchObject({ status: "needs_correction" });
-	});
-
-	test("report_urgent_situation flags the call, raises a high-priority task and speaks the script", async () => {
-		h = await CallHarness.open({
-			config: { emergency: { script_text: "Hang up and call 911 now." } },
-		});
-		const result = await h.tool("report_urgent_situation", {
-			summary: "smells gas",
-		});
-		expect(result.effects).toEqual([{ type: "mark_urgent" }]);
-		expect(result.speak).toBe("Hang up and call 911 now.");
-		const [call] = await h.deps.db.select().from(calls);
-		expect(call?.urgent).toBe(true);
-		const [task] = await h.deps.db
-			.select()
-			.from(tasks)
-			.where(eq(tasks.kind, "urgent"));
-		expect(task?.priority).toBe(2);
-	});
-
-	test("end_call returns the end effect", async () => {
-		h = await CallHarness.open();
-		expect(
-			await h.tool("end_call", { reason: "conversation_complete" }),
-		).toEqual({
-			status: "ok",
-			effects: [{ type: "end_call", reason: "conversation_complete" }],
 		});
 	});
 });

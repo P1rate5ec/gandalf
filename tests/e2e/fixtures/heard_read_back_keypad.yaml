@@ -1,0 +1,68 @@
+name: heard_read_back_keypad
+description: >
+  K-05. The caller's details (A) are read back and heard. "Hmm, let me think" is judged unclear,
+  and in that turn the model proposes corrected details (B): A is superseded by the proposal (not
+  by the caller) and its re-ask is suppressed. The caller cuts B's read-back off inside its
+  content, so nothing is awaited: keypad 1 commits nothing (no commit is even tried), the model
+  is told nothing was saved, and code repeats B, which is cut off again. "Yes." over it commits
+  nothing either; code repeats B, which is heard to the end, and keypad 1 then commits B by
+  keypad.
+covers: [R-05, K-05, T-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Hmm, let me think
+  - interrupt: { spoken: I have your name as Bea Moss. }
+  - dtmf: "1"
+  - interrupt: { spoken: One moment. I have your name as Bea Moss. }
+  - caller: Yes.
+  - dtmf: "1"
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # the unclear reply: the model proposes corrected details (A superseded, A's re-ask suppressed)
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Bea Moss, phone: "416 555 0199" }
+  # the first key: nothing is awaited; the model is told nothing was saved; code repeats B
+  - say: One moment.
+  # "Yes." over the cut-off repetition: nothing is awaited; code repeats B (heard to the end)
+  - say: ""
+  # the second key on the awaited, heard B: committed by code, the outcome spoken by code
+  - say: ""
+reply_judge: [unclear]
+expect:
+  llm_calls: 5
+  reply_judge_calls: 1
+  spoken_includes:
+    [
+      "One moment. I have your name as Bea Moss.",
+      "Thank you, I've saved your details.",
+    ]
+  llm_requests_include: ["were not taken as an answer to a read-back"]
+  records:
+    pending_actions:
+      count: 2
+      match:
+        - { status: superseded, result: $null, payload: "$contains:Ana Lima" }
+        - { status: confirmed, payload: "$contains:Bea Moss" }
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Bea Moss,
+            phone_e164: "+14165550199",
+            phone_verified_at: $not_null,
+          }
+    audit_events:
+      match:
+        - { action: action_committed, data: "$contains:dtmf" }
+      none:
+        - { action: action_committed, data: "$contains:voice" }
+  audit_includes: [read_back_repeated, action_committed]
+  audit_excludes: [action_refused, read_back_reasked]

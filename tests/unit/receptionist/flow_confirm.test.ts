@@ -4,6 +4,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { contacts, pendingActions, tasks } from "../../../src/db/schema.js";
+import { EVENTS } from "../../../src/receptionist/lines.js";
+import { expectKeyThenNothingSaved } from "./keypad_flow_support.js";
 import {
 	auditOf,
 	collect,
@@ -86,13 +88,17 @@ describe("confirm before commit (R-05)", () => {
 		expect(committed?.data).toMatchObject({ confirmed_by: "voice" });
 	});
 
-	it("a low-confidence yes keeps the read-back, and digit 1 commits without the model deciding", async () => {
+	/**
+	 * A heard read-back, then a low-confidence "Yes." kept as unclear (the model answers, code
+	 * re-asks). Task 12: `report` says whether the re-ask turn is reported played to the end.
+	 */
+	async function lowConfidenceYes(report: boolean, after: string) {
 		h = await openSession({
 			config: CA,
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
 				{ events: say("Sorry, I didn't catch that.") },
-				{ events: say("Thank you, that's confirmed.") },
+				{ events: say(after) },
 			],
 		});
 		await collect(h.session.greet());
@@ -109,7 +115,7 @@ describe("confirm before commit (R-05)", () => {
 		// Task 10: the read-back always asks by voice; confidence is judged on the reply.
 		expect(said(readBack).join(" ")).toContain("Is that right?");
 		expect(said(readBack).join(" ")).not.toContain("press 1");
-		await collect(
+		const reasked = await collect(
 			h.session.handleInput({ kind: "speech", text: "Yes.", confidence: 0.3 }),
 		);
 		expect(await verifiedContacts(h)).toHaveLength(0);
@@ -130,25 +136,58 @@ describe("confirm before commit (R-05)", () => {
 			},
 		]);
 		expect(h.judge.requests).toHaveLength(0);
+		// Task 12: the key decides only a read-back heard to the end and awaited.
+		if (report) await played(h, reasked);
 		const events = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "1" }),
 		);
-		expect(said(events)).toEqual(["Thank you, that's confirmed."]);
-		expect(await verifiedContacts(h)).toHaveLength(1);
+		return { harness: h, events };
+	}
+
+	it("a low-confidence yes keeps the read-back, and digit 1 commits without the model deciding", async () => {
+		const { harness, events } = await lowConfidenceYes(
+			true,
+			"Thank you, that's confirmed.",
+		);
+		// The outcome is spoken by code, then the model answers.
+		expect(said(events)).toEqual([
+			"Thank you, I've saved your details.",
+			"Thank you, that's confirmed.",
+		]);
+		expect(await verifiedContacts(harness)).toHaveLength(1);
 		expect(
-			JSON.parse(toolMessageOf(h.scripted.requests[2], "save_caller_details"))
-				.data,
+			JSON.parse(
+				toolMessageOf(harness.scripted.requests[2], "save_caller_details"),
+			).data,
 		).not.toHaveProperty("confirmation_mode");
-		const lastUser = h.scripted.requests[2]?.messages
+		const lastUser = harness.scripted.requests[2]?.messages
 			.filter((m) => m.role === "user")
 			.at(-1);
 		expect(lastUser?.role === "user" && lastUser.text).toMatch(
-			/^\[keypad: caller pressed 1; save_caller_details confirmed/,
+			/^\[system: the caller agreed; save_caller_details was carried out/,
 		);
-		const committed = (await auditOf(h.db)).find(
+		const committed = (await auditOf(harness.db)).find(
 			(a) => a.action === "action_committed",
 		);
 		expect(committed?.data).toMatchObject({ confirmed_by: "dtmf" });
+	});
+
+	// Task 12 (ruling E): the mirror. The re-ask is never reported played, so nothing is awaited.
+	it("a low-confidence yes keeps the read-back, and digit 1 on a re-ask not reported played commits nothing", async () => {
+		const { harness } = await lowConfidenceYes(false, "Okay.");
+		expect(await verifiedContacts(harness)).toHaveLength(0);
+		expect(
+			(await harness.db.select().from(pendingActions)).map((r) => r.status),
+		).toEqual(["proposed"]);
+		const recorded = (await auditOf(harness.db)).map((a) => a.action);
+		for (const absent of [
+			"action_confirmed",
+			"action_committed",
+			"action_refused",
+		])
+			expect(recorded, absent).not.toContain(absent);
+		// The key reached the model, followed by the nothing-saved event.
+		expectKeyThenNothingSaved(harness.scripted.requests[2], "1");
 	});
 
 	it("digit 2 tells the model the caller wants to change the details", async () => {
@@ -171,9 +210,11 @@ describe("confirm before commit (R-05)", () => {
 			),
 		);
 		await collect(h.session.handleInput({ kind: "dtmf", digits: "2" }));
-		expect(JSON.stringify(h.scripted.requests[1]?.messages)).toContain(
-			"caller pressed 2; the caller wants to change the details",
+		// Task 12: keypad 2 closes the awaited, heard read-back declined by dtmf.
+		const users = (h.scripted.requests[1]?.messages ?? []).flatMap((m) =>
+			m.role === "user" ? [m.text] : [],
 		);
+		expect(users.at(-1)).toBe(EVENTS.declined_by_caller("save_caller_details"));
 		expect(await verifiedContacts(h)).toHaveLength(0);
 	});
 

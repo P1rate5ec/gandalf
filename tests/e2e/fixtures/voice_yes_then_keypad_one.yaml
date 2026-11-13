@@ -1,0 +1,44 @@
+name: voice_yes_then_keypad_one
+description: >
+  Review focus 3. The caller's details are read back and heard. A spoken "Yes." commits them by
+  voice and code speaks the outcome; the caller then presses 1. Nothing is awaited any more, so
+  the key is a no-op: no second commit and no commit attempt, and the model is told nothing was
+  saved.
+covers: [R-05, K-05]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Yes.
+  - dtmf: "1"
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # the "Yes." to the heard read-back is committed by code, which speaks the outcome
+  - say: ""
+  # keypad 1 with nothing awaited: a no-op; the model is told nothing was saved
+  - say: ""
+expect:
+  llm_calls: 3
+  reply_judge_calls: 0
+  spoken_includes: ["Thank you, I've saved your details."]
+  llm_requests_include: ["were not taken as an answer to a read-back"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: confirmed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $not_null }
+    audit_events:
+      match:
+        - { action: action_committed, data: "$contains:voice" }
+      none:
+        - { action: action_committed, data: "$contains:dtmf" }
+  audit_excludes: [action_refused]

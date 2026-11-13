@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { pendingActions } from "../../../src/db/schema.js";
+import { closeAction } from "../../../src/services/action_close.js";
 import { confirmAndRun } from "../../../src/services/action_commit.js";
 import { appendTurn, startCall } from "../../../src/services/calls.js";
 import {
-	declineByDtmf,
-	latestProposed,
+	latestHeard,
 	noteReadBackSpoken,
+	pendingActionOf,
 	propose,
 	readBackWasSpoken,
 } from "../../../src/services/pending_actions.js";
@@ -210,7 +211,8 @@ describe("pending actions (R-05)", () => {
 		expect(
 			rows.filter((r) => r.status === "proposed").map((r) => r.id),
 		).toEqual([details.action_id]);
-		expect((await latestProposed(deps, callId))?.id).toBe(details.action_id);
+		// Task 12: latestProposed is deleted; the call's pending action is pendingActionOf.
+		expect((await pendingActionOf(deps, callId))?.id).toBe(details.action_id);
 	});
 
 	test("a tampered payload is refused", async () => {
@@ -261,11 +263,13 @@ describe("pending actions (R-05)", () => {
 
 	// Task 10: no action requires the keypad any more (requires_dtmf is gone) and the model has
 	// no confirm source, so the "model confirmation is refused dtmf_required" step has no
-	// subject; the keypad steps stay.
+	// subject; the keypad steps stay. Task 12 (keypad_flow.ts): the key applies to the heard
+	// read-back (latestHeard); digit 1 confirms through confirmAndRun (source dtmf), digit 2
+	// closes the action declined by dtmf (closeAction).
 	test("keypad: digit 1 confirms; digit 2 declines", async () => {
 		const action = await proposeBooking();
 		await callerSays();
-		expect((await latestProposed(deps, callId))?.id).toBe(action.action_id);
+		expect((await latestHeard(deps, callId))?.id).toBe(action.action_id);
 		expect(
 			await confirmOk({
 				call_id: callId,
@@ -276,18 +280,28 @@ describe("pending actions (R-05)", () => {
 		).toMatchObject({ ok: true, value: { action: { confirmed_by: "dtmf" } } });
 		const second = await proposeBooking();
 		await appendTurn(deps, callId, { role: "caller", kind: "dtmf", text: "2" });
+		expect((await latestHeard(deps, callId))?.id).toBe(second.action_id);
 		expect(
-			await declineByDtmf(deps, {
+			await closeAction(deps, {
 				call_id: callId,
 				action_id: second.action_id,
+				status: "declined",
+				by: "dtmf",
 			}),
-		).toMatchObject({ ok: true });
+		).toBe(true);
 		const [row] = await deps.db
 			.select()
 			.from(pendingActions)
 			.where(eq(pendingActions.id, second.action_id));
 		expect(row?.status).toBe("declined");
-		expect(await latestProposed(deps, callId)).toBeUndefined();
+		expect(row?.result).toEqual({ closed_by: "caller", verdict: "declined" });
+		const declined = await auditRows(deps.db, "action_declined");
+		expect(declined.map((a) => [a.actorType, a.data])).toEqual([
+			["system", { tool_name: "book_appointment", by: "dtmf" }],
+		]);
+		expect(await auditRows(deps.db, "action_refused")).toEqual([]);
+		expect(await latestHeard(deps, callId)).toBeUndefined();
+		expect(await pendingActionOf(deps, callId)).toBeUndefined();
 	});
 });
 

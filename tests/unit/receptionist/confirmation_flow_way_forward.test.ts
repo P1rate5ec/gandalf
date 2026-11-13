@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import type { ReplyJudgeStep } from "../../../src/adapters/reply_judge/scripted.js";
 import { awaitedCall, coreOf, reply } from "./confirmation_flow_support.js";
+import { expectKeyThenNothingSaved } from "./keypad_flow_support.js";
 import { actionRow, audits, NAME_SENTENCE } from "./one_pending_support.js";
 import {
 	actionsOf,
@@ -85,8 +86,10 @@ describe("every code prompt can be answered (additions B and C)", () => {
 	});
 
 	test("after the keypad prompt, keypad 1 commits", async () => {
-		const { call } = await keypadPrompted([{ events: say("Saved.") }]);
+		const { call, events } = await keypadPrompted([{ events: say("Saved.") }]);
 		if (h === undefined) throw new Error("no harness");
+		// Task 12: the key commits only a prompt heard to the end of its content (awaited).
+		await played(h, events);
 		const after = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "1" }),
 		);
@@ -96,6 +99,24 @@ describe("every code prompt can be answered (additions B and C)", () => {
 		});
 		// Nothing is pending any more, so nothing is repeated.
 		expect(said(after).join(" ")).not.toContain(NAME_SENTENCE);
+	});
+
+	// Task 12 (ruling E): the mirror. The keypad prompt is never reported played, so nothing is
+	// awaited: the key commits nothing and the model is told that nothing was saved.
+	test("after the keypad prompt not reported played, keypad 1 commits nothing", async () => {
+		const { call } = await keypadPrompted([{ events: say("Okay.") }]);
+		if (h === undefined) throw new Error("no harness");
+		expect(coreOf(h).awaitingReplyFor).toBeUndefined();
+		await collect(h.session.handleInput({ kind: "dtmf", digits: "1" }));
+		expect((await actionRow(h, call.actionId)).status).toBe("proposed");
+		const recorded = await auditActions(h);
+		for (const absent of [
+			"action_confirmed",
+			"action_committed",
+			"action_refused",
+		])
+			expect(recorded, absent).not.toContain(absent);
+		expectKeyThenNothingSaved(h.scripted.requests.at(-1), "1");
 	});
 
 	test("after the keypad prompt was heard, a spoken yes commits by voice", async () => {

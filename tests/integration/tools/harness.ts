@@ -7,12 +7,16 @@ import {
 	tasks,
 } from "../../../src/db/schema.js";
 import { FactLedger } from "../../../src/domain/safety/index.js";
+import { closeAction } from "../../../src/services/action_close.js";
 import {
 	appendTurn,
 	latestCallerSeq,
 	startCall,
 } from "../../../src/services/calls.js";
-import { noteReadBackSpoken } from "../../../src/services/pending_actions.js";
+import {
+	latestHeard,
+	noteReadBackSpoken,
+} from "../../../src/services/pending_actions.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
 import type {
 	CallContext,
@@ -21,6 +25,12 @@ import type {
 	ToolResult,
 } from "../../../src/tools/registry.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
+
+/** What a keypad press did (task 12): committed, declined, or nothing. */
+export type KeypadResult =
+	| { kind: "committed"; result: ToolResult }
+	| { kind: "declined"; closed: boolean }
+	| { kind: "nothing" };
 
 /** Drives the public registry the way a call session would, against a real database. */
 export class CallHarness {
@@ -138,11 +148,35 @@ export class CallHarness {
 		});
 	}
 
-	async dtmf(digits: string): Promise<ToolResult> {
+	/**
+	 * Task 12: the keypad decides only the heard read-back, as the session's keypad flow does
+	 * (after the card and fallback paths): trailing `#` terminators are stripped; `1` commits
+	 * through `confirmAndCommit` (source dtmf), `2` closes the action declined by dtmf, and other
+	 * digits change nothing. The harness has no turns, so the awaited action is the call's latest
+	 * heard one (`latestHeard`); with no heard read-back pending, a key changes nothing.
+	 */
+	async dtmf(digits: string): Promise<KeypadResult> {
 		await this.callerPresses(digits);
-		const result = await this.registry.confirmByDtmf(await this.ctx(), digits);
+		const decisive = digits.replace(/#+$/, "");
+		const heard = await latestHeard(this.deps, this.callId);
+		if (heard === undefined || (decisive !== "1" && decisive !== "2"))
+			return { kind: "nothing" };
+		if (decisive === "2") {
+			const closed = await closeAction(this.deps, {
+				call_id: this.callId,
+				action_id: heard.id,
+				status: "declined",
+				by: "dtmf",
+			});
+			return { kind: "declined", closed };
+		}
+		const result = await this.registry.confirmAndCommit(await this.ctx(), {
+			action_id: heard.id,
+			source: "dtmf",
+			dtmf_digits: "1",
+		});
 		this.ledger.addFromToolResult(result);
-		return result;
+		return { kind: "committed", result };
 	}
 
 	/**
