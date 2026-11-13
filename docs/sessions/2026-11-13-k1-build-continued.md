@@ -323,3 +323,14 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   carried in from wave 1). Baseline: the wave 1 final gate (1,765 tests, 49 scenarios).
 - Task 1 (inventory and baseline): test author dispatched (opus, read-only). It must place every
   wave 1 test in the inventory, because the wave 2 plan was written before wave 1.
+- **Wave 2, Task 1 (inventory)** done (opus, read-only):
+  `.superpowers/sdd/2026-11-13-k1-w2-protocol/task-1-inventory.md`. Every search hit is accounted
+  for; wave 1's 47 test files are placed (36 untouched, 4 need a wave 2 change, 7 at risk). The
+  plan's file counts were stale and are restated. Coordinator's rule for the wave: at every task
+  boundary the sorted list of test names is diffed against the previous one, so a deleted test
+  cannot hide behind new ones; only the plan's 15 named cases may go.
+- **Wave 2, Task 2 (harm tiers on every tool)**: test author RED commit `2438360` (17 fail; the
+  coordinator had it pin "tiers 0, 1 and 4 can never commit" from both sides, which the plan's one
+  combined case would not have caught); implementer commit `8a7c21b` (its gate: `pnpm check` exit
+  0 with 1,781 tests; `pnpm sim:all` 49 passed). Review dispatched. Task 3's test author runs in
+  parallel.
