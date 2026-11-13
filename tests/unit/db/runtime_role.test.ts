@@ -8,7 +8,9 @@ const EXPECTED = [
 	"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 	'GRANT USAGE ON SCHEMA public TO "nick_runtime";',
 	'GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO "nick_runtime";',
-	'REVOKE UPDATE ON TABLE "audit_events", "negotiation_events" FROM "nick_runtime";',
+	// Amendment 2 (B2): schema-qualified, so a decoy schema first on the owner's
+	// search_path cannot take the revoke.
+	'REVOKE UPDATE ON TABLE public."audit_events", public."negotiation_events" FROM "nick_runtime";',
 	'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO "nick_runtime";',
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO "nick_runtime";',
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "nick_runtime";',
@@ -37,6 +39,28 @@ describe("runtimeRoleStatements", () => {
 			runtimeRoleStatements({ runtime_role: "nick_runtime", owner_role: name }),
 		).toThrow();
 	});
+
+	// Amendment 2 (B3): pg_ is reserved for predefined roles; ROLE_NAME itself is unchanged.
+	test.each(["pg_runtime", "pg_read_server_files"])(
+		"throws for the pg_-prefixed runtime role name %j",
+		(name) => {
+			expect(() =>
+				runtimeRoleStatements({ runtime_role: name, owner_role: "nick_owner" }),
+			).toThrow();
+		},
+	);
+
+	test.each(["pg_owner", "pg_database_owner"])(
+		"throws for the pg_-prefixed owner role name %j",
+		(name) => {
+			expect(() =>
+				runtimeRoleStatements({
+					runtime_role: "nick_runtime",
+					owner_role: name,
+				}),
+			).toThrow();
+		},
+	);
 
 	test("throws when the runtime and owner roles are the same", () => {
 		expect(() =>

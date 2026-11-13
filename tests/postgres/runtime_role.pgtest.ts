@@ -199,10 +199,22 @@ test("refuses a privileged or owner-member runtime role", async () => {
 		expect(await checkRuntimeRole(q, roles)).toEqual(["createrole"]);
 		await scratch.admin(`ALTER ROLE ${roles.runtime_role} NOCREATEROLE`);
 		await scratch.admin(`GRANT ${roles.owner_role} TO ${roles.runtime_role}`);
+		// Amendment 2 (B1), item by item. Member roles: runtime, owner, and pg_database_owner
+		// (the owner owns the database). member_of_owner: direct membership.
+		// create_on_public: pg_database_owner owns public (UC). create_on_database: the
+		// owner owns the database, whose default ACL gives its owner CREATE.
+		// owns_database_or_schema: member of public's owner. excess_table_privileges: the
+		// owner owns every migrated table, so it holds DELETE, TRUNCATE, TRIGGER, REFERENCES.
+		// Not owns_objects: the owner role is excluded, pg_database_owner is pinned (no
+		// pg_shdepend rows), and the database's own owner row has dbid 0. Not
+		// unsafe_default_privileges: the owner's public entry grants only SELECT, INSERT,
+		// UPDATE and USAGE, SELECT (statements 6 and 7).
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"member_of_owner",
 			"create_on_public",
+			"create_on_database",
 			"owns_database_or_schema",
+			"excess_table_privileges",
 		]);
 		await scratch.admin(
 			`REVOKE ${roles.owner_role} FROM ${roles.runtime_role}`,
@@ -227,8 +239,15 @@ test("refuses a runtime role that can create in public or owns the database", as
 		await scratch.admin(
 			`ALTER DATABASE ${scratch.database} OWNER TO ${roles.runtime_role}`,
 		);
+		// Amendment 2 (B1), item by item. Member roles: runtime and pg_database_owner.
+		// create_on_public: pg_database_owner owns public (UC). create_on_database: the
+		// database's default ACL gives its new owner CREATE. owns_database_or_schema:
+		// datdba is the runtime role. Not owns_objects: database ownership is a pg_shdepend
+		// row with dbid 0 (a shared object), not one of the current database. Not
+		// excess_table_privileges: neither member role owns or holds a table privilege.
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"create_on_public",
+			"create_on_database",
 			"owns_database_or_schema",
 		]);
 		await scratch.admin(
@@ -296,7 +315,14 @@ test("refuses a runtime role that owns a table in public", async () => {
 	try {
 		await scratch.admin(`CREATE TABLE ${table} (id int)`);
 		await scratch.admin(`ALTER TABLE ${table} OWNER TO ${roles.runtime_role}`);
-		expect(await checkRuntimeRole(q, roles)).toEqual(["owns_tables"]);
+		// Amendment 2 (B1, B7 L): also owns_objects (a member role owns an object of this
+		// database), and excess_table_privileges (a table's owner holds DELETE, TRUNCATE,
+		// TRIGGER and REFERENCES on its own ordinary table in public).
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"owns_tables",
+			"owns_objects",
+			"excess_table_privileges",
+		]);
 	} finally {
 		await scratch.admin(`DROP TABLE IF EXISTS ${table}`);
 	}

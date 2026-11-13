@@ -95,4 +95,28 @@ describe("runMigrateCli", () => {
 		// Probed with "off", so the probe itself migrates nothing.
 		expect(await publicTableCount(await openDatabase(env))).toBeGreaterThan(0);
 	});
+
+	// Amendment 2 (B7, review Minor 2).
+	test("refuses an unknown DATABASE_MIGRATE value with exit 1 and migrates nothing", async () => {
+		vi.stubEnv("DATABASE_URL", undefined);
+		vi.stubEnv("PGLITE_DATA_DIR", join(dir, "import-side-effect"));
+		const { runMigrateCli } = await import("../../../src/db/migrate_cli.js");
+		const out: string[] = [];
+		expect(
+			await runMigrateCli(
+				{ PGLITE_DATA_DIR: dataDir, DATABASE_MIGRATE: "sometimes" },
+				{
+					stdout: (text: string) => {
+						out.push(text);
+					},
+				},
+			),
+		).toBe(1);
+		expect(out.join("")).not.toContain("migrations applied");
+		const probe = await openDatabase({
+			PGLITE_DATA_DIR: dataDir,
+			DATABASE_MIGRATE: "off",
+		});
+		expect(await publicTableCount(probe)).toBe(0);
+	});
 });

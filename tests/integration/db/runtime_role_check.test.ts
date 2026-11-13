@@ -101,7 +101,16 @@ describe("checkRuntimeRole on PGlite", () => {
 	test("the owner of a public table is reported as owns_tables", async () => {
 		await q("CREATE TABLE w1_owned (id int)", []);
 		await q(`ALTER TABLE w1_owned OWNER TO ${RUNTIME}`, []);
-		expect(await checkRuntimeRole(q, roles)).toEqual(["owns_tables"]);
+		// Amendment 2 (B1, B7 L): the table is an object owned by a member role (the runtime
+		// role itself) other than the owner role, so owns_objects too. And a table's owner
+		// implicitly holds every privilege on it, DELETE, TRUNCATE, TRIGGER and REFERENCES
+		// included, on an ordinary table in public: excess_table_privileges. B7 L names only
+		// the first two; the third follows from B1's own definition (observed on PGlite).
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"owns_tables",
+			"owns_objects",
+			"excess_table_privileges",
+		]);
 	});
 
 	test("a role that does not exist is reported as not_found", async () => {

@@ -141,4 +141,61 @@ describe("runGrantRuntime", () => {
 		expect(io.err.join("")).toMatch(/^db:grant-runtime: failed \(/);
 		expectNoUrl(io.out, io.err);
 	});
+
+	// Amendment 2 (B7).
+	test("CREATE on public held directly by a role granted to runtime is rolled back after applying", async () => {
+		// Statement 1 revokes only PUBLIC's CREATE, so w1_extra keeps its own grant.
+		await pg.query("CREATE ROLE w1_extra NOLOGIN");
+		await pg.query("GRANT CREATE ON SCHEMA public TO w1_extra");
+		await pg.query(`GRANT w1_extra TO ${RUNTIME}`);
+		const io = capture();
+		const spy = fakeConnect();
+		expect(await runGrantRuntime(ARGV, ENV, io.io, spy.connect)).toBe(1);
+		expect(io.err.join("")).toBe(
+			"db:grant-runtime: rolled back; still unsafe after the grants: create_on_public\n",
+		);
+		expect(io.out.join("")).toBe("");
+		expect(spy.ended()).toBe(1);
+		// No grant survives the rollback.
+		const rows = await pg.query<Record<string, unknown>>(
+			"select has_table_privilege($1, 'audit_events', 'INSERT') as i, has_table_privilege($1, 'contacts', 'SELECT') as s",
+			[RUNTIME],
+		);
+		expect(rows.rows[0]).toEqual({ i: false, s: false });
+		expectNoUrl(io.out, io.err);
+	});
+
+	test("a missing owner role is refused before applying with owner_role_not_found", async () => {
+		const io = capture();
+		const spy = fakeConnect();
+		expect(
+			await runGrantRuntime(
+				["--runtime", RUNTIME, "--owner", "w1_no_such_owner"],
+				ENV,
+				io.io,
+				spy.connect,
+			),
+		).toBe(1);
+		expect(io.err.join("")).toBe(
+			"db:grant-runtime: refused before applying: owner_role_not_found\n",
+		);
+		expect(io.out.join("")).toBe("");
+		expect(spy.ended()).toBe(1);
+		expectNoUrl(io.out, io.err);
+	});
+
+	test.each([
+		["--runtime", "pg_runtime", "--owner", OWNER],
+		["--runtime", RUNTIME, "--owner", "pg_database_owner"],
+	])(
+		"a pg_-prefixed role name is refused without connecting (%s %s %s %s)",
+		async (...argv) => {
+			const io = capture();
+			const spy = fakeConnect();
+			expect(await runGrantRuntime(argv, ENV, io.io, spy.connect)).toBe(1);
+			expect(io.err.join("")).toMatch(/^db:grant-runtime: /);
+			expect(spy.calls).toHaveLength(0);
+			expectNoUrl(io.out, io.err);
+		},
+	);
 });
