@@ -100,6 +100,13 @@ const CONFIRM_GUIDANCE: Readonly<Record<string, string>> = {
 		"The caller has not heard the read-back yet: wait until the caller has heard it and answered, then confirm.",
 };
 
+/** A commit that did not go through: spoken by code and followed up (K-02, H1, J2). */
+const notCompleted = (code: string): ToolResult => ({
+	status: "error",
+	code,
+	speak: fallbackOutcome("error"),
+});
+
 /** Tool names the audit trail may record as attempted (no free text in audit data). */
 const SAFE_TOOL_NAME = /^[a-z_][a-z0-9_]{0,63}$/;
 
@@ -352,14 +359,10 @@ export class ToolRegistry {
 		const call_id = ctx.call.call_id;
 		const outcome = await confirmAndRun<ToolResult>(
 			ctx.deps,
-			{ call_id, ...request },
+			{ ...request, call_id },
 			(action, txDeps) =>
 				this.commitConfirmed({ ...ctx, deps: txDeps }, action),
-			() => ({
-				status: "error",
-				code: "internal",
-				speak: fallbackOutcome("error"),
-			}),
+			() => notCompleted("internal"),
 			async (result, action, txDeps) => {
 				if (result.speak !== OUTCOME.not_completed) return;
 				await upsertTaskForCall(txDeps, call_id, {
@@ -385,9 +388,9 @@ export class ToolRegistry {
 			definition.payload === undefined ||
 			!COMMITTABLE_TIERS.includes(definition.tier)
 		)
-			return { status: "error", code: "not_committable" };
+			return notCompleted("not_committable");
 		const payload = definition.payload.safeParse(action.payload);
-		if (!payload.success) return { status: "error", code: "invalid_payload" };
+		if (!payload.success) return notCompleted("invalid_payload");
 		const result = await definition.commit(ctx, payload.data);
 		// K-02: every commit outcome is announced by code, never left to the model.
 		return result.speak === undefined
