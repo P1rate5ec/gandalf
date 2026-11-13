@@ -1,5 +1,11 @@
 import { and, asc, eq } from "drizzle-orm";
-import { auditEvents, pendingActions, tasks } from "../../../src/db/schema.js";
+import {
+	appointments,
+	auditEvents,
+	contacts,
+	pendingActions,
+	tasks,
+} from "../../../src/db/schema.js";
 import { FactLedger } from "../../../src/domain/safety/index.js";
 import {
 	appendTurn,
@@ -198,6 +204,22 @@ export class CallHarness {
 			.from(tasks)
 			.where(eq(tasks.callId, this.callId))
 			.orderBy(asc(tasks.createdAt), asc(tasks.id));
+	}
+
+	/** Contacts in the whole database (any call). */
+	async contactCount(): Promise<number> {
+		const rows = await this.deps.db.select({ id: contacts.id }).from(contacts);
+		return rows.length;
+	}
+
+	/** Appointments created by the given call. */
+	async appointmentsForCall(
+		call_id: string,
+	): Promise<(typeof appointments.$inferSelect)[]> {
+		return this.deps.db
+			.select()
+			.from(appointments)
+			.where(eq(appointments.createdByCallId, call_id));
 	}
 
 	/** Audit actions recorded for this call, in order. */

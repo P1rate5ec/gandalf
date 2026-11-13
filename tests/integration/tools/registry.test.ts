@@ -166,6 +166,89 @@ describe("ToolRegistry tiers (K-01)", () => {
 		).toThrow(/tier 3 tool .* needs both commit and payload or neither/);
 	});
 
+	test("H2: COMMITTABLE_TIERS is frozen; in strict mode a change throws and nothing changes", () => {
+		expect(Object.isFrozen(COMMITTABLE_TIERS)).toBe(true);
+		const tiers = COMMITTABLE_TIERS as ToolTier[];
+		expect(() => tiers.push(0)).toThrow(TypeError);
+		expect(() => {
+			tiers[0] = 0;
+		}).toThrow(TypeError);
+		expect([...COMMITTABLE_TIERS]).toEqual([2, 3]);
+	});
+
+	test.each([
+		{
+			shape: "tier 2, commit not a function",
+			tool: { tier: 2, commit: "commit" },
+			error: /tier 2 tool .* needs commit and payload/,
+		},
+		{
+			shape: "tier 2, payload without safeParse",
+			tool: { tier: 2, payload: { parse: () => ({}) } },
+			error: /tier 2 tool .* needs commit and payload/,
+		},
+		{
+			shape: "tier 3, commit not a function",
+			tool: { tier: 3, commit: 7 },
+			error: /tier 3 tool .* needs both commit and payload or neither/,
+		},
+		{
+			shape: "tier 3, payload without safeParse",
+			tool: { tier: 3, payload: {} },
+			error: /tier 3 tool .* needs both commit and payload or neither/,
+		},
+	])(
+		"H2: refuses a committable tool at construction: $shape",
+		({ tool, error }) => {
+			const broken = { ...committable, ...tool } as unknown as ToolDefinition<
+				NoArgs,
+				NoArgs
+			>;
+			expect(() => new ToolRegistry("public", [defineTool(broken)])).toThrow(
+				error,
+			);
+		},
+	);
+
+	test("H2 ruling: a tier-3 tool with commit and payload both present but invalid is refused", () => {
+		const broken = {
+			...readOnly,
+			name: "t3_both_invalid",
+			tier: 3,
+			commit: "x" as never,
+			payload: {},
+		} as unknown as ToolDefinition<NoArgs, NoArgs>;
+		let thrown: unknown;
+		try {
+			new ToolRegistry("public", [defineTool(broken)]);
+		} catch (error) {
+			thrown = error;
+		}
+		expect(thrown).toBeInstanceOf(ToolRegistryError);
+		const message = (thrown as Error).message;
+		expect(message).toContain("t3_both_invalid");
+		expect(message).toMatch(/commit|payload/);
+	});
+
+	test.each(
+		[0, 1, 4].flatMap((tier) => [
+			{ tier, field: "commit", tool: { commit: "x" } },
+			{ tier, field: "payload", tool: { payload: {} } },
+		]),
+	)(
+		"H2 ruling: a tier-$tier tool with an invalid but present $field is refused",
+		({ tier, tool }) => {
+			const broken = {
+				...readOnly,
+				tier,
+				...tool,
+			} as unknown as ToolDefinition<NoArgs, NoArgs>;
+			expect(() => new ToolRegistry("public", [defineTool(broken)])).toThrow(
+				/cannot commit/,
+			);
+		},
+	);
+
 	test("namesAtTier lists tools by tier", () => {
 		const r = new ToolRegistry("public", [
 			defineTool({ ...readOnly, name: "a", tier: 0 }),

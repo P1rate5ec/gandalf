@@ -1,9 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { pendingActions } from "../../../src/db/schema.js";
+import { confirmAndRun } from "../../../src/services/action_commit.js";
 import { appendTurn, startCall } from "../../../src/services/calls.js";
 import {
-	confirm,
 	declineByDtmf,
 	latestProposed,
 	noteReadBackSpoken,
@@ -38,6 +38,15 @@ const callerSays = (text = "yes") =>
 	appendTurn(deps, callId, { role: "caller", kind: "speech", text });
 
 const READ_BACK = "Tuesday at ten. Is that right?";
+
+/** Task 6: confirmation goes through confirmAndRun with a run that commits nothing. */
+const confirmOk = (input: Parameters<typeof confirmAndRun>[1]) =>
+	confirmAndRun(
+		deps,
+		input,
+		async () => ({ status: "ok" }),
+		() => ({ status: "error", code: "internal" }),
+	);
 
 /**
  * Proposes and, as the transport would after playing the turn, reports the read-back
@@ -79,7 +88,7 @@ describe("pending actions (R-05)", () => {
 
 	test("confirm without a caller turn after the read-back is refused", async () => {
 		const action = await proposeBooking();
-		const result = await confirm(deps, {
+		const result = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
 			source: "model",
@@ -96,7 +105,7 @@ describe("pending actions (R-05)", () => {
 	test("confirm after a caller turn returns the payload and is single use", async () => {
 		const action = await proposeBooking();
 		await callerSays();
-		const first = await confirm(deps, {
+		const first = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
 			source: "model",
@@ -104,12 +113,14 @@ describe("pending actions (R-05)", () => {
 		expect(first).toMatchObject({
 			ok: true,
 			value: {
-				tool_name: "book_appointment",
-				payload: { starts_at: "2030-01-08T15:00:00.000Z" },
-				confirmed_by: "voice",
+				action: {
+					tool_name: "book_appointment",
+					payload: { starts_at: "2030-01-08T15:00:00.000Z" },
+					confirmed_by: "voice",
+				},
 			},
 		});
-		const second = await confirm(deps, {
+		const second = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
 			source: "model",
@@ -125,7 +136,7 @@ describe("pending actions (R-05)", () => {
 		await callerSays();
 		const results = await Promise.all(
 			Array.from({ length: 4 }, () =>
-				confirm(deps, {
+				confirmOk({
 					call_id: callId,
 					action_id: action.action_id,
 					source: "model",
@@ -140,7 +151,7 @@ describe("pending actions (R-05)", () => {
 		const action = await proposeBooking();
 		await callerSays();
 		deps.clock.advance(60_000);
-		const result = await confirm(deps, {
+		const result = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
 			source: "model",
@@ -157,14 +168,14 @@ describe("pending actions (R-05)", () => {
 		});
 		await callerSays();
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: old.action_id,
 				source: "model",
 			}),
 		).toMatchObject({ ok: false, error: { code: "already_resolved" } });
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: fresh.action_id,
 				source: "model",
@@ -185,7 +196,7 @@ describe("pending actions (R-05)", () => {
 			.set({ payload: { starts_at: "2030-01-09T15:00:00.000Z" } })
 			.where(eq(pendingActions.id, action.action_id));
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
 				source: "model",
@@ -208,14 +219,14 @@ describe("pending actions (R-05)", () => {
 			text: "yes",
 		});
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: other.id,
 				action_id: action.action_id,
 				source: "model",
 			}),
 		).toMatchObject({ ok: false, error: { code: "not_found" } });
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: "x'; drop table",
 				source: "model",
@@ -227,7 +238,7 @@ describe("pending actions (R-05)", () => {
 		const action = await proposeBooking(true);
 		await callerSays();
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
 				source: "model",
@@ -235,13 +246,13 @@ describe("pending actions (R-05)", () => {
 		).toMatchObject({ ok: false, error: { code: "dtmf_required" } });
 		expect((await latestProposed(deps, callId))?.id).toBe(action.action_id);
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
 				source: "dtmf",
 				dtmf_digits: "1",
 			}),
-		).toMatchObject({ ok: true, value: { confirmed_by: "dtmf" } });
+		).toMatchObject({ ok: true, value: { action: { confirmed_by: "dtmf" } } });
 		const second = await proposeBooking(true);
 		await appendTurn(deps, callId, { role: "caller", kind: "dtmf", text: "2" });
 		expect(
@@ -264,7 +275,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 		const voice = await proposeBooking(false, undefined, false);
 		await callerSays();
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: voice.action_id,
 				source: "model",
@@ -273,7 +284,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 		const keypad = await proposeBooking(true, { starts_at: "x" }, false);
 		await callerSays("1");
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: keypad.action_id,
 				source: "dtmf",
@@ -292,7 +303,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 			}),
 		).toEqual([]);
 		await callerSays();
-		const refused = await confirm(deps, {
+		const refused = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
 			source: "model",
@@ -307,7 +318,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 		).toEqual([action.action_id]);
 		// The caller turn before the playback does not count: a new answer is needed.
 		expect(
-			await confirm(deps, {
+			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
 				source: "model",
@@ -316,7 +327,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 		await callerSays();
 		expect(
 			(
-				await confirm(deps, {
+				await confirmOk({
 					call_id: callId,
 					action_id: action.action_id,
 					source: "model",
