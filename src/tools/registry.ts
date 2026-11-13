@@ -1,13 +1,13 @@
 import { z } from "zod";
 import type { LlmToolSpec } from "../adapters/llm/port.js";
+import {
+	type ConfirmedAction,
+	confirmAndRun,
+} from "../services/action_commit.js";
 import { recordAudit } from "../services/audit.js";
 import { getCall } from "../services/calls.js";
-import {
-	confirm,
-	declineByDtmf,
-	latestProposed,
-	recordActionResult,
-} from "../services/pending_actions.js";
+import { upsertTaskForCall } from "../services/intake.js";
+import { declineByDtmf, latestProposed } from "../services/pending_actions.js";
 import {
 	claimInvocation,
 	completeInvocation,
@@ -15,7 +15,11 @@ import {
 	type InvocationStatus,
 	redactDeepCounting,
 } from "../services/tool_invocations.js";
-import { fallbackOutcome } from "./outcome_lines.js";
+import {
+	FOLLOW_UP_TASK_TITLE,
+	fallbackOutcome,
+	OUTCOME,
+} from "./outcome_lines.js";
 import type {
 	ConfirmRequest,
 	ToolContext,
@@ -35,8 +39,10 @@ export type {
 /** A tool's harm tier (K-01). The registry alone decides what each tier may do. */
 export type ToolTier = 0 | 1 | 2 | 3 | 4;
 
-/** The only tiers whose tools may define `commit` and `payload`. */
-export const COMMITTABLE_TIERS: readonly ToolTier[] = [2, 3];
+/** The only tiers whose tools may define `commit` and `payload` (frozen, H2). */
+export const COMMITTABLE_TIERS: readonly ToolTier[] = Object.freeze<ToolTier[]>(
+	[2, 3],
+);
 
 /**
  * A typed tool. A committing tool proposes in `execute` and changes state only
@@ -107,19 +113,25 @@ function errorClass(error: unknown): string {
 	return error instanceof Error ? error.constructor.name : typeof error;
 }
 
-/** K-01: a missing or unknown tier, or a commit the tier does not allow, throws. */
+/**
+ * K-01: a missing or unknown tier, or a commit the tier does not allow, throws.
+ * Presence is `!== undefined`; whatever is present must be usable (H2).
+ */
 function checkTier(definition: AnyToolDefinition): void {
 	const { name, tier } = definition;
 	if (!Number.isInteger(tier) || tier < 0 || tier > 4)
 		throw new ToolRegistryError(`tool ${name} has no valid tier`);
-	const hasCommit = definition.commit !== undefined;
-	const hasPayload = definition.payload !== undefined;
+	const present =
+		definition.commit !== undefined || definition.payload !== undefined;
+	const usable =
+		typeof definition.commit === "function" &&
+		typeof definition.payload?.safeParse === "function";
 	if (!COMMITTABLE_TIERS.includes(tier)) {
-		if (hasCommit || hasPayload)
+		if (present)
 			throw new ToolRegistryError(`tier ${tier} tool ${name} cannot commit`);
-	} else if (tier === 2 && !(hasCommit && hasPayload)) {
+	} else if (tier === 2 && !usable) {
 		throw new ToolRegistryError(`tier 2 tool ${name} needs commit and payload`);
-	} else if (tier === 3 && hasCommit !== hasPayload) {
+	} else if (tier === 3 && present && !usable) {
 		throw new ToolRegistryError(
 			`tier 3 tool ${name} needs both commit and payload or neither`,
 		);
@@ -139,7 +151,9 @@ export class ToolRegistry {
 		readonly scope: "public" | "owner",
 		definitions: readonly AnyToolDefinition[],
 	) {
-		for (const definition of definitions) {
+		for (const original of definitions) {
+			// H2: a frozen copy, so changing the original later changes nothing here.
+			const definition = Object.freeze({ ...original });
 			if (definition.scope !== scope) {
 				throw new ToolRegistryError(
 					`tool ${definition.name} has scope ${definition.scope}, registry is ${scope}`,
@@ -324,64 +338,60 @@ export class ToolRegistry {
 		};
 	}
 
-	private async confirmAndCommit(
-		ctx: ToolContext,
+	/**
+	 * K-06: confirms a pending action of this call and runs its tool's commit in one
+	 * transaction (`confirmAndRun`). H1: a result that speaks `not_completed` is backed
+	 * by an owner callback task written in that same transaction.
+	 */
+	async confirmAndCommit(
+		unbound: ToolContext,
 		request: ConfirmRequest,
 	): Promise<ToolResult> {
-		const { deps, call } = ctx;
-		const confirmed = await confirm(deps, {
-			call_id: call.call_id,
-			action_id: request.action_id,
-			source: request.source,
-			...(request.dtmf_digits !== undefined
-				? { dtmf_digits: request.dtmf_digits }
-				: {}),
-		});
-		if (!confirmed.ok) return this.refusal(confirmed.error.code);
-		const definition = this.byName.get(confirmed.value.tool_name);
-		const audit = (action: string, data: Record<string, unknown>) =>
-			recordAudit(deps.db, {
-				actor_type: request.source === "dtmf" ? "system" : "receptionist",
-				action,
-				entity_type: "pending_action",
-				entity_id: confirmed.value.action_id,
-				call_id: call.call_id,
-				data,
-				at: deps.clock.now(),
-			});
-		let result: ToolResult;
-		if (definition?.commit === undefined || definition.payload === undefined) {
-			result = { status: "error", code: "not_committable" };
-		} else {
-			const payload = definition.payload.safeParse(confirmed.value.payload);
-			if (!payload.success) {
-				result = { status: "error", code: "invalid_payload" };
-			} else {
-				try {
-					result = await definition.commit(this.withCommit(ctx), payload.data);
-				} catch (error) {
-					await audit("tool_failed", {
-						tool_name: definition.name,
-						phase: "commit",
-						error_class: errorClass(error),
-					});
-					result = { status: "error", code: "internal" };
-				}
-				// K-02: every commit outcome is announced by code, never left to the model.
-				if (result.speak === undefined)
-					result = { ...result, speak: fallbackOutcome(result.status) };
-			}
-		}
-		await recordActionResult(deps, confirmed.value.action_id, {
-			status: result.status,
-			code: result.code ?? null,
-		});
-		await audit("action_committed", {
-			tool_name: confirmed.value.tool_name,
-			status: result.status,
-			code: result.code ?? null,
-			confirmed_by: confirmed.value.confirmed_by,
-		});
-		return result;
+		const ctx = await this.bind(unbound);
+		if (ctx === undefined) return this.refusal("not_found");
+		const call_id = ctx.call.call_id;
+		const outcome = await confirmAndRun<ToolResult>(
+			ctx.deps,
+			{ call_id, ...request },
+			(action, txDeps) =>
+				this.commitConfirmed({ ...ctx, deps: txDeps }, action),
+			() => ({
+				status: "error",
+				code: "internal",
+				speak: fallbackOutcome("error"),
+			}),
+			async (result, action, txDeps) => {
+				if (result.speak !== OUTCOME.not_completed) return;
+				await upsertTaskForCall(txDeps, call_id, {
+					kind: "callback",
+					title: FOLLOW_UP_TASK_TITLE,
+					body: `Tool: ${action.tool_name}. Outcome: ${result.status}/${result.code ?? "none"}. Call: ${call_id}.`,
+					match: "kind_and_title",
+					actor: "system",
+				});
+			},
+		);
+		return outcome.ok ? outcome.value.value : this.refusal(outcome.error.code);
+	}
+
+	/** The run inside the transaction: the tier, the stored payload, then the tool's commit. */
+	private async commitConfirmed(
+		ctx: ToolContext,
+		action: ConfirmedAction,
+	): Promise<ToolResult> {
+		const definition = this.byName.get(action.tool_name);
+		if (
+			definition?.commit === undefined ||
+			definition.payload === undefined ||
+			!COMMITTABLE_TIERS.includes(definition.tier)
+		)
+			return { status: "error", code: "not_committable" };
+		const payload = definition.payload.safeParse(action.payload);
+		if (!payload.success) return { status: "error", code: "invalid_payload" };
+		const result = await definition.commit(ctx, payload.data);
+		// K-02: every commit outcome is announced by code, never left to the model.
+		return result.speak === undefined
+			? { ...result, speak: fallbackOutcome(result.status) }
+			: result;
 	}
 }

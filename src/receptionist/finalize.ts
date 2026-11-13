@@ -46,11 +46,14 @@ function definedOnly(
 async function persistProposedDetails(core: SessionCore): Promise<boolean> {
 	const detail = await getCallDetail(core.services, core.callId);
 	if (!detail.ok) return false;
-	const proposed = detail.value.pending_actions
-		.filter(
-			(a) => a.status === "proposed" && a.toolName === "save_caller_details",
-		)
-		.at(-1);
+	// H4: details whose commit failed after the caller confirmed are kept the same way;
+	// a still-proposed save is always the newer one.
+	const kept = detail.value.pending_actions.filter(
+		(a) =>
+			(a.status === "proposed" || a.status === "failed") &&
+			a.toolName === "save_caller_details",
+	);
+	const proposed = kept.find((a) => a.status === "proposed") ?? kept.at(-1);
 	if (proposed === undefined) return false;
 	const parsed = proposedDetailsSchema.safeParse(proposed.payload);
 	if (!parsed.success) {

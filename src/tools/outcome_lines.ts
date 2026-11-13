@@ -10,6 +10,9 @@ export const OUTCOME = {
 		"I'm sorry, that didn't go through. Someone from the team will follow up with you.",
 } as const;
 
+/** H1: the owner task that makes a spoken `OUTCOME.not_completed` true. */
+export const FOLLOW_UP_TASK_TITLE = "A request did not go through on the call";
+
 /** A spoken price followed by the configured line saying prices are confirmed in writing. */
 export function withQuoteLine(config: BusinessConfig, text: string): string {
 	return `${text} ${config.pricing.quote_confirmation_line}`;

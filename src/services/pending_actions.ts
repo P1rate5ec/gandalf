@@ -1,18 +1,15 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
-import {
-	type ConfirmError,
-	canConfirm,
-	type PendingAction,
-	stablePayloadHash,
-	supersede,
-} from "../domain/confirmation/index.js";
+import { stablePayloadHash, supersede } from "../domain/confirmation/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
+import {
+	type ConfirmFailure,
+	confirmAndRun,
+	toDomain,
+} from "./action_commit.js";
 import { recordAudit } from "./audit.js";
 import { latestCallerSeq } from "./calls.js";
-import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
-
-type ActionRow = typeof pendingActions.$inferSelect;
+import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 
 export interface ProposeInput {
 	call_id: string;
@@ -20,21 +17,6 @@ export interface ProposeInput {
 	payload: Record<string, unknown>;
 	read_back: string;
 	requires_dtmf: boolean;
-}
-
-function toDomain(row: ActionRow): PendingAction {
-	return {
-		id: row.id,
-		call_id: row.callId,
-		tool_name: row.toolName,
-		payload_hash: row.payloadHash,
-		read_back: row.readBack,
-		status: row.status,
-		issued_after_caller_seq: row.issuedAfterCallerSeq,
-		requires_dtmf: row.requiresDtmf,
-		expires_at: row.expiresAt,
-		read_back_spoken: row.readBackSpokenAt !== null,
-	};
 }
 
 /**
@@ -179,161 +161,6 @@ export async function propose(
 	});
 }
 
-export type ConfirmFailure = {
-	code: ConfirmError["code"] | "not_found";
-	message: string;
-};
-
-export interface ConfirmedAction {
-	action_id: string;
-	tool_name: string;
-	payload: Record<string, unknown>;
-	confirmed_by: "voice" | "dtmf";
-}
-
-async function refuse(
-	deps: ServiceDeps,
-	call_id: string,
-	action_id: string | undefined,
-	failure: ConfirmFailure,
-	source: string,
-): Promise<Result<never, ConfirmFailure>> {
-	await recordAudit(deps.db, {
-		actor_type: source === "dtmf" ? "system" : "receptionist",
-		action: "action_refused",
-		...(action_id !== undefined
-			? { entity_type: "pending_action", entity_id: action_id }
-			: {}),
-		call_id,
-		data: { code: failure.code, source },
-		at: deps.clock.now(),
-	});
-	return err(failure);
-}
-
-async function loadForCall(
-	deps: ServiceDeps,
-	call_id: string,
-	action_id: string,
-): Promise<ActionRow | undefined> {
-	if (!isUuid(action_id)) return undefined;
-	const [row] = await deps.db
-		.select()
-		.from(pendingActions)
-		.where(
-			and(eq(pendingActions.id, action_id), eq(pendingActions.callId, call_id)),
-		);
-	return row;
-}
-
-/**
- * Commit authority check (domain canConfirm) and a single guarded UPDATE, so two
- * concurrent confirmations cannot both win. Returns the payload for the tool's commit.
- */
-export async function confirm(
-	deps: ServiceDeps,
-	input: {
-		call_id: string;
-		action_id: string;
-		source: "model" | "dtmf";
-		dtmf_digits?: string;
-	},
-): Promise<Result<ConfirmedAction, ConfirmFailure>> {
-	const row = await loadForCall(deps, input.call_id, input.action_id);
-	if (row === undefined) {
-		return refuse(
-			deps,
-			input.call_id,
-			undefined,
-			{ code: "not_found", message: "No such pending action in this call." },
-			input.source,
-		);
-	}
-	const now = deps.clock.now();
-	const decision = canConfirm(toDomain(row), {
-		latest_caller_seq: await latestCallerSeq(deps, input.call_id),
-		now,
-		current_payload_hash: stablePayloadHash(row.payload),
-		confirmation_source: input.source,
-		...(input.dtmf_digits !== undefined
-			? { dtmf_digits: input.dtmf_digits }
-			: {}),
-	});
-	if (!decision.ok) {
-		const terminal =
-			decision.error.code === "expired"
-				? "expired"
-				: decision.error.code === "dtmf_declined"
-					? "declined"
-					: null;
-		if (terminal !== null) {
-			await deps.db
-				.update(pendingActions)
-				.set({ status: terminal, resolvedAt: now })
-				.where(
-					and(
-						eq(pendingActions.id, row.id),
-						eq(pendingActions.status, "proposed"),
-					),
-				);
-		}
-		return refuse(deps, input.call_id, row.id, decision.error, input.source);
-	}
-	const won = await inTransaction(deps, async (tx) => {
-		const updated = await tx
-			.update(pendingActions)
-			.set({ status: "confirmed", resolvedAt: now })
-			.where(
-				and(
-					eq(pendingActions.id, row.id),
-					eq(pendingActions.status, "proposed"),
-				),
-			)
-			.returning({ id: pendingActions.id });
-		if (updated.length === 0) return false;
-		await recordAudit(tx, {
-			actor_type: input.source === "dtmf" ? "system" : "receptionist",
-			action: "action_confirmed",
-			entity_type: "pending_action",
-			entity_id: row.id,
-			call_id: input.call_id,
-			data: {
-				tool_name: row.toolName,
-				confirmed_by: decision.value.confirmed_by,
-			},
-			at: now,
-		});
-		return true;
-	});
-	if (!won) {
-		return refuse(
-			deps,
-			input.call_id,
-			row.id,
-			{ code: "already_resolved", message: "Already confirmed or replaced." },
-			input.source,
-		);
-	}
-	return ok({
-		action_id: row.id,
-		tool_name: row.toolName,
-		payload: row.payload as Record<string, unknown>,
-		confirmed_by: decision.value.confirmed_by,
-	});
-}
-
-/** Stores the commit outcome on the action (for the inspection UI). */
-export async function recordActionResult(
-	deps: ServiceDeps,
-	action_id: string,
-	result: Record<string, unknown>,
-): Promise<void> {
-	await deps.db
-		.update(pendingActions)
-		.set({ result })
-		.where(eq(pendingActions.id, action_id));
-}
-
 /** The newest still-proposed action of the call: what a keypad digit applies to. */
 export async function latestProposed(
 	deps: ServiceDeps,
@@ -358,11 +185,13 @@ export async function declineByDtmf(
 	deps: ServiceDeps,
 	input: { call_id: string; action_id: string },
 ): Promise<Result<{ action_id: string }, ConfirmFailure>> {
-	const result = await confirm(deps, {
-		...input,
-		source: "dtmf",
-		dtmf_digits: "2",
-	});
+	const result = await confirmAndRun(
+		deps,
+		{ ...input, source: "dtmf", dtmf_digits: "2" },
+		// Never called: digit 2 never confirms.
+		async () => ({ status: "error", code: "dtmf_invalid" }),
+		() => ({ status: "error", code: "internal" }),
+	);
 	if (result.ok) {
 		// Unreachable by construction: digit 2 never confirms.
 		return err({ code: "dtmf_invalid", message: "Digit 2 cannot confirm." });
