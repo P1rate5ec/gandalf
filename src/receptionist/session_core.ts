@@ -61,8 +61,6 @@ export class SessionCore {
 	readonly ledger = new FactLedger();
 	readonly fallback: FallbackConversation;
 	latestCallerSeq = 0;
-	lastConfidence: number | undefined;
-	lastInputKind: CallContext["last_input_kind"] = "none";
 	callerInputs = 0;
 	silenceCount = 0;
 	substantiveSpeech = false;
@@ -120,6 +118,8 @@ export class SessionCore {
 	awaitedToolName: string | undefined;
 	/** Task 9 (R2-W2-C12): the action ids each turn's accepted reports marked as heard. */
 	readonly markedByTurn = new Map<string, string[]>();
+	/** Task 10: replies to each action's read-back the reply check kept (unclear or failed). */
+	readonly unclearReplies = new Map<string, number>();
 	private turnCounter = 0;
 
 	constructor(
@@ -213,10 +213,7 @@ export class SessionCore {
 			call_id: this.callId,
 			from_e164: this.callerId,
 			latest_caller_seq: this.latestCallerSeq,
-			last_input_kind: this.lastInputKind,
 		};
-		if (this.lastConfidence !== undefined)
-			call.last_caller_confidence = this.lastConfidence;
 		return { deps: this.services, call, ledger: this.ledger };
 	}
 

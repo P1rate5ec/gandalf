@@ -1,14 +1,11 @@
 export {
 	type ConfirmContext,
 	type ConfirmError,
+	type ConfirmSource,
 	canConfirm,
 } from "./can_confirm.js";
 export { fnv1a64Hex, stablePayloadHash } from "./hash.js";
-export {
-	decideReadBackMode,
-	type ReadBackMode,
-	wrapReadBack,
-} from "./read_back.js";
+export { keypadPrompt, wrapReadBack } from "./read_back.js";
 export {
 	AGREEMENT_WORDS,
 	classifyPlainReply,

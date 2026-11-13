@@ -1,7 +1,6 @@
 import { ToolRegistry } from "../registry.js";
 import { bookAppointmentTool } from "./book_appointment.js";
 import { cancelAppointmentTool } from "./cancel_appointment.js";
-import { confirmActionTool } from "./confirm_action.js";
 import { createLeadTool } from "./create_lead.js";
 import { endCallTool } from "./end_call.js";
 import { evaluateOfferTool } from "./evaluate_offer.js";
@@ -35,7 +34,6 @@ export const PUBLIC_TOOL_DEFINITIONS = [
 	requestConfirmationMessageTool,
 	transferToHumanTool,
 	reportUrgentSituationTool,
-	confirmActionTool,
 	endCallTool,
 ] as const;
 

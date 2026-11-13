@@ -1,3 +1,4 @@
+import type { ConfirmSource } from "../domain/confirmation/index.js";
 import type { FactLedger } from "../domain/safety/index.js";
 import type { ServiceDeps } from "../services/deps.js";
 
@@ -37,13 +38,11 @@ export interface CallContext {
 	call_id: string;
 	from_e164: string | null;
 	latest_caller_seq: number;
-	last_caller_confidence?: number;
-	last_input_kind: "speech" | "dtmf" | "silence" | "none";
 }
 
 export interface ConfirmRequest {
 	action_id: string;
-	source: "model" | "dtmf";
+	source: ConfirmSource;
 	dtmf_digits?: string;
 }
 
@@ -55,6 +54,4 @@ export interface ToolContext {
 	 * fragments are guarded with an empty ledger (task 4 ruling).
 	 */
 	ledger: FactLedger;
-	/** Set by the registry: confirms a pending action of this call and runs its owning tool's commit. */
-	commitPending?: (request: ConfirmRequest) => Promise<ToolResult>;
 }

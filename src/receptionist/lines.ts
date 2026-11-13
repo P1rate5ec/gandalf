@@ -52,4 +52,20 @@ export const EVENTS = {
 		"[keypad: the caller typed a number that looked like a payment card; it was removed, not stored, and the caller was told payment details cannot be taken on this line. Do not ask for it again.]",
 	keypad: (digits: string, outcome: string) =>
 		`[keypad: caller pressed ${digits}${outcome === "" ? "" : `; ${outcome}`}]`,
+	// Task 10: what the reply check did with the caller's answer to the awaited read-back.
+	// `json` is JSON.stringify({ status, code, data }) of the commit result; no reply text.
+	action_outcome: (tool: string, json: string) =>
+		`[system: the caller agreed; ${tool} was carried out with this result: ${json}. The caller has heard the outcome; do not repeat it.]`,
+	action_not_completed: (tool: string, json: string) =>
+		`[system: the caller agreed, but ${tool} did NOT go through: ${json}. Nothing was saved or booked. The caller has heard that it did not go through; do not say it succeeded. Offer what the result allows, or take a message.]`,
+	read_back_lapsed: (tool: string) =>
+		`[system: the ${tool} read-back lapsed; nothing was saved. Propose it again if the caller still wants it.]`,
+	declined_by_caller: (tool: string) =>
+		`[system: the caller said the ${tool} read-back was wrong; nothing was saved. Ask what to change.]`,
+	changed_by_caller: (tool: string) =>
+		`[system: the caller corrected the ${tool} read-back; nothing was saved. Call the tool again with the corrected details.]`,
+	unclear_reply: (tool: string) =>
+		`[system: the caller's reply did not clearly accept or reject the ${tool} read-back; it is still waiting. Answer the caller; the system will ask again.]`,
+	confirmation_closed:
+		"[system: the read-back was no longer open (expired or already answered); nothing was saved.]",
 } as const;

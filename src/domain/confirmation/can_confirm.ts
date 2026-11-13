@@ -7,17 +7,22 @@ export type ConfirmErrorCode =
 	| "already_resolved"
 	| "payload_changed"
 	| "read_back_not_spoken"
-	| "dtmf_required"
 	| "dtmf_declined"
 	| "dtmf_invalid";
 
 export type ConfirmError = { code: ConfirmErrorCode; message: string };
 
+/**
+ * Who confirmed: the reply check (code deciding the caller's spoken reply to the awaited,
+ * heard read-back) or the keypad. The model is never a source (task 10).
+ */
+export type ConfirmSource = "reply_check" | "dtmf";
+
 export type ConfirmContext = {
 	latest_caller_seq: number;
 	now: Date;
 	current_payload_hash: string;
-	confirmation_source: "model" | "dtmf";
+	confirmation_source: ConfirmSource;
 	dtmf_digits?: string;
 };
 
@@ -60,15 +65,10 @@ export function canConfirm(
 			"The caller has not spoken since the read-back was issued.",
 		);
 	}
-	if (ctx.confirmation_source === "model") {
-		if (action.requires_dtmf) {
-			return fail(
-				"dtmf_required",
-				"Keypad confirmation is required; the model's word is not enough.",
-			);
-		}
+	if (ctx.confirmation_source === "reply_check")
 		return ok({ confirmed_by: "voice" });
-	}
+	if (ctx.confirmation_source !== "dtmf")
+		return fail("dtmf_invalid", "Unknown confirmation source.");
 	if (ctx.dtmf_digits === "1") return ok({ confirmed_by: "dtmf" });
 	if (ctx.dtmf_digits === "2") {
 		return fail("dtmf_declined", "The caller pressed 2 to change the details.");

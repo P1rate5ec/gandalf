@@ -16,7 +16,6 @@ export interface ProposeInput {
 	tool_name: string;
 	payload: Record<string, unknown>;
 	read_back: string;
-	requires_dtmf: boolean;
 }
 
 /**
@@ -197,7 +196,6 @@ export async function propose(
 			readBack: input.read_back,
 			status: "proposed",
 			issuedAfterCallerSeq: await latestCallerSeq(txDeps, input.call_id),
-			requiresDtmf: input.requires_dtmf,
 			expiresAt: expires_at,
 			createdAt: now,
 		});
@@ -209,7 +207,6 @@ export async function propose(
 			call_id: input.call_id,
 			data: {
 				tool_name: input.tool_name,
-				requires_dtmf: input.requires_dtmf,
 				superseded: replaced,
 			},
 			at: now,

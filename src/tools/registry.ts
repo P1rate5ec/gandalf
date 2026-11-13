@@ -81,9 +81,7 @@ const TOOL_CALL_ID = z.string().min(1).max(200);
 
 const CONFIRM_GUIDANCE: Readonly<Record<string, string>> = {
 	no_caller_turn_since_read_back:
-		"Read the details back and wait for the caller to answer before calling confirm_action.",
-	dtmf_required:
-		"Recognition was unclear: ask the caller to press 1 to confirm or 2 to change.",
+		"Read the details back and wait for the caller to answer.",
 	dtmf_declined:
 		"The caller pressed 2: ask what needs to change, then call the tool again.",
 	dtmf_invalid: "Ask the caller to press 1 to confirm or 2 to change.",
@@ -274,7 +272,8 @@ export class ToolRegistry {
 			};
 		} else {
 			try {
-				result = await definition.execute(this.withCommit(bound), parsed.data);
+				// Task 10: a tool gets call, deps and ledger only; nothing in it can commit.
+				result = await definition.execute(bound, parsed.data);
 			} catch (error) {
 				await audit("tool_failed", {
 					tool_name: name,
@@ -328,13 +327,6 @@ export class ToolRegistry {
 		return { ...ctx, call: { ...ctx.call, from_e164: row.fromE164 } };
 	}
 
-	private withCommit(ctx: ToolContext): ToolContext {
-		return {
-			...ctx,
-			commitPending: (request) => this.confirmAndCommit(ctx, request),
-		};
-	}
-
 	private refusal(code: string): ToolResult {
 		return {
 			status: "refused",
@@ -348,7 +340,8 @@ export class ToolRegistry {
 	/**
 	 * K-06: confirms a pending action of this call and runs its tool's commit in one
 	 * transaction (`confirmAndRun`). H1: a result that speaks `not_completed` is backed
-	 * by an owner callback task written in that same transaction.
+	 * by an owner callback task written in that same transaction. Called only by code: the
+	 * reply check (confirmation_flow.ts) and the keypad; no tool can reach it (task 10).
 	 */
 	async confirmAndCommit(
 		unbound: ToolContext,

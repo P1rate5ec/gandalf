@@ -44,7 +44,7 @@ export const bookAppointmentTool = defineTool({
 	name: "book_appointment",
 	scope: "public",
 	description: describe(
-		"Book an open slot for the caller. Requires the caller's confirmed contact details first (save_caller_details then confirm_action).",
+		"Book an open slot for the caller. Requires the caller's confirmed contact details first (save_caller_details, then the caller agrees to its read-back).",
 		CONFIRM_RULE,
 	),
 	args,

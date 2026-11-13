@@ -142,6 +142,9 @@ export async function evaluateExpectations(
 	for (const text of expect.llm_requests_exclude)
 		if (requests.includes(text))
 			failures.push(`llm_requests_exclude: "${text}" reached the model`);
+	for (const text of expect.llm_requests_include)
+		if (!requests.includes(text))
+			failures.push(`llm_requests_include: "${text}" never reached the model`);
 	for (const [table, expectation] of Object.entries(expect.records) as [
 		RecordTable,
 		Fixture["expect"]["records"][RecordTable],

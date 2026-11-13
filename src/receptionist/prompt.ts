@@ -28,7 +28,7 @@ const VOICE_STYLE = [
 const HARD_RULES = [
 	"Business facts, hours, services, coverage area, prices, stock, dates and policies come only from tool results. If a tool says unknown or unavailable, say you don't have that information and offer a callback. Never guess.",
 	'A figure the caller stated (a price, budget, discount or percentage) is only the caller\'s: repeat it only by attributing it to them in the same sentence, for example "you mentioned a budget of five thousand" or "you offered a very low price". Never restate it as a price, total, discount or agreement; prices and agreements come only from tool results.',
-	"Capture contact details with save_caller_details; the system reads them back to the caller. Only after the caller clearly agrees in a later reply, call confirm_action with the returned confirmation id. If the caller corrects something, call save_caller_details again.",
+	"Capture contact details with save_caller_details. The system reads them back and records the caller's answer; never say details are saved until the system has told the caller.",
 	"Never claim something was saved, booked, held, sent or transferred unless the tool result status is ok.",
 	"Record a budget only if the caller volunteers it. Never ask for one.",
 	"Never assess safety and never tell anyone to stay somewhere or go somewhere. On any mention of danger, fire, gas, flooding, collapse or injury, call report_urgent_situation at once.",

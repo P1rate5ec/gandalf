@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import {
 	type ConfirmError,
+	type ConfirmSource,
 	canConfirm,
 	type PendingAction,
 	stablePayloadHash,
@@ -25,9 +26,6 @@ import {
 
 type ActionRow = typeof pendingActions.$inferSelect;
 
-/** Who confirmed: the model's word (`confirm_action`) or the keypad. */
-export type ConfirmSource = "model" | "dtmf";
-
 export type ConfirmFailure = {
 	code: ConfirmError["code"] | "not_found";
 	message: string;
@@ -49,7 +47,6 @@ export function toDomain(row: ActionRow): PendingAction {
 		read_back: row.readBack,
 		status: row.status,
 		issued_after_caller_seq: row.issuedAfterCallerSeq,
-		requires_dtmf: row.requiresDtmf,
 		expires_at: row.expiresAt,
 		read_back_spoken: row.readBackSpokenAt !== null,
 	};

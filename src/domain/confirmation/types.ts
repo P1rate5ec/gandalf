@@ -11,7 +11,6 @@ export type PendingAction = {
 	status: PendingActionStatus;
 	/** Sequence number of the latest caller turn at the moment the read-back was issued. */
 	issued_after_caller_seq: number;
-	requires_dtmf: boolean;
 	expires_at: Date;
 	/**
 	 * R-05 extended (T-04): the transport reported the read-back as spoken in full

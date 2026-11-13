@@ -10,7 +10,11 @@ import {
 } from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
 import { latestProposed } from "../services/pending_actions.js";
-import type { ToolResult } from "../tools/registry.js";
+import {
+	awaitedAction,
+	handleAwaitedReply,
+	keypadOutcome,
+} from "./confirmation_flow.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import { runModelTurn } from "./dialogue_loop.js";
 import {
@@ -87,8 +91,6 @@ async function recordCallerInput(
 	}
 	const transcript_index = core.transcript.length;
 	core.transcript.push({ role: "caller", text });
-	core.lastInputKind = input.kind;
-	core.lastConfidence = input.kind === "speech" ? input.confidence : undefined;
 	if (input.kind === "speech") {
 		core.ledger.addFromCallerText(text);
 		if (text.split(" ").filter((w) => w !== "").length >= SUBSTANTIVE_WORDS)
@@ -225,32 +227,21 @@ async function* speech(
 		yield* handleFallbackInput(core, turn, { kind: "speech", text });
 		return;
 	}
-	core.history.addCaller(text);
 	if (isFirstEmergency) {
+		core.history.addCaller(text);
 		yield* emergency(core, turn, screen.matched);
 		yield* core.speakCode(turn, [LINES.emergency_follow_up]);
 		core.history.addEvent(EVENTS.emergency_delivered);
 		return;
 	}
+	// Task 10: a reply to the awaited, heard read-back is decided by code, not the model.
+	const heard = await awaitedAction(core, turn);
+	if (heard !== undefined) {
+		yield* handleAwaitedReply(core, turn, heard, text, input.confidence);
+		return;
+	}
+	core.history.addCaller(text);
 	yield* modelTurn(core, turn);
-}
-
-function keypadOutcome(result: ToolResult, tool_name: string): string {
-	if (result.status === "refused" && result.code === "dtmf_declined")
-		return "the caller wants to change the details";
-	const json = JSON.stringify({
-		status: result.status,
-		...(result.code !== undefined ? { code: result.code } : {}),
-		...(result.data !== undefined ? { data: result.data } : {}),
-		// The keypad path speaks nothing itself (task 12 changes that): the model is given
-		// the outcome line to tell the caller, as before, under a name that is not `speak`.
-		...(result.speak !== undefined
-			? { outcome_to_tell_caller: result.speak }
-			: {}),
-	});
-	return result.status === "ok"
-		? `${tool_name} confirmed and done: ${json}`
-		: `${tool_name} not confirmed: ${json}`;
 }
 
 /** R-05 keypad path: a pending read-back is decided by the digit, not by the model. */

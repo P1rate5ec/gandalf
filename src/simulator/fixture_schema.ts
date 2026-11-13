@@ -195,6 +195,8 @@ export const fixtureSchema = z.strictObject({
 			/** Exact number of reply judge calls (K-04). */
 			reply_judge_calls: z.int().min(0).optional(),
 			llm_requests_exclude: z.array(z.string()).default([]),
+			/** Substrings that must appear in the JSON of the model requests (the mirror of llm_requests_exclude). */
+			llm_requests_include: z.array(z.string()).default([]),
 			/** Substrings of the JSON of the actions (transfer, hangup, ...) the session emitted to the transport. */
 			actions_include: z.array(z.string()).default([]),
 			actions_exclude: z.array(z.string()).default([]),

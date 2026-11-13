@@ -1,8 +1,5 @@
 import { z } from "zod";
-import {
-	decideReadBackMode,
-	wrapReadBack,
-} from "../../domain/confirmation/index.js";
+import { wrapReadBack } from "../../domain/confirmation/index.js";
 import {
 	formatAddressForSpeech,
 	formatEmailForSpeech,
@@ -27,9 +24,9 @@ import type { ToolContext, ToolResult } from "../registry.js";
 export const FACTS_RULE =
 	"Prices, stock, availability, dates and business facts come only from tool results; never state one a tool did not return. When a result has `spoken_to_caller_by_system`, the caller has already heard those words: do not repeat them.";
 
-/** Interim wording until the model loses confirm_action (task 10). */
+/** Task 10: the model cannot confirm; the system records the caller's answer itself. */
 export const CONFIRM_RULE =
-	"This does not save anything yet: the system reads the details back to the caller and returns a `confirmation_id`. Wait for the caller's answer, and only if they clearly agree call confirm_action with that id. If they correct something, call this tool again with the corrected values.";
+	"The system reads details back to the caller and records the caller's answer itself; you cannot confirm anything. If the caller corrects something, call the tool again with the corrected details.";
 
 export const shortText = (max: number) => z.string().trim().min(1).max(max);
 
@@ -62,12 +59,6 @@ export async function proposeAction(
 	payload: Record<string, unknown>,
 	readBack: string,
 ): Promise<ToolResult> {
-	const mode = decideReadBackMode({
-		last_caller_confidence: ctx.call.last_caller_confidence,
-		low_confidence_threshold: ctx.deps.config.limits.low_confidence_threshold,
-		last_input_kind:
-			ctx.call.last_input_kind === "none" ? "event" : ctx.call.last_input_kind,
-	});
 	// R2-W2-A1: the stored read-back is the unwrapped content; `speak` wraps it, so a
 	// report cut inside the closing question still counts the content as heard.
 	const action = await propose(ctx.deps, {
@@ -75,15 +66,11 @@ export async function proposeAction(
 		tool_name,
 		payload,
 		read_back: readBack,
-		requires_dtmf: mode === "dtmf",
 	});
 	return {
 		status: "needs_confirmation",
-		data: {
-			confirmation_id: action.action_id,
-			confirmation_mode: mode === "dtmf" ? "keypad" : "voice",
-		},
-		speak: wrapReadBack(readBack, mode),
+		data: { confirmation_id: action.action_id },
+		speak: wrapReadBack(readBack),
 	};
 }
 
