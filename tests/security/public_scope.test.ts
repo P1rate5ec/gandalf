@@ -67,13 +67,38 @@ describe("public registry composition (R-16, T-01)", () => {
 		);
 	});
 
+	test("every public tool has the tier from the kernel table", () => {
+		expect(
+			Object.fromEntries(PUBLIC_TOOL_DEFINITIONS.map((t) => [t.name, t.tier])),
+		).toEqual({
+			get_business_info: 0,
+			find_appointment_slots: 0,
+			search_products: 0,
+			get_product_quote: 0,
+			end_call: 0,
+			create_lead: 1,
+			request_callback: 1,
+			request_confirmation_message: 1,
+			transfer_to_human: 1,
+			report_urgent_situation: 1,
+			save_caller_details: 2,
+			book_appointment: 2,
+			request_product_hold: 2,
+			cancel_appointment: 3,
+			reschedule_appointment: 3,
+			get_my_appointments: 3,
+			evaluate_offer: 4,
+			confirm_action: 0, // removed in task 10
+		});
+	});
+
 	test("constructing a public registry with an owner-scoped definition throws", () => {
 		const ownerTool = defineTool({
 			name: "approve_quote",
 			scope: "owner",
 			description: "owner only",
 			args: z.strictObject({}),
-			consequential: false,
+			tier: 0,
 			execute: async () => ({ status: "ok" }),
 		});
 		expect(

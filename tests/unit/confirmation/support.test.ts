@@ -1,6 +1,5 @@
 import { describe, expect, test } from "vitest";
 import {
-	CONSEQUENTIAL_TOOL_NAMES,
 	decideReadBackMode,
 	fnv1a64Hex,
 	type PendingAction,
@@ -151,17 +150,5 @@ describe("supersede", () => {
 				call_id: "c2",
 			}),
 		).toEqual(["x"]);
-	});
-});
-
-describe("CONSEQUENTIAL_TOOL_NAMES", () => {
-	test("lists exactly the consequential public tools", () => {
-		expect([...CONSEQUENTIAL_TOOL_NAMES]).toEqual([
-			"save_caller_details",
-			"book_appointment",
-			"reschedule_appointment",
-			"cancel_appointment",
-			"request_product_hold",
-		]);
 	});
 });

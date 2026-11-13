@@ -3,16 +3,20 @@ import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { tasks, toolInvocations } from "../../../src/db/schema.js";
 import {
+	COMMITTABLE_TIERS,
 	defineTool,
+	type ToolDefinition,
 	ToolRegistry,
 	ToolRegistryError,
+	type ToolTier,
 } from "../../../src/tools/registry.js";
 import { auditRows, TEST_CARD } from "../services/support.js";
 import { CallHarness } from "./harness.js";
 
-let h: CallHarness;
+let h: CallHarness | undefined;
 afterEach(async () => {
-	await h.deps.close();
+	await h?.deps.close();
+	h = undefined;
 });
 
 const noop = (name: string, scope: "public" | "owner" = "public") =>
@@ -21,12 +25,33 @@ const noop = (name: string, scope: "public" | "owner" = "public") =>
 		scope,
 		description: "test",
 		args: z.strictObject({}),
-		consequential: false,
+		tier: 0,
 		execute: async () => ({ status: "ok" }),
 	});
 
+type NoArgs = Record<string, never>;
+
+/** Strict args, tier 0, no commit. */
+const readOnly: ToolDefinition<NoArgs> = {
+	name: "read_only",
+	scope: "public",
+	description: "test",
+	args: z.strictObject({}),
+	tier: 0,
+	execute: async () => ({ status: "ok" }),
+};
+
+/** Tier 2 with commit and payload. */
+const committable: ToolDefinition<NoArgs> = {
+	...readOnly,
+	name: "committable",
+	tier: 2,
+	payload: z.strictObject({}),
+	commit: async () => ({ status: "ok" }),
+};
+
 describe("ToolRegistry construction", () => {
-	test("rejects another scope, a consequential tool without commit, duplicates, and non-strict args", async () => {
+	test("rejects another scope, a tier-2 tool without commit, duplicates, and non-strict args", async () => {
 		h = await CallHarness.open();
 		expect(() => new ToolRegistry("public", [noop("x", "owner")])).toThrow(
 			ToolRegistryError,
@@ -34,7 +59,7 @@ describe("ToolRegistry construction", () => {
 		expect(() => new ToolRegistry("public", [noop("x"), noop("x")])).toThrow(
 			/duplicate/,
 		);
-		const noCommit = defineTool({ ...noop("y"), consequential: true });
+		const noCommit = defineTool({ ...noop("y"), tier: 2 });
 		expect(() => new ToolRegistry("public", [noCommit])).toThrow(/commit/);
 		const loose = defineTool({
 			...noop("z"),
@@ -50,6 +75,104 @@ describe("ToolRegistry construction", () => {
 			expect(spec.input_schema.additionalProperties).toBe(false);
 			expect(spec.description.length).toBeGreaterThan(40);
 		}
+	});
+});
+
+describe("ToolRegistry tiers (K-01)", () => {
+	test("COMMITTABLE_TIERS is exactly tiers 2 and 3", () => {
+		expect([...COMMITTABLE_TIERS]).toEqual([2, 3]);
+	});
+
+	test("refuses a tool without a tier", () => {
+		const bad = defineTool({
+			...readOnly,
+			tier: undefined as unknown as ToolTier,
+		});
+		expect(() => new ToolRegistry("public", [bad])).toThrow(
+			/has no valid tier/,
+		);
+	});
+
+	test("refuses a tier outside 0 to 4", () => {
+		expect(
+			() =>
+				new ToolRegistry("public", [
+					defineTool({ ...readOnly, tier: 5 as ToolTier }),
+				]),
+		).toThrow(/has no valid tier/);
+	});
+
+	test("refuses a tier-2 tool without commit and payload", () => {
+		expect(
+			() => new ToolRegistry("public", [defineTool({ ...readOnly, tier: 2 })]),
+		).toThrow(/tier 2 tool .* needs commit and payload/);
+	});
+
+	test.each([0, 1, 4] as const)(
+		"refuses commit or payload on a tier-%i tool",
+		(tier) => {
+			expect(
+				() =>
+					new ToolRegistry("public", [defineTool({ ...committable, tier })]),
+			).toThrow(/cannot commit/);
+		},
+	);
+
+	test.each([0, 1, 4] as const)(
+		"refuses commit without payload on a tier-%i tool",
+		(tier) => {
+			const { payload: _payload, ...commitOnly } = committable;
+			expect(
+				() => new ToolRegistry("public", [defineTool({ ...commitOnly, tier })]),
+			).toThrow(/cannot commit/);
+		},
+	);
+
+	test.each([0, 1, 4] as const)(
+		"refuses payload without commit on a tier-%i tool",
+		(tier) => {
+			const { commit: _commit, ...payloadOnly } = committable;
+			expect(
+				() =>
+					new ToolRegistry("public", [defineTool({ ...payloadOnly, tier })]),
+			).toThrow(/cannot commit/);
+		},
+	);
+
+	test("accepts a tier-3 tool with commit and payload, and one with neither", () => {
+		expect(
+			() =>
+				new ToolRegistry("public", [
+					defineTool({ ...committable, name: "t3_both", tier: 3 }),
+					defineTool({ ...readOnly, name: "t3_neither", tier: 3 }),
+				]),
+		).not.toThrow();
+	});
+
+	test("refuses a tier-3 tool with only one of commit and payload", () => {
+		const { payload: _payload, ...commitOnly } = committable;
+		const { commit: _commit, ...payloadOnly } = committable;
+		expect(
+			() =>
+				new ToolRegistry("public", [
+					defineTool({ ...commitOnly, name: "t3_commit_only", tier: 3 }),
+				]),
+		).toThrow(/tier 3 tool .* needs both commit and payload or neither/);
+		expect(
+			() =>
+				new ToolRegistry("public", [
+					defineTool({ ...payloadOnly, name: "t3_payload_only", tier: 3 }),
+				]),
+		).toThrow(/tier 3 tool .* needs both commit and payload or neither/);
+	});
+
+	test("namesAtTier lists tools by tier", () => {
+		const r = new ToolRegistry("public", [
+			defineTool({ ...readOnly, name: "a", tier: 0 }),
+			defineTool({ ...committable, name: "b", tier: 2 }),
+		]);
+		expect(r.namesAtTier(0)).toEqual(["a"]);
+		expect(r.namesAtTier(2)).toEqual(["b"]);
 	});
 });
 
