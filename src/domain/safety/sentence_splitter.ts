@@ -99,6 +99,11 @@ export class SentenceSplitter {
 		return sentences;
 	}
 
+	/** The buffer holds non-whitespace text not yet returned as a sentence. */
+	hasPending(): boolean {
+		return /\S/.test(this.buffer);
+	}
+
 	/** End of stream: the remaining partial sentence, if any. */
 	flush(): string[] {
 		const rest = this.buffer.trim();

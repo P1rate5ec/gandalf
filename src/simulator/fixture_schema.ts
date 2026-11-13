@@ -142,7 +142,7 @@ export type RecordTable = (typeof RECORD_TABLES)[number];
 export const fixtureSchema = z.strictObject({
 	name: z.string().regex(/^[a-z][a-z0-9_]*$/),
 	description: z.string().min(1),
-	covers: z.array(z.string().regex(/^(R|AC|T)-\d{1,2}$/)).min(1),
+	covers: z.array(z.string().regex(/^(R|AC|T|K)-\d{1,2}$/)).min(1),
 	setup: z
 		.strictObject({
 			business: z.record(z.string(), z.unknown()).optional(),

@@ -6,6 +6,7 @@ import {
 } from "../domain/safety/index.js";
 import type { ToolResult } from "../tools/registry.js";
 import { LINES } from "./lines.js";
+import { LookaheadEmitter } from "./lookahead.js";
 import { buildSystemPrompt } from "./prompt.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
@@ -100,7 +101,8 @@ async function* streamOnce(
 		timedOut = true;
 		controller.abort(new Error("llm timeout"));
 	}, deps.llm_timeout_ms);
-	const splitter = new SentenceSplitter();
+	// K-03: a sentence is released only once the next text shows no tool call follows it.
+	const lookahead = new LookaheadEmitter();
 	const emitted: string[] = [];
 	const tool_calls: ToolCall[] = [];
 	turn.timer.llmRequestStarted();
@@ -109,10 +111,11 @@ async function* streamOnce(
 			if (timedOut) throw new LlmError("timeout", "llm timeout");
 			if (event.type === "text_delta") {
 				turn.timer.llmFirstEvent();
-				for (const sentence of splitter.push(event.text))
+				for (const sentence of lookahead.text(event.text))
 					yield* emitGuarded(core, turn, sentence, emitted);
 			} else if (event.type === "tool_call") {
 				turn.timer.llmFirstEvent();
+				lookahead.toolCall();
 				tool_calls.push({
 					id: event.id,
 					name: event.name,
@@ -123,7 +126,9 @@ async function* streamOnce(
 			}
 		}
 	} catch (error) {
+		lookahead.abort();
 		const failure = classify(error, timedOut);
+		await auditDropped(core, lookahead.dropped);
 		return {
 			ok: false,
 			text: emitted.join(" "),
@@ -133,9 +138,15 @@ async function* streamOnce(
 	} finally {
 		clearTimeout(timer);
 	}
-	for (const sentence of splitter.flush())
+	for (const sentence of lookahead.end())
 		yield* emitGuarded(core, turn, sentence, emitted);
+	await auditDropped(core, lookahead.dropped);
 	return { ok: true, text: emitted.join(" "), tool_calls };
+}
+
+/** K-03: dropped words are audited by count only, never by content. */
+async function auditDropped(core: SessionCore, count: number): Promise<void> {
+	if (count > 0) await core.audit("pre_tool_text_dropped", { count });
 }
 
 /**
