@@ -617,3 +617,15 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - Known and accepted for the local branch: between tasks 10 and 11 an unclear or failed reply is
   not yet re-asked and not yet sent to the keypad.
 - Task 10 implementer dispatched.
+- **Task 10 implementation** (`51caa2c`, format-only fixture fix `ead6242`): the coordinator ran
+  the gate at `ead6242`: `pnpm check` exit 0 with 3,098 tests in 167 files; `pnpm sim:all` 54
+  passed.
+- **Task 10 security review** (opus): the model has no path to a commit (the commit function has
+  exactly two callers: the reply-check flow and the keypad); no caller reply text reaches an
+  audit, a log, a task or a line given to the model; every failed, slow or unclear check ends in
+  "keep". Not approved for one missing proof: nothing pinned that a "yes" on a later turn cannot
+  commit a read-back that is still pending (the code was right; removing the check left every
+  test green). Proofs added (`82eb827`), each failing under the mutation. The reviewer's second
+  item is the known interim state before task 11 (an unclear reply is not yet re-asked).
+- Task 11 (re-ask, keypad after a second unclear reply or a judge failure, repetition by code, a
+  read-back that lapses) started.
