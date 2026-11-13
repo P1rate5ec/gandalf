@@ -60,9 +60,9 @@ membership is still reachable with `SET ROLE`). It names each problem, in this o
 | `create_on_database` | a member role can `CREATE` in this database (for example a schema named after the owner, first on its `search_path`) |
 | `owns_database_or_schema` | the runtime role owns the database, or is a member of the owner of `public` |
 | `excess_table_privileges` | a member role holds `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table in `public`, or `UPDATE` (any column) on `audit_events` or `negotiation_events`, or (PostgreSQL 17+) `MAINTAIN` on those two |
-| `can_set_replication_role` | a member role may `SET session_replication_role` (in `replica` mode the append-only triggers do not fire) |
+| `can_set_replication_role` | a member role may `SET session_replication_role` (in `replica` mode a trigger that is not `ENABLE ALWAYS` does not fire; kept as a second layer behind the `ALWAYS` check below) |
 | `unsafe_default_privileges` | a default-privileges entry for tables, in `public` or for all schemas, grants `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` to `PUBLIC` or to a member role |
-| `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing, disabled or in `REPLICA` state |
+| `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing from its table in `public`, is not `ENABLE ALWAYS` (`tgenabled` other than `A`: disabled, `REPLICA`, or plain `ENABLE`), or runs a function other than `public.reject_append_only_change` (compared by oid, so a same-named function in another schema does not pass) |
 | `not_found` | the runtime role does not exist |
 
 A missing owner role is refused as `owner_role_not_found`. Only `create_on_public` is
@@ -85,13 +85,21 @@ and must not start with `pg_` (reserved for predefined roles).
   without any `SET` by the runtime role, and in `replica` mode the triggers stop firing for
   those sessions. It is not a bypass while the privilege checks above hold (the runtime role
   still has no `UPDATE`, `DELETE` or `TRUNCATE` on the audit tables), but the triggers are then
-  not the second line of defence they are meant to be.
+  not the second line of defence they are meant to be. Since migration 0005 the four
+  append-only triggers are `ENABLE ALWAYS` and fire in `replica` mode too, so this matters only
+  for a trigger that is no longer `ALWAYS`, which the check reports.
 - **Views.** Statement 3 (`ON ALL TABLES IN SCHEMA public`) grants `UPDATE` on views too, and
   `excess_table_privileges` looks at ordinary and partitioned tables only. No view exists
   today; one added later must be checked by hand.
-- **The triggers are not `ENABLE ALWAYS` yet.** That is planned for the next migration (wave 2,
-  0004). Until then a session in `session_replication_role = replica` skips them, and the
-  `can_set_replication_role` check is what stands in for it.
+- **The triggers are `ENABLE ALWAYS` from migration 0005** (`tgenabled = 'A'`), so they fire
+  whatever `session_replication_role` is, and the check requires it
+  (`append_only_triggers_not_enabled`). `CREATE OR REPLACE TRIGGER` resets a trigger to plain
+  enabled (`O`); the check reports that, and the owner repairs it with
+  `ALTER TABLE ... ENABLE ALWAYS TRIGGER ...`. A deliberate maintenance change to the two tables
+  is the owner's: `ALTER TABLE ... DISABLE TRIGGER ...`, the change, then `ENABLE ALWAYS TRIGGER`
+  again. The `can_set_replication_role` check remains as a second layer. Not checked: the
+  trigger's events and timing (`tgtype`) and the function's body; changing either needs the
+  owner.
 
 ## What Bobby runs himself
 
@@ -123,6 +131,10 @@ With `DATABASE_URL` connecting as `nick_owner`:
 
 1. `pnpm db:migrate` applies the migrations. It always migrates, even if
    `DATABASE_MIGRATE=off` is set.
+   Migration 0005 builds two indexes on `calls` (not `CONCURRENTLY`) inside the migrator's one
+   transaction: it holds a `SHARE` lock on `calls` (reads go on; inserts and updates of calls
+   wait) and a `SHARE ROW EXCLUSIVE` lock on `audit_events` and `negotiation_events` until it
+   commits, so run it with `pnpm brain` stopped or between calls.
 2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the seven grant
    statements of `runtimeRoleStatements` in one transaction:
    - It first checks the runtime role, ignoring `create_on_public` (statement 1 fixes it).
@@ -147,7 +159,10 @@ With `off`, the command also refuses to start on a database whose tables or colu
 the code: it reads `information_schema.columns` for schema `public` and compares it with
 `src/db/schema.ts` (`src/db/schema_check.ts`, `openDatabase`), prints
 `<command>: database schema is behind the code; run pnpm db:migrate as the owner role` and exits 1.
-Limits: it checks tables and columns only (not enum values, constraints, indexes or triggers).
+It also reads the enum labels of schema `public` from `pg_catalog.pg_enum` (readable by every
+role) and refuses when a label the code declares is absent (`enum <type>.<label>` in the list); a
+label the database has and the code lacks is not a refusal.
+Limits: it checks tables, columns and enum labels only (not constraints, indexes or triggers).
 `information_schema.columns` lists only tables the role holds a privilege on, so a runtime role
 that lacks privileges on a table sees it as missing and gets the same line, although the cure is
 re-running `pnpm db:grant-runtime` as the owner. With the database down at start the command does

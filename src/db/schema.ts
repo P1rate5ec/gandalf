@@ -142,6 +142,9 @@ export const calls = pgTable(
 			"calls_direction_check",
 			sql`${t.direction} in ('inbound', 'outbound')`,
 		),
+		// The call-cap query (src/services/spend_caps.ts); migration 0005.
+		index("calls_started_at_idx").on(t.startedAt),
+		index("calls_from_e164_started_at_idx").on(t.fromE164, t.startedAt),
 	],
 );
 

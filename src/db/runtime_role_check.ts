@@ -117,7 +117,10 @@ const OWNER_EXISTS_SQL = `select exists (
 
 /**
  * The append-only triggers, as src/db/migrations/0001_constraints_and_triggers.sql creates
- * them (lines 24-38). Each must exist on its public table in state O (origin) or A (always).
+ * them (lines 24-38). Task 3b Part C: each must exist on its public table in state A
+ * (ENABLE ALWAYS, migration 0005, so it fires whatever session_replication_role is) and run
+ * public.reject_append_only_change, compared by oid (a same-named function in another
+ * schema is another function). O (origin only), R and D are problems.
  */
 const APPEND_ONLY_TRIGGERS = `values
   ('audit_events'::pg_catalog.name, 'audit_events_append_only'::pg_catalog.name),
@@ -236,7 +239,15 @@ select
     join pg_catalog.pg_class c on c.oid = t.tgrelid
     join (${APPEND_ONLY_TRIGGERS}) as e(rel, trg) on c.relname = e.rel and t.tgname = e.trg
     where c.relnamespace = (select pub.oid from pub)
-      and t.tgenabled in ('O', 'A')
+      and t.tgenabled = 'A'
+      -- No such function: NULL, the trigger is not counted. Unique by name, arguments
+      -- (none) and schema, so at most one row.
+      and t.tgfoid = (
+        select p.oid from pg_catalog.pg_proc p
+        where p.pronamespace = (select pub.oid from pub)
+          and p.proname = 'reject_append_only_change'
+          and p.pronargs = 0
+      )
   ) = ${APPEND_ONLY_TRIGGER_COUNT} as append_only_triggers_enabled`;
 }
 
