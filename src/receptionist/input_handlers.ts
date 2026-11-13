@@ -19,7 +19,12 @@ import {
 } from "./confirmation_flow.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import { handleFallbackInput, hangUp } from "./fallback_flow.js";
-import { handleKeypadOnAwaited, keypadToModel } from "./keypad_flow.js";
+import {
+	decisiveDigit,
+	handleKeypadOnAwaited,
+	keypadToModel,
+	MAX_DTMF_DIGITS,
+} from "./keypad_flow.js";
 import { EVENTS, LINES } from "./lines.js";
 import {
 	callbackIfCaptured,
@@ -32,7 +37,6 @@ import type { CallerInput, OutputEvent } from "./types.js";
 
 export { modelTurn } from "./model_turn.js";
 
-const MAX_DTMF_DIGITS = 32;
 const SUBSTANTIVE_WORDS = 3;
 
 function sentencesOf(text: string): string[] {
@@ -226,8 +230,9 @@ async function* keypad(
 		yield* handleFallbackInput(core, turn, { kind: "dtmf", digits });
 		return;
 	}
-	if (!(yield* handleKeypadOnAwaited(core, turn, digits)))
-		yield* keypadToModel(core, turn, digits);
+	// Ruling I: the decisive digit is read from the entry as received, not the stored text.
+	if (!(yield* handleKeypadOnAwaited(core, turn, digits, input.digits)))
+		yield* keypadToModel(core, turn, digits, input.digits);
 	yield* repeatPendingReadBack(core, turn);
 }
 
@@ -254,7 +259,8 @@ async function* silence(
 }
 
 /**
- * Ruling H: after the keypad prompt spoken at the model-call cap, only keypad 1 or 2, or a
+ * Ruling H: after the keypad prompt spoken at the model-call cap, only a decisive keypad 1 or
+ * 2 (ruling I's `decisiveDigit`, on the entry as received), or a
  * plain spoken yes or no to that prompt heard to the end of its content (the standard reply
  * gate, for the action `action_id` the prompt was for), goes on to its normal path. A plain
  * reply has no digits, so card redaction cannot change its class.
@@ -265,10 +271,7 @@ async function answersCapPrompt(
 	input: CallerInput,
 	action_id: string,
 ): Promise<boolean> {
-	if (input.kind === "dtmf") {
-		const decisive = input.digits.replace(/[^0-9*#]/g, "").replace(/#+$/, "");
-		return decisive === "1" || decisive === "2";
-	}
+	if (input.kind === "dtmf") return decisiveDigit(input.digits) !== undefined;
 	if (input.kind !== "speech") return false;
 	const plain = classifyPlainReply(input.text);
 	if (plain !== "agreed" && plain !== "declined") return false;

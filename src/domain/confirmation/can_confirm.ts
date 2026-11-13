@@ -7,7 +7,6 @@ export type ConfirmErrorCode =
 	| "already_resolved"
 	| "payload_changed"
 	| "read_back_not_spoken"
-	| "dtmf_declined"
 	| "dtmf_invalid";
 
 export type ConfirmError = { code: ConfirmErrorCode; message: string };
@@ -70,8 +69,6 @@ export function canConfirm(
 	if (ctx.confirmation_source !== "dtmf")
 		return fail("dtmf_invalid", "Unknown confirmation source.");
 	if (ctx.dtmf_digits === "1") return ok({ confirmed_by: "dtmf" });
-	if (ctx.dtmf_digits === "2") {
-		return fail("dtmf_declined", "The caller pressed 2 to change the details.");
-	}
-	return fail("dtmf_invalid", "The keypad input was not 1 or 2.");
+	// Ruling K: a keypad 2 is never a confirmation; it declines only through closeAction.
+	return fail("dtmf_invalid", "The keypad input was not 1.");
 }

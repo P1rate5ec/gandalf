@@ -148,17 +148,11 @@ export async function confirmAndRun<
 				: {}),
 		});
 		if (!decision.ok) {
-			const code = decision.error.code;
-			const terminal =
-				code === "expired"
-					? "expired"
-					: code === "dtmf_declined"
-						? "declined"
-						: null;
-			if (terminal !== null) {
+			// Ruling K: only a lapse is terminal here; closeAction alone writes `declined`.
+			if (decision.error.code === "expired") {
 				await tx
 					.update(pendingActions)
-					.set({ status: terminal, resolvedAt: now })
+					.set({ status: "expired", resolvedAt: now })
 					.where(
 						and(
 							eq(pendingActions.id, row.id),

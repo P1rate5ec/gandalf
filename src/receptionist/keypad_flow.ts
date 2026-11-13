@@ -5,6 +5,24 @@ import { modelTurn } from "./model_turn.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
 
+/** The keypad length limit: an entry longer than this is never decisive (and is cut for storage). */
+export const MAX_DTMF_DIGITS = 32;
+
+/** ASCII whitespace (tab, line feed, form feed, carriage return, space) at either end. */
+const EDGE_ASCII_SPACE = /^[\t\n\f\r ]+|[\t\n\f\r ]+$/g;
+
+/**
+ * Ruling I: the one rule for a decisive keypad digit, fail closed. `raw` is the entry as
+ * received, before any cutting or cleaning. It is a decisive `1` or `2` only when it is no
+ * longer than the keypad length limit and, trimmed of ASCII whitespace at both ends, is
+ * exactly that digit followed by zero or more `#`. Anything else is "other digits".
+ */
+export function decisiveDigit(raw: string): "1" | "2" | undefined {
+	if (raw.length > MAX_DTMF_DIGITS) return undefined;
+	const match = /^([12])#*$/.exec(raw.replace(EDGE_ASCII_SPACE, ""));
+	return match?.[1] === "1" ? "1" : match?.[1] === "2" ? "2" : undefined;
+}
+
 /** The keypad event for the model: the digits as the existing keypad event gives them. */
 function keypadEvent(digits: string): string {
 	return EVENTS.keypad(digits === "" ? "nothing" : digits, "");
@@ -15,21 +33,23 @@ function keypadEvent(digits: string): string {
  * flow's own (`awaitedAction`: the action awaited when the turn began and still the call's
  * latest heard one). Returns false, doing nothing, when no action passes it; the caller of
  * this function then gives the model the keypad event (and, for 1 or 2, that nothing was
- * saved). Otherwise, on the digits without trailing terminators:
+ * saved). Otherwise, on the entry as received (`raw`, ruling I's `decisiveDigit`):
  * - `1` commits only through `registry.confirmAndCommit` (source dtmf); code speaks the
  *   outcome, and the model is told it by the task-10 event chosen by the result;
  * - `2` closes the action declined by dtmf, and the model is told the caller declined;
  * - anything else changes nothing, and the turn goes on as a keypad event.
- * Then the model answers. No digit is written to an audit here.
+ * Then the model answers. `digits` is the stored (cleaned, redacted) entry, used only for the
+ * keypad event line. No digit is written to an audit here.
  */
 export async function* handleKeypadOnAwaited(
 	core: SessionCore,
 	turn: TurnState,
 	digits: string,
+	raw: string,
 ): AsyncGenerator<OutputEvent, boolean> {
 	const heard = await awaitedAction(core, turn);
 	if (heard === undefined) return false;
-	const decisive = digits.replace(/#+$/, "");
+	const decisive = decisiveDigit(raw);
 	const tool = heard.toolName;
 	if (decisive === "1") {
 		const result = await core.deps.registry.confirmAndCommit(
@@ -65,10 +85,10 @@ export async function* keypadToModel(
 	core: SessionCore,
 	turn: TurnState,
 	digits: string,
+	raw: string,
 ): AsyncGenerator<OutputEvent> {
-	const decisive = digits.replace(/#+$/, "");
 	core.history.addEvent(keypadEvent(digits));
-	if (decisive === "1" || decisive === "2")
+	if (decisiveDigit(raw) !== undefined)
 		core.history.addEvent(EVENTS.nothing_saved);
 	yield* modelTurn(core, turn);
 }
