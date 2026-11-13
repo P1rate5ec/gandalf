@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { err, ok, type Result } from "../shared/result.js";
 
+/**
+ * Upper bounds on a rule's lists. They bound the catalog check, which enumerates
+ * (quantity_breaks + 1) x 2^conditions x (bundle + 1) combinations per product.
+ */
+export const POLICY_LIST_LIMITS = {
+	conditions: 6,
+	quantity_breaks: 4,
+	bundle: 4,
+	bundle_skus: 4,
+} as const;
+
 const bps = z.int().min(0).max(10_000);
 const cents = z.int().min(0);
 
@@ -14,7 +25,10 @@ const conditionSchema = z.strictObject({
 	extra_discount_bps: bps,
 });
 const bundleSchema = z.strictObject({
-	with_skus: z.array(z.string().min(1)).min(1),
+	with_skus: z
+		.array(z.string().min(1))
+		.min(1)
+		.max(POLICY_LIST_LIMITS.bundle_skus),
 	extra_discount_bps: bps,
 });
 
@@ -24,9 +38,15 @@ export const ruleSchema = z
 		target_discount_bps: bps.optional(),
 		minimum_price_cents: cents.optional(),
 		max_discount_bps: bps.optional(),
-		quantity_breaks: z.array(quantityBreakSchema).default([]),
-		conditions: z.array(conditionSchema).default([]),
-		bundle: z.array(bundleSchema).default([]),
+		quantity_breaks: z
+			.array(quantityBreakSchema)
+			.max(POLICY_LIST_LIMITS.quantity_breaks)
+			.default([]),
+		conditions: z
+			.array(conditionSchema)
+			.max(POLICY_LIST_LIMITS.conditions)
+			.default([]),
+		bundle: z.array(bundleSchema).max(POLICY_LIST_LIMITS.bundle).default([]),
 		negotiable: z.boolean().default(true),
 	})
 	.superRefine((rule, ctx) => {

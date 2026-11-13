@@ -2,6 +2,7 @@ import { and, eq, ilike, or } from "drizzle-orm";
 import { productRequests, products } from "../db/schema.js";
 import {
 	type Availability,
+	type CatalogProduct,
 	type Quote,
 	quoteProduct,
 } from "../domain/pricing/index.js";
@@ -76,6 +77,21 @@ export async function findActiveProduct(
 		.from(products)
 		.where(and(eq(products.sku, sku.trim()), eq(products.isActive, true)));
 	return row;
+}
+
+/** The active catalog as the negotiation policy check reads it; a missing category is "". */
+export async function listActiveCatalogForPolicyCheck(
+	deps: ServiceDeps,
+): Promise<CatalogProduct[]> {
+	const rows = await deps.db
+		.select({
+			sku: products.sku,
+			category: products.category,
+			list_price_cents: products.listPriceCents,
+		})
+		.from(products)
+		.where(eq(products.isActive, true));
+	return rows.map((row) => ({ ...row, category: row.category ?? "" }));
 }
 
 export type QuoteFailure =

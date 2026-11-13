@@ -15,9 +15,13 @@ import {
 } from "../domain/pricing/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import { findActiveProduct } from "./catalog.js";
+import {
+	findActiveProduct,
+	listActiveCatalogForPolicyCheck,
+} from "./catalog.js";
 import { inTransaction, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
+import { policyCheckCache } from "./policy_check_cache.js";
 
 export interface OfferInput {
 	call_id: string;
@@ -37,7 +41,11 @@ export interface OfferOutcome {
 
 /**
  * The single ACTIVE, owner-approved policy, parsed. Missing, unapproved,
- * unparseable or version-mismatched means NO policy (fail closed).
+ * unparseable or version-mismatched means NO policy (fail closed). So does a policy
+ * with a concession combination whose target falls below the floor for any product in
+ * the active catalog (O-3), checked on every evaluation because the catalog can change
+ * after activation. A floor above one product's list price stays a per-product
+ * "disabled" decision.
  */
 async function loadActivePolicy(
 	deps: ServiceDeps,
@@ -49,16 +57,29 @@ async function loadActivePolicy(
 		.where(eq(negotiationPolicies.status, "active"));
 	const row = rows[0];
 	if (row === undefined) return null;
-	let problem: string | undefined;
+	let problem: Record<string, unknown> | undefined;
 	let policy: NegotiationPolicy | null = null;
-	if (rows.length > 1) problem = "more_than_one_active";
+	if (rows.length > 1) problem = { problem: "more_than_one_active" };
 	else if (row.approvedAt === null || row.approvedBy === null)
-		problem = "not_approved";
+		problem = { problem: "not_approved" };
 	else {
 		const parsed = parseNegotiationPolicy(row.rules);
-		if (!parsed.ok) problem = "invalid_rules";
-		else if (parsed.value.version !== row.version) problem = "version_mismatch";
-		else policy = parsed.value;
+		if (!parsed.ok) problem = { problem: "invalid_rules" };
+		else if (parsed.value.version !== row.version)
+			problem = { problem: "version_mismatch" };
+		else {
+			const failing = policyCheckCache
+				.issues(parsed.value, await listActiveCatalogForPolicyCheck(deps))
+				.filter((issue) => issue.code === "target_below_floor");
+			// Codes and a count only: no sku and no price reaches the audit.
+			if (failing.length > 0)
+				problem = {
+					problem: "catalog_check_failed",
+					issue_codes: [...new Set(failing.map((i) => i.code))].sort(),
+					issue_count: failing.length,
+				};
+			else policy = parsed.value;
+		}
 	}
 	if (problem !== undefined) {
 		await recordAudit(deps.db, {
@@ -67,7 +88,7 @@ async function loadActivePolicy(
 			entity_type: "negotiation_policy",
 			entity_id: row.id,
 			call_id,
-			data: { version: row.version, problem },
+			data: { version: row.version, ...problem },
 			at: deps.clock.now(),
 		});
 		return null;

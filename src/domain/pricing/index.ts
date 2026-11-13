@@ -11,12 +11,14 @@ export {
 export type { Concession, NegotiationProduct } from "./negotiation_terms.js";
 export {
 	type CatalogIssue,
+	type CatalogProduct,
 	validatePolicyAgainstCatalog,
 } from "./policy_catalog_check.js";
 export {
 	type NegotiationPolicy,
 	type NegotiationRule,
 	negotiationPolicySchema,
+	POLICY_LIST_LIMITS,
 	type PolicyError,
 	parseNegotiationPolicy,
 } from "./policy_schema.js";
