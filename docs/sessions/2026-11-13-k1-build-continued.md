@@ -666,3 +666,23 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   security review.
 - Task 13 ("nothing is left hanging") started. It carries every lead-loss item earlier reviews
   parked to it; its brief lists them one by one and the test author must show a proof for each.
+- **Task 12 security review** (opus): approved. `confirmAndCommit` has exactly two callers (the
+  reply flow and the keypad flow), both behind the same gate; the two holes the test author found
+  are closed and proven. **Decision (coordinator; FOR BOBBY TO CHECK):** one of its minor findings
+  is fixed now because it touches commit authority: a keypad entry that was over-long, or had
+  other characters that were cleaned away ("a1"), could be read as "1" and commit. The rule
+  becomes: only an entry that is exactly 1 or 2, optionally followed by #, acts; everything else
+  is "other digits" and the read-back is repeated. Also, keypad "2" can no longer write a
+  "declined" through the commit function; declining goes through one function only. Proofs frozen
+  (`04ab6ae`, 47 red); implementer on the fix.
+- **Task 13 tests, first pass:** the test author found a hole in a part of the plan that never
+  had a plan review: details whose read-back lapsed were stored at once, and stayed stored when
+  the same details were read back again and the caller said no. **Decision (coordinator; FOR
+  BOBBY TO CHECK):** caller details are never stored in the middle of a call. When the system
+  closes a details read-back mid-call, the owner's review task is raised at once (it says nothing
+  is stored yet and the call record has the details), and whether to store them is decided once,
+  when the call ends, by the caller's latest answer. Cost: if the process dies after a lapse and
+  the call is never ended, the details are in the call record and the task, not on a contact.
+- Recorded for later: a second brain process on the same database would close the first one's
+  pending read-backs at start-up (one brain per database is the stated assumption); a card number
+  typed across several keypad entries is not detected (wave 4).
