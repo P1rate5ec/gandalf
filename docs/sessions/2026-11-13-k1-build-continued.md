@@ -572,3 +572,9 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   could mean up to ten seconds of silence per input: fixed now (tests `325af5b`).
 - One wording error in the wave 2 plan corrected (an accepted report adds no line, not a refused
   one).
+- **Task 8 complete** (`a1b8bab..4790ab4`): fix `4790ab4`, re-review approved. Implementer's gate
+  at `4790ab4`: `pnpm check` exit 0 with 3,020 tests in 157 files; `pnpm sim:all` 50 passed. One
+  item parked by ruling to task 9 (a shorter later report must take back a read-back already
+  marked heard); the reviewer agreed parking is safe because task 9 is next and nothing leaves the
+  branch in between.
+- Task 9 (one pending action per call; a proposal ends the turn; the awaited read-back) started.
