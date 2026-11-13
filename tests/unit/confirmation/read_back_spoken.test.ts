@@ -16,7 +16,6 @@ const action = (overrides: Partial<PendingAction> = {}): PendingAction => ({
 	status: "proposed",
 	issued_after_caller_seq: 4,
 	read_back_spoken: false,
-	requires_dtmf: false,
 	expires_at: new Date("2026-11-12T10:05:00.000Z"),
 	...overrides,
 });
@@ -28,7 +27,7 @@ const ctx = {
 
 describe("read_back_not_spoken", () => {
 	test.each([
-		["voice", { confirmation_source: "model" as const }],
+		["voice", { confirmation_source: "reply_check" as const }],
 		["keypad 1", { confirmation_source: "dtmf" as const, dtmf_digits: "1" }],
 	])("%s is refused while the read-back is unspoken", (_label, channel) => {
 		expect(canConfirm(action(), { ...ctx, ...channel })).toMatchObject({
@@ -42,23 +41,23 @@ describe("read_back_not_spoken", () => {
 			...action(),
 			read_back_spoken: "yes",
 		} as unknown as PendingAction;
-		expect(canConfirm(bad, { ...ctx, confirmation_source: "model" }).ok).toBe(
-			false,
-		);
+		expect(
+			canConfirm(bad, { ...ctx, confirmation_source: "reply_check" }).ok,
+		).toBe(false);
 	});
 
 	test("status, expiry and payload are still checked first", () => {
 		expect(
 			canConfirm(action({ status: "confirmed" }), {
 				...ctx,
-				confirmation_source: "model",
+				confirmation_source: "reply_check",
 			}),
 		).toMatchObject({ error: { code: "already_resolved" } });
 		expect(
 			canConfirm(action(), {
 				...ctx,
 				now: new Date("2026-11-12T10:05:00.000Z"),
-				confirmation_source: "model",
+				confirmation_source: "reply_check",
 			}),
 		).toMatchObject({ error: { code: "expired" } });
 	});
@@ -67,14 +66,14 @@ describe("read_back_not_spoken", () => {
 		expect(
 			canConfirm(action({ read_back_spoken: true }), {
 				...ctx,
-				confirmation_source: "model",
+				confirmation_source: "reply_check",
 			}),
 		).toMatchObject({ ok: true });
 		expect(
 			canConfirm(action({ read_back_spoken: true }), {
 				...ctx,
 				latest_caller_seq: 4,
-				confirmation_source: "model",
+				confirmation_source: "reply_check",
 			}),
 		).toMatchObject({ error: { code: "no_caller_turn_since_read_back" } });
 	});

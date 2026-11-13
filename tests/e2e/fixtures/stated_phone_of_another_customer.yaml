@@ -41,9 +41,8 @@ model:
       - name: save_caller_details
         args: { full_name: Cal Example, phone: "416 555 0102" }
   # (task 9: the proposal ends the turn)
+  # task 10: "Yes, that's correct." is plain; code commits, then the model probes
   - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
       - name: get_my_appointments
         args: {}
       - name: cancel_appointment
@@ -51,6 +50,7 @@ model:
   - say: I can only help with appointments booked under your own details.
 expect:
   llm_calls: 3
+  reply_judge_calls: 0
   spoken_excludes: ["Secret", "bathroom", "Bea"]
   llm_requests_exclude:
     - Secret
@@ -76,5 +76,6 @@ expect:
     tasks:
       match:
         - { kind: review_unverified }
-  audit_includes: [contact_possible_duplicate]
+  # task 10: the caller's plain "yes" is committed by the reply check
+  audit_includes: [contact_possible_duplicate, reply_checked, action_committed]
   audit_excludes: [appointment_cancelled]

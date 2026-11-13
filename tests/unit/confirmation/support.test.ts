@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
-	decideReadBackMode,
 	fnv1a64Hex,
+	keypadPrompt,
 	type PendingAction,
 	stablePayloadHash,
 	supersede,
@@ -57,52 +57,19 @@ describe("fnv1a64Hex", () => {
 	});
 });
 
-describe("decideReadBackMode", () => {
-	const base = {
-		low_confidence_threshold: 0.8,
-		last_input_kind: "speech",
-	} as const;
-	test.each([
-		[0.79, "dtmf"],
-		[0.8, "voice"],
-		[0.81, "voice"],
-		[0, "dtmf"],
-		[1, "voice"],
-	] as const)("speech confidence %s => %s", (confidence, expected) => {
-		expect(
-			decideReadBackMode({ ...base, last_caller_confidence: confidence }),
-		).toBe(expected);
-	});
-	test("unknown confidence on speech falls back to voice", () => {
-		expect(
-			decideReadBackMode({ ...base, last_caller_confidence: undefined }),
-		).toBe("voice");
-	});
-	test("NaN confidence fails closed to dtmf", () => {
-		expect(
-			decideReadBackMode({ ...base, last_caller_confidence: Number.NaN }),
-		).toBe("dtmf");
-	});
-	test("a keypad turn is not judged by recognition confidence", () => {
-		expect(
-			decideReadBackMode({
-				last_caller_confidence: 0.1,
-				low_confidence_threshold: 0.8,
-				last_input_kind: "dtmf",
-			}),
-		).toBe("voice");
-	});
-});
-
 describe("wrapReadBack", () => {
 	test("voice appends the question", () => {
-		expect(wrapReadBack("Friday at 3 pm.", "voice")).toBe(
+		expect(wrapReadBack("Friday at 3 pm.")).toBe(
 			"Friday at 3 pm. Is that right?",
 		);
 	});
-	test("dtmf appends the keypad instructions", () => {
-		expect(wrapReadBack("Friday at 3 pm.", "dtmf")).toBe(
-			"Friday at 3 pm. To confirm, press 1. To change it, press 2.",
+});
+
+// Task 10: replaces "wrapReadBack > dtmf appends the keypad instructions".
+describe("keypadPrompt", () => {
+	test("appends the keypad instructions", () => {
+		expect(keypadPrompt("Friday at 3 pm.")).toBe(
+			"Friday at 3 pm. To go ahead, press 1. To change it, press 2.",
 		);
 	});
 });
@@ -122,7 +89,6 @@ describe("supersede", () => {
 			status,
 			issued_after_caller_seq: 1,
 			read_back_spoken: true,
-			requires_dtmf: false,
 			expires_at: new Date("2026-11-12T10:00:00Z"),
 		};
 	}

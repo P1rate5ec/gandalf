@@ -79,7 +79,6 @@ test("G1: two sessions confirm one action at once: the second waits on the call 
 			tool_name: "book_appointment",
 			payload: { starts_at: "2030-01-08T15:00:00.000Z" },
 			read_back: READ_BACK,
-			requires_dtmf: false,
 		});
 		await noteReadBackSpoken(depsA, {
 			call_id: call.id,

@@ -177,11 +177,10 @@ export function keptRegistry() {
 					call_id: h.session.callId,
 					from_e164: CALLER,
 					latest_caller_seq: 0,
-					last_input_kind: "speech",
 				},
 				ledger: new FactLedger(),
 			},
-			{ action_id, source: "model" },
+			{ action_id, source: "reply_check" },
 		);
 	return { registry, confirm };
 }

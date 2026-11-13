@@ -99,7 +99,6 @@ async function proposeRaw(
 		tool_name,
 		payload,
 		read_back,
-		requires_dtmf: false,
 	});
 	await h.spoken(read_back);
 	await h.callerPresses("1");
@@ -147,7 +146,7 @@ describe("the registry's run (K-06)", () => {
 	});
 
 	test.each([
-		{ source: "model" as const },
+		{ source: "reply_check" as const },
 		{ source: "dtmf" as const, dtmf_digits: "1" },
 	])(
 		"a read-back never reported heard is refused for source $source and stays proposed",

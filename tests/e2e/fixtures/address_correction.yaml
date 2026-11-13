@@ -1,8 +1,9 @@
 name: address_correction
 description: >
-  The caller's address is read back, they say the street number is wrong, and the model
-  proposes the corrected details. The first proposal is superseded: the model's attempt
-  to confirm the OLD confirmation id is refused. Only the corrected address is stored.
+  The caller's address is read back and they say the street number is wrong; the reply check
+  (the judge: changed) closes the first proposal as superseded and the model proposes the
+  corrected details. The caller agrees (judged agreed) and only the corrected address is
+  stored. The model has no confirm tool.
 covers: [R-05, R-06, AC-6]
 setup:
   business:
@@ -10,7 +11,7 @@ setup:
 script:
   - caller: I'm Eli Example, 416 555 0143, and the job is at 12 Maple Road.
   - caller: No, the street number is wrong, it's 21 Maple Road.
-  - caller: Yes, that's right now.
+  - caller: Yes, that's fine.
   - hangup: true
 model:
   - tools:
@@ -22,7 +23,7 @@ model:
             address: "12 Maple Road",
           }
   # (task 9: the proposal ends the turn)
-  # the caller corrected the number: propose again
+  # task 10: the judge says "changed"; code closes the first proposal; the model proposes again
   - tools:
       - name: save_caller_details
         args:
@@ -31,16 +32,12 @@ model:
             phone: "416 555 0143",
             address: "21 Maple Road",
           }
-  # the caller agreed, but the model reaches for the first (superseded) confirmation
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: "$confirmation_id:1" }
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: "$confirmation_id:2" }
-  - say: Thank you, your details are saved.
+  # task 10: "Yes, that's fine." is judged agreed; code commits, the model only answers
+  - say: Is there anything else I can help with?
+reply_judge: [changed, agreed]
 expect:
-  llm_calls: 5
+  llm_calls: 3
+  reply_judge_calls: 2
   spoken_includes: ["Your address is 21 Maple Road."]
   records:
     contacts:
@@ -58,6 +55,15 @@ expect:
     pending_actions:
       count: 2
       match:
-        - { status: superseded, payload: "$contains:12 Maple Road" }
+        # closed by the caller's correction ({closed_by: caller, verdict: changed}; jsonb
+        # reorders keys, so each is matched as a substring of the stored result)
+        - {
+            status: superseded,
+            payload: "$contains:12 Maple Road",
+            result: '$contains:"verdict":"changed"',
+          }
+        - { status: superseded, result: '$contains:"closed_by":"caller"' }
         - { status: confirmed, payload: "$contains:21 Maple Road" }
-  audit_includes: [action_refused, action_committed, contact_details_confirmed]
+  audit_includes:
+    [action_superseded, action_committed, contact_details_confirmed]
+  audit_excludes: [action_refused]

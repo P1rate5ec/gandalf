@@ -4,7 +4,6 @@ import { afterEach, expect, it } from "vitest";
 import { auditEvents } from "../../../src/db/schema.js";
 import {
 	collect,
-	confirmLatest,
 	type Harness,
 	openSession,
 	played,
@@ -29,7 +28,8 @@ it("audit_events.data never holds the caller's name, phone digits, email or addr
 		config: { locale: { default_country: "CA" } },
 		steps: [
 			tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-			confirmLatest("c1"),
+			// Task 10: the caller's "yes" below commits through the reply check, then the
+			// model's turn runs these tools.
 			tools(
 				{
 					id: "l1",
@@ -83,4 +83,5 @@ it("audit_events.data never holds the caller's name, phone digits, email or addr
 	])
 		expect(data, needle).not.toContain(needle);
 	expect(rows.map((r) => r.action)).toContain("contact_details_confirmed");
+	expect(rows.map((r) => r.action)).toContain("reply_checked");
 });

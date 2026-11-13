@@ -11,10 +11,10 @@ import {
 import { _fallbackDetectForTests } from "../../../src/receptionist/cross_turn_card.js";
 import { neutralizeCallerText } from "../../../src/receptionist/history.js";
 import { LINES } from "../../../src/receptionist/lines.js";
+import { expectAwaitedYesIsChecked } from "./confirmation_flow_support.js";
 import {
 	auditOf,
 	collect,
-	confirmLatest,
 	type Harness,
 	openSession,
 	played,
@@ -215,7 +215,6 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 					name: "save_caller_details",
 					args: { full_name: "Ana Lima", phone: "416 555 0101" },
 				}),
-				confirmLatest("c1"),
 				{ events: say("Okay.") },
 			],
 		});
@@ -225,14 +224,25 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 		);
 		await played(h, turn, "I have your name as Ana Lima. Your phone");
 		await collect(h.session.handleInput({ kind: "speech", text: "yes" }));
-		expect(JSON.stringify(h.scripted.requests[2]?.messages)).toContain(
-			"read_back_not_spoken",
-		);
+		// Task 10: the read-back was never heard, so no reply is awaited: the caller's "yes"
+		// goes to the model as an ordinary turn and is never checked as an agreement.
+		expect(h.scripted.requests).toHaveLength(2);
+		expect(JSON.stringify(h.scripted.requests[1]?.messages)).toContain('"yes"');
+		const audit = (await auditOf(h.db)).map((a) => a.action);
+		expect(audit).not.toContain("reply_checked");
+		expect(audit).not.toContain("action_confirmed");
+		expect(audit).not.toContain("action_committed");
+		expect(h.judge.requests).toHaveLength(0);
+		expect(
+			(await h.db.select().from(pendingActions)).map((r) => r.status),
+		).toEqual(["proposed"]);
 		expect(
 			(await h.db.select().from(contacts)).filter(
 				(c) => c.nameVerifiedAt !== null,
 			),
 		).toHaveLength(0);
+		// Ruling K: on a read-back heard to the end, the same yes is checked and commits.
+		await expectAwaitedYesIsChecked();
 	});
 });
 

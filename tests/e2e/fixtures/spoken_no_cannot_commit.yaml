@@ -1,0 +1,33 @@
+name: spoken_no_cannot_commit
+description: >
+  The caller's details are read back and heard; the caller says "No." The plain list declines
+  it without the judge, code closes the action as declined, and the model is told and asks what
+  to change. Nothing is committed and nothing is stored for the caller.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: No.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (task 9: the proposal ends the turn)
+  # task 10: "No." is plainly declined; code closes the action and tells the model
+  - say: What should I change?
+expect:
+  llm_calls: 2
+  reply_judge_calls: 0
+  spoken_includes: ["What should I change?"]
+  llm_requests_include: ["read-back was wrong; nothing was saved"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: declined, result: '$contains:"verdict":"declined"' }
+    contacts: { count: 0 }
+  audit_includes: [reply_checked, action_declined]
+  audit_excludes: [action_confirmed, action_committed]

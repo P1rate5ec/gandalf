@@ -7,6 +7,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { contacts } from "../../../src/db/schema.js";
+import { expectAwaitedYesIsChecked } from "./confirmation_flow_support.js";
 import {
 	actionRow,
 	audits,
@@ -71,7 +72,9 @@ describe("a withdrawn hearing makes a later confirmation refuse (addition E)", (
 		expect(await verifiedContacts(h)).toHaveLength(0);
 	});
 
-	test("through the model's confirm_action: read_back_not_spoken, nothing committed", async () => {
+	// Task 10 (ruling I): the model has no confirm tool. Its confirm_action call is unknown_tool,
+	// and the caller's "yes" is not an awaited reply (the hearing was withdrawn), so nothing commits.
+	test("through the model's confirm_action: unknown_tool, nothing committed", async () => {
 		pc = await proposingCall([
 			saveDetails(),
 			confirmLatest("c1"),
@@ -83,9 +86,19 @@ describe("a withdrawn hearing makes a later confirmation refuse (addition E)", (
 		await collect(
 			h.session.handleInput({ kind: "speech", text: "Yes, that's right." }),
 		);
-		expect(toolMessageOf(h.scripted.requests[2], "confirm_action")).toContain(
-			"read_back_not_spoken",
-		);
+		expect(
+			JSON.parse(toolMessageOf(h.scripted.requests[2], "confirm_action")),
+		).toEqual({ status: "refused", code: "unknown_tool" });
+		expect((await audits(h, "tool_unknown")).map((a) => a.data)).toEqual([
+			{ attempted_name: "confirm_action", scope: "public" },
+		]);
+		// The withdrawn hearing left nothing awaited: the reply was never checked.
+		expect(await auditActions(h)).not.toContain("reply_checked");
+		// Ruling K: the wait was really set and then cleared by the shorter report, and on a
+		// read-back still heard the same kind of yes is checked and commits.
+		expect(await count(h, "reply_awaited")).toBe(1);
+		expect(await count(h, "reply_wait_cleared")).toBe(1);
+		await expectAwaitedYesIsChecked();
 		expect(await auditActions(h)).not.toContain("action_committed");
 		const row = await actionRow(h, actionId);
 		expect(row.status).toBe("proposed");

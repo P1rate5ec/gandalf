@@ -28,7 +28,7 @@ setup:
   now: "2030-01-07T15:00:00Z"
 script:
   - caller: I need to cancel my appointment.
-  - caller: Yes, cancel it.
+  - caller: Yes, please do it.
   - hangup: true
 model:
   - tools:
@@ -38,12 +38,12 @@ model:
       - name: cancel_appointment
         args: { appointment_id: "$seeded_appointment_id:1" }
   # (task 9: the proposal ends the turn)
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
+  # task 10: "Yes, please do it." is judged agreed; code commits and speaks the outcome
   - say: ""
+reply_judge: [agreed]
 expect:
-  llm_calls: 4
+  llm_calls: 3
+  reply_judge_calls: 1
   spoken_includes: ["Your appointment is cancelled."]
   records:
     appointments:

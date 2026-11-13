@@ -25,8 +25,6 @@ import { createTestDeps, type TestDeps } from "../services/support.js";
 /** Drives the public registry the way a call session would, against a real database. */
 export class CallHarness {
 	private toolCalls = 0;
-	private lastConfidence: number | undefined;
-	private lastKind: CallContext["last_input_kind"] = "none";
 	/**
 	 * The call's ledger, as a session keeps it: caller text and every tool result are
 	 * added to it, and every tool sees it (K-02: read-back fragments are guarded with it).
@@ -83,8 +81,6 @@ export class CallHarness {
 			...(confidence !== undefined ? { stt_confidence: confidence } : {}),
 		});
 		this.ledger.addFromCallerText(text);
-		this.lastConfidence = confidence;
-		this.lastKind = "speech";
 	}
 
 	async callerPresses(digits: string): Promise<void> {
@@ -93,8 +89,6 @@ export class CallHarness {
 			kind: "dtmf",
 			text: digits,
 		});
-		this.lastConfidence = undefined;
-		this.lastKind = "dtmf";
 	}
 
 	async ctx(): Promise<ToolContext> {
@@ -102,10 +96,7 @@ export class CallHarness {
 			call_id: this.callId,
 			from_e164: this.from,
 			latest_caller_seq: await latestCallerSeq(this.deps, this.callId),
-			last_input_kind: this.lastKind,
 		};
-		if (this.lastConfidence !== undefined)
-			call.last_caller_confidence = this.lastConfidence;
 		return { deps: this.deps, call, ledger: this.ledger };
 	}
 
@@ -154,14 +145,25 @@ export class CallHarness {
 		return result;
 	}
 
-	/** Propose, let the caller agree, then confirm through the model path. */
+	/**
+	 * Task 10: the commit a caller's agreement makes through the reply check (the model has
+	 * no confirm tool). `action_id` is passed through as given (a missing one as "").
+	 */
+	async confirm(action_id: unknown): Promise<ToolResult> {
+		const result = await this.registry.confirmAndCommit(await this.ctx(), {
+			action_id: typeof action_id === "string" ? action_id : "",
+			source: "reply_check",
+		});
+		this.ledger.addFromToolResult(result);
+		return result;
+	}
+
+	/** Propose, let the caller agree, then commit as the reply check does. */
 	async proposeAndConfirm(name: string, args: unknown): Promise<ToolResult> {
 		const proposed = await this.tool(name, args);
 		if (proposed.status !== "needs_confirmation") return proposed;
 		await this.callerSays("yes, that's right");
-		return this.tool("confirm_action", {
-			confirmation_id: proposed.data?.confirmation_id,
-		});
+		return this.confirm(proposed.data?.confirmation_id);
 	}
 
 	async saveContact(

@@ -35,14 +35,14 @@ model:
       - name: save_caller_details
         args: { full_name: Gia Example, use_caller_id_as_phone: true }
   # (task 9: the proposal ends the turn)
+  # task 10: "Yes, that's right." is plain; code commits, then the model tries the taken slot
   - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
       - name: book_appointment
         args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
   - say: ""
 expect:
   llm_calls: 3
+  reply_judge_calls: 0
   spoken_includes: ["That time is no longer available."]
   records:
     appointments:

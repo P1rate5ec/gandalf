@@ -8,6 +8,7 @@ import {
 	type ScriptedStep,
 	say,
 } from "../../../src/adapters/llm/scripted.js";
+import type { ReplyJudge } from "../../../src/adapters/reply_judge/port.js";
 import {
 	type ReplyJudgeStep,
 	ScriptedReplyJudge,
@@ -92,6 +93,8 @@ export async function openSession(
 		registry?: ToolRegistry;
 		/** Steps for the reply judge's stand-in (K-04); default none. */
 		judge?: ReplyJudgeStep[];
+		/** A reply judge other than the scripted stand-in (task 10: one that never settles). */
+		reply_judge?: ReplyJudge;
 		reply_judge_timeout_ms?: number;
 	} = {},
 ): Promise<Harness> {
@@ -118,7 +121,7 @@ export async function openSession(
 			return tick;
 		},
 		llm_timeout_ms: options.llm_timeout_ms ?? 2_000,
-		reply_judge: judge,
+		reply_judge: options.reply_judge ?? judge,
 		reply_judge_timeout_ms: options.reply_judge_timeout_ms ?? 1_500,
 		...(options.logger !== undefined ? { logger: options.logger } : {}),
 	};
@@ -218,7 +221,12 @@ export function tools(
 	};
 }
 
-/** Uses the confirmation id from the newest tool message in the request. */
+/**
+ * A model that calls `confirm_action` with the confirmation id from the newest tool message
+ * in the request. Task 10 removed that tool: the call is refused `unknown_tool`, so this now
+ * plays a model trying to commit on its own (the caller's agreement goes through the reply
+ * check instead).
+ */
 export function confirmLatest(id: string): ScriptedStep {
 	return {
 		respond: (request) => {

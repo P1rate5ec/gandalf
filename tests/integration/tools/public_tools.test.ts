@@ -56,26 +56,23 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		expect(proposed.speak).toContain("Ana Lima");
 		expect(proposed.speak).toContain("Is that right?");
 		const id = proposed.data?.confirmation_id;
-		expect(
-			await h.tool("confirm_action", { confirmation_id: id }),
-		).toMatchObject({
+		expect(await h.confirm(id)).toMatchObject({
 			status: "refused",
 			code: "no_caller_turn_since_read_back",
 		});
 		expect(await h.deps.db.select().from(contacts)).toHaveLength(0);
 		await h.callerSays("yes");
-		expect(
-			await h.tool("confirm_action", { confirmation_id: id }),
-		).toMatchObject({ status: "ok" });
+		expect(await h.confirm(id)).toMatchObject({ status: "ok" });
 		const [contact] = await h.deps.db.select().from(contacts);
 		expect(contact).toMatchObject({
 			fullName: "Ana Lima",
 			phoneE164: "+14165550101",
 			email: "ana@example.com",
 		});
-		expect(
-			await h.tool("confirm_action", { confirmation_id: id }),
-		).toMatchObject({ status: "refused", code: "already_resolved" });
+		expect(await h.confirm(id)).toMatchObject({
+			status: "refused",
+			code: "already_resolved",
+		});
 	});
 
 	test("invalid fields are named; caller-ID phone is used on request", async () => {
@@ -106,18 +103,17 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		expect(contact?.phoneE164).toBe("+14165550101");
 	});
 
-	test("low confidence forces keypad: the model cannot confirm, 1 confirms, 2 declines", async () => {
+	// Task 10: confidence no longer decides the read-back's mode at proposal time (the reply
+	// check judges the reply); the keypad still decides by digit (confirmByDtmf until task 12).
+	test("keypad 1 commits, 2 declines", async () => {
 		h = await CallHarness.open();
 		await h.callerSays("my name is Ana", 0.3);
 		const proposed = await h.tool("save_caller_details", { full_name: "Ana" });
-		expect(proposed.speak).toContain("press 1");
-		expect(proposed.data?.confirmation_mode).toBe("keypad");
-		await h.callerSays("yes", 0.3);
-		expect(
-			await h.tool("confirm_action", {
-				confirmation_id: proposed.data?.confirmation_id,
-			}),
-		).toMatchObject({ status: "refused", code: "dtmf_required" });
+		expect(proposed.speak).toContain("Is that right?");
+		expect(proposed.speak).not.toContain("press 1");
+		expect(proposed.data).toEqual({
+			confirmation_id: proposed.data?.confirmation_id,
+		});
 		expect(await h.dtmf("1")).toMatchObject({ status: "ok" });
 		expect((await h.deps.db.select().from(contacts))[0]?.fullName).toBe("Ana");
 
@@ -125,7 +121,7 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		const second = await h.tool("save_caller_details", {
 			email: "ana@example.com",
 		});
-		expect(second.data?.confirmation_mode).toBe("keypad");
+		expect(second.status).toBe("needs_confirmation");
 		expect(await h.dtmf("2")).toMatchObject({
 			status: "refused",
 			code: "dtmf_declined",
@@ -204,20 +200,12 @@ describe("appointments", () => {
 		});
 		expect(proposed.speak).toContain("Tuesday, January 8th at 10:00 AM");
 		// Same caller turn: refused.
-		expect(
-			await h.tool("confirm_action", {
-				confirmation_id: proposed.data?.confirmation_id,
-			}),
-		).toMatchObject({
+		expect(await h.confirm(proposed.data?.confirmation_id)).toMatchObject({
 			status: "refused",
 			code: "no_caller_turn_since_read_back",
 		});
 		await h.callerSays("yes please");
-		expect(
-			await h.tool("confirm_action", {
-				confirmation_id: proposed.data?.confirmation_id,
-			}),
-		).toMatchObject({
+		expect(await h.confirm(proposed.data?.confirmation_id)).toMatchObject({
 			status: "ok",
 			speak: "You're booked for Tuesday, January 8th at 10:00 AM.",
 		});
@@ -243,9 +231,7 @@ describe("appointments", () => {
 			purpose: "x",
 		});
 		await h.callerSays("yes");
-		const result = await h.tool("confirm_action", {
-			confirmation_id: proposed.data?.confirmation_id,
-		});
+		const result = await h.confirm(proposed.data?.confirmation_id);
 		expect(result).toMatchObject({ status: "unavailable", code: "slot_taken" });
 		expect(
 			((result.data?.alternatives ?? []) as unknown[]).length,

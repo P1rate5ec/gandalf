@@ -1,7 +1,6 @@
 // Remediation worker B: brain API findings (T-04 over HTTP, H-1 caller ID, NDJSON
 // line safety, limiter keying, L-1 trusted transport address).
 import { afterEach, describe, expect, test } from "vitest";
-import type { LlmEvent, LlmRequest } from "../../../src/adapters/llm/port.js";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import { calls, contacts } from "../../../src/db/schema.js";
 import { ndjsonLine } from "../../../src/http/brain/ndjson.js";
@@ -20,19 +19,8 @@ afterEach(async () => {
 	fx = undefined;
 });
 
-function lastToolField(request: LlmRequest, field: "id"): string {
-	let value = "";
-	for (const m of request.messages) {
-		if (m.role !== "tool") continue;
-		const parsed = JSON.parse(m.content) as {
-			data?: { confirmation_id?: string };
-		};
-		if (field === "id" && parsed.data?.confirmation_id !== undefined)
-			value = parsed.data.confirmation_id;
-	}
-	return value;
-}
-
+// Task 10: the caller's agreement is decided by the reply check (code), not by the model;
+// the model has no confirm tool and only answers afterwards.
 const confirmScript = () =>
 	new ScriptedLlmClient([
 		{
@@ -46,16 +34,6 @@ const confirmScript = () =>
 			],
 		},
 		// Task 9: the proposal ends the turn; the next step answers the caller's "yes".
-		{
-			respond: (request): LlmEvent[] => [
-				{
-					type: "tool_call",
-					id: "c1",
-					name: "confirm_action",
-					arguments: { confirmation_id: lastToolField(request, "id") },
-				},
-			],
-		},
 		{ events: say("Thanks.") },
 	]);
 
@@ -85,6 +63,12 @@ describe("T-04 over HTTP: /spoken is required before a confirmation can succeed"
 		await input(fx.app, callId, "I'm Ana Lima, 416 555 0123");
 		const after = await input(fx.app, callId, "yes");
 		expect(JSON.stringify(after)).not.toContain("Ana Lima");
+		expect(JSON.stringify(after)).not.toContain("I've saved your details");
+		// Ruling K: the "yes" did run, as an ordinary model turn (its sibling below is the
+		// control in which the same yes, after /spoken, is checked and commits).
+		expect(
+			after.filter((l) => l.type === "say").map((l) => String(l.text)),
+		).toEqual(["Thanks."]);
 		expect(await verifiedContacts(fx)).toHaveLength(0);
 	});
 
@@ -107,8 +91,12 @@ describe("T-04 over HTTP: /spoken is required before a confirmation can succeed"
 			payload: { turn_id: turnId, text, was_interrupted: false },
 		});
 		expect(spoken.statusCode).toBe(204);
-		await input(fx.app, callId, "yes");
+		const after = await input(fx.app, callId, "yes");
 		expect(await verifiedContacts(fx)).toHaveLength(1);
+		// Task 10: the outcome is spoken by code, before the model's own words.
+		expect(
+			after.filter((l) => l.type === "say").map((l) => String(l.text)),
+		).toEqual(["Thank you, I've saved your details.", "Thanks."]);
 	});
 });
 

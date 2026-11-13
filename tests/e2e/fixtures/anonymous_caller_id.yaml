@@ -37,12 +37,11 @@ model:
         args: {}
       - name: save_caller_details
         args: { full_name: Dee Example, phone: "416 555 0188" }
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
-  - say: Thank you, your details are saved.
+  # task 10: "Yes, that's correct." is plain; code commits, the model only answers
+  - say: You have no appointments under these details. Anything else?
 expect:
-  llm_calls: 3
+  llm_calls: 2
+  reply_judge_calls: 0
   spoken_excludes: ["Secret", "bathroom", "0102"]
   llm_requests_exclude: [Secret, bathroom, "2030-01-08T20", "4165550102"]
   records:
@@ -50,9 +49,11 @@ expect:
       count: 2
       match:
         - { full_name: Bea Secret, phone_e164: "+14165550102" }
-        - { full_name: Dee Example }
+        # task 10: committed by the reply check (verified), not stored unverified at the end
+        - { full_name: Dee Example, name_verified_at: $not_null }
     appointments:
       count: 1
       match:
         - { status: booked, purpose: bathroom estimate for Bea }
+  audit_includes: [reply_checked, action_committed, contact_details_confirmed]
   audit_excludes: [appointment_cancelled, appointment_rescheduled]

@@ -210,9 +210,7 @@ describe("H-2: card numbers in tool arguments are removed before any service", (
 			full_name: "Ana Lima",
 		});
 		await h.callerSays("yes");
-		const done = await h.tool("confirm_action", {
-			confirmation_id: proposed.data?.confirmation_id,
-		});
+		const done = await h.confirm(proposed.data?.confirmation_id);
 		expect(done.status).toBe("ok");
 	});
 });
@@ -263,13 +261,9 @@ describe("R-16: strict arguments and no enumeration", () => {
 		const other = await h.otherCall("call-2", "+14165550202");
 		await other.callerSays("yes");
 		const results = [
-			await other.tool("confirm_action", {
-				confirmation_id: proposed.data?.confirmation_id,
-			}),
-			await other.tool("confirm_action", {
-				confirmation_id: "00000000-0000-4000-8000-0000deadbeef",
-			}),
-			await other.tool("confirm_action", { confirmation_id: "not-a-uuid" }),
+			await other.confirm(proposed.data?.confirmation_id),
+			await other.confirm("00000000-0000-4000-8000-0000deadbeef"),
+			await other.confirm("not-a-uuid"),
 		];
 		expect(results[0]).toEqual(results[1]);
 		expect(results[1]).toEqual(results[2]);

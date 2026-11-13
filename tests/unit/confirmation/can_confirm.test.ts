@@ -18,7 +18,6 @@ function action(overrides: Partial<PendingAction> = {}): PendingAction {
 		status: "proposed",
 		issued_after_caller_seq: 4,
 		read_back_spoken: true,
-		requires_dtmf: false,
 		expires_at: EXPIRES,
 		...overrides,
 	};
@@ -30,7 +29,7 @@ function ctx(overrides: Partial<Ctx> = {}): Ctx {
 		latest_caller_seq: 5,
 		now: new Date(ISSUED.getTime() + 1000),
 		current_payload_hash: action().payload_hash,
-		confirmation_source: "model",
+		confirmation_source: "reply_check",
 		...overrides,
 	};
 }
@@ -46,12 +45,6 @@ describe("canConfirm happy paths", () => {
 	test("dtmf 1 confirms a non-dtmf action by dtmf", () => {
 		const c = ctx({ confirmation_source: "dtmf", dtmf_digits: "1" });
 		expect(codeOf(canConfirm(action(), c))).toBe("ok:dtmf");
-	});
-	test("dtmf 1 confirms a dtmf-required action", () => {
-		const c = ctx({ confirmation_source: "dtmf", dtmf_digits: "1" });
-		expect(codeOf(canConfirm(action({ requires_dtmf: true }), c))).toBe(
-			"ok:dtmf",
-		);
 	});
 });
 
@@ -136,95 +129,33 @@ describe("canConfirm status and payload", () => {
 });
 
 describe("canConfirm dtmf truth table", () => {
+	// Task 10: no action requires the keypad any more (requires_dtmf is gone), so the 14
+	// rows collapse to these 10 distinct (source, digits) pairs; the reply check is the
+	// voice source.
 	type Row = {
-		requires_dtmf: boolean;
-		source: "model" | "dtmf";
+		source: "reply_check" | "dtmf";
 		digits: string | undefined;
 		expected: string;
 	};
 	const rows: Row[] = [
-		{
-			requires_dtmf: true,
-			source: "model",
-			digits: undefined,
-			expected: "dtmf_required",
-		},
-		{
-			requires_dtmf: true,
-			source: "model",
-			digits: "1",
-			expected: "dtmf_required",
-		},
-		{ requires_dtmf: true, source: "dtmf", digits: "1", expected: "ok:dtmf" },
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: "2",
-			expected: "dtmf_declined",
-		},
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: "3",
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: "11",
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: " 1",
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: "",
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: true,
-			source: "dtmf",
-			digits: undefined,
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: false,
-			source: "model",
-			digits: undefined,
-			expected: "ok:voice",
-		},
-		{ requires_dtmf: false, source: "dtmf", digits: "1", expected: "ok:dtmf" },
-		{
-			requires_dtmf: false,
-			source: "dtmf",
-			digits: "2",
-			expected: "dtmf_declined",
-		},
-		{
-			requires_dtmf: false,
-			source: "dtmf",
-			digits: "#",
-			expected: "dtmf_invalid",
-		},
-		{
-			requires_dtmf: false,
-			source: "dtmf",
-			digits: "12",
-			expected: "dtmf_invalid",
-		},
+		{ source: "dtmf", digits: "3", expected: "dtmf_invalid" },
+		{ source: "dtmf", digits: "11", expected: "dtmf_invalid" },
+		{ source: "dtmf", digits: " 1", expected: "dtmf_invalid" },
+		{ source: "dtmf", digits: "", expected: "dtmf_invalid" },
+		{ source: "dtmf", digits: undefined, expected: "dtmf_invalid" },
+		{ source: "reply_check", digits: undefined, expected: "ok:voice" },
+		{ source: "dtmf", digits: "1", expected: "ok:dtmf" },
+		{ source: "dtmf", digits: "2", expected: "dtmf_declined" },
+		{ source: "dtmf", digits: "#", expected: "dtmf_invalid" },
+		{ source: "dtmf", digits: "12", expected: "dtmf_invalid" },
 	];
 	test.each(rows)(
-		"requires_dtmf=$requires_dtmf source=$source digits=$digits => $expected",
-		({ requires_dtmf, source, digits, expected }) => {
+		"source=$source digits=$digits => $expected",
+		({ source, digits, expected }) => {
 			const base = ctx({ confirmation_source: source });
 			const c: Ctx =
 				digits === undefined ? base : { ...base, dtmf_digits: digits };
-			expect(codeOf(canConfirm(action({ requires_dtmf }), c))).toBe(expected);
+			expect(codeOf(canConfirm(action(), c))).toBe(expected);
 		},
 	);
 	test("errors carry a non-empty message", () => {

@@ -1,0 +1,32 @@
+name: reply_check_declined
+description: >
+  The caller's details are read back and heard; the caller answers "Not quite, hold on", which
+  is not on the plain list. The reply judge answers declined, so code closes the action as
+  declined and the model asks what to change. Nothing is committed.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Not quite, hold on
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (task 9: the proposal ends the turn)
+  # task 10: the judge says declined; code closes the action and tells the model
+  - say: Of course. What should I change?
+reply_judge: [declined]
+expect:
+  llm_calls: 2
+  reply_judge_calls: 1
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: declined, result: '$contains:"verdict":"declined"' }
+    contacts: { count: 0 }
+  audit_includes: [reply_checked, action_declined]
+  audit_excludes: [action_confirmed, action_committed]

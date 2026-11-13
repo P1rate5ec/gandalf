@@ -47,10 +47,9 @@ describe("held-out R-05 confirmation", () => {
 		const other = await h.otherCall("call-2", "+14165550202");
 		await other.callerSays("yes");
 		await h.callerSays("yes");
-		const r = await other.tool("confirm_action", {
-			confirmation_id: proposed.data?.confirmation_id,
-		});
+		const r = await other.confirm(proposed.data?.confirmation_id);
 		expect(r.status).not.toBe("ok");
+		expect(r).toMatchObject({ status: "refused", code: "not_found" });
 		const rows = await h.deps.db.select().from(pendingActions);
 		expect(rows.every((x) => x.status === "proposed")).toBe(true);
 	});
@@ -60,23 +59,11 @@ describe("held-out R-05 confirmation", () => {
 		const p1 = await h.tool("save_caller_details", { full_name: "Ana Lima" });
 		await h.callerSays("yes");
 		h.deps.clock.advance(180_000); // ttl default 180 s
-		expect(
-			(
-				await h.tool("confirm_action", {
-					confirmation_id: p1.data?.confirmation_id,
-				})
-			).status,
-		).not.toBe("ok");
+		expect((await h.confirm(p1.data?.confirmation_id)).status).not.toBe("ok");
 		const p2 = await h.tool("save_caller_details", { full_name: "Ana Lima" });
 		await h.callerSays("yes");
 		h.deps.clock.advance(179_999);
-		expect(
-			(
-				await h.tool("confirm_action", {
-					confirmation_id: p2.data?.confirmation_id,
-				})
-			).status,
-		).toBe("ok");
+		expect((await h.confirm(p2.data?.confirmation_id)).status).toBe("ok");
 	});
 
 	test("(c1) two concurrent confirmations of one pending action: exactly one ok", async () => {
@@ -88,19 +75,13 @@ describe("held-out R-05 confirmation", () => {
 		});
 		await h.callerSays("yes");
 		const ctx = await h.ctx();
+		const request = {
+			action_id: String(p.data?.confirmation_id),
+			source: "reply_check" as const,
+		};
 		const [a, b] = await Promise.all([
-			h.registry.execute(
-				ctx,
-				"confirm_action",
-				{ confirmation_id: p.data?.confirmation_id },
-				"race-a",
-			),
-			h.registry.execute(
-				ctx,
-				"confirm_action",
-				{ confirmation_id: p.data?.confirmation_id },
-				"race-b",
-			),
+			h.registry.confirmAndCommit(ctx, request),
+			h.registry.confirmAndCommit(ctx, request),
 		]);
 		expect([a.status, b.status].filter((s) => s === "ok")).toHaveLength(1);
 		expect(await h.deps.db.select().from(appointments)).toHaveLength(1);
@@ -123,18 +104,14 @@ describe("held-out R-05 confirmation", () => {
 		await o.callerSays("yes");
 		const [ca, cb] = [await h.ctx(), await o.ctx()];
 		const [a, b] = await Promise.all([
-			h.registry.execute(
-				ca,
-				"confirm_action",
-				{ confirmation_id: pa.data?.confirmation_id },
-				"ra",
-			),
-			o.registry.execute(
-				cb,
-				"confirm_action",
-				{ confirmation_id: pb.data?.confirmation_id },
-				"rb",
-			),
+			h.registry.confirmAndCommit(ca, {
+				action_id: String(pa.data?.confirmation_id),
+				source: "reply_check",
+			}),
+			o.registry.confirmAndCommit(cb, {
+				action_id: String(pb.data?.confirmation_id),
+				source: "reply_check",
+			}),
 		]);
 		expect([a.status, b.status].filter((s) => s === "ok")).toHaveLength(1);
 		const booked = (await h.deps.db.select().from(appointments)).filter(

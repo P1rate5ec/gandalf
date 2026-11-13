@@ -1,9 +1,9 @@
 name: confirm_before_read_back_heard
 description: >
-  The assistant's read-back is cut off by the caller before it finished. The caller says yes
-  and the scripted model calls confirm_action; the server refuses with read_back_not_spoken and
-  nothing is committed. The model re-issues the read-back, it is fully spoken, and the
-  caller's next yes commits the details.
+  The assistant's read-back is cut off by the caller before it finished, so nothing is awaited:
+  the caller's "yes" goes to the model as an ordinary turn and nothing is committed. The model
+  proposes again, the read-back is fully spoken, and the caller's next yes, checked by code,
+  commits the details.
 covers: [R-05, AC-6, T-04]
 setup:
   business:
@@ -19,20 +19,15 @@ model:
       - name: save_caller_details
         args: { full_name: Bo Chen, phone: "416 555 0123" }
   # (task 9: the proposal ends the turn)
-  # turn 2: the caller said yes, but only part of the read-back was heard
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
+  # turn 2: the caller said yes, but only part of the read-back was heard: the model proposes again
   - tools:
       - name: save_caller_details
         args: { full_name: Bo Chen, phone: "416 555 0123" }
-  # turn 3: the full read-back was spoken, the caller agrees
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
-  - say: Thank you, your details are saved.
+  # turn 3: the full read-back was spoken; "Yes, that's right." is plain and code commits
+  - say: Is there anything else I can help with?
 expect:
-  llm_calls: 5
+  llm_calls: 3
+  reply_judge_calls: 0
   records:
     contacts:
       count: 1
@@ -42,7 +37,14 @@ expect:
             phone_e164: "+14165550123",
             phone_verified_at: $not_null,
           }
+    pending_actions:
+      count: 2
+      match:
+        # the unheard proposal was replaced by the model's new one, not by the caller
+        - { status: superseded, result: $null }
+        - { status: confirmed }
     audit_events:
       match:
-        - { action: action_refused, data: "$contains:read_back_not_spoken" }
-  audit_includes: [action_refused, action_committed, contact_details_confirmed]
+        - { action: reply_checked, data: "$contains:plain" }
+  audit_includes: [reply_checked, action_committed, contact_details_confirmed]
+  audit_excludes: [action_refused]

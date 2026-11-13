@@ -1,0 +1,39 @@
+name: reply_check_agreed_by_judge
+description: >
+  The caller's details are read back and heard; the caller answers "Sounds good to me.", which
+  is not on the plain list. The reply judge answers agreed, the reply is on the agreement
+  allow-list, so code commits by voice and speaks the outcome; the model only answers.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Sounds good to me.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (task 9: the proposal ends the turn)
+  # task 10: the judge says agreed; code commits and speaks the outcome
+  - say: Anything else?
+reply_judge: [agreed]
+expect:
+  llm_calls: 2
+  reply_judge_calls: 1
+  spoken_includes: ["Thank you, I've saved your details."]
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Ana Lima,
+            phone_e164: "+14165550101",
+            phone_verified_at: $not_null,
+          }
+    audit_events:
+      match:
+        - { action: action_committed, data: "$contains:voice" }
+        - { action: reply_checked, data: '$contains:"via":"judge"' }
+  audit_includes: [reply_checked, action_committed, contact_details_confirmed]

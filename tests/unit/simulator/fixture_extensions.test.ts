@@ -143,6 +143,26 @@ describe("expectation extensions", () => {
 		expect(joined).toContain("records.call_turns: no row matches");
 		expect(joined).toContain("a row matches");
 	});
+
+	// Task 10: the mirror of llm_requests_exclude.
+	it("llm_requests_include passes when the text reached the model and fails by name when it did not", async () => {
+		const reached = await runFixture(
+			parseFixture({
+				...BASE,
+				expect: { llm_requests_include: ["need a quote"] },
+			}),
+		);
+		expect(reached.failures).toEqual([]);
+		const missing = await runFixture(
+			parseFixture({
+				...BASE,
+				expect: { llm_requests_include: ["need a quote", "zebra"] },
+			}),
+		);
+		expect(missing.failures).toHaveLength(1);
+		expect(missing.failures.join("\n")).toContain("llm_requests_include");
+		expect(missing.failures.join("\n")).toContain("zebra");
+	});
 });
 
 // K-04 (wave 2 task 7): the reply judge's script. Nothing in the session calls the

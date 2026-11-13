@@ -4,7 +4,6 @@ import { SequentialIdGenerator } from "../../../src/adapters/ids/sequential.js";
 import { parseBusinessConfig } from "../../../src/config/business.js";
 import { recordAudit } from "../../../src/services/audit.js";
 import { proposeAction } from "../../../src/tools/public/common.js";
-import { confirmActionTool } from "../../../src/tools/public/confirm_action.js";
 import {
 	type AnyToolDefinition,
 	defineTool,
@@ -69,7 +68,6 @@ export function probeRegistry(
 ): ToolRegistry {
 	return new ToolRegistry("public", [
 		defineTool(probeDefinition(state)),
-		confirmActionTool,
 		...extra,
 	]);
 }

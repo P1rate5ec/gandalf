@@ -29,14 +29,12 @@ model:
         args: { full_name: Bo Chen, phone: "416 555 0123" }
       - name: book_appointment
         args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
-  # turn 2: the caller agreed
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
-  - say: Thank you, your details are saved.
+  # turn 2: "Yes, that's correct." is plain; code commits, the model only answers
+  - say: Is there anything else I can help with?
 expect:
   end_reason: caller_hangup
-  llm_calls: 3
+  llm_calls: 2
+  reply_judge_calls: 0
   records:
     contacts:
       count: 1

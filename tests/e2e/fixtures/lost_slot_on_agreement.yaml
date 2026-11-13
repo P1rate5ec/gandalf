@@ -1,0 +1,64 @@
+name: lost_slot_on_agreement
+description: >
+  The caller's details are committed by a plain "Yes.", the model offers slots and proposes the
+  first one. Before the caller answers, time passes beyond the slot's minimum lead time, so when
+  the caller agrees the booking cannot go through (K-06): the action ends failed with
+  slot_not_bookable, nothing is booked, the alternatives sentence is spoken by code, and the
+  model is told the booking did NOT go through.
+covers: [R-08, K-04, K-06]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+    limits: { pending_action_ttl_seconds: 86400 }
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'd like an estimate visit. I'm Fay Example, 416 555 0144.
+  - caller: Yes.
+  - caller: The first one.
+  # the first slot (16:00Z) is now inside its 60-minute minimum lead
+  - advance_seconds: 120
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  # (task 9: the proposal ends the turn)
+  # task 10: "Yes." is plain; code commits the details, then the model finds slots
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - say: ""
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: estimate visit }
+  # the caller's "Yes." commits nothing: the slot is no longer bookable
+  - say: ""
+expect:
+  llm_calls: 5
+  reply_judge_calls: 0
+  spoken_includes: ["That time is no longer available."]
+  spoken_excludes: ["You're booked"]
+  llm_requests_include: ["did NOT go through"]
+  records:
+    appointments: { count: 0 }
+    pending_actions:
+      count: 2
+      match:
+        - { tool_name: save_caller_details, status: confirmed }
+        - {
+            tool_name: book_appointment,
+            status: failed,
+            result: "$contains:slot_not_bookable",
+          }
+  audit_includes: [action_committed]
+  audit_excludes: [appointment_booked]

@@ -30,21 +30,20 @@ model:
       - name: save_caller_details
         args: { full_name: Fay Example, phone: "416 555 0144" }
   # (task 9: the proposal ends the turn)
+  # task 10: "Yes, correct." is plain; code commits, then the model finds slots
   - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
       - name: find_appointment_slots
         args: {}
   - say: ""
   - tools:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: porch estimate visit }
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
+  # task 10: "Yes, book it." is judged agreed; code commits and speaks the booking
   - say: ""
+reply_judge: [agreed]
 expect:
-  llm_calls: 6
+  llm_calls: 5
+  reply_judge_calls: 1
   spoken_includes: ["You're booked for Monday, January 7th at 11:00 AM."]
   records:
     appointments:

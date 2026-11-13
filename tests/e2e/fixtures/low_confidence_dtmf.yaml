@@ -1,8 +1,9 @@
 name: low_confidence_dtmf
 description: >
-  The caller's number is recognised with confidence 0.3, so the read-back asks for the
-  keypad. The scripted model tries confirm_action on the caller's spoken "yes" anyway;
-  the server refuses (dtmf_required). Keypad 1 commits the details.
+  The caller's spoken "yes" to the heard read-back is recognised with confidence 0.3, so the
+  reply check calls it unclear (low_confidence) without the judge and nothing commits; the model
+  is told and answers. Keypad 1 then commits the details. (Task 11 adds the re-ask and the keypad
+  prompt spoken by code.)
 covers: [R-05, AC-6]
 setup:
   business:
@@ -19,19 +20,14 @@ model:
       - name: save_caller_details
         args: { full_name: Dee Example, phone: "416 555 0142" }
   # (task 9: the proposal ends the turn)
-  # the caller said "yes" by voice; the model tries to confirm anyway
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
-  - say: Please press 1 on your keypad to confirm, or 2 to correct.
-  # keypad 1 arrived
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
+  # task 10: the low-confidence "yes" is unclear; the model is told and answers
+  - say: Sorry, I didn't catch that.
+  # keypad 1 arrived and committed (the keypad path, unchanged until task 12)
   - say: Thank you, your details are saved.
 expect:
-  llm_calls: 5
-  spoken_includes: ["press 1"]
+  llm_calls: 3
+  reply_judge_calls: 0
+  spoken_includes: ["Is that right?"]
   records:
     contacts:
       count: 1
@@ -41,4 +37,9 @@ expect:
             phone_e164: "+14165550142",
             phone_verified_at: $not_null,
           }
-  audit_includes: [action_refused, action_committed]
+    audit_events:
+      match:
+        - { action: reply_checked, data: "$contains:low_confidence" }
+        - { action: action_committed, data: "$contains:dtmf" }
+  audit_includes: [reply_checked, action_committed]
+  audit_excludes: [action_refused]

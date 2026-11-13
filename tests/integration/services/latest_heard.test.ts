@@ -55,7 +55,6 @@ async function proposeTool(tool_name: string, call_id = callId) {
 		tool_name,
 		payload: { tool: tool_name },
 		read_back: READ_BACK[tool_name] ?? "Read back.",
-		requires_dtmf: false,
 	});
 	return action_id;
 }

@@ -50,7 +50,8 @@ describe("an interrupted report inside a tool's spoken segment", () => {
 		// report any more, so it is written out here).
 		const before = {
 			status: "needs_confirmation",
-			data: { confirmation_id: proposal?.id, confirmation_mode: "voice" },
+			// Task 10: proposeAction returns the confirmation id only (no confirmation_mode).
+			data: { confirmation_id: proposal?.id },
 			spoken_to_caller_by_system: t1.text,
 		};
 		expect((await calls.spoken(callId, t1.id, t1.text, true)).statusCode).toBe(

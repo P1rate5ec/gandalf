@@ -70,7 +70,6 @@ describe("fix round 1 (K-06)", () => {
 			tool_name: PROBE,
 			payload: { value: "other" },
 			read_back,
-			requires_dtmf: false,
 		});
 		await other.spoken(read_back);
 		await other.callerPresses("1");

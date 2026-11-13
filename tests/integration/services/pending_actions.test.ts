@@ -53,7 +53,6 @@ const confirmOk = (input: Parameters<typeof confirmAndRun>[1]) =>
  * as spoken (R-05 extended, T-04). `spoken: false` models a read-back never heard.
  */
 async function proposeBooking(
-	requires_dtmf = false,
 	payload: Record<string, unknown> = { starts_at: "2030-01-08T15:00:00.000Z" },
 	spoken = true,
 ) {
@@ -62,7 +61,6 @@ async function proposeBooking(
 		tool_name: "book_appointment",
 		payload,
 		read_back: READ_BACK,
-		requires_dtmf,
 	});
 	if (spoken)
 		await noteReadBackSpoken(deps, {
@@ -91,7 +89,7 @@ describe("pending actions (R-05)", () => {
 		const result = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
-			source: "model",
+			source: "reply_check",
 		});
 		expect(result).toMatchObject({
 			ok: false,
@@ -108,7 +106,7 @@ describe("pending actions (R-05)", () => {
 		const first = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
-			source: "model",
+			source: "reply_check",
 		});
 		expect(first).toMatchObject({
 			ok: true,
@@ -123,7 +121,7 @@ describe("pending actions (R-05)", () => {
 		const second = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
-			source: "model",
+			source: "reply_check",
 		});
 		expect(second).toMatchObject({
 			ok: false,
@@ -139,7 +137,7 @@ describe("pending actions (R-05)", () => {
 				confirmOk({
 					call_id: callId,
 					action_id: action.action_id,
-					source: "model",
+					source: "reply_check",
 				}),
 			),
 		);
@@ -154,7 +152,7 @@ describe("pending actions (R-05)", () => {
 		const result = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
-			source: "model",
+			source: "reply_check",
 		});
 		expect(result).toMatchObject({ ok: false, error: { code: "expired" } });
 		const [row] = await deps.db.select().from(pendingActions);
@@ -163,7 +161,7 @@ describe("pending actions (R-05)", () => {
 
 	test("a corrected proposal supersedes the earlier one", async () => {
 		const old = await proposeBooking();
-		const fresh = await proposeBooking(false, {
+		const fresh = await proposeBooking({
 			starts_at: "2030-01-08T16:00:00.000Z",
 		});
 		await callerSays();
@@ -171,14 +169,14 @@ describe("pending actions (R-05)", () => {
 			await confirmOk({
 				call_id: callId,
 				action_id: old.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "already_resolved" } });
 		expect(
 			await confirmOk({
 				call_id: callId,
 				action_id: fresh.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: true });
 		const [oldRow] = await deps.db
@@ -196,14 +194,13 @@ describe("pending actions (R-05)", () => {
 			tool_name: "save_caller_details",
 			payload: { full_name: "Ana Lima" },
 			read_back: "I have your name as Ana Lima.",
-			requires_dtmf: false,
 		});
 		await callerSays();
 		expect(
 			await confirmOk({
 				call_id: callId,
 				action_id: booking.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "already_resolved" } });
 		const rows = await deps.db.select().from(pendingActions);
@@ -227,7 +224,7 @@ describe("pending actions (R-05)", () => {
 			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "payload_changed" } });
 	});
@@ -250,28 +247,24 @@ describe("pending actions (R-05)", () => {
 			await confirmOk({
 				call_id: other.id,
 				action_id: action.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "not_found" } });
 		expect(
 			await confirmOk({
 				call_id: callId,
 				action_id: "x'; drop table",
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "not_found" } });
 	});
 
-	test("keypad: model confirmation is refused; digit 1 confirms; digit 2 declines", async () => {
-		const action = await proposeBooking(true);
+	// Task 10: no action requires the keypad any more (requires_dtmf is gone) and the model has
+	// no confirm source, so the "model confirmation is refused dtmf_required" step has no
+	// subject; the keypad steps stay.
+	test("keypad: digit 1 confirms; digit 2 declines", async () => {
+		const action = await proposeBooking();
 		await callerSays();
-		expect(
-			await confirmOk({
-				call_id: callId,
-				action_id: action.action_id,
-				source: "model",
-			}),
-		).toMatchObject({ ok: false, error: { code: "dtmf_required" } });
 		expect((await latestProposed(deps, callId))?.id).toBe(action.action_id);
 		expect(
 			await confirmOk({
@@ -281,7 +274,7 @@ describe("pending actions (R-05)", () => {
 				dtmf_digits: "1",
 			}),
 		).toMatchObject({ ok: true, value: { action: { confirmed_by: "dtmf" } } });
-		const second = await proposeBooking(true);
+		const second = await proposeBooking();
 		await appendTurn(deps, callId, { role: "caller", kind: "dtmf", text: "2" });
 		expect(
 			await declineByDtmf(deps, {
@@ -300,16 +293,16 @@ describe("pending actions (R-05)", () => {
 
 describe("read-back must be spoken before confirmation (R-05 extended, T-04)", () => {
 	test("never reported spoken: voice and keypad confirmation are both refused", async () => {
-		const voice = await proposeBooking(false, undefined, false);
+		const voice = await proposeBooking(undefined, false);
 		await callerSays();
 		expect(
 			await confirmOk({
 				call_id: callId,
 				action_id: voice.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ ok: false, error: { code: "read_back_not_spoken" } });
-		const keypad = await proposeBooking(true, { starts_at: "x" }, false);
+		const keypad = await proposeBooking({ starts_at: "x" }, false);
 		await callerSays("1");
 		expect(
 			await confirmOk({
@@ -322,7 +315,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 	});
 
 	test("interrupted before the read-back finished: still not confirmable; a later full playback is", async () => {
-		const action = await proposeBooking(false, undefined, false);
+		const action = await proposeBooking(undefined, false);
 		expect(
 			await noteReadBackSpoken(deps, {
 				call_id: callId,
@@ -334,7 +327,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 		const refused = await confirmOk({
 			call_id: callId,
 			action_id: action.action_id,
-			source: "model",
+			source: "reply_check",
 		});
 		expect(refused).toMatchObject({ error: { code: "read_back_not_spoken" } });
 		expect(
@@ -349,7 +342,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 			await confirmOk({
 				call_id: callId,
 				action_id: action.action_id,
-				source: "model",
+				source: "reply_check",
 			}),
 		).toMatchObject({ error: { code: "no_caller_turn_since_read_back" } });
 		await callerSays();
@@ -358,7 +351,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 				await confirmOk({
 					call_id: callId,
 					action_id: action.action_id,
-					source: "model",
+					source: "reply_check",
 				})
 			).ok,
 		).toBe(true);
