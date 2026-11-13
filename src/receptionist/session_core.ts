@@ -149,7 +149,7 @@ export class SessionCore {
 		};
 		if (this.lastConfidence !== undefined)
 			call.last_caller_confidence = this.lastConfidence;
-		return { deps: this.services, call };
+		return { deps: this.services, call, ledger: this.ledger };
 	}
 
 	/** Stores the finished assistant turn (no database in spool mode) and returns its metrics. */

@@ -36,17 +36,24 @@ export function neutralizeCallerText(text: string): string {
 		: flat;
 }
 
-interface AssistantEntry {
+/** A part of a turn's emitted words, in history order: model text or a tool's spoken words. */
+interface SpokenEntry {
 	turn_id: string;
 	index: number;
-	/** What was emitted in this message, before any interruption rewrite. */
+	/** What was emitted for this message, before any interruption rewrite. */
 	text: string;
+	/** A tool message: its original JSON, re-serialised when the caller heard only part of it. */
+	tool_content?: string;
+}
+
+function words(text: string): string[] {
+	return text.split(/\s+/).filter((w) => w !== "");
 }
 
 /** The model's view of the call. Assistant text is exactly what was emitted. */
 export class History {
 	private readonly messages: LlmMessage[] = [];
-	private readonly assistant: AssistantEntry[] = [];
+	private readonly spoken: SpokenEntry[] = [];
 	private lastCallerIndex = -1;
 
 	addCaller(text: string): void {
@@ -75,16 +82,29 @@ export class History {
 		tool_calls: { id: string; name: string; arguments: unknown }[] = [],
 	): void {
 		if (text === "" && tool_calls.length === 0) return;
-		this.assistant.push({ turn_id, index: this.messages.length, text });
+		this.spoken.push({ turn_id, index: this.messages.length, text });
 		this.messages.push({ role: "assistant", text, tool_calls });
 	}
 
+	/**
+	 * A tool result. `spoken` is the text the server spoke for it in that turn (K-02);
+	 * it takes its place among the turn's spoken words for `rewriteTurn`.
+	 */
 	addTool(
 		tool_call_id: string,
 		name: string,
 		content: string,
 		is_error: boolean,
+		spoken?: { turn_id: string; text: string },
 	): void {
+		if (spoken !== undefined) {
+			this.spoken.push({
+				turn_id: spoken.turn_id,
+				index: this.messages.length,
+				text: spoken.text,
+				tool_content: content,
+			});
+		}
 		this.messages.push({
 			role: "tool",
 			tool_call_id,
@@ -95,39 +115,71 @@ export class History {
 	}
 
 	/**
-	 * R-14: the turn's assistant messages are rewritten to the words the caller
-	 * heard, distributed over the turn's messages in order; the last message that
-	 * received words carries the interruption marker.
+	 * R-14: the words the caller heard are distributed over the turn's assistant
+	 * messages and tool spoken segments, in history order. An assistant message is
+	 * rewritten to its share, and the last one that received words carries the
+	 * interruption marker (after a tool segment: the next assistant message, if any).
+	 * A tool segment cut short is re-serialised with
+	 * `spoken_to_caller_by_system` set to the words heard and `heard_in_full: false`.
 	 */
 	rewriteTurn(turn_id: string, spoken: string, was_interrupted: boolean): void {
-		const entries = this.assistant.filter((e) => e.turn_id === turn_id);
+		const entries = this.spoken.filter((e) => e.turn_id === turn_id);
 		if (entries.length === 0) return;
-		let remaining = spoken.split(/\s+/).filter((w) => w !== "");
-		let lastWithWords: AssistantEntry | undefined;
+		let remaining = words(spoken);
+		const heard = new Map<SpokenEntry, string[]>();
+		let lastWithWords: SpokenEntry | undefined;
 		for (const entry of entries) {
-			const count = entry.text.split(/\s+/).filter((w) => w !== "").length;
-			const taken = remaining.slice(0, count);
-			remaining = remaining.slice(count);
-			this.setText(entry.index, taken.join(" "));
+			const taken = remaining.slice(0, words(entry.text).length);
+			remaining = remaining.slice(taken.length);
+			heard.set(entry, taken);
 			if (taken.length > 0) lastWithWords = entry;
 		}
 		const target = lastWithWords ?? entries[0];
-		if (target === undefined) return;
-		const current = this.textAt(target.index);
-		const extra = remaining.length > 0 ? ` ${remaining.join(" ")}` : "";
-		const marker = was_interrupted ? ` ${INTERRUPTED_MARKER}` : "";
-		this.setText(target.index, `${current}${extra}${marker}`.trim());
+		if (target !== undefined && remaining.length > 0)
+			heard.set(target, [...(heard.get(target) ?? []), ...remaining]);
+		// A tool message cannot carry the marker: it goes on the next model message, if any.
+		const marked =
+			target?.tool_content === undefined
+				? target
+				: entries
+						.slice(entries.indexOf(target) + 1)
+						.find((e) => e.tool_content === undefined);
+		for (const [entry, taken] of heard) {
+			if (entry.tool_content !== undefined) {
+				this.setToolHeard(entry, taken.join(" "));
+				continue;
+			}
+			const marker =
+				was_interrupted && entry === marked ? ` ${INTERRUPTED_MARKER}` : "";
+			this.setText(entry.index, `${taken.join(" ")}${marker}`.trim());
+		}
 	}
 
 	snapshot(): LlmMessage[] {
 		return structuredClone(this.messages);
 	}
 
-	private textAt(index: number): string {
-		const message = this.messages[index];
-		return message !== undefined && message.role === "assistant"
-			? message.text
-			: "";
+	/** Restores a tool segment, or marks it as heard only in part. */
+	private setToolHeard(entry: SpokenEntry, heard: string): void {
+		const message = this.messages[entry.index];
+		if (message === undefined || message.role !== "tool") return;
+		const original = entry.tool_content ?? message.content;
+		const inFull = words(heard).join(" ") === words(entry.text).join(" ");
+		let content = original;
+		if (!inFull) {
+			let parsed: Record<string, unknown> = {};
+			try {
+				parsed = JSON.parse(original) as Record<string, unknown>;
+			} catch {
+				// Tool content is always JSON built by the dialogue loop; fail to a bare note.
+			}
+			content = JSON.stringify({
+				...parsed,
+				spoken_to_caller_by_system: heard,
+				heard_in_full: false,
+			});
+		}
+		this.messages[entry.index] = { ...message, content };
 	}
 
 	private setText(index: number, text: string): void {

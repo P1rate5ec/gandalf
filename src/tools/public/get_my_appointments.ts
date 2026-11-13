@@ -24,13 +24,13 @@ export const getMyAppointmentsTool = defineTool({
 			return {
 				status: "ok",
 				data: { appointments },
-				say: "I don't see any upcoming appointments under this number.",
+				speak: "I don't see any upcoming appointments under this number.",
 			};
 		}
 		return {
 			status: "ok",
 			data: { appointments },
-			say: `I see ${appointments.map((item) => item.label).join(", and ")}.`,
+			speak: `I see ${appointments.map((item) => item.label).join(", and ")}.`,
 		};
 	},
 });

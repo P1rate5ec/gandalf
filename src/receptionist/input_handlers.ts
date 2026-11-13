@@ -242,7 +242,11 @@ function keypadOutcome(result: ToolResult, tool_name: string): string {
 		status: result.status,
 		...(result.code !== undefined ? { code: result.code } : {}),
 		...(result.data !== undefined ? { data: result.data } : {}),
-		...(result.say !== undefined ? { say: result.say } : {}),
+		// The keypad path speaks nothing itself (task 12 changes that): the model is given
+		// the outcome line to tell the caller, as before, under a name that is not `speak`.
+		...(result.speak !== undefined
+			? { outcome_to_tell_caller: result.speak }
+			: {}),
 	});
 	return result.status === "ok"
 		? `${tool_name} confirmed and done: ${json}`

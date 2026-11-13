@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { describeQuoteForSpeech } from "../../domain/pricing/index.js";
 import { getQuote } from "../../services/catalog.js";
+import { withQuoteLine } from "../outcome_lines.js";
 import { defineTool } from "../registry.js";
 import { describe, shortText } from "./common.js";
 
@@ -13,7 +14,7 @@ export const getProductQuoteTool = defineTool({
 	name: "get_product_quote",
 	scope: "public",
 	description: describe(
-		"Price a quantity of one catalog product with every configured fee and tax. Speak the `say` text; do not compute or round amounts yourself.",
+		"Price a quantity of one catalog product with every configured fee and tax. Do not compute or round amounts yourself.",
 		"Status unknown means the product or its price is not on file: say someone will follow up (a task has been created).",
 	),
 	args,
@@ -48,7 +49,10 @@ export const getProductQuoteTool = defineTool({
 				currency: quote.currency,
 				availability: quote.availability,
 			},
-			say: describeQuoteForSpeech(quote, product_name),
+			speak: withQuoteLine(
+				ctx.deps.config,
+				describeQuoteForSpeech(quote, product_name),
+			),
 		};
 	},
 });

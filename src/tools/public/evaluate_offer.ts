@@ -5,6 +5,7 @@ import {
 	summarizeProposedAgreement,
 } from "../../domain/pricing/index.js";
 import { evaluateOffer } from "../../services/negotiation.js";
+import { withQuoteLine } from "../outcome_lines.js";
 import { defineTool, type ToolResult } from "../registry.js";
 import { describe, shortText } from "./common.js";
 import { parseMajorUnitsToCents } from "./money_input.js";
@@ -89,7 +90,7 @@ export const evaluateOfferTool = defineTool({
 			...(decision.total_cents !== undefined
 				? { total_cents: decision.total_cents }
 				: {}),
-			// Everything the server-built `say` speaks (unit price, total, deposit amount and
+			// Everything the server-built `speak` says (unit price, total, deposit amount and
 			// percentage, delivery fee), from the domain decision; never a floor or minimum.
 			allowed_amounts_cents: decision.speakable.allowed_amounts_cents,
 			allowed_percent_bps: decision.speakable.allowed_percent_bps,
@@ -102,7 +103,8 @@ export const evaluateOfferTool = defineTool({
 					status: "unavailable",
 					code: "negotiation_disabled",
 					data: base,
-					say: "I'm not able to agree a different price myself, but I can pass your offer to the owner to review.",
+					speak:
+						"I'm not able to agree a different price myself, but I can pass your offer to the owner to review.",
 				};
 			case "stopped":
 				if (decision.reasons.includes("evaluation_cap_reached")) {
@@ -110,14 +112,16 @@ export const evaluateOfferTool = defineTool({
 						status: "refused",
 						code: "negotiation_limit_reached",
 						data: base,
-						say: "I've noted your offers and passed them to the owner, who will review them and get back to you. I can't evaluate more offers on this call.",
+						speak:
+							"I've noted your offers and passed them to the owner, who will review them and get back to you. I can't evaluate more offers on this call.",
 					};
 				}
 				return {
 					status: "refused",
 					code: "negotiation_stopped",
 					data: base,
-					say: "I can't negotiate further on this call. A person from the team will follow up with you about the price.",
+					speak:
+						"I can't negotiate further on this call. A person from the team will follow up with you about the price.",
 				};
 			case "accept": {
 				const summary = summarizeProposedAgreement(
@@ -129,7 +133,10 @@ export const evaluateOfferTool = defineTool({
 					status: "ok",
 					code: "proposed_agreement",
 					data: base,
-					say: `${summary} This is a proposal only; the owner needs to confirm it before it's final.`,
+					speak: withQuoteLine(
+						ctx.deps.config,
+						`${summary} This is a proposal only; the owner needs to confirm it before it's final.`,
+					),
 				};
 			}
 			case "counter":
@@ -138,21 +145,26 @@ export const evaluateOfferTool = defineTool({
 					code: "counter",
 					data: base,
 					// The trailing quantity is tool-backed (data.quantity), so R-11b lets it through.
-					say: `The best I can offer is ${spoken.unit} each, which comes to ${spoken.total} for ${input.quantity}.`,
+					speak: withQuoteLine(
+						ctx.deps.config,
+						`The best I can offer is ${spoken.unit} each, which comes to ${spoken.total} for ${input.quantity}.`,
+					),
 				};
 			case "escalate":
 				return {
 					status: "ok",
 					code: "escalated",
 					data: base,
-					say: "That's beyond what I can agree to myself. I've passed your offer to the owner, who will review it and get back to you.",
+					speak:
+						"That's beyond what I can agree to myself. I've passed your offer to the owner, who will review it and get back to you.",
 				};
 			default:
 				return {
 					status: "needs_correction",
 					code: "invalid_offer",
 					data: base,
-					say: "I couldn't evaluate that offer. Could you tell me the quantity and the price per unit?",
+					speak:
+						"I couldn't evaluate that offer. Could you tell me the quantity and the price per unit?",
 				};
 		}
 	},

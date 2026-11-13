@@ -2,6 +2,7 @@ import { z } from "zod";
 import { LEAD_KINDS } from "../../domain/shared/enums.js";
 import { getConfirmedContactForCall } from "../../services/contacts.js";
 import { upsertLeadForCall } from "../../services/intake.js";
+import { OUTCOME } from "../outcome_lines.js";
 import { defineTool } from "../registry.js";
 import { describe } from "./common.js";
 
@@ -77,6 +78,8 @@ export const createLeadTool = defineTool({
 				contact_details_confirmed: contact !== undefined,
 				estimate_requested: lead.value.estimate_task_id !== undefined,
 			},
+			// K-02: the caller hears it once, when the inquiry is first recorded.
+			...(lead.value.created ? { speak: OUTCOME.passed_to_team } : {}),
 		};
 	},
 });

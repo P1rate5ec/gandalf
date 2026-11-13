@@ -6,7 +6,6 @@ import {
 import type { ModelStep } from "./fixture_schema.js";
 
 const LAST_CONFIRMATION = "$last_confirmation_id";
-const LAST_SAY = "$last_say";
 const SLOT = /^\$slot:(\d+)$/;
 const NTH_CONFIRMATION = /^\$confirmation_id:(\d+)$/;
 const SEEDED_APPOINTMENT = /^\$seeded_appointment_id:(\d+)$/;
@@ -18,7 +17,7 @@ export interface SubstitutionContext {
 
 interface ToolMessageData {
 	name: string;
-	content: { data?: Record<string, unknown>; say?: unknown };
+	content: { data?: Record<string, unknown> };
 }
 
 function toolResults(request: LlmRequest): ToolMessageData[] {
@@ -47,13 +46,6 @@ function nthConfirmationId(results: ToolMessageData[], n: number): unknown {
 		.map((r) => r.content.data?.confirmation_id)
 		.filter((id) => id !== undefined);
 	return ids[n - 1];
-}
-
-function lastSay(results: ToolMessageData[]): string | undefined {
-	for (const result of [...results].reverse()) {
-		if (typeof result.content.say === "string") return result.content.say;
-	}
-	return undefined;
 }
 
 function slot(results: ToolMessageData[], n: number): unknown {
@@ -106,11 +98,7 @@ function eventsFor(
 	return (request: LlmRequest): LlmEvent[] => {
 		const events: LlmEvent[] = [];
 		if (step.say !== undefined) {
-			const text =
-				step.say === LAST_SAY
-					? (lastSay(toolResults(request)) ?? "")
-					: step.say;
-			for (const chunk of text.match(/\S+\s*|\s+/g) ?? [])
+			for (const chunk of step.say.match(/\S+\s*|\s+/g) ?? [])
 				events.push({ type: "text_delta", text: chunk });
 		}
 		(step.tools ?? []).forEach((tool, i) => {

@@ -72,7 +72,7 @@ export const findAppointmentSlotsTool = defineTool({
 					label: slot.local_label,
 				})),
 			},
-			say: describeAvailability(found.slots, timezone, ctx.deps.clock.now()),
+			speak: describeAvailability(found.slots, timezone, ctx.deps.clock.now()),
 		};
 	},
 });

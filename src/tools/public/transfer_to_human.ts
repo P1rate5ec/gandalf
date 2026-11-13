@@ -36,7 +36,8 @@ export const transferToHumanTool = defineTool({
 				status: "unavailable",
 				code: "no_transfer_target",
 				effects,
-				say: "I'm not able to transfer you right now, but I can have someone call you back.",
+				speak:
+					"I'm not able to transfer you right now, but I can have someone call you back.",
 			};
 		}
 		effects.push({
@@ -48,7 +49,7 @@ export const transferToHumanTool = defineTool({
 			status: "ok",
 			code: "transferring",
 			effects,
-			say: "I'll connect you with someone now.",
+			speak: "I'll connect you with someone now.",
 		};
 	},
 });

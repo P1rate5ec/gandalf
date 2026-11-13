@@ -4,6 +4,14 @@ import {
 	wrapReadBack,
 } from "../../domain/confirmation/index.js";
 import {
+	formatAddressForSpeech,
+	formatEmailForSpeech,
+	normalizeAddress,
+	normalizeEmail,
+	normalizeName,
+} from "../../domain/contact/index.js";
+import { FactLedger, guardSpokenClaims } from "../../domain/safety/index.js";
+import {
 	formatSlotForSpeech,
 	type Interval,
 } from "../../domain/scheduling/index.js";
@@ -17,10 +25,11 @@ import type { ToolContext, ToolResult } from "../registry.js";
 
 /** Appended to every public tool description. */
 export const FACTS_RULE =
-	"Prices, stock, availability, dates and business facts come only from tool results; never state one a tool did not return. When a result has a `say` field, speak it as given.";
+	"Prices, stock, availability, dates and business facts come only from tool results; never state one a tool did not return. When a result has `spoken_to_caller_by_system`, the caller has already heard those words: do not repeat them.";
 
+/** Interim wording until the model loses confirm_action (task 10). */
 export const CONFIRM_RULE =
-	"This does not save anything yet: it returns a read-back in `say` and a `confirmation_id`. Speak the read-back, wait for the caller's answer, and only if they clearly agree call confirm_action with that id. If they correct something, call this tool again with the corrected values.";
+	"This does not save anything yet: the system reads the details back to the caller and returns a `confirmation_id`. Wait for the caller's answer, and only if they clearly agree call confirm_action with that id. If they correct something, call this tool again with the corrected values.";
 
 export const shortText = (max: number) => z.string().trim().min(1).max(max);
 
@@ -59,12 +68,13 @@ export async function proposeAction(
 		last_input_kind:
 			ctx.call.last_input_kind === "none" ? "event" : ctx.call.last_input_kind,
 	});
-	const say = wrapReadBack(readBack, mode);
+	// R2-W2-A1: the stored read-back is the unwrapped content; `speak` wraps it, so a
+	// report cut inside the closing question still counts the content as heard.
 	const action = await propose(ctx.deps, {
 		call_id: ctx.call.call_id,
 		tool_name,
 		payload,
-		read_back: say,
+		read_back: readBack,
 		requires_dtmf: mode === "dtmf",
 	});
 	return {
@@ -73,8 +83,67 @@ export async function proposeAction(
 			confirmation_id: action.action_id,
 			confirmation_mode: mode === "dtmf" ? "keypad" : "voice",
 		},
-		say,
+		speak: wrapReadBack(readBack, mode),
 	};
+}
+
+export type ReadBackField = "name" | "email" | "address";
+
+/** How a fragment of each field is said in a read-back (buildCallerDetailsReadBack). */
+function spokenForm(field: ReadBackField, fragment: string): string {
+	if (field === "email") {
+		const email = normalizeEmail(fragment);
+		return formatEmailForSpeech(email.ok ? email.value : fragment);
+	}
+	if (field === "address") {
+		const address = normalizeAddress(fragment);
+		return formatAddressForSpeech(address.ok ? address.value : fragment);
+	}
+	const name = normalizeName(fragment);
+	return name.ok ? name.value : fragment;
+}
+
+/**
+ * The kinds that block a fragment. A `money` violation whose raw text is only digits
+ * (a street number, a unit) does not block: the guard reads any bare three-digit
+ * number as money, which would refuse "500 Main Street" (coordinator ruling, task 4).
+ */
+function blockingKinds(text: string): string[] {
+	// An empty ledger: a caller's own figures never count inside a name, email or address.
+	const verdict = guardSpokenClaims(text, new FactLedger());
+	if (verdict.ok) return [];
+	return verdict.violations
+		.filter((v) => !(v.kind === "money" && /^\d+$/.test(v.raw)))
+		.map((v) => v.kind);
+}
+
+/**
+ * Guards each model-supplied fragment, as it will be spoken, with an empty ledger
+ * (K-02, R2-W2-C9): the raw argument and its spoken form are both checked, and a
+ * field is blocked if either is. `violation_kinds` lists only blocking kinds, once.
+ */
+export function guardReadBackFragments(
+	_ctx: ToolContext,
+	fragments: Partial<Record<ReadBackField, string>>,
+): { ok: true } | { ok: false; fields: string[]; violation_kinds: string[] } {
+	const fields: string[] = [];
+	const kinds = new Set<string>();
+	for (const [field, fragment] of Object.entries(fragments) as [
+		ReadBackField,
+		string | undefined,
+	][]) {
+		if (fragment === undefined) continue;
+		const blocking = [
+			...blockingKinds(fragment),
+			...blockingKinds(spokenForm(field, fragment)),
+		];
+		if (blocking.length === 0) continue;
+		fields.push(field);
+		for (const kind of blocking) kinds.add(kind);
+	}
+	return fields.length === 0
+		? { ok: true }
+		: { ok: false, fields, violation_kinds: [...kinds] };
 }
 
 export function slotLabel(ctx: ToolContext, interval: Interval): string {

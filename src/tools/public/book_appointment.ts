@@ -36,7 +36,7 @@ async function slotProblem(
 		status: "unavailable",
 		code: code === "slot_taken" ? "slot_taken" : "slot_not_bookable",
 		data: { alternatives: options },
-		say: alternativesSay(options),
+		speak: alternativesSay(options),
 	};
 }
 
@@ -54,7 +54,8 @@ export const bookAppointmentTool = defineTool({
 		if ((await confirmedContact(ctx)) === undefined) return NEEDS_CONTACT;
 		const slot = await checkSlot(ctx.deps, new Date(input.starts_at));
 		if (!slot.ok) return slotProblem(slot.error.code, ctx);
-		const readBack = `I can book ${input.purpose} for ${slotLabel(ctx, slot.value)}.`;
+		// K-02: the model's free-text purpose is stored in the payload, never spoken.
+		const readBack = `I can book an appointment for ${slotLabel(ctx, slot.value)}.`;
 		return proposeAction(
 			ctx,
 			"book_appointment",
@@ -89,7 +90,7 @@ export const bookAppointmentTool = defineTool({
 				starts_at: booked.value.starts_at.toISOString(),
 				label,
 			},
-			say: `You're booked for ${label}.`,
+			speak: `You're booked for ${label}.`,
 		};
 	},
 });

@@ -30,7 +30,8 @@ export const requestConfirmationMessageTool = defineTool({
 		return {
 			status: "ok",
 			code: "queued_for_approval",
-			say: "I'll have a confirmation sent to you once the team has approved it.",
+			speak:
+				"I'll have a confirmation sent to you once the team has approved it.",
 		};
 	},
 });

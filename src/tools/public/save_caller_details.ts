@@ -7,9 +7,26 @@ import {
 	normalizePhone,
 	PREFERRED_CONTACT_METHODS,
 } from "../../domain/contact/index.js";
+import { recordAudit } from "../../services/audit.js";
+import { getCallDetail } from "../../services/calls.js";
 import { saveConfirmedCallerDetails } from "../../services/contacts.js";
-import { defineTool, type ToolContext } from "../registry.js";
-import { CONFIRM_RULE, describe, proposeAction } from "./common.js";
+import { upsertTaskForCall } from "../../services/intake.js";
+import { OUTCOME } from "../outcome_lines.js";
+import { defineTool, type ToolContext, type ToolResult } from "../registry.js";
+import {
+	CONFIRM_RULE,
+	describe,
+	guardReadBackFragments,
+	proposeAction,
+	type ReadBackField,
+} from "./common.js";
+
+const TOOL_NAME = "save_caller_details";
+const LEFT_TASK_TITLE =
+	"Confirm a caller detail the system could not read back";
+const ASK_AGAIN = "Ask the caller to say these details again.";
+const DO_NOT_ASK =
+	"Do not ask for this again. Tell the caller the team will confirm it, and carry on.";
 
 const args = z.strictObject({
 	full_name: z
@@ -50,6 +67,7 @@ const payload = z.strictObject({
 	preferred_contact_method: z.enum(PREFERRED_CONTACT_METHODS).optional(),
 });
 type Payload = z.infer<typeof payload>;
+type Args = z.infer<typeof args>;
 
 /** Digits said by the caller match the caller ID (allowing a missing country code). */
 function matchesCallerId(digits: string, from: string | null): boolean {
@@ -63,7 +81,7 @@ function matchesCallerId(digits: string, from: string | null): boolean {
 
 function normalize(
 	ctx: ToolContext,
-	input: z.infer<typeof args>,
+	input: Args,
 ): { payload: Payload; invalid: string[] } {
 	const out: Payload = {};
 	const invalid: string[] = [];
@@ -116,8 +134,129 @@ function normalize(
 	return { payload: out, invalid };
 }
 
+/** The argument that carries each guarded read-back field. The phone is code-normalised digits and is not guarded. */
+const FRAGMENT_ARG: Readonly<
+	Record<ReadBackField, "full_name" | "email" | "address">
+> = {
+	name: "full_name",
+	email: "email",
+	address: "address",
+};
+const FRAGMENT_FIELDS = Object.keys(FRAGMENT_ARG) as ReadBackField[];
+
+/** This call's earlier guard outcomes for this tool, from its own audits (R2-W2-C10). */
+async function fragmentHistory(
+	ctx: ToolContext,
+): Promise<{ blocked: Set<string>; left: Set<string> }> {
+	const blocked = new Set<string>();
+	const left = new Set<string>();
+	const detail = await getCallDetail(ctx.deps, ctx.call.call_id);
+	if (!detail.ok) return { blocked, left };
+	for (const row of detail.value.audit_events) {
+		const data = row.data as { tool_name?: unknown; fields?: unknown } | null;
+		if (data?.tool_name !== TOOL_NAME || !Array.isArray(data.fields)) continue;
+		const into =
+			row.action === "read_back_blocked"
+				? blocked
+				: row.action === "read_back_field_left"
+					? left
+					: undefined;
+		for (const field of data.fields)
+			if (typeof field === "string") into?.add(field);
+	}
+	return { blocked, left };
+}
+
+function audit(
+	ctx: ToolContext,
+	action: string,
+	data: Record<string, unknown>,
+) {
+	return recordAudit(ctx.deps.db, {
+		actor_type: "receptionist",
+		action,
+		call_id: ctx.call.call_id,
+		data,
+		at: ctx.deps.clock.now(),
+	});
+}
+
+/** Field names only: no caller text reaches the audit or the task (K-02). */
+async function leaveForTeam(
+	ctx: ToolContext,
+	fields: string[],
+	allLeft: readonly string[],
+): Promise<void> {
+	await audit(ctx, "read_back_field_left", { tool_name: TOOL_NAME, fields });
+	await upsertTaskForCall(ctx.deps, ctx.call.call_id, {
+		kind: "review_unverified",
+		title: LEFT_TASK_TITLE,
+		body: `Fields: ${allLeft.join(", ")}. Call: ${ctx.call.call_id}.`,
+		match: "kind_and_title",
+	});
+}
+
+/**
+ * K-02 order of evaluation: fields already left for the team are dropped; every other
+ * fragment is guarded (raw and spoken); a field blocked before is left for the team
+ * now; a field blocked for the first time stops the proposal. Returns the arguments to
+ * propose and the fields dropped from them, or the result that ends the call of the tool.
+ */
+async function screenFragments(
+	ctx: ToolContext,
+	input: Args,
+): Promise<{ input: Args; dropped: string[] } | { result: ToolResult }> {
+	const history = await fragmentHistory(ctx);
+	const kept: Args = { ...input };
+	const dropped: string[] = [];
+	const firstTime: string[] = [];
+	const again: string[] = [];
+	const kinds = new Set<string>();
+	for (const field of FRAGMENT_FIELDS) {
+		const arg = FRAGMENT_ARG[field];
+		const fragment = kept[arg];
+		if (fragment === undefined) continue;
+		if (history.left.has(field)) {
+			delete kept[arg];
+			dropped.push(field);
+			continue;
+		}
+		const verdict = guardReadBackFragments(ctx, { [field]: fragment });
+		if (verdict.ok) continue;
+		if (history.blocked.has(field)) {
+			delete kept[arg];
+			dropped.push(field);
+			again.push(field);
+		} else {
+			firstTime.push(field);
+			for (const kind of verdict.violation_kinds) kinds.add(kind);
+		}
+	}
+	const allLeft = [...new Set([...history.left, ...again])];
+	if (again.length > 0) await leaveForTeam(ctx, again, allLeft);
+	if (firstTime.length > 0) {
+		await audit(ctx, "read_back_blocked", {
+			tool_name: TOOL_NAME,
+			fields: firstTime,
+			violation_kinds: [...kinds],
+		});
+		return {
+			result: {
+				status: "needs_correction",
+				code: "unsafe_read_back",
+				data: {
+					fields: firstTime,
+					...(allLeft.length > 0 ? { left_for_team: allLeft } : {}),
+					guidance: ASK_AGAIN,
+				},
+			},
+		};
+	}
+	return { input: kept, dropped };
+}
+
 export const saveCallerDetailsTool = defineTool({
-	name: "save_caller_details",
+	name: TOOL_NAME,
 	scope: "public",
 	description: describe(
 		"Record the caller's own contact details (name, callback number, email, address, preferred contact method).",
@@ -127,7 +266,10 @@ export const saveCallerDetailsTool = defineTool({
 	args,
 	tier: 2,
 	payload,
-	async execute(ctx, input) {
+	async execute(ctx, rawInput) {
+		const screened = await screenFragments(ctx, rawInput);
+		if ("result" in screened) return screened.result;
+		const { input, dropped } = screened;
 		const { payload: normalized, invalid } = normalize(ctx, input);
 		if (invalid.length > 0) {
 			return {
@@ -140,6 +282,13 @@ export const saveCallerDetailsTool = defineTool({
 			};
 		}
 		if (Object.keys(normalized).length === 0) {
+			if (dropped.length > 0) {
+				return {
+					status: "refused",
+					code: "left_for_team",
+					data: { fields: dropped, guidance: DO_NOT_ASK },
+				};
+			}
 			return {
 				status: "needs_correction",
 				code: "no_details",
@@ -153,7 +302,10 @@ export const saveCallerDetailsTool = defineTool({
 			address: normalized.address,
 			preferred_method: normalized.preferred_contact_method,
 		});
-		return proposeAction(ctx, "save_caller_details", normalized, readBack);
+		const proposed = await proposeAction(ctx, TOOL_NAME, normalized, readBack);
+		return dropped.length === 0
+			? proposed
+			: { ...proposed, data: { ...proposed.data, left_for_team: dropped } };
 	},
 	async commit(ctx, confirmed) {
 		const details = Object.fromEntries(
@@ -164,6 +316,10 @@ export const saveCallerDetailsTool = defineTool({
 			ctx.call.call_id,
 			details,
 		);
-		return { status: "ok", data: { saved_fields: saved.fields } };
+		return {
+			status: "ok",
+			data: { saved_fields: saved.fields },
+			speak: OUTCOME.details_saved,
+		};
 	},
 });

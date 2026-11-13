@@ -61,7 +61,35 @@ function spell(text: string): string {
 		.join(" ");
 }
 
-/** Spells the local part; says all-letter domain labels as words, spells the rest. */
+/**
+ * K-02: an all-letter domain label holding one of these is spelled, never said as a
+ * word, so a read-back can never say "nocharge" or "freegift" aloud. The spoken-claims
+ * guard's word patterns do not catch such run-together words.
+ */
+export const SPELLED_DOMAIN_SUBSTRINGS: readonly string[] = [
+	"free",
+	"charge",
+	"cost",
+	"discount",
+	"waiv",
+	"complimentary",
+	"gratis",
+	"rebate",
+	"bogo",
+	"gift",
+];
+
+function sayAsWord(label: string): boolean {
+	return (
+		/^[a-z]+$/.test(label) &&
+		!SPELLED_DOMAIN_SUBSTRINGS.some((part) => label.includes(part))
+	);
+}
+
+/**
+ * Spells the local part; says all-letter domain labels as words, spells the rest
+ * (and every label holding one of SPELLED_DOMAIN_SUBSTRINGS).
+ */
 export function formatEmailForSpeech(email: string): string {
 	const at = email.lastIndexOf("@");
 	const local = at < 0 ? email : email.slice(0, at);
@@ -70,7 +98,7 @@ export function formatEmailForSpeech(email: string): string {
 		.toLowerCase()
 		.split(".")
 		.filter((label) => label.length > 0)
-		.map((label) => (/^[a-z]+$/.test(label) ? label : spell(label)));
+		.map((label) => (sayAsWord(label) ? label : spell(label)));
 	return [spell(local), "at", labels.join(" dot ")]
 		.filter((part) => part.length > 0)
 		.join(" ");

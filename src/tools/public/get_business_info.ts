@@ -36,7 +36,7 @@ export const getBusinessInfoTool = defineTool({
 		return {
 			status: "ok",
 			data: { topic: input.topic, answer: info.answer },
-			say: info.answer,
+			speak: info.answer,
 		};
 	},
 });

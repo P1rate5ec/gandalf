@@ -156,6 +156,12 @@ export const businessConfigSchema = z
 						}),
 					)
 					.default([]),
+				/** K-02: spoken by code after every quote; spoken prices are not offers. */
+				quote_confirmation_line: z
+					.string()
+					.min(1)
+					.max(200)
+					.default("Prices are confirmed in writing."),
 			})
 			.prefault({}),
 		limits: z

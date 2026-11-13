@@ -138,39 +138,44 @@ async function* streamOnce(
 	return { ok: true, text: emitted.join(" "), tool_calls };
 }
 
-/** JSON text the model sees for a tool result: status, code, data, say. Never internal errors. */
-function toolMessage(result: ToolResult, spoken: string | undefined): string {
+/**
+ * JSON text the model sees for a tool result: status, code, data, and what the server
+ * already spoke to the caller (K-02). No `say` or `speak` key; never internal errors.
+ */
+function toolMessage(result: ToolResult): string {
 	return JSON.stringify({
 		status: result.status,
 		...(result.code !== undefined ? { code: result.code } : {}),
 		...(result.data !== undefined ? { data: result.data } : {}),
-		...(result.say !== undefined ? { say: result.say } : {}),
-		...(spoken !== undefined ? { spoken_to_caller_by_system: spoken } : {}),
+		...(result.speak !== undefined
+			? { spoken_to_caller_by_system: result.speak }
+			: {}),
 	});
 }
 
-/** Applies a tool result's session effects; returns whether the turn must end now and anything spoken. */
-function* applyEffects(
+/** K-02: a tool's words are built by code and spoken by the server, sentence by sentence, unguarded. */
+function* speakToolWords(
+	core: SessionCore,
+	turn: TurnState,
+	text: string,
+): Generator<OutputEvent> {
+	const splitter = new SentenceSplitter();
+	for (const sentence of [...splitter.push(text), ...splitter.flush()])
+		yield core.emit(turn, sentence);
+}
+
+/** Applies a tool result's session effects; returns whether the turn must end now. */
+function applyEffects(
 	core: SessionCore,
 	turn: TurnState,
 	result: ToolResult,
-): Generator<OutputEvent, { terminal: boolean; spoken?: string }> {
+): boolean {
 	let terminal = false;
-	let spoken: string | undefined;
 	for (const effect of result.effects ?? []) {
 		if (effect.type === "mark_urgent") core.isUrgent = true;
 		else if (effect.type === "caller_asked_for_human")
 			core.callerAskedForHuman = true;
-		else if (effect.type === "speak_verbatim") {
-			const splitter = new SentenceSplitter();
-			for (const sentence of [
-				...splitter.push(effect.text),
-				...splitter.flush(),
-			])
-				yield core.emit(turn, sentence);
-			spoken = effect.text;
-		} else if (effect.type === "transfer") {
-			if (result.say !== undefined) yield core.emit(turn, result.say);
+		else if (effect.type === "transfer") {
 			turn.actions.push({ kind: "transfer", target_e164: effect.target_e164 });
 			core.awaitingTransfer = true;
 			terminal = true;
@@ -181,7 +186,7 @@ function* applyEffects(
 			terminal = true;
 		}
 	}
-	return spoken === undefined ? { terminal } : { terminal, spoken };
+	return terminal;
 }
 
 function rememberIds(core: SessionCore, result: ToolResult): void {
@@ -231,14 +236,18 @@ export async function* runModelTurn(
 			turn.timer.addToolMs(deps.monotonic_ms() - started);
 			core.ledger.addFromToolResult(result);
 			rememberIds(core, result);
-			const effect = yield* applyEffects(core, turn, result);
+			if (result.speak !== undefined)
+				yield* speakToolWords(core, turn, result.speak);
 			core.history.addTool(
 				call.id,
 				call.name,
-				toolMessage(result, effect.spoken),
+				toolMessage(result),
 				result.status === "error",
+				result.speak !== undefined
+					? { turn_id: turn.id, text: result.speak }
+					: undefined,
 			);
-			if (effect.terminal) terminal = true;
+			if (applyEffects(core, turn, result)) terminal = true;
 		}
 		if (terminal) return { kind: "terminal" };
 	}

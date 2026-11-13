@@ -39,7 +39,7 @@ export const requestCallbackTool = defineTool({
 		return {
 			status: "ok",
 			code: task.created ? "callback_requested" : "callback_updated",
-			say: "I've asked the team to call you back.",
+			speak: "I've asked the team to call you back.",
 		};
 	},
 });

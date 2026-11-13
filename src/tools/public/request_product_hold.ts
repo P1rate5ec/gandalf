@@ -54,7 +54,8 @@ export const requestProductHoldTool = defineTool({
 		return {
 			status: "ok",
 			code: "hold_requested",
-			say: "I've sent your hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
+			speak:
+				"I've sent your hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
 		};
 	},
 });

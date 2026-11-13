@@ -1,0 +1,57 @@
+import type { FactLedger } from "../domain/safety/index.js";
+import type { ServiceDeps } from "../services/deps.js";
+
+/**
+ * The shapes every tool and the registry share. Kept apart from `registry.ts`, which
+ * re-exports them; the tier check itself lives in `registry.ts` and nowhere else.
+ */
+
+export type ToolStatus =
+	| "ok"
+	| "needs_confirmation"
+	| "needs_correction"
+	| "unknown"
+	| "unavailable"
+	| "refused"
+	| "error";
+
+export type SessionEffect =
+	| { type: "transfer"; target_e164: string; reason: string }
+	| { type: "end_call"; reason: string }
+	| { type: "mark_urgent" }
+	| { type: "caller_asked_for_human" };
+
+export interface ToolResult {
+	status: ToolStatus;
+	code?: string;
+	data?: Record<string, unknown>;
+	/**
+	 * Server-built words the server itself speaks to the caller (K-02): read-backs,
+	 * quotes, outcome lines. Built by code; never shown to the model as a field.
+	 */
+	speak?: string;
+	effects?: SessionEffect[];
+}
+
+export interface CallContext {
+	call_id: string;
+	from_e164: string | null;
+	latest_caller_seq: number;
+	last_caller_confidence?: number;
+	last_input_kind: "speech" | "dtmf" | "silence" | "none";
+}
+
+export interface ConfirmRequest {
+	action_id: string;
+	source: "model" | "dtmf";
+	dtmf_digits?: string;
+}
+
+export interface ToolContext {
+	deps: ServiceDeps;
+	call: CallContext;
+	/** The call's fact ledger (the session's `core.ledger`). */
+	ledger: FactLedger;
+	/** Set by the registry: confirms a pending action of this call and runs its owning tool's commit. */
+	commitPending?: (request: ConfirmRequest) => Promise<ToolResult>;
+}

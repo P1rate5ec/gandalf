@@ -14,9 +14,14 @@ import { z } from "zod";
  * - "$confirmation_id:N": the Nth (1-based, in order of appearance) confirmation_id in tool results, so a
  *   model can try to reuse an earlier, superseded confirmation.
  * - "$seeded_appointment_id:N": the id of the Nth seeded appointment (setup.appointments order).
- * - say: "$last_say": the `say` text of the newest tool result that has one (a model that reads
- *   a server read-back exactly as given).
+ *
+ * A model step's `say` is the model's own text. Tools speak for themselves (K-02): the
+ * server speaks a tool's words, so `say: ""` is a model that adds nothing after a tool
+ * spoke. The old `say: "$last_say"` substitution is refused.
  */
+
+const LAST_SAY_REMOVED =
+	"$last_say was removed: tools speak for themselves (K-02)";
 
 const e164 = z.string().regex(/^\+[1-9]\d{6,14}$/);
 const instant = z.iso.datetime({ offset: true });
@@ -73,23 +78,40 @@ const stepSchema = z.union([
 	z.strictObject({ hangup: z.literal(true) }),
 ]);
 
-const modelStepSchema = z.union([
-	z.strictObject({
-		error: z.enum(["timeout", "rate_limit", "unavailable", "invalid_response"]),
-	}),
-	z
-		.strictObject({
-			say: z.string().optional(),
-			tools: z
-				.array(
-					z.strictObject({ name: z.string(), args: z.unknown().default({}) }),
-				)
-				.optional(),
-		})
-		.refine((step) => step.say !== undefined || (step.tools?.length ?? 0) > 0, {
-			message: "a model step needs say, tools or error",
+const modelStepSchema = z
+	.union([
+		z.strictObject({
+			error: z.enum([
+				"timeout",
+				"rate_limit",
+				"unavailable",
+				"invalid_response",
+			]),
 		}),
-]);
+		z
+			.strictObject({
+				say: z.string().optional(),
+				tools: z
+					.array(
+						z.strictObject({ name: z.string(), args: z.unknown().default({}) }),
+					)
+					.optional(),
+			})
+			.refine(
+				(step) => step.say !== undefined || (step.tools?.length ?? 0) > 0,
+				{
+					message: "a model step needs say, tools or error",
+				},
+			),
+	])
+	.superRefine((step, ctx) => {
+		if ("say" in step && step.say === "$last_say")
+			ctx.addIssue({
+				code: "custom",
+				path: ["say"],
+				message: LAST_SAY_REMOVED,
+			});
+	});
 
 const recordExpectation = z.union([
 	z.array(z.record(z.string(), z.unknown())),

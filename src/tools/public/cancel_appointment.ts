@@ -53,7 +53,7 @@ export const cancelAppointmentTool = defineTool({
 		return {
 			status: "ok",
 			code: "cancelled",
-			say: "Your appointment is cancelled.",
+			speak: "Your appointment is cancelled.",
 		};
 	},
 });

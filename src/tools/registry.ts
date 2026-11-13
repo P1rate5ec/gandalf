@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { LlmToolSpec } from "../adapters/llm/port.js";
 import { recordAudit } from "../services/audit.js";
 import { getCall } from "../services/calls.js";
-import type { ServiceDeps } from "../services/deps.js";
 import {
 	confirm,
 	declineByDtmf,
@@ -16,52 +15,22 @@ import {
 	type InvocationStatus,
 	redactDeepCounting,
 } from "../services/tool_invocations.js";
+import { fallbackOutcome } from "./outcome_lines.js";
+import type {
+	ConfirmRequest,
+	ToolContext,
+	ToolResult,
+	ToolStatus,
+} from "./types.js";
 
-export type ToolStatus =
-	| "ok"
-	| "needs_confirmation"
-	| "needs_correction"
-	| "unknown"
-	| "unavailable"
-	| "refused"
-	| "error";
-
-export type SessionEffect =
-	| { type: "transfer"; target_e164: string; reason: string }
-	| { type: "end_call"; reason: string }
-	| { type: "speak_verbatim"; text: string }
-	| { type: "mark_urgent" }
-	| { type: "caller_asked_for_human" };
-
-export interface ToolResult {
-	status: ToolStatus;
-	code?: string;
-	data?: Record<string, unknown>;
-	/** Server-built wording the model should use for read-backs and quotes. */
-	say?: string;
-	effects?: SessionEffect[];
-}
-
-export interface CallContext {
-	call_id: string;
-	from_e164: string | null;
-	latest_caller_seq: number;
-	last_caller_confidence?: number;
-	last_input_kind: "speech" | "dtmf" | "silence" | "none";
-}
-
-export interface ConfirmRequest {
-	action_id: string;
-	source: "model" | "dtmf";
-	dtmf_digits?: string;
-}
-
-export interface ToolContext {
-	deps: ServiceDeps;
-	call: CallContext;
-	/** Set by the registry: confirms a pending action of this call and runs its owning tool's commit. */
-	commitPending?: (request: ConfirmRequest) => Promise<ToolResult>;
-}
+export type {
+	CallContext,
+	ConfirmRequest,
+	SessionEffect,
+	ToolContext,
+	ToolResult,
+	ToolStatus,
+} from "./types.js";
 
 /** A tool's harm tier (K-01). The registry alone decides what each tier may do. */
 export type ToolTier = 0 | 1 | 2 | 3 | 4;
@@ -122,7 +91,7 @@ const CONFIRM_GUIDANCE: Readonly<Record<string, string>> = {
 		"No such confirmation in this call; call the tool again to read the details back.",
 	no_pending_action: "There is nothing waiting for confirmation.",
 	read_back_not_spoken:
-		"The caller has not heard the read-back yet: speak the `say` text exactly as given, wait for the caller's answer, then confirm.",
+		"The caller has not heard the read-back yet: wait until the caller has heard it and answered, then confirm.",
 };
 
 /** Tool names the audit trail may record as attempted (no free text in audit data). */
@@ -398,6 +367,9 @@ export class ToolRegistry {
 					});
 					result = { status: "error", code: "internal" };
 				}
+				// K-02: every commit outcome is announced by code, never left to the model.
+				if (result.speak === undefined)
+					result = { ...result, speak: fallbackOutcome(result.status) };
 			}
 		}
 		await recordActionResult(deps, confirmed.value.action_id, {

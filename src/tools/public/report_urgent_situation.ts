@@ -25,10 +25,8 @@ export const reportUrgentSituationTool = defineTool({
 		return {
 			status: "ok",
 			code: "urgent_flagged",
-			effects: [
-				{ type: "mark_urgent" },
-				{ type: "speak_verbatim", text: ctx.deps.config.emergency.script_text },
-			],
+			speak: ctx.deps.config.emergency.script_text,
+			effects: [{ type: "mark_urgent" }],
 		};
 	},
 });

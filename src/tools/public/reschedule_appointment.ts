@@ -43,7 +43,8 @@ export const NOT_YOURS: ToolResult = {
 export const OWNER_WILL_HANDLE: ToolResult = {
 	status: "ok",
 	code: "owner_will_handle",
-	say: "I've passed your request to the team, and they'll confirm the change with you.",
+	speak:
+		"I've passed your request to the team, and they'll confirm the change with you.",
 };
 
 async function slotProblem(
@@ -57,7 +58,7 @@ async function slotProblem(
 		status: "unavailable",
 		code: code === "slot_taken" ? "slot_taken" : "slot_not_bookable",
 		data: { alternatives: options },
-		say: alternativesSay(options),
+		speak: alternativesSay(options),
 	};
 }
 
@@ -118,7 +119,7 @@ export const rescheduleAppointmentTool = defineTool({
 				starts_at: moved.value.starts_at.toISOString(),
 				label,
 			},
-			say: `Done. Your appointment is now ${label}.`,
+			speak: `Done. Your appointment is now ${label}.`,
 		};
 	},
 });
