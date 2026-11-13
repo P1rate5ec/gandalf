@@ -57,6 +57,19 @@ async function shape(name: string): Promise<string> {
 	return `${String(r.s)}:${String(r.f)}:${String(r.w)}:${String(r.y)}`;
 }
 
+/** How many columns the trigger is limited to (pg_trigger.tgattr; 0 = every column). */
+async function columnCount(name: string): Promise<unknown> {
+	const rows = await q(
+		`select pg_catalog.cardinality(t.tgattr::pg_catalog.int2[]) as n
+		 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+		 where c.relnamespace = 'public'::regnamespace and t.tgname = $1`,
+		[name],
+	);
+	if (rows.length !== 1)
+		throw new Error(`trigger ${name}: ${rows.length} rows`);
+	return rows[0]?.n;
+}
+
 async function seedAuditRow(): Promise<void> {
 	await q(
 		"insert into audit_events (actor_type, action) values ('system', 'w3b_seed')",
@@ -86,6 +99,34 @@ describe("checkRuntimeRole and the shape of the append-only triggers (PGlite)", 
 		expect(await shape("negotiation_events_no_truncate")).toBe(
 			"A:true:true:34",
 		);
+		// Fix round 2: no trigger is limited to some columns (empty tgattr).
+		for (const name of [
+			"audit_events_append_only",
+			"audit_events_no_truncate",
+			"negotiation_events_append_only",
+			"negotiation_events_no_truncate",
+		])
+			expect(await columnCount(name), name).toBe(0);
+	});
+
+	test("a trigger limited to some columns is reported", async () => {
+		await seedAuditRow();
+		await q(
+			`CREATE OR REPLACE TRIGGER "audit_events_append_only"
+			 BEFORE UPDATE OF entity_id OR DELETE ON public.audit_events
+			 FOR EACH ROW EXECUTE FUNCTION public.reject_append_only_change()`,
+		);
+		await q(
+			"ALTER TABLE audit_events ENABLE ALWAYS TRIGGER audit_events_append_only",
+		);
+		// ALWAYS, right function, no WHEN, tgtype still 27: only the column list differs.
+		expect(await shape("audit_events_append_only")).toBe("A:true:true:27");
+		expect(await columnCount("audit_events_append_only")).toBe(1);
+		// The harm: an UPDATE of any other column goes through (shown as the owner).
+		expect(await sqlState(["UPDATE audit_events SET action = 'b'"])).toBe("ok");
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"append_only_triggers_not_enabled",
+		]);
 	});
 
 	test("a trigger with a WHEN condition is reported even when it is ALWAYS on the right function", async () => {

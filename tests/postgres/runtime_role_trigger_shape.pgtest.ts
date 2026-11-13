@@ -83,3 +83,26 @@ test("a trigger with the wrong events is reported", async () => {
 	expect(await checkRuntimeRole(b.q, b.roles)).toEqual([]);
 	expect(await b.bypass("owner", "DELETE FROM audit_events")).toBe("23001");
 });
+
+test("a trigger limited to some columns is reported", async () => {
+	const update = "UPDATE audit_events SET action = 'b'";
+	try {
+		await b.admin(
+			`CREATE OR REPLACE TRIGGER "audit_events_append_only" BEFORE UPDATE OF entity_id OR DELETE ON public.audit_events FOR EACH ROW EXECUTE FUNCTION public.reject_append_only_change()`,
+		);
+		await b.admin(
+			"ALTER TABLE audit_events ENABLE ALWAYS TRIGGER audit_events_append_only",
+		);
+		// tgtype stays 27 (UPDATE OF is still the UPDATE bit) and tgqual is null, but tgattr
+		// lists entity_id: the trigger fires only for updates that name it. The owner holds
+		// UPDATE as table owner, so an update of action goes through.
+		expect(await b.bypass("owner", update)).toBe("ok");
+		expect(await checkRuntimeRole(b.q, b.roles)).toEqual([
+			"append_only_triggers_not_enabled",
+		]);
+	} finally {
+		await restoreAppendOnly();
+	}
+	expect(await checkRuntimeRole(b.q, b.roles)).toEqual([]);
+	expect(await b.bypass("owner", update)).toBe("23001");
+});
