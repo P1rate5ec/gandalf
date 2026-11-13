@@ -1,0 +1,142 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import {
+	applyRuntimeGrants,
+	checkRuntimeRole,
+} from "../../../src/db/runtime_role.js";
+import { createTestDatabase, type TestDatabase } from "../../support/db.js";
+
+// These tests prove the checker's LOGIC against PGlite's catalog. They are in addition to
+// the real-PostgreSQL tests in tests/postgres/runtime_role.pgtest.ts and are NOT the
+// PostgreSQL proof: that PostgreSQL enforces the grants stays BLOCKED until a server is given.
+//
+// The PGlite session user is the superuser `postgres`; it owns the database and every
+// migrated table, and `public` belongs to pg_database_owner. The owner role passed to the
+// checker is therefore a separate NOLOGIN role this test creates. Every role lives only in
+// this test's in-memory database, which is closed afterwards.
+
+const RUNTIME = "w1_rt";
+const OWNER = "w1_ow";
+const roles = { runtime_role: RUNTIME, owner_role: OWNER };
+
+let t: TestDatabase;
+let pg: PGlite;
+
+/** Raw parameterised queries: drizzle's `$client` is the PGlite instance underneath. */
+function rawClient(database: TestDatabase): PGlite {
+	const client = (database.db as unknown as { $client?: PGlite }).$client;
+	if (client === undefined) throw new Error("test database exposes no $client");
+	return client;
+}
+
+const q = async (statement: string, params: unknown[]) =>
+	(await pg.query<Record<string, unknown>>(statement, params)).rows;
+
+const grantClient = {
+	query: async (text: string, values?: unknown[]) => ({
+		rows: (await pg.query<Record<string, unknown>>(text, values ?? [])).rows,
+	}),
+};
+
+async function privilege(table: string, kind: string): Promise<unknown> {
+	const rows = await q("select has_table_privilege($1, $2, $3) as p", [
+		RUNTIME,
+		table,
+		kind,
+	]);
+	return rows[0]?.p;
+}
+
+beforeEach(async () => {
+	t = await createTestDatabase();
+	pg = rawClient(t);
+	await q(`CREATE ROLE ${RUNTIME} NOLOGIN`, []);
+	await q(`CREATE ROLE ${OWNER} NOLOGIN`, []);
+});
+
+afterEach(async () => {
+	await t.close();
+});
+
+describe("checkRuntimeRole on PGlite", () => {
+	test("a plain NOLOGIN role has no problems", async () => {
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+	});
+
+	test("a SUPERUSER role is reported as superuser first", async () => {
+		await q(`ALTER ROLE ${RUNTIME} SUPERUSER`, []);
+		const problems = await checkRuntimeRole(q, roles);
+		expect(problems.length).toBeGreaterThan(0);
+		expect(problems[0]).toBe("superuser");
+	});
+
+	test("a CREATEROLE role is reported as createrole", async () => {
+		await q(`ALTER ROLE ${RUNTIME} CREATEROLE`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["createrole"]);
+	});
+
+	test("a CREATEDB role is reported as createdb", async () => {
+		await q(`ALTER ROLE ${RUNTIME} CREATEDB`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["createdb"]);
+	});
+
+	test("a BYPASSRLS role is reported as bypassrls", async () => {
+		await q(`ALTER ROLE ${RUNTIME} BYPASSRLS`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["bypassrls"]);
+	});
+
+	test("a member of the owner role is reported as member_of_owner", async () => {
+		await q(`GRANT ${OWNER} TO ${RUNTIME}`, []);
+		// The brief asks for "contains". Here the owner role owns neither the database nor
+		// `public` (postgres and pg_database_owner do), so membership brings no CREATE and
+		// no ownership: the exact list is the observed ["member_of_owner"].
+		expect(await checkRuntimeRole(q, roles)).toEqual(["member_of_owner"]);
+	});
+
+	test("CREATE on public granted to the role is reported as create_on_public", async () => {
+		await q(`GRANT CREATE ON SCHEMA public TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["create_on_public"]);
+	});
+
+	test("the owner of a public table is reported as owns_tables", async () => {
+		await q("CREATE TABLE w1_owned (id int)", []);
+		await q(`ALTER TABLE w1_owned OWNER TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["owns_tables"]);
+	});
+
+	test("a role that does not exist is reported as not_found", async () => {
+		expect(
+			await checkRuntimeRole(q, {
+				runtime_role: "w1_absent",
+				owner_role: OWNER,
+			}),
+		).toEqual(["not_found"]);
+	});
+});
+
+describe("applyRuntimeGrants on PGlite", () => {
+	test("a CREATEROLE runtime role is refused before applying and nothing is granted", async () => {
+		await q(`ALTER ROLE ${RUNTIME} CREATEROLE`, []);
+		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
+			ok: false,
+			stage: "before",
+			problems: ["createrole"],
+		});
+		expect(await privilege("audit_events", "INSERT")).toBe(false);
+	});
+
+	test("a safe runtime role gets the seven statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
+		// ALTER DEFAULT PRIVILEGES FOR ROLE "w1_ow" succeeds here because the session user is
+		// a superuser (no membership in w1_ow is needed).
+		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
+			ok: true,
+			statements: 7,
+		});
+		for (const table of ["audit_events", "negotiation_events"]) {
+			expect(await privilege(table, "INSERT"), `${table} INSERT`).toBe(true);
+			expect(await privilege(table, "SELECT"), `${table} SELECT`).toBe(true);
+			expect(await privilege(table, "UPDATE"), `${table} UPDATE`).toBe(false);
+		}
+		expect(await privilege("contacts", "UPDATE")).toBe(true);
+	});
+});
