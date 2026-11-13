@@ -50,7 +50,10 @@ export interface ConfirmRequest {
 export interface ToolContext {
 	deps: ServiceDeps;
 	call: CallContext;
-	/** The call's fact ledger (the session's `core.ledger`). */
+	/**
+	 * The call's fact ledger (the session's `core.ledger`). No tool reads it yet: read-back
+	 * fragments are guarded with an empty ledger (task 4 ruling).
+	 */
 	ledger: FactLedger;
 	/** Set by the registry: confirms a pending action of this call and runs its owning tool's commit. */
 	commitPending?: (request: ConfirmRequest) => Promise<ToolResult>;

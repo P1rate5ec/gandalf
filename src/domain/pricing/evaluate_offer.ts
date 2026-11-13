@@ -242,7 +242,7 @@ export function debugEffectiveFloor(input: FloorProbeInput): number | null {
 /**
  * Owner-only: whether an offer was below the effective floor, for the offer_review task
  * the owner reads. null when negotiation is disabled for the product. Never put the
- * result in a tool result, a `say` text or anything else the model or caller sees.
+ * result in a tool result, its spoken text or anything else the model or caller sees.
  */
 export function isOfferBelowFloor(input: FloorProbeInput): boolean | null {
 	const floor = debugEffectiveFloor(input);

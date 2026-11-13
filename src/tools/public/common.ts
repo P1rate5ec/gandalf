@@ -103,24 +103,145 @@ function spokenForm(field: ReadBackField, fragment: string): string {
 	return name.ok ? name.value : fragment;
 }
 
+/** F2: periods allowed after these words in a name (case-insensitive), besides a single-letter initial. */
+export const NAME_ABBREVIATIONS: readonly string[] = [
+	"mr",
+	"mrs",
+	"ms",
+	"dr",
+	"jr",
+	"sr",
+	"st",
+];
+
+/** F2: periods allowed after these words in an address (case-insensitive), besides a single letter. */
+export const ADDRESS_ABBREVIATIONS: readonly string[] = [
+	"st",
+	"ave",
+	"rd",
+	"blvd",
+	"dr",
+	"ln",
+	"ct",
+	"pl",
+	"cres",
+	"sq",
+	"terr",
+	"pkwy",
+	"hwy",
+	"rte",
+	"apt",
+	"ste",
+	"fl",
+	"bldg",
+	"no",
+	"mt",
+	"ft",
+	"n",
+	"s",
+	"e",
+	"w",
+	"ne",
+	"nw",
+	"se",
+	"sw",
+	"po",
+];
+
 /**
- * The kinds that block a fragment. A `money` violation whose raw text is only digits
- * (a street number, a unit) does not block: the guard reads any bare three-digit
- * number as money, which would refuse "500 Main Street" (coordinator ruling, task 4).
+ * F2 shape rules. Caps apply to the raw fragment after trimming and collapsing
+ * whitespace; the character and period rules apply to the raw and the spoken form.
+ * Letters are any script with combining marks; a period is checked on its own.
+ */
+const SHAPES = {
+	name: {
+		max_words: 5,
+		max_chars: 80,
+		chars: /^[\p{L}\p{M} '’.-]*$/u,
+		abbreviations: NAME_ABBREVIATIONS,
+	},
+	address: {
+		max_words: 16,
+		max_chars: 160,
+		chars: /^[\p{L}\p{M}0-9 ,'’#/.-]*$/u,
+		abbreviations: ADDRESS_ABBREVIATIONS,
+	},
+} as const;
+
+const CONTROL_CHARACTER = /\p{Cc}/u;
+const SINGLE_LETTER = /^\p{L}\p{M}*$/u;
+
+/** Every period directly follows a single letter or a listed abbreviation. */
+function periodsAllowed(
+	text: string,
+	abbreviations: readonly string[],
+): boolean {
+	for (const match of text.matchAll(/([\p{L}\p{M}]*)\./gu)) {
+		const word = match[1] ?? "";
+		if (SINGLE_LETTER.test(word)) continue;
+		if (!abbreviations.includes(word.toLowerCase())) return false;
+	}
+	return true;
+}
+
+/** F2: whether a name or address fragment lacks the shape of what it claims to be. */
+function failsShape(
+	field: ReadBackField,
+	raw: string,
+	spoken: string,
+): boolean {
+	if (field === "email") return false;
+	const shape = SHAPES[field];
+	if (CONTROL_CHARACTER.test(raw)) return true;
+	// NFC: a precomposed and a combining spelling of the same name count the same.
+	const collapsed = raw.normalize("NFC").trim().replace(/\s+/g, " ");
+	if (
+		collapsed.split(" ").length > shape.max_words ||
+		[...collapsed].length > shape.max_chars
+	)
+		return true;
+	return [collapsed, spoken.normalize("NFC")].some(
+		(form) =>
+			!shape.chars.test(form) || !periodsAllowed(form, shape.abbreviations),
+	);
+}
+
+/**
+ * The guard's kinds that block a text (F1). A violation does not block only when it is
+ * `money`, its raw text is only digits, the guard parsed no price from it (no
+ * `amount_cents`), and those digits are the text's first token (a leading street
+ * number). The guard reports no position, so "first token" is the first
+ * whitespace-separated token of the trimmed text, without trailing commas, compared
+ * with `raw`; at most one violation per text is let through that way.
  */
 function blockingKinds(text: string): string[] {
 	// An empty ledger: a caller's own figures never count inside a name, email or address.
 	const verdict = guardSpokenClaims(text, new FactLedger());
 	if (verdict.ok) return [];
-	return verdict.violations
-		.filter((v) => !(v.kind === "money" && /^\d+$/.test(v.raw)))
-		.map((v) => v.kind);
+	const firstToken = (text.trim().split(/\s+/)[0] ?? "").replace(/,+$/, "");
+	let streetNumberSeen = false;
+	const kinds: string[] = [];
+	for (const v of verdict.violations) {
+		const isStreetNumber =
+			v.kind === "money" &&
+			/^\d+$/.test(v.raw) &&
+			v.amount_cents === undefined &&
+			v.raw === firstToken;
+		if (isStreetNumber && !streetNumberSeen) {
+			streetNumberSeen = true;
+			continue;
+		}
+		kinds.push(v.kind);
+	}
+	return kinds;
 }
 
 /**
  * Guards each model-supplied fragment, as it will be spoken, with an empty ledger
- * (K-02, R2-W2-C9): the raw argument and its spoken form are both checked, and a
- * field is blocked if either is. `violation_kinds` lists only blocking kinds, once.
+ * (K-02, R2-W2-C9). A name or address must first have the shape of one (F2, kind
+ * `fragment_shape`); then the raw argument and its spoken form both pass the guard (F1).
+ * A field is blocked if any check blocks. `violation_kinds` is the union of the blocking
+ * kinds, each once.
  */
 export function guardReadBackFragments(
 	_ctx: ToolContext,
@@ -133,9 +254,11 @@ export function guardReadBackFragments(
 		string | undefined,
 	][]) {
 		if (fragment === undefined) continue;
+		const spoken = spokenForm(field, fragment);
 		const blocking = [
+			...(failsShape(field, fragment, spoken) ? ["fragment_shape"] : []),
 			...blockingKinds(fragment),
-			...blockingKinds(spokenForm(field, fragment)),
+			...blockingKinds(spoken),
 		];
 		if (blocking.length === 0) continue;
 		fields.push(field);

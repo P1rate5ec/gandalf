@@ -246,7 +246,7 @@ async function screenFragments(
 				code: "unsafe_read_back",
 				data: {
 					fields: firstTime,
-					...(allLeft.length > 0 ? { left_for_team: allLeft } : {}),
+					left_for_team: allLeft,
 					guidance: ASK_AGAIN,
 				},
 			},
