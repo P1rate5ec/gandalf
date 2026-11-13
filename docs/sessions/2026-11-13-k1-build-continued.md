@@ -450,3 +450,18 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   real-model run.
 - **Wave 2, Task 5** (hold each model sentence until what follows it is known; a sentence right
   before a tool call is never spoken): test author dispatched (opus).
+- **Wave 2, Task 5 complete** (`f6f6fa7..9f698c3`). The server holds each model sentence until
+  what follows it is known; a sentence right before a tool call is never spoken or stored and is
+  audited by count only. The implementer stopped, correctly, on one test whose assertion matched a
+  word in an unrelated tool description; the test author fixed its own test. Gate run by the
+  coordinator: `pnpm check` exit 0, `Tests  1951 passed (1951)`; `pnpm sim:all`
+  `fixtures: 50 passed, 0 failed`. Review approved: the reviewer fuzzed the sentence-holding logic
+  with 200,000 random inputs (no lost, doubled or leaked sentence) and probed every way a model
+  stream can end. Three failure-path tests it asked for were added with mutation evidence.
+  Recorded for the limitations: only the sentence right before the tool call is dropped; an
+  earlier premature sentence in the same reply is still spoken (the design measures this with a
+  real model).
+- **Wave 2, Task 6** (confirm and commit in one transaction): test author dispatched (opus). Its
+  brief carries four requirements from earlier reviews: a spoken "someone will follow up" must
+  have an owner task written in the same transaction; the registry is frozen once built; the
+  `failed` write is guarded; details are not lost when their commit fails.
