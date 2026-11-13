@@ -4,6 +4,7 @@ import { runRetentionPurge } from "../../../src/cli/retention_purge.js";
 import { calls, callTurns } from "../../../src/db/schema.js";
 import { checksumAllTables } from "../http/support.js";
 import { createTestDeps, START, type TestDeps } from "../services/support.js";
+import { MemorySpool } from "./spool_memory.js";
 import { capture } from "./support.js";
 
 let deps: TestDeps;
@@ -62,7 +63,12 @@ afterEach(async () => {
 
 const run = async (argv: string[]) => {
 	const c = capture();
-	const code = await runRetentionPurge(argv, { deps, ...c.io });
+	// Task 8 Part A: --confirm refuses without a spool, so an empty one is configured.
+	const code = await runRetentionPurge(argv, {
+		deps,
+		spool: new MemorySpool(),
+		...c.io,
+	});
 	return { code, ...c };
 };
 const textsOf = async (id: string) =>

@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 
 const ROOTS = ["src/receptionist", "src/tools/public"];
-const OWNER_ONLY = /services\/negotiation_policy(\.js)?["']/;
+// Task 8 Part E: the service moved to src/owner/; both paths stay refused.
+const OWNER_ONLY = /(services|owner)\/negotiation_policy(\.js)?["']/;
 
 function tsFiles(root: string): string[] {
 	return readdirSync(root, { recursive: true, encoding: "utf8" })

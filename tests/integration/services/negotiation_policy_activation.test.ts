@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { negotiationPolicies, products } from "../../../src/db/schema.js";
-import { activateNegotiationPolicy } from "../../../src/services/negotiation_policy.js";
+import { activateNegotiationPolicy } from "../../../src/owner/negotiation_policy.js";
 import { auditRows, createTestDeps, START, type TestDeps } from "./support.js";
 
 let deps: TestDeps;

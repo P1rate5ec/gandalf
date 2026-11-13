@@ -3,9 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { openDatabase } from "../../../src/cli/open_database.js";
+import {
+	openDatabase,
+	SchemaBehindError,
+} from "../../../src/cli/open_database.js";
 import { EnvError } from "../../../src/config/env.js";
-import type { DatabaseHandle } from "../../../src/db/client.js";
+import { createDatabase, type DatabaseHandle } from "../../../src/db/client.js";
 
 // The environment is always an explicit object: never process.env, never a .env file.
 // Each test gets a fresh PGlite directory, so "off" really starts from an empty database.
@@ -31,12 +34,13 @@ async function publicTableCount(handle: DatabaseHandle): Promise<unknown> {
 }
 
 describe("openDatabase and DATABASE_MIGRATE", () => {
-	test('DATABASE_MIGRATE "off" opens the database without migrating', async () => {
-		const handle = await openDatabase({
-			PGLITE_DATA_DIR: dataDir,
-			DATABASE_MIGRATE: "off",
-		});
-		expect(await publicTableCount(handle)).toBe(0);
+	// Task 8 Part C: an empty database with "off" is refused; it is still not migrated.
+	test('DATABASE_MIGRATE "off" on an empty directory rejects with SchemaBehindError and leaves it un-migrated', async () => {
+		await expect(
+			openDatabase({ PGLITE_DATA_DIR: dataDir, DATABASE_MIGRATE: "off" }),
+		).rejects.toBeInstanceOf(SchemaBehindError);
+		// Probed without openDatabase: createDatabase neither migrates nor checks.
+		expect(await publicTableCount(await createDatabase({ dataDir }))).toBe(0);
 	});
 
 	test("DATABASE_MIGRATE unset migrates", async () => {
@@ -113,10 +117,8 @@ describe("runMigrateCli", () => {
 			),
 		).toBe(1);
 		expect(out.join("")).not.toContain("migrations applied");
-		const probe = await openDatabase({
-			PGLITE_DATA_DIR: dataDir,
-			DATABASE_MIGRATE: "off",
-		});
+		// Task 8 Part C: probed without openDatabase, whose "off" now refuses an empty database.
+		const probe = await createDatabase({ dataDir });
 		expect(await publicTableCount(probe)).toBe(0);
 	});
 });

@@ -205,16 +205,28 @@ describe("pnpm retention:purge, records and spool (O-6)", () => {
 			expect((await readFile(spoolPath)).equals(spoolBefore)).toBe(true);
 			expect((await readFile(replayedPath)).equals(replayedBefore)).toBe(true);
 
+			// Task 8 Part A: --confirm refuses while Pavel's record is not imported, and
+			// touches no spool file; once it is imported, both old records are removed.
+			const refused = await run(["--confirm"], spool);
+			expect(refused.code).toBe(1);
+			expect(refused.err.join("")).toContain(
+				"retention:purge: refused: 1 spool records have not been imported and 0 lines are unreadable.",
+			);
+			expect(spool.options).toEqual([{ dry_run: true }]);
+			expect((await readFile(spoolPath)).equals(spoolBefore)).toBe(true);
+			expect((await readFile(replayedPath)).equals(replayedBefore)).toBe(true);
+			await spool.markReplayed(["00000000-0000-4000-8000-000000000002"]);
+
 			const confirmed = await run(["--confirm"], spool);
 			expect(confirmed.code).toBe(0);
 			expect(spool.options).toEqual([{ dry_run: true }, { dry_run: false }]);
 			expect(confirmed.out.join("")).toMatch(
-				/spool: removed 1 imported records/,
+				/spool: removed 2 imported records/,
 			);
-			expect(confirmed.out.join("")).toMatch(SPOOL_KEPT);
+			expect(confirmed.out.join("")).toMatch(/kept 0 records never imported/);
 			const text = await readFile(spoolPath, "utf8");
 			expect(text).not.toContain("Olga");
-			expect(text).toContain("Pavel");
+			expect(text).not.toContain("Pavel");
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

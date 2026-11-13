@@ -175,6 +175,7 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 			contacts_with_open_work: 0,
 			not_terminal: 0,
 			kept_contact: 0,
+			became_active: 0,
 		});
 		expect(r.call_cutoff).toEqual(new Date(START.getTime() + 710 * DAY));
 		expect(r.record_cutoff).toEqual(new Date(START.getTime() + 70 * DAY));
@@ -197,6 +198,7 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 			contacts_with_open_work: 1,
 			not_terminal: 3,
 			kept_contact: 7,
+			became_active: 0,
 		});
 		const leaks = await leaksIn(h.deps.db, NEEDLES, NOT_SCANNED);
 		expect(leaks.some((l) => l.startsWith("leads: Xanthippe"))).toBe(true);
@@ -226,6 +228,7 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 			contacts_with_open_work: 1,
 			not_terminal: 0,
 			kept_contact: 2,
+			became_active: 0,
 		});
 		expect((await h.deps.db.select().from(leads))[0]?.details).toBe(
 			"Eli Ellery wants a shed",
