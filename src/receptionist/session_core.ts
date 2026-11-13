@@ -188,6 +188,9 @@ export class SessionCore {
 			yield this.emit(turn, sentence);
 		if (prompt.source === "code" && this.mode === "normal")
 			this.history.addAssistant(turn.id, prompt.text);
+		// Fix round 1 (K): an unknown content boundary records no prompt, so no wait (fail closed).
+		if (prompt.content === "" || !prompt.text.startsWith(prompt.content))
+			return;
 		turn.promptFor = {
 			action_id: prompt.action_id,
 			content_end: before + wordCount(prompt.content),

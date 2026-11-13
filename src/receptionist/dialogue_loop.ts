@@ -204,48 +204,43 @@ function applyEffects(
 }
 
 /**
- * Task 9: a proposal's read-back is said as a prompt (R2-W2-A2) whose stored content is the
- * pending row's read-back. If the row cannot be matched to the proposal, its words are said
- * plainly and no prompt is recorded, so no reply can be awaited for it (fail closed).
+ * Task 9: the action a proposal result names, when it is the call's open (proposed,
+ * unexpired) action; undefined for a stale result (fix round 1, J): a reused tool-call id
+ * whose stored result names an action since superseded or resolved.
  */
-async function* speakProposal(
+async function openProposal(
 	core: SessionCore,
-	turn: TurnState,
 	result: ToolResult,
-): AsyncGenerator<OutputEvent> {
-	const speak = result.speak ?? "";
+): Promise<{ action_id: string; content: string } | undefined> {
 	const id = result.data?.confirmation_id;
-	const action_id = typeof id === "string" ? id : "";
-	turn.proposed.push(action_id);
-	const row =
-		action_id === ""
-			? undefined
-			: await pendingActionOf(core.services, core.callId);
-	if (row?.id === action_id && speak.startsWith(row.readBack)) {
-		yield* core.emitPrompt(turn, {
-			action_id,
-			content: row.readBack,
-			text: speak,
-			source: "tool",
-		});
-		return;
-	}
-	yield* speakToolWords(core, turn, speak);
+	if (typeof id !== "string") return undefined;
+	const row = await pendingActionOf(core.services, core.callId);
+	return row?.id === id ? { action_id: id, content: row.readBack } : undefined;
 }
 
-/** Task 9: a tool call after a proposal in the same turn is never executed. */
-async function refuseAfterProposal(
+/**
+ * Task 9: a tool call that is not executed (after a proposal) or whose stale proposal is not
+ * read out. The model gets the code; the audit names the tool only when it is registered, so
+ * a name the model made up never reaches the audit table (fix round 1, I).
+ */
+async function refuseCall(
 	core: SessionCore,
 	call: ToolCall,
+	code: "one_proposal_per_turn" | "proposal_not_open",
 ): Promise<void> {
-	const code = "one_proposal_per_turn";
 	core.history.addTool(
 		call.id,
 		call.name,
 		toolMessage({ status: "refused", code }),
 		false,
 	);
-	await core.audit("tool_call_refused", { tool_name: call.name, code });
+	const name = String(call.name);
+	await core.audit("tool_call_refused", {
+		...(core.deps.registry.names().includes(name)
+			? { tool_name: name }
+			: { attempted_name_length: name.length }),
+		code,
+	});
 }
 
 function rememberIds(core: SessionCore, result: ToolResult): void {
@@ -285,7 +280,7 @@ export async function* runModelTurn(
 		let terminal = false;
 		for (const call of attempt.tool_calls) {
 			if (turn.proposed.length > 0) {
-				await refuseAfterProposal(core, call);
+				await refuseCall(core, call, "one_proposal_per_turn");
 				continue;
 			}
 			if (core.toolCalls >= limits.max_tool_calls_per_call)
@@ -299,11 +294,25 @@ export async function* runModelTurn(
 				call.id,
 			);
 			turn.timer.addToolMs(deps.monotonic_ms() - started);
+			const proposal =
+				result.status === "needs_confirmation"
+					? await openProposal(core, result)
+					: undefined;
+			if (result.status === "needs_confirmation" && proposal === undefined) {
+				await refuseCall(core, call, "proposal_not_open");
+				continue;
+			}
 			core.ledger.addFromToolResult(result);
 			rememberIds(core, result);
-			if (result.status === "needs_confirmation")
-				yield* speakProposal(core, turn, result);
-			else if (result.speak !== undefined)
+			if (proposal !== undefined) {
+				// R2-W2-A2: the read-back is said as a prompt whose content is the stored one.
+				turn.proposed.push(proposal.action_id);
+				yield* core.emitPrompt(turn, {
+					...proposal,
+					text: result.speak ?? "",
+					source: "tool",
+				});
+			} else if (result.speak !== undefined)
 				yield* speakToolWords(core, turn, result.speak);
 			core.history.addTool(
 				call.id,
