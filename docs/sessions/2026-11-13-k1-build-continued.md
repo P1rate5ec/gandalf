@@ -272,3 +272,18 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   changes them; the wording and error-class items in the files wave 2 rewrites. Carried to wave 3:
   a contact write can put details back on an erased contact (no `deleted_at IS NULL` condition).
 - Running now: the docs pass for Task 8 (sonnet writer) and the final fresh-clone gate (sonnet).
+- **Wave 1 close, final gate.** Run by an agent that wrote none of the code (sonnet; commands
+  only) on a fresh clone at `ac3234c`, which contains the last code commit of the wave
+  (`6cbc14a`); offline install; the coordinator read the raw logs.
+  - `pnpm check`: exit 0. `Test Files  123 passed (123)`, `Tests  1765 passed (1765)`,
+    `import boundaries: ok`. No file under `tests/postgres/` in the run.
+  - `pnpm sim:all`: exit 0. `fixtures: 49 passed, 0 failed`.
+  - `pnpm test:pg`: exit 3. `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`
+  - Since the wave's start (`a5fce96`): the spoken-claims guard, `price_context.ts`,
+    `tests/unit/safety`, `vitest.config.ts` and `biome.json` are unchanged; the import-boundary
+    script gained exactly one block (the rule `owner-services-only`) and lost nothing.
+  - Listed test cases went from 854 at the wave's start to 1,023; the count did not fall.
+  - What this run does not show: anything on real PostgreSQL, a real model or a real call. All
+    tests ran on PGlite with scripted models.
+- The docs pass for Task 8 is committed (`9c8b5b3`) and is being read against the code by the
+  independent docs reviewer.

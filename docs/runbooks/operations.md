@@ -117,11 +117,13 @@ Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
    numbers older than `record_days` that belong to no kept contact; and removes imported
    outage-spool records older than `transcript_days` from `SPOOL_DIR`. Open work, every row of a
    kept contact and spool records never imported are kept and counted in the output.
-   `--confirm` refuses before any write (exit 1, "Nothing was changed") while spool records have
-   not been imported, while spool lines are unreadable, or when no spool is configured: run
-   `pnpm spool:replay` first (section 5). A record that can never be imported blocks `--confirm`
-   until a person deals with it. `SPOOL_DIR` must be the directory the brain writes to; nothing
-   verifies that, and on a different (empty) directory the check passes. The dry run prints a
+   **It is the operator's responsibility to run the purge with the brain's `SPOOL_DIR`: nothing
+   checks that it is the directory the brain writes to, and on an empty or missing directory the
+   check passes.** An unset `SPOOL_DIR` means `var/spool`. `--confirm` refuses before any data
+   write (exit 1, "Nothing was changed"; pending migrations are applied first unless
+   `DATABASE_MIGRATE=off`) while spool records have not been imported or spool lines are
+   unreadable: run `pnpm spool:replay` first (section 5). A record that can never be imported
+   blocks `--confirm` until a person deals with it. The dry run prints a
    warning instead of refusing. The erase re-checks each contact's activity inside its transaction
    and never changes a row newer than the cutoff; a contact that became active is kept and
    reported ("contacts that became active during the run"). That is verified on single-connection
@@ -216,7 +218,8 @@ provider.
    "unavailable"`, and the inspection UI's `/readyz` returns 503.
 4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.
 5. If the brain cannot write the spool either (disk full, permissions) the behaviour was
-   not examined; treat it as unknown.
+   not examined; treat it as unknown (this includes the end of a call, where `end()` can still
+   fail if the spool write itself fails).
 
 ## 3a. Create or replace the inspection login (only Bobby performs this)
 
