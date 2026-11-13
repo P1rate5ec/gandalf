@@ -179,3 +179,23 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   the triggers ENABLE ALWAYS (wave 2's migration), and a start-up check that the running session
   really is the runtime role (K2 deployment).
 - Task 6 fix round 1 of at most 5: the test author is writing the new failing proofs.
+- **Task 6 fix round 1.** Second failing-proof commit `b6e088c` (26 of 57 runnable tests red, one
+  per bypass). Implementer commit `8362517`. It first stopped, correctly, because a pinned test
+  needed a file the coordinator had left off its list (`src/db/migrate_cli.ts`); authorised.
+  Re-review: all ten earlier bypasses are now refused, the new queries are valid on PostgreSQL 15
+  and 16, and the documented setup is still accepted on a first run and a re-run. One narrow case
+  was still open: an object owned by a predefined PostgreSQL role is invisible to the ownership
+  sweep, so the trigger function handed to such a role and a membership in it was still "safe".
+- **Task 6 fix round 2.** Coordinator's ruling: fix it, not document it. Third failing-proof
+  commit `eb9f21d`; implementer commit `8a7afcd` (it caught a pattern-escape slip of its own on
+  the way). Re-review: approved. **Task 6 complete**, commits `93bd36e..8a7afcd`. Implementer's
+  gate run at the end: `pnpm check` exit 0 with 1,730 tests; `pnpm sim:all` 49 passed.
+- **What is and is not proven for Task 6.** Proven by tests that run here (PGlite): the checker
+  refuses each of the role setups above and the command applies nothing when it refuses. Not
+  proven: that PostgreSQL enforces the grants. `pnpm test:pg` still exits 3 (BLOCKED); no file
+  under `tests/postgres/` has ever been executed.
+- Carried forward: make the append-only triggers ENABLE ALWAYS and add the call-cap index in wave
+  2's migration; a start-up check of the running session's role belongs to K2 deployment.
+- **Task 7** (docs, sonnet writer): draft done on four files; the writer found six places where
+  the plan's wording did not match the code and wrote what the code does (listed in the ledger).
+  Resumed to make the Task 6 statements final; an independent read against the code follows.

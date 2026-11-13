@@ -73,10 +73,10 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm test` | `vitest run`, every test | Not run |
 | `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run |
 | `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
-| `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite. The data directory is resolved by the same helper as every other command (an empty `PGLITE_DATA_DIR` means `var/pglite`) | `db:setup` ran against a scratch directory, exit 0 ("migrations applied (pglite)"); also run with an empty `PGLITE_DATA_DIR`, exit 0, database created under `var/pglite` |
+| `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite. Always migrates, whatever `DATABASE_MIGRATE` says, but refuses an unknown `DATABASE_MIGRATE` value (`DATABASE_MIGRATE=off` skips migration for `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge`). The data directory is resolved by the same helper as every other command (an empty `PGLITE_DATA_DIR` means `var/pglite`) | `db:setup` ran against a scratch directory, exit 0 ("migrations applied (pglite)"); also run with an empty `PGLITE_DATA_DIR`, exit 0, database created under `var/pglite` |
 | `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production`. Idempotent: any existing seeded contact, including one blanked by `contact:delete`, counts as "already seeded" and nothing is inserted (a deleted demo contact is never re-created) | Ran, exit 0; ran again after deleting a seeded contact: exit 0, "1 deleted demo contact(s) stay deleted" |
 | `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
-| `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran twice (see Known findings): exit 1 with 37 passed and 2 failed, then exit 0 with 39 passed |
+| `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran 2026-11-13: `fixtures: 49 passed, 0 failed` |
 | `pnpm admin:set-login` | Create or replace the inspection login. Interactive, run by Bobby in a terminal: refuses unless stdin and stdout are a TTY; prompts for the user name and the password twice (no echo); never takes the password from an argument, environment variable or pipe; writes a salted scrypt hash to `ADMIN_LOGIN_FILE` (default `var/admin_login.json`, mode 0600). Asks you to type `replace` before overwriting | Not run by any agent. Covered by tests with injected prompts only (see Inspection UI) |
 | `pnpm admin` | Start the read-only inspection UI. Refuses to start (one line, exit 1) until the login file exists | Refusal path covered by tests (in process and as a real process that exits before listening). Starting it with a login has not been done by any agent |
 | `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; no inspection login needed) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
@@ -84,7 +84,9 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
 | `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
-| `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm`, which cannot be undone. Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work) and blanks their closed records and call numbers; removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
+| `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm` when the line is quiet, because the purge reads which contacts are active and then erases, and a call that arrives in between can lose its new lead (`docs/limitations.md`). `--confirm` cannot be undone. Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
+| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login. Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
+| `pnpm db:grant-runtime --runtime <role> --owner <role>` | Apply the seven grant statements for a non-owner runtime role, as the owner (`DATABASE_URL` connects as the owner role), in one transaction; it refuses a runtime role that could change or disable the audit-trail protection through ownership, membership or leftover privileges, and rolls back if the role is still unsafe afterwards. It never creates a role or a password. PostgreSQL 15 or later. What the checker refuses and does not check: `docs/database_roles.md` | Logic tested on PGlite only (`tests/integration/cli/db_grant_runtime.test.ts`, `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`); its real connection helper has never run against a server and PostgreSQL enforcement is unproven (`pnpm test:pg` BLOCKED) |
 
 ## Environment variables
 
@@ -119,11 +121,17 @@ start, so a changed value needs a restart.
 | `LOG_LEVEL` | No | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` |
 | `NODE_ENV` | No | `development` | `development`, `test`, `production`. `seed` refuses `production` |
 
-Two variables are read directly from `process.env` by the CLIs and are not in the zod
+Four variables are read directly from `process.env` by the CLIs and are not in the zod
 schema: `PGLITE_DATA_DIR` (PGlite directory; unset or empty means `var/pglite`, resolved by
-`resolveDataDir` in `src/cli/open_database.ts` for every command) and `SPOOL_DIR` (outage
-spool directory, default `var/spool`; read by `brain` and `contact:delete`, while
-`spool:replay` takes `--dir` and defaults to `var/spool`).
+`resolveDataDir` in `src/cli/open_database.ts` for every command), `SPOOL_DIR` (outage
+spool directory, default `var/spool`; read by `brain`, `contact:delete` and `retention:purge`, while
+`spool:replay` takes `--dir` and defaults to `var/spool`), `DATABASE_MIGRATE` and
+`PG_TEST_ADMIN_URL`:
+
+| Name | Default | Purpose |
+|---|---|---|
+| `DATABASE_MIGRATE` | unset, which means `auto` | `auto` (or unset or empty) applies pending migrations whenever a command opens the database; `off` skips that, for a runtime role that has no `CREATE` (`docs/database_roles.md`). Any other value is a one-line error naming the variable. `pnpm db:migrate` always migrates, whatever this says (`src/cli/open_database.ts`) |
+| `PG_TEST_ADMIN_URL` | unset | Connection string of a PostgreSQL 15 or later superuser login, used only by `pnpm test:pg`. Unset means BLOCKED (exit 3). The URL is never printed |
 
 `BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
 `listen`. `.env.example` exists in the repository root; it was not read while writing this
@@ -159,8 +167,8 @@ database with a manual clock; only the model is scripted. The output (observed r
 - a `records:` line: end reason, contact id, and counts of leads, appointments, tasks and
   product requests;
 - `PASS` or `FAIL` followed by each failed expectation;
-- `fixtures: N passed, M failed`, then `first_sentence_ms` and `total_ms` distributions
-  (n, min, p50, p95, max).
+- `fixtures: N passed, M failed`, then four distributions (`llm_ttft_ms`, `first_sentence_ms`,
+  `tool_ms` and `total_ms`; each n, min, p50, p95, max).
 
 Read the numbers carefully. They measure our code only: session logic, guard, tools and
 database, with a scripted model. They include no speech recognition, no speech synthesis,
@@ -286,6 +294,7 @@ exits 2 (observed).
 | Integration | `tests/integration/` | Services, tools, HTTP apps and CLIs against a real (PGlite) database |
 | End to end | `tests/e2e/` | Conversation fixtures through session, tools and database with a scripted model |
 | Security | `tests/security/` | Public tool scope, import boundaries |
+| Real PostgreSQL | `tests/postgres/` (`*.pgtest.ts`) | Booking race on two connections and runtime-role grants; run only by `pnpm test:pg`, not by `pnpm check`; never run (BLOCKED) |
 | Live evaluation | `pnpm eval:live` | Same fixtures with a real model; never run |
 
 To add a fixture, create `tests/e2e/fixtures/<name>.yaml` where the file name equals
@@ -362,15 +371,9 @@ From `CLAUDE.md` (read it in full):
 ## Known findings from writing this document
 
 - `pnpm sim -- <fixture>` fails because pnpm forwards `--` (see Bootstrap).
-- `pnpm sim:all` exited 1 with 37 passed and 2 failed on the first run, then exited 0 with
-  39 passed on an immediate second run with no change by this author; other contributors
-  were editing the code at the time. The two failing names were not captured. Re-run it
-  before trusting either result.
 - Fixed since the first version of this document: `pnpm brain` demanded the old admin password variable,
   `pnpm admin` demanded `BRAIN_API_TOKEN`, and a missing variable ended in an `EnvError`
   stack trace (see Environment variables); `pnpm seed` crashed after a seeded contact was
   deleted; `db:migrate` treated an empty `PGLITE_DATA_DIR` differently from the other
   commands.
 - `docs/limitations.md` did not exist when this README was written.
-- `tests/e2e/fixtures/` still contains four `*.failing.yaml.txt` files beside their fixed
-  `*.yaml` counterparts.

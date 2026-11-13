@@ -20,8 +20,8 @@ approved it. Question IDs are in `docs/decisions/open_questions.md`.
 | `handoff` (`transfer_target_e164`, `voicemail_enabled`) | Who takes transferred calls | Q-12 |
 | `emergency` (`script_text`, `notify_task`) | Spoken emergency script (conservative default) and the urgent task | Q-06 |
 | `pricing` (`tax.mode`, `tax.rate_bps`, `fees`) | Tax treatment and named fees, in integer cents | Q-09, Q-11, Q-17 |
-| `limits` | Call length, turn cap, silence re-prompts, low-confidence threshold, confirmation time-to-live | none (engineering defaults) |
-| `retention` (`transcript_days`, `audio_days`) | How long transcripts and audio are kept | Q-19, Q-23 |
+| `limits` | Engineering defaults, no client question: `max_call_minutes` 15, `max_turns` 80, `silence_reprompts` 2, `low_confidence_threshold` 0.6, `pending_action_ttl_seconds` 180, `max_model_calls_per_call` 120, `max_tool_calls_per_call` 200, `max_calls_per_number_per_day` 20 (calls from one stored caller number in the 24 hours before a call), `max_calls_per_day` 500 (calls from all numbers in the same window). A call over either daily cap gets code-spoken lines and no model | none (engineering defaults) |
+| `retention` (`transcript_days`, `audio_days`, `record_days`) | `transcript_days` (default 90): call data and transcripts expire this long after the call started. `record_days` (default 730): business records (leads, tasks, appointments, product requests, messages, call numbers) and contacts expire this long after their own last change or activity. `audio_days` (default 30): validated but read by no code today (audio recording is off). Both `transcript_days` and `record_days` are **placeholders until Q-19 is answered**. They take effect only when someone runs `pnpm retention:purge`; nothing runs it automatically | Q-19, Q-23 |
 | `messaging` (`enabled`) | Confirmation texts or emails; stays off until a provider and consent wording are approved | Q-21, Q-22 |
 
 Notes:
