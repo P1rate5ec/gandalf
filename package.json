@@ -17,6 +17,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate_cli.ts",
     "db:setup": "tsx src/db/migrate_cli.ts",
+    "db:grant-runtime": "tsx src/cli/db_grant_runtime.ts",
     "seed": "tsx src/cli/seed.ts",
     "admin": "tsx src/cli/admin_server.ts",
     "admin:set-login": "tsx src/cli/admin_set_login.ts",
