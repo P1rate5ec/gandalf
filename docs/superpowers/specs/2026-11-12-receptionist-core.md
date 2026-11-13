@@ -318,3 +318,15 @@ exists yet, so no `## Loop` section is added.
     15 test cases deleted and each named there). Wave 3: everything built on verified marks,
     `get_my_appointments`, cancel and reschedule by caller ID, and
     `tests/regression/b_contact_takeover.test.ts`, whose intent is kept and strengthened.
+  - **Wave 1 record (appended 2026-11-13 at the wave's close).** Wave 1 extended the default-object
+    expectations in `tests/unit/config/business.test.ts` with `retention.record_days`,
+    `limits.max_calls_per_number_per_day` and `limits.max_calls_per_day` (additive). It also
+    changed two behaviours this specification stated, under invariant 7 and recorded as D-019 and
+    D-021: (R-13) a database error that is not an outage no longer simply propagates when it is
+    thrown during the greeting or at the end of a call; both end in the spool capture, with spool
+    reasons `greeting_failed` and `finalize_failed`; errors on turns in between still propagate.
+    (R-21) the age purge is refused while spool records are not imported, and its erase re-checks
+    activity inside the transaction. Wave 1 tests amended by a test author because later wave 1
+    tasks forced it are listed in the build ledger entries for tasks 6 and 8 (the runtime-role
+    expectations widened after review; the purge tests that ran `--confirm` with unimported spool
+    records; `skipped.became_active`; `DATABASE_MIGRATE=off` on an empty database).

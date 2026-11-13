@@ -89,3 +89,13 @@ Newer entries supersede older ones by a new entry, never by editing.
   left the privilege checker and the grant command with no executed test at all, tests that run
   them against PGlite's catalog were added. They prove the checker's logic only. No document may
   cite them as proof that PostgreSQL enforces the grants.
+- **D-021 Wave 1 was not closed until its whole-wave review's findings were fixed (coordinator,
+  2026-11-13; task 8).** An independent review of the whole wave reproduced three ways to lose a
+  lead or erase data wrongly. Decisions: `retention:purge --confirm` refuses while spool records
+  are not imported; the age erase re-checks activity inside its transaction and never changes a
+  row newer than the cutoff (the earlier ruling that left this race to an operator instruction is
+  reversed); with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is
+  refused; the end of a call spools on any error. The policy-activation service moved to
+  `src/services/owner/` behind a new import rule; an existing rule that the first attempt would
+  have broken was kept, not loosened. With migration off and the database down at start the brain
+  does not start, as with migration on; the carrier failover is the path.
