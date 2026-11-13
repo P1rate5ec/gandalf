@@ -440,3 +440,13 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   model's own speech; and a read-back confirms only the caller's own contact details. The residue
   will be listed in `docs/limitations.md`, checked in the real-model run, and a few cases are
   pinned in the suite as "known residue" so they stay visible.
+- **Wave 2, Task 4 complete** (`4a19b17..d5b3436`), approved after two fix rounds. The server
+  speaks a tool's words itself and tells the model what the caller heard; every committable tool
+  speaks its own outcome; a name, email or address is checked before it can be read back.
+  Implementer's gate on the final tree: `pnpm check` exit 0 with 1,920 tests; `pnpm sim:all` 49
+  passed. The second re-review confirmed every false refusal it had listed is now read back and
+  every price phrase and whole-sentence probe is still refused, and accepted the ruling to stop
+  filtering here. The residue is listed in the ledger for the limitations document and the
+  real-model run.
+- **Wave 2, Task 5** (hold each model sentence until what follows it is known; a sentence right
+  before a tool call is never spoken): test author dispatched (opus).
