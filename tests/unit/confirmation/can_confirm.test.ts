@@ -145,7 +145,8 @@ describe("canConfirm dtmf truth table", () => {
 		{ source: "dtmf", digits: undefined, expected: "dtmf_invalid" },
 		{ source: "reply_check", digits: undefined, expected: "ok:voice" },
 		{ source: "dtmf", digits: "1", expected: "ok:dtmf" },
-		{ source: "dtmf", digits: "2", expected: "dtmf_declined" },
+		// Task 12, fix round 1 (ruling K): only closeAction declines; "2" is not a confirmation.
+		{ source: "dtmf", digits: "2", expected: "dtmf_invalid" },
 		{ source: "dtmf", digits: "#", expected: "dtmf_invalid" },
 		{ source: "dtmf", digits: "12", expected: "dtmf_invalid" },
 	];
@@ -156,6 +157,17 @@ describe("canConfirm dtmf truth table", () => {
 			const c: Ctx =
 				digits === undefined ? base : { ...base, dtmf_digits: digits };
 			expect(codeOf(canConfirm(action(), c))).toBe(expected);
+		},
+	);
+	// Ruling K: no keypad digits give dtmf_declined any more; everything but "1" is invalid.
+	test.each(["2", "2#", "22", "3", "", "1#"])(
+		"source dtmf with digits %j never gives dtmf_declined",
+		(digits) => {
+			const c: Ctx = {
+				...ctx({ confirmation_source: "dtmf" }),
+				dtmf_digits: digits,
+			};
+			expect(codeOf(canConfirm(action(), c))).toBe("dtmf_invalid");
 		},
 	);
 	test("errors carry a non-empty message", () => {
