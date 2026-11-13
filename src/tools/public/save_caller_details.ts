@@ -134,6 +134,30 @@ function normalize(
 	return { payload: out, invalid };
 }
 
+const SURROUNDING_QUOTES: readonly (readonly [string, string])[] = [
+	['"', '"'],
+	["\u201c", "\u201d"],
+	["'", "'"],
+	["\u2018", "\u2019"],
+];
+
+/**
+ * G2: tidies a name or address once. NFC and trim; one pair of surrounding quotes
+ * removed; one trailing period or comma removed after a letter, mark or digit; a curly,
+ * modifier or backtick apostrophe between two letters becomes a straight one. It only
+ * removes characters or maps an apostrophe: an inner period is left for the shape check.
+ */
+function tidyFragment(value: string): string {
+	let text = value.normalize("NFC").trim();
+	const pair = SURROUNDING_QUOTES.find(
+		([open, close]) =>
+			text.length >= 2 && text.startsWith(open) && text.endsWith(close),
+	);
+	if (pair !== undefined) text = text.slice(1, -1).trim();
+	text = text.replace(/(?<=[\p{L}\p{M}\p{N}])[.,]$/u, "");
+	return text.replace(/(?<=\p{L}\p{M}*)[\u2018\u2019\u02bc`](?=\p{L})/gu, "'");
+}
+
 /** The argument that carries each guarded read-back field. The phone is code-normalised digits and is not guarded. */
 const FRAGMENT_ARG: Readonly<
 	Record<ReadBackField, "full_name" | "email" | "address">
@@ -267,7 +291,13 @@ export const saveCallerDetailsTool = defineTool({
 	tier: 2,
 	payload,
 	async execute(ctx, rawInput) {
-		const screened = await screenFragments(ctx, rawInput);
+		// G2: the tidied name and address are what is screened, read back and stored.
+		const tidied: Args = { ...rawInput };
+		if (tidied.full_name !== undefined)
+			tidied.full_name = tidyFragment(tidied.full_name);
+		if (tidied.address !== undefined)
+			tidied.address = tidyFragment(tidied.address);
+		const screened = await screenFragments(ctx, tidied);
 		if ("result" in screened) return screened.result;
 		const { input, dropped } = screened;
 		const { payload: normalized, invalid } = normalize(ctx, input);

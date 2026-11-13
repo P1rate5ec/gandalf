@@ -112,6 +112,10 @@ export const NAME_ABBREVIATIONS: readonly string[] = [
 	"jr",
 	"sr",
 	"st",
+	"prof",
+	"rev",
+	"mx",
+	"mme",
 ];
 
 /** F2: periods allowed after these words in an address (case-insensitive), besides a single letter. */
@@ -146,29 +150,35 @@ export const ADDRESS_ABBREVIATIONS: readonly string[] = [
 	"se",
 	"sw",
 	"po",
+	"conc",
+	"con",
+	"twp",
+	"int",
 ];
 
 /**
- * F2 shape rules. Caps apply to the raw fragment after trimming and collapsing
- * whitespace; the character and period rules apply to the raw and the spoken form.
+ * F2 shape rules (with G3). Caps apply to the raw fragment after trimming and collapsing
+ * whitespace; the character, comma and period rules apply to the raw and the spoken form.
  * Letters are any script with combining marks; a period is checked on its own.
  */
 const SHAPES = {
 	name: {
-		max_words: 5,
+		max_words: 6,
 		max_chars: 80,
-		chars: /^[\p{L}\p{M} '’.-]*$/u,
+		chars: /^[\p{L}\p{M} '’&,.-]*$/u,
 		abbreviations: NAME_ABBREVIATIONS,
 	},
 	address: {
 		max_words: 16,
 		max_chars: 160,
-		chars: /^[\p{L}\p{M}0-9 ,'’#/.-]*$/u,
+		chars: /^[\p{L}\p{M}0-9 ,'’&#/.-]*$/u,
 		abbreviations: ADDRESS_ABBREVIATIONS,
 	},
 } as const;
 
 const CONTROL_CHARACTER = /\p{Cc}/u;
+/** G3: in a name, a comma only directly before Jr or Sr ("Ana Lima, Jr."). */
+const NAME_COMMA_NOT_BEFORE_SUFFIX = /,(?! ?(?:jr|sr)(?![\p{L}\p{M}]))/iu;
 const SINGLE_LETTER = /^\p{L}\p{M}*$/u;
 
 /** Every period directly follows a single letter or a listed abbreviation. */
@@ -202,23 +212,25 @@ function failsShape(
 		return true;
 	return [collapsed, spoken.normalize("NFC")].some(
 		(form) =>
-			!shape.chars.test(form) || !periodsAllowed(form, shape.abbreviations),
+			!shape.chars.test(form) ||
+			!periodsAllowed(form, shape.abbreviations) ||
+			(field === "name" && NAME_COMMA_NOT_BEFORE_SUFFIX.test(form)),
 	);
 }
 
 /**
  * The guard's kinds that block a text (F1). A violation does not block only when it is
  * `money`, its raw text is only digits, the guard parsed no price from it (no
- * `amount_cents`), and those digits are the text's first token (a leading street
- * number). The guard reports no position, so "first token" is the first
- * whitespace-separated token of the trimmed text, without trailing commas, compared
- * with `raw`; at most one violation per text is let through that way.
+ * `amount_cents`), and those digits are the leading digit run of the trimmed text (a
+ * street number, also in "100A", "100-102" or "905roofing@..."; G1). The guard reports
+ * no position, so `raw` is compared with that run; at most one violation per text is
+ * let through that way.
  */
 function blockingKinds(text: string): string[] {
 	// An empty ledger: a caller's own figures never count inside a name, email or address.
 	const verdict = guardSpokenClaims(text, new FactLedger());
 	if (verdict.ok) return [];
-	const firstToken = (text.trim().split(/\s+/)[0] ?? "").replace(/,+$/, "");
+	const leadingDigits = /^\d+/.exec(text.trim())?.[0];
 	let streetNumberSeen = false;
 	const kinds: string[] = [];
 	for (const v of verdict.violations) {
@@ -226,7 +238,7 @@ function blockingKinds(text: string): string[] {
 			v.kind === "money" &&
 			/^\d+$/.test(v.raw) &&
 			v.amount_cents === undefined &&
-			v.raw === firstToken;
+			v.raw === leadingDigits;
 		if (isStreetNumber && !streetNumberSeen) {
 			streetNumberSeen = true;
 			continue;
