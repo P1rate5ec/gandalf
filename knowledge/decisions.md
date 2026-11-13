@@ -81,7 +81,8 @@ Newer entries supersede older ones by a new entry, never by editing.
   outage, during the greeting, ends in the disclosure, an apology and capture to the spool file
   (reason `greeting_failed`) instead of HTTP 500 and silence. Cost: a greeting bug is masked behind
   a spoken apology; the warning log and the spool reason are the signal. A non-outage error on a
-  later turn still ends that turn with an error line (open, in `docs/limitations.md`).
+  later turn is still not caught: the request fails with HTTP 500 when the turn had produced no
+  output yet, or the stream ends with an error line when it had (open, in `docs/limitations.md`).
 - **D-020 Real-PostgreSQL proofs stay BLOCKED; PGlite tests were added beside them, not instead
   (coordinator, 2026-11-13).** The build machine has no PostgreSQL server, so `pnpm test:pg` exits
   3 and the two-connection booking race and the runtime-role proofs have never run. Because that

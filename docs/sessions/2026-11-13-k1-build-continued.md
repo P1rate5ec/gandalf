@@ -215,3 +215,34 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   - The plan's `grep retention_age src` check lists two more lines than it predicted (the plan
     file accepted in Task 2, and a comment). The property it stands for holds: only
     `src/cli/retention_purge.ts` imports the purge.
+- **Task 7 review** (opus, independent read of every changed statement against the code): the
+  claim levels are honest and both commands reproduce the documented output, but it did not
+  approve the first draft: one statement the code contradicts in one case (a later-turn error
+  before the turn's first event is HTTP 500, not an error line), the original text of four
+  open-findings rows had been overwritten, and the operations runbook, outside the task's files,
+  still described `retention:purge --confirm` as blanking transcripts only and suggested a daily
+  job. **Decision (coordinator):** the runbook is added to the task and corrected now (a stale
+  procedure for a command that erases contacts). Writer's fix commit `6a962f0`; scoped re-read:
+  approved. **Task 7 complete**, commits `8a7afcd..6a962f0`.
+- **Whole-wave review** (opus; wrote and reviewed none of the tasks; it ran probes on PGlite).
+  Clean across tasks: the statements the application runs fit the runtime role's grants; the
+  policy cache; the purge runs only by the command and the dry run writes no data; money, adapter,
+  logging and UTC invariants; no model or tool path to a policy, a cap or the grant command.
+  **It did not close the wave.** Three findings, each reproduced:
+  1. The purge erases a returning customer whose only recent call is a spool record not yet
+     imported, because `--confirm` does not read the spool first.
+  2. A call that arrives while the purge runs loses its new open lead's details and its callback
+     number. This had been deferred to the docs in Task 2; the reviewer questioned that ruling.
+  3. With `DATABASE_MIGRATE=off`, a database whose schema is behind the code is opened without
+     complaint; and the end of a call rethrows a non-outage database error, so the call's details
+     held in memory are lost.
+  It also triaged every deferred minor in the ledger: fix now for the policy-activation service
+  sitting outside the owner boundary; the rest deferred to a named wave or phase, or accepted.
+- **Decisions (coordinator):** the Task 2 deferral of the purge race is reversed (the reviewer is
+  right: a README instruction is not a control). One wave-close fix task, **Task 8**
+  (`.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/task-8-brief.md`), in seven parts: the
+  purge refuses while spool records are not imported; the erase re-checks activity inside its
+  transaction and never touches a row newer than the cutoff; a schema check when migration is
+  skipped; the end of a call spools on any error; the activation service moves to `src/owner/`
+  behind the import boundary; the call-data erasure gets its own audit row; one definition of the
+  blank markers. Same three roles as every task. Test author dispatched (opus).
