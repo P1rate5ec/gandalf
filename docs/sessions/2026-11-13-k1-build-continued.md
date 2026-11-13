@@ -528,3 +528,11 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   visible instead of looking like an ordinary keypad fallback (the pinned interface in the plan
   index was amended); the API key must not appear when the judge or the existing model client is
   printed for debugging.
+- **Adjustments to the allow-list after the test author's check (coordinator; FOR BOBBY TO CHECK):**
+  "oh" and "a" leave the list of agreement words ("yes oh" can be a spoken zero; "a" can be a
+  recognised letter); "to" and "for" count only directly before "me", "us" or "you" (a speech
+  recogniser can write them for "two" and "four"). The list is 72 words. Replies that now get
+  asked again on purpose include "Yes, please send the hold request.", "Oh." and "Yes, for John.".
+  A scripted judge that hangs now resolves as a failed judgement instead of rejecting.
+- **Task 7 fix round 1, tests frozen** (`0435b52`): 135 tests fail before the fix; 38 mutations
+  each caught against the author's reference. Implementer resumed.
