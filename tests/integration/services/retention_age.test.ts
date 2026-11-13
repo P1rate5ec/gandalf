@@ -10,6 +10,7 @@ import {
 	contacts,
 	leads,
 	outboundMessages,
+	pendingActions,
 	productRequests,
 	products,
 	tasks,
@@ -143,6 +144,19 @@ async function closeAllWork(): Promise<void> {
 	await h.deps.db.update(outboundMessages).set({ status: "cancelled" });
 }
 
+/** The distinct payload_hash values of a call's pending actions ([] when it has none). */
+async function payloadHashesOf(callId: string): Promise<string[]> {
+	const rows = await h.deps.db
+		.select({ hash: pendingActions.payloadHash })
+		.from(pendingActions)
+		.where(eq(pendingActions.callId, callId));
+	return [...new Set(rows.map((row) => row.hash))];
+}
+
+async function callRow(id: string) {
+	return (await h.deps.db.select().from(calls).where(eq(calls.id, id)))[0];
+}
+
 async function saved(on: CallHarness, args: unknown): Promise<void> {
 	const result = await on.proposeAndConfirm("save_caller_details", args);
 	expect(result.status).toBe("ok");
@@ -164,6 +178,8 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 		});
 		expect(r.call_cutoff).toEqual(new Date(START.getTime() + 710 * DAY));
 		expect(r.record_cutoff).toEqual(new Date(START.getTime() + 70 * DAY));
+		// The erased contact's payload hashes (reversible by guessing) are destroyed too.
+		expect(await payloadHashesOf(h.callId)).toEqual(["[deleted]"]);
 	});
 
 	test("open work is kept and reported as skipped", async () => {
@@ -225,6 +241,8 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 		const leaks = await leaksIn(h.deps.db, NEEDLES, NOT_SCANNED);
 		for (const table of ["call_turns", "tool_invocations", "pending_actions"])
 			expect(leaks.filter((l) => l.startsWith(`${table}:`))).toEqual([]);
+		// Old call data loses its payload hashes too (reversible by guessing).
+		expect(await payloadHashesOf(h.callId)).toEqual(["[expired]"]);
 		expect(leaks.filter((l) => l.startsWith("calls:")).sort()).toEqual([
 			"calls: 4165550101",
 			"calls: 4165550199",
@@ -299,6 +317,55 @@ describe("purgeExpiredPersonalData (O-6)", () => {
 				t.text?.includes("Gus Garnet"),
 			),
 		).toBe(true);
+	});
+
+	test("a contact sharing a line with a kept contact is kept, and the kept contact's records survive", async () => {
+		const LINE = "+14165550606";
+		await open();
+		// Y calls from line P and states another number, so that call's contact_id is Y.
+		const yCall = await h.otherCall("y-1", LINE);
+		await saved(yCall, { full_name: "Yara Yardley", phone: "+1 416 555 0707" });
+		const yId = (await callRow(yCall.callId))?.contactId as string;
+		// Y is kept by a future appointment and has an old closed lead on the call from P.
+		await h.deps.db.insert(appointments).values({
+			contactId: yId,
+			resourceId: "estimator",
+			startsAt: new Date("2032-06-01T15:00:00.000Z"),
+			endsAt: new Date("2032-06-01T16:00:00.000Z"),
+			status: "booked",
+		});
+		await h.deps.db.insert(leads).values({
+			callId: yCall.callId,
+			contactId: yId,
+			kind: "construction",
+			status: "lost",
+			details: "Yara Yardley wants a porch",
+			updatedAt: START,
+		});
+		// X owns line P (caller_id), so the call from P is X's row too; X is inactive by every rule.
+		await saved(await h.otherCall("x-1", LINE), {
+			full_name: "Xena Linewright",
+			use_caller_id_as_phone: true,
+		});
+		const r = await purgeExpiredPersonalData(
+			h.deps,
+			new Date(START.getTime() + 800 * DAY),
+		);
+		expect(r.counts.contacts).toBe(0);
+		const rows = await h.deps.db.select().from(contacts);
+		expect(rows.filter((c) => c.deletedAt !== null)).toEqual([]);
+		expect(rows.find((c) => c.phoneE164 === LINE)).toMatchObject({
+			fullName: "Xena Linewright",
+			phoneOwnership: "caller_id",
+			deletedAt: null,
+		});
+		expect((await h.deps.db.select().from(leads))[0]?.details).toBe(
+			"Yara Yardley wants a porch",
+		);
+		expect(await callRow(yCall.callId)).toMatchObject({
+			contactId: yId,
+			fromE164: LINE,
+		});
 	});
 
 	test("the preview writes nothing and matches the purge on contacts, call data and skips", async () => {
