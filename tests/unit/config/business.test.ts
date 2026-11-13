@@ -56,7 +56,11 @@ describe("defaults: everything unknown", () => {
 			max_model_calls_per_call: 120,
 			max_tool_calls_per_call: 200,
 		});
-		expect(config.retention).toEqual({ transcript_days: 90, audio_days: 30 });
+		expect(config.retention).toEqual({
+			transcript_days: 90,
+			audio_days: 30,
+			record_days: 730,
+		});
 	});
 
 	test("an empty YAML document is the same as {}", () => {
