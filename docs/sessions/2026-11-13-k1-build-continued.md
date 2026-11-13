@@ -578,3 +578,13 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   marked heard); the reviewer agreed parking is safe because task 9 is next and nothing leaves the
   branch in between.
 - Task 9 (one pending action per call; a proposal ends the turn; the awaited read-back) started.
+- **Task 9 tests** (`e541147`): 48 new proofs, 15 fixtures rewritten. The new rule "a proposal ends
+  the turn" also turned 13 cases red that tasks 6 and 8 had written after the inventory; ruled
+  into this task's rewrite list (only the model step that no longer runs is removed). The rule
+  that a report's writes are one database transaction stays; two task 8 cases were re-timed.
+- **Task 9 implementation** (`b825aee`): implementer's gate `pnpm check` exit 0 with 3,068 tests
+  in 161 files, `pnpm sim:all` 50 passed. With an independent reviewer now.
+- Task 10 (the reply check commits; the model's `confirm_action` tool is deleted) started: test
+  author working. Its brief carries the consequences of the agreement allow-list: four fixture
+  replies in the plan ("Yes, cancel it." and the like) name the action and would now be asked
+  again, so they are replaced with replies the list accepts.
