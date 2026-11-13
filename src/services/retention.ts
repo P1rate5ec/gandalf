@@ -172,7 +172,12 @@ export async function deleteContactData(
 				? []
 				: await tx
 						.update(pendingActions)
-						.set({ payload: {}, readBack: DELETED, result: null })
+						.set({
+							payload: {},
+							payloadHash: DELETED,
+							readBack: DELETED,
+							result: null,
+						})
 						.where(actionCond)
 						.returning({ id: pendingActions.id });
 		const invocationCond = inCalls(toolInvocations.callId);

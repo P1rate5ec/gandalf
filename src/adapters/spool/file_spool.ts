@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -5,6 +6,7 @@ import type {
 	CorruptSpoolLine,
 	LeadSpool,
 	SpoolCompaction,
+	SpoolPurge,
 	SpoolReadResult,
 	SpoolRecord,
 } from "./port.js";
@@ -144,33 +146,98 @@ export class FileLeadSpool implements LeadSpool {
 				else kept.push(line);
 			}
 			if (removed === 0) return { removed: 0, skipped: false };
-			const temp = `${this.spoolPath}.${process.pid}.tmp`;
-			const handle = await open(temp, "w", FILE_MODE);
-			try {
-				await handle.writeFile(
-					kept.map((line) => `${line}\n`).join(""),
-					"utf8",
-				);
-				await handle.sync();
-			} finally {
-				await handle.close();
-			}
-			const now = await stat(this.spoolPath);
-			if (now.size !== before.size || now.mtimeMs !== before.mtimeMs) {
-				await unlink(temp).catch(() => undefined);
+			if (!(await this.replaceSpool(before, kept)))
 				return { removed: 0, skipped: true };
-			}
-			try {
-				await rename(temp, this.spoolPath);
-			} catch (error) {
-				await unlink(temp).catch(() => undefined);
-				throw error;
-			}
 			await this.writeReplayed(
 				[...replayed].filter((id) => keptIds(kept).has(id)),
 			);
 			return { removed, skipped: false };
 		});
+	}
+
+	/**
+	 * O-6: removes imported records (listed in the sidecar) recorded before `cutoff`,
+	 * through the same rewrite as `compact`, then drops their ids from the sidecar.
+	 * A record never imported is the only copy of an outage lead: it is kept however
+	 * old, and counted with the oldest `recorded_at`. Unreadable lines are kept and
+	 * counted. A dry run reads only.
+	 */
+	purgeOlderThan(
+		cutoff: Date,
+		options: { dry_run: boolean },
+	): Promise<SpoolPurge> {
+		return this.serialize(async () => {
+			const result: SpoolPurge = {
+				removed_replayed: 0,
+				kept_unreplayed: 0,
+				oldest_unreplayed_at: null,
+				corrupt_kept: 0,
+				skipped: false,
+			};
+			const before = await statIfExists(this.spoolPath);
+			if (before === undefined) return result;
+			const text = await readFile(this.spoolPath, "utf8");
+			const replayed = new Set(await this.readReplayed());
+			const kept: string[] = [];
+			const removed = new Set<string>();
+			let oldest = Number.POSITIVE_INFINITY;
+			for (const line of text.split("\n")) {
+				if (line === "") continue;
+				const record = parseRecord(line);
+				const at =
+					record === undefined ? Number.NaN : Date.parse(record.recorded_at);
+				if (record === undefined) {
+					result.corrupt_kept++;
+				} else if (!replayed.has(record.spool_id)) {
+					result.kept_unreplayed++;
+					if (at < oldest) {
+						oldest = at;
+						result.oldest_unreplayed_at = record.recorded_at;
+					}
+				} else if (at < cutoff.getTime()) {
+					removed.add(record.spool_id);
+					result.removed_replayed++;
+					continue;
+				}
+				kept.push(line);
+			}
+			if (options.dry_run || result.removed_replayed === 0) return result;
+			if (!(await this.replaceSpool(before, kept)))
+				return { ...result, removed_replayed: 0, skipped: true };
+			await this.writeReplayed([...replayed].filter((id) => !removed.has(id)));
+			return result;
+		});
+	}
+
+	/**
+	 * Replaces leads.jsonl with `kept`: temp file (0600), fsync, then a size-and-mtime
+	 * re-check against `before` and an atomic rename. False, with nothing changed,
+	 * when the file changed meanwhile.
+	 */
+	private async replaceSpool(
+		before: Stats,
+		kept: readonly string[],
+	): Promise<boolean> {
+		const temp = `${this.spoolPath}.${process.pid}.tmp`;
+		const handle = await open(temp, "w", FILE_MODE);
+		try {
+			await handle.writeFile(kept.map((line) => `${line}\n`).join(""), "utf8");
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
+		const now = await stat(this.spoolPath);
+		if (now.size !== before.size || now.mtimeMs !== before.mtimeMs) {
+			await unlink(temp).catch(() => undefined);
+			return false;
+		}
+		try {
+			await rename(temp, this.spoolPath);
+		} catch (error) {
+			await unlink(temp).catch(() => undefined);
+			throw error;
+		}
+		return true;
 	}
 
 	private async writeReplayed(ids: string[]): Promise<void> {
@@ -229,14 +296,19 @@ async function statIfExists(path: string) {
 	}
 }
 
-/** The spool_id of a schema-valid record line; "" for a corrupt line (which is always kept). */
-function spoolIdOf(line: string): string {
+/** The record on a schema-valid line; undefined for a corrupt line (which is always kept). */
+function parseRecord(line: string): SpoolRecord | undefined {
 	try {
 		const parsed = spoolRecordSchema.safeParse(JSON.parse(line));
-		return parsed.success ? parsed.data.spool_id : "";
+		return parsed.success ? (parsed.data as SpoolRecord) : undefined;
 	} catch {
-		return "";
+		return undefined;
 	}
+}
+
+/** The spool_id of a schema-valid record line; "" for a corrupt line (which is always kept). */
+function spoolIdOf(line: string): string {
+	return parseRecord(line)?.spool_id ?? "";
 }
 
 function keptIds(lines: readonly string[]): Set<string> {

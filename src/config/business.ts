@@ -175,6 +175,9 @@ export const businessConfigSchema = z
 			.strictObject({
 				transcript_days: positiveInt.default(90),
 				audio_days: positiveInt.default(30),
+				/** O-6: business records expire this long after their own last change. */
+				// Placeholder until Q-19 is answered.
+				record_days: positiveInt.default(730),
 			})
 			.prefault({}),
 		messaging: z

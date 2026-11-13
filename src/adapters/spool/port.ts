@@ -40,6 +40,19 @@ export interface SpoolCompaction {
 	skipped: boolean;
 }
 
+export interface SpoolPurge {
+	/** Imported records (listed as replayed) older than the cutoff, removed (or, in a dry run, removable). */
+	removed_replayed: number;
+	/** Records never imported: kept however old, because they are the only copy of an outage lead. */
+	kept_unreplayed: number;
+	/** `recorded_at` of the oldest record never imported; null when there is none. */
+	oldest_unreplayed_at: string | null;
+	/** Unreadable lines, always kept (a human must look). */
+	corrupt_kept: number;
+	/** True when the file changed while purging, so nothing was rewritten (try again later). */
+	skipped: boolean;
+}
+
 export interface LeadSpool {
 	/** Durable (fsync'd) before it resolves. */
 	append(record: SpoolRecord): Promise<void>;
@@ -52,4 +65,12 @@ export interface LeadSpool {
 	 * not linger on disk in clear text. Corrupt lines are kept (a human must look).
 	 */
 	compact?(): Promise<SpoolCompaction>;
+	/**
+	 * Optional (O-6). Removes imported records recorded before `cutoff`. Records never
+	 * imported and unreadable lines are kept and counted. A dry run reads only.
+	 */
+	purgeOlderThan?(
+		cutoff: Date,
+		options: { dry_run: boolean },
+	): Promise<SpoolPurge>;
 }
