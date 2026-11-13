@@ -5,6 +5,7 @@ import {
 } from "../services/contacts.js";
 import { ServiceError } from "../services/deps.js";
 import { upsertTaskForCall } from "../services/intake.js";
+import type { SpendCap, SpendCapVerdict } from "../services/spend_caps.js";
 import { writeSpoolOnce } from "./finalize.js";
 import { LINES } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
@@ -29,6 +30,28 @@ export async function* enterLlmFallback(
 		error_class: failure.error_class,
 	});
 	const step = core.fallback.start(LINES.llm_fallback_apology);
+	yield* core.speakCode(turn, step.lines);
+	turn.actions.push(...step.actions);
+}
+
+/**
+ * O-6 (T-10): a spend cap was hit when the call started. The call goes straight to the
+ * code-only fallback, so no model request is made. No task is raised here: one comes
+ * only from saveFallbackCapture, when the caller gave a name or a number.
+ */
+export async function* enterSpendCapFallback(
+	core: SessionCore,
+	turn: TurnState,
+	verdict: SpendCapVerdict & { over: SpendCap },
+): AsyncGenerator<OutputEvent> {
+	core.mode = "fallback";
+	core.llmFailureKind = "spend_cap";
+	await core.audit("spend_cap_reached", {
+		cap: verdict.over,
+		calls_from_number: verdict.calls_from_number,
+		calls_total: verdict.calls_total,
+	});
+	const step = core.fallback.start(LINES.spend_cap_intro);
 	yield* core.speakCode(turn, step.lines);
 	turn.actions.push(...step.actions);
 }

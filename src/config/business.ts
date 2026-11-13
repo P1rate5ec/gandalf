@@ -169,6 +169,10 @@ export const businessConfigSchema = z
 				max_model_calls_per_call: positiveInt.default(120),
 				/** R-17 extended (T-10): tool executions per call. */
 				max_tool_calls_per_call: positiveInt.default(200),
+				/** O-6 (T-10): calls from one stored caller ID in the 24 hours before a call. */
+				max_calls_per_number_per_day: positiveInt.default(20),
+				/** O-6 (T-10): calls from every number in the 24 hours before a call. */
+				max_calls_per_day: positiveInt.default(500),
 			})
 			.prefault({}),
 		retention: z

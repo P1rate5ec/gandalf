@@ -6,11 +6,13 @@ import {
 	startCall,
 } from "../services/calls.js";
 import { noteReadBackSpoken } from "../services/pending_actions.js";
+import { checkSpendCaps } from "../services/spend_caps.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
 import {
+	enterSpendCapFallback,
 	enterSpoolMode,
 	SPOOL_REASON,
 	saveFallbackCapture,
@@ -183,16 +185,28 @@ class ReceptionistSession implements CallSession {
 		core.callerId = call.fromE164;
 		core.fallback.setCallerId(call.fromE164);
 		core.startedAtMs = call.startedAt.getTime();
+		// O-6 (T-10): spend caps per caller number and per day, checked before any model request.
+		const verdict = await checkSpendCaps(services, {
+			call_id: call.id,
+			from_e164: call.fromE164,
+			started_at: call.startedAt,
+		});
 		core.history.addEvent(
 			buildTurnContext(services.config, services.clock.now()),
 		);
-		yield* core.speakCode(turn, buildGreeting(services.config));
+		const { over } = verdict;
+		yield* core.speakCode(
+			turn,
+			buildGreeting(services.config, { openQuestion: over === null }),
+		);
 		core.disclosureSpoken = true;
 		await recordDisclosure(
 			services,
 			call.id,
 			services.config.disclosure.wording_version,
 		);
+		if (over !== null)
+			yield* enterSpendCapFallback(core, turn, { ...verdict, over });
 	}
 
 	private async *input(

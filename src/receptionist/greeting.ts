@@ -5,9 +5,12 @@ import { spokenBusinessName } from "./prompt.js";
 /**
  * R-02: the first utterance is built by code. Disclosure first, the business name only
  * when configured, the recording notice only when recording is enabled, then an open
- * question. One string per sentence.
+ * question unless `openQuestion` is false (a capped call, O-6). One string per sentence.
  */
-export function buildGreeting(config: BusinessConfig): string[] {
+export function buildGreeting(
+	config: BusinessConfig,
+	options?: { openQuestion?: boolean },
+): string[] {
 	const name = spokenBusinessName(config);
 	const sentences = [
 		config.disclosure.ai_disclosure_text,
@@ -18,6 +21,6 @@ export function buildGreeting(config: BusinessConfig): string[] {
 			config.disclosure.recording_notice_text ?? LINES.default_recording_notice,
 		);
 	}
-	sentences.push(LINES.open_question);
+	if (options?.openQuestion ?? true) sentences.push(LINES.open_question);
 	return sentences;
 }

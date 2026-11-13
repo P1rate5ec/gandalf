@@ -21,6 +21,7 @@ export const LINES = {
 		"Let me have someone from the team follow up with you on that.",
 	llm_fallback_apology:
 		"I'm sorry, I'm having some trouble on my end, but I can still take a message.",
+	spend_cap_intro: "I can take a message so the team can call you back.",
 	spool_apology:
 		"I'm sorry, I'm having trouble with our system right now, but the team will call you back.",
 	fallback_ask_name: "Could I have your name, please?",
