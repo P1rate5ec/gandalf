@@ -17,7 +17,11 @@ import {
 	previewExpiredPersonalData,
 	purgeExpiredPersonalData,
 } from "../services/retention_age.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -54,6 +58,15 @@ export async function runRetentionPurge(
 		ctx.stderr(USAGE);
 		return 2;
 	}
+	// Task 8 (review I-1): a call waiting in the spool is not in `calls` yet, so the
+	// keep test cannot see it. --confirm refuses before its first write.
+	const refusal = await spoolRefusal(ctx.spool);
+	if (confirm && refusal !== null) {
+		ctx.stderr(
+			`retention:purge: refused: ${refusal.reason}.${refusal.advice} Nothing was changed.\n`,
+		);
+		return 1;
+	}
 	const now = ctx.deps.clock.now();
 	const days = ctx.deps.config.retention.transcript_days;
 	let age: AgePurgeResult;
@@ -72,7 +85,33 @@ export async function runRetentionPurge(
 	}
 	ctx.stdout(ageLines(age, confirm, ctx.deps.config.retention));
 	await purgeSpool(ctx, age.call_cutoff, now, confirm);
+	if (refusal !== null) {
+		ctx.stderr(
+			`retention:purge: warning: --confirm would refuse: ${refusal.reason}.\n`,
+		);
+	}
 	return 0;
+}
+
+/** Why --confirm must not run: no spool to check, or calls in it not yet imported; null when clear. Reads only. */
+async function spoolRefusal(
+	spool: LeadSpool | undefined,
+): Promise<{ reason: string; advice: string } | null> {
+	if (spool === undefined) {
+		return {
+			reason:
+				"no spool is configured (SPOOL_DIR), so calls waiting to be imported cannot be checked",
+			advice: "",
+		};
+	}
+	const pending = await spool.readPending();
+	const records = pending.records.length;
+	const unreadable = pending.corrupt_lines.length;
+	if (records === 0 && unreadable === 0) return null;
+	return {
+		reason: `${records} spool records have not been imported and ${unreadable} lines are unreadable`,
+		advice: " Run pnpm spool:replay first.",
+	};
 }
 
 function ageLines(
@@ -91,7 +130,7 @@ function ageLines(
 	return [
 		`retention:purge: call data before ${r.call_cutoff.toISOString()} (retention.transcript_days ${retention.transcript_days} days): ${callData}`,
 		`retention:purge: records inactive since ${r.record_cutoff.toISOString()} (retention.record_days ${retention.record_days} days): ${records}`,
-		`retention:purge: skipped: ${s.contacts_with_open_work} inactive contacts with open work, ${s.not_terminal} open or pending records, ${s.kept_contact} records of kept contacts.`,
+		`retention:purge: skipped: ${s.contacts_with_open_work} inactive contacts with open work, ${s.not_terminal} open or pending records, ${s.kept_contact} records of kept contacts${confirm ? `, ${s.became_active} contacts that became active during the run` : ""}.`,
 		"",
 	].join("\n");
 }
@@ -147,4 +186,5 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await runCli("retention:purge", main);
+if (isDirectRun(import.meta.url))
+	await runCli("retention:purge", refuseSchemaBehind("retention:purge", main));

@@ -1,14 +1,14 @@
 import { eq } from "drizzle-orm";
-import { negotiationPolicies } from "../db/schema.js";
+import { negotiationPolicies } from "../../db/schema.js";
 import {
 	type CatalogIssue,
 	parseNegotiationPolicy,
 	validatePolicyAgainstCatalog,
-} from "../domain/pricing/index.js";
-import { err, ok, type Result } from "../domain/shared/result.js";
-import { recordAudit } from "./audit.js";
-import { listActiveCatalogForPolicyCheck } from "./catalog.js";
-import { inTransaction, isUuid, type ServiceDeps } from "./deps.js";
+} from "../../domain/pricing/index.js";
+import { err, ok, type Result } from "../../domain/shared/result.js";
+import { recordAudit } from "../audit.js";
+import { listActiveCatalogForPolicyCheck } from "../catalog.js";
+import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 
 export type ActivationError =
 	| { code: "not_found" }

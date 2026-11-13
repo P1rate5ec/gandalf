@@ -13,7 +13,11 @@ import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -86,4 +90,5 @@ async function main(): Promise<void> {
 	logger.info({ event: "brain_listening", url, driver: handle.driver });
 }
 
-if (isDirectRun(import.meta.url)) await runCli("brain", main);
+if (isDirectRun(import.meta.url))
+	await runCli("brain", refuseSchemaBehind("brain", main));

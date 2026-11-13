@@ -8,7 +8,11 @@ import {
 } from "../config/business.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { replaySpool } from "../services/spool_replay.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 
 export const DEFAULT_SPOOL_DIR = "var/spool";
@@ -79,4 +83,5 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await runCli("spool:replay", main);
+if (isDirectRun(import.meta.url))
+	await runCli("spool:replay", refuseSchemaBehind("spool:replay", main));

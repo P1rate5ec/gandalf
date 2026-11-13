@@ -1,5 +1,6 @@
 import { EnvError } from "../config/env.js";
 import { createDatabase, type DatabaseHandle, migrate } from "../db/client.js";
+import { missingSchemaColumns } from "../db/schema_check.js";
 
 export const DEFAULT_PGLITE_DATA_DIR = "var/pglite";
 
@@ -39,7 +40,28 @@ function shouldMigrate(
 	return !off;
 }
 
-/** One selection rule for every command (including `db:migrate`): DATABASE_URL => Postgres, else on-disk PGlite. Migrates before returning unless DATABASE_MIGRATE is "off". */
+/**
+ * Task 8 (review I-3): DATABASE_MIGRATE=off on a database that lacks a table or column
+ * of src/db/schema.ts. `missing` holds up to 10 `table.column` names, never a value.
+ */
+export class SchemaBehindError extends Error {
+	readonly missing: readonly string[];
+	constructor(missing: readonly string[]) {
+		super(
+			"database schema is behind the code; run pnpm db:migrate as the owner role",
+		);
+		this.name = "SchemaBehindError";
+		this.missing = missing;
+	}
+}
+
+const MAX_MISSING = 10;
+
+/**
+ * One selection rule for every command (including `db:migrate`): DATABASE_URL => Postgres,
+ * else on-disk PGlite. Migrates before returning unless DATABASE_MIGRATE is "off"; with
+ * "off" it refuses (SchemaBehindError, the handle closed) a schema behind the code.
+ */
 export async function openDatabase(
 	env: Readonly<Record<string, string | undefined>> = process.env,
 	options: OpenDatabaseOptions = {},
@@ -50,14 +72,39 @@ export async function openDatabase(
 	const handle = await createDatabase(
 		connectionString ? { connectionString } : { dataDir: resolveDataDir(env) },
 	);
-	if (!migrateNow) return handle;
 	try {
-		await migrate(handle.db);
+		if (migrateNow) {
+			await migrate(handle.db);
+		} else {
+			const missing = await missingSchemaColumns(handle.db);
+			if (missing.length > 0)
+				throw new SchemaBehindError(missing.slice(0, MAX_MISSING));
+		}
 	} catch (error) {
 		await handle.close();
 		throw error;
 	}
 	return handle;
+}
+
+/**
+ * Wraps a command's `main` (inside runCli): a SchemaBehindError prints its one line
+ * and exits 1 with no stack trace, as runCli does for an EnvError.
+ */
+export function refuseSchemaBehind(
+	name: string,
+	main: () => Promise<void>,
+	stderr: (text: string) => void = (text) => process.stderr.write(text),
+): () => Promise<void> {
+	return async () => {
+		try {
+			await main();
+		} catch (error) {
+			if (!(error instanceof SchemaBehindError)) throw error;
+			stderr(`${name}: ${error.message}\n`);
+			process.exitCode = 1;
+		}
+	};
 }
 
 /** True when this module is the process entry point (the direct-run guard). */

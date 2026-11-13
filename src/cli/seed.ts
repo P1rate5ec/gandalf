@@ -7,7 +7,11 @@ import {
 } from "../config/business.js";
 import { seedDemoData } from "../services/demo_seed.js";
 import type { ServiceDeps } from "../services/deps.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 
 export interface SeedContext {
@@ -87,4 +91,5 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await runCli("seed", main);
+if (isDirectRun(import.meta.url))
+	await runCli("seed", refuseSchemaBehind("seed", main));

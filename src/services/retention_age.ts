@@ -11,20 +11,24 @@ import {
 } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
 import { type DbOrTx, inTransaction, type ServiceDeps } from "./deps.js";
-import { deleteContactData } from "./retention.js";
+import { eraseInactiveContact } from "./retention.js";
 import {
 	assessContacts,
 	type BlankIds,
 	CLOSED_LEAD,
-	DELETED,
-	EXPIRED,
 	loadSnapshot,
 	OPEN_MESSAGE,
 	OPEN_REQUEST,
 	OPEN_TASK,
 	planRecords,
-	TASK_EXPIRED,
 } from "./retention_age_plan.js";
+import {
+	DELETED,
+	EXPIRED,
+	INVOCATION_DELETED,
+	INVOCATION_EXPIRED,
+	TASK_EXPIRED,
+} from "./retention_markers.js";
 
 /*
  * O-6 part 1: age-based purge. Call data expires `retention.transcript_days` after the
@@ -52,6 +56,8 @@ export interface AgePurgeSkipped {
 	contacts_with_open_work: number;
 	not_terminal: number;
 	kept_contact: number;
+	/** Inactive at the snapshot, active when its erase re-checked it: kept. */
+	became_active: number;
 }
 export interface AgePurgeResult {
 	counts: AgePurgeCounts;
@@ -66,13 +72,17 @@ export async function purgeExpiredPersonalData(
 	now: Date,
 ): Promise<AgePurgeResult> {
 	const { call_cutoff, record_cutoff } = cutoffs(deps, now);
-	// 1. Contacts: inactive with no open work, erased through the R-21 erase.
+	// 1. Contacts: inactive with no open work, erased through the R-21 erase. Each erase
+	// re-checks its contact under lock and touches only rows older than the cutoff.
 	const assessment = assessContacts(await loadSnapshot(deps.db), record_cutoff);
 	let erased = 0;
+	let becameActive = 0;
 	for (const id of assessment.erase) {
-		if ((await deleteContactData(deps, id, "system")).ok) erased++;
+		const r = await eraseInactiveContact(deps, id, record_cutoff, "system");
+		if (r.ok) erased++;
+		else if (r.code === "active") becameActive++;
 	}
-	// 2. Call data, in one transaction.
+	// 2. Call data and its own audit row, in one transaction.
 	const callData = await inTransaction(deps, async (tx) => {
 		const summaries = await tx
 			.update(calls)
@@ -81,7 +91,7 @@ export async function purgeExpiredPersonalData(
 			.returning({ id: calls.id });
 		const invocations = await tx
 			.update(toolInvocations)
-			.set({ args: {}, result: { expired: true } })
+			.set({ args: {}, result: INVOCATION_EXPIRED })
 			.where(invocationWhere(tx, call_cutoff))
 			.returning({ id: toolInvocations.id });
 		const actions = await tx
@@ -94,11 +104,18 @@ export async function purgeExpiredPersonalData(
 			})
 			.where(actionWhere(tx, call_cutoff))
 			.returning({ id: pendingActions.id });
-		return {
+		const counts = {
 			calls: summaries.length,
 			tool_invocations: invocations.length,
 			pending_actions: actions.length,
 		};
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: "call_data_expired",
+			data: { counts, call_cutoff: call_cutoff.toISOString() },
+			at: deps.clock.now(),
+		});
+		return counts;
 	});
 	// 3. Records and 4. the audit row, in one transaction. Every contact still present
 	// after step 1 is kept (wider than the assessment only if one appeared meanwhile).
@@ -115,6 +132,7 @@ export async function purgeExpiredPersonalData(
 			skipped: {
 				contacts_with_open_work: assessment.withOpenWork,
 				...plan.skipped,
+				became_active: becameActive,
 			},
 			call_cutoff,
 			record_cutoff,
@@ -180,7 +198,11 @@ export async function previewExpiredPersonalData(
 			product_requests: blank.product_requests.length,
 			outbound_messages: blank.outbound_messages.length,
 		},
-		skipped: { contacts_with_open_work: assessment.withOpenWork, ...skipped },
+		skipped: {
+			contacts_with_open_work: assessment.withOpenWork,
+			...skipped,
+			became_active: 0,
+		},
 		call_cutoff,
 		record_cutoff,
 	};
@@ -201,7 +223,7 @@ const summaryWhere = (cutoff: Date) =>
 const invocationWhere = (db: DbOrTx, cutoff: Date) =>
 	and(
 		inArray(toolInvocations.callId, oldCallIds(db, cutoff)),
-		sql`${toolInvocations.result} not in ('{"expired": true}'::jsonb, '{"deleted": true}'::jsonb)`,
+		sql`${toolInvocations.result} not in (${JSON.stringify(INVOCATION_EXPIRED)}::jsonb, ${JSON.stringify(INVOCATION_DELETED)}::jsonb)`,
 	);
 const actionWhere = (db: DbOrTx, cutoff: Date) =>
 	and(

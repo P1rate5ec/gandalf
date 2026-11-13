@@ -9,6 +9,12 @@ import {
 	tasks,
 } from "../db/schema.js";
 import type { DbOrTx } from "./deps.js";
+import {
+	DELETED,
+	EXPIRED,
+	TASK_DELETED,
+	TASK_EXPIRED,
+} from "./retention_markers.js";
 
 /*
  * O-6 part 1: the read-only half of the age purge (retention_age.ts). It loads ids,
@@ -16,10 +22,6 @@ import type { DbOrTx } from "./deps.js";
  * blanked. It writes nothing; only retention_age.ts acts on the plan.
  */
 
-export const EXPIRED = "[expired]";
-export const DELETED = "[deleted]";
-export const TASK_EXPIRED = "Details removed (expired)";
-const TASK_DELETED = "Details removed (contact deleted)";
 export const CLOSED_LEAD = ["won", "lost"] as const;
 export const OPEN_TASK = ["open", "in_progress"] as const;
 export const OPEN_REQUEST = "pending_owner_approval";

@@ -365,6 +365,19 @@ function ruleViolations(fileInSrc: string, target: Target): string[] {
 			(isUnder(target.path, "http/shared") || isAdapterPort(target.path));
 		if (!ok) rules.push("http-shared-layer");
 	}
+	if (
+		target.kind === "src" &&
+		isUnder(target.path, "services/owner") &&
+		!(
+			isUnder(fileInSrc, "services/owner") ||
+			isUnder(fileInSrc, "owner") ||
+			isUnder(fileInSrc, "tools/owner") ||
+			isUnder(fileInSrc, "cli")
+		)
+	) {
+		// Owner-only services (policy activation): reachable from the owner side and commands only.
+		rules.push("owner-services-only");
+	}
 	if (target.kind === "package") {
 		if (!inAdapters && VENDOR_PATTERNS.some((p) => p.test(target.specifier))) {
 			rules.push("vendor-sdk-only-in-adapters");

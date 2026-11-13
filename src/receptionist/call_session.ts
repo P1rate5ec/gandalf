@@ -13,6 +13,7 @@ import {
 } from "./dependency_error.js";
 import {
 	enterSpoolMode,
+	FINALIZE_FAILED_REASON,
 	GREETING_FAILED_REASON,
 	markSpendCapFallback,
 	SPOOL_REASON,
@@ -146,7 +147,19 @@ class ReceptionistSession implements CallSession {
 			}
 			return await finalizeWithDatabase(core, finalReason);
 		} catch (error) {
-			if (!isDatabaseUnavailable(error)) throw error;
+			// Task 8 (invariant 7): any error here spools the call; only memory holds it now.
+			if (!isDatabaseUnavailable(error)) {
+				// The class only, never the message: it may carry caller data.
+				core.deps.logger?.warn(
+					{
+						call_id: core.callId,
+						event: "finalize_failed",
+						error_class: error instanceof Error ? error.name : typeof error,
+					},
+					"end-of-call write failed; spooling the lead",
+				);
+				core.spoolReason = FINALIZE_FAILED_REASON;
+			}
 			core.mode = "spool";
 			await writeSpoolOnce(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);

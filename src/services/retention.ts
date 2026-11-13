@@ -1,5 +1,18 @@
-import { and, count, eq, inArray, lt, ne, or } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import {
+	and,
+	count,
+	eq,
+	exists,
+	gte,
+	inArray,
+	lt,
+	ne,
+	notInArray,
+	or,
+	type SQL,
+	sql,
+} from "drizzle-orm";
+import type { PgTable } from "drizzle-orm/pg-core";
 import {
 	appointments,
 	calls,
@@ -8,32 +21,38 @@ import {
 	jobSites,
 	leads,
 	outboundMessages,
-	pendingActions,
 	productRequests,
 	tasks,
-	toolInvocations,
 } from "../db/schema.js";
 import type { ActorType } from "../domain/shared/enums.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import { inTransaction, isUuid, type ServiceDeps } from "./deps.js";
+import {
+	type DbOrTx,
+	inTransaction,
+	isUuid,
+	type ServiceDeps,
+} from "./deps.js";
+import {
+	CLOSED_LEAD,
+	OPEN_MESSAGE,
+	OPEN_REQUEST,
+	OPEN_TASK,
+} from "./retention_age_plan.js";
+import {
+	type DeletionCounts,
+	eraseLocked,
+	lockContact,
+} from "./retention_erase.js";
+import { DELETED, EXPIRED } from "./retention_markers.js";
 
-const DELETED = "[deleted]";
-const EXPIRED = "[expired]";
+export type { DeletionCounts } from "./retention_erase.js";
+
 const MS_PER_DAY = 86_400_000;
 
-export interface DeletionCounts {
-	calls: number;
-	turns: number;
-	job_sites: number;
-	leads: number;
-	tasks: number;
-	appointments: number;
-	messages_cancelled: number;
-	pending_actions: number;
-	tool_invocations: number;
-	product_requests: number;
-}
+export type AgeEraseResult =
+	| { ok: true }
+	| { ok: false; code: "not_found" | "active" };
 
 /**
  * R-21: removes a contact's personal data and transcripts in one transaction.
@@ -48,181 +67,152 @@ export async function deleteContactData(
 	if (!isUuid(contact_id)) return err({ code: "not_found" });
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx) => {
-		const [contact] = await tx
-			.select()
-			.from(contacts)
-			.where(eq(contacts.id, contact_id))
-			.for("update");
+		const contact = await lockContact(tx, contact_id);
 		if (contact === undefined) return err({ code: "not_found" as const });
 		if (contact.deletedAt !== null)
 			return err({ code: "already_deleted" as const });
-
-		// Calls from the contact's number count as theirs only when that number is the
-		// contact's own line (caller_id); a merely stated number may be someone else's.
-		const callCondition =
-			contact.phoneE164 === null || contact.phoneOwnership !== "caller_id"
-				? eq(calls.contactId, contact_id)
-				: or(
-						eq(calls.contactId, contact_id),
-						eq(calls.fromE164, contact.phoneE164),
-					);
-		const callIds = (
-			await tx.select({ id: calls.id }).from(calls).where(callCondition)
-		).map((row) => row.id);
-		const inCalls = (column: AnyPgColumn) =>
-			callIds.length > 0 ? inArray(column, callIds) : undefined;
-
-		await tx
-			.update(contacts)
-			.set({
-				fullName: null,
-				phoneE164: null,
-				phoneOwnership: null,
-				phoneRaw: null,
-				email: null,
-				preferredContactMethod: null,
-				nameVerifiedAt: null,
-				phoneVerifiedAt: null,
-				emailVerifiedAt: null,
-				notes: null,
-				deletedAt: now,
-				updatedAt: now,
-			})
-			.where(eq(contacts.id, contact_id));
-		const sites = await tx
-			.update(jobSites)
-			.set({ addressText: DELETED, notes: null, addressVerifiedAt: null })
-			.where(eq(jobSites.contactId, contact_id))
-			.returning({ id: jobSites.id });
-
-		const turnCondition = inCalls(callTurns.callId);
-		const turns =
-			turnCondition === undefined
-				? []
-				: await tx
-						.update(callTurns)
-						.set({ text: DELETED, metrics: null })
-						.where(turnCondition)
-						.returning({ id: callTurns.id });
-		const callCond = inCalls(calls.id);
-		if (callCond !== undefined) {
-			await tx
-				.update(calls)
-				.set({ fromE164: null, summary: null })
-				.where(callCond);
-		}
-
-		const leadCalls = inCalls(leads.callId);
-		const leadRows = await tx
-			.update(leads)
-			.set({
-				jobType: null,
-				details: null,
-				timingText: null,
-				budgetText: null,
-				locationText: null,
-				updatedAt: now,
-			})
-			.where(
-				leadCalls === undefined
-					? eq(leads.contactId, contact_id)
-					: or(eq(leads.contactId, contact_id), leadCalls),
-			)
-			.returning({ id: leads.id });
-
-		const taskCalls = inCalls(tasks.callId);
-		const taskRows = await tx
-			.update(tasks)
-			.set({
-				title: "Details removed (contact deleted)",
-				body: null,
-				updatedAt: now,
-			})
-			.where(
-				taskCalls === undefined
-					? eq(tasks.contactId, contact_id)
-					: or(eq(tasks.contactId, contact_id), taskCalls),
-			)
-			.returning({ id: tasks.id });
-
-		const appointmentRows = await tx
-			.update(appointments)
-			.set({ purpose: null, updatedAt: now })
-			.where(eq(appointments.contactId, contact_id))
-			.returning({ id: appointments.id });
-
-		const messageCalls = inCalls(outboundMessages.callId);
-		const messageScope =
-			messageCalls === undefined
-				? eq(outboundMessages.contactId, contact_id)
-				: or(eq(outboundMessages.contactId, contact_id), messageCalls);
-		const cancelled = await tx
-			.update(outboundMessages)
-			.set({ status: "cancelled" })
-			.where(and(messageScope, eq(outboundMessages.status, "pending_approval")))
-			.returning({ id: outboundMessages.id });
-		await tx
-			.update(outboundMessages)
-			.set({ toAddress: DELETED, body: DELETED })
-			.where(messageScope);
-
-		const actionCond = inCalls(pendingActions.callId);
-		const actions =
-			actionCond === undefined
-				? []
-				: await tx
-						.update(pendingActions)
-						.set({
-							payload: {},
-							payloadHash: DELETED,
-							readBack: DELETED,
-							result: null,
-						})
-						.where(actionCond)
-						.returning({ id: pendingActions.id });
-		const invocationCond = inCalls(toolInvocations.callId);
-		const invocations =
-			invocationCond === undefined
-				? []
-				: await tx
-						.update(toolInvocations)
-						.set({ args: {}, result: { deleted: true } })
-						.where(invocationCond)
-						.returning({ id: toolInvocations.id });
-
-		const requestCalls = inCalls(productRequests.callId);
-		const requestRows = await tx
-			.update(productRequests)
-			.set({ terms: null, updatedAt: now })
-			.where(
-				requestCalls === undefined
-					? eq(productRequests.contactId, contact_id)
-					: or(eq(productRequests.contactId, contact_id), requestCalls),
-			)
-			.returning({ id: productRequests.id });
-
-		const counts: DeletionCounts = {
-			calls: callIds.length,
-			turns: turns.length,
-			job_sites: sites.length,
-			leads: leadRows.length,
-			tasks: taskRows.length,
-			appointments: appointmentRows.length,
-			messages_cancelled: cancelled.length,
-			pending_actions: actions.length,
-			tool_invocations: invocations.length,
-			product_requests: requestRows.length,
-		};
-		await recordAudit(tx, {
-			actor_type: actor,
-			action: "contact_deleted",
-			entity_type: "contact",
-			entity_id: contact_id,
-			data: { ...counts },
-			at: now,
-		});
-		return ok(counts);
+		return ok(await eraseLocked(tx, contact, actor, now, undefined));
 	});
+}
+
+/**
+ * Erase for the age purge (Task 8, review I-2); only `purgeExpiredPersonalData` calls
+ * it. Inside one transaction, after locking the contact: re-run the keep test for this
+ * one contact (any call by contact or by its number started at or after inactiveBefore;
+ * any open or pending work; any record changed at or after inactiveBefore; any
+ * appointment ending at or after inactiveBefore) and return { ok: false, code:
+ * "active" } writing nothing if one is found. Otherwise erase as deleteContactData
+ * does, but every UPDATE is limited to rows older than inactiveBefore, so a row that
+ * a concurrent transaction commits after the keep test is never touched.
+ */
+export async function eraseInactiveContact(
+	deps: ServiceDeps,
+	contact_id: string,
+	inactiveBefore: Date,
+	actor: "system",
+): Promise<AgeEraseResult> {
+	if (!isUuid(contact_id)) return { ok: false, code: "not_found" };
+	const now = deps.clock.now();
+	return inTransaction(deps, async (tx): Promise<AgeEraseResult> => {
+		const contact = await lockContact(tx, contact_id);
+		if (contact === undefined || contact.deletedAt !== null)
+			return { ok: false, code: "not_found" };
+		const active = await contactIsActive(
+			tx,
+			{
+				id: contact.id,
+				phone: contact.phoneE164,
+				ownership: contact.phoneOwnership,
+			},
+			inactiveBefore,
+		);
+		if (active) return { ok: false, code: "active" };
+		await eraseLocked(tx, contact, actor, now, inactiveBefore);
+		return { ok: true };
+	});
+}
+
+/**
+ * Task 8 (review I-2): the keep test of `assessContacts` for one contact, re-run in one
+ * statement inside the age erase's transaction, after the contact row is locked. True
+ * when the contact has a call (by contact, or from its number under any ownership)
+ * started at or after `since`; an appointment ending at or after `since`; open work or
+ * work changed at or after `since` among its rows (by contact, or on a call from its
+ * own line); or a job site created or verified at or after `since`. Every date the
+ * age erase limits its UPDATEs on is tested here, so with nothing concurrent those
+ * limits never narrow the erase.
+ */
+async function contactIsActive(
+	db: DbOrTx,
+	contact: { id: string; phone: string | null; ownership: string | null },
+	since: Date,
+): Promise<boolean> {
+	const { id, phone } = contact;
+	const anyCall =
+		phone === null
+			? eq(calls.contactId, id)
+			: or(eq(calls.contactId, id), eq(calls.fromE164, phone));
+	const ownCall =
+		phone === null || contact.ownership !== "caller_id"
+			? eq(calls.contactId, id)
+			: anyCall;
+	const ownCalls = db.select({ id: calls.id }).from(calls).where(ownCall);
+	const ownWork = (t: typeof leads | typeof tasks | typeof productRequests) =>
+		or(eq(t.contactId, id), inArray(t.callId, ownCalls));
+	const any = (table: PgTable, where: SQL | undefined) =>
+		exists(db.select({ one: sql`1` }).from(table).where(where));
+	const [row] = await db
+		.select({ id: contacts.id })
+		.from(contacts)
+		.where(
+			and(
+				eq(contacts.id, id),
+				or(
+					any(calls, and(anyCall, gte(calls.startedAt, since))),
+					any(
+						appointments,
+						and(
+							eq(appointments.contactId, id),
+							gte(appointments.endsAt, since),
+						),
+					),
+					any(
+						jobSites,
+						and(
+							eq(jobSites.contactId, id),
+							or(
+								gte(jobSites.createdAt, since),
+								gte(jobSites.addressVerifiedAt, since),
+							),
+						),
+					),
+					any(
+						leads,
+						and(
+							ownWork(leads),
+							or(
+								gte(leads.updatedAt, since),
+								notInArray(leads.status, [...CLOSED_LEAD]),
+							),
+						),
+					),
+					any(
+						tasks,
+						and(
+							ownWork(tasks),
+							or(
+								gte(tasks.updatedAt, since),
+								inArray(tasks.status, [...OPEN_TASK]),
+							),
+						),
+					),
+					any(
+						productRequests,
+						and(
+							ownWork(productRequests),
+							or(
+								gte(productRequests.updatedAt, since),
+								eq(productRequests.status, OPEN_REQUEST),
+							),
+						),
+					),
+					any(
+						outboundMessages,
+						and(
+							or(
+								eq(outboundMessages.contactId, id),
+								inArray(outboundMessages.callId, ownCalls),
+							),
+							or(
+								gte(outboundMessages.createdAt, since),
+								eq(outboundMessages.status, OPEN_MESSAGE),
+							),
+						),
+					),
+				),
+			),
+		);
+	return row !== undefined;
 }
 
 /** Blanks transcripts of calls that started more than `retention.transcript_days` before `now`. */

@@ -13,7 +13,11 @@ import {
 	type LoginReadFailure,
 	readLoginFile,
 } from "../http/admin/login_store.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 
 const LOGIN_PROBLEMS: Readonly<Record<LoginReadFailure, string>> = {
@@ -78,4 +82,5 @@ async function main(): Promise<void> {
 	logger.info({ event: "admin_listening", url, driver: handle.driver });
 }
 
-if (isDirectRun(import.meta.url)) await runCli("admin", main);
+if (isDirectRun(import.meta.url))
+	await runCli("admin", refuseSchemaBehind("admin", main));

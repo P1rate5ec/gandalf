@@ -12,7 +12,11 @@ import {
 	type DeletionCounts,
 	deleteContactData,
 } from "../services/retention.js";
-import { isDirectRun, openDatabase } from "./open_database.js";
+import {
+	isDirectRun,
+	openDatabase,
+	refuseSchemaBehind,
+} from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -115,4 +119,5 @@ async function main(): Promise<void> {
 	}
 }
 
-if (isDirectRun(import.meta.url)) await runCli("contact:delete", main);
+if (isDirectRun(import.meta.url))
+	await runCli("contact:delete", refuseSchemaBehind("contact:delete", main));
