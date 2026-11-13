@@ -164,3 +164,22 @@ describe("canConfirm dtmf truth table", () => {
 		if (!r.ok) expect(r.error.message.length).toBeGreaterThan(0);
 	});
 });
+
+// Task 10, fix round 1: a source other than reply_check or dtmf (the removed "model") fails
+// closed, whatever digits come with it, before the keypad digits are looked at.
+describe("canConfirm unknown confirmation source", () => {
+	test.each([{ dtmf_digits: undefined }, { dtmf_digits: "1" }])(
+		"source model (removed) with digits $dtmf_digits is refused dtmf_invalid",
+		({ dtmf_digits }) => {
+			const c = ctx({
+				confirmation_source: "model" as never,
+				...(dtmf_digits !== undefined ? { dtmf_digits } : {}),
+			});
+			const result = canConfirm(action(), c);
+			expect(codeOf(result)).toBe("dtmf_invalid");
+			expect(result.ok ? "" : result.error.message).toBe(
+				"Unknown confirmation source.",
+			);
+		},
+	);
+});
