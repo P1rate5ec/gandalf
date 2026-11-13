@@ -123,9 +123,23 @@ describe("the fixed lists", () => {
 		expect(MAX_AGREED_WORDS).toBe(12);
 	});
 
-	test("AGREEMENT_WORDS is exactly the final ruling's set: K1 without oh and a (order free, no duplicates)", () => {
-		expect([...AGREEMENT_WORDS].sort()).toEqual([...AGREEMENT].sort());
+	test("AGREEMENT_WORDS is exactly the fix-round-2 set: 63 words, order free, no duplicates", () => {
+		expect(new Set(AGREEMENT_WORDS)).toEqual(new Set(AGREEMENT));
 		expect(new Set(AGREEMENT_WORDS).size).toBe(AGREEMENT_WORDS.length);
+		expect(AGREEMENT).toHaveLength(63);
+		for (const gone of [
+			"oh",
+			"a",
+			"pretty",
+			"im",
+			"uh",
+			"um",
+			"er",
+			"well",
+			"i",
+		]) {
+			expect(AGREEMENT_WORDS).not.toContain(gone);
+		}
 	});
 
 	test("no deny list remains: HEDGE_WORDS, NUMBER_WORDS and TIME_WORDS are not exported", () => {

@@ -1,7 +1,8 @@
 /**
  * The reply check's fixed lists as the tests expect them: the brief's plain lists and,
  * after the review (amendment K1), the allow-list of words a plain agreement may use
- * (final ruling: without "oh" and "a"; "to" and "for" count only before me / us / you).
+ * (final rulings: without "oh", "a", "pretty", "im", "uh", "um", "er", "well"; positional
+ * rules for "to"/"for", "correct", "is", "do" and "i" are in reply_hedged.test.ts).
  * The former deny lists (hedge, number and time words of the first ruling) are kept here
  * only as sources of replies that must stay hedged under the allow-list.
  */
@@ -60,7 +61,6 @@ export const AGREEMENT = [
 	"wonderful",
 	"lovely",
 	"really",
-	"pretty",
 	"quite",
 	"very",
 	"much",
@@ -100,11 +100,6 @@ export const AGREEMENT = [
 	"happy",
 	"agree",
 	"agreed",
-	"im",
-	"um",
-	"uh",
-	"er",
-	"well",
 ];
 
 /** Former deny lists (first ruling). */

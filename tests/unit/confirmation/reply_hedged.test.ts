@@ -5,6 +5,8 @@
  * (whole words on normalizeReply's output). Anything else is hedged: re-asked by code.
  * Final ruling: "oh" and "a" are not list words; "to" and "for" count only when the
  * next word is "me", "us" or "you" (they can be the digits two and four).
+ * Fix round 2 (positional rules for "correct", "is", "do" and "i"; six words removed)
+ * is in reply_hedged_round2.test.ts.
  */
 import { describe, expect, test } from "vitest";
 import { isHedgedAgreement } from "../../../src/domain/confirmation/index.js";
@@ -42,7 +44,6 @@ describe("not hedged: a plain agreement made only of list words", () => {
 		"that is correct",
 		"yes it is",
 		"okay great thank you so much",
-		"I'm happy with that",
 		"let's do it",
 		"Yes, that's fine",
 		"Yeah, perfect, thank you",
