@@ -287,3 +287,39 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
     tests ran on PGlite with scripted models.
 - The docs pass for Task 8 is committed (`9c8b5b3`) and is being read against the code by the
   independent docs reviewer.
+- The last docs corrections (`b3b1946`) were read by the independent docs reviewer: approved.
+
+## Wave 1 closed (2026-11-13)
+
+- **Status:** wave 1 complete on `k1/kernel`, commits `a5fce96..b3b1946`. Local only; nothing
+  pushed, deployed or run against a real model, call or PostgreSQL server.
+- **What was built:** the pricing-policy check at activation and at use (Task 1); the age-based
+  purge (Task 2); call caps per number and per day (Task 3); the capped mode set before the first
+  word and a failed cap check treated as capped (3b, added); a greeting failure that still speaks
+  and captures (3c, added); test gaps N06 and N11 (Task 4); the real-PostgreSQL runner and
+  booking-race proofs (Task 5); the runtime database role with a privilege checker, widened twice
+  after review (Task 6); the documents (Task 7); the wave-close fixes: the purge's spool gate and
+  in-transaction re-check, the schema gate, end-of-call spooling, the owner boundary for policy
+  activation (Task 8, added).
+- **Verification:** every task had a test author, an implementer and a reviewer that were three
+  different agents; tests were committed red and frozen before each implementation. An
+  independent whole-wave review found three more defects, which Task 8 fixed and the same
+  reviewer confirmed. Final gate on a fresh clone at `ac3234c` by an agent that wrote no code:
+  `pnpm check` exit 0 with 1,765 tests; `pnpm sim:all` 49 passed, 0 failed.
+- **Not verified:** everything that needs a real PostgreSQL server. `pnpm test:pg` exits 3
+  (BLOCKED). The two-connection booking race, PostgreSQL's enforcement of the runtime role's
+  grants, and the purge under real concurrent connections have never been executed.
+- **Decisions made on Bobby's behalf this session:** D-018 to D-021 in `knowledge/decisions.md`;
+  every ruling is in the build ledger
+  (`.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/progress.md`, lines containing `Ruling:`).
+  The ledger folder is kept, not deleted, until he has read them.
+- **Gates that need Bobby (none requested, none taken):** a PostgreSQL 15+ server and a superuser
+  login for `pnpm test:pg` (starting Docker or installing PostgreSQL is his call); a model key for
+  the truth pass; everything in `docs/limitations.md` "Gates that need Bobby".
+
+## Wave 2 started
+
+- Ledger: `.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` (rulings carried over, items
+  carried in from wave 1). Baseline: the wave 1 final gate (1,765 tests, 49 scenarios).
+- Task 1 (inventory and baseline): test author dispatched (opus, read-only). It must place every
+  wave 1 test in the inventory, because the wave 2 plan was written before wave 1.
