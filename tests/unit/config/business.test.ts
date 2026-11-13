@@ -55,6 +55,9 @@ describe("defaults: everything unknown", () => {
 			// Supersession R-17 extended (T-10): per-call model and tool call caps.
 			max_model_calls_per_call: 120,
 			max_tool_calls_per_call: 200,
+			// O-6 part 2 (T-10): spend caps per caller number and per day.
+			max_calls_per_number_per_day: 20,
+			max_calls_per_day: 500,
 		});
 		expect(config.retention).toEqual({
 			transcript_days: 90,
