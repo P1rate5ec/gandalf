@@ -18,11 +18,20 @@ export const startCallBody = z.strictObject({
 	to_e164: z.string().max(256).nullable().optional(),
 });
 
+/** What the caller heard of a turn (K-07). The 16 000-character cap is a transport bound. */
+export const spokenBody = z.strictObject({
+	turn_id: z.string().min(1).max(64),
+	text: z.string().max(16_000),
+	was_interrupted: z.boolean(),
+});
+
+/** Every variant may carry the previous turn's report, applied first under the turn lock. */
 export const callerInputBody = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("speech"),
 		text: z.string().min(1).max(MAX_SPEECH_CHARS),
 		confidence: z.number().min(0).max(1).optional(),
+		spoken: spokenBody.optional(),
 	}),
 	z.strictObject({
 		kind: z.literal("dtmf"),
@@ -31,15 +40,13 @@ export const callerInputBody = z.discriminatedUnion("kind", [
 			.min(1)
 			.max(MAX_DTMF_DIGITS)
 			.regex(/^[0-9*#]+$/),
+		spoken: spokenBody.optional(),
 	}),
-	z.strictObject({ kind: z.literal("silence") }),
+	z.strictObject({
+		kind: z.literal("silence"),
+		spoken: spokenBody.optional(),
+	}),
 ]);
-
-export const spokenBody = z.strictObject({
-	turn_id: z.string().min(1).max(64),
-	text: z.string().max(16_000),
-	was_interrupted: z.boolean(),
-});
 
 export const transferResultBody = z.strictObject({
 	result: z.enum(["connected", "failed"]),

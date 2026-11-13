@@ -31,6 +31,7 @@ import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
+import { coveredText, matchWordPrefix } from "./spoken_prefix.js";
 import type {
 	CallerInput,
 	CallSession,
@@ -38,6 +39,7 @@ import type {
 	CallSessionParams,
 	CallSummary,
 	OutputEvent,
+	SpokenResult,
 } from "./types.js";
 
 export type {
@@ -48,6 +50,7 @@ export type {
 	CallSessionParams,
 	CallSummary,
 	OutputEvent,
+	SpokenResult,
 	TurnMetrics,
 } from "./types.js";
 
@@ -95,32 +98,69 @@ class ReceptionistSession implements CallSession {
 		return this.runTurn((turn) => this.transferResult(turn, result));
 	}
 
-	async noteSpoken(
+	noteSpoken(
 		turnId: string,
 		spoken: { text: string; was_interrupted: boolean },
-	): Promise<void> {
+	): Promise<SpokenResult> {
+		return this.applySpokenReport(turnId, spoken);
+	}
+
+	/**
+	 * K-07: a report is accepted only when it is a word-prefix of the turn's emitted text, and
+	 * never covers more words than the turn's last accepted report (an equal one is a no-op).
+	 * The stored text is the covered EMITTED words, never the reported ones. The report is
+	 * applied whole or not at all (ruling K): the in-memory history, transcript and
+	 * reportedWords change only after the writes succeeded, so a report that threw can be sent
+	 * again. A database outage keeps the earlier behaviour: the report is applied in memory and
+	 * the next turn spools.
+	 */
+	async applySpokenReport(
+		turnId: string,
+		spoken: { text: string; was_interrupted: boolean },
+	): Promise<SpokenResult> {
 		const { core } = this;
-		const text = redactCardNumbers(spoken.text).text;
+		const emitted = core.emittedTurns.get(turnId);
+		if (emitted === undefined) return { ok: false, code: "unknown_turn" };
+		const match = matchWordPrefix(spoken.text, emitted, spoken.was_interrupted);
+		if (match === undefined) return { ok: false, code: "not_a_prefix" };
+		const last = core.reportedWords.get(turnId);
+		if (last !== undefined && match.covered > last)
+			return { ok: false, code: "not_shorter" };
+		if (last === match.covered) return { ok: true };
+		const text = redactCardNumbers(coveredText(emitted, match.covered)).text;
+		const rowId = core.turnRows.get(turnId);
+		if (rowId !== undefined && core.mode !== "spool") {
+			try {
+				await markTurnSpoken(core.services, rowId, {
+					text,
+					was_interrupted: spoken.was_interrupted,
+				});
+				// R-05 extended (T-04): a read-back becomes confirmable only once heard.
+				await noteReadBackSpoken(core.services, {
+					call_id: core.callId,
+					turn_row_id: rowId,
+					spoken_text: text,
+				});
+			} catch (error) {
+				if (!isDatabaseUnavailable(error)) throw error;
+				core.pendingSpool = true;
+			}
+		}
 		const entry = core.transcript.find((e) => e.turn_id === turnId);
 		if (entry !== undefined) entry.text = text;
 		core.history.rewriteTurn(turnId, text, spoken.was_interrupted);
-		const rowId = core.turnRows.get(turnId);
-		if (rowId === undefined || core.mode === "spool") return;
-		try {
-			await markTurnSpoken(core.services, rowId, {
-				text,
-				was_interrupted: spoken.was_interrupted,
-			});
-			// R-05 extended (T-04): a read-back becomes confirmable only once heard.
-			await noteReadBackSpoken(core.services, {
-				call_id: core.callId,
-				turn_row_id: rowId,
-				spoken_text: text,
-			});
-		} catch (error) {
-			if (!isDatabaseUnavailable(error)) throw error;
-			core.pendingSpool = true;
-		}
+		core.reportedWords.set(turnId, match.covered);
+		return { ok: true };
+	}
+
+	unreportedTurn(): string | undefined {
+		const { core } = this;
+		let lastSpoken: string | undefined;
+		for (const [turnId, text] of core.emittedTurns)
+			if (text !== "") lastSpoken = turnId;
+		return lastSpoken === undefined || core.reportedWords.has(lastSpoken)
+			? undefined
+			: lastSpoken;
 	}
 
 	end(reason: CallEndReason): Promise<CallSummary> {

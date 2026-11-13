@@ -61,7 +61,11 @@ class Player {
 	readonly actions: string[] = [];
 	private unreported: { turn_id: string; text: string } | undefined;
 
-	constructor(private readonly session: CallSession) {}
+	constructor(
+		private readonly session: CallSession,
+		/** false: a transport that never reports what was spoken (K-07). */
+		private readonly reportsSpoken: boolean,
+	) {}
 
 	async consume(events: AsyncIterable<OutputEvent>): Promise<void> {
 		const said: string[] = [];
@@ -82,26 +86,27 @@ class Player {
 		}
 	}
 
-	/** The transport reports the previous turn as fully spoken unless this step interrupts it. */
-	async beforeStep(step: ScriptStep | undefined): Promise<void> {
-		if (this.unreported === undefined) return;
+	/**
+	 * The transport reports the previous turn as fully spoken unless this step interrupts it.
+	 * Returns a run failure when the brain refused the report.
+	 */
+	async beforeStep(step: ScriptStep | undefined): Promise<string | undefined> {
+		if (this.unreported === undefined) return undefined;
 		const previous = this.unreported;
 		this.unreported = undefined;
-		if (step !== undefined && "interrupt" in step) {
-			await this.session.noteSpoken(previous.turn_id, {
-				text: step.interrupt.spoken,
-				was_interrupted: true,
-			});
+		if (!this.reportsSpoken) return undefined;
+		const interrupt =
+			step !== undefined && "interrupt" in step ? step.interrupt : undefined;
+		const result = await this.session.noteSpoken(previous.turn_id, {
+			text: interrupt?.spoken ?? previous.text,
+			was_interrupted: interrupt !== undefined,
+		});
+		if (interrupt !== undefined)
 			this.transcript.push({
 				who: "event",
-				text: `interrupted after "${step.interrupt.spoken}"`,
+				text: `interrupted after "${interrupt.spoken}"`,
 			});
-			return;
-		}
-		await this.session.noteSpoken(previous.turn_id, {
-			text: previous.text,
-			was_interrupted: false,
-		});
+		return result.ok ? undefined : `spoken report refused: ${result.code}`;
 	}
 
 	hadUnreported(): boolean {
@@ -196,15 +201,30 @@ export async function runFixture(
 				is_simulated: true,
 			},
 		);
-		player = new Player(session);
+		const reportsSpoken = fixture.transport.reports_spoken;
+		player = new Player(session, reportsSpoken);
 		try {
 			await player.consume(session.greet());
 			for (const [index, step] of fixture.script.entries()) {
-				await player.beforeStep(step);
+				const refused = await player.beforeStep(step);
+				if (refused !== undefined) {
+					failures.push(refused);
+					break;
+				}
 				if ("hangup" in step) break;
+				// K-07: a transport must report a turn before the next input of the call.
+				if (
+					reportsSpoken &&
+					isInput(step) &&
+					session.unreportedTurn() !== undefined
+				) {
+					failures.push("spoken report missing before input");
+					break;
+				}
 				await playStep(step, index, player, session, outage, clock);
 			}
-			await player.beforeStep(undefined);
+			const refused = await player.beforeStep(undefined);
+			if (refused !== undefined) failures.push(refused);
 			summary = await session.end("caller_hangup");
 		} catch (error) {
 			failures.push(
@@ -257,6 +277,11 @@ export async function runFixture(
 		metrics: player?.metrics ?? [],
 		failures,
 	};
+}
+
+/** A step that hands the brain a caller input (POST /input on a real transport). */
+function isInput(step: ScriptStep): boolean {
+	return "caller" in step || "dtmf" in step || "silence" in step;
 }
 
 async function playStep(

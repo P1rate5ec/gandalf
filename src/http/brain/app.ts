@@ -3,7 +3,7 @@ import type { Logger } from "pino";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
-import type { CallerInput } from "../../receptionist/types.js";
+import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
@@ -41,6 +41,30 @@ import {
  *                                        by voice or keypad, only after /spoken reported it as
  *                                        played in full (T-04); without it every confirmation
  *                                        is refused with read_back_not_spoken.
+ *                                        K-07: the text must be a word-prefix of what the brain
+ *                                        emitted for that turn (case and punctuation ignored)
+ *                                        and is stored as the emitted words it covers.
+ *                                        404 turn_not_found (no such turn), 422
+ *                                        spoken_not_a_prefix, 422 spoken_not_shorter (a later
+ *                                        report for a turn may only cover fewer words; an equal
+ *                                        one is a no-op 204).
+ *                                        Queueing: reports and turns of one call share one
+ *                                        lock. A report for a turn still streaming waits until
+ *                                        that turn's NDJSON stream has been fully read and the
+ *                                        turn has ended. A transport must keep reading /input
+ *                                        while its /spoken call is pending; one that waits on
+ *                                        /spoken before reading on stalls until its own timeout.
+ *                                        Order: the report for a turn must be sent before the
+ *                                        next /input of the call. A report that arrives after
+ *                                        the next input still applies to its turn's record, but
+ *                                        it can no longer make that turn's read-back the
+ *                                        awaited one: beginTurn has already ended the wait.
+ *                                        Instead of a separate /spoken, the report may ride
+ *                                        inside the next input as `spoken` (same schema, same
+ *                                        rules), which makes the order atomic. A refused one
+ *                                        does not stop the input: it is dropped and the stream's
+ *                                        first line is {type:"spoken_report_refused", code}
+ *                                        (unknown_turn | not_a_prefix | not_shorter | error).
  *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
  *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
  *   GET  /healthz                        liveness, no data, no auth
@@ -122,6 +146,21 @@ function ndjsonReply(reply: FastifyReply): FastifyReply {
 		.header("content-type", NDJSON)
 		.header("cache-control", "no-store")
 		.header("x-accel-buffering", "no");
+}
+
+const SPOKEN_REFUSALS: Readonly<
+	Record<Exclude<SpokenResult, { ok: true }>["code"], [number, string]>
+> = {
+	unknown_turn: [404, "turn_not_found"],
+	not_a_prefix: [422, "spoken_not_a_prefix"],
+	not_shorter: [422, "spoken_not_shorter"],
+};
+
+function spokenRefusal(
+	code: Exclude<SpokenResult, { ok: true }>["code"],
+): BrainHttpError {
+	const [status, answer] = SPOKEN_REFUSALS[code];
+	return new BrainHttpError(status, answer);
 }
 
 export function buildBrainApp(deps: BrainAppDeps): BrainApp {
@@ -251,7 +290,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 
 	app.post<IdParams>("/v1/calls/:id/input", async (request, reply) => {
 		const id = callIdOf(request.params);
-		const input = parseBody(callerInputBody, request.body);
+		const { spoken, ...input } = parseBody(callerInputBody, request.body);
 		const callerInput: CallerInput =
 			input.kind === "speech"
 				? {
@@ -262,18 +301,26 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 							: { confidence: input.confidence }),
 					}
 				: input;
-		const events = calls().handleInput(id, callerInput);
-		const stream = await ndjsonStream(() => [], events, streamHooks(id));
+		const begun = calls().beginInput(id, callerInput, spoken);
+		// Read once the first event exists, by which time the carried report was applied or dropped.
+		const head = () => {
+			const code = begun.droppedReport();
+			return code === undefined
+				? []
+				: [{ type: "spoken_report_refused", code }];
+		};
+		const stream = await ndjsonStream(head, begun.events, streamHooks(id));
 		return ndjsonReply(reply).send(stream);
 	});
 
 	app.post<IdParams>("/v1/calls/:id/spoken", async (request, reply) => {
 		const id = callIdOf(request.params);
 		const body = parseBody(spokenBody, request.body);
-		await calls().noteSpoken(id, body.turn_id, {
+		const result = await calls().noteSpoken(id, body.turn_id, {
 			text: body.text,
 			was_interrupted: body.was_interrupted,
 		});
+		if (!result.ok) throw spokenRefusal(result.code);
 		return reply.code(204).send();
 	});
 

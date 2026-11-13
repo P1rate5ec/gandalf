@@ -47,14 +47,27 @@ export interface CallSummary {
 	metrics: TurnMetrics[];
 }
 
+/** The answer to a report of what the caller heard of a turn (K-07). */
+export type SpokenResult =
+	| { ok: true }
+	| { ok: false; code: "unknown_turn" | "not_a_prefix" | "not_shorter" };
+
 export interface CallSession {
 	readonly callId: string;
 	greet(): AsyncIterable<OutputEvent>;
 	handleInput(input: CallerInput): AsyncIterable<OutputEvent>;
+	/** A report from the transport; the session takes no lock (callers serialise it with the turns). */
 	noteSpoken(
 		turnId: string,
 		spoken: { text: string; was_interrupted: boolean },
-	): Promise<void>;
+	): Promise<SpokenResult>;
+	/** The report body itself, for a caller that already holds the call's turn lock. */
+	applySpokenReport(
+		turnId: string,
+		spoken: { text: string; was_interrupted: boolean },
+	): Promise<SpokenResult>;
+	/** The last turn that emitted text and has no accepted report; a read accessor, no audit. */
+	unreportedTurn(): string | undefined;
 	noteTransferResult(
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent>;

@@ -178,6 +178,14 @@ export const fixtureSchema = z.strictObject({
 	model: z.array(modelStepSchema).default([]),
 	/** The reply judge's script (K-04): one step per reply-check model call. */
 	reply_judge: z.array(replyJudgeStepSchema).default([]),
+	/**
+	 * The simulated voice transport (K-07). With `reports_spoken` (the default) the runner
+	 * reports each turn before the next input and fails the run when one is missing or
+	 * refused; `false` plays a transport that never reports.
+	 */
+	transport: z
+		.strictObject({ reports_spoken: z.boolean().default(true) })
+		.prefault({}),
 	expect: z
 		.strictObject({
 			end_reason: z.string().optional(),

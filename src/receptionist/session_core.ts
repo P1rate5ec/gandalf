@@ -74,6 +74,10 @@ export class SessionCore {
 	readonly transcript: TranscriptEntry[] = [];
 	readonly metrics: TurnMetrics[] = [];
 	readonly turnRows = new Map<string, string>();
+	/** K-07: the text emitted to the transport per turn (say lines joined by one space), "" included. */
+	readonly emittedTurns = new Map<string, string>();
+	/** K-07: emitted words covered by the last accepted report of each turn. */
+	readonly reportedWords = new Map<string, number>();
 	readonly productRequestIds = new Set<string>();
 	/**
 	 * H-1: the caller ID as normalised (valid E.164 or null). Replaced by the stored
@@ -156,6 +160,8 @@ export class SessionCore {
 	async persistTurn(turn: TurnState): Promise<TurnMetrics> {
 		const metrics = turn.timer.finish();
 		const text = turn.texts.join(" ");
+		// K-07: recorded in every mode, empty text included, before the turn row is written.
+		this.emittedTurns.set(turn.id, text);
 		if (text === "") return metrics;
 		const index = this.transcript.findIndex((e) => e.turn_id === turn.id);
 		const entry: TranscriptEntry = {

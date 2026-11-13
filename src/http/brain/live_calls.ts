@@ -10,11 +10,18 @@ import type {
 	CallSummary,
 	OutputEvent,
 	SessionLogger,
+	SpokenResult,
 } from "../../receptionist/types.js";
-import { endCall, getCallDetail } from "../../services/calls.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { ToolRegistry } from "../../tools/registry.js";
+import { CallLock } from "./call_lock.js";
+import {
+	applyEmbeddedReport,
+	type DroppedReportCode,
+	type SpokenReport,
+} from "./embedded_report.js";
 import { BrainHttpError } from "./errors.js";
+import { endWithoutSession } from "./session_lost.js";
 
 /**
  * Live sessions of this process.
@@ -72,12 +79,19 @@ export type StartResult =
 			events: AsyncGenerator<OutputEvent>;
 	  };
 
+/** An input's turn, and the code of the report it carried when that report was dropped. */
+export interface BegunInput {
+	events: AsyncGenerator<OutputEvent>;
+	droppedReport(): DroppedReportCode | undefined;
+}
+
 interface Live {
 	id: string;
 	providerKey: string;
 	session: CallSession;
 	lastActivityMs: number;
-	busy: boolean;
+	/** K-07: serialises this call's turns (greeting included) and its /spoken reports. */
+	lock: CallLock;
 	ending: Promise<CallSummary> | undefined;
 	ready: Promise<string>;
 }
@@ -157,21 +171,26 @@ export class LiveCalls {
 			rejectReady = reject;
 		});
 		ready.catch(() => {});
+		const lock = new CallLock();
+		// The greeting is this call's first turn; a fresh lock grants it at once.
+		const claimed = lock.acquireTurn();
 		const live: Live = {
 			id: "",
 			providerKey: key,
 			session,
 			lastActivityMs: this.nowMs(),
-			busy: true,
+			lock,
 			ending: undefined,
 			ready,
 		};
 		this.byProvider.set(key, live);
+		const release = (await claimed) ?? (() => {});
 		const greeting = session.greet()[Symbol.asyncIterator]();
 		let first: IteratorResult<OutputEvent>;
 		try {
 			first = await greeting.next();
 		} catch (error) {
+			release();
 			this.byProvider.delete(key);
 			rejectReady(error);
 			await session.end("internal_failure").catch(() => undefined);
@@ -190,7 +209,7 @@ export class LiveCalls {
 					current = await greeting.next();
 				}
 			} finally {
-				live.busy = false;
+				release();
 				live.lastActivityMs = nowMs();
 			}
 		}
@@ -207,28 +226,53 @@ export class LiveCalls {
 		return live;
 	}
 
-	/** Runs one turn-producing operation; a second one at the same time is refused. */
+	/**
+	 * Runs one turn-producing operation. The turn lock is claimed synchronously, before any
+	 * await: a second turn at the same time is refused (409), and a turn queued behind a
+	 * report starts once the report is done. The generator's `finally` releases the lock on
+	 * every path (finished, failed, or abandoned by a client that went away).
+	 */
 	turn(
 		id: string,
 		run: (session: CallSession) => AsyncIterable<OutputEvent>,
 	): AsyncGenerator<OutputEvent> {
 		const live = this.liveOrNotFound(id);
-		if (live.busy) throw new BrainHttpError(409, "turn_in_progress");
-		live.busy = true;
+		const claimed = live.lock.acquireTurn();
 		const nowMs = (): number => this.nowMs();
 		async function* events(): AsyncGenerator<OutputEvent> {
+			const release = await claimed;
+			if (release === undefined)
+				throw new BrainHttpError(409, "turn_in_progress");
 			try {
+				// The call may have ended while this turn waited behind a report.
+				if (live.ending !== undefined)
+					throw new BrainHttpError(404, "call_not_found");
 				yield* run(live.session);
 			} finally {
-				live.busy = false;
+				release();
 				live.lastActivityMs = nowMs();
 			}
 		}
 		return events();
 	}
 
-	handleInput(id: string, input: CallerInput): AsyncGenerator<OutputEvent> {
-		return this.turn(id, (session) => session.handleInput(input));
+	/**
+	 * One caller input. A report carried with it is applied first, inside the turn and under
+	 * its lock (see embedded_report.ts); a dropped report never stops the input.
+	 */
+	beginInput(
+		id: string,
+		input: CallerInput,
+		spoken?: SpokenReport,
+	): BegunInput {
+		const { services } = this.deps;
+		let dropped: DroppedReportCode | undefined;
+		const events = this.turn(id, async function* (session) {
+			if (spoken !== undefined)
+				dropped = await applyEmbeddedReport(services, session, spoken);
+			yield* session.handleInput(input);
+		});
+		return { events, droppedReport: () => dropped };
 	}
 
 	transferResult(
@@ -238,13 +282,23 @@ export class LiveCalls {
 		return this.turn(id, (session) => session.noteTransferResult(result));
 	}
 
+	/** A /spoken report: it waits behind the running turn and earlier reports of the call. */
 	async noteSpoken(
 		id: string,
 		turnId: string,
 		spoken: { text: string; was_interrupted: boolean },
-	): Promise<void> {
+	): Promise<SpokenResult> {
 		const live = this.liveOrNotFound(id);
-		await live.session.noteSpoken(turnId, spoken);
+		const release = await live.lock.acquireReport();
+		try {
+			// The call may have ended while this report waited.
+			if (live.ending !== undefined)
+				throw new BrainHttpError(404, "call_not_found");
+			return await live.session.noteSpoken(turnId, spoken);
+		} finally {
+			release();
+			live.lastActivityMs = this.nowMs();
+		}
 	}
 
 	/** Ends a call: through its session when there is one, through the services when the session is gone. */
@@ -256,7 +310,7 @@ export class LiveCalls {
 		if (live !== undefined) return { ...(await this.finalize(live, reason)) };
 		const tomb = this.tombstones.get(id);
 		if (tomb !== undefined) return { ...tomb.summary };
-		return this.endWithoutSession(id, reason);
+		return endWithoutSession(this.deps.services, id, reason);
 	}
 
 	private finalize(live: Live, reason: CallEndReason): Promise<CallSummary> {
@@ -285,49 +339,12 @@ export class LiveCalls {
 		}
 	}
 
-	private async endWithoutSession(
-		id: string,
-		reason: CallEndReason,
-	): Promise<Record<string, unknown>> {
-		const { services } = this.deps;
-		const before = await getCallDetail(services, id);
-		if (!before.ok) throw new BrainHttpError(404, "call_not_found");
-		await endCall(services, id, reason);
-		const detail = await getCallDetail(services, id);
-		if (!detail.ok) throw new BrainHttpError(404, "call_not_found");
-		const ids = (entity: string, actions?: readonly string[]): string[] => [
-			...new Set(
-				detail.value.audit_events
-					.filter(
-						(e) =>
-							e.entityType === entity &&
-							e.entityId !== null &&
-							(actions === undefined || actions.includes(e.action)),
-					)
-					.map((e) => e.entityId as string),
-			),
-		];
-		return {
-			call_id: id,
-			end_reason: detail.value.call.endReason ?? reason,
-			contact_id: detail.value.call.contactId,
-			lead_ids: ids("lead", ["lead_created"]),
-			appointment_ids: ids("appointment"),
-			task_ids: ids("task", ["task_created"]),
-			product_request_ids: ids("product_request"),
-			is_urgent: detail.value.call.urgent,
-			turn_count: detail.value.turns.length,
-			metrics: [],
-			session_lost: true,
-		};
-	}
-
 	/** Finalizes sessions idle for at least idle_session_ms with end reason provider_failure. */
 	async sweepIdle(): Promise<void> {
 		const now = this.nowMs();
 		const idle = [...this.byId.values()].filter(
 			(live) =>
-				!live.busy &&
+				!live.lock.busy &&
 				live.ending === undefined &&
 				now - live.lastActivityMs >= this.idleMs,
 		);
