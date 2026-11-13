@@ -399,3 +399,44 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - **Gate run by the coordinator on the Task 4 tree:** `pnpm check` exit 0, `Tests  1837 passed
   (1837)` in 129 files; `pnpm sim:all` `fixtures: 49 passed, 0 failed`. Review dispatched (opus)
   with one central question: what can the model make the server say.
+- **Task 4 review** (opus, wrote none of it): the speech, history and "left for the team"
+  mechanics are correct, the tests were frozen and kept their intent, and the reviewer traced
+  every place a tool speaks: the only model-supplied text that can reach the server's own speech
+  is the name, email and address in a read-back. **It did not approve**, for two reasons:
+  1. **The coordinator's bare-number exception was too wide.** The frozen guard also reports
+     price-context numbers as bare digits, so "12 Maple Road, the price is 300" or "..., 300 each"
+     passed and would have been read back for the caller to confirm. The street-number case can be
+     told apart (the guard parsed no price for it).
+  2. **Whole sentences could ride in a name or address** ("Ann Lee. Your deck is booked for
+     Friday morning and the installation is included"), because the guard only looks for money,
+     percentages and commercial terms. This gap is in the plan and design, not the implementation.
+- **Decisions (coordinator; FOR BOBBY TO CHECK):** the exception now applies only to a leading
+  number for which the guard parsed no price; and a name or address must have the shape of one
+  (word and length caps, allowed characters, periods only after initials or listed
+  abbreviations), otherwise it is asked again once and then left for the team. Residue that is
+  recorded and will be measured in the real-model run, not filtered further: a short run-on phrase
+  with no punctuation inside the word cap, run-together words, and the frozen guard's own misses
+  ("500 off", "paid in full", "nothing to pay").
+- Carried to later tasks from this review: the line "Someone from the team will follow up with
+  you" is spoken on a failed commit with no owner task behind it (Task 6 must make that promise
+  true); valid details in a refused call must not be lost if the caller hangs up (Task 13).
+- Task 4 fix round 1 of at most 5: test author writing the failing proofs.
+- **Task 4 fix round 1** (`d501185`): re-review confirmed both findings closed (every price
+  phrase and both whole-sentence probes are refused; look-alike punctuation, zero-width
+  characters and emoji too). It also found the fix now refuses ordinary details: a house number
+  with a letter or a range ("100A King St", "100-102 King St"), an email starting with three
+  digits, and any name or address the model ends with a period. A field refused twice is dropped
+  and left for the team, so a false refusal loses an ordinary detail.
+- **Decisions (coordinator; FOR BOBBY TO CHECK), fix round 2:** compare the exemption with the
+  leading digit run; tidy a name or address once (surrounding quotes, one trailing period or
+  comma, apostrophe form) and use that same string to screen, read back and store; accept `&`, a
+  few more abbreviations and six-word names.
+- **Decision (coordinator; FOR BOBBY TO CHECK): no further filtering of read-back fragments in
+  K1.** The reviewer listed more disguises that still get through (hyphenated or dotted terms
+  such as "no-charge", accented and look-alike letters, "1/2 off", a leading number followed by a
+  price word the frozen guard misses). Each new filter costs false refusals and another round;
+  the approved design says what remains is measured with a real model, not filtered, and names
+  "another round of wording filters" as a failure; the same tricks evade the frozen guard on the
+  model's own speech; and a read-back confirms only the caller's own contact details. The residue
+  will be listed in `docs/limitations.md`, checked in the real-model run, and a few cases are
+  pinned in the suite as "known residue" so they stay visible.
