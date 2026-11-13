@@ -1,4 +1,5 @@
 import type { LlmClient } from "../../adapters/llm/port.js";
+import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { CallEndReason } from "../../domain/shared/enums.js";
@@ -51,6 +52,8 @@ export interface LiveCallsDeps {
 	logger?: SessionLogger;
 	monotonic_ms: () => number;
 	llm_timeout_ms: number;
+	reply_judge: ReplyJudge;
+	reply_judge_timeout_ms: number;
 	limits?: BrainLimits;
 }
 
@@ -141,6 +144,8 @@ export class LiveCalls {
 				spool: this.deps.spool,
 				monotonic_ms: this.deps.monotonic_ms,
 				llm_timeout_ms: this.deps.llm_timeout_ms,
+				reply_judge: this.deps.reply_judge,
+				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
 				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
 			},
 			{ ...params, is_simulated: false },

@@ -71,6 +71,8 @@ async function main(): Promise<void> {
 		logger,
 		monotonic_ms: () => performance.now(),
 		llm_timeout_ms: env.LLM_TIMEOUT_MS,
+		reply_judge: live.reply_judge,
+		reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
 	});
 	let stopping = false;
 	const shutdown = async (signal: string): Promise<void> => {

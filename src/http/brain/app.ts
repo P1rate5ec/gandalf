@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { Logger } from "pino";
+import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { CallerInput } from "../../receptionist/types.js";
@@ -84,6 +85,9 @@ export interface BrainAppDeps {
 	readonly logger?: Logger;
 	readonly monotonic_ms: () => number;
 	readonly llm_timeout_ms: number;
+	/** Absent means "no reply judge configured": as with `llm`, calls cannot start (K-04). */
+	readonly reply_judge?: ReplyJudge | undefined;
+	readonly reply_judge_timeout_ms: number;
 	readonly limits?: BrainLimits;
 	readonly scheduler?: IdleScheduler;
 	/** Remote addresses (exact match on request.ip) the failure limiter never throttles. */
@@ -130,8 +134,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const { services, logger } = deps;
 	const limiter = new FailureLimiter(services.clock);
 	const trusted = new Set(deps.trusted_transport_addresses ?? []);
+	// Live calls exist only when both the model and the reply judge are configured.
 	const live: LiveCalls | undefined =
-		deps.llm === undefined
+		deps.llm === undefined || deps.reply_judge === undefined
 			? undefined
 			: new LiveCallsImpl({
 					services,
@@ -141,6 +146,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					spool: deps.spool,
 					monotonic_ms: deps.monotonic_ms,
 					llm_timeout_ms: deps.llm_timeout_ms,
+					reply_judge: deps.reply_judge,
+					reply_judge_timeout_ms: deps.reply_judge_timeout_ms,
 					...(logger === undefined ? {} : { logger }),
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
 				});

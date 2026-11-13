@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import type { ReplyJudgeStep } from "../adapters/reply_judge/scripted.js";
+import { REPLY_VERDICTS } from "../domain/confirmation/index.js";
 
 /**
  * Conversation fixture format (tests/e2e/fixtures/*.yaml, documented in
@@ -113,6 +115,22 @@ const modelStepSchema = z
 			});
 	});
 
+/** One scripted reply-judge call (K-04); the shapes of ScriptedReplyJudge. */
+const replyJudgeStepSchema: z.ZodType<ReplyJudgeStep> = z.lazy(() =>
+	z.union([
+		z.enum(REPLY_VERDICTS),
+		z.strictObject({ answer: z.string() }),
+		z.strictObject({ fail: z.literal(true) }),
+		z.strictObject({ throw: z.literal(true) }),
+		z.strictObject({ hang: z.literal(true) }),
+		z.strictObject({
+			delay_ms: z.int().positive(),
+			// biome-ignore lint/suspicious/noThenProperty: the ReplyJudgeStep shape (`then`) is pinned by the brief
+			then: replyJudgeStepSchema,
+		}),
+	]),
+);
+
 const recordExpectation = z.union([
 	z.array(z.record(z.string(), z.unknown())),
 	z.strictObject({
@@ -158,12 +176,16 @@ export const fixtureSchema = z.strictObject({
 		.prefault({}),
 	script: z.array(stepSchema).min(1),
 	model: z.array(modelStepSchema).default([]),
+	/** The reply judge's script (K-04): one step per reply-check model call. */
+	reply_judge: z.array(replyJudgeStepSchema).default([]),
 	expect: z
 		.strictObject({
 			end_reason: z.string().optional(),
 			spoken_includes: z.array(z.string()).default([]),
 			spoken_excludes: z.array(z.string()).default([]),
 			llm_calls: z.int().min(0).optional(),
+			/** Exact number of reply judge calls (K-04). */
+			reply_judge_calls: z.int().min(0).optional(),
 			llm_requests_exclude: z.array(z.string()).default([]),
 			/** Substrings of the JSON of the actions (transfer, hangup, ...) the session emitted to the transport. */
 			actions_include: z.array(z.string()).default([]),

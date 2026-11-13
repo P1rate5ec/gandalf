@@ -1,16 +1,34 @@
 import { createLlmClient } from "../adapters/llm/factory.js";
 import type { LlmClient } from "../adapters/llm/port.js";
+import { createReplyJudge } from "../adapters/reply_judge/factory.js";
+import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import type { Env } from "../config/env.js";
 
 /** Providers the factory can build for a live run. `scripted` is for tests and the simulator only. */
 const REAL_PROVIDERS = ["anthropic"] as const;
 
 export type LiveModel =
-	| { ok: true; client: LlmClient; provider: string; timeout_ms: number }
+	| {
+			ok: true;
+			client: LlmClient;
+			provider: string;
+			timeout_ms: number;
+			/** K-04: the reply judge, built from the same provider and key. */
+			reply_judge: ReplyJudge;
+			reply_judge_timeout_ms: number;
+	  }
 	| { ok: false; missing: string[] };
 
 const isSet = (value: string | undefined): boolean =>
 	value !== undefined && value !== "";
+
+/** A positive integer from the environment, else the default. */
+function positiveIntOr(value: string | undefined, fallback: number): number {
+	const parsed = Number(value);
+	return isSet(value) && Number.isInteger(parsed) && parsed > 0
+		? parsed
+		: fallback;
+}
 
 /**
  * Resolve a REAL model for chat, eval:live and the brain server from the environment.
@@ -41,23 +59,29 @@ export function resolveLiveModel(
 	if (!isSet(source.ANTHROPIC_API_KEY)) missing.push("ANTHROPIC_API_KEY");
 	if (!isSet(source.LLM_MODEL)) missing.push("LLM_MODEL");
 	if (missing.length > 0) return { ok: false, missing };
-	const timeout = Number(source.LLM_TIMEOUT_MS);
-	const timeout_ms =
-		isSet(source.LLM_TIMEOUT_MS) && Number.isInteger(timeout) && timeout > 0
-			? timeout
-			: 8000;
-	// The factory reads only these four fields; the rest of Env (BRAIN_API_TOKEN, ...) is not needed here.
+	const timeout_ms = positiveIntOr(source.LLM_TIMEOUT_MS, 8000);
+	const reply_judge_timeout_ms = positiveIntOr(
+		source.REPLY_JUDGE_TIMEOUT_MS,
+		1500,
+	);
+	// The factories read only these fields; the rest of Env (BRAIN_API_TOKEN, ...) is not needed here.
 	const env = {
 		LLM_PROVIDER: provider,
 		ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 		LLM_MODEL: source.LLM_MODEL,
 		LLM_TIMEOUT_MS: timeout_ms,
+		REPLY_JUDGE_MODEL: isSet(source.REPLY_JUDGE_MODEL)
+			? source.REPLY_JUDGE_MODEL
+			: undefined,
+		REPLY_JUDGE_TIMEOUT_MS: reply_judge_timeout_ms,
 	} as unknown as Env;
 	return {
 		ok: true,
 		client: createLlmClient(env),
 		provider,
 		timeout_ms,
+		reply_judge: createReplyJudge(env),
+		reply_judge_timeout_ms,
 	};
 }
 

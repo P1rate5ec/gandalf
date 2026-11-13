@@ -1,4 +1,5 @@
 import type { LlmClient } from "../adapters/llm/port.js";
+import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
@@ -74,6 +75,9 @@ export interface CallSessionDeps {
 	logger?: SessionLogger;
 	monotonic_ms: () => number;
 	llm_timeout_ms: number;
+	/** K-04: decides a reply to a read-back that is not a plain answer. */
+	reply_judge: ReplyJudge;
+	reply_judge_timeout_ms: number;
 }
 
 export interface CallSessionParams {

@@ -41,6 +41,9 @@ const envSchema = z
 		ANTHROPIC_API_KEY: z.string().min(1).optional(),
 		LLM_MODEL: z.string().min(1).optional(),
 		LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+		// K-04: the reply judge's model (falls back to LLM_MODEL) and its own timeout.
+		REPLY_JUDGE_MODEL: z.string().min(1).optional(),
+		REPLY_JUDGE_TIMEOUT_MS: z.coerce.number().int().positive().default(1500),
 		LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
 		NODE_ENV: z
 			.enum(["development", "test", "production"])

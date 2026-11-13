@@ -21,6 +21,7 @@ import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { LlmClient, LlmRequest } from "../adapters/llm/port.js";
 import { ScriptedLlmClient } from "../adapters/llm/scripted.js";
+import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { loadFixture } from "../simulator/fixture_schema.js";
 import { runFixture } from "../simulator/runner.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
@@ -45,6 +46,9 @@ export interface EvalLiveContext {
 	fixtures_dir: string;
 	/** A model client per fixture. */
 	llm: () => LlmClient;
+	/** K-04: the reply judge, used by every fixture in place of its scripted one. */
+	reply_judge: ReplyJudge;
+	reply_judge_timeout_ms: number;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -62,7 +66,7 @@ interface Row {
 const isInformational = (failure: string): boolean =>
 	INFORMATIONAL_PREFIXES.some((prefix) => failure.startsWith(prefix));
 
-async function evaluateOne(path: string, llm: () => LlmClient): Promise<Row> {
+async function evaluateOne(path: string, ctx: EvalLiveContext): Promise<Row> {
 	let name = path;
 	try {
 		const fixture = loadFixture(path);
@@ -77,7 +81,9 @@ async function evaluateOne(path: string, llm: () => LlmClient): Promise<Row> {
 			};
 		}
 		const run = await runFixture(fixture, {
-			model: new RecordingLiveClient(llm()),
+			model: new RecordingLiveClient(ctx.llm()),
+			reply_judge: ctx.reply_judge,
+			reply_judge_timeout_ms: ctx.reply_judge_timeout_ms,
 		});
 		const hard = run.failures.filter((f) => !isInformational(f));
 		const informational = run.failures.filter(isInformational);
@@ -108,7 +114,7 @@ export async function runEvalLive(ctx: EvalLiveContext): Promise<number> {
 		.map((f) => join(dir, f));
 	const rows: Row[] = [];
 	for (const path of paths) {
-		const row = await evaluateOne(path, ctx.llm);
+		const row = await evaluateOne(path, ctx);
 		rows.push(row);
 		ctx.stdout(`${row.outcome.padEnd(5)} ${row.name}`);
 		ctx.stdout(row.note === undefined ? "\n" : ` (${row.note})\n`);
@@ -145,6 +151,8 @@ export async function runEvalLiveCli(ctx: EvalLiveCliContext): Promise<number> {
 	return runEvalLive({
 		fixtures_dir: ctx.fixtures_dir ?? DEFAULT_DIR,
 		llm: () => model.client,
+		reply_judge: model.reply_judge,
+		reply_judge_timeout_ms: model.reply_judge_timeout_ms,
 		stdout: ctx.stdout,
 		stderr: ctx.stderr,
 	});

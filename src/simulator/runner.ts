@@ -6,6 +6,8 @@ import { performance } from "node:perf_hooks";
 import { ManualClock } from "../adapters/clock/manual.js";
 import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
 import type { ScriptedLlmClient } from "../adapters/llm/scripted.js";
+import type { ReplyJudge } from "../adapters/reply_judge/port.js";
+import { ScriptedReplyJudge } from "../adapters/reply_judge/scripted.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import { parseBusinessConfig } from "../config/business.js";
 import { createMigratedMemoryDatabase } from "../db/template.js";
@@ -39,6 +41,7 @@ export interface FixtureRun {
 const DEFAULT_NOW = "2030-01-07T15:00:00.000Z";
 const DEFAULT_CALLER = "+14165550101";
 const LLM_TIMEOUT_MS = 2_000;
+const REPLY_JUDGE_TIMEOUT_MS = 200;
 const LEXICON_PATH = new URL(
 	"../../references/emergency_lexicon.yaml",
 	import.meta.url,
@@ -112,12 +115,36 @@ export interface RunFixtureOptions {
 	 * model so that its requests are recorded). The fixture's `model` steps are then ignored.
 	 */
 	model?: ScriptedLlmClient;
+	/**
+	 * Replaces the fixture's scripted reply judge (used by `pnpm eval:live`). The fixture's
+	 * `reply_judge` steps are then ignored.
+	 */
+	reply_judge?: ReplyJudge;
+	reply_judge_timeout_ms?: number;
+}
+
+/** Counts every call, whichever judge answers it (a call after a script ran out included). */
+function countingJudge(inner: ReplyJudge): {
+	judge: ReplyJudge;
+	calls: () => number;
+} {
+	let calls = 0;
+	return {
+		judge: {
+			async judge(input, signal) {
+				calls += 1;
+				return inner.judge(input, signal);
+			},
+		},
+		calls: () => calls,
+	};
 }
 
 /**
  * Runs one fixture on a fresh in-memory database with a ManualClock, sequential ids,
  * a scripted model and a temporary file spool, then checks its expectations against
- * the real database. A model script with steps left over, or one that ran out, fails.
+ * the real database. A model or reply judge script with steps left over, or one that
+ * ran out, fails.
  */
 export async function runFixture(
 	fixture: Fixture,
@@ -140,6 +167,9 @@ export async function runFixture(
 			buildFixtureModel(fixture.model, {
 				seeded_appointment_ids: seeded.appointment_ids,
 			});
+		const judge = countingJudge(
+			options.reply_judge ?? new ScriptedReplyJudge(fixture.reply_judge),
+		);
 		const spool = new FileLeadSpool(spoolDir);
 		const from =
 			fixture.setup.caller.from_e164 === undefined
@@ -154,6 +184,9 @@ export async function runFixture(
 				spool,
 				monotonic_ms: () => performance.now(),
 				llm_timeout_ms: LLM_TIMEOUT_MS,
+				reply_judge: judge.judge,
+				reply_judge_timeout_ms:
+					options.reply_judge_timeout_ms ?? REPLY_JUDGE_TIMEOUT_MS,
 			},
 			{
 				provider: "sim",
@@ -190,6 +223,16 @@ export async function runFixture(
 			failures.push(
 				`model script has ${fixture.model.length - used} unused step(s)`,
 			);
+		const judged = judge.calls();
+		// An injected judge (eval:live) has no script either.
+		if (options.reply_judge !== undefined) {
+			// nothing to check
+		} else if (judged > fixture.reply_judge.length)
+			failures.push("reply judge script ran out");
+		else if (judged < fixture.reply_judge.length)
+			failures.push(
+				`reply judge has ${fixture.reply_judge.length - judged} unused step(s)`,
+			);
 		outage.goUp();
 		failures.push(
 			...(await evaluateExpectations({
@@ -197,6 +240,7 @@ export async function runFixture(
 				db: handle.db,
 				spool,
 				model,
+				reply_judge_calls: judged,
 				spoken: player.spoken.join(" "),
 				actions: player.actions,
 				summary,

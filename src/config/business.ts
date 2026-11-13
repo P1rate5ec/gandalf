@@ -179,6 +179,8 @@ export const businessConfigSchema = z
 				max_calls_per_number_per_day: positiveInt.default(20),
 				/** O-6 (T-10): calls from every number in the 24 hours before a call. */
 				max_calls_per_day: positiveInt.default(500),
+				/** K-04: unclear replies to one read-back before the keypad is asked for. */
+				unclear_replies_before_keypad: positiveInt.default(2),
 			})
 			.prefault({}),
 		retention: z

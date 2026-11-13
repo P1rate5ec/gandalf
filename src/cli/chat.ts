@@ -17,6 +17,7 @@ import type { Readable } from "node:stream";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import type { LlmClient } from "../adapters/llm/port.js";
+import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import {
@@ -42,6 +43,9 @@ import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 export interface ChatContext {
 	services: ServiceDeps;
 	llm: LlmClient;
+	/** K-04: the reply judge, beside the model. */
+	reply_judge: ReplyJudge;
+	reply_judge_timeout_ms: number;
 	input: Readable;
 	stdout(text: string): void;
 	stderr(text: string): void;
@@ -218,6 +222,8 @@ export async function runChat(ctx: ChatContext): Promise<number> {
 			spool: ctx.spool,
 			monotonic_ms: () => performance.now(),
 			llm_timeout_ms: ctx.llm_timeout_ms ?? 30_000,
+			reply_judge: ctx.reply_judge,
+			reply_judge_timeout_ms: ctx.reply_judge_timeout_ms,
 		},
 		{
 			provider: "chat",
@@ -277,6 +283,8 @@ export async function runChatCli(ctx: ChatCliContext): Promise<number> {
 				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 			},
 			llm: model.client,
+			reply_judge: model.reply_judge,
+			reply_judge_timeout_ms: model.reply_judge_timeout_ms,
 			input: ctx.input,
 			stdout: ctx.stdout,
 			stderr: ctx.stderr,

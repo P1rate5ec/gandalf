@@ -93,6 +93,8 @@ export interface EvaluationInput {
 	db: Database;
 	spool: LeadSpool;
 	model: ScriptedLlmClient;
+	/** Calls the session made to the reply judge (K-04). */
+	reply_judge_calls: number;
 	spoken: string;
 	/** JSON of every action the session emitted to the transport, in order. */
 	actions: string[];
@@ -129,6 +131,13 @@ export async function evaluateExpectations(
 	const llmCalls = input.model.requests.length;
 	if (expect.llm_calls !== undefined && llmCalls !== expect.llm_calls)
 		failures.push(`llm_calls: expected ${expect.llm_calls}, got ${llmCalls}`);
+	if (
+		expect.reply_judge_calls !== undefined &&
+		input.reply_judge_calls !== expect.reply_judge_calls
+	)
+		failures.push(
+			`reply_judge_calls: expected ${expect.reply_judge_calls}, got ${input.reply_judge_calls}`,
+		);
 	const requests = JSON.stringify(input.model.requests);
 	for (const text of expect.llm_requests_exclude)
 		if (requests.includes(text))
