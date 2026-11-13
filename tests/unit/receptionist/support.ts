@@ -27,6 +27,7 @@ import type {
 	CallSession,
 	CallSessionParams,
 	OutputEvent,
+	SessionLogger,
 } from "../../../src/receptionist/types.js";
 import type { ServiceDeps } from "../../../src/services/deps.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
@@ -78,6 +79,7 @@ export async function openSession(
 		steps?: ScriptedStep[];
 		from?: string | null;
 		llm_timeout_ms?: number;
+		logger?: SessionLogger;
 	} = {},
 ): Promise<Harness> {
 	const database = await createFailingTestDatabase();
@@ -102,6 +104,7 @@ export async function openSession(
 			return tick;
 		},
 		llm_timeout_ms: options.llm_timeout_ms ?? 2_000,
+		...(options.logger !== undefined ? { logger: options.logger } : {}),
 	};
 	const params: CallSessionParams = {
 		provider: "sim",
