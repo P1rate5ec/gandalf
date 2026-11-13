@@ -1,10 +1,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { transitiveImporters } from "../support/import_graph.js";
 
 const ROOTS = ["src/receptionist", "src/tools/public"];
-// Task 8 Part E: the service moved to src/owner/; both paths stay refused.
-const OWNER_ONLY = /(services|owner)\/negotiation_policy(\.js)?["']/;
+// Task 8 Part E (re-ruled): the service moved to src/services/owner/; the old paths stay refused too.
+const OWNER_ONLY =
+	/(services\/owner|services|owner)\/negotiation_policy(\.js)?["']/;
+const POLICY = "src/services/owner/negotiation_policy.ts";
 
 function tsFiles(root: string): string[] {
 	return readdirSync(root, { recursive: true, encoding: "utf8" })
@@ -19,4 +22,10 @@ test("the public receptionist and public tools never import the owner-only polic
 		OWNER_ONLY.test(readFileSync(file, "utf8")),
 	);
 	expect(offenders).toEqual([]);
+	// Task 8 Part E (re-ruled): nor through any chain of imports.
+	expect(
+		transitiveImporters("src", POLICY).filter((file) =>
+			ROOTS.some((root) => file.startsWith(`${root}/`)),
+		),
+	).toEqual([]);
 });
