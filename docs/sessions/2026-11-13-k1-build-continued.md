@@ -655,3 +655,14 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   saved" is reworded in task 13 so it cannot be read as denying something saved earlier in the
   call ("…they saved or booked nothing new. Anything confirmed earlier in this call stands…").
 - Task 12 (keypad 1 and 2 act only on the awaited, heard read-back) started.
+- **Task 12 tests** (`32d3917`, corrections `c74ce3c`): the test author found that the old keypad
+  path committed a read-back that had been heard at some point but was no longer the awaited one
+  (after the model spoke; at the model-call cap when the keypad prompt was cut). The new gate
+  closes both and both are pinned. The implementer stopped, correctly, on two tests that
+  contradicted the task's own proofs; the test author corrected them.
+- **Task 12 implementation** (`e868521`): the keypad goes through the same gate as speech; the old
+  keypad path and the model-facing confirmation guidance are deleted. The coordinator ran the gate
+  at `e868521`: `pnpm check` exit 0 with 3,184 tests in 178 files; `pnpm sim:all` 62 passed. In
+  security review.
+- Task 13 ("nothing is left hanging") started. It carries every lead-loss item earlier reviews
+  parked to it; its brief lists them one by one and the test author must show a proof for each.
