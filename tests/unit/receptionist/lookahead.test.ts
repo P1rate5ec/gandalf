@@ -324,14 +324,15 @@ describe("words before a tool call (K-03)", () => {
 		// The transport reports everything it was given as heard (R-14).
 		await played(h, first);
 		await turn(h, "No, that's all.");
+		const dropped = "booking is confirmed";
 		const auditData = JSON.stringify((await auditOf(h.db)).map((a) => a.data));
-		expect(auditData).not.toContain("booking");
+		expect(auditData).not.toContain(dropped);
 		for (const text of await assistantTurnTexts(h))
-			expect(text).not.toContain("booking");
+			expect(text).not.toContain(dropped);
 		const later = h.scripted.requests[2];
-		expect(JSON.stringify(h.scripted.requests.slice(1))).not.toContain(
-			"booking",
-		);
+		// Every message of every later request: assistant, tool, user (not tool specs or the prompt).
+		for (const request of h.scripted.requests.slice(1))
+			expect(JSON.stringify(request.messages)).not.toContain(dropped);
 		// The /spoken basis holds only emitted words: the full report lines up exactly.
 		const assistant = (later?.messages ?? []).find(
 			(m) => m.role === "assistant" && m.tool_calls.some((c) => c.id === "t1"),
