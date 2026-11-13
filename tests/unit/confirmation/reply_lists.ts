@@ -1,9 +1,10 @@
 /**
- * The reply check's fixed lists as the tests expect them: the brief's plain lists,
- * and the hedge, number and time words as grown by the coordinator's ruling of
- * 2026-11-13 (a doubtful reply leans to "hedged": one re-ask, never a wrong commit).
+ * The reply check's fixed lists as the tests expect them: the brief's plain lists and,
+ * after the review (amendment K1), the allow-list of words a plain agreement may use
+ * (final ruling: without "oh" and "a"; "to" and "for" count only before me / us / you).
+ * The former deny lists (hedge, number and time words of the first ruling) are kept here
+ * only as sources of replies that must stay hedged under the allow-list.
  */
-
 export const AGREED = [
 	"yes",
 	"yeah",
@@ -34,7 +35,80 @@ export const DECLINED = [
 	"no thats not right",
 ];
 
-export const HEDGES = [
+export const AGREEMENT = [
+	"yes",
+	"yeah",
+	"yep",
+	"yup",
+	"ok",
+	"okay",
+	"sure",
+	"alright",
+	"right",
+	"correct",
+	"exactly",
+	"absolutely",
+	"definitely",
+	"certainly",
+	"indeed",
+	"totally",
+	"perfect",
+	"great",
+	"good",
+	"fine",
+	"excellent",
+	"wonderful",
+	"lovely",
+	"really",
+	"pretty",
+	"quite",
+	"very",
+	"much",
+	"so",
+	"thats",
+	"that",
+	"this",
+	"it",
+	"its",
+	"is",
+	"all",
+	"sounds",
+	"looks",
+	"works",
+	"to",
+	"me",
+	"for",
+	"us",
+	"with",
+	"and",
+	"of",
+	"course",
+	"then",
+	"please",
+	"thanks",
+	"thank",
+	"you",
+	"sir",
+	"maam",
+	"go",
+	"ahead",
+	"book",
+	"do",
+	"send",
+	"got",
+	"lets",
+	"happy",
+	"agree",
+	"agreed",
+	"im",
+	"um",
+	"uh",
+	"er",
+	"well",
+];
+
+/** Former deny lists (first ruling). */
+export const FORMER_HEDGES = [
 	"but",
 	"not",
 	"except",
@@ -60,7 +134,7 @@ export const HEDGES = [
 	"make",
 ];
 
-export const NUMBERS = [
+export const FORMER_NUMBERS = [
 	"zero",
 	"oh",
 	"one",
@@ -109,7 +183,7 @@ export const NUMBERS = [
 	"triple",
 ];
 
-export const TIMES = [
+export const FORMER_TIMES = [
 	"monday",
 	"tuesday",
 	"wednesday",

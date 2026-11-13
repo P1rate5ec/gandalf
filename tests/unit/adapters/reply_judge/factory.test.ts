@@ -94,7 +94,9 @@ describe("createReplyJudge", () => {
 		});
 		const judge = createReplyJudge(env);
 		expect(judge).toBeInstanceOf(AnthropicReplyJudge);
-		expect(await judge.judge(INPUT, new AbortController().signal)).toEqual({
+		expect(
+			await judge.judge(INPUT, new AbortController().signal),
+		).toStrictEqual({
 			verdict: "agreed",
 			failed: false,
 		});
@@ -127,7 +129,7 @@ describe("createReplyJudge", () => {
 		const started = Date.now();
 		expect(
 			await createReplyJudge(env).judge(INPUT, new AbortController().signal),
-		).toEqual({ verdict: "unclear", failed: true });
+		).toEqual({ verdict: "unclear", failed: true, failure_kind: "timeout" });
 		expect(Date.now() - started).toBeLessThan(5000);
 	});
 

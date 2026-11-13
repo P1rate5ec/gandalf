@@ -2,27 +2,27 @@
 /**
  * K-04 reply check: the fixed lists, normalisation and plain answers.
  * The brief's own cases come first, verbatim; the coordinator's extra pins follow.
- * Hedging, verdict parsing, confidence and steps are in reply_rules.test.ts.
+ * Hedging (the allow-list, amendment K1) is in reply_hedged.test.ts; verdict
+ * parsing, confidence and steps are in reply_rules.test.ts.
  */
 import { describe, expect, test } from "vitest";
+import * as confirmation from "../../../src/domain/confirmation/index.js";
 import {
+	AGREEMENT_WORDS,
 	classifyPlainReply,
-	HEDGE_WORDS,
 	isHedgedAgreement,
 	isLowConfidence,
 	MAX_AGREED_WORDS,
-	NUMBER_WORDS,
 	normalizeReply,
 	PLAIN_AGREED,
 	PLAIN_DECLINED,
 	parseReplyVerdict,
 	REPLY_VERDICTS,
 	stepForReply,
-	TIME_WORDS,
 } from "../../../src/domain/confirmation/index.js";
-import { AGREED, DECLINED, HEDGES, NUMBERS, TIMES } from "./reply_lists.js";
+import { AGREED, AGREEMENT, DECLINED } from "./reply_lists.js";
 
-// ---- The brief's Step 1, verbatim ------------------------------------------------
+// ---- The brief's Step 1, verbatim (one example changed by amendment K1, marked) ----
 
 test.each([
 	"Yes.",
@@ -69,7 +69,8 @@ test("hedged agreement", () => {
 	expect(isHedgedAgreement("yes it's twenty two hundred")).toBe(true);
 	expect(isHedgedAgreement("Oh, yes, that's fine")).toBe(false);
 	expect(isHedgedAgreement("Sounds good to me.")).toBe(false);
-	expect(isHedgedAgreement("Yes, please send the hold request.")).toBe(false);
+	// Amendment K1: it names the action, so it is no longer plain agreement (was false).
+	expect(isHedgedAgreement("Yes, please send the hold request.")).toBe(true);
 	expect(isHedgedAgreement("Yes, that's all correct.")).toBe(false);
 });
 test("parseReplyVerdict accepts only the four words", () => {
@@ -122,17 +123,21 @@ describe("the fixed lists", () => {
 		expect(MAX_AGREED_WORDS).toBe(12);
 	});
 
-	test("the hedge, number and time words are exactly the coordinator's ruling (order free)", () => {
-		expect([...HEDGE_WORDS].sort()).toEqual([...HEDGES].sort());
-		expect([...NUMBER_WORDS].sort()).toEqual([...NUMBERS].sort());
-		expect([...TIME_WORDS].sort()).toEqual([...TIMES].sort());
+	test("AGREEMENT_WORDS is exactly the final ruling's set: K1 without oh and a (order free, no duplicates)", () => {
+		expect([...AGREEMENT_WORDS].sort()).toEqual([...AGREEMENT].sort());
+		expect(new Set(AGREEMENT_WORDS).size).toBe(AGREEMENT_WORDS.length);
 	});
 
-	test("a plain list entry is plain whatever the hedge lists say", () => {
+	test("no deny list remains: HEDGE_WORDS, NUMBER_WORDS and TIME_WORDS are not exported", () => {
+		for (const name of ["HEDGE_WORDS", "NUMBER_WORDS", "TIME_WORDS"]) {
+			expect(name in confirmation).toBe(false);
+		}
+	});
+
+	test("a plain list entry is plain, and no agreed entry is hedged", () => {
 		expect(classifyPlainReply("yes thats right")).toBe("agreed");
 		expect(classifyPlainReply("Yes, that's right.")).toBe("agreed");
 		expect(classifyPlainReply("No, that's not right.")).toBe("declined");
-		// No agreed entry contains a hedge, number or time word.
 		for (const entry of AGREED) expect(isHedgedAgreement(entry)).toBe(false);
 	});
 });

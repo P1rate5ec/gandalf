@@ -1,158 +1,16 @@
 // biome-ignore-all lint/suspicious/noThenProperty: the ReplyStep and ReplyJudgeStep shapes (`then`) are fixed by the brief
 /**
- * K-04 reply check: hedged agreement, the judge's answer parser, recognition
- * confidence and the step taken for a verdict. Coordinator's extra pins on top of
- * the brief's cases (which are in reply.test.ts, verbatim).
+ * K-04 reply check: the judge's answer parser, recognition confidence and the step
+ * taken for a verdict. Coordinator's extra pins on top of the brief's cases (which are
+ * in reply.test.ts, verbatim). Hedged agreement is in reply_hedged.test.ts.
  */
 import { describe, expect, test } from "vitest";
 import {
-	isHedgedAgreement,
 	isLowConfidence,
 	parseReplyVerdict,
 	type ReplyVerdict,
 	stepForReply,
 } from "../../../src/domain/confirmation/index.js";
-import { HEDGES, NUMBERS, TIMES } from "./reply_lists.js";
-
-describe("isHedgedAgreement: hedge words", () => {
-	test.each(HEDGES)("%j alone is hedged", (word) => {
-		expect(isHedgedAgreement(word)).toBe(true);
-	});
-	test.each(HEDGES)("%j inside a longer reply is hedged", (word) => {
-		expect(isHedgedAgreement(`Yes, that sounds good ${word} later.`)).toBe(
-			true,
-		);
-	});
-	test.each(HEDGES)("%j in capitals with punctuation is hedged", (word) => {
-		expect(isHedgedAgreement(`Sounds good, ${word.toUpperCase()}!`)).toBe(true);
-	});
-	test.each([
-		["Yes, that isn't right.", "isnt"],
-		["Yes, I can't then.", "cant"],
-		["Yes, I don't think so.", "dont"],
-		["Yes, it doesn't matter.", "doesnt"],
-		["Yes, it wasn't that.", "wasnt"],
-	])(
-		"the contraction in %j is matched after its apostrophe is removed (%s)",
-		(raw) => {
-			expect(isHedgedAgreement(raw)).toBe(true);
-		},
-	);
-});
-
-describe("isHedgedAgreement: number and time words, and digits", () => {
-	test.each(NUMBERS)("%j after another word is hedged", (word) => {
-		expect(isHedgedAgreement(`yes ${word}`)).toBe(true);
-	});
-	test.each(NUMBERS.filter((w) => w !== "oh"))("%j alone is hedged", (word) => {
-		expect(isHedgedAgreement(word)).toBe(true);
-	});
-	test.each(TIMES)("time word %j after another word is hedged", (word) => {
-		expect(isHedgedAgreement(`yes ${word}`)).toBe(true);
-	});
-	test.each(TIMES)("time word %j alone, capitalised, is hedged", (word) => {
-		expect(
-			isHedgedAgreement(`${word.charAt(0).toUpperCase()}${word.slice(1)}.`),
-		).toBe(true);
-	});
-	test("o'clock with its apostrophe, and AM / PM as words, are hedged", () => {
-		// "a.m." / "p.m." with dots normalise to "a m" / "p m" and are not time words
-		// (not pinned either way; see the report).
-		expect(isHedgedAgreement("Yes, see you at o'clock")).toBe(true);
-		expect(isHedgedAgreement("Yes, AM.")).toBe(true);
-		expect(isHedgedAgreement("yes PM")).toBe(true);
-	});
-	test("a leading filler oh is removed before number words are matched", () => {
-		expect(isHedgedAgreement("Oh.")).toBe(false);
-		expect(isHedgedAgreement("Oh, sounds good")).toBe(false);
-		expect(isHedgedAgreement("sounds good oh")).toBe(true);
-	});
-	test.each([
-		"4",
-		"yes 4",
-		"Yes, room 4B.",
-		"yes4",
-		"Yes, the 2nd is fine",
-		"sounds good 0",
-		"yes \uFF14", // a fullwidth digit (NFKC)
-	])("a digit anywhere: %j is hedged", (raw) => {
-		expect(isHedgedAgreement(raw)).toBe(true);
-	});
-});
-
-describe("isHedgedAgreement: the coordinator's cases", () => {
-	test.each([
-		"Yes, no, make it Thursday",
-		"Yes, Thursday",
-		"Yes that isn't wrong",
-		"Yes, apartment thirty",
-		"yes the second one",
-		"yes at noon",
-		"yes, I mean the other number",
-		"no problem, go ahead", // contains "no": re-asked, as intended
-		"yes, no changes",
-		"Yes, no problem.",
-	])("%j is hedged", (raw) => {
-		expect(isHedgedAgreement(raw)).toBe(true);
-	});
-	test.each([
-		"Yes, that's fine",
-		"Yeah, perfect, thank you",
-		"Yes please, that works for me",
-		"Sounds good, thanks.",
-	])("%j is not hedged", (raw) => {
-		expect(isHedgedAgreement(raw)).toBe(false);
-	});
-});
-
-describe("isHedgedAgreement: whole words only", () => {
-	test.each([
-		["Yes, press the button.", "button contains but"],
-		["Yes, take a note.", "note contains not and no"],
-		["Yes, I'll await the call.", "await contains wait"],
-		["Yes, he is waiting outside.", "waiting contains wait"],
-		["Yes, notify me.", "notify contains not"],
-		["Yes, that's done.", "done contains one"],
-		["Yes, call my phone.", "phone contains one"],
-		["Yes, someone will be there.", "someone contains one"],
-		["Yes, I listen often.", "listen and often contain ten"],
-		["Yes, the weight is fine.", "weight contains eight"],
-		["Yes, for John.", "John contains oh"],
-		["Yes, I know.", "know contains no"],
-		["Yes, sounds amazing.", "amazing contains am"],
-		["Yes, nothing else.", "nothing contains no and not"],
-		["Yes, that makes sense.", "makes is not make"],
-	])("%j is not hedged (%s)", (raw) => {
-		expect(isHedgedAgreement(raw)).toBe(false);
-	});
-});
-
-describe("isHedgedAgreement: length", () => {
-	const twelve = "yes that all sounds good to me so please go and book";
-	test("exactly 12 words is not hedged", () => {
-		expect(twelve.split(" ")).toHaveLength(12);
-		expect(isHedgedAgreement(twelve)).toBe(false);
-	});
-	test("13 words is hedged", () => {
-		expect(isHedgedAgreement(`${twelve} it`)).toBe(true);
-	});
-});
-
-describe("isHedgedAgreement: a question mark anywhere (after NFKC)", () => {
-	test.each([
-		"That's all fine?",
-		"yes?   ",
-		"Sounds good ?",
-		"Yes?.",
-		"Yes\uFF1F", // fullwidth question mark
-		"\u201CYes?\u201D",
-		"yes? yes",
-		"is that right? yes",
-		"Right? Sounds good.",
-	])("%j is hedged", (raw) => {
-		expect(isHedgedAgreement(raw)).toBe(true);
-	});
-});
 
 describe("parseReplyVerdict", () => {
 	const VERDICTS: ReplyVerdict[] = ["agreed", "declined", "changed", "unclear"];
