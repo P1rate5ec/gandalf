@@ -20,7 +20,7 @@ export const getBusinessInfoTool = defineTool({
 		"Use it before answering any question about the business. Status unknown means nobody has approved an answer: say you don't have that information and offer that someone will follow up. Never guess.",
 	),
 	args,
-	consequential: false,
+	tier: 0,
 	async execute(ctx, input) {
 		const info = getBusinessInfo(ctx.deps.config, input.topic);
 		if (info.status === "unknown") {

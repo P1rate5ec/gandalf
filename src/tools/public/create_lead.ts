@@ -38,7 +38,7 @@ export const createLeadTool = defineTool({
 		"The result lists recommended fields still `missing` and whether contact details are still unconfirmed, so you know what to ask next.",
 	),
 	args,
-	consequential: false,
+	tier: 1,
 	async execute(ctx, input) {
 		const lead = await upsertLeadForCall(ctx.deps, ctx.call.call_id, {
 			kind: input.kind,

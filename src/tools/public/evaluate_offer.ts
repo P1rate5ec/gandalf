@@ -52,7 +52,7 @@ export const evaluateOfferTool = defineTool({
 		"An accepted offer is only a proposed agreement that the owner must confirm; never say a sale is final.",
 	),
 	args,
-	consequential: false,
+	tier: 4,
 	async execute(ctx, input): Promise<ToolResult> {
 		const cents = parseMajorUnitsToCents(input.offered_unit_price);
 		if (!cents.ok) {

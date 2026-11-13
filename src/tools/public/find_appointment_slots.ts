@@ -36,7 +36,7 @@ export const findAppointmentSlotsTool = defineTool({
 		"Status unavailable means self-service booking is not set up: offer a callback instead.",
 	),
 	args,
-	consequential: false,
+	tier: 0,
 	async execute(ctx, input) {
 		const rules = schedulingRules(ctx.deps.config);
 		if (!rules.ok)

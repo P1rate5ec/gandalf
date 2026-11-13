@@ -12,7 +12,7 @@ export const searchProductsTool = defineTool({
 	args: z.strictObject({
 		query: shortText(100).describe("What the caller is looking for."),
 	}),
-	consequential: false,
+	tier: 0,
 	async execute(ctx, input) {
 		const found = await searchProducts(ctx.deps, input.query);
 		if (found.length === 0)

@@ -13,7 +13,7 @@ export const reportUrgentSituationTool = defineTool({
 	args: z.strictObject({
 		summary: shortText(500).describe("What the caller reported, briefly."),
 	}),
-	consequential: false,
+	tier: 1,
 	async execute(ctx, input) {
 		await upsertTaskForCall(ctx.deps, ctx.call.call_id, {
 			kind: "urgent",

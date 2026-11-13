@@ -21,7 +21,7 @@ export const requestCallbackTool = defineTool({
 		"Ask the team to call the caller back. Use it when the caller wants a person later, when a fact is unknown, or when a transfer is unavailable. One per call; calling again updates it.",
 	),
 	args,
-	consequential: false,
+	tier: 1,
 	async execute(ctx, input) {
 		const body = [
 			input.reason,

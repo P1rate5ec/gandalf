@@ -63,8 +63,14 @@ export interface ToolContext {
 	commitPending?: (request: ConfirmRequest) => Promise<ToolResult>;
 }
 
+/** A tool's harm tier (K-01). The registry alone decides what each tier may do. */
+export type ToolTier = 0 | 1 | 2 | 3 | 4;
+
+/** The only tiers whose tools may define `commit` and `payload`. */
+export const COMMITTABLE_TIERS: readonly ToolTier[] = [2, 3];
+
 /**
- * A typed tool. Consequential tools propose in `execute` and change state only
+ * A typed tool. A committing tool proposes in `execute` and changes state only
  * in `commit`, which runs after a server-checked confirmation. `payload` is the
  * schema of what `execute` proposed; the registry re-validates the stored payload
  * with it before `commit`.
@@ -74,7 +80,7 @@ export interface ToolDefinition<Args, Payload = Args> {
 	scope: "public" | "owner";
 	description: string;
 	args: z.ZodType<Args>;
-	consequential: boolean;
+	tier: ToolTier;
 	payload?: z.ZodType<Payload>;
 	execute(ctx: ToolContext, args: Args): Promise<ToolResult>;
 	commit?(ctx: ToolContext, payload: Payload): Promise<ToolResult>;
@@ -132,10 +138,29 @@ function errorClass(error: unknown): string {
 	return error instanceof Error ? error.constructor.name : typeof error;
 }
 
+/** K-01: a missing or unknown tier, or a commit the tier does not allow, throws. */
+function checkTier(definition: AnyToolDefinition): void {
+	const { name, tier } = definition;
+	if (!Number.isInteger(tier) || tier < 0 || tier > 4)
+		throw new ToolRegistryError(`tool ${name} has no valid tier`);
+	const hasCommit = definition.commit !== undefined;
+	const hasPayload = definition.payload !== undefined;
+	if (!COMMITTABLE_TIERS.includes(tier)) {
+		if (hasCommit || hasPayload)
+			throw new ToolRegistryError(`tier ${tier} tool ${name} cannot commit`);
+	} else if (tier === 2 && !(hasCommit && hasPayload)) {
+		throw new ToolRegistryError(`tier 2 tool ${name} needs commit and payload`);
+	} else if (tier === 3 && hasCommit !== hasPayload) {
+		throw new ToolRegistryError(
+			`tier 3 tool ${name} needs both commit and payload or neither`,
+		);
+	}
+}
+
 /**
  * One registry per scope. Permissions are fixed at construction (T-01): a
- * definition of another scope, a consequential tool without commit, or a
- * duplicate name makes the constructor throw.
+ * definition of another scope, a tier that is invalid or does not match the
+ * tool's commit (K-01), or a duplicate name makes the constructor throw.
  */
 export class ToolRegistry {
 	private readonly byName = new Map<string, AnyToolDefinition>();
@@ -151,14 +176,7 @@ export class ToolRegistry {
 					`tool ${definition.name} has scope ${definition.scope}, registry is ${scope}`,
 				);
 			}
-			if (
-				definition.consequential &&
-				(definition.commit === undefined || definition.payload === undefined)
-			) {
-				throw new ToolRegistryError(
-					`consequential tool ${definition.name} needs commit and payload`,
-				);
-			}
+			checkTier(definition);
 			if (this.byName.has(definition.name))
 				throw new ToolRegistryError(`duplicate tool ${definition.name}`);
 			this.byName.set(definition.name, definition);
@@ -182,6 +200,12 @@ export class ToolRegistry {
 
 	names(): string[] {
 		return [...this.byName.keys()];
+	}
+
+	namesAtTier(tier: ToolTier): string[] {
+		return [...this.byName.values()]
+			.filter((definition) => definition.tier === tier)
+			.map((definition) => definition.name);
 	}
 
 	specs(): LlmToolSpec[] {

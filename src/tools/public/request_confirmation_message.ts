@@ -10,7 +10,7 @@ export const requestConfirmationMessageTool = defineTool({
 		"Request a written confirmation by text or email to the caller's confirmed contact details. It is queued for the team's approval; never say it has been sent.",
 	),
 	args: z.strictObject({ channel: z.enum(["sms", "email"]) }),
-	consequential: false,
+	tier: 1,
 	async execute(ctx, input) {
 		if (!ctx.deps.config.messaging.enabled)
 			return { status: "unavailable", code: "messaging_not_enabled" };

@@ -10,7 +10,7 @@ export const getMyAppointmentsTool = defineTool({
 		"List the upcoming appointments (times only) booked under the number the caller is calling from. It takes no arguments and can only ever show the caller's own appointments. Use it before rescheduling or cancelling.",
 	),
 	args: z.strictObject({}),
-	consequential: false,
+	tier: 3,
 	async execute(ctx) {
 		if (ctx.call.from_e164 === null)
 			return { status: "unavailable", code: "no_caller_id" };

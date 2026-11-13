@@ -10,8 +10,4 @@ export {
 	wrapReadBack,
 } from "./read_back.js";
 export { supersede } from "./supersede.js";
-export {
-	CONSEQUENTIAL_TOOL_NAMES,
-	type ConsequentialToolName,
-	type PendingAction,
-} from "./types.js";
+export type { PendingAction } from "./types.js";

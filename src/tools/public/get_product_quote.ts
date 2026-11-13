@@ -17,7 +17,7 @@ export const getProductQuoteTool = defineTool({
 		"Status unknown means the product or its price is not on file: say someone will follow up (a task has been created).",
 	),
 	args,
-	consequential: false,
+	tier: 0,
 	async execute(ctx, input) {
 		const quoted = await getQuote(ctx.deps, {
 			call_id: ctx.call.call_id,

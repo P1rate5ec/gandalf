@@ -69,7 +69,7 @@ export const rescheduleAppointmentTool = defineTool({
 		CONFIRM_RULE,
 	),
 	args,
-	consequential: true,
+	tier: 3,
 	payload,
 	async execute(ctx, input) {
 		if (ctx.call.from_e164 === null)

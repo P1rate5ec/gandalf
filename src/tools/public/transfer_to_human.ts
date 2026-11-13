@@ -20,7 +20,7 @@ export const transferToHumanTool = defineTool({
 		"Status unavailable means nobody can take a transfer now: offer a callback with request_callback.",
 	),
 	args: z.strictObject({ reason: z.enum(REASONS) }),
-	consequential: false,
+	tier: 1,
 	async execute(ctx, input) {
 		const target = ctx.deps.config.handoff.transfer_target_e164;
 		const effects: SessionEffect[] = [{ type: "caller_asked_for_human" }];

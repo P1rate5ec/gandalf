@@ -125,7 +125,7 @@ export const saveCallerDetailsTool = defineTool({
 		CONFIRM_RULE,
 	),
 	args,
-	consequential: true,
+	tier: 2,
 	payload,
 	async execute(ctx, input) {
 		const { payload: normalized, invalid } = normalize(ctx, input);

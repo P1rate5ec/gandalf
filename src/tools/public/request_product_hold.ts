@@ -24,7 +24,7 @@ export const requestProductHoldTool = defineTool({
 		CONFIRM_RULE,
 	),
 	args,
-	consequential: true,
+	tier: 2,
 	payload,
 	async execute(ctx, input) {
 		if ((await confirmedContact(ctx)) === undefined) return NEEDS_CONTACT;

@@ -17,7 +17,7 @@ export const endCallTool = defineTool({
 		"End the call after saying goodbye, once the caller's needs are captured or they want to hang up.",
 	),
 	args: z.strictObject({ reason: z.enum(REASONS) }),
-	consequential: false,
+	tier: 0,
 	async execute(_ctx, input) {
 		return {
 			status: "ok",

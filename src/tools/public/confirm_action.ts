@@ -10,7 +10,7 @@ export const confirmActionTool = defineTool({
 		"The server refuses if the caller has not answered since the read-back, if keypad confirmation is required, or if it expired; then follow the guidance in the result.",
 	),
 	args: z.strictObject({ confirmation_id: z.string().min(1).max(64) }),
-	consequential: false,
+	tier: 0,
 	async execute(ctx, input) {
 		if (ctx.commitPending === undefined)
 			return { status: "error", code: "internal" };
