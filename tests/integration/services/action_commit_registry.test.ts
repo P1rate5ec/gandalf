@@ -64,11 +64,25 @@ async function followUps(h: CallHarness) {
 		.where(and(eq(tasks.callId, h.callId), eq(tasks.title, FOLLOW_UP_TITLE)));
 }
 
-/** H1 both ways: a task exists exactly when the result speaks OUTCOME.not_completed. */
+/**
+ * H1 both ways: a task exists exactly when the result speaks OUTCOME.not_completed.
+ * With `required` (J2), the line and the task with that tool and outcome must both exist.
+ */
 async function expectFollowUpMatchesSpeak(
 	h: CallHarness,
 	result: ToolResult,
+	required?: { tool: string; outcome: string },
 ): Promise<void> {
+	if (required !== undefined) {
+		expect(result.speak).toBe(OUTCOME.not_completed);
+		const found = await followUps(h);
+		expect(found).toHaveLength(1);
+		expect(found[0]).toMatchObject({
+			kind: "callback",
+			body: `Tool: ${required.tool}. Outcome: ${required.outcome}. Call: ${h.callId}.`,
+		});
+		return;
+	}
 	const promised = result.speak === OUTCOME.not_completed;
 	expect(await followUps(h)).toHaveLength(promised ? 1 : 0);
 }
@@ -110,7 +124,10 @@ describe("the registry's run (K-06)", () => {
 			status: "failed",
 			result: { status: "error", code: "not_committable" },
 		});
-		await expectFollowUpMatchesSpeak(h, result);
+		await expectFollowUpMatchesSpeak(h, result, {
+			tool: "read_only_probe",
+			outcome: "error/not_committable",
+		});
 	});
 
 	test("a stored payload that no longer validates is refused invalid_payload and the action ends failed", async () => {
@@ -123,7 +140,10 @@ describe("the registry's run (K-06)", () => {
 			result: { status: "error", code: "invalid_payload" },
 		});
 		expect(await h.auditActions()).not.toContain("probe_write");
-		await expectFollowUpMatchesSpeak(h, result);
+		await expectFollowUpMatchesSpeak(h, result, {
+			tool: PROBE,
+			outcome: "error/invalid_payload",
+		});
 	});
 
 	test.each([

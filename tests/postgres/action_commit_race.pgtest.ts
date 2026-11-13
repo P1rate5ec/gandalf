@@ -29,19 +29,28 @@ afterAll(async () => {
 	await scratch?.drop();
 });
 
-async function waitForOneLockWaiter(): Promise<void> {
+/**
+ * Waits until exactly one session of the scratch database waits on a lock and returns
+ * the text of the query it waits in. Assumption (not executed here): pg_stat_activity
+ * shows the waiting statement's text to the admin login, and lockCall's statement is
+ * `select … from "calls" where … for update` as drizzle renders it.
+ */
+async function waitForOneLockWaiter(): Promise<string> {
 	const deadline = Date.now() + WAIT_LIMIT_MS;
 	for (;;) {
 		const rows = await scratch.admin(
-			"select count(*)::int as n from pg_stat_activity where datname = $1 and wait_event_type = 'Lock'",
+			"select query from pg_stat_activity where datname = $1 and wait_event_type = 'Lock'",
 			[scratch.database],
 		);
-		if (rows[0]?.n === 1) return;
+		if (rows.length === 1) return String(rows[0]?.query);
 		if (Date.now() >= deadline)
 			throw new Error("second confirmation never waited");
 		await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 	}
 }
+
+/** lockCall's row lock on the call (not the step-5 UPDATE of the pending action). */
+const CALL_LOCK = /\bfrom\s+"calls"\s+where\b[\s\S]*\bfor\s+update\b/i;
 
 test("G1: two sessions confirm one action at once: the second waits on the call lock, then is already_resolved; one run", async () => {
 	const connA = scratch.connect("owner", 1);
@@ -120,7 +129,10 @@ test("G1: two sessions confirm one action at once: the second waits on the call 
 			},
 			onThrow,
 		);
-		await waitForOneLockWaiter();
+		// B waits on the call row lock taken by lockCall, not on the action row.
+		const waiting = await waitForOneLockWaiter();
+		expect(waiting).toMatch(CALL_LOCK);
+		expect(waiting).not.toMatch(/update\s+"pending_actions"/i);
 		release();
 
 		expect(await first).toMatchObject({ ok: true });
