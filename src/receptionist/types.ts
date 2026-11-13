@@ -52,6 +52,11 @@ export type SpokenResult =
 	| { ok: true }
 	| { ok: false; code: "unknown_turn" | "not_a_prefix" | "not_shorter" };
 
+/** Why a report carried inside an input was dropped: a refusal code, or a throw (ruling G). */
+export type DroppedReportCode =
+	| Extract<SpokenResult, { ok: false }>["code"]
+	| "error";
+
 export interface CallSession {
 	readonly callId: string;
 	greet(): AsyncIterable<OutputEvent>;
@@ -68,6 +73,12 @@ export interface CallSession {
 	): Promise<SpokenResult>;
 	/** The last turn that emitted text and has no accepted report; a read accessor, no audit. */
 	unreportedTurn(): string | undefined;
+	/**
+	 * Audits `spoken_report_refused` `{ code }` for a report carried inside an input and dropped.
+	 * Best effort; never touches the database in spool mode, with an outage pending, or before
+	 * the call row exists. It audits this one event and nothing else.
+	 */
+	auditDroppedReport(code: DroppedReportCode): Promise<void>;
 	noteTransferResult(
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent>;

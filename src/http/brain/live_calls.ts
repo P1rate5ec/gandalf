@@ -265,11 +265,10 @@ export class LiveCalls {
 		input: CallerInput,
 		spoken?: SpokenReport,
 	): BegunInput {
-		const { services } = this.deps;
 		let dropped: DroppedReportCode | undefined;
 		const events = this.turn(id, async function* (session) {
 			if (spoken !== undefined)
-				dropped = await applyEmbeddedReport(services, session, spoken);
+				dropped = await applyEmbeddedReport(session, spoken);
 			yield* session.handleInput(input);
 		});
 		return { events, droppedReport: () => dropped };

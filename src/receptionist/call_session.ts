@@ -38,6 +38,7 @@ import type {
 	CallSessionDeps,
 	CallSessionParams,
 	CallSummary,
+	DroppedReportCode,
 	OutputEvent,
 	SpokenResult,
 } from "./types.js";
@@ -151,6 +152,16 @@ class ReceptionistSession implements CallSession {
 		core.history.rewriteTurn(turnId, text, spoken.was_interrupted);
 		core.reportedWords.set(turnId, match.covered);
 		return { ok: true };
+	}
+
+	/** Ruling L: the session's own audit path skips spool mode and a missing call row; also skip a pending outage. */
+	async auditDroppedReport(code: DroppedReportCode): Promise<void> {
+		if (this.core.pendingSpool) return;
+		try {
+			await this.core.audit("spoken_report_refused", { code });
+		} catch {
+			// best effort: a failed audit never costs the caller the input
+		}
 	}
 
 	unreportedTurn(): string | undefined {

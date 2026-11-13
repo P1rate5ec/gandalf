@@ -65,6 +65,11 @@ import {
  *                                        does not stop the input: it is dropped and the stream's
  *                                        first line is {type:"spoken_report_refused", code}
  *                                        (unknown_turn | not_a_prefix | not_shorter | error).
+ *                                        /end does not take the call lock (a stalled stream must
+ *                                        never block ending a call), so it can overlap a report
+ *                                        already running. When an input's first event fails,
+ *                                        the client gets the error answer and does not see the
+ *                                        spoken_report_refused line (the audit row still exists).
  *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
  *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
  *   GET  /healthz                        liveness, no data, no auth
