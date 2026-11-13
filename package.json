@@ -29,6 +29,7 @@
     "sim": "tsx src/cli/sim.ts",
     "sim:all": "tsx src/cli/sim.ts --all",
     "test:e2e": "vitest run tests/e2e",
+    "test:pg": "tsx src/cli/run_pg_tests.ts",
     "secrets": "gitleaks detect --no-banner --redact"
   },
   "dependencies": {
