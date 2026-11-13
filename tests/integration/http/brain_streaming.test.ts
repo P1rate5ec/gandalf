@@ -16,12 +16,16 @@ afterEach(async () => {
 const DELAY_MS = 400;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** First sentence immediately, the rest only after a delay. */
+/**
+ * The first sentence and the first letter of the next one immediately, the rest only after
+ * a delay. The lookahead (K-03) releases a sentence once the next text starts, so the "W"
+ * is what lets "Sure thing." go out before the delay.
+ */
 const slowTail: LlmClient = {
 	async *stream(): AsyncGenerator<LlmEvent> {
-		for (const e of say("Sure thing. ").slice(0, -1)) yield e;
+		for (const e of say("Sure thing. W").slice(0, -1)) yield e;
 		await sleep(DELAY_MS);
-		for (const e of say("Where is the job?")) yield e;
+		for (const e of say("here is the job?")) yield e;
 	},
 };
 

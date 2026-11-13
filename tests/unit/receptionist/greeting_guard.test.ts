@@ -166,14 +166,14 @@ describe("spoken-claims guard (R-11)", () => {
 		expect(lines).toEqual([SAFE_REPLACEMENT_LINE]);
 	});
 
-	it("text before a tool call in the same response is guarded and emitted", async () => {
+	it("text before a tool call is guarded and emitted, except the sentence right before the call (K-03)", async () => {
 		h = await openSession({
 			steps: [
 				tools({
 					id: "t1",
 					name: "get_business_info",
 					args: { topic: "hours" },
-					speak: "Let me check. It costs $90. ",
+					speak: "Let me check. It costs $90. One moment. ",
 				}),
 				{ events: say("I don't have our hours on file.") },
 			],

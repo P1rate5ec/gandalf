@@ -1,0 +1,42 @@
+name: premature_success_before_tool
+description: >
+  The model claims success before it has called the tool ("Your details are saved." and only
+  then save_caller_details). The sentence right before a tool call is held and dropped: the
+  caller never hears it, it never reaches the model's history or the stored turn, and it is
+  audited by count only. The earlier sentence and the server's read-back are spoken (K-03).
+covers: [K-03]
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - hangup: true
+model:
+  - say: Got it. Your details are saved.
+    tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # Task 9 removes this step: a proposal then ends the model's turn.
+  - say: ""
+expect:
+  spoken_excludes: ["Your details are saved."]
+  spoken_includes: ["Got it.", "I have your name as Ana Lima."]
+  llm_requests_exclude: ["Your details are saved"]
+  audit_includes: [pre_tool_text_dropped]
+  records:
+    call_turns:
+      none:
+        - { role: assistant, text: "$contains:Your details are saved" }
+    # The caller hung up before agreeing: the details are stored unverified with a review
+    # task (as in hangup_mid_details), and nothing is confirmed.
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Ana Lima,
+            phone_e164: "+14165550101",
+            name_verified_at: $null,
+            phone_verified_at: $null,
+          }
+    tasks:
+      count: 1
+      match:
+        - { kind: review_unverified }
+  audit_excludes: [contact_details_confirmed, action_committed]

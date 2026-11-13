@@ -18,7 +18,7 @@ The file name must equal `name`. The format is validated by
 | Key                        | Meaning                                                                                                                     |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `name`, `description`      | Identifier (lower_snake_case) and what the call proves.                                                                     |
-| `covers`                   | Requirement ids the fixture proves, e.g. `[R-05, AC-6, T-02]`.                                                              |
+| `covers`                   | Requirement ids the fixture proves (`R-`, `AC-`, `T-` or `K-`), e.g. `[R-05, AC-6, T-02, K-03]`.                            |
 | `setup.business`           | Business config as in `config/business/business.yaml` (absent keys take schema defaults; nothing is configured by default). |
 | `setup.caller.from_e164`   | Caller ID; default `+14165550101`; `null` for no caller ID.                                                                 |
 | `setup.products`           | Catalog rows: `sku`, `name`, `list_price_cents`, `currency`, `quantity_on_hand`, `category`, `is_active`.                   |
@@ -71,6 +71,12 @@ line such as "I've passed that to the team.") is spoken by the server, sentence 
 the model's next call; the model is told what the caller already heard
 (`spoken_to_caller_by_system`). A model step `say: ""` is a model that adds nothing after a tool
 spoke. `say: $last_say` was removed and is refused by the parser.
+
+Words right before a tool call are dropped (K-03). The server holds each model sentence until the
+next text shows what follows it. When a step has both `say` and `tools`, the sentence right before
+the tool call (finished or not), and any text after the call in that response, is never spoken. It
+also never reaches the model's history or the stored turn. It is audited as `pre_tool_text_dropped`
+with a count only. Earlier sentences in that `say` are spoken as usual.
 
 ### Expectations
 

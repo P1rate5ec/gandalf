@@ -64,6 +64,14 @@ describe("model step substitutions", () => {
 	});
 });
 
+describe("covers", () => {
+	it("covers: [K-03] parses", () => {
+		expect(parseFixture({ ...BASE, covers: ["K-03"] }).covers).toEqual([
+			"K-03",
+		]);
+	});
+});
+
 describe("expectation extensions", () => {
 	it("passes call_turns matchers, none and actions checks on a matching run", async () => {
 		const run = await runFixture(
