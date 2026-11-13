@@ -606,3 +606,14 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   the committed tree (run by the implementer on a scratch copy, because the next task's tests were
   already being written in the checkout): `pnpm check` exit 0 with 3,077 tests; `pnpm sim:all` 50
   passed.
+- **Task 10 tests** (`3aeb1fe`): proofs for agreement by the reply check, four new scenarios (54),
+  and the 14 test cases the plan names for deletion (each replaced). 18 test names changed in
+  total; every one is accounted for in the ledger (14 named deletions, 7 cases moved to split
+  files, 4 renames). Tests written by tasks 6, 8 and 9 that used the deleted `confirm_action`
+  tool were adapted by ruling, each change listed. Four fixture replies were replaced because the
+  agreement allow-list would ask them again ("Yes, cancel it." became "Yes, please do it.").
+  Before the freeze every "this did not happen" proof was given a positive check that its path
+  really ran, since nothing can be mutated before the reply check exists.
+- Known and accepted for the local branch: between tasks 10 and 11 an unclear or failed reply is
+  not yet re-asked and not yet sent to the keypad.
+- Task 10 implementer dispatched.
