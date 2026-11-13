@@ -1,3 +1,4 @@
+import { classifyPlainReply } from "../domain/confirmation/index.js";
 import {
 	redactCardNumbers,
 	SentenceSplitter,
@@ -9,24 +10,30 @@ import {
 	rewriteCallerTurn,
 } from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
-import { latestProposed } from "../services/pending_actions.js";
+import {
+	latestProposed,
+	pendingActionOf,
+} from "../services/pending_actions.js";
 import {
 	awaitedAction,
 	handleAwaitedReply,
 	keypadOutcome,
+	noteLapsed,
+	repeatPendingReadBack,
 } from "./confirmation_flow.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
-import { runModelTurn } from "./dialogue_loop.js";
-import {
-	enterLlmFallback,
-	handleFallbackInput,
-	hangUp,
-	SPOOL_REASON,
-} from "./fallback_flow.js";
-import { writeSpoolOnce } from "./finalize.js";
+import { handleFallbackInput, hangUp } from "./fallback_flow.js";
 import { EVENTS, LINES } from "./lines.js";
+import {
+	callbackIfCaptured,
+	closeForLimit,
+	limitReached,
+	modelTurn,
+} from "./model_turn.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
+
+export { modelTurn } from "./model_turn.js";
 
 const MAX_DTMF_DIGITS = 32;
 const SUBSTANTIVE_WORDS = 3;
@@ -125,68 +132,6 @@ async function recordCallerInput(
 	return { text, card_removed: hadCard(redactions) };
 }
 
-export function limitReached(core: SessionCore): boolean {
-	const { limits } = core.services.config;
-	return (
-		core.callerInputs >= limits.max_turns ||
-		core.elapsedCallMs() >= limits.max_call_minutes * 60_000
-	);
-}
-
-async function callbackIfCaptured(
-	core: SessionCore,
-	why: string,
-	always = false,
-): Promise<void> {
-	if ((!always && !core.substantiveSpeech) || core.mode === "spool") return;
-	await upsertTaskForCall(core.services, core.callId, {
-		kind: "callback",
-		title: `Callback: call closed (${why})`,
-		body: "The call was closed before the caller's need was fully handled.",
-		actor: "system",
-	});
-}
-
-/** R-17: a turn, duration, model-call or tool-call cap closes the call politely. */
-export async function* closeForLimit(
-	core: SessionCore,
-	turn: TurnState,
-	limit:
-		| "turns_or_duration"
-		| "model_calls"
-		| "tool_calls" = "turns_or_duration",
-): AsyncGenerator<OutputEvent> {
-	yield* core.speakCode(turn, [LINES.limit_close]);
-	await core.audit("limit_reached", {
-		limit,
-		caller_inputs: core.callerInputs,
-		elapsed_ms: core.elapsedCallMs(),
-		model_calls: core.modelCalls,
-		tool_calls: core.toolCalls,
-	});
-	if (core.mode === "spool") await writeSpoolOnce(core, SPOOL_REASON);
-	else
-		await callbackIfCaptured(
-			core,
-			"limit reached",
-			limit !== "turns_or_duration",
-		);
-	core.endReasonOverride = "limit_reached";
-	hangUp(core, turn);
-}
-
-/** A model turn; a model failure switches the call to fallback mode (R-13). */
-export async function* modelTurn(
-	core: SessionCore,
-	turn: TurnState,
-): AsyncGenerator<OutputEvent> {
-	const outcome = yield* runModelTurn(core, turn);
-	if (outcome.kind === "llm_failed")
-		yield* enterLlmFallback(core, turn, outcome);
-	else if (outcome.kind === "limit_reached")
-		yield* closeForLimit(core, turn, outcome.limit);
-}
-
 /** R-15: the first emergency hit in a call is handled without the model. */
 async function* emergency(
 	core: SessionCore,
@@ -219,6 +164,7 @@ async function* speech(
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
 	const { text } = await recordCallerInput(core, input);
+	if (core.mode === "normal") await noteLapsed(core, turn);
 	const screen = screenForEmergency(text, core.deps.lexicon);
 	const isFirstEmergency = screen.is_emergency && !core.emergencyDelivered;
 	if (core.mode !== "normal") {
@@ -241,7 +187,14 @@ async function* speech(
 		return;
 	}
 	core.history.addCaller(text);
+	// R2-W2-C6: no reply check ran, so the model is told that nothing was saved.
+	if (
+		classifyPlainReply(text) === "agreed" ||
+		(await pendingActionOf(core.services, core.callId)) !== undefined
+	)
+		core.history.addEvent(EVENTS.nothing_saved);
 	yield* modelTurn(core, turn);
+	yield* repeatPendingReadBack(core, turn);
 }
 
 /** R-05 keypad path: a pending read-back is decided by the digit, not by the model. */
@@ -252,6 +205,7 @@ async function* keypad(
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
 	const recorded = await recordCallerInput(core, input);
+	if (core.mode === "normal") await noteLapsed(core, turn);
 	const digits = recorded.text;
 	if (recorded.card_removed) {
 		// H-2: a payment-card number typed on the keypad never reaches the model, the
@@ -285,6 +239,7 @@ async function* keypad(
 		EVENTS.keypad(digits === "" ? "nothing" : digits, outcome),
 	);
 	yield* modelTurn(core, turn);
+	yield* repeatPendingReadBack(core, turn);
 }
 
 async function* silence(
@@ -309,16 +264,71 @@ async function* silence(
 	hangUp(core, turn);
 }
 
+/**
+ * Ruling H: after the keypad prompt spoken at the model-call cap, only keypad 1 or 2, or a
+ * plain spoken yes or no to that prompt heard to the end of its content (the standard reply
+ * gate, for the action `action_id` the prompt was for), goes on to its normal path. A plain
+ * reply has no digits, so card redaction cannot change its class.
+ */
+async function answersCapPrompt(
+	core: SessionCore,
+	turn: TurnState,
+	input: CallerInput,
+	action_id: string,
+): Promise<boolean> {
+	if (input.kind === "dtmf") {
+		const decisive = input.digits.replace(/[^0-9*#]/g, "").replace(/#+$/, "");
+		return decisive === "1" || decisive === "2";
+	}
+	if (input.kind !== "speech") return false;
+	const plain = classifyPlainReply(input.text);
+	if (plain !== "agreed" && plain !== "declined") return false;
+	return (await awaitedAction(core, turn))?.id === action_id;
+}
+
+/**
+ * Round-3 note 2: any other input after the cap's keypad prompt closes the call politely,
+ * so the prompt is spoken at most once. The caller's words are kept first (redacted), and a
+ * first emergency still gets its script before the close (R-15).
+ */
+async function* closeAfterCapPrompt(
+	core: SessionCore,
+	turn: TurnState,
+	input: CallerInput,
+): AsyncGenerator<OutputEvent> {
+	const spoke = input.kind === "speech" && input.text.trim() !== "";
+	if (!spoke && input.kind !== "dtmf") {
+		yield* closeForLimit(core, turn, "model_calls");
+		return;
+	}
+	const { text } = await recordCallerInput(core, input);
+	if (spoke && !core.emergencyDelivered) {
+		const screen = screenForEmergency(text, core.deps.lexicon);
+		if (screen.is_emergency) yield* emergency(core, turn, screen.matched);
+	}
+	yield* closeForLimit(core, turn, "model_calls");
+}
+
 export async function* handleCallerInput(
 	core: SessionCore,
 	turn: TurnState,
 	input: CallerInput,
 ): AsyncGenerator<OutputEvent> {
+	// Round-3 note 2: read and cleared before any other handling.
+	const capPromptFor = core.capKeypadPromptFor;
+	core.capKeypadPromptFor = undefined;
 	if (limitReached(core)) {
 		yield* closeForLimit(core, turn);
 		return;
 	}
 	core.callerInputs++;
+	if (
+		capPromptFor !== undefined &&
+		!(await answersCapPrompt(core, turn, input, capPromptFor))
+	) {
+		yield* closeAfterCapPrompt(core, turn, input);
+		return;
+	}
 	if (input.kind === "speech") {
 		if (input.text.trim() === "") yield* silence(core, turn);
 		else yield* speech(core, turn, input);

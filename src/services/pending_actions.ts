@@ -1,4 +1,13 @@
-import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
+import {
+	and,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	lte,
+} from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import { stablePayloadHash, supersede } from "../domain/confirmation/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
@@ -9,7 +18,7 @@ import {
 } from "./action_commit.js";
 import { recordAudit } from "./audit.js";
 import { latestCallerSeq } from "./calls.js";
-import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
+import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 
 export interface ProposeInput {
 	call_id: string;
@@ -271,6 +280,56 @@ async function newestPending(
 		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
 		.limit(1);
 	return row;
+}
+
+/**
+ * Task 11 (R2-W2-C2): a code prompt gives the caller a fresh TTL to answer. A guarded update:
+ * only this call's action, still proposed and not yet expired, gets
+ * `expires_at = now + pending_action_ttl_seconds`. Returns false, changing nothing, otherwise
+ * (a lapsed action stays lapsed).
+ */
+export async function refreshExpiry(
+	deps: ServiceDeps,
+	call_id: string,
+	action_id: string,
+): Promise<boolean> {
+	if (!isUuid(call_id) || !isUuid(action_id)) return false;
+	const now = deps.clock.now();
+	const refreshed = await deps.db
+		.update(pendingActions)
+		.set({
+			expiresAt: new Date(
+				now.getTime() + deps.config.limits.pending_action_ttl_seconds * 1000,
+			),
+		})
+		.where(
+			and(
+				eq(pendingActions.id, action_id),
+				eq(pendingActions.callId, call_id),
+				eq(pendingActions.status, "proposed"),
+				gt(pendingActions.expiresAt, now),
+			),
+		)
+		.returning({ id: pendingActions.id });
+	return refreshed.length > 0;
+}
+
+/** Task 11: the call's actions still `proposed` whose read-back has lapsed (`expiresAt <= now`). */
+export async function lapsedActionsOf(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<{ id: string; tool_name: string }[]> {
+	return deps.db
+		.select({ id: pendingActions.id, tool_name: pendingActions.toolName })
+		.from(pendingActions)
+		.where(
+			and(
+				eq(pendingActions.callId, call_id),
+				eq(pendingActions.status, "proposed"),
+				lte(pendingActions.expiresAt, deps.clock.now()),
+			),
+		)
+		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id));
 }
 
 /** Keypad 2: the caller wants to change the details. Goes through canConfirm so ordering and expiry hold. */

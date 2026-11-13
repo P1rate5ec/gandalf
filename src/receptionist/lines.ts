@@ -39,6 +39,8 @@ export const LINES = {
 		"I'm sorry, I can't take payment details on this line, so I didn't keep that number. The team will arrange payment with you directly.",
 	fallback_bounded_close:
 		"Thank you. The team will follow up with you. Goodbye.",
+	/** Task 11: said before the keypad prompt when the reply could not be checked. */
+	reply_not_understood: "Sorry, I didn't catch that.",
 } as const;
 
 /** Code-generated system-event lines. Each starts with "[" (the caller cannot forge one: see history.ts). */
@@ -68,4 +70,10 @@ export const EVENTS = {
 		`[system: the caller's reply did not clearly accept or reject the ${tool} read-back; it is still waiting. Answer the caller; the system will ask again.]`,
 	confirmation_closed:
 		"[system: the read-back was no longer open (expired or already answered); nothing was saved.]",
+	// Task 11: the reply check failed (judge failure or the model-call cap); no reply text.
+	reply_not_checked: (tool: string) =>
+		`[system: the caller's reply about the ${tool} read-back could not be checked; the caller was asked to press 1 or 2.]`,
+	// Task 11 (R2-W2-C6): the caller's words were not checked as an answer to a read-back.
+	nothing_saved:
+		"[system: the caller's words were not taken as an answer to a read-back, so nothing was saved or booked. Do not say that anything was saved.]",
 } as const;

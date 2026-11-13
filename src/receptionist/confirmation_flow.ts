@@ -1,12 +1,18 @@
-import { stepForReply } from "../domain/confirmation/index.js";
+import {
+	keypadPrompt,
+	stepForReply,
+	wrapReadBack,
+} from "../domain/confirmation/index.js";
 import { closeAction } from "../services/action_close.js";
 import {
+	lapsedActionsOf,
 	latestHeard,
 	type PendingActionRow,
+	pendingActionOf,
 } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
-import { modelTurn } from "./input_handlers.js";
-import { EVENTS } from "./lines.js";
+import { EVENTS, LINES } from "./lines.js";
+import { modelTurn } from "./model_turn.js";
 import { checkReply } from "./reply_check.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
@@ -45,12 +51,148 @@ function commitEvent(tool: string, result: ToolResult): string {
 		: EVENTS.action_not_completed(tool, json);
 }
 
+/** Task 11: a hang-up or a transfer ended the turn; code says nothing more in it. */
+function turnEnded(core: SessionCore, turn: TurnState): boolean {
+	return (
+		core.hungUp ||
+		core.awaitingTransfer ||
+		turn.actions.some((a) => a.kind === "hangup" || a.kind === "transfer")
+	);
+}
+
+/**
+ * Task 11: the call's pending action, when code may still prompt for it in this turn: the
+ * mode is normal (R2-W2-C7), the turn did not end, no prompt ends the turn already, and
+ * `pendingActionOf` returns an action (the same one as `action_id`, when given).
+ */
+async function promptable(
+	core: SessionCore,
+	turn: TurnState,
+	action_id?: string,
+): Promise<PendingActionRow | undefined> {
+	if (
+		core.mode !== "normal" ||
+		turnEnded(core, turn) ||
+		turn.promptFor !== undefined
+	)
+		return undefined;
+	const row = await pendingActionOf(core.services, core.callId);
+	if (row === undefined || (action_id !== undefined && row.id !== action_id))
+		return undefined;
+	return row;
+}
+
+/** A code prompt for `row`: its stored read-back, then `text`'s wrapper. Returns whether it was spoken. */
+function codePrompt(
+	core: SessionCore,
+	turn: TurnState,
+	row: PendingActionRow,
+	text: string,
+): AsyncGenerator<OutputEvent, boolean> {
+	return core.emitPrompt(turn, {
+		action_id: row.id,
+		content: row.readBack,
+		text,
+		source: "code",
+	});
+}
+
+/** The keypad prompt for `row`, with a one-digit collect; returns whether it was spoken. */
+async function* askForKeypad(
+	core: SessionCore,
+	turn: TurnState,
+	row: PendingActionRow,
+): AsyncGenerator<OutputEvent, boolean> {
+	if (!(yield* codePrompt(core, turn, row, keypadPrompt(row.readBack))))
+		return false;
+	turn.actions.push({ kind: "collect_dtmf", terminator: "#", max_digits: 1 });
+	await core.audit("read_back_keypad_prompted", { tool_name: row.toolName });
+	return true;
+}
+
+/** The keep step after the model turn: the read-back re-asked, or the keypad prompt. */
+async function* askAgain(
+	core: SessionCore,
+	turn: TurnState,
+	action_id: string,
+	then: "reask" | "keypad",
+): AsyncGenerator<OutputEvent> {
+	const row = await promptable(core, turn, action_id);
+	if (row === undefined) return;
+	if (then === "keypad") {
+		yield* askForKeypad(core, turn, row);
+		return;
+	}
+	if (yield* codePrompt(core, turn, row, wrapReadBack(row.readBack)))
+		await core.audit("read_back_reasked", { tool_name: row.toolName });
+}
+
+/**
+ * Task 11 (amendment "failed reply check"): the judge failed or the model-call cap was
+ * reached. No model round: the caller hears that the reply was not caught and the keypad
+ * prompt. At the cap the next input is screened first (`capKeypadPromptFor`, ruling H).
+ */
+async function* replyNotChecked(
+	core: SessionCore,
+	turn: TurnState,
+	heard: PendingActionRow,
+	atCap: boolean,
+): AsyncGenerator<OutputEvent> {
+	core.history.addEvent(EVENTS.reply_not_checked(heard.toolName));
+	yield* core.speakCode(turn, [LINES.reply_not_understood]);
+	const row = await promptable(core, turn, heard.id);
+	if (row !== undefined) yield* askForKeypad(core, turn, row);
+	if (atCap) core.capKeypadPromptFor = heard.id;
+}
+
+/**
+ * Task 11 (review focus 2): after a model-path turn, the call's pending read-back is said
+ * again by code, so the turn ends on the question the caller can answer. Nothing happens
+ * outside normal mode, after a hang-up or transfer, when the turn already ends on a prompt,
+ * or when nothing is pending. Silence turns keep their reprompt lines (not called there).
+ */
+export async function* repeatPendingReadBack(
+	core: SessionCore,
+	turn: TurnState,
+): AsyncGenerator<OutputEvent> {
+	const row = await promptable(core, turn);
+	if (row === undefined) return;
+	if (yield* codePrompt(core, turn, row, wrapReadBack(row.readBack)))
+		await core.audit("read_back_repeated", { tool_name: row.toolName });
+}
+
+/**
+ * Task 11 (R2-W2-C2): run first on every speech and keypad input in normal mode. Each of the
+ * call's read-backs that lapsed is closed `expired` by the system, audited `action_lapsed`
+ * and told to the model before any model request; a wait on a lapsed action is dropped, so
+ * the reply goes to the model unchecked.
+ */
+export async function noteLapsed(
+	core: SessionCore,
+	turn: TurnState,
+): Promise<void> {
+	for (const lapsed of await lapsedActionsOf(core.services, core.callId)) {
+		const closed = await closeAction(core.services, {
+			call_id: core.callId,
+			action_id: lapsed.id,
+			status: "expired",
+			by: "system",
+		});
+		if (turn.awaitingAtStart === lapsed.id) turn.awaitingAtStart = undefined;
+		if (!closed) continue;
+		await core.audit("action_lapsed", { tool_name: lapsed.tool_name });
+		core.history.addEvent(EVENTS.read_back_lapsed(lapsed.tool_name));
+	}
+}
+
 /**
  * K-03, K-04, K-06: the caller's speech in reply to the awaited, heard read-back. Code, not
  * the model, decides: the reply check gives a verdict, `stepForReply` the step, and the
  * action is committed (only through `confirmAndCommit`), closed or kept. The reply text goes
  * only into the caller's own history turn and to the judge. Then the model answers, told
- * what happened by an event line that carries no reply text.
+ * what happened by an event line that carries no reply text. Task 11: a kept reply is
+ * re-asked or gets the keypad prompt after the model's answer; a failed check gets the
+ * keypad prompt at once, with no model round; the turn ends on the pending read-back.
  */
 export async function* handleAwaitedReply(
 	core: SessionCore,
@@ -67,6 +209,10 @@ export async function* handleAwaitedReply(
 		unclear_limit: core.services.config.limits.unclear_replies_before_keypad,
 		failed: check.failed,
 	});
+	if (step.kind === "keep" && check.failed) {
+		yield* replyNotChecked(core, turn, heard, check.via === "cap_reached");
+		return;
+	}
 	if (step.kind === "commit") {
 		const result = await core.deps.registry.confirmAndCommit(
 			core.toolContext(),
@@ -90,7 +236,6 @@ export async function* handleAwaitedReply(
 					: EVENTS.changed_by_caller(tool),
 		);
 	} else {
-		// Task 10 keeps the action; task 11 adds the re-ask, the keypad prompt and the failure path.
 		core.unclearReplies.set(
 			heard.id,
 			(core.unclearReplies.get(heard.id) ?? 0) + 1,
@@ -98,6 +243,8 @@ export async function* handleAwaitedReply(
 		core.history.addEvent(EVENTS.unclear_reply(tool));
 	}
 	yield* modelTurn(core, turn);
+	if (step.kind === "keep") yield* askAgain(core, turn, heard.id, step.then);
+	yield* repeatPendingReadBack(core, turn);
 }
 
 /** The keypad outcome told to the model (moved from input_handlers.ts; task 12 replaces it). */

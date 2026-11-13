@@ -4,6 +4,7 @@ import { recordAudit } from "../services/audit.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { appendTurn } from "../services/calls.js";
 import type { ServiceDeps } from "../services/deps.js";
+import { refreshExpiry } from "../services/pending_actions.js";
 import type { CallContext, ToolContext } from "../tools/registry.js";
 import { FallbackConversation } from "./fallback_mode.js";
 import { History } from "./history.js";
@@ -120,6 +121,11 @@ export class SessionCore {
 	readonly markedByTurn = new Map<string, string[]>();
 	/** Task 10: replies to each action's read-back the reply check kept (unclear or failed). */
 	readonly unclearReplies = new Map<string, number>();
+	/**
+	 * Task 11 (round-3 note 2, ruling H): the action whose keypad prompt was spoken because the
+	 * model-call cap was reached. Read and cleared at the start of the next input.
+	 */
+	capKeypadPromptFor: string | undefined;
 	private turnCounter = 0;
 
 	constructor(
@@ -172,6 +178,9 @@ export class SessionCore {
 	 * R2-W2-A2: a prompt (read-back content plus its wrapper) said sentence by sentence; then
 	 * the turn records where the content ends. A tool's prompt reaches history only as the
 	 * tool's spoken segment; a code-built prompt adds one assistant entry, as speakCode does.
+	 * Task 11 (R2-W2-C2, round-3 note 3, ruling I): a code prompt first refreshes its action's
+	 * expiry; outside normal mode, or when the refresh fails (lapsed, resolved, not this
+	 * call's), it is not spoken at all. Returns whether the prompt was spoken.
 	 */
 	async *emitPrompt(
 		turn: TurnState,
@@ -181,20 +190,30 @@ export class SessionCore {
 			text: string;
 			source: "tool" | "code";
 		},
-	): AsyncGenerator<OutputEvent> {
+	): AsyncGenerator<OutputEvent, boolean> {
+		if (
+			prompt.source === "code" &&
+			(this.mode !== "normal" ||
+				!(await refreshExpiry(this.services, this.callId, prompt.action_id)))
+		)
+			return false;
 		const before = wordCount(turn.texts.join(" "));
 		const splitter = new SentenceSplitter();
 		for (const sentence of [...splitter.push(prompt.text), ...splitter.flush()])
 			yield this.emit(turn, sentence);
 		if (prompt.source === "code" && this.mode === "normal")
 			this.history.addAssistant(turn.id, prompt.text);
-		// Fix round 1 (K): an unknown content boundary records no prompt, so no wait (fail closed).
-		if (prompt.content === "" || !prompt.text.startsWith(prompt.content))
-			return;
+		// Fix round 1 (K): an unknown content boundary records no prompt, so no wait (fail
+		// closed); task 9's re-review (addition B): audited with the source only, never text.
+		if (prompt.content === "" || !prompt.text.startsWith(prompt.content)) {
+			await this.audit("prompt_unmatched", { source: prompt.source });
+			return true;
+		}
 		turn.promptFor = {
 			action_id: prompt.action_id,
 			content_end: before + wordCount(prompt.content),
 		};
+		return true;
 	}
 
 	async audit(action: string, data: Record<string, unknown>): Promise<void> {
