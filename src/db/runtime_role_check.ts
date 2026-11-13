@@ -153,6 +153,23 @@ function relationsSql(version: number): string {
   select n.oid, n.nspowner from pg_catalog.pg_namespace n where n.nspname = 'public'
 ), owner_role as (
   select r.oid from pg_catalog.pg_roles r where r.rolname = $2::pg_catalog.name
+), predefined as (
+  -- Member roles created by initdb (oid < 16384: the bootstrap superuser and the predefined
+  -- roles). Being pinned, they get no pg_shdepend rows, so their ownership is read from the
+  -- owner columns instead. pg_database_owner owns public by design; the owner role is
+  -- excluded as in the pg_shdepend sweep.
+  select m.oid from m
+  where m.oid < 16384::pg_catalog.oid
+    and m.rolname <> 'pg_database_owner'
+    and m.oid not in (select owner_role.oid from owner_role)
+), user_ns as (
+  -- Every schema except the system ones: pg_catalog, information_schema, pg_toast, and the
+  -- per-session pg_temp_N / pg_toast_temp_N schemas (owned by the bootstrap superuser, and
+  -- holding only other sessions' short-lived temporary objects).
+  select n.oid, n.nspowner from pg_catalog.pg_namespace n
+  where n.nspname not in ('pg_catalog', 'information_schema', 'pg_toast')
+    and n.nspname not like 'pg\\_temp\\_%'
+    and n.nspname not like 'pg\\_toast\\_temp\\_%'
 )
 select
   exists (
@@ -175,6 +192,15 @@ select
       and s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
       and s.refobjid in (select m.oid from m)
       and s.refobjid not in (select owner_role.oid from owner_role)
+  ) or exists (
+    select 1 from predefined p
+    where exists (select 1 from user_ns n where n.nspowner = p.oid)
+      or exists (select 1 from pg_catalog.pg_class c
+                 where c.relowner = p.oid and c.relnamespace in (select n.oid from user_ns n))
+      or exists (select 1 from pg_catalog.pg_proc f
+                 where f.proowner = p.oid and f.pronamespace in (select n.oid from user_ns n))
+      or exists (select 1 from pg_catalog.pg_type t
+                 where t.typowner = p.oid and t.typnamespace in (select n.oid from user_ns n))
   ) as owns_objects,
   exists (
     select 1 from m where pg_catalog.has_schema_privilege(m.oid, (select pub.oid from pub), 'CREATE')

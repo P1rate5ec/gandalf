@@ -55,7 +55,7 @@ membership is still reachable with `SET ROLE`). It names each problem, in this o
 | `member_of_privileged` | a member role other than the runtime role is a superuser, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or is `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files`, `pg_write_all_data`, `pg_maintain` or `pg_create_subscription` |
 | `member_of_owner` | the runtime role is a member of the owner role |
 | `owns_tables` | the runtime role owns a table in `public` |
-| `owns_objects` | a member role other than the owner role owns any object in this database (a table, the trigger function, a type, a sequence, ...) |
+| `owns_objects` | a member role other than the owner role owns any object in this database (a table, the trigger function, a type, a sequence, ...). Read from `pg_shdepend`; a predefined role (or the bootstrap superuser) is pinned and has no `pg_shdepend` rows, so for member roles with an oid below 16384 (except `pg_database_owner`) the owner columns are read directly: relations, routines, types and schemas outside `pg_catalog`, `information_schema`, `pg_toast` and the per-session `pg_temp_N` / `pg_toast_temp_N` schemas |
 | `create_on_public` | a member role can `CREATE` in `public` |
 | `create_on_database` | a member role can `CREATE` in this database (for example a schema named after the owner, first on its `search_path`) |
 | `owns_database_or_schema` | the runtime role owns the database, or is a member of the owner of `public` |
@@ -80,6 +80,15 @@ and must not start with `pg_` (reserved for predefined roles).
   membership or ownership change made later is not seen until the command is run again.
 - **A superuser or a stolen owner credential.** Either can do anything, including dropping
   the triggers.
+- **A preset `session_replication_role`.** A value set with `ALTER ROLE ... SET`, `ALTER DATABASE
+  ... SET`, or through `ALTER SYSTEM` privilege on the parameter, applies to new sessions
+  without any `SET` by the runtime role, and in `replica` mode the triggers stop firing for
+  those sessions. It is not a bypass while the privilege checks above hold (the runtime role
+  still has no `UPDATE`, `DELETE` or `TRUNCATE` on the audit tables), but the triggers are then
+  not the second line of defence they are meant to be.
+- **Views.** Statement 3 (`ON ALL TABLES IN SCHEMA public`) grants `UPDATE` on views too, and
+  `excess_table_privileges` looks at ordinary and partitioned tables only. No view exists
+  today; one added later must be checked by hand.
 - **The triggers are not `ENABLE ALWAYS` yet.** That is planned for the next migration (wave 2,
   0004). Until then a session in `session_replication_role = replica` skips them, and the
   `can_set_replication_role` check is what stands in for it.
