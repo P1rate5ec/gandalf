@@ -588,3 +588,21 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   author working. Its brief carries the consequences of the agreement allow-list: four fixture
   replies in the plan ("Yes, cancel it." and the like) name the action and would now be asked
   again, so they are replaced with replies the list accepts.
+- **Task 9 review** (opus): the mechanics hold (one pending action per call, the turn ends on the
+  read-back, a read-back is awaited only when reported played to the end of its content, a
+  report's writes are one transaction, a withdrawn hearing refuses on every commit path). Not
+  approved for two items. (1) A tool name invented by the model, called after a proposal, was
+  written raw into the audit table, which is append-only; the reviewer's probe stored a made-up
+  name and phone there. Fixed now: only a registered tool's name is recorded, otherwise only the
+  length. (2) Plan-mandated: caller details still pending when a cancel or reschedule proposal
+  replaces them are not kept at call end until task 13, which the plan already assigns; parked
+  there by ruling, with the reviewer's condition that no wave gate or real call happens before
+  task 13.
+- **Decisions in the fix round (coordinator; FOR BOBBY TO CHECK):** a proposal result that is no
+  longer the call's open action (a replayed tool call) is not read out; a prompt whose text does
+  not start with the stored read-back can never be awaited; a proposal made in the same response
+  as "end the call" is still read out, because refusing it would drop the caller's details.
+- **Task 9 complete** (`e541147`, `b825aee`, `e4967ba`, `fa6fb2e`): re-review approved. Gate on
+  the committed tree (run by the implementer on a scratch copy, because the next task's tests were
+  already being written in the checkout): `pnpm check` exit 0 with 3,077 tests; `pnpm sim:all` 50
+  passed.
