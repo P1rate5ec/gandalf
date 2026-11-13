@@ -67,6 +67,8 @@ export class SessionCore {
 	endReasonOverride: CallEndReason | undefined;
 	llmFailureKind: string | undefined;
 	spoolWritten = false;
+	/** Set when spool mode was entered for a reason other than an outage; writeSpoolOnce prefers it. */
+	spoolReason: string | undefined;
 	/** The fallback machine's capture was saved through services. */
 	fallbackSaved = false;
 	readonly transcript: TranscriptEntry[] = [];

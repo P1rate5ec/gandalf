@@ -180,13 +180,15 @@ export function buildSpoolRecord(
 	};
 }
 
-/** Appends at most one spool record per call. */
+/** Appends at most one spool record per call, with `core.spoolReason` when one was set. */
 export async function writeSpoolOnce(
 	core: SessionCore,
 	reason: string,
 ): Promise<void> {
 	if (core.spoolWritten) return;
-	await core.deps.spool.append(buildSpoolRecord(core, reason));
+	await core.deps.spool.append(
+		buildSpoolRecord(core, core.spoolReason ?? reason),
+	);
 	core.spoolWritten = true;
 }
 

@@ -12,6 +12,8 @@ import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
 export const SPOOL_REASON = "database_unavailable";
+/** Task 3c (invariant 7): the spool reason when a non-outage error broke the greeting. */
+export const GREETING_FAILED_REASON = "greeting_failed";
 
 /** R-13: two failed model calls (or one after partial speech) switch the call to deterministic fallback for good. */
 export async function* enterLlmFallback(

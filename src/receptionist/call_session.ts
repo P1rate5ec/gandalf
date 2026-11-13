@@ -13,6 +13,7 @@ import {
 } from "./dependency_error.js";
 import {
 	enterSpoolMode,
+	GREETING_FAILED_REASON,
 	markSpendCapFallback,
 	SPOOL_REASON,
 	type SpendCapEntry,
@@ -67,6 +68,9 @@ export function createCallSession(
 class ReceptionistSession implements CallSession {
 	private readonly core: SessionCore;
 	private ending: Promise<CallSummary> | undefined;
+	/** Task 3c: the turn that ran the greeting (greet()'s, or the first input's), and whether it finished. */
+	private greetingTurn: TurnState | undefined;
+	private greetingDone = false;
 
 	constructor(deps: CallSessionDeps, params: CallSessionParams) {
 		this.core = new SessionCore(deps, params);
@@ -149,7 +153,11 @@ class ReceptionistSession implements CallSession {
 		}
 	}
 
-	/** Runs one assistant turn: body, persistence, actions, turn_end. A database outage anywhere enters spool mode. */
+	/**
+	 * Runs one assistant turn: body, persistence, actions, turn_end. A database outage anywhere
+	 * enters spool mode; so does any other error inside the greeting or while persisting the
+	 * turn that ran it (invariant 7). Every other error propagates.
+	 */
 	private async *runTurn(
 		body: (turn: TurnState) => AsyncGenerator<OutputEvent>,
 	): AsyncGenerator<OutputEvent> {
@@ -158,15 +166,14 @@ class ReceptionistSession implements CallSession {
 		try {
 			yield* body(turn);
 		} catch (error) {
-			if (!isDatabaseUnavailable(error)) throw error;
-			yield* enterSpoolMode(core, turn, error);
+			const inGreeting = this.greetingTurn === turn && !this.greetingDone;
+			yield* this.recover(turn, error, inGreeting);
 		}
 		let metrics: Awaited<ReturnType<SessionCore["persistTurn"]>>;
 		try {
 			metrics = await core.persistTurn(turn);
 		} catch (error) {
-			if (!isDatabaseUnavailable(error)) throw error;
-			yield* enterSpoolMode(core, turn, error);
+			yield* this.recover(turn, error, this.greetingTurn === turn);
 			metrics = await core.persistTurn(turn);
 		}
 		if (turn.texts.length > 0 || metrics.llm_calls > 0)
@@ -175,10 +182,34 @@ class ReceptionistSession implements CallSession {
 		yield { type: "turn_end", turn_id: turn.id, metrics };
 	}
 
+	/** An outage always spools; any other error spools only when the greeting broke (Task 3c), else it propagates. */
+	private async *recover(
+		turn: TurnState,
+		error: unknown,
+		greetingBroke: boolean,
+	): AsyncGenerator<OutputEvent> {
+		const { core } = this;
+		if (!isDatabaseUnavailable(error)) {
+			if (!greetingBroke) throw error;
+			// The class only, never the message: it may carry caller data.
+			core.deps.logger?.warn(
+				{
+					call_id: core.callId,
+					event: "greeting_failed",
+					error_class: error instanceof Error ? error.name : typeof error,
+				},
+				"greeting failed; spooling the lead",
+			);
+			core.spoolReason = GREETING_FAILED_REASON;
+		}
+		yield* enterSpoolMode(core, turn, error);
+	}
+
 	private async *greeting(turn: TurnState): AsyncGenerator<OutputEvent> {
 		const { core } = this;
 		if (core.greeted) return;
 		core.greeted = true;
+		this.greetingTurn = turn;
 		const { services, params } = core;
 		core.startedAtMs = services.clock.now().getTime();
 		const { call } = await startCall(services, params);
@@ -220,6 +251,7 @@ class ReceptionistSession implements CallSession {
 			services.config.disclosure.wording_version,
 		);
 		if (entry !== undefined) yield* speakSpendCapIntro(core, turn);
+		this.greetingDone = true;
 	}
 
 	private async *input(
