@@ -1,7 +1,8 @@
 /**
  * K-04 reply check: deciding from a caller's reply to a read-back whether they
  * agreed. Plain answers are matched by a short fixed list; anything else goes to
- * the reply judge, whose "agreed" is distrusted when it may carry a correction.
+ * the reply judge, whose "agreed" stands only when the reply is made of plain
+ * agreement words (an allow-list); anything else is re-asked.
  *
  * Every doubtful case leans to "not plain" and "hedged": a wrongly judged
  * "agreed" commits something the caller did not agree to, while a wrongly hedged
@@ -48,115 +49,94 @@ export const PLAIN_DECLINED: readonly string[] = [
 	"no thats not right",
 ];
 
-/** Whole words that make a judged "agreed" doubtful. */
-export const HEDGE_WORDS: readonly string[] = [
-	"but",
-	"not",
-	"except",
-	"actually",
-	"wait",
-	"instead",
-	"no",
-	"isnt",
-	"cant",
-	"cannot",
-	"dont",
-	"doesnt",
-	"wasnt",
-	"wrong",
-	"mean",
-	"meant",
-	"other",
-	"though",
-	"rather",
-	"change",
-	"different",
-	"sorry",
-	"make",
-];
-
 /** A judged "agreed" longer than this many words is hedged. */
 export const MAX_AGREED_WORDS = 12;
 
-/** Whole words that may carry a number (a correction of a detail). */
-export const NUMBER_WORDS: readonly string[] = [
-	"zero",
-	"oh",
-	"one",
-	"two",
-	"three",
-	"four",
-	"five",
-	"six",
-	"seven",
-	"eight",
-	"nine",
-	"ten",
-	"eleven",
-	"twelve",
-	"thirteen",
-	"fourteen",
-	"fifteen",
-	"sixteen",
-	"seventeen",
-	"eighteen",
-	"nineteen",
-	"twenty",
-	"hundred",
-	"thousand",
-	"thirty",
-	"forty",
-	"fifty",
-	"sixty",
-	"seventy",
-	"eighty",
-	"ninety",
-	"million",
-	"first",
-	"second",
-	"third",
-	"fourth",
-	"fifth",
-	"sixth",
-	"seventh",
-	"eighth",
-	"ninth",
-	"tenth",
-	"half",
-	"quarter",
-	"double",
-	"triple",
-];
-
-/** Whole words that may carry a day or a time (a correction of a detail). */
-export const TIME_WORDS: readonly string[] = [
-	"monday",
-	"tuesday",
-	"wednesday",
-	"thursday",
-	"friday",
-	"saturday",
-	"sunday",
-	"today",
-	"tomorrow",
-	"tonight",
-	"noon",
-	"midnight",
-	"morning",
-	"afternoon",
-	"evening",
-	"am",
-	"pm",
-	"oclock",
+/**
+ * The only words a judged "agreed" may contain (K-04 allow-list, amended after
+ * review). Any other word (a day, a time, a number, a name, a place, a letter, a
+ * condition, a doubt) makes the agreement hedged. "to" and "for" count only when
+ * the next word is "me", "us" or "you" (a recogniser can write them for "two" and
+ * "four"). "oh" and "a" are left out on purpose ("oh" can mean zero; "a" can be a
+ * recognised letter).
+ */
+export const AGREEMENT_WORDS: readonly string[] = [
+	"yes",
+	"yeah",
+	"yep",
+	"yup",
+	"ok",
+	"okay",
+	"sure",
+	"alright",
+	"right",
+	"correct",
+	"exactly",
+	"absolutely",
+	"definitely",
+	"certainly",
+	"indeed",
+	"totally",
+	"perfect",
+	"great",
+	"good",
+	"fine",
+	"excellent",
+	"wonderful",
+	"lovely",
+	"really",
+	"pretty",
+	"quite",
+	"very",
+	"much",
+	"so",
+	"thats",
+	"that",
+	"this",
+	"it",
+	"its",
+	"is",
+	"all",
+	"sounds",
+	"looks",
+	"works",
+	"to",
+	"me",
+	"for",
+	"us",
+	"with",
+	"and",
+	"of",
+	"course",
+	"then",
+	"please",
+	"thanks",
+	"thank",
+	"you",
+	"sir",
+	"maam",
+	"go",
+	"ahead",
+	"book",
+	"do",
+	"send",
+	"got",
+	"lets",
+	"happy",
+	"agree",
+	"agreed",
+	"im",
+	"um",
+	"uh",
+	"er",
+	"well",
 ];
 
 /** Leading words removed, repeatedly, before matching. */
 const FILLERS: ReadonlySet<string> = new Set(["um", "uh", "er", "oh", "well"]);
-const DOUBTFUL_WORDS: ReadonlySet<string> = new Set([
-	...HEDGE_WORDS,
-	...NUMBER_WORDS,
-	...TIME_WORDS,
-]);
+const AGREEMENT_SET: ReadonlySet<string> = new Set(AGREEMENT_WORDS);
+/** The words that must directly follow "to" or "for" in an agreement. */
+const TO_FOR_OBJECTS: ReadonlySet<string> = new Set(["me", "us", "you"]);
 const AGREED_SET: ReadonlySet<string> = new Set(PLAIN_AGREED);
 const DECLINED_SET: ReadonlySet<string> = new Set(PLAIN_DECLINED);
 const VERDICT_SET: ReadonlySet<string> = new Set(REPLY_VERDICTS);
@@ -164,7 +144,6 @@ const VERDICT_SET: ReadonlySet<string> = new Set(REPLY_VERDICTS);
 /** ' and U+2019 (right single quotation mark, the transcriber's apostrophe). */
 const APOSTROPHES = /['’]/g;
 const NOT_ALPHANUMERIC = /[^\p{L}\p{N}]+/gu;
-const ANY_NUMBER_CHAR = /\p{N}/u;
 
 function words(normalised: string): string[] {
 	return normalised === "" ? [] : normalised.split(" ");
@@ -206,18 +185,21 @@ export function classifyPlainReply(text: string): ReplyVerdict | undefined {
 }
 
 /**
- * A judged "agreed" that may carry a correction, and so counts as unclear: a "?"
- * anywhere (after NFKC), a digit, a hedge, number or time word (whole words of
- * normalizeReply's output, so a leading filler "oh" is already removed), or more
- * than MAX_AGREED_WORDS words.
+ * A judged "agreed" that may carry a correction, a condition or doubt, and so
+ * counts as unclear. It is NOT hedged only when all hold: no "?" anywhere after
+ * NFKC; normalizeReply's output is not empty; it has at most MAX_AGREED_WORDS
+ * words; every word is in AGREEMENT_WORDS; each "to" or "for" is directly
+ * followed by "me", "us" or "you". Whole words only.
  */
 export function isHedgedAgreement(text: string): boolean {
 	if (hasQuestionMark(text)) return true;
-	const normalised = normalizeReply(text);
-	if (ANY_NUMBER_CHAR.test(normalised)) return true;
-	const list = words(normalised);
-	if (list.length > MAX_AGREED_WORDS) return true;
-	return list.some((word) => DOUBTFUL_WORDS.has(word));
+	const list = words(normalizeReply(text));
+	if (list.length === 0 || list.length > MAX_AGREED_WORDS) return true;
+	return list.some((word, index) => {
+		if (!AGREEMENT_SET.has(word)) return true;
+		if (word !== "to" && word !== "for") return false;
+		return !TO_FOR_OBJECTS.has(list[index + 1] ?? "");
+	});
 }
 
 /**

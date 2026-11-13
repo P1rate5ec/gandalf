@@ -7,10 +7,19 @@ import type { ReplyVerdict } from "../../domain/confirmation/index.js";
 
 export type { ReplyVerdict } from "../../domain/confirmation/index.js";
 
+/** Why a judgement failed. A fixed word: never request, reply or provider text. */
+export type ReplyJudgeFailure =
+	| "timeout"
+	| "aborted"
+	| "provider_error"
+	| "bad_answer";
+
 export interface ReplyJudgement {
 	verdict: ReplyVerdict;
 	/** provider failure, timeout or out-of-set answer */
 	failed: boolean;
+	/** set exactly when failed; never text */
+	failure_kind?: ReplyJudgeFailure;
 }
 
 export interface ReplyJudge {
@@ -19,4 +28,9 @@ export interface ReplyJudge {
 		input: { read_back: string; reply: string },
 		signal: AbortSignal,
 	): Promise<ReplyJudgement>;
+}
+
+/** The one failed judgement: unclear, failed, with its kind. */
+export function failedJudgement(kind: ReplyJudgeFailure): ReplyJudgement {
+	return { verdict: "unclear", failed: true, failure_kind: kind };
 }

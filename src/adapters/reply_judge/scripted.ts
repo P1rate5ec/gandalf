@@ -1,13 +1,20 @@
 /**
  * Scripted ReplyJudge for tests and the simulator: one queued step per judgement.
- * `{ throw: true }` and `{ hang: true }` break the port's contract on purpose, so
- * the session can be shown to survive a judge that rejects or never answers.
+ * `{ throw: true }` breaks the port's contract on purpose (it rejects), so the
+ * session can be shown to survive it. `{ hang: true }` never answers until the
+ * signal aborts, then resolves failed with "aborted", as the real adapter does.
+ * Failure kinds: `{ fail }` provider_error; an out-of-set `{ answer }` bad_answer;
+ * `{ hang }` and an aborted delay aborted.
  */
 import {
 	parseReplyVerdict,
 	type ReplyVerdict,
 } from "../../domain/confirmation/index.js";
-import type { ReplyJudge, ReplyJudgement } from "./port.js";
+import {
+	failedJudgement,
+	type ReplyJudge,
+	type ReplyJudgement,
+} from "./port.js";
 
 export type ReplyJudgeStep =
 	| ReplyVerdict
@@ -20,14 +27,6 @@ export type ReplyJudgeStep =
 export interface ReplyJudgeRequest {
 	read_back: string;
 	reply: string;
-}
-
-function failed(): ReplyJudgement {
-	return { verdict: "unclear", failed: true };
-}
-
-function abortError(signal: AbortSignal): Error {
-	return new Error("reply judge aborted", { cause: signal.reason });
 }
 
 export class ScriptedReplyJudge implements ReplyJudge {
@@ -60,23 +59,27 @@ export class ScriptedReplyJudge implements ReplyJudge {
 		if (typeof step === "string") return { verdict: step, failed: false };
 		if ("answer" in step) {
 			const verdict = parseReplyVerdict(step.answer);
-			return verdict === undefined ? failed() : { verdict, failed: false };
+			return verdict === undefined
+				? failedJudgement("bad_answer")
+				: { verdict, failed: false };
 		}
-		if ("fail" in step) return failed();
+		if ("fail" in step) return failedJudgement("provider_error");
 		if ("throw" in step) throw new Error("scripted reply judge threw");
 		if ("hang" in step) {
-			return new Promise<ReplyJudgement>((_resolve, reject) => {
+			return new Promise<ReplyJudgement>((resolve) => {
 				if (signal.aborted) {
-					reject(abortError(signal));
+					resolve(failedJudgement("aborted"));
 					return;
 				}
-				signal.addEventListener("abort", () => reject(abortError(signal)), {
-					once: true,
-				});
+				signal.addEventListener(
+					"abort",
+					() => resolve(failedJudgement("aborted")),
+					{ once: true },
+				);
 			});
 		}
 		// Like the real adapter, an abort during the wait is a failed judgement.
-		if (!(await wait(step.delay_ms, signal))) return failed();
+		if (!(await wait(step.delay_ms, signal))) return failedJudgement("aborted");
 		return this.run(step.then, signal);
 	}
 }

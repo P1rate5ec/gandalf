@@ -49,14 +49,15 @@ type Usage = { input_tokens: number; output_tokens: number };
 const CACHE = { type: "ephemeral" } as const;
 
 export class AnthropicLlmClient implements LlmClient {
-	private readonly client: Anthropic;
+	/** Private class field: holds the key, invisible to util.inspect and JSON. */
+	readonly #client: Anthropic;
 	private readonly model: string;
 	private readonly timeoutMs: number;
 
 	constructor(options: AnthropicLlmOptions) {
 		this.model = options.model;
 		this.timeoutMs = options.timeoutMs;
-		this.client = new Anthropic({
+		this.#client = new Anthropic({
 			apiKey: options.apiKey,
 			timeout: options.timeoutMs,
 			maxRetries: options.maxRetries ?? 0,
@@ -94,7 +95,7 @@ export class AnthropicLlmClient implements LlmClient {
 				...(index === all.length - 1 ? { cache_control: CACHE } : {}),
 			}),
 		);
-		const events = await this.client.messages.create(
+		const events = await this.#client.messages.create(
 			{
 				model: this.model,
 				max_tokens: request.max_output_tokens,
