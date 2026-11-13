@@ -505,3 +505,26 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   to the keypad. Cost if wrong: more re-asks than needed on harmless replies such as "no problem,
   go ahead". Known and accepted: "a.m." and "p.m." are not recognised as time words.
 - Task 7 implementer dispatched (opus).
+- **Task 7 implementation** (`b63b769`): implementer's gate `pnpm check` exit 0 with 2,733 tests,
+  `pnpm sim:all` 50 passed.
+- **Task 7 review** (opus): the code matches the brief and the rulings exactly; the judge adapter
+  never rejects, sends only the read-back and the one reply, makes one request and keeps the key
+  out of values and errors; no path commits on an unclear or failed judgement. **Not approved**,
+  for one reason, and it is the coordinator's own ruling: the lists of words that mark a possible
+  correction can never be complete. The reviewer's probe showed dozens of plausible replies a
+  judge model could label "agreed" that slipped through ("Yes, the twelfth", "Yes, in April",
+  "Yeah, next week works", "Yes, if that's the earliest", "I think so", a spelled-out name, and
+  replies that normalise to nothing).
+- **Decision (coordinator; FOR BOBBY TO CHECK): the rule is turned round into an allow-list.** A
+  judged "agreed" stands only when the reply has no question mark, is not empty, has at most
+  twelve words and every word is on a short fixed list of agreement words ("yes", "okay", "sure",
+  "that's", "right", "fine", "sounds", "good", "go", "ahead", "book", "it", "please", "thanks" and
+  the like). Anything else, including any reply that names a day, a time, a number, a person or a
+  condition, is asked again by code, and a plain "yes" then commits. Cost: more re-asks; "uh huh"
+  is asked again on purpose (it is one recognised letter from "uh-uh"). The earlier ruling that
+  extended the correction-word lists is withdrawn.
+- Also decided in this round: a failed judgement now says what kind of failure it was (timeout,
+  aborted, provider error, bad answer; never text), so a judge that fails on every call is
+  visible instead of looking like an ordinary keypad fallback (the pinned interface in the plan
+  index was amended); the API key must not appear when the judge or the existing model client is
+  printed for debugging.

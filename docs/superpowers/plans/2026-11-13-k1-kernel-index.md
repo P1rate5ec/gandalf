@@ -92,7 +92,8 @@ export type ReplyVerdict = "agreed" | "declined" | "changed" | "unclear";
 export function classifyPlainReply(text: string): ReplyVerdict | undefined;
 
 // src/adapters/reply_judge/port.ts
-export interface ReplyJudgement { verdict: ReplyVerdict; /** provider failure, timeout or out-of-set answer */ failed: boolean }
+export type ReplyJudgeFailure = "timeout" | "aborted" | "provider_error" | "bad_answer"; // added in wave 2 task 7 (review)
+export interface ReplyJudgement { verdict: ReplyVerdict; /** provider failure, timeout or out-of-set answer */ failed: boolean; /** set exactly when failed; never text */ failure_kind?: ReplyJudgeFailure }
 export interface ReplyJudge {
   /** Never throws: a failure, timeout or out-of-set answer returns { verdict: "unclear", failed: true }. */
   judge(input: { read_back: string; reply: string }, signal: AbortSignal): Promise<ReplyJudgement>;
