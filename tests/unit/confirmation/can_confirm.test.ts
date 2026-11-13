@@ -107,14 +107,17 @@ describe("canConfirm expiry (boundary at the exact instant)", () => {
 });
 
 describe("canConfirm status and payload", () => {
-	test.each(["confirmed", "superseded", "expired", "cancelled"] as const)(
-		"status %s is already_resolved",
-		(status) => {
-			expect(codeOf(canConfirm(action({ status }), ctx()))).toBe(
-				"already_resolved",
-			);
-		},
-	);
+	test.each([
+		"confirmed",
+		"superseded",
+		"expired",
+		"declined",
+		"failed",
+	] as const)("status %s is already_resolved", (status) => {
+		expect(codeOf(canConfirm(action({ status }), ctx()))).toBe(
+			"already_resolved",
+		);
+	});
 	test("payload changed after the read-back", () => {
 		const c = ctx({
 			current_payload_hash: stablePayloadHash({ slot: "2026-11-21T15:00Z" }),
@@ -225,7 +228,7 @@ describe("canConfirm dtmf truth table", () => {
 		},
 	);
 	test("errors carry a non-empty message", () => {
-		const r = canConfirm(action({ status: "cancelled" }), ctx());
+		const r = canConfirm(action({ status: "declined" }), ctx());
 		expect(r.ok).toBe(false);
 		if (!r.ok) expect(r.error.message.length).toBeGreaterThan(0);
 	});

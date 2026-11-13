@@ -254,7 +254,7 @@ describe("pending actions (R-05)", () => {
 			.select()
 			.from(pendingActions)
 			.where(eq(pendingActions.id, second.action_id));
-		expect(row?.status).toBe("cancelled");
+		expect(row?.status).toBe("declined");
 		expect(await latestProposed(deps, callId)).toBeUndefined();
 	});
 });

@@ -32,6 +32,7 @@ const ACTORS: readonly Actor[] = ["receptionist", "owner", "system"];
 const ALL: readonly Actor[] = ["receptionist", "owner", "system"];
 const OWNER: readonly Actor[] = ["owner"];
 const OWNER_SYSTEM: readonly Actor[] = ["owner", "system"];
+const SYSTEM: readonly Actor[] = ["system"];
 
 /** The complete permitted set, written out independently of the implementation. */
 type Edge<S extends string> = readonly [
@@ -81,7 +82,8 @@ const PENDING_EDGES: Edge<(typeof PENDING_ACTION_STATUSES)[number]>[] = [
 	["proposed", "confirmed", ALL],
 	["proposed", "superseded", ALL],
 	["proposed", "expired", OWNER_SYSTEM],
-	["proposed", "cancelled", ALL],
+	["proposed", "declined", ALL],
+	["confirmed", "failed", SYSTEM],
 ];
 
 function permitted<S extends string>(
@@ -187,6 +189,35 @@ exhaustive(
 	allowedNextPendingActionStatuses,
 );
 
+describe("pending action life cycle (wave 2)", () => {
+	it("lists the six statuses in database order", () => {
+		const expected = [
+			"proposed",
+			"confirmed",
+			"superseded",
+			"expired",
+			"declined",
+			"failed",
+		];
+		expect(PENDING_ACTION_STATUSES).toEqual(expected);
+		expect(pendingActionMachine.statuses).toEqual(expected);
+	});
+	it("only the system fails a confirmed action; declined and failed are terminal", () => {
+		expect(canTransitionPendingAction("confirmed", "failed", "system").ok).toBe(
+			true,
+		);
+		expect(
+			canTransitionPendingAction("confirmed", "failed", "receptionist").ok,
+		).toBe(false);
+		expect(
+			canTransitionPendingAction("declined", "confirmed", "system").ok,
+		).toBe(false);
+		expect(canTransitionPendingAction("failed", "confirmed", "system").ok).toBe(
+			false,
+		);
+	});
+});
+
 describe("receptionist restrictions called out in the spec", () => {
 	it.each(["won", "lost", "quoted"] as const)(
 		"cannot move a lead to %s",
@@ -242,15 +273,31 @@ describe("terminal states", () => {
 			() => allowedNextProductRequestStatuses("rejected", "owner"),
 		],
 		[
-			"pending confirmed",
-			() => allowedNextPendingActionStatuses("confirmed", "owner"),
-		],
-		[
 			"pending expired",
 			() => allowedNextPendingActionStatuses("expired", "owner"),
 		],
 	])("%s has no exits", (_name, next) => {
 		expect(next()).toEqual([]);
+	});
+	it("pending confirmed exits only to failed, and only for system", () => {
+		expect(allowedNextPendingActionStatuses("confirmed", "owner")).toEqual([]);
+		for (const actor of ACTORS) {
+			expect(
+				allowedNextPendingActionStatuses("confirmed", actor),
+				actor,
+			).toEqual(actor === "system" ? ["failed"] : []);
+			for (const to of PENDING_ACTION_STATUSES) {
+				const result = canTransitionPendingAction("confirmed", to, actor);
+				const allowed = to === "failed" && actor === "system";
+				expect(result.ok, `confirmed -> ${to} as ${actor}`).toBe(allowed);
+			}
+		}
+		expect(
+			canTransitionPendingAction("confirmed", "failed", "receptionist").ok,
+		).toBe(false);
+		expect(canTransitionPendingAction("confirmed", "failed", "owner").ok).toBe(
+			false,
+		);
 	});
 });
 
