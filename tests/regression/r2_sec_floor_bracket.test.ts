@@ -5,15 +5,13 @@ import { CallHarness } from "../integration/tools/harness.js";
 test("POC2-H3a: the target_below_floor branch makes the floor bracket observable through claimed conditions", async () => {
 	const h = await CallHarness.open();
 	try {
-		await h.deps.db
-			.insert(products)
-			.values({
-				sku: "DOOR-1",
-				name: "Oak Door",
-				category: "doors",
-				listPriceCents: 45_000,
-				currency: "CAD",
-			});
+		await h.deps.db.insert(products).values({
+			sku: "DOOR-1",
+			name: "Oak Door",
+			category: "doors",
+			listPriceCents: 45_000,
+			currency: "CAD",
+		});
 		const rules = {
 			version: 2,
 			currency: "CAD",
@@ -29,15 +27,13 @@ test("POC2-H3a: the target_below_floor branch makes the floor bracket observable
 			approval: "owner_required",
 			max_counter_rounds: 3,
 		};
-		await h.deps.db
-			.insert(negotiationPolicies)
-			.values({
-				version: 2,
-				status: "active",
-				rules,
-				approvedBy: "owner",
-				approvedAt: h.deps.clock.now(),
-			});
+		await h.deps.db.insert(negotiationPolicies).values({
+			version: 2,
+			status: "active",
+			rules,
+			approvedBy: "owner",
+			approvedAt: h.deps.clock.now(),
+		});
 		const offer = async (extra: Record<string, unknown>) => {
 			const r = await h.tool("evaluate_offer", {
 				sku: "DOOR-1",
