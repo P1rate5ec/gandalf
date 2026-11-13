@@ -136,9 +136,13 @@ test("D: DELETE, TRUNCATE to PUBLIC; SET on session_replication_role", async () 
 			"can_set_replication_role",
 		]);
 		await b.admin("GRANT DELETE, TRUNCATE ON audit_events TO PUBLIC");
-		// In replica mode the origin-enabled ('O') triggers do not fire.
+		// Task 3b Part B (was "ok"): after 0005 the triggers are ENABLE ALWAYS (tgenabled 'A').
+		// PostgreSQL fires an ALWAYS trigger whatever session_replication_role is (ALTER
+		// TABLE: "fire regardless of the current replication role"), so SET LOCAL succeeds
+		// (the SET privilege is granted), the DELETE passes the privilege check (PUBLIC) and
+		// the row trigger raises restrict_violation: SQLSTATE 23001.
 		expect(await b.bypass("runtime", replica, "DELETE FROM audit_events")).toBe(
-			"ok",
+			"23001",
 		);
 		await b.admin("REVOKE DELETE, TRUNCATE ON audit_events FROM PUBLIC");
 		await b.admin(

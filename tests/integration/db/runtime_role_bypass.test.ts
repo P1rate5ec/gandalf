@@ -152,7 +152,8 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"can_set_replication_role",
 		]);
-		// Both together: in replica mode the origin-enabled triggers do not fire.
+		// Both together. Task 3b Part B: after 0005 the triggers are ENABLE ALWAYS, so they fire
+		// in replica mode too and the delete is refused by the trigger (23001; was "ok").
 		await q("GRANT DELETE, TRUNCATE ON audit_events TO PUBLIC");
 		await seedAuditRow();
 		expect(await asRuntime("DELETE FROM audit_events")).toBe("23001");
@@ -161,7 +162,7 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 				"SET session_replication_role = replica",
 				"DELETE FROM audit_events",
 			),
-		).toBe("ok");
+		).toBe("23001");
 	});
 
 	test("E: member of pg_write_all_data", async () => {
@@ -300,6 +301,70 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		expect(await sqlState([update])).toBe("ok");
 	});
 
+	// Task 3b Part C: only tgenabled 'A' on public.reject_append_only_change passes.
+	test("K: an append-only trigger set back to plain ENABLE (state O) is reported", async () => {
+		await seedAuditRow();
+		await q("ALTER TABLE audit_events ENABLE TRIGGER audit_events_append_only");
+		expect(await triggerState("audit_events_append_only")).toBe("O:true");
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"append_only_triggers_not_enabled",
+		]);
+		// Why: an origin trigger does not fire in replica mode (shown as the session user).
+		expect(
+			await sqlState([
+				"SET session_replication_role = replica",
+				"DELETE FROM audit_events",
+			]),
+		).toBe("ok");
+		await q("RESET session_replication_role");
+	});
+
+	test("K: an append-only trigger whose function was replaced by another function is reported", async () => {
+		await seedAuditRow();
+		const body =
+			"RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN OLD; END; $$";
+		const replace = (fn: string) => [
+			`CREATE OR REPLACE TRIGGER audit_events_append_only BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+			// CREATE OR REPLACE TRIGGER resets the state to 'O'; set it back to ALWAYS, so
+			// only the function is wrong.
+			"ALTER TABLE audit_events ENABLE ALWAYS TRIGGER audit_events_append_only",
+		];
+		await q(`CREATE FUNCTION w1_noop() ${body}`);
+		for (const s of replace("w1_noop")) await q(s);
+		expect(await triggerState("audit_events_append_only")).toBe("A:false");
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"append_only_triggers_not_enabled",
+		]);
+		// A function with the right name in another schema is still another function.
+		await q("CREATE SCHEMA w1_decoy");
+		await q(`CREATE FUNCTION w1_decoy.reject_append_only_change() ${body}`);
+		for (const s of replace("w1_decoy.reject_append_only_change")) await q(s);
+		expect(await triggerState("audit_events_append_only")).toBe("A:false");
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"append_only_triggers_not_enabled",
+		]);
+		// Why: the trigger fires and lets the delete through.
+		expect(await sqlState(["DELETE FROM audit_events"])).toBe("ok");
+	});
+
+	test("K: the correct setup after 0005 reports [] before, after and on a re-run", async () => {
+		for (const name of [
+			"audit_events_append_only",
+			"audit_events_no_truncate",
+			"negotiation_events_append_only",
+			"negotiation_events_no_truncate",
+		])
+			expect(await triggerState(name), name).toBe("A:true");
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+		for (const run of ["first", "re-run"]) {
+			expect(await applyRuntimeGrants(grantClient, roles), run).toEqual({
+				ok: true,
+				statements: 7,
+			});
+			expect(await checkRuntimeRole(q, roles), run).toEqual([]);
+		}
+	});
+
 	test("M: applyRuntimeGrants refuses before applying for a new problem and applies nothing", async () => {
 		await q(`GRANT SET ON PARAMETER session_replication_role TO ${RUNTIME}`);
 		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
@@ -310,6 +375,19 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		expect(await privilege("audit_events", "INSERT")).toBe(false);
 	});
 });
+
+/** "<tgenabled>:<runs public.reject_append_only_change>" for one trigger in public. */
+async function triggerState(name: string): Promise<string> {
+	const rows = await q(
+		`select t.tgenabled as s, t.tgfoid = 'public.reject_append_only_change()'::regprocedure as f
+		 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+		 where c.relnamespace = 'public'::regnamespace and t.tgname = $1`,
+		[name],
+	);
+	if (rows.length !== 1)
+		throw new Error(`trigger ${name}: ${rows.length} rows`);
+	return `${String(rows[0]?.s)}:${String(rows[0]?.f)}`;
+}
 
 async function currentDatabase(): Promise<string> {
 	const name = (await q("select current_database() as d"))[0]?.d;
