@@ -112,6 +112,11 @@ describe("/end while something waits for the lock", () => {
 			{ events: say("Okay.") },
 		]);
 		const { callId, t1 } = await calls.oneTurn(llm);
+		// Task 9 (ruling G): the held write sits inside the report's transaction, which on the
+		// single-connection test database blocks every other query until it ends. So the
+		// database is read before the hold, and /end is started (it marks the call ending at
+		// once, before any write) but finishes only after the gate opens.
+		const callerBefore = (await calls.callerRows(callId)).length;
 		armHold();
 		const report = trackedResult(calls.spoken(callId, t1.id, "Sure thing."));
 		await within(
@@ -126,14 +131,13 @@ describe("/end while something waits for the lock", () => {
 		);
 		await pause();
 		const turnWaited = !waiting.done;
-		const callerBefore = (await calls.callerRows(callId)).length;
-		const ended = await within(
-			calls.post(`/v1/calls/${callId}/end`, { reason: "caller_hangup" }),
-			5_000,
-			"/end",
-		);
-		expect(ended.statusCode).toBe(200);
+		const ending = calls.post(`/v1/calls/${callId}/end`, {
+			reason: "caller_hangup",
+		});
+		await pause();
 		openHold();
+		const ended = await within(ending, 5_000, "/end");
+		expect(ended.statusCode).toBe(200);
 		await within(report.response, 5_000, "running report");
 		const answered = await within(waiting.response, 5_000, "waiting turn");
 		expect(turnWaited).toBe(true);
@@ -170,12 +174,15 @@ describe("the idle sweep and the call lock", () => {
 			"report inside the lock",
 		);
 		fx.deps.clock.advance(16 * 60_000);
+		// The sweep's busy check is synchronous; a sweep that finalized the busy call would
+		// wait on the report's open transaction (Task 9, ruling G) and miss this deadline.
 		await within(fx.scheduler.tick(), 5_000, "sweep while busy");
-		expect(await endReason()).toBeNull(); // busy: skipped although idle long enough
 		openHold();
 		expect((await within(report.response, 5_000, "report")).statusCode).toBe(
 			204,
 		);
+		// Read once the report's transaction has ended.
+		expect(await endReason()).toBeNull(); // busy: skipped although idle long enough
 		fx.deps.clock.advance(16 * 60_000);
 		await within(fx.scheduler.tick(), 5_000, "sweep when free");
 		expect(await endReason()).toBe("provider_failure");

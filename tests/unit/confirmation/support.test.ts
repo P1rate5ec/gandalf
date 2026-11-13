@@ -126,27 +126,29 @@ describe("supersede", () => {
 			expires_at: new Date("2026-11-12T10:00:00Z"),
 		};
 	}
-	test("returns proposed actions of the same tool only", () => {
+	// Task 9: one pending action per call. A new proposal supersedes every proposed action
+	// of its call, whatever the tool; other statuses and other calls are untouched.
+	test("returns every proposed action of the call", () => {
 		const existing = [
 			pa("a", "save_caller_details", "proposed"),
 			pa("b", "book_appointment", "proposed"),
 			pa("c", "save_caller_details", "confirmed"),
-			pa("d", "save_caller_details", "proposed"),
+			pa("d", "request_product_hold", "proposed"),
 			pa("e", "save_caller_details", "superseded"),
+			pa("f", "cancel_appointment", "declined"),
+			pa("g", "book_appointment", "failed"),
+			pa("h", "save_caller_details", "expired"),
+			{ ...pa("i", "save_caller_details", "proposed"), call_id: "c2" },
 		];
-		expect(supersede(existing, { tool_name: "save_caller_details" })).toEqual([
-			"a",
-			"d",
-		]);
+		expect(supersede(existing, { call_id: "c1" })).toEqual(["a", "b", "d"]);
 	});
 	test("no match gives an empty list", () => {
-		expect(supersede([], { tool_name: "book_appointment" })).toEqual([]);
+		expect(supersede([], { call_id: "c1" })).toEqual([]);
 	});
 	test("an optional call_id restricts to that call", () => {
 		const other = { ...pa("x", "book_appointment", "proposed"), call_id: "c2" };
 		expect(
 			supersede([pa("y", "book_appointment", "proposed"), other], {
-				tool_name: "book_appointment",
 				call_id: "c2",
 			}),
 		).toEqual(["x"]);

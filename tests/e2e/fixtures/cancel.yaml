@@ -37,13 +37,13 @@ model:
   - tools:
       - name: cancel_appointment
         args: { appointment_id: "$seeded_appointment_id:1" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: ""
 expect:
-  llm_calls: 5
+  llm_calls: 4
   spoken_includes: ["Your appointment is cancelled."]
   records:
     appointments:

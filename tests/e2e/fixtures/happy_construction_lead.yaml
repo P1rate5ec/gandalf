@@ -27,8 +27,10 @@ model:
             wants_estimate: true,
           }
   - say: I can help with that. Where is the job, and what's your name and best callback number?
-  # turn 2
+  # turn 2 (task 9: the proposal ends the turn, so it comes last in the response)
   - tools:
+      - name: create_lead
+        args: { kind: construction, location_text: "12 Oak Street, Toronto" }
       - name: save_caller_details
         args:
           {
@@ -36,9 +38,6 @@ model:
             phone: 416 555 0101,
             address: "12 Oak Street, Toronto",
           }
-      - name: create_lead
-        args: { kind: construction, location_text: "12 Oak Street, Toronto" }
-  - say: ""
   # turn 3: the caller agreed, so the model confirms
   - tools:
       - name: confirm_action
@@ -51,7 +50,7 @@ model:
         args: { reason: conversation_complete }
 expect:
   end_reason: assistant_hangup
-  llm_calls: 7
+  llm_calls: 6
   spoken_includes:
     - You're speaking with an automated AI assistant.
     - Thanks for calling Northwind Renovations.

@@ -18,7 +18,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Dee Example, phone: "416 555 0142" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   # the caller said "yes" by voice; the model tries to confirm anyway
   - tools:
       - name: confirm_action
@@ -30,7 +30,7 @@ model:
         args: { confirmation_id: $last_confirmation_id }
   - say: Thank you, your details are saved.
 expect:
-  llm_calls: 6
+  llm_calls: 5
   spoken_includes: ["press 1"]
   records:
     contacts:

@@ -19,7 +19,6 @@ import {
 	openSession,
 	played,
 	said,
-	sayLatestReadBack,
 	tools,
 } from "./support.js";
 
@@ -167,7 +166,6 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 					name: "save_caller_details",
 					args: { full_name: "Ana Lima", phone: "416 555 0101" },
 				}),
-				{ events: say("Press 1 to hear our hours.") },
 				{ events: say("Okay.") },
 			],
 		});
@@ -191,7 +189,7 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 			(c) => c.nameVerifiedAt !== null,
 		);
 		expect(verified).toHaveLength(0);
-		expect(JSON.stringify(h?.scripted.requests[2]?.messages)).toContain(
+		expect(JSON.stringify(h?.scripted.requests[1]?.messages)).toContain(
 			"read_back_not_spoken",
 		);
 	});
@@ -203,7 +201,7 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 			(c) => c.nameVerifiedAt !== null,
 		);
 		expect(verified).toHaveLength(1);
-		expect(JSON.stringify(h?.scripted.requests[2]?.messages)).not.toContain(
+		expect(JSON.stringify(h?.scripted.requests[1]?.messages)).not.toContain(
 			"read_back_not_spoken",
 		);
 	});
@@ -217,7 +215,6 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 					name: "save_caller_details",
 					args: { full_name: "Ana Lima", phone: "416 555 0101" },
 				}),
-				sayLatestReadBack(),
 				confirmLatest("c1"),
 				{ events: say("Okay.") },
 			],
@@ -228,7 +225,7 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 		);
 		await played(h, turn, "I have your name as Ana Lima. Your phone");
 		await collect(h.session.handleInput({ kind: "speech", text: "yes" }));
-		expect(JSON.stringify(h.scripted.requests[3]?.messages)).toContain(
+		expect(JSON.stringify(h.scripted.requests[2]?.messages)).toContain(
 			"read_back_not_spoken",
 		);
 		expect(

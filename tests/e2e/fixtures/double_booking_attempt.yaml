@@ -34,7 +34,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Gia Example, use_caller_id_as_phone: true }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
@@ -42,7 +42,7 @@ model:
         args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
   - say: ""
 expect:
-  llm_calls: 4
+  llm_calls: 3
   spoken_includes: ["That time is no longer available."]
   records:
     appointments:

@@ -25,7 +25,6 @@ describe("a report carried inside the next input", () => {
 	const proposeThenAnswer = () =>
 		new ScriptedLlmClient([
 			{ events: [saveDetails] },
-			{ events: say("") },
 			{ events: say("I am here.") },
 		]);
 
@@ -125,7 +124,6 @@ describe("a report carried inside the next input", () => {
 		const sorry = { events: say("Sorry, one moment.") };
 		const llm = new ScriptedLlmClient([
 			{ events: [saveDetails] },
-			{ events: say("") },
 			...[1, 2, 3].flatMap(() => [confirmLatest, sorry]),
 		]);
 		const { callId, t1 } = await calls.oneTurn(llm, DETAILS_SPEECH, CA);

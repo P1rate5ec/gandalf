@@ -20,16 +20,14 @@ describe("an interrupted report inside a tool's spoken segment", () => {
 	async function readBackTurn() {
 		const llm = new ScriptedLlmClient([
 			{ events: [saveDetails] },
-			{ events: say("") },
 			{ events: say("Okay.") },
 		]);
 		const { callId, t1 } = await calls.oneTurn(llm, DETAILS_SPEECH, CA);
-		// Precondition: every emitted word of the turn is the tool's spoken segment.
-		expect(
-			toolMessage(llm.requests[1], "save_caller_details")
-				.spoken_to_caller_by_system,
-		).toBe(t1.text);
-		return { llm, callId, t1 };
+		// Precondition: every emitted word of the turn is the tool's spoken segment (the stored
+		// read-back and its closing question; task 9: no model request follows in the turn).
+		const [proposal] = await calls.pending(callId);
+		expect(t1.text).toBe(`${proposal?.readBack} Is that right?`);
+		return { llm, callId, t1, proposal };
 	}
 
 	test("(1) a report that stops part-way through the segment shows the words heard and heard_in_full false", async () => {
@@ -39,7 +37,7 @@ describe("an interrupted report inside a tool's spoken segment", () => {
 			204,
 		);
 		await calls.input(callId, { kind: "speech", text: "Hello?" });
-		const msg = toolMessage(llm.requests[2], "save_caller_details");
+		const msg = toolMessage(llm.requests[1], "save_caller_details");
 		expect(msg.spoken_to_caller_by_system).toBe(heard);
 		expect(msg.heard_in_full).toBe(false);
 	});
@@ -47,17 +45,23 @@ describe("an interrupted report inside a tool's spoken segment", () => {
 	test("(2) a report covering every emitted word leaves the tool message as it was, with no marker", async () => {
 		// Ruling E: a segment heard in full is restored as it was (no heard_in_full key);
 		// only a segment cut short gets heard_in_full: false.
-		const { llm, callId, t1 } = await readBackTurn();
-		const before = toolMessage(llm.requests[1], "save_caller_details");
+		const { llm, callId, t1, proposal } = await readBackTurn();
+		// The tool message as the loop first wrote it (task 9: no request shows it before the
+		// report any more, so it is written out here).
+		const before = {
+			status: "needs_confirmation",
+			data: { confirmation_id: proposal?.id, confirmation_mode: "voice" },
+			spoken_to_caller_by_system: t1.text,
+		};
 		expect((await calls.spoken(callId, t1.id, t1.text, true)).statusCode).toBe(
 			204,
 		);
 		await calls.input(callId, { kind: "speech", text: "Hello?" });
-		const msg = toolMessage(llm.requests[2], "save_caller_details");
+		const msg = toolMessage(llm.requests[1], "save_caller_details");
 		expect(msg).toEqual(before);
 		expect(msg.spoken_to_caller_by_system).toBe(t1.text);
 		expect(msg.heard_in_full).not.toBe(false);
-		expect(JSON.stringify(llm.requests[2]?.messages)).not.toContain(
+		expect(JSON.stringify(llm.requests[1]?.messages)).not.toContain(
 			"interrupted by caller",
 		);
 	});

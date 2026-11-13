@@ -18,7 +18,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Bo Chen, phone: "416 555 0123" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   # turn 2: the caller said yes, but only part of the read-back was heard
   - tools:
       - name: confirm_action
@@ -26,14 +26,13 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Bo Chen, phone: "416 555 0123" }
-  - say: ""
   # turn 3: the full read-back was spoken, the caller agrees
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: Thank you, your details are saved.
 expect:
-  llm_calls: 7
+  llm_calls: 5
   records:
     contacts:
       count: 1

@@ -13,8 +13,6 @@ model:
     tools:
       - name: save_caller_details
         args: { full_name: Ana Lima, phone: "416 555 0101" }
-  # Task 9 removes this step: a proposal then ends the model's turn.
-  - say: ""
 expect:
   spoken_excludes: ["Your details are saved."]
   spoken_includes: ["Got it.", "I have your name as Ana Lima."]

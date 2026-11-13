@@ -45,8 +45,7 @@ const confirmScript = () =>
 				},
 			],
 		},
-		// K-02: the server speaks the read-back itself; the model adds nothing.
-		{ events: say("") },
+		// Task 9: the proposal ends the turn; the next step answers the caller's "yes".
 		{
 			respond: (request): LlmEvent[] => [
 				{

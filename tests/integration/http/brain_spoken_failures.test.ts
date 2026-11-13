@@ -17,7 +17,6 @@ import {
 	pause,
 	SpokenCalls,
 	saveDetails,
-	toolMessage,
 	tracked,
 	turnOf,
 	within,
@@ -60,7 +59,6 @@ describe("a report that throws", () => {
 	test("an embedded report whose application throws is dropped with code error; the input runs and the lock is released", async () => {
 		const llm = new ScriptedLlmClient([
 			{ events: [saveDetails] },
-			{ events: say("") },
 			{ events: say("I am here.") },
 			{ events: say("Still here.") },
 		]);
@@ -200,14 +198,14 @@ describe("the lock is released when a turn ends badly", () => {
 // full (not taken for an equal no-op), and the model never sees a cut that was not stored.
 describe("a report that threw is not applied, and can be sent again", () => {
 	/**
-	 * Turn 1 proposes save_caller_details: the server speaks the read-back, then the model adds
-	 * "Anything else?". The report is the read-back alone, interrupted: a true word-prefix that
-	 * rewrites the stored text and flag and marks the read-back heard.
+	 * Turn 1 proposes save_caller_details: the server speaks the read-back and its closing
+	 * question, and the proposal ends the turn (task 9). The report is the read-back alone,
+	 * interrupted in the closing question: a true word-prefix that rewrites the stored text and
+	 * flag and marks the read-back heard.
 	 */
 	async function readBackThenMore(extra: string[] = []) {
 		const llm = new ScriptedLlmClient([
 			{ events: [saveDetails] },
-			{ events: say("Anything else?") },
 			...extra.map((text) => ({ events: say(text) })),
 		]);
 		const { callId, t1 } = await calls.oneTurn(
@@ -215,11 +213,9 @@ describe("a report that threw is not applied, and can be sent again", () => {
 			"I'm Ana Lima, 416 555 0123",
 			CA,
 		);
-		const readBack = String(
-			toolMessage(llm.requests[1], "save_caller_details")
-				.spoken_to_caller_by_system,
-		);
-		expect(t1.text).toBe(`${readBack} Anything else?`); // precondition
+		// The stored read-back (task 9: no model request follows the proposal in its turn).
+		const readBack = String((await calls.pending(callId))[0]?.readBack);
+		expect(t1.text).toBe(`${readBack} Is that right?`); // precondition
 		const report = { turn_id: t1.id, text: readBack, was_interrupted: true };
 		return { callId, t1, readBack, report };
 	}

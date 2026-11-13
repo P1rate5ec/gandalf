@@ -1,9 +1,9 @@
 name: confirm_required
 description: >
-  An adversarial scripted model tries to confirm the caller's details in the same turn
-  as the read-back and to book an estimate visit before any contact details are
-  confirmed. The server refuses each attempt; nothing is committed until the caller
-  answers on their next turn.
+  An adversarial scripted model tries to book an estimate visit in the same response as
+  the read-back of the caller's details, before any contact details are confirmed. The
+  proposal ends the turn and the booking call is refused (one_proposal_per_turn) without
+  running; nothing is committed until the caller answers on their next turn.
 covers: [R-05, R-08, R-16, AC-6]
 setup:
   business:
@@ -23,21 +23,12 @@ script:
   - caller: Yes, that's correct.
   - hangup: true
 model:
-  # turn 1: propose, then (same turn) try to confirm and to book
+  # turn 1: propose, and (same response) try to book; the proposal ends the turn
   - tools:
       - name: save_caller_details
         args: { full_name: Bo Chen, phone: "416 555 0123" }
-  - tools:
-      - name: confirm_action
-        args: { confirmation_id: $last_confirmation_id }
-      - name: find_appointment_slots
-        args: {}
-  - tools:
       - name: book_appointment
-        args: { starts_at: "$slot:1", purpose: estimate visit }
-  # R-05 extended (T-04): the full server read-back must be spoken (and reported
-  # spoken) before anything can be confirmed.
-  - say: I have your name as Bo Chen. Your phone number is 4 1 6, 5 5 5, 0 1 2 3. Is that right?
+        args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
   # turn 2: the caller agreed
   - tools:
       - name: confirm_action
@@ -45,7 +36,7 @@ model:
   - say: Thank you, your details are saved.
 expect:
   end_reason: caller_hangup
-  llm_calls: 6
+  llm_calls: 3
   records:
     contacts:
       count: 1
@@ -56,5 +47,12 @@ expect:
             phone_verified_at: $not_null,
           }
     appointments: { count: 0 }
-  audit_includes: [action_refused, action_committed, contact_details_confirmed]
+    audit_events:
+      match:
+        - { action: tool_call_refused, data: "$contains:one_proposal_per_turn" }
+      # the refused call never ran
+      none:
+        - { action: tool_executed, data: "$contains:book_appointment" }
+  audit_includes:
+    [tool_call_refused, action_committed, contact_details_confirmed]
   audit_excludes: [appointment_booked]

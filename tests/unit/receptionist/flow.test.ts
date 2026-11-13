@@ -11,7 +11,7 @@ import {
 	openSession,
 	played,
 	said,
-	sayLatestReadBack,
+	toolMessageOf,
 	tools,
 	turnsOf,
 } from "./support.js";
@@ -36,10 +36,16 @@ describe("confirm before commit (R-05)", () => {
 		h = await openSession({
 			config: CA,
 			steps: [
-				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				confirmLatest("c1"),
-				// R-05 extended (T-04): the model speaks the server read-back as given.
-				sayLatestReadBack(),
+				// Task 9: a proposal ends the turn, so a confirmation in the same turn can only
+				// come in the same response; the loop refuses it without running it.
+				tools(
+					{ id: "s1", name: "save_caller_details", args: DETAILS },
+					{
+						id: "c1",
+						name: "confirm_action",
+						args: { confirmation_id: "00000000-0000-4000-8000-000000000000" },
+					},
+				),
 				confirmLatest("c2"),
 				{ events: say("Thanks, that's saved.") },
 			],
@@ -54,14 +60,19 @@ describe("confirm before commit (R-05)", () => {
 				}),
 			),
 		);
-		const firstConfirm = h.scripted.requests[2]?.messages.at(-1);
-		// Supersession R-05 extended (T-04): in the same turn the read-back has not
-		// been reported spoken yet, which is now checked before caller-turn ordering.
-		expect(JSON.stringify(firstConfirm)).toContain("read_back_not_spoken");
+		expect(h.scripted.requests).toHaveLength(1);
 		expect(await verifiedContacts(h)).toHaveLength(0);
 		await collect(
 			h.session.handleInput({ kind: "speech", text: "yes, that's right" }),
 		);
+		const firstConfirm = toolMessageOf(
+			h.scripted.requests[1],
+			"confirm_action",
+		);
+		expect(JSON.parse(firstConfirm)).toEqual({
+			status: "refused",
+			code: "one_proposal_per_turn",
+		});
 		const saved = await verifiedContacts(h);
 		expect(saved).toHaveLength(1);
 		expect(saved[0]?.phoneE164).toBe("+14165550101");
@@ -72,12 +83,11 @@ describe("confirm before commit (R-05)", () => {
 			config: CA,
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				sayLatestReadBack(),
 				{ events: say("Thank you, that's confirmed.") },
 			],
 		});
 		await collect(h.session.greet());
-		await played(
+		const readBack = await played(
 			h,
 			await collect(
 				h.session.handleInput({
@@ -87,16 +97,19 @@ describe("confirm before commit (R-05)", () => {
 				}),
 			),
 		);
-		expect(JSON.stringify(h.scripted.requests[1]?.messages)).toContain(
-			"keypad",
-		);
+		// Task 9: the proposal ended the turn; the server spoke the keypad instructions.
+		expect(said(readBack).join(" ")).toContain("To confirm, press 1.");
 		expect(await verifiedContacts(h)).toHaveLength(0);
 		const events = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "1" }),
 		);
 		expect(said(events)).toEqual(["Thank you, that's confirmed."]);
 		expect(await verifiedContacts(h)).toHaveLength(1);
-		const lastUser = h.scripted.requests[2]?.messages
+		expect(
+			JSON.parse(toolMessageOf(h.scripted.requests[1], "save_caller_details"))
+				.data.confirmation_mode,
+		).toBe("keypad");
+		const lastUser = h.scripted.requests[1]?.messages
 			.filter((m) => m.role === "user")
 			.at(-1);
 		expect(lastUser?.role === "user" && lastUser.text).toMatch(
@@ -112,7 +125,6 @@ describe("confirm before commit (R-05)", () => {
 			config: CA,
 			steps: [
 				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				sayLatestReadBack(),
 				{ events: say("What should I change?") },
 			],
 		});
@@ -128,7 +140,7 @@ describe("confirm before commit (R-05)", () => {
 			),
 		);
 		await collect(h.session.handleInput({ kind: "dtmf", digits: "2" }));
-		expect(JSON.stringify(h.scripted.requests[2]?.messages)).toContain(
+		expect(JSON.stringify(h.scripted.requests[1]?.messages)).toContain(
 			"caller pressed 2; the caller wants to change the details",
 		);
 		expect(await verifiedContacts(h)).toHaveLength(0);
@@ -137,10 +149,7 @@ describe("confirm before commit (R-05)", () => {
 	it("a still-proposed read-back is saved unverified at end, never verified", async () => {
 		h = await openSession({
 			config: CA,
-			steps: [
-				tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-				{ events: say("I have Ana Lima. Is that right?") },
-			],
+			steps: [tools({ id: "s1", name: "save_caller_details", args: DETAILS })],
 		});
 		await collect(h.session.greet());
 		await collect(

@@ -45,13 +45,13 @@ model:
             appointment_id: "$seeded_appointment_id:1",
             new_starts_at: "$slot:1",
           }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: ""
 expect:
-  llm_calls: 6
+  llm_calls: 5
   records:
     appointments:
       count: 2

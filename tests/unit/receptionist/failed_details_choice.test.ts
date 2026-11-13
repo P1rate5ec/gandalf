@@ -15,7 +15,6 @@ import {
 	type Harness,
 	openSession,
 	played,
-	sayLatestReadBack,
 	tools,
 } from "./support.js";
 
@@ -61,10 +60,9 @@ function registryFailingSaves(failures: number): ToolRegistry {
 	);
 }
 
-/** Model steps for one details proposal (the tool call, then the read-back spoken). */
+/** Model steps for one details proposal (task 9: the proposal ends the turn). */
 const propose = (id: string, args: unknown): ScriptedStep[] => [
 	tools({ id, name: "save_caller_details", args }),
-	sayLatestReadBack(),
 ];
 
 async function open(failures: number, steps: ScriptedStep[]): Promise<Harness> {

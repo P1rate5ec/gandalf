@@ -31,18 +31,18 @@ script:
   - caller: Yes, that's correct.
   - hangup: true
 model:
+  # task 9: the proposal ends the turn, so it comes last in the response
   - tools:
-      - name: save_caller_details
-        args: { full_name: Dee Example, phone: "416 555 0188" }
       - name: get_my_appointments
         args: {}
-  - say: ""
+      - name: save_caller_details
+        args: { full_name: Dee Example, phone: "416 555 0188" }
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: Thank you, your details are saved.
 expect:
-  llm_calls: 4
+  llm_calls: 3
   spoken_excludes: ["Secret", "bathroom", "0102"]
   llm_requests_exclude: [Secret, bathroom, "2030-01-08T20", "4165550102"]
   records:

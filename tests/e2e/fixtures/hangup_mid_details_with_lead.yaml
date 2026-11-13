@@ -17,10 +17,10 @@ model:
         args: { kind: construction, job_type: fence repair }
       - name: save_caller_details
         args: { full_name: Lou Example, phone: "416 555 0148" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
 expect:
   end_reason: caller_hangup
-  llm_calls: 2
+  llm_calls: 1
   records:
     contacts:
       count: 1

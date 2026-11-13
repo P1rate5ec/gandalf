@@ -248,7 +248,7 @@ describe("words before a tool call (K-03)", () => {
 					args: { full_name: "Ana Lima", phone: "416 555 0101" },
 					speak: "Got it. Your details are saved.",
 				}),
-				{ events: say("") },
+				{ events: say("Okay.") },
 			],
 		});
 		await collect(h.session.greet());
@@ -256,9 +256,14 @@ describe("words before a tool call (K-03)", () => {
 		expect(said(events)).toContain("Got it.");
 		expect(said(events)).toContain("I have your name as Ana Lima.");
 		expect(said(events).join(" ")).not.toContain("Your details are saved.");
-		const assistants = (h.scripted.requests[1]?.messages ?? []).filter(
+		// Task 9: the proposal ends the turn, so the model's view is read on the next turn.
+		await turn(h, "One more thing.");
+		const later = h.scripted.requests[1];
+		expect(later).toBeDefined();
+		const assistants = (later?.messages ?? []).filter(
 			(m) => m.role === "assistant",
 		);
+		expect(JSON.stringify(assistants)).toContain("Got it.");
 		expect(JSON.stringify(assistants)).not.toContain("Your details are saved");
 		for (const text of await assistantTurnTexts(h))
 			expect(text).not.toContain("Your details are saved");

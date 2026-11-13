@@ -188,6 +188,34 @@ describe("pending actions (R-05)", () => {
 		expect(oldRow?.status).toBe("superseded");
 	});
 
+	// Task 9: one pending action per call, whatever the tool.
+	test("a proposal of another tool also supersedes", async () => {
+		const booking = await proposeBooking();
+		const details = await propose(deps, {
+			call_id: callId,
+			tool_name: "save_caller_details",
+			payload: { full_name: "Ana Lima" },
+			read_back: "I have your name as Ana Lima.",
+			requires_dtmf: false,
+		});
+		await callerSays();
+		expect(
+			await confirmOk({
+				call_id: callId,
+				action_id: booking.action_id,
+				source: "model",
+			}),
+		).toMatchObject({ ok: false, error: { code: "already_resolved" } });
+		const rows = await deps.db.select().from(pendingActions);
+		expect(rows.find((r) => r.id === booking.action_id)?.status).toBe(
+			"superseded",
+		);
+		expect(
+			rows.filter((r) => r.status === "proposed").map((r) => r.id),
+		).toEqual([details.action_id]);
+		expect((await latestProposed(deps, callId))?.id).toBe(details.action_id);
+	});
+
 	test("a tampered payload is refused", async () => {
 		const action = await proposeBooking();
 		await callerSays();

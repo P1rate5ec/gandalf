@@ -30,19 +30,18 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Ivy Example, phone: "416 555 0145" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
       - name: request_product_hold
         args: { sku: DEMO-BOARD, quantity: 5 }
-  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: ""
 expect:
-  llm_calls: 8
+  llm_calls: 6
   spoken_includes: ["not a guaranteed reservation"]
   spoken_excludes: ["reserved", "is held", "guaranteed for you"]
   records:

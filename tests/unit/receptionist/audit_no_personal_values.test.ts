@@ -1,7 +1,6 @@
 // R-21 extended (T-15): append-only tables store no caller free text. After a full
 // conversation, audit_events.data holds ids, codes, counts and field names only.
 import { afterEach, expect, it } from "vitest";
-import { say } from "../../../src/adapters/llm/scripted.js";
 import { auditEvents } from "../../../src/db/schema.js";
 import {
 	collect,
@@ -9,7 +8,6 @@ import {
 	type Harness,
 	openSession,
 	played,
-	sayLatestReadBack,
 	tools,
 } from "./support.js";
 
@@ -31,7 +29,6 @@ it("audit_events.data never holds the caller's name, phone digits, email or addr
 		config: { locale: { default_country: "CA" } },
 		steps: [
 			tools({ id: "s1", name: "save_caller_details", args: DETAILS }),
-			sayLatestReadBack(),
 			confirmLatest("c1"),
 			tools(
 				{
@@ -48,13 +45,13 @@ it("audit_events.data never holds the caller's name, phone digits, email or addr
 					args: { reason: "call Zebulon at 416 555 0101" },
 				},
 				{ id: "x1", name: "Zebulon Quartermaine", args: {} },
+				// Task 9: this proposal ends the turn (no model round after it).
 				{
 					id: "s2",
 					name: "save_caller_details",
 					args: { full_name: "Zebulon Q", email: "zq2@example.org" },
 				},
 			),
-			{ events: say("Thanks, the team will call you.") },
 		],
 	});
 	await collect(h.session.greet());

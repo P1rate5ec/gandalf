@@ -29,7 +29,7 @@ model:
         args: { kind: construction, job_type: porch, wants_estimate: true }
       - name: save_caller_details
         args: { full_name: Fay Example, phone: "416 555 0144" }
-  - say: ""
+  # (task 9: the proposal ends the turn)
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
@@ -39,13 +39,12 @@ model:
   - tools:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: porch estimate visit }
-  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
   - say: ""
 expect:
-  llm_calls: 8
+  llm_calls: 6
   spoken_includes: ["You're booked for Monday, January 7th at 11:00 AM."]
   records:
     appointments:
