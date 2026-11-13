@@ -686,3 +686,13 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - Recorded for later: a second brain process on the same database would close the first one's
   pending read-backs at start-up (one brain per database is the stated assumption); a card number
   typed across several keypad entries is not detected (wave 4).
+- **Task 12 complete** (`32d3917`, `c74ce3c`, `e868521`, `04ab6ae`, `f21d96c`): re-review
+  approved; the reviewer's 82 probes found no keypad entry other than exactly 1 or 2 (plus #)
+  that commits or declines, in normal mode or at the model-call cap. Implementer's gate on the
+  committed tree at `f21d96c`: `pnpm check` exit 0 with 3,265 tests; `pnpm sim:all` 62 passed.
+- **Incident, no effect found:** a test author ran the formatter with `--write` on the whole
+  repository once by mistake. Checked: no tracked file outside `tests/` differs from the commit,
+  and the formatter reports nothing to fix in `src/`. Later dispatches say formatter commands
+  must name their files.
+- **Task 13 tests frozen** (`291da7f`): 57 proofs red, three new scenarios (65). Implementer
+  dispatched.
