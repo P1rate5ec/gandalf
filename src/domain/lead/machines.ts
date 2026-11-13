@@ -109,12 +109,13 @@ export const pendingActionMachine: Machine<PendingActionStatus> = {
 			edge("confirmed", EVERYONE),
 			edge("superseded", EVERYONE),
 			edge("expired", OWNER_OR_SYSTEM),
-			edge("cancelled", EVERYONE),
+			edge("declined", EVERYONE),
 		],
-		confirmed: [],
+		confirmed: [edge("failed", ["system"])],
 		superseded: [],
 		expired: [],
-		cancelled: [],
+		declined: [],
+		failed: [],
 	},
 };
 

@@ -67,7 +67,8 @@ export const PENDING_ACTION_STATUSES = [
 	"confirmed",
 	"superseded",
 	"expired",
-	"cancelled",
+	"declined",
+	"failed",
 ] as const;
 export type PendingActionStatus = (typeof PENDING_ACTION_STATUSES)[number];
 

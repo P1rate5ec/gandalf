@@ -264,7 +264,7 @@ export async function confirm(
 			decision.error.code === "expired"
 				? "expired"
 				: decision.error.code === "dtmf_declined"
-					? "cancelled"
+					? "declined"
 					: null;
 		if (terminal !== null) {
 			await deps.db
