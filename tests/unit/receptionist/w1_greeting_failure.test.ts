@@ -358,4 +358,25 @@ describe("a greeting that fails for a non-outage reason still speaks and capture
 		expect(h.scripted.requests).toHaveLength(1);
 		expect(answer).toContain("Okay.");
 	});
+
+	test("control: an input-handling error in the turn that ran the greeting still propagates", async () => {
+		const { logger, recorded } = recordingLogger();
+		h = await openSession({ steps: [{ events: say("Okay.") }], logger });
+		// No greet(): this input's turn runs the greeting, which succeeds; the caller-turn
+		// insert that follows it fails.
+		const injected = nonOutage();
+		await failTurnInsertOnce("caller", injected);
+		await expect(
+			collect(h.session.handleInput({ kind: "speech", text: "Hello there" })),
+		).rejects.toBe(injected);
+		expect(h.spool.records).toHaveLength(0);
+		expect(warnEvents(recorded)).not.toContain("greeting_failed");
+		const answer = said(
+			await collect(
+				h.session.handleInput({ kind: "speech", text: "I need a new deck" }),
+			),
+		);
+		expect(h.scripted.requests).toHaveLength(1);
+		expect(answer).toContain("Okay.");
+	});
 });
