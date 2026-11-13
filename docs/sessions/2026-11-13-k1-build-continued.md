@@ -629,3 +629,16 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   item is the known interim state before task 11 (an unclear reply is not yet re-asked).
 - Task 11 (re-ask, keypad after a second unclear reply or a judge failure, repetition by code, a
   read-back that lapses) started.
+- **Task 10 complete** (`3aeb1fe`, `51caa2c`, `ead6242`, `82eb827`): re-review approved; the
+  mutation that removed the "awaited" check now fails three tests.
+- **Task 11 tests** (`2ccba90`): six new scenarios (60) and 61 new proofs. **Decision
+  (coordinator; FOR BOBBY TO CHECK):** the plan said that at the model-call cap any speech after
+  the one keypad prompt closes the call. That would hang up on a caller who heard the prompt and
+  said "Yes.". Changed: a plain spoken "yes" or "no" to a keypad prompt that was reported heard is
+  honoured (no model call is needed for a plain answer), the outcome is spoken, and the call then
+  closes politely for the limit; everything else closes for the limit as planned.
+- Accepted and recorded until task 13: details whose read-back lapsed during the call are not
+  kept at call end; after the keypad prompt each further unclear reply gets the keypad prompt
+  again, bounded by the per-call limits.
+- Task 11 implementer dispatched. Briefs for tasks 12 and 13 extended with every item earlier
+  reviews parked there; the carried-in wave 1 items are written up as task 13b.
