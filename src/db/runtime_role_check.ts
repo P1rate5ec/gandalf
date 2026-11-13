@@ -245,8 +245,9 @@ select
       and t.tgenabled = 'A'
       and t.tgtype = e.typ
       and t.tgqual is null
-      -- No column list (UPDATE OF ...): an empty int2vector. NULL (never expected) is not counted.
-      and pg_catalog.cardinality(t.tgattr::pg_catalog.int2[]) = 0
+      -- No column list (UPDATE OF ...): an empty int2vector prints as ''. The explicit cast to
+      -- text uses the type's output function; NULL (never expected) is not counted.
+      and t.tgattr::pg_catalog.text = ''
       -- No such function: NULL, the trigger is not counted. Unique by name, arguments
       -- (none) and schema, so at most one row.
       and t.tgfoid = (
