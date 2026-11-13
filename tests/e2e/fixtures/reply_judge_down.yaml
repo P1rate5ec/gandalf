@@ -1,0 +1,46 @@
+name: reply_judge_down
+description: >
+  Review focus 1. The caller's details are read back and heard. The caller's reply "Probably" is
+  not plain; the reply judge answers outside the four verdicts, so the check fails. Code says it
+  did not catch that and asks for the keypad at once, with no model round; the caller hangs up.
+  Nothing commits; at call end the details are stored unverified with a review task.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Probably
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # task 11: the failed check asks for the keypad without a model round: no further step
+reply_judge: [{ answer: PROBABLY }]
+expect:
+  llm_calls: 1
+  reply_judge_calls: 1
+  spoken_includes: ["Sorry, I didn't catch that.", "To go ahead, press 1."]
+  actions_include: ["collect_dtmf"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: proposed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $null }
+    tasks:
+      match:
+        - { kind: review_unverified }
+    audit_events:
+      match:
+        - {
+            action: reply_checked,
+            data: '$contains:"failure_kind":"bad_answer"',
+          }
+  audit_includes: [reply_checked, read_back_keypad_prompted]
+  audit_excludes: [action_committed, action_confirmed]

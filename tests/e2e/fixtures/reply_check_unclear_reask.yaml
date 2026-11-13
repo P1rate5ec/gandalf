@@ -1,0 +1,46 @@
+name: reply_check_unclear_reask
+description: >
+  The caller's details are read back and heard. The caller's reply "What happens next?" is not
+  plain; the reply judge answers unclear, so the action is kept and the model answers. Code then
+  re-asks with the read-back itself; the transport reports the re-ask heard to the end, so the
+  caller's plain "Yes." is checked by code and commits the details by voice.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: What happens next?
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # task 11: the unclear reply is kept; the model answers, then code re-asks
+  - say: The team will call you.
+  # the plain "Yes." to the heard re-ask is committed by code; the model only answers
+  - say: Anything else?
+reply_judge: [unclear]
+expect:
+  llm_calls: 3
+  reply_judge_calls: 1
+  spoken_includes:
+    ["The team will call you. I have your name as Ana Lima.", "Is that right?"]
+  records:
+    contacts:
+      count: 1
+      match:
+        - {
+            full_name: Ana Lima,
+            phone_e164: "+14165550101",
+            phone_verified_at: $not_null,
+          }
+    audit_events:
+      match:
+        - { action: reply_checked, data: '$contains:"via":"judge"' }
+        - { action: reply_checked, data: '$contains:"via":"plain"' }
+        - { action: action_committed, data: "$contains:voice" }
+  audit_includes: [read_back_reasked, action_committed]
+  audit_excludes: [read_back_keypad_prompted]

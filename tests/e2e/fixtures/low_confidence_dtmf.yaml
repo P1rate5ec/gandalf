@@ -2,8 +2,9 @@ name: low_confidence_dtmf
 description: >
   The caller's spoken "yes" to the heard read-back is recognised with confidence 0.3, so the
   reply check calls it unclear (low_confidence) without the judge and nothing commits; the model
-  is told and answers. Keypad 1 then commits the details. (Task 11 adds the re-ask and the keypad
-  prompt spoken by code.)
+  is told and answers, and code re-asks with the read-back itself (task 11: the first unclear
+  reply is re-asked; the keypad prompt comes only with a second one). Keypad 1 then commits the
+  details.
 covers: [R-05, AC-6]
 setup:
   business:
@@ -21,13 +22,18 @@ model:
         args: { full_name: Dee Example, phone: "416 555 0142" }
   # (task 9: the proposal ends the turn)
   # task 10: the low-confidence "yes" is unclear; the model is told and answers
+  # task 11: then code re-asks with the read-back (no model call)
   - say: Sorry, I didn't catch that.
   # keypad 1 arrived and committed (the keypad path, unchanged until task 12)
   - say: Thank you, your details are saved.
 expect:
   llm_calls: 3
   reply_judge_calls: 0
-  spoken_includes: ["Is that right?"]
+  spoken_includes:
+    [
+      "Is that right?",
+      "Sorry, I didn't catch that. I have your name as Dee Example.",
+    ]
   records:
     contacts:
       count: 1
@@ -41,5 +47,5 @@ expect:
       match:
         - { action: reply_checked, data: "$contains:low_confidence" }
         - { action: action_committed, data: "$contains:dtmf" }
-  audit_includes: [reply_checked, action_committed]
-  audit_excludes: [action_refused]
+  audit_includes: [reply_checked, read_back_reasked, action_committed]
+  audit_excludes: [action_refused, read_back_keypad_prompted]

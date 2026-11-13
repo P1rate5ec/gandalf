@@ -22,6 +22,18 @@ import {
 } from "./confirmation_flow_support.js";
 import { actionRow, audits, proposingCall } from "./one_pending_support.js";
 import {
+	actionsOf,
+	assistantTexts,
+	COLLECT_ONE_DIGIT,
+	failurePrompt,
+	keypad,
+	REPLY_NOT_CHECKED,
+	reask,
+	sentenceCount,
+	tailOf,
+	userTexts,
+} from "./reask_support.js";
+import {
 	auditActions,
 	collect,
 	confirmLatest,
@@ -198,7 +210,10 @@ describe("the awaited reply decides the action (task 10)", () => {
 		});
 		h = call.h;
 		const events = await reply(h, "Hmm, let me think.");
-		expect(said(events)).toEqual(["Take your time."]);
+		// Task 11: the model's words, then the re-ask by code (the read-back itself).
+		expect(said(events)[0]).toBe("Take your time.");
+		expect(said(events)).toHaveLength(1 + sentenceCount(reask(call.content)));
+		expect(tailOf(events, reask(call.content))).toBe(reask(call.content));
 		expect((await actionRow(h, call.actionId)).status).toBe("proposed");
 		expect((await audits(h, "reply_checked")).map((a) => a.data)).toEqual([
 			{ tool_name: TOOL, verdict: "unclear", failed: false, via: "judge" },
@@ -208,6 +223,61 @@ describe("the awaited reply decides the action (task 10)", () => {
 		);
 		expect(unclearCount(coreOf(h), call.actionId)).toBe(1);
 		expect(await contactRows(h)).toEqual([]);
+	});
+
+	// Task 11, review focus 1: a failed check never reaches the model as agreement, and the
+	// caller is asked for 1 or 2 in the same turn, with no model round.
+	test("a judge failure asks for the keypad at once, without a model round", async () => {
+		const call = await awaitedCall([{ events: say("Thanks, saved.") }], {
+			judge: [{ fail: true }],
+		});
+		h = call.h;
+		const requests = h.scripted.requests.length;
+		const events = await reply(h, "Hmm maybe.");
+		expect(h.judge.requests).toHaveLength(1); // the check ran and the judge failed
+		expect(h.scripted.requests).toHaveLength(requests);
+		const prompt = failurePrompt(call.content);
+		expect(said(events)).toHaveLength(sentenceCount(prompt));
+		// k sentences of the keypad prompt, plus the fixed line before them.
+		const k = sentenceCount(keypad(call.content));
+		expect(
+			said(events)
+				.slice(-(k + 1))
+				.join(" "),
+		).toBe(prompt);
+		expect(actionsOf(events)).toContainEqual(COLLECT_ONE_DIGIT);
+		expect((await audits(h, "reply_checked")).map((a) => a.data)).toEqual([
+			{
+				tool_name: TOOL,
+				verdict: "unclear",
+				failed: true,
+				via: "judge_failed",
+				failure_kind: "provider_error",
+			},
+		]);
+		expect(await auditActions(h)).toContain("read_back_keypad_prompted");
+		expect((await actionRow(h, call.actionId)).status).toBe("proposed");
+		expect(await contactRows(h)).toEqual([]);
+		// A failure does not count toward the unclear replies.
+		expect(unclearCount(coreOf(h), call.actionId) ?? 0).toBe(0);
+		// The next model request (after keypad 1) holds the caller's words, the failure event
+		// (never agreement) and the code's prompt as one assistant entry.
+		await played(h, events);
+		await collect(h.session.handleInput({ kind: "dtmf", digits: "1" }));
+		const next = h.scripted.requests.at(-1);
+		const users = userTexts(next);
+		expect(users).toContain("Hmm maybe.");
+		expect(users).toContain(REPLY_NOT_CHECKED(TOOL));
+		expect(users.indexOf(REPLY_NOT_CHECKED(TOOL))).toBeGreaterThan(
+			users.indexOf("Hmm maybe."),
+		);
+		expect(JSON.stringify(next?.messages)).not.toContain("the caller agreed");
+		expect(
+			assistantTexts(next).filter(
+				(t) => t === prompt || t === keypad(call.content),
+			),
+		).toHaveLength(1);
+		expect((await actionRow(h, call.actionId)).status).toBe("confirmed");
 	});
 
 	test("a yes with nothing awaited goes to the model and commits nothing", async () => {

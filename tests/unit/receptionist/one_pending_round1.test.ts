@@ -155,11 +155,17 @@ describe("J. a stale proposal result is not read out", () => {
 		h: Harness,
 		staleContent: string,
 		requestsBefore: number,
+		/** Task 11: the read-back of the call's still-open action, repeated by code at the end. */
+		openContent?: string,
 	) {
 		const awaitedBefore = await count(h, "reply_awaited");
 		const refusedBefore = await count(h, "tool_call_refused");
 		const events = await input(h, "And what are your hours?");
-		const text = said(events).join(" ");
+		const all = said(events).join(" ");
+		const repeated =
+			openContent === undefined ? "" : ` ${openContent} ${WRAPPER}`;
+		expect(all.endsWith(repeated)).toBe(true);
+		const text = all.slice(0, all.length - repeated.length);
 		// The old read-back and its question are not said.
 		expect(text).not.toContain(NAME_SENTENCE);
 		expect(text).not.toContain(staleContent);
@@ -177,11 +183,13 @@ describe("J. a stale proposal result is not read out", () => {
 		expect(refused.map((r) => r.data)).toEqual([
 			{ tool_name: "save_caller_details", code: "proposal_not_open" },
 		]);
-		// A full report of that turn makes nothing awaited.
-		expect(await report(h, turnIdOf(events), text, false)).toEqual({
+		// A full report of that turn makes nothing awaited, except the open action that code
+		// repeated (task 11), never the stale one.
+		expect(await report(h, turnIdOf(events), all, false)).toEqual({
 			ok: true,
 		});
-		expect(await count(h, "reply_awaited")).toBe(awaitedBefore);
+		const awaited = (await audits(h, "reply_awaited")).slice(awaitedBefore);
+		expect(awaited).toHaveLength(openContent === undefined ? 0 : 1);
 	}
 
 	test("a reused id whose action was superseded: not read out, nothing proposed, proposal_not_open", async () => {
@@ -195,7 +203,7 @@ describe("J. a stale proposal result is not read out", () => {
 		await input(h, "Sorry, it's Bo Testfake, 416 555 0177.");
 		expect((await actionRow(h, actionId)).status).toBe("superseded"); // precondition
 		const [open] = await proposedRows(h);
-		await expectStaleRefused(h, content, 2);
+		await expectStaleRefused(h, content, 2, open?.readBack);
 		// The newer proposal is untouched and is still the only one.
 		expect((await proposedRows(h)).map((r) => r.id)).toEqual([open?.id]);
 		expect((await actionRow(h, actionId)).status).toBe("superseded");

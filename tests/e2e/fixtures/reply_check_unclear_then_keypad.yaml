@@ -1,0 +1,47 @@
+name: reply_check_unclear_then_keypad
+description: >
+  The caller's details are read back and heard. "What day is it?" is judged unclear: the model
+  answers and code re-asks with the read-back, which is heard. "Hmm" is judged unclear too: the
+  model answers and code asks for the keypad (the read-back, then press 1 or 2) and collects one
+  digit. Keypad 1 commits the details.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: What day is it?
+  - caller: Hmm
+  - dtmf: "1"
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # task 11: the first unclear reply is re-asked by code after the model's answer
+  - say: It's Monday.
+  # the second unclear reply: code asks for the keypad after the model's answer
+  - say: No problem.
+  # keypad 1 committed the details (the keypad path, unchanged until task 12)
+  - say: Thank you.
+reply_judge: [unclear, unclear]
+expect:
+  llm_calls: 4
+  reply_judge_calls: 2
+  spoken_includes: ["To go ahead, press 1. To change it, press 2."]
+  actions_include: ["collect_dtmf"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: confirmed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $not_null }
+    audit_events:
+      match:
+        - { action: action_committed, data: "$contains:dtmf" }
+  audit_includes:
+    [read_back_reasked, read_back_keypad_prompted, action_committed]

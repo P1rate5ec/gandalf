@@ -57,7 +57,10 @@ describe("an interrupted report inside a tool's spoken segment", () => {
 		expect((await calls.spoken(callId, t1.id, t1.text, true)).statusCode).toBe(
 			204,
 		);
-		await calls.input(callId, { kind: "speech", text: "Hello?" });
+		// Task 11 (ruling I): the full report makes the read-back awaited, so a spoken reply would
+		// be checked (and a failed check has no model round); a non-decisive keypad input always
+		// has one.
+		await calls.input(callId, { kind: "dtmf", digits: "5" });
 		const msg = toolMessage(llm.requests[1], "save_caller_details");
 		expect(msg).toEqual(before);
 		expect(msg.spoken_to_caller_by_system).toBe(t1.text);

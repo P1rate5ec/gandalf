@@ -2,7 +2,8 @@
 // line safety, limiter keying, L-1 trusted transport address).
 import { afterEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
-import { calls, contacts } from "../../../src/db/schema.js";
+import { calls, contacts, pendingActions } from "../../../src/db/schema.js";
+import { wrapReadBack } from "../../../src/domain/confirmation/index.js";
 import { ndjsonLine } from "../../../src/http/brain/ndjson.js";
 import { createTestDeps } from "../services/support.js";
 import {
@@ -62,13 +63,18 @@ describe("T-04 over HTTP: /spoken is required before a confirmation can succeed"
 		const { callId } = await startCall(fx.app, "no-spoken");
 		await input(fx.app, callId, "I'm Ana Lima, 416 555 0123");
 		const after = await input(fx.app, callId, "yes");
-		expect(JSON.stringify(after)).not.toContain("Ana Lima");
 		expect(JSON.stringify(after)).not.toContain("I've saved your details");
 		// Ruling K: the "yes" did run, as an ordinary model turn (its sibling below is the
 		// control in which the same yes, after /spoken, is checked and commits).
-		expect(
-			after.filter((l) => l.type === "say").map((l) => String(l.text)),
-		).toEqual(["Thanks."]);
+		const says = after
+			.filter((l) => l.type === "say")
+			.map((l) => String(l.text));
+		expect(says[0]).toBe("Thanks.");
+		// Task 11: the only "Ana Lima" said is code repeating the still-unconfirmed read-back.
+		const [pending] = await fx.deps.db.select().from(pendingActions);
+		expect(pending?.status).toBe("proposed");
+		expect(says.slice(1).join(" ")).toBe(wrapReadBack(pending?.readBack ?? ""));
+		expect(says[0]).not.toContain("Ana Lima");
 		expect(await verifiedContacts(fx)).toHaveLength(0);
 	});
 

@@ -1,0 +1,45 @@
+name: read_back_lapsed
+description: >
+  The caller's details are read back and heard, then 200 seconds pass (the read-back lives 180).
+  At the caller's "Yes." code closes the lapsed action as expired, audits it and tells the model
+  before its request; the "Yes." is not checked and commits nothing, and nothing is repeated.
+  The model proposes the same details again; that read-back is heard and the next "Yes." commits.
+covers: [R-05, K-04]
+setup:
+  business:
+    locale: { default_country: CA }
+    limits: { pending_action_ttl_seconds: 180 }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - advance_seconds: 200
+  - caller: Yes.
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # task 11: the lapse is told to the model; it proposes the same details again
+  - say: Let me read that back again.
+    tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # the "Yes." to the heard new read-back is committed by code
+  - say: Anything else?
+expect:
+  llm_calls: 3
+  reply_judge_calls: 0
+  llm_requests_include: ["read-back lapsed"]
+  records:
+    pending_actions:
+      count: 2
+      match:
+        - { status: expired, result: '$contains:"closed_by":"system"' }
+        - { status: confirmed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $not_null }
+  audit_includes: [action_lapsed, action_committed]
+  audit_excludes: [read_back_repeated]

@@ -249,7 +249,11 @@ describe("the wait is set only by a report that covers the read-back content", (
 
 	test("a shorter report does not withdraw a hearing from an earlier turn", async () => {
 		// Turn 2: the model says the same read-back again as its own words (no new proposal).
-		pc = await proposingCall([saveDetails(), repeatReadBack]);
+		// Task 11 (ruling I): turn 2's question is an awaited reply; the judge keeps it, so the
+		// model's round runs (a failed judge would go to the keypad without one).
+		pc = await proposingCall([saveDetails(), repeatReadBack], {
+			judge: ["unclear"],
+		});
 		const { h, turnId, emitted, actionId: id } = pc;
 		await report(h, turnId, emitted, false);
 		const heard = await actionRow(h, id);

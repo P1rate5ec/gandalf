@@ -1,7 +1,8 @@
 // Wave 2 task 9, the pinned session state (brief, "Interfaces"): emitPrompt speaks a prompt
 // sentence by sentence and records where its read-back content ends; any later emit clears
 // that; persistTurn carries it to core.promptTurn; beginTurn moves awaitingReplyFor into the
-// new turn's awaitingAtStart. No database: the call has no id, so nothing is written.
+// new turn's awaitingAtStart. No database: the call has no id, so nothing is written (except the
+// task 11 cases for code prompts, which refresh a real pending action first).
 import { describe, expect, test } from "vitest";
 import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { SequentialIdGenerator } from "../../../src/adapters/ids/sequential.js";
@@ -9,9 +10,16 @@ import { ScriptedLlmClient } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { parseBusinessConfig } from "../../../src/config/business.js";
 import type { Database } from "../../../src/db/client.js";
+import { wrapReadBack } from "../../../src/domain/confirmation/index.js";
 import { SessionCore } from "../../../src/receptionist/session_core.js";
 import type { OutputEvent } from "../../../src/receptionist/types.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
+import {
+	actionRow,
+	proposingCall,
+	saveDetails,
+} from "./one_pending_support.js";
+import { coreOn } from "./reask_support.js";
 import { CALLER, loadLexicon, MemorySpool, START } from "./support.js";
 
 const CONTENT =
@@ -98,17 +106,76 @@ describe("emitPrompt (R2-W2-A2)", () => {
 		expect(turn.promptFor).toBeUndefined();
 	});
 
+	// Task 11 (ruling I): a code prompt refreshes its action's expiry first, so this case runs on
+	// a real call with a pending action (a core on the harness's database).
 	test("source tool adds no history entry; source code adds one assistant entry with the whole text", async () => {
-		const core = newCore();
-		const before = core.history.snapshot().length;
-		const t1 = core.beginTurn();
-		await drain(core.emitPrompt(t1, prompt("tool")));
-		expect(core.history.snapshot()).toHaveLength(before);
-		const t2 = core.beginTurn();
-		await drain(core.emitPrompt(t2, prompt("code")));
-		const added = core.history.snapshot().slice(before);
-		expect(added).toEqual([{ role: "assistant", text: TEXT, tool_calls: [] }]);
+		const call = await proposingCall([saveDetails()]);
+		try {
+			const core = coreOn(call.h);
+			const text = wrapReadBack(call.content);
+			const real = (source: "tool" | "code") => ({
+				action_id: call.actionId,
+				content: call.content,
+				text,
+				source,
+			});
+			const before = core.history.snapshot().length;
+			const t1 = core.beginTurn();
+			await drain(core.emitPrompt(t1, real("tool")));
+			expect(core.history.snapshot()).toHaveLength(before);
+			const t2 = core.beginTurn();
+			await drain(core.emitPrompt(t2, real("code")));
+			const added = core.history.snapshot().slice(before);
+			expect(added).toEqual([{ role: "assistant", text, tool_calls: [] }]);
+		} finally {
+			await call.h.close();
+		}
 	});
+
+	// Task 11 (ruling I, round-3 note 3): fail closed. A code prompt whose action cannot be
+	// refreshed (lapsed, or no such action) is not spoken, sets no prompt and adds no history.
+	test.each(["lapsed", "unknown"] as const)(
+		"a code prompt whose action cannot be refreshed (%s) is not spoken and sets no promptFor",
+		async (kind) => {
+			const call = await proposingCall([saveDetails()]);
+			try {
+				const core = coreOn(call.h);
+				const row = await actionRow(call.h, call.actionId);
+				if (kind === "lapsed") call.h.services.clock.set(row.expiresAt);
+				const before = core.history.snapshot().length;
+				const turn = core.beginTurn();
+				const said = await drain(
+					core.emitPrompt(turn, {
+						action_id:
+							kind === "lapsed"
+								? call.actionId
+								: "00000000-0000-4000-8000-0000000000aa",
+						content: call.content,
+						text: wrapReadBack(call.content),
+						source: "code",
+					}),
+				);
+				expect(said).toEqual([]);
+				expect(turn.texts).toEqual([]);
+				expect(turn.promptFor).toBeUndefined();
+				expect(core.history.snapshot()).toHaveLength(before);
+				// Control: the same prompt as a tool's (no refresh) is spoken.
+				const control = core.beginTurn();
+				expect(
+					await drain(
+						core.emitPrompt(control, {
+							action_id: call.actionId,
+							content: call.content,
+							text: wrapReadBack(call.content),
+							source: "tool",
+						}),
+					),
+				).not.toEqual([]);
+			} finally {
+				await call.h.close();
+			}
+		},
+	);
 });
 
 describe("promptTurn and awaitingReplyFor", () => {

@@ -1,0 +1,47 @@
+name: model_spoke_after_read_back
+description: >
+  Review focus 2. The caller's details are read back and heard. "Are you open Saturday?" is
+  judged unclear; the model answers and code re-asks, but the caller interrupts right after the
+  model's words, so the re-ask is not heard and nothing is awaited. The caller's "Yes." then goes
+  to the model, commits nothing, and the model is told nothing was saved; code repeats the
+  read-back, which is heard to the end, and the caller's next "Yes." commits the details.
+covers: [R-05, K-04, T-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Are you open Saturday?
+  - interrupt: { spoken: "We're closed Saturdays." }
+  - caller: Yes.
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # the unclear reply: the model answers; code re-asks (the caller cuts it off)
+  - say: We're closed Saturdays.
+  # the first "Yes." answers nothing awaited: it goes to the model; code repeats the read-back
+  - say: ""
+  # the second "Yes." to the heard repetition is committed by code
+  - say: Anything else?
+reply_judge: [unclear]
+expect:
+  llm_calls: 4
+  reply_judge_calls: 1
+  llm_requests_include: ["were not taken as an answer to a read-back"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: confirmed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $not_null }
+    audit_events:
+      match:
+        - { action: action_committed, data: "$contains:voice" }
+  audit_includes: [read_back_reasked, read_back_repeated, action_committed]

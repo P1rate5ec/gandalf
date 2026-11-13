@@ -1,0 +1,40 @@
+name: yes_over_interrupted_read_back
+description: >
+  Review focus 2. The caller interrupts the read-back after its first words and says "Yes.".
+  Nothing was heard to the end, so nothing is awaited: the "Yes." goes to the model, nothing
+  commits, and the model is told nothing was saved. Code repeats the read-back at the end of the
+  turn; it is heard to the end, and the caller's next "Yes." commits the details by voice.
+covers: [R-05, T-04]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - interrupt: { spoken: I have your name }
+  - caller: Yes.
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn)
+  # the "Yes." over the cut-off read-back goes to the model; code repeats the read-back
+  - say: Sorry, let me repeat that.
+  # the "Yes." to the heard repetition is committed by code
+  - say: Anything else?
+expect:
+  llm_calls: 3
+  reply_judge_calls: 0
+  spoken_includes: ["Sorry, let me repeat that. I have your name as Ana Lima."]
+  llm_requests_include: ["were not taken as an answer to a read-back"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: confirmed }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $not_null }
+  audit_includes: [read_back_repeated, action_committed]

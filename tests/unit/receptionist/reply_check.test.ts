@@ -241,6 +241,65 @@ describe("checkReply", () => {
 	});
 });
 
+// Wave 2 task 11, review focus 1: a judge that is slow, down or out-of-set fails the check
+// (the flow then asks for the keypad at once). Pins of Task 10's checkReply (addition A): see
+// the report for the mutation that turns each one red.
+describe("checkReply: the judge slow, down or out-of-set (task 11, review focus 1)", () => {
+	const FAILED = { verdict: "unclear", failed: true, via: "judge_failed" };
+
+	test("a judge that hangs fails within the timeout", async () => {
+		const checkReply = await loadCheckReply();
+		const { core, heard } = await setup({
+			judge: [{ hang: true }],
+			reply_judge_timeout_ms: 200,
+		});
+		const t0 = performance.now();
+		expect(
+			await within(checkReply(core, heard, "hmm maybe", undefined), 5_000),
+		).toEqual(FAILED);
+		expect(performance.now() - t0).toBeLessThan(1000);
+		// The judge really was asked (the path ran), and its one step is used.
+		expect(h?.judge.requests).toHaveLength(1);
+	});
+
+	test("a judge that throws fails", async () => {
+		const checkReply = await loadCheckReply();
+		const { core, heard } = await setup({ judge: [{ throw: true }] });
+		expect(await checkReply(core, heard, "hmm maybe", undefined)).toEqual(
+			FAILED,
+		);
+		expect(h?.judge.requests).toHaveLength(1);
+	});
+
+	test("a provider failure reported by the adapter fails", async () => {
+		const checkReply = await loadCheckReply();
+		const { core, heard } = await setup({ judge: [{ fail: true }] });
+		expect(await checkReply(core, heard, "hmm maybe", undefined)).toEqual(
+			FAILED,
+		);
+		expect(h?.judge.requests).toHaveLength(1);
+		expect((await audits(h as Harness, "reply_checked"))[0]?.data).toEqual({
+			tool_name: "save_caller_details",
+			...FAILED,
+			failure_kind: "provider_error",
+		});
+	});
+
+	test("an out-of-set answer fails", async () => {
+		const checkReply = await loadCheckReply();
+		const { core, heard } = await setup({ judge: [{ answer: "PROBABLY" }] });
+		expect(await checkReply(core, heard, "hmm maybe", undefined)).toEqual(
+			FAILED,
+		);
+		expect(h?.judge.requests).toHaveLength(1);
+		expect((await audits(h as Harness, "reply_checked"))[0]?.data).toEqual({
+			tool_name: "save_caller_details",
+			...FAILED,
+			failure_kind: "bad_answer",
+		});
+	});
+});
+
 // Coordinator's addition D: isLowConfidence is false for every confidence when the threshold
 // is NaN, so the configuration must refuse a NaN or out-of-range threshold at load.
 describe("the low-confidence threshold fails closed at load", () => {
