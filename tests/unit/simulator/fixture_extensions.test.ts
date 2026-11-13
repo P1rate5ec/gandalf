@@ -214,4 +214,20 @@ describe("transport reports spoken", () => {
 		expect(transport.reports).toBeGreaterThanOrEqual(2);
 		expect(reported.failures).toEqual([]);
 	});
+
+	// Fix round 1, M: a report the session refuses fails the run by its code.
+	it("a refused report fails the run with spoken report refused: <code>", async () => {
+		const run = await runFixture(
+			parseFixture({
+				...TWO_INPUTS,
+				script: [
+					{ caller: "Hello there, I need a quote." },
+					{ interrupt: { spoken: "We do patios" } },
+					{ caller: "For a deck." },
+					{ hangup: true },
+				],
+			}),
+		);
+		expect(run.failures).toContain("spoken report refused: not_a_prefix");
+	});
 });

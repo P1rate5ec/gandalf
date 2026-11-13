@@ -228,6 +228,11 @@ export function within<T>(
 
 /** A request whose settling the test can observe without awaiting it. */
 export function tracked(request: Promise<Response>) {
+	return trackedResult(request);
+}
+
+/** `tracked` for any promise (an injected request, for example). */
+export function trackedResult<T>(request: Promise<T>) {
 	const state = { done: false, response: request };
 	state.response = request.then((r) => {
 		state.done = true;
