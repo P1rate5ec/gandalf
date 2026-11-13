@@ -356,3 +356,55 @@ primary control, and publish no error rates for them.
   the truth pass needs a model key; all research is search-grade.
 - **Next step:** on his go-ahead, task 0 of the index (branch, supersession block, recipe, commit),
   then wave 1 task 1 with the subagent-driven skill.
+
+## Build started (Bobby: "Yes, start building")
+
+- Branch `k1/kernel` created from `main`. Wave 0 done: spec supersession block appended to the
+  Phase 1a spec; this session's documents committed (`5de20e3`); `docs/agentic_recipe.md` written
+  by a standard-tier agent and committed. The recipe lists as not verified: whether any scheduler
+  targets this repository, whether the secret scanner is installed, hooks beyond the kill switch.
+- Build ledger: `.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/progress.md` (git-ignored
+  scratch; the commits it names are the durable record). Rulings recorded there: three opus roles
+  per task (test author, implementer, reviewer); agents never commit, the coordinator commits per
+  task (a RED commit of the tests, then the implementation); no separate worktree; the three plan
+  reviews stand as the pre-flight scan.
+- Wave 1 task 1 (pricing-policy check, O-3): test author dispatched.
+- **Wave 1 task 1 (pricing-policy check, O-3): complete**, commits `a5fce96..ebbd6b5`. Review:
+  spec met, approved, tests frozen, guard untouched. Deferred minors in the ledger; the one that
+  matters for D-017: a drifted policy now disables negotiation for every product and raises no
+  owner task. To fix before negotiation goes live.
+- **Wave 1 task 2 (age-based purge, O-6): complete**, commits `ebbd6b5..fbd25d5`. The implementer
+  added a keep rule the plan lacked (a contact sharing a line with a kept contact is kept, or the
+  erase would blank the kept contact's records); the reviewer confirmed it necessary and withheld
+  approval until it had a test; the test author added the proof and two hash-erasure assertions,
+  each shown to fail on mutation; scoped re-review approved. Recorded for the docs task: a call
+  arriving between the purge's activity check and the erase can lose that call's new lead.
+- Implementers' gate runs: `pnpm check` exit 0 with 1,601 then 1,623 tests; `pnpm sim:all` 49
+  passed. Not yet re-run by an independent actor; that happens at the wave close.
+- **Wave 1 task 3 (call caps, O-6): complete**, commits `fbd25d5..068cc8b`. Review: spec met,
+  approved, tests frozen, guard untouched; a capped call is never silent, makes no model request,
+  keeps the caller's words and still runs the emergency script; no bypass found. Coordinator's
+  ruling on two of its minors: a small Task 3b before Task 4 (set the capped mode before the
+  greeting is spoken; a non-outage failure of the cap check falls back instead of dropping the
+  call; four missing proofs). Not yet dispatched.
+
+## Handoff (Bobby asked for a prompt to continue in a new session)
+
+- **Status:** working. Branch `k1/kernel`, HEAD `068cc8b` plus this log. No push, no remote.
+- **Done:** wave 0; wave 1 tasks 1, 2 and 3, each with a test author, an implementer and a
+  reviewer, all opus, tests frozen at a RED commit, coordinator commits.
+- **Verification so far:** implementers' gate runs only (`pnpm check` exit 0 at 1,638 tests,
+  `pnpm sim:all` 49 passed, at `068cc8b`); reviewers re-ran focused tests. No independent full gate
+  run yet: that is the wave close.
+- **Next, in order:** Task 3b (ledger ruling); Task 4 (test gaps N06, N11); Task 5 (real-PostgreSQL
+  runner; BLOCKED outcomes expected, no server on this Mac); Task 6 (runtime role); Task 7 (docs,
+  sonnet writer, with the deferred doc items from the ledger); wave close (independent gate run,
+  test-count check, whole-wave review of the deferred minors); then wave 2 from
+  `docs/superpowers/plans/2026-11-13-k1-w2-protocol.md` with a new ledger.
+- **Where everything is:** ledger `.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/progress.md`
+  (rulings, per-task commits, every deferred minor); role contracts `roles.md` and task briefs
+  `task-N-brief.md` in the same folder; plans and design under `docs/superpowers/`; decisions D-014
+  to D-017 in `knowledge/decisions.md`.
+- **Carry forward:** before negotiation goes live (D-017) a drifted policy must raise an owner
+  task; the purge's activity-check race goes into `docs/limitations.md` and the README in Task 7;
+  an index for the cap query belongs in wave 2's migration.
