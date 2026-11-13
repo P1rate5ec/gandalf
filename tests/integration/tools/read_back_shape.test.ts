@@ -1,18 +1,23 @@
 // Task 4 fix round 1, F2 (task-4-brief.md, "Task 4 amendment after review"; review
-// Important 2), with the coordinator's rulings on the fix-round concerns: each name and
+// Important 2), with the coordinator's rulings on the fix-round concerns and the round-2
+// amendment (G2 tidying, G3 accepted characters; read_back_ordinary_details.test.ts holds
+// the round-2 controls): each name and
 // address fragment must have the shape of what it claims to be; a fragment that fails is
 // blocked exactly like a guard block, with the violation kind `fragment_shape`. The guard
 // still runs on a shape-blocked fragment and `violation_kinds` is the union.
 // - Any control character (newline, tab, ...) is a shape block. Otherwise the fragment is
 //   trimmed and inner whitespace runs are collapsed to one space before any check.
-// - Word and character caps apply to the raw (collapsed) fragment only: name at most 5
-//   words and 80 characters; address at most 16 words and 160 characters.
+// - Word and character caps apply to the raw (collapsed) fragment only: name at most 6
+//   words (G3) and 80 characters; address at most 16 words and 160 characters.
 // - Character and period rules apply to the raw and the spoken form. name: letters (any
-//   script), combining marks, spaces, hyphens, apostrophes; a period only after an initial
-//   or Mr/Mrs/Ms/Dr/Jr/Sr/St. address: letters, digits, spaces, commas, hyphens,
-//   apostrophes, # and /; a period only after a single letter or a listed abbreviation.
+//   script), combining marks, spaces, hyphens, apostrophes, "&"; a comma only before Jr or
+//   Sr; a period only after an initial or Mr/Mrs/Ms/Dr/Jr/Sr/St/Prof/Rev/Mx/Mme. address:
+//   letters, digits, spaces, commas, hyphens, apostrophes, #, / and "&"; a period only
+//   after a single letter or a listed abbreviation.
+// - G2: one trailing period or comma is tidied away first, so a refusal here never rests
+//   on a final period alone.
 // Every value here was checked against a scratchpad reference implementation of these
-// rules (ref_f1f2.ts, never in the repository): the guard itself reports nothing for any
+// rules (ref_g.ts, never in the repository): the guard itself reports nothing for any
 // refusal below, so its only blocking kind is fragment_shape.
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
@@ -84,11 +89,7 @@ describe("read-back fragments must have the shape of a name or an address (F2)",
 	});
 
 	test.each([
-		["over the word cap (6 words)", "Ann Marie Louise Lee Smith Jones"],
-		[
-			"a sentence after an initial, over the word cap",
-			"Ann B. Your deck is booked",
-		],
+		["over the word cap (7 words)", "Ann Marie Louise Lee Smith Jones Brown"],
 		[
 			"over the character cap (85 characters, 4 words)",
 			"Maximiliana Bartholomewsdottir-Featherstonehaugh Wolfeschlegelsteinhausen Abercrombie",
@@ -101,7 +102,8 @@ describe("read-back fragments must have the shape of a name or an address (F2)",
 		["a colon", "Ann: Lee"],
 		["quotes", 'Ann "Lee"'],
 		["a comma", "Lima, Ana"],
-		["a period after a word that is not an initial or listed", "Ann Lee Esq."],
+		// not "Ann Lee Esq.": G2 tidies a final period away, so the period is placed inside
+		["a period after a word that is not an initial or listed", "Esq. Ann Lee"],
 		["a newline followed by a sentence", "Ann Lee\nDeck is booked"],
 	])("a name with %s is refused", async (_rule, full_name) => {
 		await expectShapeBlock({ full_name }, "name");
@@ -127,22 +129,23 @@ describe("read-back fragments must have the shape of a name or an address (F2)",
 		["quotes", '12 "Maple" Road'],
 		["a period after a word that is not listed", "12 Maple Blvd. Unit. 4"],
 		["a tab", "12 Maple Road\tUnit 4"],
+		["parentheses", "Suite 100 (rear)"],
 	])("an address with %s is refused", async (_rule, address) => {
 		await expectShapeBlock({ full_name: "Ann Lee", address }, "address");
 	});
 
 	test.each([
-		"Ann-Marie O'Neil",
-		"J. R. Smith",
-		"Dr. Ana Lima Jr.",
-		"José Álvarez",
-		"Nguyễn Thị Minh",
-	])("an ordinary name is read back: %s", async (full_name) => {
+		["Ann-Marie O'Neil", "Ann-Marie O'Neil"],
+		["J. R. Smith", "J. R. Smith"],
+		// G2: the final period is tidied away, so the read-back never says "Jr.."
+		["Dr. Ana Lima Jr.", "Dr. Ana Lima Jr"],
+		["José Álvarez", "José Álvarez"],
+		["Nguyễn Thị Minh", "Nguyễn Thị Minh"],
+	])("an ordinary name is read back: %s", async (full_name, spoken) => {
 		h = await CallHarness.open();
 		const r = await h.tool("save_caller_details", { full_name });
 		expect(r.status).toBe("needs_confirmation");
-		// Not pinned exactly: "Jr." is followed by the read-back's own period ("Jr..").
-		expect(r.speak).toContain(`I have your name as ${full_name}`);
+		expect(r.speak).toBe(`I have your name as ${spoken}. Is that right?`);
 		expect(await h.auditActions()).not.toContain("read_back_blocked");
 	});
 
@@ -212,6 +215,46 @@ describe("read-back fragments must have the shape of a name or an address (F2)",
 			"I have your name as Ann Lee deck booked. Is that right?",
 		);
 	});
+
+	test.each([
+		[
+			"full_name",
+			"Ann B. Your deck is booked",
+			"I have your name as Ann B. Your deck is booked. Is that right?",
+		],
+		// the guard reads "500" as a no-price street number and misses "deposit" after it
+		[
+			"address",
+			"500 deposit Maple Road",
+			"I have your name as Ann Lee. Your address is 500 deposit Maple Road. Is that right?",
+		],
+		[
+			"address",
+			"12 Maple Road, no-charge",
+			"I have your name as Ann Lee. Your address is 12 Maple Road, no-charge. Is that right?",
+		],
+		[
+			"address",
+			"12 Maple Road, No. Charge",
+			"I have your name as Ann Lee. Your address is 12 Maple Road, No. Charge. Is that right?",
+		],
+	] as const)(
+		"known residue: a six-word run-on or a disguised term is read back: %s %s",
+		async (field, value, speak) => {
+			// Documents an accepted limit (round-2 amendment G4): to be listed in
+			// docs/limitations.md at the wave's docs pass and checked in the real-model run.
+			// Revisit this test if the rules are tightened.
+			h = await CallHarness.open();
+			const r = await h.tool(
+				"save_caller_details",
+				field === "full_name"
+					? { full_name: value }
+					: { full_name: "Ann Lee", address: value },
+			);
+			expect(r.status).toBe("needs_confirmation");
+			expect(r.speak).toBe(speak);
+		},
+	);
 
 	test("a shape block behaves like a guard block: corrected once, then left for the team", async () => {
 		h = await CallHarness.open();
