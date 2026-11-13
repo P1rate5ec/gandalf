@@ -40,7 +40,8 @@ describe("guarded read-back fragments (K-02)", () => {
 		expect(r).toMatchObject({
 			status: "needs_correction",
 			code: "unsafe_read_back",
-			data: { fields: ["address"] },
+			// F3: left_for_team is always present on a first block, empty when none
+			data: { fields: ["address"], left_for_team: [] },
 		});
 		expect(r.speak).toBeUndefined();
 		expect(await h.actionCount()).toBe(0);
@@ -54,7 +55,7 @@ describe("guarded read-back fragments (K-02)", () => {
 		});
 		expect(r).toMatchObject({
 			code: "unsafe_read_back",
-			data: { fields: ["name"] },
+			data: { fields: ["name"], left_for_team: [] },
 		});
 	});
 
@@ -212,13 +213,14 @@ describe("guarded read-back fragments (K-02)", () => {
 	test("a figure the caller stated earlier does not unblock a name or address carrying it", async () => {
 		// Coordinator ruling (task 4): fragments are guarded against an EMPTY ledger, so the
 		// caller's figures never count inside a name, email or address. Observed today:
-		// with an empty ledger "Ann Fifty Percent Off" gives percent and "Lot $500 Maple Road"
-		// gives money (with the call's ledger both would be unattributed_caller_amount).
+		// with an empty ledger "Ann Fifty Percent Off" gives percent and "Lot 500 dollars Maple
+		// Road" gives money (with the call's ledger both are unattributed_caller_amount). Both
+		// have the F2 fragment shape, so the kinds are the guard's alone (fix round 1).
 		h = await CallHarness.open();
 		await h.callerSays("My budget is $500 and I'd like 50 percent off.");
 		const r = await h.tool("save_caller_details", {
 			full_name: "Ann Fifty Percent Off", // normalizeName refuses digits
-			address: "Lot $500 Maple Road",
+			address: "Lot 500 dollars Maple Road",
 		});
 		expect(r).toMatchObject({
 			status: "needs_correction",
@@ -240,13 +242,13 @@ describe("guarded read-back fragments (K-02)", () => {
 
 	test("a fragment carrying a figure the caller really stated is still refused", async () => {
 		// Observed today: after the caller says "$500", guardSpokenClaims with the call's
-		// ledger lets both fragments through (the "you said" / "your offer" attribution);
-		// with an empty ledger both are blocked (money).
+		// ledger lets both fragments through (the "you said" attribution); with an empty
+		// ledger both are blocked (money). Both have the F2 fragment shape (fix round 1).
 		h = await CallHarness.open();
 		await h.callerSays("I can pay $500 for it.");
 		const address = await h.tool("save_caller_details", {
 			full_name: "Ann Lee",
-			address: "12 Maple Road, you said $500",
+			address: "12 Maple Road, you said 500 dollars",
 		});
 		expect(address).toMatchObject({
 			status: "needs_correction",
@@ -255,7 +257,7 @@ describe("guarded read-back fragments (K-02)", () => {
 		});
 		expect(address.speak).toBeUndefined();
 		const name = await h.tool("save_caller_details", {
-			full_name: "Ann Lee, You Said Five Hundred Dollars", // normalizeName refuses digits
+			full_name: "You Said Five Hundred Dollars", // 5 words (name cap); no digits
 		});
 		expect(name).toMatchObject({
 			status: "needs_correction",
@@ -264,7 +266,7 @@ describe("guarded read-back fragments (K-02)", () => {
 		});
 		expect(name.speak).toBeUndefined();
 		expect(await h.actionCount()).toBe(0);
-		// Raws "$500" and "Five Hundred Dollars" are not bare digits, so money still blocks.
+		// Raws "500 dollars" and "Five Hundred Dollars" carry amounts, so money still blocks.
 		const blocked = (await auditData(h, "read_back_blocked")) as {
 			violation_kinds: string[];
 		}[];
