@@ -642,3 +642,16 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   again, bounded by the per-call limits.
 - Task 11 implementer dispatched. Briefs for tasks 12 and 13 extended with every item earlier
   reviews parked there; the carried-in wave 1 items are written up as task 13b.
+- **Task 11 complete** (`2ccba90`, `d0e92d3`): implementer's gate `pnpm check` exit 0 with 3,164
+  tests in 174 files, `pnpm sim:all` 60 passed. Security review (opus) approved: no code prompt
+  can be spoken outside normal mode, twice in a turn, or for an action that is closed; a failure
+  never reaches the model or the caller as agreement; the cap cannot loop and does not hang up on
+  a caller who said yes. The reviewer judged the cap decision right.
+- **Known gap until task 13 (the reviewer measured it):** if a read-back of corrected details
+  lapses during a call that has any other record, the owner is told nothing about the lost
+  correction. Before task 11 such details were kept unverified. Task 13 closes it; its brief now
+  carries the reviewer's case. Task 13 must land before the wave gate (task 14).
+- **Decision (coordinator; FOR BOBBY TO CHECK):** the line that tells the model "nothing was
+  saved" is reworded in task 13 so it cannot be read as denying something saved earlier in the
+  call ("…they saved or booked nothing new. Anything confirmed earlier in this call stands…").
+- Task 12 (keypad 1 and 2 act only on the awaited, heard read-back) started.
