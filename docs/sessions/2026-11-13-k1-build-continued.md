@@ -1,0 +1,143 @@
+# Session: K1 kernel build, continued (wave 1 from Task 3b, then wave 2)
+
+Date: 2026-11-13. Coordinator session (plans, dispatches, rules, commits; writes no code).
+Continues `docs/sessions/2026-11-13-replan-research.md` from its "## Handoff" section.
+
+## Objective
+
+Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute wave 2
+(`docs/superpowers/plans/2026-11-13-k1-w2-protocol.md`) with its own ledger. Local commits on
+`k1/kernel` only. No push, deploy, account, key, real call or login.
+
+## Standing instructions this session (Bobby, in the opening message)
+
+- Three separate opus agents per task (test author, implementer, reviewer); sonnet only for work
+  that writes no code; every Agent call names its model.
+- The coordinator commits (RED commit freezes the tests, then the implementation), explicit paths.
+- Before freezing tests: read the test author's concerns; strengthen any proof that would pass
+  without the behaviour it names.
+- Reviewers' "minor" findings are read against CLAUDE.md's invariants; anything that could lose a
+  lead, delete data wrongly or weaken authority is fixed now.
+- Real-PostgreSQL proofs (Tasks 5, 6) are BLOCKED with command output, never skipped or faked.
+- Stop only for: irreversible or destructive, security-sensitive, leaves this machine, three failed
+  review rounds on one task, or a plan so broken every path is a guess.
+
+## Bearings (confirmed at start)
+
+- Branch `k1/kernel`, HEAD `f8f7200` (docs) on top of `068cc8b` (Task 3). Working tree clean. No
+  remote.
+- Ledger: `.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/progress.md` (git-ignored). Tasks 1,
+  2, 3 complete. Next action per the ledger: Task 3b.
+- Loop check (rulebook principle 17): the loop is the one in the plan index's `## Loop` section
+  (unit = one task; check = the task's tests then `pnpm check`; stops held by the coordinator).
+- Wiki handoff read (generated 2026-11-12). It says the weekly review for 2026-W46 is due.
+
+## Log
+
+- Read the Task 3 code (`call_session.ts` greeting, `fallback_flow.ts`, `spend_caps.ts`) to write
+  the Task 3b brief. Findings that shaped it: the fallback machine starts in `awaiting_name`, so a
+  call whose greeting stream is abandoned still captures once the mode is set early; the test
+  harness's switchable database can be taken down inside a wrapped `checkSpendCaps`, so the
+  "outage during the check" proof can use the real query and the real connection error.
+- **Task 3b brief** written by the coordinator (it is not in the plan):
+  `.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/task-3b-brief.md`. Decisions in it: a cap
+  check that fails for a reason other than a database outage is a capped call with its own audit
+  (`spend_cap_check_failed`, error class only) so the owner can tell a fault from a flood; the
+  mode and audit are set before the first greeting sentence; a database outage at the check still
+  goes to spool mode.
+- **Task 3b test author** (opus): nine proofs, five red as expected. It reported two proofs that
+  would pass without the behaviour they name (an outage could be swallowed into a capped call and
+  the test would not notice; the per-day flood's callers never speak, so a call left in normal
+  mode would pass) and that nothing proved the warning log leaves out the error message. All three
+  accepted; three proofs added before the freeze, each shown to fail on a temporary mutation.
+  RED commit `8c58e1b` (12 tests: 5 fail, 7 pass; the coordinator re-ran the file).
+- **Task 3b implementer** (opus): commit `c567819`. Its gate run: `pnpm check` exit 0 with 1,650
+  tests; `pnpm sim:all` 49 passed. Coordinator's ruling after its report: the warning is logged
+  before the audit is written, so the operator's signal survives a failed audit write.
+- **Task 3b review** (opus, wrote none of it): spec met, approved, tests frozen, guard untouched;
+  no path from a capped or failed-check call to a model request; the new catch cannot swallow an
+  outage. **Task 3b complete**, commits `f8f7200..c567819`.
+- The reviewer traced one remaining path and it matters: any database error that is not an outage
+  (a statement timeout, for example) during the greeting turn ends as HTTP 500 before the first
+  word. The caller hears nothing, not even the AI disclosure, the session is dropped and nothing
+  is captured. This existed before wave 1; Task 3b narrowed one case and moved another (cap
+  reached, then its audit write fails) from "greeting heard" to "nothing heard".
+- **Decision (coordinator, under Bobby's standing instruction that a minor which can lose a lead
+  is fixed now): Task 3c.** A non-outage error during the greeting turn logs `greeting_failed`
+  (error class only) and enters the existing spool mode with spool reason `greeting_failed`; the
+  caller hears the disclosure, the apology and the name question, and is captured to the spool
+  file. Outages and later turns are unchanged. Brief:
+  `.superpowers/sdd/2026-11-13-k1-w1-uncontested-fixes/task-3c-brief.md`. Cost if wrong: a
+  greeting bug is masked behind a spoken apology; the log line and the spool reason are the signal.
+- **Task 4 tests** (opus test author): two files, five tests, all pass on the real code; commit
+  `e3f1f62`. Independent review and scratch-clone mutant run dispatched (opus).
+- **Task 3c test author** (opus) dispatched.
+- **Task 4 review** (opus, wrote none of it): approved. **Task 4 complete**, commits
+  `c567819..e3f1f62`. Mutant runs by the reviewer in a scratch clone at `e3f1f62` (the main
+  checkout was never mutated), as the plan requires them recorded here:
+  - Real code, main checkout:
+    `pnpm exec vitest run tests/unit/receptionist/w1_caller_id_spool.test.ts tests/regression/w1_attribution_window.test.ts`
+    → `Test Files 2 passed (2)`, `Tests 5 passed (5)`, exit 0.
+  - N06 mutant (`this.callerId = params.from_e164 ?? null;` in `session_core.ts`):
+    `Tests 2 failed | 1 passed (3)`, exit 1. Both raw-caller-ID cases fail at line 21: the
+    fallback asks "Is the number you're calling from the best one to reach you? ..." instead of
+    asking for a number. The control passes.
+  - N11 mutant (`ATTRIBUTION_WINDOW_TOKENS = 30`): `Tests 1 failed | 1 passed (2)`, exit 1. The
+    four-filler-word test fails: `expected { ok: true } to deeply equal { ok: false, violations: [...] }`.
+  - Extra mutants by the reviewer: a leak only into the spool record fails both raw cases
+    (`expected 'anonymous' to be null`); a window of 4 fails the four-word test; a window of 2
+    fails the three-word test. The window is pinned at exactly 3 from both sides.
+  - Equivalent part of the N06 mutant, recorded as such: `has_caller_id` in the prompt is read only
+    after the greeting has replaced the value.
+  - Noted for the K2 transport design: a caller ID that is not strict E.164 is discarded, not
+    normalised (identity rule H-1); normalising belongs in the transport adapter.
+- **Task 3c test author** (opus): eight session proofs and one HTTP proof. It reported that a flag
+  passed only by `greet()` would leave one path rethrowing: `handleInput` runs the greeting itself
+  when a call was never greeted. The brief's scope was amended (the fail-soft covers the greeting
+  in whichever turn runs it, and that turn's persist step) and a ninth proof added; three other
+  proofs strengthened (spool reason, the warning's call id, nothing written to the database after
+  the failure). RED commit `9504e7f` (10 tests: 8 fail, 2 pass; the coordinator re-ran both files).
+- **Task 3c implementer** (opus): commit `31d1d37`. Its gate run: `pnpm check` exit 0 with 1,665
+  tests; `pnpm sim:all` 49 passed. It reports that the call row stays open after a greeting
+  failure until `pnpm spool:replay` is run by hand. Review dispatched (opus).
+- **Task 3c review** (opus, wrote none of it): approved. The soft path is tied to the turn that ran
+  the greeting and cannot hide an error on any other turn; nothing is written to the database
+  after the failure; the log carries the error class only; an outage keeps its own reason; the
+  disclosure is spoken exactly once on every path. One proof was missing (an input-handling error
+  in the same turn that ran the greeting must still propagate); the test author added it with
+  mutation evidence (`e1e21d1`) and the reviewer confirmed it. **Task 3c complete**, commits
+  `e3f1f62..e1e21d1`.
+- Carried to Task 7 (docs): after a greeting failure the stored call row stays open until
+  `pnpm spool:replay` is run by hand, and its disclosure timestamp can be empty although the
+  disclosure was spoken; later turns that hit a non-outage error still end with an error line
+  (the session stays live).
+- **Task 5 test author** (opus) dispatched. Coordinator's ruling: the harness file
+  `tests/postgres/support.ts` is the implementer's, as the brief assigns it.
+- **Task 5** (real-PostgreSQL runner and booking-race proofs). Test author (opus): RED commit
+  `b81a3ab`; coordinator's rulings before the freeze: the second connection gets its own id range,
+  and both race tests assert different backend process ids so they cannot pass on one connection.
+  Implementer (opus): commit `cedb725`; it probed the server through the existing database adapter
+  instead of its own driver client because the import-boundary rule bans the driver under
+  `src/cli` (accepted: the boundary outranks the brief's detail). Reviewer (opus): approved; it
+  read the never-executed race tests and harness line by line against the schema and the pinned
+  driver sources and confirmed all fifteen of the test author's unexecuted assumptions by reading.
+  Three hardening fixes from the review applied (`ea7881e`): the probe refuses a non-PostgreSQL
+  handle, cleanup never skips a step, a clearer refusal for socket-form URLs.
+- **Real-PostgreSQL proof status: BLOCKED.** Output recorded by the reviewer (plan Task 5 step 5):
+
+  ```
+  psql: not installed
+  pg_isready: not installed or no server
+  /usr/local/bin/docker        (CLI present; the daemon is not running)
+  PG_TEST_ADMIN_URL set:
+  > nick-ai-os@0.1.0 test:pg /Users/bobbymeher/Documents/gandalf
+  > tsx src/cli/run_pg_tests.ts
+  test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.
+   ELIFECYCLE  Command failed with exit code 3.
+  exit=3
+  ```
+
+  F1 and F2 (the two-connection booking race) have never been executed by anyone. Starting Docker
+  or installing PostgreSQL is Bobby's call. The gate (`pnpm check`) does not pick these files up
+  (`vitest list` shows none under `tests/postgres/`).
+- **Task 6 test author** (opus) dispatched.
