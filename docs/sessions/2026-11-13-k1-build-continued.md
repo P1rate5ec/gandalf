@@ -141,3 +141,41 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   or installing PostgreSQL is Bobby's call. The gate (`pnpm check`) does not pick these files up
   (`vitest list` shows none under `tests/postgres/`).
 - **Task 6 test author** (opus) dispatched.
+- **Task 5 complete**, commits `e1e21d1..ea7881e` (scoped re-review of the three fixes: approved).
+- **Task 6** (runtime database role). The test author (opus) reported that the plan left the
+  privilege checker's refusals (superuser first among them) and the grant command with tests that
+  can only run on real PostgreSQL, so nothing about that security logic would have been executed
+  on this machine. **Decision (coordinator): the brief was amended before the freeze**: testable
+  entry points for the command and for `db:migrate`, five more real-PostgreSQL cases, and
+  PGlite-backed tests that run today for the checker, the grant transaction and the command.
+  These are in addition to the real-PostgreSQL proofs, which stay BLOCKED; they prove the logic
+  against PGlite's catalog, not that PostgreSQL enforces the grants. RED commit `7a41a4e`.
+  Implementer (opus): commit `770db5f`; its gate run: `pnpm check` exit 0 with 1,701 tests,
+  `pnpm sim:all` 49 passed, `pnpm test:pg` exit 3. It flagged that the checker reports only tables
+  the runtime role owns directly (not ownership through a third role, nor ownership of the trigger
+  functions). That question went to the reviewer as the centre of the review: is there a role
+  setup the checker calls safe that can still change or disable the append-only protection.
+- Decisions recorded in `knowledge/decisions.md`: D-018 (code beyond "documented" for the runtime
+  role, plan finding W1-B1), D-019 (tasks 3b and 3c: a call is never dropped by a failed check or
+  a failed greeting), D-020 (real-PostgreSQL proofs stay BLOCKED; PGlite tests beside them).
+- **Task 6 review** (opus, wrote none of it): the code matches the brief and the proof status is
+  stated honestly, but **the review did not approve it**. Its finding: the checker the plan
+  specified is too narrow. It reproduced on PGlite several role setups that the checker reports as
+  safe and under which the runtime role can still remove the append-only triggers and delete every
+  audit row (membership in a third role that owns a table; ownership of the trigger function or of
+  a column's type), delete rows in replica mode after a grant to PUBLIC, create objects in `public`
+  through a membership without inheritance, or steer one of the seven grant statements to a decoy
+  schema so the runtime role keeps UPDATE on the real audit tables. All five findings come from the
+  plan's own check list, not from the implementer.
+- **Decision (coordinator): widen the checker now** (amendment 2 at the end of
+  `task-6-brief.md`). Every privilege check sweeps every role the runtime role can act as; new
+  refusals for owning any object, excess table privileges, CREATE on the database, the
+  replication-role parameter, unsafe default privileges, the REPLICATION attribute, more
+  predefined roles, and append-only triggers that are missing or disabled; the fourth grant
+  statement names the schema; `pg_`-prefixed names are refused; the document gains a "Not checked"
+  list. Reason: a checker that says "safe" for a role that can erase the audit trail is worse than
+  none. Cost: a second failing-proof and implementation round on Task 6; two real-PostgreSQL
+  expectations that nobody can run here are amended by reasoning. Deferred with a record: making
+  the triggers ENABLE ALWAYS (wave 2's migration), and a start-up check that the running session
+  really is the runtime role (K2 deployment).
+- Task 6 fix round 1 of at most 5: the test author is writing the new failing proofs.

@@ -67,3 +67,24 @@ Newer entries supersede older ones by a new entry, never by editing.
   and the client decide otherwise. The client-specific details are settled when Bobby meets the
   client. The caller types the receptionist must handle are listed in
   `docs/superpowers/specs/2026-11-13-receptionist-capability-catalogue.md` (a proposal, not a spec).
+- **D-018 Wave 1 wrote code where the design said "documented" for the non-owner database role
+  (coordinator, 2026-11-13; plan finding W1-B1).** The design (section 6) says the non-owner role
+  is "documented". Wave 1 task 6 also added a `DATABASE_MIGRATE=off` switch, a grant builder with
+  a privilege checker, and `pnpm db:grant-runtime`. Reason: every command ran migrations on
+  start, so a role without `CREATE` could not start the brain at all, and hand-typed grants on a
+  security boundary go wrong silently. Bobby can overrule; nothing here creates a role or a
+  password (invariant 12).
+- **D-019 A call is never dropped by a failed check or a failed greeting (coordinator,
+  2026-11-13, under invariant 7; tasks 3b and 3c, added to wave 1 during the build).** A call-cap
+  check that fails for a reason other than a database outage is treated as a capped call
+  (code-spoken lines, capture, audit `spend_cap_check_failed`). A database error that is not an
+  outage, during the greeting, ends in the disclosure, an apology and capture to the spool file
+  (reason `greeting_failed`) instead of HTTP 500 and silence. Cost: a greeting bug is masked behind
+  a spoken apology; the warning log and the spool reason are the signal. A non-outage error on a
+  later turn still ends that turn with an error line (open, in `docs/limitations.md`).
+- **D-020 Real-PostgreSQL proofs stay BLOCKED; PGlite tests were added beside them, not instead
+  (coordinator, 2026-11-13).** The build machine has no PostgreSQL server, so `pnpm test:pg` exits
+  3 and the two-connection booking race and the runtime-role proofs have never run. Because that
+  left the privilege checker and the grant command with no executed test at all, tests that run
+  them against PGlite's catalog were added. They prove the checker's logic only. No document may
+  cite them as proof that PostgreSQL enforces the grants.
