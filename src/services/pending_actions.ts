@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import { stablePayloadHash, supersede } from "../domain/confirmation/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
@@ -47,7 +47,7 @@ export function readBackWasSpoken(read_back: string, spoken: string): boolean {
 	return ` ${normalizeSpokenText(spoken)} `.includes(` ${needle} `);
 }
 
-/** Marks every still-proposed, unexpired, not-yet-spoken action of the call whose read-back is in `spoken`. */
+/** Marks every still-proposed, unexpired, not-yet-spoken action of the call whose read-back is in `spoken`; returns the ids it marked. */
 export async function noteReadBackSpoken(
 	deps: ServiceDeps,
 	input: { call_id: string; turn_row_id: string | null; spoken_text: string },
@@ -93,7 +93,65 @@ export async function noteReadBackSpoken(
 	});
 }
 
-/** Stores a read-back awaiting confirmation; earlier proposals of the same tool in the call are superseded. */
+/**
+ * Task 9 (R2-W2-C12): a shorter later report for a turn withdraws the hearings that turn
+ * made. Of `action_ids` (the ids that turn's reports marked), every action still proposed,
+ * heard by that very turn (`turn_row_id`), whose read-back is no longer inside
+ * `spoken_text`, goes back to unheard. A hearing made by another turn stands. Returns the
+ * ids withdrawn.
+ */
+export async function withdrawReadBackSpoken(
+	deps: ServiceDeps,
+	input: {
+		call_id: string;
+		turn_row_id: string;
+		action_ids: readonly string[];
+		spoken_text: string;
+	},
+): Promise<string[]> {
+	if (input.action_ids.length === 0) return [];
+	const now = deps.clock.now();
+	return inTransaction(deps, async (tx) => {
+		await lockCall(tx, input.call_id);
+		const heard = await tx
+			.select()
+			.from(pendingActions)
+			.where(
+				and(
+					inArray(pendingActions.id, [...input.action_ids]),
+					eq(pendingActions.callId, input.call_id),
+					eq(pendingActions.status, "proposed"),
+					isNotNull(pendingActions.readBackSpokenAt),
+					eq(pendingActions.readBackTurnId, input.turn_row_id),
+				),
+			)
+			.orderBy(desc(pendingActions.id));
+		const withdrawn: string[] = [];
+		for (const row of heard) {
+			if (readBackWasSpoken(row.readBack, input.spoken_text)) continue;
+			await tx
+				.update(pendingActions)
+				.set({ readBackSpokenAt: null, readBackTurnId: null })
+				.where(eq(pendingActions.id, row.id));
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "read_back_spoken_withdrawn",
+				entity_type: "pending_action",
+				entity_id: row.id,
+				call_id: input.call_id,
+				data: { tool_name: row.toolName },
+				at: now,
+			});
+			withdrawn.push(row.id);
+		}
+		return withdrawn;
+	});
+}
+
+/**
+ * Stores a read-back awaiting confirmation. Every proposed action of the call is
+ * superseded, whatever its tool: a call holds at most one pending action.
+ */
 export async function propose(
 	deps: ServiceDeps,
 	input: ProposeInput,
@@ -116,7 +174,6 @@ export async function propose(
 				),
 			);
 		const replaced = supersede(existing.map(toDomain), {
-			tool_name: input.tool_name,
 			call_id: input.call_id,
 		});
 		for (const id of replaced) {
@@ -173,6 +230,45 @@ export async function latestProposed(
 			and(
 				eq(pendingActions.callId, call_id),
 				eq(pendingActions.status, "proposed"),
+			),
+		)
+		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
+		.limit(1);
+	return row;
+}
+
+export type PendingActionRow = typeof pendingActions.$inferSelect;
+
+/** The call's newest pending action (proposed, unexpired); ties on createdAt fall to id. */
+export async function pendingActionOf(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<PendingActionRow | undefined> {
+	return newestPending(deps, call_id, false);
+}
+
+/** The call's newest pending action whose read-back the caller has heard. */
+export async function latestHeard(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<PendingActionRow | undefined> {
+	return newestPending(deps, call_id, true);
+}
+
+async function newestPending(
+	deps: ServiceDeps,
+	call_id: string,
+	heard: boolean,
+): Promise<PendingActionRow | undefined> {
+	const [row] = await deps.db
+		.select()
+		.from(pendingActions)
+		.where(
+			and(
+				eq(pendingActions.callId, call_id),
+				eq(pendingActions.status, "proposed"),
+				gt(pendingActions.expiresAt, deps.clock.now()),
+				heard ? isNotNull(pendingActions.readBackSpokenAt) : undefined,
 			),
 		)
 		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))

@@ -1,4 +1,4 @@
-import { FactLedger } from "../domain/safety/index.js";
+import { FactLedger, SentenceSplitter } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordAudit } from "../services/audit.js";
 import { callerIdOrNull } from "../services/caller_id.js";
@@ -8,6 +8,7 @@ import type { CallContext, ToolContext } from "../tools/registry.js";
 import { FallbackConversation } from "./fallback_mode.js";
 import { History } from "./history.js";
 import { TurnTimer } from "./metrics.js";
+import { matchWordPrefix } from "./spoken_prefix.js";
 import type {
 	CallAction,
 	CallSessionDeps,
@@ -32,6 +33,16 @@ export class TurnState {
 	/** SAFE_REPLACEMENT_LINE spoken in this turn (at most once). */
 	replaced = false;
 	readonly timer: TurnTimer;
+	/** Task 9: ids of the actions proposed in this turn (never decided by clock times). */
+	readonly proposed: string[] = [];
+	/**
+	 * Task 9: set by emitPrompt after a prompt's last sentence, cleared by any later emit.
+	 * `content_end` is the number of words emitted in the turn up to the end of the read-back
+	 * content (the word rule of matchWordPrefix).
+	 */
+	promptFor: { action_id: string; content_end: number } | undefined;
+	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
+	awaitingAtStart: string | undefined;
 
 	constructor(
 		readonly id: string,
@@ -96,6 +107,19 @@ export class SessionCore {
 				in_history: boolean;
 		  }
 		| undefined;
+	/** Task 9: the last persisted turn's prompt, if that turn ended on one. */
+	promptTurn:
+		| { turn_id: string; action_id: string; content_end: number }
+		| undefined;
+	/**
+	 * Task 9: the action whose read-back the transport reported as played to the end of its
+	 * content, in the latest turn. Any new turn ends the wait (beginTurn).
+	 */
+	awaitingReplyFor: string | undefined;
+	/** The tool of the awaited action, for the audit when a shorter report clears the wait. */
+	awaitedToolName: string | undefined;
+	/** Task 9 (R2-W2-C12): the action ids each turn's accepted reports marked as heard. */
+	readonly markedByTurn = new Map<string, string[]>();
 	private turnCounter = 0;
 
 	constructor(
@@ -113,13 +137,24 @@ export class SessionCore {
 		return this.deps.services;
 	}
 
+	/** A new turn ends any wait: the awaited action moves into the turn's awaitingAtStart. */
 	beginTurn(): TurnState {
 		this.turnCounter++;
-		return new TurnState(`turn-${this.turnCounter}`, this.deps.monotonic_ms);
+		const turn = new TurnState(
+			`turn-${this.turnCounter}`,
+			this.deps.monotonic_ms,
+		);
+		turn.awaitingAtStart = this.awaitingReplyFor;
+		this.awaitingReplyFor = undefined;
+		this.awaitedToolName = undefined;
+		// A report arriving while this turn runs cannot make the earlier prompt awaited again.
+		this.promptTurn = undefined;
+		return turn;
 	}
 
 	/** One sentence out to the transport. Every caller of this either guarded the text or built it in code. */
 	emit(turn: TurnState, text: string): OutputEvent {
+		turn.promptFor = undefined;
 		turn.texts.push(text);
 		turn.timer.sentenceEmitted();
 		return { type: "say", turn_id: turn.id, text };
@@ -131,6 +166,32 @@ export class SessionCore {
 		if (this.mode === "normal" && lines.length > 0)
 			this.history.addAssistant(turn.id, lines.join(" "));
 		return events;
+	}
+
+	/**
+	 * R2-W2-A2: a prompt (read-back content plus its wrapper) said sentence by sentence; then
+	 * the turn records where the content ends. A tool's prompt reaches history only as the
+	 * tool's spoken segment; a code-built prompt adds one assistant entry, as speakCode does.
+	 */
+	async *emitPrompt(
+		turn: TurnState,
+		prompt: {
+			action_id: string;
+			content: string;
+			text: string;
+			source: "tool" | "code";
+		},
+	): AsyncGenerator<OutputEvent> {
+		const before = wordCount(turn.texts.join(" "));
+		const splitter = new SentenceSplitter();
+		for (const sentence of [...splitter.push(prompt.text), ...splitter.flush()])
+			yield this.emit(turn, sentence);
+		if (prompt.source === "code" && this.mode === "normal")
+			this.history.addAssistant(turn.id, prompt.text);
+		turn.promptFor = {
+			action_id: prompt.action_id,
+			content_end: before + wordCount(prompt.content),
+		};
 	}
 
 	async audit(action: string, data: Record<string, unknown>): Promise<void> {
@@ -160,6 +221,11 @@ export class SessionCore {
 	async persistTurn(turn: TurnState): Promise<TurnMetrics> {
 		const metrics = turn.timer.finish();
 		const text = turn.texts.join(" ");
+		// Task 9: set before the empty-text return, so a turn that says nothing clears it too.
+		this.promptTurn =
+			turn.promptFor === undefined
+				? undefined
+				: { turn_id: turn.id, ...turn.promptFor };
 		// K-07: recorded in every mode, empty text included, before the turn row is written.
 		this.emittedTurns.set(turn.id, text);
 		if (text === "") return metrics;
@@ -186,4 +252,9 @@ export class SessionCore {
 	elapsedCallMs(): number {
 		return this.services.clock.now().getTime() - this.startedAtMs;
 	}
+}
+
+/** Words of `text` under the word-prefix rule (keyless tokens such as a dash are not counted). */
+function wordCount(text: string): number {
+	return matchWordPrefix("", text, false)?.total ?? 0;
 }

@@ -4,6 +4,7 @@ import {
 	SAFE_REPLACEMENT_LINE,
 	SentenceSplitter,
 } from "../domain/safety/index.js";
+import { pendingActionOf } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
 import { LINES } from "./lines.js";
 import { LookaheadEmitter } from "./lookahead.js";
@@ -18,6 +19,8 @@ const TEMPERATURE = 0.3;
 
 export type LoopOutcome =
 	| { kind: "completed" }
+	/** Task 9: a proposal ended the turn on its read-back; callers treat it as completed. */
+	| { kind: "awaiting_reply" }
 	/** A transfer or end_call effect ended the turn. */
 	| { kind: "terminal" }
 	| { kind: "llm_failed"; error_kind: LlmErrorKind; error_class: string }
@@ -200,6 +203,51 @@ function applyEffects(
 	return terminal;
 }
 
+/**
+ * Task 9: a proposal's read-back is said as a prompt (R2-W2-A2) whose stored content is the
+ * pending row's read-back. If the row cannot be matched to the proposal, its words are said
+ * plainly and no prompt is recorded, so no reply can be awaited for it (fail closed).
+ */
+async function* speakProposal(
+	core: SessionCore,
+	turn: TurnState,
+	result: ToolResult,
+): AsyncGenerator<OutputEvent> {
+	const speak = result.speak ?? "";
+	const id = result.data?.confirmation_id;
+	const action_id = typeof id === "string" ? id : "";
+	turn.proposed.push(action_id);
+	const row =
+		action_id === ""
+			? undefined
+			: await pendingActionOf(core.services, core.callId);
+	if (row?.id === action_id && speak.startsWith(row.readBack)) {
+		yield* core.emitPrompt(turn, {
+			action_id,
+			content: row.readBack,
+			text: speak,
+			source: "tool",
+		});
+		return;
+	}
+	yield* speakToolWords(core, turn, speak);
+}
+
+/** Task 9: a tool call after a proposal in the same turn is never executed. */
+async function refuseAfterProposal(
+	core: SessionCore,
+	call: ToolCall,
+): Promise<void> {
+	const code = "one_proposal_per_turn";
+	core.history.addTool(
+		call.id,
+		call.name,
+		toolMessage({ status: "refused", code }),
+		false,
+	);
+	await core.audit("tool_call_refused", { tool_name: call.name, code });
+}
+
 function rememberIds(core: SessionCore, result: ToolResult): void {
 	const id = result.data?.product_request_id;
 	if (typeof id === "string") core.productRequestIds.add(id);
@@ -207,8 +255,10 @@ function rememberIds(core: SessionCore, result: ToolResult): void {
 
 /**
  * One caller turn handled by the model: stream, guard, run tools, repeat up to
- * MAX_TOOL_ROUNDS. A failed model call is retried once when nothing was emitted in
- * that attempt; otherwise the caller of this loop switches to fallback mode.
+ * MAX_TOOL_ROUNDS. A proposal ends the turn (Task 9): its read-back is the last thing said,
+ * every later tool call is refused and no further model round runs. A failed model call is
+ * retried once when nothing was emitted in that attempt; otherwise the caller of this loop
+ * switches to fallback mode.
  */
 export async function* runModelTurn(
 	core: SessionCore,
@@ -234,6 +284,10 @@ export async function* runModelTurn(
 		if (attempt.tool_calls.length === 0) return { kind: "completed" };
 		let terminal = false;
 		for (const call of attempt.tool_calls) {
+			if (turn.proposed.length > 0) {
+				await refuseAfterProposal(core, call);
+				continue;
+			}
 			if (core.toolCalls >= limits.max_tool_calls_per_call)
 				return { kind: "limit_reached", limit: "tool_calls" };
 			core.toolCalls++;
@@ -247,7 +301,9 @@ export async function* runModelTurn(
 			turn.timer.addToolMs(deps.monotonic_ms() - started);
 			core.ledger.addFromToolResult(result);
 			rememberIds(core, result);
-			if (result.speak !== undefined)
+			if (result.status === "needs_confirmation")
+				yield* speakProposal(core, turn, result);
+			else if (result.speak !== undefined)
 				yield* speakToolWords(core, turn, result.speak);
 			core.history.addTool(
 				call.id,
@@ -261,6 +317,7 @@ export async function* runModelTurn(
 			if (applyEffects(core, turn, result)) terminal = true;
 		}
 		if (terminal) return { kind: "terminal" };
+		if (turn.proposed.length > 0) return { kind: "awaiting_reply" };
 	}
 	await core.audit("tool_round_cap_reached", { rounds: MAX_TOOL_ROUNDS });
 	yield* core.speakCode(turn, [LINES.tool_round_cap]);
