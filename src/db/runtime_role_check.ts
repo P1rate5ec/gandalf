@@ -120,13 +120,16 @@ const OWNER_EXISTS_SQL = `select exists (
  * them (lines 24-38). Task 3b Part C: each must exist on its public table in state A
  * (ENABLE ALWAYS, migration 0005, so it fires whatever session_replication_role is) and run
  * public.reject_append_only_change, compared by oid (a same-named function in another
- * schema is another function). O (origin only), R and D are problems.
+ * schema is another function). O (origin only), R and D are problems. Fix round 1: no WHEN
+ * condition (tgqual null) and exactly the tgtype 0001 creates: 27 for the row triggers
+ * (ROW 1 + BEFORE 2 + DELETE 8 + UPDATE 16), 34 for the statement ones (BEFORE 2 +
+ * TRUNCATE 32).
  */
 const APPEND_ONLY_TRIGGERS = `values
-  ('audit_events'::pg_catalog.name, 'audit_events_append_only'::pg_catalog.name),
-  ('audit_events', 'audit_events_no_truncate'),
-  ('negotiation_events', 'negotiation_events_append_only'),
-  ('negotiation_events', 'negotiation_events_no_truncate')`;
+  ('audit_events'::pg_catalog.name, 'audit_events_append_only'::pg_catalog.name, 27::pg_catalog.int2),
+  ('audit_events', 'audit_events_no_truncate', 34),
+  ('negotiation_events', 'negotiation_events_append_only', 27),
+  ('negotiation_events', 'negotiation_events_no_truncate', 34)`;
 const APPEND_ONLY_TRIGGER_COUNT = 4;
 
 /**
@@ -237,9 +240,11 @@ select
   (
     select pg_catalog.count(*) from pg_catalog.pg_trigger t
     join pg_catalog.pg_class c on c.oid = t.tgrelid
-    join (${APPEND_ONLY_TRIGGERS}) as e(rel, trg) on c.relname = e.rel and t.tgname = e.trg
+    join (${APPEND_ONLY_TRIGGERS}) as e(rel, trg, typ) on c.relname = e.rel and t.tgname = e.trg
     where c.relnamespace = (select pub.oid from pub)
       and t.tgenabled = 'A'
+      and t.tgtype = e.typ
+      and t.tgqual is null
       -- No such function: NULL, the trigger is not counted. Unique by name, arguments
       -- (none) and schema, so at most one row.
       and t.tgfoid = (

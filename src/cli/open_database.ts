@@ -42,7 +42,8 @@ function shouldMigrate(
 
 /**
  * Task 8 (review I-3): DATABASE_MIGRATE=off on a database that lacks a table or column
- * of src/db/schema.ts. `missing` holds up to 10 `table.column` names, never a value.
+ * of src/db/schema.ts, or an enum label (Task 3b). `missing` holds up to 10 names, never a
+ * value: `table.column` or `enum <type>.<label>`.
  */
 export class SchemaBehindError extends Error {
 	readonly missing: readonly string[];
