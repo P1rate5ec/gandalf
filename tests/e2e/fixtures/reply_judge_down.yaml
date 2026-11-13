@@ -28,7 +28,7 @@ expect:
     pending_actions:
       count: 1
       match:
-        - { status: proposed }
+        - { status: expired }
     contacts:
       count: 1
       match:

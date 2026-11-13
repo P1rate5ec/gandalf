@@ -44,7 +44,10 @@ expect:
       "One moment. I have your name as Bea Moss.",
       "Thank you, I've saved your details.",
     ]
-  llm_requests_include: ["were not taken as an answer to a read-back"]
+  llm_requests_include:
+    [
+      "last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands.",
+    ]
   records:
     pending_actions:
       count: 2

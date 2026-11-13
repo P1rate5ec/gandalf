@@ -19,7 +19,16 @@ import {
 	proposingCall,
 	saveDetails,
 } from "./one_pending_support.js";
-import { READ_BACK_LAPSED, reask, TOOL, userTexts } from "./reask_support.js";
+import {
+	PROPOSED_BODY,
+	READ_BACK_LAPSED,
+	REVIEW_TITLE,
+	reask,
+	TOOL,
+	tasksOf,
+	UNCONFIRMED_BODY,
+	userTexts,
+} from "./reask_support.js";
 import {
 	auditActions,
 	collect,
@@ -183,6 +192,65 @@ describe("a read-back that lapses during the call (task 11)", () => {
 		await reply(h, "Hello?");
 		expect((await actionRow(h, call.actionId)).status).toBe("expired");
 		expect(userTexts(h.scripted.requests[2])).toContain(READ_BACK_LAPSED(TOOL));
+	});
+});
+
+// Task 13, ruling K (replaces round-3 note 6): a lapsed details action raises the review task at
+// once and stores NO value; the call end stores the details unverified, once.
+describe("a lapsed details action: task at once, values stored only at call end (task 13, ruling K)", () => {
+	test("a lapsed details action raises the task at the lapse; the values are stored only at call end", async () => {
+		const call = await awaitedCall(
+			[{ events: say("Let me check.") }, { events: say("Okay.") }],
+			{ config: TTL, judge: [] },
+		);
+		h = call.h;
+		h.services.clock.advance(200 * SECOND);
+		await reply(h, "Yes.");
+		// The lapse path ran (task 11) ...
+		expect((await actionRow(h, call.actionId)).status).toBe("expired");
+		expect(await auditActions(h)).toContain("action_lapsed");
+		// ... the owner has the task at once, and nothing is stored mid-call.
+		expect((await actionRow(h, call.actionId)).result).toEqual({
+			closed_by: "system",
+			verdict: "expired",
+		});
+		expect(await contactRows(h)).toEqual([]);
+		expect(await auditActions(h)).not.toContain(
+			"contact_details_saved_unverified",
+		);
+		expect(await tasksOf(h)).toEqual([
+			expect.objectContaining({
+				kind: "review_unverified",
+				title: REVIEW_TITLE,
+				body: UNCONFIRMED_BODY,
+			}),
+		]);
+		expect(await auditActions(h)).not.toContain("action_committed");
+		await reply(h, "Hello?");
+		expect(await contactRows(h)).toEqual([]); // still nothing before the end
+		// The call end stores the details unverified once; the one task now says so.
+		await h.session.end("caller_hangup");
+		const contacts = await contactRows(h);
+		expect(contacts.map((c) => [c.fullName, c.phoneVerifiedAt])).toEqual([
+			["Ana Lima", null],
+		]);
+		expect(
+			(await auditActions(h)).filter(
+				(a) => a === "contact_details_saved_unverified",
+			),
+		).toHaveLength(1);
+		expect((await actionRow(h, call.actionId)).result).toEqual({
+			closed_by: "system",
+			verdict: "expired",
+			stored_unverified: true,
+		});
+		expect(await tasksOf(h)).toEqual([
+			expect.objectContaining({
+				kind: "review_unverified",
+				title: REVIEW_TITLE,
+				body: PROPOSED_BODY,
+			}),
+		]);
 	});
 });
 

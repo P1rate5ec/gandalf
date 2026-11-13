@@ -33,5 +33,12 @@ expect:
       count: 1
       match:
         - { kind: review_unverified }
+      # task 13: details are settled as stored unverified, never as a follow-up request
+      none:
+        - { kind: follow_up }
+    # task 13: the pending read-back is closed (expired by the system) at call end
+    pending_actions:
+      match:
+        - { status: expired }
   audit_includes: [contact_details_saved_unverified]
   audit_excludes: [contact_details_confirmed, action_committed]

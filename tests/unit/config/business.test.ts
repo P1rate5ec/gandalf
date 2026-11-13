@@ -60,6 +60,8 @@ describe("defaults: everything unknown", () => {
 			max_calls_per_day: 500,
 			// K-04 (wave 2 task 7): unclear replies before the keypad prompt.
 			unclear_replies_before_keypad: 2,
+			// Wave 2 task 13 (R2-W2-C1): unheard code prompts before the action is closed.
+			unheard_prompts_before_close: 2,
 		});
 		expect(config.retention).toEqual({
 			transcript_days: 90,

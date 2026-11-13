@@ -7,7 +7,7 @@
 // caller input, bounded by the per-call caps.
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
-import { reply } from "./confirmation_flow_support.js";
+import { contactRows, reply } from "./confirmation_flow_support.js";
 import {
 	actionRow,
 	audits,
@@ -22,9 +22,13 @@ import {
 	coreOn,
 	drain,
 	NOTHING_SAVED,
+	PROPOSED_BODY,
+	READ_BACK_NEVER_HEARD,
 	reask,
 	TOOL,
 	tailOf,
+	tasksOf,
+	UNCONFIRMED_BODY,
 	userTexts,
 } from "./reask_support.js";
 import {
@@ -202,5 +206,132 @@ describe("a code prompt that does not start with its content (addition B)", () =
 		expect((await audits(h, "prompt_unmatched")).map((a) => a.data)).toEqual([
 			{ source: "code" },
 		]);
+	});
+});
+
+// Task 13 (R2-W2-C1, part 1): repetition is bounded. A code prompt (repetition, re-ask or keypad
+// prompt) the transport did not report heard to the end counts against the pending action; at
+// limits.unheard_prompts_before_close (default 2) the next input closes the action (expired),
+// audits read_back_never_heard, tells the model and (ruling K) raises the review task at once for
+// details, storing no value until the call ends. A heard prompt resets the count; the proposal's own read-back
+// (a tool prompt) does not count.
+describe("repetition is bounded (task 13)", () => {
+	test("after two unheard repetitions the action is closed, the model is told, and the task is raised", async () => {
+		// no reports at all; proposal; "Yes." x3 with model steps; limits.unheard_prompts_before_close 2
+		const call = await proposingCall([
+			saveDetails(),
+			{ events: say("Sorry, one moment.") },
+			{ events: say("Sorry, one moment.") },
+			{ events: say("I'll pass your details to the team.") },
+			{ events: say("We're open nine to five.") },
+		]);
+		h = call.h;
+		const { content } = call;
+		const id = call.actionId;
+		await reply(h, "Yes.");
+		await reply(h, "Yes.");
+		// The path ran: two code repetitions so far, both unheard, and the action still open.
+		expect(await auditCount(h, "read_back_repeated")).toBe(2);
+		expect((await actionRow(h, id)).status).toBe("proposed");
+		expect(await auditActions(h)).not.toContain("read_back_never_heard");
+		const lastEvents = await reply(h, "Yes.");
+		expect((await actionRow(h, id)).status).toBe("expired");
+		expect((await actionRow(h, id)).result).toMatchObject({
+			closed_by: "system",
+			verdict: "expired",
+		});
+		expect(await auditActions(h)).toContain("read_back_never_heard");
+		expect(
+			(await audits(h, "read_back_never_heard")).map((a) => a.data),
+		).toEqual([{ tool_name: TOOL }]);
+		const lastRequestText = JSON.stringify(
+			h.scripted.requests.at(-1)?.messages,
+		);
+		expect(lastRequestText).toContain("could not be confirmed with the caller");
+		expect(userTexts(h.scripted.requests.at(-1))).toContain(
+			READ_BACK_NEVER_HEARD(TOOL),
+		);
+		expect(said(lastEvents)).not.toContain(content);
+		expect(said(lastEvents).join(" ")).not.toContain(NAME_SENTENCE);
+		expect(said(lastEvents)).toEqual(["I'll pass your details to the team."]);
+		// Ruling K: the task at once, and no value stored before the call ends.
+		expect(await tasksOf(h)).toEqual([
+			expect.objectContaining({
+				kind: "review_unverified",
+				title: "Review unconfirmed caller details",
+				body: UNCONFIRMED_BODY,
+			}),
+		]);
+		expect(await contactRows(h)).toEqual([]);
+		// Bounded: no third repetition, and the call carries on.
+		expect(await auditCount(h, "read_back_repeated")).toBe(2);
+		const after = await reply(h, "What are your hours?");
+		expect(said(after)).toEqual(["We're open nine to five."]);
+		expect(await auditCount(h, "read_back_repeated")).toBe(2);
+		expect(await auditCount(h, "read_back_never_heard")).toBe(1);
+		expect(h.scripted.requests).toHaveLength(5);
+		const actionsNow = await auditActions(h);
+		expect(actionsNow).not.toContain("action_committed");
+		expect(actionsNow).not.toContain("reply_checked");
+		expect(await contactRows(h)).toEqual([]); // still nothing before the end
+		// The call end stores the details unverified, once; the one task now says so.
+		await h.session.end("caller_hangup");
+		expect(await auditCount(h, "contact_details_saved_unverified")).toBe(1);
+		const [contact] = await contactRows(h);
+		expect(contact?.fullName).toBe("Ana Lima");
+		expect(contact?.phoneVerifiedAt).toBeNull();
+		expect((await tasksOf(h)).map((t) => [t.title, t.body])).toEqual([
+			["Review unconfirmed caller details", PROPOSED_BODY],
+		]);
+	});
+
+	test("a heard prompt resets the count", async () => {
+		// one unheard repetition, then a heard one, then one unheard: not closed
+		const call = await proposingCall(
+			[
+				saveDetails(),
+				{ events: say("One moment.") },
+				{ events: say("Sure.") },
+				{ events: say("Take your time.") },
+				{ events: say("Okay.") },
+				{ events: say("Alright.") },
+			],
+			{ judge: ["unclear"] },
+		);
+		h = call.h;
+		const id = call.actionId;
+		await reply(h, "Yes."); // repetition 1, unheard
+		await played(h, await reply(h, "Hmm.")); // repetition 2, heard to the end: awaited
+		expect(await auditCount(h, "reply_awaited")).toBe(1);
+		await reply(h, "What do you mean?"); // checked unclear: re-asked, unheard
+		expect(await auditCount(h, "read_back_reasked")).toBe(1);
+		await reply(h, "Hmm."); // one unheard prompt since the heard one
+		expect((await actionRow(h, id)).status).toBe("proposed");
+		expect(await auditActions(h)).not.toContain("read_back_never_heard");
+		// Positive control: one more unheard prompt reaches the limit.
+		await reply(h, "Hmm.");
+		expect((await actionRow(h, id)).status).toBe("expired");
+		expect(await auditCount(h, "read_back_never_heard")).toBe(1);
+	});
+
+	test("the original proposal's read-back does not count", async () => {
+		// proposal unheard, one unheard repetition: not closed
+		const call = await proposingCall([
+			saveDetails(),
+			{ events: say("One moment.") },
+			{ events: say("Sure.") },
+			{ events: say("Okay.") },
+		]);
+		h = call.h;
+		const id = call.actionId;
+		await reply(h, "Yes.");
+		await reply(h, "Yes.");
+		expect(await auditCount(h, "read_back_repeated")).toBe(2);
+		expect((await actionRow(h, id)).status).toBe("proposed");
+		expect(await auditActions(h)).not.toContain("read_back_never_heard");
+		// Positive control: the second unheard repetition reaches the limit.
+		await reply(h, "Yes.");
+		expect((await actionRow(h, id)).status).toBe("expired");
+		expect(await auditCount(h, "read_back_never_heard")).toBe(1);
 	});
 });

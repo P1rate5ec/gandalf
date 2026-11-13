@@ -31,7 +31,10 @@ reply_judge: [unclear]
 expect:
   llm_calls: 4
   reply_judge_calls: 1
-  llm_requests_include: ["were not taken as an answer to a read-back"]
+  llm_requests_include:
+    [
+      "last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands.",
+    ]
   records:
     pending_actions:
       count: 1

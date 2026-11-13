@@ -1,0 +1,57 @@
+name: transport_never_reports
+description: >
+  Review focus 4. The transport never reports what was played, so no read-back is ever heard.
+  The caller's "Yes." commits nothing; code repeats the read-back, unheard, and after two unheard
+  code prompts it closes the action (expired), tells the model, raises the review task at once
+  (ruling K: no value is stored mid-call; the unit proof in repeat_read_back.test.ts checks that
+  no contact row exists before the end) and repeats nothing more. The call carries on: the next
+  question is answered. At the hangup the details are stored unverified, once.
+covers: [R-05, R-06, K-07]
+setup:
+  business:
+    locale: { default_country: CA }
+transport: { reports_spoken: false }
+script:
+  - caller: I'm Ana Lima, 416 555 0101.
+  - caller: Yes.
+  - caller: Yes.
+  - caller: Yes.
+  - caller: What are your hours?
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ana Lima, phone: "416 555 0101" }
+  # (the proposal ends the turn; never reported, so never heard)
+  # each "Yes." goes to the model (nothing awaited); code repeats the read-back after it
+  - say: Sorry, one moment.
+  - say: Sorry, one moment.
+  # the third "Yes.": two unheard code prompts; the action is closed and the model told
+  - say: I'll pass your details to the team; they'll follow up.
+  - say: We're open nine to five.
+expect:
+  end_reason: caller_hangup
+  llm_calls: 5
+  reply_judge_calls: 0
+  spoken_includes: ["We're open nine to five."]
+  llm_requests_include: ["could not be confirmed with the caller"]
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: expired, read_back_spoken_at: $null }
+    tasks:
+      match:
+        - {
+            kind: review_unverified,
+            title: Review unconfirmed caller details,
+            body: "$contains:They are stored flagged unverified",
+          }
+      none:
+        - { kind: follow_up }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ana Lima, phone_verified_at: $null }
+  audit_includes: [read_back_never_heard, read_back_repeated]
+  audit_excludes: [action_committed, reply_checked]

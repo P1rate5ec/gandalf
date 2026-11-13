@@ -26,7 +26,10 @@ expect:
   llm_calls: 3
   reply_judge_calls: 0
   spoken_includes: ["Thank you, I've saved your details."]
-  llm_requests_include: ["were not taken as an answer to a read-back"]
+  llm_requests_include:
+    [
+      "last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands.",
+    ]
   records:
     pending_actions:
       count: 1

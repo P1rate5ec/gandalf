@@ -7,10 +7,12 @@
 // K. emitPrompt fails closed when `text` does not start with `content`: no promptFor, no wait.
 // L. A withdrawal clears readBackTurnId as well as readBackSpokenAt.
 // Every personal value here is synthetic.
+import { asc, eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import type { LlmRequest } from "../../../src/adapters/llm/port.js";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
+import { auditEvents } from "../../../src/db/schema.js";
 import { SessionCore } from "../../../src/receptionist/session_core.js";
 import { applySpokenReport } from "../../../src/receptionist/spoken_report.js";
 import type { OutputEvent } from "../../../src/receptionist/types.js";
@@ -139,6 +141,17 @@ describe("I. a refused tool call's made-up name never reaches an audit", () => {
 	});
 });
 
+/** The entity of every reply_awaited audit, oldest first (J.6). */
+async function awaitedEntities(h: Harness) {
+	return (
+		await h.db
+			.select()
+			.from(auditEvents)
+			.where(eq(auditEvents.action, "reply_awaited"))
+			.orderBy(asc(auditEvents.id))
+	).map((a) => ({ entity_type: a.entityType, entity_id: a.entityId }));
+}
+
 describe("J. a stale proposal result is not read out", () => {
 	const OTHER = { full_name: "Bo Testfake", phone: "416 555 0177" };
 	const reuse = tools(
@@ -157,6 +170,8 @@ describe("J. a stale proposal result is not read out", () => {
 		requestsBefore: number,
 		/** Task 11: the read-back of the call's still-open action, repeated by code at the end. */
 		openContent?: string,
+		/** Task 13 (J.6): that open action's id, the entity of the one new reply_awaited. */
+		openId?: string,
 	) {
 		const awaitedBefore = await count(h, "reply_awaited");
 		const refusedBefore = await count(h, "tool_call_refused");
@@ -190,6 +205,11 @@ describe("J. a stale proposal result is not read out", () => {
 		});
 		const awaited = (await audits(h, "reply_awaited")).slice(awaitedBefore);
 		expect(awaited).toHaveLength(openContent === undefined ? 0 : 1);
+		// J.6: the one wait is on the open action, never the stale one.
+		if (openContent !== undefined)
+			expect((await awaitedEntities(h)).slice(awaitedBefore)).toEqual([
+				{ entity_type: "pending_action", entity_id: openId },
+			]);
 	}
 
 	test("a reused id whose action was superseded: not read out, nothing proposed, proposal_not_open", async () => {
@@ -203,7 +223,8 @@ describe("J. a stale proposal result is not read out", () => {
 		await input(h, "Sorry, it's Bo Testfake, 416 555 0177.");
 		expect((await actionRow(h, actionId)).status).toBe("superseded"); // precondition
 		const [open] = await proposedRows(h);
-		await expectStaleRefused(h, content, 2, open?.readBack);
+		expect(open?.id).toBeDefined();
+		await expectStaleRefused(h, content, 2, open?.readBack, open?.id);
 		// The newer proposal is untouched and is still the only one.
 		expect((await proposedRows(h)).map((r) => r.id)).toEqual([open?.id]);
 		expect((await actionRow(h, actionId)).status).toBe("superseded");
@@ -249,6 +270,9 @@ describe("J. a stale proposal result is not read out", () => {
 		});
 		const awaited = await audits(h, "reply_awaited");
 		expect(awaited).toHaveLength(1);
+		expect(await awaitedEntities(h)).toEqual([
+			{ entity_type: "pending_action", entity_id: actionId },
+		]);
 		expect((await actionRow(h, actionId)).status).toBe("proposed");
 		expect((await audits(h, "tool_call_refused")).map((r) => r.data)).toEqual([
 			{ tool_name: "get_business_info", code: "one_proposal_per_turn" },

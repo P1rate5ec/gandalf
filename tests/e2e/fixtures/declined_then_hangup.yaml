@@ -1,0 +1,66 @@
+name: declined_then_hangup
+description: >
+  Review focus 4. The caller's details are confirmed, a booking is proposed and heard, and the
+  caller says "No." Code closes the booking as declined; the model says nothing more and the
+  caller hangs up. Nothing commits, no appointment exists, and the owner gets one follow-up task
+  for the request the caller did not finish.
+covers: [R-05, R-08, K-04]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'd like an estimate visit for a new porch. I'm Fay Example, 416 555 0144.
+  - caller: Yes, correct.
+  - caller: No.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  # (the proposal ends the turn)
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: porch estimate visit }
+  # "No." is plainly declined; code closes the booking and the model adds nothing
+  - say: ""
+expect:
+  end_reason: caller_hangup
+  llm_calls: 4
+  reply_judge_calls: 0
+  records:
+    pending_actions:
+      count: 2
+      match:
+        - { tool_name: save_caller_details, status: confirmed }
+        - {
+            tool_name: book_appointment,
+            status: declined,
+            result: '$contains:"verdict":"declined"',
+          }
+    appointments: { count: 0 }
+    tasks:
+      count: 1
+      match:
+        - {
+            kind: follow_up,
+            title: Caller did not finish confirming a request,
+            body: "$contains:book_appointment",
+          }
+      none:
+        - { body: "$contains:porch" }
+        - { body: "$contains:Fay" }
+  audit_includes: [action_declined]
+  audit_excludes: [appointment_booked]

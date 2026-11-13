@@ -1,0 +1,75 @@
+name: hangup_with_read_back_pending
+description: >
+  Review focus 4. The caller's details are confirmed, then a booking is proposed and its
+  read-back heard, and the caller hangs up before answering. Nothing commits at call end: the
+  booking's action is closed as expired by the system and the owner gets one follow-up task that
+  names the tool only. No appointment exists.
+covers: [R-05, R-08, K-06]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: I'd like an estimate visit for a new porch. I'm Fay Example, 416 555 0144.
+  - caller: Yes, correct.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  # (the proposal ends the turn)
+  # "Yes, correct." is plain; code commits the details, then the model finds and proposes a slot
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: porch estimate visit }
+  # (the proposal ends the turn; the transport reports it heard; the caller hangs up)
+expect:
+  end_reason: caller_hangup
+  llm_calls: 3
+  reply_judge_calls: 0
+  records:
+    pending_actions:
+      count: 2
+      match:
+        - { tool_name: save_caller_details, status: confirmed }
+        - {
+            tool_name: book_appointment,
+            status: expired,
+            read_back_spoken_at: $not_null,
+          }
+    appointments: { count: 0 }
+    tasks:
+      count: 1
+      match:
+        - {
+            kind: follow_up,
+            title: Caller did not finish confirming a request,
+            body: "$contains:book_appointment",
+          }
+      none:
+        - { body: "$contains:porch" }
+        - { body: "$contains:Fay" }
+        - { body: "$contains:0144" }
+    audit_events:
+      match:
+        - {
+            action: action_expired_at_call_end,
+            entity_type: pending_action,
+            data: '$contains:"heard":true',
+          }
+      none:
+        - { action: action_committed, data: "$contains:book_appointment" }
+  audit_includes: [action_expired_at_call_end]
+  audit_excludes: [appointment_booked]
