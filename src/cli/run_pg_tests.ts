@@ -73,6 +73,11 @@ async function probeServerVersion(adminUrl: string): Promise<Probe> {
 	} catch (error) {
 		return { ok: false, reason: printableCode(error) };
 	}
+	// A real-PostgreSQL proof is never replaced by a PGlite run (fail closed).
+	if (handle.driver !== "postgres") {
+		await handle.close().catch(() => undefined);
+		return { ok: false, reason: "connection failed" };
+	}
 	let timer: NodeJS.Timeout | undefined;
 	const timedOut = new Promise<Probe>((resolve) => {
 		timer = setTimeout(

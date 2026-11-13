@@ -101,23 +101,45 @@ export async function createScratchPg(adminUrl: string): Promise<ScratchPg> {
 		await pool.end();
 	};
 
+	/** Every step is attempted even if an earlier one failed; failures are reported together, codes only. */
 	const dropAll = async (): Promise<void> => {
+		const failed: string[] = [];
+		const attempt = async (
+			step: string,
+			statement: string,
+			params?: unknown[],
+		) => {
+			try {
+				await withAdmin(adminUrl, step, (c) => c.query(statement, params));
+			} catch (e) {
+				failed.push(`${step} (${errorCode(e) ?? "no code"})`);
+			}
+		};
 		// Terminate first: a session stuck in a lock wait would otherwise hold pool.end().
-		await withAdmin(adminUrl, "drop: terminate sessions", (c) =>
-			c.query(
-				"select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
-				[database],
-			),
+		await attempt(
+			"terminate sessions",
+			"select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()",
+			[database],
 		);
 		await within(
 			Promise.allSettled([...pools].map((pool) => endPool(pool))),
 			POOL_END_WAIT_MS,
 		);
-		await withAdmin(adminUrl, "drop: database and roles", async (c) => {
-			await c.query(`drop database if exists ${ident(database)} with (force)`);
-			await c.query(`drop role if exists ${ident(runtime_role)}`);
-			await c.query(`drop role if exists ${ident(owner_role)}`);
-		});
+		await attempt(
+			"drop database",
+			`drop database if exists ${ident(database)} with (force)`,
+		);
+		await attempt(
+			"drop runtime role",
+			`drop role if exists ${ident(runtime_role)}`,
+		);
+		await attempt(
+			"drop owner role",
+			`drop role if exists ${ident(owner_role)}`,
+		);
+		if (failed.length > 0) {
+			throw new Error(`drop: failed steps: ${failed.join("; ")}`);
+		}
 	};
 
 	try {
@@ -201,18 +223,23 @@ function ident(name: string): string {
 	return `"${scratchName(name)}"`;
 }
 
-/** The admin URL pointed at another database. Refuses URLs whose parameters would override the harness's choices. */
+const URL_FORM_REQUIRED =
+	"createScratchPg: PG_TEST_ADMIN_URL must be a postgres:// or postgresql:// URL with a host (a socket-directory form is not supported by the test harness)";
+
+/** The admin URL pointed at another database. Refuses URLs whose parameters would override the harness's choices. Never echoes the URL. */
 function urlForDatabase(adminUrl: string, database: string): string {
 	let url: URL;
 	try {
 		url = new URL(adminUrl);
 	} catch {
-		throw new Error("createScratchPg: PG_TEST_ADMIN_URL is not a URL");
+		throw new Error(URL_FORM_REQUIRED);
 	}
-	if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-		throw new Error(
-			"createScratchPg: PG_TEST_ADMIN_URL must be a postgres:// or postgresql:// URL",
-		);
+	if (
+		(url.protocol !== "postgres:" && url.protocol !== "postgresql:") ||
+		url.hostname === "" ||
+		url.searchParams.has("host")
+	) {
+		throw new Error(URL_FORM_REQUIRED);
 	}
 	if (url.searchParams.has("options")) {
 		// The driver lets a URL `options` parameter replace the role option.
