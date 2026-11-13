@@ -123,7 +123,7 @@ const OWNER_EXISTS_SQL = `select exists (
  * schema is another function). O (origin only), R and D are problems. Fix round 1: no WHEN
  * condition (tgqual null) and exactly the tgtype 0001 creates: 27 for the row triggers
  * (ROW 1 + BEFORE 2 + DELETE 8 + UPDATE 16), 34 for the statement ones (BEFORE 2 +
- * TRUNCATE 32).
+ * TRUNCATE 32). Fix round 2: no column list (tgattr empty).
  */
 const APPEND_ONLY_TRIGGERS = `values
   ('audit_events'::pg_catalog.name, 'audit_events_append_only'::pg_catalog.name, 27::pg_catalog.int2),
@@ -245,6 +245,8 @@ select
       and t.tgenabled = 'A'
       and t.tgtype = e.typ
       and t.tgqual is null
+      -- No column list (UPDATE OF ...): an empty int2vector. NULL (never expected) is not counted.
+      and pg_catalog.cardinality(t.tgattr::pg_catalog.int2[]) = 0
       -- No such function: NULL, the trigger is not counted. Unique by name, arguments
       -- (none) and schema, so at most one row.
       and t.tgfoid = (

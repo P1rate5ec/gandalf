@@ -62,7 +62,7 @@ membership is still reachable with `SET ROLE`). It names each problem, in this o
 | `excess_table_privileges` | a member role holds `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table in `public`, or `UPDATE` (any column) on `audit_events` or `negotiation_events`, or (PostgreSQL 17+) `MAINTAIN` on those two |
 | `can_set_replication_role` | a member role may `SET session_replication_role` (in `replica` mode a trigger that is not `ENABLE ALWAYS` does not fire; kept as a second layer behind the `ALWAYS` check below) |
 | `unsafe_default_privileges` | a default-privileges entry for tables, in `public` or for all schemas, grants `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` to `PUBLIC` or to a member role |
-| `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing from its table in `public`, is not `ENABLE ALWAYS` (`tgenabled` other than `A`: disabled, `REPLICA`, or plain `ENABLE`), runs a function other than `public.reject_append_only_change` (compared by oid, so a same-named function in another schema does not pass), has a `WHEN` condition, or has other events or timing than migration 0001 gives it (`tgtype` 27 or 34). Most likely cause: the database is not yet migrated to 0005; cure: run `pnpm db:migrate` as the owner first, then `pnpm db:grant-runtime` again. The schema gate (`DATABASE_MIGRATE=off`) does not catch this case: 0005 adds no table, column or enum label |
+| `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing from its table in `public`, is not `ENABLE ALWAYS` (`tgenabled` other than `A`: disabled, `REPLICA`, or plain `ENABLE`), runs a function other than `public.reject_append_only_change` (compared by oid, so a same-named function in another schema does not pass), has a `WHEN` condition, has other events or timing than migration 0001 gives it (`tgtype` 27 or 34), or has a column list (`UPDATE OF ...`). Most likely cause: the database is not yet migrated to 0005; cure: run `pnpm db:migrate` as the owner first, then `pnpm db:grant-runtime` again. The schema gate (`DATABASE_MIGRATE=off`) does not catch this case: 0005 adds no table, column or enum label |
 | `not_found` | the runtime role does not exist |
 
 A missing owner role is refused as `owner_role_not_found`. Only `create_on_public` is
@@ -91,15 +91,18 @@ and must not start with `pg_` (reserved for predefined roles).
 - **Views.** Statement 3 (`ON ALL TABLES IN SCHEMA public`) grants `UPDATE` on views too, and
   `excess_table_privileges` looks at ordinary and partitioned tables only. No view exists
   today; one added later must be checked by hand.
-- **The triggers' function body.** Since migration 0005 the four triggers are `ENABLE ALWAYS`
-  (`tgenabled = 'A'`), so they fire whatever `session_replication_role` is, and the check
-  (`append_only_triggers_not_enabled`) requires that state, the function
-  `public.reject_append_only_change` (by oid), no `WHEN` condition (`tgqual` null) and the events
-  and timing migration 0001 creates (`tgtype` 27 for the two `_append_only` row triggers: before
-  update or delete, for each row; 34 for the two `_no_truncate` triggers: before truncate). What
-  the function itself does is not checked: `CREATE OR REPLACE FUNCTION
-  public.reject_append_only_change` by the owner would go unnoticed. The
-  `can_set_replication_role` check remains as a second layer.
+- **Anything else about the triggers, and the function's body.** Since migration 0005 the four
+  triggers are `ENABLE ALWAYS`, so they fire whatever `session_replication_role` is. For each of
+  the four, the check (`append_only_triggers_not_enabled`) requires exactly this and nothing
+  more: it exists on its table in `public`; its state is ALWAYS (`tgenabled = 'A'`); its function
+  is `public.reject_append_only_change` (by oid); it has no `WHEN` condition (`tgqual` null); its
+  events and timing are those migration 0001 creates (`tgtype` 27 for the two `_append_only`
+  triggers: before update or delete, for each row; 34 for the two `_no_truncate` triggers:
+  before truncate, for each statement); and it has no column list (`UPDATE OF ...`: `tgattr`
+  empty). Nothing else about a trigger is checked, and nothing about the function's body
+  (`CREATE OR REPLACE FUNCTION public.reject_append_only_change` would go unnoticed). Changing
+  either needs the table's or the function's owner. The `can_set_replication_role` check remains
+  as a second layer.
   `CREATE OR REPLACE TRIGGER` resets a trigger to plain enabled (`O`); the check reports that, and
   the owner repairs it with `ALTER TABLE ... ENABLE ALWAYS TRIGGER ...`.
   A deliberate maintenance change to the two tables is the owner's, **in one transaction**:
