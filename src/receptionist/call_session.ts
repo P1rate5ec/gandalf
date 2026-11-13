@@ -12,10 +12,12 @@ import {
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
 import {
-	enterSpendCapFallback,
 	enterSpoolMode,
+	markSpendCapFallback,
 	SPOOL_REASON,
+	type SpendCapEntry,
 	saveFallbackCapture,
+	speakSpendCapIntro,
 } from "./fallback_flow.js";
 import {
 	finalizeWithDatabase,
@@ -186,18 +188,30 @@ class ReceptionistSession implements CallSession {
 		core.fallback.setCallerId(call.fromE164);
 		core.startedAtMs = call.startedAt.getTime();
 		// O-6 (T-10): spend caps per caller number and per day, checked before any model request.
-		const verdict = await checkSpendCaps(services, {
-			call_id: call.id,
-			from_e164: call.fromE164,
-			started_at: call.startedAt,
-		});
+		// A check that fails for any reason but an outage is a capped call (invariant 7).
+		let entry: SpendCapEntry | undefined;
+		try {
+			const verdict = await checkSpendCaps(services, {
+				call_id: call.id,
+				from_e164: call.fromE164,
+				started_at: call.startedAt,
+			});
+			const { over } = verdict;
+			if (over !== null) entry = { ...verdict, over };
+		} catch (error) {
+			if (isDatabaseUnavailable(error)) throw error;
+			entry = {
+				over: "check_failed",
+				error_class: error instanceof Error ? error.name : typeof error,
+			};
+		}
 		core.history.addEvent(
 			buildTurnContext(services.config, services.clock.now()),
 		);
-		const { over } = verdict;
+		if (entry !== undefined) await markSpendCapFallback(core, entry);
 		yield* core.speakCode(
 			turn,
-			buildGreeting(services.config, { openQuestion: over === null }),
+			buildGreeting(services.config, { openQuestion: entry === undefined }),
 		);
 		core.disclosureSpoken = true;
 		await recordDisclosure(
@@ -205,8 +219,7 @@ class ReceptionistSession implements CallSession {
 			call.id,
 			services.config.disclosure.wording_version,
 		);
-		if (over !== null)
-			yield* enterSpendCapFallback(core, turn, { ...verdict, over });
+		if (entry !== undefined) yield* speakSpendCapIntro(core, turn);
 	}
 
 	private async *input(

@@ -34,23 +34,51 @@ export async function* enterLlmFallback(
 	turn.actions.push(...step.actions);
 }
 
+/** O-6 (T-10): why a call starts in the code-only fallback: a cap is over, or the cap check failed. */
+export type SpendCapEntry =
+	| (SpendCapVerdict & { over: SpendCap })
+	| { over: "check_failed"; error_class: string };
+
 /**
- * O-6 (T-10): a spend cap was hit when the call started. The call goes straight to the
- * code-only fallback, so no model request is made. No task is raised here: one comes
- * only from saveFallbackCapture, when the caller gave a name or a number.
+ * O-6 (T-10): before the first greeting sentence. Sets the fallback mode and the failure
+ * kind before the audit is awaited, so even an outage while writing it leaves a call that
+ * makes no model request. Speaks nothing. No task is raised here: one comes only from
+ * saveFallbackCapture, when the caller gave a name or a number.
  */
-export async function* enterSpendCapFallback(
+export async function markSpendCapFallback(
 	core: SessionCore,
-	turn: TurnState,
-	verdict: SpendCapVerdict & { over: SpendCap },
-): AsyncGenerator<OutputEvent> {
+	entry: SpendCapEntry,
+): Promise<void> {
 	core.mode = "fallback";
+	if (entry.over === "check_failed") {
+		core.llmFailureKind = "spend_cap_check_failed";
+		// Logged before the audit so the operator's signal survives a failed audit write.
+		core.deps.logger?.warn(
+			{
+				call_id: core.callId,
+				event: "spend_cap_check_failed",
+				error_class: entry.error_class,
+			},
+			"spend cap check failed; treating the call as capped",
+		);
+		await core.audit("spend_cap_check_failed", {
+			error_class: entry.error_class,
+		});
+		return;
+	}
 	core.llmFailureKind = "spend_cap";
 	await core.audit("spend_cap_reached", {
-		cap: verdict.over,
-		calls_from_number: verdict.calls_from_number,
-		calls_total: verdict.calls_total,
+		cap: entry.over,
+		calls_from_number: entry.calls_from_number,
+		calls_total: entry.calls_total,
 	});
+}
+
+/** O-6 (T-10): after the disclosure is recorded, the fallback machine's intro and first question. Changes no mode. */
+export async function* speakSpendCapIntro(
+	core: SessionCore,
+	turn: TurnState,
+): AsyncGenerator<OutputEvent> {
 	const step = core.fallback.start(LINES.spend_cap_intro);
 	yield* core.speakCode(turn, step.lines);
 	turn.actions.push(...step.actions);
