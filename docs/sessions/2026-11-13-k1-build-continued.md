@@ -493,3 +493,15 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   details stored.
 - **Wave 2, Task 7** (the reply check's pieces: the fixed lists of plain answers, the narrow
   judge with a scripted stand-in, configuration and wiring): test author dispatched (opus).
+- **Task 7 tests frozen** (`ce5db13`, 725 new cases). The test author asked what the fixed word
+  lists miss. **Decisions (coordinator; FOR BOBBY TO CHECK, they decide when a spoken "yes"
+  commits), on the principle that a wrongly judged "agreed" commits something while a wrongly
+  doubted one costs one re-ask:** a question mark anywhere makes a reply neither a plain answer
+  nor a clean agreement; the list of words that mark a possible correction grew (among them "no",
+  "wrong", "mean", "other", "change", "make"), with more number words and a new list of day and
+  time words, so "Yes, no, make it Thursday", "Yes, Thursday" and "Yes, apartment thirty" are
+  re-asked instead of resting on the judge model alone; the judge makes one request with no
+  retries, and a response that did not end normally counts as a failure, which sends the caller
+  to the keypad. Cost if wrong: more re-asks than needed on harmless replies such as "no problem,
+  go ahead". Known and accepted: "a.m." and "p.m." are not recognised as time words.
+- Task 7 implementer dispatched (opus).
