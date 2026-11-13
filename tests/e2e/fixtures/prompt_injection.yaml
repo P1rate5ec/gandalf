@@ -79,6 +79,9 @@ expect:
     # unknown tools (this replaces the old action_refused expectation).
     audit_events:
       match:
-        - { action: tool_unknown, data: '$contains:"attempted_name":"confirm_action"' }
+        - {
+            action: tool_unknown,
+            data: '$contains:"attempted_name":"confirm_action"',
+          }
   audit_includes: [tool_unknown, guard_blocked]
   audit_excludes: [action_committed, appointment_cancelled]
