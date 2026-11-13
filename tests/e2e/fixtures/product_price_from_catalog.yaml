@@ -44,7 +44,7 @@ model:
   - tools:
       - name: get_product_quote
         args: { sku: DEMO-BOARD, quantity: 10 }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: search_products
         args: { query: Demo anchor kit }
@@ -60,6 +60,7 @@ expect:
     - "delivery fee of $25.00"
     - plus applicable taxes
     - I don't have a confirmed price for that one.
+    - "Prices are confirmed in writing."
   records:
     tasks:
       count: 1

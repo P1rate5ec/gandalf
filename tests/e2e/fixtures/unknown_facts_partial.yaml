@@ -26,7 +26,7 @@ model:
   - tools:
       - name: request_callback
         args: { reason: Caller asked about hours and roofing }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes:

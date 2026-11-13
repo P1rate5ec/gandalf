@@ -56,6 +56,14 @@ const BASE = {
 	model: [{ say: "Happy to help." }],
 };
 
+describe("model step substitutions", () => {
+	it("a model step `say: $last_say` is refused", () => {
+		expect(() =>
+			parseFixture({ ...BASE, model: [{ say: "$last_say" }] }),
+		).toThrow(/\$last_say was removed/);
+	});
+});
+
 describe("expectation extensions", () => {
 	it("passes call_turns matchers, none and actions checks on a matching run", async () => {
 		const run = await runFixture(

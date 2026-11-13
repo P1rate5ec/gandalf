@@ -11,12 +11,12 @@ model:
   - tools:
       - name: transfer_to_human
         args: { reason: caller_request }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: request_callback
         args:
           { reason: Caller asked for a person; no transfer target configured }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes:

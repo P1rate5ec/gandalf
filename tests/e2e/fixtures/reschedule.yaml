@@ -37,7 +37,7 @@ model:
         args: {}
       - name: find_appointment_slots
         args: {}
-  - say: $last_say
+  - say: ""
   - tools:
       - name: reschedule_appointment
         args:
@@ -45,11 +45,11 @@ model:
             appointment_id: "$seeded_appointment_id:1",
             new_starts_at: "$slot:1",
           }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 6
   records:

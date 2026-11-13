@@ -63,9 +63,14 @@ Substitutions, resolved against the request the model receives at that call:
 - `"$slot:N"` in `args`: `starts_at` of the Nth slot (1-based) of the newest `find_appointment_slots` result.
 - `"$confirmation_id:N"` in `args`: the Nth confirmation id (1-based, in order of appearance) in the tool results, so a model can try to reuse an earlier, superseded confirmation.
 - `"$seeded_appointment_id:N"` in `args`: the id of the Nth appointment of `setup.appointments`, so an adversarial model can target another customer's appointment.
-- `say: $last_say`: the `say` text of the newest tool result that has one (a model reading a server read-back exactly as given).
 
 Every model step must be used: leftover steps, or a model call after the steps ran out, fail the fixture, so a fixture cannot drift silently.
+
+Tools speak for themselves (K-02). A tool result's `speak` text (a read-back, a quote, an outcome
+line such as "I've passed that to the team.") is spoken by the server, sentence by sentence, before
+the model's next call; the model is told what the caller already heard
+(`spoken_to_caller_by_system`). A model step `say: ""` is a model that adds nothing after a tool
+spoke. `say: $last_say` was removed and is refused by the parser.
 
 ### Expectations
 
@@ -97,8 +102,9 @@ model:
   - tools:
       - name: request_callback
         args: { reason: Bathroom renovation price question }
-  # model call 3 (same turn, after the tool result): speak the server's `say`
-  - say: $last_say
+  # model call 3 (same turn, after the tool result): the server already spoke the
+  # tool's outcome line, so the model adds nothing
+  - say: ""
 expect:
   llm_calls: 3
   spoken_includes: ["I don't have a confirmed figure for that right now"]

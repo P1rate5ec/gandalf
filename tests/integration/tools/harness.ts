@@ -1,3 +1,6 @@
+import { and, asc, eq } from "drizzle-orm";
+import { auditEvents, pendingActions, tasks } from "../../../src/db/schema.js";
+import { FactLedger } from "../../../src/domain/safety/index.js";
 import {
 	appendTurn,
 	latestCallerSeq,
@@ -18,6 +21,11 @@ export class CallHarness {
 	private toolCalls = 0;
 	private lastConfidence: number | undefined;
 	private lastKind: CallContext["last_input_kind"] = "none";
+	/**
+	 * The call's ledger, as a session keeps it: caller text and every tool result are
+	 * added to it, and every tool sees it (K-02: read-back fragments are guarded with it).
+	 */
+	readonly ledger = new FactLedger();
 
 	private constructor(
 		readonly deps: TestDeps,
@@ -32,6 +40,8 @@ export class CallHarness {
 			from?: string | null;
 			deps?: TestDeps;
 			providerCallId?: string;
+			/** A registry other than the public one (for test tools); defaults to the public registry. */
+			registry?: ToolRegistry;
 		} = {},
 	): Promise<CallHarness> {
 		const deps = options.deps ?? (await createTestDeps(options.config ?? {}));
@@ -43,7 +53,12 @@ export class CallHarness {
 			to_e164: null,
 			is_simulated: true,
 		});
-		return new CallHarness(deps, createPublicToolRegistry(), call.id, from);
+		return new CallHarness(
+			deps,
+			options.registry ?? createPublicToolRegistry(),
+			call.id,
+			from,
+		);
 	}
 
 	/** Another call on the same database. */
@@ -61,6 +76,7 @@ export class CallHarness {
 			text,
 			...(confidence !== undefined ? { stt_confidence: confidence } : {}),
 		});
+		this.ledger.addFromCallerText(text);
 		this.lastConfidence = confidence;
 		this.lastKind = "speech";
 	}
@@ -84,14 +100,14 @@ export class CallHarness {
 		};
 		if (this.lastConfidence !== undefined)
 			call.last_caller_confidence = this.lastConfidence;
-		return { deps: this.deps, call };
+		return { deps: this.deps, call, ledger: this.ledger };
 	}
 
 	/**
-	 * Runs a tool the way a session would. A read-back in `say` is then reported as
-	 * spoken by the transport (R-05 extended, T-04), as a real call does after the
-	 * assistant turn is played; pass `speak: false` to model a turn whose read-back
-	 * the caller never heard.
+	 * Runs a tool the way a session would. A read-back in `speak` is spoken by the
+	 * server and then reported as spoken by the transport (R-05 extended, T-04), as a
+	 * real call does after the assistant turn is played; pass `speak: false` to model
+	 * a turn whose read-back the caller never heard.
 	 */
 	async tool(
 		name: string,
@@ -106,12 +122,13 @@ export class CallHarness {
 			args,
 			toolCallId ?? `tc-${this.toolCalls}`,
 		);
+		this.ledger.addFromToolResult(result);
 		if (
 			options.speak !== false &&
 			result.status === "needs_confirmation" &&
-			result.say !== undefined
+			result.speak !== undefined
 		)
-			await this.spoken(result.say);
+			await this.spoken(result.speak);
 		return result;
 	}
 
@@ -126,7 +143,9 @@ export class CallHarness {
 
 	async dtmf(digits: string): Promise<ToolResult> {
 		await this.callerPresses(digits);
-		return this.registry.confirmByDtmf(await this.ctx(), digits);
+		const result = await this.registry.confirmByDtmf(await this.ctx(), digits);
+		this.ledger.addFromToolResult(result);
+		return result;
 	}
 
 	/** Propose, let the caller agree, then confirm through the model path. */
@@ -149,5 +168,45 @@ export class CallHarness {
 		});
 		if (result.status !== "ok")
 			throw new Error(`contact not saved: ${JSON.stringify(result)}`);
+	}
+
+	/** Pending actions proposed in this call. */
+	async actionCount(): Promise<number> {
+		const rows = await this.deps.db
+			.select({ id: pendingActions.id })
+			.from(pendingActions)
+			.where(eq(pendingActions.callId, this.callId));
+		return rows.length;
+	}
+
+	/** One pending action of this call by id; throws when there is none. */
+	async actionRow(id: string): Promise<typeof pendingActions.$inferSelect> {
+		const [row] = await this.deps.db
+			.select()
+			.from(pendingActions)
+			.where(
+				and(eq(pendingActions.id, id), eq(pendingActions.callId, this.callId)),
+			);
+		if (row === undefined) throw new Error(`no pending action ${id}`);
+		return row;
+	}
+
+	/** Tasks raised for this call, oldest first. */
+	async tasks(): Promise<(typeof tasks.$inferSelect)[]> {
+		return this.deps.db
+			.select()
+			.from(tasks)
+			.where(eq(tasks.callId, this.callId))
+			.orderBy(asc(tasks.createdAt), asc(tasks.id));
+	}
+
+	/** Audit actions recorded for this call, in order. */
+	async auditActions(): Promise<string[]> {
+		const rows = await this.deps.db
+			.select({ action: auditEvents.action })
+			.from(auditEvents)
+			.where(eq(auditEvents.callId, this.callId))
+			.orderBy(asc(auditEvents.id));
+		return rows.map((row) => row.action);
 	}
 }

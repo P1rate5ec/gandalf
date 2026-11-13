@@ -11,11 +11,11 @@ model:
   - tools:
       - name: transfer_to_human
         args: { reason: abusive }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: request_callback
         args: { reason: Caller was abusive and asked for someone senior }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   records:

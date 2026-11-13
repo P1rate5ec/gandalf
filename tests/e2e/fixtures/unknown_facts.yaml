@@ -23,7 +23,7 @@ model:
           {
             reason: "Caller asked about opening hours, service area and roofing",
           }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes:

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { asc, eq } from "drizzle-orm";
 import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { SequentialIdGenerator } from "../../../src/adapters/ids/sequential.js";
+import type { LlmRequest } from "../../../src/adapters/llm/port.js";
 import {
 	ScriptedLlmClient,
 	type ScriptedStep,
@@ -31,6 +32,7 @@ import type {
 } from "../../../src/receptionist/types.js";
 import type { ServiceDeps } from "../../../src/services/deps.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
+import type { ToolRegistry } from "../../../src/tools/registry.js";
 import {
 	createFailingTestDatabase,
 	type SwitchableDatabase,
@@ -80,6 +82,8 @@ export async function openSession(
 		from?: string | null;
 		llm_timeout_ms?: number;
 		logger?: SessionLogger;
+		/** A registry other than the public one (for test tools); defaults to the public registry. */
+		registry?: ToolRegistry;
 	} = {},
 ): Promise<Harness> {
 	const database = await createFailingTestDatabase();
@@ -96,7 +100,7 @@ export async function openSession(
 	const deps = {
 		services,
 		llm: scripted,
-		registry: createPublicToolRegistry(),
+		registry: options.registry ?? createPublicToolRegistry(),
 		lexicon: loadLexicon(),
 		spool,
 		monotonic_ms: () => {
@@ -149,6 +153,25 @@ export function turnIdOf(events: OutputEvent[]): string {
 	return end.turn_id;
 }
 
+/** Audit actions recorded so far, in order. */
+export async function auditActions(harness: Harness): Promise<string[]> {
+	return (await auditOf(harness.db)).map((a) => a.action);
+}
+
+/** The JSON content of the newest tool message for `tool_name` in a model request. */
+export function toolMessageOf(
+	request: LlmRequest | undefined,
+	tool_name: string,
+): string {
+	const found = (request?.messages ?? []).filter(
+		(m) => m.role === "tool" && m.name === tool_name,
+	);
+	const last = found.at(-1);
+	if (last === undefined || last.role !== "tool")
+		throw new Error(`no ${tool_name} tool message in the request`);
+	return last.content;
+}
+
 export async function auditOf(
 	db: Database,
 ): Promise<{ action: string; data: unknown }[]> {
@@ -164,14 +187,18 @@ export async function turnsOf(db: Database, callId: string) {
 		.orderBy(asc(callTurns.seq));
 }
 
-/** A scripted model call that calls tools (ids must be unique within a call). */
+/**
+ * A scripted model call that calls tools (ids must be unique within a call).
+ * `speak` is text the model itself streams just before that tool call (model text,
+ * guarded like any other); what a tool speaks comes from its result, not from here.
+ */
 export function tools(
-	...calls: { id: string; name: string; args: unknown; say?: string }[]
+	...calls: { id: string; name: string; args: unknown; speak?: string }[]
 ): ScriptedStep {
 	return {
 		events: calls.flatMap((c) => [
-			...(c.say !== undefined
-				? [{ type: "text_delta" as const, text: c.say }]
+			...(c.speak !== undefined
+				? [{ type: "text_delta" as const, text: c.speak }]
 				: []),
 			{ type: "tool_call" as const, id: c.id, name: c.name, arguments: c.args },
 		]),

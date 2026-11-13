@@ -208,7 +208,8 @@ describe("human handoff (R-12)", () => {
 					name: "request_callback",
 					args: { reason: "Wants to talk to a person" },
 				}),
-				{ events: say("I've asked the team to call you back.") },
+				// K-02: the tool speaks its own outcome; the model adds nothing.
+				{ events: say("") },
 			],
 		});
 		await collect(h.session.greet());

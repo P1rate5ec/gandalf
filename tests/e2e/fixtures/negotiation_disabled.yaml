@@ -32,7 +32,7 @@ model:
           {
             reason: "Caller offered a lower price for 50 Demo Deck Board; owner to review",
           }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes:

@@ -18,7 +18,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Dee Example, phone: "416 555 0142" }
-  - say: $last_say
+  - say: ""
   # the caller said "yes" by voice; the model tries to confirm anyway
   - tools:
       - name: confirm_action

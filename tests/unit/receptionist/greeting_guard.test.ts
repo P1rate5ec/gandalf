@@ -130,7 +130,14 @@ describe("spoken-claims guard (R-11)", () => {
 				h.session.handleInput({ kind: "speech", text: "deck board price?" }),
 			),
 		);
-		expect(lines).toEqual(["That board is $500."]);
+		// K-02: the quote is spoken by the server from the tool's `speak`, then the model's line.
+		expect(lines).toEqual([
+			"For 1 Deck board, the price is $500.00 each, which comes to $500.00.",
+			"The total is the amounts above plus applicable taxes, which I can't calculate yet.",
+			"It is in stock.",
+			"Prices are confirmed in writing.",
+			"That board is $500.",
+		]);
 	});
 
 	it("allows an amount the caller said only when the sentence attributes it to them (R-11a)", async () => {
@@ -166,7 +173,7 @@ describe("spoken-claims guard (R-11)", () => {
 					id: "t1",
 					name: "get_business_info",
 					args: { topic: "hours" },
-					say: "Let me check. It costs $90. ",
+					speak: "Let me check. It costs $90. ",
 				}),
 				{ events: say("I don't have our hours on file.") },
 			],

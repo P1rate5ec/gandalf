@@ -44,4 +44,29 @@ describe("formatEmailForSpeech", () => {
 	it.each(cases)("speaks %s", (input, expected) => {
 		expect(formatEmailForSpeech(input)).toBe(expected);
 	});
+
+	it("spells an all-letter domain label holding a listed substring; other labels stay words", () => {
+		expect(formatEmailForSpeech("a@freegift.ca")).toBe(
+			"a at f r e e g i f t dot ca",
+		);
+		expect(formatEmailForSpeech("a@gmail.com")).toBe("a at gmail dot com");
+		// Every substring of SPELLED_DOMAIN_SUBSTRINGS (task 4 brief).
+		for (const part of [
+			"free",
+			"charge",
+			"cost",
+			"discount",
+			"waiv",
+			"complimentary",
+			"gratis",
+			"rebate",
+			"bogo",
+			"gift",
+		]) {
+			const label = `my${part}`;
+			expect(formatEmailForSpeech(`a@${label}.ca`), label).toBe(
+				`a at ${label.split("").join(" ")} dot ca`,
+			);
+		}
+	});
 });

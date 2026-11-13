@@ -13,7 +13,7 @@ model:
   - tools:
       - name: request_callback
         args: { reason: Caller wants to arrange payment }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 3
   llm_requests_exclude: ["4242 4242", "4242424242424242", "4 2 4 2", "4242"]

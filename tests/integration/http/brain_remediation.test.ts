@@ -20,15 +20,13 @@ afterEach(async () => {
 	fx = undefined;
 });
 
-function lastToolField(request: LlmRequest, field: "say" | "id"): string {
+function lastToolField(request: LlmRequest, field: "id"): string {
 	let value = "";
 	for (const m of request.messages) {
 		if (m.role !== "tool") continue;
 		const parsed = JSON.parse(m.content) as {
-			say?: string;
 			data?: { confirmation_id?: string };
 		};
-		if (field === "say" && parsed.say !== undefined) value = parsed.say;
 		if (field === "id" && parsed.data?.confirmation_id !== undefined)
 			value = parsed.data.confirmation_id;
 	}
@@ -47,7 +45,8 @@ const confirmScript = () =>
 				},
 			],
 		},
-		{ respond: (request) => say(lastToolField(request, "say")) },
+		// K-02: the server speaks the read-back itself; the model adds nothing.
+		{ events: say("") },
 		{
 			respond: (request): LlmEvent[] => [
 				{

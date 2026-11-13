@@ -34,7 +34,7 @@ describe("get_business_info", () => {
 			config: { topics: { hours: { answer: "Weekdays 8 to 5." } } },
 		});
 		expect(await h.tool("get_business_info", { topic: "hours" })).toMatchObject(
-			{ status: "ok", say: "Weekdays 8 to 5." },
+			{ status: "ok", speak: "Weekdays 8 to 5." },
 		);
 		expect(
 			await h.tool("get_business_info", { topic: "warranty" }),
@@ -53,8 +53,8 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 			email: "ana at example dot com",
 		});
 		expect(proposed.status).toBe("needs_confirmation");
-		expect(proposed.say).toContain("Ana Lima");
-		expect(proposed.say).toContain("Is that right?");
+		expect(proposed.speak).toContain("Ana Lima");
+		expect(proposed.speak).toContain("Is that right?");
 		const id = proposed.data?.confirmation_id;
 		expect(
 			await h.tool("confirm_action", { confirmation_id: id }),
@@ -92,7 +92,7 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		const proposed = await h.tool("save_caller_details", {
 			use_caller_id_as_phone: true,
 		});
-		expect(proposed.say).toContain("4 1 6, 5 5 5, 0 1 0 1");
+		expect(proposed.speak).toContain("4 1 6, 5 5 5, 0 1 0 1");
 	});
 
 	test("country-unknown digits matching the caller ID become the caller's E.164", async () => {
@@ -110,7 +110,7 @@ describe("save_caller_details + confirm_action (R-05, R-06)", () => {
 		h = await CallHarness.open();
 		await h.callerSays("my name is Ana", 0.3);
 		const proposed = await h.tool("save_caller_details", { full_name: "Ana" });
-		expect(proposed.say).toContain("press 1");
+		expect(proposed.speak).toContain("press 1");
 		expect(proposed.data?.confirmation_mode).toBe("keypad");
 		await h.callerSays("yes", 0.3);
 		expect(
@@ -190,7 +190,7 @@ describe("appointments", () => {
 		expect(list).toHaveLength(5);
 		expect(list[0]?.starts_at).toBe("2030-01-08T14:00:00.000Z");
 		expect(list[1]?.starts_at).toBe(SLOT);
-		expect(slots.say).toContain("Tuesday, January 8th at 9:00 AM");
+		expect(slots.speak).toContain("Tuesday, January 8th at 9:00 AM");
 		expect(
 			await h.tool("book_appointment", {
 				starts_at: SLOT,
@@ -202,7 +202,7 @@ describe("appointments", () => {
 			starts_at: SLOT,
 			purpose: "deck estimate",
 		});
-		expect(proposed.say).toContain("Tuesday, January 8th at 10:00 AM");
+		expect(proposed.speak).toContain("Tuesday, January 8th at 10:00 AM");
 		// Same caller turn: refused.
 		expect(
 			await h.tool("confirm_action", {
@@ -219,7 +219,7 @@ describe("appointments", () => {
 			}),
 		).toMatchObject({
 			status: "ok",
-			say: "You're booked for Tuesday, January 8th at 10:00 AM.",
+			speak: "You're booked for Tuesday, January 8th at 10:00 AM.",
 		});
 		expect(await h.deps.db.select().from(appointments)).toHaveLength(1);
 	});
@@ -250,7 +250,7 @@ describe("appointments", () => {
 		expect(
 			((result.data?.alternatives ?? []) as unknown[]).length,
 		).toBeGreaterThan(0);
-		expect(result.say).toContain("no longer available");
+		expect(result.speak).toContain("no longer available");
 	});
 
 	test("get_my_appointments, reschedule and cancel for the caller's own appointment", async () => {
@@ -271,7 +271,7 @@ describe("appointments", () => {
 		});
 		expect(moved).toMatchObject({
 			status: "ok",
-			say: "Done. Your appointment is now Tuesday, January 8th at 11:00 AM.",
+			speak: "Done. Your appointment is now Tuesday, January 8th at 11:00 AM.",
 		});
 		const after = await h.tool("get_my_appointments", {});
 		const [movedAppt] = (after.data?.appointments ?? []) as {
@@ -347,9 +347,11 @@ describe("catalog tools", () => {
 				currency: "CAD",
 			},
 		});
-		expect(quote.say).toContain("$100.00 each");
-		expect(quote.say).toContain("delivery fee of $25.00");
-		expect(quote.say).toContain("plus applicable taxes");
+		expect(quote.speak).toContain("$100.00 each");
+		expect(quote.speak).toContain("delivery fee of $25.00");
+		expect(quote.speak).toMatch(
+			/plus applicable taxes.* Prices are confirmed in writing\.$/,
+		);
 		expect(
 			await h.tool("get_product_quote", { sku: "TILE-02", quantity: 1 }),
 		).toMatchObject({ status: "unknown", code: "price_unknown" });
@@ -369,7 +371,7 @@ describe("catalog tools", () => {
 			quantity: 3,
 		});
 		expect(result.status).toBe("ok");
-		expect(result.say).toMatch(/not a guaranteed reservation/);
+		expect(result.speak).toMatch(/not a guaranteed reservation/);
 		expect(await h.deps.db.select().from(productRequests)).toHaveLength(1);
 	});
 
@@ -393,7 +395,7 @@ describe("catalog tools", () => {
 			status: "unavailable",
 			code: "negotiation_disabled",
 		});
-		expect(disabled.say).toMatch(/pass your offer to the owner/);
+		expect(disabled.speak).toMatch(/pass your offer to the owner/);
 
 		await h.deps.db.insert(negotiationPolicies).values({
 			version: 1,
@@ -420,8 +422,8 @@ describe("catalog tools", () => {
 			code: "counter",
 			data: { unit_price_cents: 10_000 },
 		});
-		expect(counter.say).toBe(
-			"The best I can offer is $100.00 each, which comes to $300.00 for 3.",
+		expect(counter.speak).toBe(
+			"The best I can offer is $100.00 each, which comes to $300.00 for 3. Prices are confirmed in writing.",
 		);
 		expect(JSON.stringify(counter)).not.toMatch(/8100|81\.00/);
 		const accept = await h.tool("evaluate_offer", {
@@ -430,7 +432,9 @@ describe("catalog tools", () => {
 			offered_unit_price: 100,
 		});
 		expect(accept).toMatchObject({ status: "ok", code: "proposed_agreement" });
-		expect(accept.say).toMatch(/owner needs to confirm/);
+		expect(accept.speak).toMatch(
+			/owner needs to confirm it before it's final\. Prices are confirmed in writing\.$/,
+		);
 		await h.tool("transfer_to_human", { reason: "caller_request" });
 		expect(
 			await h.tool("evaluate_offer", {
@@ -485,7 +489,7 @@ describe("callback, messages, transfer, urgent, end", () => {
 			channel: "sms",
 		});
 		expect(queued).toMatchObject({ status: "ok", code: "queued_for_approval" });
-		expect(queued.say).not.toMatch(/\bsent\b(?! to you once)/);
+		expect(queued.speak).not.toMatch(/\bsent\b(?! to you once)/);
 		const [message] = await h.deps.db.select().from(outboundMessages);
 		expect(message).toMatchObject({
 			status: "pending_approval",
@@ -528,10 +532,8 @@ describe("callback, messages, transfer, urgent, end", () => {
 		const result = await h.tool("report_urgent_situation", {
 			summary: "smells gas",
 		});
-		expect(result.effects).toEqual([
-			{ type: "mark_urgent" },
-			{ type: "speak_verbatim", text: "Hang up and call 911 now." },
-		]);
+		expect(result.effects).toEqual([{ type: "mark_urgent" }]);
+		expect(result.speak).toBe("Hang up and call 911 now.");
 		const [call] = await h.deps.db.select().from(calls);
 		expect(call?.urgent).toBe(true);
 		const [task] = await h.deps.db

@@ -68,13 +68,13 @@ async function setup(): Promise<void> {
 	});
 }
 
-/** A ledger built ONLY from the tool result data, then every sentence of `say` through the guard. */
+/** A ledger built ONLY from the tool result data, then every sentence of `speak` through the guard. */
 function expectSayBackedByData(result: ToolResult): void {
-	expect(result.say).toBeTruthy();
+	expect(result.speak).toBeTruthy();
 	const ledger = new FactLedger();
 	ledger.addFromToolResult(result.data ?? {});
 	const splitter = new SentenceSplitter();
-	const sentences = [...splitter.push(result.say ?? ""), ...splitter.flush()];
+	const sentences = [...splitter.push(result.speak ?? ""), ...splitter.flush()];
 	expect(sentences.length).toBeGreaterThan(0);
 	for (const sentence of sentences) {
 		expect(guardSpokenClaims(sentence, ledger), sentence).toEqual({ ok: true });
@@ -101,7 +101,7 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 		});
 		expect(accept.code).toBe("proposed_agreement");
 		for (const part of ["$92.00", "20%", "$35.00", "$460.00", "$46.00"])
-			expect(accept.say).toContain(part);
+			expect(accept.speak).toContain(part);
 		expectSayBackedByData(accept);
 
 		const escalate = await h.tool("evaluate_offer", {

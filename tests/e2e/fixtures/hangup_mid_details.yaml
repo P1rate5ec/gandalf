@@ -14,7 +14,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Lou Example, phone: "416 555 0148" }
-  - say: $last_say
+  - say: ""
 expect:
   end_reason: caller_hangup
   llm_calls: 2

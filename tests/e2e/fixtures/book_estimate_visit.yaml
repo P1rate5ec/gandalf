@@ -29,21 +29,21 @@ model:
         args: { kind: construction, job_type: porch, wants_estimate: true }
       - name: save_caller_details
         args: { full_name: Fay Example, phone: "416 555 0144" }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
       - name: find_appointment_slots
         args: {}
-  - say: $last_say
+  - say: ""
   - tools:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: porch estimate visit }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 8
   spoken_includes: ["You're booked for Monday, January 7th at 11:00 AM."]

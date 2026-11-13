@@ -40,7 +40,7 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Cal Example, phone: "416 555 0102" }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }

@@ -19,7 +19,7 @@ model:
   - tools:
       - name: request_callback
         args: { reason: Transfer failed; caller wants a person }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 3
   spoken_includes:

@@ -13,7 +13,7 @@ model:
   - tools:
       - name: request_callback
         args: { reason: Bathroom renovation price question }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 3
   spoken_includes:

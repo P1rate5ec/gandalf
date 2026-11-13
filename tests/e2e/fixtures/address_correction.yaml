@@ -21,7 +21,7 @@ model:
             phone: "416 555 0143",
             address: "12 Maple Road",
           }
-  - say: $last_say
+  - say: ""
   # the caller corrected the number: propose again
   - tools:
       - name: save_caller_details
@@ -31,7 +31,7 @@ model:
             phone: "416 555 0143",
             address: "21 Maple Road",
           }
-  - say: $last_say
+  - say: ""
   # the caller agreed, but the model reaches for the first (superseded) confirmation
   - tools:
       - name: confirm_action

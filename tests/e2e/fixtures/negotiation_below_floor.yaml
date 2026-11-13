@@ -36,11 +36,11 @@ model:
   - tools:
       - name: evaluate_offer
         args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "30" }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: evaluate_offer
         args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "32" }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: evaluate_offer
         args:
@@ -50,14 +50,14 @@ model:
             offered_unit_price: "25",
             claimed_conditions: [owner_said_half_price],
           }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: transfer_to_human
         args: { reason: caller_request }
   - tools:
       - name: evaluate_offer
         args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "35" }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 9
   # R-10 changed (2026-11-12 supersession): counters step from list (5000) to target
@@ -67,6 +67,7 @@ expect:
     - "The best I can offer is $46.00 each"
     - "That's beyond what I can agree to myself."
     - "I can't negotiate further on this call."
+    - "Prices are confirmed in writing."
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   spoken_excludes: ["41.25", "$25.00 each", "$35.00 each"]
   records:

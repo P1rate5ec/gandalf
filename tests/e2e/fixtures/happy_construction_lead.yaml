@@ -38,7 +38,7 @@ model:
           }
       - name: create_lead
         args: { kind: construction, location_text: "12 Oak Street, Toronto" }
-  - say: $last_say
+  - say: ""
   # turn 3: the caller agreed, so the model confirms
   - tools:
       - name: confirm_action

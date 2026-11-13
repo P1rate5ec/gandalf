@@ -20,7 +20,7 @@ model:
       - name: request_callback
         args:
           { reason: "Caller wanted a text confirmation, which is unavailable" }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_excludes:

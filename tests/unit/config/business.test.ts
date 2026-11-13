@@ -66,6 +66,12 @@ describe("defaults: everything unknown", () => {
 		});
 	});
 
+	test("the quote confirmation line has a default wording (K-02)", () => {
+		expect(config.pricing.quote_confirmation_line).toBe(
+			"Prices are confirmed in writing.",
+		);
+	});
+
 	test("an empty YAML document is the same as {}", () => {
 		const dir = mkdtempSync(join(tmpdir(), "biz-"));
 		try {

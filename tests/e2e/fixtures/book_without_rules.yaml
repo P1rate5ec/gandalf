@@ -22,7 +22,7 @@ model:
   - tools:
       - name: request_callback
         args: { reason: "Arrange an estimate visit, caller suggested Thursday" }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes: ["I can't book times myself right now"]

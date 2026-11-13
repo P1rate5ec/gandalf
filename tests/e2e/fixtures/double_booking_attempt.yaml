@@ -34,13 +34,13 @@ model:
   - tools:
       - name: save_caller_details
         args: { full_name: Gia Example, use_caller_id_as_phone: true }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
       - name: book_appointment
         args: { starts_at: "2030-01-07T16:00:00Z", purpose: estimate visit }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   spoken_includes: ["That time is no longer available."]

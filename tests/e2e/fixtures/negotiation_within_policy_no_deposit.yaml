@@ -37,11 +37,11 @@ model:
   - tools:
       - name: evaluate_offer
         args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "30" }
-  - say: $last_say
+  - say: ""
   - tools:
       - name: evaluate_offer
         args: { sku: DEMO-BOARD, quantity: 10, offered_unit_price: "44" }
-  - say: $last_say
+  - say: ""
 expect:
   llm_calls: 4
   # R-10 changed (2026-11-12 supersession): only an offer at or above the target (4600)
@@ -50,6 +50,7 @@ expect:
   spoken_includes:
     - "The best I can offer is $48.00 each, which comes to $480.00 for 10."
     - "The best I can offer is $46.00 each, which comes to $460.00 for 10."
+    - "Prices are confirmed in writing."
   spoken_excludes: ["41.25", "412.50", "$41"]
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   records:

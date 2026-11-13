@@ -36,7 +36,7 @@ model:
         args: { full_name: Dee Example, phone: "416 555 0188" }
       - name: get_my_appointments
         args: {}
-  - say: $last_say
+  - say: ""
   - tools:
       - name: confirm_action
         args: { confirmation_id: $last_confirmation_id }
