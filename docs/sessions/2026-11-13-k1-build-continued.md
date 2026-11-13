@@ -334,3 +334,38 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   combined case would not have caught); implementer commit `8a7c21b` (its gate: `pnpm check` exit
   0 with 1,781 tests; `pnpm sim:all` 49 passed). Review dispatched. Task 3's test author runs in
   parallel.
+- **Wave 2, Task 2 complete** (`01060b2..8a7c21b`): review approved. Every tool that could commit
+  before still can and no other can; the tier is decided only in the registry. Carried to later
+  tasks: split `registry.ts` if Task 4 grows it (it is 415 lines); freeze the tier list and the
+  stored definitions when the commit path starts deciding from the tier (Task 6).
+- **Wave 2, Task 3 complete** (`8a7c21b..ab17d18`): pending-action status `cancelled` renamed
+  `declined`, `failed` added, migration 0004. Review approved; its PGlite probe showed stored
+  `cancelled` rows become `declined` in place with no row rewritten. PostgreSQL 15 to 17 behaviour
+  is from documentation, not observed. The reviewer confirmed what the wave 1 review predicted:
+  0004 is the first migration that changes only enum labels, so with migration off the start-up
+  schema check would let new code run against an old database.
+- **Decision (coordinator): Task 3b now**, carrying in three wave 1 items beside 0004: the schema
+  check compares enum labels; migration 0005 makes the append-only triggers fire always and adds
+  the call-cap indexes; the runtime-role checker requires that. The remaining carried-in items
+  live in files tasks 4 to 13 rewrite and are done as one task after Task 13. Test author RED
+  commit `7fa79fa` (13 fail; wave 1's "delete in replica mode succeeds" demonstration is amended
+  to "refused", which is the point of the change). Implementer dispatched.
+- **Decision (coordinator): tasks run strictly one after another in wave 2.** A red test commit
+  leaves the tree red until its implementation, so a parallel task's gate cannot be read.
+- Operator note recorded for the docs: 0004 is a one-way enum change (stop the brain, copy the
+  database, migrate as the owner, start the new code; an old brain left running fails every
+  keypad decline).
+- **Wave 2, Task 3b complete** (`ab17d18..787016e`), after two fix rounds from its review. The
+  start-up schema check now refuses a database behind only by enum labels (and refuses when it
+  cannot read them); migration 0005 makes the append-only triggers fire always, so the
+  replica-mode route around them, which worked at 0004, is closed (observed on PGlite); the
+  call-cap indexes exist. The reviewer twice found a trigger shape the checker would still have
+  called protected (a `WHEN (false)` condition or other events; then a trigger limited to some
+  columns). Both need the table's owner, but the checker is the operator's only warning, so both
+  were fixed with a proof first. The last change swapped one SQL expression for a form with less
+  version risk, since nothing here can run a real PostgreSQL server. Gate after the task
+  (implementer's run): `pnpm check` exit 0 with 1,803 tests; `pnpm sim:all` 49 passed.
+  PostgreSQL 15 to 17: BLOCKED as before.
+- **Wave 2, Task 4** (the server speaks a tool's words; model-supplied fragments are guarded
+  before a read-back): test author dispatched (opus). The largest test job of the wave: new test
+  files, existing ones converted, about thirty scenario fixtures.
