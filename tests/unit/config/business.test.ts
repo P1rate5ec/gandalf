@@ -58,6 +58,8 @@ describe("defaults: everything unknown", () => {
 			// O-6 part 2 (T-10): spend caps per caller number and per day.
 			max_calls_per_number_per_day: 20,
 			max_calls_per_day: 500,
+			// K-04 (wave 2 task 7): unclear replies before the keypad prompt.
+			unclear_replies_before_keypad: 2,
 		});
 		expect(config.retention).toEqual({
 			transcript_days: 90,
@@ -224,6 +226,17 @@ describe("invalid config is rejected with the path named", () => {
 		expect(errorMessage({ limits: { max_turns: 0 } })).toContain(
 			"limits.max_turns",
 		);
+	});
+	test("unclear_replies_before_keypad is a positive integer (K-04)", () => {
+		expect(
+			parseBusinessConfig({ limits: { unclear_replies_before_keypad: 1 } })
+				.limits.unclear_replies_before_keypad,
+		).toBe(1);
+		for (const bad of [0, -1, 1.5]) {
+			expect(
+				errorMessage({ limits: { unclear_replies_before_keypad: bad } }),
+			).toContain("limits.unclear_replies_before_keypad");
+		}
 	});
 	test("bad enums, empty answers, bad dates, bad transfer number", () => {
 		expect(errorMessage({ pricing: { tax: { mode: "maybe" } } })).toContain(

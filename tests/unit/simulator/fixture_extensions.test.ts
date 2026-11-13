@@ -112,3 +112,27 @@ describe("expectation extensions", () => {
 		expect(joined).toContain("a row matches");
 	});
 });
+
+// K-04 (wave 2 task 7): the reply judge's script. Nothing in the session calls the
+// judge yet, so "reply judge script ran out" cannot be reached in this task.
+describe("reply judge script", () => {
+	it("reply_judge: [agreed] with no reply check fails with 1 unused step", async () => {
+		const run = await runFixture(
+			parseFixture({ ...BASE, reply_judge: ["agreed"] }),
+		);
+		expect(run.failures.join("\n")).toContain(
+			"reply judge has 1 unused step(s)",
+		);
+	});
+
+	it("reply_judge defaults to no steps; reply_judge_calls: 0 passes and 1 fails by name", async () => {
+		const none = await runFixture(
+			parseFixture({ ...BASE, expect: { reply_judge_calls: 0 } }),
+		);
+		expect(none.failures).toEqual([]);
+		const one = await runFixture(
+			parseFixture({ ...BASE, expect: { reply_judge_calls: 1 } }),
+		);
+		expect(one.failures.join("\n")).toContain("reply_judge_calls");
+	});
+});

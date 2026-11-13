@@ -6,6 +6,7 @@ import {
 	type LlmEvent,
 } from "../../../src/adapters/llm/port.js";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { contacts, tasks } from "../../../src/db/schema.js";
 import {
 	actions,
@@ -166,6 +167,8 @@ describe("model failure (R-13)", () => {
 				spool: new MemorySpool(),
 				monotonic_ms: () => 0,
 				llm_timeout_ms: 1000,
+				reply_judge: new ScriptedReplyJudge([]),
+				reply_judge_timeout_ms: 1_500,
 			},
 			{
 				provider: "sim",

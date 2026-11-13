@@ -8,6 +8,10 @@ import {
 	type ScriptedStep,
 	say,
 } from "../../../src/adapters/llm/scripted.js";
+import {
+	type ReplyJudgeStep,
+	ScriptedReplyJudge,
+} from "../../../src/adapters/reply_judge/scripted.js";
 import type {
 	LeadSpool,
 	SpoolReadResult,
@@ -65,6 +69,8 @@ export class MemorySpool implements LeadSpool {
 export interface Harness {
 	session: CallSession;
 	scripted: ScriptedLlmClient;
+	/** The reply judge's stand-in (K-04); empty unless `judge` steps are given. */
+	judge: ScriptedReplyJudge;
 	services: ServiceDeps & { clock: ManualClock };
 	db: Database;
 	outage: SwitchableDatabase;
@@ -84,6 +90,9 @@ export async function openSession(
 		logger?: SessionLogger;
 		/** A registry other than the public one (for test tools); defaults to the public registry. */
 		registry?: ToolRegistry;
+		/** Steps for the reply judge's stand-in (K-04); default none. */
+		judge?: ReplyJudgeStep[];
+		reply_judge_timeout_ms?: number;
 	} = {},
 ): Promise<Harness> {
 	const database = await createFailingTestDatabase();
@@ -95,6 +104,7 @@ export async function openSession(
 		config,
 	};
 	const scripted = new ScriptedLlmClient(options.steps ?? []);
+	const judge = new ScriptedReplyJudge(options.judge ?? []);
 	const spool = new MemorySpool();
 	let tick = 0;
 	const deps = {
@@ -108,6 +118,8 @@ export async function openSession(
 			return tick;
 		},
 		llm_timeout_ms: options.llm_timeout_ms ?? 2_000,
+		reply_judge: judge,
+		reply_judge_timeout_ms: options.reply_judge_timeout_ms ?? 1_500,
 		...(options.logger !== undefined ? { logger: options.logger } : {}),
 	};
 	const params: CallSessionParams = {
@@ -120,6 +132,7 @@ export async function openSession(
 	return {
 		session: createCallSession(deps, params),
 		scripted,
+		judge,
 		services,
 		db: database.db,
 		outage: database,

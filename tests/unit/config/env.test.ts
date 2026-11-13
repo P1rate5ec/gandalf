@@ -197,3 +197,33 @@ describe("loadEnv LLM settings", () => {
 		);
 	});
 });
+
+describe("loadEnv reply judge settings (K-04)", () => {
+	test("REPLY_JUDGE_TIMEOUT_MS defaults to 1500; REPLY_JUDGE_MODEL is optional", () => {
+		const env = loadEnv(valid);
+		expect(env.REPLY_JUDGE_TIMEOUT_MS).toBe(1500);
+		expect(env.REPLY_JUDGE_MODEL).toBeUndefined();
+		expect(loadEnv({ ...valid, REPLY_JUDGE_MODEL: "" }).REPLY_JUDGE_MODEL).toBe(
+			undefined,
+		);
+	});
+
+	test("REPLY_JUDGE_TIMEOUT_MS and REPLY_JUDGE_MODEL are read", () => {
+		const env = loadEnv({
+			...valid,
+			REPLY_JUDGE_TIMEOUT_MS: "900",
+			REPLY_JUDGE_MODEL: "judge-model",
+		});
+		expect(env.REPLY_JUDGE_TIMEOUT_MS).toBe(900);
+		expect(env.REPLY_JUDGE_MODEL).toBe("judge-model");
+	});
+
+	test.each(["0", "-5", "1.5", "soon"])(
+		"REPLY_JUDGE_TIMEOUT_MS %j is rejected by name, without its value",
+		(value) => {
+			const message = envMessage({ ...valid, REPLY_JUDGE_TIMEOUT_MS: value });
+			expect(message).toContain("REPLY_JUDGE_TIMEOUT_MS");
+			if (value === "soon") expect(message).not.toContain("soon");
+		},
+	);
+});

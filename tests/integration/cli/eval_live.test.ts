@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { runEvalLive, runEvalLiveCli } from "../../../src/cli/eval_live.js";
 import { capture } from "./support.js";
 
@@ -39,6 +40,8 @@ describe("pnpm eval:live (wiring only, scripted model injected)", () => {
 		const c = capture();
 		const code = await runEvalLive({
 			fixtures_dir: dir,
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			llm: () =>
 				new ScriptedLlmClient([{ events: say("Sure, happy to help.") }]),
 			...c.io,
@@ -58,6 +61,8 @@ describe("pnpm eval:live (wiring only, scripted model injected)", () => {
 		const c = capture();
 		const code = await runEvalLive({
 			fixtures_dir: dir,
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			llm: () => new ScriptedLlmClient([{ events: say("Okay.") }]),
 			...c.io,
 		});
@@ -73,6 +78,8 @@ describe("pnpm eval:live (wiring only, scripted model injected)", () => {
 		const c = capture();
 		const code = await runEvalLive({
 			fixtures_dir: dir,
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			llm: () => new ScriptedLlmClient([{ events: say("Hi.") }]),
 			...c.io,
 		});

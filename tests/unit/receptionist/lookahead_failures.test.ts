@@ -10,6 +10,7 @@ import {
 	type LlmRequest,
 } from "../../../src/adapters/llm/port.js";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { createCallSession } from "../../../src/receptionist/call_session.js";
 import type { CallSession } from "../../../src/receptionist/types.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
@@ -69,6 +70,8 @@ async function sessionWith(llm: LlmClient): Promise<CallSession> {
 			spool: new MemorySpool(),
 			monotonic_ms: () => 0,
 			llm_timeout_ms: 1000,
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 		},
 		{
 			provider: "sim",

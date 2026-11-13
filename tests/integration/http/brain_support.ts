@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { LlmClient } from "../../../src/adapters/llm/port.js";
 import { ScriptedLlmClient } from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { FileLeadSpool } from "../../../src/adapters/spool/file_spool.js";
 import { parseEmergencyLexicon } from "../../../src/domain/safety/index.js";
 import {
@@ -79,6 +80,9 @@ export async function createBrainFixture(
 			api_token: BRAIN_TOKEN,
 			monotonic_ms: () => performance.now(),
 			llm_timeout_ms: 2_000,
+			// K-04: live calls need both a model and a reply judge.
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			scheduler,
 			...(options.limits === undefined ? {} : { limits: options.limits }),
 			...overrides,

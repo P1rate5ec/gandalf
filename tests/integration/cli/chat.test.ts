@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { runChat, runChatCli } from "../../../src/cli/chat.js";
 import { calls } from "../../../src/db/schema.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
@@ -47,6 +48,8 @@ describe("pnpm chat (wiring only, scripted model)", () => {
 			),
 			color: false,
 			spool: new MemorySpool(),
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			...c.io,
 		});
 		const out = c.out.join("");
@@ -74,6 +77,8 @@ describe("pnpm chat (wiring only, scripted model)", () => {
 			input: feed(),
 			color: false,
 			spool: new MemorySpool(),
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			...c.io,
 		});
 		expect(code).toBe(0);
@@ -93,6 +98,8 @@ describe("pnpm chat (wiring only, scripted model)", () => {
 			input: feed("/bogus", "/end"),
 			color: false,
 			spool: new MemorySpool(),
+			reply_judge: new ScriptedReplyJudge([]),
+			reply_judge_timeout_ms: 1_500,
 			...c.io,
 		});
 		expect(c.out.join("") + c.err.join("")).toContain("unknown command");

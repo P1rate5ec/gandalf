@@ -28,6 +28,7 @@ The file name must equal `name`. The format is validated by
 | `setup.now`                | ISO instant for the clock; default `2030-01-07T15:00:00Z` (a Monday).                                                       |
 | `script`                   | Caller-side steps, in order (below).                                                                                        |
 | `model`                    | The scripted model: one step per model call, in order (below).                                                              |
+| `reply_judge`              | The reply judge's script (K-04): one step per reply-check model call, in order (below). Default `[]`.                       |
 | `expect`                   | End-state checks (below).                                                                                                   |
 
 All seeded rows have `is_seeded = true`; the call has `is_simulated = true`.
@@ -66,6 +67,25 @@ Substitutions, resolved against the request the model receives at that call:
 
 Every model step must be used: leftover steps, or a model call after the steps ran out, fail the fixture, so a fixture cannot drift silently.
 
+### Reply judge steps
+
+After a read-back is heard, a plain answer ("yes", "no") is matched by a fixed list; any other
+reply goes to the reply judge, a separate narrow model call that sees only the read-back and the
+reply (K-04). `reply_judge` scripts that call, one step per call:
+
+| Step                                             | Meaning                                                               |
+| ------------------------------------------------ | --------------------------------------------------------------------- |
+| `- agreed` (or `declined`, `changed`, `unclear`) | The judge answers that verdict.                                       |
+| `- { answer: "PROBABLY" }`                       | The judge's raw answer; one outside the four words is a failed check. |
+| `- { fail: true }`                               | The check fails (timeout, outage).                                    |
+| `- { throw: true }`                              | The judge breaks its contract and rejects.                            |
+| `- { hang: true }`                               | The judge never answers; the server's reply-check timeout ends it.    |
+| `- { delay_ms: 50, then: <step> }`               | The judge waits, then answers with `<step>`.                          |
+
+The simulator runs the judge with a 200 ms timeout. Like model steps, every judge step must be
+used: leftover steps fail the fixture with `reply judge has N unused step(s)`, and a judge call
+after the steps ran out fails it with `reply judge script ran out`.
+
 Tools speak for themselves (K-02). A tool result's `speak` text (a read-back, a quote, an outcome
 line such as "I've passed that to the team.") is spoken by the server, sentence by sentence, before
 the model's next call; the model is told what the caller already heard
@@ -85,6 +105,7 @@ with a count only. Earlier sentences in that `say` are spoken as usual.
 | `end_reason`                          | `CallSummary.end_reason`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `spoken_includes` / `spoken_excludes` | Substrings of everything the assistant said.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `llm_calls`                           | Exact number of model calls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `reply_judge_calls`                   | Exact number of reply judge calls.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `llm_requests_exclude`                | Strings that never appear in any request sent to the model.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `records.<table>`                     | `contacts`, `leads`, `appointments`, `tasks`, `product_requests`, `negotiation_events`, `outbound_messages`, `call_turns`, `job_sites`, `pending_actions`, `audit_events`, `products`: a list of partial rows (each must match at least one row), or `{ count, match: [...], none: [...] }` (`none`: no row may match any of these). Keys are column names; `$not_null` and `$null` match any non-null / null value; `"$contains:text"` / `"$not_contains:text"` test a substring of a text value (objects such as `data` or `payload` are JSON-stringified first). |
 | `actions_include` / `actions_exclude` | Substrings of the JSON of the actions the session emitted to the transport (`{"kind":"transfer","target_e164":...}`, `{"kind":"hangup"}`, ...).                                                                                                                                                                                                                                                                                                                                                                                                                     |
