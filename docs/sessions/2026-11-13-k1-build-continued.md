@@ -555,3 +555,20 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - Task 8 (`/spoken` reports checked against the emitted turn, one lock per call) started. Its
   brief carries a note that two parts of the plan text (lock order; a refused embedded report
   never blocks the input) were never plan-reviewed, so all three roles check them.
+- **Task 8 tests** (`88382e9`): 37 new proofs. Before they were frozen the test author checked the
+  two plan parts that never had a plan review and found a real hole: a report carried inside the
+  next input that failed for a reason other than a refusal would lose the caller's input and could
+  leave the call refusing every later input. **Decisions (coordinator; FOR BOBBY TO CHECK):** such
+  a report is dropped like a refused one (code "error"), the input still runs and the lock is
+  always released; and a report is applied whole or not at all, so a report that failed part-way
+  can be sent again and is then applied in full.
+- **Task 8 implementation** (`a6a9cb0`): implementer's gate `pnpm check` exit 0 with 3,013 tests
+  in 155 files, `pnpm sim:all` 50 passed.
+- **Task 8 review** (opus, first reviewer of the unreviewed plan parts): no deadlock, no leaked
+  lock on any exit, no lost input, no transport text stored. Not approved for two items. (1) A
+  later, shorter report does not take back a read-back that was already marked heard: this is
+  task 9's planned work, so it is parked there with the reviewer's proof added to task 9's brief.
+  (2) The audit row for a dropped report was written to the database even during an outage, which
+  could mean up to ten seconds of silence per input: fixed now (tests `325af5b`).
+- One wording error in the wave 2 plan corrected (an accepted report adds no line, not a refused
+  one).
