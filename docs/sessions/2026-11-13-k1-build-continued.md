@@ -483,3 +483,13 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   truthful wording; the two refusals speak the fixed "did not go through" line, which now always
   has an owner task behind it; the bound call id cannot be overridden by a request object. Three
   test gaps the reviewer named are closed in the same round. Test author writing the proofs.
+- **Wave 2, Task 6 complete** (`6e0e02f..7bb3848`), approved after one fix round. Confirm and
+  commit run in one transaction; a spoken "someone will follow up" always has an owner task
+  written in the same transaction; the registry is frozen once built. Implementer's gate on the
+  final tree: `pnpm check` exit 0 with 2,008 tests; `pnpm sim:all` 50 passed. The two-session race
+  proof on real PostgreSQL has never run (BLOCKED). The fix round also closed a way for an
+  in-process caller to redirect a commit to another call's action through the request object.
+  Carried to Task 13: a save that failed and was then declined by the caller must not have its
+  details stored.
+- **Wave 2, Task 7** (the reply check's pieces: the fixed lists of plain answers, the narrow
+  judge with a scripted stand-in, configuration and wiring): test author dispatched (opus).
