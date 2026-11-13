@@ -33,10 +33,11 @@ export async function awaitedAction(
 }
 
 /**
- * The model's event after a reply-check commit (R2-W2-C4). A refusal by the confirmation
- * itself carries no spoken words (no commit ran); a commit result always does (K-02).
+ * The model's event after a commit by the reply check or the keypad (R2-W2-C4). A refusal by
+ * the confirmation itself carries no spoken words (no commit ran); a commit result always
+ * does (K-02).
  */
-function commitEvent(tool: string, result: ToolResult): string {
+export function commitEvent(tool: string, result: ToolResult): string {
 	if (result.status === "refused" && result.speak === undefined)
 		return result.code === "expired"
 			? EVENTS.read_back_lapsed(tool)
@@ -245,23 +246,4 @@ export async function* handleAwaitedReply(
 	yield* modelTurn(core, turn);
 	if (step.kind === "keep") yield* askAgain(core, turn, heard.id, step.then);
 	yield* repeatPendingReadBack(core, turn);
-}
-
-/** The keypad outcome told to the model (moved from input_handlers.ts; task 12 replaces it). */
-export function keypadOutcome(result: ToolResult, tool_name: string): string {
-	if (result.status === "refused" && result.code === "dtmf_declined")
-		return "the caller wants to change the details";
-	const json = JSON.stringify({
-		status: result.status,
-		...(result.code !== undefined ? { code: result.code } : {}),
-		...(result.data !== undefined ? { data: result.data } : {}),
-		// The keypad path speaks nothing itself (task 12 changes that): the model is given
-		// the outcome line to tell the caller, as before, under a name that is not `speak`.
-		...(result.speak !== undefined
-			? { outcome_to_tell_caller: result.speak }
-			: {}),
-	});
-	return result.status === "ok"
-		? `${tool_name} confirmed and done: ${json}`
-		: `${tool_name} not confirmed: ${json}`;
 }

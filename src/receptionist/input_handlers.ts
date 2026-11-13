@@ -10,19 +10,16 @@ import {
 	rewriteCallerTurn,
 } from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
-import {
-	latestProposed,
-	pendingActionOf,
-} from "../services/pending_actions.js";
+import { pendingActionOf } from "../services/pending_actions.js";
 import {
 	awaitedAction,
 	handleAwaitedReply,
-	keypadOutcome,
 	noteLapsed,
 	repeatPendingReadBack,
 } from "./confirmation_flow.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import { handleFallbackInput, hangUp } from "./fallback_flow.js";
+import { handleKeypadOnAwaited, keypadToModel } from "./keypad_flow.js";
 import { EVENTS, LINES } from "./lines.js";
 import {
 	callbackIfCaptured,
@@ -197,7 +194,12 @@ async function* speech(
 	yield* repeatPendingReadBack(core, turn);
 }
 
-/** R-05 keypad path: a pending read-back is decided by the digit, not by the model. */
+/**
+ * R-05 keypad path. The card path and the fallback machine come first; then, in normal mode,
+ * a key decides only the awaited, heard read-back (task 12, `handleKeypadOnAwaited`). Any
+ * other key reaches the model as a keypad event (1 or 2: nothing was saved). Every
+ * model-path turn ends with the pending read-back repeated by code (task 11).
+ */
 async function* keypad(
 	core: SessionCore,
 	turn: TurnState,
@@ -209,7 +211,7 @@ async function* keypad(
 	const digits = recorded.text;
 	if (recorded.card_removed) {
 		// H-2: a payment-card number typed on the keypad never reaches the model, the
-		// fallback machine (it is never a callback number) or a tool.
+		// fallback machine (it is never a callback number), a tool or a read-back decision.
 		if (core.mode === "normal") {
 			yield* core.speakCode(turn, [LINES.no_payment_details]);
 			core.history.addEvent(EVENTS.keypad_card_removed);
@@ -224,21 +226,8 @@ async function* keypad(
 		yield* handleFallbackInput(core, turn, { kind: "dtmf", digits });
 		return;
 	}
-	const decisive = digits.replace(/#+$/, "");
-	const pending = await latestProposed(core.services, core.callId);
-	let outcome = "";
-	if (pending !== undefined && decisive !== "") {
-		const result = await core.deps.registry.confirmByDtmf(
-			core.toolContext(),
-			decisive,
-		);
-		core.ledger.addFromToolResult(result);
-		outcome = keypadOutcome(result, pending.tool_name);
-	}
-	core.history.addEvent(
-		EVENTS.keypad(digits === "" ? "nothing" : digits, outcome),
-	);
-	yield* modelTurn(core, turn);
+	if (!(yield* handleKeypadOnAwaited(core, turn, digits)))
+		yield* keypadToModel(core, turn, digits);
 	yield* repeatPendingReadBack(core, turn);
 }
 

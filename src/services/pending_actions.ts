@@ -10,12 +10,7 @@ import {
 } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import { stablePayloadHash, supersede } from "../domain/confirmation/index.js";
-import { err, ok, type Result } from "../domain/shared/result.js";
-import {
-	type ConfirmFailure,
-	confirmAndRun,
-	toDomain,
-} from "./action_commit.js";
+import { toDomain } from "./action_commit.js";
 import { recordAudit } from "./audit.js";
 import { latestCallerSeq } from "./calls.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
@@ -224,25 +219,6 @@ export async function propose(
 	});
 }
 
-/** The newest still-proposed action of the call: what a keypad digit applies to. */
-export async function latestProposed(
-	deps: ServiceDeps,
-	call_id: string,
-): Promise<{ id: string; tool_name: string } | undefined> {
-	const [row] = await deps.db
-		.select({ id: pendingActions.id, tool_name: pendingActions.toolName })
-		.from(pendingActions)
-		.where(
-			and(
-				eq(pendingActions.callId, call_id),
-				eq(pendingActions.status, "proposed"),
-			),
-		)
-		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id))
-		.limit(1);
-	return row;
-}
-
 export type PendingActionRow = typeof pendingActions.$inferSelect;
 
 /** The call's newest pending action (proposed, unexpired); ties on createdAt fall to id. */
@@ -330,25 +306,4 @@ export async function lapsedActionsOf(
 			),
 		)
 		.orderBy(desc(pendingActions.createdAt), desc(pendingActions.id));
-}
-
-/** Keypad 2: the caller wants to change the details. Goes through canConfirm so ordering and expiry hold. */
-export async function declineByDtmf(
-	deps: ServiceDeps,
-	input: { call_id: string; action_id: string },
-): Promise<Result<{ action_id: string }, ConfirmFailure>> {
-	const result = await confirmAndRun(
-		deps,
-		{ ...input, source: "dtmf", dtmf_digits: "2" },
-		// Never called: digit 2 never confirms.
-		async () => ({ status: "error", code: "dtmf_invalid" }),
-		() => ({ status: "error", code: "internal" }),
-	);
-	if (result.ok) {
-		// Unreachable by construction: digit 2 never confirms.
-		return err({ code: "dtmf_invalid", message: "Digit 2 cannot confirm." });
-	}
-	return result.error.code === "dtmf_declined"
-		? ok({ action_id: input.action_id })
-		: result;
 }

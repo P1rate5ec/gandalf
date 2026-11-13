@@ -7,7 +7,6 @@ import {
 import { recordAudit } from "../services/audit.js";
 import { getCall } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
-import { declineByDtmf, latestProposed } from "../services/pending_actions.js";
 import {
 	claimInvocation,
 	completeInvocation,
@@ -78,25 +77,6 @@ export class ToolRegistryError extends Error {
 }
 
 const TOOL_CALL_ID = z.string().min(1).max(200);
-
-const CONFIRM_GUIDANCE: Readonly<Record<string, string>> = {
-	no_caller_turn_since_read_back:
-		"Read the details back and wait for the caller to answer.",
-	dtmf_declined:
-		"The caller pressed 2: ask what needs to change, then call the tool again.",
-	dtmf_invalid: "Ask the caller to press 1 to confirm or 2 to change.",
-	expired:
-		"The read-back expired: call the tool again to read the details back.",
-	already_resolved:
-		"That confirmation was already used or replaced; use the latest confirmation_id.",
-	payload_changed:
-		"The details changed: call the tool again to read them back.",
-	not_found:
-		"No such confirmation in this call; call the tool again to read the details back.",
-	no_pending_action: "There is nothing waiting for confirmation.",
-	read_back_not_spoken:
-		"The caller has not heard the read-back yet: wait until the caller has heard it and answered, then confirm.",
-};
 
 /** A commit that did not go through: spoken by code and followed up (K-02, H1, J2). */
 const notCompleted = (code: string): ToolResult => ({
@@ -294,29 +274,6 @@ export class ToolRegistry {
 		return result;
 	}
 
-	/** The keypad path (R-05): 1 confirms and commits, 2 declines, anything else is invalid. No model involved. */
-	async confirmByDtmf(
-		unbound: ToolContext,
-		digits: string,
-	): Promise<ToolResult> {
-		const ctx = await this.bind(unbound);
-		if (ctx === undefined) return this.refusal("not_found");
-		const pending = await latestProposed(ctx.deps, ctx.call.call_id);
-		if (pending === undefined) return this.refusal("no_pending_action");
-		if (digits === "2") {
-			const declined = await declineByDtmf(ctx.deps, {
-				call_id: ctx.call.call_id,
-				action_id: pending.id,
-			});
-			return this.refusal(declined.ok ? "dtmf_declined" : declined.error.code);
-		}
-		return this.confirmAndCommit(ctx, {
-			action_id: pending.id,
-			source: "dtmf",
-			dtmf_digits: digits,
-		});
-	}
-
 	/**
 	 * H-1: the caller ID every tool sees is the one stored (normalised) on the call
 	 * row, never a value passed in by the session or the transport.
@@ -327,28 +284,20 @@ export class ToolRegistry {
 		return { ...ctx, call: { ...ctx.call, from_e164: row.fromE164 } };
 	}
 
-	private refusal(code: string): ToolResult {
-		return {
-			status: "refused",
-			code,
-			data: {
-				guidance: CONFIRM_GUIDANCE[code] ?? "Read the details back again.",
-			},
-		};
-	}
-
 	/**
 	 * K-06: confirms a pending action of this call and runs its tool's commit in one
 	 * transaction (`confirmAndRun`). H1: a result that speaks `not_completed` is backed
 	 * by an owner callback task written in that same transaction. Called only by code: the
-	 * reply check (confirmation_flow.ts) and the keypad; no tool can reach it (task 10).
+	 * reply check (confirmation_flow.ts) and the keypad (keypad_flow.ts), each only for the
+	 * awaited, heard read-back; no tool can reach it (task 10). A refusal is a bare code: no
+	 * commit ran, so nothing is spoken, and the caller maps it to an event for the model.
 	 */
 	async confirmAndCommit(
 		unbound: ToolContext,
 		request: ConfirmRequest,
 	): Promise<ToolResult> {
 		const ctx = await this.bind(unbound);
-		if (ctx === undefined) return this.refusal("not_found");
+		if (ctx === undefined) return { status: "refused", code: "not_found" };
 		const call_id = ctx.call.call_id;
 		const outcome = await confirmAndRun<ToolResult>(
 			ctx.deps,
@@ -367,7 +316,9 @@ export class ToolRegistry {
 				});
 			},
 		);
-		return outcome.ok ? outcome.value.value : this.refusal(outcome.error.code);
+		return outcome.ok
+			? outcome.value.value
+			: { status: "refused", code: outcome.error.code };
 	}
 
 	/** The run inside the transaction: the tier, the stored payload, then the tool's commit. */
