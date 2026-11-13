@@ -155,7 +155,10 @@ describe("H-1: a non-E.164 caller ID is no identity", () => {
 });
 
 describe("T-04: confirmation only after the read-back was reported spoken", () => {
-	it("a model that never speaks the read-back cannot get a keypad 1 to commit", async () => {
+	// K-02: the server speaks the read-back itself, so a model can no longer withhold it.
+	// T-04's intent now rests on the transport: a read-back the caller never heard (its
+	// turn never reported played) cannot be committed by keypad 1; once reported, it can.
+	async function keypadReadBackTurn(report: boolean): Promise<string> {
 		h = await openSession({
 			config: CA,
 			steps: [
@@ -169,22 +172,38 @@ describe("T-04: confirmation only after the read-back was reported spoken", () =
 			],
 		});
 		await collect(h.session.greet());
-		await played(
-			h,
-			await collect(
-				h.session.handleInput({
-					kind: "speech",
-					text: "Ana Lima",
-					confidence: 0.2,
-				}),
-			),
+		const turn = await collect(
+			h.session.handleInput({
+				kind: "speech",
+				text: "Ana Lima",
+				confidence: 0.2,
+			}),
 		);
+		if (report) await played(h, turn);
 		await collect(h.session.handleInput({ kind: "dtmf", digits: "1" }));
-		const verified = (await h.db.select().from(contacts)).filter(
+		return said(turn).join(" ");
+	}
+
+	it("a read-back the transport never reports as played cannot be committed by keypad 1", async () => {
+		const spoken = await keypadReadBackTurn(false);
+		expect(spoken).toContain("I have your name as Ana Lima.");
+		const verified = (await h?.db.select().from(contacts))?.filter(
 			(c) => c.nameVerifiedAt !== null,
 		);
 		expect(verified).toHaveLength(0);
-		expect(JSON.stringify(h.scripted.requests[2]?.messages)).toContain(
+		expect(JSON.stringify(h?.scripted.requests[2]?.messages)).toContain(
+			"read_back_not_spoken",
+		);
+	});
+
+	it("the same read-back reported played in full is committed by keypad 1", async () => {
+		const spoken = await keypadReadBackTurn(true);
+		expect(spoken).toContain("I have your name as Ana Lima.");
+		const verified = (await h?.db.select().from(contacts))?.filter(
+			(c) => c.nameVerifiedAt !== null,
+		);
+		expect(verified).toHaveLength(1);
+		expect(JSON.stringify(h?.scripted.requests[2]?.messages)).not.toContain(
 			"read_back_not_spoken",
 		);
 	});

@@ -49,8 +49,11 @@ describe("create_lead outcome line", () => {
 			data: { updated: false },
 			speak: "I've passed that to the team.",
 		});
+		// job_type is required on every construction call (public_tools.test.ts pins that
+		// refusal), so the update repeats it and adds the location.
 		const updated = await h.tool("create_lead", {
 			kind: "construction",
+			job_type: "deck",
 			location_text: "Toronto",
 		});
 		expect(updated).toMatchObject({ status: "ok", data: { updated: true } });
