@@ -536,3 +536,22 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   A scripted judge that hangs now resolves as a failed judgement instead of rejecting.
 - **Task 7 fix round 1, tests frozen** (`0435b52`): 135 tests fail before the fix; 38 mutations
   each caught against the author's reference. Implementer resumed.
+- **Task 7 fix round 1** (`b8985fc`): the allow-list, the failure kinds and the adapter hardening.
+  Re-review: all earlier findings fixed; one new Important in the coordinator's word list
+  ("Pretty much" is a doubt; "Thanks, I'm good" is a refusal; both still passed).
+- **Decision (coordinator; FOR BOBBY TO CHECK), fix round 2:** six more words leave the list
+  ("pretty", "im", and the fillers "uh", "um", "er", "well"), leaving 63. Three positional rules:
+  "correct" directly before that/this/it/me/us/you, "is" directly before that/this/it, and "do"
+  directly before "you" are asked again ("Please correct that", "Is that right" with the question
+  mark lost). "I" counts only directly before "agree" or "agreed", so "Yes, I agree" commits.
+  Cost: some true agreements are asked once more ("I'm happy with that", "That is it", "Correct,
+  you got it", "Yes, I do"); a plain "yes" then commits. Known residue that no word rule can
+  catch (sarcasm, a misheard digit that lands on a list word, "Thank you" said as a closing) goes
+  to `docs/limitations.md` in the wave's docs pass and is measured in the truth pass.
+- **Task 7 complete** (`8daff02..ff63ded`): tests re-frozen `73d9825`, fix `ff63ded`, re-review
+  approved with no open finding. Implementer's gate at `ff63ded`: `pnpm check` exit 0 with 2,976
+  tests in 149 files; `pnpm sim:all` 50 passed. The session does not call the reply check yet
+  (tasks 10 and 11 wire it).
+- Task 8 (`/spoken` reports checked against the emitted turn, one lock per call) started. Its
+  brief carries a note that two parts of the plan text (lock order; a refused embedded report
+  never blocks the input) were never plan-reviewed, so all three roles check them.
