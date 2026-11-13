@@ -55,10 +55,12 @@ export const MAX_AGREED_WORDS = 12;
 /**
  * The only words a judged "agreed" may contain (K-04 allow-list, amended after
  * review). Any other word (a day, a time, a number, a name, a place, a letter, a
- * condition, a doubt) makes the agreement hedged. "to" and "for" count only when
- * the next word is "me", "us" or "you" (a recogniser can write them for "two" and
- * "four"). "oh" and "a" are left out on purpose ("oh" can mean zero; "a" can be a
- * recognised letter).
+ * condition, a doubt) makes the agreement hedged; some words also depend on the
+ * next word (see ONLY_BEFORE and HEDGED_BEFORE). Left out on purpose: "oh" (can
+ * mean zero), "a" (can be a recognised letter), "pretty" ("pretty much" is a
+ * doubt), "im" ("I'm good" is a refusal), and the fillers "um", "uh", "er",
+ * "well" (a leading one is stripped by normalizeReply; inside a reply "uh uh" is a
+ * negation and "well" marks a reservation). 63 words.
  */
 export const AGREEMENT_WORDS: readonly string[] = [
 	"yes",
@@ -85,7 +87,6 @@ export const AGREEMENT_WORDS: readonly string[] = [
 	"wonderful",
 	"lovely",
 	"really",
-	"pretty",
 	"quite",
 	"very",
 	"much",
@@ -125,18 +126,34 @@ export const AGREEMENT_WORDS: readonly string[] = [
 	"happy",
 	"agree",
 	"agreed",
-	"im",
-	"um",
-	"uh",
-	"er",
-	"well",
 ];
 
 /** Leading words removed, repeatedly, before matching. */
 const FILLERS: ReadonlySet<string> = new Set(["um", "uh", "er", "oh", "well"]);
 const AGREEMENT_SET: ReadonlySet<string> = new Set(AGREEMENT_WORDS);
-/** The words that must directly follow "to" or "for" in an agreement. */
-const TO_FOR_OBJECTS: ReadonlySet<string> = new Set(["me", "us", "you"]);
+
+/*
+ * Positional rules (whole normalised words; "next" is the very next word, and a
+ * word at the end of the reply has none).
+ *
+ * ONLY_BEFORE: the word is accepted only directly before one of these; anywhere
+ * else the reply is hedged. "to" and "for" (a recogniser can write them for "two"
+ * and "four"); "i", which is not in AGREEMENT_WORDS and is accepted only here.
+ *
+ * HEDGED_BEFORE: a list word that hedges the reply when directly followed by one
+ * of these: "correct that" (the verb), "is that" / "is it" and "do you" (a
+ * question whose "?" the recogniser dropped).
+ */
+const ONLY_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	["to", new Set(["me", "us", "you"])],
+	["for", new Set(["me", "us", "you"])],
+	["i", new Set(["agree", "agreed"])],
+]);
+const HEDGED_BEFORE: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+	["correct", new Set(["that", "this", "it", "me", "us", "you"])],
+	["is", new Set(["that", "this", "it"])],
+	["do", new Set(["you"])],
+]);
 const AGREED_SET: ReadonlySet<string> = new Set(PLAIN_AGREED);
 const DECLINED_SET: ReadonlySet<string> = new Set(PLAIN_DECLINED);
 const VERDICT_SET: ReadonlySet<string> = new Set(REPLY_VERDICTS);
@@ -188,17 +205,19 @@ export function classifyPlainReply(text: string): ReplyVerdict | undefined {
  * A judged "agreed" that may carry a correction, a condition or doubt, and so
  * counts as unclear. It is NOT hedged only when all hold: no "?" anywhere after
  * NFKC; normalizeReply's output is not empty; it has at most MAX_AGREED_WORDS
- * words; every word is in AGREEMENT_WORDS; each "to" or "for" is directly
- * followed by "me", "us" or "you". Whole words only.
+ * words; every word is in AGREEMENT_WORDS or accepted by ONLY_BEFORE in its
+ * place; no word is hedged by HEDGED_BEFORE. Whole words only.
  */
 export function isHedgedAgreement(text: string): boolean {
 	if (hasQuestionMark(text)) return true;
 	const list = words(normalizeReply(text));
 	if (list.length === 0 || list.length > MAX_AGREED_WORDS) return true;
 	return list.some((word, index) => {
+		const next = list[index + 1] ?? "";
+		const onlyBefore = ONLY_BEFORE.get(word);
+		if (onlyBefore !== undefined) return !onlyBefore.has(next);
 		if (!AGREEMENT_SET.has(word)) return true;
-		if (word !== "to" && word !== "for") return false;
-		return !TO_FOR_OBJECTS.has(list[index + 1] ?? "");
+		return HEDGED_BEFORE.get(word)?.has(next) ?? false;
 	});
 }
 
