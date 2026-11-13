@@ -465,3 +465,21 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   brief carries four requirements from earlier reviews: a spoken "someone will follow up" must
   have an owner task written in the same transaction; the registry is frozen once built; the
   `failed` write is guarded; details are not lost when their commit fails.
+- **Task 6** (confirm and commit in one transaction). Tests frozen at `3214553` (46 new cases;
+  the true two-session race is a real-PostgreSQL test that cannot run here). Implementer commit
+  `9b60539`; its gate: `pnpm check` exit 0 with 2,000 tests, `pnpm sim:all` 50 passed.
+- **Task 6 review** (opus): the transaction itself is sound. Every statement inside it uses the
+  transaction's own handle, no exit leaves an action confirmed without a result, the stored,
+  read-back payload is exactly what is committed, and a commit that swallows a failed statement
+  cannot report success. **Not approved**, for two findings:
+  1. The new end-of-call rule that keeps the details of a failed save also kept them when a later
+     save on the same call had succeeded (a stale email stored as unverified, and an owner task
+     saying the caller never confirmed, which was false).
+  2. Two refusals inside the commit path (a tool that may not commit; a stored payload that no
+     longer validates) closed the action as failed without a spoken line or an owner task. After
+     the next tasks the model would have been told the caller had heard it did not go through.
+- **Decisions (coordinator), fix round 1:** the end-of-call rule looks at the newest save action
+  in a deterministic order and stores only when that one was still pending or failed, with
+  truthful wording; the two refusals speak the fixed "did not go through" line, which now always
+  has an owner task behind it; the bound call id cannot be overridden by a request object. Three
+  test gaps the reviewer named are closed in the same round. Test author writing the proofs.
