@@ -369,3 +369,33 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - **Wave 2, Task 4** (the server speaks a tool's words; model-supplied fragments are guarded
   before a read-back): test author dispatched (opus). The largest test job of the wave: new test
   files, existing ones converted, about thirty scenario fixtures.
+- **Task 4, a plan defect found before any code was written.** The plan says every model-supplied
+  fragment in a read-back (a name, an email, an address) must pass the frozen spoken-claims guard
+  or the tool refuses and the detail is "left for the team". The test author found, and the
+  coordinator confirmed with its own probe, that the guard treats any bare three-digit number as
+  a money amount: "500 Main Street" and "100 King St" are blocked, "12 Maple Road" and "1250 Queen
+  Street West" are not. As planned, every address with a three-digit street number would have
+  been refused and dropped.
+- **Decisions (coordinator; FOR BOBBY TO CHECK, they change what the receptionist will read
+  back):**
+  1. Fragments are checked against an empty fact ledger, not the call's: otherwise a figure the
+     caller really said ("you said $500") could ride into a read-back inside an address.
+  2. In the fragment check only (not in the frozen guard), a `money` hit that is nothing but
+     digits does not block. A street or unit number is not a price. Anything with a currency sign,
+     a currency word, a percentage or a commercial phrase still blocks.
+  The alternative was to follow the plan (fail closed, most addresses left for the team). Cost of
+  the choice if wrong: a bare number inside a model-supplied detail is read back by the server.
+  The test author is recording exactly which phrases that lets through.
+- **Task 4 tests frozen** (`0924e1f`): four new test files, eleven existing ones converted, 31
+  scenarios converted, no test deleted. Recorded for the limitations: the frozen guard finds
+  nothing in "12 Maple Road, 500 off", so that phrase would be read back whatever the fragment
+  rule is.
+- **Task 4 implementation** (opus): it stopped, correctly, on two tests it may not edit. One had a
+  bug (the test author's). The other, from an earlier phase, assumed a model could withhold a
+  read-back; the server now speaks it, so the test author rewrote it to its intent: a read-back
+  the transport never reports as played cannot be committed by keypad 1 (`8eb702c`).
+  Implementation commit `42421f5`. The registry's shared types moved to `src/tools/types.ts` to
+  keep `registry.ts` under the size limit with the tier check still in it.
+- **Gate run by the coordinator on the Task 4 tree:** `pnpm check` exit 0, `Tests  1837 passed
+  (1837)` in 129 files; `pnpm sim:all` `fixtures: 49 passed, 0 failed`. Review dispatched (opus)
+  with one central question: what can the model make the server say.
