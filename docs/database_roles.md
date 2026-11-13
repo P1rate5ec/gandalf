@@ -27,6 +27,12 @@ separate owner role.
 `checkRuntimeRole` (`src/db/runtime_role.ts`) reports an older server as
 `server_older_than_15`, and `pnpm db:grant-runtime` refuses it.
 
+A cluster **upgraded** from PostgreSQL 14 (`pg_upgrade`, or a dump restored as it was)
+keeps `public` owned by the bootstrap superuser, with `CREATE` for `PUBLIC`. The owner's
+`REVOKE` then removes nothing, and the command refuses with `create_on_public` (rolled back
+after applying). A superuser fixes it once with `ALTER SCHEMA public OWNER TO pg_database_owner;`
+and the command is run again.
+
 ## The two roles
 
 | Role | Example name | Owns | May do | Used by |
@@ -36,11 +42,47 @@ separate owner role.
 
 No service deletes a row, so the runtime role has no `DELETE` anywhere.
 
-The runtime role must not be: a superuser; `CREATEROLE`; `CREATEDB`; `BYPASSRLS`; a member
-of a superuser or `CREATEROLE` role, or of `pg_execute_server_program`,
-`pg_write_server_files` or `pg_read_server_files`; a member of the owner role; the owner of
-any table in `public`; able to `CREATE` in `public`; the owner of the database, or a member
-of the owner of `public`. Each of these is a `RoleProblem` that `checkRuntimeRole` names.
+### What the check refuses
+
+`checkRuntimeRole` looks at the runtime role and at every **member role**: the runtime role
+itself and every role it is a member of, with or without inheritance (a `NOINHERIT`
+membership is still reachable with `SET ROLE`). It names each problem, in this order:
+
+| Problem | Meaning |
+|---|---|
+| `server_older_than_15` | the server is older than PostgreSQL 15 |
+| `superuser`, `createrole`, `createdb`, `bypassrls`, `replication` | the runtime role has that attribute |
+| `member_of_privileged` | a member role other than the runtime role is a superuser, `CREATEROLE`, `REPLICATION` or `BYPASSRLS`, or is `pg_execute_server_program`, `pg_write_server_files`, `pg_read_server_files`, `pg_write_all_data`, `pg_maintain` or `pg_create_subscription` |
+| `member_of_owner` | the runtime role is a member of the owner role |
+| `owns_tables` | the runtime role owns a table in `public` |
+| `owns_objects` | a member role other than the owner role owns any object in this database (a table, the trigger function, a type, a sequence, ...) |
+| `create_on_public` | a member role can `CREATE` in `public` |
+| `create_on_database` | a member role can `CREATE` in this database (for example a schema named after the owner, first on its `search_path`) |
+| `owns_database_or_schema` | the runtime role owns the database, or is a member of the owner of `public` |
+| `excess_table_privileges` | a member role holds `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table in `public`, or `UPDATE` (any column) on `audit_events` or `negotiation_events`, or (PostgreSQL 17+) `MAINTAIN` on those two |
+| `can_set_replication_role` | a member role may `SET session_replication_role` (in `replica` mode the append-only triggers do not fire) |
+| `unsafe_default_privileges` | a default-privileges entry for tables, in `public` or for all schemas, grants `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` to `PUBLIC` or to a member role |
+| `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing, disabled or in `REPLICA` state |
+| `not_found` | the runtime role does not exist |
+
+A missing owner role is refused as `owner_role_not_found`. Only `create_on_public` is
+ignored before the statements run, because statement 1 fixes it; every other problem is
+refused before anything is applied. Role names must be lower case, at most 63 characters,
+and must not start with `pg_` (reserved for predefined roles).
+
+### Not checked
+
+- **Which login the running process really uses.** The check is about the runtime role.
+  A process that logs in as a stronger role and only switches with `-c role=nick_runtime`
+  (or `SET ROLE`) can `RESET ROLE` at any time. The runtime process must log in as
+  `nick_runtime` itself. A start-up check for this is planned for the deployment work (K2).
+- **Drift after the command ran.** The check runs when `pnpm db:grant-runtime` runs. A grant,
+  membership or ownership change made later is not seen until the command is run again.
+- **A superuser or a stolen owner credential.** Either can do anything, including dropping
+  the triggers.
+- **The triggers are not `ENABLE ALWAYS` yet.** That is planned for the next migration (wave 2,
+  0004). Until then a session in `session_replication_role = replica` skips them, and the
+  `can_set_replication_role` check is what stands in for it.
 
 ## What Bobby runs himself
 
@@ -92,10 +134,25 @@ command tries to migrate on start, which the runtime role cannot do (it has no `
 `DATABASE_MIGRATE` accepts only unset, `auto` (migrate) or `off`; any other value stops the
 command with one line naming the variable.
 
-**Re-run `pnpm db:grant-runtime` as the owner after every migration.** A table added by a
-migration gets `SELECT, INSERT, UPDATE` for the runtime role through the default
-privileges, so a new append-only table would otherwise keep `UPDATE` until the grant
-statements revoke it.
+**Re-run `pnpm db:grant-runtime` as the owner after every migration.** Re-running re-applies
+the grants to the tables the migration added (the default privileges already give them
+`SELECT, INSERT, UPDATE`) and runs the check again. It does **not** make a new table
+append-only: statement 4 names `audit_events` and `negotiation_events` only, so a **new
+append-only table keeps `UPDATE`** for the runtime role until statement 4 is extended in code
+(`runtimeRoleStatements` in `src/db/runtime_role.ts`), together with the migration that adds
+the table and its triggers.
+
+### Which role runs the other commands
+
+Derived from the code (not run against a real server):
+
+| Command | Role | Why |
+|---|---|---|
+| `pnpm seed` | runtime, with `DATABASE_MIGRATE=off` | inserts demo rows through the services: `SELECT`, `INSERT`, `UPDATE` only. It refuses in production anyway |
+| `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
+| `pnpm contact:delete` | runtime, with `DATABASE_MIGRATE=off` | erasure overwrites columns (`UPDATE`) and writes an audit row (`INSERT`); no service deletes a row |
+| `pnpm admin:set-login` | neither | it never opens the database; it writes the login file (`ADMIN_LOGIN_FILE`) |
+| `pnpm db:migrate`, `pnpm db:grant-runtime` | owner | migrations need `CREATE` and ownership; the grants are given by the owner |
 
 ## Accepted limits
 
@@ -109,25 +166,32 @@ statements revoke it.
 
 ## Proof status
 
-- **Real PostgreSQL: BLOCKED.** `tests/postgres/runtime_role.pgtest.ts` is the proof that
+- **Real PostgreSQL: BLOCKED.** `tests/postgres/runtime_role.pgtest.ts`,
+  `runtime_role_bypass.pgtest.ts` and `runtime_role_bypass_g_to_m.pgtest.ts` are the proof that
   PostgreSQL enforces the grants (the runtime role cannot update, delete, truncate, disable
   or drop the triggers of the audit trail, cannot create tables, and the application path
   works as the runtime role) and that the checker and the grant command behave on a real
-  server. It runs only through `pnpm test:pg`. On 2026-11-13 that printed
+  server, configuration by configuration. They run only through `pnpm test:pg`. On 2026-11-13 that printed
   `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.` and
   exited 3: there is no PostgreSQL server on the build machine. It stays BLOCKED until
   Bobby gives one.
-- **The login behind `PG_TEST_ADMIN_URL` must be a superuser** for `runtime_role.pgtest.ts`.
-  Only a superuser can run `ALTER ROLE ... SUPERUSER` and `ALTER ROLE ... BYPASSRLS` (and
-  their `NO...` forms), `GRANT pg_read_server_files TO ...`, and
-  `ALTER TABLE ... OWNER TO <runtime>` when the runtime role has no `CREATE` on `public`.
+- **The login behind `PG_TEST_ADMIN_URL` must be a superuser** for these three files. Only a
+  superuser can run `ALTER ROLE ... SUPERUSER`, `... BYPASSRLS` and `... REPLICATION` (and
+  their `NO...` forms), `GRANT pg_read_server_files`, `pg_write_all_data` or `pg_maintain TO ...`,
+  `GRANT SET ON PARAMETER session_replication_role`, `ALTER TABLE/FUNCTION/TYPE ... OWNER TO
+  <runtime>` when the runtime role has no `CREATE` on `public`, and the cleanup's
+  `REASSIGN OWNED` / `DROP OWNED`.
   It is a disposable test-server login that Bobby supplies; where it lives is his
   environment, never this repository.
 - **PGlite tests: logic only.** `tests/unit/db/runtime_role.test.ts`,
   `tests/integration/db/runtime_role_check.test.ts`,
+  `tests/integration/db/runtime_role_bypass.test.ts`,
   `tests/integration/cli/db_grant_runtime.test.ts` and
   `tests/integration/cli/open_database_migrate.test.ts` run in `pnpm check`. They prove the
   statements' text, the checker's and the command's logic against PGlite's catalog, and the
   `DATABASE_MIGRATE` switch. They do **not** prove that PostgreSQL enforces the grants: PGlite
   runs as a superuser that owns everything. They are not the PostgreSQL proof and must not
   be cited as it.
+- **What a pass means.** `db:grant-runtime: 7 statements applied` means the checks above
+  found nothing at that moment, on that server. It does not mean the running process logs
+  in as that role, that nothing changed since, or that anything under "Not checked" holds.

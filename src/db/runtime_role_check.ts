@@ -1,0 +1,288 @@
+/**
+ * The runtime-role checker (Task 6, amendment 2). It answers one question: can this role,
+ * or any role it can become, weaken the append-only audit trail? Kept apart from
+ * runtime_role.ts (the grant statements and the command's transaction) for size; import
+ * everything from runtime_role.ts.
+ *
+ * Every role name is a bind parameter. Every catalog object and function is qualified with
+ * pg_catalog, so a decoy schema on the caller's search_path cannot answer for them. A
+ * missing row, a NULL or an unexpected shape throws: the checker never returns [] by default.
+ */
+
+/** PostgreSQL 15: the first release where the database owner owns `public`. */
+export const MIN_SERVER_VERSION_NUM = 150000;
+/** PostgreSQL 17: the MAINTAIN privilege and the pg_maintain role. */
+const MAINTAIN_SERVER_VERSION_NUM = 170000;
+
+/** An unquoted-safe PostgreSQL role name: lower case, at most 63 bytes. */
+export const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+
+export interface RuntimeRoles {
+	readonly runtime_role: string;
+	readonly owner_role: string;
+}
+
+export type RoleProblem =
+	| "server_older_than_15"
+	| "superuser"
+	| "createrole"
+	| "createdb"
+	| "bypassrls"
+	| "replication"
+	| "member_of_privileged"
+	| "member_of_owner"
+	| "owns_tables"
+	| "owns_objects"
+	| "create_on_public"
+	| "create_on_database"
+	| "owns_database_or_schema"
+	| "excess_table_privileges"
+	| "can_set_replication_role"
+	| "unsafe_default_privileges"
+	| "append_only_triggers_not_enabled"
+	| "not_found";
+
+/** The owner role passed to the checker does not exist (not a RoleProblem of the runtime role). */
+export class OwnerRoleNotFoundError extends Error {
+	constructor() {
+		super("the owner role does not exist");
+		this.name = "OwnerRoleNotFoundError";
+	}
+}
+
+export type Query = (
+	sql: string,
+	params: unknown[],
+) => Promise<Record<string, unknown>[]>;
+
+/** ROLE_NAME, and not `pg_` (reserved for predefined roles). */
+export function isAllowedRoleName(name: unknown): name is string {
+	return (
+		typeof name === "string" && ROLE_NAME.test(name) && !name.startsWith("pg_")
+	);
+}
+
+/**
+ * Both names must be allowed and differ. GRANT statements cannot take parameters, so this
+ * check is what keeps a role name from becoming SQL.
+ */
+export function validateRoles(roles: RuntimeRoles): void {
+	for (const [slot, name] of [
+		["runtime_role", roles.runtime_role],
+		["owner_role", roles.owner_role],
+	] as const) {
+		if (!isAllowedRoleName(name)) {
+			throw new Error(
+				`${slot} is not a valid role name (lower-case letters, digits and _, at most 63 characters, not starting with pg_)`,
+			);
+		}
+	}
+	if (roles.runtime_role === roles.owner_role) {
+		throw new Error("runtime_role and owner_role must be different roles");
+	}
+}
+
+/** Exactly one row, or the check cannot be trusted (fail closed). */
+async function oneRow(
+	query: Query,
+	sql: string,
+	params: unknown[],
+	what: string,
+): Promise<Record<string, unknown>> {
+	const rows = await query(sql, params);
+	if (!Array.isArray(rows) || rows.length !== 1 || rows[0] === undefined) {
+		throw new Error(`checkRuntimeRole: ${what} did not return exactly one row`);
+	}
+	return rows[0];
+}
+
+/** A strict boolean; null or any other shape throws (fail closed). */
+function flag(row: Record<string, unknown>, column: string): boolean {
+	const value = row[column];
+	if (typeof value !== "boolean") {
+		throw new Error(`checkRuntimeRole: ${column} is not a boolean`);
+	}
+	return value;
+}
+
+const VERSION_SQL =
+	"select pg_catalog.current_setting('server_version_num') as v";
+
+const ROLE_ATTRIBUTES_SQL = `select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolreplication
+  from pg_catalog.pg_roles where rolname = $1::pg_catalog.name`;
+
+const OWNER_EXISTS_SQL = `select exists (
+  select 1 from pg_catalog.pg_roles where rolname = $1::pg_catalog.name
+) as found`;
+
+/**
+ * The append-only triggers, as src/db/migrations/0001_constraints_and_triggers.sql creates
+ * them (lines 24-38). Each must exist on its public table in state O (origin) or A (always).
+ */
+const APPEND_ONLY_TRIGGERS = `values
+  ('audit_events'::pg_catalog.name, 'audit_events_append_only'::pg_catalog.name),
+  ('audit_events', 'audit_events_no_truncate'),
+  ('negotiation_events', 'negotiation_events_append_only'),
+  ('negotiation_events', 'negotiation_events_no_truncate')`;
+const APPEND_ONLY_TRIGGER_COUNT = 4;
+
+/**
+ * One row of booleans. $1 = runtime role, $2 = owner role. "m" is every member role: the
+ * runtime role and every role it is a member of, with or without inheritance (MEMBER, so
+ * also roles only reachable by SET ROLE). The fragments that depend on the server version
+ * are constants chosen in code, never input.
+ */
+function relationsSql(version: number): string {
+	const maintain =
+		version >= MAINTAIN_SERVER_VERSION_NUM
+			? " or pg_catalog.has_table_privilege(m.oid, c.oid, 'MAINTAIN')"
+			: "";
+	// has_parameter_privilege exists from PostgreSQL 15; an older server is already refused.
+	const setReplicationRole =
+		version >= MIN_SERVER_VERSION_NUM
+			? "exists (select 1 from m where pg_catalog.has_parameter_privilege(m.oid, 'session_replication_role', 'SET'))"
+			: "false";
+	return `with m as (
+  select r.oid, r.rolname, r.rolsuper, r.rolcreaterole, r.rolreplication, r.rolbypassrls
+  from pg_catalog.pg_roles r
+  where pg_catalog.pg_has_role($1::pg_catalog.name, r.oid, 'MEMBER')
+), db as (
+  select d.oid, d.datdba from pg_catalog.pg_database d
+  where d.datname = pg_catalog.current_database()
+), pub as (
+  select n.oid, n.nspowner from pg_catalog.pg_namespace n where n.nspname = 'public'
+), owner_role as (
+  select r.oid from pg_catalog.pg_roles r where r.rolname = $2::pg_catalog.name
+)
+select
+  exists (
+    select 1 from m
+    where m.rolname <> $1::pg_catalog.name
+      and (m.rolsuper or m.rolcreaterole or m.rolreplication or m.rolbypassrls
+           or m.rolname in ('pg_execute_server_program', 'pg_write_server_files',
+                            'pg_read_server_files', 'pg_write_all_data', 'pg_maintain',
+                            'pg_create_subscription'))
+  ) as member_of_privileged,
+  pg_catalog.pg_has_role($1::pg_catalog.name, $2::pg_catalog.name, 'MEMBER') as member_of_owner,
+  exists (
+    select 1 from pg_catalog.pg_tables
+    where schemaname = 'public' and tableowner = $1::pg_catalog.name
+  ) as owns_tables,
+  exists (
+    select 1 from pg_catalog.pg_shdepend s
+    where s.deptype = 'o'
+      and s.dbid = (select db.oid from db)
+      and s.refclassid = 'pg_catalog.pg_authid'::pg_catalog.regclass
+      and s.refobjid in (select m.oid from m)
+      and s.refobjid not in (select owner_role.oid from owner_role)
+  ) as owns_objects,
+  exists (
+    select 1 from m where pg_catalog.has_schema_privilege(m.oid, (select pub.oid from pub), 'CREATE')
+  ) as create_on_public,
+  exists (
+    select 1 from m where pg_catalog.has_database_privilege(m.oid, (select db.oid from db), 'CREATE')
+  ) as create_on_database,
+  (
+    (select db.datdba from db) = (select r.oid from pg_catalog.pg_roles r where r.rolname = $1::pg_catalog.name)
+    or pg_catalog.pg_has_role($1::pg_catalog.name, (select pub.nspowner from pub), 'MEMBER')
+  ) as owns_database_or_schema,
+  exists (
+    select 1 from m cross join pg_catalog.pg_class c
+    where c.relnamespace = (select pub.oid from pub)
+      and c.relkind in ('r', 'p')
+      and (pg_catalog.has_table_privilege(m.oid, c.oid, 'DELETE, TRUNCATE, TRIGGER')
+           or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'REFERENCES')
+           or (c.relname in ('audit_events', 'negotiation_events')
+               and (pg_catalog.has_any_column_privilege(m.oid, c.oid, 'UPDATE')${maintain})))
+  ) as excess_table_privileges,
+  ${setReplicationRole} as can_set_replication_role,
+  exists (
+    select 1 from pg_catalog.pg_default_acl a
+    cross join lateral pg_catalog.aclexplode(a.defaclacl) x
+    where a.defaclobjtype = 'r'
+      and (a.defaclnamespace = 0::pg_catalog.oid or a.defaclnamespace = (select pub.oid from pub))
+      and x.privilege_type in ('DELETE', 'TRUNCATE', 'TRIGGER', 'REFERENCES')
+      -- grantee 0 is PUBLIC; it is never looked up as a role.
+      and (x.grantee = 0::pg_catalog.oid or x.grantee in (select m.oid from m))
+  ) as unsafe_default_privileges,
+  (
+    select pg_catalog.count(*) from pg_catalog.pg_trigger t
+    join pg_catalog.pg_class c on c.oid = t.tgrelid
+    join (${APPEND_ONLY_TRIGGERS}) as e(rel, trg) on c.relname = e.rel and t.tgname = e.trg
+    where c.relnamespace = (select pub.oid from pub)
+      and t.tgenabled in ('O', 'A')
+  ) = ${APPEND_ONLY_TRIGGER_COUNT} as append_only_triggers_enabled`;
+}
+
+/** The relation checks, in the order of RoleProblem. */
+const RELATION_PROBLEMS = [
+	"member_of_privileged",
+	"member_of_owner",
+	"owns_tables",
+	"owns_objects",
+	"create_on_public",
+	"create_on_database",
+	"owns_database_or_schema",
+	"excess_table_privileges",
+	"can_set_replication_role",
+	"unsafe_default_privileges",
+] as const satisfies readonly RoleProblem[];
+
+/**
+ * Problems in the order of RoleProblem; [] when the role is safe. A role that does not
+ * exist is ["not_found"] (after a version problem, if any). A missing owner role throws
+ * OwnerRoleNotFoundError. An unreadable version, a missing row, a NULL or an unexpected
+ * value throws: it never returns [] by default.
+ */
+export async function checkRuntimeRole(
+	query: Query,
+	roles: RuntimeRoles,
+): Promise<RoleProblem[]> {
+	validateRoles(roles);
+	const problems: RoleProblem[] = [];
+
+	const raw = (await oneRow(query, VERSION_SQL, [], "the server version")).v;
+	const text = typeof raw === "number" ? String(raw) : raw;
+	if (typeof text !== "string" || !/^[1-9][0-9]{4,7}$/.test(text)) {
+		throw new Error("checkRuntimeRole: the server version could not be read");
+	}
+	const version = Number(text);
+	if (version < MIN_SERVER_VERSION_NUM) problems.push("server_older_than_15");
+
+	const found = await query(ROLE_ATTRIBUTES_SQL, [roles.runtime_role]);
+	if (!Array.isArray(found) || found.length > 1) {
+		throw new Error(
+			"checkRuntimeRole: the role lookup returned an unexpected shape",
+		);
+	}
+	const attributes = found[0];
+	if (attributes === undefined) return [...problems, "not_found"];
+
+	const owner = await oneRow(
+		query,
+		OWNER_EXISTS_SQL,
+		[roles.owner_role],
+		"the owner role lookup",
+	);
+	if (!flag(owner, "found")) throw new OwnerRoleNotFoundError();
+
+	if (flag(attributes, "rolsuper")) problems.push("superuser");
+	if (flag(attributes, "rolcreaterole")) problems.push("createrole");
+	if (flag(attributes, "rolcreatedb")) problems.push("createdb");
+	if (flag(attributes, "rolbypassrls")) problems.push("bypassrls");
+	if (flag(attributes, "rolreplication")) problems.push("replication");
+
+	const relations = await oneRow(
+		query,
+		relationsSql(version),
+		[roles.runtime_role, roles.owner_role],
+		"the role relations",
+	);
+	for (const problem of RELATION_PROBLEMS) {
+		if (flag(relations, problem)) problems.push(problem);
+	}
+	if (!flag(relations, "append_only_triggers_enabled")) {
+		problems.push("append_only_triggers_not_enabled");
+	}
+	return problems;
+}

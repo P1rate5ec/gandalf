@@ -1,10 +1,11 @@
 import { spawn } from "node:child_process";
 import { createDatabase, type DatabaseHandle } from "../db/client.js";
+import { MIN_SERVER_VERSION_NUM } from "../db/runtime_role_check.js";
 import { isDirectRun } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 
 export const BLOCKED_EXIT = 3;
-export const MIN_SERVER_VERSION_NUM = 150000;
+export { MIN_SERVER_VERSION_NUM };
 
 const PROBE_TIMEOUT_MS = 5_000;
 const CLOSE_WAIT_MS = 1_000;

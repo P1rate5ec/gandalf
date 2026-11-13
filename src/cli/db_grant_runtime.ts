@@ -2,7 +2,8 @@ import { parseArgs } from "node:util";
 import {
 	applyRuntimeGrants,
 	connectGrantClient,
-	ROLE_NAME,
+	isAllowedRoleName,
+	OwnerRoleNotFoundError,
 } from "../db/runtime_role.js";
 import { isDirectRun } from "./open_database.js";
 
@@ -91,9 +92,9 @@ export async function runGrantRuntime(
 		["--runtime", roles.runtime_role],
 		["--owner", roles.owner_role],
 	] as const) {
-		if (!ROLE_NAME.test(name)) {
+		if (!isAllowedRoleName(name)) {
 			io.stderr(
-				`${PREFIX}${flag} is not a valid role name (lower-case letters, digits and _, at most 63 characters)\n`,
+				`${PREFIX}${flag} is not a valid role name (lower-case letters, digits and _, at most 63 characters, not starting with pg_)\n`,
 			);
 			return 1;
 		}
@@ -133,7 +134,11 @@ export async function runGrantRuntime(
 		);
 		return 1;
 	} catch (error) {
-		io.stderr(`${PREFIX}failed (${describeError(error)})\n`);
+		io.stderr(
+			error instanceof OwnerRoleNotFoundError
+				? `${PREFIX}refused before applying: owner_role_not_found\n`
+				: `${PREFIX}failed (${describeError(error)})\n`,
+		);
 		return 1;
 	} finally {
 		await client.end().catch(() => undefined);

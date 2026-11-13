@@ -1,34 +1,29 @@
 import pg from "pg";
-import { MIN_SERVER_VERSION_NUM } from "../cli/run_pg_tests.js";
+import {
+	checkRuntimeRole,
+	type RoleProblem,
+	type RuntimeRoles,
+	validateRoles,
+} from "./runtime_role_check.js";
 
 /**
  * The non-owner runtime role (migration 0003, T-14, security M-4). The append-only
  * triggers bind ordinary DML only: whoever owns a table, or holds superuser, can disable
  * or drop them. The application therefore connects as a role that only reads, inserts
- * and updates, and this module builds its grants and refuses a role that is secretly
- * privileged. See docs/database_roles.md.
+ * and updates; this module builds its grants and applies them as the owner, and the
+ * checker (runtime_role_check.ts) refuses a role that can weaken the audit trail. See
+ * docs/database_roles.md.
  */
 
-/** An unquoted-safe PostgreSQL role name: lower case, at most 63 bytes. */
-export const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
-
-export interface RuntimeRoles {
-	readonly runtime_role: string;
-	readonly owner_role: string;
-}
-
-export type RoleProblem =
-	| "server_older_than_15"
-	| "superuser"
-	| "createrole"
-	| "createdb"
-	| "bypassrls"
-	| "member_of_privileged"
-	| "member_of_owner"
-	| "owns_tables"
-	| "create_on_public"
-	| "owns_database_or_schema"
-	| "not_found";
+export {
+	checkRuntimeRole,
+	isAllowedRoleName,
+	MIN_SERVER_VERSION_NUM,
+	OwnerRoleNotFoundError,
+	ROLE_NAME,
+	type RoleProblem,
+	type RuntimeRoles,
+} from "./runtime_role_check.js";
 
 /** Problems the statements themselves fix, so they are ignored before applying. */
 export const FIXED_BY_GRANTS: readonly RoleProblem[] = Object.freeze([
@@ -39,36 +34,11 @@ export type GrantOutcome =
 	| { ok: true; statements: 7 }
 	| { ok: false; stage: "before" | "after"; problems: RoleProblem[] };
 
-type Query = (
-	sql: string,
-	params: unknown[],
-) => Promise<Record<string, unknown>[]>;
-
 export interface GrantQueryClient {
 	query(
 		text: string,
 		values?: unknown[],
 	): Promise<{ rows: Record<string, unknown>[] }>;
-}
-
-/**
- * Both names must match ROLE_NAME and differ. GRANT statements cannot take parameters,
- * so this check is what keeps a role name from becoming SQL.
- */
-function validateRoles(roles: RuntimeRoles): void {
-	for (const [slot, name] of [
-		["runtime_role", roles.runtime_role],
-		["owner_role", roles.owner_role],
-	] as const) {
-		if (typeof name !== "string" || !ROLE_NAME.test(name)) {
-			throw new Error(
-				`${slot} is not a valid role name (lower-case letters, digits and _, at most 63 characters)`,
-			);
-		}
-	}
-	if (roles.runtime_role === roles.owner_role) {
-		throw new Error("runtime_role and owner_role must be different roles");
-	}
 }
 
 /** The seven grant statements, copy fixed by the plan. Re-run them after every migration. */
@@ -80,130 +50,11 @@ export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
 		`GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO ${runtime};`,
-		`REVOKE UPDATE ON TABLE "audit_events", "negotiation_events" FROM ${runtime};`,
+		`REVOKE UPDATE ON TABLE public."audit_events", public."negotiation_events" FROM ${runtime};`,
 		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${runtime};`,
 	];
-}
-
-/** Exactly one row, or the check cannot be trusted (fail closed). */
-async function oneRow(
-	query: Query,
-	sql: string,
-	params: unknown[],
-	what: string,
-): Promise<Record<string, unknown>> {
-	const rows = await query(sql, params);
-	if (!Array.isArray(rows) || rows.length !== 1 || rows[0] === undefined) {
-		throw new Error(`checkRuntimeRole: ${what} did not return exactly one row`);
-	}
-	return rows[0];
-}
-
-/** A strict boolean; null or any other shape throws (fail closed). */
-function flag(row: Record<string, unknown>, column: string): boolean {
-	const value = row[column];
-	if (typeof value !== "boolean") {
-		throw new Error(`checkRuntimeRole: ${column} is not a boolean`);
-	}
-	return value;
-}
-
-const ROLE_ATTRIBUTES_SQL =
-	"select rolsuper, rolcreaterole, rolcreatedb, rolbypassrls from pg_roles where rolname = $1::name";
-
-// $1 = runtime role, $2 = owner role; both are parameters, never interpolated.
-const ROLE_RELATIONS_SQL = `select
-  exists (
-    select 1 from pg_roles r
-    where r.rolname <> $1::name
-      and (r.rolsuper or r.rolcreaterole
-           or r.rolname in ('pg_execute_server_program', 'pg_write_server_files', 'pg_read_server_files'))
-      and pg_has_role($1::name, r.oid, 'MEMBER')
-  ) as member_of_privileged,
-  pg_has_role($1::name, $2::name, 'MEMBER') as member_of_owner,
-  exists (
-    select 1 from pg_tables where schemaname = 'public' and tableowner = $1::name
-  ) as owns_tables,
-  has_schema_privilege($1::name, 'public', 'CREATE') as create_on_public,
-  (
-    (select d.datdba from pg_database d where d.datname = current_database())
-      = (select r.oid from pg_roles r where r.rolname = $1::name)
-    or pg_has_role($1::name, (select n.nspowner from pg_namespace n where n.nspname = 'public'), 'MEMBER')
-  ) as owns_database_or_schema`;
-
-/**
- * Problems in the order of RoleProblem; [] when the role is safe. A role that does not
- * exist is ["not_found"] (after a version problem, if any). An unreadable version, a
- * missing owner role, a missing row or an unexpected value throws: it never returns [].
- */
-export async function checkRuntimeRole(
-	query: Query,
-	roles: RuntimeRoles,
-): Promise<RoleProblem[]> {
-	validateRoles(roles);
-	const problems: RoleProblem[] = [];
-
-	const version = (
-		await oneRow(
-			query,
-			"select current_setting('server_version_num') as v",
-			[],
-			"the server version",
-		)
-	).v;
-	const versionText = typeof version === "number" ? String(version) : version;
-	if (
-		typeof versionText !== "string" ||
-		!/^[1-9][0-9]{4,7}$/.test(versionText)
-	) {
-		throw new Error("checkRuntimeRole: the server version could not be read");
-	}
-	if (Number(versionText) < MIN_SERVER_VERSION_NUM) {
-		problems.push("server_older_than_15");
-	}
-
-	const found = await query(ROLE_ATTRIBUTES_SQL, [roles.runtime_role]);
-	if (!Array.isArray(found) || found.length > 1) {
-		throw new Error(
-			"checkRuntimeRole: the role lookup returned an unexpected shape",
-		);
-	}
-	const attributes = found[0];
-	if (attributes === undefined) return [...problems, "not_found"];
-
-	const owner = await oneRow(
-		query,
-		"select exists (select 1 from pg_roles where rolname = $1::name) as found",
-		[roles.owner_role],
-		"the owner role lookup",
-	);
-	if (!flag(owner, "found")) {
-		throw new Error("checkRuntimeRole: the owner role does not exist");
-	}
-
-	if (flag(attributes, "rolsuper")) problems.push("superuser");
-	if (flag(attributes, "rolcreaterole")) problems.push("createrole");
-	if (flag(attributes, "rolcreatedb")) problems.push("createdb");
-	if (flag(attributes, "rolbypassrls")) problems.push("bypassrls");
-
-	const relations = await oneRow(
-		query,
-		ROLE_RELATIONS_SQL,
-		[roles.runtime_role, roles.owner_role],
-		"the role relations",
-	);
-	for (const problem of [
-		"member_of_privileged",
-		"member_of_owner",
-		"owns_tables",
-		"create_on_public",
-		"owns_database_or_schema",
-	] as const) {
-		if (flag(relations, problem)) problems.push(problem);
-	}
-	return problems;
 }
 
 /**
@@ -220,7 +71,7 @@ export async function applyRuntimeGrants(
 	if (statements.length !== 7) {
 		throw new Error("applyRuntimeGrants: expected exactly seven statements");
 	}
-	const query: Query = async (sql, params) =>
+	const query = async (sql: string, params: unknown[]) =>
 		(await client.query(sql, params)).rows;
 
 	await client.query("BEGIN");
