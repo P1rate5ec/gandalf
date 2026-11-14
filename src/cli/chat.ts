@@ -130,10 +130,12 @@ class Chat {
 		const previous = this.unreported;
 		if (previous === undefined) return false;
 		this.unreported = undefined;
-		await this.session.noteSpoken(previous.turn_id, {
+		const result = await this.session.noteSpoken(previous.turn_id, {
 			text: interruptedAfter ?? previous.text,
 			was_interrupted: interruptedAfter !== undefined,
 		});
+		// Task 13b Part H: a refused report is shown by its code only, never the text.
+		if (!result.ok) this.dim(`  (spoken report refused: ${result.code})`);
 		return true;
 	}
 

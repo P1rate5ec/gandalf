@@ -4,22 +4,53 @@ import type {
 	LeadSpool,
 	SpoolRecord,
 } from "../adapters/spool/port.js";
-import { auditEvents, callTurns } from "../db/schema.js";
+import { auditEvents, calls, callTurns } from "../db/schema.js";
 import {
 	normalizeEmail,
 	normalizeName,
 	normalizePhone,
 } from "../domain/contact/index.js";
+import { closeUnfinishedActions } from "./action_settle.js";
 import { recordAudit } from "./audit.js";
-import { appendTurn, endCall, startCall } from "./calls.js";
+import { appendTurn, endCall, markCallUrgent, startCall } from "./calls.js";
 import {
 	type CallerDetailsInput,
 	saveUnverifiedCallerDetails,
 } from "./contacts.js";
 import { inTransaction, type ServiceDeps } from "./deps.js";
-import { upsertTaskForCall } from "./intake.js";
+import { PRIORITY_HIGH, upsertTaskForCall } from "./intake.js";
 
 const IMPORTED_ACTION = "spool_record_imported";
+const UNDATED_ACTION = "spool_replay_undated";
+const OUTAGE_REASON = "database_unavailable";
+
+/** Task 13b Part B: what happened, by the record's reason code; "outage" only for an outage. */
+function whatHappened(reason: string): string {
+	switch (reason) {
+		case OUTAGE_REASON:
+			return `Captured during an outage (${reason})`;
+		case "greeting_failed":
+			return `Captured after the greeting could not be completed (${reason})`;
+		case "finalize_failed":
+			return `Captured after the call could not be closed normally (${reason})`;
+		default:
+			return `Captured by the fallback spool (reason code: ${reason})`;
+	}
+}
+
+/**
+ * Task 13b Part E: the record's own time, so a backlog does not count toward today's caps and
+ * ages from its own date. Undefined (replay time is used) for a missing, unparseable or future
+ * timestamp: fail closed toward counting the call now. Only the brain writes records, with its
+ * own clock (buildSpoolRecord); nothing a caller or transport sends reaches this field.
+ */
+function recordedAt(record: SpoolRecord, now: Date): Date | undefined {
+	const raw: unknown = record.recorded_at;
+	if (typeof raw !== "string") return undefined;
+	const at = Date.parse(raw);
+	if (Number.isNaN(at) || at > now.getTime()) return undefined;
+	return new Date(at);
+}
 
 export interface ReplayReport {
 	imported: number;
@@ -93,6 +124,24 @@ async function importRecord(
 			is_simulated: false,
 			actor: "system",
 		});
+		if (created) {
+			const at = recordedAt(record, txDeps.clock.now());
+			if (at !== undefined)
+				await tx
+					.update(calls)
+					.set({ startedAt: at })
+					.where(eq(calls.id, call.id));
+			else
+				await recordAudit(tx, {
+					actor_type: "system",
+					action: UNDATED_ACTION,
+					entity_type: "call",
+					entity_id: call.id,
+					call_id: call.id,
+					data: {},
+					at: txDeps.clock.now(),
+				});
+		}
 		const [existingTurns] = await tx
 			.select({ n: count() })
 			.from(callTurns)
@@ -113,17 +162,37 @@ async function importRecord(
 			record.captured.need_summary
 				? `Need: ${record.captured.need_summary}`
 				: undefined,
-			`Captured during an outage (${record.reason}); details are unverified.`,
+			`${whatHappened(record.reason)}; details are unverified.`,
 			...unparsed.map((line) => `Unparsed ${line}`),
 		]
 			.filter((line) => line !== undefined)
 			.join("\n");
 		await upsertTaskForCall(txDeps, call.id, {
 			kind: "callback",
-			title: "Callback (recovered from outage)",
+			title:
+				record.reason === OUTAGE_REASON
+					? "Callback (recovered from outage)"
+					: "Callback (recovered call)",
 			body,
 			actor: "system",
 		});
+		// Task 13b Part I: an emergency is not downgraded by the spool. The live path's urgent
+		// mark and task (same kind, title and priority); fixed text, no caller data. A call the
+		// live path already marked urgent keeps its own task.
+		if (record.urgent === true && !call.urgent) {
+			await markCallUrgent(txDeps, call.id);
+			if (txDeps.config.emergency.notify_task)
+				await upsertTaskForCall(txDeps, call.id, {
+					kind: "urgent",
+					title: "Urgent situation reported",
+					body: "An emergency was reported on this call while it was captured by the fallback spool. Read the transcript.",
+					priority: PRIORITY_HIGH,
+					actor: "system",
+				});
+		}
+		// Task 13b Part J: nothing is left pending on the call replay ends; on the transaction's
+		// own deps (the outer deps.db would deadlock on the call row).
+		await closeUnfinishedActions(txDeps, call.id);
 		await endCall(txDeps, call.id, "internal_failure");
 		await recordAudit(tx, {
 			actor_type: "system",

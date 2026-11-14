@@ -20,6 +20,8 @@ export interface SpoolRecord {
 	};
 	turns: { role: "caller" | "assistant"; text: string }[];
 	reason: string;
+	/** Task 13b Part I: true when the call's emergency path ran. Absent on older records. */
+	urgent?: boolean;
 }
 
 export interface CorruptSpoolLine {

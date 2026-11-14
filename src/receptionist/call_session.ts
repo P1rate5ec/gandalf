@@ -1,12 +1,14 @@
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordDisclosure, startCall } from "../services/calls.js";
 import { checkSpendCaps } from "../services/spend_caps.js";
+import { keepInputBeforeGreeting } from "./caller_input.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
 import {
 	enterSpoolMode,
+	errorClass,
 	FINALIZE_FAILED_REASON,
 	GREETING_FAILED_REASON,
 	markSpendCapFallback,
@@ -70,6 +72,8 @@ class ReceptionistSession implements CallSession {
 	/** Task 3c: the turn that ran the greeting (greet()'s, or the first input's), and whether it finished. */
 	private greetingTurn: TurnState | undefined;
 	private greetingDone = false;
+	/** Task 13b Part D: the input whose turn ran a greeting that threw; kept and screened by recover(). */
+	private inputBeforeGreeting: CallerInput | undefined;
 
 	constructor(deps: CallSessionDeps, params: CallSessionParams) {
 		this.core = new SessionCore(deps, params);
@@ -159,7 +163,7 @@ class ReceptionistSession implements CallSession {
 					{
 						call_id: core.callId,
 						event: "finalize_failed",
-						error_class: error instanceof Error ? error.name : typeof error,
+						error_class: errorClass(error),
 					},
 					"end-of-call write failed; spooling the lead",
 				);
@@ -207,6 +211,8 @@ class ReceptionistSession implements CallSession {
 		greetingBroke: boolean,
 	): AsyncGenerator<OutputEvent> {
 		const { core } = this;
+		const first = this.inputBeforeGreeting;
+		this.inputBeforeGreeting = undefined;
 		if (!isDatabaseUnavailable(error)) {
 			if (!greetingBroke) throw error;
 			// The class only, never the message: it may carry caller data.
@@ -214,13 +220,20 @@ class ReceptionistSession implements CallSession {
 				{
 					call_id: core.callId,
 					event: "greeting_failed",
-					error_class: error instanceof Error ? error.name : typeof error,
+					error_class: errorClass(error),
 				},
 				"greeting failed; spooling the lead",
 			);
 			core.spoolReason = GREETING_FAILED_REASON;
 		}
-		yield* enterSpoolMode(core, turn, error);
+		yield* enterSpoolMode(
+			core,
+			turn,
+			error,
+			first === undefined
+				? undefined
+				: () => keepInputBeforeGreeting(core, turn, first),
+		);
 	}
 
 	private async *greeting(turn: TurnState): AsyncGenerator<OutputEvent> {
@@ -277,7 +290,15 @@ class ReceptionistSession implements CallSession {
 		input: CallerInput,
 	): AsyncGenerator<OutputEvent> {
 		const { core } = this;
-		if (!core.greeted) yield* this.greeting(turn);
+		if (!core.greeted) {
+			try {
+				yield* this.greeting(turn);
+			} catch (error) {
+				// Task 13b Part D: the input is not lost with the greeting.
+				this.inputBeforeGreeting = input;
+				throw error;
+			}
+		}
 		if (core.hungUp || core.awaitingTransfer) return;
 		if (core.pendingSpool) {
 			core.pendingSpool = false;

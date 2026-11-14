@@ -1,4 +1,4 @@
-import { and, count, gt, lte, ne, sql } from "drizzle-orm";
+import { and, count, eq, gt, lte, ne, sql } from "drizzle-orm";
 import { calls } from "../db/schema.js";
 import type { ServiceDeps } from "./deps.js";
 
@@ -13,7 +13,11 @@ export interface SpendCapVerdict {
 	calls_total: number;
 }
 
-/** Counts calls with started_at in (started_at - window, started_at], excluding call_id. per_number wins when both are over. */
+/**
+ * Counts calls with started_at in (started_at - window, started_at], excluding call_id. per_number wins when both are over.
+ * Task 13b Part F: rows marked is_simulated (simulator, developer chat, seed; never settable by a
+ * caller or transport) are not counted; every other row is. The check itself runs for every call.
+ */
 export async function checkSpendCaps(
 	deps: ServiceDeps,
 	call: { call_id: string; from_e164: string | null; started_at: Date },
@@ -34,6 +38,8 @@ export async function checkSpendCaps(
 				gt(calls.startedAt, since),
 				lte(calls.startedAt, call.started_at),
 				ne(calls.id, call.call_id),
+				// NOT NULL in the schema: every row not marked simulated counts.
+				eq(calls.isSimulated, false),
 			),
 		);
 	const calls_total = Number(row?.total ?? 0);

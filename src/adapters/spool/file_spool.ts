@@ -31,6 +31,8 @@ const spoolRecordSchema = z.object({
 		z.object({ role: z.enum(["caller", "assistant"]), text: z.string() }),
 	),
 	reason: z.string(),
+	// Task 13b Part I: optional; any value but a boolean makes the line corrupt.
+	urgent: z.boolean().optional(),
 });
 const replayedSchema = z.array(z.uuid());
 

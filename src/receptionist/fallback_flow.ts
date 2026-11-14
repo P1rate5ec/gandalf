@@ -6,7 +6,7 @@ import {
 import { ServiceError } from "../services/deps.js";
 import { upsertTaskForCall } from "../services/intake.js";
 import type { SpendCap, SpendCapVerdict } from "../services/spend_caps.js";
-import { writeSpoolOnce } from "./finalize.js";
+import { capLabel, writeSpoolOnce } from "./finalize.js";
 import { LINES } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
@@ -16,6 +16,11 @@ export const SPOOL_REASON = "database_unavailable";
 export const GREETING_FAILED_REASON = "greeting_failed";
 /** Task 8 (invariant 7): the spool reason when a non-outage error broke the end-of-call write. */
 export const FINALIZE_FAILED_REASON = "finalize_failed";
+
+/** Task 13b Part G: an error's class name (a wrapped driver error is not "Error"), never its message. */
+export function errorClass(error: unknown): string {
+	return error instanceof Error ? error.constructor.name : typeof error;
+}
 
 /** R-13: two failed model calls (or one after partial speech) switch the call to deterministic fallback for good. */
 export async function* enterLlmFallback(
@@ -92,29 +97,38 @@ export async function* speakSpendCapIntro(
  * R-13: the database is unavailable. From here on nothing touches the database: the
  * transcript stays in memory, name and number are collected by the fallback machine,
  * and one SpoolRecord is appended once they are known (or at end).
+ * Task 13b Part D: `beforeApology` runs after the disclosure and before the apology (the
+ * caller's input that arrived before a greeting that failed: kept and screened).
  */
 export async function* enterSpoolMode(
 	core: SessionCore,
 	turn: TurnState,
 	error: unknown,
+	beforeApology?: () => AsyncGenerator<OutputEvent>,
 ): AsyncGenerator<OutputEvent> {
 	if (core.mode === "spool") return;
 	core.mode = "spool";
 	core.awaitingTransfer = false;
 	turn.actions.splice(0, turn.actions.length);
 	if (core.callId === "") core.callId = core.services.ids.uuid();
+	// Task 13b Part B: the reason code, never an outage claimed for another reason.
 	core.deps.logger?.warn(
 		{
 			call_id: core.callId,
 			event: "spool_mode_entered",
+			reason: core.spoolReason ?? SPOOL_REASON,
 			error_class: error instanceof Error ? error.name : typeof error,
 		},
-		"database unavailable; spooling the lead",
+		"spool mode entered; capturing the lead",
 	);
 	const lines: string[] = [];
 	if (!core.disclosureSpoken) {
 		lines.push(core.services.config.disclosure.ai_disclosure_text);
 		core.disclosureSpoken = true;
+	}
+	if (beforeApology !== undefined) {
+		yield* core.speakCode(turn, lines.splice(0, lines.length));
+		yield* beforeApology();
 	}
 	if (core.fallback.currentState === "done") {
 		lines.push(LINES.spool_apology, LINES.fallback_done);
@@ -169,7 +183,7 @@ export async function saveFallbackCapture(core: SessionCore): Promise<void> {
 	await upsertTaskForCall(services, callId, {
 		kind: "callback",
 		title: "Callback requested (assistant fallback)",
-		body: `The assistant could not continue (${core.llmFailureKind ?? "unknown"}). Details were taken by the fallback script; the number is ${captured.phone_confirmed ? "confirmed by the caller" : "not confirmed"}.`,
+		body: `The assistant could not continue (${capLabel(core.llmFailureKind) ?? core.llmFailureKind ?? "unknown"}). Details were taken by the fallback script; the number is ${captured.phone_confirmed ? "confirmed by the caller" : "not confirmed"}.`,
 		actor: "system",
 	});
 }

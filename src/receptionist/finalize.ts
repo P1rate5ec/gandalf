@@ -45,9 +45,25 @@ async function collectRecords(core: SessionCore): Promise<CallRecords> {
 	};
 }
 
+/** Task 13b Part A: a capped call is labelled as a call limit, never as a model failure. */
+const CAP_LABELS: Readonly<Record<string, string>> = {
+	spend_cap: "call limit reached",
+	spend_cap_check_failed: "call limit could not be checked",
+};
+
+/** The fixed label for a cap failure kind; undefined for any other kind (a real model failure). */
+export function capLabel(kind: string | undefined): string | undefined {
+	return kind === undefined ? undefined : CAP_LABELS[kind];
+}
+
 /** Deterministic summary: counts and ids, no model, no caller words. */
 export function summaryText(core: SessionCore, records: CallRecords): string {
 	const callerTurns = core.transcript.filter((t) => t.role === "caller").length;
+	const kind = core.llmFailureKind;
+	const failure =
+		kind === undefined
+			? ""
+			: ` (${capLabel(kind) ?? `model failure: ${kind}`})`;
 	return [
 		`Caller turns: ${callerTurns}.`,
 		`Leads: ${records.lead_ids.length}.`,
@@ -55,7 +71,7 @@ export function summaryText(core: SessionCore, records: CallRecords): string {
 		`Tasks: ${records.task_ids.length}.`,
 		`Product requests: ${records.product_request_ids.length}.`,
 		`Urgent: ${records.is_urgent ? "yes" : "no"}.`,
-		`Mode at end: ${core.mode}${core.llmFailureKind !== undefined ? ` (model failure: ${core.llmFailureKind})` : ""}.`,
+		`Mode at end: ${core.mode}${failure}.`,
 	].join(" ");
 }
 
@@ -95,6 +111,22 @@ export async function finalizeWithDatabase(
 	};
 }
 
+/**
+ * Task 13b Part C: one spool_id per call, shared by every attempt to write its record, so a
+ * write that landed but reported failure (or one still in flight when end() writes) leaves
+ * records that replay imports once. Kept beside the session, not on it.
+ */
+const spoolIds = new WeakMap<SessionCore, string>();
+
+function spoolIdOf(core: SessionCore): string {
+	let id = spoolIds.get(core);
+	if (id === undefined) {
+		id = core.services.ids.uuid();
+		spoolIds.set(core, id);
+	}
+	return id;
+}
+
 export function buildSpoolRecord(
 	core: SessionCore,
 	reason: string,
@@ -102,7 +134,7 @@ export function buildSpoolRecord(
 	const captured = core.fallback.captured();
 	const phone = captured.phone_e164 ?? captured.phone_raw;
 	return {
-		spool_id: core.services.ids.uuid(),
+		spool_id: spoolIdOf(core),
 		recorded_at: core.services.clock.now().toISOString(),
 		call: {
 			provider: core.params.provider,
@@ -119,10 +151,16 @@ export function buildSpoolRecord(
 			text: redactCardNumbers(t.text).text,
 		})),
 		reason,
+		// Task 13b Part I: the emergency path ran on this call; absent otherwise (as on old records).
+		...(core.emergencyDelivered ? { urgent: true } : {}),
 	};
 }
 
-/** Appends at most one spool record per call, with `core.spoolReason` when one was set. */
+/**
+ * Appends one spool record per call, with `core.spoolReason` when one was set. The marker is
+ * set only after the append resolves, so a write that did not land is retried by the next
+ * caller (end()); every attempt carries the call's one spool_id (Part C).
+ */
 export async function writeSpoolOnce(
 	core: SessionCore,
 	reason: string,
