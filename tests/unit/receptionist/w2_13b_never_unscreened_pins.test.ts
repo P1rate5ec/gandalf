@@ -220,3 +220,46 @@ describe("pin (2): a keyed emergency number on the cap's close and before a fail
 		expect(await callUrgent(h)).toBeUndefined();
 	});
 });
+
+// Fix round 2, smaller item 1: a database outage on a late input while a transfer is pending does
+// not cancel the transfer. The words are kept in memory and the session enters spool mode on its
+// next real turn or transfer result; nothing is spoken over the transfer for ordinary words, the
+// script still for an emergency.
+describe("smaller item 1: an outage on an input during a pending transfer does not cancel it (Task 13b fix round 2)", () => {
+	test("ordinary words: nothing spoken, the transfer stays pending and still connects, the words are in the record", async () => {
+		h = await transferPending();
+		h.outage.goDown();
+		const events = await collect(
+			h.session.handleInput({ kind: "speech", text: ORDINARY }),
+		);
+		expect(said(events)).toEqual([]);
+		expect(actions(events)).toEqual([]);
+		expect(coreOf(h).awaitingTransfer).toBe(true);
+		await collect(h.session.noteTransferResult("connected"));
+		const summary = await h.session.end("caller_hangup");
+		expect(summary.end_reason).toBe("transferred");
+		// The path ran: the outage put the call's record in the spool.
+		expect(h.spool.records).toHaveLength(1);
+		expect(h.spool.records[0]?.reason).toBe("database_unavailable");
+		expect(spooledCallerTexts(h)).toContain(ORDINARY);
+		expect(spooledUrgent(h)).not.toBe(true);
+	});
+
+	test("an emergency phrase: the script and nothing else, urgent, the transfer still pending and connecting", async () => {
+		h = await transferPending();
+		h.outage.goDown();
+		const events = await collect(
+			h.session.handleInput({ kind: "speech", text: EMERGENCY }),
+		);
+		expect(said(events)).toEqual(script(h));
+		expect(actions(events)).toEqual([]);
+		expect(coreOf(h).awaitingTransfer).toBe(true);
+		await collect(h.session.noteTransferResult("connected"));
+		const summary = await h.session.end("caller_hangup");
+		expect(summary.end_reason).toBe("transferred");
+		expect(summary.is_urgent).toBe(true);
+		expect(h.spool.records).toHaveLength(1);
+		expect(spooledUrgent(h)).toBe(true);
+		expect(spooledCallerTexts(h)).toContain(EMERGENCY);
+	});
+});
