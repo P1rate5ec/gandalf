@@ -696,3 +696,9 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   must name their files.
 - **Task 13 tests frozen** (`291da7f`): 57 proofs red, three new scenarios (65). Implementer
   dispatched.
+- **Task 13 implementation** (`e12aae2`, one earlier test corrected in `e6ef9a0`): the coordinator
+  ran the gate at `e12aae2`: `pnpm check` exit 0 with 3,326 tests in 190 files; `pnpm sim:all` 65
+  passed. In security review, with an item-by-item check of everything earlier reviews parked
+  here.
+- Task 13b (the carried-in wave 1 items: truthful labels, the first input kept on a greeting
+  failure, replayed and simulated calls in the caps) started: test author working.
