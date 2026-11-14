@@ -758,3 +758,18 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   by a "what was heard" report; an input arriving when a per-call limit is reached). Ruled fixed
   now: no caller input is ever dropped unscreened. In security review; the test author is writing
   the proofs for that rule.
+- **Task 13b security review** (opus): parts A to L are implemented as briefed and the reordering
+  that puts the emergency check first changes nothing when the database is up. Not approved;
+  three items, all ruled fixed in the same fix round as "no caller input is dropped unscreened":
+  1. With one id per captured call, the replay kept the first record written for a call, so a
+     later record that held the emergency turn was dropped and the emergency was replayed as an
+     ordinary callback. Now the fullest (last valid) record wins, and a call already imported is
+     marked urgent when a later record says so.
+  2. Caller words arriving while a transfer is pending, or just after the brain hung up, were
+     dropped without the emergency check. Now screened like every other input.
+  3. Older than this task: a card number spoken in two halves, the first on the exact turn the
+     database went down, was kept whole in the captured record and, after replay, in the stored
+     transcript. Now both halves are redacted everywhere.
+- Also ruled in this round: a live call can never attach to a simulated or seeded call row; a
+  replayed call ends at the time it was captured; a one- or two-digit entry in the emergency
+  word list can never turn the "press 1" key into an emergency.
