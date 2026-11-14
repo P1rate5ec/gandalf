@@ -21,7 +21,8 @@ import {
 	type SpokenReport,
 } from "./embedded_report.js";
 import { BrainHttpError } from "./errors.js";
-import { closeOrphans, endWithoutSession } from "./session_lost.js";
+import { OrphanPass } from "./orphan_pass.js";
+import { endWithoutSession } from "./session_lost.js";
 
 /**
  * Live sessions of this process.
@@ -111,10 +112,12 @@ export class LiveCalls {
 	private readonly tombstoneByProvider = new Map<string, string>();
 	private readonly maxActive: number;
 	private readonly idleMs: number;
+	private readonly orphans: OrphanPass;
 
 	constructor(private readonly deps: LiveCallsDeps) {
 		this.maxActive = deps.limits?.max_active_calls ?? DEFAULT_MAX_ACTIVE_CALLS;
 		this.idleMs = deps.limits?.idle_session_ms ?? DEFAULT_IDLE_SESSION_MS;
+		this.orphans = new OrphanPass(deps.services, deps.logger, this.idleMs);
 	}
 
 	get idleSessionMs(): number {
@@ -341,9 +344,9 @@ export class LiveCalls {
 	/**
 	 * Finalizes sessions idle for at least idle_session_ms with end reason provider_failure;
 	 * then (task 13) closes the pending actions of open calls with no session here (every call
-	 * this process holds, started or starting, is live). With `wait` false (the scheduled sweep)
-	 * that pass is not awaited: on one PGlite connection it would queue behind a busy call's
-	 * open transaction, and the sweep never waits on a busy call. It never rejects.
+	 * this process holds, started or starting, is live) and idle (ruling S; orphan_pass.ts).
+	 * With `wait` false (the scheduled sweep) that pass is not awaited: on one PGlite connection
+	 * it would queue behind a busy call's open transaction. It never rejects.
 	 */
 	async sweepIdle(wait = true): Promise<void> {
 		const now = this.nowMs();
@@ -356,8 +359,7 @@ export class LiveCalls {
 		await this.endMany(idle, "provider_failure", "idle_session_finalized");
 		const held = [...this.byProvider.values()].map((l) => l.session.callId);
 		const live = [...this.byId.keys(), ...held];
-		const pass = closeOrphans(this.deps.services, live, this.deps.logger);
-		if (wait) await pass;
+		await this.orphans.run(live, wait);
 	}
 
 	/** Shutdown: every live session is finalized. */

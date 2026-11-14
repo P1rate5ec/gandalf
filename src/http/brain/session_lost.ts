@@ -3,7 +3,7 @@ import type { SessionLogger } from "../../receptionist/types.js";
 import {
 	closeOrphanedActions,
 	closeUnfinishedActions,
-} from "../../services/action_close.js";
+} from "../../services/action_settle.js";
 import { endCall, getCallDetail } from "../../services/calls.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { BrainHttpError } from "./errors.js";
@@ -54,17 +54,18 @@ export async function endWithoutSession(
 
 /**
  * Task 13: start-up and the idle sweep close the pending actions of open calls that have no
- * session in this process (`closeOrphanedActions`). ONE BRAIN PER DATABASE is assumed: a
- * second process would close this one's live read-backs (ruling O). Never throws: a failure
- * is logged (class only) and the next sweep tries again.
+ * session in this process (`closeOrphanedActions`). ONE BRAIN PER DATABASE is assumed (ruling
+ * O); ruling S: the sweep passes `idle_ms`, so a call active within it is left alone. Never
+ * throws: a failure is logged (class only) and the next sweep tries again.
  */
 export async function closeOrphans(
 	services: ServiceDeps,
 	live_call_ids: readonly string[],
 	logger?: SessionLogger,
+	options: { idle_ms?: number } = {},
 ): Promise<void> {
 	try {
-		await closeOrphanedActions(services, live_call_ids);
+		await closeOrphanedActions(services, live_call_ids, options);
 	} catch (error) {
 		logger?.warn(
 			{

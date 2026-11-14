@@ -1,7 +1,7 @@
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
-import { closeUnfinishedActions } from "../services/action_close.js";
+import { closeUnfinishedActions } from "../services/action_settle.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";

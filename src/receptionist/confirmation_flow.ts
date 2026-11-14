@@ -3,10 +3,11 @@ import {
 	stepForReply,
 	wrapReadBack,
 } from "../domain/confirmation/index.js";
+import { closeAction } from "../services/action_close.js";
 import {
-	closeAction,
+	closeAndSettleDuringCall,
 	settleUnfinishedAction,
-} from "../services/action_close.js";
+} from "../services/action_settle.js";
 import {
 	lapsedActionsOf,
 	latestHeard,
@@ -135,10 +136,10 @@ async function* askAgain(
  * Task 11 (amendment "failed reply check"): the judge failed or the model-call cap was
  * reached. No model round: the caller hears that the reply was not caught and the keypad
  * prompt. At the cap the next input is screened first (`capKeypadPromptFor`, ruling H).
- * Task 13 (J.2): the model is told of the keypad prompt, and the cap's screen is set, only
- * when the prompt was spoken. When it cannot be (the read-back lapsed meanwhile), the lapse
- * is closed and settled as `noteLapsed` does and the model answers in this same turn (at
- * the cap: the polite close).
+ * Task 13 (J.2, U.1): the model is told of the keypad prompt (`reply_not_checked`), and the
+ * cap's screen is set, only once the prompt was spoken. When it cannot be (the read-back
+ * lapsed meanwhile), the lapse is closed and settled as `noteLapsed` does and the model
+ * answers in this same turn (at the cap: the polite close).
  */
 async function* replyNotChecked(
 	core: SessionCore,
@@ -148,9 +149,9 @@ async function* replyNotChecked(
 ): AsyncGenerator<OutputEvent> {
 	const row = await promptable(core, turn, heard.id);
 	if (row !== undefined) {
-		core.history.addEvent(EVENTS.reply_not_checked(heard.toolName));
 		yield* core.speakCode(turn, [LINES.reply_not_understood]);
 		if (yield* askForKeypad(core, turn, row)) {
+			core.history.addEvent(EVENTS.reply_not_checked(heard.toolName));
 			if (atCap) core.capKeypadPromptFor = heard.id;
 			return;
 		}
@@ -182,27 +183,24 @@ export async function* repeatPendingReadBack(
  * call's read-backs that lapsed is closed `expired` by the system, audited `action_lapsed`
  * (task 13, J.4: the action is the entity) and told to the model before any model request; a
  * wait on a lapsed action is dropped, so the reply goes to the model unchecked. Task 13: the
- * closed action is settled at once by the mid-call rule (ruling K: details raise the review
- * task and store nothing; another tool raises its follow-up task).
+ * closed action is settled by the mid-call rule (ruling K: details raise the review task and
+ * store nothing; another tool raises its follow-up task) in the close's own transaction
+ * (ruling Q); the model is told only once that has committed.
  */
 export async function noteLapsed(
 	core: SessionCore,
 	turn: TurnState,
 ): Promise<void> {
 	for (const lapsed of await lapsedActionsOf(core.services, core.callId)) {
-		const closed = await closeAction(core.services, {
-			call_id: core.callId,
-			action_id: lapsed.id,
-			status: "expired",
-			by: "system",
-			audit: "action_lapsed",
-		});
+		const closed = await closeAndSettleDuringCall(
+			core.services,
+			core.callId,
+			lapsed.id,
+			"action_lapsed",
+		);
 		if (turn.awaitingAtStart === lapsed.id) turn.awaitingAtStart = undefined;
-		if (!closed) continue;
-		core.history.addEvent(EVENTS.read_back_lapsed(lapsed.tool_name));
-		await settleUnfinishedAction(core.services, core.callId, lapsed, {
-			during_call: true,
-		});
+		if (closed)
+			core.history.addEvent(EVENTS.read_back_lapsed(lapsed.tool_name));
 	}
 }
 
@@ -210,8 +208,9 @@ export async function noteLapsed(
  * Task 13 (R2-W2-C1, part 1): run right after `noteLapsed` on every speech and keypad input
  * in normal mode. When the call's pending action has had `limits.unheard_prompts_before_close`
  * code prompts in a row that the transport never reported heard, it is closed `expired` by
- * the system, audited `read_back_never_heard`, told to the model and settled at once by the
- * mid-call rule. Nothing is pending afterwards, so nothing is repeated; the call carries on.
+ * the system, audited `read_back_never_heard` and settled by the mid-call rule in one
+ * transaction (ruling Q), then told to the model. Nothing is pending afterwards, so nothing is
+ * repeated; the call carries on.
  */
 export async function noteNeverHeard(
 	core: SessionCore,
@@ -221,20 +220,15 @@ export async function noteNeverHeard(
 	if (row === undefined) return;
 	const limit = core.services.config.limits.unheard_prompts_before_close;
 	if ((core.unheardPrompts.get(row.id) ?? 0) < limit) return;
-	const closed = await closeAction(core.services, {
-		call_id: core.callId,
-		action_id: row.id,
-		status: "expired",
-		by: "system",
-		audit: "read_back_never_heard",
-	});
+	const closed = await closeAndSettleDuringCall(
+		core.services,
+		core.callId,
+		row.id,
+		"read_back_never_heard",
+	);
 	core.unheardPrompts.delete(row.id);
 	if (turn.awaitingAtStart === row.id) turn.awaitingAtStart = undefined;
-	if (!closed) return;
-	core.history.addEvent(EVENTS.read_back_never_heard(row.toolName));
-	await settleUnfinishedAction(core.services, core.callId, row, {
-		during_call: true,
-	});
+	if (closed) core.history.addEvent(EVENTS.read_back_never_heard(row.toolName));
 }
 
 /**
