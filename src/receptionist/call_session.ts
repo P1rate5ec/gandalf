@@ -1,7 +1,7 @@
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordDisclosure, startCall } from "../services/calls.js";
 import { checkSpendCaps } from "../services/spend_caps.js";
-import { keepInputBeforeGreeting } from "./caller_input.js";
+import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
@@ -72,8 +72,11 @@ class ReceptionistSession implements CallSession {
 	/** Task 3c: the turn that ran the greeting (greet()'s, or the first input's), and whether it finished. */
 	private greetingTurn: TurnState | undefined;
 	private greetingDone = false;
-	/** Task 13b Part D: the input whose turn ran a greeting that threw; kept and screened by recover(). */
-	private inputBeforeGreeting: CallerInput | undefined;
+	/**
+	 * Task 13b Parts D and M: the input whose turn entered spool mode before handling it (its
+	 * greeting threw, or a pending outage was raised); kept and screened by recover().
+	 */
+	private unhandledInput: CallerInput | undefined;
 
 	constructor(deps: CallSessionDeps, params: CallSessionParams) {
 		this.core = new SessionCore(deps, params);
@@ -211,8 +214,8 @@ class ReceptionistSession implements CallSession {
 		greetingBroke: boolean,
 	): AsyncGenerator<OutputEvent> {
 		const { core } = this;
-		const first = this.inputBeforeGreeting;
-		this.inputBeforeGreeting = undefined;
+		const unhandled = this.unhandledInput;
+		this.unhandledInput = undefined;
 		if (!isDatabaseUnavailable(error)) {
 			if (!greetingBroke) throw error;
 			// The class only, never the message: it may carry caller data.
@@ -230,9 +233,9 @@ class ReceptionistSession implements CallSession {
 			core,
 			turn,
 			error,
-			first === undefined
+			unhandled === undefined
 				? undefined
-				: () => keepInputBeforeGreeting(core, turn, first),
+				: () => keepUnhandledInput(core, turn, unhandled),
 		);
 	}
 
@@ -264,7 +267,7 @@ class ReceptionistSession implements CallSession {
 			if (isDatabaseUnavailable(error)) throw error;
 			entry = {
 				over: "check_failed",
-				error_class: error instanceof Error ? error.name : typeof error,
+				error_class: errorClass(error),
 			};
 		}
 		core.history.addEvent(
@@ -295,13 +298,22 @@ class ReceptionistSession implements CallSession {
 				yield* this.greeting(turn);
 			} catch (error) {
 				// Task 13b Part D: the input is not lost with the greeting.
-				this.inputBeforeGreeting = input;
+				this.unhandledInput = input;
 				throw error;
 			}
 		}
-		if (core.hungUp || core.awaitingTransfer) return;
+		// The transport ended the call (end()): nothing after that is a turn of it.
+		if (this.ending !== undefined) return;
+		// Task 13b Part M: a pending transfer or the brain's hang-up stands, but the words are
+		// screened and kept.
+		if (core.hungUp || core.awaitingTransfer) {
+			yield* keepLateInput(core, turn, input);
+			return;
+		}
 		if (core.pendingSpool) {
 			core.pendingSpool = false;
+			// Task 13b Part M: the input is kept and screened before the apology.
+			this.unhandledInput = input;
 			throw new DependencyUnavailableError("database failed after a turn");
 		}
 		yield* handleCallerInput(core, turn, input);

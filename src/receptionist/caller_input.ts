@@ -11,7 +11,10 @@ import {
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import { isDatabaseUnavailable } from "./dependency_error.js";
+import { enterSpoolModeQuietly, SPOOL_REASON } from "./fallback_flow.js";
+import { respoolIfWritten } from "./finalize.js";
 import { MAX_DTMF_DIGITS } from "./keypad_flow.js";
+import { EVENTS } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
@@ -28,6 +31,8 @@ export interface NotedInput {
 	card_removed: boolean;
 	/** The previous caller turn's text with its half of a split card number removed. */
 	previous?: string;
+	/** That previous turn's stored row, when it has one (rewritten in storage too). */
+	previous_row_id?: string;
 	transcript_index: number;
 }
 
@@ -43,7 +48,7 @@ function sentencesOf(text: string): string[] {
 function prepare(
 	core: SessionCore,
 	input: CallerInput,
-): Omit<NotedInput, "transcript_index"> {
+): Omit<NotedInput, "transcript_index" | "previous_row_id"> {
 	if (input.kind === "silence")
 		return { text: "", redactions: 0, card_removed: false };
 	const raw =
@@ -84,12 +89,20 @@ export function noteCallerInput(
 	const transcript_index = core.transcript.length;
 	if (input.kind === "silence") return { ...prepared, transcript_index };
 	const last = core.lastCallerTurn;
+	let previous_row_id: string | undefined;
 	if (prepared.previous !== undefined && last !== undefined) {
 		const entry = core.transcript[last.transcript_index];
 		if (entry !== undefined) entry.text = prepared.previous;
 		if (last.in_history) core.history.rewriteLastCaller(prepared.previous);
+		previous_row_id = last.row_id;
 	}
 	core.transcript.push({ role: "caller", text: prepared.text });
+	// Task 13b Part O: this is the caller's previous turn for the next cross-turn card check,
+	// whatever happens to its storing. Not in the model's history yet; persist completes it.
+	core.lastCallerTurn =
+		input.kind === "speech"
+			? { text: prepared.text, transcript_index, in_history: false }
+			: undefined;
 	if (input.kind === "speech") {
 		core.ledger.addFromCallerText(prepared.text);
 		if (
@@ -98,7 +111,11 @@ export function noteCallerInput(
 		)
 			core.substantiveSpeech = true;
 	}
-	return { ...prepared, transcript_index };
+	return {
+		...prepared,
+		transcript_index,
+		...(previous_row_id !== undefined ? { previous_row_id } : {}),
+	};
 }
 
 /** Stores a noted input (no database in spool mode) and audits a removed card (count only). */
@@ -109,16 +126,15 @@ export async function persistCallerInput(
 ): Promise<void> {
 	if (input.kind === "silence") return;
 	const { text } = noted;
-	const last = core.lastCallerTurn;
 	if (
 		noted.previous !== undefined &&
 		core.mode !== "spool" &&
-		last?.row_id !== undefined
+		noted.previous_row_id !== undefined
 	)
 		await rewriteCallerTurn(
 			core.services,
 			core.callId,
-			last.row_id,
+			noted.previous_row_id,
 			noted.previous,
 		);
 	let row_id: string | undefined;
@@ -134,15 +150,13 @@ export async function persistCallerInput(
 		core.latestCallerSeq = row.seq;
 		row_id = row.id;
 	}
-	core.lastCallerTurn =
-		input.kind === "speech"
-			? {
-					text,
-					transcript_index: noted.transcript_index,
-					in_history: core.mode === "normal",
-					...(row_id !== undefined ? { row_id } : {}),
-				}
-			: undefined;
+	if (input.kind === "speech")
+		core.lastCallerTurn = {
+			text,
+			transcript_index: noted.transcript_index,
+			in_history: core.mode === "normal",
+			...(row_id !== undefined ? { row_id } : {}),
+		};
 	// R-15: one audit event per caller turn, count only. The text stored above is
 	// already redacted, so the storage layer finds nothing and writes no second event.
 	if (noted.card_removed)
@@ -152,7 +166,8 @@ export async function persistCallerInput(
 /**
  * R-15: the lexicon phrases of a call's FIRST emergency, or undefined. Pure. Speech is screened
  * against the lexicon; a keypad entry that is not a card entry (Part L) matches only when its
- * digits, trailing `#` removed, are exactly an all-digit lexicon entry.
+ * digits, trailing `#` removed, are exactly an all-digit lexicon entry of three or more digits
+ * (a shorter entry could turn a confirmation key into an emergency; smaller item 1).
  */
 export function firstEmergency(
 	core: SessionCore,
@@ -167,7 +182,7 @@ export function firstEmergency(
 	if (input.kind !== "dtmf" || noted.card_removed) return undefined;
 	const entry = noted.text.replace(/#+$/, "");
 	const hit = core.deps.lexicon.phrases.find(
-		(phrase) => /^\d+$/.test(phrase.trim()) && phrase.trim() === entry,
+		(phrase) => /^\d{3,}$/.test(phrase.trim()) && phrase.trim() === entry,
 	);
 	return hit === undefined ? undefined : [hit];
 }
@@ -236,19 +251,66 @@ export async function afterScreen(
 	}
 }
 
+/** Speech that is not blank, or a keypad entry: an input with words (or digits) to keep. */
+export function carriesWords(input: CallerInput): boolean {
+	return (
+		input.kind === "dtmf" ||
+		(input.kind === "speech" && input.text.trim() !== "")
+	);
+}
+
 /**
- * Task 13b Part D: the input that arrived before a greeting that failed (the call is now in
- * spool mode). It is kept, card-redacted, in the transcript and screened like any input: a
- * first emergency gets its script here, before the apology. It is not handed to the fallback
- * machine, which has asked nothing yet.
+ * Task 13b Parts D and M: an input whose turn entered spool mode before handling it (a greeting
+ * that failed, or an outage left pending by a spoken report). It is kept, card-redacted, in the
+ * transcript and screened like any input: a first emergency gets its script here, before the
+ * apology. It is not handed to the fallback machine, which has asked nothing yet.
  */
-export async function* keepInputBeforeGreeting(
+export async function* keepUnhandledInput(
 	core: SessionCore,
 	turn: TurnState,
 	input: CallerInput,
 ): AsyncGenerator<OutputEvent> {
+	if (!carriesWords(input)) return;
 	const noted = noteCallerInput(core, input);
 	if (firstEmergency(core, input, noted) !== undefined)
 		yield* speakEmergency(core, turn);
 	await persistCallerInput(core, input, noted);
+}
+
+/**
+ * Task 13b Part M: an input that arrives while a transfer is pending or after the brain hung up.
+ * It is screened first: a first emergency's script is emitted (once per call) and the call is
+ * marked urgent; the words are kept, card-redacted. Nothing else is said and no action is taken,
+ * so the transfer or the hang-up stands. After a hang-up an outage switches to spool mode
+ * quietly; a spool record already written is written again (same spool_id) with the late words.
+ */
+export async function* keepLateInput(
+	core: SessionCore,
+	turn: TurnState,
+	input: CallerInput,
+): AsyncGenerator<OutputEvent> {
+	if (!carriesWords(input)) return;
+	const noted = noteCallerInput(core, input);
+	const matched = firstEmergency(core, input, noted);
+	if (matched !== undefined) yield* speakEmergency(core, turn);
+	try {
+		await afterScreen(core, matched, () =>
+			persistCallerInput(core, input, noted),
+		);
+	} catch (error) {
+		if (!core.hungUp || !isDatabaseUnavailable(error)) throw error;
+		enterSpoolModeQuietly(core, error);
+	}
+	if (core.mode === "spool") {
+		await respoolIfWritten(core, SPOOL_REASON);
+		return;
+	}
+	if (matched === undefined) return;
+	if (core.mode === "normal") {
+		if (input.kind === "speech") core.history.addCaller(noted.text);
+		else core.history.addEvent(EVENTS.keypad(noted.text, ""));
+		scriptInHistory(core, turn);
+		core.history.addEvent(EVENTS.emergency_delivered);
+	}
+	await recordEmergency(core, matched);
 }

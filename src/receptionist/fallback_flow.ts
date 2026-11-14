@@ -22,6 +22,24 @@ export function errorClass(error: unknown): string {
 	return error instanceof Error ? error.constructor.name : typeof error;
 }
 
+/**
+ * Spool mode without a word to the caller (Task 13b Part M: an outage on a late input after the
+ * brain hung up). Logged like every entry, with the reason code (Part B) and the error's class.
+ */
+export function enterSpoolModeQuietly(core: SessionCore, error: unknown): void {
+	core.mode = "spool";
+	if (core.callId === "") core.callId = core.services.ids.uuid();
+	core.deps.logger?.warn(
+		{
+			call_id: core.callId,
+			event: "spool_mode_entered",
+			reason: core.spoolReason ?? SPOOL_REASON,
+			error_class: errorClass(error),
+		},
+		"spool mode entered; capturing the lead",
+	);
+}
+
 /** R-13: two failed model calls (or one after partial speech) switch the call to deterministic fallback for good. */
 export async function* enterLlmFallback(
 	core: SessionCore,
@@ -106,21 +124,14 @@ export async function* enterSpoolMode(
 	error: unknown,
 	beforeApology?: () => AsyncGenerator<OutputEvent>,
 ): AsyncGenerator<OutputEvent> {
-	if (core.mode === "spool") return;
-	core.mode = "spool";
+	if (core.mode === "spool") {
+		// Already capturing: an input the turn could not handle is still kept and screened.
+		if (beforeApology !== undefined) yield* beforeApology();
+		return;
+	}
+	enterSpoolModeQuietly(core, error);
 	core.awaitingTransfer = false;
 	turn.actions.splice(0, turn.actions.length);
-	if (core.callId === "") core.callId = core.services.ids.uuid();
-	// Task 13b Part B: the reason code, never an outage claimed for another reason.
-	core.deps.logger?.warn(
-		{
-			call_id: core.callId,
-			event: "spool_mode_entered",
-			reason: core.spoolReason ?? SPOOL_REASON,
-			error_class: error instanceof Error ? error.name : typeof error,
-		},
-		"spool mode entered; capturing the lead",
-	);
 	const lines: string[] = [];
 	if (!core.disclosureSpoken) {
 		lines.push(core.services.config.disclosure.ai_disclosure_text);

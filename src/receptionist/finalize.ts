@@ -53,7 +53,9 @@ const CAP_LABELS: Readonly<Record<string, string>> = {
 
 /** The fixed label for a cap failure kind; undefined for any other kind (a real model failure). */
 export function capLabel(kind: string | undefined): string | undefined {
-	return kind === undefined ? undefined : CAP_LABELS[kind];
+	return kind !== undefined && Object.hasOwn(CAP_LABELS, kind)
+		? CAP_LABELS[kind]
+		: undefined;
 }
 
 /** Deterministic summary: counts and ids, no model, no caller words. */
@@ -111,30 +113,16 @@ export async function finalizeWithDatabase(
 	};
 }
 
-/**
- * Task 13b Part C: one spool_id per call, shared by every attempt to write its record, so a
- * write that landed but reported failure (or one still in flight when end() writes) leaves
- * records that replay imports once. Kept beside the session, not on it.
- */
-const spoolIds = new WeakMap<SessionCore, string>();
-
-function spoolIdOf(core: SessionCore): string {
-	let id = spoolIds.get(core);
-	if (id === undefined) {
-		id = core.services.ids.uuid();
-		spoolIds.set(core, id);
-	}
-	return id;
-}
-
 export function buildSpoolRecord(
 	core: SessionCore,
 	reason: string,
 ): SpoolRecord {
 	const captured = core.fallback.captured();
 	const phone = captured.phone_e164 ?? captured.phone_raw;
+	// Task 13b Part C: one spool_id per call, shared by every attempt (replay imports it once).
+	core.spoolId ??= core.services.ids.uuid();
 	return {
-		spool_id: spoolIdOf(core),
+		spool_id: core.spoolId,
 		recorded_at: core.services.clock.now().toISOString(),
 		call: {
 			provider: core.params.provider,
@@ -170,6 +158,20 @@ export async function writeSpoolOnce(
 		buildSpoolRecord(core, core.spoolReason ?? reason),
 	);
 	core.spoolWritten = true;
+}
+
+/**
+ * Task 13b Part M: a late input added to a call whose record was already written; the record is
+ * written again with the same spool_id (the last valid record for an id is the record, Part N).
+ */
+export async function respoolIfWritten(
+	core: SessionCore,
+	reason: string,
+): Promise<void> {
+	if (!core.spoolWritten) return;
+	await core.deps.spool.append(
+		buildSpoolRecord(core, core.spoolReason ?? reason),
+	);
 }
 
 export function spoolSummary(

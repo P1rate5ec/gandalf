@@ -58,7 +58,10 @@ export interface SpoolPurge {
 export interface LeadSpool {
 	/** Durable (fsync'd) before it resolves. */
 	append(record: SpoolRecord): Promise<void>;
-	/** Records not yet marked replayed; corrupt lines are reported, never dropped silently. */
+	/**
+	 * Records not yet marked replayed; corrupt lines are reported, never dropped silently. When
+	 * several valid records share a spool_id, the last one is the record (Task 13b Part N).
+	 */
 	readPending(): Promise<SpoolReadResult>;
 	/** Idempotent. */
 	markReplayed(spool_ids: string[]): Promise<void>;

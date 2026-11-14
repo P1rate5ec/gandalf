@@ -2,6 +2,7 @@ import { classifyPlainReply } from "../domain/confirmation/index.js";
 import { pendingActionOf } from "../services/pending_actions.js";
 import {
 	afterScreen,
+	carriesWords,
 	firstEmergency,
 	type NotedInput,
 	noteCallerInput,
@@ -17,6 +18,7 @@ import {
 	noteNeverHeard,
 	repeatPendingReadBack,
 } from "./confirmation_flow.js";
+import { isDatabaseUnavailable } from "./dependency_error.js";
 import { handleFallbackInput, hangUp } from "./fallback_flow.js";
 import {
 	decisiveDigit,
@@ -240,6 +242,38 @@ async function* closeAfterCapPrompt(
 	yield* closeForLimit(core, turn, "model_calls");
 }
 
+/**
+ * Task 13b Part M: a per-call limit reached at the start of an input. The input is screened and
+ * stored first (a first emergency's script, then the urgent mark), then the call closes as
+ * before. If storing meets an outage, the closing line is spoken and the outage taken to spool
+ * mode as before this task (the record keeps the words and is urgent on a hit).
+ */
+async function* closeAtLimit(
+	core: SessionCore,
+	turn: TurnState,
+	input: CallerInput,
+): AsyncGenerator<OutputEvent> {
+	if (carriesWords(input)) {
+		const noted = noteCallerInput(core, input);
+		const matched = firstEmergency(core, input, noted);
+		if (matched !== undefined) yield* speakEmergency(core, turn);
+		try {
+			await afterScreen(core, matched, () =>
+				persistCallerInput(core, input, noted),
+			);
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			yield* core.speakCode(turn, [LINES.limit_close]);
+			throw error;
+		}
+		if (matched !== undefined) {
+			scriptInHistory(core, turn);
+			await recordEmergency(core, matched);
+		}
+	}
+	yield* closeForLimit(core, turn);
+}
+
 export async function* handleCallerInput(
 	core: SessionCore,
 	turn: TurnState,
@@ -249,7 +283,7 @@ export async function* handleCallerInput(
 	const capPromptFor = core.capKeypadPromptFor;
 	core.capKeypadPromptFor = undefined;
 	if (limitReached(core)) {
-		yield* closeForLimit(core, turn);
+		yield* closeAtLimit(core, turn, input);
 		return;
 	}
 	core.callerInputs++;

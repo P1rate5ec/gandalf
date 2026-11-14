@@ -80,6 +80,8 @@ export class SessionCore {
 	endReasonOverride: CallEndReason | undefined;
 	llmFailureKind: string | undefined;
 	spoolWritten = false;
+	/** Task 13b Part C: the one spool_id every spool attempt for this call carries. */
+	spoolId: string | undefined;
 	/** Set when spool mode was entered for a reason other than an outage; writeSpoolOnce prefers it. */
 	spoolReason: string | undefined;
 	/** The fallback machine's capture was saved through services. */

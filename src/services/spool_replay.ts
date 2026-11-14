@@ -95,20 +95,60 @@ function capturedDetails(
 	return { details, unparsed };
 }
 
-async function alreadyImported(
+/** The import's own audit row for `spool_id`, if it was imported: `call_id` is the imported call. */
+async function importOf(
 	deps: ServiceDeps,
 	spool_id: string,
-): Promise<boolean> {
+): Promise<{ call_id: string | null } | undefined> {
 	const [row] = await deps.db
-		.select({ n: count() })
+		.select({ call_id: auditEvents.callId })
 		.from(auditEvents)
 		.where(
 			and(
 				eq(auditEvents.action, IMPORTED_ACTION),
 				eq(auditEvents.entityId, spool_id),
 			),
-		);
-	return (row?.n ?? 0) > 0;
+		)
+		.limit(1);
+	return row;
+}
+
+/**
+ * Task 13b Part I: an emergency is not downgraded by the spool. The live path's urgent mark and
+ * task (same kind, title and priority; only when `notify_task` is on, as live); fixed text, no
+ * caller data.
+ */
+async function markUrgentFromSpool(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<void> {
+	await markCallUrgent(deps, call_id);
+	if (deps.config.emergency.notify_task)
+		await upsertTaskForCall(deps, call_id, {
+			kind: "urgent",
+			title: "Urgent situation reported",
+			body: "An emergency was reported on this call while it was captured by the fallback spool. Read the transcript.",
+			priority: PRIORITY_HIGH,
+			actor: "system",
+		});
+}
+
+/**
+ * Task 13b Part N: an urgent record whose id was already imported (an earlier, emptier record
+ * for the call) marks the imported call urgent, once: a call already urgent is left as it is.
+ */
+async function urgentAfterImport(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<void> {
+	await inTransaction(deps, async (tx, txDeps) => {
+		const [call] = await tx
+			.select({ urgent: calls.urgent })
+			.from(calls)
+			.where(eq(calls.id, call_id));
+		if (call !== undefined && !call.urgent)
+			await markUrgentFromSpool(txDeps, call_id);
+	});
 }
 
 async function importRecord(
@@ -123,9 +163,12 @@ async function importRecord(
 			to_e164: record.call.to_e164,
 			is_simulated: false,
 			actor: "system",
+			// Smaller item 2 (narrowed): replay may resume a row a simulated call created (such
+			// records exist only in tests and development); a live start never does.
+			allow_simulated_row: true,
 		});
+		const at = recordedAt(record, txDeps.clock.now());
 		if (created) {
-			const at = recordedAt(record, txDeps.clock.now());
 			if (at !== undefined)
 				await tx
 					.update(calls)
@@ -176,24 +219,18 @@ async function importRecord(
 			body,
 			actor: "system",
 		});
-		// Task 13b Part I: an emergency is not downgraded by the spool. The live path's urgent
-		// mark and task (same kind, title and priority); fixed text, no caller data. A call the
-		// live path already marked urgent keeps its own task.
-		if (record.urgent === true && !call.urgent) {
-			await markCallUrgent(txDeps, call.id);
-			if (txDeps.config.emergency.notify_task)
-				await upsertTaskForCall(txDeps, call.id, {
-					kind: "urgent",
-					title: "Urgent situation reported",
-					body: "An emergency was reported on this call while it was captured by the fallback spool. Read the transcript.",
-					priority: PRIORITY_HIGH,
-					actor: "system",
-				});
-		}
+		// Task 13b Part I. A call the live path already marked urgent keeps its own task.
+		if (record.urgent === true && !call.urgent)
+			await markUrgentFromSpool(txDeps, call.id);
 		// Task 13b Part J: nothing is left pending on the call replay ends; on the transaction's
 		// own deps (the outer deps.db would deadlock on the call row).
 		await closeUnfinishedActions(txDeps, call.id);
 		await endCall(txDeps, call.id, "internal_failure");
+		// Smaller item 3: a call replay ends closes at the record's own time (the capture ended
+		// then), never before it started.
+		const startedAt = created && at !== undefined ? at : call.startedAt;
+		if (call.endedAt === null && at !== undefined && at >= startedAt)
+			await tx.update(calls).set({ endedAt: at }).where(eq(calls.id, call.id));
 		await recordAudit(tx, {
 			actor_type: "system",
 			action: IMPORTED_ACTION,
@@ -222,14 +259,16 @@ export async function replaySpool(
 	};
 	const done: string[] = [];
 	for (const record of pending.records) {
-		if (await alreadyImported(deps, record.spool_id)) {
-			report.already_imported++;
-			done.push(record.spool_id);
-			continue;
-		}
+		const imported = await importOf(deps, record.spool_id);
 		try {
-			await importRecord(deps, record);
-			report.imported++;
+			if (imported !== undefined) {
+				report.already_imported++;
+				if (record.urgent === true && imported.call_id !== null)
+					await urgentAfterImport(deps, imported.call_id);
+			} else {
+				await importRecord(deps, record);
+				report.imported++;
+			}
 			done.push(record.spool_id);
 		} catch (error) {
 			report.failed.push({

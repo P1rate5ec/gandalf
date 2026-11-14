@@ -40,6 +40,8 @@ export interface StartCallInput {
 	to_e164: string | null;
 	is_simulated: boolean;
 	actor?: ActorType;
+	/** Task 13b: replay only. A real start never resumes a row a simulated call created. */
+	allow_simulated_row?: boolean;
 }
 
 /** Idempotent on (provider, provider_call_id): a repeat returns the existing call (R-17). */
@@ -99,6 +101,8 @@ export async function startCall(
 	if (existing === undefined) {
 		throw new ServiceError("startCall", "conflicting call row disappeared");
 	}
+	if (existing.isSimulated && !input.is_simulated && !input.allow_simulated_row)
+		throw new ServiceError("startCall", "a real call met a simulated call row");
 	return { call: existing, created: false };
 }
 

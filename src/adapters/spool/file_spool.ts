@@ -72,10 +72,11 @@ export class FileLeadSpool implements LeadSpool {
 	async readPending(): Promise<SpoolReadResult> {
 		const replayed = new Set(await this.readReplayed());
 		const text = await readIfExists(this.spoolPath);
-		const records: SpoolRecord[] = [];
+		// Task 13b Part N: every attempt for a call shares its spool_id and later ones carry more
+		// (more turns, `urgent`), so the LAST valid record for an id is the record.
+		const byId = new Map<string, SpoolRecord>();
 		const corrupt_lines: CorruptSpoolLine[] = [];
-		const seen = new Set<string>();
-		if (text === undefined) return { records, corrupt_lines };
+		if (text === undefined) return { records: [], corrupt_lines };
 		const lines = text.split("\n");
 		lines.forEach((line, index) => {
 			if (line === "") return;
@@ -99,11 +100,10 @@ export class FileLeadSpool implements LeadSpool {
 				return;
 			}
 			const record = result.data as SpoolRecord;
-			if (replayed.has(record.spool_id) || seen.has(record.spool_id)) return;
-			seen.add(record.spool_id);
-			records.push(record);
+			if (replayed.has(record.spool_id)) return;
+			byId.set(record.spool_id, record);
 		});
-		return { records, corrupt_lines };
+		return { records: [...byId.values()], corrupt_lines };
 	}
 
 	markReplayed(spool_ids: string[]): Promise<void> {
