@@ -36,3 +36,68 @@ account, key, real call, real customer message or login creation happens in this
   or password was read, typed or printed.
 
 Entries below are appended as the session proceeds.
+
+## Baseline on this machine (before any change)
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm check` at `35252fc` | 0 | 3,490 tests in 226 files (633 s; the machine was under load from the reviewers) |
+| `pnpm sim:all` | 0 | 65 fixtures passed, 0 failed |
+| `pnpm secrets` | 0 | 155 commits scanned, no leaks |
+| `pnpm test:pg` | 0 | **first run ever**: PostgreSQL 17, 46 proofs in 9 files passed (74 s) |
+
+The inherited gate claim holds. The real-PostgreSQL proofs are no longer blocked on this machine
+(D-023): the booking race, the commit race, settle-once and the runtime-role proofs ran and passed.
+Layer claimed: tested in simulation, plus the PostgreSQL proofs on a local server. Still never
+run: a real model, a real call.
+
+## PostgreSQL (D-023)
+
+`brew install postgresql@17`; a cluster under the git-ignored `var/pg17` (`initdb --auth=trust`,
+the local OS user as its only login, no password); started with `pg_ctl` on loopback port 54329,
+no Unix socket, `LC_ALL=en_US.UTF-8` (without it the server refuses to start on this macOS). It is
+not registered as a service and does not start at login. The proofs run with
+`PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg`.
+
+## Seven independent reviews (all filed under `stages/07_review/output/2026-11-14-*.md`)
+
+| Review | Tier | Verdict |
+|---|---|---|
+| Task 13b fix round 2 (the owed re-review) | deep | NOT APPROVED: 2 High, 4 Medium, 3 Low; 7 failing probes |
+| Wave 2 as a whole | deep | NOT READY: safe, not live; 1 High, 1 Medium, 2 Low |
+| Core correctness | deep | 1 Critical (sampling parameter), 1 High (pool), 4 Medium, 5 Low |
+| Security, whole codebase | deep | no Critical or High; 3 Medium, 6 Low |
+| Maintainability and test hygiene | standard | 15 ranked items; no CI |
+| Documents against code | standard | 135 numbered items; 33 rulings never reached the decision log |
+| The two outside improvement plans | standard | 64 of 83 claims true, 5 false |
+
+Reviewers could not write files (the harness returns their reports as text); the coordinator
+filed each report. Reviewers ran their probes in their own clones.
+
+## Remediation, test first (rulings D-024 to D-027)
+
+Each task has its own git worktree and branch. One deep-tier agent writes the failing proofs
+(committed red, frozen); a different one implements; a third reviews. The coordinator commits.
+
+| Task | Answers | Proofs frozen at | State when this entry was written |
+|---|---|---|---|
+| test soundness | HYG-3, HYG-4 | n/a (tests only) | merged `56b5aff`: 77 sites in 51 files; 13 mutations each caught; no production defect surfaced. The scan's HYG-3 list was a false positive (each site already asserted the discriminant); the real holes were loops over possibly-empty collections and optional chains |
+| `w2-t13c` outage path | R13B-1..9 | `task/outage` `54ce3ad` | implementing |
+| `r1-model-edge` | CORE-1, CORE-2, CORE-9 / SEC-1, HYG-2 | `task/model_edge` `4098ef6` | implementing |
+| `r2-money-leads` | CORE-3..7, CORE-10 | `task/money_leads` `3841eb6` | implementing |
+| `w2-t15` end of call | W2-1..4 | `task/hanging` `e635589` | proofs frozen; implementation waits for 13c to merge (both change `call_session.ts`) |
+
+Also merged: `allowOnly: false` in both vitest configs (`53a820b`), proved with a probe test.
+
+Not started, in priority order: SEC-4 and SEC-5 (erase and the spool), SEC-6 and SEC-9 (data at
+rest, the wrong database), SEC-2 and SEC-3 (caps), SEC-8 (boundary checker), the documents truth
+pass, CI workflow file. Deferred by plan: SEC-7 (wave 4), CORE-8 and CORE-11 (recorded for the
+limitations register).
+
+## The wiki on this machine
+
+The shared wiki here was last synced on 2026-11-08 and is 17 commits behind. Its sync script
+stops because its secret scan flags one line of an older log entry that quotes a test marker
+string (a false positive, not a secret). Adding that one fingerprint to the wiki's ignore file was
+refused by this session's permission check, so the wiki was left untouched and unsynced; the
+project page `nick-ai-os` exists only on the remote. For Bobby to decide.
