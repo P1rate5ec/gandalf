@@ -9,7 +9,9 @@ import {
 	type Decision,
 	evaluateOffer as decideOffer,
 	type EvaluateOfferInput,
+	formatMoneyForSpeech,
 	isOfferBelowFloor,
+	MAX_AMOUNT_MINOR_UNITS,
 	type NegotiationPolicy,
 	parseNegotiationPolicy,
 } from "../domain/pricing/index.js";
@@ -18,6 +20,7 @@ import { recordAudit } from "./audit.js";
 import {
 	findActiveProduct,
 	listActiveCatalogForPolicyCheck,
+	type ProductRow,
 } from "./catalog.js";
 import { inTransaction, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
@@ -31,6 +34,11 @@ export interface OfferInput {
 	claimed_conditions: string[];
 	bundle_skus: string[];
 }
+
+export type OfferError =
+	| { code: "unknown_product" }
+	/** D-026: the offered unit price is above MAX_AMOUNT_MINOR_UNITS; nothing was evaluated. */
+	| { code: "amount_over_limit" };
 
 export interface OfferOutcome {
 	/** Built only from the domain Decision, which carries no floor, minimum or maximum discount. */
@@ -197,17 +205,64 @@ async function callerAskedForHuman(
 }
 
 /**
+ * D-026: an offer above the money limit cannot be stored as a negotiation event, so it
+ * is not evaluated; it is kept for the owner instead: an offer_review task for the call
+ * (owner-only text naming the offer) and an audit record. No negotiation or product
+ * request row is written.
+ */
+async function recordOverLimitOffer(
+	deps: ServiceDeps,
+	input: OfferInput,
+	product: ProductRow,
+): Promise<void> {
+	const now = deps.clock.now();
+	const offered =
+		product.currency === null
+			? `${input.offered_unit_price_cents} minor units`
+			: formatMoneyForSpeech(input.offered_unit_price_cents, product.currency);
+	await inTransaction(deps, async (tx, txDeps) => {
+		await upsertTaskForCall(txDeps, input.call_id, {
+			kind: "offer_review",
+			title: `Offer review: ${product.sku}`,
+			body: `The caller offered ${offered} per unit for ${input.quantity}, which is more than the system can record. Please follow up with the caller.`,
+			match: "kind_and_title",
+		});
+		await recordAudit(tx, {
+			actor_type: "receptionist",
+			action: "negotiation_offer_over_limit",
+			entity_type: "product",
+			entity_id: product.id,
+			call_id: input.call_id,
+			data: {
+				sku: product.sku,
+				quantity: input.quantity,
+				offered_unit_price_cents: input.offered_unit_price_cents,
+				limit_cents: MAX_AMOUNT_MINOR_UNITS,
+			},
+			at: now,
+		});
+	});
+}
+
+/**
  * R-10: decided only by src/domain/pricing; every decision is logged with the policy
  * version. Evaluations per (call, product) are capped at max_counter_rounds + 2 (the
  * domain returns "stopped" beyond it). The floor reaches only the owner's offer_review
- * task body, never the OfferOutcome.
+ * task body, never the OfferOutcome. An offered unit price above the money limit is
+ * refused as amount_over_limit before any negotiation write (D-026), and is still left
+ * for the owner (recordOverLimitOffer). The event keeps the caller's real offer; the
+ * decision, the pending approval and its terms carry the domain's (list-capped) figures.
  */
 export async function evaluateOffer(
 	deps: ServiceDeps,
 	input: OfferInput,
-): Promise<Result<OfferOutcome, { code: "unknown_product" }>> {
+): Promise<Result<OfferOutcome, OfferError>> {
 	const product = await findActiveProduct(deps, input.sku);
 	if (product === undefined) return err({ code: "unknown_product" });
+	if (input.offered_unit_price_cents > MAX_AMOUNT_MINOR_UNITS) {
+		await recordOverLimitOffer(deps, input, product);
+		return err({ code: "amount_over_limit" });
+	}
 	const policy = await loadActivePolicy(deps, input.call_id);
 	const domainInput: EvaluateOfferInput = {
 		policy,

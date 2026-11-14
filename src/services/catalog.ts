@@ -114,7 +114,12 @@ async function inquiryTask(
 	});
 }
 
-/** Quote from the catalog with configured tax and fees (R-09). Unknowns become a product-inquiry task. */
+/**
+ * Quote from the catalog with configured tax and fees (R-09). Unknowns become a
+ * product-inquiry task. A fee in another currency than the product (D-026), an invalid
+ * fee or an invalid tax is pricing_misconfigured; an amount past the money limit is
+ * quote_failed (amount_overflow). No total is invented for either.
+ */
 export async function getQuote(
 	deps: ServiceDeps,
 	input: { call_id: string; sku: string; quantity: number },
@@ -129,23 +134,14 @@ export async function getQuote(
 		);
 		return err({ code: "unknown_product" });
 	}
-	const fees: {
-		id: string;
-		label: string;
-		amount_cents: number;
-		applies_to: "order" | "unit";
-	}[] = [];
-	for (const fee of deps.config.pricing.fees) {
-		if (fee.applies_to !== "order" && fee.applies_to !== "unit") {
-			return err({ code: "pricing_misconfigured" });
-		}
-		fees.push({
-			id: fee.id,
-			label: fee.label,
-			amount_cents: fee.amount_cents,
-			applies_to: fee.applies_to,
-		});
-	}
+	// The configuration schema guarantees each fee's applies_to and currency (D-026).
+	const fees = deps.config.pricing.fees.map((fee) => ({
+		id: fee.id,
+		label: fee.label,
+		amount_cents: fee.amount_cents,
+		applies_to: fee.applies_to,
+		currency: fee.currency,
+	}));
 	const tax = deps.config.pricing.tax;
 	const quote = quoteProduct({
 		product: {
@@ -173,7 +169,8 @@ export async function getQuote(
 		}
 		if (
 			quote.error.code === "invalid_fee" ||
-			quote.error.code === "invalid_tax"
+			quote.error.code === "invalid_tax" ||
+			quote.error.code === "currency_mismatch"
 		) {
 			return err({ code: "pricing_misconfigured" });
 		}
