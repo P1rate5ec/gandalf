@@ -824,3 +824,9 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   migrations and for replay), and the wave 2 rulings are in `knowledge/decisions.md` as D-023 to
   D-033, each marked for Bobby to check. The coordinator's check of this pass was a spot check
   only. Still running: the whole-wave triage review.
+- **Whole-wave triage review done** (opus, read-only): wave 2 is fit to build on; no path commits
+  without the caller agreeing to a read-back reported heard. Two fixes are required before any
+  real caller and are not done yet: the owner's "a request did not go through" task can be
+  overwritten by a later callback task (so the spoken promise of a follow-up loses its record),
+  and a tool name invented by the model can be written verbatim into the audit log. Both are in
+  the ledger and the resume prompt as the next work. Session ended here on the usage limit.

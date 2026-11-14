@@ -19,21 +19,24 @@ Read first, in order:
 - **Pushed:** `origin` is Bobby's private GitHub repository `gandalf`. `main` and `k1/kernel` were
   pushed at `35252fc`. Everything after that is local only (plan revision, D-022, session log).
   **Do not push without Bobby's word in the session.**
-- **The wave is not closed.** Three background agents were running when the session ended and
-  may have been cut off. Check for their work before re-dispatching:
-  1. *Docs pass* (sonnet): brief `.superpowers/sdd/2026-11-13-k1-w2-protocol/docs-pass-brief.md`.
-     Look at `git status` for uncommitted edits under `docs/`, `knowledge/`, `README.md`,
-     `config/business/README.md`. If present and coherent, spot-check against the code and commit
-     with explicit paths; if partial, re-dispatch a sonnet writer with the same brief.
-  2. *Whole-wave triage review* (opus, read-only): it leaves no files. If its report is not in
-     the ledger, re-dispatch (the prompt's shape: triage every deferred item in the ledger into
-     fix / owned later / document / drop; then look only at the seams between tasks).
-  3. *Fresh-clone gate* (sonnet runner): logs, if any, are under the session scratchpad
-     (`.../scratchpad/w2-gate/`), which may no longer exist. If no result is in the ledger,
-     re-run: fresh clone of `df69d1f`, `pnpm install --frozen-lockfile`, `pnpm check`,
-     `pnpm sim:all`, `pnpm test:pg` (expected exit 3, BLOCKED), record exit codes.
-- Then record the wave as closed (ledger, session log, verdict file
-  `stages/06_verify/output/2026-11-13-k1-w2-verdict.md`), and ask Bobby before pushing.
+- **Wave-close steps, all three finished after this prompt was first written:**
+  1. Fresh-clone gate (independent runner, `df69d1f`): `pnpm check` exit 0 with 3,490 tests,
+     `pnpm sim:all` 65 passed, `pnpm test:pg` exit 3 BLOCKED.
+  2. Docs pass: committed (`29bac4b`); decisions D-023 to D-033 added for Bobby to check. The
+     coordinator only spot-checked it.
+  3. Whole-wave triage review (opus): wave 2 is fit to build on; no path commits without the
+     caller's agreement. **Two fixes are required before ANY real caller, including the P6 test
+     call, and are NOT done:**
+     - **F1:** the owner task behind "someone will follow up" is overwritten by later callback
+       tasks (four call sites use the default task match). Lead-loss class: three-role loop.
+     - **F2:** an unknown tool name invented by the model can be written verbatim into the
+       append-only audit table (`tool_unknown`). Personal-data class: three-role loop.
+     Details, file and line, and the smallest fixes are in the ledger (search "F1").
+  4. Still to write: the verdict file `stages/06_verify/output/2026-11-13-k1-w2-verdict.md`; one
+     docs correction (the limitations file must not claim the emergency check runs before any
+     database access: the embedded report touches the database first; that is P5's work).
+- **Next actions, in order:** F1 and F2 (start with their test authors); the verdict file; then
+  the proof track. Ask Bobby before pushing anything.
 
 ## The approved plan from here (D-022, "Yes, both")
 
@@ -54,7 +57,9 @@ Proof track:
 - **P4 real PostgreSQL** (`pnpm test:pg`). Needs a login Bobby creates (`PG_TEST_ADMIN_URL`).
   Docker is installed on this Mac, but no agent creates a database login (invariant 12).
 - **P5 database connection safety** (pool error handler and timeouts in `src/db/client.ts`; no
-  migrate-at-start in production). Three-role loop.
+  migrate-at-start in production; a connect timeout counts as an outage; prove the emergency
+  script is not delayed by a database host that stops answering, including when a report rides
+  in on the input). Three-role loop.
 - **P6 voice spike on a test number** only Bobby calls. Needs a vendor account and his word.
 
 Process, sized by risk (also saved in memory as `lighter-loop-by-risk`):
