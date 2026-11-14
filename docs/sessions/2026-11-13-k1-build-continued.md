@@ -773,3 +773,6 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - Also ruled in this round: a live call can never attach to a simulated or seeded call row; a
   replayed call ends at the time it was captured; a one- or two-digit entry in the emergency
   word list can never turn the "press 1" key into an emergency.
+- **Task 13b fix round 1** (`c31ec3f` tests, `524c1f4` fix): the coordinator ran the gate at
+  `524c1f4`: `pnpm check` exit 0 with 3,475 tests in 223 files; `pnpm sim:all` 65 passed. Back
+  with the security reviewer for a scoped re-check.
