@@ -735,3 +735,14 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   unconfirmed number is never taken from another contact. Only a confirmed save can move a
   number. The unconfirmed value stays in the call record and the owner's review task says some
   details were not stored. Proofs frozen (`823a62c`, 7 red); implementer on the fix.
+- **Task 13 complete** (`291da7f` … `567e25a`): approved after two fix rounds. The reviewer re-ran
+  ten probes: a confirmed number is not overwritten for a same-call or a returning caller, and an
+  unconfirmed number is not taken from another contact, while a confirmed save still moves a
+  number as before. Implementer's gate on the committed tree at `567e25a`: `pnpm check` exit 0
+  with 3,362 tests in 197 files; `pnpm sim:all` 65 passed. The real-PostgreSQL store-once proof
+  was written and is BLOCKED (not run; no PostgreSQL here), like the other PostgreSQL proofs.
+- Every lead-loss item that tasks 4 to 12 parked to task 13 is closed with a proof. What remains
+  is recorded for `docs/limitations.md` (a call that is never ended after a mid-call close; a
+  second brain process at start-up; a failure that repeats on every sweep).
+- Task 13b: its proofs (63 tests, parts A to L) are being re-checked against the tree after task
+  13 before they are frozen.
