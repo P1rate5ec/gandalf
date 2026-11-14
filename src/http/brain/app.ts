@@ -27,6 +27,7 @@ import {
 	startCallBody,
 	transferResultBody,
 } from "./schemas.js";
+import { closeOrphans } from "./session_lost.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -86,6 +87,8 @@ import {
  * proxy only after setting trustProxy to that proxy's address.
  *
  * Live sessions are held in memory in this process (see live_calls.ts): single-process state.
+ * One brain process per database: start-up and the idle sweep close the pending read-backs of
+ * every open call with no session in this process (task 13), so a second brain would void them.
  */
 
 export interface IdleScheduler {
@@ -378,8 +381,10 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	let stopSweeping: () => void = () => {};
 	if (live !== undefined) {
 		const interval = Math.max(1000, Math.min(30_000, live.idleSessionMs / 4));
-		stopSweeping = scheduler.every(interval, () => live.sweepIdle());
+		stopSweeping = scheduler.every(interval, () => live.sweepIdle(false));
 	}
+	// Task 13: a previous process's sessions are gone; their pending actions are closed now.
+	app.addHook("onReady", () => closeOrphans(services, [], logger));
 	app.addHook("onClose", async () => {
 		stopSweeping();
 		await control.endAll();

@@ -21,7 +21,7 @@ import {
 	type SpokenReport,
 } from "./embedded_report.js";
 import { BrainHttpError } from "./errors.js";
-import { endWithoutSession } from "./session_lost.js";
+import { closeOrphans, endWithoutSession } from "./session_lost.js";
 
 /**
  * Live sessions of this process.
@@ -338,8 +338,14 @@ export class LiveCalls {
 		}
 	}
 
-	/** Finalizes sessions idle for at least idle_session_ms with end reason provider_failure. */
-	async sweepIdle(): Promise<void> {
+	/**
+	 * Finalizes sessions idle for at least idle_session_ms with end reason provider_failure;
+	 * then (task 13) closes the pending actions of open calls with no session here (every call
+	 * this process holds, started or starting, is live). With `wait` false (the scheduled sweep)
+	 * that pass is not awaited: on one PGlite connection it would queue behind a busy call's
+	 * open transaction, and the sweep never waits on a busy call. It never rejects.
+	 */
+	async sweepIdle(wait = true): Promise<void> {
 		const now = this.nowMs();
 		const idle = [...this.byId.values()].filter(
 			(live) =>
@@ -348,6 +354,10 @@ export class LiveCalls {
 				now - live.lastActivityMs >= this.idleMs,
 		);
 		await this.endMany(idle, "provider_failure", "idle_session_finalized");
+		const held = [...this.byProvider.values()].map((l) => l.session.callId);
+		const live = [...this.byId.keys(), ...held];
+		const pass = closeOrphans(this.deps.services, live, this.deps.logger);
+		if (wait) await pass;
 	}
 
 	/** Shutdown: every live session is finalized. */

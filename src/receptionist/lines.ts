@@ -73,7 +73,10 @@ export const EVENTS = {
 	// Task 11: the reply check failed (judge failure or the model-call cap); no reply text.
 	reply_not_checked: (tool: string) =>
 		`[system: the caller's reply about the ${tool} read-back could not be checked; the caller was asked to press 1 or 2.]`,
-	// Task 11 (R2-W2-C6): the caller's words were not checked as an answer to a read-back.
+	// Task 11 (R2-W2-C6), task 13 (J.5): the caller's words were not checked as an answer to a read-back.
 	nothing_saved:
-		"[system: the caller's words were not taken as an answer to a read-back, so nothing was saved or booked. Do not say that anything was saved.]",
+		"[system: the caller's last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands. Do not say that this reply saved or booked anything.]",
+	// Task 13 (R2-W2-C1): the read-back was never reported heard, so the system closed it.
+	read_back_never_heard: (tool: string) =>
+		`[system: the ${tool} read-back could not be confirmed with the caller, so nothing was saved and the system will not read it again. Take a message: tell the caller the team will follow up, and carry on.]`,
 } as const;

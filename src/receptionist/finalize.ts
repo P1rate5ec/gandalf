@@ -1,26 +1,12 @@
-import { z } from "zod";
 import type { SpoolRecord } from "../adapters/spool/port.js";
-import { PREFERRED_CONTACT_METHODS } from "../domain/contact/index.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
+import { closeUnfinishedActions } from "../services/action_close.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
-import {
-	type CallerDetailsInput,
-	saveUnverifiedCallerDetails,
-} from "../services/contacts.js";
 import { upsertTaskForCall } from "../services/intake.js";
 import type { SessionCore } from "./session_core.js";
 import type { CallSummary } from "./types.js";
-
-const proposedDetailsSchema = z.strictObject({
-	full_name: z.string().optional(),
-	phone_e164: z.string().optional(),
-	phone_raw: z.string().optional(),
-	email: z.string().optional(),
-	address: z.string().optional(),
-	preferred_contact_method: z.enum(PREFERRED_CONTACT_METHODS).optional(),
-});
 
 interface CallRecords {
 	contact_id: string | null;
@@ -29,63 +15,6 @@ interface CallRecords {
 	appointment_ids: string[];
 	task_ids: string[];
 	product_request_ids: string[];
-}
-
-function definedOnly(
-	details: z.infer<typeof proposedDetailsSchema>,
-): CallerDetailsInput {
-	return Object.fromEntries(
-		Object.entries(details).filter(([, value]) => value !== undefined),
-	) as CallerDetailsInput;
-}
-
-const REVIEW_BODY = {
-	proposed:
-		"The call ended before the caller confirmed the details read back. They are stored flagged unverified; confirm them with the caller.",
-	failed:
-		"The caller confirmed these details on the call, but saving them did not go through. Details were stored unverified. Confirm them with the caller.",
-} as const;
-
-/**
- * A read-back the caller never confirmed, or confirmed but whose save failed (H4, J1),
- * is kept flagged unverified (R-06): never lost, never verified. Only the NEWEST
- * save_caller_details action counts (created_at, then id; never wall-clock alone), and
- * nothing is kept when it is confirmed. Returns its status when details were kept.
- */
-async function persistProposedDetails(
-	core: SessionCore,
-): Promise<keyof typeof REVIEW_BODY | null> {
-	const detail = await getCallDetail(core.services, core.callId);
-	if (!detail.ok) return null;
-	const newest = detail.value.pending_actions
-		.filter(
-			(a) =>
-				a.toolName === "save_caller_details" &&
-				(a.status === "proposed" ||
-					a.status === "confirmed" ||
-					a.status === "failed"),
-		)
-		.sort(
-			(x, y) =>
-				x.createdAt.getTime() - y.createdAt.getTime() ||
-				(x.id < y.id ? -1 : x.id > y.id ? 1 : 0),
-		)
-		.at(-1);
-	if (newest === undefined || newest.status === "confirmed") return null;
-	const status = newest.status === "failed" ? "failed" : "proposed";
-	const parsed = proposedDetailsSchema.safeParse(newest.payload);
-	if (!parsed.success) {
-		await core.audit("unverified_details_unparsable", {
-			action_id: newest.id,
-		});
-		return status;
-	}
-	await saveUnverifiedCallerDetails(
-		core.services,
-		core.callId,
-		definedOnly(parsed.data),
-	);
-	return status;
 }
 
 /** Records the call touched, from its audit trail (ids only) plus product requests seen in tool results. */
@@ -135,18 +64,10 @@ export async function finalizeWithDatabase(
 	core: SessionCore,
 	reason: CallEndReason,
 ): Promise<CallSummary> {
-	const unverified = await persistProposedDetails(core);
-	if (unverified !== null) {
-		// R-06: always raised, whether or not a lead exists; one per call (upsert by kind).
-		await upsertTaskForCall(core.services, core.callId, {
-			kind: "review_unverified",
-			title: "Review unconfirmed caller details",
-			// Never overwrite a possible-duplicate review task of the same kind.
-			match: "kind_and_title",
-			body: REVIEW_BODY[unverified],
-			actor: "system",
-		});
-	}
+	// Task 13: nothing commits here. Pending actions are closed; an unconfirmed request gets a
+	// follow-up task; details are stored unverified once with the review task (R-06), never
+	// when the caller rejected them.
+	await closeUnfinishedActions(core.services, core.callId);
 	let records = await collectRecords(core);
 	if (
 		core.substantiveSpeech &&

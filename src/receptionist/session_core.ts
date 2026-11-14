@@ -39,9 +39,12 @@ export class TurnState {
 	/**
 	 * Task 9: set by emitPrompt after a prompt's last sentence, cleared by any later emit.
 	 * `content_end` is the number of words emitted in the turn up to the end of the read-back
-	 * content (the word rule of matchWordPrefix).
+	 * content (the word rule of matchWordPrefix). Task 13: `source` is set only for a code
+	 * prompt (repetition, re-ask or keypad prompt); a tool's prompt leaves it unset.
 	 */
-	promptFor: { action_id: string; content_end: number } | undefined;
+	promptFor:
+		| { action_id: string; content_end: number; source?: "code" }
+		| undefined;
 	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
 	awaitingAtStart: string | undefined;
 
@@ -108,7 +111,12 @@ export class SessionCore {
 		| undefined;
 	/** Task 9: the last persisted turn's prompt, if that turn ended on one. */
 	promptTurn:
-		| { turn_id: string; action_id: string; content_end: number }
+		| {
+				turn_id: string;
+				action_id: string;
+				content_end: number;
+				source?: "code";
+		  }
 		| undefined;
 	/**
 	 * Task 9: the action whose read-back the transport reported as played to the end of its
@@ -126,6 +134,11 @@ export class SessionCore {
 	 * model-call cap was reached. Read and cleared at the start of the next input.
 	 */
 	capKeypadPromptFor: string | undefined;
+	/**
+	 * Task 13 (R2-W2-C1): per action, the code prompts in a row the transport did not report
+	 * heard to the end of their content; a heard prompt resets it (beginTurn).
+	 */
+	readonly unheardPrompts = new Map<string, number>();
 	private turnCounter = 0;
 
 	constructor(
@@ -151,6 +164,14 @@ export class SessionCore {
 			this.deps.monotonic_ms,
 		);
 		turn.awaitingAtStart = this.awaitingReplyFor;
+		// Task 13 (addition A): read the last turn's prompt before it is cleared below.
+		const prompt = this.promptTurn;
+		if (prompt !== undefined) {
+			const id = prompt.action_id;
+			if (this.awaitingReplyFor === id) this.unheardPrompts.set(id, 0);
+			else if (prompt.source === "code")
+				this.unheardPrompts.set(id, (this.unheardPrompts.get(id) ?? 0) + 1);
+		}
 		this.awaitingReplyFor = undefined;
 		this.awaitedToolName = undefined;
 		// A report arriving while this turn runs cannot make the earlier prompt awaited again.
@@ -212,6 +233,7 @@ export class SessionCore {
 		turn.promptFor = {
 			action_id: prompt.action_id,
 			content_end: before + wordCount(prompt.content),
+			...(prompt.source === "code" ? { source: "code" as const } : {}),
 		};
 		return true;
 	}

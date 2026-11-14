@@ -15,6 +15,7 @@ import {
 	awaitedAction,
 	handleAwaitedReply,
 	noteLapsed,
+	noteNeverHeard,
 	repeatPendingReadBack,
 } from "./confirmation_flow.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
@@ -165,7 +166,10 @@ async function* speech(
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
 	const { text } = await recordCallerInput(core, input);
-	if (core.mode === "normal") await noteLapsed(core, turn);
+	if (core.mode === "normal") {
+		await noteLapsed(core, turn);
+		await noteNeverHeard(core, turn);
+	}
 	const screen = screenForEmergency(text, core.deps.lexicon);
 	const isFirstEmergency = screen.is_emergency && !core.emergencyDelivered;
 	if (core.mode !== "normal") {
@@ -201,7 +205,9 @@ async function* speech(
 /**
  * R-05 keypad path. The card path and the fallback machine come first; then, in normal mode,
  * a key decides only the awaited, heard read-back (task 12, `handleKeypadOnAwaited`). Any
- * other key reaches the model as a keypad event (1 or 2: nothing was saved). Every
+ * other key reaches the model as a keypad event (1 or 2, or anything with an action pending:
+ * nothing was saved). Task 13: after `noteLapsed`, `noteNeverHeard` closes an action whose
+ * code prompts were never reported heard. Every
  * model-path turn ends with the pending read-back repeated by code (task 11).
  */
 async function* keypad(
@@ -211,7 +217,10 @@ async function* keypad(
 ): AsyncGenerator<OutputEvent> {
 	core.silenceCount = 0;
 	const recorded = await recordCallerInput(core, input);
-	if (core.mode === "normal") await noteLapsed(core, turn);
+	if (core.mode === "normal") {
+		await noteLapsed(core, turn);
+		await noteNeverHeard(core, turn);
+	}
 	const digits = recorded.text;
 	if (recorded.card_removed) {
 		// H-2: a payment-card number typed on the keypad never reaches the model, the

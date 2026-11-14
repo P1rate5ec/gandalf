@@ -1,4 +1,9 @@
 import type { CallEndReason } from "../../domain/shared/enums.js";
+import type { SessionLogger } from "../../receptionist/types.js";
+import {
+	closeOrphanedActions,
+	closeUnfinishedActions,
+} from "../../services/action_close.js";
 import { endCall, getCallDetail } from "../../services/calls.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { BrainHttpError } from "./errors.js";
@@ -6,6 +11,7 @@ import { BrainHttpError } from "./errors.js";
 /**
  * Ends a call whose live session is gone (a restart lost it) through the services: the call
  * row is finalized and a summary is rebuilt from the stored rows, marked `session_lost`.
+ * Task 13: its pending actions are closed first, as at any call end (nothing commits).
  * Split out of live_calls.ts (400-line rule).
  */
 export async function endWithoutSession(
@@ -15,6 +21,7 @@ export async function endWithoutSession(
 ): Promise<Record<string, unknown>> {
 	const before = await getCallDetail(services, id);
 	if (!before.ok) throw new BrainHttpError(404, "call_not_found");
+	await closeUnfinishedActions(services, id);
 	await endCall(services, id, reason);
 	const detail = await getCallDetail(services, id);
 	if (!detail.ok) throw new BrainHttpError(404, "call_not_found");
@@ -43,4 +50,29 @@ export async function endWithoutSession(
 		metrics: [],
 		session_lost: true,
 	};
+}
+
+/**
+ * Task 13: start-up and the idle sweep close the pending actions of open calls that have no
+ * session in this process (`closeOrphanedActions`). ONE BRAIN PER DATABASE is assumed: a
+ * second process would close this one's live read-backs (ruling O). Never throws: a failure
+ * is logged (class only) and the next sweep tries again.
+ */
+export async function closeOrphans(
+	services: ServiceDeps,
+	live_call_ids: readonly string[],
+	logger?: SessionLogger,
+): Promise<void> {
+	try {
+		await closeOrphanedActions(services, live_call_ids);
+	} catch (error) {
+		logger?.warn(
+			{
+				event: "orphan_close_failed",
+				error_class:
+					error instanceof Error ? error.constructor.name : typeof error,
+			},
+			"closing orphaned read-backs failed",
+		);
+	}
 }

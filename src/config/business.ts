@@ -181,6 +181,8 @@ export const businessConfigSchema = z
 				max_calls_per_day: positiveInt.default(500),
 				/** K-04: unclear replies to one read-back before the keypad is asked for. */
 				unclear_replies_before_keypad: positiveInt.default(2),
+				/** Task 13 (R2-W2-C1): code prompts not reported heard before the action is closed. */
+				unheard_prompts_before_close: positiveInt.default(2),
 			})
 			.prefault({}),
 		retention: z
