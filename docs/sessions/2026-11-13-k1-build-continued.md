@@ -746,3 +746,15 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   second brain process at start-up; a failure that repeats on every sweep).
 - Task 13b: its proofs (63 tests, parts A to L) are being re-checked against the tree after task
   13 before they are frozen.
+- **Task 13b tests frozen** (`34c1472`): 63 proofs for parts A to L. **Decisions (coordinator; FOR
+  BOBBY TO CHECK):** simulated and seeded calls are kept out of the call caps by an existing flag
+  that no caller or transport can set (not by the provider name, which a real call could fake);
+  an emergency on a call captured during an outage is replayed as urgent; the emergency check
+  runs before the database is touched in a turn; a caller who keys exactly the emergency number
+  (9-1-1) into the call gets the emergency response.
+- **Task 13b implementation** (`4f426e5`): the coordinator ran the gate there: `pnpm check` exit 0
+  with 3,426 tests in 210 files; `pnpm sim:all` 65 passed. The implementer found two more paths
+  where a caller's words were dropped before the emergency check (the turn after an outage seen
+  by a "what was heard" report; an input arriving when a per-call limit is reached). Ruled fixed
+  now: no caller input is ever dropped unscreened. In security review; the test author is writing
+  the proofs for that rule.
