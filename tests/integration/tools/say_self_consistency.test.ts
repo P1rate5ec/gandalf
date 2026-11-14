@@ -45,6 +45,7 @@ async function setup(): Promise<void> {
 						label: "Delivery fee",
 						amount_cents: 2500,
 						applies_to: "order",
+						currency: "CAD",
 					},
 				],
 				tax: { mode: "added", rate_bps: 825 },

@@ -91,7 +91,11 @@ describe("findSlots (R-08)", () => {
 });
 
 describe("bookAppointment", () => {
-	test("books, computes ends_at, advances the linked lead, audits", async () => {
+	// D-026 (r2-money-leads $6): a lead without location and timing cannot become qualified as a
+	// side effect of a booking; the booking still commits and the refused transition is reported.
+	// The positive path (a lead with location and timing reaches estimate_scheduled) is proved in
+	// r2_lead_guard_booking.test.ts, kept there because this file is already over 400 lines.
+	test("books, computes ends_at, audits; an unqualified linked lead stays new and the refusal is reported", async () => {
 		const { a } = await setup();
 		const lead = await upsertLeadForCall(deps, a.call_id, {
 			kind: "construction",
@@ -105,15 +109,18 @@ describe("bookAppointment", () => {
 			purpose: "estimate visit",
 			lead_id: lead.value.lead_id,
 		});
-		expect(booked.ok).toBe(true);
+		expect(booked).toMatchObject({
+			ok: true,
+			value: { lead_transition: { ok: false } },
+		});
 		const [row] = await deps.db.select().from(appointments);
 		expect(row?.endsAt.toISOString()).toBe("2030-01-08T16:00:00.000Z");
 		expect(row?.resourceId).toBe("estimator");
 		const [leadRow] = await deps.db.select().from(leads);
-		expect(leadRow?.status).toBe("estimate_scheduled");
-		expect(await auditActions(deps.db, a.call_id)).toContain(
-			"appointment_booked",
-		);
+		expect(leadRow?.status).toBe("new");
+		const actions = await auditActions(deps.db, a.call_id);
+		expect(actions).toContain("appointment_booked");
+		expect(actions).toContain("lead_transition_refused");
 	});
 
 	test("refuses a slot outside the rules and a contact that is not the call's own", async () => {

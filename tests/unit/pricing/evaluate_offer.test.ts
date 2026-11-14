@@ -699,11 +699,14 @@ describe("evaluateOffer: generated properties", () => {
 			if (d.kind === "accept") {
 				accepts++;
 				expect(floor).not.toBeNull();
-				expect(d.unit_price_cents).toBe(o.offered_unit_price_cents);
+				// D-026 (r2-money-leads $4): an offer above list is accepted at the list price;
+				// at or below list the accepted price is the offer, as before.
+				const acceptedUnit = Math.min(o.offered_unit_price_cents, list);
+				expect(d.unit_price_cents).toBe(acceptedUnit);
 				expect(d.unit_price_cents ?? -1).toBeGreaterThanOrEqual(
 					floor ?? Number.POSITIVE_INFINITY,
 				);
-				expect(d.total_cents).toBe((d.unit_price_cents ?? 0) * o.quantity);
+				expect(d.total_cents).toBe(acceptedUnit * o.quantity);
 				expect(d.required_terms).not.toBeNull();
 			} else if (d.kind === "counter") {
 				counters++;

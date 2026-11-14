@@ -65,7 +65,15 @@ describe("quoteProduct: errors", () => {
 	test("invalid fee amount", () => {
 		for (const amount_cents of [-1, 1.5, Number.NaN]) {
 			const r = quote({
-				fees: [{ id: "f", label: "Fee", amount_cents, applies_to: "order" }],
+				fees: [
+					{
+						id: "f",
+						label: "Fee",
+						amount_cents,
+						applies_to: "order",
+						currency: "USD",
+					},
+				],
 			});
 			expect(!r.ok && r.error.code).toBe("invalid_fee");
 		}
@@ -113,6 +121,7 @@ describe("quoteProduct: arithmetic", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
 				],
 			}),
@@ -130,8 +139,15 @@ describe("quoteProduct: arithmetic", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
-					{ id: "e", label: "Eco fee", amount_cents: 25, applies_to: "unit" },
+					{
+						id: "e",
+						label: "Eco fee",
+						amount_cents: 25,
+						applies_to: "unit",
+						currency: "USD",
+					},
 				],
 			}),
 		);
@@ -151,6 +167,7 @@ describe("quoteProduct: arithmetic", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
 				],
 			}),
@@ -206,6 +223,7 @@ describe("quoteProduct: arithmetic", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
 				],
 			}),
@@ -271,6 +289,7 @@ describe("describeQuoteForSpeech", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
 				],
 			}),
@@ -312,6 +331,7 @@ describe("describeQuoteForSpeech", () => {
 						label: "Delivery fee",
 						amount_cents: 2000,
 						applies_to: "order",
+						currency: "USD",
 					},
 				],
 			}),
