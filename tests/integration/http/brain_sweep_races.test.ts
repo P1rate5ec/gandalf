@@ -10,8 +10,8 @@ import type {
 	LlmRequest,
 } from "../../../src/adapters/llm/port.js";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
-import { createTestDeps, SCHEDULING_CONFIG } from "../services/support.js";
 import {
+	AGED_MS,
 	actionOf,
 	actionsOf,
 	brainOn,
@@ -23,7 +23,7 @@ import {
 	tasksOf,
 } from "./brain_restart_support.js";
 import type { BrainFixture } from "./brain_support.js";
-import { createBrainFixture, startCall } from "./brain_support.js";
+import { startCall } from "./brain_support.js";
 
 /** A promise the test opens by hand, plus one that says the gated code reached it. */
 function gate() {
@@ -105,10 +105,7 @@ describe("H: the sweep never closes a live call's action", () => {
 			SAVE,
 			{ events: say("Take your time.") },
 		]);
-		fx = await createBrainFixture({
-			llm: new GatedLlm(inner, 1, g),
-			services: await createTestDeps(SCHEDULING_CONFIG),
-		});
+		fx = await brainOn([], { llm: new GatedLlm(inner, 1, g) });
 		const f = fx;
 		const { callId: x } = await startCall(f.app, "pc-x");
 		// The details are proposed (their read-back is not yet reported heard).
@@ -127,6 +124,7 @@ describe("H: the sweep never closes a live call's action", () => {
 			text: "Hmm, one second.",
 		});
 		await g.reached;
+		f.deps.clock.advance(AGED_MS); // ruling S: Y is quiet past idle_session_ms
 		await f.app.brain.sweepIdle();
 		// The sweep left X's action and call alone, and it did run (Y closed).
 		expect((await actionOf(f.deps, x, "save_caller_details")).status).toBe(
@@ -153,6 +151,7 @@ describe("H: the sweep never closes a live call's action", () => {
 		await g.reached; // the new call's row exists; the call is not yet registered live
 		const opening = (await actionsOf(f.deps, y)).length; // Y has one action
 		expect(opening).toBe(1);
+		f.deps.clock.advance(AGED_MS); // ruling S: Y is quiet past idle_session_ms
 		await f.app.brain.sweepIdle();
 		await expectOrphanClosed(f, y);
 		g.open();

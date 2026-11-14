@@ -172,6 +172,8 @@ describe("a wait is consumed by the next turn (task 10, fix round 1)", () => {
 		);
 		expect(keyAt).toBeGreaterThanOrEqual(0);
 		expect(keyedUsers[keyAt + 1]).toBe(EVENTS.nothing_saved);
+		// Ruling U.4: and it is the last thing the model is told before its turn.
+		expect(keyedUsers.at(-1)).toBe(EVENTS.nothing_saved);
 		// Task 11: the model-path turn ends with the read-back repeated by code; not reported.
 		expect(tailOf(keyed, reask(call.content))).toBe(reask(call.content));
 		await expectStillLatestHeard(call);

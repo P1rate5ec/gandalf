@@ -7,6 +7,7 @@ import {
 	PARTIAL_BODY,
 	REVIEW_TITLE,
 	run,
+	SCHEDULING,
 } from "./nothing_left_hanging_support.js";
 
 describe("E: details the read-back never reached end with an owner task", () => {
@@ -292,6 +293,89 @@ describe("J.1 (probe C): a correction after confirmed details is never lost", ()
 						none: [{ body: "$contains:0177" }, { body: "$contains:Testfake" }],
 					},
 				},
+			},
+		});
+		expect(r.failures.join("\n"), r.said).toBe("");
+	});
+
+	// Ruling U.4: J.1's appointment variant. No lead; the call's other record is an appointment
+	// booked after the details were confirmed. The correction then lapses and the caller hangs up.
+	test("when the correction lapses on a call whose other record is an appointment, the review task still exists", async () => {
+		const r = await run("j1_probe_c_appointment", {
+			setup: { business: SCHEDULING, now: "2030-01-07T15:00:00Z" },
+			script: [
+				{
+					caller: "I'd like a porch estimate. I'm Ana Testfake, 416 555 0101.",
+				},
+				{ caller: "Yes, correct." },
+				{ caller: "Yes." },
+				{ caller: "Actually, my number is 416 555 0177." },
+				{ advance_seconds: 200 },
+				{ caller: "Hello?" },
+				{ hangup: true },
+			],
+			model: [
+				{
+					tools: [
+						{
+							name: "save_caller_details",
+							args: { full_name: "Ana Testfake", phone: "416 555 0101" },
+						},
+					],
+				},
+				{ tools: [{ name: "find_appointment_slots", args: {} }] },
+				{
+					tools: [
+						{
+							name: "book_appointment",
+							args: { starts_at: "$slot:1", purpose: "porch estimate" },
+						},
+					],
+				},
+				{ say: "You're booked." },
+				{
+					tools: [
+						{
+							name: "save_caller_details",
+							args: { full_name: "Ana Testfake", phone: "416 555 0177" },
+						},
+					],
+				},
+				{ say: "Sorry about that." },
+			],
+			expect: {
+				records: {
+					leads: { count: 0 },
+					appointments: { count: 1 },
+					pending_actions: {
+						match: [
+							{ status: "confirmed", payload: "$contains:+14165550101" },
+							{ tool_name: "book_appointment", status: "confirmed" },
+							{ status: "expired", payload: "$contains:+14165550177" },
+						],
+					},
+					contacts: {
+						count: 1,
+						match: [
+							{ phone_e164: "+14165550101", phone_verified_at: "$not_null" },
+						],
+					},
+					tasks: {
+						match: [
+							{
+								kind: "review_unverified",
+								title: REVIEW_TITLE,
+								body: PARTIAL_BODY,
+							},
+						],
+						none: [
+							{ body: "$contains:0177" },
+							{ body: "$contains:Testfake" },
+							{ body: "$contains:porch" },
+						],
+					},
+				},
+				audit_includes: ["action_lapsed", "appointment_booked"],
 			},
 		});
 		expect(r.failures.join("\n"), r.said).toBe("");

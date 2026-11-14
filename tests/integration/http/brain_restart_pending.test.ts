@@ -4,10 +4,13 @@
 // action is closed with or without `/end`; pending details are stored unverified exactly once;
 // the idle sweep closes what a dead session left and never a live call's action.
 import { afterEach, describe, expect, test } from "vitest";
+import type { LlmEvent } from "../../../src/adapters/llm/port.js";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { appointments } from "../../../src/db/schema.js";
 import {
+	AGED_MS,
 	actionOf,
+	actionsOf,
 	auditNames,
 	BOOK,
 	bookingHeard,
@@ -28,6 +31,19 @@ import {
 } from "./brain_restart_support.js";
 import type { BrainFixture } from "./brain_support.js";
 import { startCall } from "./brain_support.js";
+
+/** The details proposed again on A's call (a second tool call id). */
+const SAVE_AGAIN = {
+	events: [
+		{
+			type: "tool_call",
+			id: "s2",
+			name: "save_caller_details",
+			arguments: { full_name: "Ana Testfake", phone: "416 555 0123" },
+		} as LlmEvent,
+		{ type: "done" } as LlmEvent,
+	],
+};
 
 let fx: BrainFixture | undefined;
 afterEach(async () => {
@@ -191,6 +207,11 @@ describe("the idle sweep closes orphans only (task 13)", () => {
 		const f = fx;
 		const x = await callWithDetailsHeard(f.app);
 		const y = await orphanCall(f.deps, "orphan-y");
+		f.deps.clock.advance(AGED_MS); // ruling S: Y has been quiet past idle_session_ms
+		// X's transport is still there: a resumed start marks X's session active again.
+		expect((await startCall(f.app, "pc-1")).lines[0]).toMatchObject({
+			resumed: true,
+		});
 		await f.app.brain.sweepIdle();
 		expect((await actionOf(f.deps, x, "save_caller_details")).status).toBe(
 			"proposed",
@@ -207,9 +228,17 @@ describe("the idle sweep closes orphans only (task 13)", () => {
 	});
 });
 
+// Ruling O, narrowed by ruling S (fix round 1): B's START-UP still closes A's pending read-back
+// (one brain per database is the stated assumption), but B's periodic sweep no longer closes a
+// read-back on a call of A's that is active (younger than idle_session_ms).
 describe("H: a second brain process on the same database (stated behaviour)", () => {
-	test("app B's start-up closes app A's live pending read-back; A's caller then commits nothing", async () => {
-		fx = await brainOn([SAVE, { events: say("Okay.") }]);
+	test("app B's start-up closes app A's pending read-back; B's sweep then leaves A's active call alone, so A's next proposal commits", async () => {
+		fx = await brainOn([
+			SAVE,
+			{ events: say("Okay.") },
+			SAVE_AGAIN,
+			{ events: say("Thanks, saved.") },
+		]);
 		const f = fx;
 		const callId = await callWithDetailsHeard(f.app);
 		const b = f.build();
@@ -234,5 +263,18 @@ describe("H: a second brain process on the same database (stated behaviour)", ()
 		expect((await startCall(f.app, "pc-1")).lines[0]).toMatchObject({
 			resumed: true,
 		});
+		// Ruling S: A proposes again; B's sweep runs while A's call is active and leaves it.
+		await sayHeard(f.app, callId, "I'm Ana Testfake, 416 555 0123.");
+		const again = (await actionsOf(f.deps, callId)).at(-1);
+		expect([again?.status, again?.readBackSpokenAt === null]).toEqual([
+			"proposed",
+			false,
+		]);
+		await b.brain.sweepIdle();
+		expect((await actionsOf(f.deps, callId)).at(-1)?.status).toBe("proposed");
+		// So the caller's "Yes." on A commits the new proposal.
+		await sayHeard(f.app, callId, "Yes.");
+		expect((await actionsOf(f.deps, callId)).at(-1)?.status).toBe("confirmed");
+		expect(await auditNames(f.deps, callId)).toContain("action_committed");
 	});
 });

@@ -3,7 +3,7 @@
 // whose read-backs the transport reports heard, and the rows a restart or a sweep may change.
 // Synthetic personal values only.
 import { asc, eq } from "drizzle-orm";
-import type { LlmEvent } from "../../../src/adapters/llm/port.js";
+import type { LlmClient, LlmEvent } from "../../../src/adapters/llm/port.js";
 import { ScriptedLlmClient } from "../../../src/adapters/llm/scripted.js";
 import {
 	auditEvents,
@@ -57,12 +57,23 @@ export const BOOK = tool("b1", "book_appointment", {
 	purpose: "porch estimate",
 });
 
+/**
+ * Fix round 1 (ruling S): the periodic orphan pass skips an open call whose latest turn or audit
+ * is younger than idle_session_ms. The brain proofs run with this idle time and age an orphan by
+ * moving the services' ManualClock past it. The live-session idle check reads the same clock,
+ * so a live call meant to stay active is touched (a resumed start) after the clock moves.
+ */
+export const IDLE_MS = 60_000;
+export const AGED_MS = IDLE_MS + 1_000;
+
 export async function brainOn(
 	steps: ConstructorParameters<typeof ScriptedLlmClient>[0],
+	options: { llm?: LlmClient } = {},
 ): Promise<BrainFixture> {
 	return createBrainFixture({
-		llm: new ScriptedLlmClient(steps),
+		llm: options.llm ?? new ScriptedLlmClient(steps),
 		services: await createTestDeps(SCHEDULING_CONFIG),
+		limits: { idle_session_ms: IDLE_MS },
 	});
 }
 
@@ -161,6 +172,27 @@ export async function orphanCall(deps: TestDeps, provider_call_id: string) {
 		tool_name: "book_appointment",
 		payload: { starts_at: SLOT, purpose: "porch estimate" },
 		read_back: "I can book an appointment.",
+	});
+	return { callId: call.id, actionId: action_id };
+}
+
+/** A call row with proposed details, written through the services (no session anywhere). */
+export async function orphanDetailsCall(
+	deps: TestDeps,
+	provider_call_id: string,
+) {
+	const { call } = await startCallRow(deps, {
+		provider: "testvoice",
+		provider_call_id,
+		from_e164: null,
+		to_e164: null,
+		is_simulated: false,
+	});
+	const { action_id } = await propose(deps, {
+		call_id: call.id,
+		tool_name: "save_caller_details",
+		payload: { full_name: "Ana Testfake", phone_e164: "+14165550123" },
+		read_back: "I have your name as Ana Testfake.",
 	});
 	return { callId: call.id, actionId: action_id };
 }

@@ -38,13 +38,9 @@ export const PROPOSED_BODY =
 	"The call ended before the caller confirmed the details read back. They are stored flagged unverified; confirm them with the caller.";
 export const FAILED_BODY =
 	"The caller confirmed these details on the call, but saving them did not go through. Details were stored unverified. Confirm them with the caller.";
-/**
- * Addition D: the body when some details were not stored because confirmed values exist. The
- * brief gives no verbatim text; this one is the test author's, pinned so the body is truthful
- * (it claims no more than was stored, holds no caller data and points at the call record).
- */
+/** Addition D, ruling M as changed by ruling T (fix round 1), verbatim. */
 export const PARTIAL_BODY =
-	"The call ended before the caller confirmed the details read back. Some of them were not stored because confirmed details already exist; the call record has them. Confirm them with the caller.";
+	"The call ended before the caller confirmed the details read back. Some of them were not stored, so that details already on record are not overwritten; the call record has them. Confirm them with the caller.";
 /** Addition E. */
 export const NOT_SAVED_TITLE = "Caller gave details that were not saved";
 
@@ -76,11 +72,23 @@ export interface CloseApi {
 	): Promise<{ calls: number; closed: number }>;
 }
 
-/** The task-13 functions of action_close.ts; throws by name when one is missing. */
+/** Fix round 1 (ruling Q) may split the settling half into this module; it is optional. */
+const SETTLE_MODULE = new URL(
+	"../../../src/services/action_settle.ts",
+	import.meta.url,
+).href;
+
+/** The task-13 functions of action_close.ts (or its split); throws by name when one is missing. */
 export async function closeApi(): Promise<CloseApi> {
-	const module = (await import(
-		"../../../src/services/action_close.js"
-	)) as unknown as Partial<CloseApi>;
+	const split = (await import(/* @vite-ignore */ SETTLE_MODULE).catch(
+		() => ({}),
+	)) as Partial<CloseApi>;
+	const module = {
+		...split,
+		...((await import(
+			"../../../src/services/action_close.js"
+		)) as unknown as Partial<CloseApi>),
+	};
 	for (const name of [
 		"closeUnfinishedActions",
 		"settleUnfinishedAction",
