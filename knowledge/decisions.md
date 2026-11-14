@@ -163,3 +163,29 @@ Newer entries supersede older ones by a new entry, never by editing.
   function ships off; campaigns come last because marketing consent differs from transactional
   consent; nothing in this decision is a spec, and each family is specified when its phase starts.
 
+- **D-030 Call caps, the boundary check and a second control for the two worlds (coordinator,
+  2026-11-14).** A call with a withheld or unparseable caller ID counts against its own daily
+  bucket (`limits.max_withheld_calls_per_day`, placeholder default 50) and not against the shared
+  daily cap, so withheld calls can no longer put every caller on the scripted fallback; the two
+  caps together bound the spend. The first time any cap trips in a window the owner gets one task
+  saying which. Spoofing one customer's number can still cap that customer for the window: a cap
+  cannot tell a spoofer from the caller without attestation from the transport, which arrives with
+  the live phase; pinned as a known limit. The import-boundary check resolves every specifier as
+  Node and TypeScript do, refuses non-literal `import()`, `require` and `createRequire` under
+  `src/`, scans every source extension, is transitive from every public root, refuses `eval`,
+  `new Function`, `vm`, `worker_threads`, `child_process` and `module` inside the public closure,
+  and fails closed on anything it cannot parse or resolve. Because no import check can see a
+  registry handed in by start-up code, invariant 1 gets a runtime control as well:
+  `createCallSession` and `buildBrainApp` refuse a tool registry whose scope is not `public`, a
+  registry must have a known scope, and the public tool list is frozen at module load.
+  FOR BOBBY TO CHECK.
+- **D-031 Rulings from the reviews of the first two fix tasks (coordinator, 2026-11-14).**
+  Money and leads (approved): configured fees share one currency even when `locale.currency` is
+  unset; the simulator's fixtures share the money limit; an over-limit offer never overwrites the
+  owner task of a pending agreement and gets its own. Real-model edge (not approved until fixed):
+  a database server that goes silent mid-query is bounded by a read deadline in the client layer
+  and takes the outage path; a value with surrounding whitespace is refused; a duration is plain
+  digits; a use-after-close is a programming error, not an outage; health recovers only on a
+  successful query; an unterminated tool block is an unusable response; the start-up migration
+  runs under the maintenance timeout. A lead's `qualified` guard binds the owner too in this
+  phase; an owner override is a decision for the owner-agent phase. FOR BOBBY TO CHECK.
