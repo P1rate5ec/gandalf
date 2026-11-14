@@ -815,3 +815,7 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   the open questions is in `docs/sessions/RESUME-PROMPT.md`. Three background agents (docs pass,
   whole-wave triage review, fresh-clone gate) were still running; their results are not recorded
   here. Commits after `35252fc` are local only.
+- **Fresh-clone gate (independent runner, `df69d1f`):** `pnpm check` exit 0 with 3,490 tests in
+  226 files; `pnpm sim:all` exit 0, 65 passed; `pnpm test:pg` exit 3, BLOCKED ("PG_TEST_ADMIN_URL
+  is not set; no PostgreSQL server was given"), so the real-PostgreSQL proofs remain unexecuted.
+  The guard files are unchanged. The coordinator checked the raw logs.
