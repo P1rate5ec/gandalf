@@ -17,6 +17,7 @@ import {
 	confirmAs,
 	contactCount,
 	expectTasksFreeOf,
+	FAILED_PARTIAL_BODY,
 	FOLLOW_UP_TITLE,
 	openCall,
 	PROPOSED_BODY,
@@ -51,6 +52,11 @@ const RESCHEDULE_ARGS = {
 };
 /** Caller-shaped values that must never reach a task body. */
 const VALUES = [...ZED_VALUES, ...BOOKING_VALUES, "DEMO-BOARD", "2030-01-09"];
+/** Ruling P bodies (settle_details.ts BODY.follow_up), verbatim: tool names only. */
+const FOLLOW_UP_ONE_TOOL =
+	"The caller did not confirm the request_product_hold request read back on this call, so it was not carried out. Read the call record and follow up with the caller.";
+const FOLLOW_UP_THREE_TOOLS =
+	"The caller did not confirm these requests read back on this call, so they were not carried out: book_appointment, request_product_hold, reschedule_appointment. Read the call record and follow up with the caller.";
 
 async function followUps() {
 	return (await tasksOf(deps, callId)).filter((t) => t.kind === "follow_up");
@@ -75,6 +81,7 @@ describe("P: every unconfirmed request leaves its trace", () => {
 		expect(tasks.map((t) => t.title)).toEqual([FOLLOW_UP_TITLE]);
 		expect(tasks[0]?.body).toContain(HOLD);
 		expect(tasks[0]?.body).not.toContain(BOOK);
+		expect(tasks[0]?.body).toBe(FOLLOW_UP_ONE_TOOL);
 		await expectTasksFreeOf(deps, callId, VALUES);
 		// Store-once: a second pass adds nothing.
 		await closeUnfinishedActions(deps, callId);
@@ -94,7 +101,18 @@ describe("P: every unconfirmed request leaves its trace", () => {
 		const at = [BOOK, HOLD, RESCHEDULE].map((tool) => body.indexOf(tool));
 		expect(at.every((i) => i >= 0)).toBe(true);
 		expect([...at].sort((a, b) => a - b)).toEqual(at);
+		expect(body).toBe(FOLLOW_UP_THREE_TOOLS);
 		await expectTasksFreeOf(deps, callId, VALUES);
+	});
+
+	test("the pinned bodies are literal text with no placeholder for caller data", () => {
+		for (const text of [
+			FOLLOW_UP_ONE_TOOL,
+			FOLLOW_UP_THREE_TOOLS,
+			FAILED_PARTIAL_BODY,
+		]) {
+			expect(text).not.toMatch(/\$|[{}<>[\]]|%[sd]|\b(name|phone|email)\b/i);
+		}
 	});
 
 	test("control: a later confirmed action of the SAME tool means that tool is finished (no task)", async () => {
@@ -151,15 +169,8 @@ describe("T: truthful bodies, and nothing claimed for a payload with no values",
 			(t) => t.kind === "review_unverified",
 		);
 		expect(reviews.map((t) => t.title)).toEqual([REVIEW_TITLE]);
-		// Pinned by its parts until the implementation's full text is listed in the report.
-		const body = reviews[0]?.body ?? "";
-		expect(body).toMatch(
-			/^The caller confirmed these details on the call, but saving them did not go through\. /,
-		);
-		expect(body).toContain(
-			"Some of them were not stored, so that details already on record are not overwritten; the call record has them.",
-		);
-		expect(body).not.toContain("because confirmed details already exist");
+		// Pinned verbatim (follow-up after approval): a wording change must be deliberate.
+		expect(reviews[0]?.body).toBe(FAILED_PARTIAL_BODY);
 		await expectTasksFreeOf(deps, callId, [...ZED_VALUES, "0177"]);
 	});
 

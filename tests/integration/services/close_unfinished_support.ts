@@ -41,6 +41,9 @@ export const FAILED_BODY =
 /** Addition D, ruling M as changed by ruling T (fix round 1), verbatim. */
 export const PARTIAL_BODY =
 	"The call ended before the caller confirmed the details read back. Some of them were not stored, so that details already on record are not overwritten; the call record has them. Confirm them with the caller.";
+/** Ruling T: a failed save with values not stored (settle_details.ts BODY.failed_partial), verbatim. */
+export const FAILED_PARTIAL_BODY =
+	"The caller confirmed these details on the call, but saving them did not go through. Some of them were not stored, so that details already on record are not overwritten; the call record has them. Confirm them with the caller.";
 /** Addition E. */
 export const NOT_SAVED_TITLE = "Caller gave details that were not saved";
 
