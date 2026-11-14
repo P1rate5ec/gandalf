@@ -205,3 +205,44 @@ describe("$6 advanceLead directly", () => {
 		]);
 	});
 });
+
+// RM-2 (ruling 4): only construction leads carry the location-and-timing rule. General and
+// product leads with neither detail keep moving through the normal edges, unrefused.
+const UNGUARDED = [
+	["general", { kind: "general", details: "a question about the shop" }],
+	["product", { kind: "product", details: "wants cedar posts" }],
+] as const;
+
+describe("RM-2 guard: general and product leads are not held by the construction rule", () => {
+	test.each(UNGUARDED)(
+		"a %s lead with no location or timing is booked and reaches estimate_scheduled, unrefused",
+		async (_kind, lead) => {
+			const c = await caller(lead);
+			const booked = await book(c);
+			expect(booked).toMatchObject({
+				ok: true,
+				value: { lead_transition: { ok: true } },
+			});
+			expect(await leadStatus(deps.db, c.lead_id)).toBe("estimate_scheduled");
+			expect(await refusalData(deps.db, c.lead_id)).toEqual([]);
+			expect(await leadTaskBodies(deps.db, c.call_id, c.lead_id)).toEqual([]);
+		},
+	);
+
+	test.each(UNGUARDED)(
+		"advanceLead on a %s lead with no location or timing is not refused",
+		async (_kind, lead) => {
+			const c = await caller(lead);
+			const moved = await advanceLead(
+				deps,
+				c.lead_id,
+				"qualified",
+				"receptionist",
+			);
+			expect(moved).toMatchObject({ ok: true, value: { to: "qualified" } });
+			expect(await leadStatus(deps.db, c.lead_id)).toBe("qualified");
+			expect(await refusalData(deps.db, c.lead_id)).toEqual([]);
+			expect(await leadTaskBodies(deps.db, c.call_id, c.lead_id)).toEqual([]);
+		},
+	);
+});

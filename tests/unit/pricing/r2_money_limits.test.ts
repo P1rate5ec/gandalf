@@ -179,3 +179,37 @@ describe("$1 evaluateOffer never proposes a total above the money limit", () => 
 		expect(d.total_cents).toBeUndefined();
 	});
 });
+
+// Reviewer mutations M10, M11, M13: the defensive over-limit checks, pinned at the domain,
+// where they are reachable as pure functions (the tool refuses earlier on the live path).
+describe("$1 defensive checks: an over-limit input is amount_overflow, never another outcome", () => {
+	test("M10: evaluateOffer with an offer above the limit escalates as amount_overflow", () => {
+		const d = evaluateOffer(offer(10_000, INT4_MAX + 1, 1));
+		expect(d.kind).toBe("escalate");
+		expect(d.reasons).toContain("amount_overflow");
+		expect(d.unit_price_cents).toBeUndefined();
+	});
+
+	test("M11: quoteProduct with a unit price above the limit is amount_overflow, not price_unknown", () => {
+		expect(quote({ unit: INT4_MAX + 1 })).toMatchObject({
+			ok: false,
+			error: { code: "amount_overflow" },
+		});
+	});
+
+	test("M13: quoteProduct with a fee amount above the limit is amount_overflow, not invalid_fee", () => {
+		const r = quote({
+			unit: 0,
+			fees: [
+				{
+					id: "delivery",
+					label: "Delivery",
+					amount_cents: INT4_MAX + 1,
+					applies_to: "order",
+					currency: "CAD",
+				},
+			],
+		});
+		expect(r).toMatchObject({ ok: false, error: { code: "amount_overflow" } });
+	});
+});

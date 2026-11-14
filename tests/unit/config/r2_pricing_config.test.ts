@@ -66,6 +66,42 @@ describe("$2 a fee has a currency", () => {
 	});
 });
 
+describe("RM-1 all configured fees share one currency, even with locale.currency unset", () => {
+	const fees = (...currencies: string[]) => ({
+		pricing: {
+			fees: currencies.map((currency, index) => ({
+				...FEE,
+				id: `fee_${index}`,
+				currency,
+			})),
+		},
+	});
+
+	test("a second fee in another currency fails at its path, naming both codes", () => {
+		const parse = () => parseBusinessConfig(fees("CAD", "USD"));
+		expect(parse).toThrow(ConfigError);
+		expect(parse).toThrow(/pricing\.fees\.1\.currency/);
+		expect(parse).toThrow(/USD/);
+		expect(parse).toThrow(/CAD/);
+	});
+
+	test("the path named is the first fee that differs", () => {
+		const parse = () => parseBusinessConfig(fees("CAD", "CAD", "EUR"));
+		expect(parse).toThrow(/pricing\.fees\.2\.currency/);
+		expect(parse).not.toThrow(/pricing\.fees\.1\.currency/);
+		expect(parse).toThrow(/EUR/);
+	});
+
+	test("guard: fees that all share one currency load with locale.currency unset", () => {
+		const config = parseBusinessConfig(fees("USD", "USD", "USD"));
+		expect(config.pricing.fees.map((f) => f.currency)).toEqual([
+			"USD",
+			"USD",
+			"USD",
+		]);
+	});
+});
+
 describe("$3 a configuration that can only misprice is refused at load", () => {
 	test("tax.mode added with no rate fails at pricing.tax.rate_bps and names the allowed range", () => {
 		const parse = () =>

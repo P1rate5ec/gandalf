@@ -98,7 +98,7 @@ describe("$4 an above-list offer is accepted at the list price", () => {
 	);
 
 	test.each(ABOVE)(
-		"%s: the negotiation event stores the list price and flags the offer",
+		"%s: the negotiation event keeps the real offer, carries the list figures in its result and flags the offer",
 		async (_n, price, cents) => {
 			await open(true);
 			await offer(price);
