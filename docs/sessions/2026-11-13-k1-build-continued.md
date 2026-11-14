@@ -795,3 +795,11 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   is implemented, gate-green and one re-review short of complete; the wave is not closed (no
   fresh-clone gate, no whole-wave review, no docs pass). Everything is "tested in simulation"
   only. The real-PostgreSQL proofs remain blocked and unexecuted.
+- **Plan revision proposed after two outside reviews (Devin, Grok).** Bobby asked for their
+  advice to be taken into the plan. Each claim was checked against the tree first (table in
+  `docs/superpowers/plans/2026-11-13-k1-proof-first-revision.md`): true that there is no CI, no
+  real model, no real PostgreSQL run and no real call; true that the status documents are stale;
+  two of Devin's "known gaps" are already fixed in code. The revision changes the order (close
+  wave 2, fix the documents, then a proof track before wave 3), freezes the wording lists and
+  proposes a lighter loop for work outside authority, money, personal data and safety. Recorded
+  as D-022, PROPOSED. Nothing in it is acted on until Bobby says yes; nothing was pushed.

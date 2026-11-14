@@ -99,3 +99,19 @@ Newer entries supersede older ones by a new entry, never by editing.
   `src/services/owner/` behind a new import rule; an existing rule that the first attempt would
   have broken was kept, not loosened. With migration off and the database down at start the brain
   does not start, as with migration on; the carrier failover is the path.
+- **D-022 PROPOSED, not yet approved: proof before more kernel (coordinator, 2026-11-13, after
+  Bobby asked for two outside reviews to be taken into the plan).** Devin and Grok reviewed the
+  repository at `35252fc` and agree: the code is sound; the risk is that nothing has met a real
+  model, a real PostgreSQL server or a real call, and that the per-task process is outweighing
+  the product. Proposal in `docs/superpowers/plans/2026-11-13-k1-proof-first-revision.md`: close
+  wave 2; make the status documents match `main`; then a proof track before wave 3 (CI; the model
+  adapters checked against the provider's current API; one real-model run; the real-PostgreSQL
+  proofs; database connection safety; a measured voice spike on a test number); freeze the
+  wording lists until real-model numbers exist; a lighter loop for work that touches neither
+  authority, money, personal data nor safety. Waiting on Bobby for: the order; the lighter
+  process (it relaxes his three-roles-for-every-task instruction); whether a throwaway database
+  password in a CI file is allowed under invariant 12; whether negotiation is switched on after
+  the receptionist works on real calls (this would amend D-017); a model key, a PostgreSQL login
+  and a vendor test number, which only he can supply. Checked before adopting: Devin's "test
+  calls count toward the caps" and "audit protections not forced on" are already fixed in code
+  (task 13b, migration 0005); he read stale documents, which is itself the finding.
