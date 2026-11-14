@@ -162,6 +162,21 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 		expect(await counts()).toEqual({ events: 0, requests: 0 });
 	});
 
+	test("guard (lookup order): an over-limit offer for an unknown sku is unknown_product and writes nothing", async () => {
+		await open(true);
+		const result = await h.tool("evaluate_offer", {
+			sku: "NOPE-99",
+			quantity: 1,
+			offered_unit_price: OVER_LIMIT,
+		});
+		expect(result).toEqual({ status: "unknown", code: "unknown_product" });
+		expect(await counts()).toEqual({ events: 0, requests: 0 });
+		expect(await taskKinds()).toEqual([]);
+		expect(await h.auditActions()).not.toContain(
+			"negotiation_offer_over_limit",
+		);
+	});
+
 	test("guard: an offer exactly at the limit is evaluated and recorded", async () => {
 		await open(true);
 		const result = await h.tool("evaluate_offer", {

@@ -91,7 +91,8 @@ describe("quoteProduct: errors", () => {
 	});
 	test("overflow is an error, not a wrong number", () => {
 		const r = quote({
-			product: { ...product, list_price_cents: Number.MAX_SAFE_INTEGER },
+			// D-026: an in-range unit price whose product with the quantity passes the limit.
+			product: { ...product, list_price_cents: 2_147_483_647 },
 			quantity: 2,
 		});
 		expect(!r.ok && r.error.code).toBe("amount_overflow");
@@ -203,15 +204,34 @@ describe("quoteProduct: arithmetic", () => {
 		);
 		expect(q.total_cents).toBe(0);
 	});
-	test("huge quantity within safe range", () => {
-		const q = value(
-			quote({
-				product: { ...product, list_price_cents: 1 },
-				quantity: 9_000_000_000_000_000,
-				tax: { mode: "included" },
-			}),
-		);
-		expect(q.subtotal_cents).toBe(9_000_000_000_000_000);
+	// D-026 (r2-money-leads ruling 1): totals are bounded by MAX_AMOUNT_MINOR_UNITS (2^31 - 1).
+	// Large values up to the limit are still computed exactly; one minor unit over is refused.
+	test.each([
+		["exactly the limit (1 x 2^31 - 1)", 1, 2_147_483_647, 2_147_483_647],
+		["exactly the limit (2^31 - 1 x 1)", 2_147_483_647, 1, 2_147_483_647],
+		["just under the limit (46,340 x 46,340)", 46_340, 46_340, 2_147_395_600],
+		["one minor unit under the limit", 1, 2_147_483_646, 2_147_483_646],
+	])(
+		"large amount up to the limit is exact: %s",
+		(_n, unit, quantity, total) => {
+			const q = value(
+				quote({
+					product: { ...product, list_price_cents: unit },
+					quantity,
+					tax: { mode: "included" },
+				}),
+			);
+			expect(q.subtotal_cents).toBe(total);
+			expect(q.total_cents).toBe(total);
+		},
+	);
+	test("one minor unit over the limit (2 x 2^30) is amount_overflow", () => {
+		const r = quote({
+			product: { ...product, list_price_cents: 2 },
+			quantity: 1_073_741_824,
+			tax: { mode: "included" },
+		});
+		expect(!r.ok && r.error.code).toBe("amount_overflow");
 	});
 	test("facts list every cents amount in the quote", () => {
 		const q = value(

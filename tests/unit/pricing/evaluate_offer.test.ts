@@ -218,7 +218,8 @@ describe("evaluateOffer: decision table (list 10000, target 9500, floor 9000)", 
 	type Row = { offer: number; prior: number; expected: string };
 	const rows: Row[] = [
 		{ offer: 10_000, prior: 0, expected: "accept:10000" },
-		{ offer: 20_000, prior: 0, expected: "accept:20000" },
+		// D-026 (r2-money-leads $4): an offer above list is accepted at the list price.
+		{ offer: 20_000, prior: 0, expected: "accept:10000" },
 		{ offer: 9501, prior: 0, expected: "accept:9501" },
 		{ offer: 9500, prior: 0, expected: "accept:9500" },
 		{ offer: 9499, prior: 0, expected: "counter:9750" },
@@ -521,11 +522,12 @@ describe("evaluateOffer: escalation", () => {
 				product: {
 					sku: "A",
 					category: "lumber",
-					list_price_cents: 4_000_000_000_000_000,
+					// D-026: list and offer in range; only their product with the quantity overflows.
+					list_price_cents: 2_000_000_000,
 					currency: "USD",
 				},
-				quantity: 3,
-				offered_unit_price_cents: 4_000_000_000_000_000,
+				quantity: 2,
+				offered_unit_price_cents: 2_000_000_000,
 			}),
 		);
 		expect(d.kind).toBe("escalate");
