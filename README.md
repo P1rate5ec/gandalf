@@ -28,7 +28,8 @@ code in this repository supports; it is not itself the evidence.
 | Working in staging | Observed on a staging number with real speech | Nothing. Blocked on accounts and approvals (see `docs/runbooks/staging_call.md`) |
 | Verified in production | Observed in production | Nothing. Nothing is deployed |
 
-Never run against a real provider: the Anthropic adapter (`src/adapters/llm/anthropic.ts`),
+Never run against a real provider: the Anthropic adapter (`src/adapters/llm/anthropic.ts`), the reply
+judge adapter (`src/adapters/reply_judge/anthropic.ts`),
 `pnpm chat`, `pnpm eval:live`, a live `pnpm brain`, and the Postgres driver path against a
 real server. Their behaviour with a real provider is unknown.
 
@@ -65,27 +66,27 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | Command | What it does | Ran? |
 |---|---|---|
 | `pnpm install --frozen-lockfile` | Install dependencies from the lockfile | Ran, exit 0 |
-| `pnpm check` | The single gate: `biome check .`, `tsc --noEmit`, the import-boundary check, then `vitest run` | Not run (full suite takes minutes under load; `docs/plan_errata.md` E-07 reports about 127 s) |
-| `pnpm lint` | `biome check .` | Not run |
+| `pnpm check` | The single gate: `biome check .`, `tsc --noEmit`, the import-boundary check, then `vitest run` | Ran 2026-11-13 by the coordinator at `df69d1f` (wave 2 code): exit 0, 3,490 tests in 226 files; an independent runner on a fresh clone at `df69d1f` reported the same (session log `docs/sessions/2026-11-13-k1-build-continued.md`). Simulation only: PGlite and a scripted model; `tests/postgres/` is not part of it |
+| `pnpm lint` | `biome check .` | Run as the first step of `pnpm check` (above) |
 | `pnpm format` | `biome check --write .` (rewrites files) | Not run |
-| `pnpm typecheck` | `tsc --noEmit` | Not run |
+| `pnpm typecheck` | `tsc --noEmit` | Run as the second step of `pnpm check` (above) |
 | `pnpm boundaries` | `tsx scripts/check_import_boundaries.ts`: fails if a file imports across a forbidden layer | Ran, exit 0 ("import boundaries: ok") |
-| `pnpm test` | `vitest run`, every test | Not run |
-| `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run |
+| `pnpm test` | `vitest run`, every test | Run as the last step of `pnpm check` (above) |
+| `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run on its own; the same tests run inside `pnpm check` |
 | `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
 | `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite. Always migrates, whatever `DATABASE_MIGRATE` says, but refuses an unknown `DATABASE_MIGRATE` value (`DATABASE_MIGRATE=off` skips migration for `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge`). The data directory is resolved by the same helper as every other command (an empty `PGLITE_DATA_DIR` means `var/pglite`) | `db:setup` ran against a scratch directory, exit 0 ("migrations applied (pglite)"); also run with an empty `PGLITE_DATA_DIR`, exit 0, database created under `var/pglite` |
 | `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production`. Idempotent: any existing seeded contact, including one blanked by `contact:delete`, counts as "already seeded" and nothing is inserted (a deleted demo contact is never re-created) | Ran, exit 0; ran again after deleting a seeded contact: exit 0, "1 deleted demo contact(s) stay deleted" |
 | `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
-| `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran 2026-11-13: `fixtures: 49 passed, 0 failed` |
+| `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran 2026-11-13 at `df69d1f` (wave 2): exit 0, 65 passed (65 fixture files); the wave 1 run was `fixtures: 49 passed, 0 failed`. Scripted model |
 | `pnpm admin:set-login` | Create or replace the inspection login. Interactive, run by Bobby in a terminal: refuses unless stdin and stdout are a TTY; prompts for the user name and the password twice (no echo); never takes the password from an argument, environment variable or pipe; writes a salted scrypt hash to `ADMIN_LOGIN_FILE` (default `var/admin_login.json`, mode 0600). Asks you to type `replace` before overwriting | Not run by any agent. Covered by tests with injected prompts only (see Inspection UI) |
 | `pnpm admin` | Start the read-only inspection UI. Refuses to start (one line, exit 1) until the login file exists | Refusal path covered by tests (in process and as a real process that exits before listening). Starting it with a login has not been done by any agent |
 | `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; no inspection login needed) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
 | `pnpm chat` | Terminal conversation with a real model | Ran without a key only: refuses, exit 1 |
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
-| `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
+| `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported). Run it with the brain stopped. Since wave 2 a call is dated at its record's own time, each `spool_id` is imported once, unfinished pending actions are closed, and a record marked urgent raises the urgent task (`docs/runbooks/operations.md`, section 5) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
 | `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm`, which cannot be undone. `--confirm` refuses (exit 1, no data changed; pending migrations are applied first unless `DATABASE_MIGRATE=off`) while spool records have not been imported or spool lines are unreadable: run `pnpm spool:replay` first (an unset `SPOOL_DIR` means `var/spool`); a record that can never be imported blocks `--confirm` until a person deals with it; **run the purge with the brain's `SPOOL_DIR`**: nothing checks that it is the directory the brain writes to, and on an empty or missing directory the check passes; the dry run only warns. The erase re-checks activity inside its transaction and never changes a row newer than the cutoff, and a contact that became active is kept and counted; this is verified on single-connection PGlite and by reasoning only, never with real concurrent connections, so running `--confirm` when the line is quiet remains a recommendation (`docs/limitations.md`). Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
-| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
+| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race, the two-session commit race, the two-session store-once settle and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 (again with wave 2) without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
 | `pnpm db:grant-runtime --runtime <role> --owner <role>` | Apply the seven grant statements for a non-owner runtime role, as the owner (`DATABASE_URL` connects as the owner role), in one transaction; it refuses a runtime role that could change or disable the audit-trail protection through ownership, membership or leftover privileges, and rolls back if the role is still unsafe afterwards. It never creates a role or a password. PostgreSQL 15 or later. What the checker refuses and does not check: `docs/database_roles.md` | Logic tested on PGlite only (`tests/integration/cli/db_grant_runtime.test.ts`, `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`); its real connection helper has never run against a server and PostgreSQL enforcement is unproven (`pnpm test:pg` BLOCKED) |
 
 ## Environment variables
@@ -120,6 +121,8 @@ start, so a changed value needs a restart.
 | `ANTHROPIC_API_KEY` | Only when `LLM_PROVIDER=anthropic` | none | Model provider key |
 | `LLM_MODEL` | Needed by the live model resolver when the provider is `anthropic` (the schema marks it optional) | none | Model name. This repository does not choose one |
 | `LLM_TIMEOUT_MS` | No | `8000` | Per-model-call timeout in milliseconds |
+| `REPLY_JUDGE_MODEL` | No | none; the reply judge uses `LLM_MODEL` when this is unset, and `LLM_MODEL` is required when `LLM_PROVIDER=anthropic` and this is unset | Name of the model that judges whether a caller's reply to a read-back agreed (`src/adapters/reply_judge/factory.ts`). This repository does not choose one |
+| `REPLY_JUDGE_TIMEOUT_MS` | No | `1500` | Timeout in milliseconds of one reply-judge request (one request, no retries); on a timeout the caller is sent to the keypad (`src/config/env.ts`) |
 | `LOG_LEVEL` | No | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` |
 | `NODE_ENV` | No | `development` | `development`, `test`, `production`. `seed` refuses `production` |
 
@@ -132,7 +135,7 @@ spool directory, default `var/spool`; read by `brain`, `chat`, `contact:delete` 
 
 | Name | Default | Purpose |
 |---|---|---|
-| `DATABASE_MIGRATE` | unset, which means `auto` | `auto` (or unset or empty) applies pending migrations when `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge` open the database; `off` skips that, for a runtime role that has no `CREATE` (`docs/database_roles.md`); with `off` each of those commands refuses a database whose tables or columns are behind the code, with one line telling you to run `pnpm db:migrate` as the owner. That check covers tables and columns only (not enum values, constraints, indexes or triggers); a runtime role without privileges on a table sees it as missing and gets the same line although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start, and the driver's error names host and port. `chat` always migrates its own on-disk PGlite and ignores this variable, and `sim` uses a fresh in-memory database (`src/cli/chat.ts`, `src/simulator/runner.ts`). Any other value is a one-line error naming the variable. `pnpm db:migrate` always migrates, whatever this says (`src/cli/open_database.ts`) |
+| `DATABASE_MIGRATE` | unset, which means `auto` | `auto` (or unset or empty) applies pending migrations when `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge` open the database; `off` skips that, for a runtime role that has no `CREATE` (`docs/database_roles.md`); with `off` each of those commands refuses a database whose tables or columns are behind the code, with one line telling you to run `pnpm db:migrate` as the owner. Since wave 2 that check covers tables, columns and enum labels (not constraints, indexes or triggers); a runtime role without privileges on a table sees it as missing and gets the same line although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start, and the driver's error names host and port. `chat` always migrates its own on-disk PGlite and ignores this variable, and `sim` uses a fresh in-memory database (`src/cli/chat.ts`, `src/simulator/runner.ts`). Any other value is a one-line error naming the variable. `pnpm db:migrate` always migrates, whatever this says (`src/cli/open_database.ts`) |
 | `PG_TEST_ADMIN_URL` | unset | Connection string of a PostgreSQL 15 or later superuser login that Bobby supplies (no agent creates a role or a password), used only by `pnpm test:pg`. Unset means BLOCKED (exit 3). The URL is never printed |
 
 `BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
@@ -231,8 +234,8 @@ with a model in this repository.
 | Route | Auth | Body | Response |
 |---|---|---|---|
 | `POST /v1/calls` | Bearer | `{provider, provider_call_id, from_e164?, to_e164?}` | NDJSON: `{"type":"call","call_id":...}` then greeting events. Repeating the same provider and call id returns `{"type":"call",...,"resumed":true}` |
-| `POST /v1/calls/:id/input` | Bearer | `{"kind":"speech","text":...,"confidence"?:0..1}`, `{"kind":"dtmf","digits":"123#"}` or `{"kind":"silence"}` | NDJSON of output events |
-| `POST /v1/calls/:id/spoken` | Bearer | `{turn_id, text, was_interrupted}` | 204 |
+| `POST /v1/calls/:id/input` | Bearer | `{"kind":"speech","text":...,"confidence"?:0..1}`, `{"kind":"dtmf","digits":"123#"}` or `{"kind":"silence"}`; each may also carry `"spoken": {turn_id, text, was_interrupted}`, the previous turn's report, applied first | NDJSON of output events; if the carried report is refused, the first line is `{"type":"spoken_report_refused","code":...}` and the input still runs |
+| `POST /v1/calls/:id/spoken` | Bearer | `{turn_id, text, was_interrupted}`: what the caller really heard; `text` must be a word-prefix of what the brain emitted for that turn, and a later report may only cover fewer words. Required after every assistant turn: nothing commits by voice or keypad until a read-back is reported heard in full. Send it before the next input, or carry it in the next input | 204; 404 `turn_not_found`, 422 `spoken_not_a_prefix`, 422 `spoken_not_shorter` |
 | `POST /v1/calls/:id/transfer-result` | Bearer | `{"result":"connected"\|"failed"}` | NDJSON of output events |
 | `POST /v1/calls/:id/end` | Bearer | `{"reason": <end reason>}` | JSON call summary; repeating it is safe |
 | `GET /healthz` | none | | `{"status":"ok"}` |
@@ -365,6 +368,10 @@ From `CLAUDE.md` (read it in full):
 - `docs/superpowers/specs/2026-11-12-receptionist-core.md`: Phase 1 spec, requirements R-01
   to R-22, with its dated Supersessions.
 - `docs/plan_errata.md`: deviations from the plan.
+- `docs/superpowers/plans/`: the K1 kernel plans (index `2026-11-13-k1-kernel-index.md`; waves 1 and 2 as
+  `2026-11-13-k1-w1-uncontested-fixes.md` and `2026-11-13-k1-w2-protocol.md`) and the approved revision
+  `2026-11-13-k1-proof-first-revision.md` (decision D-022: close wave 2, make the documents true, then a
+  proof track before wave 3).
 - `docs/architecture.md`, `docs/threat_model.md`: design and threats.
 - `docs/limitations.md`: the dated record of what is working and what is not.
 - `docs/runbooks/operations.md`, `docs/runbooks/staging_call.md`: operating procedures and

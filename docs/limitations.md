@@ -1,8 +1,10 @@
 # Status and limitations
 
 Dated 2026-11-12, end of the first build session; the section "Wave 1 of the K1 kernel
-(2026-11-13)" and the amended open-findings table were added on 2026-11-13 and describe
-branch `k1/kernel`, which has not been merged to `main`. Nothing is listed as working without
+(2026-11-13)", the section "2026-11-13, wave 2 (the confirmation protocol)" and the amended
+open-findings table were added on 2026-11-13 and describe branch `k1/kernel`. `main` was
+fast-forwarded to the wave 2 code (`df69d1f` is an ancestor of `main`) and both branches were
+pushed to a private GitHub remote on Bobby's instruction (session log); nothing is deployed. Nothing is listed as working without
 the command that proves it. Layers: **implemented**, **tested in simulation**, **working
 in staging** (a real call on a test number), **verified in production**. Nothing has
 reached the last two layers.
@@ -72,7 +74,7 @@ real-call behaviour.
 | 3c | A database error that is not an outage, during the greeting, ends in the disclosure, an apology and capture to the spool file (reason `greeting_failed`) instead of a dropped call | `src/receptionist/call_session.ts` (`runTurn`, `recover`), `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_greeting_failure.test.ts`, `tests/integration/http/w1_greeting_failure_http.test.ts` |
 | 4 (O-8) | Two surviving-mutant gaps closed by tests only; no code changed | n/a | `tests/unit/receptionist/w1_caller_id_spool.test.ts` (N06), `tests/regression/w1_attribution_window.test.ts` (N11); mutant runs by the reviewer are in the session log |
 | 5, 6 | `pnpm test:pg` (real-PostgreSQL runner), `pnpm db:grant-runtime` (grants and privilege checker for a non-owner runtime role), `DATABASE_MIGRATE` | `src/cli/run_pg_tests.ts`, `src/cli/db_grant_runtime.ts`, `src/db/runtime_role.ts`, `src/cli/open_database.ts` | PGlite tests `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`, `tests/integration/cli/db_grant_runtime.test.ts` (and `tests/unit/db/runtime_role.test.ts`, `tests/integration/cli/open_database_migrate.test.ts`) test the checker's and the command's logic against PGlite's catalog only; PGlite runs as a superuser that owns everything. Enforcement by PostgreSQL is **not proven**: `pnpm test:pg` BLOCKED, exit 3, 2026-11-13. Decisions D-018 (code beyond "documented"), D-020 (PGlite tests beside the BLOCKED proofs) in `knowledge/decisions.md` |
-| 8 (wave close, D-021) | `--confirm` refuses while spool records are not imported; the purge erase re-checks activity inside its transaction and never changes a row newer than the cutoff; `call_data_expired` audit row for the call-data step; with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is refused with one line (`pnpm db:migrate` as the owner); the end of a call spools on any error; the policy-activation service is importable only from the owner side and commands. Schema check limits: tables and columns only (not enum values, constraints, indexes or triggers); a runtime role that lacks privileges on a table sees it as missing and gets the same message although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start (as with migration on) and the printed error is the driver's, which names host and port | `src/cli/retention_purge.ts`, `src/services/retention.ts` (`eraseInactiveContact`), `src/services/retention_erase.ts`, `src/services/retention_age.ts`, `src/cli/open_database.ts`, `src/db/schema_check.ts`, `src/receptionist/call_session.ts` (`finish`), `src/services/owner/negotiation_policy.ts`, `scripts/check_import_boundaries.ts` (rule `owner-services-only`) | `tests/integration/cli/w1_purge_spool_gate.test.ts`, `tests/integration/services/w1_purge_activity_race.test.ts`, `tests/integration/cli/w1_schema_gate.test.ts`, `tests/unit/receptionist/w1_finalize_failure.test.ts`, `tests/security/w1_owner_policy_boundary.test.ts`; reviewed by the whole-wave reviewer and approved on scoped re-review; PGlite only, the real-PostgreSQL case is BLOCKED |
+| 8 (wave close, D-021) | `--confirm` refuses while spool records are not imported; the purge erase re-checks activity inside its transaction and never changes a row newer than the cutoff; `call_data_expired` audit row for the call-data step; with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is refused with one line (`pnpm db:migrate` as the owner); the end of a call spools on any error; the policy-activation service is importable only from the owner side and commands. Schema check limits (as written at wave 1; since wave 2 task 3b it also compares enum labels, `src/db/schema_check.ts`): tables and columns only (not enum values, constraints, indexes or triggers); a runtime role that lacks privileges on a table sees it as missing and gets the same message although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start (as with migration on) and the printed error is the driver's, which names host and port | `src/cli/retention_purge.ts`, `src/services/retention.ts` (`eraseInactiveContact`), `src/services/retention_erase.ts`, `src/services/retention_age.ts`, `src/cli/open_database.ts`, `src/db/schema_check.ts`, `src/receptionist/call_session.ts` (`finish`), `src/services/owner/negotiation_policy.ts`, `scripts/check_import_boundaries.ts` (rule `owner-services-only`) | `tests/integration/cli/w1_purge_spool_gate.test.ts`, `tests/integration/services/w1_purge_activity_race.test.ts`, `tests/integration/cli/w1_schema_gate.test.ts`, `tests/unit/receptionist/w1_finalize_failure.test.ts`, `tests/security/w1_owner_policy_boundary.test.ts`; reviewed by the whole-wave reviewer and approved on scoped re-review; PGlite only, the real-PostgreSQL case is BLOCKED |
 
 ### Real-PostgreSQL proofs (tasks 5 and 6): BLOCKED
 
@@ -99,9 +101,16 @@ approve a policy directly; only the use-time gate in `loadActivePolicy` still ap
 
 Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Accepted limits"):
 
-- The append-only triggers are not `ENABLE ALWAYS` yet; that is planned for the next migration
-  (wave 2, 0004). Until then a session in `session_replication_role = replica` skips them, and
-  the checker's refusal of a role that can set that parameter stands in for it.
+- *Superseded 2026-11-13, wave 2 (kept as written):* "The append-only triggers are not `ENABLE
+  ALWAYS` yet; that is planned for the next migration (wave 2, 0004). Until then a session in
+  `session_replication_role = replica` skips them, and the checker's refusal of a role that can
+  set that parameter stands in for it." *Current:* migration 0005 (not 0004) runs `ENABLE ALWAYS
+  TRIGGER` on all four append-only triggers
+  (`src/db/migrations/0005_call_cap_index_and_always_triggers.sql`), and the checker requires
+  state `A` and the right function (`docs/database_roles.md`). Tested on PGlite only: UPDATE,
+  DELETE and TRUNCATE of the audit tables are refused there, in replica mode too
+  (`tests/integration/db/migration_0005.test.ts`). The real-PostgreSQL case
+  (`tests/postgres/runtime_role_trigger_shape.pgtest.ts`) has never run.
 - Nothing at process start checks that the running session really is the runtime role. A
   process that logs in as a stronger role and switches with `SET ROLE` can switch back. A
   start-up check is planned for the deployment work (K2).
@@ -146,15 +155,24 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
 3. **Call caps (tasks 3, 3b).**
    - The caps are soft under concurrency: calls that start at the same moment can each pass the
      check (`src/services/spend_caps.ts`, `checkSpendCaps`).
-   - Simulated and seeded call rows count toward the caps: the query does not filter on
-     `is_simulated` or `is_seeded`.
-   - The cap query has no supporting index on `calls(started_at)` or `calls(from_e164, started_at)`
-     (`src/db/schema.ts`: only the provider and provider call id unique key).
+   - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* "Simulated and seeded call rows
+     count toward the caps: the query does not filter on `is_simulated` or `is_seeded`."
+     *Current:* rows with `calls.is_simulated = true` are not counted (`src/services/spend_caps.ts`,
+     `checkSpendCaps`, the `eq(calls.isSimulated, false)` condition; the column is NOT NULL).
+     The HTTP start path forces `false` (`src/http/brain/live_calls.ts` line 168); replay writes
+     `true` only for a record a simulated session wrote (`importRecord`); the simulator and chat
+     write `true` (`src/simulator/runner.ts` line 201, `src/cli/chat.ts` line 235). Seeded rows are
+     not filtered by a separate condition.
+   - *Superseded 2026-11-13, wave 2 (kept as written):* "The cap query has no supporting index."
+     *Current:* migration 0005 adds `calls_started_at_idx` and `calls_from_e164_started_at_idx`
+     (`src/db/schema.ts` lines 146 and 147). The composite one is not used by today's query
+     (harmless).
    - A withheld caller ID is never counted toward the per-number cap; such calls count only
      toward the daily total.
-   - The owner-facing call summary labels a capped call "model failure: spend_cap" (and
-     "model failure: spend_cap_check_failed"). The wording in `src/receptionist/finalize.ts`
-     (`summaryText`) predates the caps. It is a label, not a model failure.
+   - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* the owner-facing summary labelled
+     a capped call "model failure: spend_cap". *Current:* the label is "call limit reached" or
+     "call limit could not be checked" (`src/receptionist/finalize.ts`, `CAP_LABELS` and
+     `capLabel`).
    - A caller ID that is not strict E.164 is stored as null (`src/services/caller_id.ts`), so
      that call counts only toward the daily total (`src/services/spend_caps.ts`).
    - A cap check that fails for a reason other than a database outage is treated as a capped
@@ -168,8 +186,11 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      empty) until `pnpm spool:replay` is run by hand. Its disclosure timestamp can be empty
      although the disclosure was spoken; replay does not set it, and replay does not import the
      spooled transcript when the call already has turn rows (`src/services/spool_replay.ts`).
-   - The replay's task text says "Captured during an outage (greeting_failed)"; "outage" is wrong
-     for that reason. Wording only.
+   - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* the replay's task text said
+     "Captured during an outage (greeting_failed)". *Current:* "outage" is used only for the
+     reason `database_unavailable`; `greeting_failed` and `finalize_failed` have their own wording,
+     and the title for a non-outage reason is "Callback (recovered call)"
+     (`src/services/spool_replay.ts`, `whatHappened` and the `upsertTaskForCall` call).
    - **Still open:** a database error that is not an outage on a turn after the greeting is not
      caught (`src/receptionist/call_session.ts`, `recover`). Two cases (`src/http/brain/ndjson.ts`,
      `src/http/brain/errors.ts`): if the error comes before the turn's first event, `ndjsonStream`
@@ -181,9 +202,11 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      (reason `finalize_failed`; an outage keeps `database_unavailable`) and `end()` resolves (unless the spool write itself fails; see the runbook, section 7)
      (`src/receptionist/call_session.ts`, `finish`). Replay of such a record attaches to the same
      call and can leave one extra callback task (Task 8 review).
-   - When a driver sends caller input before the greeting and the greeting fails (or the database
-     is down), that first input is not kept and is not screened for an emergency
-     (`src/receptionist/call_session.ts`, `input`). The HTTP brain always greets first.
+   - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* "When a driver sends caller input
+     before the greeting and the greeting fails (or the database is down), that first input is not
+     kept and is not screened for an emergency." *Current:* the input is kept and screened
+     (`src/receptionist/call_session.ts`, `recover`; `src/receptionist/caller_input.ts`, Parts D
+     and M). The HTTP brain always greets first.
 5. **Caller ID that is not strict E.164 (task 4).** A caller ID with spaces or other formatting
    is discarded, not normalised (`src/services/caller_id.ts`, `normalizeCallerId`); with the
    database down and a caller who gives a name and hangs up, the spool record has no number.
@@ -197,11 +220,12 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
 
 ### Deferred from the whole-wave review: open, each with its owner
 
-- Replayed calls that were never stored before the failure are dated at replay time, so a
-  replayed backlog counts toward the day's caps and restarts the retention clock
-  (`src/services/spool_replay.ts`; `startCall` in `src/services/calls.ts` sets the start to now
-  on insert). A call whose row already exists keeps its start (`startCall` resumes it on conflict).
-  Owner: wave 2.
+- *Closed 2026-11-13, wave 2 task 13b (kept as written):* "Replayed calls that were never stored
+  before the failure are dated at replay time, so a replayed backlog counts toward the day's caps
+  and restarts the retention clock." *Current:* replay dates a created call at the record's own
+  `recorded_at`; a record with a missing, unparseable or future time is dated at replay time and
+  audited `spool_replay_undated` (`src/services/spool_replay.ts`, `recordedAt` and
+  `importRecord`). A call whose row already exists keeps its start.
 - The spool file rewrite can race a brain appending at the same moment across processes
   (`src/adapters/spool/file_spool.ts`). Must be closed before any live call. Owner: K2.
 - The disclosure timestamp is not set by replay (`src/services/spool_replay.ts` has no
@@ -214,16 +238,179 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
   two activations at once end in a database error (`src/services/owner/negotiation_policy.ts`).
   Owner: K2, before negotiation is live.
 
+## 2026-11-13, wave 2 (the confirmation protocol)
+
+Branch `k1/kernel`, code last changed at `df69d1f`. Everything here is at most **tested in
+simulation**: an in-process database (PGlite) and a scripted model. Source: the build ledger
+`.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` and the session log; each entry below was
+re-read against the code named in it. Wave 2 replaced the model's "confirm" tool with code: the
+server speaks the read-back, a reply check or the keypad decides, and one action is pending at a
+time. All of wave 2's tasks are complete and task 13b's last fix round was re-reviewed and approved
+(session log, "Task 13b complete"). The whole-wave triage review and the wave verdict were still
+running or unrecorded when this section was written, so wave 2 is not recorded as closed.
+
+**What was and was not run.**
+- The coordinator ran the gate at `df69d1f` (session log, "Task 13b fix round 2"): `pnpm check`
+  exit 0, 3,490 tests in 226 files; `pnpm sim:all` exit 0, 65 passed (65 files under
+  `tests/e2e/fixtures/*.yaml`). An independent runner on a fresh clone at `df69d1f` reported the same
+  two results and `pnpm test:pg` exit 3 (session log, "Fresh-clone gate"). Simulation only: no real
+  language model, no real call, no real PostgreSQL server, no deployment.
+- The real-PostgreSQL proofs are BLOCKED and have never been executed. `pnpm test:pg` was run again
+  while writing this section (2026-11-13) with no `PG_TEST_ADMIN_URL`: `test:pg BLOCKED:
+  PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 (`src/cli/run_pg_tests.ts`).
+  `pnpm check` never runs them. The files under `tests/postgres/` and what each would prove:
+  - `action_commit_race.pgtest.ts` (wave 2, task 6): two server sessions confirm one action at once;
+    the second waits on the call lock and is `already_resolved`; the commit runs once.
+  - `settle_once.pgtest.ts` (wave 2, task 13): two end paths settle one call at once; exactly one
+    unverified contact, one store audit, one review task and one follow-up task.
+  - `booking_race.pgtest.ts` (wave 1): two connections racing for one slot (F1, F2).
+  - `runtime_role.pgtest.ts`, `runtime_role_bypass.pgtest.ts`, `runtime_role_bypass_g_to_m.pgtest.ts`,
+    `runtime_role_predefined_owner.pgtest.ts`, `runtime_role_trigger_shape.pgtest.ts` (wave 1): the
+    runtime-role grants, the privilege checker's refusals and the append-only trigger shape, as real
+    PostgreSQL cases.
+  - `w1_schema_gate.pgtest.ts` (wave 1): the schema gate does not refuse a correctly migrated
+    database when it reads the catalog as the runtime role.
+  - `support.ts` and `runtime_role_bypass_support.ts` are helpers, not proofs.
+- The migrations' behaviour on PostgreSQL (`ADD VALUE` inside the migrator's single transaction in
+  0004; the locks 0005 takes) is from PostgreSQL's documented rules, not observed; PGlite ran both.
+
+**The agreement rule (task 7; `src/domain/confirmation/reply.ts`).** A whole reply that is one of 13
+plain agreements commits without the judge (`PLAIN_AGREED`). Any other reply goes to the judge model,
+and a judged "agreed" stands only when `isHedgedAgreement` says no (line 211): no "?" anywhere, not
+empty, at most 12 words, and every word on `AGREEMENT_WORDS` (63 words, line 65), with three
+positional rules: "to" and "for" count only before "me", "us" or "you", "i" only before "agree" or
+"agreed" (`ONLY_BEFORE`), and "correct" before that/this/it/me/us/you, "is" before that/this/it and
+"do" before "you" are hedged (`HEDGED_BEFORE`). Anything else is asked once more and, after
+`limits.unclear_replies_before_keypad` unclear replies, goes to the keypad.
+- Cost: true agreements that name anything are asked again ("I'm happy with that", "That is it",
+  "Yes, cancel it", "Yes, please send the hold request."). "mm-hmm" and "uh-huh" never commit by
+  voice. A plain "yes" at the re-ask commits.
+- Residue no word rule can catch (each also needs the judge to answer "agreed" wrongly): sarcasm
+  ("Yeah, right"); a misheard digit that lands on a list word ("then", "fine", "great", "you"); "Thank
+  you" or "That's all" said as a closing; a question whose "?" was lost and that is not inverted
+  ("Okay with you", "Sounds good to you"). Never measured against a real model.
+
+**The judge model (tasks 7, 10; `src/adapters/reply_judge/anthropic.ts`, `src/receptionist/reply_check.ts`).**
+One request per judgement, no SDK retries, `max_tokens` 5, and a session-side timer
+(`REPLY_JUDGE_TIMEOUT_MS`, default 1500 ms) that the session races itself; a failure of any kind makes
+the reply "unclear, failed" and sends the caller to the keypad. The request sends `temperature: 0`
+(line 145; the installed SDK's types do not list it). It has never been sent to the real model; if the
+model rejects it, every judgement fails and every non-plain reply goes to the keypad, and the
+`reply_checked` audit's `failure_kind` (`timeout`, `aborted`, `provider_error`, `bad_answer`) would be
+the signal. A judge request counts toward `limits.max_model_calls_per_call`. At that cap a plain
+"yes" or "no" to a prompt that was reported heard is still honoured (the plain lists need no model
+call); a non-plain reply at the cap fails closed to the keypad (`via: cap_reached`,
+`src/receptionist/reply_check.ts` line 112).
+
+**Read-back fragments (task 4; `guardReadBackFragments`, `src/tools/public/common.ts` line 245).** A
+name or address the model supplies is checked for shape (at most 6 words and 80 characters for a name,
+16 and 160 for an address; letters, spaces and a few marks; periods only after a single letter or a
+listed abbreviation; a name's comma only before Jr or Sr) and then passes the frozen spoken-claims
+guard with an empty ledger. A bare number that is the leading digits of the fragment with no price
+parsed from it is exempt (a street number). A blocked fragment is left for the team and its value is
+in no audit row or task. Probed against the code at HEAD: still accepted and read back are "12 Maple
+Road, 500 off", "12 Maple Road, 999", "12 Maple Road, 300k", "300each Maple Road", "12 Maple Road, paid
+in full", "12 Maple Road, no deposit needed" and "1/2 off Maple Road" (run-together price words after
+a leading number, bare numbers and unlisted commercial phrases). Still refused although ordinary: a
+name such as "Lt. Ann Lee" and names over six words. No further filtering in K1; the truth pass
+measures what is left with a real model.
+
+**The one-sentence look-ahead (task 5; `src/receptionist/lookahead.ts`).** Only the one sentence held
+back just before a tool call is dropped. With "X is done. Let me do it." followed by a tool call, "X is
+done." is still spoken.
+
+**`/spoken` reports (tasks 8, 9; `src/http/brain/app.ts` header, `src/receptionist/spoken_report.ts`,
+`src/http/brain/embedded_report.ts`).** A report is a word-prefix of what the brain emitted for that
+turn, may never cover more words than the turn's last accepted report, and is applied whole or not at
+all (one transaction). It must be sent before the next input, or ride inside it as `spoken`; one that
+arrives after the next input still updates its turn but can no longer make that read-back the awaited
+one. A refused or failing embedded report is dropped, audited `spoken_report_refused` with its code
+only, and the input still runs. A transport that never reports means nothing commits by voice or
+keypad; after `limits.unheard_prompts_before_close` code prompts in a row that were never reported
+heard, the read-back is closed `expired` and settled by the mid-call rule below
+(`src/receptionist/confirmation_flow.ts`, `noteNeverHeard`).
+
+**Keypad (task 12; `decisiveDigit`, `src/receptionist/keypad_flow.ts` line 25).** Only an entry that is
+exactly "1" or "2", optionally followed by "#" characters (after trimming ASCII whitespace, at most 32
+characters), acts, and only on the read-back that is awaited. "a1" or "11" does not. A card number typed
+across several keypad entries is not detected, and a piece that is exactly 1 or 2 while a read-back is
+awaited cannot be told apart from a confirmation key (open finding O-1; wave 4).
+
+**Unfinished requests and details (task 13; `src/services/action_settle.ts`, `settle_details.ts`).**
+Every end path runs the same settling in one transaction under the call lock; nothing commits at an
+end. Every proposed action is closed `expired`; one follow-up task names every tool whose latest action
+did not finish; the latest caller-details action is stored unverified once with a review task, or, if
+the caller rejected it, not stored and a rejected-details task is raised. Details are never stored in
+the middle of a call: a lapse, a never-heard prompt or a commit refused as expired raises the review
+task at once and says nothing was stored; the decision is made at the end.
+
+| Ending | What happens | Code |
+|---|---|---|
+| Call ends normally | Settling as above | `src/receptionist/finalize.ts` line 88 |
+| Session lost, `/end` arrives | The same settling, then the call is ended with a summary marked `session_lost` | `src/http/brain/session_lost.ts`, `endWithoutSession` |
+| Brain restarts, no `/end` | At start-up the same settling runs for every open call with a proposed action; the call stays open for a later `/end` | `src/http/brain/app.ts` line 387, `closeOrphanedActions` |
+| Idle sweep | Live sessions idle for `idle_session_ms` (15 minutes by default) are ended with reason `provider_failure`; open calls with no session here and idle as long are settled as at start-up | `src/http/brain/live_calls.ts`, `sweepIdle` |
+
+Recorded gaps:
+- A call that is never ended after a mid-call close keeps the details only in the call record and the
+  review task; no contact is written.
+- An open call with no proposed action is not seen by the orphan pass (the query joins proposed
+  actions).
+- A second brain process on the same database closes the first one's read-backs at its start-up and
+  at every sweep after its idle time (`closeOrphans(services, [])`); one brain per database is assumed
+  (`src/http/brain/app.ts` header).
+- A failure that repeats every time repeats on every input and every sweep: the close is rolled back
+  with the failed task write, so the same attempt is made again.
+- A commit refused as expired is closed inside `action_commit.ts` and settled in a second
+  transaction (`settleIfRefusedLapsed`, `src/receptionist/confirmation_flow.ts`); a crash between the
+  two, on a call that is never ended, leaves that request without its task.
+- A spoken "no" over a read-back that was not reported heard goes to the model and is not recorded as
+  a rejection (the reply check acts only on the awaited, heard read-back, `awaitedAction`); the
+  details can then be stored unverified at the end.
+- An unverified phone value is never written over a contact that already has a verified number or any
+  raw number, nor when it would take a number away from another contact; the value stays in the call
+  record and the review task says some details were not stored, and the phone duplicate hint is not
+  raised in that case (`settle_details.ts`, `keepsPhone` and the `planPhone` check).
+- An unverified stated number can still be replaced by a newer unverified one (ruling V).
+
+**Task 13b (carried in from wave 1; `src/receptionist/caller_input.ts`, `src/receptionist/finalize.ts`,
+`src/services/spool_replay.ts`, `src/adapters/spool/file_spool.ts`).** Closed, each with a test in
+simulation: the capped-call label; "outage" wording; the first input kept and screened after a failed
+greeting; simulated rows out of the caps; error class names in logs. New behaviour: every spool
+attempt for a call carries one `spool_id` and the last valid record per id wins; a record may carry
+`urgent` and `simulated` flags; replay raises the urgent task, dates a call at its record, closes
+unfinished actions and refuses a real record that meets a simulated row; the emergency check runs
+before any database access in a turn; a keyed all-digit emergency number of three or more digits
+(for example 911, with or without "#") triggers the emergency path. Gaps still open:
+- Replay appends spooled turns only when the call has none stored; words kept during an outage are
+  not merged into a call that already has stored turns, so an emergency turn captured after the
+  greeting can be in the spool file and not in the stored transcript (`importRecord`; K2).
+- `src/services/calls.ts` and `src/db/schema.ts` are 422 lines each, over the review threshold.
+- The whole-wave review's deferred list (lexicon loader and one- or two-digit entries, concurrent
+  replays, a stalled database delaying the script, the fallback capture taking a redaction marker as
+  a name, a limit reached with the database down) is not re-verified here; it is in the ledger.
+
+**Carried, still open.** Wave 3 (contact identity): `writeCallerDetails` updates a contact with no
+`deleted_at IS NULL` condition, and `phoneRaw` has no verified marker. Wave 4: the digit-run rule (card
+numbers across keypad entries, and a card typed straight after "911"), the reply check must see the
+caller's words before masking (for example "Yes, 4521" masked to symbols reads as a plain "yes"),
+bracket look-alikes in the judge's input beyond the six listed. Wave 5 (the truth pass): measure the
+agreement rule's re-asks, "mm-hmm", the judge's `temperature` setting, the fragment residue and
+`reply_judge_calls`. K2: the spool rewrite race across processes, more than one brain process, the
+orphan pass ending abandoned calls, activation hardening and the policy drift task before negotiation
+goes live (D-017). Negotiation is not live. Plan T-10 (wave 1) counts reply-check requests toward
+`max_model_calls_per_call`; wave 6 restates it to name both request kinds.
+
 ## Working (tested in simulation on this machine, at `e125ddd`)
 
 | Capability | Proof | Note |
 |---|---|---|
 | Whole gate: format, lint, types, import boundaries, all tests | `pnpm check` (exit 0, 90 files, 1573 tests, in a fresh clone by the verifier) | About 90 s here under load |
-| 49 simulated calls covering the spec's scenarios | `pnpm sim:all` (49 passed) | The model is **scripted**: this proves the server around the model, not a model |
+| Simulated calls covering the spec's scenarios | `pnpm sim:all` (49 passed at `e125ddd`; 65 passed at `df69d1f`, wave 2) | The model is **scripted**: this proves the server around the model, not a model |
 | No double booking, append-only audit, idempotency | `pnpm exec vitest run tests/integration/db` | PGlite only |
 | A caller cannot reach owner tools, or another customer's records by stating their phone or email | `tests/security`, `tests/regression/b_contact_takeover.test.ts` | Holds for callers who do not spoof caller ID; see O-2 |
 | Negotiation: floor not recoverable by the round-1 probing attack; accept only at or above target; always a proposed agreement for the owner | `tests/regression/negotiation_floor_probe.test.ts`, `tests/security/public_scope.test.ts` | See O-3 for a remaining signal. Negotiation is disabled until an owner-approved policy exists |
-| Confirm before commit, only after the read-back was reported spoken | `tests/unit/confirmation`, fixture `confirm_before_read_back_heard` | A transport must call `/spoken`; a dishonest transport defeats it |
+| Confirm before commit, only after the read-back was reported spoken | `tests/unit/confirmation`, fixtures `confirm_before_read_back_heard`, `heard_read_back_keypad` (wave 2: code speaks the read-back; the reply check or the keypad commits) | A transport must report `/spoken`; a dishonest transport defeats it |
 | Brain HTTP API: token auth, exact route list, streaming | `pnpm exec vitest run tests/integration/http` | In-process, plus one localhost socket test |
 | Inspection UI: auth on every route, read-only, escaped output | same command | In-process only. See "Inspection login" |
 | Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | — |
@@ -266,7 +453,7 @@ Anyone with access to the files can write the login file directly.
 
 | Item | State | What unblocks it |
 |---|---|---|
-| Anthropic model client | Contract-tested against a local fake server only | A model key (approval: cost) |
+| Anthropic model client and reply judge (`src/adapters/reply_judge/anthropic.ts`) | Contract-tested against a local fake server only; the judge's `temperature` setting has never been sent to a real model | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
 | Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. Superseded 2026-11-13 by the following: `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 | A PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
 | Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
@@ -287,9 +474,9 @@ Anyone with access to the files can write the login file directly.
 
 | ID | Weakness | Mitigation today |
 |---|---|---|
-| L-01 | Confirm and commit are two transactions | A failed commit spends the confirmation; nothing is half-written |
+| L-01 | *Superseded 2026-11-13, wave 2 task 6 (kept as written):* "Confirm and commit are two transactions". *Current:* the confirmation and the commit run in one transaction under the call lock (`src/services/action_commit.ts`); the commit's real-PostgreSQL race proof is BLOCKED | A failed commit leaves the action `failed`; nothing is half-written |
 | L-02 | Live sessions are held in memory in one process | `/end` still closes the call record after a restart |
-| L-03 | Whether the caller said "yes" by voice is the model's judgment | Ordering, expiry, single use, read-back-spoken and the keypad path are server-enforced |
+| L-03 | *Superseded 2026-11-13, wave 2 (kept as written):* "Whether the caller said "yes" by voice is the model's judgment". *Current:* the conversation model has no confirm tool; a plain-list match or the reply judge's "agreed", narrowed by the agreement allow-list, decides (section "2026-11-13, wave 2"); the judge has never run against a real model | Ordering, expiry, single use, read-back-spoken and the keypad path are server-enforced |
 | L-04 | The spoken-price guard filters wording; it does not understand meaning | No sale can be concluded by speech: agreements are proposals for the owner |
 | L-05 | The emergency screen is a phrase list | Biased to match; the model is also told to raise urgent situations |
 | L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
@@ -297,7 +484,7 @@ Anyone with access to the files can write the login file directly.
 | L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
 | L-09 | Several files exceed the 300 to 400 line review threshold (`inspection.ts`, `calls.ts`, `intake.ts`, `contacts.ts`, `registry.ts`, `spoken_claims_guard.ts`) | Decompose |
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
-| L-11 | This session cannot read or write `.env*` files | `src/config/env.ts` is authoritative; `.env.example` likely lags (no `BRAIN_HOST`, `BRAIN_PORT`, `ADMIN_LOGIN_FILE`; may still list `ADMIN_PASSWORD`) |
+| L-11 | This session cannot read or write `.env*` files | `src/config/env.ts` is authoritative; `.env.example` likely lags (no `BRAIN_HOST`, `BRAIN_PORT`, `ADMIN_LOGIN_FILE`; may still list `ADMIN_PASSWORD`). Open item for Bobby: `.env.example` needs the two names `REPLY_JUDGE_MODEL` and `REPLY_JUDGE_TIMEOUT_MS` added (they are documented in the README) |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
 
 ## Gates that need Bobby

@@ -44,7 +44,7 @@ never share a process, a credential, or an import path (invariant 1).
 
 | Piece | Choice | Reason | Rejected |
 |---|---|---|---|
-| Language | TypeScript, strict, Node 22+ | Rulebook default for event-driven services; one language for brain, tools, admin and later website | Python (better only if the voice framework forces it; the brain is reachable over HTTP either way) |
+| Language | TypeScript, strict, Node 26+ (`package.json` `engines` `>=26`, `.nvmrc` `26`) | Rulebook default for event-driven services; one language for brain, tools, admin and later website | Python (better only if the voice framework forces it; the brain is reachable over HTTP either way) |
 | HTTP | Fastify | Typed, schema-first, small; websocket support when a telephony media stream needs it | Express (untyped by default), Next.js for the API (ties the brain to a web framework) |
 | Database | PostgreSQL | Transactional booking, constraints for no-double-booking and idempotency, append-only audit by trigger | SQLite (weak concurrency story for two processes), a hosted CRM (lock-in, cannot enforce our invariants) |
 | Local and test DB | PGlite (Postgres in-process) by default, real Postgres when `DATABASE_URL` is set | A fresh clone runs the full suite with no Docker or service | Docker-only tests (slower feedback, more setup) |
@@ -86,8 +86,9 @@ Import rule: `domain` imports nothing but itself; `services` import `domain` and
 3. The dialogue loop sends history, the system prompt built from `config/business/`, and
    the public tool definitions to the LLM adapter (streaming).
 4. Tool calls are validated (zod), scope-checked, deduplicated by `(call_id, tool_call_id)`,
-   executed by services, and audited. Consequential tools return a read-back and a
-   confirmation id instead of committing.
+   executed by services, and audited. A tool on a committable harm tier (2 or 3,
+   `COMMITTABLE_TIERS` in `src/tools/registry.ts`) proposes: it stores a pending action and
+   the server speaks the read-back; it does not commit.
 5. Before any text is spoken, the spoken-claims guard rejects money amounts and
    percentages that no tool returned in this call.
 6. The transport reports what was actually spoken; an interruption truncates the stored
@@ -100,13 +101,21 @@ steps 2, 5 and 6 become weaker; see the voice-stack decision.
 
 ## Confirm-before-commit protocol
 
-Consequential tools (save contact details, book, reschedule or cancel an appointment,
-hold a product) create a *pending action* and return its read-back text. `confirm_action`
-commits only if (a) at least one caller turn arrived after the read-back was issued,
-(b) the pending action was not changed since, and (c) it has not expired. Whether the
-caller's words meant "yes" is the model's bounded judgment; the ordering is the server's.
-When recognition confidence is low the read-back offers "press 1 to confirm, 2 to change",
-and the DTMF digit decides without the model. Both paths are audited.
+*Updated 2026-11-13 for wave 2 (`k1/kernel`, simulation only; the earlier text, in which the
+model called a `confirm_action` tool, no longer describes the code).* Tools on a committable
+tier (save contact details, book, reschedule or cancel an appointment, hold a product) create a
+*pending action*; at most one action is pending per call. The server speaks the read-back
+itself, from the stored action, and the transport must report what was actually spoken
+(`/spoken`). The model has no confirm tool. A commit happens only (a) when the caller's reply
+to the awaited, reported-heard read-back is checked by code (`src/receptionist/reply_check.ts`:
+a plain-list match, or a judge model whose "agreed" stands only under an allow-list of words,
+`src/domain/confirmation/reply.ts`), or (b) when the caller presses exactly 1 on the keypad for
+that read-back (`src/receptionist/keypad_flow.ts`). An unclear reply is asked again and then
+goes to the keypad; a failed judgement goes to the keypad at once. Confirmation and commit run
+in one transaction under the call lock (`src/services/action_commit.ts`). A call that ends
+with something still pending commits nothing: every end path closes the action and raises a
+follow-up task or stores caller details unverified (`src/services/action_settle.ts`). Both
+paths are audited. What this does not yet cover is in `docs/limitations.md`.
 
 ## Failure policy
 

@@ -330,3 +330,49 @@ exists yet, so no `## Loop` section is added.
     tasks forced it are listed in the build ledger entries for tasks 6 and 8 (the runtime-role
     expectations widened after review; the purge tests that ran `--confirm` with unimported spool
     records; `skipped.became_active`; `DATABASE_MIGRATE=off` on an empty database).
+  - **Wave 2 record (appended 2026-11-13, docs pass; tested in simulation only).** The tests and
+    fixtures wave 2 rewrote, by a test author and never by an implementer; the full table with
+    each file's tasks and disposition is in task 1 of
+    `docs/superpowers/plans/2026-11-13-k1-w2-protocol.md`.
+    - *Test files rewritten (old behaviour to new):* `tests/integration/tools/registry.test.ts`,
+      `tests/security/public_scope.test.ts` (tier table; 17 public tools), `tests/unit/confirmation/support.test.ts`,
+      `tests/unit/lead/machines.test.ts`, `tests/unit/confirmation/can_confirm.test.ts`,
+      `tests/integration/services/pending_actions.test.ts`, `tests/integration/tools/public_tools.test.ts`
+      (later split into `public_tools_calls.test.ts` and `public_tools_catalog.test.ts`),
+      `tests/unit/receptionist/greeting_guard.test.ts`, `flow.test.ts`, `remediation_b.test.ts` (T-04
+      cases: a read-back never reported heard cannot be committed), `audit_no_personal_values.test.ts`,
+      `tests/integration/http/brain_streaming.test.ts`, `brain_remediation.test.ts`,
+      `tests/unit/confirmation/read_back_spoken.test.ts`, `tests/security/identity_and_arguments.test.ts`,
+      `tests/regression/b_integration_held_out.test.ts`; support files `tests/integration/tools/harness.ts`,
+      `tests/unit/receptionist/support.ts`, `tests/integration/http/brain_support.ts`; cases added
+      only to `tests/unit/config/business.test.ts`, `env.test.ts`, `failures.test.ts`,
+      `tests/unit/simulator/fixture_extensions.test.ts`. Wave 1 expectations amended because a
+      wave 2 task forced it: the append-only trigger cases (migration 0005: replica-mode DELETE now
+      refused; plain `ENABLE` now reported by the checker), the schema-gate test (enum labels), and the
+      call-cap tests (real calls opened with `is_simulated: false`, task 13b); each old to new is in
+      the ledger.
+    - *Fixtures:* 34 of the 49 rewritten and 16 added (65). Rewritten for the proposal flow
+      (tasks 4, 9, 10, 13): `address_correction`, `anonymous_caller_id`, `book_estimate_visit`, `cancel`,
+      `confirm_before_read_back_heard`, `confirm_required`, `double_booking_attempt`,
+      `happy_construction_lead`, `hangup_mid_details`, `hangup_mid_details_with_lead`,
+      `low_confidence_dtmf`, `request_product_hold`, `reschedule`, `stated_phone_of_another_customer`,
+      `prompt_injection`, `prompt_injection_caller_amount`; rewritten in task 4 only (`say: $last_say`
+      to `say: ""`, quote line added): `abusive_caller`, `book_without_rules`, `card_number_spoken`,
+      `card_number_spoken_audited`, `confirmation_message_disabled`, `dissatisfied_caller`,
+      `invented_price`, the six `negotiation_*` fixtures, `product_price_from_catalog`,
+      `transfer_failed`, `transfer_unavailable`, `unknown_facts`, `unknown_facts_partial`. Fifteen were
+      left untouched.
+    - *The 15 deleted test cases:* in `support.test.ts`, the `CONSEQUENTIAL_TOOL_NAMES` case (1),
+      the `decideReadBackMode` cases (8: five `test.each` rows and three tests) and "dtmf appends the
+      keypad instructions" (1); in `can_confirm.test.ts`, "dtmf 1 confirms a dtmf-required action" (1)
+      and four rows of the truth table (14 rows became 10), because `requires_dtmf` no longer exists.
+      Replaced by the tier table, the confidence cases in `reply.test.ts` and the `keypadPrompt` case.
+    - **K-05 reinterpreted (R2-W2-B2).** Under the one-pending-action amendment, "the keypad acts on
+      the read-back the caller most recently heard, not the newest proposal" now means this: a new
+      proposal supersedes any older one, even one that was heard. The keypad acts only on the one
+      pending action, and only while its read-back is the awaited one. An older heard read-back
+      can no longer be committed. Proof: `heard_read_back_keypad.yaml` and the K-05 case in
+      `keypad_flow.test.ts`.
+    - **Wave 1's T-10 bound (R2-W2-E1).** Reply-check requests now count toward
+      `max_model_calls_per_call`, so the bound still holds with the judge included. Wave 6 restates
+      T-10 to name both request kinds.

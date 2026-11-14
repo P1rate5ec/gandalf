@@ -121,3 +121,71 @@ Newer entries supersede older ones by a new entry, never by editing.
   at most two fix rounds outside the first group). NOT yet answered, so unchanged: a throwaway
   database password in a CI file (invariant 12 stands: the PostgreSQL proofs stay a command Bobby
   runs); negotiation timing (D-017 stands); PR 2.
+- **D-023 A judged "agreed" stands only on an allow-list of words (wave 2 task 7; decided by the
+  coordinator on Bobby's behalf; for Bobby to check).** A reply not matched by the plain lists
+  commits only if the judge says "agreed" and every word is on a fixed 63-word list with three
+  positional rules (`src/domain/confirmation/reply.ts`). Reason: a deny list can never be
+  complete, and a wrong "agreed" commits something the caller did not agree to while a wrong
+  "hedged" costs one re-ask. Cost: true agreements that name anything are asked again; "mm-hmm" and
+  "uh-huh" never commit by voice; sarcasm and a misheard digit that lands on a list word remain.
+  Never measured against a real model.
+- **D-024 A spoken report is applied whole or not at all, and a failing embedded report is dropped
+  (wave 2 task 8; decided by the coordinator on Bobby's behalf; for Bobby to check).** The turn's
+  rewrite, the heard marking and the wait are one transaction, so a report that threw can be sent
+  again. A report carried inside the next input that is refused or throws is dropped, audited by
+  code only, and the input still runs (invariant 7: never lose the lead). Cost: a report lost to a
+  transient error leaves that read-back unheard, so the caller is asked again or goes to the keypad.
+- **D-025 The model-call cap honours a plain spoken answer (wave 2 task 11; decided by the
+  coordinator on Bobby's behalf; for Bobby to check).** Reply-check requests count toward
+  `max_model_calls_per_call`. At the cap, a plain "yes" or "no" to a keypad prompt that was
+  reported heard is still honoured, because the plain lists need no model call; anything else
+  fails closed to the keypad. The plan would have hung up on a caller who had heard the prompt and
+  agreed.
+- **D-026 Only the exact keypad digit acts (wave 2 task 12; decided by the coordinator on Bobby's
+  behalf; for Bobby to check).** A keypad entry commits or declines only if, trimmed, it is exactly
+  "1" or "2" followed by zero or more "#" and no longer than 32 characters (`decisiveDigit`).
+  Anything else, such as "a1", is "other digits". Cost: a transport that pads or decorates the
+  digit gets the read-back repeated; the transport contract must say what it sends.
+- **D-027 Caller details are never stored mid-call; the decision is made once at the end (wave 2
+  task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** A details action
+  closed by the system mid-call (lapse, never heard, commit refused as expired) raises the review
+  task at once, saying nothing is stored; the store-or-not decision is made at the call's end by
+  the latest details action, so details the caller later rejected are never stored. Cost: if the
+  process dies after such a close and the call is never ended, the details are in the call record
+  and the task, not on a contact.
+- **D-028 Every unfinished request is named (wave 2 task 13; decided by the coordinator on Bobby's
+  behalf; for Bobby to check).** At every end path each tool whose latest action did not finish
+  (not confirmed, not failed) is named in one follow-up task, not only the latest action of the
+  call; close and settle run in one transaction, so a crash leaves the row proposed and the next
+  start-up retries (invariant 7).
+- **D-029 Unverified phone values never go over an existing number or take one from another
+  contact (wave 2 task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** When
+  the contact already has a verified or raw number, or the number would move from another contact,
+  no unverified phone value is stored; it stays in the call record and the review task says some
+  details were not stored. Cost: a new unverified number for a known contact lives only in the call
+  record and the task until someone confirms it. Wave 3 is told `phoneRaw` needs a verified marker.
+- **D-030 A periodic sweep closes orphaned read-backs, and one brain per database is assumed (wave 2
+  task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** Start-up and the idle
+  sweep close the pending actions of open calls with no session in this process; the periodic pass
+  skips a call active within `idle_session_ms`. A second brain on the same database would void the
+  first one's read-backs; this is documented in the runbook and `docs/limitations.md`, and listed
+  for K2.
+- **D-031 Simulated calls are excluded from the caps by the `is_simulated` flag (wave 2 task 13b;
+  decided by the coordinator on Bobby's behalf; for Bobby to check).** The flag is false on the HTTP
+  start path and cannot be set by a caller or transport; rows marked true are not counted. The
+  provider value was rejected as the test because the start body accepts any provider string, so a
+  real call could claim to be the simulator and escape both caps.
+- **D-032 An outage never silences or downgrades an emergency (wave 2 task 13b; decided by the
+  coordinator on Bobby's behalf; for Bobby to check).** The emergency check runs first in a turn,
+  before any database access; the spool record carries an optional `urgent` flag and replay raises
+  the urgent task; a keyed all-digit emergency number of three or more digits (for example 911)
+  triggers the emergency path, which can raise one urgent task from a mis-keyed entry (the cost). Early
+  exits that used to drop a caller's words unscreened now screen them first; the re-review found
+  no speech input or keyed emergency number that returns before screening (exceptions: blank or
+  silent input, input after the call ended, and a plain yes or no to the cap prompt).
+- **D-033 Read-back fragments get a shape check but no further wording filter (wave 2 task 4;
+  decided by the coordinator on Bobby's behalf; for Bobby to check).** A model-supplied name or
+  address must have the shape of one and pass the frozen guard with an empty ledger; a bare leading
+  street number is exempt. Disguised commercial phrases inside a fragment can still be read back
+  (listed in `docs/limitations.md`); each new filter costs false refusals and the design's answer is
+  to measure with a real model.

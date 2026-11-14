@@ -819,3 +819,8 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   226 files; `pnpm sim:all` exit 0, 65 passed; `pnpm test:pg` exit 3, BLOCKED ("PG_TEST_ADMIN_URL
   is not set; no PostgreSQL server was given"), so the real-PostgreSQL proofs remain unexecuted.
   The guard files are unchanged. The coordinator checked the raw logs.
+- **Docs pass done** (one writer; eight documentation files): the status documents now describe
+  `main` (stale statements superseded, wave 2 limitations added, runbook lines for the two
+  migrations and for replay), and the wave 2 rulings are in `knowledge/decisions.md` as D-023 to
+  D-033, each marked for Bobby to check. The coordinator's check of this pass was a spot check
+  only. Still running: the whole-wave triage review.

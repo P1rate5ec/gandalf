@@ -26,13 +26,43 @@ command needs which variable is in the README environment section.
    With `DATABASE_MIGRATE=off` they skip it (for a non-owner runtime role, which has no
    `CREATE`; see `docs/database_roles.md`) but refuse to start on a database whose tables or
    columns are behind the code, printing one line that says to run `pnpm db:migrate` as the owner
-   (`src/db/schema_check.ts`; tables and columns only; a role without privileges on a table gets
+   (`src/db/schema_check.ts`; tables, columns and enum labels, not constraints, indexes or triggers; a role without privileges on a table gets
    the same line, and then the cure is `pnpm db:grant-runtime`); any value other than `auto` or `off` stops the command
    with one line. `db:migrate` always migrates, whatever `DATABASE_MIGRATE` says, so run it as the
    owner role. `chat` always migrates its own on-disk PGlite.
 4. There is no documented rollback of a migration in this repository. Take a copy of the
    database before migrating anything that matters (see section 9: no backup procedure
    exists yet).
+
+### Migrations 0004 and 0005 (wave 2, `k1/kernel`)
+
+Both were run on PGlite only (tests, and a probe by the reviewer: a database at 0004 with rows
+applied 0005 with every row byte-identical). They have never been applied to a real PostgreSQL
+server; what follows about PostgreSQL is from its documented rules, not observed.
+
+1. **One brain process per database.** Stop the brain first. The brain assumes it is the only one:
+   at start-up and on every sweep it closes the pending read-backs of open calls it does not hold
+   (`src/http/brain/app.ts`, header comment and `closeOrphans`), so a second brain on the same
+   database would void the first one's read-backs (`docs/limitations.md`, wave 2).
+2. **Order.** Stop the brain; take a copy of the database (section 9: no backup procedure exists,
+   so the copy is yours to make); run `pnpm db:migrate` as the owner role; start the new code. With
+   `DATABASE_MIGRATE=off` the new code refuses a database whose tables, columns or enum labels are
+   behind it, including one that has only missed 0004.
+3. **0004** (`0004_pending_action_statuses.sql`) renames the enum label `cancelled` to `declined`
+   in place and adds the label `failed`. An old brain left running against a migrated database
+   fails every keypad "2" decline, because the old code writes `cancelled`, which no longer exists.
+   Rolling back past 0004 needs a forward migration (an enum label cannot be removed). A later
+   migration that uses `failed` in the same run as 0004 would fail with `55P04` (unsafe use of a new
+   enum value inside one transaction) because the migrator applies all pending files in one
+   transaction; by PostgreSQL's rule, not observed.
+4. **0005** (`0005_call_cap_index_and_always_triggers.sql`) builds two indexes on `calls` (not
+   `CONCURRENTLY`) and makes the four append-only triggers `ENABLE ALWAYS`. In principle it holds a
+   `SHARE` lock on `calls` (reads go on; call inserts and updates wait) and a `SHARE ROW EXCLUSIVE`
+   lock on `audit_events` and `negotiation_events` (audit and negotiation inserts wait) until the
+   migrator's single transaction commits; with the brain running, a lock-order deadlock is possible.
+   Migrate with the brain stopped. Run `pnpm db:migrate` before `pnpm db:grant-runtime`
+   (`docs/database_roles.md`, "Using the owner"). `CREATE OR REPLACE TRIGGER` resets an `ALWAYS`
+   trigger to plain enabled; after any such change re-run the checker.
 
 Every command, including `db:migrate`, resolves the PGlite directory through one helper
 (`resolveDataDir` in `src/cli/open_database.ts`): unset and empty both mean `var/pglite`.
@@ -155,10 +185,21 @@ append-only file, and the caller is told someone will call back. Replay imports 
    `spool_record_imported` for that id exists, or if the id is in `replayed.json`, so
    running replay twice does not import twice. If `replayed.json` is unreadable replay
    throws instead of guessing, because treating it as empty would import every lead again.
-6. What an imported record becomes: a call (provider and call id from the record, not
-   simulated, end reason `internal_failure`), its turns, unverified caller details, and a
-   task "Callback (recovered from outage)" whose body says the details are unverified.
-   Review these in the inspection UI under `/tasks`.
+6. What an imported record becomes (wave 2, `src/services/spool_replay.ts`): a call (provider and
+   call id from the record; simulated only if the record was written by a simulated session; end
+   reason `internal_failure`) dated at the record's own `recorded_at` and ended at that time (a
+   missing, unparseable or future time means replay time, audited `spool_replay_undated`); its
+   turns, only when the database has none for that call; unverified caller details; every
+   unfinished pending action closed, with the follow-up tasks of any call end; and a task
+   "Callback (recovered from outage)" for the reason `database_unavailable`, else "Callback
+   (recovered call)", whose body says the details are unverified. A record marked `urgent` also
+   raises the urgent task. Each `spool_id` is imported once, through its `spool_record_imported`
+   audit; when a call was spooled more than once, the last valid record for the id is the record,
+   and a later urgent record for an id already imported marks that call urgent. A real record that
+   meets a simulated call row is not imported; it is reported as failed (`simulated_row`) and stays
+   in the file. Review the tasks in the inspection UI under `/tasks`.
+   **Stop the brain before replaying** (`pnpm spool:replay`): the spool rewrite can still race a
+   brain appending at the same moment across processes (`docs/limitations.md`; K2).
 7. Corrupt lines are reported on every run and stay in the file (replay never drops them);
    exit 1 will repeat until the line is dealt with by hand.
 8. Compaction: after the imports and the replayed-ids marker are committed, replay rewrites
