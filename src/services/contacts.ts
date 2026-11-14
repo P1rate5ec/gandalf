@@ -108,7 +108,7 @@ async function findById(
 }
 
 /** The only contact this call may write to (rules 1 and 2), or undefined (create, rule 3). */
-async function resolveCallContact(
+export async function resolveCallContact(
 	tx: Tx,
 	call: { contact_id: string | null; from_e164: string | null },
 ): Promise<ContactRow | undefined> {
@@ -171,7 +171,7 @@ interface PhonePlan {
  * Where a stated E.164 number may go on this call's contact. Never touches another
  * contact except the documented line-owner move of a merely stated number.
  */
-async function planPhone(
+export async function planPhone(
 	tx: Tx,
 	self: ContactRow | undefined,
 	phone: string,

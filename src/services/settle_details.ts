@@ -1,17 +1,20 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { calls, contacts, pendingActions } from "../db/schema.js";
+import { type contacts, pendingActions } from "../db/schema.js";
 import { PREFERRED_CONTACT_METHODS } from "../domain/contact/index.js";
 import { recordAudit } from "./audit.js";
+import { callerIdOrNull } from "./caller_id.js";
 import {
 	type CallerDetailsInput,
+	planPhone,
+	resolveCallContact,
 	saveUnverifiedCallerDetails,
 } from "./contacts.js";
-import type { ServiceDeps } from "./deps.js";
+import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
 import type { PendingActionRow } from "./pending_actions.js";
 
-// Task 13, fix round 1: the owner tasks' texts and the unverified store of caller details,
+// Task 13, fix rounds 1 and 2: the owner tasks' texts and the unverified store of caller details,
 // split out of action_settle.ts (400-line rule). Every function here runs inside its caller's
 // transaction, on that transaction's deps. Task bodies and audit data hold no caller data:
 // tool names, codes, booleans and fixed text only.
@@ -125,18 +128,6 @@ export async function raise(
 	return true;
 }
 
-async function contactOf(
-	deps: ServiceDeps,
-	call_id: string,
-): Promise<Contact | undefined> {
-	const [row] = await deps.db
-		.select({ contact: contacts })
-		.from(calls)
-		.innerJoin(contacts, eq(contacts.id, calls.contactId))
-		.where(eq(calls.id, call_id));
-	return row?.contact;
-}
-
 /** True when a provided value is not what the contact holds after the store. */
 function someNotStored(c: Contact | undefined, d: CallerDetailsInput): boolean {
 	if (c === undefined) return true;
@@ -151,31 +142,54 @@ function someNotStored(c: Contact | undefined, d: CallerDetailsInput): boolean {
 	);
 }
 
+/** A phone on record that an unverified store must not replace (ruling R, V.2). */
+function keepsPhone(c: Contact | undefined): boolean {
+	return (
+		c !== undefined &&
+		(c.phoneRaw !== null ||
+			(c.phoneE164 !== null && c.phoneVerifiedAt !== null))
+	);
+}
+
 /**
- * Stores `given` flagged unverified (R-06), never over a confirmed value. Ruling R: a raw
- * number is dropped when the contact already has a verified phone or a raw number (only then;
- * a contact with no phone gets it). Gives "partial" when anything was not stored.
+ * Stores `given` flagged unverified (R-06), never over a confirmed value. The held contact is
+ * found as `writeCallerDetails` finds it (`resolveCallContact`: the call's own contact, else
+ * the caller ID's owner). Ruling V: no phone value (raw or E.164) is stored when that contact
+ * keeps a verified number or a raw number (V.2), or when the phone planner would move the
+ * number from another contact (V.3; only a confirmed save may). Gives "partial" when anything
+ * was not stored, undefined when nothing was.
  */
 async function storeGiven(
 	deps: ServiceDeps,
 	call_id: string,
 	given: CallerDetailsInput,
 ): Promise<"all" | "partial" | undefined> {
-	const held = await contactOf(deps, call_id);
-	const dropRaw =
-		given.phone_raw !== undefined &&
-		held !== undefined &&
-		(held.phoneRaw !== null ||
-			(held.phoneE164 !== null && held.phoneVerifiedAt !== null));
-	const keep = Object.fromEntries(
-		Object.entries(given).filter(([k]) => !(dropRaw && k === "phone_raw")),
-	) as CallerDetailsInput;
-	const saved = await saveUnverifiedCallerDetails(deps, call_id, keep);
-	if (saved === undefined && !dropRaw) return undefined;
-	if (dropRaw) return "partial";
-	return someNotStored(await contactOf(deps, call_id), keep)
-		? "partial"
-		: "all";
+	return inTransaction(deps, async (tx, txDeps) => {
+		const call = await lockCall(tx, call_id);
+		const held = await resolveCallContact(tx, call);
+		const phoneGiven =
+			given.phone_raw !== undefined || given.phone_e164 !== undefined;
+		let dropPhone = phoneGiven && keepsPhone(held);
+		// The same condition and planner as writeCallerDetails (unverified: no stamp).
+		if (
+			!dropPhone &&
+			given.phone_e164 !== undefined &&
+			(held?.phoneVerifiedAt ?? null) === null
+		) {
+			const callerId = callerIdOrNull(call.from_e164);
+			const plan = await planPhone(tx, held, given.phone_e164, callerId, null);
+			dropPhone = plan.moveFrom !== undefined;
+		}
+		const phone = ["phone_raw", "phone_e164"];
+		const keep = Object.fromEntries(
+			Object.entries(given).filter(([k]) => !(dropPhone && phone.includes(k))),
+		) as CallerDetailsInput;
+		const saved = await saveUnverifiedCallerDetails(txDeps, call_id, keep);
+		if (dropPhone) return "partial";
+		if (saved === undefined) return undefined;
+		const after = await resolveCallContact(tx, await lockCall(tx, call_id));
+		return someNotStored(after, keep) ? "partial" : "all";
+	});
 }
 
 /**
