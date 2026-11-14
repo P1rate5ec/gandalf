@@ -723,3 +723,15 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   can set. It also found that an emergency on a call captured during a database outage would be
   replayed as an ordinary callback: added to the task (the captured record carries an "urgent"
   mark and replay raises the urgent task).
+- **Task 13 fix round 1** (`76c6bd4` tests, `00a329a` fix): re-review confirmed three of the four
+  fixes with its probes re-run. Still open: the protection of a confirmed phone number did not
+  hold for a returning caller (the code looked the contact up one way, the saving code another),
+  so an unconfirmed correction still replaced a confirmed number while the owner's task said
+  everything was stored. The test author's probe also confirmed an older problem this task had
+  made easier to reach: storing an unconfirmed number could take that number away from another
+  contact who had confirmed it.
+- **Decision (coordinator; FOR BOBBY TO CHECK), fix round 2:** when a contact already has a
+  confirmed number (or any raw number), no unconfirmed phone value is stored for them; and an
+  unconfirmed number is never taken from another contact. Only a confirmed save can move a
+  number. The unconfirmed value stays in the call record and the owner's review task says some
+  details were not stored. Proofs frozen (`823a62c`, 7 red); implementer on the fix.
