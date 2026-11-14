@@ -786,3 +786,12 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
     GitHub repository.
   - Wave 2 is NOT closed: the fresh-clone gate (task 14), the whole-wave review and the docs pass
     have not run. Nothing on `main` is verified beyond simulation.
+- **Task 13b fix round 2** (`df69d1f`): the coordinator ran the gate there: `pnpm check` exit 0
+  with 3,490 tests in 226 files; `pnpm sim:all` 65 passed. It has NOT had its scoped re-review.
+- **Pushed on Bobby's word** (he named the repository "gandalf": his existing private repository,
+  whose `main` was at `e78e372`): `main` fast-forwarded to `df69d1f` and pushed; `k1/kernel` pushed
+  at the same commit. No force push. A remote named `origin` now exists in this clone.
+- **State at the end of this session:** wave 2 tasks 1 to 13 are complete and reviewed; task 13b
+  is implemented, gate-green and one re-review short of complete; the wave is not closed (no
+  fresh-clone gate, no whole-wave review, no docs pass). Everything is "tested in simulation"
+  only. The real-PostgreSQL proofs remain blocked and unexecuted.
