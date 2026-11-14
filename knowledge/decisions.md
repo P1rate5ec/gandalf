@@ -99,3 +99,54 @@ Newer entries supersede older ones by a new entry, never by editing.
   `src/services/owner/` behind a new import rule; an existing rule that the first attempt would
   have broken was kept, not loosened. With migration off and the database down at start the brain
   does not start, as with migration on; the carrier failover is the path.
+- **D-022 Wave 2 stays open; its findings are fixed before it closes (coordinator on Bobby's
+  instruction "do a full review … be a perfectionist", 2026-11-14).** Seven independent reviews ran
+  on a second machine (`stages/07_review/output/2026-11-14-*.md`). The owed re-review of task 13b
+  came back not approved, and the whole-wave review found the protocol safe but not live: a request
+  made as the caller hangs up can stay pending for good. The wave closes only after tasks 13c
+  (outage path) and 15 (end of call) are implemented, reviewed and gate-green. FOR BOBBY TO CHECK.
+- **D-023 A real PostgreSQL server now exists for the proofs (coordinator, 2026-11-14; supersedes
+  the "BLOCKED" state of D-020, not its rule).** On Bobby's "set everything up … full permission",
+  PostgreSQL 17 was installed with Homebrew and a throwaway cluster created under the git-ignored
+  `var/pg17`, listening on loopback only, with no password anywhere (trust authentication for the
+  local OS user; the test harness's roles are NOLOGIN). `pnpm test:pg` first ran green there:
+  46 proofs in 9 files. D-020's rule still holds: an embedded-database test is never cited as
+  proof that PostgreSQL enforces anything. FOR BOBBY TO CHECK.
+- **D-024 Rulings for task 13c, the outage path (coordinator, 2026-11-14).** Every turn captured
+  in any spool record reaches the stored transcript exactly once, whether or not the call row
+  already has turns and whether or not an earlier record for the call was imported; a record line
+  leaves the spool only after a run applied its content. A resolved append is never lost to a
+  rewrite by another process. A card number split across the outage boundary is redacted in every
+  store at replay. A card number split across two fallback answers is never kept as a phone number
+  and its read-back is redacted. Simulated and real never share a call row, in either direction.
+  A record appended after a torn line is imported. Two replays at once never import a record
+  twice (proved on real PostgreSQL). Caller input after the transport ended is screened and kept.
+  FOR BOBBY TO CHECK.
+- **D-025 No sampling parameter is sent to the language model (coordinator, 2026-11-14).** Both
+  adapters sent `temperature`; the installed provider SDK's request type has no such field and the
+  provider's reference says the API refuses it. The assertions that pinned the field as sent
+  (`tests/contract/llm/anthropic_contract.test.ts`, `tests/contract/reply_judge/anthropic_reply_judge.test.ts`)
+  are superseded and rewritten by the test author to assert its absence. Only a clean stop
+  (`end_turn`, `tool_use`) is acted on; any other stop reason is an unusable response and no tool
+  call from it runs. Not verified against the live API: that needs a key and is Bobby's.
+  FOR BOBBY TO CHECK.
+- **D-026 Money and lead rulings (coordinator, 2026-11-14).** One maximum for an amount in minor
+  units and one for a quantity, equal to what the 32-bit columns hold, refused at the tool boundary
+  before any write; an over-limit offer still leaves an owner task. Every configured fee carries a
+  currency and a quote never mixes currencies. A configuration that can only yield
+  `pricing_misconfigured` is refused at load. An offer above list price is accepted at the list
+  price, never above it. Qualification is decided from the whole stored lead. No lead status is
+  written that skips a guard; a booking the caller agreed to still commits, and the refused lead
+  transition is recorded for the owner. FOR BOBBY TO CHECK.
+- **D-027 Rulings for task 15, the end of a call (coordinator, 2026-11-14).** `/end` stays
+  lock-free. After a call has ended nothing is proposed, executed or emitted; a turn that was in
+  flight is settled when it returns; `propose` refuses an ended call; the start-up pass also closes
+  a pending action on an ended call. An agreed action that failed for a reason the caller could
+  still fix (a lost slot) is unfinished business at call end unless a later action of the same
+  tool was confirmed. A "not heard" report that cannot be stored still clears the wait. An owner
+  task never contradicts the stored record. FOR BOBBY TO CHECK.
+- **D-028 Model tiers for this session (coordinator, 2026-11-14).** The plan index rule stands:
+  every test author, implementer and reviewer is the deep tier; the standard tier does scans,
+  document audits and gate runs. Bobby's general instruction of 2026-11-05 (prefer cheaper tiers)
+  yields here to his project instruction of 2026-11-13 (code must be watertight), which is later
+  and specific.
