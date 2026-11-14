@@ -9,5 +9,7 @@ export default defineConfig({
 		testTimeout: 90_000,
 		hookTimeout: 90_000,
 		maxWorkers: 1,
+		// A committed `.only` fails the run instead of quietly skipping the rest of the file.
+		allowOnly: false,
 	},
 });
