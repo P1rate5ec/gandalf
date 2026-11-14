@@ -14,6 +14,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { pendingActions } from "../../../src/db/schema.js";
 import { stablePayloadHash } from "../../../src/domain/confirmation/index.js";
+import { EVENTS } from "../../../src/receptionist/lines.js";
 import { latestHeard } from "../../../src/services/pending_actions.js";
 import {
 	type AwaitedCall,
@@ -163,10 +164,14 @@ describe("a wait is consumed by the next turn (task 10, fix round 1)", () => {
 		const keyed = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "5" }),
 		);
-		// Ruling K: the keypad path ran (its event reached the model) and kept the action.
-		expect(userTexts(h.scripted.requests[1]).at(-1)).toContain(
-			"[keypad: caller pressed 5",
+		// Ruling K: the keypad path ran (its event reached the model) and kept the action;
+		// task 13 J.8: the keypad event is followed by the nothing-saved event.
+		const keyedUsers = userTexts(h.scripted.requests[1]);
+		const keyAt = keyedUsers.findIndex((t) =>
+			t.startsWith("[keypad: caller pressed 5"),
 		);
+		expect(keyAt).toBeGreaterThanOrEqual(0);
+		expect(keyedUsers[keyAt + 1]).toBe(EVENTS.nothing_saved);
 		// Task 11: the model-path turn ends with the read-back repeated by code; not reported.
 		expect(tailOf(keyed, reask(call.content))).toBe(reask(call.content));
 		await expectStillLatestHeard(call);
