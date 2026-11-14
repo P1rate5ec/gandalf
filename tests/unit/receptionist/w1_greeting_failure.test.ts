@@ -254,7 +254,7 @@ describe("a greeting that fails for a non-outage reason still speaks and capture
 	});
 
 	test("a capped call whose cap audit fails for a non-outage reason still speaks and captures", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		await failAuditOnce("spend_cap_reached", nonOutage());

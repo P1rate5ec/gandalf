@@ -110,7 +110,7 @@ describe("end() never loses the lead to a database error (Task 8 Part D)", () =>
 	});
 
 	test("a capped call whose capture write fails for a non-outage reason at end(): the spool record carries the name", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(h.another({ provider_call_id: "call-2" }).greet());
 		const third = h.another({ provider_call_id: "call-3" });

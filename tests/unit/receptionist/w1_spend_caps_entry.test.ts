@@ -88,7 +88,7 @@ function failCheckOnce(): void {
 
 describe("spend cap entry: marked before speaking, a failed check is a capped call (O-6, Task 3b)", () => {
 	test("the capped mode and its audit are in place before the first greeting sentence", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3);
@@ -114,12 +114,12 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 		await third.end("caller_hangup");
 		const tasksFor = await callbacks(third.callId);
 		expect(tasksFor).toHaveLength(1);
-		expect(tasksFor[0]?.body).toContain("(spend_cap)");
+		expect(tasksFor[0]?.body).toContain("(call limit reached)");
 		expect(await capAudits()).toHaveLength(1);
 	});
 
 	test("a capped call still hears the same lines in the same order", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const events = await collect(call(3).greet());
@@ -128,7 +128,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("a cap check that fails for a reason other than an outage is treated as capped", async () => {
-		h = await openSession();
+		h = await openSession({ is_simulated: false });
 		failCheckOnce();
 		expect(said(await collect(h.session.greet()))).toEqual(GREETING_CAPPED);
 		expect(await auditsOf("spend_cap_check_failed")).toEqual([
@@ -152,11 +152,11 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 		const tasksFor = await callbacks(h.session.callId);
 		expect(tasksFor).toHaveLength(1);
 		expect(tasksFor[0]?.title).toBe("Callback requested (assistant fallback)");
-		expect(tasksFor[0]?.body).toContain("(spend_cap_check_failed)");
+		expect(tasksFor[0]?.body).toContain("(call limit could not be checked)");
 	});
 
 	test("a failed cap check with a silent caller raises no task", async () => {
-		h = await openSession();
+		h = await openSession({ is_simulated: false });
 		failCheckOnce();
 		await collect(h.session.greet());
 		await h.session.end("caller_hangup");
@@ -166,7 +166,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("an emergency after a failed cap check still gets the script and an urgent task", async () => {
-		h = await openSession();
+		h = await openSession({ is_simulated: false });
 		failCheckOnce();
 		await collect(h.session.greet());
 		const spoken = said(
@@ -191,7 +191,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("a database outage during the cap check enters spool mode and keeps the lead", async () => {
-		h = await openSession();
+		h = await openSession({ is_simulated: false });
 		const actual = await vi.importActual<typeof SpendCapsModule>(
 			"../../../src/services/spend_caps.js",
 		);
@@ -219,7 +219,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 
 	test("a call 1 ms inside the 24-hour window still counts", async () => {
 		expect(SPEND_CAP_WINDOW_MS).toBe(86_400_000);
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		h.services.clock.advance(86_399_999);
@@ -234,6 +234,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 
 	test("per-number wins when both caps are over, and per-day applies to a different number", async () => {
 		h = await openSession({
+			is_simulated: false,
 			config: {
 				limits: { max_calls_per_number_per_day: 2, max_calls_per_day: 2 },
 			},
@@ -252,7 +253,10 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("a per-day flood from many numbers raises no task and makes no model request", async () => {
-		h = await openSession({ config: { limits: { max_calls_per_day: 2 } } });
+		h = await openSession({
+			is_simulated: false,
+			config: { limits: { max_calls_per_day: 2 } },
+		});
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const flood: string[] = [];
@@ -278,7 +282,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("an outage error from the cap check is rethrown to spool mode, never turned into a capped call", async () => {
-		h = await openSession();
+		h = await openSession({ is_simulated: false });
 		vi.mocked(checkSpendCaps).mockRejectedValueOnce(
 			new DependencyUnavailableError("simulated outage at the cap check"),
 		);
@@ -299,7 +303,10 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 	});
 
 	test("a per-day capped caller who speaks gets the capture and no model request", async () => {
-		h = await openSession({ config: { limits: { max_calls_per_day: 2 } } });
+		h = await openSession({
+			is_simulated: false,
+			config: { limits: { max_calls_per_day: 2 } },
+		});
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3, "+14165550199");
@@ -315,7 +322,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 		expect(h.scripted.requests).toHaveLength(0);
 		const tasksFor = await callbacks(third.callId);
 		expect(tasksFor).toHaveLength(1);
-		expect(tasksFor[0]?.body).toContain("(spend_cap)");
+		expect(tasksFor[0]?.body).toContain("(call limit reached)");
 	});
 
 	test("a failed cap check logs a warning with the error class and never the message", async () => {
@@ -333,7 +340,7 @@ describe("spend cap entry: marked before speaking, a failed check is a capped ca
 			debug: record("debug"),
 		};
 		const logger: SessionLogger = sink;
-		h = await openSession({ logger });
+		h = await openSession({ is_simulated: false, logger });
 		vi.mocked(checkSpendCaps).mockRejectedValueOnce(
 			new TypeError("cap query exploded for +14165550101"),
 		);

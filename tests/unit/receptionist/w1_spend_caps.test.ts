@@ -56,7 +56,7 @@ async function callbacks(id: string) {
 
 describe("spend caps per caller number and per day (O-6, T-10)", () => {
 	test("the third call from one number in a day is capped: code lines, no model, task from the capture", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3);
@@ -79,18 +79,18 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 		const tasksFor = await callbacks(third.callId);
 		expect(tasksFor).toHaveLength(1);
 		expect(tasksFor[0]?.title).toBe("Callback requested (assistant fallback)");
-		expect(tasksFor[0]?.body).toContain("(spend_cap)");
+		expect(tasksFor[0]?.body).toContain("(call limit reached)");
 	});
 
 	test("the first two calls greet normally", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		expect(said(await collect(h.session.greet())).at(-1)).toBe(OPEN);
 		expect(said(await collect(call(2).greet())).at(-1)).toBe(OPEN);
 		expect(await capAudits()).toEqual([]);
 	});
 
 	test("a call exactly 24 hours later is not capped", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		h.services.clock.advance(86_400_000);
@@ -99,7 +99,10 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 	});
 
 	test("the per-day cap applies to every number", async () => {
-		h = await openSession({ config: { limits: { max_calls_per_day: 2 } } });
+		h = await openSession({
+			is_simulated: false,
+			config: { limits: { max_calls_per_day: 2 } },
+		});
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		expect(said(await collect(call(3, "+14165550199").greet()))).toEqual(
@@ -114,7 +117,11 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 	});
 
 	test("withheld caller IDs are not grouped by the per-number cap", async () => {
-		h = await openSession({ config: PER_NUMBER_2, from: null });
+		h = await openSession({
+			is_simulated: false,
+			config: PER_NUMBER_2,
+			from: null,
+		});
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		expect(said(await collect(call(3).greet())).at(-1)).toBe(OPEN);
@@ -122,7 +129,7 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 	});
 
 	test("capped calls where nothing is said raise no callback task", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3);
@@ -141,7 +148,7 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 	});
 
 	test("a capped caller who gives only a name and hangs up gets one callback task", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3);
@@ -150,11 +157,11 @@ describe("spend caps per caller number and per day (O-6, T-10)", () => {
 		await third.end("caller_hangup");
 		const tasksFor = await callbacks(third.callId);
 		expect(tasksFor).toHaveLength(1);
-		expect(tasksFor[0]?.body).toContain("(spend_cap)");
+		expect(tasksFor[0]?.body).toContain("(call limit reached)");
 	});
 
 	test("an emergency on a capped call still gets the script and an urgent task", async () => {
-		h = await openSession({ config: PER_NUMBER_2 });
+		h = await openSession({ is_simulated: false, config: PER_NUMBER_2 });
 		await collect(h.session.greet());
 		await collect(call(2).greet());
 		const third = call(3);

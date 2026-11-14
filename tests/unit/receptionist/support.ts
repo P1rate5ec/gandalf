@@ -96,6 +96,12 @@ export async function openSession(
 		/** A reply judge other than the scripted stand-in (task 10: one that never settles). */
 		reply_judge?: ReplyJudge;
 		reply_judge_timeout_ms?: number;
+		/**
+		 * Task 13b Part F: the call cap counts only calls not marked simulated. Default true (as
+		 * before); false opens real calls, for tests whose earlier calls must count toward a cap.
+		 * `another()` inherits it.
+		 */
+		is_simulated?: boolean;
 	} = {},
 ): Promise<Harness> {
 	const database = await createFailingTestDatabase();
@@ -130,7 +136,7 @@ export async function openSession(
 		provider_call_id: "call-1",
 		from_e164: options.from === undefined ? CALLER : options.from,
 		to_e164: null,
-		is_simulated: true,
+		is_simulated: options.is_simulated ?? true,
 	};
 	return {
 		session: createCallSession(deps, params),
