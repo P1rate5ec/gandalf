@@ -207,7 +207,9 @@ async function callerAskedForHuman(
 /**
  * D-026: an offer above the money limit cannot be stored as a negotiation event, so it
  * is not evaluated; it is kept for the owner instead: an offer_review task for the call
- * (owner-only text naming the offer) and an audit record. No negotiation or product
+ * titled "Offer over the limit: <sku>" (owner-only text naming the offer; one per call
+ * and product, separate from the "Offer review" task of any pending agreement, which it
+ * never overwrites) and an audit record per offer. No negotiation or product
  * request row is written.
  */
 async function recordOverLimitOffer(
@@ -223,7 +225,8 @@ async function recordOverLimitOffer(
 	await inTransaction(deps, async (tx, txDeps) => {
 		await upsertTaskForCall(txDeps, input.call_id, {
 			kind: "offer_review",
-			title: `Offer review: ${product.sku}`,
+			// Its own task: a pending agreement's "Offer review" task is never overwritten.
+			title: `Offer over the limit: ${product.sku}`,
 			body: `The caller offered ${offered} per unit for ${input.quantity}, which is more than the system can record. Please follow up with the caller.`,
 			match: "kind_and_title",
 		});

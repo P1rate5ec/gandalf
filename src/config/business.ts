@@ -219,16 +219,20 @@ export const businessConfigSchema = z
 			.prefault({}),
 	})
 	.superRefine((config, ctx) => {
+		// D-026: every fee is in one currency: locale.currency when it is set, otherwise the
+		// first fee's. Each fee that differs is refused at its own path, naming both codes.
 		const businessCurrency = config.locale.currency;
+		const reference = businessCurrency ?? config.pricing.fees[0]?.currency;
+		const referenceName =
+			businessCurrency !== undefined
+				? "locale.currency"
+				: "pricing.fees.0.currency";
 		config.pricing.fees.forEach((item, index) => {
-			if (
-				businessCurrency !== undefined &&
-				item.currency !== businessCurrency
-			) {
+			if (reference !== undefined && item.currency !== reference) {
 				ctx.addIssue({
 					code: "custom",
 					path: ["pricing", "fees", index, "currency"],
-					message: `is ${item.currency}, but locale.currency is ${businessCurrency}; a fee is never mixed with another currency`,
+					message: `is ${item.currency}, but ${referenceName} is ${reference}; a fee is never mixed with another currency`,
 				});
 			}
 		});
