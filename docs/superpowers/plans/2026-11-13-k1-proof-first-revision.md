@@ -1,6 +1,6 @@
 # K1 plan revision: proof before more kernel (2026-11-13)
 
-Status: **proposed, waiting for Bobby's yes on section 5.** Sections 1 to 3 need no new approval
+Status: **order and lighter process approved by Bobby in session (2026-11-13, "Yes, both"); section 5 items 3, 4 and 7 still open.** Sections 1 to 3 need no new approval
 (they finish work already authorised or are docs). Nothing here has been pushed.
 
 Why this exists: Bobby asked for the plan to take in two outside reviews of the repository at

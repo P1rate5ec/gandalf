@@ -99,7 +99,7 @@ Newer entries supersede older ones by a new entry, never by editing.
   `src/services/owner/` behind a new import rule; an existing rule that the first attempt would
   have broken was kept, not loosened. With migration off and the database down at start the brain
   does not start, as with migration on; the carrier failover is the path.
-- **D-022 PROPOSED, not yet approved: proof before more kernel (coordinator, 2026-11-13, after
+- **D-022 Proof before more kernel: the order and the lighter process APPROVED by Bobby in session ("Yes, both", 2026-11-13); the other points below still open (coordinator's proposal, after
   Bobby asked for two outside reviews to be taken into the plan).** Devin and Grok reviewed the
   repository at `35252fc` and agree: the code is sound; the risk is that nothing has met a real
   model, a real PostgreSQL server or a real call, and that the per-task process is outweighing
@@ -115,3 +115,9 @@ Newer entries supersede older ones by a new entry, never by editing.
   and a vendor test number, which only he can supply. Checked before adopting: Devin's "test
   calls count toward the caps" and "audit protections not forced on" are already fixed in code
   (task 13b, migration 0005); he read stale documents, which is itself the finding.
+  Approved: the new order (close wave 2; documents made true; proof track before wave 3) and the
+  lighter loop (three roles only for commit authority, money, personal data, emergency paths,
+  auth and migrations; two roles for adapters, CI, measurement and tooling; one writer for docs;
+  at most two fix rounds outside the first group). NOT yet answered, so unchanged: a throwaway
+  database password in a CI file (invariant 12 stands: the PostgreSQL proofs stay a command Bobby
+  runs); negotiation timing (D-017 stands); PR 2.

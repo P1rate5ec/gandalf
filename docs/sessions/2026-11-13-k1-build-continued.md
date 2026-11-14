@@ -803,3 +803,7 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   wave 2, fix the documents, then a proof track before wave 3), freezes the wording lists and
   proposes a lighter loop for work outside authority, money, personal data and safety. Recorded
   as D-022, PROPOSED. Nothing in it is acted on until Bobby says yes; nothing was pushed.
+- **Bobby approved the revised order and the lighter process ("Yes, both").** D-022 updated.
+  Still open with him: a throwaway database password in a CI file, negotiation timing, PR 2.
+  Started: the whole-wave triage review and the docs pass, alongside the re-review already
+  running.
