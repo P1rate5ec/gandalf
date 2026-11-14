@@ -8,6 +8,7 @@ import {
 } from "./dependency_error.js";
 import {
 	enterSpoolMode,
+	enterSpoolModeQuietly,
 	errorClass,
 	FINALIZE_FAILED_REASON,
 	GREETING_FAILED_REASON,
@@ -144,6 +145,15 @@ class ReceptionistSession implements CallSession {
 		const { core } = this;
 		const finalReason = core.endReasonOverride ?? reason;
 		core.hungUp = true;
+		// Fix round 2, smaller item 1: an outage still waiting (no turn or transfer result came)
+		// spools the call; its words and any emergency are only in memory.
+		if (core.pendingSpool && core.mode !== "spool") {
+			core.pendingSpool = false;
+			enterSpoolModeQuietly(
+				core,
+				new DependencyUnavailableError("an outage was pending at the end"),
+			);
+		}
 		if (core.mode === "spool" || core.callId === "") {
 			await writeSpoolOnce(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);
@@ -327,6 +337,19 @@ class ReceptionistSession implements CallSession {
 		const { core } = this;
 		if (!core.awaitingTransfer) return;
 		core.awaitingTransfer = false;
+		if (core.pendingSpool) {
+			// Fix round 2, smaller item 1: an outage during the transfer. A connected transfer
+			// ends the call quietly in spool mode; a failed one goes to the apology and capture.
+			core.pendingSpool = false;
+			const outage = new DependencyUnavailableError(
+				"database failed during a transfer",
+			);
+			if (result === "failed") throw outage;
+			core.endReasonOverride = "transferred";
+			core.hungUp = true;
+			enterSpoolModeQuietly(core, outage);
+			return;
+		}
 		if (result === "connected") {
 			core.endReasonOverride = "transferred";
 			core.hungUp = true;

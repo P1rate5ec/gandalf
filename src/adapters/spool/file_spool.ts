@@ -33,6 +33,8 @@ const spoolRecordSchema = z.object({
 	reason: z.string(),
 	// Task 13b Part I: optional; any value but a boolean makes the line corrupt.
 	urgent: z.boolean().optional(),
+	// Task 13b Part Q: optional; any value but a boolean makes the line corrupt.
+	simulated: z.boolean().optional(),
 });
 const replayedSchema = z.array(z.uuid());
 
@@ -49,6 +51,10 @@ export class FileLeadSpool implements LeadSpool {
 	private readonly spoolPath: string;
 	private readonly replayedPath: string;
 	private queue: Promise<unknown> = Promise.resolve();
+	/** Task 13b Part P: what the last readPending read, and the ids it handed out. */
+	private lastRead: { text: string; handed: Set<string> } | undefined;
+	/** Ids marked replayed since that read. */
+	private markedSinceRead = new Set<string>();
 
 	constructor(private readonly directory: string) {
 		this.spoolPath = join(directory, SPOOL_FILE);
@@ -76,7 +82,11 @@ export class FileLeadSpool implements LeadSpool {
 		// (more turns, `urgent`), so the LAST valid record for an id is the record.
 		const byId = new Map<string, SpoolRecord>();
 		const corrupt_lines: CorruptSpoolLine[] = [];
-		if (text === undefined) return { records: [], corrupt_lines };
+		this.markedSinceRead = new Set();
+		if (text === undefined) {
+			this.lastRead = { text: "", handed: new Set() };
+			return { records: [], corrupt_lines };
+		}
 		const lines = text.split("\n");
 		lines.forEach((line, index) => {
 			if (line === "") return;
@@ -100,14 +110,21 @@ export class FileLeadSpool implements LeadSpool {
 				return;
 			}
 			const record = result.data as SpoolRecord;
-			if (replayed.has(record.spool_id)) return;
 			byId.set(record.spool_id, record);
 		});
-		return { records: [...byId.values()], corrupt_lines };
+		// Task 13b Part P: an imported id stays hidden unless its record is urgent: a later,
+		// urgent attempt for an imported call still matters (replay applies the urgent step,
+		// exactly once through its import audit). `urgent` only ever turns on within a call.
+		const records = [...byId.values()].filter(
+			(r) => !replayed.has(r.spool_id) || r.urgent === true,
+		);
+		this.lastRead = { text, handed: new Set(records.map((r) => r.spool_id)) };
+		return { records, corrupt_lines };
 	}
 
 	markReplayed(spool_ids: string[]): Promise<void> {
 		return this.serialize(async () => {
+			for (const id of spool_ids) this.markedSinceRead.add(id);
 			const merged = [
 				...new Set([...(await this.readReplayed()), ...spool_ids]),
 			];
@@ -133,20 +150,42 @@ export class FileLeadSpool implements LeadSpool {
 	 * before the rename and compaction is skipped if it changed. A window of a few
 	 * microseconds between that check and the rename remains; run the replay while
 	 * the database is back and the brain is not taking spool writes.
+	 *
+	 * Task 13b Part P: only the lines the last readPending read can be removed (whole lines up
+	 * to its last line break); anything appended since stays, verbatim, for the next run. An id
+	 * that read handed out and that was not marked since (its replay failed) is kept too. A file
+	 * that no longer starts with what was read was rewritten meanwhile: nothing is removed.
+	 * Without a read on this instance the whole file counts as read (as before).
 	 */
 	compact(): Promise<SpoolCompaction> {
 		return this.serialize(async () => {
+			const read = this.lastRead;
+			const marked = this.markedSinceRead;
+			this.lastRead = undefined;
+			this.markedSinceRead = new Set();
 			const before = await statIfExists(this.spoolPath);
 			if (before === undefined) return { removed: 0, skipped: false };
 			const text = await readFile(this.spoolPath, "utf8");
+			if (read !== undefined && !text.startsWith(read.text))
+				return { removed: 0, skipped: true };
+			const cut =
+				read === undefined ? text.length : read.text.lastIndexOf("\n") + 1;
 			const replayed = new Set(await this.readReplayed());
+			const removable = (id: string): boolean =>
+				replayed.has(id) && !(read?.handed.has(id) === true && !marked.has(id));
 			const kept: string[] = [];
 			let removed = 0;
-			for (const line of text.split("\n")) {
+			for (const line of text.slice(0, cut).split("\n")) {
 				if (line === "") continue;
-				if (replayed.has(spoolIdOf(line))) removed++;
+				if (removable(spoolIdOf(line))) removed++;
 				else kept.push(line);
 			}
+			kept.push(
+				...text
+					.slice(cut)
+					.split("\n")
+					.filter((line) => line !== ""),
+			);
 			if (removed === 0) return { removed: 0, skipped: false };
 			if (!(await this.replaceSpool(before, kept)))
 				return { removed: 0, skipped: true };

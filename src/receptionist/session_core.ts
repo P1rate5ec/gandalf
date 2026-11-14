@@ -280,7 +280,8 @@ export class SessionCore {
 		};
 		if (index < 0) this.transcript.push(entry);
 		else this.transcript[index] = entry;
-		if (this.mode !== "spool" && this.callId !== "") {
+		// Fix round 2, smaller item 1: nothing is written while an outage waits to be handled.
+		if (this.mode !== "spool" && this.callId !== "" && !this.pendingSpool) {
 			const row = await appendTurn(this.services, this.callId, {
 				role: "assistant",
 				kind: "speech",

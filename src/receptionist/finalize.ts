@@ -141,6 +141,8 @@ export function buildSpoolRecord(
 		reason,
 		// Task 13b Part I: the emergency path ran on this call; absent otherwise (as on old records).
 		...(core.emergencyDelivered ? { urgent: true } : {}),
+		// Task 13b Part Q: only a simulated session says so; a real call's record never does.
+		...(core.params.is_simulated ? { simulated: true } : {}),
 	};
 }
 

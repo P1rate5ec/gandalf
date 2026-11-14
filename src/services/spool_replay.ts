@@ -55,7 +55,13 @@ function recordedAt(record: SpoolRecord, now: Date): Date | undefined {
 export interface ReplayReport {
 	imported: number;
 	already_imported: number;
-	failed: { spool_id: string; error_class: string }[];
+	/** A refused record also carries a fixed code and the call id it met (no caller data). */
+	failed: {
+		spool_id: string;
+		error_class: string;
+		code?: string;
+		call_id?: string;
+	}[];
 	corrupt_lines: CorruptSpoolLine[];
 	/** Replayed records removed from the spool file afterwards. */
 	compacted: number;
@@ -151,21 +157,46 @@ async function urgentAfterImport(
 	});
 }
 
+/**
+ * Task 13b Part Q: a real call's record (no `simulated: true`; old records are real) that meets a
+ * simulated call row is not imported. It is reported for a person by a fixed code and the call id.
+ */
+export class SpoolRecordRefused extends Error {
+	constructor(
+		readonly code: "simulated_row",
+		readonly call_id: string,
+	) {
+		super("spool record refused");
+		this.name = "SpoolRecordRefused";
+	}
+}
+
 async function importRecord(
 	deps: ServiceDeps,
 	record: SpoolRecord,
 ): Promise<void> {
 	await inTransaction(deps, async (tx, txDeps) => {
+		const [row] = await tx
+			.select({ id: calls.id, isSimulated: calls.isSimulated })
+			.from(calls)
+			.where(
+				and(
+					eq(calls.provider, record.call.provider),
+					eq(calls.providerCallId, record.call.provider_call_id),
+				),
+			);
+		if (row?.isSimulated === true && record.simulated !== true)
+			throw new SpoolRecordRefused("simulated_row", row.id);
 		const { call, created } = await startCall(txDeps, {
 			provider: record.call.provider,
 			provider_call_id: record.call.provider_call_id,
 			from_e164: record.call.from_e164,
 			to_e164: record.call.to_e164,
-			is_simulated: false,
+			// Part Q: a simulated session's record creates a simulated row, never a real one.
+			is_simulated: record.simulated === true,
 			actor: "system",
-			// Smaller item 2 (narrowed): replay may resume a row a simulated call created (such
-			// records exist only in tests and development); a live start never does.
-			allow_simulated_row: true,
+			// Part Q: only a record a simulated session wrote may resume a simulated row.
+			allow_simulated_row: record.simulated === true,
 		});
 		const at = recordedAt(record, txDeps.clock.now());
 		if (created) {
@@ -262,19 +293,24 @@ export async function replaySpool(
 		const imported = await importOf(deps, record.spool_id);
 		try {
 			if (imported !== undefined) {
-				report.already_imported++;
+				// Smaller item 3: counted after its urgent step, so a failure counts once (failed).
 				if (record.urgent === true && imported.call_id !== null)
 					await urgentAfterImport(deps, imported.call_id);
+				report.already_imported++;
 			} else {
 				await importRecord(deps, record);
 				report.imported++;
 			}
 			done.push(record.spool_id);
 		} catch (error) {
+			// Not marked done: the record stays in the file for the next run or a person.
 			report.failed.push({
 				spool_id: record.spool_id,
 				error_class:
 					error instanceof Error ? error.constructor.name : typeof error,
+				...(error instanceof SpoolRecordRefused
+					? { code: error.code, call_id: error.call_id }
+					: {}),
 			});
 		}
 	}

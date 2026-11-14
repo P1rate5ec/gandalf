@@ -22,6 +22,11 @@ export interface SpoolRecord {
 	reason: string;
 	/** Task 13b Part I: true when the call's emergency path ran. Absent on older records. */
 	urgent?: boolean;
+	/**
+	 * Task 13b Part Q: true only on a record a simulated session wrote. Absent means a real call
+	 * (every older record is one); replay attaches only such a record to a simulated row.
+	 */
+	simulated?: boolean;
 }
 
 export interface CorruptSpoolLine {
@@ -60,7 +65,8 @@ export interface LeadSpool {
 	append(record: SpoolRecord): Promise<void>;
 	/**
 	 * Records not yet marked replayed; corrupt lines are reported, never dropped silently. When
-	 * several valid records share a spool_id, the last one is the record (Task 13b Part N).
+	 * several valid records share a spool_id, the last one is the record (Task 13b Part N). An
+	 * id already marked replayed is hidden unless that record is urgent (Part P).
 	 */
 	readPending(): Promise<SpoolReadResult>;
 	/** Idempotent. */

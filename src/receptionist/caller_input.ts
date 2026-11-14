@@ -10,7 +10,10 @@ import {
 } from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
-import { isDatabaseUnavailable } from "./dependency_error.js";
+import {
+	DependencyUnavailableError,
+	isDatabaseUnavailable,
+} from "./dependency_error.js";
 import { enterSpoolModeQuietly, SPOOL_REASON } from "./fallback_flow.js";
 import { respoolIfWritten } from "./finalize.js";
 import { MAX_DTMF_DIGITS } from "./keypad_flow.js";
@@ -283,6 +286,7 @@ export async function* keepUnhandledInput(
  * marked urgent; the words are kept, card-redacted. Nothing else is said and no action is taken,
  * so the transfer or the hang-up stands. After a hang-up an outage switches to spool mode
  * quietly; a spool record already written is written again (same spool_id) with the late words.
+ * During a pending transfer an outage only sets `pendingSpool` (fix round 2, smaller item 1).
  */
 export async function* keepLateInput(
 	core: SessionCore,
@@ -293,24 +297,38 @@ export async function* keepLateInput(
 	const noted = noteCallerInput(core, input);
 	const matched = firstEmergency(core, input, noted);
 	if (matched !== undefined) yield* speakEmergency(core, turn);
-	try {
-		await afterScreen(core, matched, () =>
-			persistCallerInput(core, input, noted),
+	if (core.pendingSpool && core.mode !== "spool") {
+		// An outage is already pending: the words are in memory (the transcript) only.
+		if (!core.hungUp) return;
+		core.pendingSpool = false;
+		enterSpoolModeQuietly(
+			core,
+			new DependencyUnavailableError("an outage was pending at hang-up"),
 		);
-	} catch (error) {
-		if (!core.hungUp || !isDatabaseUnavailable(error)) throw error;
-		enterSpoolModeQuietly(core, error);
+	} else {
+		try {
+			await afterScreen(core, matched, async () => {
+				await persistCallerInput(core, input, noted);
+				if (matched === undefined || core.mode === "spool") return;
+				if (core.mode === "normal") {
+					if (input.kind === "speech") core.history.addCaller(noted.text);
+					else core.history.addEvent(EVENTS.keypad(noted.text, ""));
+					scriptInHistory(core, turn);
+					core.history.addEvent(EVENTS.emergency_delivered);
+				}
+				await recordEmergency(core, matched);
+			});
+		} catch (error) {
+			if (!isDatabaseUnavailable(error)) throw error;
+			// Fix round 2, smaller item 1: a pending transfer stands; spool mode waits for the
+			// next real turn or the transfer result. Smaller item 2: after the brain's own
+			// hang-up the switch is quiet, wherever the outage struck.
+			if (!core.hungUp) {
+				core.pendingSpool = true;
+				return;
+			}
+			enterSpoolModeQuietly(core, error);
+		}
 	}
-	if (core.mode === "spool") {
-		await respoolIfWritten(core, SPOOL_REASON);
-		return;
-	}
-	if (matched === undefined) return;
-	if (core.mode === "normal") {
-		if (input.kind === "speech") core.history.addCaller(noted.text);
-		else core.history.addEvent(EVENTS.keypad(noted.text, ""));
-		scriptInHistory(core, turn);
-		core.history.addEvent(EVENTS.emergency_delivered);
-	}
-	await recordEmergency(core, matched);
+	if (core.mode === "spool") await respoolIfWritten(core, SPOOL_REASON);
 }
