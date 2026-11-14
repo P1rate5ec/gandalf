@@ -807,3 +807,7 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   Still open with him: a throwaway database password in a CI file, negotiation timing, PR 2.
   Started: the whole-wave triage review and the docs pass, alongside the re-review already
   running.
+- **Task 13b complete** (`34c1472` … `df69d1f`): the last fix round is re-reviewed and approved.
+  The reviewer could not build any sequence that deletes an unread captured record, imports a
+  call twice or loses an urgent mark. Four small follow-ups are listed in the ledger; none loses
+  a lead or an urgent mark. All of wave 2's tasks are now complete; the close is in progress.
