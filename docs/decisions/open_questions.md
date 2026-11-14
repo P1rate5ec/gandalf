@@ -68,3 +68,16 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 | Q-31 | Does the business buy goods offered by callers, and within what limits | Offers to sell are taken as messages | default |
 | Q-32 | May the agent place calls or send texts on his behalf, to whom, and when | No outbound calls or texts | default |
 | Q-33 | Which documents may be sent on request (insurance certificate, quote copy, invoice) | None is sent | default |
+
+## Added 2026-11-14 (from the 30 automation functions; `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`)
+
+| ID | Question | Safe default until answered | Status |
+|---|---|---|---|
+| Q-34 | Which of the 30 functions he wants for this client, and in what order | Every function is off | default |
+| Q-35 | The review platform and link; is every customer asked after a completed job | No review request is sent | default |
+| Q-36 | How long before a visit a reminder goes out; who marks a visit as missed | No reminder is sent; a visit is a no-show only when the owner marks it | default |
+| Q-37 | The follow-up cadence for new leads, estimates and product quotes (the list says days 2, 5 and 10), and what stops it | No follow-up is sent | default |
+| Q-38 | The consent basis for marketing messages to past customers, and which past customers may be contacted | No marketing message is sent | default |
+| Q-39 | Does he want offers or rewards (referral, repeat customer, job anniversary), and on what terms | No offer or reward; no birthday is collected | default |
+| Q-40 | Is there a booking page a text can link to | No link; the text invites a reply or a call back | default |
+| Q-41 | The functions with no direct equivalent here: is a check-in after a finished job wanted (22) and after how long; do the 30, 60 and 90 day thresholds suit past customers (11); should the agent offer to move a visit before taking a cancellation (14); was anything else meant by "free trial to paid" (12) and "birthday offers" (23) | None of these is built until he confirms it | open |

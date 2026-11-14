@@ -150,3 +150,16 @@ Newer entries supersede older ones by a new entry, never by editing.
   document audits and gate runs. Bobby's general instruction of 2026-11-05 (prefer cheaper tiers)
   yields here to his project instruction of 2026-11-13 (code must be watertight), which is later
   and specific.
+- **D-029 The 30 automation functions are in the plan (Bobby, in session, 2026-11-14).** "add all
+  the functions from these pictures to the implementation plan we need": five screenshots of a
+  public list of 30 small-business automations. All 30 are placed in
+  `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`. The roadmap changes in one
+  way: phase 4 (the follow-up engine) becomes three steps, transactional, relationship and
+  campaigns, and gains referral requests, reactivation, seasonal outreach, announcements, offers,
+  no-show handling, proactive job status and the cancellation save. K2 gains an optional booking
+  link on the missed-call text. Coordinator's calls, FOR BOBBY TO CHECK: the list was restated for
+  a construction and resale business, and functions with no equivalent here (12, 22, 23; in part
+  11, 13, 14) carry a nearest equivalent that is not built until he confirms it (Q-41); every
+  function ships off; campaigns come last because marketing consent differs from transactional
+  consent; nothing in this decision is a spec, and each family is specified when its phase starts.
+
