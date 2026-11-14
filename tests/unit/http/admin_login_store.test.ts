@@ -19,6 +19,7 @@ import {
 	verifyLogin,
 	writeLoginFile,
 } from "../../../src/http/admin/login_store.js";
+import { expectErr } from "../../support/narrow.js";
 
 // Fixture strings for in-memory records only; they are not a login for any running instance.
 const USER = "fixture.user";
@@ -156,8 +157,7 @@ describe("login file", () => {
 
 	test("a directory in the place of the file is unreadable", () => {
 		const result = readLoginFile(dir);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(["unreadable", "invalid"]).toContain(result.reason);
+		expect(["unreadable", "invalid"]).toContain(expectErr(result).reason);
 	});
 
 	test("tampered files are invalid", async () => {

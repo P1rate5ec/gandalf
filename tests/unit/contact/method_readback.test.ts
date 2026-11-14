@@ -4,6 +4,7 @@ import {
 	dedupeKey,
 	parsePreferredContactMethod,
 } from "../../../src/domain/contact/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 describe("parsePreferredContactMethod", () => {
 	const okCases: [string, string][] = [
@@ -24,8 +25,7 @@ describe("parsePreferredContactMethod", () => {
 	});
 	it.each(["", "carrier pigeon", "call or text"])("rejects %j", (input) => {
 		const result = parsePreferredContactMethod(input);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_preferred_method");
+		expect(expectErr(result).error.code).toBe("invalid_preferred_method");
 	});
 });
 

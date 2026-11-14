@@ -313,7 +313,10 @@ describe("the enum-label read fails closed (Task 3b Part A, coordinator ruling)"
 			const outcome = await checkOutcome(t.db);
 			// The error propagates (openDatabase then closes and rethrows) or becomes a
 			// refusal (a non-empty list). An empty list would be a pass.
-			if (outcome !== "rejected") expect(outcome.length).toBeGreaterThan(0);
+			expect(
+				outcome === "rejected" || outcome.length > 0,
+				`outcome: ${JSON.stringify(outcome)}`,
+			).toBe(true);
 			expect(outcome).not.toEqual([]);
 		} finally {
 			await t.close();
@@ -325,8 +328,11 @@ describe("the enum-label read fails closed (Task 3b Part A, coordinator ruling)"
 		try {
 			const outcome = await checkOutcome(t.db);
 			// The database is fully migrated; only the row carrying `declined` is malformed.
-			if (outcome !== "rejected")
-				expect(outcome).toContain("enum pending_action_status.declined");
+			expect(
+				outcome === "rejected" ||
+					outcome.includes("enum pending_action_status.declined"),
+				`outcome: ${JSON.stringify(outcome)}`,
+			).toBe(true);
 		} finally {
 			await t.close();
 		}

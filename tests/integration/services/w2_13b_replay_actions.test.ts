@@ -21,6 +21,7 @@ import {
 	propose,
 } from "../../../src/services/pending_actions.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import { expectPresent } from "../../support/narrow.js";
 import { MemorySpool } from "../cli/spool_memory.js";
 import {
 	FOLLOW_UP_TITLE,
@@ -141,7 +142,7 @@ describe("replay closes a spooled call's unfinished actions before ending it (Ta
 			.select()
 			.from(calls)
 			.where(eq(calls.id, callId));
-		expect(call?.endedAt).not.toBeNull();
+		expect(expectPresent(call).endedAt).not.toBeNull();
 
 		const after = await statuses();
 		expect(after.filter((r) => r.status === "proposed")).toEqual([]);

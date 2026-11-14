@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { contacts } from "../../../src/db/schema.js";
 import { confirmAndRun } from "../../../src/services/action_commit.js";
 import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	actionRow,
 	BOOKING,
@@ -161,7 +162,7 @@ describe("D: the review body claims no more than was stored", () => {
 		const [contact] = await deps.db.select().from(contacts);
 		expect(contact?.email).toBe(email);
 		expect(contact?.emailVerifiedAt).toBeNull();
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		expect((await tasksOf(deps, callId)).map((t) => [t.title, t.body])).toEqual(
 			[[REVIEW_TITLE, PROPOSED_BODY]],
 		);
@@ -179,7 +180,7 @@ describe("D: the review body claims no more than was stored", () => {
 		const [contact] = await deps.db.select().from(contacts);
 		// The confirmed number is not overwritten by the unconfirmed one.
 		expect(contact?.phoneE164).toBe(ZED.phone_e164);
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		expect(
 			(await tasksOf(deps, callId)).map((t) => [t.kind, t.title, t.body]),
 		).toEqual([["review_unverified", REVIEW_TITLE, PARTIAL_BODY]]);

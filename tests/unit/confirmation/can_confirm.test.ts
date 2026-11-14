@@ -4,6 +4,7 @@ import {
 	type PendingAction,
 	stablePayloadHash,
 } from "../../../src/domain/confirmation/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 const ISSUED = new Date("2026-11-12T10:00:00.000Z");
 const EXPIRES = new Date("2026-11-12T10:05:00.000Z");
@@ -172,8 +173,7 @@ describe("canConfirm dtmf truth table", () => {
 	);
 	test("errors carry a non-empty message", () => {
 		const r = canConfirm(action({ status: "declined" }), ctx());
-		expect(r.ok).toBe(false);
-		if (!r.ok) expect(r.error.message.length).toBeGreaterThan(0);
+		expect(expectErr(r).error.message.length).toBeGreaterThan(0);
 	});
 });
 

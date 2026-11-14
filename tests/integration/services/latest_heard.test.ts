@@ -13,6 +13,7 @@ import {
 	pendingActionOf,
 	propose,
 } from "../../../src/services/pending_actions.js";
+import { expectPresent } from "../../support/narrow.js";
 import { auditRows, createTestDeps, type TestDeps } from "./support.js";
 
 let deps: TestDeps;
@@ -107,7 +108,7 @@ describe("latestHeard and pendingActionOf", () => {
 		expect(heard?.id).toBe(id);
 		expect(heard?.toolName).toBe("save_caller_details");
 		expect(heard?.readBack).toBe(READ_BACK.save_caller_details);
-		expect(heard?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(heard).readBackSpokenAt).not.toBeNull();
 		expect((await pendingActionOf(deps, callId))?.id).toBe(id);
 	});
 

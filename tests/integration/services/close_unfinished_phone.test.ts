@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { calls, contacts } from "../../../src/db/schema.js";
 import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	actionRow,
 	CA,
@@ -89,7 +90,7 @@ describe("R: a confirmed raw phone number is never overwritten", () => {
 			await closeUnfinishedActions(deps, callId);
 			const after = await callContact();
 			expect(after?.phoneE164).toBe(ZED.phone_e164);
-			expect(after?.phoneVerifiedAt).not.toBeNull();
+			expect(expectPresent(after).phoneVerifiedAt).not.toBeNull();
 			expect(after?.phoneRaw).toBe(CONFIRMED_RAW);
 			expect(await reviewBodies()).toEqual([[REVIEW_TITLE, PARTIAL_BODY]]);
 			// The correction is kept in the call's own record.
@@ -107,7 +108,7 @@ describe("R: a confirmed raw phone number is never overwritten", () => {
 			full_name: ZED.full_name,
 			phone_raw: CONFIRMED_RAW,
 		});
-		expect((await callContact())?.phoneE164 ?? null).toBeNull(); // setup guard
+		expect(expectPresent(await callContact()).phoneE164).toBeNull(); // setup guard
 		const correction = await proposeAs(deps, callId, "save_caller_details", {
 			phone_raw: CORRECTION.phone_raw,
 		});

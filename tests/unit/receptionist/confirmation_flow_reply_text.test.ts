@@ -80,7 +80,9 @@ describe("the reply text (task 10)", () => {
 		);
 		expect(userTexts).toContain("Sounds good, Quillfeather.");
 		// Every system event line given to the model is free of it.
-		for (const text of userTexts.filter((t) => t.startsWith("[")))
+		const eventLines = userTexts.filter((t) => t.startsWith("["));
+		expect(eventLines.length).toBeGreaterThan(0);
+		for (const text of eventLines)
 			expect(text.toLowerCase()).not.toContain(MARK);
 		const audit = JSON.stringify((await auditOf(h.db)).map((a) => a.data));
 		expect(audit.toLowerCase()).not.toContain(MARK);

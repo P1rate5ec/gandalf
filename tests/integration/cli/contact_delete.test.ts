@@ -13,6 +13,7 @@ import {
 	leads,
 	tasks,
 } from "../../../src/db/schema.js";
+import { expectPresent } from "../../support/narrow.js";
 import { checksumAllTables } from "../http/support.js";
 import {
 	auditRows,
@@ -101,7 +102,7 @@ describe("pnpm contact:delete", () => {
 			.from(contacts)
 			.where(eq(contacts.id, contactId));
 		expect(contact?.fullName).toBeNull();
-		expect(contact?.deletedAt).not.toBeNull();
+		expect(expectPresent(contact).deletedAt).not.toBeNull();
 		const turns = await deps.db.select().from(callTurns);
 		expect(turns.map((t) => t.text)).toEqual(["[deleted]"]);
 		const tombstones = await auditRows(deps.db, "contact_deleted");

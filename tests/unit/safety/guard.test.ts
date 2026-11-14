@@ -5,6 +5,7 @@ import {
 	SAFE_REPLACEMENT_LINE,
 	UNBACKED_COMMERCIAL_TERMS,
 } from "../../../src/domain/safety/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 describe("FactLedger", () => {
 	test("addCents and addPercentBps", () => {
@@ -115,12 +116,9 @@ describe("guardSpokenClaims: money", () => {
 
 	test("blocks an unbacked amount, one cent off, and reports it", () => {
 		const r = guardSpokenClaims("The price is $1,200.01.", ledger(120_000));
-		expect(r.ok).toBe(false);
-		if (!r.ok) {
-			expect(r.violations).toEqual([
-				{ kind: "money", raw: "$1,200.01", amount_cents: 120_001 },
-			]);
-		}
+		expect(expectErr(r).violations).toEqual([
+			{ kind: "money", raw: "$1,200.01", amount_cents: 120_001 },
+		]);
 	});
 	test("blocks everything when the ledger is empty", () => {
 		const r = guardSpokenClaims("That will be $5.", new FactLedger());
@@ -131,11 +129,8 @@ describe("guardSpokenClaims: money", () => {
 			"I can do it for nine hundred dollars.",
 			ledger(120_000),
 		);
-		expect(r.ok).toBe(false);
-		if (!r.ok) {
-			const first = r.violations[0];
-			expect(first?.kind === "money" && first.amount_cents).toBe(90_000);
-		}
+		const first = expectErr(r).violations[0];
+		expect(first?.kind === "money" && first.amount_cents).toBe(90_000);
 	});
 	test("each violation is listed", () => {
 		const r = guardSpokenClaims("It is $10 or $20 or $30.", ledger(2000));
@@ -206,8 +201,7 @@ describe("guardSpokenClaims: unbacked commercial terms", () => {
 		"It's on the house.",
 	])("flags: %s", (text) => {
 		const r = guardSpokenClaims(text, new FactLedger());
-		expect(r.ok).toBe(false);
-		if (!r.ok) expect(r.violations[0]?.kind).toBe("commercial_term");
+		expect(expectErr(r).violations[0]?.kind).toBe("commercial_term");
 	});
 	test("an allowed term passes; a different free term still blocks", () => {
 		const l = new FactLedger();

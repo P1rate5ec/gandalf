@@ -8,6 +8,7 @@ import {
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { contacts, tasks } from "../../../src/db/schema.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	actions,
 	auditOf,
@@ -80,7 +81,7 @@ describe("model failure (R-13)", () => {
 		expect(h.scripted.requests).toHaveLength(2);
 		const [contact] = await h.db.select().from(contacts);
 		expect(contact?.phoneE164).toBe("+14165550199");
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		expect(contact?.fullName).toBe("Ana Lima");
 		expect(contact?.nameVerifiedAt).toBeNull();
 		const callback = await h.db

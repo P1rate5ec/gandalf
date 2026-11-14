@@ -137,8 +137,9 @@ describe("a model stream that fails mid-reply (K-03, R-13)", () => {
 		);
 		expect(said(next).join(" ")).not.toContain("All done now");
 		expect(model.requests).toHaveLength(1);
-		for (const text of await storedTexts(session))
-			expect(text).not.toContain("All done now");
+		const stored = await storedTexts(session);
+		expect(stored.length).toBeGreaterThan(0);
+		for (const text of stored) expect(text).not.toContain("All done now");
 	});
 
 	test("a failure after a tool call still audits the words dropped before it, by count only", async () => {
@@ -171,7 +172,8 @@ describe("a model stream that fails mid-reply (K-03, R-13)", () => {
 		);
 		// The failed attempt's tool call never ran and never entered history.
 		expect(model.requests[1]?.messages).toEqual(model.requests[0]?.messages);
-		for (const text of await storedTexts(session))
-			expect(text).not.toContain("booking is set");
+		const stored = await storedTexts(session);
+		expect(stored.length).toBeGreaterThan(0);
+		for (const text of stored) expect(text).not.toContain("booking is set");
 	});
 });

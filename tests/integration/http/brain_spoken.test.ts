@@ -7,6 +7,7 @@
 // pending_actions.read_back_spoken_at / read_back_turn_id and the read_back_spoken audit row.
 import { afterEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	assistantTexts,
 	CA,
@@ -221,7 +222,7 @@ describe("/spoken is checked against the emitted turn", () => {
 		const first = await calls.spoken(callId, t1.id, t1.text);
 		expect(first.statusCode).toBe(204);
 		const [proposal] = await calls.pending(callId);
-		expect(proposal?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(proposal).readBackSpokenAt).not.toBeNull();
 		const before = {
 			turn: await calls.lastAssistant(callId),
 			pending: await calls.pending(callId),

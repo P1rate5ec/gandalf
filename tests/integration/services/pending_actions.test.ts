@@ -11,6 +11,7 @@ import {
 	propose,
 	readBackWasSpoken,
 } from "../../../src/services/pending_actions.js";
+import { expectPresent } from "../../support/narrow.js";
 import { auditRows, createTestDeps, type TestDeps } from "./support.js";
 
 let deps: TestDeps;
@@ -370,7 +371,7 @@ describe("read-back must be spoken before confirmation (R-05 extended, T-04)", (
 			).ok,
 		).toBe(true);
 		const [row] = await deps.db.select().from(pendingActions);
-		expect(row?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(row).readBackSpokenAt).not.toBeNull();
 		expect(await auditRows(deps.db, "read_back_spoken")).toHaveLength(1);
 	});
 

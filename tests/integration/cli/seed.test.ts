@@ -13,6 +13,7 @@ import {
 	tasks,
 } from "../../../src/db/schema.js";
 import { deleteContactData } from "../../../src/services/retention.js";
+import { expectPresent } from "../../support/narrow.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { capture } from "./support.js";
 
@@ -104,7 +105,7 @@ describe("pnpm seed", () => {
 			.where(eq(contacts.id, victim?.id ?? ""));
 		expect(row?.fullName).toBeNull();
 		expect(row?.phoneE164).toBeNull();
-		expect(row?.deletedAt).not.toBeNull();
+		expect(expectPresent(row).deletedAt).not.toBeNull();
 		expect(again.out.join("")).toMatch(/already/i);
 	});
 

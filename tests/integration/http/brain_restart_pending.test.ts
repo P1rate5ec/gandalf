@@ -7,6 +7,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { LlmEvent } from "../../../src/adapters/llm/port.js";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { appointments } from "../../../src/db/schema.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	AGED_MS,
 	actionOf,
@@ -100,7 +101,7 @@ describe("a restart with a read-back pending (task 13)", () => {
 		expect(ended.statusCode).toBe(200);
 		expect(ended.json()).toMatchObject({ session_lost: true });
 		await expectBookingClosed(f, callId);
-		expect((await callRow(f.deps, callId))?.endedAt).not.toBeNull();
+		expect(expectPresent(await callRow(f.deps, callId)).endedAt).not.toBeNull();
 		expect(ended.json().appointment_ids).toEqual([]);
 	});
 

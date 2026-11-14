@@ -6,6 +6,7 @@
 // the read_back_spoken audit row, and the stored turn's text and was_interrupted.
 import { afterEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	CA,
 	confirmLatest,
@@ -48,7 +49,7 @@ describe("a report carried inside the next input", () => {
 			(r) => r.text === "Hello?",
 		);
 		const [proposal] = await calls.pending(callId);
-		expect(proposal?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(proposal).readBackSpokenAt).not.toBeNull();
 		expect(proposal?.readBackTurnId).toBe(t1Row?.id);
 		expect(await calls.actions(callId)).toContain("read_back_spoken");
 		// Applied before the caller turn was stored: marked heard while "Hello?" was not yet
@@ -168,7 +169,7 @@ describe("a report carried inside the next input", () => {
 			spoken: { turn_id: t1.id, text: "Sure", was_interrupted: true },
 		});
 		expect(res.statusCode).toBe(200);
-		expect(lines[0]?.type).not.toBe("spoken_report_refused");
+		expect(expectPresent(lines[0]).type).not.toBe("spoken_report_refused");
 		expect(lines.some((l) => l.type === "spoken_report_refused")).toBe(false);
 		// The report was applied: the stored turn is what the caller heard.
 		const rows = await calls.assistantRows(callId);

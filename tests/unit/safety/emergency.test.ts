@@ -5,6 +5,7 @@ import {
 	parseEmergencyLexicon,
 	screenForEmergency,
 } from "../../../src/domain/safety/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 const yamlText = readFileSync(
 	new URL("../../../references/emergency_lexicon.yaml", import.meta.url),
@@ -22,13 +23,11 @@ describe("parseEmergencyLexicon", () => {
 	});
 	test("rejects malformed yaml", () => {
 		const r = parseEmergencyLexicon("phrases: [unclosed");
-		expect(r.ok).toBe(false);
-		if (!r.ok) expect(r.error.code).toBe("invalid_yaml");
+		expect(expectErr(r).error.code).toBe("invalid_yaml");
 	});
 	test("rejects a lexicon with no phrases", () => {
 		const r = parseEmergencyLexicon("phrases: []\nexclusions: []\n");
-		expect(r.ok).toBe(false);
-		if (!r.ok) expect(r.error.code).toBe("invalid_lexicon");
+		expect(expectErr(r).error.code).toBe("invalid_lexicon");
 	});
 	test("rejects wrong types", () => {
 		expect(parseEmergencyLexicon("phrases: nope").ok).toBe(false);
@@ -83,6 +82,7 @@ describe("screenForEmergency: every phrase matches inside a natural sentence", (
 		expect(r.matched).toContain(phrase);
 	});
 	test("every lexicon phrase matches when spoken alone", () => {
+		expect(lexicon.phrases.length).toBeGreaterThan(30);
 		for (const phrase of lexicon.phrases) {
 			expect(
 				screenForEmergency(`well ${phrase} right now`, lexicon).is_emergency,

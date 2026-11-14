@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import type * as CallsModule from "../../../src/services/calls.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	assistantTexts,
 	CA,
@@ -226,7 +227,7 @@ describe("a report that threw is not applied, and can be sent again", () => {
 		const t1Row = rows.find((r) => r.text === readBack);
 		expect(t1Row?.wasInterrupted).toBe(true);
 		const [proposal] = await calls.pending(callId);
-		expect(proposal?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(proposal).readBackSpokenAt).not.toBeNull();
 		expect(proposal?.readBackTurnId).toBe(t1Row?.id);
 		const heard = (await calls.actions(callId)).filter(
 			(a) => a === "read_back_spoken",

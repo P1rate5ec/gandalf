@@ -192,6 +192,15 @@ describe("append-only tables", () => {
 		await expect(
 			t.db.execute(sql`delete from calls where id = ${call?.id}`),
 		).resolves.toBeDefined();
+		// The named outcome: the call is gone and the audit row that mentions it is still there.
+		const gone = await t.db.execute(
+			sql`select 1 from calls where id = ${call?.id}`,
+		);
+		expect(gone.rows).toHaveLength(0);
+		const survived = await t.db.execute(
+			sql`select 1 from audit_events where action = 'x' and actor_type = 'system'`,
+		);
+		expect(survived.rows).toHaveLength(1);
 	});
 });
 

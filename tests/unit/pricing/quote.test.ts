@@ -318,7 +318,9 @@ describe("describeQuoteForSpeech", () => {
 		);
 		const a = describeQuoteForSpeech(q, product.name);
 		expect(describeQuoteForSpeech(q, product.name)).toBe(a);
-		for (const m of a.matchAll(/\$([\d,]+)\.(\d{2})/g)) {
+		const amounts = [...a.matchAll(/\$([\d,]+)\.(\d{2})/g)];
+		expect(amounts.length).toBeGreaterThan(0);
+		for (const m of amounts) {
 			const cents = Number(`${m[1]?.replaceAll(",", "")}${m[2]}`);
 			expect(q.facts).toContain(cents);
 		}

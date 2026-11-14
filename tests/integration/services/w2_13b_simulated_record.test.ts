@@ -15,6 +15,7 @@ import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
 import { calls, callTurns, tasks } from "../../../src/db/schema.js";
 import { startCall } from "../../../src/services/calls.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import { expectPresent } from "../../support/narrow.js";
 import { createTestDeps, START, type TestDeps } from "./support.js";
 
 /** Synthetic, obviously fake caller values; none may appear in the replay report. */
@@ -115,7 +116,7 @@ describe("a real call's record never lands on a simulated row (Task 13b Part Q)"
 		expect(report.imported).toBe(1);
 		const row = await rowOf(real.id);
 		expect(row?.isSimulated).toBe(false);
-		expect(row?.endedAt).not.toBeNull();
+		expect(expectPresent(row).endedAt).not.toBeNull();
 		expect(
 			(await tasksOn(real.id)).filter((t) => t.kind === "callback"),
 		).toHaveLength(1);

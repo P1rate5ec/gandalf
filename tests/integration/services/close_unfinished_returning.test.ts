@@ -14,6 +14,7 @@ import {
 	saveConfirmedCallerDetails,
 	saveUnverifiedCallerDetails,
 } from "../../../src/services/contacts.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	actionRow,
 	CA,
@@ -99,7 +100,7 @@ describe("V.1/V.2: a returning caller (the contact found by caller ID)", () => {
 			const contact = await contactNamed(ZED);
 			expect(contact?.phoneRaw).toBe(`${LINE} ext 22`);
 			expect(contact?.phoneE164).toBe(LINE);
-			expect(contact?.phoneVerifiedAt).not.toBeNull();
+			expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 			expect(await reviewBodies(call)).toEqual([PARTIAL_BODY]);
 			expect((await actionRow(deps, correction)).payload).toMatchObject({
 				phone_raw: `${LINE} ext 33`,
@@ -119,7 +120,7 @@ describe("V.1/V.2: a returning caller (the contact found by caller ID)", () => {
 		await closeUnfinishedActions(deps, call);
 		const contact = await contactNamed(ZED);
 		expect(contact?.phoneE164).toBe(LINE);
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		expect(contact?.phoneRaw ?? null).toBeNull();
 		expect(await reviewBodies(call)).toEqual([PARTIAL_BODY]);
 		expect((await actionRow(deps, correction)).payload).toMatchObject({
@@ -251,7 +252,7 @@ describe("V.3: an unverified store never takes a number away from another contac
 				D_NUMBER,
 				"caller_id",
 			]);
-			expect(eve?.phoneVerifiedAt).not.toBeNull();
+			expect(expectPresent(eve).phoneVerifiedAt).not.toBeNull();
 		},
 	);
 });

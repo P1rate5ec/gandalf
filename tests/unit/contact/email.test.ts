@@ -3,6 +3,7 @@ import {
 	formatEmailForSpeech,
 	normalizeEmail,
 } from "../../../src/domain/contact/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 describe("normalizeEmail", () => {
 	const okCases: [string, string][] = [
@@ -30,8 +31,7 @@ describe("normalizeEmail", () => {
 	];
 	it.each(bad)("rejects %j", (input) => {
 		const result = normalizeEmail(input);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_email");
+		expect(expectErr(result).error.code).toBe("invalid_email");
 	});
 });
 

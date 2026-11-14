@@ -11,6 +11,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { calls, tasks } from "../../../src/db/schema.js";
 import { LINES } from "../../../src/receptionist/lines.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	collect,
 	type Harness,
@@ -56,7 +57,7 @@ describe("a simulated session's record replays onto its own simulated row (Task 
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.id).toBe(row?.id);
 		expect(rows[0]?.isSimulated).toBe(true);
-		expect(rows[0]?.endedAt).not.toBeNull();
+		expect(expectPresent(rows[0]).endedAt).not.toBeNull();
 		const callbacks = (await h.db.select().from(tasks)).filter(
 			(t) => t.callId === row?.id && t.kind === "callback",
 		);

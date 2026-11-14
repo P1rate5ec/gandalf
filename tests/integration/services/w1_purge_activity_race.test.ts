@@ -27,6 +27,7 @@ import {
 	type HookedDatabase,
 	type Run,
 } from "../../support/hooked_db.js";
+import { expectPresent } from "../../support/narrow.js";
 import { MemorySpool } from "../cli/spool_memory.js";
 import { capture } from "../cli/support.js";
 import { START } from "./support.js";
@@ -230,7 +231,9 @@ describe("the age purge re-checks activity inside the erase (Task 8 Part B)", ()
 			kept_contact: 0,
 		});
 		expect(r.skipped.became_active ?? 0).toBe(0);
-		expect((await contactRow(deps, contactId))?.deletedAt).not.toBeNull();
+		expect(
+			expectPresent(await contactRow(deps, contactId)).deletedAt,
+		).not.toBeNull();
 		const [oldCall] = await deps.db
 			.select()
 			.from(calls)
@@ -332,7 +335,7 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 					"select deleted_at from contacts where id = $1",
 					[run.contactId],
 				);
-				expect(contact?.deleted_at).not.toBeNull();
+				expect(expectPresent(contact).deleted_at).not.toBeNull();
 				const [oldCall] = await run.h.raw(
 					"select from_e164 from calls where id = $1",
 					[run.oldCallId],
@@ -342,10 +345,15 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 			} else {
 				expect(run.result).toEqual({ ok: false, code: "active" });
 			}
-			if (present)
-				expect(run.after, `newer rows modified (insert before ${at})`).toEqual(
-					run.before,
-				);
+			// Every newer row still there is unmodified. On a refusal the erase's transaction
+			// rolls back and takes the rows inserted inside it; on success all are present.
+			const surviving = Object.keys(run.after).filter(
+				(t) => run.after[t] !== undefined,
+			);
+			expect(
+				Object.fromEntries(surviving.map((t) => [t, run.after[t]])),
+				`newer rows modified (insert before ${at})`,
+			).toEqual(Object.fromEntries(surviving.map((t) => [t, run.before[t]])));
 		}
 		// At least one interleaving got past the keep test, so the age limit was what held.
 		expect(bypassed).toBeGreaterThan(0);

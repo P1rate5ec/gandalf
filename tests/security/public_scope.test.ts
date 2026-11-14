@@ -112,11 +112,16 @@ describe("public registry composition (R-16, T-01)", () => {
 	});
 
 	test("no public tool schema has a property that could select another contact or a transfer target", () => {
-		for (const spec of createPublicToolRegistry().specs()) {
+		const specs = createPublicToolRegistry().specs();
+		expect(specs.map((s) => s.name).sort()).toEqual(EXPECTED_PUBLIC_TOOLS);
+		let checked = 0;
+		for (const spec of specs) {
 			for (const name of propertyNames(spec.input_schema)) {
+				checked++;
 				expect(name, `${spec.name}.${name}`).not.toMatch(FORBIDDEN_PROPERTIES);
 			}
 		}
+		expect(checked).toBeGreaterThan(0);
 	});
 
 	test("get_my_appointments takes no arguments and transfer_to_human takes only a reason", () => {
@@ -143,7 +148,9 @@ function sourceFiles(dir: string): string[] {
 
 describe("the model has no path to a commit (task 10, K-03, K-04)", () => {
 	test("no tool description, FACTS_RULE, CONFIRM_RULE or system prompt contains confirm_action", () => {
-		for (const spec of createPublicToolRegistry().specs())
+		const specs = createPublicToolRegistry().specs();
+		expect(specs.map((s) => s.name).sort()).toEqual(EXPECTED_PUBLIC_TOOLS);
+		for (const spec of specs)
 			expect(JSON.stringify(spec), spec.name).not.toContain("confirm_action");
 		expect(FACTS_RULE).not.toContain("confirm_action");
 		expect(CONFIRM_RULE).not.toContain("confirm_action");
