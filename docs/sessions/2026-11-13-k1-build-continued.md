@@ -776,3 +776,13 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
 - **Task 13b fix round 1** (`c31ec3f` tests, `524c1f4` fix): the coordinator ran the gate at
   `524c1f4`: `pnpm check` exit 0 with 3,475 tests in 223 files; `pnpm sim:all` 65 passed. Back
   with the security reviewer for a scoped re-check.
+- **Bobby's instruction (in chat): "push to github and merge now as usage is at 98%".**
+  - Merged locally: `main` fast-forwarded from `e78e372` to `7c5a689`, the last commit whose gate
+    the coordinator ran green (`pnpm check` exit 0 with 3,475 tests; `pnpm sim:all` 65 passed).
+  - Not merged, on purpose: the newest commit on `k1/kernel` (`39785a4`) is a set of frozen
+    proofs for task 13b's second fix round, 12 of them failing until the fix lands; the fix is
+    half-written and uncommitted in the working tree.
+  - Not pushed: this clone has no remote (by design until now). Waiting for Bobby to name the
+    GitHub repository.
+  - Wave 2 is NOT closed: the fresh-clone gate (task 14), the whole-wave review and the docs pass
+    have not run. Nothing on `main` is verified beyond simulation.
