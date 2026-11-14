@@ -702,3 +702,24 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   here.
 - Task 13b (the carried-in wave 1 items: truthful labels, the first input kept on a greeting
   failure, replayed and simulated calls in the caps) started: test author working.
+- **Task 13 security review** (opus): the core holds (no end path commits; every pending action is
+  closed on every end path; details stored once; rejected details never stored; the "never stored
+  mid-call" decision judged sound). Not approved; four gaps, all ruled fixed now:
+  1. A request replaced by another tool's proposal was lost when a later request was confirmed
+     (the plan settled only the latest request of the call). Now each tool's latest request is
+     looked at and one follow-up task names every unfinished one.
+  2. Closing an action and raising its task were two steps; a crash between them left nothing for
+     the owner and nothing for the restart to find. Now one transaction: either all of it happens
+     or the action stays pending and is retried at the next start-up.
+  3. An unconfirmed correction could overwrite a caller-confirmed phone extension or raw number
+     (the one phone field with no "verified" marker). Now it is not written over existing data,
+     and the task says some details were not stored.
+  4. If two brain processes ever ran on one database, each periodic sweep would close the other's
+     read-backs. Now the periodic sweep leaves alone any call with recent activity. One brain per
+     database remains the stated assumption.
+- **Task 13b tests, first pass:** the test author stopped on the simulated-calls part because a
+  real call could claim to be the simulator and escape both call caps. **Decision (coordinator;
+  FOR BOBBY TO CHECK):** that part is re-specified on an existing flag that no caller or transport
+  can set. It also found that an emergency on a call captured during a database outage would be
+  replayed as an ordinary callback: added to the task (the captured record carries an "urgent"
+  mark and replay raises the urgent task).
