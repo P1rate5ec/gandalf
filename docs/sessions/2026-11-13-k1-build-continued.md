@@ -811,3 +811,7 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   The reviewer could not build any sequence that deletes an unread captured record, imports a
   call twice or loses an urgent mark. Four small follow-ups are listed in the ledger; none loses
   a lead or an urgent mark. All of wave 2's tasks are now complete; the close is in progress.
+- **Session end (usage limit).** A resume prompt with the current state, the approved plan and
+  the open questions is in `docs/sessions/RESUME-PROMPT.md`. Three background agents (docs pass,
+  whole-wave triage review, fresh-clone gate) were still running; their results are not recorded
+  here. Commits after `35252fc` are local only.
