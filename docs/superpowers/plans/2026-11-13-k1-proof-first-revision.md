@@ -20,7 +20,7 @@ Each claim below was checked against the tree at `35252fc`.
 | No CI: `pnpm check` runs only by hand | no `.github` directory | true |
 | Real-PostgreSQL proofs never ran | `pnpm test:pg` exits 3 (BLOCKED) in every session log | true |
 | Never a real model, never a real call | session logs, `docs/limitations.md` | true |
-| The dialogue loop and the reply judge send `temperature` | `src/receptionist/dialogue_loop.ts:99`, `src/adapters/reply_judge/anthropic.ts:145` | true that they send it. Whether current models reject it: **not verified by me**; step P2 checks the provider's current reference first. The ledger already carried this as an open risk. |
+| The dialogue loop and the reply judge send `temperature`, and current models reject it | `src/receptionist/dialogue_loop.ts:99` (0.3), `src/adapters/reply_judge/anthropic.ts:145` (0); checked afterwards against the provider reference bundled with the coding tool (cached 2026-11-03) | **true.** Sampling parameters return a 400 on the current Opus, Fable and Sonnet 5 models, and any non-default value returns a 400 on Sonnet 5.5 and Haiku 5.5. With any current model, the first request of a call would fail. Not yet confirmed by a real request (that is P3). |
 | `src/db/client.ts` has no pool error handler or timeouts | searched the file for them | true (`runtime_role.ts` has them; the main client does not) |
 | The brain migrates the database at start-up by default | `src/cli/open_database.ts` (`DATABASE_MIGRATE` unset means migrate) | true |
 | Docs contradict the code | `docs/architecture.md:47` says Node 22+ (code needs 26); `README.md:63-69` says the gate was "Not run"; `docs/limitations.md:102` says the append-only triggers are not `ENABLE ALWAYS` (migration 0005 made them so) | true: the docs are stale, the code is ahead |
@@ -55,11 +55,29 @@ its output in `docs/limitations.md`.
 - **P1. CI.** A GitHub Actions workflow that runs `pnpm check`, the secret scan and
   `pnpm audit` on every push and pull request, with actions pinned to commit hashes. *Needs
   Bobby: his word to push it (invariant 8).*
-- **P2. The model adapters speak the provider's current API.** First read the provider's
-  current reference (not memory, not the reviews). Then: sampling parameters only where the
-  target model accepts them, strict tool schemas if offered, the judge's model configured
-  separately from the dialogue model, a contract test on the request body. Code and tests, with
-  the full three-role loop (this is the request the whole product depends on).
+- **P2. The model adapters speak the provider's current API.** Three-role loop (this is the
+  request the whole product depends on). Facts from the provider reference (cached 2026-11-03),
+  each to be re-read by the implementer before coding, and proven by P3:
+  - Sampling parameters (`temperature`, `top_p`, `top_k`) are rejected: remove them from the
+    dialogue request and the judge request.
+  - Thinking is ON by default on current models, and its tokens count toward `max_tokens`. The
+    judge asks for `max_tokens: 5` and the dialogue for a few hundred: with thinking on, both
+    would be cut off before any answer, and every judgement would fail. The adapters must set
+    thinking and effort deliberately per model family (off where the model allows it, lowest
+    effort otherwise) and size `max_tokens` for it. Which models allow thinking off differs
+    (Haiku 5.5 and Sonnet 5.5 have a way; Opus 5.5 does not), so this is also a latency question
+    for voice.
+  - Models that think return thinking blocks that must be replayed unchanged, and some check
+    that the history was not edited. The kernel rewrites history on purpose (what the caller
+    actually heard; dropped sentences). P2 must state, per model family, whether that is
+    compatible, and prefer a configuration where no thinking blocks exist in the dialogue.
+  - A `refusal` stop reason exists and must be handled as a controlled fallback, not a crash.
+  - Tool definitions may be marked strict (schema-valid arguments guaranteed); forced tool
+    choice is rejected on several models (the adapters do not use it).
+  - The judge's model is configured separately from the dialogue model (`REPLY_JUDGE_MODEL`
+    exists); the model names stay configuration that Bobby sets. P3 compares at least a fast
+    model and a stronger one on delay and correctness so he can choose.
+  - A contract test pins the request body for each supported family.
 - **P3. One real-model run.** `pnpm eval:live` against the scripted callers that exist, once,
   with per-turn latency and token counts recorded (brain only). *Needs Bobby: a model key that
   he places himself; a small paid run he approves.*
