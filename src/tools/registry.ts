@@ -85,9 +85,6 @@ const notCompleted = (code: string): ToolResult => ({
 	speak: fallbackOutcome("error"),
 });
 
-/** Tool names the audit trail may record as attempted (no free text in audit data). */
-const SAFE_TOOL_NAME = /^[a-z_][a-z0-9_]{0,63}$/;
-
 function invocationStatus(status: ToolStatus): InvocationStatus {
 	if (status === "error") return "error";
 	if (status === "refused" || status === "needs_correction") return "refused";
@@ -201,11 +198,9 @@ export class ToolRegistry {
 			});
 		const definition = this.byName.get(name);
 		if (definition === undefined) {
-			const attempted = String(name);
+			// D-044: an unknown name is never stored, whatever its shape; only its length.
 			await audit("tool_unknown", {
-				...(SAFE_TOOL_NAME.test(attempted)
-					? { attempted_name: attempted }
-					: { attempted_name_length: attempted.length }),
+				attempted_name_length: String(name).length,
 				scope: this.scope,
 			});
 			return { status: "refused", code: "unknown_tool" };
