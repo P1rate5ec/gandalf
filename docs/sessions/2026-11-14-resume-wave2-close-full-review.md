@@ -130,3 +130,38 @@ project page `nick-ai-os` exists only on the remote. For Bobby to decide.
   240 ms"). Those runs are not counted as evidence either way. Implementers were told to stop
   running the full gate; the coordinator runs each deciding gate alone. The wall-clock assertions
   are being replaced (task `timing`), because a gate that fails from load alone is a defect.
+
+## Progress (third entry)
+
+- **Merged to `k1/kernel` and pushed:** the timing rewrite (`4be8585`: 60 wall-clock bounds,
+  real-deadline races and sleeps replaced; 12 mutations each caught) and **r2-money-leads**
+  (`c9ee19e`), approved in two review rounds.
+- **The deciding gate for r2-money-leads**, on the rebased branch: `biome check .` exit 0;
+  `tsc --noEmit` exit 0; `pnpm boundaries` ok; `vitest run --testTimeout=900000
+  --hookTimeout=900000 --maxWorkers=4` exit 0 with **3,918 tests in 239 files**; `pnpm sim:all`
+  65 passed; `pnpm test:pg` 46 passed in 9 files (after the merge).
+  The hang-guard timeouts were raised and the workers cut for that run only: the machine's load
+  average stayed between 40 and 90 for hours, most of it from another project's compiler jobs,
+  and with the committed 90 s timeouts the embedded database's start-up alone timed out. The
+  committed configuration is unchanged; raising a hang guard does not change what a test proves.
+  Two earlier runs under that load (45 and 53 minutes, failing only on timeouts) are not counted.
+- **r1-model-edge: APPROVED** after two fix rounds and a final check. Review round 1 proved on
+  real PostgreSQL that a server silent mid-query hung a turn for good; fixed with a read deadline
+  in the client layer. The test author then found that a connection dropped mid-transaction
+  crashed the process; fixed. Round 2 added a server-side idle-in-transaction limit (a partition
+  left a backend holding locks for hours), tracked the last untracked query form, and tightened
+  the token and duration checks; the implementer audited every transaction first (all go through
+  `inTransaction`, whose body has only the database, clock, ids and config). 75 PostgreSQL
+  proofs pass. Gate running; merge follows.
+- **w2-t13c: NOT APPROVED, fix round open** (`stages/07_review/output/2026-11-14-w2-t13c-review.md`):
+  a rewrite lock broken by age, an old-format record misfiled by position, a failed spool write
+  at the end of a call losing the whole call, a partly visible line split in two. A three-way
+  card split is pinned as the known residue O-1 for wave 4.
+- **r3, the boundary check: two failed reviews, third fix round committed, in re-review**
+  (`stages/07_review/output/2026-11-14-r3-boundary-check-review.md`). The first reviewer was
+  halted by the session's safety check when it began building bypass fixtures; a second review
+  with a narrower brief (imports, resolution, the graph, the rules) completed and found five
+  ways a real dependency went unreported; its re-review found the new lockfile trust rule
+  fooled by two ordinary layouts. Run-time code generation and process-level behaviour were
+  left out of the review on purpose and stay a registered limit of static checking.
+- Decisions D-030 and D-031 recorded.
