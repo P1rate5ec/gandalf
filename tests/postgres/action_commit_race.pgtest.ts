@@ -15,7 +15,6 @@ import { createScratchPg, pgServiceDeps, type ScratchPg } from "./support.js";
 // Run only through `pnpm test:pg`, which checks the server first. Never printed.
 const ADMIN = process.env.PG_TEST_ADMIN_URL as string;
 
-const WAIT_LIMIT_MS = 5_000;
 const POLL_INTERVAL_MS = 50;
 const READ_BACK = "Tuesday at ten.";
 
@@ -35,16 +34,24 @@ afterAll(async () => {
  * shows the waiting statement's text to the admin login, and lockCall's statement is
  * `select … from "calls" where … for update` as drizzle renders it.
  */
-async function waitForOneLockWaiter(): Promise<string> {
-	const deadline = Date.now() + WAIT_LIMIT_MS;
+async function waitForOneLockWaiter(
+	pending: Promise<unknown>,
+): Promise<string> {
+	// No deadline of its own (the test timeout is the hang guard): if `pending` settles first
+	// it could never have waited, since the lock it would wait for is still held.
+	let settled = false;
+	const done = (): void => {
+		settled = true;
+	};
+	// Both arms handled: watching it never turns its rejection into an unhandled one.
+	pending.then(done, done);
 	for (;;) {
 		const rows = await scratch.admin(
 			"select query from pg_stat_activity where datname = $1 and wait_event_type = 'Lock'",
 			[scratch.database],
 		);
 		if (rows.length === 1) return String(rows[0]?.query);
-		if (Date.now() >= deadline)
-			throw new Error("second confirmation never waited");
+		if (settled) throw new Error("second confirmation never waited");
 		await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 	}
 }
@@ -129,7 +136,7 @@ test("G1: two sessions confirm one action at once: the second waits on the call 
 			onThrow,
 		);
 		// B waits on the call row lock taken by lockCall, not on the action row.
-		const waiting = await waitForOneLockWaiter();
+		const waiting = await waitForOneLockWaiter(second);
 		expect(waiting).toMatch(CALL_LOCK);
 		expect(waiting).not.toMatch(/update\s+"pending_actions"/i);
 		release();

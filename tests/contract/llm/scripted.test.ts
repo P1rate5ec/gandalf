@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	LlmError,
 	type LlmEvent,
@@ -18,6 +18,12 @@ async function collect(iterable: AsyncIterable<LlmEvent>): Promise<LlmEvent[]> {
 	for await (const event of iterable) out.push(event);
 	return out;
 }
+
+// The delay steps are driven on fake timers (the client waits with setTimeout): the test moves
+// the clock and asserts what is settled at each instant, never elapsed wall time.
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 describe("ScriptedLlmClient", () => {
 	test("events step is replayed and done is appended when missing", async () => {
@@ -78,6 +84,7 @@ describe("ScriptedLlmClient", () => {
 	});
 
 	test("delay step waits, then runs the inner step", async () => {
+		vi.useFakeTimers();
 		const client = new ScriptedLlmClient([
 			{
 				delay_ms: 20,
@@ -85,27 +92,40 @@ describe("ScriptedLlmClient", () => {
 				then: { events: [{ type: "text_delta", text: "late" }] },
 			},
 		]);
-		const started = Date.now();
-		const events = await collect(
+		let events: LlmEvent[] | undefined;
+		const done = collect(
 			client.stream(request, new AbortController().signal),
-		);
-		expect(Date.now() - started).toBeGreaterThanOrEqual(15);
-		expect(events[0]).toEqual({ type: "text_delta", text: "late" });
+		).then((out) => {
+			events = out;
+		});
+		await vi.advanceTimersByTimeAsync(19);
+		expect(events).toBeUndefined(); // not a millisecond early
+		await vi.advanceTimersByTimeAsync(1);
+		await done;
+		expect(events?.[0]).toEqual({ type: "text_delta", text: "late" });
 	});
 
 	test("delay step honours abort with kind aborted", async () => {
+		vi.useFakeTimers();
 		const client = new ScriptedLlmClient([
 			// biome-ignore lint/suspicious/noThenProperty: the step shape is fixed by the spec
 			{ delay_ms: 10_000, then: { events: [] } },
 		]);
 		const controller = new AbortController();
+		let error: unknown;
 		const pending = collect(client.stream(request, controller.signal)).catch(
-			(e: unknown) => e,
+			(e: unknown) => {
+				error = e;
+			},
 		);
-		setTimeout(() => controller.abort(), 10);
-		const error = await pending;
+		await vi.advanceTimersByTimeAsync(10);
+		expect(error).toBeUndefined();
+		controller.abort();
+		await pending;
+		// Ended by the abort alone, long before the 10 s delay, with its timer cleared.
 		expect(error).toBeInstanceOf(LlmError);
 		expect((error as LlmError).kind).toBe("aborted");
+		expect(vi.getTimerCount()).toBe(0);
 	});
 
 	test("an already aborted signal rejects immediately", async () => {

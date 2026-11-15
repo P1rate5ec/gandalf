@@ -64,6 +64,8 @@ export async function createBrainFixture(
 		llm?: LlmClient | BrainAppDeps["llm"];
 		limits?: BrainAppDeps["limits"];
 		services?: TestDeps;
+		/** The model's real timer; a test that holds the model at a gate sets it out of reach. */
+		llm_timeout_ms?: number;
 	} = {},
 ): Promise<BrainFixture> {
 	const deps = options.services ?? (await createTestDeps());
@@ -79,7 +81,7 @@ export async function createBrainFixture(
 			spool: new FileLeadSpool(spoolDir),
 			api_token: BRAIN_TOKEN,
 			monotonic_ms: () => performance.now(),
-			llm_timeout_ms: 2_000,
+			llm_timeout_ms: options.llm_timeout_ms ?? 2_000,
 			// K-04: live calls need both a model and a reply judge.
 			reply_judge: new ScriptedReplyJudge([]),
 			reply_judge_timeout_ms: 1_500,

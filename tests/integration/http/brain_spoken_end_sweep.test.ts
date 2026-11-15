@@ -5,19 +5,19 @@
 //
 // Holding the lock with a report: `src/services/calls.js` is mocked as a pass-through whose
 // `markTurnSpoken` can be held at a gate, so a /spoken report sits inside the lock.
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import { calls as callsTable } from "../../../src/db/schema.js";
 import type * as CallsModule from "../../../src/services/calls.js";
+import { until } from "../../support/until.js";
 import {
 	gate,
 	gatedTurn,
-	pause,
 	SpokenCalls,
 	tracked,
 	trackedResult,
 	turnOf,
-	within,
+	watchLocks,
 } from "./brain_spoken_support.js";
 import { startCall } from "./brain_support.js";
 
@@ -45,7 +45,12 @@ vi.mock("../../../src/services/calls.js", async (importActual) => {
 
 const calls = new SpokenCalls();
 let openHold: () => void = () => {};
+let locks: ReturnType<typeof watchLocks>;
+beforeEach(() => {
+	locks = watchLocks();
+});
 afterEach(async () => {
+	locks.restore();
 	openHold();
 	hold.armed = false;
 	hold.entered = false;
@@ -76,20 +81,19 @@ describe("/end while something waits for the lock", () => {
 					was_interrupted: true,
 				}),
 			);
-			await pause();
-			pendingWhileHeld = !report.done;
-			ended = await within(
-				turn.post(`/v1/calls/${turn.callId}/end`, { reason: "caller_hangup" }),
-				5_000,
-				"/end",
-			);
+			// The server took the report and its lock queued it behind the held turn.
+			pendingWhileHeld =
+				!(await locks.claimed("report")).settled && !report.done;
+			ended = await turn.post(`/v1/calls/${turn.callId}/end`, {
+				reason: "caller_hangup",
+			});
 		} finally {
 			turn.open();
 		}
 		expect(pendingWhileHeld).toBe(true);
 		expect(ended?.status).toBe(200);
-		await within(turn.reading, 5_000, "turn stream");
-		const answered = await within(report.response, 5_000, "waiting report");
+		await turn.reading;
+		const answered = await report.response;
 		expect(answered.status).toBe(404);
 		expect(await answered.json()).toEqual({ code: "call_not_found" });
 		// Nothing the report carried was written.
@@ -98,10 +102,9 @@ describe("/end while something waits for the lock", () => {
 		expect(rows.map((r) => r.text)).not.toContain("Sure thing.");
 		expect(await calls.actions(turn.callId)).not.toContain("read_back_spoken");
 		// The call is gone: a later input is a clean 404, not a hang.
-		const later = await within(
-			turn.post(`/v1/calls/${turn.callId}/input`, speech("Hello?")),
-			5_000,
-			"later input",
+		const later = await turn.post(
+			`/v1/calls/${turn.callId}/input`,
+			speech("Hello?"),
 		);
 		expect(later.status).toBe(404);
 	});
@@ -119,27 +122,24 @@ describe("/end while something waits for the lock", () => {
 		const callerBefore = (await calls.callerRows(callId)).length;
 		armHold();
 		const report = trackedResult(calls.spoken(callId, t1.id, "Sure thing."));
-		await within(
-			(async () => {
-				while (!hold.entered) await pause(10);
-			})(),
-			5_000,
-			"report inside the lock",
-		);
+		await until(() => hold.entered);
+		const turnsBefore = locks.claims.filter((c) => c.kind === "turn").length;
 		const waiting = trackedResult(
 			calls.post(`/v1/calls/${callId}/input`, speech("Hello?")),
 		);
-		await pause();
-		const turnWaited = !waiting.done;
+		// The input reached the call's lock and waits behind the report (a refusal settles at once).
+		const turnWaited =
+			!(await locks.claimed("turn", turnsBefore + 1)).settled && !waiting.done;
 		const ending = calls.post(`/v1/calls/${callId}/end`, {
 			reason: "caller_hangup",
 		});
-		await pause();
+		// The server has taken /end (the call is marked ending) before the report goes on.
+		await locks.ended();
 		openHold();
-		const ended = await within(ending, 5_000, "/end");
+		const ended = await ending;
 		expect(ended.statusCode).toBe(200);
-		await within(report.response, 5_000, "running report");
-		const answered = await within(waiting.response, 5_000, "waiting turn");
+		await report.response;
+		const answered = await waiting.response;
 		expect(turnWaited).toBe(true);
 		expect(answered.statusCode).toBe(404);
 		expect(answered.json()).toEqual({ code: "call_not_found" });
@@ -166,25 +166,18 @@ describe("the idle sweep and the call lock", () => {
 				?.endReason ?? null;
 		armHold();
 		const report = trackedResult(calls.spoken(callId, t1.id, "Sure thing."));
-		await within(
-			(async () => {
-				while (!hold.entered) await pause(10);
-			})(),
-			5_000,
-			"report inside the lock",
-		);
+		await until(() => hold.entered);
 		fx.deps.clock.advance(16 * 60_000);
 		// The sweep's busy check is synchronous; a sweep that finalized the busy call would
-		// wait on the report's open transaction (Task 9, ruling G) and miss this deadline.
-		await within(fx.scheduler.tick(), 5_000, "sweep while busy");
+		// wait on the report's open transaction (Task 9, ruling G), which ends only once the
+		// hold opens below: this tick would never settle and the test would time out.
+		await fx.scheduler.tick();
 		openHold();
-		expect((await within(report.response, 5_000, "report")).statusCode).toBe(
-			204,
-		);
+		expect((await report.response).statusCode).toBe(204);
 		// Read once the report's transaction has ended.
 		expect(await endReason()).toBeNull(); // busy: skipped although idle long enough
 		fx.deps.clock.advance(16 * 60_000);
-		await within(fx.scheduler.tick(), 5_000, "sweep when free");
+		await fx.scheduler.tick();
 		expect(await endReason()).toBe("provider_failure");
 		const after = await calls.input(callId, speech("Hello?"));
 		expect(after.res.statusCode).toBe(404);

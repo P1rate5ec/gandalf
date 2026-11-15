@@ -132,14 +132,14 @@ describe("openDatabase refuses a schema behind the code when DATABASE_MIGRATE=of
 	});
 
 	test("a command entry point prints the one line and exits 1, with no stack trace", () => {
-		// The real `pnpm retention:purge` (dry run), with only the variables it needs.
-		const started = Date.now();
+		// The real `pnpm retention:purge` (dry run), with only the variables it needs. The
+		// process must exit by itself (runCli's kill is only a hang guard, reported as such).
 		const r = runCli("src/cli/retention_purge.ts", {
 			PGLITE_DATA_DIR: dataDir,
 			DATABASE_MIGRATE: "off",
 			SPOOL_DIR: join(dir, "spool"),
 		});
-		expect(Date.now() - started).toBeLessThan(20_000);
+		expect(r.signal, r.stderr).toBeNull();
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain(MESSAGE);
 		expect(r.stderr.split("\n").filter((l) => /^\s+at /.test(l))).toEqual([]);

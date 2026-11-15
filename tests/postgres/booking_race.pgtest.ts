@@ -17,7 +17,6 @@ import {
 // Run only through `pnpm test:pg`, which checks the server first. Never printed.
 const ADMIN = process.env.PG_TEST_ADMIN_URL as string;
 
-const WAIT_LIMIT_MS = 5_000;
 const POLL_INTERVAL_MS = 50;
 
 let scratch: ScratchPg;
@@ -68,15 +67,25 @@ async function backendPid(db: DbOrTx): Promise<number> {
 	return pid as number;
 }
 
-async function waitForOneLockWaiter(): Promise<void> {
-	const deadline = Date.now() + WAIT_LIMIT_MS;
+/**
+ * Waits until exactly one session waits on a lock. No deadline of its own (the test timeout
+ * is the hang guard): it fails at once, by name, if `pending` settles first, because the
+ * statement it ran could then never have waited (the lock it would wait for is still held).
+ */
+async function waitForOneLockWaiter(pending: Promise<unknown>): Promise<void> {
+	let settled = false;
+	const done = (): void => {
+		settled = true;
+	};
+	// Both arms handled: watching it never turns its rejection into an unhandled one.
+	pending.then(done, done);
 	for (;;) {
 		const rows = await scratch.admin(
 			"select count(*)::int as n from pg_stat_activity where datname = $1 and wait_event_type = 'Lock'",
 			[scratch.database],
 		);
 		if (rows[0]?.n === 1) return;
-		if (Date.now() >= deadline) throw new Error("second insert never waited");
+		if (settled) throw new Error("second insert never waited");
 		await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
 	}
 }
@@ -115,7 +124,7 @@ test("F1: two connections insert overlapping booked appointments: the second wai
 		// Settled value is the error (or the result); attached now so a rejection is never unhandled.
 		bOutcome = bInsert.catch((e: unknown) => e);
 
-		await waitForOneLockWaiter();
+		await waitForOneLockWaiter(bOutcome);
 
 		await a.db.execute(sql`commit`);
 		aOpen = false;

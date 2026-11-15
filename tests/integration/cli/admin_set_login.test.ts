@@ -130,7 +130,7 @@ describe("success", () => {
 		expect(await runSetLogin(h.deps)).toBe(0);
 		const read = readLoginFile(path);
 		expect(read.ok && read.login.params).toEqual(SCRYPT_COST);
-	}, 30_000);
+	});
 
 	test("password prompts are the hidden ones; the user name is not", async () => {
 		const h = harness({ visible: [USER], hidden: [PASS, PASS] });

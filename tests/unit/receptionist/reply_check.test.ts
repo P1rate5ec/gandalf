@@ -2,7 +2,7 @@
 // order: low confidence; the plain lists; the model-call cap; the judge, raced against the
 // session's own timer; a judged "agreed" outside the allow-list is unclear. It audits
 // `reply_checked` and never the reply.
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type {
 	ReplyJudge,
 	ReplyJudgement,
@@ -58,14 +58,29 @@ function neverSettles(): ReplyJudge & { signals: AbortSignal[] } {
 	};
 }
 
-/** Fails instead of hanging the test when `promise` takes longer than `ms`. */
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
-	return Promise.race([
-		promise,
-		new Promise<T>((_, reject) =>
-			setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms),
-		),
-	]);
+/**
+ * Runs `check` with only setTimeout and clearTimeout faked, so the session's own judge timer
+ * is moved by the test: nothing is settled 1 ms before `timeoutMs`, and the check is settled
+ * once the clock reaches it. The database (PGlite) keeps its real timers' behaviour for what
+ * it does not schedule; elapsed wall time is never read.
+ */
+async function settlesExactlyAt<T>(
+	timeoutMs: number,
+	check: () => Promise<T>,
+): Promise<T> {
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	try {
+		let settled = false;
+		const pending = check().finally(() => {
+			settled = true;
+		});
+		await vi.advanceTimersByTimeAsync(timeoutMs - 1);
+		expect(settled, "settled before the session's own timeout").toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		return await pending;
+	} finally {
+		vi.useRealTimers();
+	}
 }
 
 describe("checkReply", () => {
@@ -162,11 +177,11 @@ describe("checkReply", () => {
 			reply_judge: judge,
 			reply_judge_timeout_ms: 50,
 		});
-		const started = Date.now();
 		expect(
-			await within(checkReply(core, heard, "sounds good", undefined), 2_000),
+			await settlesExactlyAt(50, () =>
+				checkReply(core, heard, "sounds good", undefined),
+			),
 		).toEqual({ verdict: "unclear", failed: true, via: "judge_failed" });
-		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(judge.signals).toHaveLength(1);
 		expect(judge.signals[0]?.aborted).toBe(true);
 	});
@@ -179,9 +194,8 @@ describe("checkReply", () => {
 			reply_judge: neverSettles(),
 			reply_judge_timeout_ms: 50,
 		});
-		await within(
+		await settlesExactlyAt(50, () =>
 			checkReply(timed.core, timed.heard, "sounds good", undefined),
-			2_000,
 		);
 		const [timeout] = await audits(timed.h, "reply_checked");
 		expect(Object.keys(timeout?.data as object).sort()).toEqual([
@@ -253,11 +267,11 @@ describe("checkReply: the judge slow, down or out-of-set (task 11, review focus 
 			judge: [{ hang: true }],
 			reply_judge_timeout_ms: 200,
 		});
-		const t0 = performance.now();
 		expect(
-			await within(checkReply(core, heard, "hmm maybe", undefined), 5_000),
+			await settlesExactlyAt(200, () =>
+				checkReply(core, heard, "hmm maybe", undefined),
+			),
 		).toEqual(FAILED);
-		expect(performance.now() - t0).toBeLessThan(1000);
 		// The judge really was asked (the path ran), and its one step is used.
 		expect(h?.judge.requests).toHaveLength(1);
 	});

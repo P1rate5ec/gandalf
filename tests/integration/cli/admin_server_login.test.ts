@@ -76,6 +76,7 @@ describe("admin server start: the login file gate (nothing listens in these test
 			ADMIN_PASSWORD: "legacy-value-that-must-not-matter",
 			PGLITE_DATA_DIR: join(dir, "pg"),
 		});
+		expect(r.signal, r.stderr).toBeNull();
 		expect(r.status).toBe(1);
 		expect(r.stderr.trim().split("\n")).toHaveLength(1);
 		expect(r.stderr).toContain("pnpm admin:set-login");
@@ -83,5 +84,5 @@ describe("admin server start: the login file gate (nothing listens in these test
 		expect(r.stderr).not.toContain("legacy-value");
 		expect(r.stderr).not.toMatch(STACK_LINE);
 		expect(r.stdout).not.toContain("admin_listening");
-	}, 60_000);
+	});
 });
