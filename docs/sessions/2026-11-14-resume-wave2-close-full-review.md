@@ -101,3 +101,32 @@ stops because its secret scan flags one line of an older log entry that quotes a
 string (a false positive, not a secret). Adding that one fingerprint to the wiki's ignore file was
 refused by this session's permission check, so the wiki was left untouched and unsynced; the
 project page `nick-ai-os` exists only on the remote. For Bobby to decide.
+
+## Progress (appended later the same day)
+
+- **Bobby in chat:** keep the project separate from the folder this session was started in (done:
+  that folder's repository and saved notes were checked and are untouched), and "add all the
+  functions from these pictures to the implementation plan we need" (D-029: the 30 automation
+  functions are placed in `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`, with
+  Q-34 to Q-41). Later: "keep going. Do the job until the job is completely good work."
+- **r2-money-leads: APPROVED twice.** First review: all seven rulings hold, 20 of 26 mutations
+  killed, four Low findings (`stages/07_review/output/2026-11-14-r2-money-leads-review.md`). All
+  were ruled fixed (D-031); the scoped re-review of the fix round approved it, with every re-run
+  and new mutation killed. Branch `task/money_leads` at `7698e4e`. Not merged yet: the deciding
+  gate has not run on a quiet machine.
+- **r1-model-edge: NOT APPROVED, fix round open.** The rulings hold; the review proved on real
+  PostgreSQL that a server which goes silent mid-query hangs the turn without limit
+  (`stages/07_review/output/2026-11-14-r1-model-edge-review.md`). Ruled fixed in the task with a
+  read deadline in the client layer (D-031). Proofs for the round are being written.
+- **r3-caps-boundaries: proofs frozen** (`task/caps_boundaries` `f3ae828`). The test author found
+  16 ways around the import-boundary check beyond the review's nine, 13 of them shown to run owner
+  code while the check reported clean, and that nothing at run time stops start-up code handing
+  the public world an owner tool registry. Invariant 1 gets a runtime control as well (D-030). The
+  checker is being implemented; the caps and runtime parts wait for the other branches to merge.
+- **w2-t13c: implemented, the implementer is still verifying.** **w2-t15: proofs frozen.**
+- **The gate under load.** With several agents running tests at once the machine's load average
+  stayed between 40 and 60. Full gate runs then took up to 45 minutes and failed only on 90 s
+  timeouts and on wall-clock assertions (`w1_schema_gate` "under 20 s", `brain_streaming` "under
+  240 ms"). Those runs are not counted as evidence either way. Implementers were told to stop
+  running the full gate; the coordinator runs each deciding gate alone. The wall-clock assertions
+  are being replaced (task `timing`), because a gate that fails from load alone is a defect.
