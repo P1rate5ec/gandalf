@@ -14,9 +14,11 @@ import { CallHarness } from "../integration/tools/harness.js";
  * Every table the schema defines, derived from the schema module itself, so a table added
  * later is searched without editing this test (review round 1, R1).
  */
-const SCHEMA_TABLES: PgTable[] = Object.values(schema).filter(
-	(value): value is PgTable => is(value, PgTable),
-);
+const SCHEMA_TABLES: PgTable[] = [];
+for (const value of Object.values(schema)) {
+	if (!is(value, PgTable)) continue;
+	SCHEMA_TABLES.push(value);
+}
 
 let h: CallHarness | undefined;
 afterEach(async () => {
