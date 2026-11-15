@@ -18,6 +18,7 @@ import {
 	upsertLeadForCall,
 	upsertTaskForCall,
 } from "../../../src/services/intake.js";
+import { expectPresent } from "../../support/narrow.js";
 import { auditRows, createTestDeps, type TestDeps } from "./support.js";
 
 let deps: TestDeps;
@@ -69,7 +70,7 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 		expect(contact?.preferredContactMethod).toBe("sms");
 		const sites = await deps.db.select().from(jobSites);
 		expect(sites).toHaveLength(1);
-		expect(sites[0]?.addressVerifiedAt).not.toBeNull();
+		expect(expectPresent(sites[0]).addressVerifiedAt).not.toBeNull();
 		const [call] = await deps.db
 			.select()
 			.from(calls)
@@ -233,7 +234,7 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 		expect(rows).toHaveLength(2);
 		const ana = rows.find((c) => c.phoneE164 === "+14165550101");
 		expect(ana?.fullName).toBe("Ana Lima");
-		expect(ana?.nameVerifiedAt).not.toBeNull();
+		expect(expectPresent(ana).nameVerifiedAt).not.toBeNull();
 	});
 
 	test("country-unknown digits go to phone_raw without a verified E.164", async () => {
@@ -338,7 +339,7 @@ describe("leads and tasks (R-07, R-17)", () => {
 		});
 		const [afterPhone] = await deps.db.select().from(leads);
 		expect(afterPhone?.isVerified).toBe(true);
-		expect(afterPhone?.contactId).not.toBeNull();
+		expect(expectPresent(afterPhone).contactId).not.toBeNull();
 	});
 
 	test("wants_estimate creates one estimate_request task per call", async () => {

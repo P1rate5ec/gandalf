@@ -38,7 +38,11 @@ afterEach(async () => {
 async function expectNoClosedUnsettled(): Promise<void> {
 	const rows = await auditsOf(deps, callId, "action_expired_at_call_end");
 	const tasks = await tasksOf(deps, callId);
-	if (rows.length > 0) expect(tasks.length).toBeGreaterThan(0);
+	// An implication, asserted on every call: no closed row may lack a task.
+	expect(
+		{ closed: rows.length > 0, settled: tasks.length > 0 },
+		"a closed action without its settle task",
+	).not.toEqual({ closed: true, settled: false });
 }
 
 describe("Q: the end-path close and its settle are one unit", () => {

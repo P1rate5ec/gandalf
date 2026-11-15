@@ -12,6 +12,7 @@ Read `CLAUDE.md` first. Stable references live in `references/` and `config/busi
 | Wiki page, log, lessons, handoff | `stages/09_record` |
 | Locked decisions (ADRs) | `docs/decisions/` and append-only `knowledge/decisions.md` |
 | What the client still has to tell us | `docs/decisions/open_questions.md` |
+| Follow-up, review, reactivation and status functions (the 30), by phase | `docs/superpowers/plans/2026-11-14-automation-functions-plan.md` |
 | Plan deviations | `docs/plan_errata.md` |
 | Honest state of the product | `docs/limitations.md` |
 | Vendor research with sources | `docs/research/` |

@@ -7,19 +7,20 @@
 // one-time throw of a plain Error (not a database outage) in `markTurnSpoken`, the first write
 // a report makes, or in `appendTurn` for an assistant row (persistTurn), which makes the turn
 // fail after it has spoken.
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import type * as CallsModule from "../../../src/services/calls.js";
+import { expectPresent } from "../../support/narrow.js";
+import { until } from "../../support/until.js";
 import {
 	assistantTexts,
 	CA,
 	gatedTurn,
-	pause,
 	SpokenCalls,
 	saveDetails,
 	tracked,
 	turnOf,
-	within,
+	watchLocks,
 } from "./brain_spoken_support.js";
 
 const inject = vi.hoisted(() => ({ markTurnSpoken: 0, assistantAppend: 0 }));
@@ -47,7 +48,12 @@ vi.mock("../../../src/services/calls.js", async (importActual) => {
 });
 
 const calls = new SpokenCalls();
+let locks: ReturnType<typeof watchLocks>;
+beforeEach(() => {
+	locks = watchLocks();
+});
 afterEach(async () => {
+	locks.restore();
 	inject.markTurnSpoken = 0;
 	inject.assistantAppend = 0;
 	await calls.close();
@@ -86,11 +92,7 @@ describe("a report that throws", () => {
 		const [proposal] = await calls.pending(callId);
 		expect(proposal?.readBackSpokenAt).toBeNull();
 		expect(await calls.actions(callId)).not.toContain("read_back_spoken");
-		const next = await within(
-			calls.input(callId, speech("Are you there?")),
-			5_000,
-			"next input",
-		);
+		const next = await calls.input(callId, speech("Are you there?"));
 		expect(next.res.statusCode).toBe(200);
 		expect(next.lines.some((l) => l.type === "say")).toBe(true);
 	});
@@ -106,18 +108,10 @@ describe("a report that throws", () => {
 		expect(inject.markTurnSpoken).toBe(0);
 		expect(failed.statusCode).toBe(500);
 		expect(failed.json()).toEqual({ code: "internal_error" });
-		const next = await within(
-			calls.input(callId, speech("Hello?")),
-			5_000,
-			"next input",
-		);
+		const next = await calls.input(callId, speech("Hello?"));
 		expect(next.res.statusCode).toBe(200);
 		const t2 = turnOf(next.lines);
-		const later = await within(
-			calls.spoken(callId, t2.id, t2.text),
-			5_000,
-			"later report",
-		);
+		const later = await calls.spoken(callId, t2.id, t2.text);
 		expect(later.statusCode).toBe(204);
 	});
 });
@@ -136,20 +130,22 @@ describe("the lock is released when a turn ends badly", () => {
 					was_interrupted: true,
 				}),
 			);
-			await pause();
-			pendingWhileHeld = !report.done;
+			// The server took the report and its lock queued it behind the held turn.
+			pendingWhileHeld =
+				!(await locks.claimed("report")).settled && !report.done;
+			const closedBefore = turn.closedSockets();
 			client.abort(); // the transport goes away mid-turn
-			await pause();
+			// The server has seen the stream's socket close while the turn is still held.
+			await until(() => turn.closedSockets() > closedBefore);
 		} finally {
 			turn.open();
 		}
-		const answered = await within(report.response, 5_000, "queued report");
+		const answered = await report.response;
 		// The turn never finished, so it may have no stored record: either answer is clean.
 		expect([204, 404]).toContain(answered.status);
-		const next = await within(
-			turn.post(`/v1/calls/${turn.callId}/input`, speech("Hello?")),
-			5_000,
-			"next input",
+		const next = await turn.post(
+			`/v1/calls/${turn.callId}/input`,
+			speech("Hello?"),
 		);
 		expect(next.status).toBe(200);
 		await next.text();
@@ -169,23 +165,23 @@ describe("the lock is released when a turn ends badly", () => {
 					was_interrupted: true,
 				}),
 			);
-			await pause();
-			pendingWhileHeld = !report.done;
+			// The server took the report and its lock queued it behind the held turn.
+			pendingWhileHeld =
+				!(await locks.claimed("report")).settled && !report.done;
 		} finally {
 			turn.open();
 		}
-		await within(turn.reading, 5_000, "turn stream");
+		await turn.reading;
 		expect(inject.assistantAppend).toBe(0);
 		expect(turn.lines.at(-1)).toEqual({
 			type: "error",
 			code: "internal_error",
 		});
-		const answered = await within(report.response, 5_000, "queued report");
+		const answered = await report.response;
 		expect([204, 404]).toContain(answered.status);
-		const next = await within(
-			turn.post(`/v1/calls/${turn.callId}/input`, speech("Hello?")),
-			5_000,
-			"next input",
+		const next = await turn.post(
+			`/v1/calls/${turn.callId}/input`,
+			speech("Hello?"),
 		);
 		expect(next.status).toBe(200);
 		await next.text();
@@ -226,7 +222,7 @@ describe("a report that threw is not applied, and can be sent again", () => {
 		const t1Row = rows.find((r) => r.text === readBack);
 		expect(t1Row?.wasInterrupted).toBe(true);
 		const [proposal] = await calls.pending(callId);
-		expect(proposal?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(proposal).readBackSpokenAt).not.toBeNull();
 		expect(proposal?.readBackTurnId).toBe(t1Row?.id);
 		const heard = (await calls.actions(callId)).filter(
 			(a) => a === "read_back_spoken",
@@ -247,10 +243,11 @@ describe("a report that threw is not applied, and can be sent again", () => {
 		expect(failed.statusCode).toBe(500);
 		const [untouched] = await calls.pending(callId);
 		expect(untouched?.readBackSpokenAt).toBeNull();
-		const again = await within(
-			calls.spoken(callId, report.turn_id, report.text, report.was_interrupted),
-			5_000,
-			"retried report",
+		const again = await calls.spoken(
+			callId,
+			report.turn_id,
+			report.text,
+			report.was_interrupted,
 		);
 		expect(again.statusCode).toBe(204);
 		await expectAppliedInFull(callId, readBack);
@@ -300,11 +297,10 @@ describe("a report that threw is not applied, and can be sent again", () => {
 			type: "spoken_report_refused",
 			code: "error",
 		});
-		const second = await within(
-			calls.input(callId, { ...speech("Are you there?"), spoken: report }),
-			5_000,
-			"second input",
-		);
+		const second = await calls.input(callId, {
+			...speech("Are you there?"),
+			spoken: report,
+		});
 		expect(second.res.statusCode).toBe(200);
 		expect(second.lines.some((l) => l.type === "spoken_report_refused")).toBe(
 			false,

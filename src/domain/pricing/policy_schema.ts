@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { err, ok, type Result } from "../shared/result.js";
+import { MAX_AMOUNT_MINOR_UNITS, MAX_QUANTITY } from "./money_math.js";
 
 /**
  * Upper bounds on a rule's lists. They bound the catalog check, which enumerates
@@ -13,10 +14,22 @@ export const POLICY_LIST_LIMITS = {
 } as const;
 
 const bps = z.int().min(0).max(10_000);
-const cents = z.int().min(0);
+/** D-026: one money limit and one quantity limit for every policy field, as everywhere. */
+const cents = z
+	.int()
+	.min(0)
+	.max(
+		MAX_AMOUNT_MINOR_UNITS,
+		`must be at most ${MAX_AMOUNT_MINOR_UNITS} (the money limit)`,
+	);
+const quantityFrom = (min: number) =>
+	z
+		.int()
+		.min(min)
+		.max(MAX_QUANTITY, `must be at most ${MAX_QUANTITY} (the quantity limit)`);
 
 const quantityBreakSchema = z.strictObject({
-	min_quantity: z.int().min(1),
+	min_quantity: quantityFrom(1),
 	extra_discount_bps: bps,
 });
 const conditionSchema = z.strictObject({
@@ -97,7 +110,7 @@ export const negotiationPolicySchema = z.strictObject({
 		.strictObject({
 			order_total_cents_above: cents.optional(),
 			discount_bps_above: bps.optional(),
-			quantity_above: cents.optional(),
+			quantity_above: quantityFrom(0).optional(),
 		})
 		.default({}),
 	required_terms: z.strictObject({

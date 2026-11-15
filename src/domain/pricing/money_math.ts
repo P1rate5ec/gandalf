@@ -1,23 +1,44 @@
 /**
  * Integer money arithmetic. Everything is integer cents or integer basis points
  * (1 bp = 0.01%). Products are computed in BigInt so a large price times a large
- * quantity can never silently lose precision; results come back only if they are
- * safe integers.
+ * quantity can never silently lose precision; a result comes back only when it is
+ * within the money limit, never wrapped or clamped.
  */
 
 export const BPS_DENOMINATOR = 10_000;
-const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
+/**
+ * D-026: the one limit for an amount in minor units, and the one for a quantity. Both
+ * equal what the 32-bit integer columns hold (2^31 - 1). Every amount, line total, fee,
+ * tax and intermediate product above it is refused before it can reach the database.
+ */
+export const MAX_AMOUNT_MINOR_UNITS = 2_147_483_647;
+export const MAX_QUANTITY = 2_147_483_647;
+const MAX_AMOUNT = BigInt(MAX_AMOUNT_MINOR_UNITS);
+
+/** A whole number of minor units from 0 to MAX_AMOUNT_MINOR_UNITS. */
 export function isCents(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value >= 0 &&
+		value <= MAX_AMOUNT_MINOR_UNITS
+	);
 }
 
-export function isPositiveInteger(value: unknown): value is number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+/** A whole quantity from 1 to MAX_QUANTITY. */
+export function isQuantity(value: unknown): value is number {
+	return (
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		value > 0 &&
+		value <= MAX_QUANTITY
+	);
 }
 
-export function toSafeInteger(value: bigint): number | null {
-	return value >= 0n && value <= MAX_SAFE ? Number(value) : null;
+/** The value as a number when it is from 0 to the money limit; null otherwise. */
+export function toAmount(value: bigint): number | null {
+	return value >= 0n && value <= MAX_AMOUNT ? Number(value) : null;
 }
 
 function ceilDiv(numerator: bigint, denominator: bigint): bigint {
@@ -40,21 +61,26 @@ export function priceAfterDiscount(
 	return Number(result);
 }
 
-/** Exact `a * b` as a safe integer, or null on overflow. */
+/** Exact `a * b`, or null when it passes the money limit. */
 export function multiplyCents(a: number, b: number): number | null {
-	return toSafeInteger(BigInt(a) * BigInt(b));
+	return toAmount(BigInt(a) * BigInt(b));
 }
 
-/** cents * bps / 10000 rounded up (deposits). null on overflow. */
+/** Exact `a + b`, or null when it passes the money limit. */
+export function addCents(a: number, b: number): number | null {
+	return toAmount(BigInt(a) + BigInt(b));
+}
+
+/** cents * bps / 10000 rounded up (deposits). null when it passes the money limit. */
 export function bpsOfRoundUp(cents: number, bps: number): number | null {
-	return toSafeInteger(
+	return toAmount(
 		ceilDiv(BigInt(cents) * BigInt(bps), BigInt(BPS_DENOMINATOR)),
 	);
 }
 
-/** cents * bps / 10000 rounded half up (tax). null on overflow. */
+/** cents * bps / 10000 rounded half up (tax). null when it passes the money limit. */
 export function bpsOfRoundHalfUp(cents: number, bps: number): number | null {
-	return toSafeInteger(
+	return toAmount(
 		(BigInt(cents) * BigInt(bps) + BigInt(BPS_DENOMINATOR / 2)) /
 			BigInt(BPS_DENOMINATOR),
 	);

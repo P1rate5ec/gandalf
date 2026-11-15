@@ -265,7 +265,9 @@ describe("words before a tool call (K-03)", () => {
 		);
 		expect(JSON.stringify(assistants)).toContain("Got it.");
 		expect(JSON.stringify(assistants)).not.toContain("Your details are saved");
-		for (const text of await assistantTurnTexts(h))
+		const stored = await assistantTurnTexts(h);
+		expect(stored.length).toBeGreaterThan(0);
+		for (const text of stored)
 			expect(text).not.toContain("Your details are saved");
 		const dropped = (await auditOf(h.db)).filter(
 			(a) => a.action === "pre_tool_text_dropped",
@@ -332,10 +334,12 @@ describe("words before a tool call (K-03)", () => {
 		const dropped = "booking is confirmed";
 		const auditData = JSON.stringify((await auditOf(h.db)).map((a) => a.data));
 		expect(auditData).not.toContain(dropped);
-		for (const text of await assistantTurnTexts(h))
-			expect(text).not.toContain(dropped);
+		const stored = await assistantTurnTexts(h);
+		expect(stored.length).toBeGreaterThan(0);
+		for (const text of stored) expect(text).not.toContain(dropped);
 		const later = h.scripted.requests[2];
 		// Every message of every later request: assistant, tool, user (not tool specs or the prompt).
+		expect(h.scripted.requests.length).toBeGreaterThan(1);
 		for (const request of h.scripted.requests.slice(1))
 			expect(JSON.stringify(request.messages)).not.toContain(dropped);
 		// The /spoken basis holds only emitted words: the full report lines up exactly.

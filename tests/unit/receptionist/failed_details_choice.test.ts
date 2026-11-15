@@ -10,6 +10,7 @@ import { contacts, pendingActions, tasks } from "../../../src/db/schema.js";
 import { PUBLIC_TOOL_DEFINITIONS } from "../../../src/tools/public/index.js";
 import { saveCallerDetailsTool } from "../../../src/tools/public/save_caller_details.js";
 import { defineTool, ToolRegistry } from "../../../src/tools/registry.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	collect,
 	type Harness,
@@ -123,7 +124,7 @@ describe("J1: the newest details action decides what is stored at call end", () 
 		const rows = await harness.db.select().from(contacts);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]?.email).toBeNull();
-		expect(rows[0]?.nameVerifiedAt).not.toBeNull();
+		expect(expectPresent(rows[0]).nameVerifiedAt).not.toBeNull();
 		expect(await reviewTasks(harness)).toHaveLength(0);
 	});
 

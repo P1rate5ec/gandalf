@@ -49,8 +49,8 @@ describe("create_lead outcome line", () => {
 			data: { updated: false },
 			speak: "I've passed that to the team.",
 		});
-		// job_type is required on every construction call (public_tools.test.ts pins that
-		// refusal), so the update repeats it and adds the location.
+		// The update repeats job_type and adds the location. (D-026: a follow-up may also omit
+		// job_type once the stored lead has one; public_tools.test.ts covers both cases.)
 		const updated = await h.tool("create_lead", {
 			kind: "construction",
 			job_type: "deck",

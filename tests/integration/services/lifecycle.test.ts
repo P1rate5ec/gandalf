@@ -32,6 +32,7 @@ import {
 	purgeExpiredTranscripts,
 } from "../../../src/services/retention.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	auditRows,
 	createTestDeps,
@@ -146,7 +147,7 @@ describe("retention (R-21)", () => {
 		for (const secret of ["Ana", "King", "ana@example.com", "4165550101"])
 			expect(dump).not.toContain(secret);
 		const [contact] = await deps.db.select().from(contacts);
-		expect(contact?.deletedAt).not.toBeNull();
+		expect(expectPresent(contact).deletedAt).not.toBeNull();
 		const [message] = await deps.db.select().from(outboundMessages);
 		expect(message?.status).toBe("cancelled");
 		const tombstone = await auditRows(deps.db, "contact_deleted");

@@ -3,6 +3,7 @@ import {
 	formatPhoneForSpeech,
 	normalizePhone,
 } from "../../../src/domain/contact/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 describe("normalizePhone", () => {
 	const okCases: [string, string, string | null, string | null][] = [
@@ -51,14 +52,12 @@ describe("normalizePhone", () => {
 	];
 	it.each(invalid)("rejects %j as invalid_phone", (input, country) => {
 		const result = normalizePhone(input, country);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_phone");
+		expect(expectErr(result).error.code).toBe("invalid_phone");
 	});
 
 	it("rejects an unknown default country code as invalid_phone", () => {
 		const result = normalizePhone("2125550123", "ZZ");
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_phone");
+		expect(expectErr(result).error.code).toBe("invalid_phone");
 	});
 });
 

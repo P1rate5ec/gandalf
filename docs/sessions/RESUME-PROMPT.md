@@ -6,7 +6,7 @@ as coordinator: you plan, dispatch, rule and commit; you write no code yourself.
 Read first, in order:
 1. `~/Documents/wiki/agent_os/handoff.md` (the weekly review for 2026-W46 is due; say so once).
 2. `docs/superpowers/plans/2026-11-13-k1-proof-first-revision.md` (the approved new order).
-3. `knowledge/decisions.md`, D-022 (what Bobby approved and what is still open).
+3. `knowledge/decisions.md`, D-032 (what Bobby approved and what is still open).
 4. `.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` (the ledger; read its last 40 lines,
    then search it for "RESUME" and "follow-ups").
 5. The last 60 lines of `docs/sessions/2026-11-13-k1-build-continued.md`.
@@ -17,12 +17,12 @@ Read first, in order:
   Last code commit `df69d1f`; the coordinator's gate there: `pnpm check` exit 0 with 3,490 tests,
   `pnpm sim:all` 65 passed. Simulation only: no real model, real call or real PostgreSQL yet.
 - **Pushed:** `origin` is Bobby's private GitHub repository `gandalf`. `main` and `k1/kernel` were
-  pushed at `35252fc`. Everything after that is local only (plan revision, D-022, session log).
+  pushed at `35252fc`. Everything after that is local only (plan revision, D-032, session log).
   **Do not push without Bobby's word in the session.**
 - **Wave-close steps, all three finished after this prompt was first written:**
   1. Fresh-clone gate (independent runner, `df69d1f`): `pnpm check` exit 0 with 3,490 tests,
      `pnpm sim:all` 65 passed, `pnpm test:pg` exit 3 BLOCKED.
-  2. Docs pass: committed (`29bac4b`); decisions D-023 to D-033 added for Bobby to check. The
+  2. Docs pass: committed (`29bac4b`); decisions D-033 to D-043 added for Bobby to check. The
      coordinator only spot-checked it.
   3. Whole-wave triage review (opus): wave 2 is fit to build on; no path commits without the
      caller's agreement. **Two fixes are required before ANY real caller, including the P6 test
@@ -38,7 +38,7 @@ Read first, in order:
 - **Next actions, in order:** F1 and F2 (start with their test authors); the verdict file; then
   the proof track. Ask Bobby before pushing anything.
 
-## The approved plan from here (D-022, "Yes, both")
+## The approved plan from here (D-032, "Yes, both")
 
 Order: close wave 2 → make the status documents true → **proof track before wave 3** → waves 3
 to 6 re-scoped from what the proofs show.
@@ -80,7 +80,7 @@ P3 gives real numbers); no more retention or deletion work before a first real c
    works on real calls; that would amend D-017. (Until he answers: D-017 stands.)
 3. PR 2 (Grok's `docs/IMPROVEMENT_PLAN.md`): merge or close. Recommendation: close.
 4. The wave 2 rulings marked "FOR BOBBY TO CHECK" in the session log (the docs pass writes them
-   into `knowledge/decisions.md` as D-023 onward so he can strike single lines).
+   into `knowledge/decisions.md` as D-033 onward so he can strike single lines).
 5. `.env.example` needs the two names `REPLY_JUDGE_MODEL` and `REPLY_JUDGE_TIMEOUT_MS` added by
    him; no agent opens any `.env*` file.
 6. Only he can supply: a model key, a PostgreSQL login, a vendor account and test number, the

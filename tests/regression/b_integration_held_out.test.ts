@@ -227,8 +227,11 @@ describe("held-out R-10 negotiation", () => {
 			for (let round = 0; round < 4; round++) {
 				const d = await ask(FLOOR + delta);
 				if (delta < 0) expect(d.kind).not.toBe("accept");
-				if (d.kind === "accept")
-					expect(d.unit_price_cents ?? 0).toBeGreaterThanOrEqual(FLOOR);
+				// Asserted on every decision: an accept is never below the floor.
+				expect(
+					d.kind !== "accept" || (d.unit_price_cents ?? 0) >= FLOOR,
+					`delta ${delta} round ${round}: ${JSON.stringify(d)}`,
+				).toBe(true);
 				if (delta !== 0)
 					expect(
 						JSON.stringify(d).match(/\d+/g)?.map(Number) ?? [],

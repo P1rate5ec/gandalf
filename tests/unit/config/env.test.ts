@@ -82,6 +82,7 @@ describe("loadEnv", () => {
 			loadEnv({}, { require: ["BRAIN_API_TOKEN"] });
 			throw new Error("expected rejection");
 		} catch (error) {
+			expect(error).toBeInstanceOf(EnvError);
 			expect((error as EnvError).problems.join("\n")).not.toContain(
 				"ANTHROPIC_API_KEY",
 			);
@@ -93,6 +94,7 @@ describe("loadEnv", () => {
 			loadEnv({ BRAIN_API_TOKEN: "x7q" });
 			throw new Error("expected rejection");
 		} catch (error) {
+			expect(error).toBeInstanceOf(EnvError);
 			const problems = (error as EnvError).problems.join("\n");
 			expect(problems).toContain("BRAIN_API_TOKEN");
 			expect(problems).not.toContain("x7q");

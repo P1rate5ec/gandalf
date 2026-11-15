@@ -44,6 +44,7 @@ describe("catalog tools", () => {
 						label: "Delivery fee",
 						amount_cents: 2500,
 						applies_to: "order",
+						currency: "CAD",
 					},
 				],
 			},

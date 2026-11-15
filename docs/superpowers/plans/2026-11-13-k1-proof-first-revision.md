@@ -47,7 +47,7 @@ Bobby supplies an account, and waves 3 and 4 re-scoped from what the proofs show
 1. `docs/limitations.md`, `docs/threat_model.md`, `docs/architecture.md`, `README.md`,
    `config/business/README.md`: rewritten against `main` (the brief already exists in the wave 2
    workspace).
-2. `knowledge/decisions.md`: the wave 2 rulings as D-022 onward, each marked for Bobby to check,
+2. `knowledge/decisions.md`: the wave 2 rulings as D-032 onward, each marked for Bobby to check,
    so he can overrule one line.
 
 **Step P. Proof track (new; before wave 3).** Smallest first. Each item ends with a command and

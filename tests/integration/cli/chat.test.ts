@@ -5,6 +5,7 @@ import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import { runChat, runChatCli } from "../../../src/cli/chat.js";
 import { calls } from "../../../src/db/schema.js";
+import { expectPresent } from "../../support/narrow.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { MemorySpool } from "./spool_memory.js";
 import { capture } from "./support.js";
@@ -66,7 +67,7 @@ describe("pnpm chat (wiring only, scripted model)", () => {
 		const [row] = await deps.db.select().from(calls);
 		expect(row?.isSimulated).toBe(true);
 		expect(row?.provider).toBe("chat");
-		expect(row?.endReason).not.toBeNull();
+		expect(expectPresent(row).endReason).not.toBeNull();
 	});
 
 	test("end of input ends the call like a hang-up", async () => {

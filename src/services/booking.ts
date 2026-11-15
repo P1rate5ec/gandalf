@@ -21,7 +21,7 @@ import {
 	SQLSTATE_EXCLUSION_VIOLATION,
 	sqlState,
 } from "./deps.js";
-import { advanceLead } from "./intake.js";
+import { advanceLead } from "./lead_status.js";
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_DAY = 86_400_000;

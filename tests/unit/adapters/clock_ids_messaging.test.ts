@@ -4,6 +4,7 @@ import { SystemClock } from "../../../src/adapters/clock/system.js";
 import { RandomIdGenerator } from "../../../src/adapters/ids/random.js";
 import { SequentialIdGenerator } from "../../../src/adapters/ids/sequential.js";
 import { DisabledMessageSender } from "../../../src/adapters/messaging/disabled.js";
+import { expectErr } from "../../support/narrow.js";
 
 const UUID_V4 =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -53,7 +54,6 @@ describe("messaging", () => {
 			body: "hi",
 			idempotency_key: "k1",
 		});
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("not_configured");
+		expect(expectErr(result).error.code).toBe("not_configured");
 	});
 });

@@ -2,31 +2,29 @@ import { and, eq } from "drizzle-orm";
 import { calls, contacts, leads, tasks } from "../db/schema.js";
 import {
 	type Actor,
-	allowedNextLeadStatuses,
 	type InquiryError,
 	type MissingLeadField,
 	qualifyConstructionLead,
-	type TransitionError,
 } from "../domain/lead/index.js";
-import type { LeadKind, LeadStatus, TaskKind } from "../domain/shared/enums.js";
-import { err, ok, type Result } from "../domain/shared/result.js";
+import type { LeadKind, LeadStatus } from "../domain/shared/enums.js";
+import { ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import {
-	inTransaction,
-	lockCall,
-	type ServiceDeps,
-	ServiceError,
-	type Tx,
-} from "./deps.js";
+import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
+import { advanceLeadInTx } from "./lead_status.js";
+import { clipText as clip, upsertTaskForCall } from "./tasks.js";
 
-export const PRIORITY_NORMAL = 0;
-export const PRIORITY_HIGH = 2;
-
-const MAX_TEXT = 2000;
-const clip = (value: string | undefined): string | undefined =>
-	value === undefined
-		? undefined
-		: value.trim().slice(0, MAX_TEXT) || undefined;
+// Existing importers reach these through intake.ts.
+export {
+	type Advanced,
+	type AdvanceError,
+	advanceLead,
+} from "./lead_status.js";
+export {
+	PRIORITY_HIGH,
+	PRIORITY_NORMAL,
+	type TaskInput,
+	upsertTaskForCall,
+} from "./tasks.js";
 
 export interface LeadInput {
 	kind: LeadKind;
@@ -71,14 +69,19 @@ async function callContact(
 	return row;
 }
 
-/** One lead per (call, kind); a repeat updates the provided fields (R-17). */
+/**
+ * One lead per (call, kind); a repeat updates the provided fields (R-17). A field the
+ * submission omits (or leaves blank) keeps its stored value. For a construction lead,
+ * validity, `missing` and qualification are decided from the merged STORED lead, never
+ * from this submission alone (D-026): a later submission without job_type, location or
+ * timing is accepted when the stored lead has it, and never reports it missing.
+ */
 export async function upsertLeadForCall(
 	deps: ServiceDeps,
 	call_id: string,
 	input: LeadInput,
 	actor: Actor = "receptionist",
 ): Promise<Result<LeadUpsertResult, InquiryError>> {
-	let missing: MissingLeadField[] = [];
 	const fields = {
 		job_type: clip(input.job_type),
 		location_text: clip(input.location_text),
@@ -86,13 +89,8 @@ export async function upsertLeadForCall(
 		budget_text: clip(input.budget_text),
 		details: clip(input.details),
 	};
-	if (input.kind === "construction") {
-		const qualified = qualifyConstructionLead(fields);
-		if (!qualified.ok) return qualified;
-		missing = qualified.value.missing;
-	}
 	const now = deps.clock.now();
-	const result = await inTransaction(deps, async (tx, txDeps) => {
+	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
 		const contact = await callContact(tx, call.contact_id);
 		const isVerified = isContactVerified(contact);
@@ -100,6 +98,20 @@ export async function upsertLeadForCall(
 			.select()
 			.from(leads)
 			.where(and(eq(leads.callId, call_id), eq(leads.kind, input.kind)));
+		const stored = (value: string | null | undefined) => value ?? undefined;
+		const jobType = fields.job_type ?? stored(existing?.jobType);
+		let missing: MissingLeadField[] = [];
+		if (input.kind === "construction") {
+			const qualified = qualifyConstructionLead({
+				job_type: jobType,
+				location_text: fields.location_text ?? stored(existing?.locationText),
+				timing_text: fields.timing_text ?? stored(existing?.timingText),
+				budget_text: fields.budget_text ?? stored(existing?.budgetText),
+				details: fields.details ?? stored(existing?.details),
+			});
+			if (!qualified.ok) return qualified;
+			missing = qualified.value.missing;
+		}
 		const values = {
 			...(fields.job_type !== undefined ? { jobType: fields.job_type } : {}),
 			...(fields.location_text !== undefined
@@ -169,7 +181,7 @@ export async function upsertLeadForCall(
 		if (input.wants_estimate === true) {
 			const task = await upsertTaskForCall(txDeps, call_id, {
 				kind: "estimate_request",
-				title: `Estimate requested${fields.job_type ? `: ${fields.job_type}` : ""}`,
+				title: `Estimate requested${jobType ? `: ${jobType}` : ""}`,
 				lead_id,
 			});
 			estimate_task_id = task.task_id;
@@ -182,9 +194,8 @@ export async function upsertLeadForCall(
 			is_verified: isVerified,
 		};
 		if (estimate_task_id !== undefined) out.estimate_task_id = estimate_task_id;
-		return out;
+		return ok(out);
 	});
-	return ok(result);
 }
 
 export async function findLeadForCall(
@@ -197,175 +208,6 @@ export async function findLeadForCall(
 		.from(leads)
 		.where(and(eq(leads.callId, call_id), eq(leads.kind, kind)));
 	return row;
-}
-
-export interface TaskInput {
-	kind: TaskKind;
-	title: string;
-	body?: string;
-	priority?: number;
-	due_at?: Date;
-	lead_id?: string;
-	contact_id?: string;
-	/** "kind" (default): one per call and kind; "kind_and_title": one per call, kind and title; "none": always new. */
-	match?: "kind" | "kind_and_title" | "none";
-	actor?: Actor;
-}
-
-/** One task per (call, kind) unless told otherwise; a repeat updates title, body and priority. */
-export async function upsertTaskForCall(
-	deps: ServiceDeps,
-	call_id: string | null,
-	input: TaskInput,
-): Promise<{ task_id: string; created: boolean }> {
-	const now = deps.clock.now();
-	const match = input.match ?? "kind";
-	return inTransaction(deps, async (tx, txDeps) => {
-		const call = call_id === null ? null : await lockCall(tx, call_id);
-		const title = input.title.slice(0, 300);
-		const body = clip(input.body);
-		let existing: { id: string } | undefined;
-		if (call_id !== null && match !== "none") {
-			const conditions = [
-				eq(tasks.callId, call_id),
-				eq(tasks.kind, input.kind),
-			];
-			if (match === "kind_and_title") conditions.push(eq(tasks.title, title));
-			[existing] = await tx
-				.select({ id: tasks.id })
-				.from(tasks)
-				.where(and(...conditions));
-		}
-		const contactId = input.contact_id ?? call?.contact_id ?? null;
-		if (existing !== undefined) {
-			await tx
-				.update(tasks)
-				.set({
-					title,
-					...(body !== undefined ? { body } : {}),
-					...(input.priority !== undefined ? { priority: input.priority } : {}),
-					...(input.due_at !== undefined ? { dueAt: input.due_at } : {}),
-					...(input.lead_id !== undefined ? { leadId: input.lead_id } : {}),
-					...(contactId !== null ? { contactId } : {}),
-					updatedAt: now,
-				})
-				.where(eq(tasks.id, existing.id));
-			return { task_id: existing.id, created: false };
-		}
-		const task_id = txDeps.ids.uuid();
-		await tx.insert(tasks).values({
-			id: task_id,
-			kind: input.kind,
-			title,
-			body: body ?? null,
-			priority: input.priority ?? PRIORITY_NORMAL,
-			dueAt: input.due_at ?? null,
-			callId: call_id,
-			contactId,
-			leadId: input.lead_id ?? null,
-			createdAt: now,
-			updatedAt: now,
-		});
-		await recordAudit(tx, {
-			actor_type: input.actor ?? "receptionist",
-			action: "task_created",
-			entity_type: "task",
-			entity_id: task_id,
-			call_id,
-			data: { kind: input.kind },
-			at: now,
-		});
-		return { task_id, created: true };
-	});
-}
-
-/** Shortest permitted path of lead statuses from `from` to `to` for this actor, or null. */
-function pathTo(
-	from: LeadStatus,
-	to: LeadStatus,
-	actor: Actor,
-): LeadStatus[] | null {
-	const queue: LeadStatus[][] = [[from]];
-	const seen = new Set<LeadStatus>([from]);
-	while (queue.length > 0) {
-		const path = queue.shift() as LeadStatus[];
-		const last = path[path.length - 1] as LeadStatus;
-		if (last === to) return path;
-		for (const next of allowedNextLeadStatuses(last, actor)) {
-			if (seen.has(next)) continue;
-			seen.add(next);
-			queue.push([...path, next]);
-		}
-	}
-	return null;
-}
-
-export type AdvanceError = TransitionError & { from: LeadStatus };
-
-async function advanceLeadInTx(
-	tx: Tx,
-	deps: ServiceDeps,
-	lead_id: string,
-	to: LeadStatus,
-	actor: Actor,
-): Promise<
-	Result<{ from: LeadStatus; to: LeadStatus; path: LeadStatus[] }, AdvanceError>
-> {
-	const [lead] = await tx
-		.select()
-		.from(leads)
-		.where(eq(leads.id, lead_id))
-		.for("update");
-	if (lead === undefined)
-		throw new ServiceError("advanceLead", "lead not found");
-	const from = lead.status;
-	if (from === to) return ok({ from, to, path: [from] });
-	const path = pathTo(from, to, actor);
-	const now = deps.clock.now();
-	if (path === null) {
-		await recordAudit(tx, {
-			actor_type: actor,
-			action: "lead_transition_refused",
-			entity_type: "lead",
-			entity_id: lead_id,
-			call_id: lead.callId,
-			data: { from, to },
-			at: now,
-		});
-		return err({
-			code: "invalid_transition",
-			message: `A lead cannot move from ${from} to ${to}.`,
-			from,
-		});
-	}
-	await tx
-		.update(leads)
-		.set({ status: to, updatedAt: now })
-		.where(eq(leads.id, lead_id));
-	await recordAudit(tx, {
-		actor_type: actor,
-		action: "lead_status_changed",
-		entity_type: "lead",
-		entity_id: lead_id,
-		call_id: lead.callId,
-		data: { from, to, path },
-		at: now,
-	});
-	return ok({ from, to, path });
-}
-
-/** Moves a lead toward `to` along permitted transitions; a refusal is returned, not thrown. */
-export function advanceLead(
-	deps: ServiceDeps,
-	lead_id: string,
-	to: LeadStatus,
-	actor: Actor,
-): Promise<
-	Result<{ from: LeadStatus; to: LeadStatus; path: LeadStatus[] }, AdvanceError>
-> {
-	return inTransaction(deps, (tx, txDeps) =>
-		advanceLeadInTx(tx, txDeps, lead_id, to, actor),
-	);
 }
 
 /** After a call's contact changes: link its leads and tasks and recompute lead verification. */

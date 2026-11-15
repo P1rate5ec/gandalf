@@ -28,6 +28,8 @@ export {
 export {
 	type InquiryError,
 	type MissingLeadField,
+	missingLeadDetails,
+	missingToEnterLeadStatus,
 	type QualifiedConstructionLead,
 	type QualifiedLeadResult,
 	qualifyConstructionLead,

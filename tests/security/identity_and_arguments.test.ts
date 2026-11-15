@@ -15,6 +15,7 @@ import { normalizeCallerId } from "../../src/services/caller_id.js";
 import { createPublicToolRegistry } from "../../src/tools/public/index.js";
 import { SCHEDULING_CONFIG } from "../integration/services/support.js";
 import { CallHarness } from "../integration/tools/harness.js";
+import { expectPresent } from "../support/narrow.js";
 
 const SLOT = "2030-01-08T15:00:00.000Z";
 const VICTIM = "+14165550155";
@@ -159,7 +160,7 @@ describe("C-1: a stated number is never an identity", () => {
 		);
 		const rows = await victim.deps.db.select().from(contacts);
 		expect(rows).toHaveLength(2);
-		expect(call?.contactId).not.toBe(
+		expect(expectPresent(call).contactId).not.toBe(
 			rows.find((c) => c.phoneE164 === VICTIM)?.id,
 		);
 		const dup = (await victim.deps.db.select().from(tasks)).filter(
@@ -218,7 +219,9 @@ describe("H-2: card numbers in tool arguments are removed before any service", (
 describe("R-16: strict arguments and no enumeration", () => {
 	test("every public tool rejects an unknown argument key", async () => {
 		const h = await harness("+14165550101");
-		for (const name of createPublicToolRegistry().names()) {
+		const names = createPublicToolRegistry().names();
+		expect(names.length).toBeGreaterThan(0);
+		for (const name of names) {
 			const result = await h.tool(name, { __unknown_key: "x" });
 			expect(result, name).toMatchObject({
 				status: "needs_correction",

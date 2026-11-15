@@ -8,6 +8,7 @@ import { say } from "../../../src/adapters/llm/scripted.js";
 import { SentenceSplitter } from "../../../src/domain/safety/index.js";
 import { LINES } from "../../../src/receptionist/lines.js";
 import { latestHeard } from "../../../src/services/pending_actions.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	awaitedCall,
 	contactRows,
@@ -82,7 +83,7 @@ describe("keypad on the awaited, heard read-back (task 12)", () => {
 			confirmed_by: "dtmf",
 		});
 		const [contact] = await contactRows(h);
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		// Addition B: the outcome is spoken by code, then the model answers.
 		expect(said(events)).toEqual([SAVED_LINE, "Anything else?"]);
 		// The model is told the outcome by the task-10 event; it is never asked to tell it.

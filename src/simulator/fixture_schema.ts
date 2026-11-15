@@ -3,6 +3,10 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import type { ReplyJudgeStep } from "../adapters/reply_judge/scripted.js";
 import { REPLY_VERDICTS } from "../domain/confirmation/index.js";
+import {
+	MAX_AMOUNT_MINOR_UNITS,
+	MAX_QUANTITY,
+} from "../domain/pricing/index.js";
 
 /**
  * Conversation fixture format (tests/e2e/fixtures/*.yaml, documented in
@@ -33,12 +37,19 @@ const productSchema = z.strictObject({
 	name: z.string().min(1),
 	description: z.string().optional(),
 	category: z.string().optional(),
-	list_price_cents: z.int().min(0).nullable().optional(),
+	// D-026: a seed value shares the money and quantity limits, so it is refused here,
+	// at its path, never by the database on insert.
+	list_price_cents: z
+		.int()
+		.min(0)
+		.max(MAX_AMOUNT_MINOR_UNITS)
+		.nullable()
+		.optional(),
 	currency: z
 		.string()
 		.regex(/^[A-Z]{3}$/)
 		.optional(),
-	quantity_on_hand: z.int().nullable().optional(),
+	quantity_on_hand: z.int().max(MAX_QUANTITY).nullable().optional(),
 	is_active: z.boolean().default(true),
 });
 

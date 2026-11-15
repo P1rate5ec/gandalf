@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isBookableSlot } from "../../../src/domain/scheduling/index.js";
+import { expectErr } from "../../support/narrow.js";
 import { makeRules, utc } from "./fixtures.js";
 
 const NOW = utc("2026-11-10T12:00:00Z");
@@ -131,11 +132,9 @@ describe("isBookableSlot", () => {
 				booked.map(([a, b]) => slot(a, b)),
 				now === undefined ? NOW : utc(now),
 			);
-			expect(result.ok).toBe(false);
-			if (!result.ok) {
-				expect(result.error.code).toBe(code);
-				expect(result.error.message.length).toBeGreaterThan(0);
-			}
+			const { error } = expectErr(result);
+			expect(error.code).toBe(code);
+			expect(error.message.length).toBeGreaterThan(0);
 		},
 	);
 

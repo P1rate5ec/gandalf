@@ -1,3 +1,4 @@
+import { scrypt } from "node:crypto";
 import {
 	chmodSync,
 	existsSync,
@@ -9,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
 	type AdminLogin,
 	hashNewLogin,
@@ -19,6 +20,15 @@ import {
 	verifyLogin,
 	writeLoginFile,
 } from "../../../src/http/admin/login_store.js";
+import { expectErr } from "../../support/narrow.js";
+
+// scrypt passes through unchanged; the spy records each derivation, so "the derivation ran"
+// is counted, not inferred from how long verifyLogin took.
+vi.mock("node:crypto", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("node:crypto")>();
+	return { ...actual, scrypt: vi.fn(actual.scrypt) };
+});
+const scryptSpy = vi.mocked(scrypt);
 
 // Fixture strings for in-memory records only; they are not a login for any running instance.
 const USER = "fixture.user";
@@ -68,17 +78,23 @@ describe("hash and verify matrix", () => {
 			p: 1,
 			key_len: 32,
 		});
-		const fastest = async (user: string): Promise<number> => {
-			const runs: number[] = [];
-			for (let i = 0; i < 3; i++) {
-				runs.push(await timed(() => verifyLogin(record, user, "zzz")));
-			}
-			return Math.min(...runs);
+		const salt = Buffer.from(record.salt_b64, "base64");
+		const derivationsFor = async (user: string) => {
+			scryptSpy.mockClear();
+			expect(await verifyLogin(record, user, "zzz")).toBe(false);
+			return scryptSpy.mock.calls.map(
+				([password, usedSalt, keyLen, options]) => ({
+					password,
+					salt: Buffer.from(usedSalt as Buffer).equals(salt),
+					keyLen,
+					N: (options as { N?: number }).N,
+				}),
+			);
 		};
-		const rightUser = await fastest(USER);
-		const wrongUser = await fastest("nobody");
-		// A skipped derivation would be orders of magnitude faster, not within a factor of 3.
-		expect(wrongUser).toBeGreaterThan(rightUser / 3);
+		// The same full-cost derivation, with the stored salt and parameters, whoever the user.
+		const expected = [{ password: "zzz", salt: true, keyLen: 32, N: 2 ** 14 }];
+		expect(await derivationsFor(USER)).toEqual(expected);
+		expect(await derivationsFor("nobody")).toEqual(expected);
 	});
 
 	test("absurd stored parameters are refused, not computed", async () => {
@@ -90,12 +106,6 @@ describe("hash and verify matrix", () => {
 		await expect(verifyLogin(hostile, USER, PASS)).resolves.toBe(false);
 	});
 });
-
-async function timed(fn: () => Promise<unknown>): Promise<number> {
-	const start = performance.now();
-	await fn();
-	return performance.now() - start;
-}
 
 describe("value rules", () => {
 	test("accepts a 3-char user and 12-char password", () => {
@@ -156,8 +166,7 @@ describe("login file", () => {
 
 	test("a directory in the place of the file is unreadable", () => {
 		const result = readLoginFile(dir);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(["unreadable", "invalid"]).toContain(result.reason);
+		expect(["unreadable", "invalid"]).toContain(expectErr(result).reason);
 	});
 
 	test("tampered files are invalid", async () => {

@@ -370,7 +370,7 @@ From `CLAUDE.md` (read it in full):
 - `docs/plan_errata.md`: deviations from the plan.
 - `docs/superpowers/plans/`: the K1 kernel plans (index `2026-11-13-k1-kernel-index.md`; waves 1 and 2 as
   `2026-11-13-k1-w1-uncontested-fixes.md` and `2026-11-13-k1-w2-protocol.md`) and the approved revision
-  `2026-11-13-k1-proof-first-revision.md` (decision D-022: close wave 2, make the documents true, then a
+  `2026-11-13-k1-proof-first-revision.md` (decision D-032: close wave 2, make the documents true, then a
   proof track before wave 3).
 - `docs/architecture.md`, `docs/threat_model.md`: design and threats.
 - `docs/limitations.md`: the dated record of what is working and what is not.

@@ -21,18 +21,20 @@ describe("per-command environment (real processes)", () => {
 			BRAIN_API_TOKEN: TOKEN,
 			PGLITE_DATA_DIR: scratch,
 		});
+		expect(r.signal, r.stderr).toBeNull(); // it exited by itself; the kill is a hang guard
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("real model provider");
 		expect(r.stderr).not.toMatch(STACK_LINE);
-	}, 60_000);
+	});
 
 	test("brain without BRAIN_API_TOKEN: one clean line naming it, exit 1, no stack", () => {
 		const r = runCli("src/cli/brain_server.ts", { PGLITE_DATA_DIR: scratch });
+		expect(r.signal, r.stderr).toBeNull();
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain("BRAIN_API_TOKEN");
 		expect(r.stderr).not.toMatch(STACK_LINE);
 		expect(r.stderr.trim().split("\n")).toHaveLength(1);
-	}, 60_000);
+	});
 });
 
 describe("data directory resolution (one shared helper)", () => {
@@ -46,10 +48,11 @@ describe("data directory resolution (one shared helper)", () => {
 		const cwd = mkdtempSync(join(tmpdir(), "nick-migrate-cwd-"));
 		try {
 			const r = runCli("src/db/migrate_cli.ts", { PGLITE_DATA_DIR: "" }, cwd);
+			expect(r.signal, r.stderr).toBeNull();
 			expect(r.status, r.stderr).toBe(0);
 			expect(existsSync(join(cwd, "var", "pglite"))).toBe(true);
 		} finally {
 			rmSync(cwd, { recursive: true, force: true });
 		}
-	}, 60_000);
+	});
 });

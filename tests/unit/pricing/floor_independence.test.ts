@@ -189,6 +189,7 @@ describe("property: decisions do not vary with the floor", () => {
 	});
 	test("an accept is never below the floor (hard assertion holds for generated policies)", () => {
 		const rand = prng(1234);
+		let accepts = 0;
 		for (let i = 0; i < 3000; i++) {
 			const min = Math.floor(rand() * 45_000);
 			const target = Math.floor(rand() * 45_000);
@@ -206,11 +207,15 @@ describe("property: decisions do not vary with the floor", () => {
 				prior_evaluations: 0,
 			});
 			const d = evaluateOffer(o);
-			if (d.kind === "accept")
+			if (d.kind === "accept") {
+				accepts++;
 				expect(o.offered_unit_price_cents).toBeGreaterThanOrEqual(
 					debugEffectiveFloor(o) ?? Infinity,
 				);
+			}
 		}
+		// The property is not vacuous: the generated cases do reach accepts.
+		expect(accepts).toBeGreaterThan(0);
 	});
 });
 

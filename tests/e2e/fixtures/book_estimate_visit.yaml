@@ -2,7 +2,9 @@ name: book_estimate_visit
 description: >
   Scheduling is configured. After the caller's details are confirmed, the model finds
   slots, books the first one, and the caller confirms. Exactly one appointment is booked
-  at the right UTC instant, the lead moves to estimate_scheduled, and the booking is audited.
+  at the right UTC instant, the lead (which has its location and timing, so it qualifies)
+  moves to estimate_scheduled, and the booking is audited. D-026: a lead without location
+  and timing would stay at its last guarded status (tests/integration/services/booking.test.ts).
 covers: [R-08, AC-3]
 setup:
   business:
@@ -18,7 +20,7 @@ setup:
       max_days_ahead: 14
   now: "2030-01-07T15:00:00Z"
 script:
-  - caller: I'd like an estimate visit for a new porch. I'm Fay Example, 416 555 0144.
+  - caller: I'd like an estimate visit for a new porch in Etobicoke this spring. I'm Fay Example, 416 555 0144.
   - caller: Yes, correct.
   - caller: The first one works.
   - caller: Yes, book it.
@@ -26,7 +28,14 @@ script:
 model:
   - tools:
       - name: create_lead
-        args: { kind: construction, job_type: porch, wants_estimate: true }
+        args:
+          {
+            kind: construction,
+            job_type: porch,
+            location_text: Etobicoke,
+            timing_text: this spring,
+            wants_estimate: true,
+          }
       - name: save_caller_details
         args: { full_name: Fay Example, phone: "416 555 0144" }
   # (task 9: the proposal ends the turn)

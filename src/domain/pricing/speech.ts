@@ -29,7 +29,10 @@ const AVAILABILITY_SENTENCE: Record<Quote["availability"], string> = {
 	unknown: "I can't confirm current stock.",
 };
 
-/** Deterministic sentences; every amount spoken is in quote.facts. */
+/**
+ * Deterministic sentences; every amount spoken is in quote.facts. A total that is not
+ * known (null) is never spoken, and never as zero: the sentence says it can't be confirmed.
+ */
 export function describeQuoteForSpeech(
 	quote: Quote,
 	productName?: string,
@@ -43,17 +46,23 @@ export function describeQuoteForSpeech(
 			`There is also a ${fee.label.toLowerCase()} of ${money(fee.amount_cents)}.`,
 		);
 	}
+	const total = quote.total_cents;
 	if (quote.tax.status === "unknown") {
 		parts.push(
 			"The total is the amounts above plus applicable taxes, which I can't calculate yet.",
 		);
 	} else if (quote.tax.status === "included") {
 		parts.push(
-			`Taxes are included, for a total of ${money(quote.total_cents ?? 0)}.`,
+			total === null
+				? "Taxes are included, but I can't confirm the total yet."
+				: `Taxes are included, for a total of ${money(total)}.`,
 		);
 	} else {
+		const tax = money(quote.tax.amount_cents);
 		parts.push(
-			`Tax is ${money(quote.tax.amount_cents)}, for a total of ${money(quote.total_cents ?? 0)}.`,
+			total === null
+				? `Tax is ${tax}, but I can't confirm the total yet.`
+				: `Tax is ${tax}, for a total of ${money(total)}.`,
 		);
 	}
 	parts.push(AVAILABILITY_SENTENCE[quote.availability]);

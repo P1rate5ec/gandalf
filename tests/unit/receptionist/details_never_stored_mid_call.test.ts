@@ -9,6 +9,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import type { ReplyVerdict } from "../../../src/adapters/reply_judge/port.js";
 import { auditEvents, pendingActions } from "../../../src/db/schema.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	awaitedCall,
 	contactRows,
@@ -79,7 +80,7 @@ async function expectProposedAgainAndHeard(harness: Harness, firstId: string) {
 	expect(all).toHaveLength(2);
 	const second = all.find((a) => a.id !== firstId);
 	expect(second?.status).toBe("proposed");
-	expect(second?.readBackSpokenAt).not.toBeNull();
+	expect(expectPresent(second).readBackSpokenAt).not.toBeNull();
 	return second?.id ?? "";
 }
 
@@ -164,8 +165,8 @@ describe("ruling K: details closed mid-call, proposed again, then CONFIRMED", ()
 			const contacts = await contactRows(harness);
 			expect(contacts).toHaveLength(1);
 			expect(contacts[0]?.fullName).toBe("Ana Lima");
-			expect(contacts[0]?.nameVerifiedAt).not.toBeNull();
-			expect(contacts[0]?.phoneVerifiedAt).not.toBeNull();
+			expect(expectPresent(contacts[0]).nameVerifiedAt).not.toBeNull();
+			expect(expectPresent(contacts[0]).phoneVerifiedAt).not.toBeNull();
 			expect(
 				await auditCount(harness, "contact_details_saved_unverified"),
 			).toBe(0);

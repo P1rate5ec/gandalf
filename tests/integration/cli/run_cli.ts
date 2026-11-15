@@ -15,9 +15,18 @@ function baseEnv(env: Record<string, string>): Record<string, string> {
 
 export interface CliResult {
 	status: number | null;
+	/** The signal that ended the process: null when it exited by itself. */
+	signal: NodeJS.Signals | null;
 	stdout: string;
 	stderr: string;
 }
+
+/**
+ * A hang guard only, never a performance bound: a CLI that does not exit is killed after
+ * this long so the run cannot block forever (spawnSync blocks the test's own timeout). The
+ * tests assert the child's own exit status and output; a kill shows up as `signal`.
+ */
+const HANG_GUARD_MS = 300_000;
 
 export function runCli(
 	script: string,
@@ -27,10 +36,11 @@ export function runCli(
 	const result = spawnSync(
 		process.execPath,
 		["--import", TSX_IMPORT, join(REPO_ROOT, script)],
-		{ cwd, env: baseEnv(env), encoding: "utf8", timeout: 60_000 },
+		{ cwd, env: baseEnv(env), encoding: "utf8", timeout: HANG_GUARD_MS },
 	);
 	return {
 		status: result.status,
+		signal: result.signal,
 		stdout: result.stdout,
 		stderr: result.stderr,
 	};

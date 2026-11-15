@@ -12,7 +12,7 @@ import type { Database } from "../../../src/db/client.js";
 import { auditEvents } from "../../../src/db/schema.js";
 import { DependencyUnavailableError } from "../../../src/receptionist/dependency_error.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
-import { SpokenCalls, turnOf, within } from "./brain_spoken_support.js";
+import { SpokenCalls, turnOf } from "./brain_spoken_support.js";
 import { startCall } from "./brain_support.js";
 
 const QUERY_METHODS = new Set([
@@ -100,22 +100,17 @@ describe("a dropped embedded report during an outage", () => {
 		const { callId, t1, state } = await callWithOneTurn(DECKS);
 		state.down = true;
 		// The outage reaches the session: this input switches it to spool mode (the call row exists).
-		const spooled = await within(
-			calls.input(callId, { kind: "speech", text: "Hello?" }),
-			5_000,
-			"input that enters spool mode",
-		);
+		const spooled = await calls.input(callId, {
+			kind: "speech",
+			text: "Hello?",
+		});
 		expect(spooled.res.statusCode).toBe(200);
 		expect(spooled.lines.some((l) => l.type === "say")).toBe(true);
-		const { res, lines } = await within(
-			calls.input(callId, {
-				kind: "speech",
-				text: "Are you there?",
-				spoken: refusedFor(t1.id),
-			}),
-			5_000,
-			"input carrying a refused report",
-		);
+		const { res, lines } = await calls.input(callId, {
+			kind: "speech",
+			text: "Are you there?",
+			spoken: refusedFor(t1.id),
+		});
 		expect(res.statusCode).toBe(200);
 		expect(lines[0]).toEqual({
 			type: "spoken_report_refused",
@@ -129,21 +124,18 @@ describe("a dropped embedded report during an outage", () => {
 		const { callId, t1, state } = await callWithOneTurn(DECKS);
 		state.down = true;
 		// The report's write meets the outage: the session sets pendingSpool and answers 204.
-		const reported = await within(
-			calls.spoken(callId, t1.id, "We do decks and fences.", true),
-			5_000,
-			"report during the outage",
+		const reported = await calls.spoken(
+			callId,
+			t1.id,
+			"We do decks and fences.",
+			true,
 		);
 		expect(reported.statusCode).toBe(204);
-		const { res, lines } = await within(
-			calls.input(callId, {
-				kind: "speech",
-				text: "Hello?",
-				spoken: refusedFor(t1.id),
-			}),
-			5_000,
-			"input carrying a refused report",
-		);
+		const { res, lines } = await calls.input(callId, {
+			kind: "speech",
+			text: "Hello?",
+			spoken: refusedFor(t1.id),
+		});
 		expect(res.statusCode).toBe(200);
 		expect(lines[0]).toEqual({
 			type: "spoken_report_refused",

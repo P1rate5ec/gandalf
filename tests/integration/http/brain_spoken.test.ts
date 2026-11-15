@@ -5,21 +5,28 @@
 //
 // "spoken_at" (ruling F): call_turns has no such column; "marked heard" is proved by
 // pending_actions.read_back_spoken_at / read_back_turn_id and the read_back_spoken audit row.
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	assistantTexts,
 	CA,
 	gatedTurn,
-	pause,
 	SpokenCalls,
 	saveDetails,
 	tracked,
-	within,
+	watchLocks,
 } from "./brain_spoken_support.js";
 
 const calls = new SpokenCalls();
-afterEach(() => calls.close());
+let locks: ReturnType<typeof watchLocks>;
+beforeEach(() => {
+	locks = watchLocks();
+});
+afterEach(async () => {
+	locks.restore();
+	await calls.close();
+});
 
 const DECKS = "We do decks and fences. We also do roofing.";
 const DETAILS_SPEECH = "I'm Ana Lima, 416 555 0123";
@@ -116,13 +123,14 @@ describe("/spoken is checked against the emitted turn", () => {
 					was_interrupted: true,
 				}),
 			);
-			await pause();
-			pendingWhileHeld = !report.done;
+			// The server took the report and its lock queued it behind the held turn.
+			pendingWhileHeld =
+				!(await locks.claimed("report")).settled && !report.done;
 		} finally {
 			turn.open();
 		}
-		await within(turn.reading, 5_000, "turn stream");
-		const res = await within(report.response, 5_000, "report");
+		await turn.reading;
+		const res = await report.response;
 		expect(pendingWhileHeld).toBe(true);
 		expect(turn.lines.at(-1)?.type).toBe("turn_end");
 		expect(res.status).toBe(204);
@@ -175,8 +183,9 @@ describe("/spoken is checked against the emitted turn", () => {
 					was_interrupted: true,
 				}),
 			);
-			await pause();
-			pendingWhileHeld = !report.done;
+			// The server took the report and its lock queued it behind the held turn.
+			pendingWhileHeld =
+				!(await locks.claimed("report")).settled && !report.done;
 			const r = await turn.post(`/v1/calls/${turn.callId}/input`, {
 				kind: "speech",
 				text: "Hello?",
@@ -185,10 +194,10 @@ describe("/spoken is checked against the emitted turn", () => {
 		} finally {
 			turn.open(); // never leave the turn hanging, whatever failed above
 		}
-		await within(turn.reading, 5_000, "turn stream");
+		await turn.reading;
 		expect(pendingWhileHeld).toBe(true); // the report waits behind the running turn
 		expect(second).toEqual({ status: 409, body: { code: "turn_in_progress" } });
-		expect((await within(report.response, 5_000, "report")).status).toBe(204);
+		expect((await report.response).status).toBe(204);
 		expect(await calls.lastAssistant(turn.callId)).toEqual({
 			text: "Sure thing.",
 			was_interrupted: true,
@@ -221,7 +230,7 @@ describe("/spoken is checked against the emitted turn", () => {
 		const first = await calls.spoken(callId, t1.id, t1.text);
 		expect(first.statusCode).toBe(204);
 		const [proposal] = await calls.pending(callId);
-		expect(proposal?.readBackSpokenAt).not.toBeNull();
+		expect(expectPresent(proposal).readBackSpokenAt).not.toBeNull();
 		const before = {
 			turn: await calls.lastAssistant(callId),
 			pending: await calls.pending(callId),

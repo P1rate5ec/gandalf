@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { LeadKind, LeadStatus } from "../shared/enums.js";
 import { err, ok, type Result } from "../shared/result.js";
 
 const MAX_JOB_TYPE_LENGTH = 120;
@@ -66,8 +67,35 @@ export function qualifyConstructionLead(
 	if (data.timing_text !== undefined) record.timing_text = data.timing_text;
 	if (data.budget_text !== undefined) record.budget_text = data.budget_text;
 	if (data.details !== undefined) record.details = data.details;
+	return ok({ record, missing: missingLeadDetails(record) });
+}
+
+const isBlank = (value: string | null | undefined): boolean =>
+	value === null || value === undefined || value.trim().length === 0;
+
+/** The recommended details a construction lead lacks, in a fixed order. */
+export function missingLeadDetails(lead: {
+	location_text?: string | null;
+	timing_text?: string | null;
+}): MissingLeadField[] {
 	const missing: MissingLeadField[] = [];
-	if (record.location_text === undefined) missing.push("location");
-	if (record.timing_text === undefined) missing.push("timing");
-	return ok({ record, missing });
+	if (isBlank(lead.location_text)) missing.push("location");
+	if (isBlank(lead.timing_text)) missing.push("timing");
+	return missing;
+}
+
+/**
+ * D-026, the guard on entering a lead status: a construction lead enters `qualified`
+ * only when the STORED lead has its location and timing, for every actor (the owner
+ * included; there is no override in this phase) and for back-edges. Returns what is
+ * missing; an empty list means the guard passes. Other statuses and other lead kinds are
+ * unguarded.
+ */
+export function missingToEnterLeadStatus(
+	kind: LeadKind,
+	to: LeadStatus,
+	lead: { location_text?: string | null; timing_text?: string | null },
+): MissingLeadField[] {
+	if (kind !== "construction" || to !== "qualified") return [];
+	return missingLeadDetails(lead);
 }

@@ -4,6 +4,7 @@ import {
 	normalizeAddress,
 	normalizeName,
 } from "../../../src/domain/contact/index.js";
+import { expectErr } from "../../support/narrow.js";
 
 describe("normalizeName", () => {
 	const okCases: [string, string][] = [
@@ -29,8 +30,7 @@ describe("normalizeName", () => {
 	];
 	it.each(bad)("rejects %j", (input) => {
 		const result = normalizeName(input);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_name");
+		expect(expectErr(result).error.code).toBe("invalid_name");
 	});
 });
 
@@ -43,8 +43,7 @@ describe("normalizeAddress", () => {
 	});
 	it.each(["", "  ", "x".repeat(301)])("rejects %j", (input) => {
 		const result = normalizeAddress(input);
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe("invalid_address");
+		expect(expectErr(result).error.code).toBe("invalid_address");
 	});
 	it("accepts exactly 300 characters", () => {
 		expect(normalizeAddress("x".repeat(300)).ok).toBe(true);

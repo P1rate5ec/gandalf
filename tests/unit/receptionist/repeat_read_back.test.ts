@@ -7,6 +7,7 @@
 // caller input, bounded by the per-call caps.
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import { expectPresent } from "../../support/narrow.js";
 import { contactRows, reply } from "./confirmation_flow_support.js";
 import {
 	actionRow,
@@ -127,7 +128,7 @@ describe("the pending read-back is repeated by code (task 11, review focus 2)", 
 		h = call.h;
 		const events = await reply(h, "Sorry, it's Bo Testfake, 416 555 0177.");
 		const [open] = await proposedRows(h);
-		expect(open?.id).not.toBe(call.actionId); // the model proposed again
+		expect(expectPresent(open).id).not.toBe(call.actionId); // the model proposed again
 		const text = said(events).join(" ");
 		// One read-back at the end, the new one; the old one is not said again.
 		expect(text).toBe(reask(open?.readBack ?? "missing"));

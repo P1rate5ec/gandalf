@@ -70,7 +70,9 @@ describe("ToolRegistry construction", () => {
 
 	test("specs are strict JSON Schema objects", async () => {
 		h = await CallHarness.open();
-		for (const spec of h.registry.specs()) {
+		const specs = h.registry.specs();
+		expect(specs.length).toBeGreaterThan(0);
+		for (const spec of specs) {
 			expect(spec.input_schema.type).toBe("object");
 			expect(spec.input_schema.additionalProperties).toBe(false);
 			expect(spec.description.length).toBeGreaterThan(40);

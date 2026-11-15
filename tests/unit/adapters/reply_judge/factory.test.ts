@@ -117,20 +117,42 @@ describe("createReplyJudge", () => {
 	});
 
 	test("the timeout is REPLY_JUDGE_TIMEOUT_MS, not LLM_TIMEOUT_MS", async () => {
-		provider.on(() => undefined);
+		provider.on(() => undefined); // the provider never answers
 		const env = loadEnv({
 			...base,
 			LLM_PROVIDER: "anthropic",
 			ANTHROPIC_API_KEY: KEY,
 			LLM_MODEL: "main-model",
-			LLM_TIMEOUT_MS: "60000",
+			// Ten minutes: far past any test timeout, so only the judge's own value can end it.
+			LLM_TIMEOUT_MS: "600000",
 			REPLY_JUDGE_TIMEOUT_MS: "200",
 		});
-		const started = Date.now();
-		expect(
-			await createReplyJudge(env).judge(INPUT, new AbortController().signal),
-		).toEqual({ verdict: "unclear", failed: true, failure_kind: "timeout" });
-		expect(Date.now() - started).toBeLessThan(5000);
+		// The timers the judge arms, recorded on the way through (they still run for real).
+		const delays: unknown[] = [];
+		const realSetTimeout = globalThis.setTimeout;
+		const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+			...args: Parameters<typeof setTimeout>
+		) => {
+			delays.push(args[1]);
+			return realSetTimeout(...args);
+		}) as typeof setTimeout);
+		try {
+			const judged = createReplyJudge(env).judge(
+				INPUT,
+				new AbortController().signal,
+			);
+			// The whole-judgement deadline is armed before the request goes out.
+			expect(delays).toContain(200);
+			expect(delays).not.toContain(600_000);
+			expect(await judged).toEqual({
+				verdict: "unclear",
+				failed: true,
+				failure_kind: "timeout",
+			});
+			expect(delays).not.toContain(600_000);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	test("the built judge does not serialize the key", () => {

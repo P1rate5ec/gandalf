@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
 
 /**
  * What the receptionist may say about the business (Layer 3).
@@ -36,6 +37,42 @@ const timeWindow = z
 				code: "custom",
 				path: ["close"],
 				message: "must be later than open",
+			});
+		}
+	});
+
+const currencyCode = z
+	.string()
+	.regex(/^[A-Z]{3}$/, "must be an ISO 4217 code such as CAD");
+
+/**
+ * D-026: a fee carries its own currency and an amount within the money limit, and
+ * applies to the whole order or to each unit; anything else could only misprice.
+ */
+const fee = z.strictObject({
+	id: nonEmpty,
+	label: nonEmpty,
+	amount_cents: nonNegativeInt.max(
+		MAX_AMOUNT_MINOR_UNITS,
+		`must be at most ${MAX_AMOUNT_MINOR_UNITS} (the money limit)`,
+	),
+	applies_to: z.enum(["order", "unit"]),
+	currency: currencyCode,
+});
+
+/** D-026: an added tax needs its rate; without one every quote would be refused. */
+const tax = z
+	.strictObject({
+		mode: z.enum(["unknown", "included", "added"]).default("unknown"),
+		rate_bps: z.number().int().min(0).max(10_000).optional(),
+	})
+	.superRefine((value, ctx) => {
+		if (value.mode === "added" && value.rate_bps === undefined) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["rate_bps"],
+				message:
+					"is required when mode is added: a whole number of basis points from 0 to 10000",
 			});
 		}
 	});
@@ -76,10 +113,7 @@ export const businessConfigSchema = z
 					.regex(/^[A-Z]{2}$/, "must be an ISO 3166-1 alpha-2 code such as CA")
 					.optional(),
 				timezone: ianaTimezone.optional(),
-				currency: z
-					.string()
-					.regex(/^[A-Z]{3}$/, "must be an ISO 4217 code such as CAD")
-					.optional(),
+				currency: currencyCode.optional(),
 				languages: z.array(nonEmpty).min(1).default(["en"]),
 			})
 			.prefault({}),
@@ -140,22 +174,8 @@ export const businessConfigSchema = z
 			.prefault({}),
 		pricing: z
 			.strictObject({
-				tax: z
-					.strictObject({
-						mode: z.enum(["unknown", "included", "added"]).default("unknown"),
-						rate_bps: z.number().int().min(0).max(10_000).optional(),
-					})
-					.prefault({}),
-				fees: z
-					.array(
-						z.strictObject({
-							id: nonEmpty,
-							label: nonEmpty,
-							amount_cents: nonNegativeInt,
-							applies_to: nonEmpty,
-						}),
-					)
-					.default([]),
+				tax: tax.prefault({}),
+				fees: z.array(fee).default([]),
 				/** K-02: spoken by code after every quote; spoken prices are not offers. */
 				quote_confirmation_line: z
 					.string()
@@ -199,6 +219,23 @@ export const businessConfigSchema = z
 			.prefault({}),
 	})
 	.superRefine((config, ctx) => {
+		// D-026: every fee is in one currency: locale.currency when it is set, otherwise the
+		// first fee's. Each fee that differs is refused at its own path, naming both codes.
+		const businessCurrency = config.locale.currency;
+		const reference = businessCurrency ?? config.pricing.fees[0]?.currency;
+		const referenceName =
+			businessCurrency !== undefined
+				? "locale.currency"
+				: "pricing.fees.0.currency";
+		config.pricing.fees.forEach((item, index) => {
+			if (reference !== undefined && item.currency !== reference) {
+				ctx.addIssue({
+					code: "custom",
+					path: ["pricing", "fees", index, "currency"],
+					message: `is ${item.currency}, but ${referenceName} is ${reference}; a fee is never mixed with another currency`,
+				});
+			}
+		});
 		if (!config.scheduling.enabled) return;
 		if (config.locale.timezone === undefined) {
 			ctx.addIssue({

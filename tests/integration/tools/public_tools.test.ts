@@ -187,8 +187,20 @@ describe("create_lead", () => {
 				estimate_requested: true,
 			},
 		});
+		// D-026 (r2-money-leads $5): a follow-up that omits job_type is accepted when the stored
+		// lead has one, and still never blocks on contact details.
 		expect(await h.tool("create_lead", { kind: "construction" })).toMatchObject(
-			{ status: "needs_correction" },
+			{
+				status: "ok",
+				data: { updated: true, contact_details_confirmed: false },
+			},
+		);
+	});
+
+	test("a first construction inquiry with no job type is sent back for correction", async () => {
+		h = await CallHarness.open();
+		expect(await h.tool("create_lead", { kind: "construction" })).toMatchObject(
+			{ status: "needs_correction", code: "invalid_inquiry" },
 		);
 	});
 });

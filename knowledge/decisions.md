@@ -99,7 +99,129 @@ Newer entries supersede older ones by a new entry, never by editing.
   `src/services/owner/` behind a new import rule; an existing rule that the first attempt would
   have broken was kept, not loosened. With migration off and the database down at start the brain
   does not start, as with migration on; the carrier failover is the path.
-- **D-022 Proof before more kernel: the order and the lighter process APPROVED by Bobby in session ("Yes, both", 2026-11-13); the other points below still open (coordinator's proposal, after
+- **D-022 Wave 2 stays open; its findings are fixed before it closes (coordinator on Bobby's
+  instruction "do a full review … be a perfectionist", 2026-11-14).** Seven independent reviews ran
+  on a second machine (`stages/07_review/output/2026-11-14-*.md`). The owed re-review of task 13b
+  came back not approved, and the whole-wave review found the protocol safe but not live: a request
+  made as the caller hangs up can stay pending for good. The wave closes only after tasks 13c
+  (outage path) and 15 (end of call) are implemented, reviewed and gate-green. FOR BOBBY TO CHECK.
+- **D-023 A real PostgreSQL server now exists for the proofs (coordinator, 2026-11-14; supersedes
+  the "BLOCKED" state of D-020, not its rule).** On Bobby's "set everything up … full permission",
+  PostgreSQL 17 was installed with Homebrew and a throwaway cluster created under the git-ignored
+  `var/pg17`, listening on loopback only, with no password anywhere (trust authentication for the
+  local OS user; the test harness's roles are NOLOGIN). `pnpm test:pg` first ran green there:
+  46 proofs in 9 files. D-020's rule still holds: an embedded-database test is never cited as
+  proof that PostgreSQL enforces anything. FOR BOBBY TO CHECK.
+- **D-024 Rulings for task 13c, the outage path (coordinator, 2026-11-14).** Every turn captured
+  in any spool record reaches the stored transcript exactly once, whether or not the call row
+  already has turns and whether or not an earlier record for the call was imported; a record line
+  leaves the spool only after a run applied its content. A resolved append is never lost to a
+  rewrite by another process. A card number split across the outage boundary is redacted in every
+  store at replay. A card number split across two fallback answers is never kept as a phone number
+  and its read-back is redacted. Simulated and real never share a call row, in either direction.
+  A record appended after a torn line is imported. Two replays at once never import a record
+  twice (proved on real PostgreSQL). Caller input after the transport ended is screened and kept.
+  FOR BOBBY TO CHECK.
+- **D-025 No sampling parameter is sent to the language model (coordinator, 2026-11-14).** Both
+  adapters sent `temperature`; the installed provider SDK's request type has no such field and the
+  provider's reference says the API refuses it. The assertions that pinned the field as sent
+  (`tests/contract/llm/anthropic_contract.test.ts`, `tests/contract/reply_judge/anthropic_reply_judge.test.ts`)
+  are superseded and rewritten by the test author to assert its absence. Only a clean stop
+  (`end_turn`, `tool_use`) is acted on; any other stop reason is an unusable response and no tool
+  call from it runs. Not verified against the live API: that needs a key and is Bobby's.
+  FOR BOBBY TO CHECK.
+- **D-026 Money and lead rulings (coordinator, 2026-11-14).** One maximum for an amount in minor
+  units and one for a quantity, equal to what the 32-bit columns hold, refused at the tool boundary
+  before any write; an over-limit offer still leaves an owner task. Every configured fee carries a
+  currency and a quote never mixes currencies. A configuration that can only yield
+  `pricing_misconfigured` is refused at load. An offer above list price is accepted at the list
+  price, never above it. Qualification is decided from the whole stored lead. No lead status is
+  written that skips a guard; a booking the caller agreed to still commits, and the refused lead
+  transition is recorded for the owner. FOR BOBBY TO CHECK.
+- **D-027 Rulings for task 15, the end of a call (coordinator, 2026-11-14).** `/end` stays
+  lock-free. After a call has ended nothing is proposed, executed or emitted; a turn that was in
+  flight is settled when it returns; `propose` refuses an ended call; the start-up pass also closes
+  a pending action on an ended call. An agreed action that failed for a reason the caller could
+  still fix (a lost slot) is unfinished business at call end unless a later action of the same
+  tool was confirmed. A "not heard" report that cannot be stored still clears the wait. An owner
+  task never contradicts the stored record. FOR BOBBY TO CHECK.
+- **D-028 Model tiers for this session (coordinator, 2026-11-14).** The plan index rule stands:
+  every test author, implementer and reviewer is the deep tier; the standard tier does scans,
+  document audits and gate runs. Bobby's general instruction of 2026-11-05 (prefer cheaper tiers)
+  yields here to his project instruction of 2026-11-13 (code must be watertight), which is later
+  and specific.
+- **D-029 The 30 automation functions are in the plan (Bobby, in session, 2026-11-14).** "add all
+  the functions from these pictures to the implementation plan we need": five screenshots of a
+  public list of 30 small-business automations. All 30 are placed in
+  `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`. The roadmap changes in one
+  way: phase 4 (the follow-up engine) becomes three steps, transactional, relationship and
+  campaigns, and gains referral requests, reactivation, seasonal outreach, announcements, offers,
+  no-show handling, proactive job status and the cancellation save. K2 gains an optional booking
+  link on the missed-call text. Coordinator's calls, FOR BOBBY TO CHECK: the list was restated for
+  a construction and resale business, and functions with no equivalent here (12, 22, 23; in part
+  11, 13, 14) carry a nearest equivalent that is not built until he confirms it (Q-41); every
+  function ships off; campaigns come last because marketing consent differs from transactional
+  consent; nothing in this decision is a spec, and each family is specified when its phase starts.
+
+- **D-030 Call caps, the boundary check and a second control for the two worlds (coordinator,
+  2026-11-14).** A call with a withheld or unparseable caller ID counts against its own daily
+  bucket (`limits.max_withheld_calls_per_day`, placeholder default 50) and not against the shared
+  daily cap, so withheld calls can no longer put every caller on the scripted fallback; the two
+  caps together bound the spend. The first time any cap trips in a window the owner gets one task
+  saying which. Spoofing one customer's number can still cap that customer for the window: a cap
+  cannot tell a spoofer from the caller without attestation from the transport, which arrives with
+  the live phase; pinned as a known limit. The import-boundary check resolves every specifier as
+  Node and TypeScript do, refuses non-literal `import()`, `require` and `createRequire` under
+  `src/`, scans every source extension, is transitive from every public root, refuses `eval`,
+  `new Function`, `vm`, `worker_threads`, `child_process` and `module` inside the public closure,
+  and fails closed on anything it cannot parse or resolve. Because no import check can see a
+  registry handed in by start-up code, invariant 1 gets a runtime control as well:
+  `createCallSession` and `buildBrainApp` refuse a tool registry whose scope is not `public`, a
+  registry must have a known scope, and the public tool list is frozen at module load.
+  FOR BOBBY TO CHECK.
+- **D-031 Rulings from the reviews of the first two fix tasks (coordinator, 2026-11-14).**
+  Money and leads (approved): configured fees share one currency even when `locale.currency` is
+  unset; the simulator's fixtures share the money limit; an over-limit offer never overwrites the
+  owner task of a pending agreement and gets its own. Real-model edge (not approved until fixed):
+  a database server that goes silent mid-query is bounded by a read deadline in the client layer
+  and takes the outage path; a value with surrounding whitespace is refused; a duration is plain
+  digits; a use-after-close is a programming error, not an outage; health recovers only on a
+  successful query; an unterminated tool block is an unusable response; the start-up migration
+  runs under the maintenance timeout. A lead's `qualified` guard binds the owner too in this
+  phase; an owner override is a decision for the owner-agent phase. FOR BOBBY TO CHECK.
+
+## 2026-11-15: the two computers' decisions brought together
+
+Two computers each recorded decisions from D-022 onward for different things. The second
+computer's D-022 to D-031 (above, dated 2026-11-14) were already pushed and are cited by its
+documents, so they keep their numbers. The first computer's twelve decisions (dated 2026-11-13,
+never pushed) follow as D-032 to D-043, each ending with a line that gives its old number. They are
+OLDER than D-022 to D-031 above. Commit subjects `29bac4b` and `05f1380` and the git-ignored
+ledgers on the first computer still use the old numbers.
+
+Pairs where the two computers overlap or disagree. Nothing here is settled by the merge; each is
+FOR BOBBY TO CHECK, and until he rules the later decision (2026-11-14) is the one followed:
+
+- D-032 (close wave 2, then the proof track) and D-022 (wave 2 stays open until tasks 13c and 15
+  are done). The first computer's triage review asked for two fixes before closing; the second
+  computer's deeper reviews found a High liveness defect and did not approve task 13b. D-022 is
+  followed: wave 2 is open.
+- D-032's open point "the PostgreSQL proofs stay a command Bobby runs" and D-023 (a throwaway
+  PostgreSQL 17 cluster with no password, set up on the second computer on Bobby's "full
+  permission"). The proofs have run there. The first computer has no PostgreSQL server.
+- D-032's lighter process by risk (Bobby, "Yes, both", 2026-11-13) and the 2026-11-14 session,
+  which used three deep-tier roles for every fix task and recorded D-028 (model tiers). D-028 is
+  about tiers, not the number of roles, so the two do not collide on paper; the second computer
+  did not know of the lighter process.
+- D-032's proof-track step "model adapters checked against the provider's current API" and D-025
+  (no sampling parameter; only a clean stop is acted on). D-025 did part of that step.
+- D-042 (task 13b; "the re-review found no speech input ... that returns before screening") and
+  the second computer's re-review of task 13b, NOT APPROVED (D-022, D-024). D-042's rule stands;
+  its statement that the code meets it is overtaken until task 13c is approved.
+- D-038 (an unfinished request is one "not confirmed, not failed") and D-027 (an agreed action
+  that failed for a reason the caller could still fix is unfinished business). D-027 narrows D-038.
+
+- **D-032 Proof before more kernel: the order and the lighter process APPROVED by Bobby in session ("Yes, both", 2026-11-13); the other points below still open (coordinator's proposal, after
   Bobby asked for two outside reviews to be taken into the plan).** Devin and Grok reviewed the
   repository at `35252fc` and agree: the code is sound; the risk is that nothing has met a real
   model, a real PostgreSQL server or a real call, and that the per-task process is outweighing
@@ -121,7 +243,8 @@ Newer entries supersede older ones by a new entry, never by editing.
   at most two fix rounds outside the first group). NOT yet answered, so unchanged: a throwaway
   database password in a CI file (invariant 12 stands: the PostgreSQL proofs stay a command Bobby
   runs); negotiation timing (D-017 stands); PR 2.
-- **D-023 A judged "agreed" stands only on an allow-list of words (wave 2 task 7; decided by the
+  Number before the merge of 2026-11-15: D-022 on the first computer (never pushed under that number).
+- **D-033 A judged "agreed" stands only on an allow-list of words (wave 2 task 7; decided by the
   coordinator on Bobby's behalf; for Bobby to check).** A reply not matched by the plain lists
   commits only if the judge says "agreed" and every word is on a fixed 63-word list with three
   positional rules (`src/domain/confirmation/reply.ts`). Reason: a deny list can never be
@@ -129,53 +252,62 @@ Newer entries supersede older ones by a new entry, never by editing.
   "hedged" costs one re-ask. Cost: true agreements that name anything are asked again; "mm-hmm" and
   "uh-huh" never commit by voice; sarcasm and a misheard digit that lands on a list word remain.
   Never measured against a real model.
-- **D-024 A spoken report is applied whole or not at all, and a failing embedded report is dropped
+  Number before the merge of 2026-11-15: D-023 on the first computer (never pushed under that number).
+- **D-034 A spoken report is applied whole or not at all, and a failing embedded report is dropped
   (wave 2 task 8; decided by the coordinator on Bobby's behalf; for Bobby to check).** The turn's
   rewrite, the heard marking and the wait are one transaction, so a report that threw can be sent
   again. A report carried inside the next input that is refused or throws is dropped, audited by
   code only, and the input still runs (invariant 7: never lose the lead). Cost: a report lost to a
   transient error leaves that read-back unheard, so the caller is asked again or goes to the keypad.
-- **D-025 The model-call cap honours a plain spoken answer (wave 2 task 11; decided by the
+  Number before the merge of 2026-11-15: D-024 on the first computer (never pushed under that number).
+- **D-035 The model-call cap honours a plain spoken answer (wave 2 task 11; decided by the
   coordinator on Bobby's behalf; for Bobby to check).** Reply-check requests count toward
   `max_model_calls_per_call`. At the cap, a plain "yes" or "no" to a keypad prompt that was
   reported heard is still honoured, because the plain lists need no model call; anything else
   fails closed to the keypad. The plan would have hung up on a caller who had heard the prompt and
   agreed.
-- **D-026 Only the exact keypad digit acts (wave 2 task 12; decided by the coordinator on Bobby's
+  Number before the merge of 2026-11-15: D-025 on the first computer (never pushed under that number).
+- **D-036 Only the exact keypad digit acts (wave 2 task 12; decided by the coordinator on Bobby's
   behalf; for Bobby to check).** A keypad entry commits or declines only if, trimmed, it is exactly
   "1" or "2" followed by zero or more "#" and no longer than 32 characters (`decisiveDigit`).
   Anything else, such as "a1", is "other digits". Cost: a transport that pads or decorates the
   digit gets the read-back repeated; the transport contract must say what it sends.
-- **D-027 Caller details are never stored mid-call; the decision is made once at the end (wave 2
+  Number before the merge of 2026-11-15: D-026 on the first computer (never pushed under that number).
+- **D-037 Caller details are never stored mid-call; the decision is made once at the end (wave 2
   task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** A details action
   closed by the system mid-call (lapse, never heard, commit refused as expired) raises the review
   task at once, saying nothing is stored; the store-or-not decision is made at the call's end by
   the latest details action, so details the caller later rejected are never stored. Cost: if the
   process dies after such a close and the call is never ended, the details are in the call record
   and the task, not on a contact.
-- **D-028 Every unfinished request is named (wave 2 task 13; decided by the coordinator on Bobby's
+  Number before the merge of 2026-11-15: D-027 on the first computer (never pushed under that number).
+- **D-038 Every unfinished request is named (wave 2 task 13; decided by the coordinator on Bobby's
   behalf; for Bobby to check).** At every end path each tool whose latest action did not finish
   (not confirmed, not failed) is named in one follow-up task, not only the latest action of the
   call; close and settle run in one transaction, so a crash leaves the row proposed and the next
   start-up retries (invariant 7).
-- **D-029 Unverified phone values never go over an existing number or take one from another
+  Number before the merge of 2026-11-15: D-028 on the first computer (never pushed under that number).
+- **D-039 Unverified phone values never go over an existing number or take one from another
   contact (wave 2 task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** When
   the contact already has a verified or raw number, or the number would move from another contact,
   no unverified phone value is stored; it stays in the call record and the review task says some
   details were not stored. Cost: a new unverified number for a known contact lives only in the call
   record and the task until someone confirms it. Wave 3 is told `phoneRaw` needs a verified marker.
-- **D-030 A periodic sweep closes orphaned read-backs, and one brain per database is assumed (wave 2
+  Number before the merge of 2026-11-15: D-029 on the first computer (never pushed under that number).
+- **D-040 A periodic sweep closes orphaned read-backs, and one brain per database is assumed (wave 2
   task 13; decided by the coordinator on Bobby's behalf; for Bobby to check).** Start-up and the idle
   sweep close the pending actions of open calls with no session in this process; the periodic pass
   skips a call active within `idle_session_ms`. A second brain on the same database would void the
   first one's read-backs; this is documented in the runbook and `docs/limitations.md`, and listed
   for K2.
-- **D-031 Simulated calls are excluded from the caps by the `is_simulated` flag (wave 2 task 13b;
+  Number before the merge of 2026-11-15: D-030 on the first computer (never pushed under that number).
+- **D-041 Simulated calls are excluded from the caps by the `is_simulated` flag (wave 2 task 13b;
   decided by the coordinator on Bobby's behalf; for Bobby to check).** The flag is false on the HTTP
   start path and cannot be set by a caller or transport; rows marked true are not counted. The
   provider value was rejected as the test because the start body accepts any provider string, so a
   real call could claim to be the simulator and escape both caps.
-- **D-032 An outage never silences or downgrades an emergency (wave 2 task 13b; decided by the
+  Number before the merge of 2026-11-15: D-031 on the first computer (never pushed under that number).
+- **D-042 An outage never silences or downgrades an emergency (wave 2 task 13b; decided by the
   coordinator on Bobby's behalf; for Bobby to check).** The emergency check runs first in a turn,
   before any database access; the spool record carries an optional `urgent` flag and replay raises
   the urgent task; a keyed all-digit emergency number of three or more digits (for example 911)
@@ -183,9 +315,11 @@ Newer entries supersede older ones by a new entry, never by editing.
   exits that used to drop a caller's words unscreened now screen them first; the re-review found
   no speech input or keyed emergency number that returns before screening (exceptions: blank or
   silent input, input after the call ended, and a plain yes or no to the cap prompt).
-- **D-033 Read-back fragments get a shape check but no further wording filter (wave 2 task 4;
+  Number before the merge of 2026-11-15: D-032 on the first computer (never pushed under that number).
+- **D-043 Read-back fragments get a shape check but no further wording filter (wave 2 task 4;
   decided by the coordinator on Bobby's behalf; for Bobby to check).** A model-supplied name or
   address must have the shape of one and pass the frozen guard with an empty ledger; a bare leading
   street number is exempt. Disguised commercial phrases inside a fragment can still be read back
   (listed in `docs/limitations.md`); each new filter costs false refusals and the design's answer is
   to measure with a real model.
+  Number before the merge of 2026-11-15: D-033 on the first computer (never pushed under that number).

@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { tasks } from "../../../src/db/schema.js";
 import { LINES } from "../../../src/receptionist/lines.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	awaitedCall,
 	contactRows,
@@ -157,7 +158,7 @@ describe("the model-call cap during a reply (task 11)", () => {
 		});
 		expect(said(events2).join(" ")).not.toContain(KEYPAD_WORDS);
 		const [contact] = await contactRows(h);
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 	});
 
 	// Ruling H: a plain spoken answer to the cap's keypad prompt, heard to the end of its
@@ -187,7 +188,7 @@ describe("the model-call cap during a reply (task 11)", () => {
 		);
 		await expectPoliteClose(events2);
 		const [contact] = await contactRows(h);
-		expect(contact?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(contact).phoneVerifiedAt).not.toBeNull();
 		await h.session.end("caller_hangup");
 		expect(
 			(await h.db.select().from(tasks)).filter(

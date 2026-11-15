@@ -74,7 +74,18 @@ export const evaluateOfferTool = defineTool({
 			claimed_conditions: input.claimed_conditions ?? [],
 			bundle_skus: input.bundle_skus ?? [],
 		});
-		if (!outcome.ok) return { status: "unknown", code: "unknown_product" };
+		if (!outcome.ok) {
+			if (outcome.error.code === "amount_over_limit") {
+				// D-026: refused before any negotiation write; the owner has a task for the call.
+				return {
+					status: "refused",
+					code: "amount_over_limit",
+					speak:
+						"That's more than I can record on this call. I've passed your offer to the owner, who will follow up with you.",
+				};
+			}
+			return { status: "unknown", code: "unknown_product" };
+		}
 		const { decision, product } = outcome.value;
 		const spoken = amounts(decision);
 		const base = {

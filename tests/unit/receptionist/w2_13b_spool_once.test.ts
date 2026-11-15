@@ -13,6 +13,7 @@ import { LINES } from "../../../src/receptionist/lines.js";
 import type * as CallsModule from "../../../src/services/calls.js";
 import { startCall } from "../../../src/services/calls.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import { until } from "../../support/until.js";
 import {
 	CALLER,
 	collect,
@@ -158,10 +159,11 @@ describe("exactly one spool record per call (Task 13b Part C)", () => {
 			await realAppend(record);
 		};
 		const turn = finishScript(h);
-		await vi.waitFor(() => expect(entered).toBe(1));
+		await until(() => entered === 1);
 		const ending = h.session.end("caller_hangup");
-		// Let end() reach the writer too, if it is going to.
-		await new Promise((resolve) => setTimeout(resolve, 20));
+		// end() reaches the writer too while the turn's write is still held: two writes in
+		// flight at once is the race this test is about, so it waits for it, not for a time.
+		await until(() => entered === 2);
 		release();
 		expect(said(await turn)).toContain(LINES.fallback_done);
 		await ending;

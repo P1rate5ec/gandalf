@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateRules } from "../../../src/domain/scheduling/index.js";
+import { expectErr } from "../../support/narrow.js";
 import { makeRules } from "./fixtures.js";
 
 describe("validateRules", () => {
@@ -73,8 +74,7 @@ describe("validateRules", () => {
 	];
 	it.each(bad)("rejects %s", (_name, overrides, code) => {
 		const result = validateRules(makeRules(overrides));
-		expect(result.ok).toBe(false);
-		if (!result.ok) expect(result.error.code).toBe(code);
+		expect(expectErr(result).error.code).toBe(code);
 	});
 
 	it("allows an empty weekly list (no windows means no slots, not an error)", () => {

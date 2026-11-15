@@ -8,6 +8,7 @@ export {
 	evaluateOffer,
 	isOfferBelowFloor,
 } from "./evaluate_offer.js";
+export { MAX_AMOUNT_MINOR_UNITS, MAX_QUANTITY } from "./money_math.js";
 export type { Concession, NegotiationProduct } from "./negotiation_terms.js";
 export {
 	type CatalogIssue,

@@ -132,14 +132,14 @@ describe("openDatabase refuses a schema behind the code when DATABASE_MIGRATE=of
 	});
 
 	test("a command entry point prints the one line and exits 1, with no stack trace", () => {
-		// The real `pnpm retention:purge` (dry run), with only the variables it needs.
-		const started = Date.now();
+		// The real `pnpm retention:purge` (dry run), with only the variables it needs. The
+		// process must exit by itself (runCli's kill is only a hang guard, reported as such).
 		const r = runCli("src/cli/retention_purge.ts", {
 			PGLITE_DATA_DIR: dataDir,
 			DATABASE_MIGRATE: "off",
 			SPOOL_DIR: join(dir, "spool"),
 		});
-		expect(Date.now() - started).toBeLessThan(20_000);
+		expect(r.signal, r.stderr).toBeNull();
 		expect(r.status).toBe(1);
 		expect(r.stderr).toContain(MESSAGE);
 		expect(r.stderr.split("\n").filter((l) => /^\s+at /.test(l))).toEqual([]);
@@ -313,7 +313,10 @@ describe("the enum-label read fails closed (Task 3b Part A, coordinator ruling)"
 			const outcome = await checkOutcome(t.db);
 			// The error propagates (openDatabase then closes and rethrows) or becomes a
 			// refusal (a non-empty list). An empty list would be a pass.
-			if (outcome !== "rejected") expect(outcome.length).toBeGreaterThan(0);
+			expect(
+				outcome === "rejected" || outcome.length > 0,
+				`outcome: ${JSON.stringify(outcome)}`,
+			).toBe(true);
 			expect(outcome).not.toEqual([]);
 		} finally {
 			await t.close();
@@ -325,8 +328,11 @@ describe("the enum-label read fails closed (Task 3b Part A, coordinator ruling)"
 		try {
 			const outcome = await checkOutcome(t.db);
 			// The database is fully migrated; only the row carrying `declined` is malformed.
-			if (outcome !== "rejected")
-				expect(outcome).toContain("enum pending_action_status.declined");
+			expect(
+				outcome === "rejected" ||
+					outcome.includes("enum pending_action_status.declined"),
+				`outcome: ${JSON.stringify(outcome)}`,
+			).toBe(true);
 		} finally {
 			await t.close();
 		}

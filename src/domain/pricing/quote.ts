@@ -1,9 +1,11 @@
 import { err, ok, type Result } from "../shared/result.js";
 import {
+	addCents,
 	BPS_DENOMINATOR,
 	bpsOfRoundHalfUp,
 	isCents,
-	isPositiveInteger,
+	isQuantity,
+	MAX_AMOUNT_MINOR_UNITS,
 	multiplyCents,
 } from "./money_math.js";
 
@@ -14,7 +16,8 @@ export type QuoteErrorCode =
 	| "currency_unknown"
 	| "invalid_fee"
 	| "invalid_tax"
-	| "amount_overflow";
+	| "amount_overflow"
+	| "currency_mismatch";
 export type QuoteError = { code: QuoteErrorCode; message: string };
 
 export type QuoteProductInput = {
@@ -33,6 +36,8 @@ export type QuoteProductInput = {
 		label: string;
 		amount_cents: number;
 		applies_to: "order" | "unit";
+		/** ISO 4217; a fee is never added to a product priced in another currency. */
+		currency: string;
 	}[];
 };
 
@@ -72,9 +77,17 @@ function availabilityOf(onHand: number | null, quantity: number): Availability {
 	return onHand >= quantity ? "in_stock" : "insufficient_stock";
 }
 
+/** A whole, non-negative number of minor units that is above the money limit. */
+function isOverLimit(value: number): boolean {
+	return Number.isSafeInteger(value) && value > MAX_AMOUNT_MINOR_UNITS;
+}
+
 /**
  * Price a catalog product. Tax base is subtotal plus fees (assumption, documented);
  * tax rounds half up. Every configured fee is listed. Unknown tax leaves the total null.
+ * D-026: a quantity above MAX_QUANTITY is invalid_quantity; any amount, line total, fee,
+ * tax or total above MAX_AMOUNT_MINOR_UNITS is amount_overflow; a fee whose currency is
+ * not the product's is currency_mismatch. Nothing is wrapped, clamped or mixed.
  */
 export function quoteProduct(
 	input: QuoteProductInput,
@@ -83,13 +96,16 @@ export function quoteProduct(
 	if (!product.is_active) {
 		return fail("inactive_product", `Product ${product.sku} is not active.`);
 	}
-	if (!isPositiveInteger(quantity)) {
+	if (!isQuantity(quantity)) {
 		return fail(
 			"invalid_quantity",
-			"Quantity must be a positive whole number.",
+			"Quantity must be a positive whole number within the quantity limit.",
 		);
 	}
 	const unit = product.list_price_cents;
+	if (unit !== null && isOverLimit(unit)) {
+		return fail("amount_overflow", `The price of ${product.sku} is too large.`);
+	}
 	if (!isCents(unit)) {
 		return fail("price_unknown", `No price is set for ${product.sku}.`);
 	}
@@ -101,8 +117,17 @@ export function quoteProduct(
 		return fail("amount_overflow", "The subtotal is too large to compute.");
 	}
 	const fees: Quote["fees"] = [];
-	let feeTotal = 0;
+	let base = subtotal;
 	for (const fee of input.fees) {
+		if (fee.currency !== product.currency) {
+			return fail(
+				"currency_mismatch",
+				`Fee ${fee.id} is in ${fee.currency}, the product in ${product.currency}.`,
+			);
+		}
+		if (isOverLimit(fee.amount_cents)) {
+			return fail("amount_overflow", `Fee ${fee.id} is too large.`);
+		}
 		if (!isCents(fee.amount_cents)) {
 			return fail("invalid_fee", `Fee ${fee.id} has an invalid amount.`);
 		}
@@ -113,11 +138,11 @@ export function quoteProduct(
 		if (amount === null)
 			return fail("amount_overflow", `Fee ${fee.id} is too large.`);
 		fees.push({ id: fee.id, label: fee.label, amount_cents: amount });
-		feeTotal += amount;
-	}
-	const base = subtotal + feeTotal;
-	if (!Number.isSafeInteger(base)) {
-		return fail("amount_overflow", "The total is too large to compute.");
+		const next = addCents(base, amount);
+		if (next === null) {
+			return fail("amount_overflow", "The total is too large to compute.");
+		}
+		base = next;
 	}
 	let quoteTax: Quote["tax"];
 	let total: number | null;
@@ -141,11 +166,12 @@ export function quoteProduct(
 			);
 		}
 		const amount = bpsOfRoundHalfUp(base, rate);
-		if (amount === null || !Number.isSafeInteger(base + amount)) {
+		const withTax = amount === null ? null : addCents(base, amount);
+		if (amount === null || withTax === null) {
 			return fail("amount_overflow", "The total is too large to compute.");
 		}
 		quoteTax = { status: "added", rate_bps: rate, amount_cents: amount };
-		total = base + amount;
+		total = withTax;
 	}
 	const facts = new Set<number>([unit, subtotal]);
 	for (const fee of fees) facts.add(fee.amount_cents);

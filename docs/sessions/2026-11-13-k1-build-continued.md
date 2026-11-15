@@ -802,8 +802,8 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   two of Devin's "known gaps" are already fixed in code. The revision changes the order (close
   wave 2, fix the documents, then a proof track before wave 3), freezes the wording lists and
   proposes a lighter loop for work outside authority, money, personal data and safety. Recorded
-  as D-022, PROPOSED. Nothing in it is acted on until Bobby says yes; nothing was pushed.
-- **Bobby approved the revised order and the lighter process ("Yes, both").** D-022 updated.
+  as D-032, PROPOSED. Nothing in it is acted on until Bobby says yes; nothing was pushed.
+- **Bobby approved the revised order and the lighter process ("Yes, both").** D-032 updated.
   Still open with him: a throwaway database password in a CI file, negotiation timing, PR 2.
   Started: the whole-wave triage review and the docs pass, alongside the re-review already
   running.
@@ -821,8 +821,8 @@ Finish wave 1 of the K1 kernel (Task 3b, Tasks 4 to 7, wave close), then execute
   The guard files are unchanged. The coordinator checked the raw logs.
 - **Docs pass done** (one writer; eight documentation files): the status documents now describe
   `main` (stale statements superseded, wave 2 limitations added, runbook lines for the two
-  migrations and for replay), and the wave 2 rulings are in `knowledge/decisions.md` as D-023 to
-  D-033, each marked for Bobby to check. The coordinator's check of this pass was a spot check
+  migrations and for replay), and the wave 2 rulings are in `knowledge/decisions.md` as D-033 to
+  D-043, each marked for Bobby to check. The coordinator's check of this pass was a spot check
   only. Still running: the whole-wave triage review.
 - **Whole-wave triage review done** (opus, read-only): wave 2 is fit to build on; no path commits
   without the caller agreeing to a read-back reported heard. Two fixes are required before any

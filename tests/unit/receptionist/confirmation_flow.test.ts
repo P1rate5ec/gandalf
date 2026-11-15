@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
 import { pendingActions, tasks } from "../../../src/db/schema.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	awaitedCall,
 	contactRows,
@@ -78,7 +79,7 @@ describe("the awaited reply decides the action (task 10)", () => {
 		});
 		const [verified] = await contactRows(h);
 		expect(verified?.fullName).toBe("Ana Lima");
-		expect(verified?.phoneVerifiedAt).not.toBeNull();
+		expect(expectPresent(verified).phoneVerifiedAt).not.toBeNull();
 		expect((await audits(h, "reply_checked")).map((a) => a.data)).toEqual([
 			{ tool_name: TOOL, verdict: "agreed", failed: false, via: "plain" },
 		]);
@@ -352,6 +353,7 @@ describe("the awaited reply decides the action (task 10)", () => {
 		expect((await audits(h, "tool_unknown")).map((a) => a.data)).toEqual([
 			{ attempted_name: "confirm_action", scope: "public" },
 		]);
+		expect(h.scripted.requests.length).toBeGreaterThan(0);
 		for (const request of h.scripted.requests)
 			expect(request.tools.map((t) => t.name)).not.toContain("confirm_action");
 		expect(await contactRows(h)).toEqual([]);

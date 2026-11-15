@@ -1,7 +1,8 @@
 import type { Decision, RequiredTermsView } from "./decision.js";
 import {
 	bpsOfRoundUp,
-	isPositiveInteger,
+	isQuantity,
+	MAX_AMOUNT_MINOR_UNITS,
 	mulDivFloor,
 	multiplyCents,
 } from "./money_math.js";
@@ -130,10 +131,13 @@ export function askForRound(
  * evaluation cap (max_counter_rounds + 2 per call and product) -> stopped; product not
  * negotiable -> disabled; invalid input -> reject; escalation thresholds, unknown
  * conditions, currency mismatch -> escalate; misconfigured target (below floor) ->
- * escalate; offer >= target -> accept at the offer (a proposed agreement); offer below
- * target -> counter at ask_k while rounds remain, then escalate. The floor shapes no
- * decision: every offer below the target gets the same response whether it is above or
- * below the floor. It remains a hard assertion: nothing below it is ever accepted.
+ * escalate; offer >= target -> accept at the offer, or at the LIST price when the offer
+ * is above list (D-026: never above list; reason offer_above_list); offer below
+ * target -> counter at ask_k while rounds remain, then escalate. A quantity above
+ * MAX_QUANTITY is rejected; an offer above MAX_AMOUNT_MINOR_UNITS, or a line total
+ * above it, escalates as amount_overflow, so no proposed total ever passes the money
+ * limit. The floor shapes no decision: every offer below the target gets the same
+ * response whether it is above or below the floor. It remains a hard assertion: nothing below it is ever accepted.
  */
 export function evaluateOffer(input: EvaluateOfferInput): Decision {
 	const { policy } = input;
@@ -156,11 +160,11 @@ export function evaluateOffer(input: EvaluateOfferInput): Decision {
 	if (terms.disabled !== undefined) {
 		return decision("disabled", policy, currency, [terms.disabled]);
 	}
-	if (!isPositiveInteger(input.quantity)) {
+	if (!isQuantity(input.quantity)) {
 		return decision("reject", policy, currency, ["invalid_quantity"]);
 	}
 	const offer = input.offered_unit_price_cents;
-	if (!isPositiveInteger(offer)) {
+	if (!Number.isSafeInteger(offer) || offer <= 0) {
 		return decision("reject", policy, currency, ["invalid_offer"]);
 	}
 
@@ -168,9 +172,10 @@ export function evaluateOffer(input: EvaluateOfferInput): Decision {
 	if (currency !== policy.currency) escalationReasons.push("currency_mismatch");
 	if (terms.unknown_conditions.length > 0)
 		escalationReasons.push("unknown_condition");
+	// Every accepted or countered unit price is at most list, so a list total within the
+	// money limit bounds every total this function can propose.
 	const listTotal = multiplyCents(terms.list_cents, input.quantity);
-	const offerTotal = multiplyCents(offer, input.quantity);
-	if (listTotal === null || offerTotal === null)
+	if (offer > MAX_AMOUNT_MINOR_UNITS || listTotal === null)
 		escalationReasons.push("amount_overflow");
 	const limits = policy.escalation;
 	if (
@@ -204,17 +209,25 @@ export function evaluateOffer(input: EvaluateOfferInput): Decision {
 	if (terms.target_below_floor) return escalate(["owner_review_required"]);
 
 	if (offer >= terms.target_cents) {
+		// D-026: never above list. The offer is kept on the negotiation event by the
+		// service; the proposed price, total, deposit and speakable amounts are list.
+		const aboveList = offer > terms.list_cents;
+		const unit = aboveList ? terms.list_cents : offer;
 		// Hard assertion: target >= floor here, so this never fires; kept so that no
 		// future change can accept below the floor.
-		if (offer < terms.floor_cents) return escalate(["owner_review_required"]);
+		if (unit < terms.floor_cents) return escalate(["owner_review_required"]);
+		const total = multiplyCents(unit, input.quantity);
+		if (total === null) return escalate(["amount_overflow"]);
 		return priced(
 			"accept",
 			policy,
 			input,
-			offer,
-			offerTotal ?? 0,
+			unit,
+			total,
 			terms.concessions,
-			["offer_meets_target"],
+			aboveList
+				? ["offer_meets_target", "offer_above_list"]
+				: ["offer_meets_target"],
 		);
 	}
 	const round = Math.max(0, Math.floor(input.prior_rounds));

@@ -76,6 +76,7 @@ describe("catalog (R-09)", () => {
 						label: "Delivery fee",
 						amount_cents: 2500,
 						applies_to: "order",
+						currency: "CAD",
 					},
 				],
 			},

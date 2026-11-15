@@ -86,6 +86,11 @@ the owner's approval per kind of call, a list of numbers it may dial, and spend 
   window; chase a late order. The agent gathers and reports; it does not place or accept an order.
 - To subcontractors: confirm they are on for a date; pass on a schedule change.
 
+Added 2026-11-14 (D-029): the full list of follow-up, review, referral, reactivation and status
+functions, each placed in a phase, is in
+`docs/superpowers/plans/2026-11-14-automation-functions-plan.md`. It widens phase 4 into three
+steps (transactional, relationship, campaigns).
+
 ## 8. What it will not do, whatever the caller says
 
 Take a card number; state a price that is not in the data; agree a price, discount, refund or

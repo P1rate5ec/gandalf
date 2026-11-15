@@ -16,6 +16,7 @@ import { pendingActions } from "../../../src/db/schema.js";
 import { stablePayloadHash } from "../../../src/domain/confirmation/index.js";
 import { EVENTS } from "../../../src/receptionist/lines.js";
 import { latestHeard } from "../../../src/services/pending_actions.js";
+import { expectPresent } from "../../support/narrow.js";
 import {
 	type AwaitedCall,
 	awaitedCall,
@@ -262,7 +263,8 @@ describe("the awaited row must still be the call's open, heard, newest one (sect
 			readBackSpokenAt: now,
 		});
 		expect(
-			(await latestHeard(call.h.services, call.h.session.callId))?.id,
+			expectPresent(await latestHeard(call.h.services, call.h.session.callId))
+				.id,
 		).not.toBe(call.actionId); // precondition
 		await expectYesNotChecked(call);
 		expect((await actionRow(call.h, call.actionId)).status).toBe("proposed");

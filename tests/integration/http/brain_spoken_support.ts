@@ -2,6 +2,7 @@
 // /spoken report can change, scripted models, and NDJSON read line by line off a socket.
 import type { AddressInfo } from "node:net";
 import { and, asc, eq } from "drizzle-orm";
+import { vi } from "vitest";
 import type {
 	LlmClient,
 	LlmEvent,
@@ -14,6 +15,9 @@ import {
 	contacts,
 	pendingActions,
 } from "../../../src/db/schema.js";
+import { CallLock } from "../../../src/http/brain/call_lock.js";
+import { LiveCalls } from "../../../src/http/brain/live_calls.js";
+import { nextMacrotask, until } from "../../support/until.js";
 import { createTestDeps } from "../services/support.js";
 import {
 	AUTH,
@@ -209,21 +213,76 @@ export function gate(): { wait: Promise<void>; open: () => void } {
 	return { wait, open };
 }
 
-/** Rejects when `promise` has not settled within `ms` (a hang becomes a failure, not a timeout). */
-export function within<T>(
-	promise: Promise<T>,
-	ms: number,
-	what: string,
-): Promise<T> {
-	return Promise.race([
-		promise,
-		new Promise<T>((_, reject) =>
-			setTimeout(
-				() => reject(new Error(`${what}: not settled in ${ms} ms`)),
-				ms,
-			),
-		),
-	]);
+/** One claim on a call lock, as the server made it: settled once the lock answered. */
+export interface LockClaim {
+	kind: "turn" | "report";
+	/** The lock answered: granted, or (a turn) refused with 409. */
+	settled: boolean;
+	granted: boolean;
+}
+
+/**
+ * Watches the server's call locks and /end, so a test waits for the server to reach a point
+ * (a report queued behind a turn, /end marking the call ending) instead of sleeping. The
+ * spies pass every call through unchanged. Call `restore()` in afterEach.
+ */
+export function watchLocks() {
+	const claims: LockClaim[] = [];
+	let ends = 0;
+	const wrap = <R>(kind: LockClaim["kind"], original: () => Promise<R>) =>
+		function (this: CallLock): Promise<R> {
+			const claim: LockClaim = { kind, settled: false, granted: false };
+			claims.push(claim);
+			const answer = original.call(this);
+			void answer.then((release) => {
+				claim.settled = true;
+				claim.granted = release !== undefined;
+			});
+			return answer;
+		};
+	// The originals are read before spying: once spied, the prototype holds the spy.
+	const passTurn = wrap("turn", CallLock.prototype.acquireTurn);
+	const passReport = wrap("report", CallLock.prototype.acquireReport);
+	const originalEnd = LiveCalls.prototype.end;
+	const turnSpy = vi
+		.spyOn(CallLock.prototype, "acquireTurn")
+		.mockImplementation(passTurn);
+	const reportSpy = vi
+		.spyOn(CallLock.prototype, "acquireReport")
+		.mockImplementation(passReport);
+	const endSpy = vi
+		.spyOn(LiveCalls.prototype, "end")
+		.mockImplementation(function (this: LiveCalls, ...args) {
+			ends += 1; // finalize sets `ending` synchronously inside this call
+			return originalEnd.apply(this, args);
+		});
+	/**
+	 * The `n`th claim of `kind` (1-based), once the server made it and the lock had every
+	 * chance to answer at once: a free lock answers on an already resolved promise, which
+	 * always runs before the next macrotask. `settled` false then means it really waits.
+	 */
+	const claimed = async (
+		kind: LockClaim["kind"],
+		n = 1,
+	): Promise<LockClaim> => {
+		const of = () => claims.filter((c) => c.kind === kind);
+		await until(() => of().length >= n);
+		await nextMacrotask();
+		const claim = of()[n - 1];
+		if (claim === undefined) throw new Error(`no ${kind} claim ${n}`);
+		return claim;
+	};
+	return {
+		claims,
+		claimed,
+		/** Resolves once the server has taken `/end` for a call (its `ending` is set). */
+		ended: () => until(() => ends > 0),
+		restore: () => {
+			turnSpy.mockRestore();
+			reportSpy.mockRestore();
+			endSpy.mockRestore();
+		},
+	};
 }
 
 /** A request whose settling the test can observe without awaiting it. */
@@ -240,6 +299,15 @@ export function trackedResult<T>(request: Promise<T>) {
 	});
 	return state;
 }
+
+/**
+ * The model timeout for a fixture whose model the test holds at a gate. The model's timer is
+ * real (setTimeout across a real socket, where fake timers are unsound), and while the gate is
+ * shut it runs for as long as the test takes to reach its next step, which a loaded machine
+ * can stretch past the fixture's usual 2 s. These tests are not about the model timeout, so
+ * it is set past any test timeout: the gate, not the clock, decides when the model answers.
+ */
+export const HELD_MODEL_TIMEOUT_MS = 3_600_000;
 
 /**
  * The first model call streams "Sure thing. W" at once and the rest ("here is the job?")
@@ -262,6 +330,14 @@ export function slowModel(held: Promise<void>, later = "Okay."): LlmClient {
 }
 
 export async function listen(fx: BrainFixture) {
+	// Counts the sockets the server has seen close, so a test can wait for it to notice a
+	// client that went away instead of sleeping.
+	let closed = 0;
+	fx.app.server.on("connection", (socket) =>
+		socket.once("close", () => {
+			closed += 1;
+		}),
+	);
 	await fx.app.listen({ host: "127.0.0.1", port: 0 });
 	const { port } = fx.app.server.address() as AddressInfo;
 	const base = `http://127.0.0.1:${port}`;
@@ -279,7 +355,7 @@ export async function listen(fx: BrainFixture) {
 	});
 	const startText = await start.text();
 	const callId = String(JSON.parse(startText.split("\n")[0] ?? "{}").call_id);
-	return { post, callId };
+	return { post, callId, closedSockets: () => closed };
 }
 
 /**
@@ -288,8 +364,11 @@ export async function listen(fx: BrainFixture) {
  */
 export async function gatedTurn(calls: SpokenCalls, signal?: AbortSignal) {
 	const held = gate();
-	const fx = await calls.open({ llm: slowModel(held.wait) });
-	const { post, callId } = await listen(fx);
+	const fx = await calls.open({
+		llm: slowModel(held.wait),
+		llm_timeout_ms: HELD_MODEL_TIMEOUT_MS,
+	});
+	const { post, callId, closedSockets } = await listen(fx);
 	const res = await post(
 		`/v1/calls/${callId}/input`,
 		{ kind: "speech", text: "I need a quote" },
@@ -309,12 +388,16 @@ export async function gatedTurn(calls: SpokenCalls, signal?: AbortSignal) {
 		if (line.type === "say") firstSay(line);
 	});
 	reading.catch(() => {});
-	const said = await within(sawSay, 5_000, "first say line").catch(
-		(error: unknown) => {
-			held.open();
-			throw error;
-		},
-	);
+	// No deadline: a turn that never speaks fails here by name, a hang by the test timeout.
+	const said = await Promise.race([
+		sawSay,
+		reading.then(() => {
+			throw new Error("the turn stream ended before its first say line");
+		}),
+	]).catch((error: unknown) => {
+		held.open();
+		throw error;
+	});
 	return {
 		post,
 		callId,
@@ -322,11 +405,9 @@ export async function gatedTurn(calls: SpokenCalls, signal?: AbortSignal) {
 		open: held.open,
 		reading,
 		lines,
+		closedSockets,
 	};
 }
-
-/** Lets the server reach a waiting point (a queued report) before the test looks. */
-export const pause = (ms = 100) => new Promise((r) => setTimeout(r, ms));
 
 /** Reads an NDJSON response as it arrives, calling `onLine` for each line. */
 export async function readLines(
