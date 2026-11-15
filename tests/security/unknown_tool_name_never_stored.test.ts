@@ -3,9 +3,20 @@
 // stored, whatever its shape: the append-only audit row `tool_unknown` carries only the
 // name's length and the registry scope (the rule dialogue_loop.ts already follows for
 // `tool_call_refused`). Everything else about the path is unchanged.
+import { getTableName, is, sql } from "drizzle-orm";
+import { PgTable } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, test } from "vitest";
+import * as schema from "../../src/db/schema.js";
 import { auditEvents, toolInvocations } from "../../src/db/schema.js";
 import { CallHarness } from "../integration/tools/harness.js";
+
+/**
+ * Every table the schema defines, derived from the schema module itself, so a table added
+ * later is searched without editing this test (review round 1, R1).
+ */
+const SCHEMA_TABLES: PgTable[] = Object.values(schema).filter(
+	(value): value is PgTable => is(value, PgTable),
+);
 
 let h: CallHarness | undefined;
 afterEach(async () => {
@@ -109,6 +120,16 @@ async function allAuditRows(harness: CallHarness) {
 	return harness.deps.db.select().from(auditEvents);
 }
 
+/** Every row of every schema table, by table name. */
+async function dumpEveryTable(
+	harness: CallHarness,
+): Promise<Record<string, unknown[]>> {
+	const dump: Record<string, unknown[]> = {};
+	for (const table of SCHEMA_TABLES)
+		dump[getTableName(table)] = await harness.deps.db.select().from(table);
+	return dump;
+}
+
 /** Runs one unknown tool call and returns its result and the audit rows it added. */
 async function callUnknown(name: string) {
 	h = await CallHarness.open();
@@ -158,6 +179,53 @@ describe.each([
 			for (const part of parts) expect(everything, part).not.toContain(part);
 		},
 	);
+
+	test.each(names.filter((n) => n.searchable !== false))(
+		"$label: the name's text appears in no row of any table (R1)",
+		async ({ name, fragments }) => {
+			const { harness } = await callUnknown(name);
+			const dump = await dumpEveryTable(harness);
+			// Not vacuous: the call's own tool_unknown row is in the dump that is searched.
+			expect(
+				(dump.audit_events as { action: string }[]).map((row) => row.action),
+			).toContain("tool_unknown");
+			for (const [table, rows] of Object.entries(dump)) {
+				const text = JSON.stringify(rows);
+				for (const part of [name, ...fragments])
+					expect(text, `${table}: ${part}`).not.toContain(part);
+			}
+		},
+	);
+});
+
+describe("F2: the every-table search covers the schema (R1 guard)", () => {
+	test("the table list is derived from the schema and holds the known tables", () => {
+		const names = SCHEMA_TABLES.map((table) => getTableName(table));
+		expect(names.length).toBeGreaterThanOrEqual(15);
+		expect(new Set(names).size).toBe(names.length);
+		for (const known of [
+			auditEvents,
+			schema.callTurns,
+			schema.tasks,
+			toolInvocations,
+			schema.calls,
+			schema.contacts,
+			schema.leads,
+			schema.pendingActions,
+		])
+			expect(names).toContain(getTableName(known));
+	});
+
+	test("every table in the database's public schema is in the searched list", async () => {
+		h = await CallHarness.open();
+		const result = await h.deps.db.execute(
+			sql`select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`,
+		);
+		const inDatabase = result.rows.map((row) => String(row.table_name));
+		expect(inDatabase.length).toBeGreaterThan(0);
+		const searched = SCHEMA_TABLES.map((table) => getTableName(table));
+		for (const table of inDatabase) expect(searched, table).toContain(table);
+	});
 });
 
 describe("F2: the rest of the unknown-tool path is unchanged (controls)", () => {
