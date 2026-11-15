@@ -23,15 +23,22 @@ code in this repository supports; it is not itself the evidence.
 
 | Layer | Meaning | State |
 |---|---|---|
-| Implemented | The code exists | Brain session, public tools, services, database schema and migrations, brain HTTP API, inspection UI, CLIs, simulator, Anthropic model adapter |
+| Implemented | The code exists | Brain session, 17 public tools each with a harm tier (0 to 4), the confirmation protocol (the server speaks the read-back; a reply check by a second model, the reply judge, or the keypad commits), call caps, services, database schema and migrations (0000 to 0005), brain HTTP API, inspection UI, CLIs, simulator, Anthropic model adapter and reply judge adapter |
 | Tested in simulation | Passes with a scripted model and an in-process database | Conversation fixtures under `tests/e2e/fixtures/` plus unit, contract, integration and security tests |
 | Working in staging | Observed on a staging number with real speech | Nothing. Blocked on accounts and approvals (see `docs/runbooks/staging_call.md`) |
 | Verified in production | Observed in production | Nothing. Nothing is deployed |
 
 Never run against a real provider: the Anthropic adapter (`src/adapters/llm/anthropic.ts`), the reply
 judge adapter (`src/adapters/reply_judge/anthropic.ts`),
-`pnpm chat`, `pnpm eval:live`, a live `pnpm brain`, and the Postgres driver path against a
-real server. Their behaviour with a real provider is unknown.
+`pnpm chat`, `pnpm eval:live` and a live `pnpm brain`. Their behaviour with a real provider is
+unknown, and both adapters still send a `temperature` field that the provider's reference is documented
+to refuse (D-025 rules it out; the fix is not on this branch). The Postgres driver path has run only
+through `pnpm test:pg` on the second computer's local PostgreSQL 17 (2026-11-14); never on this
+computer, never against a deployed server.
+
+Wave 2 (the confirmation protocol) is **not closed** (D-022): it closes only after task 13c (the outage
+path) and task 15 (the end of a call) are implemented, reviewed and gate-green, and neither is on this
+branch. Task 13b was not approved on re-review. Nothing here is fit for a real caller yet. There is no CI.
 
 ## Requirements
 
@@ -76,8 +83,9 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
 | `pnpm db:migrate` / `pnpm db:setup` | Identical (`tsx src/db/migrate_cli.ts`): apply migrations to `DATABASE_URL` or to PGlite. Always migrates, whatever `DATABASE_MIGRATE` says, but refuses an unknown `DATABASE_MIGRATE` value (`DATABASE_MIGRATE=off` skips migration for `brain`, `admin`, `seed`, `spool:replay`, `contact:delete` and `retention:purge`). The data directory is resolved by the same helper as every other command (an empty `PGLITE_DATA_DIR` means `var/pglite`) | `db:setup` ran against a scratch directory, exit 0 ("migrations applied (pglite)"); also run with an empty `PGLITE_DATA_DIR`, exit 0, database created under `var/pglite` |
 | `pnpm seed [--force-demo]` | Insert fictional demo rows; refuses when `NODE_ENV=production`. Idempotent: any existing seeded contact, including one blanked by `contact:delete`, counts as "already seeded" and nothing is inserted (a deleted demo contact is never re-created) | Ran, exit 0; ran again after deleting a seeded contact: exit 0, "1 deleted demo contact(s) stay deleted" |
-| `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings | Ran, exit 0 |
+| `pnpm sim <fixture.yaml>` | Run one conversation fixture, print transcript, records and brain timings. Also `pnpm sim --all` (what `sim:all` runs) and an optional second argument, the fixtures directory (`src/cli/sim.ts`) | Ran, exit 0 |
 | `pnpm sim:all` | Run every `tests/e2e/fixtures/*.yaml` | Ran 2026-11-13 at `df69d1f` (wave 2): exit 0, 65 passed (65 fixture files); the wave 1 run was `fixtures: 49 passed, 0 failed`. Scripted model |
+| `pnpm secrets` | `gitleaks detect --no-banner --redact` over the git history (needs `gitleaks` installed). Not part of `pnpm check`; nothing runs it automatically (no CI exists) | Not run on this computer for this README. The second computer reported exit 0 over 155 commits on 2026-11-14 (session log `docs/sessions/2026-11-14-resume-wave2-close-full-review.md`) |
 | `pnpm admin:set-login` | Create or replace the inspection login. Interactive, run by Bobby in a terminal: refuses unless stdin and stdout are a TTY; prompts for the user name and the password twice (no echo); never takes the password from an argument, environment variable or pipe; writes a salted scrypt hash to `ADMIN_LOGIN_FILE` (default `var/admin_login.json`, mode 0600). Asks you to type `replace` before overwriting | Not run by any agent. Covered by tests with injected prompts only (see Inspection UI) |
 | `pnpm admin` | Start the read-only inspection UI. Refuses to start (one line, exit 1) until the login file exists | Refusal path covered by tests (in process and as a real process that exits before listening). Starting it with a login has not been done by any agent |
 | `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; no inspection login needed) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
@@ -86,7 +94,7 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
 | `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported). Run it with the brain stopped. Since wave 2 a call is dated at its record's own time, each `spool_id` is imported once, unfinished pending actions are closed, and a record marked urgent raises the urgent task (`docs/runbooks/operations.md`, section 5) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
 | `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm`, which cannot be undone. `--confirm` refuses (exit 1, no data changed; pending migrations are applied first unless `DATABASE_MIGRATE=off`) while spool records have not been imported or spool lines are unreadable: run `pnpm spool:replay` first (an unset `SPOOL_DIR` means `var/spool`); a record that can never be imported blocks `--confirm` until a person deals with it; **run the purge with the brain's `SPOOL_DIR`**: nothing checks that it is the directory the brain writes to, and on an empty or missing directory the check passes; the dry run only warns. The erase re-checks activity inside its transaction and never changes a row newer than the cutoff, and a contact that became active is kept and counted; this is verified on single-connection PGlite and by reasoning only, never with real concurrent connections, so running `--confirm` when the line is quiet remains a recommendation (`docs/limitations.md`). Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
-| `pnpm test:pg` | Run `tests/postgres` (real-PostgreSQL proofs: the two-connection booking race, the two-session commit race, the two-session store-once settle and the runtime-role grants) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | Ran 2026-11-13 (again with wave 2) without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. **The real-PostgreSQL proofs have never been executed** |
+| `pnpm test:pg` | Run `tests/postgres` (9 `*.pgtest.ts` files, real-PostgreSQL proofs: the two-connection booking race, the two-session commit race, the two-session store-once settle, the schema gate read as the runtime role, and the runtime-role grants, checker and trigger shape) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | **On this computer, never run with a server:** 2026-11-13 (again with wave 2) without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3; there is no PostgreSQL server here. **On the second computer, run once and green:** 2026-11-14, a throwaway PostgreSQL 17 cluster (no password, loopback), 46 proofs in 9 files, exit 0, and again after the money and lead merge (D-023; session log `docs/sessions/2026-11-14-resume-wave2-close-full-review.md`). Not re-run at the merged head `177390c` |
 | `pnpm db:grant-runtime --runtime <role> --owner <role>` | Apply the seven grant statements for a non-owner runtime role, as the owner (`DATABASE_URL` connects as the owner role), in one transaction; it refuses a runtime role that could change or disable the audit-trail protection through ownership, membership or leftover privileges, and rolls back if the role is still unsafe afterwards. It never creates a role or a password. PostgreSQL 15 or later. What the checker refuses and does not check: `docs/database_roles.md` | Logic tested on PGlite only (`tests/integration/cli/db_grant_runtime.test.ts`, `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`); its real connection helper has never run against a server and PostgreSQL enforcement is unproven (`pnpm test:pg` BLOCKED) |
 
 ## Environment variables
@@ -100,7 +108,7 @@ start, so a changed value needs a restart.
 
 | Command | Required variables |
 |---|---|
-| `pnpm brain` | `BRAIN_API_TOKEN`, plus the model provider variables (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`) |
+| `pnpm brain` | `BRAIN_API_TOKEN`, plus the model provider variables (`LLM_PROVIDER=anthropic`, `ANTHROPIC_API_KEY`, `LLM_MODEL`). The reply judge is built from the same key; `REPLY_JUDGE_MODEL` is optional. A live call needs both the model client and the judge: without them `/readyz` answers 503 |
 | `pnpm admin` | none from the environment; the login file made by `pnpm admin:set-login` must exist |
 | `pnpm admin:set-login` | none |
 | `db:grant-runtime` | `DATABASE_URL`, connecting as the owner role (plus `--runtime` and `--owner` arguments) |
@@ -139,9 +147,12 @@ spool directory, default `var/spool`; read by `brain`, `chat`, `contact:delete` 
 | `PG_TEST_ADMIN_URL` | unset | Connection string of a PostgreSQL 15 or later superuser login that Bobby supplies (no agent creates a role or a password), used only by `pnpm test:pg`. Unset means BLOCKED (exit 3). The URL is never printed |
 
 `BRAIN_HOST` and `BRAIN_PORT` are in the schema and `brain_server.ts` passes them to
-`listen`. `.env.example` exists in the repository root; it was not read while writing this
-document (the session cannot read `.env*` files), so it may lag the schema. Treat
-`src/config/env.ts` as authoritative.
+`listen`. `.env.example` exists in the repository root and **lags the schema** (read on 2026-11-15):
+it lists `ADMIN_PASSWORD` as required although that variable is no longer read, calls
+`BRAIN_API_TOKEN` required for everything, and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`,
+`REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read straight from `process.env`.
+Fixing that file is open (`docs/limitations.md`, L-11). Treat `src/config/env.ts` and the tables above
+as authoritative.
 
 Never put real values in a file that is committed; `.env` and `.env.*` are git-ignored.
 
@@ -169,8 +180,8 @@ database with a manual clock; only the model is scripted. The output (observed r
 
 - the transcript, one line per sentence, with `assistant`, `caller` and `action` rows
   (the greeting is built by code and starts with the AI disclosure);
-- a `records:` line: end reason, contact id, and counts of leads, appointments, tasks and
-  product requests;
+- a `records:` line: end reason, contact id, counts of leads, appointments, tasks and
+  product requests, and `urgent=true` or `urgent=false`;
 - `PASS` or `FAIL` followed by each failed expectation;
 - `fixtures: N passed, M failed`, then four distributions (`llm_ttft_ms`, `first_sentence_ms`,
   `tool_ms` and `total_ms`; each n, min, p50, p95, max).
@@ -234,12 +245,12 @@ with a model in this repository.
 | Route | Auth | Body | Response |
 |---|---|---|---|
 | `POST /v1/calls` | Bearer | `{provider, provider_call_id, from_e164?, to_e164?}` | NDJSON: `{"type":"call","call_id":...}` then greeting events. Repeating the same provider and call id returns `{"type":"call",...,"resumed":true}` |
-| `POST /v1/calls/:id/input` | Bearer | `{"kind":"speech","text":...,"confidence"?:0..1}`, `{"kind":"dtmf","digits":"123#"}` or `{"kind":"silence"}`; each may also carry `"spoken": {turn_id, text, was_interrupted}`, the previous turn's report, applied first | NDJSON of output events; if the carried report is refused, the first line is `{"type":"spoken_report_refused","code":...}` and the input still runs |
+| `POST /v1/calls/:id/input` | Bearer | `{"kind":"speech","text":...,"confidence"?:0..1}`, `{"kind":"dtmf","digits":"123#"}` or `{"kind":"silence"}`; each may also carry `"spoken": {turn_id, text, was_interrupted}`, the previous turn's report, applied first | NDJSON of output events; if the carried report is refused, the first line is `{"type":"spoken_report_refused","code":...}` and the input still runs. If the turn fails after output began, the stream ends with `{"type":"error","code":"internal_error"}`; if it fails before any event, the route answers HTTP 500 `{"code":"internal_error"}` |
 | `POST /v1/calls/:id/spoken` | Bearer | `{turn_id, text, was_interrupted}`: what the caller really heard; `text` must be a word-prefix of what the brain emitted for that turn, and a later report may only cover fewer words. Required after every assistant turn: nothing commits by voice or keypad until a read-back is reported heard in full. Send it before the next input, or carry it in the next input | 204; 404 `turn_not_found`, 422 `spoken_not_a_prefix`, 422 `spoken_not_shorter` |
 | `POST /v1/calls/:id/transfer-result` | Bearer | `{"result":"connected"\|"failed"}` | NDJSON of output events |
 | `POST /v1/calls/:id/end` | Bearer | `{"reason": <end reason>}` | JSON call summary; repeating it is safe |
 | `GET /healthz` | none | | `{"status":"ok"}` |
-| `GET /readyz` | Bearer | | 200 `ready`, or 503 when the database is unavailable or no model is configured |
+| `GET /readyz` | Bearer | | 200 `{"status":"ready","database":"ok","llm_configured":true}`, or 503 when the database is unavailable or the model client or reply judge is missing (`database` and `llm_configured` say which) |
 
 End reasons: `caller_hangup`, `assistant_hangup`, `transferred`, `voicemail`,
 `limit_reached`, `provider_failure`, `internal_failure`. `:id` must be a UUID. Bodies are
@@ -247,7 +258,8 @@ limited to 64 KiB, speech text to 2000 characters, DTMF to 32 characters of `0-9
 body keys are rejected with 400 naming the field path and issue code, never the value.
 Output events are one JSON object per line: `say` (`turn_id`, `text`, one guarded sentence),
 `action` (`transfer` with `target_e164`, `hangup`, `voicemail`, `collect_dtmf`), and
-`turn_end` (`turn_id`, per-turn timings). The response is flushed as events are produced.
+`turn_end` (`turn_id`, per-turn timings); a stream can also start with `spoken_report_refused` and end
+with `error` (see the input row). The response is flushed as events are produced.
 Repeated failed bearer attempts from one address are rate limited (429). Live sessions are
 held in memory of the one brain process: a restart loses them, and two brain processes
 behind one transport are not supported (`src/http/brain/live_calls.ts`).
@@ -295,28 +307,32 @@ exits 2 (observed).
 | Layer | Where | What |
 |---|---|---|
 | Unit | `tests/unit/` | Domain rules: contact, scheduling, pricing, lead, confirmation, safety, config, adapters, receptionist, simulator |
-| Contract | `tests/contract/llm/` | The model adapter against simulated provider failures |
+| Contract | `tests/contract/llm/`, `tests/contract/reply_judge/` | The model adapter and the reply judge adapter against simulated provider failures (a local fake provider; never a real one) |
+| Regression | `tests/regression/` | Held-out and reviewer-found cases (card numbers, contact takeover, injection, floor probing, attribution window) |
 | Integration | `tests/integration/` | Services, tools, HTTP apps and CLIs against a real (PGlite) database |
 | End to end | `tests/e2e/` | Conversation fixtures through session, tools and database with a scripted model |
 | Security | `tests/security/` | Public tool scope, import boundaries |
-| Real PostgreSQL | `tests/postgres/` (`*.pgtest.ts`) | Booking race on two connections and runtime-role grants; run only by `pnpm test:pg`, not by `pnpm check`; never run (BLOCKED) |
+| Real PostgreSQL | `tests/postgres/` (`*.pgtest.ts`) | Booking race on two connections, the commit race, settle-once, the schema gate as the runtime role, and the runtime-role grants, checker and trigger shape; run only by `pnpm test:pg`, not by `pnpm check`. Blocked on this computer (no server); run green once on the second computer's PostgreSQL 17 cluster on 2026-11-14 (D-023) |
 | Live evaluation | `pnpm eval:live` | Same fixtures with a real model; never run |
 
 To add a fixture, create `tests/e2e/fixtures/<name>.yaml` where the file name equals
-`name`, following `tests/e2e/README.md` (script steps, scripted model steps, expectations;
-every model step must be used). It is picked up automatically by `fixtures.test.ts` and by
+`name`, following `tests/e2e/README.md` (script steps, scripted model steps, scripted reply-judge
+steps under `reply_judge`, expectations; every model step must be used). It is picked up automatically by `fixtures.test.ts` and by
 `pnpm sim:all`. A file ending `.failing.yaml.txt` is parked and not run. Test helpers are in
-`tests/support/`.
+`tests/support/` (`narrow.ts` for assertions that fail before they narrow, `until.ts` for waiting on a
+condition rather than a duration). A committed `.only` fails the run (`allowOnly: false` in both vitest
+configs) and the 2026-11-14 test pass removed wall-clock bounds from the suite (commits `56b5aff`,
+`53a820b`, `4be8585`); that is a convention, not something the gate proves.
 
 ## Project layout
 
 ```text
 src/domain/       pure rules, no I/O (contact, scheduling, pricing, lead, safety, confirmation)
 src/db/           schema, SQL migrations, PGlite/Postgres client, migrate CLI
-src/services/     transactional use cases (intake, booking, catalog, calls, tasks, audit, retention, spool replay, inspection)
-src/tools/        typed tool registry; public/ is all the receptionist can see
-src/receptionist/ call session, dialogue loop, prompt, fallback modes
-src/adapters/     ports and implementations: clock, ids, llm, logging, messaging (disabled), spool
+src/services/     transactional use cases (intake, lead_status, tasks, booking, catalog, negotiation, calls, pending actions and their commit and settle, spend caps, audit, retention, spool replay, inspection; owner/ holds policy activation)
+src/tools/        typed tool registry; public/ is all the receptionist can see (17 tools, each with a harm tier)
+src/receptionist/ call session, dialogue loop, prompt, confirmation flow, reply check, keypad flow, look-ahead, spoken reports, fallback modes
+src/adapters/     ports and implementations: clock, ids, llm, logging, messaging (disabled), reply_judge, spool
 src/http/         brain/ (public API), admin/ (inspection UI), shared/
 src/config/       env and business-config loaders
 src/simulator/    fixture schema and runner
@@ -335,24 +351,29 @@ only through `services`, `domain`, `config` and itself [http-admin-layer]; `http
 reach `receptionist`, `tools`, `services`, `domain`, `config`, `http/shared` and ports
 [http-brain-layer]; `http/shared` imports nothing else [http-shared-layer]; code under
 `tools/public`, `receptionist`, `http/brain` and `simulator` must never import
-`tools/owner` or `owner` [no-owner-from-public]; vendor SDKs only under `adapters/`
-[vendor-sdk-only-in-adapters]; database packages only under `db/` and `services/`
-[db-packages-only-in-db-and-services]. Neither `src/tools/owner` nor `src/owner` exists
-yet (Phase 2). `docs/architecture.md` describes a `VoiceTransport` seam under adapters;
+`tools/owner` or `owner` [no-owner-from-public]; `src/services/owner/` (policy activation) is
+importable only from `services/owner`, `owner`, `tools/owner` and `cli` [owner-services-only]; vendor
+SDKs only under `adapters/` [vendor-sdk-only-in-adapters]; database packages only under `db/` and
+`services/` [db-packages-only-in-db-and-services]. `receptionist` has no layer rule beyond
+no-owner-from-public (it imports `services` and `domain`). Neither `src/tools/owner` nor `src/owner`
+exists yet (the owner agent, phase 3). The script is the old one: a rewrite that resolves every
+specifier and refuses dynamic imports (D-030) is ruled and not on this branch, and the check's
+known bypasses are listed as SEC-8 in `docs/limitations.md`. `docs/architecture.md` describes a `VoiceTransport` seam under adapters;
 no such file exists yet.
 
 ## Rules a contributor must not break
 
-From `CLAUDE.md` (read it in full):
+From `CLAUDE.md` (read it in full; items 4 and 10 are shortened or extended here, and the file wins):
 
 1. The public receptionist and the owner endpoint stay separate: no import from
    `src/tools/owner/` or `src/owner/` in public code.
 2. Business facts come from `config/business/` and the database; unconfigured means unknown.
 3. Model output is untrusted. Writes go through typed, schema-validated, permission-checked
    tools; consequential details commit only after read-back and a later caller confirmation.
-4. Money and authority are decided only in `src/domain/pricing/` and
-   `src/domain/confirmation/`, in integer minor units with a currency. Negotiation is off
-   without an owner-approved active policy.
+4. Money is decided only in `src/domain/pricing/`, in integer minor units with a currency, within
+   one money limit (D-026). The authority to commit a confirmed action is decided only in
+   `src/domain/confirmation/` (`can_confirm.ts`); `CLAUDE.md` invariant 4 names only the pricing
+   module. Negotiation is off without an owner-approved active policy.
 5. Vendors are reached only through `src/adapters/`.
 6. No secrets, and no card numbers, in git, logs, prompts or transcripts.
 7. Fail closed and never lose the lead: provider outages end in a controlled fallback.
@@ -364,14 +385,22 @@ From `CLAUDE.md` (read it in full):
 ## Decisions and open questions
 
 - `docs/decisions/0001-voice-stack.md`: the voice architecture decision and bake-off protocol.
-- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-23).
+- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-41; Q-34 to Q-41 are the 30 automation functions).
 - `docs/superpowers/specs/2026-11-12-receptionist-core.md`: Phase 1 spec, requirements R-01
   to R-22, with its dated Supersessions.
 - `docs/plan_errata.md`: deviations from the plan.
 - `docs/superpowers/plans/`: the K1 kernel plans (index `2026-11-13-k1-kernel-index.md`; waves 1 and 2 as
   `2026-11-13-k1-w1-uncontested-fixes.md` and `2026-11-13-k1-w2-protocol.md`) and the approved revision
   `2026-11-13-k1-proof-first-revision.md` (decision D-032: close wave 2, make the documents true, then a
-  proof track before wave 3).
+  proof track before wave 3). The second computer's D-022 overrides the first half: wave 2 stays open until
+  tasks 13c and 15 are implemented, reviewed and gate-green. `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`
+  places the 30 small-business automations in the roadmap (D-029). Its findings and rulings are in
+  `knowledge/decisions.md` (D-022 to D-043; the 2026-11-15 heading lists six overlapping pairs) and
+  `stages/07_review/output/2026-11-14-*.md`.
+- `docs/database_roles.md` (the non-owner runtime role, the privilege checker and what it does not check),
+  `docs/agentic_recipe.md` (how agents are run here), `docs/sessions/` (session logs) and the kernel design
+  `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md` with the capability catalogue
+  `docs/superpowers/specs/2026-11-13-receptionist-capability-catalogue.md`.
 - `docs/architecture.md`, `docs/threat_model.md`: design and threats.
 - `docs/limitations.md`: the dated record of what is working and what is not.
 - `docs/runbooks/operations.md`, `docs/runbooks/staging_call.md`: operating procedures and
@@ -385,4 +414,3 @@ From `CLAUDE.md` (read it in full):
   stack trace (see Environment variables); `pnpm seed` crashed after a seeded contact was
   deleted; `db:migrate` treated an empty `PGLITE_DATA_DIR` differently from the other
   commands.
-- `docs/limitations.md` did not exist when this README was written.

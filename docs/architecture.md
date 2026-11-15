@@ -1,6 +1,10 @@
 # Architecture
 
-Dated 2026-11-12. Decisions and their rejected options are in `docs/decisions/`.
+Dated 2026-11-12; revised 2026-11-15 against the code on `k1/kernel` at `177390c` (the first computer's
+wave 2 and the second computer's money, lead and test changes). Decisions and their rejected options are
+in `docs/decisions/` and `knowledge/decisions.md`. Nothing described here has run against a real model,
+a real call or a deployed system; the diagram shows the target shape, and the voice transport, the owner
+endpoint and the messaging provider in it are **not built**.
 
 ## System diagram
 
@@ -25,19 +29,19 @@ flowchart LR
   brain -. on DB outage .-> spool[Fallback lead spool<br/>append-only file]
 ```
 
-The dashed owner side is Phase 2. The two registries share services and domain rules but
+The dashed owner side is not built (the owner agent, phase 3 since D-016; it was called Phase 2). The two registries share services and domain rules but
 never share a process, a credential, or an import path (invariant 1).
 
 ## Why this shape
 
 - **The brain is ours and speaks text.** Dialogue policy, tools, guards and persistence do
   not know which vendor carries the audio. A voice vendor plugs in at one seam
-  (`VoiceTransport`), so the vendor decision can be made by measurement and reversed later.
+  (`VoiceTransport`, planned; no such file exists, the seam today is the brain HTTP API), so the vendor decision can be made by measurement and reversed later.
 - **The model interprets; services decide.** The model can only request typed tools. The
   server validates arguments, checks scope, enforces read-back before commit, computes
   prices and availability, and writes the audit trail.
 - **A modular monolith, not services.** One TypeScript package, one database. Volume is
-  tens of calls a day (A-01). Module boundaries are import rules, checked in CI. Splitting
+  tens of calls a day (A-01). Module boundaries are import rules, checked by `pnpm boundaries` as part of `pnpm check`; no CI exists. Splitting
   later is cheap; operating five services now is not.
 
 ## Stack
@@ -60,37 +64,55 @@ never share a process, a credential, or an import path (invariant 1).
 src/
   domain/         pure rules, no I/O: contact, scheduling, pricing, lead, safety, confirmation
   db/             schema, migrations, client factory (PGlite | Postgres)
-  services/       transactional use-cases: intake, booking, catalog, calls, tasks, audit, outbox
+  services/       transactional use-cases: intake, lead_status, tasks, booking, catalog, negotiation,
+                  calls, pending actions (commit, settle, close), spend caps, retention, spool replay,
+                  audit, outbox, inspection; owner/ holds policy activation (owner side only)
   tools/
-    registry.ts   typed tool definition with a scope
-    public/       the only tools the receptionist can see
-    owner/        Phase 2; never imported by public code
-  receptionist/   call session, dialogue loop, prompt builder, fallback mode
-  adapters/       ports and implementations: llm, voice, telephony, messaging, clock, ids
+    registry.ts   typed tool definition with a scope and a harm tier
+    public/       the only tools the receptionist can see (17)
+    owner/        not built (the owner agent, phase 3); never imported by public code
+  receptionist/   call session, dialogue loop, prompt builder, confirmation flow, reply check, keypad
+                  flow, look-ahead, spoken reports, fallback modes
+  adapters/       ports and implementations that exist: llm, reply_judge, messaging (disabled), clock,
+                  ids, logging, spool. voice and telephony are not built (the `VoiceTransport` seam in
+                  the diagram is the brain HTTP API; no adapter code exists)
   http/           public brain API, admin inspection UI
   config/         env and business-config loaders
 tests/            unit, contract, integration, e2e (conversation fixtures), security
 config/business/  what the receptionist may say (Layer 3)
 ```
 
-Import rule: `domain` imports nothing but itself; `services` import `domain` and `db`;
-`tools` import `services`; `receptionist` imports `tools/public`, `adapters` ports and
-`domain/safety`; nothing imports a vendor SDK except a file under `adapters/`.
+Import rules as `scripts/check_import_boundaries.ts` enforces them: `domain` imports only `domain`
+plus `zod`, `libphonenumber-js` and `yaml`; `services` import `domain`, `db`, `config`, other
+`services` and adapter ports; `tools` import `services`, `domain`, `tools`, `config` and ports;
+`http/admin` reads through `services`, `domain` and `config`; nothing under `tools/public`,
+`receptionist`, `http/brain` or `simulator` imports `tools/owner` or `owner`; `services/owner` is
+importable only from the owner side and `cli`; nothing imports a vendor SDK except a file under
+`adapters/`. `receptionist` has no layer rule of its own: it imports `tools`, `services` (for example
+pending actions) and `domain` (safety, confirmation). The script is the old one; the D-030 rewrite is
+ruled and not on this branch, and its known bypasses are SEC-8 in `docs/limitations.md`.
 
 ## Turn lifecycle (cascaded transport or simulator)
 
 1. Transport delivers a caller turn: text, optional recognition confidence, or DTMF digits.
-2. `domain/safety` redacts card-like numbers, then screens for emergency language. A hit
-   speaks the configured emergency script at once, raises an urgent task, and offers a
-   person. The model is not consulted for the script.
+2. `domain/safety` redacts card-like numbers, then screens for emergency language. In a speech turn
+   the screen runs before any database access, so a database outage does not silence it. A hit speaks
+   the configured emergency script at once, raises an urgent task, and offers a person. The model is
+   not consulted for the script. (Task 13b; its re-review was not approved, see
+   `docs/limitations.md`: caller input after the transport ended is dropped unscreened, R13B-9.)
 3. The dialogue loop sends history, the system prompt built from `config/business/`, and
-   the public tool definitions to the LLM adapter (streaming).
+   the public tool definitions to the LLM adapter (streaming). Each model sentence is held until the
+   next piece of the reply shows what follows (`src/receptionist/lookahead.ts`): more text releases
+   it, a tool call drops it, so the one sentence just before a tool call is never spoken or stored.
+   An earlier sentence in the same reply is still spoken.
 4. Tool calls are validated (zod), scope-checked, deduplicated by `(call_id, tool_call_id)`,
    executed by services, and audited. A tool on a committable harm tier (2 or 3,
    `COMMITTABLE_TIERS` in `src/tools/registry.ts`) proposes: it stores a pending action and
-   the server speaks the read-back; it does not commit.
+   the server speaks the read-back from the stored action and the turn ends on it; it does not commit.
+   Tool results can carry `speak` text, words the server itself speaks (`ToolResult.speak`).
 5. Before any text is spoken, the spoken-claims guard rejects money amounts and
-   percentages that no tool returned in this call.
+   percentages that no tool returned in this call. The guard filters wording; it does not
+   understand meaning (L-04).
 6. The transport reports what was actually spoken; an interruption truncates the stored
    assistant turn to the words the caller heard.
 7. On hang-up or failure the session is finalized: everything captured is persisted,
@@ -115,17 +137,24 @@ goes to the keypad; a failed judgement goes to the keypad at once. Confirmation 
 in one transaction under the call lock (`src/services/action_commit.ts`). A call that ends
 with something still pending commits nothing: every end path closes the action and raises a
 follow-up task or stores caller details unverified (`src/services/action_settle.ts`). Both
-paths are audited. What this does not yet cover is in `docs/limitations.md`.
+paths are audited. Unclear replies go to the keypad after `limits.unclear_replies_before_keypad` (2);
+a pending action expires after `limits.pending_action_ttl_seconds` (180). The judge model has never run
+against a real model, and both model adapters still send a `temperature` field the provider's
+reference is documented to refuse (CORE-1; the D-025 fix is not on this branch). Wave 2 is not closed
+(D-022): a proposal made after `/end` can stay pending (W2-1; task 15). What this does not yet cover is
+in `docs/limitations.md`.
 
 ## Failure policy
 
 | Failure | Behaviour |
 |---|---|
-| LLM error or timeout | One retry, then deterministic fallback mode: apologise, collect name and callback number (speech or keypad), create a callback task |
+| LLM error or timeout | One retry (only when the failed attempt had streamed no text), then deterministic fallback mode: apologise, collect name and callback number (speech or keypad), create a callback task |
+| Reply judge fails (timeout, error, unusable answer, or the per-call model-request cap is reached) | The reply counts as unclear and the caller is sent to the keypad; no commit |
+| Call caps | A call that starts when 20 calls from its stored number, or 500 calls in all, began in the previous 24 hours, or whose cap check fails for a reason other than an outage, gets code-spoken lines and no model. Withheld caller IDs count toward the shared total (SEC-2) |
 | Tool or service error | The model is told the action failed; it may not claim success; a callback task is raised |
-| Database unavailable | Captured details go to the append-only spool file; caller is promised a callback; `spool:replay` imports later, idempotently |
+| Database unavailable | Captured details go to the append-only spool file; caller is promised a callback; `spool:replay` imports later, idempotently. A database error that is not an outage, during the greeting, ends the same way (spool reason `greeting_failed`); on a later turn it is not handled this way (the turn fails and the session stays live). Replay has known losses, not fixed on this branch (R13B-1, R13B-3) |
 | Transfer target missing or not answering | Callback capture, then voicemail if the transport supports it |
-| Speech provider failure | Transport-level fallback (carrier voicemail or forward to the cell); defined per transport in Phase 1b |
+| Speech provider failure | Transport-level fallback (carrier voicemail or forward to the cell); defined per transport in K2 (not built) |
 | Caller silent | Two re-prompts, then a polite close and a task if anything was captured |
 
 ## Data model (Phase 1)
@@ -167,8 +196,9 @@ erDiagram
 | `outbound_messages` | Outbox; nothing is sent without approval and a provider | unique idempotency key |
 | `audit_events` | Append-only trail of sensitive actions | trigger rejects UPDATE and DELETE |
 
-Phase 3 adds companies, opportunities, jobs, quotes, orders, fulfilment, roles, import and
-export. Every table above is designed to survive that expansion unchanged.
+Later phases add companies, opportunities, jobs, quotes, orders, fulfilment, roles, import and
+export (the phase numbers changed with D-016 and D-029; see `docs/limitations.md`, "Not built"). Every table
+above is designed to survive that expansion unchanged.
 
 ## Environments
 

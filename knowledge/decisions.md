@@ -323,3 +323,11 @@ FOR BOBBY TO CHECK, and until he rules the later decision (2026-11-14) is the on
   (listed in `docs/limitations.md`); each new filter costs false refusals and the design's answer is
   to measure with a real model.
   Number before the merge of 2026-11-15: D-033 on the first computer (never pushed under that number).
+- **D-044 An unknown tool name is never stored (coordinator, 2026-11-15; finding F2 of the first
+  computer's triage review).** When the model calls a tool the registry does not know, the
+  `tool_unknown` audit row carries the name's length and the scope, never the name, whatever its
+  shape. Before, a name that looked like a tool name (`[a-z_][a-z0-9_]*`, up to 64 characters) was
+  stored verbatim; the model invents that text from what the caller said, so a caller's name or
+  number could land in the append-only audit table, which no erase can reach. Cost: the audit no
+  longer shows which made-up tool was tried, only that one was and how long its name was.
+  FOR BOBBY TO CHECK.

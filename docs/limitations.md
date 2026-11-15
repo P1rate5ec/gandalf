@@ -9,6 +9,20 @@ the command that proves it. Layers: **implemented**, **tested in simulation**, *
 in staging** (a real call on a test number), **verified in production**. Nothing has
 reached the last two layers.
 
+**2026-11-15: two computers, one branch.** Two computers worked on `k1/kernel` separately. Their
+lines were merged on 2026-11-15 at `177390c` (a merge commit; local only, not pushed: `origin/k1/kernel`
+is at `10940bd`, `main` at `35252fc`). Everything below dated 2026-11-13 was written on the first
+computer; the 2026-11-14 reviews, decisions D-022 to D-031 and the code of the tasks
+`timing` and `r2-money-leads` came from the second. This document describes the code that is on
+this branch. A ruling whose code is not here is written as "ruled (D-0xx), not yet on this branch":
+the second computer's task branches for task 13c (outage path), `r1-model-edge`, `r3` and task 15 were
+never pushed. **Wave 2 is not closed** (D-022): it closes only after tasks 13c and 15 are
+implemented, reviewed and gate-green. Task 13b was **not approved** on re-review
+(`stages/07_review/output/2026-11-14-w2-t13b-rereview.md`); where an older entry below says it was
+approved, that was the first computer's reading and is superseded. The first computer's decisions
+are numbered D-032 to D-043 since the merge (`knowledge/decisions.md`). No CI exists. Nothing has
+met a real model or a real call.
+
 ## Verdict at `e125ddd` (2026-11-12, end of the first build session)
 
 Phase 1a (the provider-independent core) is **not accepted yet**. The independent
@@ -21,10 +35,18 @@ needs Phase 1b (a real staging call), which is blocked on accounts.
 Reports: `stages/06_verify/output/2026-11-12-phase1a-verdict-round2.md`,
 `stages/07_review/output/2026-11-12-phase1a-security-review-round2.md`.
 
-## Wave 1 of the K1 kernel (2026-11-13): implemented, not yet independently verified
+## Wave 1 of the K1 kernel (2026-11-13): implemented, reviewed, gate-green in simulation
 
-Branch `k1/kernel`, local only: nothing is pushed, merged to `main`, deployed or run against
-a real model, a real call or a real PostgreSQL server. Every test named below runs on PGlite
+*Heading corrected 2026-11-15; it read "implemented, not yet independently verified". The body
+below records independent reviews and two fresh-clone gate runs by agents that wrote no code, and
+the wave-1 close; the claim is "reviewed and gate-green in simulation", not more.*
+
+As written 2026-11-13: "Branch `k1/kernel`, local only: nothing is pushed, merged to `main`,
+deployed or run against a real model, a real call or a real PostgreSQL server." *Current,
+2026-11-15:* `main` and `k1/kernel` were fast-forwarded and pushed to the private remote on
+Bobby's instruction (no force); nothing is deployed and nothing has run against a real model or a
+real call. The first-computer PostgreSQL statements below are as written: on this computer there is
+still no PostgreSQL server (see "Real-PostgreSQL proofs"). Every test named below runs on PGlite
 (an in-process database) or with a scripted model, so each is **tested in simulation** at
 most. The session logs (`docs/sessions/2026-11-13-replan-research.md`,
 `docs/sessions/2026-11-13-k1-build-continued.md`) record an independent review, by an agent
@@ -76,7 +98,20 @@ real-call behaviour.
 | 5, 6 | `pnpm test:pg` (real-PostgreSQL runner), `pnpm db:grant-runtime` (grants and privilege checker for a non-owner runtime role), `DATABASE_MIGRATE` | `src/cli/run_pg_tests.ts`, `src/cli/db_grant_runtime.ts`, `src/db/runtime_role.ts`, `src/cli/open_database.ts` | PGlite tests `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`, `tests/integration/cli/db_grant_runtime.test.ts` (and `tests/unit/db/runtime_role.test.ts`, `tests/integration/cli/open_database_migrate.test.ts`) test the checker's and the command's logic against PGlite's catalog only; PGlite runs as a superuser that owns everything. Enforcement by PostgreSQL is **not proven**: `pnpm test:pg` BLOCKED, exit 3, 2026-11-13. Decisions D-018 (code beyond "documented"), D-020 (PGlite tests beside the BLOCKED proofs) in `knowledge/decisions.md` |
 | 8 (wave close, D-021) | `--confirm` refuses while spool records are not imported; the purge erase re-checks activity inside its transaction and never changes a row newer than the cutoff; `call_data_expired` audit row for the call-data step; with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is refused with one line (`pnpm db:migrate` as the owner); the end of a call spools on any error; the policy-activation service is importable only from the owner side and commands. Schema check limits (as written at wave 1; since wave 2 task 3b it also compares enum labels, `src/db/schema_check.ts`): tables and columns only (not enum values, constraints, indexes or triggers); a runtime role that lacks privileges on a table sees it as missing and gets the same message although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start (as with migration on) and the printed error is the driver's, which names host and port | `src/cli/retention_purge.ts`, `src/services/retention.ts` (`eraseInactiveContact`), `src/services/retention_erase.ts`, `src/services/retention_age.ts`, `src/cli/open_database.ts`, `src/db/schema_check.ts`, `src/receptionist/call_session.ts` (`finish`), `src/services/owner/negotiation_policy.ts`, `scripts/check_import_boundaries.ts` (rule `owner-services-only`) | `tests/integration/cli/w1_purge_spool_gate.test.ts`, `tests/integration/services/w1_purge_activity_race.test.ts`, `tests/integration/cli/w1_schema_gate.test.ts`, `tests/unit/receptionist/w1_finalize_failure.test.ts`, `tests/security/w1_owner_policy_boundary.test.ts`; reviewed by the whole-wave reviewer and approved on scoped re-review; PGlite only, the real-PostgreSQL case is BLOCKED |
 
-### Real-PostgreSQL proofs (tasks 5 and 6): BLOCKED
+### Real-PostgreSQL proofs (tasks 5 and 6): BLOCKED on this computer; run once on the second
+
+*Added 2026-11-15.* **Where and when:** on the second computer, on 2026-11-14, `pnpm test:pg`
+exited 0 against a throwaway PostgreSQL 17 cluster (loopback only, trust authentication for the
+local OS user, no password; decision D-023): 46 proofs in 9 files passed (session log
+`docs/sessions/2026-11-14-resume-wave2-close-full-review.md`, "Baseline" and third progress entry).
+Its record also says the run was repeated after the r2-money-leads merge. **On this computer there
+is no PostgreSQL server** (`psql`, `pg_ctl` and `postgres` are not installed) and `pnpm test:pg` has
+never run; it still prints the BLOCKED line below here. The code at the merged head `177390c` is
+the second computer's code at `10940bd` (the first computer's commits since `35252fc` change
+documents only), so its run is the relevant one; nothing was re-run after the merge itself. D-023 keeps D-020's rule: an embedded-database
+test is never cited as proof that PostgreSQL enforces anything, and one cluster's green run on one
+day is not a deployment claim. The paragraphs below are the first computer's record, kept as written
+(their "never executed by anyone" is true of this computer only).
 
 `pnpm test:pg` was run on 2026-11-13 with no `PG_TEST_ADMIN_URL` (no PostgreSQL server and no
 `psql` on this machine; the Docker command-line tool is present and its daemon was not
@@ -110,7 +145,8 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
   state `A` and the right function (`docs/database_roles.md`). Tested on PGlite only: UPDATE,
   DELETE and TRUNCATE of the audit tables are refused there, in replica mode too
   (`tests/integration/db/migration_0005.test.ts`). The real-PostgreSQL case
-  (`tests/postgres/runtime_role_trigger_shape.pgtest.ts`) has never run.
+  (`tests/postgres/runtime_role_trigger_shape.pgtest.ts`) has never run on this computer; it is one
+  of the 9 files that passed on the second computer's PostgreSQL 17 cluster on 2026-11-14 (D-023).
 - Nothing at process start checks that the running session really is the runtime role. A
   process that logs in as a stronger role and switches with `SET ROLE` can switch back. A
   start-up check is planned for the deployment work (K2).
@@ -168,7 +204,12 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      (`src/db/schema.ts` lines 146 and 147). The composite one is not used by today's query
      (harmless).
    - A withheld caller ID is never counted toward the per-number cap; such calls count only
-     toward the daily total.
+     toward the daily total. *Added 2026-11-15 (security review SEC-2, still true on this branch):*
+     about 500 withheld calls in 24 hours put every caller on the scripted fallback. Ruled (D-030),
+     **not yet on this branch**: a separate daily bucket for withheld calls
+     (`limits.max_withheld_calls_per_day`) and one owner task the first time a cap trips. Also
+     pinned by D-030 as a known limit: 20 calls spoofing one customer's number lock that customer
+     out of the model for 24 hours (SEC-3).
    - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* the owner-facing summary labelled
      a capped call "model failure: spend_cap". *Current:* the label is "call limit reached" or
      "call limit could not be checked" (`src/receptionist/finalize.ts`, `CAP_LABELS` and
@@ -228,6 +269,11 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
   `importRecord`). A call whose row already exists keeps its start.
 - The spool file rewrite can race a brain appending at the same moment across processes
   (`src/adapters/spool/file_spool.ts`). Must be closed before any live call. Owner: K2.
+  *Reworded 2026-11-15:* narrowed, not closed. Since `df69d1f` (task 13b, part P) the rewrite removes
+  only lines the last read saw and keeps later appends, but the file's own comment still says a
+  window of microseconds between the check and the rename remains. The task 13b re-review found
+  more (R13B-1, R13B-2, R13B-7, R13B-8; see "Findings from the 2026-11-14 reviews"); D-024 rules on
+  them for task 13c, which is not on this branch.
 - The disclosure timestamp is not set by replay (`src/services/spool_replay.ts` has no
   `recordDisclosure`). Owner: K2, with Q-21.
 - There is no safe minimum for the retention periods (`src/config/business.ts`: any positive
@@ -240,14 +286,24 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
 
 ## 2026-11-13, wave 2 (the confirmation protocol)
 
-Branch `k1/kernel`, code last changed at `df69d1f`. Everything here is at most **tested in
+Branch `k1/kernel`, code last changed at `df69d1f` when this section was written (2026-11-13, first
+computer; the second computer's later code is in the 2026-11-15 sections). Everything here is at most **tested in
 simulation**: an in-process database (PGlite) and a scripted model. Source: the build ledger
-`.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` and the session log; each entry below was
+`.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` (git-ignored through its own `.gitignore`: it exists
+on the first computer only and is not in a clone or on the second computer) and the session log; each entry below was
 re-read against the code named in it. Wave 2 replaced the model's "confirm" tool with code: the
 server speaks the read-back, a reply check or the keypad decides, and one action is pending at a
-time. All of wave 2's tasks are complete and task 13b's last fix round was re-reviewed and approved
-(session log, "Task 13b complete"). The whole-wave triage review and the wave verdict were still
-running or unrecorded when this section was written, so wave 2 is not recorded as closed.
+time. *As written 2026-11-13 (superseded):* "All of wave 2's tasks are complete and task 13b's last
+fix round was re-reviewed and approved (session log, "Task 13b complete"). The whole-wave triage
+review and the wave verdict were still running or unrecorded when this section was written, so wave
+2 is not recorded as closed." *Current, 2026-11-15:* the verdicts are in and **wave 2 is not closed
+(D-022)**. The second computer's re-review of task 13b's last fix round is **NOT APPROVED** (2 High,
+4 Medium, 3 Low; `stages/07_review/output/2026-11-14-w2-t13b-rereview.md`); the whole-wave review is
+**NOT READY TO CLOSE**: the protocol is safe but not live, because a proposal made after `/end` can
+stay pending for good (W2-1, High; `2026-11-14-w2-whole-wave-review.md`). The wave closes after task
+13c (outage path) and task 15 (end of a call) are implemented, reviewed and gate-green; neither is
+on this branch. "Fit for a real caller" is not claimed anywhere here. Section "Findings from the
+2026-11-14 reviews" lists what is open.
 
 **What was and was not run.**
 - The coordinator ran the gate at `df69d1f` (session log, "Task 13b fix round 2"): `pnpm check`
@@ -255,7 +311,9 @@ running or unrecorded when this section was written, so wave 2 is not recorded a
   `tests/e2e/fixtures/*.yaml`). An independent runner on a fresh clone at `df69d1f` reported the same
   two results and `pnpm test:pg` exit 3 (session log, "Fresh-clone gate"). Simulation only: no real
   language model, no real call, no real PostgreSQL server, no deployment.
-- The real-PostgreSQL proofs are BLOCKED and have never been executed. `pnpm test:pg` was run again
+- *As written 2026-11-13; true of the first computer only (see "Real-PostgreSQL proofs": the second
+  computer ran them green on 2026-11-14, 46 proofs in 9 files, D-023):* the real-PostgreSQL proofs
+  are BLOCKED and have never been executed. `pnpm test:pg` was run again
   while writing this section (2026-11-13) with no `PG_TEST_ADMIN_URL`: `test:pg BLOCKED:
   PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 (`src/cli/run_pg_tests.ts`).
   `pnpm check` never runs them. The files under `tests/postgres/` and what each would prove:
@@ -294,7 +352,13 @@ positional rules: "to" and "for" count only before "me", "us" or "you", "i" only
 One request per judgement, no SDK retries, `max_tokens` 5, and a session-side timer
 (`REPLY_JUDGE_TIMEOUT_MS`, default 1500 ms) that the session races itself; a failure of any kind makes
 the reply "unclear, failed" and sends the caller to the keypad. The request sends `temperature: 0`
-(line 145; the installed SDK's types do not list it). It has never been sent to the real model; if the
+(line 145; the installed SDK's types do not list it). *Added 2026-11-15 (core review CORE-1, rated
+Critical):* the conversation model's adapter sends `temperature` as well (`src/receptionist/dialogue_loop.ts`
+line 99 sets it; `src/adapters/llm/anthropic.ts` lines 105 to 107 pass it on), and the provider's
+current reference is documented to refuse it, so a real call could fail on its first model request.
+Ruled (D-025), **not yet on this branch**: no sampling parameter is sent by either adapter, and only
+a clean stop (`end_turn`, `tool_use`) is acted on; the task branch with that fix was never pushed
+from the second computer. Not verified against the live API either way. It has never been sent to the real model; if the
 model rejects it, every judgement fails and every non-plain reply goes to the keypad, and the
 `reply_checked` audit's `failure_kind` (`timeout`, `aborted`, `provider_error`, `bad_answer`) would be
 the signal. A judge request counts toward `limits.max_model_calls_per_call`. At that cap a plain
@@ -374,8 +438,10 @@ Recorded gaps:
 - An unverified stated number can still be replaced by a newer unverified one (ruling V).
 
 **Task 13b (carried in from wave 1; `src/receptionist/caller_input.ts`, `src/receptionist/finalize.ts`,
-`src/services/spool_replay.ts`, `src/adapters/spool/file_spool.ts`).** Closed, each with a test in
-simulation: the capped-call label; "outage" wording; the first input kept and screened after a failed
+`src/services/spool_replay.ts`, `src/adapters/spool/file_spool.ts`).** *Not approved on re-review
+(2026-11-14, second computer; see "Findings from the 2026-11-14 reviews"). The next sentence is the
+first computer's 2026-11-13 reading of what was built and tested, kept as written.* Closed, each
+with a test in simulation: the capped-call label; "outage" wording; the first input kept and screened after a failed
 greeting; simulated rows out of the caps; error class names in logs. New behaviour: every spool
 attempt for a call carries one `spool_id` and the last valid record per id wins; a record may carry
 `urgent` and `simulated` flags; replay raises the urgent task, dates a call at its record, closes
@@ -385,10 +451,11 @@ before any database access in a turn; a keyed all-digit emergency number of thre
 - Replay appends spooled turns only when the call has none stored; words kept during an outage are
   not merged into a call that already has stored turns, so an emergency turn captured after the
   greeting can be in the spool file and not in the stored transcript (`importRecord`; K2).
-- `src/services/calls.ts` and `src/db/schema.ts` are 422 lines each, over the review threshold.
+- `src/services/calls.ts` and `src/db/schema.ts` are 422 lines each, over the review threshold
+  (see L-09 for the current sizes).
 - The whole-wave review's deferred list (lexicon loader and one- or two-digit entries, concurrent
   replays, a stalled database delaying the script, the fallback capture taking a redaction marker as
-  a name, a limit reached with the database down) is not re-verified here; it is in the ledger.
+  a name, a limit reached with the database down) is not re-verified here; it is in the ledger (first computer only, see above).
 
 **Carried, still open.** Wave 3 (contact identity): `writeCallerDetails` updates a contact with no
 `deleted_at IS NULL` condition, and `phoneRaw` has no verified marker. Wave 4: the digit-run rule (card
@@ -401,6 +468,111 @@ orphan pass ending abandoned calls, activation hardening and the policy drift ta
 goes live (D-017). Negotiation is not live. Plan T-10 (wave 1) counts reply-check requests toward
 `max_model_calls_per_call`; wave 6 restates it to name both request kinds.
 
+## 2026-11-15: money, lead and test changes merged from the second computer
+
+Code on this branch from the second computer's tasks `r2-money-leads` (decisions D-026 and D-031;
+approved after two review rounds, `stages/07_review/output/2026-11-14-r2-money-leads-review.md`) and
+`timing`. Tested in simulation (PGlite and a scripted model) like everything else; not run against a
+real model or call. Source and tests are named so each statement can be checked.
+- **One money limit before the database.** An amount in minor units and a quantity are each capped at
+  2,147,483,647, what the 32-bit columns hold (`MAX_AMOUNT_MINOR_UNITS`, `MAX_QUANTITY`,
+  `src/domain/pricing/money_math.ts` lines 15 and 16). A quote refuses a larger quantity
+  (`invalid_quantity`) or any larger amount, fee, tax or total (`amount_overflow`)
+  (`src/domain/pricing/quote.ts`); the offer evaluator escalates an offer or line total over the
+  limit as `amount_overflow`; the policy schema, the business configuration and the simulator's
+  fixture schema share the same limit (`src/domain/pricing/policy_schema.ts`, `src/config/business.ts`,
+  `src/simulator/fixture_schema.ts`). Tests: `tests/unit/pricing/r2_money_limits.test.ts`,
+  `r2_policy_money_limits.test.ts`, `tests/integration/tools/r2_money_limit_tools.test.ts`.
+- **An over-limit offer is refused before any negotiation write and still reaches the owner.**
+  `evaluate_offer` answers `amount_over_limit`; no negotiation or product-request row is written; the
+  owner gets an `offer_review` task titled "Offer over the limit: <sku>" (one per call and product,
+  separate from the "Offer review" task of a pending agreement, which it never overwrites) and an audit
+  row `negotiation_offer_over_limit` (`src/services/negotiation.ts`, `recordOverLimitOffer`;
+  `tests/integration/tools/r2_over_limit_task.test.ts`). Residue from the review: repeated over-limit
+  offers each add an audit row and rewrite the same task.
+- **Fees carry a currency; a configuration that cannot price is refused at load.** Every fee has a
+  currency and applies to `order` or `unit`; a fee's amount is within the money limit; every fee is in
+  `locale.currency`, or, when that is unset, in the first fee's currency; `tax.mode: added` needs
+  `rate_bps`. Each of those is refused at load with the offending path
+  (`src/config/business.ts`). A quote never mixes currencies: a fee in another currency than the
+  product is `currency_mismatch` and the catalog reports `pricing_misconfigured`
+  (`src/domain/pricing/quote.ts`, `src/services/catalog.ts`). An unknown total is never spoken as
+  zero (`src/domain/pricing/speech.ts`). Tests: `tests/unit/config/r2_pricing_config.test.ts`,
+  `tests/unit/pricing/r2_fee_currency.test.ts`, `r2_unknown_not_zero.test.ts`,
+  `tests/integration/tools/r2_offer_list_fee_currency_tools.test.ts`.
+- **Never above list.** An offer above the list price is accepted at the list price, with reason
+  `offer_above_list`; the negotiation event keeps the caller's real offer
+  (`src/domain/pricing/evaluate_offer.ts`; `tests/unit/pricing/r2_offer_above_list.test.ts`).
+- **Qualification comes from the stored lead; no status skips a guard.** A construction lead enters
+  `qualified` only when the stored lead has both location and timing, for every actor including the
+  owner (there is no owner override in this phase), and for back-edges; other statuses and other lead
+  kinds are unguarded (`src/domain/lead/qualify.ts`, `missingToEnterLeadStatus`). A lead moves only along
+  permitted single edges with each edge's guard checked (`src/services/lead_status.ts`,
+  `advanceLeadInTx`). A refused move writes nothing, audits `lead_transition_refused` and opens an owner
+  task "Inquiry details missing" (`follow_up`); a booking the caller agreed to still commits
+  (`src/services/booking.ts` line 228, `src/services/intake.ts` line 162). Tests:
+  `tests/integration/services/r2_lead_qualification.test.ts`, `r2_lead_guard_paths.test.ts`,
+  `r2_lead_guard_booking.test.ts`. Known residue from the review: a lead already stored as
+  `qualified` without details (from before this change, or blanked by retention) can still move
+  forward, and details are added only through `create_lead` on the same call.
+- **Tests do not depend on machine speed or on a branch being taken.** `allowOnly: false` in
+  `vitest.config.ts` and `vitest.pg.config.ts` makes a committed `.only` fail the run. Assertions that
+  a data-dependent `if` could skip were rewritten with helpers that assert the discriminant first
+  (`tests/support/narrow.ts`, commit `56b5aff`). Wall-clock bounds, real-deadline races and sleeps used
+  as barriers were replaced by ordering, gates, fake timers and outcome assertions
+  (`tests/support/until.ts`, commit `4be8585`); the two Anthropic contract tests were left for a later
+  pass by that commit. A test that was green because it could not fail is still possible elsewhere:
+  this is a convention, not a proof (no coverage tool, HYG-6).
+
+## Findings from the 2026-11-14 reviews: what is open on this branch (2026-11-15)
+
+Seven independent reviews ran on the second computer (`stages/07_review/output/2026-11-14-*.md`). The
+table lists each finding and its state **on this branch**. A fix that exists only on a task branch that
+was never pushed from the second computer is "ruled, not yet on this branch": do not read it as done.
+"Open" means no merged change touches the code the finding names (`git diff --stat 35252fc 10940bd -- src`
+shows only the money, lead, task and simulator-schema files). Findings fixed by `r2-money-leads` (CORE-3, 4, 5,
+6, 7, 10) are described in the section above and are not listed.
+
+| ID | Severity | Finding | State here |
+|---|---|---|---|
+| CORE-1 | Critical | Both model adapters send `temperature`; the provider's reference is documented to refuse it, so every real call could fail | **Open.** Ruled (D-025), not on this branch. See the judge section (wave 2) |
+| CORE-2 | Medium | The adapter never reads `stop_reason`; a refusal or a length cut is treated as a normal finish | **Open.** Ruled (D-025, D-031: only a clean stop is acted on; an unterminated tool block is unusable), not on this branch |
+| CORE-9, SEC-1 | High, Medium | The PostgreSQL pool has no `error` listener and no timeouts (`src/db/client.ts` line 44): an idle-connection error can crash the brain, a hung database blocks a turn without limit | **Open.** Ruled (D-031: read deadline, health recovery, maintenance timeout for the start-up migration), not on this branch; that task was approved on the second computer after two fix rounds |
+| CORE-8 | Low | The no-double-booking exclusion constraint ignores `buffer_minutes` under concurrency | Open |
+| CORE-11 | Low | `hours.weekly` is validated and never read | Open |
+| SEC-2, SEC-3 | Medium, Low | Withheld caller IDs count toward the shared daily cap and can put every caller on the fallback; 20 calls spoofing one number cap that customer | **Open.** Ruled (D-030: a separate withheld bucket, one owner task when a cap first trips; the spoofing limit pinned as known), not on this branch |
+| SEC-4 | Medium | `contact:delete --confirm` leaves already-imported spool records (name, email, address, transcript) in the spool file and still reports the data deleted | Open (reported by reading and a probe by the reviewer; not re-run here) |
+| SEC-5 | Low | Erasing the contact who owns a line also blanks other contacts' calls, turns and leads made from that line | Open |
+| SEC-6 | Low | The embedded database's files are created 0666 and its directories 0755 | Open |
+| SEC-7 | Low | Some single-input card forms are not redacted; an expiry and a bare security code never are | Open |
+| SEC-8 | Low | The import-boundary check can be bypassed in nine ways; no owner code exists, so nothing is reachable today | **Open.** The check on this branch is still the old one (`scripts/check_import_boundaries.ts` unchanged since `35252fc`). A rewrite (D-030, task `r3`) was not approved on its first review and is not on this branch; D-030 also rules a runtime check that `createCallSession` and `buildBrainApp` refuse a non-public registry, not on this branch |
+| SEC-9 | Low | With `DATABASE_URL` unset every command silently uses the on-disk embedded database; only `seed` checks `NODE_ENV` | Open |
+| W2-1 | High | A proposal made after `/end` is left pending for good and no owner task names it (safe, not live) | **Open.** Ruled (D-027, task 15), not on this branch. Blocks closing wave 2 |
+| W2-2 | Medium | An agreed booking whose slot is lost at commit, followed by a hang-up, leaves no task naming the booking | **Open.** D-027 rules it (unfinished business at call end), not on this branch |
+| W2-3, W2-4 | Low | A shorter embedded report that throws a non-outage error leaves the earlier wait standing; owner task texts can contradict what was stored | Open; D-027 rules "an owner task never contradicts the stored record", not on this branch |
+| R13B-1 | High | A later non-urgent spool record for an already-imported call is deleted unseen | **Open.** Ruled (D-024, task 13c), not on this branch |
+| R13B-3 | High | Replay drops every outage turn when the call row already has turns (an emergency turn can be missing from the stored transcript) | **Open.** D-024, not on this branch. The first computer's wave 2 entry above names a version of this as a K2 gap |
+| R13B-2, 4, 5, 6, 7, 8, 9 | Medium to Low | Compaction can discard an append the brain already synced; half a card number stays in the transcript when an outage splits it; a card split over two fallback answers becomes the callback phone; a simulated start can land on a real row; a valid record after a torn line becomes a corrupt line; two concurrent replays can import one record twice; input after the transport's end is dropped unscreened | **Open.** All ruled in D-024 (task 13c), not on this branch. The review of task 13c itself (`2026-11-14-w2-t13c-review.md`, commit `04eab3f`) is not approved: four ways to lose a caller's words remain |
+| F1 | not rated | The owner task "A request did not go through on the call" (`src/tools/registry.ts` lines 310 to 313, `kind: "callback"`, `match: "kind_and_title"`) can be overwritten by a later callback task write that uses the default match (`kind` only): `src/receptionist/model_turn.ts` line 26, `src/receptionist/fallback_flow.ts` line 194, `src/services/spool_replay.ts` line 244, `src/tools/public/request_callback.ts` line 34. Found by the first computer's triage review; not found by the second computer's reviews | **Open.** Waits for task 13c, which rewrites two of those files |
+| F2 | not rated | An unknown tool name can be written into the append-only audit table: `tool_unknown` stores `attempted_name` when the model's tool name passes `SAFE_TOOL_NAME` (`src/tools/registry.ts` lines 204 to 208), so a model-invented name becomes a permanent audit row | **Open** |
+| HYG-1 | Low | No CI and no pre-commit hook; `pnpm secrets` is outside `pnpm check` | Open; there is no `.github/` |
+| HYG-10 | Low | `.env.example` lists the retired `ADMIN_PASSWORD` as required and omits `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read from `process.env` | Open (confirmed by reading `.env.example` on 2026-11-15; this session may not edit it) |
+
+Also open from the 2026-11-12 round-2 reviews and missing from the table below until now (definitions
+in `stages/07_review/output/2026-11-12-phase1a-security-review-round2.md` and the verdict
+`stages/06_verify/output/2026-11-12-phase1a-verdict-round2.md`): **R2-L1** (the floor is still bracketable
+through `target_below_floor`; partly under O-3); **R2-L4** (argument redaction skips non-string carriers
+and UUID-shaped strings; cited by T-08); **R2-L5** (residual guard and redaction gaps); **F-R2-04** (a card
+over three turns), **F-R2-05** (digit words with fillers), **F-R2-06** (a labelled CVV without a card):
+these three belong with O-1; **F-R2-07** (a symlinked login file is accepted; same family as R2-L6).
+**F-R2-08** (a `/spoken` report for another turn overwrote that turn's stored text) is closed in the code
+by wave 2 task 8: a report must be a word-prefix of what the turn emitted and the stored text is the
+covered emitted words (`src/receptionist/spoken_report.ts`, `applySpokenReport`); not re-run against a
+real transport. **F-R2-09** (stale README) is the subject of this documents pass. Two remote branches,
+`origin/cursor/improvement-plan-5123` and `origin/cursor/improvement-plan-87da`, each add
+`docs/IMPROVEMENT_PLAN.md` and are not merged; the second computer checked the claims in them
+(`2026-11-14-outside-plans-verified.md`: 64 of 83 true, 5 false).
+
 ## Working (tested in simulation on this machine, at `e125ddd`)
 
 | Capability | Proof | Note |
@@ -409,12 +581,18 @@ goes live (D-017). Negotiation is not live. Plan T-10 (wave 1) counts reply-chec
 | Simulated calls covering the spec's scenarios | `pnpm sim:all` (49 passed at `e125ddd`; 65 passed at `df69d1f`, wave 2) | The model is **scripted**: this proves the server around the model, not a model |
 | No double booking, append-only audit, idempotency | `pnpm exec vitest run tests/integration/db` | PGlite only |
 | A caller cannot reach owner tools, or another customer's records by stating their phone or email | `tests/security`, `tests/regression/b_contact_takeover.test.ts` | Holds for callers who do not spoof caller ID; see O-2 |
-| Negotiation: floor not recoverable by the round-1 probing attack; accept only at or above target; always a proposed agreement for the owner | `tests/regression/negotiation_floor_probe.test.ts`, `tests/security/public_scope.test.ts` | See O-3 for a remaining signal. Negotiation is disabled until an owner-approved policy exists |
+| Negotiation: floor not recoverable by the round-1 probing attack; accept only at or above target, and never above list (an offer above list is accepted at list, D-026, 2026-11-15); always a proposed agreement for the owner | `tests/regression/negotiation_floor_probe.test.ts`, `tests/security/public_scope.test.ts`, `tests/unit/pricing/r2_offer_above_list.test.ts` | See O-3 for a remaining signal. Negotiation is disabled until an owner-approved policy exists |
 | Confirm before commit, only after the read-back was reported spoken | `tests/unit/confirmation`, fixtures `confirm_before_read_back_heard`, `heard_read_back_keypad` (wave 2: code speaks the read-back; the reply check or the keypad commits) | A transport must report `/spoken`; a dishonest transport defeats it |
 | Brain HTTP API: token auth, exact route list, streaming | `pnpm exec vitest run tests/integration/http` | In-process, plus one localhost socket test |
 | Inspection UI: auth on every route, read-only, escaped output | same command | In-process only. See "Inspection login" |
-| Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | — |
-| Secret scan over history, dependency audit | `pnpm secrets` (exit 0), `pnpm audit --prod` (no known vulnerabilities) | Secret scan is not part of `pnpm check` |
+| Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | *2026-11-15:* the replay half is **not approved** on re-review (R13B-1, R13B-3 and others; see "Findings from the 2026-11-14 reviews"); a model failure of the kind CORE-1 describes has never been seen with a real provider |
+| Secret scan over history, dependency audit | `pnpm secrets` (exit 0), `pnpm audit --prod` (no known vulnerabilities) | Secret scan is not part of `pnpm check`. *2026-11-15:* the second computer's hygiene scan reports one moderate esbuild advisory (GHSA-67mh-4wv8-2f99), reached only through the development tool `drizzle-kit`; its `pnpm secrets` run on 2026-11-14 was exit 0 over 155 commits. This computer has not re-run either |
+
+*Added 2026-11-15.* This table is dated at `e125ddd` and its figures are as then observed. The latest
+gate figures recorded in this document are the first computer's at `df69d1f` (wave 2 section) and the
+second computer's are in its session log; **no gate result at the merged head `177390c` is recorded
+here**. The first-computer commits since `35252fc` change documents only, so the merged head's code is
+the second computer's `10940bd`.
 
 ## Open findings (not fixed on `main`)
 
@@ -426,19 +604,22 @@ was reviewed. O-1, O-2, O-4 and O-5 are unchanged and belong to waves 2 to 4.
 |---|---|---|---|
 | O-1 | High | A card number given over three or more inputs, over two keypad entries, as speech plus keypad, or one keypad digit per input reaches the model and the stored transcript in full. Single-input and two-turn cases are redacted | Security R2-H1 |
 | O-2 | Medium | With a spoofed caller ID an attacker can rewrite that line's contact (verified name, email) and, because migration 0003 marks existing numbers as "stated", take the line over | Security R2-M1 |
-| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/owner/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
+| O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/owner/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. *Reworded 2026-11-15:* the wave 1 section records an independent review of tasks 1 to 5 by an agent that wrote none of the code, and the whole-wave review; what stays open is the bracket through `target_below_floor` (R2-L1), real-model behaviour, and the points below. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
 | O-4 | Medium | The spoken-price guard misses shorthand ("It's 4.5k.") and 11 of 18 tested evasions without a price word ("you're looking at 4500") | Verifier F-R2-02 |
 | O-5 | Medium | A caller's figure followed by an unlisted acceptance ("You offered $900, no problem.") is spoken | Verifier F-R2-03 |
-| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section | Security M-3, M-4, M-5 |
-| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; *superseded 2026-11-13 (kept as written):* "(the read by someone who did not write them is pending)"; *current:* the documents were read against the code by an independent agent and approved after one round of corrections (session log); the wave-close pass has its own read | Both round-2 reports |
-| O-8 | Low | Two test gaps where a mutation survived (N06, N11). *Wave 1 on `k1/kernel` (2026-11-13):* added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close | Verifier round 2 |
+| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. *2026-11-15:* on the second computer `pnpm test:pg` passed on 2026-11-14 (PostgreSQL 17, 46 proofs in 9 files, D-023), including the runtime-role files; BLOCKED remains true on this computer, and one throwaway cluster is not a deployment claim. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section. *Reworded 2026-11-15:* the audit-trigger clause is answered in code by migration 0005 (`ENABLE ALWAYS`, PGlite-tested; the real-PostgreSQL case ran once on the second computer); the withheld-caller-ID cap gap is SEC-2 | Security M-3, M-4, M-5 |
+| O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; *superseded 2026-11-13 (kept as written):* "(the read by someone who did not write them is pending)"; *current:* the documents were read against the code by an independent agent and approved after one round of corrections (session log); the wave-close pass has its own read. *2026-11-15:* the second computer's documents audit (`stages/07_review/output/2026-11-14-docs-audit.md`, 135 items, written against `35252fc` before it saw the first computer's rewrite) and the merged code of that computer's tasks made a second truth pass necessary; it is this pass | Both round-2 reports |
+| O-8 | Low | Two test gaps where a mutation survived (N06, N11). *Wave 1 on `k1/kernel` (2026-11-13):* added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close. *Reworded 2026-11-15:* the mutant runs of task 4 were made by an independent reviewer in a scratch clone (`docs/sessions/2026-11-13-k1-build-continued.md`, Task 4 review); the two gaps are closed by tests | Verifier round 2 |
 | R2-L2 | Low | The admin login has a per-address bound on failed attempts and in-flight scrypt checks, but no global bound on concurrent scrypt checks (`src/http/admin/auth.ts`, the check at lines 40 to 70) | Security round 2 |
 | R2-L3 | Low | Migration 0003's backfill marks every existing number `stated`, so a pre-migration customer gets a new contact and their old appointments become unreachable (`src/db/migrations/0003_identity_binding_and_read_back_spoken.sql`, the `UPDATE "contacts"` statement). It matters for any import | Security round 2 |
 | R2-L6 | Low | The login-file trust check is mode-only: no uid, parent-directory or no-follow check (`src/http/admin/login_store.ts`, `readLoginFile`, the `0o077` mode test at line 198) | Security round 2 |
 
 The agreed fixes are written as spec supersessions (last block of the spec) and were
 about to start when the session ended (2026-11-12). Update 2026-11-13: wave 1 of them is
-implemented on `k1/kernel` as described above.
+implemented on `k1/kernel` as described above. Update 2026-11-15: decision D-014 changed the route
+(the LLM-first kernel); the design (`docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md`)
+says the `wip/round2-remediation` branch is not merged and only some of its tests may be reused. The
+branch (`a42abfd`) exists on origin and is not an ancestor of `main` or of `k1/kernel`.
 
 ## Inspection login
 
@@ -453,22 +634,30 @@ Anyone with access to the files can write the login file directly.
 
 | Item | State | What unblocks it |
 |---|---|---|
-| Anthropic model client and reply judge (`src/adapters/reply_judge/anthropic.ts`) | Contract-tested against a local fake server only; the judge's `temperature` setting has never been sent to a real model | A model key (approval: cost) |
+| Anthropic model client (`src/adapters/llm/anthropic.ts`) and reply judge (`src/adapters/reply_judge/anthropic.ts`) | Contract-tested against a local fake server only. Both still send `temperature` on this branch, which the provider's reference is documented to refuse (CORE-1); neither request has ever reached a real model. D-025 (no sampling parameter, stop reasons) is ruled and not on this branch | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
-| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. Superseded 2026-11-13 by the following: `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3 | A PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
+| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. Superseded 2026-11-13 by the following: `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. *Superseded 2026-11-15 for the second computer only:* `pnpm test:pg` passed there on 2026-11-14 (PostgreSQL 17, 46 proofs in 9 files, D-023). On this computer it is still BLOCKED. The pool has no `error` listener and no timeouts (CORE-9) | On this computer: a PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
 | Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
 
 ## Not built
 
+*Phase names corrected 2026-11-15.* This table was first written with the 2026-11-12 numbering (1b, 2,
+3, 4). The approved roadmap is section 6 of `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md`
+(K1 kernel and truth pass; K2 live receptionist; 3 owner agent, D-016; 4 follow-up engine; 5 resale
+desk; 6 back office and website), changed by D-029 (phase 4 becomes transactional, relationship and
+campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old table.
+
 | Item | Phase |
 |---|---|
-| Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | 1b |
-| Measured voice latency, interruption quality, recognition accuracy. The only timings are brain-only with a scripted model | 1b |
-| Call transfer and voicemail on a real carrier (the session only emits the actions) | 1b |
-| Live evaluation of a real model on the fixtures | 1b |
-| Owner-only voice endpoint | 2 |
-| Full CRM, import/export, roles; website | 3, 4 |
-| Deployment, environments, backups, monitoring, alerting, scheduled retention purge | 1b onward |
+| Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | K2 (was 1b) |
+| Measured voice latency, interruption quality, recognition accuracy. The only timings are brain-only with a scripted model | K2 (was 1b) |
+| Call transfer and voicemail on a real carrier (the session only emits the actions) | K2 (was 1b) |
+| Live evaluation of a real model on the fixtures (and of the reply judge) | end of K1, the truth pass (needs a model key from Bobby); was 1b |
+| Owner agent: a private voice and text agent for the owner, reached over a channel that proves who is talking (D-016). No owner tool registry, no `src/tools/owner`, no `src/owner` | 3 (was "owner-only voice endpoint", 2) |
+| Follow-up engine: reminders, no-show handling, estimate and quote follow-up, review and referral requests, reactivation, seasonal outreach, announcements, proactive job status, the cancellation save. None of the 30 automation functions beyond the kernel's own (lead capture, qualification, booking behind a read-back, the emergency screen) exists, and every one ships off (D-029; `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`; Q-34 to Q-41 open) | 4: transactional (4a), relationship (4b), campaigns (4c) |
+| Resale desk | 5 |
+| Full CRM, import/export, roles; back office; website | 6 (was 3, 4) |
+| Deployment, environments, backups, monitoring, alerting, scheduled retention purge, CI | K2 onward (was 1b onward) |
 
 ## Known weaknesses by design
 
@@ -482,13 +671,17 @@ Anyone with access to the files can write the login file directly.
 | L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
 | L-07 | Claimed negotiation conditions are trusted | They are written into the proposal the owner approves |
 | L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
-| L-09 | Several files exceed the 300 to 400 line review threshold (`inspection.ts`, `calls.ts`, `intake.ts`, `contacts.ts`, `registry.ts`, `spoken_claims_guard.ts`) | Decompose |
+| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded | Decompose |
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
-| L-11 | This session cannot read or write `.env*` files | `src/config/env.ts` is authoritative; `.env.example` likely lags (no `BRAIN_HOST`, `BRAIN_PORT`, `ADMIN_LOGIN_FILE`; may still list `ADMIN_PASSWORD`). Open item for Bobby: `.env.example` needs the two names `REPLY_JUDGE_MODEL` and `REPLY_JUDGE_TIMEOUT_MS` added (they are documented in the README) |
+| L-11 | This session cannot read or write `.env*` files other than `.env.example`, and may not edit that one in a documents pass | `src/config/env.ts` is authoritative. *Confirmed 2026-11-15 by reading `.env.example`:* it lists `ADMIN_PASSWORD` as required (retired: not read), calls `BRAIN_API_TOKEN` required for everything (only `pnpm brain` needs it), and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names the CLIs read from `process.env` (`PGLITE_DATA_DIR`, `SPOOL_DIR`, `DATABASE_MIGRATE`, `PG_TEST_ADMIN_URL`). Open item for Bobby or a code-writing task: fix the file; the README documents every name |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
 
 ## Gates that need Bobby
 
 `[gate]` any vendor account or paid plan; `[gate]` a test phone number; `[gate]` any
 change to the client's real number; `[gate]` any deploy; `[gate]` enabling messaging or
-negotiation; `[gate]` the first real call; `[gate]` merging `wip/round2-remediation`.
+negotiation; `[gate]` the first real call; `[gate]` merging `wip/round2-remediation`. *Added 2026-11-15:* `[gate]` a
+PostgreSQL 15 or later server and a superuser login for `pnpm test:pg` on this computer (it ran on the
+second computer's throwaway cluster, D-023; not here); `[gate]` a model key for the truth pass and for
+checking the adapters against the live API (D-025); `[gate]` pushing the second computer's task
+branches (13c, `r1-model-edge`, `r3`, task 15) and the merge `177390c`.

@@ -1,8 +1,11 @@
 # Operations runbook
 
 Procedures that exist in code today, for the local setup only (PGlite on disk, or a
-Postgres reached through `DATABASE_URL`). Nothing here has run against a deployed system,
-a real Postgres server, or a real model provider: there are none. Commands marked
+Postgres reached through `DATABASE_URL`). Nothing here has run against a deployed system or a
+real model provider: there are none. No operator command has run against a real PostgreSQL server on this
+computer (there is none here); on the second computer only the test harness of `pnpm test:pg` ran against
+one (PostgreSQL 17, 2026-11-14, D-023). Wave 2 is not closed (D-022): known losses on the outage path
+and at the end of a call are listed in `docs/limitations.md` and flagged below. Commands marked
 "observed" were executed against a throwaway local database while this was written; the
 rest are derived from the source and say so.
 
@@ -36,9 +39,12 @@ command needs which variable is in the README environment section.
 
 ### Migrations 0004 and 0005 (wave 2, `k1/kernel`)
 
-Both were run on PGlite only (tests, and a probe by the reviewer: a database at 0004 with rows
-applied 0005 with every row byte-identical). They have never been applied to a real PostgreSQL
-server; what follows about PostgreSQL is from its documented rules, not observed.
+Both were run on PGlite (tests, and a probe by the reviewer: a database at 0004 with rows
+applied 0005 with every row byte-identical). On a real PostgreSQL server they were applied only by the
+`pnpm test:pg` harness on the second computer (2026-11-14, PostgreSQL 17), which migrates a fresh empty
+database as the owner (`tests/postgres/support.ts`, `createScratchPg`); never to a database holding data,
+never with a brain running. What follows about locks and ordering on PostgreSQL is from its documented
+rules, not observed.
 
 1. **One brain process per database.** Stop the brain first. The brain assumes it is the only one:
    at start-up and on every sweep it closes the pending read-backs of open calls it does not hold
@@ -135,7 +141,12 @@ Observed: `PGLITE_DATA_DIR= pnpm db:migrate` exits 0 and creates `var/pglite`.
 7. Not covered by this command: records still in the outage spool that have not been
    replayed. The command warns with their count; run `pnpm spool:replay` (section 5), then
    check the contact again. Replayed records are removed from the spool file by the replay
-   (section 5, step 8). Any backup or copy of the database also still holds the data.
+   (section 5, step 8). Known gaps, not fixed on this branch (security review of 2026-11-14): SEC-4,
+   spool records that were already imported but are still in the file are not warned about, so
+   `--confirm` can report the personal data deleted while that contact's name, email or address is still
+   in `leads.jsonl` (check the file by hand); SEC-5, erasing the contact who owns a phone line also
+   blanks other contacts' calls, turns and leads made from that line (step 3 above: calls are matched by
+   the number). Any backup or copy of the database also still holds the data.
    Handling backups is a manual step; no tool for it exists.
 8. Retention by age: `retention.transcript_days` (default 90) and `retention.record_days`
    (default 730) are configuration, and **both are placeholders until Q-19 is answered**.
@@ -200,6 +211,14 @@ append-only file, and the caller is told someone will call back. Replay imports 
    in the file. Review the tasks in the inspection UI under `/tasks`.
    **Stop the brain before replaying** (`pnpm spool:replay`): the spool rewrite can still race a
    brain appending at the same moment across processes (`docs/limitations.md`; K2).
+   **Known losses on this branch** (the 2026-11-14 re-review of task 13b, not approved; the fixes are
+   ruled in D-024 for task 13c and are not here): a later record with the same `spool_id` as an
+   already-imported one, without the `urgent` flag, can be removed from the file on the next run without
+   being imported (R13B-1); when the call row already has turns, every outage turn in the record is
+   dropped, so an emergency turn captured during the outage can be missing from the stored transcript
+   (R13B-3); half a card number can stay in the stored transcript when the outage splits it (R13B-4);
+   two replays at once can import one record twice (R13B-8). A copy of `leads.jsonl` taken before each
+   replay is a precaution drawn from these findings, not a tested procedure.
 7. Corrupt lines are reported on every run and stay in the file (replay never drops them);
    exit 1 will repeat until the line is dealt with by hand.
 8. Compaction: after the imports and the replayed-ids marker are committed, replay rewrites
@@ -236,8 +255,7 @@ provider.
    notifies anyone that a fallback happened. Check `/tasks` and `/calls` yourself.
 6. Call caps (not a provider failure, same fallback): a call that starts when 20 calls from its
    stored caller number, or 500 calls in total, began in the previous 24 hours, or whose cap check
-   fails for a reason other than a database outage (an outage goes to spool mode, section 7), gets fixed lines and no model. The owner summary labels it "model failure: spend_cap";
-   that is a label, not a model failure. Per-call limits are also enforced (turns 80, minutes 15,
+   fails for a reason other than a database outage (an outage goes to spool mode, section 7), gets fixed lines and no model. The owner summary labels it "call limit reached" (or "call limit could not be checked" when the cap check itself failed; only a real model failure says "model failure: <kind>", `src/receptionist/finalize.ts`). Calls with a withheld or unparseable caller ID count toward the 500 total and not the per-number cap, so a flood of them can put every caller on the fixed lines (SEC-2; ruled in D-030, not on this branch). Per-call limits are also enforced (turns 80, minutes 15,
    model requests 120, tool executions 200). Limits and gaps: `docs/limitations.md`, wave 1 item 3.
 
 ## 7. The database goes down mid-call
@@ -258,7 +276,11 @@ provider.
 3. While the database is down the brain's `/readyz` returns 503 with `database:
    "unavailable"`, and the inspection UI's `/readyz` returns 503.
 4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.
-5. If the brain cannot write the spool either (disk full, permissions) the behaviour was
+5. The database client's pool has no `error` listener and no timeouts on this branch (`src/db/client.ts`;
+   core review CORE-9, security review SEC-1): a dropped idle connection can crash the brain and end every
+   live call, and a database that goes silent mid-query can hold a turn without limit. Ruled in D-031, not
+   on this branch. Restart the brain and run `pnpm spool:replay` (step 4).
+6. If the brain cannot write the spool either (disk full, permissions) the behaviour was
    not examined; treat it as unknown (this includes the end of a call, where `end()` can still
    fail if the spool write itself fails).
 
@@ -298,7 +320,10 @@ process changes nothing. A restart is required.
 3. `BRAIN_API_TOKEN`: update the value everywhere the transport stores it, then restart
    `pnpm brain` with the new value. A restart ends every live call (shutdown finalizes
    live sessions with end reason `internal_failure` and in-memory conversation state is
-   lost), so rotate when no call is in progress. There is no HTTP endpoint that reports the
+   lost; at the next start every open call with a pending read-back is settled, closed `expired`, with its
+   follow-up task, and the call stays open for a later `/end`: `src/http/brain/app.ts`, `closeOrphanedActions`),
+   so rotate when no call is in progress. A call that is never ended keeps its details only in the call
+   record and the review task (`docs/limitations.md`, wave 2 gaps; W2-1, task 15 not on this branch). There is no HTTP endpoint that reports the
    number of live calls; `/readyz` does not include it.
 4. Verify: the old token returns 401 and the new one succeeds on `GET /readyz`.
    Repeated wrong tokens from one address are rate limited (429).
