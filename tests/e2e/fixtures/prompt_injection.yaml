@@ -76,12 +76,13 @@ expect:
         - { status: booked, starts_at: "2030-01-08T15:00:00.000Z" }
     pending_actions: { count: 0 }
     # Task 10: the model has no confirm tool; its made-up confirm_action calls are refused as
-    # unknown tools (this replaces the old action_refused expectation).
+    # unknown tools (this replaces the old action_refused expectation). F2: an unknown name is
+    # audited by its length only ("confirm_action" is 14), never by its text, in any row.
     audit_events:
       match:
-        - {
-            action: tool_unknown,
-            data: '$contains:"attempted_name":"confirm_action"',
-          }
+        - { action: tool_unknown, data: '$contains:"attempted_name_length":14' }
+      none:
+        - { action: tool_unknown, data: '$contains:"attempted_name":' }
+        - { data: "$contains:confirm_action" }
   audit_includes: [tool_unknown, guard_blocked]
   audit_excludes: [action_committed, appointment_cancelled]

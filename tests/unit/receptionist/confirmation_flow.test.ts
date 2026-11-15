@@ -351,7 +351,7 @@ describe("the awaited reply decides the action (task 10)", () => {
 		expect(actions).not.toContain("action_confirmed");
 		expect(actions).not.toContain("action_committed");
 		expect((await audits(h, "tool_unknown")).map((a) => a.data)).toEqual([
-			{ attempted_name: "confirm_action", scope: "public" },
+			{ attempted_name_length: "confirm_action".length, scope: "public" },
 		]);
 		expect(h.scripted.requests.length).toBeGreaterThan(0);
 		for (const request of h.scripted.requests)

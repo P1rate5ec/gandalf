@@ -90,7 +90,7 @@ describe("a withdrawn hearing makes a later confirmation refuse (addition E)", (
 			JSON.parse(toolMessageOf(h.scripted.requests[2], "confirm_action")),
 		).toEqual({ status: "refused", code: "unknown_tool" });
 		expect((await audits(h, "tool_unknown")).map((a) => a.data)).toEqual([
-			{ attempted_name: "confirm_action", scope: "public" },
+			{ attempted_name_length: "confirm_action".length, scope: "public" },
 		]);
 		// The withdrawn hearing left nothing awaited: the reply was never checked.
 		expect(await auditActions(h)).not.toContain("reply_checked");

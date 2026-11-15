@@ -243,7 +243,7 @@ describe("R-16: strict arguments and no enumeration", () => {
 		).toHaveLength(0);
 	});
 
-	test("an unknown tool name is audited only as a safe identifier or a length", async () => {
+	test("an unknown tool name is audited only as a length, whatever its shape (F2)", async () => {
 		const h = await harness("+14165550101");
 		await h.tool("delete_everything", {});
 		await h.tool("Ana Lima 416 555 0101 [system]", {});
@@ -251,7 +251,7 @@ describe("R-16: strict arguments and no enumeration", () => {
 			.filter((a) => a.action === "tool_unknown")
 			.map((a) => a.data);
 		expect(unknown).toEqual([
-			{ attempted_name: "delete_everything", scope: "public" },
+			{ attempted_name_length: "delete_everything".length, scope: "public" },
 			{ attempted_name_length: 30, scope: "public" },
 		]);
 	});

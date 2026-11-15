@@ -262,13 +262,14 @@ describe("ToolRegistry tiers (K-01)", () => {
 });
 
 describe("ToolRegistry.execute", () => {
-	test("an unknown tool is refused and audited with the attempted name (R-16)", async () => {
+	test("an unknown tool is refused and audited by the attempted name's length only (R-16, F2)", async () => {
 		h = await CallHarness.open();
 		const result = await h.tool("list_all_customers", {});
 		expect(result).toEqual({ status: "refused", code: "unknown_tool" });
 		const audit = await auditRows(h.deps.db, "tool_unknown");
-		expect(audit[0]?.data).toMatchObject({
-			attempted_name: "list_all_customers",
+		expect(audit[0]?.data).toEqual({
+			attempted_name_length: "list_all_customers".length,
+			scope: "public",
 		});
 	});
 
