@@ -178,3 +178,9 @@ coordinator commits with explicit paths. Every Agent call names its model.
    throughout.
 5. PostgreSQL on this computer: a throwaway cluster as in D-023, or proofs on the second only.
 6. The weekly review for 2026-W46 is due.
+
+## Record
+
+Wiki log entry appended and the project page updated (state line, three lessons, one open
+question reworded); `wiki_sync.py` reported ok, committed and pushed (2 files). The hand-over note
+for sibling sessions is in the shared notes folder outside the repository.
