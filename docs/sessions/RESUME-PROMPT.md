@@ -1,98 +1,127 @@
-# Resume prompt (written 2026-11-13, end of session; paste this to start the next one)
+# Resume prompt (rewritten 2026-11-15 after the two computers were merged; paste this to start the next session)
 
-Continue the Nick AI OS build (repo `/Users/bobbymeher/Documents/gandalf`, branch `k1/kernel`)
-as coordinator: you plan, dispatch, rule and commit; you write no code yourself.
+Continue the Nick AI OS build (repo `gandalf`, branch `k1/kernel`) as coordinator: you plan,
+dispatch, rule and commit; you write no code yourself.
 
 Read first, in order:
-1. `~/Documents/wiki/agent_os/handoff.md` (the weekly review for 2026-W46 is due; say so once).
-2. `docs/superpowers/plans/2026-11-13-k1-proof-first-revision.md` (the approved new order).
-3. `knowledge/decisions.md`, D-032 (what Bobby approved and what is still open).
-4. `.superpowers/sdd/2026-11-13-k1-w2-protocol/progress.md` (the ledger; read its last 40 lines,
-   then search it for "RESUME" and "follow-ups").
-5. The last 60 lines of `docs/sessions/2026-11-13-k1-build-continued.md`.
+1. `~/Documents/wiki/agent_os/handoff.md`.
+2. `docs/sessions/2026-11-15-two-machine-merge-and-continue.md` (this state, with evidence).
+3. `docs/sessions/2026-11-14-resume-wave2-close-full-review.md` (the second computer's session:
+   seven reviews, the fix tasks).
+4. `knowledge/decisions.md` from D-022 to the end, and the list of overlapping pairs under the
+   2026-11-15 heading.
+5. `docs/limitations.md`, the section "Findings from the 2026-11-14 reviews".
 
-## Where things stand
+## Which computer are you on? Check before anything else
 
-- **Wave 2: every task (1 to 13 and the carried-in 13b) is complete and security-reviewed.**
-  Last code commit `df69d1f`; the coordinator's gate there: `pnpm check` exit 0 with 3,490 tests,
-  `pnpm sim:all` 65 passed. Simulation only: no real model, real call or real PostgreSQL yet.
-- **Pushed:** `origin` is Bobby's private GitHub repository `gandalf`. `main` and `k1/kernel` were
-  pushed at `35252fc`. Everything after that is local only (plan revision, D-032, session log).
-  **Do not push without Bobby's word in the session.**
-- **Wave-close steps, all three finished after this prompt was first written:**
-  1. Fresh-clone gate (independent runner, `df69d1f`): `pnpm check` exit 0 with 3,490 tests,
-     `pnpm sim:all` 65 passed, `pnpm test:pg` exit 3 BLOCKED.
-  2. Docs pass: committed (`29bac4b`); decisions D-033 to D-043 added for Bobby to check. The
-     coordinator only spot-checked it.
-  3. Whole-wave triage review (opus): wave 2 is fit to build on; no path commits without the
-     caller's agreement. **Two fixes are required before ANY real caller, including the P6 test
-     call, and are NOT done:**
-     - **F1:** the owner task behind "someone will follow up" is overwritten by later callback
-       tasks (four call sites use the default task match). Lead-loss class: three-role loop.
-     - **F2:** an unknown tool name invented by the model can be written verbatim into the
-       append-only audit table (`tool_unknown`). Personal-data class: three-role loop.
-     Details, file and line, and the smallest fixes are in the ledger (search "F1").
-  4. Still to write: the verdict file `stages/06_verify/output/2026-11-13-k1-w2-verdict.md`; one
-     docs correction (the limitations file must not claim the emergency check runs before any
-     database access: the embedded report touches the database first; that is P5's work).
-- **Next actions, in order:** F1 and F2 (start with their test authors); the verdict file; then
-  the proof track. Ask Bobby before pushing anything.
+Two computers work on this repository. Run `git branch -a` and `git ls-remote --heads origin`.
 
-## The approved plan from here (D-032, "Yes, both")
+- **The second computer** (the one that has local branches `task/outage`, `task/model_edge`,
+  `task/hanging`, `task/caps_boundaries` and a PostgreSQL cluster under `var/pg17`): those four
+  branches were never pushed as of 2026-11-15. Ask Bobby for his word, push them, then pull
+  `k1/kernel` (after he has pushed the merge from the first computer) and merge it into each
+  task branch before continuing.
+- **The first computer** (no `task/*` branches, no PostgreSQL): do NOT redo tasks 13c, r1, r3 or
+  15 here. Fetch; if the `task/*` branches have arrived on `origin`, continue them; if not, work
+  only on what cannot collide with them (see "Safe here" below).
 
-Order: close wave 2 → make the status documents true → **proof track before wave 3** → waves 3
-to 6 re-scoped from what the proofs show.
+## Where things stand (2026-11-15)
 
-Proof track:
-- **P1 CI**: GitHub Actions running `pnpm check`, the secret scan, `pnpm audit`; pinned actions.
-  Needs Bobby's word to push.
-- **P2 model adapters speak the provider's current API** (three-role loop). Checked against the
-  provider reference: sampling parameters (`temperature`) are rejected by current models;
-  thinking is ON by default and counts toward `max_tokens` (the judge's `max_tokens: 5` and the
-  dialogue's few hundred would be cut off before any answer); thinking blocks must be replayed
-  unchanged and some models check for edited history, which the kernel edits on purpose; a
-  `refusal` stop reason must be handled. Load the `claude-api` skill before briefing it.
-- **P3 one real-model run** (`pnpm eval:live`, latency and tokens recorded). Needs a model key
-  that Bobby places himself, and his approval of a small paid run.
-- **P4 real PostgreSQL** (`pnpm test:pg`). Needs a login Bobby creates (`PG_TEST_ADMIN_URL`).
-  Docker is installed on this Mac, but no agent creates a database login (invariant 12).
-- **P5 database connection safety** (pool error handler and timeouts in `src/db/client.ts`; no
-  migrate-at-start in production; a connect timeout counts as an outage; prove the emergency
-  script is not delayed by a database host that stops answering, including when a report rides
-  in on the input). Three-role loop.
-- **P6 voice spike on a test number** only Bobby calls. Needs a vendor account and his word.
+- **Merged:** `k1/kernel` holds both computers' lines (merge commit `177390c`), the docs truth
+  pass (`86f5930`) and fix F2 (`b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`). Coordinator's gate on
+  `5144d56` (first computer, 2026-11-15): `pnpm check` exit 0, 240 files, 3,973
+  tests; `pnpm sim:all` exit 0, 65 fixtures; `pnpm secrets` exit 0 at `c7ac7f2`.
+  Simulation only: no real model, no real call. PostgreSQL proofs: run on the second computer
+  only (46 proofs in 9 files, 2026-11-14), never on the first.
+- **Pushed or not:** check `git status -sb`. On 2026-11-15 the merge and everything after it was
+  local on the first computer, waiting for Bobby's word. **Do not push without his word.**
+- **Wave 2 is OPEN** (D-022). It closes only after task 13c (outage path) and task 15 (end of
+  call) are implemented, reviewed and gate-green.
+- **Decision numbers:** D-022 to D-031 are the second computer's. The first computer's old D-022
+  to D-033 are now D-032 to D-043 (shifted by ten; each entry names its old number). D-044 is F2.
 
-Process, sized by risk (also saved in memory as `lighter-loop-by-risk`):
-- commit authority, money, personal data, emergency paths, auth, migrations: test author (opus) →
-  RED commit, frozen → implementer (opus) → security reviewer (opus);
-- adapters, CI, measurement, tooling: implementer writes tests first (opus) + one reviewer (opus);
+## Open fix tasks, with each one's last verdict
+
+| Task | What | Last verdict | Where the work is |
+|---|---|---|---|
+| `w2-t13c` outage path | R13B-1 to R13B-9 | NOT APPROVED, fix round open: four ways left to lose a caller's words (`stages/07_review/output/2026-11-14-w2-t13c-review.md`) | `task/outage`, second computer only |
+| `r1-model-edge` | CORE-1, CORE-2, CORE-9 / SEC-1, HYG-2 | APPROVED after two fix rounds; gate was running; NOT merged | `task/model_edge`, second computer only |
+| `r3` boundary check, caps, runtime scope control | SEC-2, SEC-3, SEC-8, D-030 | two failed reviews; third fix round in re-review | `task/caps_boundaries`, second computer only |
+| `w2-t15` end of call | W2-1 to W2-4, D-027 | proofs frozen; implementation waits for 13c | `task/hanging`, second computer only |
+| F1 callback task overwritten | first computer's triage finding; `src/tools/registry.ts:310` and four callback writers | open, not started; waits for 13c (same files) | nowhere yet |
+| `r2-money-leads` | CORE-3 to 7, CORE-10 | APPROVED twice, merged (`c9ee19e`) | on `k1/kernel` |
+| F2 unknown tool name | D-044 | APPROVED (`stages/07_review/output/2026-11-15-f2-unknown-tool-name-review.md`), merged | on `k1/kernel` |
+
+Not started, in the second computer's priority order: SEC-4 and SEC-5 (erase and the spool),
+SEC-6 and SEC-9 (data at rest, the wrong database), a CI workflow file. Deferred by plan: SEC-7
+(wave 4), CORE-8 and CORE-11.
+
+Carried from F2's review into the model-edge task: a tool name that is not a string should be
+refused in the adapter as an unusable response (today `String(name)` can throw).
+
+**Safe here** (first computer, while the task branches are absent): a CI workflow file; the
+document items listed as "still open" in the 2026-11-15 session log (`CONTEXT.md` phase table,
+`.env.example`, stage contracts, open questions). **Not safe:** F1, SEC-4, SEC-5, SEC-6, SEC-9,
+anything in `src/db/client.ts`, the model adapters, the spool, `call_session.ts`.
+
+## The plan from here: two orders, Bobby has not chosen
+
+- **First computer, approved by Bobby 2026-11-13 (D-032, "Yes, both"):** close wave 2 → documents
+  true → a proof track BEFORE wave 3 (P1 CI; P2 adapters against the provider's current API; P3
+  one real-model run; P4 real PostgreSQL; P5 database connection safety; P6 a voice spike on a
+  test number) → waves 3 to 6 re-scoped from the results.
+- **Second computer (D-022, D-029, the automation plan's order of work):** fix every review
+  finding, close wave 2, then waves 3 to 5 and K1 acceptance with one real-model evaluation at
+  acceptance; then K2, phase 3, phase 4 (engine, 4a transactional, 4b relationship, 4c campaigns),
+  phase 6.
+- **Where they already agree or are done:** P4 is done on the second computer (D-023). P5 and the
+  sampling-parameter and stop-reason parts of P2 are done by `r1-model-edge` (approved, unmerged).
+- **What only the first computer's plan has:** P2's thinking facts (thinking is on by default on
+  current models and counts toward `max_tokens`, so the judge's `max_tokens: 5` would be cut off;
+  thinking blocks must be replayed unchanged while the kernel rewrites history on purpose; strict
+  tool definitions), P3 before wave 3, P6. Load the `claude-api` skill before briefing P2.
+- **Coordinator's recommendation, not a decision:** keep D-032's proof-first order after the
+  second computer's fix tasks close wave 2: P1, the rest of P2, P3, P6, then wave 3.
+
+Process, sized by risk (D-032; memory note `lighter-loop-by-risk`), every code, test and review
+agent on opus (D-028):
+- commit authority, money, personal data, emergency paths, auth, migrations: test author → RED
+  commit, frozen → implementer → security reviewer;
+- adapters, CI, measurement, tooling: implementer writes tests first + one reviewer;
 - docs and gate runs: one sonnet writer or runner, spot-checked;
 - at most two fix rounds outside the first group; every Agent call names its model.
+The second computer used three roles for every task; Bobby has not been asked which he wants.
 
-Frozen: no new wording filters or phrase lists (the 63-word agreement list stays as it is until
-P3 gives real numbers); no more retention or deletion work before a first real call.
+Frozen: no new wording filters or phrase lists until a real-model run gives numbers; no more
+retention or deletion work before a first real call.
 
 ## Still open with Bobby (do not assume answers)
 
-1. A throwaway database password in a CI workflow file: allowed under invariant 12, or do the
-   PostgreSQL proofs stay a command he runs? (Until he answers: they stay his.)
-2. Negotiation timing: both outside reviews advise switching it on only after the receptionist
-   works on real calls; that would amend D-017. (Until he answers: D-017 stands.)
-3. PR 2 (Grok's `docs/IMPROVEMENT_PLAN.md`): merge or close. Recommendation: close.
-4. The wave 2 rulings marked "FOR BOBBY TO CHECK" in the session log (the docs pass writes them
-   into `knowledge/decisions.md` as D-033 onward so he can strike single lines).
-5. `.env.example` needs the two names `REPLY_JUDGE_MODEL` and `REPLY_JUDGE_TIMEOUT_MS` added by
-   him; no agent opens any `.env*` file.
-6. Only he can supply: a model key, a PostgreSQL login, a vendor account and test number, the
-   client meeting (the business config is empty), a lawyer's answer on jurisdiction.
-7. `wip/round2-remediation`: compare its O-2 and O-3 tests with `main`, copy what is missing,
-   then retire it on his word.
+1. His word to push the merge from the first computer, and to push the four `task/*` branches
+   from the second.
+2. The six overlapping decision pairs in `knowledge/decisions.md` (2026-11-15 heading), chiefly:
+   which order of work; whether the lighter process stands.
+3. PostgreSQL on the first computer: install a throwaway cluster as on the second (D-023), or
+   keep the proofs on the second computer only.
+4. Negotiation timing (D-017 stands until he says otherwise). PR 2 (`cursor/*` branches): merge
+   or close.
+5. Every decision marked "FOR BOBBY TO CHECK" (D-022 to D-027, D-030, D-031, D-033 to D-044).
+6. Q-34 to Q-41 and the nearest-equivalent functions 12, 22, 23 (in part 11, 13, 14) of the 30.
+7. `CONTEXT.md`'s phase table (phases 0 to 4) against the roadmap; whether `CLAUDE.md` invariant
+   4 should name `src/domain/confirmation/`; `.env.example` is stale (lists the retired
+   `ADMIN_PASSWORD`; lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_*`).
+8. Only he can supply: a model key, a vendor account and test number, the client meeting (the
+   business config is empty), a lawyer's answer on jurisdiction and marketing consent.
+9. `wip/round2-remediation`: compare its tests with `main`, copy what is missing, retire it on
+   his word.
+10. The weekly review for 2026-W46 is due (told once on 2026-11-15).
 
 ## Standing rules that did not change
 
-No push, deploy, vendor account, API key, real call or login creation without Bobby's word.
-Agents never change git state; the coordinator commits with explicit paths. Never edit
-`src/domain/safety/spoken_claims_guard.ts`, `price_context.ts` or `tests/unit/safety/`. Keep the
-ledger and a session log current; finish with the wiki log entry and
+No push, deploy, vendor account, API key, real call or login creation without Bobby's word. No
+agent creates, reads or types a credential or opens any `.env*` file. Agents never change git
+state; the coordinator commits with explicit paths. Never edit
+`src/domain/safety/spoken_claims_guard.ts`, `price_context.ts` or `tests/unit/safety/`. Keep a
+session log current; finish with the wiki log entry and
 `python3 ~/Documents/wiki/scripts/sync/wiki_sync.py`. Stop and ask only for something
 irreversible, security-sensitive, leaving the machine, or a plan so broken every path is a guess.
