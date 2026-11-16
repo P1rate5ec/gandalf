@@ -20,7 +20,7 @@ never pushed. **Wave 2 is not closed** (D-022): it closes only after tasks 13c a
 implemented, reviewed and gate-green. Task 13b was **not approved** on re-review
 (`stages/07_review/output/2026-11-14-w2-t13b-rereview.md`); where an older entry below says it was
 approved, that was the first computer's reading and is superseded. The first computer's decisions
-are numbered D-032 to D-043 since the merge (`knowledge/decisions.md`). No CI exists. Nothing has
+are numbered D-032 to D-043 since the merge (`knowledge/decisions.md`). No CI has ever run (a workflow file exists locally since later on 2026-11-15, D-046; it has never run on GitHub). Nothing has
 met a real model or a real call.
 
 ## Verdict at `e125ddd` (2026-11-12, end of the first build session)
@@ -570,7 +570,7 @@ shows only the money, lead, task and simulator-schema files). Findings fixed by 
 | F2 | not rated | An unknown tool name could be written into the append-only audit table: `tool_unknown` stored `attempted_name` when the model's tool name looked like a tool name | **Fixed on this branch 2026-11-15** (D-044; `b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`): the row carries the name's length and the scope only; independent review approved (`stages/07_review/output/2026-11-15-f2-unknown-tool-name-review.md`). Simulation only. No scrub exists for rows written before the fix (no real database has ever existed) |
 | F2-R2 | Low | A tool name that is not a string is not refused by the model adapter; `String(name)` in `src/tools/registry.ts` can then throw before any audit row is written, and the turn ends in an error instead of the controlled fallback. Older than the F2 fix; the real provider API returns names as strings | **Open**; carried to the model-edge task (its branch is not on this computer) |
 | F2-R5 | Info | An unknown tool name stays in the in-memory history of the call, which is sent back to the model provider on later turns, and the development chat command prints it. Neither is stored | Accepted; registered |
-| HYG-1 | Low | No CI and no pre-commit hook; `pnpm secrets` is outside `pnpm check` | Open; there is no `.github/` |
+| HYG-1 | Low | No CI and no pre-commit hook; `pnpm secrets` is outside `pnpm check` | Partly answered 2026-11-15 (D-046): `.github/workflows/ci.yml` runs `pnpm check`, `pnpm sim:all`, the secret scan, `pnpm audit` and `pnpm test:pg` on push and pull request; its structure is pinned by `tests/security/ci_workflow.test.ts` (37 tests) and it was independently reviewed (`stages/07_review/output/2026-11-15-ci-workflow-review.md`, APPROVED after one fix round). **Implemented only: it has never run on GitHub** (not pushed; pnpm 10.33.4 has never run this repository). Still open: no pre-commit hook; no process for bumping the pinned actions, gitleaks and image |
 | HYG-10 | Low | `.env.example` lists the retired `ADMIN_PASSWORD` as required and omits `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read from `process.env` | Open (confirmed by reading `.env.example` on 2026-11-15; this session may not edit it) |
 
 Also open from the 2026-11-12 round-2 reviews and missing from the table below until now (definitions

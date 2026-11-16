@@ -38,8 +38,11 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   var/pg17/server.log -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
   -w start`, then `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm
   test:pg`, then `pg_ctl -D var/pg17 -m fast stop`.
-- **Pushed or not:** check `git status -sb`. On 2026-11-15 the merge and everything after it was
-  local on the first computer, waiting for Bobby's word. **Do not push without his word.**
+- **Pushed or not:** check `git ls-remote origin refs/heads/k1/kernel` against `git rev-parse
+  HEAD`. On 2026-11-15 `k1/kernel` was pushed up to `cd00519` on Bobby's word ("Yes, push it"; a
+  plain fast-forward, done by the coordinating session). Commits after `cd00519` are local until
+  he gives his word again; the CI workflow file starts running on GitHub the moment it is pushed,
+  so name that when asking. **Do not push without his word.**
 - **Wave 2 is OPEN** (D-022). It closes only after task 13c (outage path) and task 15 (end of
   call) are implemented, reviewed and gate-green.
 - **Decision numbers:** D-022 to D-031 are the second computer's. The first computer's old D-022
@@ -101,8 +104,9 @@ retention or deletion work before a first real call.
 
 ## Still open with Bobby (do not assume answers)
 
-1. His word to push the merge from the first computer (not given as of 2026-11-15). He said yes
-   to pushing the four `task/*` branches from the second computer; that has to be done there.
+1. His word to push what was committed after `cd00519` (the merge itself is pushed). He said yes
+   to pushing the four `task/*` branches from the second computer; that has to be done there, and
+   as of 2026-11-15 they are not on origin.
 2. The two overlapping decision pairs he has not ruled on (`knowledge/decisions.md`, 2026-11-15
    heading): D-042 against the 13b re-review, and D-038 against D-027. The order of work, the
    process and PostgreSQL on the first computer were settled on 2026-11-15 (D-045).

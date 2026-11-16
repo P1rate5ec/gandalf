@@ -227,3 +227,59 @@ full in D-045. What follows from them:
 - The document items left open by the first docs pass (sonnet writer): stage contracts,
   `open_questions.md`, `plan_errata.md`, the `business.yaml` comment, `CONTEXT.md`'s phase table.
   Not touched, on purpose: `CLAUDE.md` (Bobby's file) and `.env.example` (no agent opens it).
+
+### Documents and the push
+
+- Document items committed: `cd00519` (sonnet writer, spot-checked by the coordinator; two lines
+  corrected: Q-43 now reflects the PostgreSQL installed today, and the phase-1 row says "parts of
+  its spec are superseded"). Left open by the writer: DOC-20 and DOC-21 (dead `references/`
+  pointer and missing routing rows in `CONTEXT.md`, outside its brief), DOC-115 (b, d, e, f, h, i),
+  DOC-118 (whether to record "ADR 0001 stands": Bobby's). Q-42 to Q-44 are the writer's wording.
+- **`k1/kernel` was pushed to origin up to `cd00519`**, by the coordinating session, on Bobby's
+  word there ("Yes, push it", answering "Push k1/kernel from this computer to GitHub now
+  (fast-forward, no force)?"). Not pushed by this session. Checked here:
+  `git ls-remote origin refs/heads/k1/kernel` = `cd00519...` = `git rev-parse HEAD` at that moment.
+  19 commits, `10940bd..cd00519`, no force. Everything committed after `cd00519` is local.
+- The four `task/*` branches: still not on origin at this check.
+
+### CI workflow (two roles): round 0 NOT APPROVED, fix round 1 open
+
+- Implementer (opus), test first: `.github/workflows/ci.yml` (jobs gate, secrets, audit,
+  postgres; actions pinned to commit hashes; gitleaks 8.30.1 by checksum; `postgres:17` by
+  digest with trust authentication and no password) and `tests/security/ci_workflow.test.ts`
+  (23 tests). Its gate: `pnpm check` exit 0, 241 files, 3,996 tests.
+- Reviewer (opus, wrote none of it): **NOT APPROVED.** The workflow meets every ruling and all
+  five pins were looked up again and match. The test is too weak: 37 of 51 rule-breaking changes
+  to the workflow kept it green (three Medium classes: a gate switched off with
+  `continue-on-error`, `if: false` or `|| true`; secrets reached without the literal `secrets.`;
+  the gitleaks checksum step replaceable by one that always passes). Reviewer's own gate:
+  `pnpm check` exit 0, 241 files, 3,996 tests.
+- Coordinator's rulings: the test is tightened to exact-shape checks (findings T1 to T10); the
+  health check gets `-h 127.0.0.1` (W1); the port mapping stays `5432:5432`, the documented form,
+  and its exposure on the runner's interfaces for the job's lifetime is accepted (W2); cancelling
+  superseded runs on every ref stays (W4). Known and accepted: pnpm 10.33.4 has never run this
+  repository (this Mac has 9.15.1), so the first run on GitHub is the first proof of it (W3).
+- Layer: implemented and structurally tested. **Never run on GitHub.** It is not in `cd00519`; it
+  starts running the moment a commit that contains it is pushed.
+
+### Wave 3 plan: draft written, in review
+
+- `docs/superpowers/plans/2026-11-15-k1-w3-policy.md` (opus author): ten tasks, one migration
+  (`0006`), function 17 named with its split (types in wave 3, live in K2), functions 19 and 10
+  stated as done with code evidence, fifteen questions for Bobby or the client, twelve steps
+  marked to be re-anchored after the four absent branches are merged. By the order of work
+  nothing in it starts before wave 2 closes. An opus plan reviewer is reading it now.
+
+### CI workflow: APPROVED after one fix round; committed locally
+
+- Fix round 1 (implementer): the test rewritten to exact-shape checks (36 tests); health check
+  over TCP. Re-review (same reviewer): **APPROVED**; all 50 of its earlier mutations killed; 42
+  new ones, 32 killed, 10 survive with unchanged meaning (anchors, comments, `30.0` for `30`).
+  Round 2 (one assertion, closing the reviewer's Low finding): `.github` holds only
+  `workflows/ci.yml`; 37 tests.
+- **Coordinator's own gate with both files in the tree** (nobody else touching them): `pnpm check`
+  exit 0 (biome 564 files, `tsc`, import boundaries ok, 241 test files, 4,010 tests);
+  `pnpm sim:all` exit 0 (65 fixtures); `pnpm secrets` exit 0 (192 commits, no leaks).
+- Review filed: `stages/07_review/output/2026-11-15-ci-workflow-review.md`. Ruling recorded: D-046.
+- Layer: implemented and structurally tested. Never run on GitHub. Local commit only; pushing it
+  starts it running, so that push needs Bobby's word with CI named.

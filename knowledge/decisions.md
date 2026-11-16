@@ -366,3 +366,23 @@ still his to check.
   workflow file, the PostgreSQL proofs) may go on alongside, but no longer come before wave 3.
   The real-model run (P3) and the voice spike (P6) therefore wait for K1 acceptance and K2 unless
   he says otherwise.
+- **D-046 A CI workflow file, written and reviewed but never run (coordinator, 2026-11-15; two
+  roles under D-032 and D-045).** `.github/workflows/ci.yml` runs on push and pull request only,
+  with a read-only token, no secret, and every action pinned to a commit hash: the gate
+  (`pnpm check`, `pnpm sim:all`), the secret scan (gitleaks 8.30.1, checksum verified before
+  unpacking), `pnpm audit`, and the real-PostgreSQL proofs against a `postgres:17` service pinned
+  by digest. `tests/security/ci_workflow.test.ts` pins the file's exact shape. Rulings inside it,
+  each FOR BOBBY TO CHECK:
+  1. `pnpm audit --prod` fails on any advisory in a shipped dependency; `pnpm audit --audit-level
+     high` fails on a high or critical one anywhere. A plain `pnpm audit` would be red from the
+     first run on one moderate advisory in a development-only chain (esbuild through drizzle-kit).
+  2. The PostgreSQL service uses trust authentication with no password and the image's default
+     role; no agent chose or typed a credential (invariant 12). Its port is published as
+     `5432:5432`, the documented form, so the passwordless server listens on the runner's
+     interfaces for the life of the job. Accepted; the host-address form has not been seen to run.
+  3. A superseded run of the same branch is cancelled, on `main` too.
+  **What this is not:** proof that CI works. The file has never run on GitHub, and pnpm 10.33.4
+  (the pinned version) has never run this repository. It starts running the moment a commit that
+  contains it is pushed; on a private repository that uses the account's Actions minutes, which is
+  why the push needs Bobby's word with this named. A repository setting only he can change:
+  require approval before a workflow runs for an outside contributor's pull request.
