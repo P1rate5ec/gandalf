@@ -612,3 +612,15 @@ is stopped.
   allows one reminder per appointment while its note speaks of one per offset; the registry has
   no outcome measure per function (E-17). Noted: this computer's timezone data has Vancouver on
   permanent daylight time from November 2026.
+- **Engine rules, rounds 2 and 3.** Review pass 1 (about 85,500 hostile decisions, no throw or
+  hang) found messages that would have gone when they must not and an owner alert that could
+  fail to go; pinned in round 2 (`1bfbb87`, 263 tests) and fixed; gate on that tree: 299 files,
+  5,497 tests. Review pass 2 closed every earlier finding in the code and found four small gaps,
+  pinned in round 3 (`61005bd`) and fixed (`859df65`); round 3 was not reviewed again. Seven
+  guarantees the queue and sender task must give are requirements E-21 to E-27. The opt-out
+  wording is left with Bobby and counsel, with the cost of each direction written in the
+  specification.
+- **Recorded run, clean tree at `859df65`: exit 0, passed, complete.** Gate 302 files, 5,511
+  tests, 65 fixtures; secret scan 222 commits, no leaks; audit passed; 9 files, 46 PostgreSQL
+  proofs. Fifth line in `docs/status/gate_runs.jsonl`. Pushed after it. Nothing sends anything:
+  no queue, no sender, no provider.

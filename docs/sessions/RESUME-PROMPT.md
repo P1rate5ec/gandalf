@@ -29,8 +29,8 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
 ## Where things stand (2026-11-16)
 
 - **Read the gate's own record first:** `docs/status/gate_runs.jsonl` (written by
-  `pnpm ci:local --record`, never by hand). Last line on 2026-11-16: commit `eb7a8c9`, passed and
-  complete: 283 files, 5,234 tests, 65 fixtures, 215 commits scanned with no leaks, audit passed,
+  `pnpm ci:local --record`, never by hand). Last line on 2026-11-16: commit `859df65`, passed and
+  complete: 302 files, 5,511 tests, 65 fixtures, 222 commits scanned with no leaks, audit passed,
   9 files and 46 PostgreSQL proofs. Run `pnpm ci:local` yourself before trusting anything else
   (start the PostgreSQL cluster first; commands below).
 - **On `k1/kernel` and pushed:** both computers' lines (merge `177390c`), fix F2, the CI workflow
@@ -50,6 +50,12 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
     pure rules (`src/domain/approvals/`, `src/domain/jobs/`, `src/domain/safety/untrusted_text.ts`
     and `mask_contact_data.ts`, `src/cli/owner_console_render.ts`; 618 frozen tests). Its other
     tasks wait for the frozen files.
+  - the follow-up engine's decision rules (`src/domain/automations/engine/`; 275 frozen tests,
+    every trigger of the 30 functions exercised from the registry): send, defer, skip or needs
+    approval, decided purely. **Nothing sends anything**: the queue, the sender and the audience
+    queries wait for the frozen files and must give guarantees E-21 to E-27 of
+    `docs/superpowers/specs/2026-11-15-follow-up-engine-and-job-record.md`. The opt-out wording
+    question in that file is Bobby's and counsel's.
 - **Product gaps found on 2026-11-16 and not fixed** (the files are frozen): `docs/limitations.md`
   L-13 to L-22. Fix them when the model-edge and receptionist files unfreeze.
 - **Safety rule for every agent brief since 2026-11-16** (two incidents; see the session log):
