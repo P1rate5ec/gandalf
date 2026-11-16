@@ -202,3 +202,28 @@ full in D-045. What follows from them:
 - **The 30 functions:** every wave or phase plan names its functions by number (D-045 item 5).
 - A relayed message is not Bobby typing here. It is followed for what is local and can be undone
   (documents, a throwaway database cluster, local commits); it is not taken as his word for a push.
+
+### PostgreSQL on this computer (D-045 item 3)
+
+- `brew install postgresql@17` (17.11, exit 0). Homebrew also made its own default data folder
+  outside the repository; it was never started and is not used.
+- Cluster: `initdb -D var/pg17 --auth=trust --encoding=UTF8 --locale=en_US.UTF-8` (`var/` is
+  git-ignored). Started with `pg_ctl` on `127.0.0.1:54329`, no Unix socket. No password exists and
+  no role was created by an agent: the only login is the one `initdb` makes for the OS user
+  (invariant 12 not touched).
+- `PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg` at `bf18418`:
+  exit 0, `Test Files 9 passed (9)`, `Tests 46 passed (46)`. Same counts as the second computer.
+- The server was stopped after the run (`pg_ctl -D var/pg17 -m fast stop`). It is not a service
+  and does not start at login. While it runs, any local process can connect as a superuser
+  without a password; test data only.
+- `README.md`, `docs/limitations.md` and the resume prompt now say so.
+
+### Three agents dispatched in parallel (files do not overlap)
+
+- CI workflow file, two roles (opus implementer writing its test first; an opus reviewer after).
+  Local files only; it cannot run on GitHub until `k1/kernel` is pushed.
+- Wave 3 file-level plan (opus author; an opus plan review after): a DRAFT, because part of the
+  wave touches files the four absent branches rewrite. It names function 17 by number.
+- The document items left open by the first docs pass (sonnet writer): stage contracts,
+  `open_questions.md`, `plan_errata.md`, the `business.yaml` comment, `CONTEXT.md`'s phase table.
+  Not touched, on purpose: `CLAUDE.md` (Bobby's file) and `.env.example` (no agent opens it).

@@ -21,7 +21,8 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   branches were never pushed as of 2026-11-15. Ask Bobby for his word, push them, then pull
   `k1/kernel` (after he has pushed the merge from the first computer) and merge it into each
   task branch before continuing.
-- **The first computer** (no `task/*` branches, no PostgreSQL): do NOT redo tasks 13c, r1, r3 or
+- **The first computer** (no `task/*` branches; a PostgreSQL 17 cluster under `var/pg17` since
+  2026-11-15, stopped when not in use): do NOT redo tasks 13c, r1, r3 or
   15 here. Fetch; if the `task/*` branches have arrived on `origin`, continue them; if not, work
   only on what cannot collide with them (see "Safe here" below).
 
@@ -31,8 +32,12 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   pass (`86f5930`) and fix F2 (`b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`). Coordinator's gate on
   `5144d56` (first computer, 2026-11-15): `pnpm check` exit 0, 240 files, 3,973
   tests; `pnpm sim:all` exit 0, 65 fixtures; `pnpm secrets` exit 0 at `c7ac7f2`.
-  Simulation only: no real model, no real call. PostgreSQL proofs: run on the second computer
-  only (46 proofs in 9 files, 2026-11-14), never on the first.
+  Simulation only: no real model, no real call. PostgreSQL proofs: 46 proofs in 9 files, green
+  on the second computer (2026-11-14) and on the first (2026-11-15, at `bf18418`). To run them on
+  the first: `LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D var/pg17 -l
+  var/pg17/server.log -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=''"
+  -w start`, then `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm
+  test:pg`, then `pg_ctl -D var/pg17 -m fast stop`.
 - **Pushed or not:** check `git status -sb`. On 2026-11-15 the merge and everything after it was
   local on the first computer, waiting for Bobby's word. **Do not push without his word.**
 - **Wave 2 is OPEN** (D-022). It closes only after task 13c (outage path) and task 15 (end of

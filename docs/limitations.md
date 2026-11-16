@@ -98,7 +98,20 @@ real-call behaviour.
 | 5, 6 | `pnpm test:pg` (real-PostgreSQL runner), `pnpm db:grant-runtime` (grants and privilege checker for a non-owner runtime role), `DATABASE_MIGRATE` | `src/cli/run_pg_tests.ts`, `src/cli/db_grant_runtime.ts`, `src/db/runtime_role.ts`, `src/cli/open_database.ts` | PGlite tests `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`, `tests/integration/cli/db_grant_runtime.test.ts` (and `tests/unit/db/runtime_role.test.ts`, `tests/integration/cli/open_database_migrate.test.ts`) test the checker's and the command's logic against PGlite's catalog only; PGlite runs as a superuser that owns everything. Enforcement by PostgreSQL is **not proven**: `pnpm test:pg` BLOCKED, exit 3, 2026-11-13. Decisions D-018 (code beyond "documented"), D-020 (PGlite tests beside the BLOCKED proofs) in `knowledge/decisions.md` |
 | 8 (wave close, D-021) | `--confirm` refuses while spool records are not imported; the purge erase re-checks activity inside its transaction and never changes a row newer than the cutoff; `call_data_expired` audit row for the call-data step; with `DATABASE_MIGRATE=off` a database whose tables or columns are behind the code is refused with one line (`pnpm db:migrate` as the owner); the end of a call spools on any error; the policy-activation service is importable only from the owner side and commands. Schema check limits (as written at wave 1; since wave 2 task 3b it also compares enum labels, `src/db/schema_check.ts`): tables and columns only (not enum values, constraints, indexes or triggers); a runtime role that lacks privileges on a table sees it as missing and gets the same message although the cure is re-running `pnpm db:grant-runtime`; with the database down at start the command does not start (as with migration on) and the printed error is the driver's, which names host and port | `src/cli/retention_purge.ts`, `src/services/retention.ts` (`eraseInactiveContact`), `src/services/retention_erase.ts`, `src/services/retention_age.ts`, `src/cli/open_database.ts`, `src/db/schema_check.ts`, `src/receptionist/call_session.ts` (`finish`), `src/services/owner/negotiation_policy.ts`, `scripts/check_import_boundaries.ts` (rule `owner-services-only`) | `tests/integration/cli/w1_purge_spool_gate.test.ts`, `tests/integration/services/w1_purge_activity_race.test.ts`, `tests/integration/cli/w1_schema_gate.test.ts`, `tests/unit/receptionist/w1_finalize_failure.test.ts`, `tests/security/w1_owner_policy_boundary.test.ts`; reviewed by the whole-wave reviewer and approved on scoped re-review; PGlite only, the real-PostgreSQL case is BLOCKED |
 
-### Real-PostgreSQL proofs (tasks 5 and 6): BLOCKED on this computer; run once on the second
+### Real-PostgreSQL proofs (tasks 5 and 6): run green on both computers' local clusters; never on a deployed server
+
+*Added later on 2026-11-15 (D-045; overtakes the "no PostgreSQL server on this computer" sentences
+below and elsewhere in this file, which are left as written).* Bobby said to install PostgreSQL on
+this computer. `brew install postgresql@17` (17.11); a throwaway cluster under the git-ignored
+`var/pg17` made with `initdb --auth=trust` (the local OS user is its only login; no password
+exists; no agent created a role), started with `pg_ctl` on loopback port 54329 with no Unix
+socket, not registered as a service, stopped after the run. Command and result at `bf18418`:
+`PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg` printed
+`test:pg: PostgreSQL 17 reachable; running tests/postgres`, `Test Files  9 passed (9)`,
+`Tests  46 passed (46)`, exit 0. Layer: the proofs pass on a local PostgreSQL 17; this is not a
+claim about a deployed server, a managed service or a non-superuser test login. While the cluster
+runs, any process on this computer can connect to it as a superuser without a password; it holds
+test data only and is to stay stopped when not in use.
 
 *Added 2026-11-15.* **Where and when:** on the second computer, on 2026-11-14, `pnpm test:pg`
 exited 0 against a throwaway PostgreSQL 17 cluster (loopback only, trust authentication for the
