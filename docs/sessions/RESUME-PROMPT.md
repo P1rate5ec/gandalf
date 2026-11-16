@@ -26,14 +26,20 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   15 here. Fetch; if the `task/*` branches have arrived on `origin`, continue them; if not, work
   only on what cannot collide with them (see "Safe here" below).
 
-## Where things stand (2026-11-15)
+## Where things stand (2026-11-16)
 
-- **Merged:** `k1/kernel` holds both computers' lines (merge commit `177390c`), the docs truth
-  pass (`86f5930`), fix F2 (`b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`), the remaining document
-  items (`cd00519`), and, local only as of 2026-11-15, the CI workflow (`cad23f9`, D-046) and the
-  wave 3 draft plan. Coordinator's gate on the tree committed as `cad23f9` (first computer,
-  2026-11-15): `pnpm check` exit 0, 241 files, 4,010 tests; `pnpm sim:all` exit 0, 65 fixtures;
-  `pnpm secrets` exit 0, 192 commits.
+- **Read the gate's own record first:** `docs/status/gate_runs.jsonl` (written by
+  `pnpm ci:local --record`, never by hand). Last line on 2026-11-16: commit `193bee4`, passed and
+  complete: 260 files, 4,522 tests, 65 fixtures, 206 commits scanned with no leaks, audit passed,
+  9 files and 46 PostgreSQL proofs. Run `pnpm ci:local` yourself before trusting anything else
+  (start the PostgreSQL cluster first; commands below).
+- **On `k1/kernel` and pushed:** both computers' lines (merge `177390c`), fix F2, the CI workflow
+  (D-046), the wave 3 draft plan (reviewed twice), the council record (D-050), and the first
+  builds of its order: the local CI stand-in (`pnpm ci:local`), the 30 automation functions as a
+  typed registry (`src/domain/automations/`; none fully built, 8 partly, 22 not built), the
+  evaluation harness (`pnpm eval:callers`; 15 scenarios, stand-ins) and real-model providers for
+  its caller and judge with a hard budget (`--live --max-usd`, `--live --dry-run`; never run
+  against the provider).
 - **CI:** `.github/workflows/ci.yml` is written, structurally tested (37 tests) and independently
   reviewed, and was pushed on 2026-11-15, but **no step of it has ever run on GitHub**: the first
   run (43804262695) failed in seconds with all four jobs "not started because recent account

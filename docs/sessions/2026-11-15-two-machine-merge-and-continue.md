@@ -509,3 +509,6 @@ is stopped.
   path. The model-edge fix is on the other computer; limit 2026-11-18.
 - For Bobby (not done by an agent): `.env.example` lacks the new `EVAL_*` variable names; no
   agent opens that file.
+- **Recorded run, clean tree at `193bee4`: exit 0, passed, complete.** Gate 260 files, 4,522
+  tests, 65 fixtures; secret scan 206 commits, no leaks; audit passed; 9 files, 46 PostgreSQL
+  proofs. Third line in `docs/status/gate_runs.jsonl`.
