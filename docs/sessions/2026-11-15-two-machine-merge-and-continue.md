@@ -360,3 +360,66 @@ is stopped.
   `config/business/business.yaml` (Q-01 to Q-50). Stale ranges left as they are in dated session
   logs and review reports (records of their day). Gate on this tree, run by the coordinator:
   `pnpm check` exit 0, 241 files, 4,010 tests.
+
+### Pushed, and the first CI run did not start
+
+- Bobby, typed in this session: "Yes, push". The push was refused again for the missing
+  `workflow` scope (active account's scopes: gist, read:org, repo); he was given the command and
+  ran the sign-in step himself. Then: "Done, push now". `gh auth status` showed `workflow` on the
+  active account; `git push origin k1/kernel` moved origin `cd00519..3efd65b` (plain
+  fast-forward, four commits). Checked with `git ls-remote`: origin = local = `3efd65b`.
+- **First CI run: 43804262695, conclusion failure after about 4 seconds, zero steps executed in
+  each of the four jobs.** GitHub's annotation on every job: "The job was not started because
+  recent account payments have failed or your spending limit needs to be increased." So this is
+  not evidence about the workflow, the gate or pnpm 10.33.4 either way; the claim stays
+  "implemented and structurally tested; no step has run on GitHub". The billing is Bobby's alone
+  (a paid account, invariant 8).
+- A notice on the same run, for a follow-up: the `ubuntu-latest` label is migrating to a newer
+  Ubuntu image. The workflow uses `ubuntu-latest` in all four jobs and its test pins that; whether
+  to pin a named image instead is a small change for the next CI task (two roles).
+- Bobby also wrote: "ineed you to do whatever it is you need to do to finish this plan and have
+  the absolute best assistiant for a company ever". Taken as: keep going without check-ins. It
+  does not lift the gates named in D-047, and it does not change what blocks the build: the four
+  task branches that exist only on the other computer.
+
+### Wave 3 plan: a real second review, two correction rounds
+
+- Second independent review (opus, wrote none of the plan, not the first reviewer): **READY AS A
+  DRAFT WITH CORRECTIONS**: one High (task 5c could not finish green without the held task 4b),
+  one Medium (tier-3 calls with old arguments green after 3a and red after 3b, unlisted), H3 of
+  the first review only partly fixed (the stated assumption did not match what is built), and
+  twelve Low or Info. Filed with the coordinator's rulings:
+  `stages/07_review/output/2026-11-15-k1-w3-plan-review-2.md`.
+- The author applied all of them; the same reviewer verified the round: **READY AS A DRAFT**,
+  every finding closed, three new Low points (NN1 to NN3), which the author applied in a last
+  small round that was not reviewed again.
+- What the plan now says that it did not: after wave 3 a caller who presents a known number and
+  confirms details on the call still gets a lead shown as "verified" when that contact already
+  carries marks. It is a known gap, pinned by a test case, open under Q-W3-14 and Q-W3-19.
+- New for Bobby from this round: Q-W3-20 (claimed negotiation conditions are not shown to the
+  owner as unverified; not built in wave 3), Q-W3-4 and Q-W3-11 marked for him to check, and the
+  coordinator's ruling that a tier-3 request with no caller ID and no confirmed details promises
+  no contact and asks for a callback number.
+- The author's last small round (NN1 to NN3, the anchors, one wording fix) is applied; the plan
+  is 1,214 lines and still a DRAFT. NN1's ruling as built into the plan: the fallback owner task's
+  title carries the tool name, so each tool asked for on a call gets its own task.
+
+## Fourth part: Bobby's new direction (D-049) and the council
+
+- Bobby, typed in the session (both quoted in full in D-049): finish the project to the point
+  where he is not needed for testing; use an LLM council (Karpathy's `llm-council`) to decide how
+  to go forward and to audit what exists; the app is AI-native; make sure the 30 automations are
+  present and refined; research and reassess. Then: permission to install what is needed, and
+  every feature to be at the current state of the art.
+- The method was read from the repository itself (its README and `backend/council.py`, public
+  pages): stage 1, the same question to every member; stage 2, each member ranks the anonymised
+  answers and ends with a "FINAL RANKING:" list; ranks are averaged; stage 3, a chairman writes
+  the final answer from all of it.
+- **Not Karpathy's application itself:** it needs a key for an outside routing service (only
+  Bobby may create one) and would send the repository to several vendors. The council here runs
+  the same three stages on four Claude models (opus, sonnet, haiku, fable), each reading the
+  repository and searching the web with generic terms, with this session as chairman (D-049 item
+  2, FOR BOBBY TO CHECK).
+- Stage 1 dispatched: four members, one identical question (seven headings: audit; getting the
+  owner out of testing; AI-native operation; the 30 functions by number; what else and whether it
+  is current; the next ten steps; risks and what to stop).

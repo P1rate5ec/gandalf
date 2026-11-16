@@ -35,9 +35,12 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   2026-11-15): `pnpm check` exit 0, 241 files, 4,010 tests; `pnpm sim:all` exit 0, 65 fixtures;
   `pnpm secrets` exit 0, 192 commits.
 - **CI:** `.github/workflows/ci.yml` is written, structurally tested (37 tests) and independently
-  reviewed, but **has never run on GitHub**. It starts running when a commit containing it is
-  pushed (Actions minutes on a private repository): ask Bobby with that named. The first run is
-  also the first run of this repository under pnpm 10.33.4.
+  reviewed, and was pushed on 2026-11-15, but **no step of it has ever run on GitHub**: the first
+  run (43804262695) failed in seconds with all four jobs "not started because recent account
+  payments have failed or your spending limit needs to be increased". That is the GitHub
+  account's billing and only Bobby can settle it. After he has, re-run it (`gh run rerun <id>` or
+  the next push), read it with `gh run view`, and record the result as the first "ran on GitHub"
+  evidence. The first real run is also the first run of this repository under pnpm 10.33.4.
 - **Wave 3 plan:** `docs/superpowers/plans/2026-11-15-k1-w3-policy.md` is a DRAFT (plan review:
   `stages/07_review/output/2026-11-15-k1-w3-plan-review.md`). Not approved by Bobby. Nothing in
   it starts before wave 2 closes; 17 places must be re-anchored after the four branches merge,
@@ -55,11 +58,9 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   the commits after `cd00519` too ("Yes, push them, And no need to keep asking ...", D-047), but
   **GitHub refused that push**: the active `gh` account's token lacks the `workflow` scope, which a
   commit containing `.github/workflows/ci.yml` needs. Only Bobby can grant it
-  (`gh auth refresh -h github.com -s workflow`, an interactive sign-in). Check with
-  `gh auth status`; when the active account lists `workflow`, push `k1/kernel` (fast-forward only,
-  never force), then read the first CI run (`gh run list`, `gh run view`) and record its result as
-  the first "ran on GitHub" evidence. Do not switch `gh` accounts, do not rewrite history to move
-  the CI commit, do not force. D-047's reading: fast-forward pushes of `k1/kernel` need no fresh
+  (`gh auth refresh -h github.com -s workflow`, an interactive sign-in). He did, and said "Done,
+  push now": `k1/kernel` was pushed to `3efd65b` (plain fast-forward) on 2026-11-15. Later commits
+  may be local: compare the two hashes. Never force; do not switch `gh` accounts. D-047's reading: fast-forward pushes of `k1/kernel` need no fresh
   yes; a force push, `main`, deploys, accounts, keys, calls, logins, `.env*` files and deletions
   keep their gates.
 - **Wave 2 is OPEN** (D-022). It closes only after task 13c (outage path) and task 15 (end of
@@ -124,8 +125,8 @@ retention or deletion work before a first real call.
 
 ## Still open with Bobby (do not assume answers)
 
-1. The `workflow` scope on the `gh` token (his sign-in step); until then nothing after `cd00519`
-   can be pushed, although he has said yes (D-047). He also said yes to pushing the four `task/*`
+1. The GitHub account's Actions billing (payments failed or a spending limit): until he settles
+   it, CI starts no job. He also said yes to pushing the four `task/*`
    branches from the second computer; that has to be done there, and as of 2026-11-15 they are
    not on origin.
 2. The two overlapping decision pairs he has not ruled on (`knowledge/decisions.md`, 2026-11-15

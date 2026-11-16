@@ -404,3 +404,43 @@ still his to check.
      merging into `main`, a deploy, a vendor or paid account, an API key, a real call, creating a
      login or credential, opening any `.env*` file, or deleting anything. Those keep their gates.
      FOR BOBBY TO CHECK.
+- **D-048 `k1/kernel` pushed to `3efd65b` on Bobby's word typed in the session; the first CI run
+  started no job (2026-11-15).** He typed "Yes, push", ran the sign-in step that adds the
+  `workflow` scope himself, then typed "Done, push now". The push was a plain fast-forward
+  (`cd00519..3efd65b`). GitHub then refused to start any of the four CI jobs (run 43804262695):
+  "recent account payments have failed or your spending limit needs to be increased". No step ran,
+  so D-046's "what this is not" still holds in full: nothing about the workflow, the gate on a
+  runner, or pnpm 10.33.4 has been observed. Settling the account's billing is his alone
+  (invariant 8). He also wrote "do whatever it is you need to do to finish this plan"; it is
+  taken as "keep going without check-ins" and lifts none of the gates listed in D-047.
+- **D-049 Bobby's direction for the project from here: a council decides and audits; he is to be
+  out of testing; installs are allowed; features are to be current (2026-11-15, typed in the
+  session).** His words, in order:
+  "this is your codebase and you will maintain it for a long time, do what it is you need to
+  finish this project to the point where i am not needed for testing, use llm council to figure
+  out what is needed to do and i also want you to remember this is an ai native app that will be
+  guided and run by ai so use karpathys llm council repo to decide how to go forward and audit
+  what you have done so far and make sure the 30 automations are present and refined and think of
+  anything else that might be needed by researching and reassessing what youre doing"
+  "you have permission to install whatever you need and do whatever you need to push this project
+  to the cutting edge of whats possible for the needs of this project make sure that all our
+  features are cutting edge and up to date with the current bleeding edge"
+  1. **Decided by him:** direction and audits come from an LLM council in the three stages of
+     Karpathy's `llm-council` (independent first opinions, anonymous peer ranking, a chairman's
+     synthesis); the goal is a product that AI can test end to end without him; the product is
+     AI-native (guided and run by AI); the 30 automation functions must be present and refined;
+     tools and dependencies may be installed without asking.
+  2. **How the council is run here, and why it is not the repository itself (the coordinator's
+     ruling, FOR BOBBY TO CHECK):** Karpathy's application sends each question to several vendors'
+     models through one outside routing service and needs a key for it, which only Bobby can
+     create (invariant 12), and it would send this repository's contents to those vendors. Until
+     he creates such a key and says the contents may go there, the council runs the same three
+     stages, with the same ranking prompt and the same averaging of ranks, on four Claude models
+     as members, each with read access to the repository and web search, and the coordinating
+     session as chairman. That is less diverse than a cross-vendor council; the record says so.
+  3. **A reading, not his decision:** "install whatever you need" covers local tools and
+     dependencies on this computer, each recorded. It does not lift: creating a vendor or paid
+     account, an API key, a login or any credential; opening an `.env*` file; a deploy; a real
+     call or message to a real person; a force push; a deletion. "Not needed for testing" is the
+     target for the machinery; the first creation of keys and accounts stays his until he changes
+     invariant 12 himself.
