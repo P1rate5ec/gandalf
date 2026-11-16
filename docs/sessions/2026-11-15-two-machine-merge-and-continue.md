@@ -324,3 +324,10 @@ full in D-045. What follows from them:
 3. The questions marked for him in the wave 3 draft (Q-W3-1, 14, 16, 17, 19) and D-046's rulings.
 4. The remaining pairs and "FOR BOBBY TO CHECK" decisions; functions 12, 22 and 23.
 5. The weekly review for 2026-W46 (told once already).
+
+### Record (second part)
+
+Wiki log entry appended and the project page updated (state line, two lessons, two open
+questions replaced); the sync script reported ok, committed and pushed (2 files). The hand-over
+note in the shared notes folder outside the repository is updated. The local PostgreSQL cluster
+is stopped.
