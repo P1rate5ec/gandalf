@@ -3,6 +3,10 @@
 Dated 2026-11-14. Author: coordinating session, on Bobby's instruction in chat ("add all the
 functions from these pictures to the implementation plan we need"; D-029).
 
+**Checkable source (added 2026-11-15, council D-050):** the 30 functions as typed data, with a
+test that counts them, are `src/domain/automations/registry.ts` (`tests/unit/automations/`); the
+engine and job-record spec is `docs/superpowers/specs/2026-11-15-follow-up-engine-and-job-record.md`.
+
 **Status: planned, not specified.** This document places every function in a phase, names what it
 is built from and what it waits for. It is not a spec: each family below gets its own spec and
 file-level plan (stages 02 and 03) when its phase starts, as the kernel design requires for every
@@ -40,7 +44,9 @@ to a three-step phase**, and K2 gains the booking link as an option on the text-
 
 - **4a, transactional** (about something the customer already asked for): reminders, no-show
   follow-up, estimate and quote follow-up, review requests, job status updates, the cancellation
-  save.
+  save. Also **invoice reminders**, which the design lists for phase 4 (design section 6) and this
+  plan had not placed (added 2026-11-15): not one of the 30; no payment is taken by voice or text;
+  it waits for invoice records. In the registry it is `EXTRA_ITEMS`, counted apart from the 30.
 - **4b, relationship** (one customer, after a finished job): referral requests, the rebooking
   reminder.
 - **4c, campaigns** (many past customers at once): reactivation, seasonal and pre-season outreach,
@@ -176,7 +182,7 @@ and the findings of the 2026-11-14 reviews fixed.
 | 2 | K2: live receptionist, then messaging | 6, 21, 30, 16 (calls), 10 (alert and transfer), 1, 26 (without the link), 14 (on the call) | Voice and messaging accounts, a test number, Q-04, Q-13, Q-18, Q-21, Q-26 |
 | 3 | Phase 3: owner agent and approvals inbox; job records | Nothing by itself; 3, 18, 22 and every approval in phase 4 depend on it | His accounts and logins (invariants 8 and 12) |
 | 4 | Phase 4, the engine (section 3) | None by itself | Its own spec, plan and review |
-| 5 | Phase 4a, transactional | 2, 13, 24, 4, 8, 27, 12, 16 (texts), 3, 9, 20, 28, 18, 14 (follow-up) | Q-35, Q-36, Q-37 |
+| 5 | Phase 4a, transactional | 2, 13, 24, 4, 8, 27, 12, 16 (texts), 3, 9, 20, 28, 18, 14 (follow-up); invoice reminders (not one of the 30) | Q-35, Q-36, Q-37 |
 | 6 | Phase 4b, relationship | 15, 22 | Q-39, Q-41 |
 | 7 | Phase 4c, campaigns | 5, 11, 7, 29, 25, 23 | Q-38, Q-39; counsel's word on marketing consent in the client's jurisdiction |
 | 8 | Phase 6: website | 26 (the link), 16 (web form and chat) | Q-40 |
@@ -186,10 +192,12 @@ reach the resale side through it.
 
 ## 5. Count
 
-All 30 are placed. Nineteen distinct builds serve them, because several are one function under
+All 30 are placed. Eighteen distinct builds serve them, because several are one function under
 different trade names: 3, 9, 20 and 28 are one; 2, 13 and 24 are one; 8, 27 and 12 are one; 5 and
 11 are one; 7 and 29 are one; 1 and 26 are one text with an optional link; 6, 21 and 30 are one
-receptionist in three situations. Three have no honest equivalent for this business as listed and
+receptionist in three situations. (Corrected 2026-11-15: this sentence said "nineteen"; the seven
+groups above cover 19 functions and leave 11 single ones, so 7 + 11 = 18. The count is computed by
+`tests/unit/automations/registry.test.ts`, which also checks this sentence.) Three have no honest equivalent for this business as listed and
 carry a nearest equivalent for Bobby to confirm (12, 22, 23). Three more are kept in a changed
 form because the thing they name does not exist here (11 has no members, 13 no classes, 14 no
 memberships).
