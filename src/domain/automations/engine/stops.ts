@@ -1,5 +1,5 @@
 import { STOP_CONDITIONS } from "../schema.js";
-import { field, isRecord, parseInstant, readList } from "./read.js";
+import { field, isRecord, parseInstant, readList, safeId } from "./read.js";
 import { triggerInfo } from "./switches.js";
 
 /*
@@ -7,7 +7,8 @@ import { triggerInfo } from "./switches.js";
  * (spec E-04, E-14, E-15; registry `stop_conditions`). The keywords are the
  * coordinator's rulings of 2026-11-16 (2, then S3), marked for the owner and counsel to
  * check: more opt-out words send less. The text of every inbound kind is read (S1). An
- * event is { kind, at, address?, subject_id?, text? }.
+ * event is { kind, at, address?, subject_id?, text?, id?, clears_event_id? }; an owner
+ * clearing lifts only the uncertain STOP its clears_event_id names (N5).
  */
 
 type StopCondition = (typeof STOP_CONDITIONS)[number];
@@ -96,6 +97,10 @@ export interface EngineEvent {
 	readonly at: number;
 	readonly address: string | null;
 	readonly subject_id: string | null;
+	/** The event's own id when it is a safe id (ruling N5), else null. */
+	readonly id: string | null;
+	/** An owner clearing: the safe id of the message it clears, else null. */
+	readonly clears_event_id: string | null;
 	/** A STOP: an opt-out kind, or inbound words that read as one. */
 	readonly is_stop: boolean;
 	/** Inbound words that may be a STOP (ruling S3). */
@@ -182,12 +187,17 @@ export function parseEvent(value: unknown): EngineEvent | undefined {
 		const address = optionalText(field(value, "address"));
 		const subject_id = optionalText(field(value, "subject_id"));
 		const text = optionalText(field(value, "text"));
+		/* An unsafe or missing id is no id: such a message can never be cleared by name. */
+		const id = safeId(field(value, "id"));
+		const clears = safeId(field(value, "clears_event_id"));
 		const words = INBOUND_KINDS.has(kind) ? classifyInbound(text) : "other";
 		return {
 			kind: kind as EventKind,
 			at,
 			address,
 			subject_id,
+			id: id ?? null,
+			clears_event_id: clears ?? null,
 			is_stop: OPT_OUT_KINDS.has(kind) || words === "stop",
 			is_uncertain: words === "stop_uncertain",
 		};
@@ -228,11 +238,6 @@ function latestBy(
 }
 
 const OPT_IN: ReadonlySet<string> = new Set(["opt_in"]);
-const OWNER_CLEARED: ReadonlySet<string> = new Set(["owner_cleared_opt_out"]);
-const CLEARS_UNCERTAIN: ReadonlySet<string> = new Set([
-	"opt_in",
-	"owner_cleared_opt_out",
-]);
 
 const clearedBy = (
 	latest: Map<string | null, number>,
@@ -266,28 +271,65 @@ export function consoleOptedOutIn(
 	);
 }
 
-/** Some uncertain STOP is not cleared by a later opt-in or owner clearing for its address. */
+/**
+ * The uncertain STOPs the owner cleared by name (ruling N5): an owner_cleared_opt_out
+ * whose clears_event_id is the message's id, for the message's address, later than it
+ * and recorded by now. The id must name exactly one event: an id shared with another
+ * event (a real STOP above all) names no message, so it clears nothing.
+ */
+function ownerClearedSet(
+	events: readonly EngineEvent[],
+	now: number,
+): Set<EngineEvent> {
+	const uses = new Map<string, number>();
+	for (const e of events)
+		if (e.id !== null) uses.set(e.id, (uses.get(e.id) ?? 0) + 1);
+	const named = new Map<string, EngineEvent[]>();
+	for (const e of events)
+		if (
+			e.kind === "owner_cleared_opt_out" &&
+			e.clears_event_id !== null &&
+			e.at <= now
+		) {
+			const list = named.get(e.clears_event_id);
+			if (list === undefined) named.set(e.clears_event_id, [e]);
+			else list.push(e);
+		}
+	const cleared = new Set<EngineEvent>();
+	for (const e of events) {
+		if (!e.is_uncertain || e.id === null || uses.get(e.id) !== 1) continue;
+		const clearings = named.get(e.id) ?? [];
+		if (clearings.some((c) => c.address === e.address && c.at > e.at))
+			cleared.add(e);
+	}
+	return cleared;
+}
+
+/** Some uncertain STOP is cleared neither by a later opt-in nor by the owner by name. */
 export function uncertainIn(
 	events: readonly EngineEvent[],
 	now: number,
 ): boolean {
-	const clears = latestBy(events, CLEARS_UNCERTAIN, now);
-	return events.some((e) => e.is_uncertain && !clearedBy(clears, e));
+	const optIns = latestBy(events, OPT_IN, now);
+	const ownerCleared = ownerClearedSet(events, now);
+	return events.some(
+		(e) => e.is_uncertain && !clearedBy(optIns, e) && !ownerCleared.has(e),
+	);
 }
 
 /**
  * Consent recorded at or before this instant is void: the latest STOP, or the latest
- * uncertain STOP the owner did not judge harmless (an opt-in clears the hold, not the
+ * uncertain STOP the owner did not clear by name (an opt-in clears the hold, not the
  * doubt). undefined when there is none.
  */
 export function consentVoidUntil(
 	events: readonly EngineEvent[],
 	now: number,
 ): number | undefined {
-	const ownerCleared = latestBy(events, OWNER_CLEARED, now);
+	const ownerCleared = ownerClearedSet(events, now);
 	let latest: number | undefined;
 	for (const e of events) {
-		const voids = e.is_stop || (e.is_uncertain && !clearedBy(ownerCleared, e));
+		const voids = e.is_stop || (e.is_uncertain && !ownerCleared.has(e));
 		if (voids && (latest === undefined || e.at > latest)) latest = e.at;
 	}
 	return latest;

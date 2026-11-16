@@ -128,6 +128,11 @@ export interface Audit {
 	fact: string | null;
 	/** The owner alert's required facts that were missing or blank (ruling A2); else []. */
 	missing_facts: string[];
+	/**
+	 * Ruling N4: the owner alert was decided without a readable events or history list
+	 * (absent or null, read as empty), so nothing bounded its stops or attempts. Else false.
+	 */
+	unbounded: boolean;
 }
 
 export type Decision =
@@ -201,6 +206,8 @@ interface Parsed {
 	};
 	settings: object | undefined;
 	approval: unknown;
+	/** The owner alert read an absent or null events or history list as empty. */
+	unbounded: boolean;
 }
 
 /** Thrown when a part of the input is malformed; becomes invalid_input. */
@@ -218,6 +225,7 @@ function blankAudit(): Audit {
 		cap: null,
 		fact: null,
 		missing_facts: [],
+		unbounded: false,
 	};
 }
 
@@ -270,6 +278,7 @@ function evaluate(input: unknown, audit: Audit): Decision {
 	const parsed = ownerAlert
 		? parseOwnerAlert(input, now)
 		: parseCustomer(input, now, info.trigger);
+	audit.unbounded = parsed.unbounded;
 	return decideParsed(
 		info,
 		ownerAlert,
@@ -621,10 +630,10 @@ function strings(value: unknown, check: (s: string) => boolean): string[] {
 	});
 }
 
-/** A list that may be absent (or null) for the owner alert: then empty. */
-function optionalList(value: unknown): unknown[] {
-	if (value === undefined || value === null) return [];
-	return need(readList(value));
+/** A list that may be absent (or null) for the owner alert: then empty, and unbounded. */
+function optionalList(value: unknown): { items: unknown[]; given: boolean } {
+	if (value === undefined || value === null) return { items: [], given: false };
+	return { items: need(readList(value)), given: true };
 }
 
 /** A plain-data copy (strings, finite numbers, booleans, null, arrays, plain objects). */
@@ -770,6 +779,7 @@ function parseCustomer(input: object, now: number, trigger: Trigger): Parsed {
 		},
 		settings: settings === null ? undefined : (settings as object | undefined),
 		approval: field(input, "approval"),
+		unbounded: false,
 	};
 }
 
@@ -792,18 +802,26 @@ function parseOwnerAlert(input: object, now: number): Parsed {
 	const business = recordAt(input, "business");
 	const addresses = field(business, "owner_alert_addresses");
 
+	/*
+	 * Ruling N3: an event carrying the owner's own address is read strictly (a malformed
+	 * one might have been a console opt-out); one naming only this emergency counts when
+	 * well formed (an acknowledgement stops the retries) and is ignored otherwise.
+	 */
+	const rawEvents = optionalList(field(input, "events"));
 	const events: EngineEvent[] = [];
-	for (const item of optionalList(field(input, "events"))) {
+	for (const item of rawEvents.items) {
 		if (!isRecord(item)) continue;
-		if (
-			field(item, "address") !== address &&
-			field(item, "subject_id") !== subjectId
-		)
+		if (field(item, "address") === address) {
+			events.push(need(parseEvent(item)));
 			continue;
-		events.push(need(parseEvent(item)));
+		}
+		if (field(item, "subject_id") !== subjectId) continue;
+		const parsed = wellFormedEvent(item);
+		if (parsed !== undefined) events.push(parsed);
 	}
+	const rawHistory = optionalList(field(input, "history"));
 	const history: HistoryRow[] = [];
-	for (const item of optionalList(field(input, "history"))) {
+	for (const item of rawHistory.items) {
 		if (!isRecord(item)) continue;
 		const sameEmergency =
 			field(item, "trigger_id") === info.id &&
@@ -825,5 +843,15 @@ function parseOwnerAlert(input: object, now: number): Parsed {
 		},
 		settings: undefined,
 		approval: undefined,
+		unbounded: !rawEvents.given || !rawHistory.given,
 	};
+}
+
+/** The event when it is well formed; undefined when it is not, or cannot be read. */
+function wellFormedEvent(item: object): EngineEvent | undefined {
+	try {
+		return parseEvent(item);
+	} catch {
+		return undefined;
+	}
 }
