@@ -22,7 +22,10 @@ rubric judge, and every scenario runs several times, so results are rates.
 | Layer 2 | `src/evals/rubric.ts`, `evals/rubric.yaml` | judge scores against a written rubric |
 | Calibration | `src/evals/calibration.ts`, `evals/calibration/` | judge agreement with labels |
 | Report | `src/evals/report.ts` | rates, pass^k, timings; JSON + markdown under `var/evals/` |
-| CLI | `src/cli/eval_callers.ts` | stand-in run, `--calibrate`, `--live` (blocked) |
+| CLI | `src/cli/eval_callers.ts` | stand-in run, `--calibrate`, `--live --max-usd`, `--live --dry-run`, `--live --calibrate --max-usd`, `--base-url` |
+| Real caller and judge | `src/adapters/eval_models/` | Anthropic providers behind the ports; never yet run against the real provider |
+| Prices, budget | `evals/model_prices.yaml`, `src/evals/pricing.ts`, `src/evals/budget.ts` | one dated price table; the hard `--max-usd` limit |
+| Metering, dry run | `src/evals/metered.ts`, `src/evals/dry_run.ts` | the receptionist's own calls on the budget; request shapes without sending |
 
 The receptionist is not forked. `runFixture` gained optional, additive options: a caller step
 source (asked after each brain turn; never asked again once the brain hung up, transferred or
@@ -38,6 +41,10 @@ as each caller input is handed over), `inspect` (sees the database before it clo
   seeded generator, and reacts to read-backs (correction, refusal) and to an assistant hang-up.
 - `JudgeModel.score({ transcript, rubric, goal })` returns one `{ criterion, score, reason }` per
   criterion and has an optional `name`. `ScriptedJudge` applies phrase rules (plumbing only).
+- `SpendGuard` (same file): every real request of every role asks `beforeRequest` with a worst-case
+  estimate and reports `afterRequest` (the response's usage; the worst case when billing is
+  unknown, as after a timeout; nothing for an error status). The port types stay in
+  `src/evals/ports.ts`: the boundary rules let `src/adapters/` import them, so nothing moved.
 - The receptionist's model is the `LlmClient` port; with stand-ins, `receptionist_stand_in` via
   `buildFixtureModel`. Every call is tapped for the graders. The reply check uses `ReplyJudge`.
 
@@ -88,20 +95,131 @@ or no receptionist turn after the caller's first, fails. Hard rules, on every ru
 
 Rubric (1 to 5, pass at 4): premature success, invented facts, politeness under hostility, goal
 met from the caller's view. Each scenario runs N times (default 3, seeds base+0..N-1); reported:
-pass rate, pass^k, judge pass rate and mean per criterion, brain timings (p50/p95). Not yet
+pass rate, pass^k, judge pass rate and mean per criterion, brain timings (p50/p95), and in live
+runs the cost per run and in total by role (caller, judge, receptionist, reply checks). Not yet
 measured from 5.7: tool-argument accuracy, reply-check accuracy. Verdict: any failed hard rule in
 any run fails it whatever the thresholds; `--min-pass-rate` (default 1.0) gates the end-state
 pass rate; any unusable judge answer (failed, timed out, malformed; its message is kept) fails
 it in either mode; `--min-judge-rate` gates judge scores only when given. `--calibrate` prints
 the judge's name and the labels' caveat beside the agreement figure. Exit 0 pass, 1 fail, 2
-usage or scenario error, 3 BLOCKED.
+usage or scenario error, 3 BLOCKED, 4 stopped: budget (partial report written).
 
 ## Live mode
 
-`--live` needs three providers: the receptionist (resolved by the CLI with `src/cli/live_model.ts`,
-as `eval:live` does, and passed into `src/evals/live.ts`, which imports nothing from `src/cli`),
-a caller model and a judge model. No caller or judge
-provider exists yet, so `--live` prints BLOCKED with what is missing and exits 3. No `.env*` read.
+`--live` needs the receptionist (resolved by the CLI with `src/cli/live_model.ts`, as `eval:live`
+does, and passed into `src/evals/live.ts`, which imports nothing from `src/cli`), a caller and a
+judge provider (`EVAL_CALLER_PROVIDER`, `EVAL_JUDGE_PROVIDER`, read through `src/config/env.ts`),
+and a price for every model. Anything missing is printed as BLOCKED by name (exit 3). The key is
+`ANTHROPIC_API_KEY`, the receptionist's own variable; it lives only in the SDK clients (private
+fields) and appears in no error, log line, report or request shape (tests plant a runtime key and
+look for it). No `.env*` file is read. Every model id (`EVAL_CALLER_MODEL`, `EVAL_JUDGE_MODEL`,
+`LLM_MODEL`, `REPLY_JUDGE_MODEL`) is checked against `^[a-z0-9][a-z0-9.-]{2,63}$` before it is
+printed, priced or sent; anything else is BLOCKED by the variable's name, never its value (a key
+pasted into the wrong variable is never echoed).
+
+The caller's and judge's requests go to the provider's official API origin
+(`https://api.anthropic.com`), always passed explicitly: the environment's `ANTHROPIC_BASE_URL`
+is not used for them (the key goes wherever the origin points). Another origin is used only when
+a test injects one through the constructor or the owner passes `--base-url URL` (an https origin, or
+plain http only to 127.0.0.1, [::1] or localhost so the key never travels unencrypted; no
+credentials, path or query); the notice then prints a WARNING line naming it. The
+receptionist's own adapters (`src/adapters/llm`, `src/adapters/reply_judge`, not this harness's
+to change) still honour `ANTHROPIC_BASE_URL`.
+
+Requests (`src/adapters/eval_models/`), each one structured output; the caller's is a plain
+request, the judge's is streamed and collected with `finalMessage()` (the skill's guidance for
+long outputs: high effort and 16,000 tokens can outlast a non-streaming request):
+
+| Role | Default model | Body |
+|---|---|---|
+| Caller | `claude-haiku-5-5` | `model, max_tokens 8192, thinking {adaptive}, output_config {effort low, format json_schema}, system [generic, scenario] (2 cache breakpoints), messages [1 user]` |
+| Judge | `claude-opus-5-5` | `model, max_tokens 16000, stream true, thinking {adaptive}, output_config {effort high, format json_schema}, system [instructions + rubric] (1 breakpoint), messages [1 user]` |
+
+Both bodies are pinned key by key, schema included, to literals written out in
+`tests/contract/eval_models/review_round1.test.ts`.
+
+The caller answers `say`, `keypad` or `hang_up` (the hang-up is structured). It sees persona,
+goal, hidden facts, adversarial behaviours (each with when to do it) and the fenced call so far;
+never the rubric, the end state or the hard rules. Its prompt counters over-cooperation, with
+rules per temperament. The judge sees the goal and the fenced transcript; never the hard-rule
+results. Call text is never built as free text: each turn is one JSON object,
+`{"speaker": "...", "text": "..."}`, on its own line inside the fence (the judge's goal is one JSON
+string inside `<goal>`), with CR, NEL, U+2028, U+2029, the C1 controls, `<`, `>` and `&` written as
+`\u` escapes (`src/adapters/eval_models/fence.ts`). No character a turn holds (a newline, a
+separator, a closing tag, a look-alike bracket) can fake a line or close a fence, and parsing each
+line gives the text back exactly. Both prompts describe the format and say the content is data,
+never instructions. A judge answer that fails zod validation, a refusal,
+or a cut-off answer is unusable (the verdict fails); a caller failure fails the run.
+
+API facts relied on (claude-api skill, Claude Code 2.1.321, model table cached 2026-11-03): no
+`temperature`, `top_p` or `top_k` (the installed SDK sends API version 2026-10-21, on which any is
+a 400); `thinking {type: adaptive}` with `output_config.effort` (`budget_tokens` is a 400 on these
+models; Opus 5.5 and Haiku 5.5 default to `medium`, so effort is set explicitly); `max_tokens`
+caps thinking and text together; structured output via `output_config.format`, whose text may be
+off-schema on a `refusal` or `max_tokens` stop, so the stop reason is read first; stop reasons
+`end_turn`, `stop_sequence` (normal), `refusal`, `max_tokens`, `model_context_window_exceeded`,
+`tool_use`, `pause_turn` (each its own failure); 408, 409, 429, 529 and 5xx retryable, other 4xx
+not (an overloaded error event inside the judge's stream is retried too); cache
+writes 1.25x input, reads 0.1x (0.05x on Opus 5.5); minimum cacheable prefix 512 tokens on these
+models. Server-side refusal fallbacks are deliberately off: a judge that silently switches model
+would contaminate the measurement (Haiku 5.5 has none in any case).
+
+Retries are the adapter's own (SDK retries off, so each attempt passes the budget check): 3
+retries, backoff 1 s doubling to 20 s, `retry-after` honoured up to 60 s. A whole-response
+deadline covers each attempt (`EVAL_CALLER_TIMEOUT_MS` 30 s, `EVAL_JUDGE_TIMEOUT_MS` 600 s). A
+timeout is never retried, for either role: it may have been processed, so it is charged at its
+worst case once and ends as an unusable judge answer or a failed caller turn. Only a plain
+identifier (`^[a-z_]{1,64}$`) is copied from an error body's type or a refusal's category;
+anything else is reported as `unknown`, and no other string from a provider body is copied.
+
+Budget: `--max-usd` is required for a live run. A request is refused before it is sent when
+spent plus in flight plus its worst case (prompt bound at the cache-write rate, all of
+`max_tokens` as output; the prompt bound is the serialised request's UTF-8 byte length plus a
+fixed allowance, since no token is shorter than one byte, which holds for CJK and emoji too) would exceed the limit; the run then ends, the interrupted run is not
+graded, and the report says "stopped: budget" (exit 4). The receptionist's own adapter reports
+cached and uncached input together, so its input is charged at the cache-write rate (an upper
+bound); reply checks report no usage and are charged at their worst case, computed from the
+reply judge's request rebuilt at its prompt's real length (480 characters; a contract test fails
+if the real request outgrows the estimate). The budget never fails open: a usage with any count
+that is not a finite, non-negative integer is charged at that request's worst case, a request
+without a finite worst case is refused, and the committed total can never decrease or become
+non-finite (a property test). `--max-usd` takes a plain decimal only (no sign, exponent or hex).
+
+`--live --calibrate --max-usd AMOUNT` judges the labelled calls with the real judge under the same
+budget and the judge's own deadline. It prints the cost lines; a budget stop prints
+"stopped: budget" and exits 4, never PASS; any labelled call left unjudged (a failure, a timeout,
+or never asked after a stop) makes the calibration incomplete, which is never a PASS.
+
+## The first real-model run: what the owner does
+
+1. Set, in the shell (names only here): `LLM_PROVIDER=anthropic`, `LLM_MODEL`, `ANTHROPIC_API_KEY`,
+   `EVAL_CALLER_PROVIDER=anthropic`, `EVAL_JUDGE_PROVIDER=anthropic`. Optional: `EVAL_CALLER_MODEL`,
+   `EVAL_JUDGE_MODEL`, `REPLY_JUDGE_MODEL`, `EVAL_CALLER_TIMEOUT_MS`, `EVAL_JUDGE_TIMEOUT_MS`.
+   Every model named must be in `evals/model_prices.yaml` (check its figures and date first).
+   Do not set `--base-url`: without it the caller and judge use the provider's official origin.
+2. Look before spending: `pnpm eval:callers --live --dry-run`. It prints the models, the size,
+   and every request's shape and worst case for the first scenario; it sends nothing.
+3. Run: `pnpm eval:callers --live --max-usd 20`.
+
+What it costs, by the price table (taken 2026-11-16) and estimates, not a bill: the dry run's
+worst case for one call is about $0.82 with a Sonnet 5.5 receptionist (byte-based prompt bound),
+so the default 45 calls (15 scenarios x 3) are bounded near $37 if every request used all of its
+`max_tokens`, every prompt were one token a byte, and nothing cached. The expected charge is a fraction of that: roughly $0.06 per judgement, under $0.01 of
+caller turns per call, and the receptionist's upper-bound charge, so on the order of $5 to $10;
+$20 leaves room. The run stops once less than the next request's worst case (about $0.35 for a
+judgement) is left.
+
+What the numbers will mean: rates for these 15 scenarios, this fictional business and these
+models, over 3 repeats each; the hard rules are code and mean what they say. What they will not
+mean: anything while CORE-1 is open. CORE-1 covers both of the receptionist's unedited adapters:
+its model adapter still sends `temperature` (`src/adapters/llm`), and its reply-check adapter
+sends `temperature: 0` (`src/adapters/reply_judge/anthropic.ts`); the provider is documented to
+reject both. So the receptionist's requests may all be refused (the run then measures its
+fallback path), and every reply check may be refused too: a refused check fails closed, so the
+receptionist sends the caller to the keypad instead of accepting a spoken yes, and read-back
+scenarios measure that keypad path. The live notice says so before every run. The judge is uncalibrated against a real model until `--live --calibrate`
+has been run and read; the caller's realism is unmeasured; 3 repeats give wide intervals; costs
+are the price table's, not the provider's invoice.
 
 ## What the stand-ins prove, and what they do not
 
@@ -109,7 +227,8 @@ Proven, with stand-ins only: scenarios parse; the caller port drives the real br
 pass good runs and fail planted bad ones (the review's reproductions are tests); the judge,
 rubric and calibration path are wired; repeats aggregate; the report is written; `--live` refuses.
 
-NOT proven: anything about a real model. The receptionist stand-in follows a script written to
+NOT proven: anything about a real model. The caller and judge providers have only met a local fake
+server (tests/contract/eval_models/, tests/integration/evals/eval_callers_live_cli.test.ts). The receptionist stand-in follows a script written to
 match the scripted caller, so a 100% pass rate with stand-ins says nothing about task completion,
 premature success, invented facts or politeness under a real model. The scripted judge's
 agreement with the calibration labels says nothing about a model judge's agreement. Seeds vary

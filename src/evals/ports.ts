@@ -109,3 +109,94 @@ export interface JudgeModel {
 		signal: AbortSignal,
 	): Promise<{ scores: JudgeScore[] }>;
 }
+
+/**
+ * Spending, as a model provider reports it to the harness. A provider asks before every request
+ * (`beforeRequest` throws `SpendRefused` when the request could exceed the run's budget) and
+ * reports after it: the response's own token usage, or, when the outcome is unknown (a timeout
+ * or a dropped connection after the request may have been processed), the same worst case it
+ * asked for. Token counts only; prices live in the harness (src/evals/pricing.ts).
+ */
+export type SpendRole = "caller" | "judge" | "receptionist" | "reply_judge";
+
+export interface RequestEstimate {
+	model: string;
+	/** An upper bound on the prompt's tokens (cached and uncached together). */
+	max_input_tokens: number;
+	/** The request's `max_tokens` (thinking and text together). */
+	max_output_tokens: number;
+}
+
+export interface ModelUsage {
+	model: string;
+	input_tokens: number;
+	output_tokens: number;
+	cache_creation_input_tokens: number;
+	cache_read_input_tokens: number;
+}
+
+/** A token count a response may report: a finite, non-negative (safe) integer. */
+export function isTokenCount(value: unknown): value is number {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Every count of a usage is a token count; otherwise the usage is unreadable. */
+export function isReadableUsage(usage: {
+	input_tokens?: unknown;
+	output_tokens?: unknown;
+	cache_creation_input_tokens?: unknown;
+	cache_read_input_tokens?: unknown;
+}): boolean {
+	return (
+		isTokenCount(usage.input_tokens) &&
+		isTokenCount(usage.output_tokens) &&
+		isTokenCount(usage.cache_creation_input_tokens) &&
+		isTokenCount(usage.cache_read_input_tokens)
+	);
+}
+
+export type SpendOutcome =
+	| { kind: "usage"; usage: ModelUsage }
+	/** Billing unknown: charged at the estimate. */
+	| { kind: "unknown"; estimate: RequestEstimate }
+	/** The provider answered with an error status: not billed. */
+	| { kind: "not_billed" };
+
+export interface SpendGuard {
+	beforeRequest(role: SpendRole, estimate: RequestEstimate): void;
+	afterRequest(role: SpendRole, outcome: SpendOutcome): void;
+}
+
+/** Thrown by `SpendGuard.beforeRequest`: the request was not sent. */
+export class SpendRefused extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "SpendRefused";
+	}
+}
+
+/** A guard that never refuses and records nothing (stand-ins, dry runs). */
+export const NO_SPEND_GUARD: SpendGuard = {
+	beforeRequest() {},
+	afterRequest() {},
+};
+
+/**
+ * The shape of one request a provider would send, for `--live --dry-run`: names and sizes only,
+ * never content and never a key.
+ */
+export interface RequestShape {
+	role: SpendRole;
+	model: string;
+	/** Top-level body parameter names, sorted. */
+	parameters: string[];
+	max_tokens: number;
+	thinking: string;
+	effort: string;
+	output_format: string;
+	system_blocks: number;
+	cache_breakpoints: number;
+	messages: number;
+	/** The conservative prompt-size bound the budget check uses. */
+	max_input_tokens: number;
+}

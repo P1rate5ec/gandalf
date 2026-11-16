@@ -1,0 +1,42 @@
+# Model prices used by the evaluation harness to cost its runs and enforce `--max-usd`.
+# One place for prices: src/evals/pricing.ts reads this file and nothing else.
+# A model that is configured for a live run but missing here BLOCKS the run (never free).
+#
+# taken: the date these figures were copied. source: where from. They are NOT fetched from the
+# provider; check the provider's pricing page before budgeting on them and update this file.
+taken: 2026-11-16
+source: >-
+  claude-api skill bundled with Claude Code 2.1.321: the "Current Models (cached: 2026-11-03)"
+  table (input and output per million tokens), shared/prompt-caching.md "Economics" (cache writes
+  1.25x input for the 5-minute TTL; cache reads 0.1x input, 0.05x on Claude Opus 5.5 and Claude
+  Sonnet 5.5, 0.025x on Claude Fable 5.2), and shared/model-migration.md "Migrating to Claude
+  Haiku 5.5" (two rate cards chosen by prompt length: above 100K prompt tokens, $0.50 / $2.50).
+currency: USD
+unit: per_million_tokens
+models:
+  claude-haiku-5-5:
+    input: 0.10
+    output: 0.50
+    cache_write_5m: 0.125
+    cache_read: 0.01
+    long_prompt:
+      above_input_tokens: 100000
+      input: 0.50
+      output: 2.50
+      cache_write_5m: 0.625
+      cache_read: 0.05
+  claude-sonnet-5-5:
+    input: 2.00
+    output: 10.00
+    cache_write_5m: 2.50
+    cache_read: 0.10
+  claude-opus-5-5:
+    input: 4.00
+    output: 20.00
+    cache_write_5m: 5.00
+    cache_read: 0.20
+  claude-fable-5-2:
+    input: 8.00
+    output: 40.00
+    cache_write_5m: 10.00
+    cache_read: 0.20

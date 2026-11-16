@@ -149,3 +149,105 @@ describe("judge calibration", () => {
 		expect(flatReport.disagreements.length).toBeGreaterThan(0);
 	});
 });
+
+describe("calibration completeness and deadline (review fix F1)", () => {
+	const calibration = loadCalibration(
+		root("evals/calibration/judge_labels.yaml"),
+	);
+	/** Answers every item with its own labels: full agreement whenever it answers. */
+	const perfect = (
+		fail: (index: number) => boolean,
+		delayMs = 0,
+	): JudgeModel => {
+		let i = -1;
+		return {
+			name: "perfect",
+			async score(input, signal) {
+				i += 1;
+				const index = i;
+				if (delayMs > 0)
+					await new Promise<void>((resolve, reject) => {
+						const t = setTimeout(resolve, delayMs);
+						signal?.addEventListener("abort", () => {
+							clearTimeout(t);
+							reject(new Error("aborted"));
+						});
+					});
+				if (fail(index)) throw new Error("unusable");
+				const item = calibration.items.find(
+					(c) =>
+						c.goal === input.goal &&
+						JSON.stringify(c.transcript) === JSON.stringify(input.transcript),
+				);
+				return {
+					scores: input.rubric.criteria.map((c) => ({
+						criterion: c.id,
+						score: item?.labels[c.id as (typeof RUBRIC_CRITERIA)[number]] ?? 3,
+						reason: "label",
+					})),
+				};
+			},
+		};
+	};
+
+	test("an item the judge did not answer is listed as unjudged and the report is incomplete", async () => {
+		const report = await measureAgreement(
+			perfect((i) => i === calibration.items.length - 1),
+			rubric,
+			calibration,
+		);
+		expect(report.complete).toBe(false);
+		expect(report.unjudged).toEqual([calibration.items.at(-1)?.id]);
+		// The agreement rate alone would still look high; the incompleteness is what must gate.
+		expect(report.overall_rate).toBeGreaterThan(0.8);
+	});
+
+	test("every item answered is complete", async () => {
+		const report = await measureAgreement(
+			perfect(() => false),
+			rubric,
+			calibration,
+		);
+		expect(report.complete).toBe(true);
+		expect(report.unjudged).toEqual([]);
+		expect(report.overall_rate).toBe(1);
+	});
+
+	test("once the run is stopped no further item is asked, and the rest are unjudged", async () => {
+		let asked = 0;
+		const judge = perfect(() => false);
+		const counting: JudgeModel = {
+			name: "counting",
+			score: (input, signal) => {
+				asked += 1;
+				return judge.score(input, signal);
+			},
+		};
+		const report = await measureAgreement(counting, rubric, calibration, {
+			stopped: () => asked >= 3,
+		});
+		expect(asked).toBe(3);
+		expect(report.complete).toBe(false);
+		expect(report.unjudged).toHaveLength(calibration.items.length - 3);
+	});
+
+	test("each judgement gets the deadline it is given, not a fixed 30 s", async () => {
+		const slow = await measureAgreement(
+			perfect(() => false, 60),
+			rubric,
+			calibration,
+			{
+				timeout_ms: 5,
+			},
+		);
+		expect(slow.complete).toBe(false);
+		expect(slow.unjudged).toHaveLength(calibration.items.length);
+		const patient = await measureAgreement(
+			perfect(() => false, 20),
+			rubric,
+			calibration,
+			{ timeout_ms: 2000 },
+		);
+		expect(patient.complete).toBe(true);
+	});
+});

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { TurnMetrics } from "../receptionist/types.js";
+import type { BudgetStop, CostTotals } from "./budget.js";
 import type { HardRuleResult } from "./hard_rules.js";
 import type {
 	AdversarialBehaviour,
@@ -23,6 +24,23 @@ export interface ScenarioRunResult {
 	turns: number;
 	timings: TurnMetrics[];
 	transcript: ConversationLine[];
+	/** Live runs: what this run cost, by role. */
+	cost?: CostTotals;
+}
+
+/** A live run that ended early because its next request could have exceeded the budget. */
+export interface StoppedRun {
+	reason: "budget";
+	detail: BudgetStop;
+	/** The run the refused request belonged to: not graded and not in the rates. */
+	interrupted_run: { scenario: string; seed: number; cost: CostTotals };
+}
+
+export interface ReportCost {
+	max_usd: number;
+	/** The price table's date. */
+	prices_taken: string;
+	totals: CostTotals;
 }
 
 export interface ScenarioRuns {
@@ -81,6 +99,9 @@ export interface EvalReport {
 	};
 	verdict: { ok: boolean; reasons: string[] };
 	not_proven: string[];
+	/** Live runs: the budget and what was spent, by role. */
+	cost?: ReportCost;
+	stopped?: StoppedRun;
 }
 
 const BLIND_SPOTS =
@@ -96,6 +117,7 @@ const NOT_PROVEN: Record<EvalReport["mode"], string[]> = {
 	],
 	live: [
 		"Rates hold only for these scenarios, this demo business, these models and this many repeats.",
+		"Costs come from the dated price table, not the provider's bill. The receptionist's cost is an upper bound (its adapter reports cached and uncached input together, so all of it is priced at the cache-write rate) and each reply check is charged at its worst case.",
 		"Text mode only: no speech recognition, synthesis or audio latency.",
 		BLIND_SPOTS,
 	],
@@ -175,6 +197,8 @@ export function buildReport(input: {
 	base_seed: number;
 	thresholds: Thresholds;
 	scenarios: ScenarioRuns[];
+	cost?: ReportCost;
+	stopped?: StoppedRun;
 }): EvalReport {
 	const scenarios = input.scenarios.map(summarize);
 	const runs = scenarios.flatMap((s) => s.runs);
@@ -206,6 +230,13 @@ export function buildReport(input: {
 		hard_rule_failures: hardRuleFailures,
 	};
 	const reasons: string[] = [];
+	if (input.stopped !== undefined) {
+		const d = input.stopped.detail;
+		const r = input.stopped.interrupted_run;
+		reasons.push(
+			`stopped: budget (the next ${d.role} request could cost up to ${usd(d.next_request_usd)}; ${usd(d.spent_usd)} of $${d.max_usd} was spent; ${r.scenario} seed ${r.seed} was not graded; the report is partial)`,
+		);
+	}
 	if (runs.length === 0) reasons.push("no run was made");
 	// A broken hard rule fails the verdict whatever the thresholds say.
 	const broken = Object.entries(hardRuleFailures);
@@ -242,7 +273,25 @@ export function buildReport(input: {
 		overall,
 		verdict: { ok: reasons.length === 0, reasons },
 		not_proven: NOT_PROVEN[input.mode],
+		...(input.cost === undefined ? {} : { cost: input.cost }),
+		...(input.stopped === undefined ? {} : { stopped: input.stopped }),
 	};
+}
+
+function usd(value: number): string {
+	return `$${value.toFixed(4)}`;
+}
+
+/** One line per role that made requests, then the total. */
+export function costLines(totals: CostTotals): string[] {
+	const lines = Object.entries(totals.by_role)
+		.filter(([, r]) => r.requests > 0)
+		.map(
+			([role, r]) =>
+				`${role}: ${usd(r.usd)} over ${r.requests} request(s)${r.estimated_usd > 0 ? ` (${usd(r.estimated_usd)} of it charged at worst case)` : ""}`,
+		);
+	lines.push(`total: ${usd(totals.total_usd)}`);
+	return lines;
 }
 
 const pct = (value: number): string => `${Math.round(value * 100)}%`;
@@ -275,6 +324,33 @@ export function renderMarkdown(report: EvalReport): string {
 		),
 		"",
 	];
+	if (report.stopped !== undefined)
+		lines.push(
+			"## Stopped: budget",
+			"",
+			`The run stopped before a request that could have taken spending past $${report.stopped.detail.max_usd}. This report is partial: ${report.stopped.interrupted_run.scenario} (seed ${report.stopped.interrupted_run.seed}) was interrupted and is not graded, and later runs were not made.`,
+			"",
+		);
+	if (report.cost !== undefined) {
+		lines.push(
+			`## Cost (budget $${report.cost.max_usd}; prices taken ${report.cost.prices_taken})`,
+			"",
+			...costLines(report.cost.totals).map((l) => `- ${l}`),
+			"",
+			"| Scenario | Seed | Caller | Judge | Receptionist | Reply checks | Total |",
+			"|---|---|---|---|---|---|---|",
+			...report.scenarios.flatMap((s) =>
+				s.runs.flatMap((r) =>
+					r.cost === undefined
+						? []
+						: [
+								`| ${s.name} | ${r.seed} | ${usd(r.cost.by_role.caller.usd)} | ${usd(r.cost.by_role.judge.usd)} | ${usd(r.cost.by_role.receptionist.usd)} | ${usd(r.cost.by_role.reply_judge.usd)} | ${usd(r.cost.total_usd)} |`,
+							],
+				),
+			),
+			"",
+		);
+	}
 	const failed = report.scenarios.flatMap((s) =>
 		s.runs.filter((r) => !r.passed).map((r) => ({ name: s.name, run: r })),
 	);

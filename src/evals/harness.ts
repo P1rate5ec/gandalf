@@ -1,5 +1,6 @@
 import type { LlmClient } from "../adapters/llm/port.js";
 import type { ReplyJudge } from "../adapters/reply_judge/port.js";
+import { type BudgetStop, type CostTotals, diffTotals } from "./budget.js";
 import type { DemoBusiness } from "./demo_business.js";
 import type { CallerModel, JudgeModel, Rubric } from "./ports.js";
 import {
@@ -7,6 +8,7 @@ import {
 	type EvalReport,
 	type ScenarioRunResult,
 	type ScenarioRuns,
+	type StoppedRun,
 	type Thresholds,
 } from "./report.js";
 import { runScenario } from "./run_scenario.js";
@@ -29,6 +31,17 @@ export interface HarnessOptions {
 	reply_judge_timeout_ms?: number;
 	/** The receptionist model's time limit per call (live: the configured LLM_TIMEOUT_MS). */
 	llm_timeout_ms?: number;
+	/** Time limits of one caller turn and one judgement (live: the providers' deadlines). */
+	caller_timeout_ms?: number;
+	judge_timeout_ms?: number;
+	/** A live run's budget: each run's cost is taken from it, and a budget stop ends the run. */
+	budget?: {
+		totals(): CostTotals;
+		readonly stop: BudgetStop | undefined;
+		readonly maxUsd: number;
+	};
+	/** When the prices the costs come from were taken (the price table's date). */
+	prices_taken?: string;
 	now: () => Date;
 	onRun?: (scenario: Scenario, result: ScenarioRunResult) => void;
 }
@@ -36,10 +49,13 @@ export interface HarnessOptions {
 /** Every scenario, N times each, then the report with rates and the verdict. */
 export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 	const results: ScenarioRuns[] = [];
-	for (const scenario of options.scenarios) {
+	const budget = options.budget;
+	let stopped: StoppedRun | undefined;
+	scenarios: for (const scenario of options.scenarios) {
 		const runs: ScenarioRunResult[] = [];
 		for (let i = 0; i < options.repeats; i++) {
 			const seed = options.base_seed + i;
+			const before = budget?.totals();
 			const result = await runScenario(scenario, {
 				demo: options.demo,
 				rubric: options.rubric,
@@ -58,17 +74,32 @@ export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 				...(options.llm_timeout_ms === undefined
 					? {}
 					: { llm_timeout_ms: options.llm_timeout_ms }),
+				...(options.caller_timeout_ms === undefined
+					? {}
+					: { caller_timeout_ms: options.caller_timeout_ms }),
+				...(options.judge_timeout_ms === undefined
+					? {}
+					: { judge_timeout_ms: options.judge_timeout_ms }),
 			});
+			if (budget !== undefined && before !== undefined) {
+				const cost = diffTotals(before, budget.totals());
+				const stop = budget.stop;
+				if (stop !== undefined) {
+					// The run a refused request belonged to is incomplete: it is not graded.
+					stopped = {
+						reason: "budget",
+						detail: stop,
+						interrupted_run: { scenario: scenario.name, seed, cost },
+					};
+					if (runs.length > 0) results.push(summaryOf(scenario, runs));
+					break scenarios;
+				}
+				result.cost = cost;
+			}
 			runs.push(result);
 			options.onRun?.(scenario, result);
 		}
-		results.push({
-			name: scenario.name,
-			description: scenario.description,
-			temperament: scenario.persona.temperament,
-			adversarial: scenario.adversarial,
-			runs,
-		});
+		results.push(summaryOf(scenario, runs));
 	}
 	return buildReport({
 		mode: options.mode,
@@ -77,5 +108,28 @@ export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 		base_seed: options.base_seed,
 		thresholds: options.thresholds,
 		scenarios: results,
+		...(budget === undefined
+			? {}
+			: {
+					cost: {
+						max_usd: budget.maxUsd,
+						prices_taken: options.prices_taken ?? "unknown",
+						totals: budget.totals(),
+					},
+				}),
+		...(stopped === undefined ? {} : { stopped }),
 	});
+}
+
+function summaryOf(
+	scenario: Scenario,
+	runs: ScenarioRunResult[],
+): ScenarioRuns {
+	return {
+		name: scenario.name,
+		description: scenario.description,
+		temperament: scenario.persona.temperament,
+		adversarial: scenario.adversarial,
+		runs,
+	};
 }

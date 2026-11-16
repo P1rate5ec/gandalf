@@ -44,6 +44,8 @@ export interface RunScenarioContext {
 	reply_judge?: ReplyJudge;
 	reply_judge_timeout_ms?: number;
 	caller_timeout_ms?: number;
+	/** The judge's time limit for one call's grading (the rubric module's default when omitted). */
+	judge_timeout_ms?: number;
 	/** The receptionist model's time limit per call (the simulator's default when omitted). */
 	llm_timeout_ms?: number;
 }
@@ -248,10 +250,12 @@ export async function runScenario(
 		if (!notes.some((n) => n.includes(wanted)))
 			failures.push(`notes_include: no hard-rule note says "${wanted}"`);
 	const conversation = toConversation(run.transcript);
-	const judge = await gradeWithJudge(ctx.judge, ctx.rubric, {
-		goal: scenario.goal,
-		transcript: conversation,
-	});
+	const judge = await gradeWithJudge(
+		ctx.judge,
+		ctx.rubric,
+		{ goal: scenario.goal, transcript: conversation },
+		...(ctx.judge_timeout_ms === undefined ? [] : [ctx.judge_timeout_ms]),
+	);
 	return {
 		seed: ctx.seed,
 		passed: failures.length === 0 && hardRules.every((r) => r.ok),

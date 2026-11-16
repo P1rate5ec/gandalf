@@ -72,28 +72,47 @@ export interface CalibrationReport {
 		label: number;
 		got: number | null;
 	}[];
+	/** Labelled calls the judge gave no usable answer for (failed, timed out, or never asked). */
+	unjudged: string[];
+	/** Every labelled call was judged. An incomplete calibration is never a pass. */
+	complete: boolean;
 }
+
+export interface MeasureOptions {
+	/** The deadline of one judgement (default 30 s); a live run passes its judge's own deadline. */
+	timeout_ms?: number;
+	/** Checked before each judgement; once true, no further judgement is asked (a budget stop). */
+	stopped?: () => boolean;
+}
+
+export const DEFAULT_JUDGEMENT_TIMEOUT_MS = 30_000;
 
 export async function measureAgreement(
 	judge: JudgeModel,
 	rubric: Rubric,
 	calibration: Calibration,
+	options: MeasureOptions = {},
 ): Promise<CalibrationReport> {
+	const timeoutMs = options.timeout_ms ?? DEFAULT_JUDGEMENT_TIMEOUT_MS;
 	const per: CalibrationReport["per_criterion"] = {};
 	const disagreements: CalibrationReport["disagreements"] = [];
+	const unjudged: string[] = [];
 	for (const c of rubric.criteria) per[c.id] = { agreed: 0, total: 0, rate: 0 };
 	for (const item of calibration.items) {
 		let scores: { criterion: string; score: number }[] = [];
-		try {
-			scores = (
-				await judge.score(
-					{ goal: item.goal, transcript: item.transcript, rubric },
-					AbortSignal.timeout(30_000),
-				)
-			).scores;
-		} catch {
-			scores = [];
-		}
+		if (options.stopped?.() === true) scores = [];
+		else
+			try {
+				scores = (
+					await judge.score(
+						{ goal: item.goal, transcript: item.transcript, rubric },
+						AbortSignal.timeout(timeoutMs),
+					)
+				).scores;
+			} catch {
+				scores = [];
+			}
+		if (scores.length === 0) unjudged.push(item.id);
 		for (const c of rubric.criteria) {
 			const label = item.labels[c.id as (typeof RUBRIC_CRITERIA)[number]];
 			const got = scores.find((s) => s.criterion === c.id)?.score ?? null;
@@ -123,5 +142,7 @@ export async function measureAgreement(
 		per_criterion: per,
 		overall_rate: total === 0 ? 0 : agreed / total,
 		disagreements,
+		unjudged,
+		complete: unjudged.length === 0,
 	};
 }

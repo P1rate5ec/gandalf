@@ -7,24 +7,41 @@
  * Usage: tsx src/cli/eval_callers.ts [--repeats N] [--seed S] [--scenario NAME]...
  *          [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X]
  *        tsx src/cli/eval_callers.ts --calibrate [--min-agreement X]
- *        tsx src/cli/eval_callers.ts --live ...
+ *        tsx src/cli/eval_callers.ts --live --max-usd AMOUNT [--base-url URL] ...
+ *        tsx src/cli/eval_callers.ts --live --dry-run
  *
  * Without --live every model role is a deterministic stand-in (scripted caller, the scenario's
  * scripted receptionist model, a rule judge): that proves the wiring, never a model's behaviour.
- * --live needs a receptionist, a caller and a judge provider; none of the latter two exists yet,
- * so it prints BLOCKED and exits 3.
+ * --live needs a receptionist, a caller and a judge provider and a price for each model; with any
+ * missing it prints BLOCKED naming what is missing and exits 3. A live run needs --max-usd and
+ * stops before any request that could take spending past it. --live --dry-run builds every
+ * request for the first scenario and prints their shapes, sending nothing. The caller's and
+ * judge's requests go to the provider's official API origin unless --base-url names another
+ * (the notice then warns, since the key goes there too); ANTHROPIC_BASE_URL is not used for them.
  *
- * Exit: 0 thresholds hold; 1 a threshold failed; 2 usage or scenario error; 3 BLOCKED.
+ * Exit: 0 thresholds hold; 1 a threshold failed; 2 usage or scenario error; 3 BLOCKED;
+ * 4 stopped: budget (a partial report is written).
  */
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { Budget } from "../evals/budget.js";
 import { loadCalibration, measureAgreement } from "../evals/calibration.js";
 import { loadDemoBusiness } from "../evals/demo_business.js";
+import { dryRun } from "../evals/dry_run.js";
 import { type HarnessOptions, runHarness } from "../evals/harness.js";
-import { resolveLiveEvalProviders } from "../evals/live.js";
-import type { JudgeModel } from "../evals/ports.js";
-import { writeReport } from "../evals/report.js";
+import {
+	type LiveEvalProviders,
+	type ReceptionistResolution,
+	resolveLiveEvalProviders,
+} from "../evals/live.js";
+import {
+	type JudgeModel,
+	NO_SPEND_GUARD,
+	type RequestShape,
+} from "../evals/ports.js";
+import { loadPrices, type PriceTable, worstCaseUsd } from "../evals/pricing.js";
+import { costLines, writeReport } from "../evals/report.js";
 import { loadRubric } from "../evals/rubric.js";
 import { loadScenarios, type Scenario } from "../evals/scenario_schema.js";
 import { ScriptedCaller } from "../evals/scripted_caller.js";
@@ -44,9 +61,10 @@ const DEFAULT_SEED = 1;
 const DEFAULT_MIN_AGREEMENT = 0.8;
 /** The BLOCKED convention of `pnpm test:pg` (src/cli/run_pg_tests.ts). */
 const BLOCKED_EXIT = 3;
+const BUDGET_STOP_EXIT = 4;
 
 const USAGE =
-	"usage: tsx src/cli/eval_callers.ts [--live] [--repeats N] [--seed S] [--scenario NAME]... [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X] | --calibrate [--min-agreement X]\n";
+	"usage: tsx src/cli/eval_callers.ts [--live --max-usd AMOUNT | --live --dry-run] [--base-url URL] [--repeats N] [--seed S] [--scenario NAME]... [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X] | --calibrate [--min-agreement X]\n";
 
 export interface EvalCallersContext {
 	argv: readonly string[];
@@ -55,6 +73,10 @@ export interface EvalCallersContext {
 	stdout(text: string): void;
 	stderr(text: string): void;
 	now?: () => Date;
+	/** Tests only: resolve the receptionist without the real adapter (default: resolveLiveModel). */
+	resolveReceptionist?: (
+		env: Readonly<Record<string, string | undefined>>,
+	) => ReceptionistResolution;
 }
 
 class UsageError extends Error {}
@@ -74,6 +96,53 @@ function number(
 
 const isRate = (n: number): boolean => n >= 0 && n <= 1;
 
+/** A plain decimal: digits, optionally a point and more digits. No sign, exponent, hex or spaces. */
+const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
+
+function maxUsd(value: string): number {
+	const n = Number(value);
+	if (!PLAIN_DECIMAL.test(value) || !Number.isFinite(n) || n <= 0 || n > 10_000)
+		throw new UsageError("--max-usd has an invalid value");
+	return n;
+}
+
+/** The only hosts plain http may go to: the key would otherwise travel unencrypted. */
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
+	"127.0.0.1",
+	"[::1]",
+	"localhost",
+]);
+
+/**
+ * An https origin, or a plain http origin on this machine (127.0.0.1, [::1], localhost), with
+ * nothing else: no credentials, no query, no fragment, no path. The value is never echoed (it
+ * may hold a credential).
+ */
+function baseUrl(value: string): string {
+	let url: URL;
+	try {
+		url = new URL(value);
+	} catch {
+		throw new UsageError("--base-url has an invalid value");
+	}
+	if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname))
+		throw new UsageError(
+			"--base-url has an invalid value (plain http only to 127.0.0.1, [::1] or localhost; any other host must be https)",
+		);
+	if (
+		(url.protocol !== "https:" && url.protocol !== "http:") ||
+		url.username !== "" ||
+		url.password !== "" ||
+		url.search !== "" ||
+		url.hash !== "" ||
+		(url.pathname !== "/" && url.pathname !== "")
+	)
+		throw new UsageError(
+			"--base-url has an invalid value (an https origin, or http to this machine only: no credentials, path or query)",
+		);
+	return url.origin;
+}
+
 function parse(argv: readonly string[]) {
 	const { values } = parseArgs({
 		args: [...argv],
@@ -81,6 +150,9 @@ function parse(argv: readonly string[]) {
 		allowPositionals: false,
 		options: {
 			live: { type: "boolean", default: false },
+			"dry-run": { type: "boolean", default: false },
+			"max-usd": { type: "string" },
+			"base-url": { type: "string" },
 			calibrate: { type: "boolean", default: false },
 			repeats: { type: "string" },
 			seed: { type: "string" },
@@ -94,8 +166,19 @@ function parse(argv: readonly string[]) {
 		},
 	});
 	const minJudge = values["min-judge-rate"];
+	const maxUsdValue = values["max-usd"];
+	const baseUrlValue = values["base-url"];
+	if (values["dry-run"] && !values.live)
+		throw new UsageError("--dry-run is only for --live");
+	if (maxUsdValue !== undefined && !values.live)
+		throw new UsageError("--max-usd is only for --live");
+	if (baseUrlValue !== undefined && !values.live)
+		throw new UsageError("--base-url is only for --live");
 	return {
 		live: values.live,
+		dry_run: values["dry-run"],
+		max_usd: maxUsdValue === undefined ? undefined : maxUsd(maxUsdValue),
+		base_url: baseUrlValue === undefined ? undefined : baseUrl(baseUrlValue),
 		calibrate: values.calibrate,
 		help: values.help,
 		repeats: number(
@@ -135,16 +218,35 @@ function select(all: Scenario[], names: readonly string[]): Scenario[] {
 	return all.filter((s) => names.includes(s.name));
 }
 
+interface CalibrateLive {
+	budget: Budget;
+	judge_timeout_ms: number;
+	prices_taken: string;
+}
+
+function budgetStopLine(budget: Budget): string | undefined {
+	const d = budget.stop;
+	if (d === undefined) return undefined;
+	return `verdict: stopped: budget (the next ${d.role} request could cost up to $${d.next_request_usd.toFixed(4)}; $${d.spent_usd.toFixed(4)} of $${d.max_usd} was spent; the calibration is partial)\n`;
+}
+
 async function calibrate(
 	ctx: EvalCallersContext,
 	judge: JudgeModel,
 	minAgreement: number,
+	live?: CalibrateLive,
 ): Promise<number> {
 	const rubric = loadRubric(RUBRIC_PATH);
 	const report = await measureAgreement(
 		judge,
 		rubric,
 		loadCalibration(CALIBRATION_PATH),
+		live === undefined
+			? {}
+			: {
+					timeout_ms: live.judge_timeout_ms,
+					stopped: () => live.budget.stop !== undefined,
+				},
 	);
 	ctx.stdout(
 		`eval:callers calibration, judge: ${report.judge}: ${report.items} labelled calls, tolerance ${report.tolerance}\n`,
@@ -157,9 +259,34 @@ async function calibrate(
 		ctx.stdout(
 			`  - ${d.item} ${d.criterion}: label ${d.label}, judge ${d.got ?? "none"}\n`,
 		);
-	const ok = report.overall_rate >= minAgreement;
+	if (!report.complete)
+		ctx.stdout(
+			`not judged: ${report.unjudged.length} of ${report.items} labelled calls (${report.unjudged.join(", ")})\n`,
+		);
+	if (live !== undefined)
+		ctx.stdout(
+			`cost (prices taken ${live.prices_taken}; budget $${live.budget.maxUsd}):\n${costLines(
+				live.budget.totals(),
+			)
+				.map((l) => `  ${l}\n`)
+				.join("")}`,
+		);
+	const rate = `overall agreement ${Math.round(report.overall_rate * 100)}% (threshold ${Math.round(minAgreement * 100)}%)`;
+	const stop = live === undefined ? undefined : budgetStopLine(live.budget);
+	if (stop !== undefined) {
+		ctx.stdout(`${rate}: not a result\n${stop}`);
+		ctx.stdout(`CAVEAT: ${report.caveat}\n`);
+		return BUDGET_STOP_EXIT;
+	}
+	const ok = report.complete && report.overall_rate >= minAgreement;
 	ctx.stdout(
-		`overall agreement ${Math.round(report.overall_rate * 100)}% (threshold ${Math.round(minAgreement * 100)}%): ${ok ? "PASS" : "FAIL"}\n`,
+		`${rate}: ${
+			ok
+				? "PASS"
+				: report.complete
+					? "FAIL"
+					: `FAIL (incomplete: ${report.unjudged.length} labelled call(s) not judged; an incomplete calibration is never a pass)`
+		}\n`,
 	);
 	ctx.stdout(`CAVEAT: ${report.caveat}\n`);
 	return ok ? 0 : 1;
@@ -189,17 +316,59 @@ export async function runEvalCallersCli(
 		HarnessOptions,
 		"reply_judge" | "reply_judge_timeout_ms" | "llm_timeout_ms"
 	> = {};
+	let budget: Budget | undefined;
+	let liveTimeouts: Pick<
+		HarnessOptions,
+		"caller_timeout_ms" | "judge_timeout_ms"
+	> = {};
+	let pricesTaken: string | undefined;
 	if (args.live) {
+		const prices = loadPrices();
+		budget =
+			args.max_usd === undefined ? undefined : new Budget(args.max_usd, prices);
 		const providers = resolveLiveEvalProviders(
 			ctx.env,
-			resolveLiveModel(ctx.env),
+			(ctx.resolveReceptionist ?? resolveLiveModel)(ctx.env),
+			{
+				spend: budget ?? NO_SPEND_GUARD,
+				prices,
+				...(args.base_url === undefined ? {} : { baseURL: args.base_url }),
+			},
 		);
 		if (!providers.ok) {
 			ctx.stdout(
-				`eval:callers BLOCKED: --live needs a configured receptionist model, caller model and judge model. Nothing was run. Missing:\n${providers.missing.map((m) => `- ${m}\n`).join("")}`,
+				`eval:callers BLOCKED: --live needs a configured receptionist model, caller model and judge model, and a price for each. Nothing was run. Missing:\n${providers.missing.map((m) => `- ${m}\n`).join("")}`,
 			);
 			return BLOCKED_EXIT;
 		}
+		let scenarios: Scenario[];
+		try {
+			scenarios = select(loadScenarios(args.scenarios_dir), args.names);
+		} catch (error) {
+			ctx.stderr(
+				`eval:callers: ${error instanceof Error ? error.message : String(error)}\n`,
+			);
+			return 2;
+		}
+		if (args.dry_run) {
+			ctx.stdout(liveNotice(providers, prices, args, scenarios.length, "dry"));
+			return printDryRun(ctx, providers, prices, scenarios, args.seed);
+		}
+		if (budget === undefined) {
+			ctx.stderr(
+				`eval:callers: --live needs --max-usd AMOUNT, the most this run may spend (try --live --dry-run first)\n${USAGE}`,
+			);
+			return 2;
+		}
+		ctx.stdout(
+			liveNotice(
+				providers,
+				prices,
+				args,
+				args.calibrate ? 0 : scenarios.length,
+				"live",
+			),
+		);
 		live = () => providers.receptionist;
 		caller = () => providers.caller;
 		judge = () => providers.judge;
@@ -208,8 +377,27 @@ export async function runEvalCallersCli(
 			reply_judge_timeout_ms: providers.reply_judge_timeout_ms,
 			llm_timeout_ms: providers.receptionist_timeout_ms,
 		};
+		liveTimeouts = {
+			caller_timeout_ms: providers.caller_deadline_ms,
+			judge_timeout_ms: providers.judge_deadline_ms,
+		};
+		pricesTaken = prices.taken;
 	}
-	if (args.calibrate) return calibrate(ctx, judge(), args.min_agreement);
+	if (args.calibrate)
+		return calibrate(
+			ctx,
+			judge(),
+			args.min_agreement,
+			budget === undefined ||
+				liveTimeouts.judge_timeout_ms === undefined ||
+				pricesTaken === undefined
+				? undefined
+				: {
+						budget,
+						judge_timeout_ms: liveTimeouts.judge_timeout_ms,
+						prices_taken: pricesTaken,
+					},
+		);
 	let scenarios: Scenario[];
 	try {
 		scenarios = select(loadScenarios(args.scenarios_dir), args.names);
@@ -240,6 +428,9 @@ export async function runEvalCallersCli(
 		judge,
 		...(live === undefined ? {} : { receptionist: live }),
 		...replyJudge,
+		...liveTimeouts,
+		...(budget === undefined ? {} : { budget }),
+		...(pricesTaken === undefined ? {} : { prices_taken: pricesTaken }),
 		now: ctx.now ?? (() => new Date()),
 		onRun(scenario, run) {
 			const broken = [
@@ -260,13 +451,116 @@ export async function runEvalCallersCli(
 	ctx.stdout(
 		`\nruns: ${o.passed}/${o.runs} passed (${Math.round(o.pass_rate * 100)}%); scenarios with all runs passed: ${Math.round(o.pass_all_rate * 100)}%; judge passed ${Math.round(o.judge_pass_rate * 100)}%\n`,
 	);
+	if (report.cost !== undefined)
+		ctx.stdout(
+			`cost (prices taken ${report.cost.prices_taken}; budget $${report.cost.max_usd}):\n${costLines(
+				report.cost.totals,
+			)
+				.map((l) => `  ${l}\n`)
+				.join("")}`,
+		);
 	ctx.stdout(`report: ${paths[0]}\nsummary: ${paths[1]}\n`);
+	if (report.stopped !== undefined) {
+		ctx.stdout(
+			`verdict: stopped: budget (${report.verdict.reasons.join("; ")})\n`,
+		);
+		return BUDGET_STOP_EXIT;
+	}
 	ctx.stdout(
 		report.verdict.ok
 			? "verdict: PASS (thresholds hold)\n"
 			: `verdict: FAIL (${report.verdict.reasons.join("; ")})\n`,
 	);
 	return report.verdict.ok ? 0 : 1;
+}
+
+type LiveReady = Extract<LiveEvalProviders, { ok: true }>;
+
+/** One screen before a live run (or a dry run): models, budget, size, and the known issue. */
+function liveNotice(
+	p: LiveReady,
+	prices: PriceTable,
+	args: ReturnType<typeof parse>,
+	scenarios: number,
+	kind: "live" | "dry",
+): string {
+	const size =
+		scenarios === 0
+			? "calibration: one judgement per labelled call"
+			: `${scenarios} scenario(s) x ${args.repeats} repeat(s) = ${scenarios * args.repeats} simulated call(s)`;
+	return [
+		kind === "live"
+			? "eval:callers LIVE RUN: this sends requests to real models and spends real money."
+			: "eval:callers LIVE DRY RUN: nothing is sent and nothing is spent.",
+		`  caller model:       ${p.models.caller} (EVAL_CALLER_MODEL)`,
+		`  judge model:        ${p.models.judge} (EVAL_JUDGE_MODEL)`,
+		`  receptionist model: ${p.models.receptionist} (LLM_MODEL); reply checks: ${p.models.reply_judge}`,
+		`  budget:             ${args.max_usd === undefined ? "none given (a live run needs --max-usd)" : `$${args.max_usd} (--max-usd); the run stops before any request that could take spending past it`}`,
+		`  size:               ${size}`,
+		`  prices:             evals/model_prices.yaml, taken ${prices.taken} (from the claude-api skill, not the provider's bill)`,
+		`  caller and judge API: ${p.eval_origin}`,
+		...(p.eval_origin_overridden
+			? [
+					`  WARNING: the caller's and judge's requests, with the API key, go to ${p.eval_origin} (--base-url), not the provider's official API origin.`,
+				]
+			: []),
+		"  KNOWN ISSUE (docs/limitations.md, CORE-1): both of the receptionist's own adapters still",
+		"  need the pending model-edge fix, and the provider is documented to reject what they send:",
+		"  - its model adapter sends `temperature`, so the receptionist's requests may be refused",
+		"    (it then takes its fallback path);",
+		"  - the reply checks' adapter sends `temperature: 0`, so every reply check may be refused",
+		"    (it fails closed, and the receptionist sends the caller to the keypad instead of",
+		"    accepting a spoken yes).",
+		"  Until that fix lands, such a run measures those fallback paths, not the receptionist.",
+		"",
+	].join("\n");
+}
+
+function shapeLine(s: RequestShape, prices: PriceTable): string {
+	const worst = worstCaseUsd(prices, {
+		model: s.model,
+		max_input_tokens: s.max_input_tokens,
+		max_output_tokens: s.max_tokens,
+	});
+	return `model=${s.model} parameters=[${s.parameters.join(", ")}] max_tokens=${s.max_tokens} thinking=${s.thinking} effort=${s.effort} output=${s.output_format} system_blocks=${s.system_blocks} cache_breakpoints=${s.cache_breakpoints} messages=${s.messages} max_input_tokens<=${s.max_input_tokens} worst_case=$${worst.toFixed(4)}`;
+}
+
+async function printDryRun(
+	ctx: EvalCallersContext,
+	p: LiveReady,
+	prices: PriceTable,
+	scenarios: Scenario[],
+	seed: number,
+): Promise<number> {
+	const first = scenarios[0];
+	if (first === undefined) {
+		ctx.stderr("eval:callers: no scenario to dry-run\n");
+		return 2;
+	}
+	const result = await dryRun({
+		scenario: first,
+		seed,
+		demo: loadDemoBusiness(),
+		rubric: loadRubric(RUBRIC_PATH),
+		caller: p.caller,
+		judge: p.judge,
+		models: p.models,
+		prices,
+	});
+	const lines = [
+		`Requests for scenario ${result.scenario} (seed ${result.seed}), built as a live run would build them and NOT sent. The conversation is the stand-ins'; a real one differs in length.`,
+		...result.caller.map((s, i) => `caller #${i + 1}: ${shapeLine(s, prices)}`),
+		...result.judge.map((s, i) => `judge #${i + 1}: ${shapeLine(s, prices)}`),
+		...result.receptionist.map(
+			(r, i) =>
+				`receptionist #${i + 1}: model=${r.model} port_fields=[${r.port_fields.join(", ")}] max_output_tokens=${r.max_output_tokens} messages=${r.messages} tools=${r.tools} max_input_tokens<=${r.max_input_tokens}${r.temperature_set ? " temperature=SET (CORE-1: the provider is documented to reject it)" : ""} (the provider body is built inside src/adapters/llm)`,
+		),
+		`reply checks: ${result.reply_checks} (model ${p.models.reply_judge}; each charged at its worst case in a live run; together up to $${result.reply_checks_usd.toFixed(4)})`,
+		`worst case of these requests together: $${result.worst_case_usd.toFixed(4)} (every prompt token at the cache-write rate, all of max_tokens used)`,
+		"",
+	];
+	ctx.stdout(lines.join("\n"));
+	return 0;
 }
 
 if (isDirectRun(import.meta.url)) {
