@@ -181,7 +181,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 	const atExpiry = new Date(expiresAt.getTime());
 	const after = new Date(expiresAt.getTime() + HOUR);
 
-	it("matches the oracle: answered first, then permission, then expiry", () => {
+	it("matches the oracle: answered first, then permission, then expiry (approve only, round 3)", () => {
 		let checked = 0;
 		for (const state of APPROVAL_STATES) {
 			for (const answer of ANSWERS) {
@@ -200,7 +200,11 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 						if (state !== "open") expectedCode = "already_answered";
 						else if (!ANSWER_ACTORS[answer].includes(actor))
 							expectedCode = "not_permitted";
-						else if (now.getTime() >= expiresAt.getTime())
+						// Round 3 (N5): declining is always safe; only approve checks expiry.
+						else if (
+							answer === "approve" &&
+							now.getTime() >= expiresAt.getTime()
+						)
 							expectedCode = "expired";
 						if (expectedCode === undefined) {
 							expect(outcome, label).toEqual({

@@ -296,7 +296,7 @@ describe("answerApproval: the order of refusals", () => {
 		supersede: ["owner_console"],
 	};
 
-	it("already_answered, then invalid_expiry, then not_permitted, then expired", () => {
+	it("already_answered, then invalid_expiry, then not_permitted, then expired (expiry for approve only, round 3)", () => {
 		let checked = 0;
 		for (const state of APPROVAL_STATES) {
 			for (const validExpiry of [true, false]) {
@@ -311,10 +311,12 @@ describe("answerApproval: the order of refusals", () => {
 								now,
 							});
 							let expected: string | undefined;
+							// Round 3 (N5): the expiry checks apply to approve only.
 							if (state !== "open") expected = "already_answered";
-							else if (!validExpiry) expected = "invalid_expiry";
+							else if (ans === "approve" && !validExpiry)
+								expected = "invalid_expiry";
 							else if (!WHO[ans].includes(actor)) expected = "not_permitted";
-							else if (now === AFTER) expected = "expired";
+							else if (ans === "approve" && now === AFTER) expected = "expired";
 							const label = `${state} valid=${validExpiry} ${ans} ${actor} ${now.toISOString()}`;
 							expect(codeOf(outcome), label).toBe(expected);
 							checked++;
