@@ -1,7 +1,12 @@
 # K1 plan revision: proof before more kernel (2026-11-13)
 
-Status: **order and lighter process approved by Bobby in session (2026-11-13, "Yes, both"); section 5 items 3, 4 and 7 still open.** Sections 1 to 3 need no new approval
-(they finish work already authorised or are docs). Nothing here has been pushed.
+Status: **the ORDER in this document is superseded (Bobby, 2026-11-15, D-045): the second
+computer's order is followed (close wave 2, then waves 3 to 5 and K1 acceptance; no proof track
+before wave 3). The lighter process by risk in this document still stands (same ruling).** Proof
+items that are cheap and collide with nothing (CI, the PostgreSQL proofs) may run alongside; the
+real-model run (P3) and the voice spike (P6) no longer come before wave 3. History: order and
+lighter process were approved by Bobby in session on 2026-11-13 ("Yes, both", D-032); section 5
+items 3, 4 and 7 were open then. Decision numbers in this document are the merged ones.
 
 Why this exists: Bobby asked for the plan to take in two outside reviews of the repository at
 `35252fc` (Devin; Grok, whose long form is `docs/IMPROVEMENT_PLAN.md` on the remote branch

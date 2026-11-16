@@ -200,7 +200,11 @@ OLDER than D-022 to D-031 above. Commit subjects `29bac4b` and `05f1380` and the
 ledgers on the first computer still use the old numbers.
 
 Pairs where the two computers overlap or disagree. Nothing here is settled by the merge; each is
-FOR BOBBY TO CHECK, and until he rules the later decision (2026-11-14) is the one followed:
+FOR BOBBY TO CHECK, and until he rules the later decision (2026-11-14) is the one followed.
+**Settled by Bobby on 2026-11-15 (D-045):** the order of work (the second computer's; first and
+fourth pairs below, as far as they concern order), the process (the lighter loop stands; third
+pair) and PostgreSQL on the first computer (installed; second pair). The last two pairs are
+still his to check.
 
 - D-032 (close wave 2, then the proof track) and D-022 (wave 2 stays open until tasks 13c and 15
   are done). The first computer's triage review asked for two fixes before closing; the second
@@ -331,3 +335,34 @@ FOR BOBBY TO CHECK, and until he rules the later decision (2026-11-14) is the on
   number could land in the append-only audit table, which no erase can reach. Cost: the audit no
   longer shows which made-up tool was tried, only that one was and how long its name was.
   FOR BOBBY TO CHECK.
+- **D-045 Bobby's rulings on the order of work, the process and PostgreSQL (Bobby, 2026-11-15).**
+  His words, quoted in full as they were relayed to this session by the coordinating session (he
+  spoke there, not here): "Yeah, push the branches from the other computer. Uh, let's go with the
+  other computer's wave 3 to 5 first. Uh, But yeah, keep you can keep doing the proof, the lighter
+  loop. Uh, and yeah, you install the PostgreSQL. Uh, Just start the session and ask it to keep
+  working until it's done." and "Make sure all the, but start a new session, not this one, or talk
+  to it, and make sure that 30 new automation functions are all there."
+  What this decides:
+  1. **Order of work: the second computer's** (D-022, D-029 and the order-of-work table of
+     `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`): fix the review findings,
+     close wave 2, then waves 3 to 5 and K1 acceptance with one real-model evaluation at
+     acceptance; then K2, phase 3, phase 4 (engine, 4a, 4b, 4c), phase 6. This replaces the
+     ordering part of D-032 (a proof track BEFORE wave 3). The rest of D-032 stands.
+  2. **Process: the lighter loop by risk stands** (D-032): three roles only for commit authority,
+     money, personal data, emergency paths, auth and migrations; two roles for adapters, CI,
+     measurement and tooling; one writer or runner for docs and gate runs; at most two fix rounds
+     outside the first group. Every code, test and review agent on the deep tier (D-028).
+  3. **PostgreSQL is installed on the first computer too**, as a throwaway cluster the way D-023
+     did it, with no password and no login created by an agent (invariant 12).
+  4. **The four task branches** (`task/outage`, `task/model_edge`, `task/hanging`,
+     `task/caps_boundaries`) are to be pushed from the second computer. That can only be done there.
+  5. **All 30 automation functions stay in the plan.** Every file-level plan for a wave or phase
+     names, by number, each function the automation plan assigns to it; none is dropped or merged
+     away without his word. Functions 12, 22 and 23 still wait for his confirmation.
+  **Not decided:** pushing `k1/kernel` from the first computer. He named only the other computer's
+  branches; nothing is pushed from here until he says so.
+  **A reading, not his decision (the coordinating session's, followed here):** "you can keep doing
+  the proof" is taken to mean that proof items which are cheap and collide with nothing (the CI
+  workflow file, the PostgreSQL proofs) may go on alongside, but no longer come before wave 3.
+  The real-model run (P3) and the voice spike (P6) therefore wait for K1 acceptance and K2 unless
+  he says otherwise.

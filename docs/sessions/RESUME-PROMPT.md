@@ -64,24 +64,23 @@ document items listed as "still open" in the 2026-11-15 session log (`CONTEXT.md
 `.env.example`, stage contracts, open questions). **Not safe:** F1, SEC-4, SEC-5, SEC-6, SEC-9,
 anything in `src/db/client.ts`, the model adapters, the spool, `call_session.ts`.
 
-## The plan from here: two orders, Bobby has not chosen
+## The plan from here: Bobby chose the second computer's order (D-045, 2026-11-15)
 
-- **First computer, approved by Bobby 2026-11-13 (D-032, "Yes, both"):** close wave 2 → documents
-  true → a proof track BEFORE wave 3 (P1 CI; P2 adapters against the provider's current API; P3
-  one real-model run; P4 real PostgreSQL; P5 database connection safety; P6 a voice spike on a
-  test number) → waves 3 to 6 re-scoped from the results.
-- **Second computer (D-022, D-029, the automation plan's order of work):** fix every review
-  finding, close wave 2, then waves 3 to 5 and K1 acceptance with one real-model evaluation at
-  acceptance; then K2, phase 3, phase 4 (engine, 4a transactional, 4b relationship, 4c campaigns),
-  phase 6.
-- **Where they already agree or are done:** P4 is done on the second computer (D-023). P5 and the
-  sampling-parameter and stop-reason parts of P2 are done by `r1-model-edge` (approved, unmerged).
-- **What only the first computer's plan has:** P2's thinking facts (thinking is on by default on
-  current models and counts toward `max_tokens`, so the judge's `max_tokens: 5` would be cut off;
-  thinking blocks must be replayed unchanged while the kernel rewrites history on purpose; strict
-  tool definitions), P3 before wave 3, P6. Load the `claude-api` skill before briefing P2.
-- **Coordinator's recommendation, not a decision:** keep D-032's proof-first order after the
-  second computer's fix tasks close wave 2: P1, the rest of P2, P3, P6, then wave 3.
+- **The order followed:** fix every review finding, close wave 2 (tasks 13c and 15), then waves 3
+  to 5 and K1 acceptance with one real-model evaluation at acceptance; then K2, phase 3, phase 4
+  (engine, 4a transactional, 4b relationship, 4c campaigns), phase 6 (D-022, D-029, the automation
+  plan's order-of-work table). The proof track no longer comes before wave 3.
+- **Still allowed alongside** (a reading of his "you can keep doing the proof", not his decision):
+  proof items that are cheap and collide with nothing, namely the CI workflow file and the
+  PostgreSQL proofs. P3 (a real-model run) and P6 (a voice spike) wait for K1 acceptance and K2.
+- **Carried from the first computer's plan into the adapter work, whenever it is done:** thinking
+  is on by default on current models and counts toward `max_tokens`, so the judge's
+  `max_tokens: 5` would be cut off; thinking blocks must be replayed unchanged while the kernel
+  rewrites history on purpose; strict tool definitions. `r1-model-edge` does not cover these. Load
+  the `claude-api` skill before briefing that work.
+- **The 30 automation functions:** every file-level plan for a wave or phase names, by number,
+  each function `docs/superpowers/plans/2026-11-14-automation-functions-plan.md` assigns to it.
+  None is dropped or merged away without Bobby's word.
 
 Process, sized by risk (D-032; memory note `lighter-loop-by-risk`), every code, test and review
 agent on opus (D-028):
@@ -90,19 +89,19 @@ agent on opus (D-028):
 - adapters, CI, measurement, tooling: implementer writes tests first + one reviewer;
 - docs and gate runs: one sonnet writer or runner, spot-checked;
 - at most two fix rounds outside the first group; every Agent call names its model.
-The second computer used three roles for every task; Bobby has not been asked which he wants.
+Bobby confirmed the lighter loop on 2026-11-15 (D-045).
 
 Frozen: no new wording filters or phrase lists until a real-model run gives numbers; no more
 retention or deletion work before a first real call.
 
 ## Still open with Bobby (do not assume answers)
 
-1. His word to push the merge from the first computer, and to push the four `task/*` branches
-   from the second.
-2. The six overlapping decision pairs in `knowledge/decisions.md` (2026-11-15 heading), chiefly:
-   which order of work; whether the lighter process stands.
-3. PostgreSQL on the first computer: install a throwaway cluster as on the second (D-023), or
-   keep the proofs on the second computer only.
+1. His word to push the merge from the first computer (not given as of 2026-11-15). He said yes
+   to pushing the four `task/*` branches from the second computer; that has to be done there.
+2. The two overlapping decision pairs he has not ruled on (`knowledge/decisions.md`, 2026-11-15
+   heading): D-042 against the 13b re-review, and D-038 against D-027. The order of work, the
+   process and PostgreSQL on the first computer were settled on 2026-11-15 (D-045).
+3. (settled, D-045: PostgreSQL is installed on the first computer; see the session log.)
 4. Negotiation timing (D-017 stands until he says otherwise). PR 2 (`cursor/*` branches): merge
    or close.
 5. Every decision marked "FOR BOBBY TO CHECK" (D-022 to D-027, D-030, D-031, D-033 to D-044).

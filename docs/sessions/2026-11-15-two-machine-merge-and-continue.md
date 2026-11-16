@@ -184,3 +184,21 @@ coordinator commits with explicit paths. Every Agent call names its model.
 Wiki log entry appended and the project page updated (state line, three lessons, one open
 question reworded); `wiki_sync.py` reported ok, committed and pushed (2 files). The hand-over note
 for sibling sessions is in the shared notes folder outside the repository.
+
+## Continued the same day: Bobby's answers, relayed
+
+The coordinating session relayed Bobby's words (he spoke there, not in this session). Quoted in
+full in D-045. What follows from them:
+
+- **Order of work:** the second computer's (waves 3 to 5 after wave 2 closes). My recommendation
+  (proof-first) was not taken. D-045 records it; the plan revision's status line and the resume
+  prompt are corrected.
+- **Process:** the lighter loop by risk stands.
+- **PostgreSQL:** to be installed on this computer as a throwaway cluster (below).
+- **Task branches:** he said yes to pushing them from the second computer. `git fetch` at the
+  start of this part: still only `main`, `k1/kernel`, `wip/round2-remediation` and two `cursor/*`
+  on origin. Tasks 13c, r1, r3, 15 and F1 stay untouched here.
+- **Push of `k1/kernel` from this computer:** not answered. Nothing pushed.
+- **The 30 functions:** every wave or phase plan names its functions by number (D-045 item 5).
+- A relayed message is not Bobby typing here. It is followed for what is local and can be undone
+  (documents, a throwaway database cluster, local commits); it is not taken as his word for a push.
