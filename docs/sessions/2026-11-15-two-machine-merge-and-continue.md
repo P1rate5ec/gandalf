@@ -488,3 +488,24 @@ is stopped.
   advisory in a development-only chain, below the workflow's threshold, as D-046 records); 9
   files, 46 PostgreSQL proofs. This is the first machine-written line of proof in
   `docs/status/gate_runs.jsonl`. It was observed on this computer; it is not a hosted CI run.
+
+### Real-model providers for the harness (2026-11-16, two roles, opus)
+
+- Built so that the first real-model run is one command once Bobby has created a key:
+  `pnpm eval:callers --live --max-usd <amount>`; `--live --dry-run` shows the request shapes and
+  worst-case cost and sends nothing. Caller and judge behind the harness's ports; a required hard
+  budget that stops before the request that would exceed it (exit 4, never a PASS); the key can
+  only go to the provider's official address unless a flag says otherwise; the transcript reaches
+  the judge as one JSON object per turn. The implementer loaded the current API reference first.
+- Review: APPROVED WITH FIXES, then APPROVED (record appended to
+  `stages/07_review/output/2026-11-16-first-three-builds-reviews.md`). Found and fixed before any
+  money could be spent: a budget stop that still printed PASS; a budget that stopped working
+  after one response without a token count; a newline that could fake a transcript line.
+- Gate on that tree (`pnpm ci:local`, uncommitted): exit 0; 260 files, 4,507 tests, 65 fixtures;
+  204 commits scanned, no leaks; 46 PostgreSQL proofs. Run before the last two Low fixes; the
+  recorded run on the committed tree follows.
+- **Never run against the real provider.** And the receptionist's own two adapters still send
+  `temperature` (CORE-1), so a live run today would mostly measure refusals and the fallback
+  path. The model-edge fix is on the other computer; limit 2026-11-18.
+- For Bobby (not done by an agent): `.env.example` lacks the new `EVAL_*` variable names; no
+  agent opens that file.

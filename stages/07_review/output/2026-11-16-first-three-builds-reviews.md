@@ -58,3 +58,30 @@ scan 198 commits, no leaks; audit passed; 9 files, 46 PostgreSQL proofs).
   digits only; a model that only ever says "Okay." passes the injection scenario's code checks
   and is caught only by the judge.
 - **Proven with scripted stand-ins only. Nothing here says how a real model behaves.**
+
+## Added later the same day: real-model providers for the harness's caller and judge
+
+`src/adapters/eval_models/`, `src/evals/` (`budget.ts`, `pricing.ts`, `metered.ts`,
+`dry_run.ts`), `evals/model_prices.yaml`. One implementer and one independent reviewer (opus),
+two rounds. **Never run against the real provider: tested against a local fake server only.**
+
+- Round 0: APPROVED WITH FIXES. Checked against the current API reference: no rejected request
+  parameter, thinking and effort set per role, structured output placement, stop reasons, retry
+  rules, cache breakpoints, the model ids and every price in the table: no mismatch. The key
+  stayed out of every output in nine of ten forced failure modes; the dry run made no
+  connection. High: a budget stop during `--live --calibrate` still printed PASS and exited 0.
+  Medium: one response with a missing token count made the total not-a-number and the budget
+  then refused nothing; text containing a newline could fake a whole transcript line for the
+  judge or the caller. Low: the key could leak through an error body's type field; the judge's
+  120 s limit with retried timeouts; the live notice named one of the two adapters that still
+  send `temperature`; an estimate that was not an upper bound; request bodies not fully pinned.
+- Round 1: APPROVED; all eight closed by re-running the reproductions, with new attacks on the
+  streamed judge, the base URL flag, the model-id check and budget parsing. No path to PASS or
+  exit 0 after a budget stop; the spent total only grows. Two Low, fixed afterwards and not
+  re-reviewed: the input estimate now uses the byte length (dense scripts and emoji were
+  undercounted); `--base-url` accepts plain `http` for loopback only.
+- Not adopted from the API reference, on purpose: server-side refusal fallbacks for the judge are
+  off, so a judge can never silently change model in the middle of a measurement.
+- Not proven: anything about the real provider (ids accepted, refusals, cache hits, latency,
+  real token counts), whether a model-played caller stays in character, the judge's agreement
+  with labels, and real cost (the figures come from a price table dated 2026-11-03).
