@@ -31,7 +31,9 @@
     "sim:all": "tsx src/cli/sim.ts --all",
     "test:e2e": "vitest run tests/e2e",
     "test:pg": "tsx src/cli/run_pg_tests.ts",
-    "secrets": "gitleaks detect --no-banner --redact"
+    "secrets": "gitleaks detect --no-banner --redact",
+    "ci:local": "tsx src/cli/ci_local.ts",
+    "eval:callers": "tsx src/cli/eval_callers.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
