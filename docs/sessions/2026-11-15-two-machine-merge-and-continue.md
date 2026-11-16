@@ -483,3 +483,8 @@ is stopped.
   of the stand-in's own redactor. Not a secret; nothing had been pushed. The failed line is kept
   in `docs/status/gate_runs.jsonl`. The fixture was rewritten by its author; the one historical
   finding is ignored by exact fingerprint in `.gitleaksignore`; history is not rewritten (D-051).
+- **Second recorded run, clean tree at `f497cf9`: exit 0, verdict passed, complete.** Gate 252
+  files, 4,286 tests, 65 fixtures; secret scan 203 commits, no leaks; audit passed (one moderate
+  advisory in a development-only chain, below the workflow's threshold, as D-046 records); 9
+  files, 46 PostgreSQL proofs. This is the first machine-written line of proof in
+  `docs/status/gate_runs.jsonl`. It was observed on this computer; it is not a hosted CI run.
