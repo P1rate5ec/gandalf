@@ -478,3 +478,21 @@ role's password and its keychain item, and the server's OS user?
 | The lethal trifecta; six design patterns (plan-then-execute, dual LLM, ...) | https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/, https://arxiv.org/abs/2506.08837 (Beurer-Kellner et al., 2025) | Read |
 | OWASP agentic top ten; approvals bound to actor, tool, target, parameters, expiry | https://helpnetsecurity.com/2026/06/11/owasp-prompt-injection-ai-security-failures | **Second-hand**; OWASP's pages not read |
 | macOS user-presence keychain items; PostgreSQL peer authentication; `select ... for update` needing `UPDATE` on at least one column; a `sudo` rule as the launcher | none read | **Recalled** |
+
+## Added 2026-11-16 from the security review of task 1 (binding on the later tasks)
+
+- **OW-31 The approval hash is never the only check at approval.** The hash is 64 bits and not
+  collision-resistant, and an injected agent chooses its proposals freely. Besides the hash, the
+  commit step compares, inside its one transaction: the stored canonical payload byte for byte
+  with the payload that was displayed; the approval's id, kind, action and requester; that
+  `expires_at` equals what the kind and creation time dictate; and it takes the target again from
+  the payload. The hash is computed only over a payload that has already passed its schema. If a
+  hash ever has to stand alone, it is SHA-256, in the service layer. *Check:* a proof that an
+  approval whose stored payload differs from the displayed one in any field is refused even when
+  the hashes are made equal.
+- **OW-32 The envelope's nonce** comes from a cryptographic random source, fresh for every
+  rendered block; a fixed or guessable nonce is refused where the block is built.
+- **OW-33 Currency** in an owner action's payload is compared with the configured currency in the
+  service; the schema only checks its shape.
+- **OW-34 The console refuses** `approve` for anything `canApproveInConsole` rejects, and refuses
+  an ambiguous short id; it never acts on a first match.

@@ -512,3 +512,37 @@ is stopped.
 - **Recorded run, clean tree at `193bee4`: exit 0, passed, complete.** Gate 260 files, 4,522
   tests, 65 fixtures; secret scan 206 commits, no leaks; audit passed; 9 files, 46 PostgreSQL
   proofs. Third line in `docs/status/gate_runs.jsonl`.
+
+### More scenarios, the owner side's specification, and its first frozen proofs (2026-11-16)
+
+- **Scenarios: 15 to 38**, mapped against all 65 older fixtures in `evals/COVERAGE.md`, with tags
+  and a `--tag` filter, an `any_of` form, seeded customers and appointments, and a no-caller-ID
+  call. Not committed yet: an independent reviewer ran deliberately useless receptionists through
+  the suite and found the loosened checks too loose (a model outage passed 12 of 38; doing
+  nothing passed 5; false claims without a number passed). The last fix round adds a permanent
+  regression test of misbehaving receptionists, a "not measured" outcome for outage and
+  off-script runs, and a judge that gates live runs by default.
+- **Found in the production path while writing scenarios** (recorded as L-15 to L-20, none
+  fixed: the files are frozen): the move and cancel read-backs promise a change the call will not
+  make; the languages setting is read by nothing; "goodbye" is dropped with `end_call`; every
+  wrong number creates a task; the prompt and the money rule disagree about repeating a caller's
+  figure; a callback is promised on a call with no caller ID before any number exists.
+- **Owner side:** specification written, reviewed in three passes and committed (`199a165`,
+  D-052). Its central rule (nothing an agent sends can approve) survived; the reviews found that
+  the console is no barrier against code running as the same OS user, and that switch-off and
+  decline are not harmless. Most of its tasks wait for the frozen files.
+- **First build from it, three roles (authority):** the pure rules in new files. The test author
+  wrote 266 failing tests, checked them against 56 deliberately wrong implementations built
+  outside the repository (all 56 failed; two further variants are behaviourally identical to a
+  correct one), and they are committed and frozen (`3702755`, a RED commit: the gate is red at
+  that commit by design; nothing is pushed until a recorded run is green). A different agent is
+  implementing against them.
+- **An incident, caught and reported by the agent itself:** a scratch script of the test author
+  followed symlinks back into the repository and rewrote one or two lines in two production files
+  (`src/domain/confirmation/reply.ts`, `src/domain/safety/normalize_text.ts`). It restored them;
+  the coordinator checked: `git diff` is empty across every production directory. No git state
+  was changed. Lesson: scratch copies must be real copies, never symlinks into the working tree.
+- **Ambiguities the test author resolved, for Bobby to check:** every job edge is owner-only; a
+  masked phone field keeps its last two digits; the console shows times in UTC, labelled (the
+  business time zone is applied when the renderer is wired to configuration); a run of seven or
+  more digits is masked even when it is a date or a large figure.

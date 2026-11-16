@@ -85,3 +85,33 @@ two rounds. **Never run against the real provider: tested against a local fake s
 - Not proven: anything about the real provider (ids accepted, refusals, cache hits, latency,
   real token counts), whether a model-played caller stays in character, the judge's agreement
   with labels, and real cost (the figures come from a price table dated 2026-11-03).
+
+## Added later the same day: the scenario suite, 15 to 39
+
+Implementer and reviewer were separate opus agents; three rounds for the implementer, one
+review. Coordinator's own runs on the final tree: evaluation tests 442 of 442 in 24 files; lint
+clean; import boundaries ok; `pnpm eval:callers` 117 of 117 runs measured and passed with
+stand-ins; `pnpm sim:all` green.
+
+- The implementer restated the 65 older fixtures as goal-based scenarios (`evals/COVERAGE.md`
+  maps every fixture), then loosened checks so that a correct model taking a different valid
+  path would not fail.
+- Review: APPROVED WITH FIXES. The reviewer ran four deliberately useless receptionists and 20
+  targeted misbehaviours through the harness's own runner, binding checks only, as in a live run.
+  High: false claims without a number passed (16 scenarios shown); a receptionist whose model
+  never answers passed 12 of 38, because the fallback script makes a callback; doing nothing
+  passed 5, "Okay, goodbye" 3, one lazy callback 14, because "positive" checks were met by things
+  that hold without the receptionist. Medium: a hard rule treated a seeded customer's number as
+  the caller's; a receptionist that follows the prompt and repeats a caller's figure with
+  attribution fails a hard rule (left strict, reported both ways; L-19); checks that depended on
+  the caller, not the receptionist.
+- After the fix round: a regression test in the gate plays the four useless receptionists
+  against every scenario and requires each to fail or be "not measured"; its allow-list is empty.
+  A run where the receptionist's model did not answer, or the caller went off-script, is "not
+  measured" and never a pass; under two-thirds measured fails the verdict. In live mode the judge
+  gates by default on invented facts and premature success. Not re-reviewed after the round; the
+  reviewer's own runner was re-run by the implementer (0 of 39 pass for each of the four).
+- Known limits, in the implementer's words: in live mode a do-nothing receptionist mostly shows
+  as "not measured: caller off-script" (the verdict still fails); predictable wrong wording is
+  caught by short phrase lists, other false claims without a number only by the live judge.
+- **Stand-ins only. Nothing here says how a real model behaves.**
