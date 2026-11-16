@@ -576,3 +576,10 @@ is stopped.
   brief must require absolute paths and a guarded `cd` for any destructive command, and forbid
   `rm -rf` on a relative path. The role separation is better kept by telling the implementer not
   to read the folder (which was already in its brief) than by moving it.
+- Round 3 implemented: 618 frozen tests pass, no test edited. The coordinator re-ran the
+  reviewer's keycap reproduction: masked. The implementer found a slowness outside its code
+  (the engine's normalisation is quadratic on long runs of mixed combining marks; L-22, OW-37).
+- **Recorded run, clean tree at `eb7a8c9`: exit 0, passed, complete.** Gate 283 files, 5,234
+  tests, 65 fixtures; secret scan 215 commits, no leaks; audit passed; 9 files, 46 PostgreSQL
+  proofs. Fourth line in `docs/status/gate_runs.jsonl`. Pushed after it.
+- Wiki log entry and project page updated; shared notes updated.

@@ -29,17 +29,33 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
 ## Where things stand (2026-11-16)
 
 - **Read the gate's own record first:** `docs/status/gate_runs.jsonl` (written by
-  `pnpm ci:local --record`, never by hand). Last line on 2026-11-16: commit `193bee4`, passed and
-  complete: 260 files, 4,522 tests, 65 fixtures, 206 commits scanned with no leaks, audit passed,
+  `pnpm ci:local --record`, never by hand). Last line on 2026-11-16: commit `eb7a8c9`, passed and
+  complete: 283 files, 5,234 tests, 65 fixtures, 215 commits scanned with no leaks, audit passed,
   9 files and 46 PostgreSQL proofs. Run `pnpm ci:local` yourself before trusting anything else
   (start the PostgreSQL cluster first; commands below).
 - **On `k1/kernel` and pushed:** both computers' lines (merge `177390c`), fix F2, the CI workflow
-  (D-046), the wave 3 draft plan (reviewed twice), the council record (D-050), and the first
-  builds of its order: the local CI stand-in (`pnpm ci:local`), the 30 automation functions as a
-  typed registry (`src/domain/automations/`; none fully built, 8 partly, 22 not built), the
-  evaluation harness (`pnpm eval:callers`; 15 scenarios, stand-ins) and real-model providers for
-  its caller and judge with a hard budget (`--live --max-usd`, `--live --dry-run`; never run
-  against the provider).
+  (D-046), the wave 3 draft plan (reviewed twice), the council record (D-050), and the builds of
+  its order so far:
+  - `pnpm ci:local`, the local stand-in for hosted CI;
+  - the 30 automation functions as a typed registry (`src/domain/automations/`; none fully
+    built, 8 partly, 22 not built) and the follow-up engine and job-record specification;
+  - the evaluation harness (`pnpm eval:callers`): 39 goal-based scenarios mapped against all 65
+    fixtures (`evals/COVERAGE.md`), a regression test that plays useless receptionists against
+    every scenario, real-model providers for caller and judge with a required budget
+    (`--live --max-usd`, `--live --dry-run`, `--live --calibrate`). **Never run against a real
+    provider.** A live run today would mostly measure refusals: both receptionist adapters still
+    send `temperature` (CORE-1);
+  - the owner side: specification `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`
+    (D-052; reviewed, not approved by Bobby; requirements OW-01 to OW-37) and its task 1, the
+    pure rules (`src/domain/approvals/`, `src/domain/jobs/`, `src/domain/safety/untrusted_text.ts`
+    and `mask_contact_data.ts`, `src/cli/owner_console_render.ts`; 618 frozen tests). Its other
+    tasks wait for the frozen files.
+- **Product gaps found on 2026-11-16 and not fixed** (the files are frozen): `docs/limitations.md`
+  L-13 to L-22. Fix them when the model-edge and receptionist files unfreeze.
+- **Safety rule for every agent brief since 2026-11-16** (two incidents; see the session log):
+  scratch work is real copies outside the repository, never symlinks into it; destructive
+  commands use absolute paths and a guarded `cd`; no `rm -rf` on a relative path; never move a
+  folder an agent may return to.
 - **CI:** `.github/workflows/ci.yml` is written, structurally tested (37 tests) and independently
   reviewed, and was pushed on 2026-11-15, but **no step of it has ever run on GitHub**: the first
   run (43804262695) failed in seconds with all four jobs "not started because recent account
