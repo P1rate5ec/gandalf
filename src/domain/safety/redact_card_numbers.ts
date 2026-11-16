@@ -25,7 +25,7 @@ const GROUP_PATTERN = new RegExp(
 	String.raw`\d+|\b(?:(double|triple)\s+)?(${DIGIT_WORD})\b`,
 	"gi",
 );
-const SEPARATOR_WORDS = "dash|hyphen|slash|dot|and|then|space|comma";
+export const SEPARATOR_WORDS = "dash|hyphen|slash|dot|and|then|space|comma";
 const GROUP_GAP = new RegExp(
 	String.raw`^(?:[\s.,/-]|\b(?:${SEPARATOR_WORDS})\b)*$`,
 	"i",
