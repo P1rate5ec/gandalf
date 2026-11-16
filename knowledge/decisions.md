@@ -444,3 +444,31 @@ still his to check.
      call or message to a real person; a force push; a deletion. "Not needed for testing" is the
      target for the machinery; the first creation of keys and accounts stays his until he changes
      invariant 12 himself.
+- **D-050 The council's direction is adopted (2026-11-15; under D-049, where Bobby said the
+  council decides how to go forward). Record: `docs/council/2026-11-15-direction/README.md`.**
+  Four members answered one question independently, ranked each other's anonymised answers
+  (average ranks 1.50, 1.75, 2.75, 4.00) and the chairman wrote the final answer. What changes:
+  1. **Order of work (changes D-045's order; FOR BOBBY TO STRIKE if he disagrees).** The
+     evaluation harness (a caller played by a model, graded by code on the database end state,
+     then by a calibrated judge) is built now. The first real-model run happens as soon as the
+     model edge is fixed and a key exists, not at K1 acceptance; the voice spike follows; waves 3
+     and 4 are then cut to what the measurements show. Wave 3 still lands before any real
+     customer. His words in D-045 put waves 3 to 5 first; the deferral of the real-model run was a
+     reading, and that reading is withdrawn.
+  2. **The four absent branches get a limit: 2026-11-18.** Until then, work here stays in new
+     files that cannot collide. After it, they are rebuilt here test-first: model edge, caps and
+     boundaries, outage path, end of call. Wave 2 is not closed by declaring open items known
+     limits (invariant 7).
+  3. **The 30 functions become a typed registry with a counting test**, each with trigger, data,
+     consent, stops, cap, switch and proving scenario. 12, 22 and 23 are refined, not dropped
+     (FOR BOBBY TO CHECK): a lapsing product hold; a check-in plus a yearly maintenance reminder;
+     a job anniversary with no offer. "Invoice reminders" (design, phase 4) is restored; the
+     plan's "nineteen builds" is corrected to 18.
+  4. **What stops:** detailed plans and plan reviews for waves that cannot start; review rounds
+     for document-only changes; hand-written truth passes; hardening rare paths before a real
+     call; single decisions queued for him (they are batched with defaults).
+  5. **Not adopted:** replacing the reply judge with a claim the model emits (invariant 3).
+  6. **What only he can do** is one sitting, listed in the record: push the branches, settle or
+     waive the hosted CI, a spend-capped model key no agent reads, voice and messaging accounts
+     with two test numbers, a bounded standing grant written by him into `CLAUDE.md`, and the
+     batch of defaults.

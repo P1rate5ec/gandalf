@@ -423,3 +423,18 @@ is stopped.
 - Stage 1 dispatched: four members, one identical question (seven headings: audit; getting the
   owner out of testing; AI-native operation; the 30 functions by number; what else and whether it
   is current; the next ten steps; risks and what to stop).
+- Stage 1: four answers of about 2,500 words each. Stage 2: four reviews; the reviewers checked
+  claims against the code. Average ranks: fable 1.50, opus 1.75, sonnet 2.75, haiku 4.00 (the
+  reviewers did not know which model wrote which answer).
+- Stage 3: the chairman's answer is `docs/council/2026-11-15-direction/README.md`; all the
+  answers and reviews are filed beside it. Adopted as D-050. In one paragraph: the authority
+  design stands; the model call itself would be refused today; the evaluation that matters is
+  unbuilt and is built first; the order of work changes so the first real-model run does not wait
+  for K1 acceptance; the 30 functions become a typed registry with a counting test; the absent
+  branches get a limit of 2026-11-18; process is cut.
+- Two errors in existing documents found by the council and verified by its reviewers: the
+  automation plan's "nineteen distinct builds" is 18 by its own merge list; the design's phase 4
+  item "invoice reminders" was never placed in the automation plan.
+- First three builds dispatched (all in new files, two roles each, opus): the evaluation harness
+  with a fictional demo business; the automation registry and engine specification; a local
+  stand-in for CI with a machine-written record of gate runs.

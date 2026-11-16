@@ -29,6 +29,7 @@ below (Layer 3). Per-run output lives in each stage's `output/` and in `docs/ses
 | Agentic recipe: task classes, autonomy rungs and their never-lists | `docs/agentic_recipe.md` |
 | Session logs; to start a new session, paste `docs/sessions/RESUME-PROMPT.md` | `docs/sessions/` |
 | Review reports (security, correctness, audits) | `stages/07_review/output/` |
+| Direction decided by a council of models (question, answers, rankings, the chairman's answer) | `docs/council/` |
 
 ## Phases of the product
 

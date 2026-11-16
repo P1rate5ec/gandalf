@@ -1,0 +1,21 @@
+Verified in the repo: dialogue_loop.ts:18 TEMPERATURE=0.3, line 99 sends it, anthropic.ts:105-107 forwards it (A, C, D right). Automation plan line 6 "planned, not specified" (all right). Invoice reminders appear in design line 291 phase 4 list, not in the automation plan (A right; no one else caught it). Plan section 5 says "Nineteen distinct builds" but the seven merged groups cover 19 functions (4+3+3+2+2+2+3), leaving 11 singles, so 18 builds (B right; D repeats the 19 uncritically). Plan lists 12 as merged into 8/27 (A, C right).
+
+Response A: Strongest on item 4: per-function table, catches missing invoice reminders, carrier registration, job-record phase gap, and gives a concrete next step on each. Correct, cited, and verified-by-search items have links, with recalled items separated. Good order critique (goal 2 vs D-045), concrete ten steps with "done" criteria, sets a deadline for branches and rebuilds the model edge fix now. Good CI-secrets-as-workflow_dispatch idea that preserves the no-credential rule. Weakness: one 20-line table row set is compressed; claims "Node 26, TS 7" current without checking; "Four days 194 commits" figure unverified by me. Does not flag that the owner's wording collides with invariant 8 as C does.
+
+Response B: Very good on item 5 (confirmation via structured quote claim, filler vs dead air, onboarding agent, lethal trifecta, owner agent via MCP). Found the 19 vs 18 arithmetic error, which is real. Item 4 is grouped well but less per-number complete than A; its "cut 23" is opinionated. Step list is sound but fewer file citations. Rebuild-vs-wait position is reasonable. Misses invoice reminders.
+
+Response C: Best on the tension between the owner's instruction and invariants 8 and 12 (standing grant written in CLAUDE.md), local CI stand-in given billing block, demo business, and a registry-of-30 test. Many file:line citations. Item 4 table is decent but less specific; it advises not rebuilding 13c and 15 (a defensible but riskier choice). Misses invoice reminders and the arithmetic error. Sources list is clear and honest. Proposing the owner write a standing grant is a good practical fix but is itself an invariant change for Bobby to decide.
+
+Response D: Competent but thinner and more generic. Item 4 is mostly general rules, drops 12, 22, 23 rather than refining them, and gives no per-function triggers. Next steps put branch push and CI first though both are not doable here, and say to wait for the branches, with no way forward if they never arrive beyond a checkpoint. Order-of-work verdict is mild. Research section is weaker, largely recalled. Some useful points (state-based grading, golden set, governance cut).
+
+(a) Agreement: all 30 present and placed but none specified; the authority design and seam are the strengths; temperature/max_tokens model edge defects (CORE-1) would fail on first contact; no real model eval harness exists and eval_live.ts is not the baseline; the order should put a real-model run earlier; governance and documents outweigh product; engine rules in section 3 are sound; need a model-played caller plus code-state graders plus calibrated judge; owner agent through a tiered MCP registry with injection caution; carrier registration and consent are unplanned.
+
+(b) Disagreements: Is the work order right? A, B, C say wrong (supported by design goal 2 and D-045); D says mostly right with a tweak. Evidence favors A, B, C. Branches: wait (D), limit then rebuild (A, B, C). Evidence favors setting a limit, since the facts say it has not happened and work on one disk is fragile. Whether to rebuild now: A rebuilds the small model edge fix now, which is the most sensible. Number of builds: 18 not 19 (B right).
+
+(c) Shared omissions: none checked whether the CI billing block could be worked around by a self-hosted or local runner except C; none noted the owner's instruction says "install whatever", yet no code or package upgrade was actually verified against registries; none confirmed Node 26/TS 7 are real current versions; none addressed what the client-facing demo or onboarding of the client's real facts needs except B.
+
+FINAL RANKING:
+1. Response A
+2. Response C
+3. Response B
+4. Response D
