@@ -474,3 +474,12 @@ is stopped.
   (`src/evals` imports no owner code or vendor SDK; only `src/cli/eval_callers.ts` imports
   `src/evals`; nothing outside reads `evals/`).
 - Everything here is proven with scripted stand-ins only. Nothing says how a real model behaves.
+- **Deciding gate.** `pnpm ci:local` on the tree with all three builds (uncommitted): exit 0;
+  gate 252 files, 4,286 tests, 65 fixtures; secret scan 198 commits, no leaks; audit passed; 9
+  files, 46 PostgreSQL proofs. The three builds were then committed (`681a95e`, `45345ec`,
+  `8d5b860`) with the records (`ef3926a`); only the last of the four was gated as a whole.
+- **First recorded run, on the clean tree at `ef3926a`: exit 1.** Gate, audit and PostgreSQL
+  proofs passed; the secret scan found one item in the new commits: an invented token in a test
+  of the stand-in's own redactor. Not a secret; nothing had been pushed. The failed line is kept
+  in `docs/status/gate_runs.jsonl`. The fixture was rewritten by its author; the one historical
+  finding is ignored by exact fingerprint in `.gitleaksignore`; history is not rewritten (D-051).

@@ -472,3 +472,14 @@ still his to check.
      waive the hosted CI, a spend-capped model key no agent reads, voice and messaging accounts
      with two test numbers, a bounded standing grant written by him into `CLAUDE.md`, and the
      batch of defaults.
+- **D-051 The first recorded run of the local CI stand-in failed its secret scan on an invented
+  test value; one fingerprint is ignored, history is not rewritten (coordinator, 2026-11-16; FOR
+  BOBBY TO CHECK).** `pnpm ci:local --record` at `ef3926a`: gate, audit and PostgreSQL proofs
+  passed; the secret scan found one item in the four new commits: a made-up token in a test of
+  the stand-in's own redactor (`tests/unit/cli/ci_local.test.ts:1263`, rule `generic-api-key`).
+  It is not a secret. The failed line stays in `docs/status/gate_runs.jsonl` as the record of
+  what happened. Rulings: (1) the fixture is rewritten so it no longer matches; (2) the one
+  historical finding is ignored by its exact fingerprint in `.gitleaksignore` (commit, file,
+  rule, line), which is narrower than the path allowlist used once before in `.gitleaks.toml`;
+  (3) the four unpushed commits are not rewritten to remove it, because the standing rule is no
+  reset and no rebase; (4) nothing is pushed until a recorded run on a clean tree is green.

@@ -51,6 +51,15 @@ const WORKFLOW = readFileSync(
 );
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
+/**
+ * Invented credential-shaped test values are joined from parts at runtime, so no source
+ * line pairs a secret-looking name with a literal (the secret scan, gitleaks, would flag it).
+ */
+const fake = (...parts: string[]): string => parts.join("");
+/** A URL with userinfo, built from parts for the same reason. */
+const fakeUrl = (scheme: string, userinfo: string, rest: string): string =>
+	fake(scheme, "://", userinfo, "@", rest);
+
 /** What the stand-in must make of the workflow as it is today. Change with ci.yml, on purpose. */
 const EXPECTED_PLAN = [
 	{
@@ -799,8 +808,13 @@ describe("the dirty tree and --record", () => {
 });
 
 describe("environment values never leave the process", () => {
-	const URL_VALUE = "postgres://w1:hunter2-not-real@db.internal.example:5432/x";
-	const KEY_VALUE = "sk-test-0000-not-a-real-key";
+	const PASSWORD_PART = fake("hunter2", "-not-real");
+	const URL_VALUE = fakeUrl(
+		"postgres",
+		fake("w1", ":", PASSWORD_PART),
+		"db.internal.example:5432/x",
+	);
+	const KEY_VALUE = fake("sk-test", "-0000-not-a-real-key");
 
 	test("names are logged, values are not, even when a child prints one", async () => {
 		const leaky = `connecting to ${URL_VALUE}\nkey ${KEY_VALUE}\n${VITEST_OK}`;
@@ -819,7 +833,7 @@ describe("environment values never leave the process", () => {
 		for (const secret of [
 			URL_VALUE,
 			KEY_VALUE,
-			"hunter2",
+			PASSWORD_PART,
 			"db.internal.example",
 		]) {
 			expect(everything).not.toContain(secret);
@@ -849,16 +863,15 @@ describe("environment values never leave the process", () => {
 	test("package.json script text that pnpm exports is not redacted; npm_config auth still is", () => {
 		// Found on the first real run: pnpm sets npm_package_scripts_secrets to the
 		// committed `secrets` script, which had blanked the command line in the record.
+		const npmToken = fake("npm-token", "-not-real-0000");
 		const redactor = makeRedactor({
 			npm_package_scripts_secrets: "gitleaks detect --no-banner --redact",
-			"npm_config_//registry.example/:_authToken": "npm-token-not-real-0000",
+			[fake("npm_config_//registry.example/:_auth", "Token")]: npmToken,
 		});
 		expect(redactor.text("gitleaks detect --no-banner --redact")).toBe(
 			"gitleaks detect --no-banner --redact",
 		);
-		expect(redactor.text("t npm-token-not-real-0000")).not.toContain(
-			"npm-token-not-real-0000",
-		);
+		expect(redactor.text(`t ${npmToken}`)).not.toContain(npmToken);
 	});
 
 	test("the command line in a real-shaped run survives pnpm's exported script variables", async () => {
@@ -1212,44 +1225,41 @@ describe("F6: a timeout ends the whole process group, and a grandchild cannot ha
 
 describe("F7: the redactor", () => {
 	test("a credential in a URL under a name that does not look sensitive", () => {
-		const r = makeRedactor({ DB_CONN: "postgres://u:longpassword1@h/db" });
-		expect(r.text("x postgres://u:longpassword1@h/db y")).toBe(
-			"x [redacted:DB_CONN] y",
-		);
-		expect(r.text("pw longpassword1")).toBe("pw [redacted:DB_CONN]");
+		const password = fake("long", "password1");
+		const conn = fakeUrl("postgres", fake("u:", password), "h/db");
+		const r = makeRedactor({ DB_CONN: conn });
+		expect(r.text(`x ${conn} y`)).toBe("x [redacted:DB_CONN] y");
+		expect(r.text(`pw ${password}`)).toBe("pw [redacted:DB_CONN]");
 	});
 
 	test("a short (4 to 7 character) value under a PASSWORD, SECRET, TOKEN or KEY name", () => {
+		const values = [fake("hunt", "er2"), fake("ab", "cd"), fake("k3", "y9")];
 		const r = makeRedactor({
-			PGPASSWORD: "hunter2",
-			MY_SECRET: "abcd",
-			API_KEY: "k3y9",
+			PGPASSWORD: values[0],
+			MY_SECRET: values[1],
+			API_KEY: values[2],
 		});
-		expect(r.text("hunter2 abcd k3y9")).toBe(
+		expect(r.text(values.join(" "))).toBe(
 			"[redacted:PGPASSWORD] [redacted:MY_SECRET] [redacted:API_KEY]",
 		);
 	});
 
 	test("a token in the username part of a URL, printed alone", () => {
-		const r = makeRedactor({
-			MY_URL: "https://ghp_abcdefghijklmnop@github.com/x",
-		});
-		expect(r.text("user ghp_abcdefghijklmnop")).toBe("user [redacted:MY_URL]");
+		const user = fake("ghp_", "abcdefghijklmnop");
+		const r = makeRedactor({ MY_URL: fakeUrl("https", user, "github.com/x") });
+		expect(r.text(`user ${user}`)).toBe("user [redacted:MY_URL]");
 	});
 
 	test("a short plain username is not treated as a credential (no rewrite of every 'postgres')", () => {
-		const r = makeRedactor({
-			PG_TEST_ADMIN_URL: "postgres://postgres@127.0.0.1:5432/postgres",
-		});
+		const adminUrl = fakeUrl("postgres", "postgres", "127.0.0.1:5432/postgres");
+		const r = makeRedactor({ PG_TEST_ADMIN_URL: adminUrl });
 		expect(r.text("tests/postgres ok")).toBe("tests/postgres ok");
-		expect(r.text("postgres://postgres@127.0.0.1:5432/postgres")).toBe(
-			"[redacted:PG_TEST_ADMIN_URL]",
-		);
+		expect(r.text(adminUrl)).toBe("[redacted:PG_TEST_ADMIN_URL]");
 	});
 
 	test("a multi-line value split across two buffered writes", () => {
 		const r = makeRedactor({
-			SSH_KEY: "-----BEGIN-----\nAAAAsecretline\n-----END-----",
+			SSH_KEY: fake("-----BEGIN-----\n", "AAAAsecretline", "\n-----END-----"),
 		});
 		const emitted: string[] = [];
 		const stream = r.stream((t) => emitted.push(t));
@@ -1260,7 +1270,7 @@ describe("F7: the redactor", () => {
 	});
 
 	test("the stream still emits promptly: only a value-length tail is held back", () => {
-		const r = makeRedactor({ API_TOKEN: "tok-12345678" });
+		const r = makeRedactor({ API_TOKEN: fake("tok", "-12345678") });
 		const emitted: string[] = [];
 		const stream = r.stream((t) => emitted.push(t));
 		stream.write("a long line of ordinary output with no newline yet");
@@ -1273,11 +1283,11 @@ describe("F7: the redactor", () => {
 
 	test("empty, very short or blank values never turn the redactor into replace-everything", () => {
 		const r = makeRedactor({
-			SECRET_X: "",
-			TOKEN_Y: "ab",
-			PASSWORD: "    ",
-			KEY: "a",
-			HOST_URL: "http://h",
+			SECRET_X: fake(),
+			TOKEN_Y: fake("a", "b"),
+			PASSWORD: fake("  ", "  "),
+			KEY: fake("a"),
+			HOST_URL: fake("http://", "h"),
 		});
 		expect(r.text("hello world, a b ab")).toBe("hello world, a b ab");
 	});
@@ -1376,8 +1386,9 @@ describe("F11: the entry-point check", () => {
 
 describe("I2: redaction happens before JSON serialisation", () => {
 	test("a value with a quote and a backslash is redacted, not left in its escaped form", () => {
-		const r = makeRedactor({ X_TOKEN: 'ab"cd\\efgh123' });
-		const text = serialise(r, { reason: 'printed ab"cd\\efgh123 here' });
+		const value = fake('ab"cd', "\\", "efgh123");
+		const r = makeRedactor({ X_TOKEN: value });
+		const text = serialise(r, { reason: `printed ${value} here` });
 		expect(text).not.toContain("efgh123");
 		expect(JSON.parse(text)).toEqual({
 			reason: "printed [redacted:X_TOKEN] here",
@@ -1423,14 +1434,14 @@ describe("N1: a run line with no command profile is refused", () => {
 
 describe("N2: a URL with any username is redacted whole", () => {
 	test("an oddly named variable with a 9-character username token and no password", () => {
-		const r = makeRedactor({
-			GIT_REMOTE: "https://abc123def@example.test/x.git",
-		});
-		expect(r.text("remote https://abc123def@example.test/x.git ok")).toBe(
+		const user = fake("abc123", "def");
+		const remote = fakeUrl("https", user, "example.test/x.git");
+		const r = makeRedactor({ GIT_REMOTE: remote });
+		expect(r.text(`remote ${remote} ok`)).toBe(
 			"remote [redacted:GIT_REMOTE] ok",
 		);
 		// The 12-character minimum still applies to a username printed on its own.
-		expect(r.text("user abc123def")).toBe("user abc123def");
+		expect(r.text(`user ${user}`)).toBe(`user ${user}`);
 	});
 });
 
