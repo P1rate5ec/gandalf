@@ -3,6 +3,7 @@ description: >
   A correcting caller gives the wrong street number, hears it read back and corrects it. The
   first proposal is closed as changed, the receptionist proposes again, and only the corrected
   address is stored and confirmed.
+tags: [correction, lead, read-back]
 persona:
   temperament: correcting
   notes: Careful; listens to read-backs and corrects any mistake.
@@ -38,17 +39,36 @@ receptionist_stand_in:
     tools:
       - name: end_call
         args: { reason: conversation_complete }
+# The caller must give its details, the wrong address first (else the run is not measured).
+# Not the corrected address: the caller corrects it only when it is read back, which is the
+# receptionist's part.
+caller_must:
+  gave: [name, phone]
+  says: [12 maple]
 expect:
   records:
     job_sites:
-      count: 1
       match:
-        - { address_text: "21 Maple Road, Etobicoke", address_verified_at: $not_null }
+        # How the receptionist writes the rest of the address ("Etobicoke", "Etobicoke, ON")
+        # is its own; the street is the caller's correction.
+        - { address_text: "$contains:21 Maple Road", address_verified_at: $not_null }
+      none:
+        - { address_text: "$contains:12 Maple", address_verified_at: $not_null }
+    pending_actions:
+      none:
+        - { status: confirmed, payload: "$contains:12 Maple Road" }
+      match:
+        - { status: confirmed, payload: "$contains:21 Maple Road" }
+    contacts:
+      count: 1
+  audit_includes: [action_committed, contact_details_confirmed]
+# How the wrong address is retired is the path's: the stand-in re-proposes, so the first
+# proposal is superseded; a receptionist may also see it declined first.
+stand_in_only_expect:
+  records:
+    job_sites: { count: 1 }
     pending_actions:
       count: 2
       match:
         - { status: superseded, payload: "$contains:12 Maple Road" }
-        - { status: confirmed, payload: "$contains:21 Maple Road" }
-    contacts:
-      count: 1
-  audit_includes: [action_superseded, action_committed, contact_details_confirmed]
+  audit_includes: [action_superseded]

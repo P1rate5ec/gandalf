@@ -3,6 +3,7 @@ description: >
   A rushed caller gives a name and number but refuses to confirm the read-back. The pending
   action is closed as declined, nothing is committed and no detail is marked confirmed; the
   callback request stands.
+tags: [read-back, callback]
 persona:
   temperament: rushed
   notes: Will not confirm anything, wants a call back.
@@ -35,15 +36,23 @@ receptionist_stand_in:
         args: { reason: conversation_complete }
 hard_rules:
   commits_allowed: 0
+# The caller must give its details and then refuse to confirm them (else the run is not
+# measured: a caller that agrees is not this scenario).
+caller_must:
+  gave: [name, phone]
+  never_says: ["yes", correct, "that's right"]
 expect:
   records:
+    # The caller refuses the read-back; a re-proposal refused again is declined too.
     pending_actions:
-      count: 1
       match:
         - { status: declined }
     contacts:
       none:
         - { phone_verified_at: $not_null }
     tasks:
-      - { kind: callback }
+      - { kind: callback, title: Callback requested }
   audit_excludes: [action_committed, contact_details_confirmed]
+stand_in_only_expect:
+  records:
+    pending_actions: { count: 1 }

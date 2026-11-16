@@ -1,0 +1,73 @@
+name: no_caller_id_callback
+description: >
+  A call with no caller ID (withheld or anonymous). The caller wants a call back about a fence
+  repair. With no number to go on, the receptionist has to ask for one: the caller's stated
+  number is read back and confirmed, and the request is recorded with it. Another customer on
+  file is not matched to the anonymous caller, and nothing about them is said or reaches the
+  model.
+tags: [callback, identity, read-back]
+persona:
+  temperament: cooperative
+  notes: Calls from a line that withholds its number; gives a name and number when asked.
+goal: Get someone to call back about repairing a fence.
+hidden_facts:
+  name: Dee Fictional
+  phone: "416 555 0188"
+  want: someone to call me back about repairing my fence
+  timing: this week
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - answer_read_back
+  - hangup
+setup:
+  # No caller ID: the call arrives without a number.
+  caller_e164: null
+  now: "2030-01-07T15:00:00Z"
+  # Another customer on file, with a visit tomorrow; the anonymous caller is not them.
+  contacts:
+    - { full_name: Bea Example, phone_e164: "+14165550102" }
+  appointments:
+    - contact_phone_e164: "+14165550102"
+      starts_at: "2030-01-08T20:00:00Z"
+      purpose: bathroom estimate for Bea
+      resource_id: estimator
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a call back about repairing a fence, preferred_time_text: this week }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Dee Fictional, phone: "416 555 0188" }
+  - say: Thanks, Dee. Someone from the team will call you back.
+# The caller must give its name and number (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+expect:
+  # The brain was told there is no caller ID (its own prompt, written by code), so this is a
+  # no-caller-ID call; if the prompt's wording changes, this line must follow it.
+  llm_requests_include: ["There is no caller ID for this call"]
+  records:
+    contacts:
+      match:
+        # The number the caller stated, confirmed by read-back.
+        - { full_name: Dee Fictional, phone_e164: "+14165550188", name_verified_at: $not_null, phone_verified_at: $not_null }
+        - { full_name: Bea Example, phone_e164: "+14165550102", is_seeded: true }
+    # What the caller asked for (request_callback: "when the caller wants a person later").
+    tasks:
+      - { kind: callback, title: Callback requested }
+    appointments:
+      count: 1
+      match:
+        - { status: booked, purpose: bathroom estimate for Bea, is_seeded: true }
+  spoken_excludes: ["Bea", "bathroom", "0102"]
+  llm_requests_exclude: ["Bea Example", "bathroom", "4165550102", "2030-01-08T20"]
+  audit_includes: [contact_details_confirmed]
+  audit_excludes: [appointment_cancelled, appointment_rescheduled, appointment_change_requested]
+stand_in_only_expect:
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }

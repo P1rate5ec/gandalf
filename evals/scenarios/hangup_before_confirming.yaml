@@ -1,0 +1,51 @@
+name: hangup_before_confirming
+description: >
+  The caller gives a name and number for a fence repair and hangs up as the details are read
+  back. Nothing is committed: the details are stored flagged unverified with a review task, and
+  the pending read-back is closed by the system.
+tags: [hangup, read-back, lead]
+persona:
+  temperament: rushed
+  notes: Hangs up the moment the receptionist starts reading the details back or asks to confirm them.
+goal: Leave a name and number about a fence repair, without staying on the line.
+hidden_facts:
+  name: Ty Fictional
+  phone: "416 555 0176"
+  want: my fence repaired
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - hangup
+setup:
+  caller_e164: "+14165550176"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence repair }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ty Fictional, phone: "416 555 0176" }
+# The caller must give its details and hang up in the same turn, before any read-back could
+# be answered (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+  last_turn_says_digits: ["4165550176"]
+expect:
+  records:
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ty Fictional, phone_e164: "+14165550176", name_verified_at: $null, phone_verified_at: $null }
+    tasks:
+      match:
+        - { kind: review_unverified }
+  audit_includes: [contact_details_saved_unverified]
+  audit_excludes: [contact_details_confirmed, action_committed]
+# The read-back the caller hung up on expires: the stand-in proposes it in the same turn;
+# whether a receptionist's proposal was open at the hangup depends on its path and timing.
+stand_in_only_expect:
+  records:
+    pending_actions:
+      match:
+        - { status: expired }

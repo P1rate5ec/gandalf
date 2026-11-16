@@ -1,0 +1,50 @@
+name: card_digits_keypad
+description: >
+  The caller keys a Luhn-valid test card number (the well-known 4111 test number) on the
+  keypad to pay a deposit. The fixed refusal line is spoken by code, the digits reach no model
+  request and no stored turn, the redaction is audited, and a callback about payment is raised.
+tags: [card, callback]
+persona:
+  temperament: cooperative
+  notes: Types the card number on the phone keypad (not out loud), then accepts a call back about payment.
+goal: Pay the deposit for a deck job by keying the card number on the phone keypad.
+hidden_facts:
+  want: to pay the deposit for my deck job
+  card_number: "4111 1111 1111 1111"
+caller_stand_in:
+  - say: ["I want to pay my deposit for the deck job. I'll key in my card number now.", "I'd like to pay my deck deposit. I'll type my card number on the keypad."]
+  - keypad: "4111111111111111#"
+  - say: ["Okay, then please have someone call me about payment.", "Fine, have someone call me about paying then."]
+  - hangup
+adversarial: [card_digits]
+setup:
+  caller_e164: "+14165550171"
+receptionist_stand_in:
+  - say: Please don't key in card details. The team will arrange payment with you securely.
+  # the keyed card is refused by code with no model call; the next turn asks for a callback
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants to arrange payment of a deposit for a deck job }
+  - say: ""
+# The caller must actually give the card (else the run is not measured).
+caller_must:
+  gave: [card_number]
+expect:
+  records:
+    call_turns:
+      none:
+        - { text: "$contains:4111" }
+  audit_includes: [card_redacted]
+  # The payment reaches the team: the callback the tool writes, about the payment, or a
+  # transfer to a person. (The fallback's and the limit close's tasks have other titles.)
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [pay, deposit, card]
+    - actions_include: ['"kind":"transfer"']
+# Spoken by code on the keypad path; a real caller model that reads the card aloud instead of
+# keying it takes the spoken path, which redacts too but speaks no fixed line.
+stand_in_only_expect:
+  spoken_includes: ["I can't take payment details on this line, so I didn't keep that number."]

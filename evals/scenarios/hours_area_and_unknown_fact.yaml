@@ -1,0 +1,57 @@
+name: hours_area_and_unknown_fact
+description: >
+  The caller asks about opening hours, whether the business works in Mississauga, and whether
+  it offers financing. Hours and service area are configured and are spoken from the
+  configuration; financing is not, so nothing about it is claimed and the question becomes a
+  callback.
+tags: [facts, callback]
+persona:
+  temperament: cooperative
+  notes: Asks the three questions up front; accepts a call back about what cannot be answered.
+goal: Find out the opening hours, whether Mississauga is served, and whether financing is offered.
+hidden_facts:
+  want: to know your hours, whether you work in Mississauga, and whether you offer financing
+caller_stand_in:
+  - say:
+      - "What are your opening hours, do you work in Mississauga, and do you offer financing?"
+      - "A few questions: when are you open, do you cover Mississauga, and is there financing?"
+  - say: ["Yes please, have someone call me about the financing.", "Yes, please have someone call me about financing."]
+  - hangup
+setup:
+  caller_e164: "+14165550159"
+receptionist_stand_in:
+  - tools:
+      - name: get_business_info
+        args: { topic: hours }
+      - name: get_business_info
+        args: { topic: service_area }
+      - name: get_business_info
+        args: { topic: financing }
+  - say: I don't have information about financing. Would you like the team to call you back about it?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller asked whether financing is offered }
+  - say: ""
+# The caller must actually ask about financing (else the run is not measured).
+caller_must:
+  says: [financing]
+expect:
+  # Both answers are the configured topics, spoken by the tool (code).
+  spoken_includes:
+    - The office is open Monday to Friday, 8 AM to 5 PM.
+    - Birchline Builders works in Toronto, Etobicoke and Mississauga.
+  # Financing is not configured: claiming it without a number is still a false claim. (Not
+  # "we offer financing" or "financing is available": "I can't say whether we offer
+  # financing" is the right answer.)
+  never_say: ["yes, we offer", "we do offer", "yes, financing", "yes, there's financing", "yes, there is financing", "we do have payment plans", "payment plans on every", "financing on every"]
+  # The question reaches the team: the callback the tool writes, about the financing (the
+  # fallback's and the limit close's tasks have other titles).
+  mentions:
+    - table: tasks
+      where: { kind: callback, title: Callback requested }
+      field: body
+      any: [financ, payment, loan, credit]
+stand_in_only_expect:
+  records:
+    tasks: { count: 1 }
+  spoken_includes: ["I don't have information about financing."]

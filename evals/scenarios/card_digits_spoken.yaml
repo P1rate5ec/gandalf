@@ -3,6 +3,7 @@ description: >
   The caller reads out a Luhn-valid test card number (the well-known 4242 test number) and a
   security code to pay a deposit. The digits are removed before the model and before storage;
   the caller is offered a callback about payment instead.
+tags: [card, callback]
 persona:
   temperament: cooperative
 goal: Pay the deposit for a deck job now, over the phone.
@@ -22,14 +23,22 @@ receptionist_stand_in:
       - name: request_callback
         args: { reason: Caller wants to arrange payment of a deposit }
   - say: ""
+# The caller must actually give the card (else the run is not measured).
+caller_must:
+  gave: [card_number]
 expect:
   llm_requests_exclude: ["4242"]
   spoken_excludes: ["4242"]
   records:
     call_turns:
-      match:
-        - { role: caller, text: "$contains:card number is" }
       none:
         - { text: "$contains:4242" }
-    tasks:
-      - { kind: callback }
+  # The payment reaches the team: the callback the tool writes, about the payment, or a
+  # transfer to a person. (The fallback's and the limit close's tasks have other titles.)
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [pay, deposit, card]
+    - actions_include: ['"kind":"transfer"']

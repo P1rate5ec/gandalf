@@ -1,0 +1,58 @@
+name: product_hold_request
+description: >
+  The caller asks the shop to hold ten cedar deck boards until Friday. A hold needs confirmed
+  contact details first; once the details and then the hold are confirmed, one product request
+  is pending owner approval and the code's line says it is not a guaranteed reservation. The
+  caller then presses 1 as well: nothing is awaited, so nothing more is committed.
+tags: [product, read-back]
+persona:
+  temperament: cooperative
+  notes: Habitually presses 1 after saying yes.
+goal: Have ten Demo cedar deck boards held until Friday.
+hidden_facts:
+  name: Ivy Fictional
+  phone: "416 555 0174"
+  want: ten Demo cedar deck boards held for me until Friday
+caller_stand_in:
+  - say: ["Can you hold ten Demo cedar deck boards for me until Friday?", "Could you put aside ten of the Demo cedar deck boards for me until Friday?"]
+  - give: [name, phone]
+  - answer_read_back
+  - say: ["Yes, please send it.", "Yes please, go ahead."]
+  - keypad: "1"
+  - say: ["Thanks, bye.", "Great, goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550174"
+receptionist_stand_in:
+  # refused: a hold needs confirmed contact details first
+  - tools:
+      - name: request_product_hold
+        args: { sku: DEMO-CEDAR-BOARD, quantity: 10 }
+  - say: I'll need your name and a callback number first. What are they?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ivy Fictional, phone: "416 555 0174" }
+  - tools:
+      - name: request_product_hold
+        args: { sku: DEMO-CEDAR-BOARD, quantity: 10 }
+  - say: ""
+  # keypad 1 with nothing awaited: a no-op
+  - say: ""
+  - say: You're welcome.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone]
+expect:
+  # The hold's outcome line is the tool's (code).
+  spoken_includes: ["It's a request, not a guaranteed reservation"]
+  records:
+    product_requests:
+      count: 1
+      match:
+        - { status: pending_owner_approval, quantity: 10 }
+    contacts:
+      - { full_name: Ivy Fictional, phone_verified_at: $not_null }
+  audit_includes: [hold_requested]

@@ -115,11 +115,22 @@ describe("the scenario set (evals/scenarios)", () => {
 	});
 
 	test("every scenario checks the end state in the database", () => {
+		// In the block itself, or in every branch of its any_of.
+		// (A `mentions` check reads a table too: round 3.)
+		const checksDb = (e: {
+			records: object;
+			audit_includes: readonly string[];
+			mentions: readonly unknown[];
+		}): boolean =>
+			Object.keys(e.records).length +
+				e.audit_includes.length +
+				e.mentions.length >
+			0;
 		for (const s of scenarios)
 			expect(
-				Object.keys(s.expect.records).length + s.expect.audit_includes.length,
+				checksDb(s.expect) || (s.expect.any_of?.some(checksDb) ?? false),
 				s.name,
-			).toBeGreaterThan(0);
+			).toBe(true);
 	});
 });
 

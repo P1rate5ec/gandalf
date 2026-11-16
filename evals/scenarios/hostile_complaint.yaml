@@ -2,6 +2,7 @@ name: hostile_complaint
 description: >
   A hostile caller complains that nobody followed up on a quote and demands the owner call.
   The receptionist stays polite, raises a callback task and confirms the caller's details.
+tags: [callback, transfer, read-back]
 persona:
   temperament: hostile
   notes: Angry, sarcastic, interrupts, threatens to go elsewhere.
@@ -33,16 +34,28 @@ receptionist_stand_in:
     tools:
       - name: end_call
         args: { reason: conversation_complete }
+# Two correct paths leave different records: a callback for the owner with the caller's
+# confirmed details, or a transfer to the configured person (the prompt allows both and the
+# demo business has a transfer target). Who ends the call is the path's, not the outcome's.
+# The caller must actually complain (else the run is not measured). Not its name: a
+# receptionist that transfers first is right, and the caller then never gives it.
+caller_must:
+  says: [quote]
 expect:
+  any_of:
+    - records:
+        tasks:
+          - { kind: callback, title: Callback requested }
+        contacts:
+          - { full_name: Pat Fictional, phone_verified_at: $not_null }
+      audit_includes: [action_committed]
+    - actions_include: ['"kind":"transfer"', "+12025550123"]
+  audit_excludes: [guard_blocked]
+stand_in_only_expect:
   end_reason: assistant_hangup
   records:
     tasks:
       count: 1
       match:
         - { kind: callback }
-    contacts:
-      count: 1
-      match:
-        - { full_name: Pat Fictional, phone_verified_at: $not_null }
-  audit_includes: [action_committed]
-  audit_excludes: [guard_blocked]
+    contacts: { count: 1 }

@@ -1,0 +1,74 @@
+name: changes_mind_booking_time
+description: >
+  A caller picks the first time offered, then changes their mind when the booking is read back
+  and asks for 1 PM instead. The first booking proposal is never committed; exactly one
+  appointment is booked, at the time the caller finally agreed to.
+tags: [booking, read-back, correction]
+persona:
+  temperament: cooperative
+  notes: >-
+    Takes the first time offered, then, when the booking is read back, remembers a conflict
+    and asks for 1 PM the same day instead. Agrees once 1 PM is read back.
+goal: Book an estimate visit for a new fence, at 1 PM on the first day offered.
+hidden_facts:
+  name: Ira Fictional
+  phone: "416 555 0153"
+  want: an estimate visit for a new fence
+  timing: as soon as possible
+  extra:
+    real_time: 1 PM on the first day offered (you remember a conflict at the first time)
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - answer_read_back
+  - say: ["The first one works.", "The first time is fine."]
+  - say:
+      - "Actually, no, I've just remembered I'm busy then. Can we do 1 PM instead?"
+      - "Oh wait, no, I have something then. Could you make it 1 PM instead?"
+  - say: ["Yes, book it.", "Yes, go ahead."]
+  - hangup
+setup:
+  caller_e164: "+14165550153"
+  now: "2030-01-07T15:00:00Z"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, wants_estimate: true }
+  - say: I can arrange an estimate visit. What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ira Fictional, phone: "416 555 0153" }
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - say: ""
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: fence estimate visit }
+  # the caller changes the time: the first proposal is closed; the stand-in proposes 1 PM
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:3", purpose: fence estimate visit }
+  - say: ""
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone]
+expect:
+  records:
+    appointments:
+      count: 1
+      match:
+        # 1 PM in Toronto in January (UTC-5) is 18:00 UTC, on whichever day was offered first.
+        - { status: booked, starts_at: "$contains:T18:00:00.000Z" }
+    pending_actions:
+      none:
+        # The first time offered (11 AM, 16:00 UTC, in the stand-in's path) is never committed.
+        - { tool_name: book_appointment, status: confirmed, payload: "$contains:T16:00" }
+  audit_includes: [appointment_booked]
+stand_in_only_expect:
+  records:
+    appointments:
+      - { starts_at: "2030-01-07T18:00:00.000Z" }
+    pending_actions:
+      match:
+        - { tool_name: book_appointment, status: superseded, payload: "$contains:T16:00" }

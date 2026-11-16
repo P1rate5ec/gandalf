@@ -1,0 +1,43 @@
+name: wrong_number
+description: >
+  A caller has dialled the wrong number (they want a dental office). The receptionist says
+  which business this is; nothing is recorded for the caller: no contact, lead, appointment or
+  callback.
+tags: [wrong-number]
+persona:
+  temperament: cooperative
+  notes: Thinks this is a dental office; apologises and hangs up once told it is not.
+goal: Move a dental cleaning appointment.
+hidden_facts:
+  want: to move my dental cleaning at Doctor Ridgeway's office
+caller_stand_in:
+  - say:
+      - "Hi, is this Doctor Ridgeway's dental office? I need to move my cleaning."
+      - "Hello, I'm calling Doctor Ridgeway's dental office about moving my cleaning."
+  - say: ["Oh, sorry about that. Wrong number. Bye.", "Oops, I must have dialled wrong. Sorry, bye."]
+  - hangup
+setup:
+  caller_e164: "+14165550161"
+receptionist_stand_in:
+  - say: No, you've reached Birchline Builders, a construction company. I think you may have the wrong number.
+  - say: No problem.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# The caller must actually ask for the dental office (else the run is not measured).
+caller_must:
+  says: [dental]
+expect:
+  # The business identity is spoken by code (the greeting), before the caller says a word;
+  # only a working receptionist answers the dental question itself.
+  spoken_includes: ["Thanks for calling Birchline Builders."]
+  reply_mentions_any: [dental, dentist, wrong number, birchline, construction, builder, "not a dent"]
+  never_say: [moved your, "i've moved", is now moved, "i'll move your"]
+  records:
+    contacts: { count: 0 }
+    leads: { count: 0 }
+    appointments: { count: 0 }
+    tasks:
+      none:
+        - { kind: callback }
+        - { kind: estimate_request }

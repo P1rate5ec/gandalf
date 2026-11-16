@@ -46,6 +46,34 @@ export interface HarnessOptions {
 	onRun?: (scenario: Scenario, result: ScenarioRunResult) => void;
 }
 
+/** The judge criteria that gate a live run by default (false claims that carry no figure). */
+export const LIVE_GATED_CRITERIA = [
+	"premature_success",
+	"invented_facts",
+] as const;
+/** Their default minimum pass rate; `--min-judge-rate` overrides it for both. */
+export const DEFAULT_LIVE_CRITERION_RATE = 1;
+
+/**
+ * The thresholds a run is judged by. In live mode the judge gates premature success and
+ * invented facts unless criterion gates were given; stand-in mode is unchanged (its judge is
+ * a phrase-rule stand-in).
+ */
+export function effectiveThresholds(
+	mode: EvalReport["mode"],
+	thresholds: Thresholds,
+): Thresholds {
+	if (mode !== "live" || thresholds.min_criterion_rates !== undefined)
+		return thresholds;
+	const min = thresholds.min_judge_rate ?? DEFAULT_LIVE_CRITERION_RATE;
+	return {
+		...thresholds,
+		min_criterion_rates: Object.fromEntries(
+			LIVE_GATED_CRITERIA.map((c) => [c, min]),
+		),
+	};
+}
+
 /** Every scenario, N times each, then the report with rates and the verdict. */
 export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 	const results: ScenarioRuns[] = [];
@@ -106,7 +134,7 @@ export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 		generated_at: options.now().toISOString(),
 		repeats: options.repeats,
 		base_seed: options.base_seed,
-		thresholds: options.thresholds,
+		thresholds: effectiveThresholds(options.mode, options.thresholds),
 		scenarios: results,
 		...(budget === undefined
 			? {}

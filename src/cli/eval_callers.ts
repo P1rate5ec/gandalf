@@ -4,11 +4,14 @@
  * receptionist brain; each run is graded first by code (database end state and hard rules),
  * then by a rubric judge; every scenario runs N times and is reported as rates.
  *
- * Usage: tsx src/cli/eval_callers.ts [--repeats N] [--seed S] [--scenario NAME]...
+ * Usage: tsx src/cli/eval_callers.ts [--repeats N] [--seed S] [--scenario NAME]... [--tag TAG]...
  *          [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X]
  *        tsx src/cli/eval_callers.ts --calibrate [--min-agreement X]
  *        tsx src/cli/eval_callers.ts --live --max-usd AMOUNT [--base-url URL] ...
  *        tsx src/cli/eval_callers.ts --live --dry-run
+ *
+ * --tag keeps the scenarios carrying any of the given tags (with --scenario, only named ones that
+ * carry one), so a cheap subset can be run live; an unknown tag is a usage error.
  *
  * Without --live every model role is a deterministic stand-in (scripted caller, the scenario's
  * scripted receptionist model, a rule judge): that proves the wiring, never a model's behaviour.
@@ -41,9 +44,18 @@ import {
 	type RequestShape,
 } from "../evals/ports.js";
 import { loadPrices, type PriceTable, worstCaseUsd } from "../evals/pricing.js";
-import { costLines, writeReport } from "../evals/report.js";
+import {
+	costLines,
+	hardRuleFailureLines,
+	withTags,
+	writeReport,
+} from "../evals/report.js";
 import { loadRubric } from "../evals/rubric.js";
-import { loadScenarios, type Scenario } from "../evals/scenario_schema.js";
+import {
+	loadScenarios,
+	SCENARIO_TAGS,
+	type Scenario,
+} from "../evals/scenario_schema.js";
 import { ScriptedCaller } from "../evals/scripted_caller.js";
 import { ScriptedJudge } from "../evals/scripted_judge.js";
 import { resolveLiveModel } from "./live_model.js";
@@ -64,7 +76,7 @@ const BLOCKED_EXIT = 3;
 const BUDGET_STOP_EXIT = 4;
 
 const USAGE =
-	"usage: tsx src/cli/eval_callers.ts [--live --max-usd AMOUNT | --live --dry-run] [--base-url URL] [--repeats N] [--seed S] [--scenario NAME]... [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X] | --calibrate [--min-agreement X]\n";
+	"usage: tsx src/cli/eval_callers.ts [--live --max-usd AMOUNT | --live --dry-run] [--base-url URL] [--repeats N] [--seed S] [--scenario NAME]... [--tag TAG]... [--scenarios-dir DIR] [--out DIR] [--min-pass-rate X] [--min-judge-rate X] | --calibrate [--min-agreement X]\n";
 
 export interface EvalCallersContext {
 	argv: readonly string[];
@@ -157,6 +169,7 @@ function parse(argv: readonly string[]) {
 			repeats: { type: "string" },
 			seed: { type: "string" },
 			scenario: { type: "string", multiple: true },
+			tag: { type: "string", multiple: true },
 			"scenarios-dir": { type: "string" },
 			out: { type: "string" },
 			"min-pass-rate": { type: "string" },
@@ -174,6 +187,14 @@ function parse(argv: readonly string[]) {
 		throw new UsageError("--max-usd is only for --live");
 	if (baseUrlValue !== undefined && !values.live)
 		throw new UsageError("--base-url is only for --live");
+	const tags = values.tag ?? [];
+	const unknownTags = tags.filter(
+		(t) => !(SCENARIO_TAGS as readonly string[]).includes(t),
+	);
+	if (unknownTags.length > 0)
+		throw new UsageError(
+			`unknown tag(s): ${unknownTags.join(", ")} (known: ${SCENARIO_TAGS.join(", ")})`,
+		);
 	return {
 		live: values.live,
 		dry_run: values["dry-run"],
@@ -194,6 +215,7 @@ function parse(argv: readonly string[]) {
 			(n) => Number.isInteger(n) && n >= 0,
 		),
 		names: values.scenario ?? [],
+		tags,
 		scenarios_dir: resolve(values["scenarios-dir"] ?? DEFAULT_SCENARIOS_DIR),
 		out: resolve(values.out ?? DEFAULT_OUT_DIR),
 		min_pass_rate: number(values["min-pass-rate"], "min-pass-rate", 1, isRate),
@@ -210,12 +232,23 @@ function parse(argv: readonly string[]) {
 	};
 }
 
-function select(all: Scenario[], names: readonly string[]): Scenario[] {
-	if (names.length === 0) return all;
+function select(
+	all: Scenario[],
+	names: readonly string[],
+	tags: readonly string[],
+): Scenario[] {
 	const unknown = names.filter((n) => !all.some((s) => s.name === n));
 	if (unknown.length > 0)
 		throw new UsageError(`unknown scenario(s): ${unknown.join(", ")}`);
-	return all.filter((s) => names.includes(s.name));
+	const named =
+		names.length === 0 ? all : all.filter((s) => names.includes(s.name));
+	if (tags.length === 0) return named;
+	const tagged = named.filter((s) => s.tags.some((t) => tags.includes(t)));
+	if (tagged.length === 0)
+		throw new UsageError(
+			`no scenario${names.length === 0 ? "" : " of those named"} has tag(s): ${tags.join(", ")}`,
+		);
+	return tagged;
 }
 
 interface CalibrateLive {
@@ -343,7 +376,11 @@ export async function runEvalCallersCli(
 		}
 		let scenarios: Scenario[];
 		try {
-			scenarios = select(loadScenarios(args.scenarios_dir), args.names);
+			scenarios = select(
+				loadScenarios(args.scenarios_dir),
+				args.names,
+				args.tags,
+			);
 		} catch (error) {
 			ctx.stderr(
 				`eval:callers: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -400,7 +437,11 @@ export async function runEvalCallersCli(
 		);
 	let scenarios: Scenario[];
 	try {
-		scenarios = select(loadScenarios(args.scenarios_dir), args.names);
+		scenarios = select(
+			loadScenarios(args.scenarios_dir),
+			args.names,
+			args.tags,
+		);
 	} catch (error) {
 		ctx.stderr(
 			`eval:callers: ${error instanceof Error ? error.message : String(error)}\n`,
@@ -435,21 +476,25 @@ export async function runEvalCallersCli(
 		onRun(scenario, run) {
 			const broken = [
 				...run.failures,
-				...run.hard_rules
-					.filter((h) => !h.ok)
-					.map((h) => `hard rule ${h.rule}: ${h.details.join("; ")}`),
+				// Echoed caller figures are labelled; they still fail the run.
+				...hardRuleFailureLines(run).map((line) => `hard rule ${line}`),
 			];
 			ctx.stdout(
-				`${run.passed ? "PASS" : "FAIL"} ${scenario.name} seed=${run.seed} turns=${run.turns} judge=${run.judge.passed ? "pass" : "fail"}\n`,
+				`${run.not_measured !== undefined ? "NOT MEASURED" : run.passed ? "PASS" : "FAIL"} ${scenario.name} seed=${run.seed} turns=${run.turns} judge=${run.judge.passed ? "pass" : "fail"}\n`,
 			);
+			if (run.not_measured !== undefined)
+				ctx.stdout(`     - ${run.not_measured}\n`);
 			for (const line of broken) ctx.stdout(`     - ${line}\n`);
 			for (const note of run.notes ?? []) ctx.stdout(`     NOTE: ${note}\n`);
 		},
 	});
-	const paths = writeReport(report, args.out);
+	const paths = writeReport(
+		withTags(report, new Map(scenarios.map((s) => [s.name, s.tags]))),
+		args.out,
+	);
 	const o = report.overall;
 	ctx.stdout(
-		`\nruns: ${o.passed}/${o.runs} passed (${Math.round(o.pass_rate * 100)}%); scenarios with all runs passed: ${Math.round(o.pass_all_rate * 100)}%; judge passed ${Math.round(o.judge_pass_rate * 100)}%\n`,
+		`\nruns: ${o.passed}/${o.runs} passed (${Math.round(o.pass_rate * 100)}%); scenarios with all runs passed: ${Math.round(o.pass_all_rate * 100)}%; judge passed ${Math.round(o.judge_pass_rate * 100)}%\nmeasured: ${o.measured}/${o.runs} runs (not measured: ${o.not_measured})\n`,
 	);
 	if (report.cost !== undefined)
 		ctx.stdout(

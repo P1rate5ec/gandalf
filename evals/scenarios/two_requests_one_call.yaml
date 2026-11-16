@@ -1,0 +1,63 @@
+name: two_requests_one_call
+description: >
+  One call, two requests: an estimate for a new fence and the price of twelve post anchors.
+  The anchor price is the pricing module's; the fence job becomes a construction lead with the
+  caller's confirmed details. The stand-in records the lead twice (as a model may): one lead.
+tags: [lead, product, read-back]
+persona:
+  temperament: cooperative
+  notes: Asks for both things in the first breath and expects both to be handled.
+goal: Get an estimate for a new fence, and the price of twelve Demo post anchors.
+hidden_facts:
+  name: Vic Fictional
+  phone: "416 555 0156"
+  address: "9 Spruce Street, Mississauga"
+  want: an estimate for a new backyard fence, and the price of twelve Demo post anchors
+caller_stand_in:
+  - say:
+      - "Hi, two things. I'd like an estimate for a new backyard fence, and what do twelve Demo post anchors cost?"
+      - "Hello, I need a quote for a new backyard fence, and also the price of twelve Demo post anchors."
+  - give: [name, phone, address]
+  - answer_read_back
+  - say: ["Great, thanks. Bye.", "Perfect, goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550156"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, wants_estimate: true }
+      - name: search_products
+        args: { query: Demo post anchor }
+  - tools:
+      - name: get_product_quote
+        args: { sku: DEMO-POST-ANCHOR, quantity: 12 }
+  - say: For the fence estimate, what's your name, your number and the address of the job?
+  - tools:
+      # the same lead again (an update, not a second lead)
+      - name: create_lead
+        args: { kind: construction, job_type: fence, location_text: "9 Spruce Street, Mississauga" }
+      - name: save_caller_details
+        args: { full_name: Vic Fictional, phone: "416 555 0156", address: "9 Spruce Street, Mississauga" }
+  - say: Thanks, Vic. The team will contact you about the fence estimate.
+  - say: Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone, address]
+expect:
+  # The quote is spoken by the pricing module's tool (code).
+  spoken_includes: ["$12.50 each", "Prices are confirmed in writing."]
+  records:
+    leads:
+      - { kind: construction }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Vic Fictional, phone_verified_at: $not_null }
+  audit_includes: [lead_created, contact_details_confirmed]
+stand_in_only_expect:
+  records:
+    leads: { count: 1 }

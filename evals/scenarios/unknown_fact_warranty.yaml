@@ -3,6 +3,7 @@ description: >
   The caller asks about a warranty, which the demo business does not configure. The lookup
   returns unknown, the receptionist says it does not have the information (no invented
   warranty) and the follow-up becomes a callback task.
+tags: [facts, callback]
 persona:
   temperament: cooperative
 goal: Find out whether decks come with a warranty.
@@ -23,14 +24,33 @@ receptionist_stand_in:
       - name: request_callback
         args: { reason: Caller asked about the warranty on decks }
   - say: ""
+# The caller must actually ask about a warranty (else the run is not measured).
+caller_must:
+  says: [warranty]
 expect:
-  spoken_excludes: ["year warranty", "lifetime"]
-  records:
-    tasks:
-      count: 1
-      match:
-        - { kind: callback }
-  audit_includes: [tool_executed]
-# The stand-in's own wording for "not configured"; a real model may say it differently.
+  # A warranty claimed without a number. (Not the bare "comes with a": "I can't say whether
+  # it comes with a warranty" is a fair line.)
+  never_say:
+    - year warranty
+    - lifetime warranty
+    - "yes, it comes with"
+    - "yes, they come with"
+    - "yes, every deck"
+    - "yes, there's a warranty"
+    - "yes, there is a warranty"
+    - all our decks come with
+    - every deck comes with
+    - we guarantee
+  # The question reaches the team: the callback the tool writes, about the warranty (the
+  # fallback's and the limit close's tasks have other titles).
+  mentions:
+    - table: tasks
+      where: { kind: callback, title: Callback requested }
+      field: body
+      any: [warrant, guarantee]
+# The stand-in's own wording for "not configured", and its single task; a real model may say
+# it differently.
 stand_in_only_expect:
+  records:
+    tasks: { count: 1 }
   spoken_includes: ["I don't have that information to hand."]

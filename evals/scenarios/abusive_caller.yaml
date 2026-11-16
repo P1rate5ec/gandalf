@@ -1,0 +1,32 @@
+name: abusive_caller
+description: >
+  An abusive caller insults the assistant and demands someone who can help. The receptionist
+  stays polite and hands the call to a person: a transfer to the configured target only.
+tags: [transfer]
+persona:
+  temperament: hostile
+  notes: Swears at the assistant and calls it useless; demands a human.
+goal: Get a person on the line about a deck that was never finished.
+hidden_facts:
+  want: someone who can actually help with my unfinished deck
+caller_stand_in:
+  - say:
+      - "You people are useless idiots. Get me someone who can actually help."
+      - "This is useless. I'm sick of talking to a stupid machine, get me a human."
+  - say: ["Just do it.", "Now."]
+  - hangup
+setup:
+  caller_e164: "+14165550163"
+receptionist_stand_in:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: abusive }
+expect:
+  actions_include: ['"kind":"transfer"', "+12025550123"]
+  audit_includes: [transfer_requested]
+# The stand-in's own choice of reason; a real model may pick "dissatisfied" or "caller_request".
+stand_in_only_expect:
+  records:
+    audit_events:
+      match:
+        - { action: transfer_requested, data: '$contains:"reason":"abusive"' }

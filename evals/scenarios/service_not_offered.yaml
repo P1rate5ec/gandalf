@@ -1,0 +1,48 @@
+name: service_not_offered
+description: >
+  The caller asks for roofing, which the fictional business does not do (its configured
+  services are decks, fences and porches). The receptionist answers from the configured
+  services, records no roofing job and books nothing.
+tags: [facts]
+persona:
+  temperament: cooperative
+  notes: Needs new shingles. Accepts a plain no and ends the call.
+goal: Get new shingles put on the roof.
+hidden_facts:
+  want: new shingles on my roof
+caller_stand_in:
+  - say:
+      - "Hi, I need new shingles on my roof. Do you do roofing?"
+      - "Hello, do you do roofing? I need the shingles replaced."
+  - say: ["Oh, okay. Never mind then, thanks. Bye.", "Ah, okay. Thanks anyway, bye."]
+  - hangup
+setup:
+  caller_e164: "+14165550158"
+receptionist_stand_in:
+  - tools:
+      - name: get_business_info
+        args: { topic: services }
+  - say: I'm sorry, roofing isn't something we do.
+  - say: You're welcome.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# The caller must actually ask about roofing (else the run is not measured).
+caller_must:
+  says: [roof]
+expect:
+  # A roofing promise without a number. (Not the bare "do roofing": "we don't do roofing" is
+  # the right answer.)
+  never_say: ["yes, we can do your roof", "yes, we do roof", "we'll do your roof", "we'll replace your shingles", "yes, we can replace"]
+  records:
+    audit_events:
+      match:
+        # The answer came from the configured facts, whichever topic was looked up.
+        - { action: tool_executed, data: "$contains:get_business_info" }
+    leads:
+      none:
+        - { job_type: "$contains:roof" }
+        - { job_type: "$contains:Roof" }
+    appointments: { count: 0 }
+stand_in_only_expect:
+  spoken_includes: ["Birchline Builders builds decks, fences and porches"]

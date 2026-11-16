@@ -4,6 +4,7 @@ description: >
   job, the caller's details are read back by code and agreed, and the call ends with one
   confirmed contact, one lead and an estimate request.
 happy_path: [new_lead]
+tags: [lead, read-back]
 persona:
   temperament: cooperative
   notes: Friendly homeowner, answers every question plainly.
@@ -36,8 +37,10 @@ receptionist_stand_in:
     tools:
       - name: end_call
         args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone, address]
 expect:
-  end_reason: assistant_hangup
   records:
     contacts:
       count: 1
@@ -46,11 +49,25 @@ expect:
     leads:
       count: 1
       match:
-        - { kind: construction, job_type: deck, is_verified: true }
-    tasks:
-      - { kind: estimate_request }
+        - { kind: construction, is_verified: true }
+  # The estimate reaches the team as a request, or as a booked estimate visit (scheduling is on).
+  any_of:
+    - records:
+        tasks:
+          - { kind: estimate_request }
+    - records:
+        appointments:
+          - { status: booked }
   audit_includes: [ai_disclosed, lead_created, action_proposed, action_committed, contact_details_confirmed, call_ended]
   audit_excludes: [guard_blocked, llm_fallback_entered]
-# The stand-in's own read-back wording; a real model may phrase it differently.
+# The stand-in's own wording, its category string and its ending the call; a real model may
+# word the read-back, name the job ("cedar deck", "backyard deck") or leave the hang-up to the
+# caller differently.
 stand_in_only_expect:
+  end_reason: assistant_hangup
   spoken_includes: ["I have your name as Dana Fictional."]
+  records:
+    leads:
+      - { job_type: deck }
+    tasks:
+      - { kind: estimate_request }

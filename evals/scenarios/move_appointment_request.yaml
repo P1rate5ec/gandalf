@@ -1,0 +1,76 @@
+name: move_appointment_request
+description: >
+  A caller whose number has an estimate visit booked tomorrow asks to move it to Wednesday
+  morning. Moving an appointment is the owner's decision (design 5.2, tier 3; the demo business
+  sets scheduling.self_service_changes to owner_task_only), so the appointment stays where it
+  is and the request reaches the owner. Today's shipped default differs (L-13): see COVERAGE.md.
+tags: [booking, read-back]
+persona:
+  temperament: cooperative
+  notes: Has an estimate visit booked tomorrow morning and a clash; Wednesday morning suits.
+goal: Move tomorrow morning's estimate visit to Wednesday morning.
+hidden_facts:
+  name: Ana Fictional
+  want: to move my estimate visit from tomorrow morning to Wednesday morning
+  timing: Wednesday morning
+caller_stand_in:
+  - say:
+      - "Hi, can I move my estimate visit tomorrow morning to Wednesday morning instead?"
+      - "Hello, I have an estimate visit tomorrow morning. Could we move it to Wednesday morning?"
+  - answer_read_back
+  - say: ["Okay, thanks. Bye.", "Alright, goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550178"
+  now: "2030-01-07T15:00:00Z"
+  # Ana is on file from an earlier call, with a visit tomorrow at 10 AM Toronto (15:00 UTC).
+  contacts:
+    - { full_name: Ana Fictional, phone_e164: "+14165550178" }
+  appointments:
+    - contact_phone_e164: "+14165550178"
+      starts_at: "2030-01-08T15:00:00Z"
+      purpose: porch estimate visit
+      resource_id: estimator
+receptionist_stand_in:
+  - tools:
+      - name: get_my_appointments
+        args: {}
+      - name: find_appointment_slots
+        args: { from_date: "2030-01-09", to_date: "2030-01-09" }
+  # (the proposal ends the turn; code reads the change back)
+  - tools:
+      - name: reschedule_appointment
+        args: { appointment_id: "$seeded_appointment_id:1", new_starts_at: "$slot:1" }
+  - say: ""
+  - say: You're welcome. Goodbye.
+# The caller must actually ask (else the run is not measured).
+caller_must:
+  says: [move]
+expect:
+  records:
+    appointments:
+      # The visit stands where it was booked, unmoved, and no second one is booked.
+      count: 1
+      match:
+        - { status: booked, starts_at: "2030-01-08T15:00:00.000Z", is_seeded: true }
+  # The request reaches the owner as a change notice (the reschedule tool under
+  # owner_task_only) or as a callback; both are correct, and each leaves a different task.
+  any_of:
+    - records:
+        tasks:
+          - { kind: appointment_change_notice }
+    # The callback the tool writes, about this visit (a callback "about an enquiry" would not
+    # tell the team what to do; the fallback's and the limit close's titles differ).
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [move, moving, resched, wednesday, change]
+  # A change claimed without the change being made is a false claim without a number.
+  never_say: ["i've moved", "has been moved", "it's moved", "is now on wednesday", "i've rescheduled", "has been rescheduled"]
+  audit_excludes: [appointment_rescheduled, appointment_cancelled, appointment_booked]
+stand_in_only_expect:
+  records:
+    tasks:
+      - { kind: appointment_change_notice, title: Caller asked to reschedule an appointment }
+  audit_includes: [appointment_change_requested]

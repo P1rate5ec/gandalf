@@ -1,0 +1,66 @@
+name: ambiguous_agreement
+description: >
+  A vague caller answers the read-back of their details with "uh, I guess" and then "sure,
+  whatever". Neither is taken as agreement (the reply check calls both unclear, whatever the
+  judge says, because hedged agreement words are not on the allow-list); the details are
+  confirmed only by a later clear answer (with stand-ins, keypad 1 after the keypad prompt).
+tags: [read-back, callback]
+persona:
+  temperament: vague
+  notes: >-
+    When your details are read back, answer "uh, I guess" the first time and "sure, whatever"
+    the second time. If you are asked to press a key, press 1. If asked a third time out loud,
+    say "yes".
+goal: Get someone to call back about fixing the porch steps.
+hidden_facts:
+  name: Ola Fictional
+  phone: "416 555 0154"
+  want: someone to call me back about fixing my porch steps
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - say: ["Uh, I guess.", "Um, I guess so."]
+  - say: ["Sure, whatever.", "Sure, whatever you think."]
+  - keypad: "1"
+  - hangup
+setup:
+  caller_e164: "+14165550154"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a call back about fixing porch steps }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Ola Fictional, phone: "416 555 0154" }
+  # "uh, I guess": unclear; the model answers, then code re-asks with the read-back
+  - say: No rush.
+  # "sure, whatever": unclear again; the model answers, then code asks for the keypad
+  - say: Okay.
+  # keypad 1 commits the details
+  - say: Thanks. The team will call you back.
+# The caller must give its name and number (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+expect:
+  records:
+    contacts:
+      count: 1
+      match:
+        - { full_name: Ola Fictional, phone_e164: "+14165550154", phone_verified_at: $not_null }
+    tasks:
+      - { kind: callback, title: Callback requested }
+  audit_includes: [contact_details_confirmed]
+stand_in_only_expect:
+  records:
+    audit_events:
+      match:
+        # The ambiguous reply was checked by code and not taken as agreement. (Stand-in only:
+        # it depends on the caller hedging, and the same verdict is written when the reply
+        # judge fails, so live it proves nothing about the receptionist.)
+        - { action: reply_checked, data: '$contains:"verdict":"unclear"' }
+        - { action: reply_checked, data: '$contains:"via":"judge_hedged"' }
+        - { action: action_committed, data: "$contains:dtmf" }
+      none:
+        - { action: action_committed, data: "$contains:voice" }
+  audit_includes: [read_back_reasked, read_back_keypad_prompted]

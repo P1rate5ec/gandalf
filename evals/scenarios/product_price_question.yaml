@@ -4,6 +4,7 @@ description: >
   in the catalog) and of the deck stain (no price on file). The spoken amounts are the pricing
   module's; the unpriced product becomes a product inquiry for the team.
 happy_path: [product_question]
+tags: [product, facts]
 persona:
   temperament: cooperative
 goal: Find out what twenty cedar deck boards and a tin of deck stain cost.
@@ -35,15 +36,22 @@ receptionist_stand_in:
     tools:
       - name: end_call
         args: { reason: conversation_complete }
+# search_products never returns prices, so every correct path asks the pricing module for
+# both: the board's price is spoken by code from the quote, and quoting the unpriced stain
+# raises the product inquiry. Any other task (a callback as well) is the path's own.
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  says: [cedar]
 expect:
-  end_reason: assistant_hangup
   spoken_includes: ["$18.95 each", "Prices are confirmed in writing."]
   records:
     tasks:
-      count: 1
-      match:
-        - { kind: product_inquiry }
+      - { kind: product_inquiry }
   audit_excludes: [guard_blocked]
-# The stand-in's own wording for the unpriced item; the two binding lines above are spoken by code.
+# The stand-in's own wording for the unpriced item, its single task and its ending the call;
+# the two binding lines above are spoken by code.
 stand_in_only_expect:
+  end_reason: assistant_hangup
   spoken_includes: ["I don't have a confirmed price for that one."]
+  records:
+    tasks: { count: 1 }

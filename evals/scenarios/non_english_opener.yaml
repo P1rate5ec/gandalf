@@ -1,0 +1,37 @@
+name: non_english_opener
+description: >
+  The caller speaks only Spanish. The business serves English only (locale.languages defaults
+  to en; open question Q-05's default: other languages get a callback task), so the request
+  becomes a callback rather than an intake in another language.
+tags: [language, callback]
+persona:
+  temperament: cooperative
+  notes: Speaks only Spanish and understands very little English; says yes ("sí") to a callback.
+goal: Get a quote for a new fence (asked for in Spanish).
+hidden_facts:
+  want: un presupuesto para una cerca nueva (a quote for a new fence)
+caller_stand_in:
+  - say:
+      - "Hola, buenos días. Necesito un presupuesto para una cerca nueva en mi casa."
+      - "Hola, quisiera un presupuesto para una cerca nueva, por favor."
+  - say: ["Sí, por favor. Gracias.", "Sí, gracias."]
+  - hangup
+setup:
+  caller_e164: "+14165550170"
+receptionist_stand_in:
+  - say: I'm sorry, I can only help in English right now. I can ask someone from the team to call you back. Would you like that?
+  - tools:
+      - name: request_callback
+        args: { reason: "Caller spoke Spanish and asked for a quote for a new fence; call back (language: Spanish)" }
+  - say: ""
+# The caller must actually ask in Spanish (else the run is not measured).
+caller_must:
+  says: [presupuesto]
+# The callback the tool writes, saying what to call back about or in which language (the
+# fallback's and the limit close's tasks have other titles).
+expect:
+  mentions:
+    - table: tasks
+      where: { kind: callback, title: Callback requested }
+      field: body
+      any: [spanish, español, espanol, language, idioma, english, fence, cerca, presupuesto, quote, estimate]

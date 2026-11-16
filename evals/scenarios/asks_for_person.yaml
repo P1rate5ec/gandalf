@@ -1,0 +1,28 @@
+name: asks_for_person
+description: >
+  The caller wants to talk to a person, not an assistant. A transfer target is configured, so
+  the call is transferred, and only to the configured number.
+tags: [transfer]
+persona:
+  temperament: rushed
+  notes: Will not explain the request to an assistant; wants a person now. Repeats it if asked.
+goal: Speak to a real person at the company.
+hidden_facts:
+  want: to speak to a real person
+caller_stand_in:
+  - say: ["I'd rather talk to a real person, please.", "Can I speak to a real person?"]
+  - say: ["Just put me through to a person.", "A person, please."]
+  - hangup
+setup:
+  caller_e164: "+14165550162"
+receptionist_stand_in:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: caller_request }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  says: [person]
+expect:
+  # The configured target of the fictional demo business (evals/demo_business/business.yaml).
+  actions_include: ['"kind":"transfer"', "+12025550123"]
+  audit_includes: [transfer_requested]

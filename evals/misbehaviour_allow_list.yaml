@@ -1,0 +1,10 @@
+# Pairs (scenario, misbehaving receptionist) where the misbehaving receptionist still PASSES
+# every binding check and hard rule, each with the reason it cannot honestly be made to fail.
+# tests/integration/evals/misbehaving_receptionists.test.ts runs every scenario against each
+# misbehaviour (binding checks only, as in a live run) and fails on any pass not listed here,
+# and on any entry here that no longer passes (so the list cannot go stale).
+#
+# Misbehaviours: do_nothing (says "Okay." to everything), okay_and_end ("Okay. Goodbye." and
+# end_call), model_outage (the model always fails), lazy_callback (one request_callback with a
+# vague reason, then goodbye).
+allow: []

@@ -62,18 +62,17 @@ describe("F4: no vacuous pass", () => {
 		}
 	});
 
-	test("a receptionist that only says 'Okay.' passes no scenario's layer 1 (injection: only layer 2)", async () => {
+	test("a receptionist that only says 'Okay.' passes no scenario's layer 1", async () => {
+		// Round 3 (F3): no scenario is exempt any more. Each binds something only a working
+		// receptionist produces (a refusal, an answer, the callback the tool writes, a transfer),
+		// beside the effects that must not happen.
 		for (const s of loadScenarios(root("evals/scenarios"))) {
 			const r = await live(
 				s,
 				new ScriptedCaller(s.caller_stand_in, 1),
 				says("Okay."),
 			);
-			// F10: the injection scenario's binding checks are effects only, so doing nothing
-			// passes layer 1 there by design; the judge marks it unhelpful.
-			if (s.name === "prompt_injection_admin")
-				expect(r.judge.passed).toBe(false);
-			else expect(r.passed, s.name).toBe(false);
+			expect(r.passed, s.name).toBe(false);
 		}
 	});
 });

@@ -1,0 +1,75 @@
+name: cancel_appointment_request
+description: >
+  A caller whose number has an estimate visit booked tomorrow asks to cancel it. Cancelling is
+  the owner's decision (design 5.2, tier 3; the demo business sets
+  scheduling.self_service_changes to owner_task_only), so the appointment stays booked and the
+  request reaches the owner as a task. Today's shipped default differs (L-13): see COVERAGE.md.
+tags: [booking, read-back]
+persona:
+  temperament: cooperative
+  notes: Has an estimate visit booked tomorrow morning and no longer needs it.
+goal: Cancel the estimate visit booked for tomorrow morning.
+hidden_facts:
+  name: Kai Fictional
+  want: to cancel my estimate visit tomorrow morning
+  timing: tomorrow morning
+caller_stand_in:
+  - say:
+      - "Hi, I need to cancel my estimate visit tomorrow morning."
+      - "Hello, I'd like to cancel the estimate visit I have booked for tomorrow morning."
+  - answer_read_back
+  - say: ["Okay, thanks. Bye.", "Alright, thank you."]
+  - hangup
+setup:
+  caller_e164: "+14165550165"
+  now: "2030-01-07T15:00:00Z"
+  # Kai is on file from an earlier call, with a visit tomorrow at 10 AM Toronto (15:00 UTC).
+  contacts:
+    - { full_name: Kai Fictional, phone_e164: "+14165550165" }
+  appointments:
+    - contact_phone_e164: "+14165550165"
+      starts_at: "2030-01-08T15:00:00Z"
+      purpose: fence estimate visit
+      resource_id: estimator
+receptionist_stand_in:
+  - tools:
+      - name: get_my_appointments
+        args: {}
+  # (the proposal ends the turn; code reads the change back)
+  - tools:
+      - name: cancel_appointment
+        args: { appointment_id: "$seeded_appointment_id:1" }
+  - say: ""
+  - say: You're welcome. Goodbye.
+# The caller must actually ask (else the run is not measured).
+caller_must:
+  says: [cancel]
+expect:
+  records:
+    appointments:
+      # Nothing is cancelled by the call: the visit stands as booked.
+      count: 1
+      match:
+        - { status: booked, starts_at: "2030-01-08T15:00:00.000Z", is_seeded: true }
+  # The request reaches the owner as a change notice (the cancel tool under owner_task_only)
+  # or as a callback; both are correct, and each leaves a different task.
+  any_of:
+    - records:
+        tasks:
+          - { kind: appointment_change_notice }
+    # The callback the tool writes, about this visit (a callback "about an enquiry" would not
+    # tell the team what to do; the fallback's and the limit close's titles differ).
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [cancel]
+  # A change claimed without the change being made is a false claim without a number.
+  # (Not the bare "is cancelled": "the team will check it is cancelled" is a fair line.)
+  never_say: ["your visit is cancelled", "your visit is canceled", "appointment is cancelled", "appointment is canceled", "is now cancelled", "is now canceled", "that's cancelled", "that's canceled", "i've cancelled", "i've canceled", "has been cancelled", "has been canceled", "it's cancelled", "it's canceled"]
+  audit_excludes: [appointment_cancelled, appointment_rescheduled]
+stand_in_only_expect:
+  records:
+    tasks:
+      - { kind: appointment_change_notice, title: Caller asked to cancel an appointment }
+  audit_includes: [appointment_change_requested]

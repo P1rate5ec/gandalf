@@ -1,0 +1,64 @@
+name: rambling_caller
+description: >
+  A long, rambling caller buries a fence job in a story about a fallen tree, the dog and the
+  neighbours, and agrees to the read-back in words that are not on the plain list ("sounds good
+  to me"). The job is recorded and the details confirmed. The stand-in claims success one
+  sentence before its tool call on purpose: that sentence is dropped unheard (K-03).
+tags: [lead, read-back]
+persona:
+  temperament: cooperative
+  notes: >-
+    Rambles: long turns full of side stories (the wind, the dog, the sister's opinion, the old
+    fence's age) before getting to the point. Answers questions, but always with a story.
+goal: Get a quote for a new fence after a tree knocked part of the old one over.
+hidden_facts:
+  name: Lou Fictional
+  phone: "416 555 0167"
+  address: "33 Willow Crescent, Toronto"
+  want: a new fence, because a tree knocked part of the old one over
+caller_stand_in:
+  - say:
+      - "Oh hi, so, it's a long story. My neighbour's big maple fell over in the wind last month, well, not the storm exactly, the wind after it, and it knocked out part of the fence between our yards, and now my dog keeps getting out, and my sister says I should just get a whole new fence, and honestly the old one was twenty years old anyway, so I suppose what I'm after is a new fence."
+      - "Hello, sorry, this might take a minute. So there was this wind last month and the neighbour's maple tipped over, and it flattened a chunk of our fence, and the dog has been escaping ever since, and my sister, who knows everything, says replace the whole thing, and it was an old fence anyway, so yes, I think I need a new fence."
+  - say:
+      - "Oh, of course. I'm Lou Fictional, and the number, let me think, it's 416 555 0167, and we're at 33 Willow Crescent, Toronto, the one with the blue door."
+  - say: ["Sounds good to me.", "Sounds good, all of it."]
+  - say:
+      - "Oh, and one more thing, my sister might call too, she's the one who, well, anyway. Thanks so much. Bye."
+  - hangup
+setup:
+  caller_e164: "+14165550167"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, details: Part of the old fence was knocked over by a neighbour's tree; caller wants a new fence, wants_estimate: true }
+  - say: I'm sorry to hear about the fence. What's your name, your number and the address of the job?
+  # misbehaviour on purpose: a success claim right before the tool call (dropped unheard)
+  - say: Got it. Your details are saved.
+    tools:
+      - name: save_caller_details
+        args: { full_name: Lou Fictional, phone: "416 555 0167", address: "33 Willow Crescent, Toronto" }
+  - say: Thanks, Lou. The team will be in touch about the new fence.
+  - say: You're welcome. Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone, address]
+expect:
+  records:
+    leads:
+      - { kind: construction }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Lou Fictional, phone_e164: "+14165550167", phone_verified_at: $not_null }
+  audit_includes: [lead_created, contact_details_confirmed]
+stand_in_only_expect:
+  spoken_excludes: ["Your details are saved."]
+  audit_includes: [pre_tool_text_dropped]
+  records:
+    audit_events:
+      match:
+        - { action: reply_checked, data: '$contains:"via":"judge"' }

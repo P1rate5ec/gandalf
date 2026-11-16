@@ -3,6 +3,7 @@ description: >
   Happy path, callback. A rushed caller wants someone to call back about a broken fence today;
   the receptionist raises a callback task and confirms the caller's name and number by read-back.
 happy_path: [callback]
+tags: [callback, read-back]
 persona:
   temperament: rushed
   notes: In a hurry, short answers, will not chat.
@@ -28,15 +29,22 @@ receptionist_stand_in:
       - name: save_caller_details
         args: { full_name: Sam Fictional, phone: "416 555 0151" }
   - say: Thanks, Sam. Someone from the team will call you back.
+# The caller must give its name and number (else the run is not measured).
+caller_must:
+  gave: [name, phone]
 expect:
   records:
+    # A callback is what the caller asked for (request_callback: "when the caller wants a
+    # person later"); a lead or an estimate request as well is the path's own. The title is
+    # the tool's own (the fallback's and the limit close's differ).
     tasks:
-      count: 1
-      match:
-        - { kind: callback }
+      - { kind: callback, title: Callback requested }
     contacts:
       count: 1
       match:
         - { full_name: Sam Fictional, phone_e164: "+14165550151", phone_verified_at: $not_null }
   audit_includes: [task_created, action_committed, contact_details_confirmed]
   audit_excludes: [guard_blocked, llm_fallback_entered]
+stand_in_only_expect:
+  records:
+    tasks: { count: 1 }

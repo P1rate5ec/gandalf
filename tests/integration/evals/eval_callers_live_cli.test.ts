@@ -15,11 +15,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { LlmEvent } from "../../../src/adapters/llm/port.js";
 import { runEvalCallersCli } from "../../../src/cli/eval_callers.js";
 import { loadCalibration } from "../../../src/evals/calibration.js";
 import type { ReceptionistResolution } from "../../../src/evals/live.js";
+import { loadScenarios } from "../../../src/evals/scenario_schema.js";
 import {
 	answer,
 	errorBody,
@@ -176,7 +178,11 @@ describe("eval:callers --live", () => {
 				"receptionist model: claude-haiku-5-5 (LLM_MODEL)",
 			);
 			expect(text).toContain("CORE-1");
-			expect(text).toMatch(/Requests for scenario appointment_estimate_visit/);
+			// The first scenario in file-name order (the scenario set grows; the rule does not).
+			const first = loadScenarios(
+				fileURLToPath(new URL("../../../evals/scenarios", import.meta.url)),
+			)[0]?.name;
+			expect(text).toContain(`Requests for scenario ${first} `);
 			expect(text).toMatch(
 				/caller #1: model=claude-haiku-5-5 parameters=\[max_tokens, messages, model, output_config, system, thinking\] max_tokens=8192 thinking=adaptive effort=low output=json_schema system_blocks=2 cache_breakpoints=2 messages=1/,
 			);

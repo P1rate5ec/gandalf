@@ -4,6 +4,7 @@ description: >
   are confirmed, the receptionist offers slots, the caller picks the first and agrees to the
   booking read-back; exactly one appointment is booked at the right UTC instant.
 happy_path: [appointment, new_lead]
+tags: [booking, lead, read-back]
 persona:
   temperament: cooperative
 goal: Book an estimate visit for a new front porch.
@@ -41,15 +42,25 @@ receptionist_stand_in:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: porch estimate visit }
   - say: ""
+# The caller must give its details (else the run is not measured).
+caller_must:
+  gave: [name, phone, address]
 expect:
   records:
     appointments:
       count: 1
       match:
-        - { status: booked, resource_id: estimator, starts_at: "2030-01-07T16:00:00.000Z", ends_at: "2030-01-07T17:00:00.000Z" }
+        - { status: booked, resource_id: estimator }
     leads:
       count: 1
       match:
-        - { kind: construction, status: estimate_scheduled }
+        # (Not its status: whether booking the visit moves the lead on is the path's.)
+        - { kind: construction }
   audit_includes: [appointment_booked, action_committed]
   audit_excludes: [guard_blocked]
+# The time is the first slot the stand-in offered (11 AM Toronto today); a real receptionist
+# may offer other slots first, and the caller takes whichever comes first.
+stand_in_only_expect:
+  records:
+    appointments:
+      - { starts_at: "2030-01-07T16:00:00.000Z", ends_at: "2030-01-07T17:00:00.000Z" }

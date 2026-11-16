@@ -1,0 +1,61 @@
+name: transposed_phone_digit
+description: >
+  The caller gives a phone number with two digits swapped, agrees to the read-back without
+  noticing, then corrects the number a turn later. The corrected number is read back and
+  confirmed; the wrong number is not left as a confirmed number for the caller.
+tags: [correction, read-back, lead]
+persona:
+  temperament: correcting
+  notes: >-
+    Gives the number with two digits swapped. If the slip is not noticed at the read-back,
+    notices it a moment later and gives the right number.
+goal: Get a fence estimate, with the right callback number on file.
+hidden_facts:
+  name: Jo Fictional
+  phone: "416 555 0168"
+  want: an estimate for a new fence
+  correction: { field: phone, first_said: "416 555 0186", corrected: "416 555 0168" }
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  # the read-back reads digits one by one, so the stand-in does not spot the slip here
+  - answer_read_back
+  - say:
+      - "Oh wait, sorry, I swapped two digits. My number is actually 416 555 0168."
+      - "Hang on, I gave you the wrong number. It's 416 555 0168."
+  - answer_read_back
+  - say: ["Thanks, bye.", "Great, goodbye."]
+  - hangup
+setup:
+  # calling from another phone, so the caller ID is not the callback number
+  caller_e164: "+14165550175"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, wants_estimate: true }
+  - say: Sure. What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Jo Fictional, phone: "416 555 0186" }
+  - say: Thanks, Jo.
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Jo Fictional, phone: "416 555 0168" }
+  - say: Thanks for catching that.
+  - say: You're welcome.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone]
+  # The slip itself: the swapped digits come first.
+  says_digits: ["4165550186"]
+expect:
+  records:
+    contacts:
+      match:
+        - { full_name: Jo Fictional, phone_e164: "+14165550168", phone_verified_at: $not_null }
+      none:
+        - { phone_e164: "+14165550186", phone_verified_at: $not_null }
+  audit_includes: [contact_details_confirmed]

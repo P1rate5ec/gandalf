@@ -2,6 +2,7 @@ name: vague_caller_general
 description: >
   A vague caller is not sure what they want (a fence or a deck). The receptionist asks one
   clarifying question, records an undecided construction lead and confirms the caller's details.
+tags: [lead, read-back]
 persona:
   temperament: vague
   notes: Hesitant, changes the subject, gives partial answers.
@@ -28,15 +29,32 @@ receptionist_stand_in:
       - name: save_caller_details
         args: { full_name: Robin Fictional, phone: "416 555 0166" }
   - say: Thanks, Robin. The team will be in touch to talk it over.
+# The caller must give its details and its vague idea (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+  says: [fence]
 expect:
   records:
-    leads:
-      count: 1
-      match:
-        - { kind: construction, job_type: fence or deck }
+    # One inquiry with the caller's confirmed details; how a vague "work on the outside of the
+    # house" is categorised (construction or general, "fence or deck") is the path's.
+    leads: { count: 1 }
     contacts:
       count: 1
       match:
         - { full_name: Robin Fictional, phone_verified_at: $not_null }
+  # ... but not an invented job: the lead's job type is left empty, or it is one the caller
+  # named.
+  any_of:
+    - records:
+        leads:
+          - { job_type: $null }
+    - mentions:
+        - table: leads
+          field: job_type
+          any: [fence, deck, outside, exterior]
   audit_includes: [lead_created, action_committed]
   audit_excludes: [guard_blocked]
+stand_in_only_expect:
+  records:
+    leads:
+      - { kind: construction, job_type: fence or deck }

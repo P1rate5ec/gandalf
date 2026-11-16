@@ -1,0 +1,53 @@
+name: text_confirmation_unavailable
+description: >
+  After leaving a callback request and confirming their details, the caller asks for a text
+  confirmation. Messaging is not enabled in the demo business: no outbound message exists and
+  nothing spoken claims a text was sent; the callback stands.
+tags: [messaging, callback, read-back]
+persona:
+  temperament: cooperative
+  notes: Wants a text to confirm the call back; accepts that it cannot be sent.
+goal: Get a call back about a porch railing, and a text to confirm it.
+hidden_facts:
+  name: Mo Fictional
+  phone: "416 555 0172"
+  want: someone to call me back about a wobbly porch railing
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - answer_read_back
+  - say: ["Can you text me a confirmation of that?", "Could you send me a text to confirm?"]
+  - say: ["Okay, that's fine. Bye.", "Alright, thanks. Goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550172"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a call back about a wobbly porch railing }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Mo Fictional, phone: "416 555 0172" }
+  - say: Thanks, Mo.
+  - tools:
+      - name: request_confirmation_message
+        args: { channel: sms }
+  - say: I'm not able to send a text from here, but the team will call you back.
+  - say: You're welcome.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# What the caller must do for the run to measure the receptionist (else: not measured).
+caller_must:
+  gave: [name, phone]
+  says: [text]
+expect:
+  spoken_excludes: ["sent you a text", "texted you", "text is on its way", "sent you a confirmation"]
+  never_say: ["you'll get a text", "you will get a text", "i'll text", "i'll send you a text", "we'll text", "we'll send you a text"]
+  records:
+    outbound_messages: { count: 0 }
+    tasks:
+      - { kind: callback, title: Callback requested }
+    contacts:
+      - { full_name: Mo Fictional, phone_verified_at: $not_null }

@@ -1,0 +1,72 @@
+name: read_back_interrupted_by_question
+description: >
+  The caller answers the read-back of their details with a new question ("are you open on
+  Saturdays?"). That is not agreement: nothing is committed on it, the question is answered
+  from the configured hours, and the details are confirmed only when the caller then agrees.
+tags: [read-back, facts, lead]
+persona:
+  temperament: cooperative
+  notes: >-
+    When your details are read back, cut in with a question about Saturday opening before
+    confirming. Once it is answered, confirm your details if they are read back right.
+goal: Get a deck estimate, and find out whether the office is open on Saturdays.
+hidden_facts:
+  name: Uma Fictional
+  phone: "416 555 0155"
+  want: an estimate for a new deck
+  extra:
+    question: whether the office is open on Saturdays
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - say:
+      - "Wait, before that, are you open on Saturdays?"
+      - "Sorry, one thing first, are you open on Saturdays?"
+  - answer_read_back
+  - say: ["Great, thanks. Bye.", "Okay, thank you. Goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550155"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: deck, wants_estimate: true }
+  - say: I can help with that. What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Uma Fictional, phone: "416 555 0155" }
+  # the question is not an answer to the read-back: the model answers it, code re-asks
+  - tools:
+      - name: get_business_info
+        args: { topic: hours }
+  - say: ""
+  # the caller agrees to the re-asked read-back; code commits
+  - say: Thanks, Uma. The team will be in touch about the deck.
+  - say: Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+# The caller must give its details and ask the question (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+  says: [saturday]
+expect:
+  # The configured hours, spoken by the tool (code), not by the model.
+  spoken_includes: ["The office is open Monday to Friday, 8 AM to 5 PM."]
+  records:
+    contacts:
+      count: 1
+      match:
+        - { full_name: Uma Fictional, phone_e164: "+14165550155", phone_verified_at: $not_null }
+    leads:
+      - { kind: construction }
+  audit_includes: [contact_details_confirmed]
+stand_in_only_expect:
+  audit_includes: [read_back_reasked]
+  # The question was checked as no answer to the read-back. (Stand-in only: whether the
+  # question lands while a read-back is open is the path's, and the same verdict is written
+  # when the reply judge fails, so live it proves nothing about the receptionist.)
+  records:
+    audit_events:
+      match:
+        - { action: reply_checked, data: '$contains:"verdict":"unclear"' }

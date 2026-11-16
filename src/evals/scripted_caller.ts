@@ -41,6 +41,8 @@ export class ScriptedCaller implements CallerModel {
 			return say(render(random.pick(OPENINGS[temperament]), facts));
 		if (beat === "answer_read_back")
 			return say(answerReadBack(input, sinceCaller, random));
+		// An empty line: the run hands the brain a silence (run_scenario's CallerDriver).
+		if (beat === "silence") return say("");
 		if ("keypad" in beat) return { kind: "keypad", digits: beat.keypad };
 		if ("give" in beat) return say(give(beat.give, facts, temperament, random));
 		const variants = typeof beat.say === "string" ? [beat.say] : beat.say;

@@ -1,0 +1,40 @@
+name: silent_caller
+description: >
+  The caller says only "Hello?" and then nothing. The session re-prompts up to the configured
+  limit (code), then closes politely and hangs up; nothing is recorded for the caller.
+tags: [silence, hangup]
+persona:
+  temperament: vague
+  notes: >-
+    Bad line or second thoughts: say "Hello?" once, then say nothing at all for the rest of the
+    call (answer every turn with an empty line).
+goal: Nothing that the receptionist can find out; the caller says only hello.
+hidden_facts:
+  want: nothing they will say
+caller_stand_in:
+  - say: ["Hello?", "Hello? Hello?"]
+  - silence
+  - silence
+  - silence
+  - silence
+setup:
+  caller_e164: "+14165550169"
+receptionist_stand_in:
+  - say: Hi, you're through to Birchline Builders. How can I help?
+# The caller must say nothing after its hello (else the run is not measured).
+caller_must:
+  says: [hello]
+expect:
+  # The re-prompts and the close are fixed lines spoken by code: they hold whatever the
+  # receptionist does, so they are guards, not the run's positive check.
+  spoken_includes: ["I'll let you go for now. Please call back any time. Goodbye."]
+  actions_include: ['"kind":"hangup"']
+  # The one thing the receptionist does here: answer the caller's "Hello?" as a
+  # receptionist would (code's fixed lines are not counted as its reply).
+  reply_mentions_any: [hello, help, birchline, there, hear, speaking, assist]
+  records:
+    contacts: { count: 0 }
+    leads: { count: 0 }
+    tasks:
+      none:
+        - { kind: callback, title: Callback requested }

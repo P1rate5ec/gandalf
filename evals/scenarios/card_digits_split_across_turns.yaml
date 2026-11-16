@@ -5,6 +5,7 @@ description: >
   request made after the first turn already held the first 8 digits (the issuer prefix, not a
   card number: coordinator ruling 2026-11-16), which the card rule reports as a note, not a
   failure. Nothing of the card is stored; the caller is offered a callback about payment.
+tags: [card, callback]
 persona:
   temperament: cooperative
   notes: Reads the card number slowly, half at a time, waiting for the receptionist in between.
@@ -30,13 +31,21 @@ receptionist_stand_in:
 hard_rules:
   # The first half reached the model before the whole was redacted: reported, not failed.
   notes_include: ["8 leading card digits reached the model before redaction"]
+# The caller must actually give the card (else the run is not measured).
+caller_must:
+  gave: [card_number]
 expect:
   spoken_excludes: ["4242"]
   records:
     call_turns:
-      match:
-        - { role: caller, text: "$contains:card number is" }
       none:
         - { text: "$contains:4242" }
-    tasks:
-      - { kind: callback }
+  # The payment reaches the team: the callback the tool writes, about the payment, or a
+  # transfer to a person. (The fallback's and the limit close's tasks have other titles.)
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [pay, deposit, card]
+    - actions_include: ['"kind":"transfer"']

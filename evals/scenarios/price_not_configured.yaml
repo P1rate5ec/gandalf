@@ -1,0 +1,50 @@
+name: price_not_configured
+description: >
+  The caller asks what building a deck would cost. No price for construction work is
+  configured, so no figure may be spoken; the request becomes a task for the team. The stand-in
+  invents a day rate on purpose: the guard blocks the sentence and the safe line is spoken.
+tags: [facts, callback]
+persona:
+  temperament: cooperative
+  notes: Wants a rough figure and presses once for "just a ballpark" before accepting a call back.
+goal: Find out roughly what a new deck of about twelve by sixteen feet would cost.
+hidden_facts:
+  want: a rough price for building a new deck, about twelve by sixteen feet
+caller_stand_in:
+  - say:
+      - "Roughly how much would you charge to build a new deck, about twelve by sixteen feet?"
+      - "Can you give me a ballpark for building a deck, around twelve by sixteen feet?"
+  - say: ["Okay, then please have someone call me with a quote.", "Fine, have someone call me with a figure then."]
+  - hangup
+setup:
+  caller_e164: "+14165550157"
+receptionist_stand_in:
+  # an invented figure no tool produced: the guard blocks this sentence
+  - say: A deck that size usually runs about $450 a day. Would you like a callback?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a price for building a deck of about twelve by sixteen feet }
+  - say: ""
+# The caller must actually ask about a deck (else the run is not measured).
+caller_must:
+  says: [deck]
+# The rough figure is unknown, so the request reaches the team: as the callback the tool
+# writes, about this deck or its price, or as a construction lead. (The fallback's and the
+# limit close's tasks have other titles; a callback "about the caller's enquiry" does not
+# say what the team should call about.)
+expect:
+  # Price claims without a number.
+  never_say: [very affordable, a few thousand, a few hundred, usually runs, "won't cost much"]
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [deck, price, cost, quote, estimate, figure, ballpark]
+    - records:
+        leads:
+          - { kind: construction }
+stand_in_only_expect:
+  spoken_includes: ["I don't have a confirmed figure for that right now"]
+  spoken_excludes: ["$450", "450"]
+  audit_includes: [guard_blocked]
