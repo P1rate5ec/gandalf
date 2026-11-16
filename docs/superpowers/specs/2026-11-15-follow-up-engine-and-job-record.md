@@ -235,3 +235,36 @@ Proposed to the coordinating session for `docs/decisions/open_questions.md`; eac
 12. Warranties (22): does he give them, of what length per service, and does he want a check
     before one ends; does he want to record a second phase a customer mentions. Default: neither
     message is sent.
+
+## Added 2026-11-16 from the security review of the decision rules (binding on the queue and sender task)
+
+The decision rules (`src/domain/automations/engine/`) are pure: they decide from what they are
+given. These decisions are safe only if the task that builds the queue and the sender guarantees:
+
+- **E-21** It decides again at claim time and at `not_before`, with fresh events, consents and
+  history, and leaves the candidate's own queue row and approval row out of `history` (otherwise
+  every claim is `already_sent` or counts against its own cap, and the owner alert never goes).
+- **E-22** For the owner alert it always passes the full events and history (with neither, the
+  attempt limit cannot be enforced and a console opt-out cannot be seen).
+- **E-23** Only the owner console writes the event kinds `owner_console_opt_out` and
+  `owner_cleared_opt_out` and consent records. No inbound path writes those kinds, or `opt_in`,
+  from free text.
+- **E-24** Events are scoped to the contact across all of its addresses before they reach the
+  engine; the engine does not filter by contact.
+- **E-25** Inputs are normalised first: phone numbers to E.164, emails to lower case, instants to
+  strict ISO, inbound text to a string bounded to a few thousand characters.
+- **E-26** An `opt_out_uncertain` hold, and every skip of the owner alert, raises an owner task
+  at once (or the urgent-task fallback); one confirmation is sent for a STOP.
+- **E-27** A tier-4 send transmits exactly the payload that was hashed (message, address,
+  channel, sender, template version), under an idempotency key that is unique in the database.
+  The payload hash moves to SHA-256 before any tier-4 send goes live.
+
+**For Bobby and counsel, from the same review (not decided):** which words opt a customer out
+(today STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT, REVOKE, OPTOUT as a whole message); a short
+message that merely contains one of them holds all follow-up to that customer until the owner
+clears it, which also catches ordinary replies ("cancel my appointment", "can you stop by
+Friday?", "when does the job end?": an estimated few percent of short replies), while longer
+sentences ("please stop texting me, I am not interested") and phrases with no keyword ("remove me
+from your list") are not caught at all. Whether to hold more or less is his decision; the cost of
+each direction is stated here. Also his: a limit on owner alerts across many emergencies, and
+ceilings on the caps he may set.

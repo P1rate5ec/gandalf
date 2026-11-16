@@ -583,3 +583,32 @@ is stopped.
   tests, 65 fixtures; secret scan 215 commits, no leaks; audit passed; 9 files, 46 PostgreSQL
   proofs. Fourth line in `docs/status/gate_runs.jsonl`. Pushed after it.
 - Wiki log entry and project page updated; shared notes updated.
+
+### The follow-up engine's decision rules (three roles; started 2026-11-16)
+
+- Scope: the pure core only, in new files under `src/domain/automations/engine/`: for one
+  candidate message decide send, defer, skip (with a reason) or needs approval, from switches,
+  consent, stop events and opt-out keywords, quiet hours, caps, idempotency, and a tier-4
+  approval. Nothing sends anything. The leased queue, the sender, delivery receipts and the
+  audience queries need the database and wait for the frozen files.
+- The test author wrote 216 failing tests (frozen at `3426ab8`, a RED commit); every trigger of
+  the 30 functions is exercised from the registry itself; 74 deliberately wrong versions built
+  outside the repository each fail at least one test. A different agent is implementing.
+- **Two rulings by the coordinator that overrode the test author's first choice:**
+  1. The emergency alert to the owner is never blocked by a daily cap, by "an unset cap sends
+     nothing", by quiet hours or by a customer's opt-out. It is bounded by its attempt limit
+     (one alert and two retries per emergency) and stops when acknowledged. For this one message
+     sending less is the unsafe direction (invariant 7).
+  2. Opt-out words are STOP, STOPALL, UNSUBSCRIBE, CANCEL, END and QUIT; help words are HELP and
+     INFO; matched against the whole message only. FOR BOBBY AND COUNSEL TO CHECK.
+- **For Bobby, from the test author's list of what the specification leaves open** (each
+  resolved towards sending less unless noted): nothing is sent for any function until he sets
+  that trigger's daily cap; daily caps count a rolling 24 hours, not a calendar day; a reached
+  cap skips, it does not defer; a STOP from any of a contact's numbers blocks all of that
+  contact's addresses until an opt-in from the same address; every customer message carries the
+  business name; a tier-4 send needs an active policy as well as his approval. Open: a reply of
+  "CANCEL" to an appointment reminder is read as an opt-out, although the customer may mean
+  "cancel my appointment" (the reply-handling task must also raise a task for him); the registry
+  allows one reminder per appointment while its note speaks of one per offset; the registry has
+  no outcome measure per function (E-17). Noted: this computer's timezone data has Vancouver on
+  permanent daylight time from November 2026.

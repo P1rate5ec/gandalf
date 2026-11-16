@@ -115,3 +115,30 @@ stand-ins; `pnpm sim:all` green.
   as "not measured: caller off-script" (the verdict still fails); predictable wrong wording is
   caught by short phrase lists, other false claims without a number only by the live judge.
 - **Stand-ins only. Nothing here says how a real model behaves.**
+
+## Added 2026-11-16: the follow-up engine's decision rules (three roles)
+
+`src/domain/automations/engine/` (nine pure modules). Test author, implementer and security
+reviewer were three separate opus agents; tests frozen before each implementation round
+(`3426ab8`, `1bfbb87`). Coordinator's gate on the second-round tree: `pnpm ci:local` exit 0
+(299 files, 5,497 tests, 65 fixtures, 46 PostgreSQL proofs, no leaks).
+
+- Before freezing, the coordinator overruled the test author twice: the emergency alert to the
+  owner is never blocked by a daily cap, quiet hours or a customer's opt-out (for it, sending
+  less is the unsafe direction); and the standard carrier opt-out words were added.
+- Review pass 1: APPROVED WITH FIXES. About 85,500 hostile decisions: no throw, hang or
+  non-outcome; no special-casing; quiet-hours arithmetic right across daylight-saving and odd
+  offsets. **Sends when it must not:** an opt-out word in a `reply` event ignored; a service
+  decline not defeating an older marketing consent; REVOKE, OPT OUT and "please stop" unread; a
+  tier-4 approval surviving a changed recipient; an exemption trusted from a free-text label; an
+  unbounded direct-reply window. **Fails to send the owner alert:** one unrelated malformed row;
+  a withheld caller number as a "missing fact"; an acknowledgement with no subject; a texted STOP
+  from the owner's (spoofable) number. All pinned in round 2 and fixed.
+- Review pass 2: APPROVED WITH FIXES; every earlier finding closed in the code (the opt-out
+  wording only partly: see the specification's note for Bobby and counsel). New, small: a
+  malformed event that names the emergency but a customer's address can still block the alert;
+  absent history lets the alert retry without bound; an owner clearing clears messages that
+  arrived after he looked; the load-time refusal of a mixed registry is untested. These go to a
+  third, small round. Seven guarantees the queue and sender task must give are now requirements
+  E-21 to E-27 in the engine specification.
+- **Nothing sends anything yet.** These are decisions only; no queue, no sender, no provider.
