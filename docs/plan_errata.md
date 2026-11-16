@@ -32,3 +32,28 @@ Errata override the plan text they name.
   review found 1 Critical, 3 High, 5 Medium. Remediation runs as two deep-tier tasks on
   disjoint files with the reviewers' held-out tests and proofs of concept as the failing
   proof; spec supersessions recorded first. Re-verification follows.
+
+## 2026-11-15 (recorded after the fact; departures from the K1 plans on 2026-11-13 and 2026-11-14)
+
+These were found in the session logs and are written down here so the plans and the record agree.
+Each overrides the plan text it names. Source: `docs/sessions/2026-11-13-k1-build-continued.md`
+unless another is named.
+
+- E-09: tasks added to the K1 plans while they ran: 3b and 3c (wave 1; D-019), 8 (the wave 1
+  close, D-021) and 13b (wave 2; D-022). Task 3b's brief was written by the coordinator and is
+  not in the plan.
+- E-10: Task 4 plan defect. The plan says every model-supplied fragment in a read-back passes the
+  frozen spoken-claims guard or is refused; that guard treats any bare three-digit number as money,
+  so "500 Main Street" would be refused. Ruled instead: fragments are checked against an empty fact
+  ledger, and in the fragment check only (not in the frozen guard) a `money` hit that is nothing but
+  digits does not block. FOR BOBBY TO CHECK; it is a coordinator decision (log, Task 4, lines
+  372-388).
+- E-11: the Task 7 writer found six places where the plan's wording did not match the code and
+  wrote what the code does (log, Task 7 entry).
+- E-12: the plan's file counts for wave 2 were stale; the Task 1 inventory restates them (log,
+  Wave 2 Task 1 entry).
+- E-13: Task 5 probes the server through the existing database adapter, not its own driver client,
+  because the import-boundary rule bans the driver under `src/cli`; the boundary outranks the
+  brief's detail (log, Task 5 entry).
+- E-14: wave 2 tasks run strictly one after another, not in parallel, because a red test commit
+  leaves the tree red until its implementation (log, Wave 2 entries).

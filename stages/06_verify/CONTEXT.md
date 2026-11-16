@@ -12,7 +12,7 @@ Spec criteria; git diff for the branch; manifest as claims only. The plan is del
 
 1. Confirm the verifier did not implement; else BLOCKED.
 2. Record branch and head commit; mismatch with the manifest is BLOCKED.
-3. Run the gates and each criterion; PASS / FAIL / BLOCKED with command and exit code; mobile needs both platforms.
+3. Run the gates and each criterion; PASS / FAIL / BLOCKED with command and exit code.
 4. Re-check the verifier's own findings before applying them.
 
 ## Outputs

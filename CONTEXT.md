@@ -22,13 +22,23 @@ Read `CLAUDE.md` first. Stable references live in `references/` and `config/busi
 
 ## Phases of the product
 
-| Phase | Scope | Spec |
-|---|---|---|
-| 0 | Discovery, voice-stack evaluation, plan | `docs/decisions/`, `docs/research/` |
-| 1 | Customer-facing receptionist + minimal CRM + inspection UI | `docs/superpowers/specs/2026-11-12-receptionist-core.md` |
-| 2 | Owner-only voice endpoint | not started |
-| 3 | Full CRM and business operations | not started |
-| 4 | Website and infrastructure | not started |
+| Phase | Scope | Spec | State today |
+|---|---|---|---|
+| 0 | Discovery, voice-stack evaluation, plan | `docs/decisions/`, `docs/research/` | Done as documents |
+| 1 | The first receptionist, minimal CRM and inspection UI | `docs/superpowers/specs/2026-11-12-receptionist-core.md` | Built; parts of its spec are superseded by the K1 kernel design (D-014, D-015) |
+| K1 Kernel and truth pass | The LLM-first kernel, the uncontested fixes, documents made true, one real-model evaluation at acceptance | `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md` (section 6), `docs/superpowers/plans/2026-11-13-k1-kernel-index.md`, `knowledge/decisions.md` D-015 and D-045 | Waves 1 and 2 in progress on `k1/kernel`; wave 2 is OPEN (`docs/limitations.md`). Waves 3 to 5 and acceptance not started. Simulation only |
+| K2 Live receptionist and messaging | Voice transport, text messaging, negotiation once a pricing policy is approved | design section 6; D-017; automation plan section 4, order 2 | Not started |
+| 3 Owner agent and approvals inbox | A private voice and text agent for the owner (Hermes Agent evaluated first), approvals inbox | design section 6; D-016; automation plan section 4, order 3 | Not started |
+| 4 Follow-up engine, then 4a transactional, 4b relationship, 4c campaigns | The 30 automation functions | `docs/superpowers/plans/2026-11-14-automation-functions-plan.md` (section 4, orders 4 to 7); D-029 | Not started |
+| 5 Resale desk | Stock from photos, listings, buyer replies, the buying side | design section 6 | Not started; unchanged in place by D-029 |
+| 6 Website (the design calls it back office and website) | Booking link, web form and chat; back-office drafts | design section 6; automation plan section 4, order 8 | Not started |
+
+Order of work (D-045, Bobby, 2026-11-15): close wave 2, then waves 3 to 5 and K1 acceptance, then
+K2, phase 3, phase 4, phase 6.
+
+Open for Bobby: the automation plan puts job records in phase 3 (order 3), while the design puts
+the owner agent in phase 3 and the back office later (phase 6); which phase holds job records is
+not decided.
 
 Rules for every stage: approvals are recorded in the stage output; evidence is command
 plus exit status plus output summary; nothing is invented ("unknown" is valid).

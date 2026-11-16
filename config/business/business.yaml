@@ -4,7 +4,7 @@
 # client, so every business fact is "unknown" and the receptionist promises a
 # follow-up instead of guessing. Fill in sections only with facts the owner has
 # approved; see config/business/README.md for each section and the open
-# question (Q-01..Q-23) that supplies it.
+# question (Q-01..Q-44, docs/decisions/open_questions.md) that supplies it.
 #
 # Sections: business, locale, disclosure, topics, hours, scheduling, handoff,
 # emergency, pricing, limits, retention, messaging.

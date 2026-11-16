@@ -20,11 +20,15 @@ Commits; implementer manifest (a claim under test, not evidence).
 
 ## Verify
 
-Typecheck, lint, tests green; demo mode and main flows still work.
+Typecheck, lint, tests green; `pnpm sim:all` still passes.
 
 ## Approval
 
 No push or merge; Bobby decides integration.
+
+## Loop
+
+The loop contract for the K1 waves is the `## Loop` section of `docs/superpowers/plans/2026-11-13-k1-kernel-index.md` (unit, check, round, stops enforced by the coordinator, rollback, human gates). Work outside a wave is a single pass.
 
 ## Failure Behavior
 

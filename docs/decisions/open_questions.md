@@ -1,6 +1,6 @@
 # Assumptions and open questions register
 
-Dated 2026-11-12. Nothing here is invented: every row is either a question for the client
+Dated 2026-11-12; rows were added on 2026-11-13, 2026-11-14 and 2026-11-15 (each block says when). Nothing here is invented: every row is either a question for the client
 or a safe default the system uses until the question is answered. Defaults live in
 `config/business/` so answering a question is a data change, not a code change.
 
@@ -10,7 +10,7 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 
 | ID | Question | Safe default until answered | Status |
 |---|---|---|---|
-| Q-01 | Legal business name and the name the receptionist should say | Greeting uses a configured placeholder; the simulator refuses to start a *staging* call while it is unset | open |
+| Q-01 | Legal business name and the name the receptionist should say | With no business name the greeting uses the unnamed thanks line (`src/receptionist/greeting.ts`); nothing refuses a call while it is unset | open |
 | Q-02 | Construction services offered, and jobs you do not take | Receptionist takes the inquiry and promises a callback; states no service list | default |
 | Q-03 | Service area (cities, postal codes, radius) | Captures job location; never says "we cover that" | default |
 | Q-04 | Business hours, holidays, timezone | Timezone unset blocks booking; hours "unknown" means callback only | open |
@@ -18,7 +18,7 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 | Q-06 | Emergency policy: what counts as urgent, who is called, at what hours | Any danger language triggers the generic emergency script (advise local emergency services) plus an urgent task; no diagnosis | default |
 | Q-07 | Estimate workflow: site visit or phone, duration, who attends, lead time | Creates an estimate request for the owner; books a visit only when availability rules exist | default |
 | Q-08 | Appointment rules: bookable days and hours, slot length, buffer, max per day, who is the resource | No rules means no self-service booking; a callback is created instead | default |
-| Q-09 | Pricing: list prices, taxes, deposits, refund rules, who may discount | No price is spoken unless it is in the catalog; negotiation disabled | default |
+| Q-09 | Pricing: list prices, taxes, deposits, refund rules, who may discount | No price is spoken unless it is in the catalog; negotiation disabled | default (the negotiation part is partly answered by D-017; see Q-27) |
 | Q-10 | Product categories, where inventory lives (spreadsheet, POS, nothing), how often it changes | Empty catalog; product questions become product-inquiry leads | default |
 | Q-11 | Delivery or pickup options, fees, areas | Unknown; receptionist does not promise delivery | default |
 | Q-12 | Who takes transferred calls, on which number, during which hours | No transfer target means callback or voicemail fallback | open |
@@ -38,10 +38,10 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 | ID | Question | Conservative default | Status |
 |---|---|---|---|
 | Q-18 | Operating jurisdiction (country, state or province) | Treat every call as all-party-consent: announce AI and recording at the start | open |
-| Q-19 | May calls be recorded; may transcripts be kept; for how long | Audio recording **off**; transcripts kept 90 days (configurable); deletion workflow provided | default |
+| Q-19 | May calls be recorded; may transcripts be kept; for how long | Audio recording **off**; transcripts kept 90 days (`retention.transcript_days`), business records 730 days after their last change (`retention.record_days`, a placeholder until this is answered), audio 30 days (`retention.audio_days`: validated, not used while recording is off); deletion workflow provided | default |
 | Q-20 | Required AI-disclosure wording | Greeting always says the caller is speaking with an automated AI assistant | default |
 | Q-21 | Consent basis for confirmation texts or emails | Only sent when the caller asks on the call; only transactional content; sending is disabled until a messaging provider and consent wording are approved | default |
-| Q-22 | Outbound follow-up calls by AI | Not built in Phase 1; owner-approved only | default |
+| Q-22 | Outbound follow-up calls by AI | Not built in Phase 1; owner-approved only (see also Q-32, texts and calls on his behalf) | default |
 | Q-23 | Who is the privacy contact for access and deletion requests | Unknown; requests become owner tasks | open |
 
 ## Engineering assumptions (mine; override freely)
@@ -60,13 +60,13 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 |---|---|---|---|
 | Q-24 | Which kinds of caller matter most, and which calls he most hates missing | Every caller type is taken as a message with a task | open |
 | Q-25 | Starting prices or ranges he is willing to have said aloud for construction work | None is said; an estimate visit or callback is offered | default |
-| Q-26 | Appointment types (estimate visit, pickup, delivery, a call with him) and which the agent may book by itself | No types configured; booking requests go to the owner | default |
-| Q-27 | Product pricing policy: list, target, lowest acceptable, what earns a concession, when to ask him; may a deal at or above target close on the call | Negotiation disabled; offers are passed to the owner | default |
+| Q-26 | Appointment types (estimate visit, pickup, delivery, a call with him) and which the agent may book by itself | No types configured; booking requests go to the owner (D-015 call 2: bookings start as `draft` per appointment type) | default |
+| Q-27 | Product pricing policy: list, target, lowest acceptable, what earns a concession, when to ask him; may a deal at or above target close on the call | Negotiation disabled; offers are passed to the owner | partly answered (D-017: an accepted offer stays a proposal the owner confirms unless he and the client decide otherwise; negotiation goes live in K2 once a pricing policy is approved); the policy itself is still open |
 | Q-28 | Regular suppliers and subcontractors, and what the agent may tell them | Nothing is disclosed; their calls are taken as messages | default |
 | Q-29 | How and when he wants to be alerted, and for what | A task in the inspection pages; no alert is sent | default |
 | Q-30 | What a caller may be told about an existing job, and how they prove who they are | Nothing is disclosed; the request goes to the owner | default |
 | Q-31 | Does the business buy goods offered by callers, and within what limits | Offers to sell are taken as messages | default |
-| Q-32 | May the agent place calls or send texts on his behalf, to whom, and when | No outbound calls or texts | default |
+| Q-32 | May the agent place calls or send texts on his behalf, to whom, and when | No outbound calls or texts (see also Q-22, outbound calls by AI) | default |
 | Q-33 | Which documents may be sent on request (insurance certificate, quote copy, invoice) | None is sent | default |
 
 ## Added 2026-11-14 (from the 30 automation functions; `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`)
@@ -81,3 +81,11 @@ Status: `open` (no answer), `default` (running on the safe default), `answered`.
 | Q-39 | Does he want offers or rewards (referral, repeat customer, job anniversary), and on what terms | No offer or reward; no birthday is collected | default |
 | Q-40 | Is there a booking page a text can link to | No link; the text invites a reply or a call back | default |
 | Q-41 | The functions with no direct equivalent here: is a check-in after a finished job wanted (22) and after how long; do the 30, 60 and 90 day thresholds suit past customers (11); should the agent offer to move a visit before taking a cancellation (14); was anything else meant by "free trial to paid" (12) and "birthday offers" (23) | None of these is built until he confirms it | open |
+
+## Added 2026-11-15 (raised in the session logs and decisions, not yet asked; for Bobby)
+
+| ID | Question | Safe default until answered | Status |
+|---|---|---|---|
+| Q-42 | The per-call and per-day caps (`limits.max_calls_per_number_per_day` 20, `limits.max_calls_per_day` 500) are numbers the client may care about: do they suit his volume | 20 calls per number and 500 calls per day, from `src/config/business.ts` | default |
+| Q-43 | For `pnpm test:pg` against anything other than a local throwaway cluster (a staging or production PostgreSQL 15 or later): a server and a superuser login that only he creates (invariant 12) | Local proofs need no login from him: both computers have a throwaway PostgreSQL 17 cluster with no password (D-023, D-045), 46 proofs green on each. Without a server the command prints BLOCKED and exits 3 | partly answered (D-023, D-045); open for a deployed server |
+| Q-44 | Hermes Agent is to be evaluated as the owner agent's runtime before the owner phase is built (D-016): when, and what counts as a pass | Nothing is built for the owner agent until the evaluation is done | open |

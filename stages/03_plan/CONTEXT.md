@@ -6,7 +6,7 @@ Turn the spec into a task checklist ordered by dependency, ending in verify-and-
 
 ## Inputs
 
-Approved spec; `docs/plan_errata.md`; `knowledge/gotchas.md`.
+Approved spec; `docs/plan_errata.md`; `knowledge/gotchas.md` (not created yet; it exists after the first entry).
 
 ## Process
 

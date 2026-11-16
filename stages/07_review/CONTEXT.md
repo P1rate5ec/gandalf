@@ -10,9 +10,9 @@ Diff; `references/security_controls.md`; audit defects list; dependency audit ou
 
 ## Process
 
-1. Separate security reviewer (not the author of the change) for anything touching auth, RLS and grants, RPCs, payments, money, location, PII or secrets.
+1. Separate security reviewer (not the author of the change) for anything touching auth, database grants, payments, money, location, PII or secrets.
 2. Run `pnpm audit --prod` and the secret scan.
-3. Grep for hard-coded credentials in deploy scripts and reset links in logs.
+3. Grep for hard-coded credentials in deploy scripts and secrets or tokens in logs.
 
 ## Outputs
 
@@ -28,4 +28,4 @@ Bobby decides merge; Lows go to the next task that owns the file.
 
 ## Failure Behavior
 
-Report every open Critical or High finding to Bobby, who decides merge (a Critical or High merge block is a single-project bar, APP-C27).
+Report every open Critical or High finding to Bobby, who decides merge.
