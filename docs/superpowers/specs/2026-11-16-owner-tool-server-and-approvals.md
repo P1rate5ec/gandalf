@@ -496,3 +496,19 @@ role's password and its keychain item, and the server's OS user?
   service; the schema only checks its shape.
 - **OW-34 The console refuses** `approve` for anything `canApproveInConsole` rejects, and refuses
   an ambiguous short id; it never acts on a first match.
+- **OW-35 Masking happens before any length cap.** A number cut by the 2,000-character cap can
+  leave up to six of its digits visible if text is cleaned and capped first. The tool server masks
+  the full text, then cleans and caps. *Check:* a number that straddles the cap shows no digit.
+- **OW-36 The console cuts caller text by display width.** A caller value of 60 characters can
+  still wrap on a narrow terminal and start a row of about 52 characters at column 0 that
+  imitates a code-written line. The console measures display width (wide characters count two,
+  combining marks none), cuts the caller value to the terminal's width minus the code-written
+  prefix, puts caller text on its own line after every code-written line, shows none when the
+  width is unknown or too small, and trims a typed short id before looking it up. *Check:* at 60,
+  80 and 120 columns no rendered row that starts at column 0 contains caller text unless it
+  starts with the code-written label.
+- **OW-37 Input is bounded before masking.** Normalisation is quadratic on long runs of mixed
+  combining marks (`docs/limitations.md` L-22). The tool server refuses or splits any single text
+  field longer than a fixed bound before masking it, with the bound large enough that OW-35
+  (mask before the 2,000-character cap) still holds. *Check:* a 200,000-character field of mixed
+  marks returns within a fixed time.

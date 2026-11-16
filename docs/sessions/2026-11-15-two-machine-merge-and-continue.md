@@ -546,3 +546,33 @@ is stopped.
   masked phone field keeps its last two digits; the console shows times in UTC, labelled (the
   business time zone is applied when the renderer is wired to configuration); a run of seven or
   more digits is masked even when it is a date or a large figure.
+
+### Owner-side rules: three roles, three rounds (2026-11-16)
+
+- Round 1: 266 frozen tests (`3702755`); a different agent implemented eight modules against
+  them without touching a test. Security review, with the reviewer's own inputs: the core rules
+  held (no path for an agent or the system to approve, re-answer or outlive an expiry; nothing
+  escapes the data envelope); found: forged rows on the approval screen through line wrapping and
+  stacked marks; masking then cleaning rebuilding a phone number; plain symbol separators
+  unmasked; an expiry that could lie; hostile view fields; unapprovable items shown without a
+  marker. All were gaps in the tests.
+- Round 2: the test author pinned them (`0f91523`, 495 tests, 139 failing at the time); the
+  implementer passed all 495. Coordinator's gate on that tree: `pnpm ci:local` exit 0 (278
+  files, 5,111 tests, 65 fixtures, 46 PostgreSQL proofs, no leaks). Re-review: seven of nine
+  closed in the code; new: emoji keycap digits and accented digits unmasked; a creation time in
+  the future never expiring; a row with a bad expiry that could not be declined; the lead machine
+  widenable at run time. One residual belongs to the console task and is now a requirement
+  (OW-36): caller text must be cut by display width so no wrapped row can imitate a code line.
+- Round 3: the test author pinned those (618 tests, 93 failing at the time). The implementer
+  follows; there is no fourth review round (the coordinator re-runs the reviewer's reproductions).
+- **A second incident, more serious than the first, reported by the test author itself.** I had
+  renamed its scratch folder between rounds to keep its reference implementation away from the
+  implementer. In round 3 its `cd` into that folder failed, the rest of its command ran in the
+  repository, and `rm -rf tests` deleted all 386 tracked test files. It restored them from HEAD
+  with read-only `git show` and file writes. Coordinator's check afterwards: 386 tracked test
+  files, none missing; `git diff HEAD -- tests` shows only its two intended edits; no mode
+  changes; nothing else in the tree differs from what was there before. No git state changed.
+  Two causes, both mine to prevent: never move a folder an agent may come back to; and every
+  brief must require absolute paths and a guarded `cd` for any destructive command, and forbid
+  `rm -rf` on a relative path. The role separation is better kept by telling the implementer not
+  to read the folder (which was already in its brief) than by moving it.

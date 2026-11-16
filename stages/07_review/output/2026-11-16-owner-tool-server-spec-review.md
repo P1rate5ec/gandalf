@@ -62,3 +62,36 @@ Only the pure rules in new files: the untrusted-text envelope, contact-data mask
 states, payload schemas and hash, the job state machine, and the console's rendering. Everything
 else waits for the frozen files (2026-11-18 or the four branches). The coordinator moved the two
 new test paths out of `tests/unit/safety/`, which no task may edit.
+
+## Task 1 (the pure rules): three roles, three rounds, 2026-11-16
+
+Test author, implementer and security reviewer were three separate opus agents. The tests were
+committed and frozen before each implementation round (`3702755`, `0f91523`, `8d78a3d`); the
+implementer never edited a test (checked by `git diff` each round). Final: 618 tests on the
+eight modules; coordinator's gate on the final tree `pnpm ci:local` exit 0 (283 files, 5,234
+tests, 65 fixtures, 46 PostgreSQL proofs, no leaks).
+
+- **What held under every attack the reviewer tried, in both of its passes:** no actor or state
+  lets an agent or the system approve, re-answer a closed approval or approve an expired one; the
+  rendered envelope never contains a raw angle bracket, control or invisible character and cannot
+  be closed from inside; the payload schemas refused every malformed input; no special-casing of
+  test inputs; every regular expression linear.
+- **Found in pass 1 (all gaps in the frozen tests, pinned in round 2):** forged rows on the
+  approval screen through line wrapping and stacked marks; masking then cleaning rebuilding a
+  number; symbol separators; an expiry that could lie through a Date subclass; hostile view
+  fields controlling the header; unapprovable items with no marker; the protected list unpinned.
+- **Found in pass 2 (pinned in round 3):** keycap and accented digits unmasked; a creation time
+  in the future; a bad-expiry row that could not be declined; the lead machine widenable at run
+  time; four more bracket look-alikes; a blank-drawing character that let a forged row copy a
+  code line's indent.
+- **Round 3 was not reviewed again.** The coordinator re-ran the reviewer's keycap reproduction
+  against the final code: masked. One style (circled dingbat digits) still passes and is recorded
+  as a limit (L-21).
+- **Not closed in these modules, by design:** the 64-bit hash must not be the only check at
+  approval (OW-31); a wrapped row of about 52 caller characters is still possible until the
+  console cuts by display width (OW-36); masking must precede the length cap (OW-35); long input
+  must be bounded before masking (OW-37, L-22).
+- **Two incidents in this task**, both by the test author's scratch scripts, both reported by it
+  and verified by the coordinator to have left no difference: two production files rewritten
+  through symlinks and restored; the whole `tests/` folder deleted by a command that ran in the
+  repository after a failed `cd`, and restored from the last commit. See the session log.
