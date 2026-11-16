@@ -386,7 +386,7 @@ From `CLAUDE.md` (read it in full; items 4 and 10 are shortened or extended here
 ## Decisions and open questions
 
 - `docs/decisions/0001-voice-stack.md`: the voice architecture decision and bake-off protocol.
-- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-41; Q-34 to Q-41 are the 30 automation functions).
+- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-50; Q-34 to Q-41 are the 30 automation functions, Q-42 to Q-50 were raised in the session logs).
 - `docs/superpowers/specs/2026-11-12-receptionist-core.md`: Phase 1 spec, requirements R-01
   to R-22, with its dated Supersessions.
 - `docs/plan_errata.md`: deviations from the plan.

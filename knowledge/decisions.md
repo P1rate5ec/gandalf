@@ -386,3 +386,21 @@ still his to check.
   contains it is pushed; on a private repository that uses the account's Actions minutes, which is
   why the push needs Bobby's word with this named. A repository setting only he can change:
   require approval before a workflow runs for an outside contributor's pull request.
+- **D-047 Pushing `k1/kernel`: Bobby's word, the push GitHub refused, and a reading of how far
+  his word goes (2026-11-15; relayed by the coordinating session, which holds his words).** Asked
+  "Push the 3 local commits, which starts CI on GitHub for the first time?", he answered: "Yes,
+  push them, And no need to keep asking, just keep doing what you need to do to finish the
+  project."
+  1. **What happened.** The coordinating session pushed `cd00519..fb56bf1` as a plain
+     fast-forward, without force. GitHub refused it: the signed-in account's token may not create
+     or update a workflow file (it lacks the `workflow` scope). Origin `k1/kernel` is unchanged at
+     `cd00519`. Granting that scope is an interactive sign-in step and is Bobby's alone (invariant
+     12); he has been asked to run `gh auth refresh -h github.com -s workflow`.
+  2. **Not done, on purpose.** No switch to another signed-in account, no rewriting of history to
+     drop or reorder the CI commit `cad23f9`, no force.
+  3. **A reading, not his decision (the coordinating session's, followed here):** fast-forward
+     pushes of `k1/kernel` to origin, without force, no longer need a fresh yes each time, and
+     work need not stop to check in between tasks. The reading does NOT cover: a force push,
+     merging into `main`, a deploy, a vendor or paid account, an API key, a real call, creating a
+     login or credential, opening any `.env*` file, or deleting anything. Those keep their gates.
+     FOR BOBBY TO CHECK.

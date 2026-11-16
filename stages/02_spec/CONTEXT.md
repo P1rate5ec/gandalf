@@ -6,7 +6,7 @@ Write the dated spec with numbered acceptance criteria that a verifier can execu
 
 ## Inputs
 
-Decision record; PRD or kickoff docs; `references/` (tokens, voice, security controls, money model).
+Decision record; PRD or kickoff docs; `docs/threat_model.md` (security controls); `src/config/business.ts` and `config/business/` (thresholds); `references/emergency_lexicon.yaml`; `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md` (conversation policy).
 
 ## Process
 

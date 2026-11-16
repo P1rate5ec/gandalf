@@ -1,7 +1,8 @@
 # Nick AI OS — workspace routing (Layer 1)
 
-Read `CLAUDE.md` first. Stable references live in `references/` and `config/business/`
-(Layer 3). Per-run output lives in each stage's `output/` and in `docs/sessions/`
+Read `CLAUDE.md` first. Stable references live in `references/` (today only the emergency
+lexicon), `config/business/`, `src/config/business.ts` and the documents named in the table
+below (Layer 3). Per-run output lives in each stage's `output/` and in `docs/sessions/`
 (Layer 4). Never mix them.
 
 | Task | Go to |
@@ -18,7 +19,16 @@ Read `CLAUDE.md` first. Stable references live in `references/` and `config/busi
 | Vendor research with sources | `docs/research/` |
 | Architecture, data model, threat model | `docs/architecture.md`, `docs/threat_model.md` |
 | Business facts the receptionist may state | `config/business/` (validated by schema; unknown stays unknown) |
-| Security controls, conversation policy, thresholds | `references/` |
+| Security controls | `docs/threat_model.md` |
+| Thresholds and limits (call caps, turn limits, retention, fixed lines) | `src/config/business.ts` (defaults and schema), `config/business/business.yaml` (values) |
+| Emergency lexicon | `references/emergency_lexicon.yaml` |
+| Conversation policy and the kernel design (LLM-first, tiers, roadmap, requirements for K1) | `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md` |
+| The K1 plans, by wave and task | `docs/superpowers/plans/2026-11-13-k1-kernel-index.md` |
+| What a construction business's receptionist needs to handle (proposal and meeting agenda for K2) | `docs/superpowers/specs/2026-11-13-receptionist-capability-catalogue.md` |
+| Database owner and runtime roles, append-only audit tables | `docs/database_roles.md` |
+| Agentic recipe: task classes, autonomy rungs and their never-lists | `docs/agentic_recipe.md` |
+| Session logs; to start a new session, paste `docs/sessions/RESUME-PROMPT.md` | `docs/sessions/` |
+| Review reports (security, correctness, audits) | `stages/07_review/output/` |
 
 ## Phases of the product
 

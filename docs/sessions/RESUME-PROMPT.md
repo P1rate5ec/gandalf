@@ -51,9 +51,17 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
   test:pg`, then `pg_ctl -D var/pg17 -m fast stop`.
 - **Pushed or not:** check `git ls-remote origin refs/heads/k1/kernel` against `git rev-parse
   HEAD`. On 2026-11-15 `k1/kernel` was pushed up to `cd00519` on Bobby's word ("Yes, push it"; a
-  plain fast-forward, done by the coordinating session). Commits after `cd00519` are local until
-  he gives his word again; the CI workflow file starts running on GitHub the moment it is pushed,
-  so name that when asking. **Do not push without his word.**
+  plain fast-forward, done by the coordinating session). Later the same day he gave his word for
+  the commits after `cd00519` too ("Yes, push them, And no need to keep asking ...", D-047), but
+  **GitHub refused that push**: the active `gh` account's token lacks the `workflow` scope, which a
+  commit containing `.github/workflows/ci.yml` needs. Only Bobby can grant it
+  (`gh auth refresh -h github.com -s workflow`, an interactive sign-in). Check with
+  `gh auth status`; when the active account lists `workflow`, push `k1/kernel` (fast-forward only,
+  never force), then read the first CI run (`gh run list`, `gh run view`) and record its result as
+  the first "ran on GitHub" evidence. Do not switch `gh` accounts, do not rewrite history to move
+  the CI commit, do not force. D-047's reading: fast-forward pushes of `k1/kernel` need no fresh
+  yes; a force push, `main`, deploys, accounts, keys, calls, logins, `.env*` files and deletions
+  keep their gates.
 - **Wave 2 is OPEN** (D-022). It closes only after task 13c (outage path) and task 15 (end of
   call) are implemented, reviewed and gate-green.
 - **Decision numbers:** D-022 to D-031 are the second computer's. The first computer's old D-022
@@ -116,16 +124,18 @@ retention or deletion work before a first real call.
 
 ## Still open with Bobby (do not assume answers)
 
-1. His word to push what was committed after `cd00519` (the merge itself is pushed). He said yes
-   to pushing the four `task/*` branches from the second computer; that has to be done there, and
-   as of 2026-11-15 they are not on origin.
+1. The `workflow` scope on the `gh` token (his sign-in step); until then nothing after `cd00519`
+   can be pushed, although he has said yes (D-047). He also said yes to pushing the four `task/*`
+   branches from the second computer; that has to be done there, and as of 2026-11-15 they are
+   not on origin.
 2. The two overlapping decision pairs he has not ruled on (`knowledge/decisions.md`, 2026-11-15
    heading): D-042 against the 13b re-review, and D-038 against D-027. The order of work, the
    process and PostgreSQL on the first computer were settled on 2026-11-15 (D-045).
 3. (settled, D-045: PostgreSQL is installed on the first computer; see the session log.)
 4. Negotiation timing (D-017 stands until he says otherwise). PR 2 (`cursor/*` branches): merge
    or close.
-5. Every decision marked "FOR BOBBY TO CHECK" (D-022 to D-027, D-030, D-031, D-033 to D-044).
+5. Every decision marked "FOR BOBBY TO CHECK" (D-022 to D-027, D-030, D-031, D-033 to D-044, D-046, and the
+   reading in D-047).
 6. Q-34 to Q-41 and the nearest-equivalent functions 12, 22, 23 (in part 11, 13, 14) of the 30.
    From the wave 3 draft plan, the questions only he or the client can answer: Q-W3-1 (the
    appointment types), Q-W3-14 (may a public call ever set the "verified" badge on a lead; held),

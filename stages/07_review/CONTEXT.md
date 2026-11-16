@@ -6,7 +6,7 @@ Security and quality review before merge.
 
 ## Inputs
 
-Diff; `references/security_controls.md`; audit defects list; dependency audit output.
+Diff; `docs/threat_model.md` (security controls); audit defects list; dependency audit output.
 
 ## Process
 

@@ -331,3 +331,32 @@ Wiki log entry appended and the project page updated (state line, two lessons, t
 questions replaced); the sync script reported ok, committed and pushed (2 files). The hand-over
 note in the shared notes folder outside the repository is updated. The local PostgreSQL cluster
 is stopped.
+
+## Third part, the same day: his word to push, and a push GitHub refused
+
+- **Bobby's word, relayed by the coordinating session** (asked "Push the 3 local commits, which
+  starts CI on GitHub for the first time?"): "Yes, push them, And no need to keep asking, just
+  keep doing what you need to do to finish the project." Recorded as D-047, with the coordinating
+  session's reading of how far it goes marked as a reading.
+- **The push did not land.** The coordinating session pushed `cd00519..fb56bf1` (fast-forward, no
+  force); GitHub refused because the active account's token has no `workflow` scope. Checked here:
+  `git ls-remote origin refs/heads/k1/kernel` is still `cd00519`; `gh auth status` lists the
+  active account's scopes as gist, read:org and repo. A second signed-in account on this computer
+  does carry the scope; it was NOT switched to (the choice of account is Bobby's). He has been
+  asked to run `gh auth refresh -h github.com -s workflow`.
+- **Task branches:** fetched again; `task/outage`, `task/model_edge`, `task/hanging` and
+  `task/caps_boundaries` are still not on origin. Tasks 13c, r1, r3, 15 and F1 untouched.
+- **Dispatched while waiting** (neither collides with the absent branches):
+  1. an opus reviewer that wrote none of the wave 3 plan, for a real second review of the
+     corrected draft (it had only been spot-checked);
+  2. a sonnet writer for the audit items the earlier writer left: DOC-20 (dead `references/`
+     pointers), DOC-21 (missing routing rows in `CONTEXT.md`), DOC-115 parts b, d, e, f, h, i
+     (questions raised in logs but never registered).
+- **Document items closed** (sonnet writer, spot-checked by the coordinator against the code):
+  DOC-20 (the dead `references/` pointers in `CONTEXT.md` and two stage contracts now name the
+  real places), DOC-21 (seven routing rows added), DOC-115 parts b, d, e, f, h, i registered as
+  Q-45 to Q-50 in `docs/decisions/open_questions.md`. Coordinator's own edits: the routing intro
+  rewrapped; the question range corrected in `README.md` and in the comment of
+  `config/business/business.yaml` (Q-01 to Q-50). Stale ranges left as they are in dated session
+  logs and review reports (records of their day). Gate on this tree, run by the coordinator:
+  `pnpm check` exit 0, 241 files, 4,010 tests.
