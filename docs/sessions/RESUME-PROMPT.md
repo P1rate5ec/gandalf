@@ -93,15 +93,29 @@ What remains needs Bobby (`.env.example`, `CLAUDE.md` invariant 4, DOC-118) or t
 **Not safe:** F1, SEC-4, SEC-5, SEC-6, SEC-9,
 anything in `src/db/client.ts`, the model adapters, the spool, `call_session.ts`.
 
-## The plan from here: Bobby chose the second computer's order (D-045, 2026-11-15)
+## The plan from here: the council's direction (D-050, 2026-11-15; replaces D-045's order)
 
-- **The order followed:** fix every review finding, close wave 2 (tasks 13c and 15), then waves 3
-  to 5 and K1 acceptance with one real-model evaluation at acceptance; then K2, phase 3, phase 4
-  (engine, 4a transactional, 4b relationship, 4c campaigns), phase 6 (D-022, D-029, the automation
-  plan's order-of-work table). The proof track no longer comes before wave 3.
-- **Still allowed alongside** (a reading of his "you can keep doing the proof", not his decision):
-  proof items that are cheap and collide with nothing, namely the CI workflow file and the
-  PostgreSQL proofs. P3 (a real-model run) and P6 (a voice spike) wait for K1 acceptance and K2.
+Bobby asked for a council of models to decide how to go forward (D-049). Its record and final
+answer: `docs/council/2026-11-15-direction/README.md`. Read it before planning anything.
+
+- **The order followed:** (1) evaluation harness with a caller played by a model, in simulation
+  with scripted stand-ins; (2) the 30 functions as a typed registry with a counting test, plus
+  the follow-up engine and job-record specification; (3) a local stand-in for CI
+  (`pnpm ci:local`) with a machine-written record (`docs/status/gate_runs.jsonl`); (4) the model
+  edge, including thinking, stop reasons and strict tools; (5) the first real-model run through
+  the harness as soon as a key exists (not at K1 acceptance); (6) close wave 2, then wave 3 cut to
+  what a first live call needs; (7) voice spike with a robot caller; (8) operations layer; (9)
+  owner tool server, approvals inbox, emergency alert, then the engine and phase 4a in dry run.
+- **The absent branches have a limit: 2026-11-18.** Until then work here only in new files. After
+  it, rebuild here test-first: model edge, caps and boundaries, outage path, end of call. Wave 2
+  is never closed by declaring its open items known limits (invariant 7).
+- **What stopped:** detailed plans and plan reviews for waves that cannot start; review rounds for
+  document-only changes; hand-written truth passes; hardening rare paths before a real call;
+  single decisions queued for Bobby (batch them, each with a default that stands).
+- **What only Bobby can do, in one sitting** (the list is at the end of the council's answer):
+  push the four branches; settle or waive hosted CI billing; a spend-capped model key no agent
+  reads; voice and messaging accounts with two test numbers; a bounded standing grant in his own
+  words in `CLAUDE.md`; the batch of defaults.
 - **Carried from the first computer's plan into the adapter work, whenever it is done:** thinking
   is on by default on current models and counts toward `max_tokens`, so the judge's
   `max_tokens: 5` would be cut off; thinking blocks must be replayed unchanged while the kernel

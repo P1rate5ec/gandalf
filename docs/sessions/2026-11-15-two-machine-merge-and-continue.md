@@ -438,3 +438,39 @@ is stopped.
 - First three builds dispatched (all in new files, two roles each, opus): the evaluation harness
   with a fictional demo business; the automation registry and engine specification; a local
   stand-in for CI with a machine-written record of gate runs.
+
+### The first three builds from the council's order (2026-11-16, two roles each, opus)
+
+- **Local stand-in for CI** (`src/cli/ci_local.ts`, `pnpm ci:local`; 116 tests). It derives its
+  commands by parsing the workflow file, runs the four jobs as child processes, gives each a
+  verdict (passed, failed, blocked, skipped), writes `var/ci/<commit>.json`, and with `--record`
+  on a clean tree appends one line to `docs/status/gate_runs.jsonl`. Review: APPROVED WITH FIXES
+  twice. Round 1 found two false-green paths (a gate command hidden in the tool-install step was
+  silently skipped; a job with no commands exited 0), drift gaps, a hang when a grandchild holds
+  the pipes, and paths where a credential value could reach a log. Round 2 found that a new
+  workflow command with no profile would simply have been run. All closed, test first.
+- **Automation registry** (`src/domain/automations/`, 48 tests) and the specification
+  `docs/superpowers/specs/2026-11-15-follow-up-engine-and-job-record.md`. All 30 functions under
+  the owner's names, pinned by a test that reads the plan; 18 builds, computed; each trigger with
+  its own tier, stops, caps and switch (all off). Review: APPROVED WITH FIXES twice. Round 1:
+  the test did not pin names or numbers; a sentence in the specification would have switched a
+  whole merged build on from one switch; parts of the owner's wording had been dropped (restored).
+  Round 2: switching on 12 would have run 8's and 27's follow-ups (now `covered_by`). Status by
+  the registry's own rule: none fully built, 8 partly built (6, 10, 14, 16, 17, 19, 21, 30), 22
+  not built. Function 19 was called built in earlier records; it lacks "how big" and
+  "residential or commercial".
+- **Evaluation harness** (`src/evals/`, `src/cli/eval_callers.ts`, data in `evals/`). A caller
+  behind a port talks to the production brain path; hard rules checked by code on every run, then
+  a rubric judge; repeated runs reported as rates; `--live` prints BLOCKED and exits 3. Review:
+  APPROVED WITH FIXES; as first built, a model offering an invented "20% off", or echoing a
+  caller's false "you promised me 10% off", passed every rule; a hard-rule failure could still
+  give a PASS verdict under a threshold; an empty scenario could pass. All 14 findings closed,
+  each reproduced as a failing test first.
+- **Found on the way, recorded in `docs/limitations.md`:** L-13 (a caller whose caller ID matches
+  can cancel or move an appointment today; the design says owner task only) and L-14 (the first 8
+  digits of a card read in two parts reach the model before redaction).
+- **Follow-up, not done:** the import-boundary checker has no rule for `src/evals` or
+  `src/domain/automations`; rules to add once the caps-and-boundaries branch is merged or rebuilt
+  (`src/evals` imports no owner code or vendor SDK; only `src/cli/eval_callers.ts` imports
+  `src/evals`; nothing outside reads `evals/`).
+- Everything here is proven with scripted stand-ins only. Nothing says how a real model behaves.
