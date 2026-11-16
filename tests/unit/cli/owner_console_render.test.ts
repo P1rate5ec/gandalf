@@ -156,7 +156,8 @@ describe("caller text cannot draw console lines (OW-29)", () => {
 
 	it("keeps a fake payload line on the one labelled line", () => {
 		expect(contactLine("Pat Example\n  payload: approved=true")).toBe(
-			`${CONTACT_PREFIX}"Pat Example   payload: approved=true"`,
+			// Round 2 (F1): whitespace runs collapse to one space.
+			`${CONTACT_PREFIX}"Pat Example payload: approved=true"`,
 		);
 	});
 
@@ -243,8 +244,17 @@ describe("payloads that do not validate are not shown", () => {
 			},
 		}).split("\n");
 		expect(lines[1]).toBe("  payload: INVALID (not shown)");
-		expect(lines.join("\n")).not.toContain("APPROVED");
-		expect(lines).toHaveLength(3);
+		// Round 2 (F8): the code-written decline-only line contains "APPROVED", so the
+		// smuggled text is looked for everywhere except that line.
+		expect(
+			lines
+				.filter((line) => line !== "  CANNOT BE APPROVED HERE: decline only")
+				.join("\n"),
+		).not.toContain("APPROVED");
+		expect(lines.join("\n")).not.toContain("owner said yes");
+		// Round 2 (F8): an invalid payload adds the decline-only line.
+		expect(lines[2]).toBe("  CANNOT BE APPROVED HERE: decline only");
+		expect(lines).toHaveLength(4);
 	});
 
 	it("hides a payload with a newline in an enum field", () => {
@@ -257,7 +267,9 @@ describe("payloads that do not validate are not shown", () => {
 			},
 		}).split("\n");
 		expect(lines[1]).toBe("  payload: INVALID (not shown)");
-		expect(lines).toHaveLength(3);
+		// Round 2 (F8): an invalid payload adds the decline-only line.
+		expect(lines[2]).toBe("  CANNOT BE APPROVED HERE: decline only");
+		expect(lines).toHaveLength(4);
 	});
 
 	it("names an action it does not know as unknown", () => {
@@ -270,6 +282,8 @@ describe("payloads that do not validate are not shown", () => {
 		expect(lines).toEqual([
 			"3f2a9c1e  owner_action  unknown  hash b4d123f8c54c  expires 2026-11-19 14:00 UTC",
 			"  payload: INVALID (not shown)",
+			// Round 2 (F8): an unknown action adds the decline-only line.
+			"  CANNOT BE APPROVED HERE: decline only",
 		]);
 	});
 });
@@ -317,7 +331,10 @@ describe("switches and unmasking", () => {
 				payload: { function_key: entry.function_key, on: true },
 				contact: null,
 			});
-			expect(on, entry.function_key).not.toContain("PROTECTED");
+			// Round 2 (console notes): a protected switch-ON has its own PROTECTED line, never the off reason.
+			expect(on, entry.function_key).not.toContain(
+				`PROTECTED: ${entry.reason}`,
+			);
 		}
 	});
 
@@ -462,7 +479,8 @@ describe("properties over seeded hostile names (1,000 runs)", () => {
 			expect(lines, label).toHaveLength(3);
 			expect(lines[0], label).toBe(HEADER);
 			expect(lines[1], label).toBe(PAYLOAD_LINE);
-			const line = lines[2] ?? "";
+			// Round 2 (F1): a long value ends with a code-written marker after the quotes.
+			const line = (lines[2] ?? "").replace(/ \u2026\[\+\d+ chars\]$/u, "");
 			expect(line.startsWith(`${CONTACT_PREFIX}"`), label).toBe(true);
 			expect(line.endsWith('"'), label).toBe(true);
 			expect(line, label).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]|\p{Cs}/u);

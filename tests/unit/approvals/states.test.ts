@@ -173,6 +173,10 @@ describe("canTransitionApproval: the full cross product", () => {
 
 describe("answerApproval: every state, answer, actor and moment", () => {
 	const expiresAt = new Date("2026-11-19T14:00:00.000Z");
+	// Round 2 (F6): answerApproval also takes the kind and the creation time; the
+	// expiry must be the one they dictate (72 hours for an owner action).
+	const createdAt = new Date(expiresAt.getTime() - 72 * HOUR);
+	const ISSUED = { kind: "owner_action", created_at: createdAt } as const;
 	const before = new Date(expiresAt.getTime() - 1);
 	const atExpiry = new Date(expiresAt.getTime());
 	const after = new Date(expiresAt.getTime() + HOUR);
@@ -186,6 +190,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 						const label = `${state} ${answer} by ${actor} at ${now.toISOString()}`;
 						const outcome = answerApproval({
 							state,
+							...ISSUED,
 							expires_at: expiresAt,
 							answer,
 							actor,
@@ -219,6 +224,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		expect(
 			answerApproval({
 				state: "open",
+				...ISSUED,
 				expires_at: expiresAt,
 				answer: "approve",
 				actor: "owner_console",
@@ -230,6 +236,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 	it("refuses an agent's approve as not permitted, never as a success", () => {
 		const outcome = answerApproval({
 			state: "open",
+			...ISSUED,
 			expires_at: expiresAt,
 			answer: "approve",
 			actor: "agent",
@@ -243,6 +250,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		expect(
 			answerApproval({
 				state: "open",
+				...ISSUED,
 				expires_at: expiresAt,
 				answer: "decline",
 				actor: "agent",
@@ -255,6 +263,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		expect(
 			answerApproval({
 				state: "open",
+				...ISSUED,
 				expires_at: expiresAt,
 				answer: "supersede",
 				actor: "owner_console",
@@ -267,6 +276,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		for (const actor of ["agent", "system"] as const) {
 			const outcome = answerApproval({
 				state: "open",
+				...ISSUED,
 				expires_at: expiresAt,
 				answer: "supersede",
 				actor,
@@ -280,6 +290,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 	it("refuses an approve at the exact moment of expiry", () => {
 		const outcome = answerApproval({
 			state: "open",
+			...ISSUED,
 			expires_at: expiresAt,
 			answer: "approve",
 			actor: "owner_console",
@@ -292,6 +303,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 	it("refuses a second answer to an answered approval, whatever it is", () => {
 		const first = answerApproval({
 			state: "open",
+			...ISSUED,
 			expires_at: expiresAt,
 			answer: "decline",
 			actor: "agent",
@@ -303,6 +315,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 			for (const actor of ACTORS) {
 				const second = answerApproval({
 					state: first.value.to,
+					...ISSUED,
 					expires_at: expiresAt,
 					answer,
 					actor,
@@ -314,26 +327,28 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		}
 	});
 
-	it("fails closed on an invalid expiry or an invalid clock", () => {
-		for (const [expires, now] of [
-			[new Date(Number.NaN), before],
-			[expiresAt, new Date(Number.NaN)],
+	it("fails closed on an invalid expiry (invalid_expiry, round 2) or an invalid clock (expired)", () => {
+		for (const [expires, now, code] of [
+			[new Date(Number.NaN), before, "invalid_expiry"],
+			[expiresAt, new Date(Number.NaN), "expired"],
 		] as const) {
 			const outcome = answerApproval({
 				state: "open",
+				...ISSUED,
 				expires_at: expires,
 				answer: "approve",
 				actor: "owner_console",
 				now,
 			});
 			expect(outcome.ok).toBe(false);
-			if (!outcome.ok) expect(outcome.error.code).toBe("expired");
+			if (!outcome.ok) expect(outcome.error.code).toBe(code);
 		}
 	});
 
 	it("refuses an unknown answer or an unknown actor", () => {
 		const unknownAnswer = answerApproval({
 			state: "open",
+			...ISSUED,
 			expires_at: expiresAt,
 			answer: "approve_all" as unknown as ApprovalAnswer,
 			actor: "owner_console",
@@ -342,6 +357,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		expect(unknownAnswer.ok).toBe(false);
 		const unknownActor = answerApproval({
 			state: "open",
+			...ISSUED,
 			expires_at: expiresAt,
 			answer: "approve",
 			actor: "owner" as unknown as ApprovalActor,
@@ -355,6 +371,7 @@ describe("answerApproval: every state, answer, actor and moment", () => {
 		for (const bogus of ["constructor", "__proto__", "Open", ""]) {
 			const outcome = answerApproval({
 				state: bogus as unknown as ApprovalState,
+				...ISSUED,
 				expires_at: expiresAt,
 				answer: "approve",
 				actor: "owner_console",
@@ -376,6 +393,8 @@ describe("properties over seeded random histories", () => {
 			);
 			const outcome = answerApproval({
 				state: pick(random, APPROVAL_STATES),
+				kind: "owner_action",
+				created_at: new Date(expires.getTime() - 72 * HOUR),
 				expires_at: expires,
 				answer: pick(random, ANSWERS),
 				actor: "agent",
@@ -400,6 +419,8 @@ describe("properties over seeded random histories", () => {
 				);
 				const outcome = answerApproval({
 					state,
+					kind: "owner_action",
+					created_at: new Date(expires.getTime() - 72 * HOUR),
 					expires_at: expires,
 					answer: pick(random, ANSWERS),
 					actor: pick(random, ACTORS),
