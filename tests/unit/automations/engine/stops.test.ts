@@ -25,16 +25,25 @@ import {
 
 /*
  * stops.ts (spec E-04, E-14; registry `stop_conditions`):
- *   STOP_KEYWORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]
- *   HELP_KEYWORDS = ["HELP", "INFO"]   (both frozen, in this order; coordinator's ruling
- *     2026-11-16, marked for the owner and counsel to check: more opt-out words send less)
- *   EVENT_KINDS = [...STOP_CONDITIONS, "inbound_message", "opt_in"] (frozen)
- *   classifyInbound(text: unknown): "stop" | "help" | "other"
- *     NFKC, format characters (\p{Cf}) removed, surrounding whitespace, punctuation and
- *     symbols removed, case folded; then equal to a keyword. Never a substring match and
- *     never a word inside a sentence. Full-width and mathematical forms of Latin letters
- *     are the same letters after NFKC; a look-alike letter of another script (Cyrillic,
- *     Greek) is not a Latin letter, so "STO" + Cyrillic Er is other.
+ *   STOP_KEYWORDS = ["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "REVOKE",
+ *     "OPTOUT"]
+ *   HELP_KEYWORDS = ["HELP", "INFO"]   (both frozen, in this order; coordinator's rulings
+ *     2026-11-16 (ruling 2, then S3), marked for the owner and counsel to check: more
+ *     opt-out words send less)
+ *   EVENT_KINDS = [...STOP_CONDITIONS, "inbound_message", "opt_in",
+ *     "owner_cleared_opt_out", "owner_console_opt_out"] (frozen)
+ *   classifyInbound(text: unknown): "stop" | "stop_uncertain" | "help" | "other"
+ *     NFKC, format characters (\p{Cf}) removed; split into words at whitespace, each word
+ *     without its leading and trailing punctuation and symbols, case folded. "stop" when
+ *     the words joined with the whitespace collapsed equal an opt-out keyword ("OPT OUT",
+ *     "STOP ALL"), or the message is only opt-out keywords ("STOP STOP"); "help" when the
+ *     collapsed words equal a help keyword; "stop_uncertain" when the message has at most
+ *     6 words and one of them (or adjacent words collapsed) is an opt-out keyword ("please
+ *     stop", "please don't stop sending"); otherwise "other": never a substring match
+ *     ("stopping"), and a longer message containing a keyword is other. Full-width and
+ *     mathematical forms of Latin letters are the same letters after NFKC; a look-alike
+ *     letter of another script (Cyrillic, Greek) is not a Latin letter, so "STO" +
+ *     Cyrillic Er is other. (Coordinator's ruling S3; stops_round2.test.ts.)
  *   isOptedOut({ events: unknown; now: unknown }): boolean
  *     true when any STOP (kind stop_keyword, kind opt_out, or an inbound_message whose
  *     text classifies "stop") is not cleared by a LATER opt_in for the same address
@@ -54,7 +63,8 @@ import {
  *     appointment_completed, job_cancelled, hold_released_or_fulfilled,
  *     owner_marked_lost, lead_won, invoice_paid_or_disputed, owner_acknowledged,
  *     sequence_finished) count only for the same subject_id, or when subject_id is
- *     absent or null; every other kind is about the contact.
+ *     absent or null, except owner_acknowledged, which counts only for the same
+ *     subject_id (ruling A3); every other kind is about the contact.
  * An event: { kind, at, address?, subject_id?, text? }.
  */
 
@@ -63,7 +73,7 @@ const START = addMs(NOW, -hours(3));
 const AFTER = addMs(NOW, -hours(1));
 
 describe("stops: STOP and HELP classification (E-14)", () => {
-	it("E-14: lists exactly the ruled keywords, frozen: six opt-out words and two help words", () => {
+	it("E-14: lists exactly the ruled keywords, frozen: eight opt-out words and two help words", () => {
 		expect([...STOP_KEYWORDS]).toEqual([
 			"STOP",
 			"STOPALL",
@@ -71,6 +81,8 @@ describe("stops: STOP and HELP classification (E-14)", () => {
 			"CANCEL",
 			"END",
 			"QUIT",
+			"REVOKE",
+			"OPTOUT",
 		]);
 		expect([...HELP_KEYWORDS]).toEqual(["HELP", "INFO"]);
 		expect(Object.isFrozen(STOP_KEYWORDS)).toBe(true);
@@ -110,23 +122,28 @@ describe("stops: STOP and HELP classification (E-14)", () => {
 			expect(classifyInbound(text), JSON.stringify(text)).toBe("stop");
 	});
 
-	it("E-14: STOP inside a longer sentence or another word is not the keyword", () => {
+	it("E-14: STOP inside another word is not the keyword; a short sentence with STOP is uncertain; spaced or repeated STOP is a stop (ruling S3)", () => {
 		for (const text of [
-			"please don't stop sending",
-			"stop sending me these",
-			"don't stop",
 			"stopping",
 			"nonstop",
 			"unstoppable",
 			"STOPS",
 			"S.T.O.P",
-			"S T O P",
-			"stop stop",
-			"bus stop at 5",
 			"",
 			"   ",
 		])
 			expect(classifyInbound(text), JSON.stringify(text)).toBe("other");
+		for (const text of [
+			"please don't stop sending",
+			"stop sending me these",
+			"don't stop",
+			"bus stop at 5",
+		])
+			expect(classifyInbound(text), JSON.stringify(text)).toBe(
+				"stop_uncertain",
+			);
+		for (const text of ["S T O P", "stop stop"])
+			expect(classifyInbound(text), JSON.stringify(text)).toBe("stop");
 	});
 
 	it("E-14: HELP alone is help; help inside a sentence is not", () => {
@@ -138,14 +155,10 @@ describe("stops: STOP and HELP classification (E-14)", () => {
 			"\u{ff28}\u{ff25}\u{ff2c}\u{ff30}",
 		])
 			expect(classifyInbound(text), JSON.stringify(text)).toBe("help");
-		for (const text of [
-			"help me",
-			"can you help",
-			"helpful",
-			"HELPSTOP",
-			"stop help",
-		])
+		for (const text of ["help me", "can you help", "helpful", "HELPSTOP"])
 			expect(classifyInbound(text), JSON.stringify(text)).toBe("other");
+		/* Ruling S3: a short message with an opt-out word is uncertain, HELP or not. */
+		expect(classifyInbound("stop help")).toBe("stop_uncertain");
 	});
 
 	it("E-14: each of the six opt-out words alone is a stop, in any case, with surrounding whitespace or punctuation", () => {
@@ -190,27 +203,32 @@ describe("stops: STOP and HELP classification (E-14)", () => {
 		}
 	});
 
-	it("E-14: an opt-out or help word inside a sentence or another word is not the keyword", () => {
+	it("E-14: an opt-out or help word inside another word is not the keyword; in a short sentence an opt-out word is uncertain; only opt-out words is a stop (ruling S3)", () => {
 		for (const text of [
-			"please cancel my appointment",
-			"can I cancel?",
 			"cancelled",
-			"the end",
-			"END OF MESSAGE",
 			"weekend",
 			"ending",
-			"quit it",
 			"quitting",
-			"unsubscribe me",
 			"UNSUBSCRIBED",
-			"stopall now",
 			"more info",
 			"info please",
 			"information",
-			"STOP CANCEL",
-			"QUIT END",
 		])
 			expect(classifyInbound(text), JSON.stringify(text)).toBe("other");
+		for (const text of [
+			"please cancel my appointment",
+			"can I cancel?",
+			"the end",
+			"END OF MESSAGE",
+			"quit it",
+			"unsubscribe me",
+			"stopall now",
+		])
+			expect(classifyInbound(text), JSON.stringify(text)).toBe(
+				"stop_uncertain",
+			);
+		for (const text of ["STOP CANCEL", "QUIT END"])
+			expect(classifyInbound(text), JSON.stringify(text)).toBe("stop");
 	});
 
 	it("E-14: a look-alike written with letters of another script is not a keyword", () => {
@@ -235,11 +253,13 @@ describe("stops: STOP and HELP classification (E-14)", () => {
 });
 
 describe("stops: after STOP nothing is sent until a recorded opt-in (E-04, E-14)", () => {
-	it("E-04: lists the event kinds: the registry's stop conditions plus inbound_message and opt_in", () => {
+	it("E-04: lists the event kinds: the registry's stop conditions plus inbound_message, opt_in and the owner's two opt-out acts", () => {
 		expect([...EVENT_KINDS]).toEqual([
 			...STOP_CONDITIONS,
 			"inbound_message",
 			"opt_in",
+			"owner_cleared_opt_out",
+			"owner_console_opt_out",
 		]);
 		expect(Object.isFrozen(EVENT_KINDS)).toBe(true);
 	});
@@ -413,8 +433,9 @@ describe("stops: the trigger's stop conditions (registry)", () => {
 			for (const condition of trigger.stop_conditions) {
 				if (GLOBAL.includes(condition)) continue;
 				checked++;
+				/* Ruling A3: an acknowledgement counts only for the same subject. */
 				expect(met(id, [event(condition, AFTER)]), `${id} ${condition}`).toBe(
-					condition,
+					condition === "owner_acknowledged" ? null : condition,
 				);
 				expect(
 					met(id, [event(condition, AFTER, { subject_id: SUBJECT_ID })]),
@@ -502,7 +523,14 @@ describe("stops: the trigger's stop conditions (registry)", () => {
 			);
 			if (conditions.length < 2) continue;
 			const reversed = [...conditions].reverse().map((c) => event(c, AFTER));
-			expect(met(id, reversed), id).toBe(conditions[0]);
+			/* Ruling A3: an acknowledgement naming no subject is no acknowledgement. */
+			expect(met(id, reversed), id).toBe(
+				conditions.find((c) => c !== "owner_acknowledged"),
+			);
+			const scoped = [...conditions]
+				.reverse()
+				.map((c) => event(c, AFTER, { subject_id: SUBJECT_ID }));
+			expect(met(id, scoped), id).toBe(conditions[0]);
 		}
 		const both = [event("complaint_open", AFTER), event("declined", AFTER)];
 		const order = owned("estimate_day_2_5_10").trigger.stop_conditions;

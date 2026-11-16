@@ -54,8 +54,10 @@ import {
  *     caps: rows with `at` in the 24 hours before now, (now - 24h, now], and any later
  *     (queued) row: a rolling window, so the recipient's midnight resets nothing. "To
  *     this contact" means the same contact_id OR the same address. Cross function: rows
- *     of any trigger to this contact, except purposes conversation_reply,
- *     keyword_answer and owner_alert. Malformed history: not ok. The owner alert: only
+ *     of any trigger to this contact, except rows whose trigger_id is conversation_reply,
+ *     keyword_answer or owner_alert (by trusted trigger id only; the free-text purpose is
+ *     never read: ruling S5). Statuses skipped (never counted) and dead (counted) are
+ *     valid (ruling A1; caps_round2.test.ts). Malformed history: not ok. The owner alert: only
  *     { ok: false, reason: "attempt_limit_reached", cap: "max_sends_per_trigger" } when
  *     the limit is reached, otherwise { ok: true }.
  */
@@ -452,21 +454,28 @@ describe("caps: across all functions (E-13)", () => {
 		});
 	});
 
-	it("E-13: replies inside a conversation the person started, STOP and HELP answers and owner alerts are not counted; anything else is", () => {
-		for (const purpose of [
+	it("E-13: replies inside a conversation the person started, STOP and HELP answers and owner alerts are not counted, by their trusted trigger id only; anything else is, whatever its purpose label says (ruling S5)", () => {
+		for (const trigger_id of [
 			"conversation_reply",
 			"keyword_answer",
 			"owner_alert",
 		])
-			expect(
-				check({
-					history: [
-						historyRecord({ trigger_id: "reminder_before_visit", purpose }),
-					],
-				}),
-				purpose,
-			).toEqual({ ok: true });
-		for (const purpose of ["automation", "campaign", "", null, 5, "__proto__"])
+			for (const purpose of ["automation", trigger_id, null])
+				expect(
+					check({ history: [historyRecord({ trigger_id, purpose })] }),
+					`${trigger_id} ${purpose}`,
+				).toEqual({ ok: true });
+		for (const purpose of [
+			"conversation_reply",
+			"keyword_answer",
+			"owner_alert",
+			"automation",
+			"campaign",
+			"",
+			null,
+			5,
+			"__proto__",
+		])
 			expect(
 				check({
 					history: [

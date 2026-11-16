@@ -24,6 +24,7 @@ import {
 	PHONE_A,
 	PHONE_B,
 	run,
+	SUBJECT_ID,
 	triggerEntries,
 } from "./fixtures.js";
 
@@ -187,13 +188,16 @@ describe("all 30: every outbound trigger decides from what it is given", () => {
 		}
 	});
 
-	it("E-14: the same candidate after a STOP is not sent", () => {
+	it("E-14: the same candidate after a STOP is not sent (owner alert: after the owner's console opt-out, ruling A4)", () => {
 		for (const e of OUTBOUND) {
 			const value = input(e);
-			const address =
-				basisOf(e.trigger.id) === "owner_internal" ? OWNER_PHONE : PHONE_A;
+			const owner = basisOf(e.trigger.id) === "owner_internal";
 			value.events = [
-				event("stop_keyword", addMs(NOW, -hours(48)), { address }),
+				event(
+					owner ? "owner_console_opt_out" : "stop_keyword",
+					addMs(NOW, -hours(48)),
+					{ address: owner ? OWNER_PHONE : PHONE_A },
+				),
 			];
 			if (e.trigger.tier === 4) value.approval = approvalFor(value);
 			expect(run(value).reason, label(e)).toBe("opted_out");
@@ -246,6 +250,18 @@ describe("all 30: every outbound trigger decides from what it is given", () => {
 				const value = input(e);
 				value.events = [event(condition, addMs(NOW, -minutes(5)))];
 				const decision = run(value);
+				/* Rulings A1 and A3: the owner alert reads only events about its own
+				 * number or this emergency, so a condition naming no subject is not its. */
+				if (basisOf(e.trigger.id) === "owner_internal") {
+					expect(decision.outcome, `${label(e)} ${condition}`).toBe("send");
+					value.events = [
+						event(condition, addMs(NOW, -minutes(5)), {
+							subject_id: SUBJECT_ID,
+						}),
+					];
+					expect(run(value).reason, `${label(e)} ${condition}`).toBe("stopped");
+					continue;
+				}
 				expect(decision.reason, `${label(e)} ${condition}`).toBe("stopped");
 			}
 	});

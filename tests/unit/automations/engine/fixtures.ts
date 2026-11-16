@@ -60,6 +60,7 @@ export interface Loose {
 		stop: string | null;
 		cap: string | null;
 		fact: string | null;
+		missing_facts: string[];
 	};
 }
 
@@ -233,6 +234,8 @@ export function happyInput(triggerId: string): Obj {
 				template_approved: true,
 				required_facts: [],
 				facts: {},
+				/* Required for a tier-4 send: the approval's payload covers it (ruling S4). */
+				...(trigger.tier === 4 ? { template_version: "tv-1" } : {}),
 			},
 			offer_policy:
 				trigger.tier === 4
@@ -282,6 +285,22 @@ export function list(input: Obj, key: string): Json[] {
 	return value;
 }
 
+/**
+ * What a tier-4 approval's payload hash covers (coordinator's ruling S4, 2026-11-16):
+ * the message as given, the recipient's address and channel, the sender (the business's
+ * name) and the template version.
+ */
+export function sendPayloadHash(input: Obj): string {
+	const contact = at(input, "candidate", "contact");
+	const message = at(input, "candidate", "message");
+	return stablePayloadHash({
+		message,
+		to: { address: contact.address ?? null, channel: contact.channel ?? null },
+		sender: at(input, "business").name ?? null,
+		template_version: message.template_version ?? null,
+	});
+}
+
 /** The approval that matches the happy input of a tier-4 trigger exactly. */
 export function approvalFor(input: Obj, overrides: Obj = {}): Obj {
 	const candidate = at(input, "candidate");
@@ -297,7 +316,7 @@ export function approvalFor(input: Obj, overrides: Obj = {}): Obj {
 			subject_id: String(subject.id),
 			occurrence: String(candidate.occurrence),
 		}),
-		payload_hash: stablePayloadHash(candidate.message),
+		payload_hash: sendPayloadHash(input),
 		policy_version_id: POLICY_VERSION,
 		expires_at: addMs(NOW, hours(12)),
 		...overrides,
@@ -344,6 +363,7 @@ export const AUDIT_KEYS = [
 	"consent_record_id",
 	"fact",
 	"function_number",
+	"missing_facts",
 	"safety_path",
 	"stop",
 	"switch_key",

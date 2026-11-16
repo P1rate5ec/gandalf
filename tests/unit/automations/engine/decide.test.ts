@@ -42,6 +42,7 @@ import {
 	run,
 	SUBJECT_ID,
 	seeded,
+	sendPayloadHash,
 } from "./fixtures.js";
 
 /*
@@ -58,7 +59,8 @@ import {
  *       erased_at: string|null }, subject: { entity (the registry trigger's entity), id,
  *       contact_id: string|null }, occurrence, started_at (<= now), due_at,
  *       latest_at: string|null, message: { template_id, template_approved,
- *       required_facts: string[], facts: {} }, offer_policy: { version_id, active }|null,
+ *       required_facts: string[], facts: {}, template_version (a non-empty string,
+ *       required for a tier-4 send: ruling S4) }, offer_policy: { version_id, active }|null,
  *       run_approval: { trigger_id, run_id, state }|null }
  *   business: { name: string|null, timezone, quiet_hours: { start, end }|null,
  *       owner_alert_addresses: string[] }
@@ -75,15 +77,17 @@ import {
  *   skip:           { outcome, reason, idempotency_key: string|null, audit }
  *   needs_approval: { outcome, idempotency_key, payload_hash, audit }
  *   audit: { trigger_id, function_number, switch_key, safety_path, consent_record_id,
- *            approval_id, stop, cap, fact } (nulls where nothing applies; no address,
- *            message text, fact value or other personal data anywhere in the decision)
+ *            approval_id, stop, cap, fact, missing_facts } (nulls where nothing applies,
+ *            missing_facts [] unless the owner alert went with facts missing (ruling A2);
+ *            no address, message text, fact value or other personal data anywhere in
+ *            the decision)
  *
  * Precedence (the first that applies decides):
  *   invalid_input (not a plain object) > invalid_now > unknown_trigger (not a trigger of
  *   the 30) > not_outbound (owner_approval inbound_tool_tiers_apply: the engine never
  *   sends for an inbound trigger) > switch_off > invalid_input (any malformed part) >
  *   channel_not_allowed > invalid_timezone > invalid_quiet_hours > subject_mismatch >
- *   contact_erased > opted_out > address_unusable > not_owner_address /
+ *   contact_erased > opted_out > opt_out_uncertain > address_unusable > not_owner_address /
  *   not_record_contact > no_consent > stopped > already_sent > max_sends_reached /
  *   attempt_limit_reached / cap_not_set / cap_reached (caps.ts order) > template_not_approved >
  *   run_not_approved > missing_fact > business_name_not_set > no_active_policy >
@@ -99,10 +103,14 @@ import {
  *   - its quiet hours are not_applicable, so it reads no zone and no quiet hours: an
  *     unreadable zone or quiet-hours value does not hold it (invalid_timezone and
  *     invalid_quiet_hours apply only to triggers that read them).
- *   - opted_out for it comes only from an opt-out event for its own recipient address; a
- *     customer's STOP (another address, or no address) is about the customer, not the owner.
- *   - it still needs function 10's switch, an address in business.owner_alert_addresses, an
- *     approved template with its facts present, and stops on owner_acknowledged.
+ *   - opted_out for it comes only from an event of kind owner_console_opt_out for its own
+ *     recipient address (ruling A4): no text, keyword or opt-out event silences it; a
+ *     customer's STOP is about the customer, not the owner.
+ *   - it still needs function 10's switch, an address in business.owner_alert_addresses
+ *     and an approved template, and stops on owner_acknowledged for the same subject.
+ *   - a missing or blank required fact does not block it (ruling A2): the decision lists
+ *     the names in audit.missing_facts. It reads only what it needs (ruling A1); the
+ *     rulings of round 2 are in decide_round2.test.ts.
  */
 
 function withNow(input: Obj, now: string): Obj {
@@ -148,6 +156,7 @@ describe("decide: the interface", () => {
 			"subject_mismatch",
 			"contact_erased",
 			"opted_out",
+			"opt_out_uncertain",
 			"address_unusable",
 			"not_owner_address",
 			"not_record_contact",
@@ -212,6 +221,7 @@ describe("decide: the interface", () => {
 				stop: null,
 				cap: null,
 				fact: null,
+				missing_facts: [],
 			},
 		});
 	});
@@ -598,14 +608,19 @@ describe("decide: consent and opt-out on every send (E-04, E-14, E-18)", () => {
 		])
 			for (const id of outboundTriggerIds()) {
 				const input = happyInput(id);
-				if (id === "owner_alert") stop.address = OWNER_PHONE;
-				else stop.address = PHONE_A;
-				input.events = [clone(stop)];
+				/* Ruling A4: only the owner's act in the console silences the owner alert. */
+				input.events = [
+					id === "owner_alert"
+						? event("owner_console_opt_out", String(stop.at), {
+								address: OWNER_PHONE,
+							})
+						: clone(stop),
+				];
 				expectSkip(input, "opted_out");
 			}
 	});
 
-	it("E-14: 'please don't stop sending' is not a STOP: a trigger that stops on a reply stops, one that does not still sends", () => {
+	it("E-14: 'please don't stop sending' is an uncertain STOP: it holds every trigger, whether or not it stops on a reply (ruling S3)", () => {
 		const text = event("inbound_message", addMs(NOW, -minutes(10)), {
 			address: PHONE_A,
 			text: "please don't stop sending",
@@ -614,12 +629,12 @@ describe("decide: consent and opt-out on every send (E-04, E-14, E-18)", () => {
 		review.events = [text];
 		expect(run(review)).toMatchObject({
 			outcome: "skip",
-			reason: "stopped",
-			audit: { stop: "reply" },
+			reason: "opt_out_uncertain",
+			audit: { stop: null },
 		});
 		const status = happyInput("job_event_sendable");
 		status.events = [text];
-		expect(run(status).outcome).toBe("send");
+		expectSkip(status, "opt_out_uncertain");
 	});
 
 	it("E-04: a contact with two numbers: STOP from either number stops sends to both", () => {
@@ -1092,18 +1107,22 @@ describe("decide: the owner alert is never blocked by a daily cap (ruling 1, inv
 		const unapproved = attempt(1);
 		messageOf(unapproved).template_approved = false;
 		expectSkip(unapproved, "template_not_approved");
+		/* Ruling A2: a missing or blank fact never blocks the alert; it is listed instead. */
 		const missing = attempt(1);
 		messageOf(missing).required_facts = ["caller_number"];
 		messageOf(missing).facts = { caller_number: " " };
 		expect(run(missing)).toMatchObject({
-			reason: "missing_fact",
-			audit: { fact: "caller_number" },
+			outcome: "send",
+			audit: { fact: null, missing_facts: ["caller_number"] },
 		});
 		messageOf(missing).facts = { caller_number: "+15555550142" };
-		expect(run(missing).outcome).toBe("send");
+		expect(run(missing)).toMatchObject({
+			outcome: "send",
+			audit: { missing_facts: [] },
+		});
 	});
 
-	it("a customer's STOP is not the owner's: it does not block the alert; a STOP from the owner's number does", () => {
+	it("a customer's STOP is not the owner's, and no text silences the alert: only the owner's console opt-out for that number does (ruling A4)", () => {
 		for (const stop of [
 			event("stop_keyword", addMs(NOW, -hours(2)), { address: PHONE_A }),
 			event("opt_out", addMs(NOW, -hours(2)), { address: PHONE_B }),
@@ -1126,7 +1145,7 @@ describe("decide: the owner alert is never blocked by a daily cap (ruling 1, inv
 		own.events = [
 			event("stop_keyword", addMs(NOW, -hours(2)), { address: OWNER_PHONE }),
 		];
-		expectSkip(own, "opted_out");
+		expect(run(own).outcome).toBe("send");
 		const ownText = attempt(1);
 		ownText.events = [
 			event("inbound_message", addMs(NOW, -hours(2)), {
@@ -1134,7 +1153,14 @@ describe("decide: the owner alert is never blocked by a daily cap (ruling 1, inv
 				text: "Quit.",
 			}),
 		];
-		expectSkip(ownText, "opted_out");
+		expect(run(ownText).outcome).toBe("send");
+		const fromConsole = attempt(1);
+		fromConsole.events = [
+			event("owner_console_opt_out", addMs(NOW, -hours(2)), {
+				address: OWNER_PHONE,
+			}),
+		];
+		expectSkip(fromConsole, "opted_out");
 	});
 
 	it("reads no zone and no quiet hours: unreadable ones do not hold it, at noon or at night", () => {
@@ -1422,7 +1448,7 @@ describe("decide: approvals, templates and facts (E-03, E-05, E-06, E-16)", () =
 			expect(waiting).toEqual({
 				outcome: "needs_approval",
 				idempotency_key: keyOf(input),
-				payload_hash: stablePayloadHash(messageOf(input)),
+				payload_hash: sendPayloadHash(input),
 				audit: expect.objectContaining({ trigger_id: id, approval_id: null }),
 			});
 			input.approval = approvalFor(input);
@@ -1873,31 +1899,33 @@ describe("decide: properties over generated input (seeded, no dependency)", () =
 			const events = Array.isArray(input.events)
 				? input.events.filter((e) => (e as Obj).kind !== "opt_in")
 				: [];
-			/* The owner alert's opt-out is the owner's own (ruling 1): its STOP comes from
-			 * the owner's number; every other trigger's from either of the contact's. */
+			/* The owner alert is silenced only by the owner's console opt-out for its
+			 * number (rulings 1 and A4); every other trigger by a STOP from either of the
+			 * contact's numbers. */
 			const owner = input.trigger_id === "owner_alert";
-			events.push(
-				pick(random, [
-					event("stop_keyword", pick(random, INSTANTS.slice(0, 3)), {
-						address: owner
-							? OWNER_PHONE
-							: pick(random, [PHONE_A, PHONE_B, OWNER_PHONE]),
+			if (owner)
+				events.push(
+					event("owner_console_opt_out", pick(random, INSTANTS.slice(0, 3)), {
+						address: OWNER_PHONE,
 					}),
-					event(
-						"opt_out",
-						addMs(NOW, -hours(400)),
-						owner ? { address: OWNER_PHONE } : {},
-					),
-					event("inbound_message", addMs(NOW, -hours(2)), {
-						address: owner ? OWNER_PHONE : PHONE_A,
-						text: pick(random, [
-							"STOP",
-							" stop. ",
-							"\u{ff53}\u{ff54}\u{ff4f}\u{ff50}",
-						]),
-					}),
-				]),
-			);
+				);
+			else
+				events.push(
+					pick(random, [
+						event("stop_keyword", pick(random, INSTANTS.slice(0, 3)), {
+							address: pick(random, [PHONE_A, PHONE_B, OWNER_PHONE]),
+						}),
+						event("opt_out", addMs(NOW, -hours(400))),
+						event("inbound_message", addMs(NOW, -hours(2)), {
+							address: PHONE_A,
+							text: pick(random, [
+								"STOP",
+								" stop. ",
+								"\u{ff53}\u{ff54}\u{ff4f}\u{ff50}",
+							]),
+						}),
+					]),
+				);
 			input.events = events;
 			expect(run(input).outcome).not.toBe("send");
 		}
