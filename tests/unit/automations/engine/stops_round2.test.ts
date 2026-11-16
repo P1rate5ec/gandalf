@@ -29,7 +29,8 @@ import {
  *   isOptOutUncertain({ events: unknown; now: unknown }): boolean
  *     true when an inbound event's text classifies "stop_uncertain" and no LATER event
  *     for the same address (null matches null) recorded at or before now clears it:
- *     kind opt_in, or kind owner_cleared_opt_out (the owner cleared it in the console).
+ *     kind opt_in, or kind owner_cleared_opt_out (the owner cleared it in the console;
+ *     since ruling N5, round 3, only one naming the message's id in clears_event_id).
  *     owner_cleared_opt_out never clears a real STOP. Malformed events or now: true.
  *   A3: an owner_acknowledged event counts only for the same subject_id (one naming no
  *     subject is no acknowledgement).
@@ -161,7 +162,10 @@ describe("stops, round 2: an uncertain STOP holds sends until cleared (ruling S3
 	const uncertain = (
 		kind = "inbound_message",
 		address: string | null = PHONE_A,
-	) => event(kind, START, { address, text: "please stop" });
+	) => event(kind, START, { address, text: "please stop", id: "msg-1" });
+	/* Ruling N5 (round 3): the owner's clearing names the message it clears. */
+	const naming = (kind: string): Record<string, string> =>
+		kind === "owner_cleared_opt_out" ? { clears_event_id: "msg-1" } : {};
 
 	it("S3: an uncertain STOP in any inbound kind holds; nothing, a clear STOP or other words do not count as uncertain", () => {
 		for (const kind of ["reply", "inbound_contact", "inbound_message"])
@@ -191,16 +195,22 @@ describe("stops, round 2: an uncertain STOP holds sends until cleared (ruling S3
 		for (const kind of ["opt_in", "owner_cleared_opt_out"]) {
 			expect(
 				isOptOutUncertain({
-					events: [uncertain(), event(kind, AFTER, { address: PHONE_A })],
+					events: [
+						uncertain(),
+						event(kind, AFTER, { address: PHONE_A, ...naming(kind) }),
+					],
 					now: NOW,
 				}),
 				kind,
 			).toBe(false);
 			for (const clear of [
-				event(kind, AFTER, { address: PHONE_B }),
-				event(kind, BEFORE, { address: PHONE_A }),
-				event(kind, START, { address: PHONE_A }),
-				event(kind, addMs(NOW, hours(1)), { address: PHONE_A }),
+				event(kind, AFTER, { address: PHONE_B, ...naming(kind) }),
+				event(kind, BEFORE, { address: PHONE_A, ...naming(kind) }),
+				event(kind, START, { address: PHONE_A, ...naming(kind) }),
+				event(kind, addMs(NOW, hours(1)), {
+					address: PHONE_A,
+					...naming(kind),
+				}),
 			])
 				expect(
 					isOptOutUncertain({ events: [uncertain(), clear], now: NOW }),

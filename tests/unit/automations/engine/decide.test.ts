@@ -77,8 +77,10 @@ import {
  *   skip:           { outcome, reason, idempotency_key: string|null, audit }
  *   needs_approval: { outcome, idempotency_key, payload_hash, audit }
  *   audit: { trigger_id, function_number, switch_key, safety_path, consent_record_id,
- *            approval_id, stop, cap, fact, missing_facts } (nulls where nothing applies,
- *            missing_facts [] unless the owner alert went with facts missing (ruling A2);
+ *            approval_id, stop, cap, fact, missing_facts, unbounded } (nulls where
+ *            nothing applies, missing_facts [] unless the owner alert went with facts
+ *            missing (ruling A2), unbounded false unless the owner alert was decided
+ *            without a readable events or history list (ruling N4, round 3);
  *            no address, message text, fact value or other personal data anywhere in
  *            the decision)
  *
@@ -110,7 +112,8 @@ import {
  *     and an approved template, and stops on owner_acknowledged for the same subject.
  *   - a missing or blank required fact does not block it (ruling A2): the decision lists
  *     the names in audit.missing_facts. It reads only what it needs (ruling A1); the
- *     rulings of round 2 are in decide_round2.test.ts.
+ *     rulings of round 2 are in decide_round2.test.ts, those of round 3 in
+ *     decide_round3.test.ts.
  */
 
 function withNow(input: Obj, now: string): Obj {
@@ -222,6 +225,7 @@ describe("decide: the interface", () => {
 				cap: null,
 				fact: null,
 				missing_facts: [],
+				unbounded: false,
 			},
 		});
 	});

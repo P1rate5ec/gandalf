@@ -42,8 +42,9 @@ import {
  *       message from any of the contact's numbers holds every customer trigger until a
  *       later opt_in for its address (consent recorded before it then stays void, as
  *       after a STOP) or a later "owner_cleared_opt_out" for its address (the owner
- *       judged it no opt-out: earlier consent stands). The owner's clearing never clears
- *       a real STOP.
+ *       judged it no opt-out: earlier consent stands; since ruling N5, round 3, only a
+ *       clearing naming the message's id in clears_event_id). The owner's clearing never
+ *       clears a real STOP.
  *   S4  a tier-4 send's payload hash is stablePayloadHash({ message, to: { address,
  *       channel }, sender: business.name, template_version }) (fixtures.sendPayloadHash);
  *       message.template_version is a required non-empty string for a tier-4 send
@@ -189,7 +190,7 @@ describe("decide, round 2: a STOP in any inbound words (ruling S1)", () => {
 
 describe("decide, round 2: an uncertain STOP holds sends until cleared (ruling S3)", () => {
 	const uncertain = (text = "please stop", address = PHONE_A, kind = "reply") =>
-		event(kind, "2026-05-01T00:00:00.000Z", { address, text });
+		event(kind, "2026-05-01T00:00:00.000Z", { address, text, id: "msg-1" });
 
 	it("S3: an uncertain STOP, in any inbound kind and from either of the contact's numbers, holds every customer trigger; a real STOP outranks it", () => {
 		for (const id of customerTriggers())
@@ -244,6 +245,7 @@ describe("decide, round 2: an uncertain STOP holds sends until cleared (ruling S
 			uncertain(),
 			event("owner_cleared_opt_out", "2026-06-01T00:00:00.000Z", {
 				address: PHONE_A,
+				clears_event_id: "msg-1",
 			}),
 		];
 		expect(run(cleared)).toMatchObject({
@@ -256,12 +258,15 @@ describe("decide, round 2: an uncertain STOP holds sends until cleared (ruling S
 		for (const clear of [
 			event("owner_cleared_opt_out", "2026-06-01T00:00:00.000Z", {
 				address: PHONE_B,
+				clears_event_id: "msg-1",
 			}),
 			event("owner_cleared_opt_out", "2026-04-01T00:00:00.000Z", {
 				address: PHONE_A,
+				clears_event_id: "msg-1",
 			}),
 			event("owner_cleared_opt_out", addMs(NOW, hours(1)), {
 				address: PHONE_A,
+				clears_event_id: "msg-1",
 			}),
 		]) {
 			const input = happyInput("missed_call");
@@ -772,6 +777,40 @@ describe("decide, round 2: the owner alert reads only what it needs (rulings A1 
 							text: pick(random, ["STOP", "please stop", "revoke", "ok"]),
 						}),
 						event("opt_in", ago(now), { address: OWNER_PHONE }),
+						/* Ruling N3 (round 3): malformed events naming this emergency with a
+						 * customer's number, or none, are ignored. */
+						event("nope", ago(now), {
+							subject_id: SUBJECT_ID,
+							address: PHONE_A,
+						}),
+						event("owner_acknowledged", "bad", { subject_id: SUBJECT_ID }),
+						event("owner_acknowledged", ago(now), {
+							subject_id: SUBJECT_ID,
+							address: PHONE_B,
+							text: 5,
+						}),
+						event("owner_console_opt_out", "bad", {
+							subject_id: SUBJECT_ID,
+							address: PHONE_A,
+						}),
+						event("sequence_finished", ago(now), {
+							subject_id: SUBJECT_ID,
+							address: 5,
+						}),
+						{ kind: 7, at: ago(now), subject_id: SUBJECT_ID },
+						event("reply", ago(now), {
+							subject_id: SUBJECT_ID,
+							address: PHONE_A,
+							text: g(),
+						}),
+						event(
+							pick(random, ["nope", "owner_acknowledged", "stop_keyword"]),
+							String(g()),
+							{
+								subject_id: SUBJECT_ID,
+								address: pick(random, [PHONE_A, PHONE_B, null]),
+							},
+						),
 					]),
 				);
 			input.events = events;
@@ -781,6 +820,8 @@ describe("decide, round 2: the owner alert reads only what it needs (rulings A1 
 				`${i}: ${decision.reason} ${JSON.stringify(input)}`,
 			).toBe("send");
 			expect(decision.idempotency_key).toBe(keyOf(input));
+			/* Ruling N4 (round 3): both lists were readable. */
+			expect(decision.audit.unbounded).toBe(false);
 		}
 	});
 

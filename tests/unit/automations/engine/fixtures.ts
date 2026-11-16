@@ -61,6 +61,7 @@ export interface Loose {
 		cap: string | null;
 		fact: string | null;
 		missing_facts: string[];
+		unbounded: boolean;
 	};
 }
 
@@ -368,4 +369,5 @@ export const AUDIT_KEYS = [
 	"stop",
 	"switch_key",
 	"trigger_id",
+	"unbounded",
 ];
