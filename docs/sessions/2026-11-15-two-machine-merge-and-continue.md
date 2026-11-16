@@ -283,3 +283,44 @@ full in D-045. What follows from them:
 - Review filed: `stages/07_review/output/2026-11-15-ci-workflow-review.md`. Ruling recorded: D-046.
 - Layer: implemented and structurally tested. Never run on GitHub. Local commit only; pushing it
   starts it running, so that push needs Bobby's word with CI named.
+
+### Wave 3 plan: reviewed, corrected, committed as a DRAFT
+
+- Plan review (opus, wrote none of it): **READY AS A DRAFT with corrections**: 3 High (a task
+  that could not finish green; about 15 scenarios missing from the rewrite lists; a default that
+  would have let a public call set the owner's "verified" badge on a lead, against K-08), 9
+  Medium, 9 Low. Filed: `stages/07_review/output/2026-11-15-k1-w3-plan-review.md`.
+- Coordinator's rulings on the findings (in the review file): the badge question is HELD for
+  Bobby (Q-W3-14); migration 0006 is kept as a column, FOR BOBBY TO CHECK; the reschedule and
+  cancel services are kept so that automation functions 14 and 2 are not re-scoped; one hold
+  request per product per call, with any numeric limit left to Bobby.
+- The author applied every correction (one round). Its one deviation, accepted: in the split of
+  task 3 the tools come before the registry, because the registry refuses to build while cancel
+  and reschedule still have commits. The corrected plan was spot-checked by the coordinator, not
+  re-reviewed independently; it must be reviewed again after re-anchoring anyway.
+- **The 30 functions:** the plan names function 17 (types in wave 3, live in K2), states 19 and
+  10 (screen) as built with code evidence, and says no other of the 30 belongs to wave 3. The
+  reviewer checked that section against the automation plan line by line.
+- Not started and not startable: every task of the plan. Order of work (D-045) and the absent
+  branches both say so.
+
+### State at the end of this part
+
+- Local `k1/kernel`: `cd00519` (on origin) plus local commits for CI (`cad23f9`) and the wave 3
+  draft plan with these records. Origin has the merge and everything up to `cd00519`.
+- Gates run by the coordinator today: `pnpm check` exit 0, 241 files, 4,010 tests; `pnpm sim:all`
+  exit 0, 65 fixtures; `pnpm secrets` exit 0; `pnpm test:pg` exit 0, 9 files, 46 tests (at
+  `bf18418`; no code under `src/` or `tests/postgres/` changed since). All simulation or a local
+  database: no real model, no real call, no run on GitHub.
+- Still blocked on the four `task/*` branches, which are not on origin: tasks 13c, r1 (merge),
+  r3, 15, then F1. Wave 2 stays OPEN.
+
+### Waiting on Bobby (replaces the earlier list)
+
+1. On the second computer: push `task/outage`, `task/model_edge`, `task/hanging`,
+   `task/caps_boundaries` (he said yes; it can only be done there).
+2. His word to push the local commits after `cd00519`. Pushing them starts the CI workflow on
+   GitHub for the first time.
+3. The questions marked for him in the wave 3 draft (Q-W3-1, 14, 16, 17, 19) and D-046's rulings.
+4. The remaining pairs and "FOR BOBBY TO CHECK" decisions; functions 12, 22 and 23.
+5. The weekly review for 2026-W46 (told once already).

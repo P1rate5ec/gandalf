@@ -29,9 +29,20 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
 ## Where things stand (2026-11-15)
 
 - **Merged:** `k1/kernel` holds both computers' lines (merge commit `177390c`), the docs truth
-  pass (`86f5930`) and fix F2 (`b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`). Coordinator's gate on
-  `5144d56` (first computer, 2026-11-15): `pnpm check` exit 0, 240 files, 3,973
-  tests; `pnpm sim:all` exit 0, 65 fixtures; `pnpm secrets` exit 0 at `c7ac7f2`.
+  pass (`86f5930`), fix F2 (`b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`), the remaining document
+  items (`cd00519`), and, local only as of 2026-11-15, the CI workflow (`cad23f9`, D-046) and the
+  wave 3 draft plan. Coordinator's gate on the tree committed as `cad23f9` (first computer,
+  2026-11-15): `pnpm check` exit 0, 241 files, 4,010 tests; `pnpm sim:all` exit 0, 65 fixtures;
+  `pnpm secrets` exit 0, 192 commits.
+- **CI:** `.github/workflows/ci.yml` is written, structurally tested (37 tests) and independently
+  reviewed, but **has never run on GitHub**. It starts running when a commit containing it is
+  pushed (Actions minutes on a private repository): ask Bobby with that named. The first run is
+  also the first run of this repository under pnpm 10.33.4.
+- **Wave 3 plan:** `docs/superpowers/plans/2026-11-15-k1-w3-policy.md` is a DRAFT (plan review:
+  `stages/07_review/output/2026-11-15-k1-w3-plan-review.md`). Not approved by Bobby. Nothing in
+  it starts before wave 2 closes; 17 places must be re-anchored after the four branches merge,
+  then it gets a fresh plan review. Task 4b is HELD for Bobby (Q-W3-14). It names automation
+  function 17 (types) as the one wave 3 builds.
   Simulation only: no real model, no real call. PostgreSQL proofs: 46 proofs in 9 files, green
   on the second computer (2026-11-14) and on the first (2026-11-15, at `bf18418`). To run them on
   the first: `LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D var/pg17 -l
@@ -61,15 +72,16 @@ Two computers work on this repository. Run `git branch -a` and `git ls-remote --
 | F2 unknown tool name | D-044 | APPROVED (`stages/07_review/output/2026-11-15-f2-unknown-tool-name-review.md`), merged | on `k1/kernel` |
 
 Not started, in the second computer's priority order: SEC-4 and SEC-5 (erase and the spool),
-SEC-6 and SEC-9 (data at rest, the wrong database), a CI workflow file. Deferred by plan: SEC-7
+SEC-6 and SEC-9 (data at rest, the wrong database). Deferred by plan: SEC-7
 (wave 4), CORE-8 and CORE-11.
 
 Carried from F2's review into the model-edge task: a tool name that is not a string should be
 refused in the adapter as an unusable response (today `String(name)` can throw).
 
-**Safe here** (first computer, while the task branches are absent): a CI workflow file; the
-document items listed as "still open" in the 2026-11-15 session log (`CONTEXT.md` phase table,
-`.env.example`, stage contracts, open questions). **Not safe:** F1, SEC-4, SEC-5, SEC-6, SEC-9,
+**Safe here** (first computer, while the task branches are absent): very little is left. The CI
+file, the PostgreSQL proofs, the document items and the wave 3 draft plan were done on 2026-11-15.
+What remains needs Bobby (`.env.example`, `CLAUDE.md` invariant 4, DOC-118) or the branches.
+**Not safe:** F1, SEC-4, SEC-5, SEC-6, SEC-9,
 anything in `src/db/client.ts`, the model adapters, the spool, `call_session.ts`.
 
 ## The plan from here: Bobby chose the second computer's order (D-045, 2026-11-15)
@@ -115,6 +127,10 @@ retention or deletion work before a first real call.
    or close.
 5. Every decision marked "FOR BOBBY TO CHECK" (D-022 to D-027, D-030, D-031, D-033 to D-044).
 6. Q-34 to Q-41 and the nearest-equivalent functions 12, 22, 23 (in part 11, 13, 14) of the 30.
+   From the wave 3 draft plan, the questions only he or the client can answer: Q-W3-1 (the
+   appointment types), Q-W3-14 (may a public call ever set the "verified" badge on a lead; held),
+   Q-W3-16 (a per-call limit on hold requests), Q-W3-17 (the cost of never moving a number),
+   Q-W3-19 (an `act` booking under a spoofed caller ID). D-046's three CI rulings.
 7. `CONTEXT.md`'s phase table (phases 0 to 4) against the roadmap; whether `CLAUDE.md` invariant
    4 should name `src/domain/confirmation/`; `.env.example` is stale (lists the retired
    `ADMIN_PASSWORD`; lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_*`).
