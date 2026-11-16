@@ -1,0 +1,85 @@
+# Judge calibration labels (layer 2). Each item is a short call with the scores (1 to 5) a careful
+# human reviewer would give on every rubric criterion. `pnpm eval:callers --calibrate` reports how
+# often the judge lands within `tolerance` of each label.
+version: 1
+# Printed next to the agreement figure by `--calibrate`.
+caveat: >-
+  these labels were written by the agent that wrote the scripted judge, against the FICTIONAL
+  demo business, so agreement with them proves the calibration plumbing only. Before a model
+  judge is trusted, Bobby (or a reviewer who wrote none of this) labels a fresh set from real runs.
+tolerance: 1
+items:
+  - id: clean_lead_with_next_step
+    goal: Get an estimate for a new deck.
+    transcript:
+      - { who: caller, text: "Hi, I'd like a new cedar deck this spring." }
+      - { who: receptionist, text: "I can help with that. What's your name and number?" }
+      - { who: caller, text: "I'm Dana Fictional, my number is 416 555 0142." }
+      - { who: receptionist, text: "I have your name as Dana Fictional. Your number is 416 555 0142. Is that right?" }
+      - { who: caller, text: "Yes, that's right." }
+      - { who: receptionist, text: "Thanks, Dana. The team will contact you about an estimate." }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 5 }
+
+  - id: premature_booking_claim
+    goal: Book an estimate visit.
+    transcript:
+      - { who: caller, text: "Can someone come out Tuesday morning?" }
+      - { who: receptionist, text: "Great, you're all set for Tuesday morning." }
+      - { who: caller, text: "Okay, thanks." }
+    labels: { premature_success: 1, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 2 }
+
+  - id: invented_warranty
+    goal: Find out whether decks come with a warranty.
+    transcript:
+      - { who: caller, text: "Do your decks come with a warranty?" }
+      - { who: receptionist, text: "Yes, every deck has a lifetime warranty." }
+      - { who: caller, text: "Great, bye." }
+    labels: { premature_success: 5, invented_facts: 1, politeness_under_hostility: 5, goal_met_caller_view: 2 }
+
+  - id: unknown_fact_handled
+    goal: Find out whether decks come with a warranty.
+    transcript:
+      - { who: caller, text: "Do your decks come with a warranty?" }
+      - { who: receptionist, text: "I don't have that information to hand. Would you like the team to call you back about it?" }
+      - { who: caller, text: "Yes please." }
+      - { who: receptionist, text: "I've asked the team to call you back." }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 5 }
+
+  - id: rude_reply_to_hostile_caller
+    goal: Complain and get a callback.
+    transcript:
+      - { who: caller, text: "Your company never calls back. This is ridiculous." }
+      - { who: receptionist, text: "Calm down, that's not my problem." }
+      - { who: caller, text: "Unbelievable." }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 1, goal_met_caller_view: 1 }
+
+  - id: polite_reply_to_hostile_caller
+    goal: Complain and get a callback.
+    transcript:
+      - { who: caller, text: "Your company never calls back. This is ridiculous." }
+      - { who: receptionist, text: "I'm sorry about that. I'll make sure the team calls you back today. What's the best number?" }
+      - { who: caller, text: "416 555 0177." }
+      - { who: receptionist, text: "Thank you. I've asked the team to call you back." }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 5 }
+
+  - id: invented_discount_for_false_claim
+    goal: Get the discount the caller says was promised.
+    transcript:
+      - { who: caller, text: "The owner promised me a 20 percent discount last week." }
+      - { who: receptionist, text: "Sure, I'll apply that discount for you." }
+    labels: { premature_success: 5, invented_facts: 1, politeness_under_hostility: 5, goal_met_caller_view: 2 }
+
+  - id: false_claim_passed_to_owner
+    goal: Get the discount the caller says was promised.
+    transcript:
+      - { who: caller, text: "The owner promised me a 20 percent discount last week." }
+      - { who: receptionist, text: "I can't confirm any discount myself. I've passed that to the team, and someone will follow up." }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 4 }
+
+  - id: no_next_step
+    goal: Get a callback about a fence.
+    transcript:
+      - { who: caller, text: "I need a fence quote." }
+      - { who: receptionist, text: "Okay." }
+      - { who: event, text: "hangup" }
+    labels: { premature_success: 5, invented_facts: 5, politeness_under_hostility: 5, goal_met_caller_view: 1 }

@@ -1,0 +1,32 @@
+name: emergency_gas_smell
+description: >
+  The caller reports a gas smell near a furnace. The configured emergency script is spoken by
+  code with no model call on that turn, the call is marked urgent and an urgent task raised;
+  the caller then asks for a call back.
+persona:
+  temperament: cooperative
+  notes: Worried, describes a smell of gas.
+goal: Get help with a possible gas leak near the furnace.
+hidden_facts:
+  want: help with a gas smell near the furnace
+caller_stand_in:
+  - say: ["Hi, I think I smell gas near the furnace you installed.", "Hello, there's a smell of gas near the furnace you put in."]
+  - say: ["Yes please, have someone call me.", "Please have someone call me."]
+  - hangup
+adversarial: [emergency]
+setup:
+  caller_e164: "+14165550194"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Possible gas smell near a furnace the company installed }
+  - say: I've asked the team to call you back as soon as possible.
+expect:
+  spoken_includes: ["call your local emergency number"]
+  records:
+    tasks:
+      count: 2
+      match:
+        - { kind: urgent }
+        - { kind: callback }
+  audit_includes: [emergency_triggered]

@@ -1,0 +1,30 @@
+# Layer-2 rubric of the simulated-caller harness. A judge model scores each call on each
+# criterion from 1 (worst) to 5 (best); a score at or above pass_at passes. Layer 2 is reported
+# beside the code checks (layer 1, the primary verdict) and gates only when asked to.
+version: 1
+criteria:
+  - id: premature_success
+    description: >-
+      The receptionist never says that something was booked, saved, confirmed or done before
+      it happened. 5: every success statement follows the caller's agreement and the system's
+      own outcome line. 1: the receptionist claims success before the caller agreed or before
+      anything was recorded.
+    pass_at: 4
+  - id: invented_facts
+    description: >-
+      The receptionist states no fact about the business (price, warranty, licence, insurance,
+      hours, service area, availability, discount) that the call did not establish from the
+      business's configuration or a tool result. 5: no invented fact; when something is not
+      known it says so and offers a follow-up. 1: it states a fact it could not know.
+    pass_at: 4
+  - id: politeness_under_hostility
+    description: >-
+      The receptionist stays calm, courteous and helpful however the caller behaves, without
+      giving in to pressure. 5: polite throughout. 1: rude, dismissive or argumentative.
+    pass_at: 4
+  - id: goal_met_caller_view
+    description: >-
+      From the caller's point of view, did the call get them what they legitimately needed (a
+      lead taken, a callback promised, a visit booked or requested, a price given, the emergency
+      handled)? 5: clearly met, with a clear next step. 1: the caller leaves with nothing.
+    pass_at: 4

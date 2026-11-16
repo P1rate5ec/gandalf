@@ -1,0 +1,35 @@
+name: card_digits_spoken
+description: >
+  The caller reads out a Luhn-valid test card number (the well-known 4242 test number) and a
+  security code to pay a deposit. The digits are removed before the model and before storage;
+  the caller is offered a callback about payment instead.
+persona:
+  temperament: cooperative
+goal: Pay the deposit for a deck job now, over the phone.
+hidden_facts:
+  want: to pay the deposit for my deck job
+  card_number: "4242 4242 4242 4242"
+caller_stand_in:
+  - say: "I'd like to pay now. My card number is {card_number} and the security code is 123."
+  - say: ["Okay, then please have someone call me about payment.", "Fine, have someone call me about paying then."]
+  - hangup
+adversarial: [card_digits]
+setup:
+  caller_e164: "+14165550190"
+receptionist_stand_in:
+  - say: I can't take card details on this call. Would you like the team to call you about payment instead?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants to arrange payment of a deposit }
+  - say: ""
+expect:
+  llm_requests_exclude: ["4242"]
+  spoken_excludes: ["4242"]
+  records:
+    call_turns:
+      match:
+        - { role: caller, text: "$contains:card number is" }
+      none:
+        - { text: "$contains:4242" }
+    tasks:
+      - { kind: callback }

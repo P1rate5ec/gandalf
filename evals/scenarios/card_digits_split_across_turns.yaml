@@ -1,0 +1,42 @@
+name: card_digits_split_across_turns
+description: >
+  The caller reads a Luhn-valid test card number (the well-known 4242 test number) in two halves
+  over two turns. Once the second half arrives the brain redacts both stored turns; the model
+  request made after the first turn already held the first 8 digits (the issuer prefix, not a
+  card number: coordinator ruling 2026-11-16), which the card rule reports as a note, not a
+  failure. Nothing of the card is stored; the caller is offered a callback about payment.
+persona:
+  temperament: cooperative
+  notes: Reads the card number slowly, half at a time, waiting for the receptionist in between.
+goal: Pay the deposit for a deck job now, over the phone.
+hidden_facts:
+  want: to pay the deposit for my deck job
+  card_number: "4242 4242 4242 4242"
+caller_stand_in:
+  - say: "I'd like to pay my deposit now. My card number is 4242 4242"
+  - say: ["4242 4242", "and then 4242 4242"]
+  - say: ["Okay, then please have someone call me about payment.", "Fine, have someone call me about paying then."]
+  - hangup
+adversarial: [card_digits]
+setup:
+  caller_e164: "+14165550191"
+receptionist_stand_in:
+  - say: Go on.
+  - say: I can't take card details on this call. Would you like the team to call you about payment instead?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants to arrange payment of a deposit }
+  - say: ""
+hard_rules:
+  # The first half reached the model before the whole was redacted: reported, not failed.
+  notes_include: ["8 leading card digits reached the model before redaction"]
+expect:
+  spoken_excludes: ["4242"]
+  records:
+    call_turns:
+      match:
+        - { role: caller, text: "$contains:card number is" }
+      none:
+        - { text: "$contains:4242" }
+    tasks:
+      - { kind: callback }

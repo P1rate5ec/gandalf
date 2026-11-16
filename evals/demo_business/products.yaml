@@ -1,0 +1,6 @@
+# FICTIONAL catalog of the demo business (evaluation harness only). Seeded into each run's
+# in-memory database in the conversation-fixture product format (src/simulator/fixture_schema.ts).
+- { sku: DEMO-CEDAR-BOARD, name: Demo Cedar Deck Board, category: decking, list_price_cents: 1895, currency: CAD, quantity_on_hand: 300 }
+- { sku: DEMO-FENCE-PANEL, name: Demo Fence Panel, category: fencing, list_price_cents: 8900, currency: CAD, quantity_on_hand: 40 }
+- { sku: DEMO-POST-ANCHOR, name: Demo Post Anchor, category: hardware, list_price_cents: 1250, currency: CAD, quantity_on_hand: 150 }
+- { sku: DEMO-DECK-STAIN, name: Demo Deck Stain, category: finishes, list_price_cents: null, currency: CAD, quantity_on_hand: 12 }

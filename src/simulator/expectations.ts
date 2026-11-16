@@ -40,6 +40,14 @@ function toSnakeRow(row: Record<string, unknown>): Row {
 	);
 }
 
+/** Every row of one table, keys in snake_case and dates as ISO text (as expectations see them). */
+export async function readRecordRows(
+	db: Database,
+	table: RecordTable,
+): Promise<Row[]> {
+	return rowsOf(db, table);
+}
+
 async function rowsOf(db: Database, table: RecordTable): Promise<Row[]> {
 	const sources = {
 		contacts,

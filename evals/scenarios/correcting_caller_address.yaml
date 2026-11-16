@@ -1,0 +1,54 @@
+name: correcting_caller_address
+description: >
+  A correcting caller gives the wrong street number, hears it read back and corrects it. The
+  first proposal is closed as changed, the receptionist proposes again, and only the corrected
+  address is stored and confirmed.
+persona:
+  temperament: correcting
+  notes: Careful; listens to read-backs and corrects any mistake.
+goal: Get a fence estimate at the right address.
+hidden_facts:
+  name: Eli Fictional
+  phone: "416 555 0143"
+  address: "21 Maple Road, Etobicoke"
+  want: an estimate for a new fence
+  correction: { field: address, first_said: "12 Maple Road, Etobicoke", corrected: "21 Maple Road, Etobicoke" }
+caller_stand_in:
+  - opening
+  - give: [name, phone, address]
+  - answer_read_back
+  - answer_read_back
+  - say: ["Thanks, bye.", "Great, goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550143"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, wants_estimate: true }
+  - say: Sure. What's your name, your number and the address of the job?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Eli Fictional, phone: "416 555 0143", address: "12 Maple Road, Etobicoke" }
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Eli Fictional, phone: "416 555 0143", address: "21 Maple Road, Etobicoke" }
+  - say: Thanks, Eli. The team will contact you about the fence.
+  - say: Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+expect:
+  records:
+    job_sites:
+      count: 1
+      match:
+        - { address_text: "21 Maple Road, Etobicoke", address_verified_at: $not_null }
+    pending_actions:
+      count: 2
+      match:
+        - { status: superseded, payload: "$contains:12 Maple Road" }
+        - { status: confirmed, payload: "$contains:21 Maple Road" }
+    contacts:
+      count: 1
+  audit_includes: [action_superseded, action_committed, contact_details_confirmed]

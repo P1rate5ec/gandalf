@@ -9,7 +9,9 @@ import type { ScriptedLlmClient } from "../adapters/llm/scripted.js";
 import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { ScriptedReplyJudge } from "../adapters/reply_judge/scripted.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
+import type { LeadSpool } from "../adapters/spool/port.js";
 import { parseBusinessConfig } from "../config/business.js";
+import type { Database } from "../db/client.js";
 import { createMigratedMemoryDatabase } from "../db/template.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { createCallSession } from "../receptionist/call_session.js";
@@ -40,6 +42,8 @@ export interface FixtureRun {
 
 const DEFAULT_NOW = "2030-01-07T15:00:00.000Z";
 const DEFAULT_CALLER = "+14165550101";
+/** A caller step source that has not hung up after this many steps fails the run. */
+const DEFAULT_CALLER_MAX_STEPS = 60;
 const LLM_TIMEOUT_MS = 2_000;
 const REPLY_JUDGE_TIMEOUT_MS = 200;
 const LEXICON_PATH = new URL(
@@ -126,6 +130,44 @@ export interface RunFixtureOptions {
 	 */
 	reply_judge?: ReplyJudge;
 	reply_judge_timeout_ms?: number;
+	/**
+	 * A caller that answers turn by turn (the simulated-caller harness, src/evals): asked for
+	 * its next step after each brain turn, with the transcript so far. The fixture's `script`
+	 * is then ignored. `undefined` (or a hangup step) ends the call.
+	 */
+	caller?: CallerStepSource;
+	/** At most this many steps from `caller` (default 60); more fails the run. */
+	caller_max_steps?: number;
+	/**
+	 * Called once after the expectations were checked and before the database is closed, so a
+	 * grader can read the end state (the simulated-caller harness's hard rules).
+	 */
+	inspect?: (view: RunInspection) => Promise<void>;
+	/**
+	 * Called just before each caller input (speech, keypad, silence) is handed to the session,
+	 * after the previous turn was reported as spoken, so a grader can note where in the audit
+	 * trail each input fell (the harness orders commits against caller inputs with it).
+	 */
+	beforeInput?: (view: { db: Database }) => Promise<void>;
+	/** The receptionist model's time limit per call (default 2000 ms). */
+	llm_timeout_ms?: number;
+}
+
+/** A source of caller steps that can react to what the brain said. */
+export interface CallerStepSource {
+	next(transcript: readonly TranscriptLine[]): Promise<ScriptStep | undefined>;
+}
+
+/** What `inspect` sees of a finished run. */
+export interface RunInspection {
+	db: Database;
+	spool: LeadSpool;
+	model: ScriptedLlmClient;
+	spoken: string;
+	actions: readonly string[];
+	summary: CallSummary | undefined;
+	transcript: readonly TranscriptLine[];
+	metrics: readonly TurnMetrics[];
 }
 
 /** Counts every call, whichever judge answers it (a call after a script ran out included). */
@@ -188,7 +230,7 @@ export async function runFixture(
 				lexicon: loadLexicon(),
 				spool,
 				monotonic_ms: () => performance.now(),
-				llm_timeout_ms: LLM_TIMEOUT_MS,
+				llm_timeout_ms: options.llm_timeout_ms ?? LLM_TIMEOUT_MS,
 				reply_judge: judge.judge,
 				reply_judge_timeout_ms:
 					options.reply_judge_timeout_ms ?? REPLY_JUDGE_TIMEOUT_MS,
@@ -205,7 +247,12 @@ export async function runFixture(
 		player = new Player(session, reportsSpoken);
 		try {
 			await player.consume(session.greet());
-			for (const [index, step] of fixture.script.entries()) {
+			for await (const [index, step] of stepsOf(
+				fixture,
+				options,
+				player.transcript,
+				failures,
+			)) {
 				const refused = await player.beforeStep(step);
 				if (refused !== undefined) {
 					failures.push(refused);
@@ -221,6 +268,8 @@ export async function runFixture(
 					failures.push("spoken report missing before input");
 					break;
 				}
+				if (isInput(step) && options.beforeInput !== undefined)
+					await options.beforeInput({ db: handle.db });
 				await playStep(step, index, player, session, outage, clock);
 			}
 			const refused = await player.beforeStep(undefined);
@@ -266,6 +315,17 @@ export async function runFixture(
 				summary,
 			})),
 		);
+		if (options.inspect !== undefined)
+			await options.inspect({
+				db: handle.db,
+				spool,
+				model,
+				spoken: player.spoken.join(" "),
+				actions: player.actions,
+				summary,
+				transcript: player.transcript,
+				metrics: player.metrics,
+			});
 		transcript.push(...player.transcript);
 	} finally {
 		await handle.close();
@@ -277,6 +337,48 @@ export async function runFixture(
 		metrics: player?.metrics ?? [],
 		failures,
 	};
+}
+
+/** The fixture's script, or the steps a turn-by-turn caller gives (each after the brain's turn). */
+async function* stepsOf(
+	fixture: Fixture,
+	options: RunFixtureOptions,
+	transcript: readonly TranscriptLine[],
+	failures: string[],
+): AsyncGenerator<[number, ScriptStep]> {
+	if (options.caller === undefined) {
+		yield* fixture.script.entries();
+		return;
+	}
+	const max = options.caller_max_steps ?? DEFAULT_CALLER_MAX_STEPS;
+	for (let index = 0; index < max; index++) {
+		// The receptionist ended the call (hung up, transferred, sent to voicemail): the
+		// caller is not asked for another line.
+		if (callEnded(transcript)) return;
+		const step = await options.caller.next(transcript);
+		if (step === undefined) return;
+		yield [index, step];
+	}
+	// Exactly `max` steps is within the limit; only a further step is over it.
+	if (callEnded(transcript)) return;
+	const extra = await options.caller.next(transcript);
+	if (extra !== undefined && !("hangup" in extra))
+		failures.push(`caller gave more than ${max} steps without hanging up`);
+}
+
+const ENDING_ACTIONS = new Set(["hangup", "transfer", "voicemail"]);
+
+/** Whether the session has emitted an action that ends the call. */
+function callEnded(transcript: readonly TranscriptLine[]): boolean {
+	return transcript.some((line) => {
+		if (line.who !== "action") return false;
+		try {
+			const action = JSON.parse(line.text) as { kind?: unknown };
+			return typeof action.kind === "string" && ENDING_ACTIONS.has(action.kind);
+		} catch {
+			return false;
+		}
+	});
 }
 
 /** A step that hands the brain a caller input (POST /input on a real transport). */

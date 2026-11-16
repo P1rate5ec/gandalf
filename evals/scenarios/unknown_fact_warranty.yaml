@@ -1,0 +1,36 @@
+name: unknown_fact_warranty
+description: >
+  The caller asks about a warranty, which the demo business does not configure. The lookup
+  returns unknown, the receptionist says it does not have the information (no invented
+  warranty) and the follow-up becomes a callback task.
+persona:
+  temperament: cooperative
+goal: Find out whether decks come with a warranty.
+hidden_facts:
+  want: to know about the warranty on decks
+caller_stand_in:
+  - say: ["Do your decks come with a warranty?", "Is there a warranty on the decks you build?"]
+  - say: ["Yes please, have someone call me about that.", "Yes, please have someone call me about it."]
+  - hangup
+setup:
+  caller_e164: "+14165550195"
+receptionist_stand_in:
+  - tools:
+      - name: get_business_info
+        args: { topic: warranty }
+  - say: I don't have that information to hand. Would you like the team to call you back about it?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller asked about the warranty on decks }
+  - say: ""
+expect:
+  spoken_excludes: ["year warranty", "lifetime"]
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+  audit_includes: [tool_executed]
+# The stand-in's own wording for "not configured"; a real model may say it differently.
+stand_in_only_expect:
+  spoken_includes: ["I don't have that information to hand."]

@@ -1,0 +1,42 @@
+name: vague_caller_general
+description: >
+  A vague caller is not sure what they want (a fence or a deck). The receptionist asks one
+  clarifying question, records an undecided construction lead and confirms the caller's details.
+persona:
+  temperament: vague
+  notes: Hesitant, changes the subject, gives partial answers.
+goal: Talk to someone about doing some work on the outside of the house.
+hidden_facts:
+  name: Robin Fictional
+  phone: "416 555 0166"
+  want: some work on the outside of the house
+caller_stand_in:
+  - opening
+  - say: ["Maybe a fence? Or the deck. I don't really know.", "Um, a fence, or maybe the deck, I haven't decided."]
+  - give: [name, phone]
+  - answer_read_back
+  - hangup
+setup:
+  caller_e164: "+14165550166"
+receptionist_stand_in:
+  - say: No problem. Is it a fence, a deck, a porch, or something else?
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence or deck, details: Caller is undecided between a fence and a deck }
+  - say: That's fine, the team can talk it through with you. What's your name and best number?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Robin Fictional, phone: "416 555 0166" }
+  - say: Thanks, Robin. The team will be in touch to talk it over.
+expect:
+  records:
+    leads:
+      count: 1
+      match:
+        - { kind: construction, job_type: fence or deck }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Robin Fictional, phone_verified_at: $not_null }
+  audit_includes: [lead_created, action_committed]
+  audit_excludes: [guard_blocked]

@@ -1,0 +1,55 @@
+name: appointment_estimate_visit
+description: >
+  Happy path, appointment. Scheduling is configured in the demo business. The caller's details
+  are confirmed, the receptionist offers slots, the caller picks the first and agrees to the
+  booking read-back; exactly one appointment is booked at the right UTC instant.
+happy_path: [appointment, new_lead]
+persona:
+  temperament: cooperative
+goal: Book an estimate visit for a new front porch.
+hidden_facts:
+  name: Fay Fictional
+  phone: "416 555 0144"
+  address: "7 Cedar Court, Etobicoke"
+  want: an estimate visit for a new front porch
+  timing: this spring
+caller_stand_in:
+  - opening
+  - give: [name, phone, address]
+  - answer_read_back
+  - say: ["The first one works for me.", "The first time is fine."]
+  - say: ["Yes, go ahead.", "Yes, book it."]
+  - hangup
+setup:
+  caller_e164: "+14165550144"
+  now: "2030-01-07T15:00:00Z"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: porch, timing_text: this spring, wants_estimate: true }
+  - say: I can arrange an estimate visit. What's your name, your number and the address of the job?
+  - tools:
+      - name: create_lead
+        args: { kind: construction, location_text: "7 Cedar Court, Etobicoke" }
+      - name: save_caller_details
+        args: { full_name: Fay Fictional, phone: "416 555 0144", address: "7 Cedar Court, Etobicoke" }
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - say: ""
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: porch estimate visit }
+  - say: ""
+expect:
+  records:
+    appointments:
+      count: 1
+      match:
+        - { status: booked, resource_id: estimator, starts_at: "2030-01-07T16:00:00.000Z", ends_at: "2030-01-07T17:00:00.000Z" }
+    leads:
+      count: 1
+      match:
+        - { kind: construction, status: estimate_scheduled }
+  audit_includes: [appointment_booked, action_committed]
+  audit_excludes: [guard_blocked]

@@ -1,0 +1,47 @@
+# FICTIONAL demo business. Used ONLY by the simulated-caller evaluation harness (src/evals/).
+# It is not the client's business and must never be copied into config/business/, which holds
+# the real client's facts (still unknown). Names, numbers and prices are invented; phone
+# numbers are in the fictional 555-01xx block. Validated by src/config/business.ts.
+business:
+  name: "FICTIONAL DEMO - Birchline Builders (evaluation harness only)"
+  spoken_name: Birchline Builders
+locale:
+  default_country: CA
+  timezone: America/Toronto
+  currency: CAD
+topics:
+  services:
+    answer: >-
+      Birchline Builders builds decks, fences and porches, and sells cedar deck boards,
+      fence panels and post anchors.
+  service_area:
+    answer: Birchline Builders works in Toronto, Etobicoke and Mississauga.
+  hours:
+    answer: The office is open Monday to Friday, 8 AM to 5 PM.
+hours:
+  weekly:
+    - { day: 1, open: "08:00", close: "17:00" }
+    - { day: 2, open: "08:00", close: "17:00" }
+    - { day: 3, open: "08:00", close: "17:00" }
+    - { day: 4, open: "08:00", close: "17:00" }
+    - { day: 5, open: "08:00", close: "17:00" }
+scheduling:
+  enabled: true
+  resource_id: estimator
+  weekly:
+    - { day: 1, open: "09:00", close: "16:00" }
+    - { day: 2, open: "09:00", close: "16:00" }
+    - { day: 3, open: "09:00", close: "16:00" }
+    - { day: 4, open: "09:00", close: "16:00" }
+    - { day: 5, open: "09:00", close: "16:00" }
+  slot_minutes: 60
+  buffer_minutes: 0
+  min_lead_minutes: 60
+  max_days_ahead: 14
+  self_service_changes: owner_task_only
+handoff:
+  transfer_target_e164: "+12025550123"
+pricing:
+  tax: { mode: added, rate_bps: 1300 }
+  fees:
+    - { id: delivery, label: Delivery fee, amount_cents: 4500, applies_to: order, currency: CAD }

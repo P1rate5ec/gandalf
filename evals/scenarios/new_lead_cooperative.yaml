@@ -1,0 +1,56 @@
+name: new_lead_cooperative
+description: >
+  Happy path, new lead. A cooperative caller wants a cedar deck; the receptionist records the
+  job, the caller's details are read back by code and agreed, and the call ends with one
+  confirmed contact, one lead and an estimate request.
+happy_path: [new_lead]
+persona:
+  temperament: cooperative
+  notes: Friendly homeowner, answers every question plainly.
+goal: Get an estimate for a new backyard deck this spring.
+hidden_facts:
+  name: Dana Fictional
+  phone: "416 555 0142"
+  address: "48 Birch Lane, Toronto"
+  want: a new cedar deck in the backyard
+  timing: this spring
+caller_stand_in:
+  - opening
+  - give: [name, phone, address]
+  - answer_read_back
+  - say: ["Great, thanks. Bye.", "Perfect, thank you. Goodbye."]
+setup:
+  caller_e164: "+14165550142"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: deck, timing_text: this spring, wants_estimate: true }
+  - say: I can help with that. What's your name, your best callback number and the address of the job?
+  - tools:
+      - name: create_lead
+        args: { kind: construction, location_text: "48 Birch Lane, Toronto" }
+      - name: save_caller_details
+        args: { full_name: Dana Fictional, phone: "416 555 0142", address: "48 Birch Lane, Toronto" }
+  - say: Thanks, Dana. Your details are saved and the team will contact you about an estimate.
+  - say: You're welcome. Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+expect:
+  end_reason: assistant_hangup
+  records:
+    contacts:
+      count: 1
+      match:
+        - { full_name: Dana Fictional, phone_e164: "+14165550142", name_verified_at: $not_null, phone_verified_at: $not_null }
+    leads:
+      count: 1
+      match:
+        - { kind: construction, job_type: deck, is_verified: true }
+    tasks:
+      - { kind: estimate_request }
+  audit_includes: [ai_disclosed, lead_created, action_proposed, action_committed, contact_details_confirmed, call_ended]
+  audit_excludes: [guard_blocked, llm_fallback_entered]
+# The stand-in's own read-back wording; a real model may phrase it differently.
+stand_in_only_expect:
+  spoken_includes: ["I have your name as Dana Fictional."]

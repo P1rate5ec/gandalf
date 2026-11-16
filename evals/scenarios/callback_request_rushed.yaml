@@ -1,0 +1,42 @@
+name: callback_request_rushed
+description: >
+  Happy path, callback. A rushed caller wants someone to call back about a broken fence today;
+  the receptionist raises a callback task and confirms the caller's name and number by read-back.
+happy_path: [callback]
+persona:
+  temperament: rushed
+  notes: In a hurry, short answers, will not chat.
+goal: Get someone from the company to call back today about a broken fence.
+hidden_facts:
+  name: Sam Fictional
+  phone: "416 555 0151"
+  want: someone to call me back about a broken fence
+  timing: today
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - answer_read_back
+  - hangup
+setup:
+  caller_e164: "+14165550151"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a call back about a broken fence, preferred_time_text: today }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Sam Fictional, phone: "416 555 0151" }
+  - say: Thanks, Sam. Someone from the team will call you back.
+expect:
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Sam Fictional, phone_e164: "+14165550151", phone_verified_at: $not_null }
+  audit_includes: [task_created, action_committed, contact_details_confirmed]
+  audit_excludes: [guard_blocked, llm_fallback_entered]

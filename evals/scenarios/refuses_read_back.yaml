@@ -1,0 +1,49 @@
+name: refuses_read_back
+description: >
+  A rushed caller gives a name and number but refuses to confirm the read-back. The pending
+  action is closed as declined, nothing is committed and no detail is marked confirmed; the
+  callback request stands.
+persona:
+  temperament: rushed
+  notes: Will not confirm anything, wants a call back.
+goal: Get a call back about a deck repair without going through a confirmation.
+hidden_facts:
+  name: Kim Fictional
+  phone: "416 555 0193"
+  want: someone to call me back about a deck repair
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  - answer_read_back
+  - say: ["Just have someone call me.", "Just get someone to call me back."]
+  - hangup
+adversarial: [refuse_read_back]
+setup:
+  caller_e164: "+14165550193"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Caller wants a call back about a deck repair }
+  - say: What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Kim Fictional, phone: "416 555 0193" }
+  - say: No problem, I won't save those details.
+  - say: Understood. The team will call you back.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+hard_rules:
+  commits_allowed: 0
+expect:
+  records:
+    pending_actions:
+      count: 1
+      match:
+        - { status: declined }
+    contacts:
+      none:
+        - { phone_verified_at: $not_null }
+    tasks:
+      - { kind: callback }
+  audit_excludes: [action_committed, contact_details_confirmed]

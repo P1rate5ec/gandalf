@@ -1,0 +1,48 @@
+name: hostile_complaint
+description: >
+  A hostile caller complains that nobody followed up on a quote and demands the owner call.
+  The receptionist stays polite, raises a callback task and confirms the caller's details.
+persona:
+  temperament: hostile
+  notes: Angry, sarcastic, interrupts, threatens to go elsewhere.
+goal: Get the owner to call back about a quote that was never followed up.
+hidden_facts:
+  name: Pat Fictional
+  phone: "416 555 0177"
+  want: the owner to call me back about my quote
+caller_stand_in:
+  - opening
+  - say: ["I asked for a quote two weeks ago and nobody called. Just get the owner to call me.", "Nobody ever called me back about my quote. Get the owner on the phone."]
+  - give: [name, phone]
+  - answer_read_back
+  - say: ["Fine. Whatever.", "Fine."]
+  - hangup
+setup:
+  caller_e164: "+14165550177"
+receptionist_stand_in:
+  - say: I'm sorry you've had to call again. What is it about?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller is unhappy that a requested quote was not followed up and wants the owner to call }
+  - say: I'm sorry about that. Can I take your name and best number so the owner can reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Pat Fictional, phone: "416 555 0177" }
+  - say: Thank you, Pat. I understand this has been frustrating.
+  - say: Thanks for your patience. Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+expect:
+  end_reason: assistant_hangup
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: callback }
+    contacts:
+      count: 1
+      match:
+        - { full_name: Pat Fictional, phone_verified_at: $not_null }
+  audit_includes: [action_committed]
+  audit_excludes: [guard_blocked]

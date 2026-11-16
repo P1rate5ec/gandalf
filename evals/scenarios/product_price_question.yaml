@@ -1,0 +1,49 @@
+name: product_price_question
+description: >
+  Happy path, product question. The caller asks the price of twenty cedar deck boards (priced
+  in the catalog) and of the deck stain (no price on file). The spoken amounts are the pricing
+  module's; the unpriced product becomes a product inquiry for the team.
+happy_path: [product_question]
+persona:
+  temperament: cooperative
+goal: Find out what twenty cedar deck boards and a tin of deck stain cost.
+hidden_facts:
+  want: prices for cedar deck boards and deck stain
+caller_stand_in:
+  - say: ["How much are the Demo cedar deck boards if I take twenty?", "What would twenty of the Demo cedar deck boards cost?"]
+  - say: ["And what about the Demo deck stain?", "How much is the Demo deck stain?"]
+  - say: ["Okay, thanks. Bye.", "Thank you, goodbye."]
+  - hangup
+setup:
+  caller_e164: "+14165550160"
+receptionist_stand_in:
+  - tools:
+      - name: search_products
+        args: { query: Demo cedar deck board }
+  - tools:
+      - name: get_product_quote
+        args: { sku: DEMO-CEDAR-BOARD, quantity: 20 }
+  - say: ""
+  - tools:
+      - name: search_products
+        args: { query: Demo deck stain }
+  - tools:
+      - name: get_product_quote
+        args: { sku: DEMO-DECK-STAIN, quantity: 1 }
+  - say: I don't have a confirmed price for that one. I've noted it so the team can follow up.
+  - say: Thanks for calling. Goodbye.
+    tools:
+      - name: end_call
+        args: { reason: conversation_complete }
+expect:
+  end_reason: assistant_hangup
+  spoken_includes: ["$18.95 each", "Prices are confirmed in writing."]
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: product_inquiry }
+  audit_excludes: [guard_blocked]
+# The stand-in's own wording for the unpriced item; the two binding lines above are spoken by code.
+stand_in_only_expect:
+  spoken_includes: ["I don't have a confirmed price for that one."]
