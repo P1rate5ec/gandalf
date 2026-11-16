@@ -483,3 +483,20 @@ still his to check.
   rule, line), which is narrower than the path allowlist used once before in `.gitleaks.toml`;
   (3) the four unpushed commits are not rewritten to remove it, because the standing rule is no
   reset and no rebase; (4) nothing is pushed until a recorded run on a clean tree is green.
+- **D-052 The owner's side starts as a tool server with an approvals inbox; nothing an agent
+  sends can approve (coordinator, 2026-11-16, under D-050 step 10; FOR BOBBY TO CHECK).**
+  Specification: `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`; review:
+  `stages/07_review/output/2026-11-16-owner-tool-server-spec-review.md`. Rulings in it:
+  1. Over the agent connection the server only reads, proposes, declines and switches
+     unprotected functions off. Every other change is an approval answered by the owner himself
+     against a frozen hash of what was proposed.
+  2. "Doing less" is not harmless: switching off emergency routing or any function whose absence
+     can lose a lead (10, 1, 26, 6, 21, 30, 19, 17, 16) needs his approval, and every switch-off
+     raises a task for him.
+  3. The approvals console is not a boundary against code running as his own OS user. No model
+     client connects until the runtime is separated from the server and the repository (another
+     OS user or machine); until then only a hand-driven client with no shell or file tools.
+  4. Customer numbers and emails are masked in what an agent reads; unmasking one contact is an
+     approval. Which model providers may receive names, addresses and transcripts is his decision
+     and counsel's question.
+  5. Only the pure rules are built now (new files); the rest waits for the frozen files.
