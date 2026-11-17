@@ -289,3 +289,18 @@ provider.
   now fails where it used to pass (the defect is gone). Five of the lane's own round-1
   assertions were updated for the round-2 rules (a served model is now named). Layer claimed:
   implemented and tested against a local fake of the provider. Never run against the real API.
+- **The gate refused the first merge.** Lane A was merged into `k1/kernel` locally (`a1c1743`) and
+  `pnpm ci:local --record` on that clean tree exited 1: secret scan (238 commits, no leaks),
+  audit and the 46 PostgreSQL proofs passed; `pnpm check` failed with 4 tests in one file
+  (`tests/e2e/fixtures.test.ts`: `declined_then_hangup`, `heard_read_back_keypad`,
+  `model_spoke_after_read_back`, `voice_yes_then_keypad_one`), 5,792 others passing. The failed
+  line is kept in `docs/status/gate_runs.jsonl`. **Nothing was pushed.**
+  Cause on the coordinator's side: the lane's list of final commands, and the reviewer's, did
+  not include `tests/e2e` or `pnpm sim:all`, so "approved" was claimed for a lane that had never
+  run the conversation fixtures. Corrected: every lane's final commands now include both, and a
+  lane is not called approved before the full gate has run on it. The earlier entry "Lane A:
+  APPROVED" is withdrawn until this is fixed.
+  Likely cause in the code, to be verified by the implementer: the new rule that an empty model
+  reply is unusable (MR-3) retries a round in which saying nothing is legitimate because code
+  has already spoken in the turn. Sent back with the fixtures frozen: no fixture or existing
+  test may be edited to fit.
