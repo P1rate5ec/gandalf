@@ -250,7 +250,9 @@ describe("OP-36: the line-owner move carries the moved number's own confirmation
 		await expectNoOrphanMarker(d);
 	});
 
-	test("OP-36 regression pin: the old contact's own UNCONFIRMED raw number (its stated E.164 confirmed) stays unconfirmed and withdrawable through the move", async () => {
+	// HR-1 case 4: the confirmed N takes the raw slot with its own confirmation; the unconfirmed
+	// raw number leaves the contact record (it stays in its call's transcript).
+	test("OP-36 regression pin: the old contact's own UNCONFIRMED raw number (its stated E.164 confirmed) gives way to the CONFIRMED moved number, which stays confirmed and protected (superseded by HR-1, 2026-11-17)", async () => {
 		const d = await createTestDeps();
 		deps = d;
 		const old = await callFrom(d, "pc-r6-move-4");
@@ -260,15 +262,16 @@ describe("OP-36: the line-owner move carries the moved number's own confirmation
 		});
 		await saveConfirmedCallerDetails(d, old, { phone_e164: LINE });
 		await lineOwnerConfirms(d, "4");
-		expect(await phoneOfCall(d, old)).toEqual({
+		const moved: Phone = {
 			e164: null,
 			ownership: null,
 			e164_confirmed: false,
-			raw: KEPT_DIGITS,
-			raw_confirmed: false,
-		});
-		expect(await withdrawCallPhone(d, old, [KEPT_DIGITS])).toBe(true);
-		expect((await phoneOfCall(d, old)).raw).toBeNull();
+			raw: LINE,
+			raw_confirmed: true,
+		};
+		expect(await phoneOfCall(d, old)).toEqual(moved);
+		expect(await withdrawCallPhone(d, old, [LINE_DIGITS])).toBe(false);
+		expect(await phoneOfCall(d, old), "protected").toEqual(moved);
 		await expectNoOrphanMarker(d);
 	});
 });

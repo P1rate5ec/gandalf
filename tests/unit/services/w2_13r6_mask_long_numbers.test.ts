@@ -3,6 +3,9 @@
 // and digit words joined only by spaces, dashes or dots (written or said); a comma, a slash or any
 // other word ends it; "double" and "triple" count as 2 and 3 digits. A sequence of 7 or more
 // digits becomes "[number removed]"; shorter ones stay. Card-like digits are built at run time.
+// Superseded in part by HR-5 (2026-11-17): commas, slashes, other punctuation and the word "and"
+// also join a sequence; the pins that relied on them ending one are in SUPERSEDED below and now
+// expect one mark (the over-masking of such amounts, ranges and unit numbers is accepted).
 import { describe, expect, test } from "vitest";
 import {
 	MIN_SEQUENCE_DIGITS,
@@ -20,10 +23,6 @@ const KEPT: string[] = [
 	"a 1998 house",
 	"unit 12, 45 King St",
 	"555010",
-	"unit 1234, 567 King St",
-	"1,000,000 dollars",
-	"12 and 34567",
-	"1998/2005",
 	"double four triple one two",
 	"",
 	"a new roof and the gutters",
@@ -38,9 +37,18 @@ const HIDDEN: [string, string][] = [
 	["four one one one one one one", M],
 	["double four triple one two three", M],
 	["call 416 555 0101.", `call ${M}.`],
+];
+
+/** Pins superseded by HR-5 (2026-11-17): [text, masked, how the old pin was named]. */
+const SUPERSEDED: [string, string, string][] = [
+	["unit 1234, 567 King St", `unit ${M} King St`, "kept"],
+	["1,000,000 dollars", `${M} dollars`, "kept"],
+	["12 and 34567", M, "kept"],
+	["1998/2005", M, "kept"],
 	[
 		"my numbers are 416 555 0101 and 647 555 0199",
-		`my numbers are ${M} and ${M}`,
+		`my numbers are ${M}`,
+		"hidden",
 	],
 ];
 
@@ -96,6 +104,11 @@ describe("OP-34: maskLongNumbers hides a number sequence of 7 or more digits", (
 			expect(maskLongNumbers(text)).toBe(masked);
 		});
 
+	for (const [text, masked, was] of SUPERSEDED)
+		test(`OP-34 regression pin, ${was}: ${JSON.stringify(text)}, now one mark (superseded by HR-5, 2026-11-17)`, () => {
+			expect(maskLongNumbers(text)).toBe(masked);
+		});
+
 	for (const [form, make] of FORMS)
 		test(`OP-34 regression pin, the boundary in the form ${form}: 6 digits kept, 7 hidden`, () => {
 			expect(maskLongNumbers(make(6)), make(6)).toBe(make(6));
@@ -106,6 +119,7 @@ describe("OP-34: maskLongNumbers hides a number sequence of 7 or more digits", (
 		const all = [
 			...KEPT,
 			...HIDDEN.map(([t]) => t),
+			...SUPERSEDED.map(([t]) => t),
 			...FORMS.flatMap(([, make]) => [make(6), make(7)]),
 		];
 		for (const text of all)
