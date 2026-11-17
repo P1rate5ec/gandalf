@@ -111,3 +111,82 @@ Round 3 (three roles): the two test authors pin the table above, the implementer
 the reviewer checks ER-2 and ER-3 and whatever the round changed. The lane is first brought up to
 date with the kernel branch (two files conflict and are resolved by an agent that writes no
 other code).
+
+## Final scoped security check of round 3 (commit `7848081`, on the kernel branch with every other lane merged): NOT APPROVED on one new finding
+
+ER-1 to ER-8 are CLOSED (ER-9 registered): `end()` resolves after one bound with an append that
+never settles, and nothing else is blocked; with the budget spent the phone number and the
+address in other rows are intact; an erased call gets no task; the last try before a capture is
+given up runs; a capture is stored through the database when it is back first; on real PostgreSQL
+300 races of a confirmation against the end gave no commit after the check saw the end and
+nothing pending; an emptier later attempt no longer supersedes an earlier one. The merge of the
+two lanes is correct by reading, and a capped call with both stores down, its alert in flight,
+ended, took late input and closed within the alert's bound. `git diff f44b924 7848081 -- tests`
+is empty.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| FR-1 | High | On a call that resumes in a second session, replay matches the second session's turns against the first session's stored rows by "one is a redaction of the other". A stored "it's 416 555 0101" was rewritten to "it's [card number removed]" and the phone withdrawn because the second session spooled a turn of the same shape; and a real phone turn of the second session was dropped against an already redacted row of the first, with the number just captured withdrawn | See "Ruling: turns carry their stored identity" below |
+| FR-2 | Medium | Rows with the same skeleton can be used to spend the comparison budget on purpose and leave a half card unredacted (needs FR-1's cross-session matching) | Closed by the same ruling: no budget is left to spend |
+| FR-3 | Medium | A confirmed raw number is withdrawn if a later unverified save names the phone again (the check looks only at the latest save); happens on a resumed call | Fix: a number that was ever confirmed for that contact is never withdrawn |
+| FR-4 | Low | An attempt whose assistant turn a spoken report shortened no longer supersedes the earlier attempt, so the full, never-spoken assistant text is stored as an extra row | Registered |
+| FR-5 | Low | A redaction pair gets different skeletons when a digit word touches a non-ASCII letter; `111one` is not redacted at all (older than this round) | The skeleton goes away with the ruling; the redaction gap is registered with O-1 |
+
+Test gaps (surviving mutations, the code is correct): the 10 s ceiling; the guard on an append
+that lands after its bound; a card spoken in digit words across a replay; the superseding rule's
+cap and exact match; the blanked read-back check for an erased call; the order "database before
+spool" in the keeper; the keeper skipping an entry whose try is still running.
+
+The implementer's weaknesses, rated by the reviewer, all "register": a confirmed number is never
+withdrawn (reachable only by reading 12 card digits when asked for a phone number and confirming
+the read-back; digits already recognised as a card are never offered for confirmation); one hung
+write blocks every call's spool writes (nothing hangs; the operator sees a warning and an error
+per call; a crash during the hang loses captures held in memory); late input on an erased live
+call still appends turns in database mode; bounded work is not cancelled; the keeper is briefly
+over capacity.
+
+### Ruling: turns carry their stored identity (coordinator, 2026-11-17)
+
+This is the fourth review of the outage path, and three of the four found a defect in the same
+place: replay inferring from text alone which stored row a spooled turn corresponds to (by
+position in the first attempt on the other computer; by "one is a redaction of the other" with a
+budget, then with a cheap rule, then with a skeleton here). The inference is the defect. It is
+removed:
+
+1. A turn that the session knows is stored (it wrote the row before the outage, or loaded it
+   when the call resumed) carries that row's identity in the session and in the spool record.
+2. At replay a turn with an identity is applied to exactly that row and no other: if the record's
+   text is a card redaction of the stored text, that row is rewritten; otherwise it is left. Its
+   masked digits are the only digits that may withdraw a number, and only an unconfirmed one.
+3. A turn with no identity is new to the database: it is stored unless an identical turn (same
+   role, same text) of the same call is already there, exactly as today's first pass.
+4. Nothing else is matched. The redaction-pair pass over other rows, the comparison budget, the
+   cheap rule and the skeleton all go. A record in an older format has no identities and gets
+   rule 3 only (no deployment has ever written one).
+5. What this cannot do, registered: a card split between two sessions of one call when the second
+   session started with the database down cannot be recognised, because neither session ever
+   holds both halves (the same family as the three-way split O-1).
+
+Consequences for frozen proofs, to be made by their author: OP-17 and OP-20 are built on hand-made
+records without identities and on the budget; they are rewritten for the identity rule (the
+budget cases disappear; the outcomes stay: ordinary numbers intact, a confirmed number never
+withdrawn, the half card redacted when the session knew the row). FR-1's two reproductions and
+FR-3 become proofs. Round 4 follows, then a last check limited to FR-1 to FR-3 and the rule above.
+
+### The ruling sharpened by the test author's findings (coordinator, 2026-11-17)
+
+Writing the round 4 proofs, the test author found two things. First, no session loads stored
+turns when a call resumes, so the ruling's "or loaded it when the call resumed" never happens and
+a card split between two sessions is a known limit whether or not the database was up. Second,
+"an identity only for turns the session knows are stored" leaves two gaps in which the session
+never learns the row: a replay run in the middle of a call (attempt 1 imported before attempt 2
+redacts), and a turn whose commit succeeded while its reply was lost.
+
+Ruling: every turn gets its id when the session creates it, from the id port; the live write uses
+that id as the row's id; the spool record carries it for every turn. At replay an id that is a
+row of this call is that row (rewritten only if the record's text is a card redaction of the
+stored text; never duplicated); an id not in the database is inserted with that id; an id that
+belongs to another call or is malformed is not trusted and the turn is treated as having none. A
+turn with no id (an older format) is stored unless an identical turn of the call exists. Both
+gaps close, and for new-format records two identical turns ("yes" twice) are no longer folded
+into one.
