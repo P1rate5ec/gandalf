@@ -15,6 +15,9 @@ import {
 	DatabaseUsageError,
 } from "./errors.js";
 
+/** The only class node-postgres gives a server error; a cleaned copy takes its prototype. */
+const PG_ERROR_CLASSES = [pg.DatabaseError] as const;
+
 /**
  * CORE-9 / SEC-1, D-031: the node-postgres client (one per connection) of a bounded pool.
  *
@@ -119,7 +122,7 @@ export function boundedClientClass(state: ClientState): typeof pg.Client {
 			if (error instanceof pg.DatabaseError)
 				return code !== undefined && connectionState(code)
 					? new DatabaseUnavailableError("connect_failed", code)
-					: cleanDriverError(error);
+					: cleanDriverError(error, PG_ERROR_CLASSES);
 			if (code !== undefined && CONNECTION_LOST_SOCKET_CODES.has(code))
 				return new DatabaseUnavailableError("connect_failed", code);
 			// The server hung up during start-up, with no error message of its own.
@@ -212,7 +215,7 @@ export function boundedClientClass(state: ClientState): typeof pg.Client {
 					state.failed("connection_lost");
 					return this.#outage("connection_lost", code, error);
 				}
-				return cleanDriverError(error);
+				return cleanDriverError(error, PG_ERROR_CLASSES);
 			}
 			if (
 				this.#lost ||

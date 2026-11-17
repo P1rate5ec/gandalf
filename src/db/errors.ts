@@ -100,12 +100,25 @@ export function printableClass(error: unknown): string {
 	const name = error instanceof Error ? error.name : undefined;
 	if (typeof name === "string" && name !== "Error" && CLASS_LIKE.test(name))
 		return name;
-	const constructorName =
-		error === null || error === undefined
-			? undefined
-			: (error as { constructor?: { name?: unknown } }).constructor?.name;
-	return typeof constructorName === "string" &&
-		PRINTABLE_CLASS.test(constructorName)
-		? constructorName
+	const className = classNameOf(error);
+	return typeof className === "string" && PRINTABLE_CLASS.test(className)
+		? className
 		: "Error";
+}
+
+/**
+ * The name of a value's class, read only as `.constructor.name` behind a guard (the import
+ * boundary check allows no other form): undefined for null and undefined, the wrapper's
+ * name for a primitive (Number, String, ...), undefined for an object without a prototype
+ * or whose chain has no class link, and undefined, never a throw, if reading it fails.
+ */
+function classNameOf(value: unknown): unknown {
+	if (value === null || value === undefined) return undefined;
+	const boxed: object = Object(value);
+	if (Object.getPrototypeOf(boxed) === null) return undefined;
+	try {
+		return (boxed as Error).constructor.name;
+	} catch {
+		return undefined;
+	}
 }
