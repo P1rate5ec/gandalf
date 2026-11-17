@@ -20,6 +20,11 @@ export type LlmEvent =
 			usage?: { input_tokens: number; output_tokens: number };
 			/** The response's own content, for the assistant message that records it (ME-7). */
 			content?: ProviderTurnContent;
+			/**
+			 * Present (true) only when a server-side fallback model served the response, so a
+			 * meter can price its attempts at the dearest model of the chain (MR-5).
+			 */
+			served_by_fallback?: true;
 	  };
 
 export interface LlmToolSpec {
@@ -55,24 +60,53 @@ export interface LlmRequest {
 	system: string;
 	messages: LlmMessage[];
 	tools: LlmToolSpec[];
-	/** Budget for the visible reply. The adapter adds REASONING_ALLOWANCE_TOKENS for thinking (ME-3). */
+	/** Budget for the visible reply. The adapter adds its effort's reasoning allowance (ME-3, MR-9). */
 	max_output_tokens: number;
-}
-
-/**
- * Tokens added to a request's reply budget for the model's reasoning, which counts toward
- * the provider's output limit (ME-3). A cap, not a target: unused allowance costs nothing.
- */
-export const REASONING_ALLOWANCE_TOKENS = 4096;
-
-/** The output-token ceiling an adapter sends for a request: the reply budget plus the reasoning allowance. */
-export function requestTokenCeiling(request: LlmRequest): number {
-	return request.max_output_tokens + REASONING_ALLOWANCE_TOKENS;
 }
 
 /** How much the model may think, where the model supports the setting (ME-2). */
 export const MODEL_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ModelEffort = (typeof MODEL_EFFORTS)[number];
+
+/**
+ * Tokens added to a request's reply budget for the model's reasoning at the lowest effort, which
+ * counts toward the provider's output limit (ME-3). A cap, not a target: unused allowance costs
+ * nothing.
+ */
+export const REASONING_ALLOWANCE_TOKENS = 4096;
+
+/**
+ * The reasoning allowance per effort (MR-9), from the provider's reference (claude-api skill,
+ * bundled copy 2.1.325):
+ * - low: 4,096, unchanged (the reference's own low-effort example uses max_tokens 1,024; a phone
+ *   reply is short);
+ * - medium and high: 16,000, the max_tokens the reference's examples use at the default efforts
+ *   (shared/message-threads.md, shared/model-migration.md);
+ * - xhigh and max: 64,000, "the published starting point at xhigh or max effort"
+ *   (shared/cost-optimization.md) and the Opus checklist's "set max_tokens >= 64000" at those
+ *   levels (shared/model-migration.md). Above about 16,000 a request must stream; this adapter
+ *   always streams.
+ */
+export const REASONING_ALLOWANCE_BY_EFFORT: Readonly<
+	Record<ModelEffort, number>
+> = {
+	low: REASONING_ALLOWANCE_TOKENS,
+	medium: 16_000,
+	high: 16_000,
+	xhigh: 64_000,
+	max: 64_000,
+};
+
+/**
+ * The output-token ceiling an adapter sends for a request: the reply budget plus the reasoning
+ * allowance of its effort (default low, the configured default).
+ */
+export function requestTokenCeiling(
+	request: LlmRequest,
+	effort: ModelEffort = "low",
+): number {
+	return request.max_output_tokens + REASONING_ALLOWANCE_BY_EFFORT[effort];
+}
 
 export interface LlmClient {
 	stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent>;
@@ -142,12 +176,19 @@ export type UnusableReason =
 	| "tool_input_unparseable"
 	| "tool_block_unterminated"
 	| "tool_block_unknown"
+	/** A stop for a tool block already closed, or a tool_use id already seen in the response (MR-2). */
+	| "tool_block_repeated"
 	/** A server-side fallback began after a tool call had already been delivered. */
 	| "fallback_after_tool_call"
 	/** The stream ended before the response did. */
 	| "stream_incomplete"
 	/** The request would end with an assistant turn (a prefill) or start with one (ME-8). */
-	| "request_shape";
+	| "request_shape"
+	/**
+	 * A clean stop with nothing to say: no visible text and no tool call, and nothing yet said in
+	 * the turn (MR-3). Decided by the dialogue loop, which alone knows what the turn has said.
+	 */
+	| "empty_reply";
 
 /** A refusal's policy category (ME-4). Anything not in the provider's published set is "other". */
 export type RefusalCategory =
@@ -167,11 +208,27 @@ export type RefusalCategory =
 export class LlmUnusableResponse extends LlmError {
 	readonly reason: UnusableReason;
 	readonly refusal_category: RefusalCategory | undefined;
+	/**
+	 * The billed usage the response reported before it ended (every attempt of a fallback chain,
+	 * thinking included), when its end was read; undefined when the stream broke first (MR-5).
+	 */
+	readonly usage: { input_tokens: number; output_tokens: number } | undefined;
+	/** A server-side fallback model ran for this response (MR-5). */
+	readonly served_by_fallback: boolean;
 
-	constructor(reason: UnusableReason, refusal_category?: RefusalCategory) {
+	constructor(
+		reason: UnusableReason,
+		refusal_category?: RefusalCategory,
+		read: {
+			usage?: { input_tokens: number; output_tokens: number };
+			served_by_fallback?: boolean;
+		} = {},
+	) {
 		super("invalid_response", `model response unusable (${reason})`);
 		this.name = "LlmUnusableResponse";
 		this.reason = reason;
 		this.refusal_category = refusal_category;
+		this.usage = read.usage;
+		this.served_by_fallback = read.served_by_fallback ?? false;
 	}
 }

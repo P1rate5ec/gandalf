@@ -11,6 +11,10 @@ source: >-
   1.25x input for the 5-minute TTL; cache reads 0.1x input, 0.05x on Claude Opus 5.5 and Claude
   Sonnet 5.5, 0.025x on Claude Fable 5.2), and shared/model-migration.md "Migrating to Claude
   Haiku 5.5" (two rate cards chosen by prompt length: above 100K prompt tokens, $0.50 / $2.50).
+  The server-side fallback targets (model edge, MR-5: a fallback attempt bills at its own model's
+  rate) from the bundled copy 2.1.325's shared/models.md: Claude Opus 5 "at Opus 4.8's pricing
+  ($5/$25 per MTok)", Claude Sonnet 5 at the same $2 / $10 as Sonnet 5.5; their cache rates by
+  the 1.25x / 0.1x rule above.
 currency: USD
 unit: per_million_tokens
 models:
@@ -39,4 +43,20 @@ models:
     input: 8.00
     output: 40.00
     cache_write_5m: 10.00
+    cache_read: 0.20
+  # Server-side fallback targets (MR-5): priced so a fallback attempt is never free.
+  claude-opus-5:
+    input: 5.00
+    output: 25.00
+    cache_write_5m: 6.25
+    cache_read: 0.50
+  claude-opus-4-8:
+    input: 5.00
+    output: 25.00
+    cache_write_5m: 6.25
+    cache_read: 0.50
+  claude-sonnet-5:
+    input: 2.00
+    output: 10.00
+    cache_write_5m: 2.50
     cache_read: 0.20

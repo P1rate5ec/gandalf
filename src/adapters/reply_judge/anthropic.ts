@@ -14,11 +14,14 @@
  * output (`output_config.format`, a JSON object with one `verdict` from the four); server-side
  * refusal fallbacks where the model has them and configuration allows (ME-10). A model not in the
  * table gets the plain request (no thinking, effort or schema) and one warning, and is read as one
- * word. `max_tokens` is REPLY_JUDGE_MAX_TOKENS for every model.
+ * word. `max_tokens` follows the effort (REPLY_JUDGE_MAX_TOKENS_BY_EFFORT, MR-9); xhigh and max
+ * are refused at construction, since this request is not streamed.
  *
- * A judgement counts only when the response ended normally ("end_turn" or "stop_sequence",
- * ruling Q1) and its content, reasoning and fallback blocks aside, is exactly one text block that
- * is exactly one valid verdict. Everything else is { verdict: "unclear", failed: true } with a
+ * A judgement counts only when the response ended with "end_turn" (MR-1: a stop is clean only if
+ * this request could produce it; it sends no stop sequences, so "stop_sequence" is not) and its
+ * content, reasoning and fallback blocks aside, is exactly one text block that is exactly one
+ * valid verdict, in canonical form for the schema (MR-8: no duplicate key, no escape, nothing but
+ * whitespace between tokens). Everything else is { verdict: "unclear", failed: true } with a
  * failure_kind:
  *   the caller's signal aborted (before or during) ... aborted
  *   the whole-judgement deadline, the SDK timeout,
@@ -26,7 +29,8 @@
  *   HTTP or network error, malformed body, any throw .. provider_error
  *   any other stop, or content that is not exactly
  *   one valid verdict ................................. bad_answer
- * It never throws. It logs only two fixed warnings, by model id (an unknown model at
+ * It never throws. An observer, when given, is told the billed usage of any response body that
+ * arrived, a bad answer included (MR-5). It logs only two fixed warnings, by model id (an unknown model at
  * construction; a response served by a fallback model), never call text. The key lives only in
  * the SDK client, held in a private class field, so neither JSON.stringify nor util.inspect
  * reaches it.
@@ -36,6 +40,7 @@ import {
 	parseReplyVerdict,
 	type ReplyVerdict,
 } from "../../domain/confirmation/index.js";
+import { isProviderTimeout } from "../llm/anthropic_errors.js";
 import {
 	type AdapterLogger,
 	capabilitiesOf,
@@ -43,13 +48,17 @@ import {
 	SERVER_FALLBACK_BETA,
 	UNKNOWN_MODEL_EVENT,
 } from "../llm/anthropic_models.js";
+import { billedUsage } from "../llm/anthropic_usage.js";
 import type { ModelEffort } from "../llm/port.js";
 import {
 	failedJudgement,
-	REPLY_JUDGE_MAX_TOKENS,
+	isReplyJudgeEffort,
+	REPLY_JUDGE_EFFORTS,
+	REPLY_JUDGE_MAX_TOKENS_BY_EFFORT,
 	type ReplyJudge,
 	type ReplyJudgeFailure,
 	type ReplyJudgement,
+	type ReplyJudgeObserver,
 } from "./port.js";
 
 export interface AnthropicReplyJudgeOptions {
@@ -93,10 +102,14 @@ const VERDICT_SCHEMA = {
 	additionalProperties: false,
 } as const;
 
-const NORMAL_STOPS: ReadonlySet<unknown> = new Set([
-	"end_turn",
-	"stop_sequence",
-]);
+/** MR-1: the only stop this request can end cleanly with (no stop sequences are sent). */
+const NORMAL_STOPS: ReadonlySet<unknown> = new Set(["end_turn"]);
+
+/**
+ * The largest max_tokens a non-streamed request should carry (the reference: above about 16,000,
+ * stream). An effort the reply check refuses is never sent; the builder still sizes it safely.
+ */
+const NON_STREAMED_CAP = 16_000;
 /** Blocks read past, never as the answer. */
 const SKIPPED = new Set(["thinking", "redacted_thinking", "fallback"]);
 
@@ -130,7 +143,9 @@ export function replyJudgeRequestBody(
 	};
 	return {
 		model,
-		max_tokens: REPLY_JUDGE_MAX_TOKENS,
+		max_tokens: isReplyJudgeEffort(options.effort)
+			? REPLY_JUDGE_MAX_TOKENS_BY_EFFORT[options.effort]
+			: NON_STREAMED_CAP,
 		...(capabilities.adaptive_thinking
 			? { thinking: { type: "adaptive" } }
 			: {}),
@@ -152,7 +167,30 @@ export function replyJudgeRequestBody(
 	};
 }
 
-/** A structured answer: exactly `{"verdict": <one of the four>}`, nothing else. */
+/** JSON text with the whitespace between tokens removed (whitespace inside strings kept). */
+function withoutInsignificantWhitespace(text: string): string {
+	let out = "";
+	let inString = false;
+	let escaped = false;
+	for (const ch of text) {
+		if (inString) {
+			out += ch;
+			if (escaped) escaped = false;
+			else if (ch === "\\") escaped = true;
+			else if (ch === '"') inString = false;
+		} else if (ch === '"') {
+			inString = true;
+			out += ch;
+		} else if (!/[ \t\n\r]/.test(ch)) out += ch;
+	}
+	return out;
+}
+
+/**
+ * A structured answer: exactly `{"verdict": <one of the four>}`, nothing else, and in canonical
+ * form (MR-8): the text, whitespace between tokens aside, is the serialisation of what it parses
+ * to, so a duplicate key (the last would win), an escape or any other variant is not a verdict.
+ */
 function structuredVerdict(text: string): ReplyVerdict | undefined {
 	let parsed: unknown;
 	try {
@@ -164,6 +202,8 @@ function structuredVerdict(text: string): ReplyVerdict | undefined {
 		return undefined;
 	const keys = Object.keys(parsed);
 	if (keys.length !== 1 || keys[0] !== "verdict") return undefined;
+	if (withoutInsignificantWhitespace(text) !== JSON.stringify(parsed))
+		return undefined;
 	const verdict = (parsed as { verdict: unknown }).verdict;
 	return VERDICTS.find((v) => v === verdict);
 }
@@ -223,6 +263,31 @@ function servedByFallback(response: unknown): boolean {
 	return block || entry;
 }
 
+/** MR-5: a response that arrived was billed; its usage goes to the observer. Never throws. */
+function reportUsage(
+	response: unknown,
+	observer: ReplyJudgeObserver | undefined,
+): void {
+	if (
+		observer === undefined ||
+		typeof response !== "object" ||
+		response === null
+	)
+		return;
+	const { usage, served_by_fallback } = billedUsage(
+		(response as { usage?: unknown }).usage,
+	);
+	if (usage === undefined) return;
+	try {
+		observer.usage({
+			...usage,
+			served_by_fallback: served_by_fallback || servedByFallback(response),
+		});
+	} catch {
+		// A meter's failure is not the check's: the judgement stands.
+	}
+}
+
 function isAborted(signal: unknown): boolean {
 	return (
 		typeof signal === "object" &&
@@ -238,12 +303,7 @@ function kindOf(
 	timedOut: boolean,
 ): ReplyJudgeFailure {
 	if (isAborted(signal)) return "aborted";
-	if (
-		timedOut ||
-		error instanceof Anthropic.APIConnectionTimeoutError ||
-		error instanceof Anthropic.RequestTimeoutError
-	)
-		return "timeout";
+	if (timedOut || isProviderTimeout(error)) return "timeout";
 	return "provider_error";
 }
 
@@ -261,6 +321,12 @@ export class AnthropicReplyJudge implements ReplyJudge {
 		this.#model = options.model;
 		this.#timeoutMs = options.timeoutMs;
 		this.#effort = options.effort ?? "low";
+		// MR-9: the reply check is not streamed; an effort that needs more than it may ask for is
+		// refused here as well as at configuration load. The message names the setting only.
+		if (!isReplyJudgeEffort(this.#effort))
+			throw new Error(
+				`reply check effort must be one of ${REPLY_JUDGE_EFFORTS.join(", ")}`,
+			);
 		this.#logger = options.logger;
 		const { known, capabilities } = capabilitiesOf(options.model);
 		this.#structured = capabilities.structured_outputs;
@@ -295,6 +361,7 @@ export class AnthropicReplyJudge implements ReplyJudge {
 	async judge(
 		input: { read_back: string; reply: string },
 		signal: AbortSignal,
+		observer?: ReplyJudgeObserver,
 	): Promise<ReplyJudgement> {
 		// The SDK's own timeout covers only the wait for headers; this deadline
 		// covers the whole judgement, body included.
@@ -333,6 +400,7 @@ export class AnthropicReplyJudge implements ReplyJudge {
 						body as unknown as Anthropic.Messages.MessageCreateParamsNonStreaming,
 						options,
 					);
+			reportUsage(response, observer);
 			if (signal.aborted) return failedJudgement("aborted");
 			if (timedOut) return failedJudgement("timeout");
 			if (this.#fallbacks && servedByFallback(response)) {

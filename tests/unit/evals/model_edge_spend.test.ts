@@ -25,9 +25,13 @@ const request: LlmRequest = {
 };
 
 describe("ME-12 the spend reservation covers reasoning", () => {
+	// MR-5 (review round 1) superseded the bare estimate: with fallbacks on it covers every
+	// attempt of the chain (model_edge_spend_round1.test.ts); one attempt is checked here.
 	test("the receptionist's estimate reserves the max_tokens the adapter sends", () => {
 		expect(
-			receptionistEstimate("claude-opus-5-5", request).max_output_tokens,
+			receptionistEstimate("claude-opus-5-5", request, {
+				refusalFallbacks: false,
+			}).max_output_tokens,
 		).toBe(requestTokenCeiling(request));
 		expect(requestTokenCeiling(request)).toBeGreaterThan(400);
 	});

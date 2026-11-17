@@ -33,13 +33,15 @@ export function createReplyJudge(
 					"REPLY_JUDGE_MODEL or LLM_MODEL is required when LLM_PROVIDER is anthropic",
 				);
 			}
+			const checked = checkedModel(model, variable);
 			const { effort, refusalFallbacks } = modelSettings(
 				env,
 				"REPLY_JUDGE_EFFORT",
+				{ id: checked, variable },
 			);
 			return new AnthropicReplyJudge({
 				apiKey: env.ANTHROPIC_API_KEY,
-				model: checkedModel(model, variable),
+				model: checked,
 				timeoutMs: env.REPLY_JUDGE_TIMEOUT_MS,
 				effort,
 				refusalFallbacks,

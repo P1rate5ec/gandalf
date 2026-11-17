@@ -185,6 +185,9 @@ export class AnthropicEvalRequester {
 			timeout: options.timeoutMs,
 			// Retries are ours: each attempt must pass the budget check and be accounted.
 			maxRetries: 0,
+			// The SDK's own logging is off (as in the receptionist's adapters): with ANTHROPIC_LOG set
+			// it would print each request body and response to the console.
+			logLevel: "off",
 			// Always explicit, so the SDK never falls back to ANTHROPIC_BASE_URL.
 			baseURL: options.baseURL ?? ANTHROPIC_API_ORIGIN,
 		});

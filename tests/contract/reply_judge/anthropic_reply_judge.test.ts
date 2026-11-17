@@ -240,8 +240,9 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		expect(await provider.connectionClosedEarly).toBe(true);
 	});
 
-	// Coordinator ruling (Q1): a judgement counts only when the response ended normally
-	// (stop_reason "end_turn" or "stop_sequence").
+	// Coordinator ruling (Q1), narrowed by the model-edge review (MR-1): a judgement counts only
+	// when the response ended normally, and a stop is clean only if this request could produce it:
+	// "end_turn" alone (no stop sequences are sent).
 	test.each(["max_tokens", "refusal", "pause_turn", "tool_use", null])(
 		"the right word with stop reason %j is unclear and failed (bad_answer)",
 		async (stop_reason) => {
@@ -262,12 +263,12 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		);
 	});
 
-	test("the right word with stop reason stop_sequence counts", async () => {
+	// Superseded by ruling MR-1 (was: "the right word with stop reason stop_sequence counts").
+	test("the right word with stop reason stop_sequence is unclear and failed (bad_answer): no stop sequences are sent", async () => {
 		provider.on(json(message([text("declined")], "stop_sequence")));
-		expect(await ask("No, that's not it.")).toEqual({
-			verdict: "declined",
-			failed: false,
-		});
+		await expect(ask("No, that's not it.")).resolves.toEqual(
+			failedAs("bad_answer"),
+		);
 	});
 });
 

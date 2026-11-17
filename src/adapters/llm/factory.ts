@@ -1,22 +1,40 @@
 import type { Env } from "../../config/env.js";
 import { createLogger } from "../logging/logger.js";
+import {
+	isReplyJudgeEffort,
+	REPLY_JUDGE_EFFORTS,
+} from "../reply_judge/port.js";
 import { AnthropicLlmClient } from "./anthropic.js";
-import type { AdapterLogger } from "./anthropic_models.js";
+import { type AdapterLogger, effortsOf } from "./anthropic_models.js";
 import { type LlmClient, MODEL_EFFORTS, type ModelEffort } from "./port.js";
 
 /**
  * The model settings both factories read (ME-2, ME-10), checked here as well as in loadEnv: a
  * caller may hand a partial Env (src/cli/live_model.ts builds one from raw variables). A missing
  * setting takes the documented default; a bad one is refused by name, never echoing its value.
+ * Item 7: the effort must be one the configured model accepts (anthropic_models.ts), and the
+ * reply check's one of its own three (it is not streamed, MR-9).
  */
 export function modelSettings(
 	env: Env,
 	effortVariable: "LLM_EFFORT" | "REPLY_JUDGE_EFFORT",
+	model?: { id: string; variable: string },
 ): { effort: ModelEffort; refusalFallbacks: boolean } {
 	const effort: unknown = env[effortVariable] ?? "low";
 	if (!(MODEL_EFFORTS as readonly unknown[]).includes(effort))
 		throw new Error(
 			`${effortVariable} must be one of ${MODEL_EFFORTS.join(", ")}`,
+		);
+	if (effortVariable === "REPLY_JUDGE_EFFORT" && !isReplyJudgeEffort(effort))
+		throw new Error(
+			`REPLY_JUDGE_EFFORT must be one of ${REPLY_JUDGE_EFFORTS.join(", ")} (the reply check is not streamed)`,
+		);
+	if (
+		model !== undefined &&
+		!effortsOf(model.id).includes(effort as ModelEffort)
+	)
+		throw new Error(
+			`${effortVariable} is not an effort the model in ${model.variable} accepts`,
 		);
 	const raw: unknown = env.LLM_REFUSAL_FALLBACKS ?? true;
 	const refusalFallbacks =
@@ -67,10 +85,14 @@ export function createLlmClient(
 			if (env.LLM_MODEL === undefined) {
 				throw new Error("LLM_MODEL is required when LLM_PROVIDER is anthropic");
 			}
-			const { effort, refusalFallbacks } = modelSettings(env, "LLM_EFFORT");
+			const model = checkedModel(env.LLM_MODEL, "LLM_MODEL");
+			const { effort, refusalFallbacks } = modelSettings(env, "LLM_EFFORT", {
+				id: model,
+				variable: "LLM_MODEL",
+			});
 			return new AnthropicLlmClient({
 				apiKey: env.ANTHROPIC_API_KEY,
-				model: checkedModel(env.LLM_MODEL, "LLM_MODEL"),
+				model,
 				timeoutMs: env.LLM_TIMEOUT_MS,
 				maxRetries: 0,
 				effort,

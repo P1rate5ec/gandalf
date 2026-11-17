@@ -1,5 +1,10 @@
 import { z } from "zod";
+import { effortsOf } from "../adapters/llm/anthropic_models.js";
 import { MODEL_EFFORTS } from "../adapters/llm/port.js";
+import {
+	isReplyJudgeEffort,
+	REPLY_JUDGE_EFFORTS,
+} from "../adapters/reply_judge/port.js";
 
 /** Validated process environment. Errors name variables, never their values. */
 
@@ -75,7 +80,8 @@ const envSchema = z
 		// K-04: the reply judge's model (falls back to LLM_MODEL) and its own timeout.
 		REPLY_JUDGE_MODEL: modelId.optional(),
 		REPLY_JUDGE_TIMEOUT_MS: z.coerce.number().int().positive().default(1500),
-		// ME-2: the reply check is a four-way classification; low effort.
+		// ME-2: the reply check is a four-way classification; low effort. Item 7 / MR-9: only
+		// low, medium or high (it is one non-streamed request), checked below.
 		REPLY_JUDGE_EFFORT: z.enum(MODEL_EFFORTS).default("low"),
 		// ME-10: server-side refusal fallbacks for both adapters, where the model has them.
 		LLM_REFUSAL_FALLBACKS: onOff.default(true),
@@ -104,6 +110,29 @@ const envSchema = z
 				message: "is required when LLM_PROVIDER is anthropic",
 			});
 		}
+		// Item 7: an effort the configured model's request cannot carry is refused here, by name.
+		if (!isReplyJudgeEffort(env.REPLY_JUDGE_EFFORT))
+			ctx.addIssue({
+				code: "custom",
+				path: ["REPLY_JUDGE_EFFORT"],
+				message: `must be one of ${REPLY_JUDGE_EFFORTS.join(", ")} (the reply check is not streamed)`,
+			});
+		const judgeModel = env.REPLY_JUDGE_MODEL ?? env.LLM_MODEL;
+		for (const [variable, effort, model, modelVariable] of [
+			["LLM_EFFORT", env.LLM_EFFORT, env.LLM_MODEL, "LLM_MODEL"],
+			[
+				"REPLY_JUDGE_EFFORT",
+				env.REPLY_JUDGE_EFFORT,
+				judgeModel,
+				env.REPLY_JUDGE_MODEL === undefined ? "LLM_MODEL" : "REPLY_JUDGE_MODEL",
+			],
+		] as const)
+			if (model !== undefined && !effortsOf(model).includes(effort))
+				ctx.addIssue({
+					code: "custom",
+					path: [variable],
+					message: `is not an effort the model in ${modelVariable} accepts`,
+				});
 		for (const role of ["EVAL_CALLER_PROVIDER", "EVAL_JUDGE_PROVIDER"] as const)
 			if (env[role] === "anthropic" && env.ANTHROPIC_API_KEY === undefined)
 				ctx.addIssue({

@@ -22,11 +22,29 @@ export interface ReplyJudgement {
 	failure_kind?: ReplyJudgeFailure;
 }
 
+/** What one reply check was billed (MR-5): every attempt of a fallback chain, thinking included. */
+export interface ReplyJudgeUsage {
+	/** Cached and uncached together. */
+	input_tokens: number;
+	output_tokens: number;
+	/** A server-side fallback model ran for it. */
+	served_by_fallback: boolean;
+}
+
+/** Told what a check was billed, when a response arrived (the live run's meter). */
+export interface ReplyJudgeObserver {
+	usage(usage: ReplyJudgeUsage): void;
+}
+
 export interface ReplyJudge {
-	/** Never throws: a failure, timeout or out-of-set answer returns { verdict: "unclear", failed: true }. */
+	/**
+	 * Never throws: a failure, timeout or out-of-set answer returns { verdict: "unclear", failed: true }.
+	 * An observer, when given, is told the billed usage of any response that arrived.
+	 */
 	judge(
 		input: { read_back: string; reply: string },
 		signal: AbortSignal,
+		observer?: ReplyJudgeObserver,
 	): Promise<ReplyJudgement>;
 }
 
@@ -37,6 +55,27 @@ export interface ReplyJudge {
  * to Claude Haiku 5.5"); the verdict itself is a few tokens of JSON. A cap, not a target.
  */
 export const REPLY_JUDGE_MAX_TOKENS = 1024;
+
+/**
+ * The reply check's efforts (MR-9). It is one non-streamed request, and the reference says a
+ * request above about 16,000 output tokens must stream (shared/model-migration.md); xhigh and max
+ * want 64,000, so they are refused for the reply check at configuration load.
+ */
+export const REPLY_JUDGE_EFFORTS = ["low", "medium", "high"] as const;
+export type ReplyJudgeEffort = (typeof REPLY_JUDGE_EFFORTS)[number];
+
+/**
+ * max_tokens per reply-check effort (MR-9): low keeps REPLY_JUDGE_MAX_TOKENS; medium and high
+ * take 16,000, the reference examples' max_tokens at the default efforts and the most a
+ * non-streamed request should ask for.
+ */
+export const REPLY_JUDGE_MAX_TOKENS_BY_EFFORT: Readonly<
+	Record<ReplyJudgeEffort, number>
+> = { low: REPLY_JUDGE_MAX_TOKENS, medium: 16_000, high: 16_000 };
+
+export function isReplyJudgeEffort(value: unknown): value is ReplyJudgeEffort {
+	return (REPLY_JUDGE_EFFORTS as readonly unknown[]).includes(value);
+}
 
 /** The one failed judgement: unclear, failed, with its kind. */
 export function failedJudgement(kind: ReplyJudgeFailure): ReplyJudgement {

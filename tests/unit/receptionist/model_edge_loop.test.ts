@@ -153,9 +153,11 @@ describe("ME-4 an unusable response takes the controlled fallback", () => {
 		expect(audit?.data).toMatchObject({ error_kind: "invalid_response" });
 	});
 
+	// MR-9 (review round 1) superseded the first step's old "stop_max_tokens": that stop is no
+	// longer retried (model_edge_loop_round1.test.ts); another unusable reason keeps the retry.
 	it("any other unusable response is retried once, as before, then the fallback names its reason", async () => {
 		const llm = scripted([
-			fails(new LlmUnusableResponse("stop_max_tokens")),
+			fails(new LlmUnusableResponse("stream_incomplete")),
 			fails(new LlmUnusableResponse("tool_name_not_string")),
 		]);
 		const { session, logged } = await sessionWith(llm);

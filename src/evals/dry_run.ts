@@ -95,9 +95,11 @@ export async function dryRun(options: {
 	);
 	const recordingReceptionist: LlmClient = {
 		stream(request: LlmRequest, signal: AbortSignal) {
+			// The shape of this one request (one attempt); the budget's reservation covers the chain.
 			const estimate = receptionistEstimate(
 				options.models.receptionist,
 				request,
+				{ refusalFallbacks: false, prices },
 			);
 			receptionist.push({
 				role: "receptionist",
@@ -129,7 +131,7 @@ export async function dryRun(options: {
 				replyChecks += 1;
 				replyChecksUsd += worstCaseUsd(
 					prices,
-					replyJudgeEstimate(options.models.reply_judge, input),
+					replyJudgeEstimate(options.models.reply_judge, input, { prices }),
 				);
 				return ruleReplyJudge.judge(input);
 			},

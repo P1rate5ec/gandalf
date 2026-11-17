@@ -654,7 +654,16 @@ const RAW_CONTENT = [
 	},
 ];
 
-async function firstRound(model = "claude-opus-5-5"): Promise<{
+/**
+ * Round one of a turn. `spoken` is the text the dialogue loop emitted and recorded. MR-4 (review
+ * round 1) superseded the fixture's old "" (K-03 having dropped the preamble): content whose text
+ * the caller did not hear is now stale and goes back as spoken, so the in-turn replay tests use
+ * the heard text; the cross-turn test, which asserts the spoken form, passes "".
+ */
+async function firstRound(
+	model = "claude-opus-5-5",
+	spoken = "Let me check that.",
+): Promise<{
 	c: AnthropicLlmClient;
 	assistant: LlmMessage;
 }> {
@@ -667,10 +676,10 @@ async function firstRound(model = "claude-opus-5-5"): Promise<{
 	expect(content).toBeDefined();
 	return {
 		c,
-		// The dialogue loop stores what was spoken (K-03 dropped the preamble), plus the content.
+		// The dialogue loop stores what was spoken, plus the content.
 		assistant: {
 			role: "assistant",
-			text: "",
+			text: spoken,
 			tool_calls: [
 				{
 					id: "toolu_1",
@@ -709,7 +718,7 @@ describe("ME-7 reasoning blocks inside a turn, and across turns", () => {
 	});
 
 	test("on the next caller turn the earlier turn is sent as spoken, with no reasoning block anywhere", async () => {
-		const { c, assistant } = await firstRound();
+		const { c, assistant } = await firstRound("claude-opus-5-5", "");
 		provider.on(ok());
 		await collect(c, {
 			...baseRequest,
@@ -1160,7 +1169,8 @@ describe("ME-10 server-side refusal fallback", () => {
 				{ role: "user", text: "Hi" },
 				{
 					role: "assistant",
-					text: "",
+					// MR-4 (review round 1): the text the caller heard (was "", which is now stale).
+					text: "Sure, let me check.",
 					tool_calls: [
 						{
 							id: "toolu_1",

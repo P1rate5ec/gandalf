@@ -142,16 +142,27 @@ export function resolveLiveEvalProviders(
 	const judge = createEvalJudge(env, build);
 	return {
 		ok: true,
+		// MR-5, MR-9: the meters know the adapters' effort and fallback setting.
 		receptionist: new MeteredLlmClient(
 			receptionist.client,
 			models.receptionist,
 			spend,
+			{
+				effort: env.LLM_EFFORT,
+				refusalFallbacks: env.LLM_REFUSAL_FALLBACKS,
+				prices,
+			},
 		),
 		receptionist_timeout_ms: receptionist.timeout_ms,
 		reply_judge: new MeteredReplyJudge(
 			receptionist.reply_judge,
 			models.reply_judge,
 			spend,
+			{
+				effort: env.REPLY_JUDGE_EFFORT,
+				refusalFallbacks: env.LLM_REFUSAL_FALLBACKS,
+				prices,
+			},
 		),
 		reply_judge_timeout_ms: receptionist.reply_judge_timeout_ms,
 		caller: caller.model,

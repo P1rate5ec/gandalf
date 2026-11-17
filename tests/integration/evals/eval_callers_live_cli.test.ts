@@ -543,11 +543,14 @@ describe("eval:callers --live", () => {
 			expect(c.err.join("")).toContain("--base-url is only for --live");
 		});
 
-		test("the notice says CORE-1 covers both unedited adapters: the reply judge's temperature too", async () => {
+		// Superseded by the model-edge fix (round 1, item 2): neither adapter sends `temperature`.
+		test("the notice no longer says either receptionist adapter sends `temperature`; it says their request shape is unproven against the real API (CORE-1)", async () => {
 			const r = await run(["--live", "--dry-run"]);
 			expect(r.text).toMatch(/CORE-1/);
-			expect(r.text).toMatch(/reply checks' adapter sends `temperature: 0`/);
-			expect(r.text).toMatch(/every reply check may be refused[\s\S]*keypad/);
+			expect(r.text).not.toMatch(/sends `temperature/);
+			expect(r.text).toMatch(/send no sampling parameter/);
+			expect(r.text).toMatch(/never been sent to the real API/);
+			expect(r.text).toMatch(/reply check fails[\s\S]*keypad/);
 		});
 
 		test("a model id that is not one is BLOCKED by its variable name, never printed", async () => {
