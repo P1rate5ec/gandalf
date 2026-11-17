@@ -7,7 +7,10 @@ import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
-import type { ToolRegistry } from "../../tools/registry.js";
+import {
+	requirePublicRegistry,
+	type ToolRegistry,
+} from "../../tools/registry.js";
 import { parseBearer, sameSecret } from "../shared/constant_time.js";
 import { FailureLimiter } from "../shared/failure_limiter.js";
 import { BrainHttpError, describeError } from "./errors.js";
@@ -172,6 +175,7 @@ function spokenRefusal(
 }
 
 export function buildBrainApp(deps: BrainAppDeps): BrainApp {
+	const registry = requirePublicRegistry(deps.registry); // D-030: first, before anything else
 	if (typeof deps.api_token !== "string" || deps.api_token.trim() === "") {
 		throw new Error(
 			"BRAIN_API_TOKEN is not configured: refusing to build the brain API",
@@ -188,7 +192,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 			: new LiveCallsImpl({
 					services,
 					llm: deps.llm,
-					registry: deps.registry,
+					registry,
 					lexicon: deps.lexicon,
 					spool: deps.spool,
 					monotonic_ms: deps.monotonic_ms,
