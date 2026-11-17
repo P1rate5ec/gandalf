@@ -27,6 +27,7 @@ import {
 	blockStop,
 	FakeProvider,
 	frame,
+	heldResponse,
 	jsonDelta,
 	messageEnd,
 	messageEndWith,
@@ -97,12 +98,16 @@ async function run(
 }
 
 const ok = () => sseReply([messageStart(), ...messageEnd("end_turn")]);
-const hang = () => (_req: unknown, res: Parameters<typeof startSse>[0]) => {
-	startSse(res);
-	res.write(frame(messageStart()));
-	const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
-	res.on("close", () => clearInterval(ping));
-};
+/** A stream that is begun (headers, message_start, pings) and then held until the test opens it. */
+const held = () =>
+	heldResponse({
+		prelude: (_req, res) => {
+			startSse(res);
+			res.write(frame(messageStart()));
+			const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
+			res.on("close", () => clearInterval(ping));
+		},
+	});
 const timeouts = () =>
 	process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
 
@@ -296,25 +301,33 @@ describe("MR2-1 the meter charges the model that served, when it is outside the 
 
 describe("regression (adopted CHECK probes): MR-7 whole-stream deadline", () => {
 	test("a later round's stream that never ends is cut at timeoutMs as a timeout", async () => {
-		const c = client("claude-opus-5-5", 300);
+		// Order, not elapsed time (round 4): the later round's stream is held until the call has
+		// settled, so only the adapter's deadline (3,000 ms, ample for the first round under
+		// load) can settle it.
+		const c = client("claude-opus-5-5", 3000);
 		provider.on(ok());
 		expect((await run(c)).error).toBeUndefined();
-		provider.on(hang() as never);
-		const t0 = Date.now();
+		const stalled = held();
+		provider.on(stalled.handler);
 		const { error } = await run(c);
-		const took = Date.now() - t0;
+		expect(stalled.opened).toBe(false);
 		expect(error).toBeInstanceOf(LlmError);
 		expect((error as LlmError).kind).toBe("timeout");
-		expect(took).toBeLessThan(1500);
+		expect(await provider.connectionClosedEarly).toBe(true);
+		stalled.open();
 	});
 	test("the caller's abort during the stream is not reported as a timeout", async () => {
-		const c = client("claude-opus-5-5", 5000);
-		provider.on(hang() as never);
+		// Order, not a timer (round 4): the abort comes once the stream has begun.
+		const c = client("claude-opus-5-5", 60_000);
+		const stalled = held();
+		provider.on(stalled.handler);
 		const ctl = new AbortController();
-		setTimeout(() => ctl.abort(), 150);
+		void stalled.received.then(() => ctl.abort());
 		const { error } = await run(c, base, ctl.signal);
+		expect(stalled.opened).toBe(false);
 		expect(error).toBeInstanceOf(LlmError);
 		expect((error as LlmError).kind).not.toBe("timeout");
+		stalled.open();
 	});
 	test("no deadline timer outlives a finished stream", async () => {
 		const c = client("claude-opus-5-5", 60_000);

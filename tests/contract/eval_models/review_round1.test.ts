@@ -30,7 +30,7 @@ import type {
 	Rubric,
 } from "../../../src/evals/ports.js";
 import { loadPrices } from "../../../src/evals/pricing.js";
-import { FakeProvider } from "../llm/fake_provider.js";
+import { FakeProvider, heldResponse } from "../llm/fake_provider.js";
 import {
 	answer,
 	errorBody,
@@ -616,27 +616,32 @@ describe("F5: the judge is streamed with a whole-response deadline; a timeout is
 	});
 
 	test("a judge stream that stalls part-way is a timeout after one attempt, charged at the worst case once", async () => {
-		provider.on((_req, res) => {
-			res.writeHead(200, { "content-type": "text/event-stream" });
-			const events = sseEventsOf(
-				message(answer({ scores: [] })) as Record<string, unknown>,
-			);
-			// The start of the message, then nothing more.
-			const first = events[0] as Record<string, unknown>;
-			res.write(
-				`event: ${String(first.type)}\ndata: ${JSON.stringify(first)}\n\n`,
-			);
+		// Order, not elapsed time (round 4): the start of the message is sent, the rest is held
+		// until the call has settled; the deadline (2,000 ms) leaves ample time under load.
+		const held = heldResponse({
+			prelude: (_req, res) => {
+				res.writeHead(200, { "content-type": "text/event-stream" });
+				const events = sseEventsOf(
+					message(answer({ scores: [] })) as Record<string, unknown>,
+				);
+				// The start of the message, then nothing more.
+				const first = events[0] as Record<string, unknown>;
+				res.write(
+					`event: ${String(first.type)}\ndata: ${JSON.stringify(first)}\n\n`,
+				);
+			},
 		});
+		provider.on(held.handler);
 		const spend = recordingGuard();
-		const started = Date.now();
 		const error = await evalError(
-			judge({ timeoutMs: 300, maxRetries: 3, spend }).model.score(
+			judge({ timeoutMs: 2000, maxRetries: 3, spend }).model.score(
 				judgeInput,
 				signal(),
 			),
 		);
 		expect(error.kind).toBe("timeout");
-		expect(Date.now() - started).toBeLessThan(3000);
+		expect(held.opened).toBe(false);
+		held.open();
 		expect(provider.seen).toHaveLength(1);
 		expect(spend.before).toHaveLength(1);
 		expect(spend.after.map((a) => a.outcome.kind)).toEqual(["unknown"]);
@@ -646,7 +651,8 @@ describe("F5: the judge is streamed with a whole-response deadline; a timeout is
 		provider.on(() => undefined);
 		const spend = recordingGuard();
 		const error = await evalError(
-			caller({ timeoutMs: 200, maxRetries: 3, spend }).model.nextTurn(
+			// Round 4: ample time for the request to arrive under load (it is never answered).
+			caller({ timeoutMs: 2000, maxRetries: 3, spend }).model.nextTurn(
 				callerInput,
 				signal(),
 			),
