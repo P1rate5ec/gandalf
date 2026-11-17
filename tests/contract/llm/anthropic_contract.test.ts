@@ -10,6 +10,7 @@ import {
 	blockStop,
 	FakeProvider,
 	frame,
+	heldResponse,
 	httpError,
 	jsonDelta,
 	messageEnd,
@@ -176,12 +177,19 @@ describe("AnthropicLlmClient against a local fake provider", () => {
 	});
 
 	test("a provider that never answers -> timeout", async () => {
-		provider.on(() => undefined);
-		const started = Date.now();
-		expect((await failure(collect(undefined, client(200)))).kind).toBe(
+		// Order, not elapsed time (round 4): the response is held until the call has settled;
+		// the deadline (2,000 ms) leaves the request ample time to arrive under load.
+		const held = heldResponse({
+			release: sseReply([messageStart(), ...messageEnd("end_turn")]),
+		});
+		provider.on(held.handler);
+		expect((await failure(collect(undefined, client(2000)))).kind).toBe(
 			"timeout",
 		);
-		expect(Date.now() - started).toBeLessThan(3000);
+		expect(held.opened).toBe(false);
+		await held.received;
+		expect(await provider.connectionClosedEarly).toBe(true);
+		held.open();
 		expect(provider.seen).toHaveLength(1); // no SDK auto-retry
 	});
 
@@ -189,7 +197,8 @@ describe("AnthropicLlmClient against a local fake provider", () => {
 		const dead = new AnthropicLlmClient({
 			apiKey: API_KEY,
 			model: "m",
-			timeoutMs: 1000,
+			// Round 4: a refusal is immediate; the deadline must never win under load.
+			timeoutMs: 30_000,
 			baseURL: "http://127.0.0.1:1",
 		});
 		expect((await failure(collect(undefined, dead))).kind).toBe("unavailable");
@@ -275,11 +284,18 @@ describe("AnthropicLlmClient against a local fake provider", () => {
 	});
 
 	test("abort before the first byte -> aborted", async () => {
-		provider.on(() => undefined);
+		// Order, not a timer (round 4): the abort comes once the request has arrived and before
+		// any byte of the response; the call settles while the response is still held.
+		const held = heldResponse({
+			release: sseReply([messageStart(), ...messageEnd("end_turn")]),
+		});
+		provider.on(held.handler);
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), 50);
+		void held.received.then(() => controller.abort());
 		expect((await failure(collect(controller.signal))).kind).toBe("aborted");
+		expect(held.opened).toBe(false);
 		expect(await provider.connectionClosedEarly).toBe(true);
+		held.open();
 	});
 
 	test("an already-aborted signal makes no request", async () => {
