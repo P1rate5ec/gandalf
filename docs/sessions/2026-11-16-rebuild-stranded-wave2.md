@@ -550,3 +550,15 @@ provider.
   withdraw the whole number today (pinned as OP-23e), and adjusted its own OP-17 so the budget
   event is required exactly when the budget was spent. The end-of-call author's round is still
   being written.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `153a650` (lanes A, B, C, B's follow-up,
+  load-proofing, the records and gate lines) after the recorded green run at `31d9702`.
+- **Lane E, round 3 implemented** (on `rebuild/caps`, on top of `a82709f`; no test changed): the
+  alert arms nothing of its own; `end()` is the call's own finish again; a per-process tracker
+  (`createOwnerAlerts`) drains alerts in flight with a bound when the brain app closes, and an
+  abandoned alert issues no further statement. In the lane: 131 of 131 embedded caps tests; the
+  required suites 180 files and 2,001 tests; lint, typecheck 0; `import boundaries: ok`; 65
+  fixtures. `pnpm test:pg` four runs: 81 of 82 each, the one failure being CAP-12 (b), which
+  fails exactly as predicted on lane B's pool defect (the next query gets the connection the
+  server ended: `connection_lost`, server code 25P03). In one of the four runs a test worker
+  also exited on a signal while another lane's whole gate ran on the machine; it did not recur.
+  The lane waits for lane B's pool fix, then a final scoped security check.
