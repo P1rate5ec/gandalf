@@ -614,3 +614,20 @@ provider.
   evidence sentences to cite the recorded run at `4f230ff`. The call path's rows were left as
   they were. For Bobby: `.env.example` does not list the variable names the code now reads (the
   README names them); no agent opens that file.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `a46d07e` (four lanes, the pool fix, the
+  documents pass, the gate lines).
+- **`docs/sessions/RESUME-PROMPT.md` rewritten** for the state on 2026-11-17, so the next session
+  starts from files and not from this conversation: what is merged, what is open (the call
+  path), the process rules learnt here, what waits for Bobby.
+
+## Status block (written 2026-11-17, while the call path's round 3 is being implemented)
+
+- Status: `working`.
+- Changed and pushed: lanes A (model edge), B (database edge), C (import-boundary check), E (call
+  caps and the run-time control), load-proofing, the documents pass. Last recorded gate:
+  `4f230ff`, exit 0, complete (353 files, 6,901 tests, 65 fixtures, 87 PostgreSQL proofs).
+- Not done: lane D (task 13c with F1, and task 15). Wave 2 is still OPEN.
+- Verification commands: `pnpm ci:local --record` (exit codes and counts in
+  `docs/status/gate_runs.jsonl`; two failed lines today are kept there with their causes).
+- Single next step: take the call path's round 3 implementation through the lane's whole gate
+  and its final security check, merge it, record the gate, close wave 2.
