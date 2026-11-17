@@ -1044,3 +1044,12 @@ provider.
   three contested rounds a mutated brain starts without the lock and no test sees it: SBR-9);
   SB-2 9 mutations, 8 killed (the check after the audit insert is pinned for one cap only). The
   survivors that matter were sent to the lane's fix implementer as additions to its round.
+- **The HR lane's review final and filed** (`stages/07_review/output/2026-11-17-w2-hr1-review.md`
+  in the lane, `766b585`): NOT APPROVED, as recorded above; the lane's own proofs pass in the
+  reviewer's copy (110 of 110 on PGlite, 7 of 7 on PostgreSQL); 36 mutations, 25 killed. The
+  survivors that are test gaps went to the lane's test author as pins, each to be shown failing
+  under its mutation: the row lock on the other holder (the erase race), the merge rule of the
+  new spool field, the sentence not on done tasks, the clip near the cap, no "and 0 more", a
+  non-ASCII digit in a name, a run of two leading marks. Not pinned by ruling: the two number
+  locks taken alone (each covers the other on every path today), the forced key collision (only
+  waiting), the re-sort (equivalent).
