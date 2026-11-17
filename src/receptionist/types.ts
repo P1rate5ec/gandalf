@@ -6,6 +6,7 @@ import type { CallEndReason } from "../domain/shared/enums.js";
 import type { ServiceDeps } from "../services/deps.js";
 import type { ToolRegistry } from "../tools/registry.js";
 import type { IoTimer } from "./io_bound.js";
+import type { OwnerAlerts } from "./owner_alerts.js";
 
 /** What the voice transport (or the simulator) hands the brain. */
 export type CallerInput =
@@ -109,6 +110,11 @@ export interface CallSessionDeps {
 	reply_judge_timeout_ms: number;
 	/** ER-1: bounds every spool append and capture retry (io_bound.ts); a real timer by default. */
 	io_timer?: IoTimer;
+	/**
+	 * D-030 round 3: the process's owner alerts in flight (src/receptionist/owner_alerts.ts). The
+	 * session starts its cap alert through it and never waits for it; the brain app drains it.
+	 */
+	owner_alerts?: OwnerAlerts;
 }
 
 export interface CallSessionParams {

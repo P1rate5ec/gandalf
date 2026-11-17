@@ -1,6 +1,7 @@
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordDisclosure, startCall } from "../services/calls.js";
 import { checkSpendCaps } from "../services/spend_caps.js";
+import { requirePublicRegistry } from "../tools/registry.js";
 import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import {
@@ -32,6 +33,7 @@ import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
+import { startSpendCapAlerts } from "./spend_cap_alert.js";
 import { applySpokenReport } from "./spoken_report.js";
 import type {
 	CallerInput,
@@ -68,7 +70,8 @@ export function createCallSession(
 	deps: CallSessionDeps,
 	params: CallSessionParams,
 ): CallSession {
-	return new ReceptionistSession(deps, params);
+	const registry = requirePublicRegistry(deps.registry); // D-030: first, before anything else
+	return new ReceptionistSession({ ...deps, registry }, params);
 }
 
 class ReceptionistSession implements CallSession {
@@ -308,6 +311,7 @@ class ReceptionistSession implements CallSession {
 			buildTurnContext(services.config, services.clock.now()),
 		);
 		if (entry !== undefined) await markSpendCapFallback(core, entry);
+		startSpendCapAlerts(core, call, entry); // D-030: never awaited here (CR-3)
 		yield* core.speakCode(
 			turn,
 			buildGreeting(services.config, { openQuestion: entry === undefined }),

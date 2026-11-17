@@ -3,6 +3,7 @@ import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { IoTimer } from "../../receptionist/io_bound.js";
+import type { OwnerAlerts } from "../../receptionist/owner_alerts.js";
 import type { OutputEvent } from "../../receptionist/types.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { ToolRegistry } from "../../tools/registry.js";
@@ -40,6 +41,8 @@ export interface LiveCallsDeps {
 	limits?: BrainLimits;
 	/** ER-1: bounds every spool append and capture retry (sessions and the keeper). */
 	io_timer?: IoTimer | undefined;
+	/** D-030 round 3: every session's owner alerts go through the app's one tracker. */
+	owner_alerts?: OwnerAlerts;
 }
 
 export interface StartParams {

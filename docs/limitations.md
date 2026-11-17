@@ -23,6 +23,15 @@ approved, that was the first computer's reading and is superseded. The first com
 are numbered D-032 to D-043 since the merge (`knowledge/decisions.md`). No CI has ever run a step (the workflow file, D-046, was pushed on 2026-11-15 (run 43804262695), and GitHub started none of its four jobs: the account's Actions billing refused them ("recent account payments have failed or your spending limit needs to be increased"). No step has ever executed on GitHub). Nothing has
 met a real model or a real call.
 
+**2026-11-17 update to the two paragraphs above.** Under D-053 the model edge, the database edge,
+the import-boundary check and the call caps were rebuilt on this computer, reviewed and merged into
+`k1/kernel` (section "2026-11-17: the stranded wave 2 work rebuilt on this computer"). The call path
+(task 13c, the outage path, and task 15, the end of a call) is being rebuilt and is **not merged**.
+The four `task/*` branches on the other computer (`task/outage`, `task/model_edge`, `task/hanging`,
+`task/caps_boundaries`) were still not on the remote on 2026-11-16 (`git ls-remote --heads origin`).
+Where a sentence above says a branch "was never pushed", that was true when written and stays true
+of those branches; their work is not what is merged here.
+
 ## Verdict at `e125ddd` (2026-11-12, end of the first build session)
 
 Phase 1a (the provider-independent core) is **not accepted yet**. The independent
@@ -92,7 +101,7 @@ real-call behaviour.
 |---|---|---|---|
 | 1 (O-3) | A negotiation policy whose concessions can push a price below the floor is refused at activation and treated as no policy at use; policy lists are length-limited. No code path from a call activates a policy | `src/services/owner/negotiation_policy.ts` (`activateNegotiationPolicy`), `src/services/negotiation.ts` (`loadActivePolicy`), `src/domain/pricing/policy_schema.ts` (`POLICY_LIST_LIMITS`) | `tests/integration/services/negotiation_policy_activation.test.ts`, `tests/integration/services/negotiation_policy_gate.test.ts`, `tests/unit/pricing/policy_catalog_combinations.test.ts`, `tests/unit/pricing/policy_list_limits.test.ts`, `tests/regression/w1_floor_oracle.test.ts` |
 | 2 (O-6) | `pnpm retention:purge` also erases inactive contacts, blanks old call data, closed old records and call numbers, and removes imported outage-spool records; dry run by default | `src/services/retention_age.ts`, `src/services/retention_age_plan.ts`, `src/cli/retention_purge.ts` | `tests/integration/services/retention_age.test.ts`, `tests/integration/cli/retention_purge_records.test.ts`, `tests/security/w1_purge_only_by_command.test.ts` |
-| 3, 3b (O-6) | Calls over 20 from one stored number, or over 500 in total, in the rolling 24 hours before a call get code-spoken lines and no model; a cap check that fails for any reason except a database outage is treated as a capped call | `src/services/spend_caps.ts`, `src/receptionist/call_session.ts`, `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_spend_caps.test.ts`, `tests/unit/receptionist/w1_spend_caps_entry.test.ts`, `tests/unit/config/w1_spend_cap_config.test.ts` |
+| 3, 3b (O-6) | Calls over 20 from one stored number, or over 500 in total, in the rolling 24 hours before a call get code-spoken lines and no model *(superseded 2026-11-17, kept as written: calls with a withheld, missing or unreadable caller ID now count only in their own bucket, `limits.max_withheld_calls_per_day`, default 50; the count has no upper bound on start time, so concurrent calls no longer pass a cap together, except that a burst may be capped slightly early; the review registered CR-5 to CR-8, CR2-2, CR2-4 to CR2-7 and CR3-1 to CR3-4, section "2026-11-17")*; a cap check that fails for any reason except a database outage is treated as a capped call | `src/services/spend_caps.ts`, `src/receptionist/call_session.ts`, `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_spend_caps.test.ts`, `tests/unit/receptionist/w1_spend_caps_entry.test.ts`, `tests/unit/config/w1_spend_cap_config.test.ts` |
 | 3c | A database error that is not an outage, during the greeting, ends in the disclosure, an apology and capture to the spool file (reason `greeting_failed`) instead of a dropped call | `src/receptionist/call_session.ts` (`runTurn`, `recover`), `src/receptionist/fallback_flow.ts` | `tests/unit/receptionist/w1_greeting_failure.test.ts`, `tests/integration/http/w1_greeting_failure_http.test.ts` |
 | 4 (O-8) | Two surviving-mutant gaps closed by tests only; no code changed | n/a | `tests/unit/receptionist/w1_caller_id_spool.test.ts` (N06), `tests/regression/w1_attribution_window.test.ts` (N11); mutant runs by the reviewer are in the session log |
 | 5, 6 | `pnpm test:pg` (real-PostgreSQL runner), `pnpm db:grant-runtime` (grants and privilege checker for a non-owner runtime role), `DATABASE_MIGRATE` | `src/cli/run_pg_tests.ts`, `src/cli/db_grant_runtime.ts`, `src/db/runtime_role.ts`, `src/cli/open_database.ts` | PGlite tests `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`, `tests/integration/cli/db_grant_runtime.test.ts` (and `tests/unit/db/runtime_role.test.ts`, `tests/integration/cli/open_database_migrate.test.ts`) test the checker's and the command's logic against PGlite's catalog only; PGlite runs as a superuser that owns everything. Enforcement by PostgreSQL is **not proven**: `pnpm test:pg` BLOCKED, exit 3, 2026-11-13. Decisions D-018 (code beyond "documented"), D-020 (PGlite tests beside the BLOCKED proofs) in `knowledge/decisions.md` |
@@ -202,8 +211,17 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
    `record_days` 730) are placeholders until Q-19 is answered. The purge runs only when a
    person runs it; nothing schedules it.
 3. **Call caps (tasks 3, 3b).**
-   - The caps are soft under concurrency: calls that start at the same moment can each pass the
-     check (`src/services/spend_caps.ts`, `checkSpendCaps`).
+   - *Superseded 2026-11-17 (kept as written):* "The caps are soft under concurrency: calls that
+     start at the same moment can each pass the check (`src/services/spend_caps.ts`,
+     `checkSpendCaps`)." *Current:* a call counts every stored row of its bucket in the rolling 24
+     hours before its start, whatever the row's start time (review CR-1, CR-2, closed; lane E,
+     merged as `4f230ff`). On real PostgreSQL as the runtime role, 120 rounds of 30 concurrent calls
+     with a limit of 3 never put more than 3 on the model path, and 180 more rounds with identical
+     and skewed start times never exceeded 2 (the reviewer's runs, `stages/07_review/output/2026-11-16-w2-r3-caps-and-scope-review.md`,
+     round 2 re-review; the proving command in the lane is `pnpm test:pg`, 17 files, 87 proofs, all
+     passing at `b61773a`). A burst of simultaneous calls can be capped slightly below the limit
+     (CR-8: it fails closed, the calls are answered). Local PostgreSQL 17 on one computer only: how
+     often the old race happened under real pool and network timing is not known.
    - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* "Simulated and seeded call rows
      count toward the caps: the query does not filter on `is_simulated` or `is_seeded`."
      *Current:* rows with `calls.is_simulated = true` are not counted (`src/services/spend_caps.ts`,
@@ -216,19 +234,27 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      *Current:* migration 0005 adds `calls_started_at_idx` and `calls_from_e164_started_at_idx`
      (`src/db/schema.ts` lines 146 and 147). The composite one is not used by today's query
      (harmless).
-   - A withheld caller ID is never counted toward the per-number cap; such calls count only
-     toward the daily total. *Added 2026-11-15 (security review SEC-2, still true on this branch):*
-     about 500 withheld calls in 24 hours put every caller on the scripted fallback. Ruled (D-030),
-     **not yet on this branch**: a separate daily bucket for withheld calls
-     (`limits.max_withheld_calls_per_day`) and one owner task the first time a cap trips. Also
-     pinned by D-030 as a known limit: 20 calls spoofing one customer's number lock that customer
-     out of the model for 24 hours (SEC-3).
+   - *Superseded 2026-11-17 (kept as written):* "A withheld caller ID is never counted toward the
+     per-number cap; such calls count only toward the daily total. *Added 2026-11-15 (security
+     review SEC-2, still true on this branch):* about 500 withheld calls in 24 hours put every
+     caller on the scripted fallback. Ruled (D-030), **not yet on this branch**: a separate daily
+     bucket for withheld calls (`limits.max_withheld_calls_per_day`) and one owner task the first
+     time a cap trips." *Current:* three caps. The per-number cap (default 20) and the shared daily
+     cap (default 500) count calls that have a stored caller ID; calls with a withheld, missing or
+     unreadable caller ID count only in their own bucket, `limits.max_withheld_calls_per_day`
+     (default 50). The stored value decides the bucket, for the call and for the stored rows alike
+     (CR-4). The first time a cap trips in a rolling 24 hours, one owner task is written for that
+     cap (kind `follow_up`; the three exact titles are in the 2026-11-17 section); a capped call is
+     still answered and its details are kept. Pinned by D-030 as a known limit, unchanged: 20 calls
+     spoofing one customer's number lock that customer out of the model for 24 hours (SEC-3).
+     Tested in simulation and on a local PostgreSQL 17 server only; no real call has been capped.
    - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* the owner-facing summary labelled
      a capped call "model failure: spend_cap". *Current:* the label is "call limit reached" or
      "call limit could not be checked" (`src/receptionist/finalize.ts`, `CAP_LABELS` and
      `capLabel`).
-   - A caller ID that is not strict E.164 is stored as null (`src/services/caller_id.ts`), so
-     that call counts only toward the daily total (`src/services/spend_caps.ts`).
+   - A caller ID that is not strict E.164 is stored as null (`src/services/caller_id.ts`). *Superseded
+     2026-11-17 (kept as written):* "so that call counts only toward the daily total." *Current:* it
+     counts in the withheld bucket only (see above).
    - A cap check that fails for a reason other than a database outage is treated as a capped
      call (audit `spend_cap_check_failed`, error class only) so the call is never dropped
      (`src/receptionist/call_session.ts`, `src/receptionist/fallback_flow.ts`; decision D-019 in
@@ -378,6 +404,14 @@ the signal. A judge request counts toward `limits.max_model_calls_per_call`. At 
 "yes" or "no" to a prompt that was reported heard is still honoured (the plain lists need no model
 call); a non-plain reply at the cap fails closed to the keypad (`via: cap_reached`,
 `src/receptionist/reply_check.ts` line 112).
+
+*Superseded 2026-11-17 (kept as written), for "`max_tokens` 5", "sends `temperature: 0`" and "D-025 not yet on this branch":*
+*Current:* neither model adapter sends any sampling parameter, and the judge's `max_tokens` is 1,024
+(`REPLY_JUDGE_MAX_TOKENS`). The judge answers through a closed one-key schema and anything else is
+"cannot tell"; only a clean stop counts (D-025 as rebuilt in lane A, D-054; the review is
+`stages/07_review/output/2026-11-16-model-edge-review.md`; recorded run at `9f44e06`, see the CORE-1
+row). The session-side timer (`REPLY_JUDGE_TIMEOUT_MS`, 1500 ms) is unchanged. **Still true:** the
+judge has never been sent to a real model; tested in simulation against a local fake of the provider.
 
 **Read-back fragments (task 4; `guardReadBackFragments`, `src/tools/public/common.ts` line 245).** A
 name or address the model supplies is checked for shape (at most 6 words and 80 characters for a name,
@@ -537,6 +571,218 @@ real model or call. Source and tests are named so each statement can be checked.
   pass by that commit. A test that was green because it could not fail is still possible elsewhere:
   this is a convention, not a proof (no coverage tool, HYG-6).
 
+## 2026-11-17: the stranded wave 2 work rebuilt on this computer (model edge, database edge, import-boundary check, call caps)
+
+Written 2026-11-17 on `k1/kernel`. D-053 brought forward the rebuild of the work whose task
+branches never reached the remote. Four lanes were built test first on local branches named
+`rebuild/*`, each reviewed by an agent that wrote none of its code, then merged into `k1/kernel`
+(session log `docs/sessions/2026-11-16-rebuild-stranded-wave2.md`). **Layer for everything in
+this section: implemented and tested in simulation, and on a local PostgreSQL 17 test server on
+one computer.** Nothing has run against a real language-model provider, a real phone call, hosted
+CI or a deployed database. "Closed in the code" in the findings table means exactly that.
+
+**Not in this section:** the call path (the outage path and the end of a call: findings R13B-*,
+W2-*, F1, OR-*, ER-*). That lane is not merged. Every row about it above is unchanged and none of
+it is done.
+
+What each lane has as proof. The only recorded gate lines are in `docs/status/gate_runs.jsonl`
+(written by `pnpm ci:local --record` on a clean tree).
+
+| Lane | Merged | Recorded run (command, result) |
+|---|---|---|
+| A model edge | `a1c1743` was refused by the gate: `pnpm check` failed 4 tests in `tests/e2e/fixtures.test.ts` (5,792 others passed). Fixed in `513e11e`, merged as `f73cf15` | `pnpm ci:local --record` at `9f44e06`: exit 0, complete. 320 files, 5,802 tests, 65 fixtures; secret scan 242 commits, no leaks; audit passed; 9 files, 46 PostgreSQL proofs. The failed line at `a1c1743` is kept in the same file |
+| B database edge | `9df62d4`, then `0732f92` and `1f15b82` | At `fc5c202`: exit 0, complete. 337 files, 5,964 tests, 65 fixtures; 250 commits, no leaks; 12 files, 65 PostgreSQL proofs. The pool fix (`1f15b82`) is in the recorded run at `4f230ff` (the row for lane E below); in its own lane before that: `pnpm check` exit 0 (344 files, 6,793 tests) and `pnpm test:pg` 13 files, 70 proofs on the second run |
+| C boundary check | `13fa887`, with the load-proofing merge | A run at `b6a8556` failed (6,552 of 6,557 tests passed; five timeouts in two evaluation test files under machine load, no assertion failed). At `31d9702`: exit 0, complete. 343 files, 6,785 tests, 65 fixtures; 261 commits, no leaks; 12 files, 65 proofs. `pnpm boundaries` prints `import boundaries: ok` |
+| E call caps | `4f230ff` | At `4f230ff` (`pnpm ci:local --record`, 2026-11-17): exit 0, complete. 353 files, 6,901 tests, 65 fixtures; 269 commits, no leaks; audit passed; 17 files, 87 PostgreSQL proofs. Before the merge the coordinator's own run inside the lane (`b61773a`) gave the same counts |
+
+Review records (all under `stages/07_review/output/`): `2026-11-16-model-edge-review.md`,
+`2026-11-16-db-edge-review.md`, `2026-11-16-boundary-check-review.md`,
+`2026-11-16-w2-r3-caps-and-scope-review.md`. A lane is not called approved here before the full
+gate has run on it; the first merge of lane A showed why.
+
+### The model edge (lane A, decision D-054)
+
+What it does. The two model adapters (the receptionist's and the reply judge's) now send the
+request the provider's current reference describes for the three current models. No sampling
+parameter is sent. Thinking and effort are set per model from one table, with `low` as the
+default. The room for the answer includes room for reasoning. Tool definitions are strict. Only a
+clean stop (`end_turn` or `tool_use`) is acted on; a refusal, a length cut, an unknown stop, a
+repeated tool block or a clean answer with nothing to say is an unusable response, which is
+retried once and then ends in the controlled fallback. Refusal fallbacks are on by default
+(`LLM_REFUSAL_FALLBACKS`). The model only ever sees what was spoken to the caller. The reply judge
+answers through a closed one-key schema and anything else is "cannot tell". The spend meter
+charges every attempt in a fallback chain at the dearest rate in it. Review record: APPROVED WITH
+FIXES after two fix rounds, every finding closed (MR-1 to MR-13, MR2-1).
+
+| ID | What it means for a real call or a real operator | Recorded in |
+|---|---|---|
+| No id (implementer's "Not proven", reviewer's "Cannot be verified") | **Never run against the real API.** Everything about the request shape rests on the provider's reference and the SDK 1.8.0 types alone. The exact list: whether adaptive thinking, effort, strict tools and fallbacks are accepted together; whether the fallback models accept the same request; whether the server judges a changed prefix as the code's digest does; whether the beta stream format and the refusal categories arrive as documented; whether the reasoning allowance, the 8,000 ms model timeout (`LLM_TIMEOUT_MS`) and the 1,500 ms reply-check deadline (`REPLY_JUDGE_TIMEOUT_MS`) suit a phone turn. The first real call could still fail on its first model request for a reason no test here can show | `stages/05_implement/output/2026-11-16-model-edge.md` ("Not proven"); the model-edge review ("Cannot be verified without the real API") |
+| No id (implementer's decision 3, session log) | The token numbers are unmeasured: 400 tokens for the reply, the reasoning allowance by effort (4,096 at low; 16,000 at medium and high; 64,000 above, refused at configuration load unless the timeout is raised), 1,024 for the judge. `LLM_MODEL` and `REPLY_JUDGE_MODEL` have no default in the repository | the implementation record; the model-edge review (MR2-1 section); session log |
+| MR-12 | Text before the first tool call is spoken before the stop reason is known. If the response then ends unclean, the caller has already heard that text. Inherent to live streaming | the model-edge review |
+| MR-14 | `src/receptionist/confirmation_flow.ts:150-161` can leave the history ending with an assistant message. The adapter refuses to send that, so the call goes to the same controlled fallback as before. Not fixed in this lane (the file belongs to the call-path work) | the model-edge review; sweep list below |
+| Ruling in the session log on the four fixtures | A turn that code handled can still end with nothing said to the caller. In two of the four fixtures that failed the first merge (a "No." to a read-back that code closes as declined; a key press when nothing is awaited) the whole turn ends silent. That is what the code did before and what the frozen fixtures script. A real model that returns only reasoning after a decline would leave a real caller in silence. Planned fix, not done: after code has handled an input, if neither code nor the model says anything, code says a fixed line. It changes two fixtures, so a test author's proofs come first | session log (fixture regression entry); sweep list below |
+| No id (implementer's decision 8; reviewer's Info) | No reasoning carries over between caller turns. Inside a turn, once one message is stale (its spoken text differs from what the model wrote), reasoning is dropped from every later message of that turn. A quality cost, not a safety one | the implementation record; the model-edge review (re-review) |
+| No id (reviewer's Info) | The dry run sizes the receptionist's spend estimate for one attempt and the reply check's for the whole chain. A serving model outside the listed chain is charged at its own price or the whole reservation, and logged; the estimate is an upper bound only while the listed models serve | the model-edge review (re-review) |
+| No id (session log, FOR BOBBY TO CHECK) | Five current models are in the capability table with their fallback chains, and three fallback-target prices were added to `evals/model_prices.yaml` from the reference so a fallback attempt is never priced at zero. Bobby has not checked them | session log |
+
+### The database edge (lane B, decision D-055)
+
+What it does. Every database connection and statement is bounded in time (the `DATABASE_*_MS`
+settings, table in `docs/database_roles.md`). A connection error is a typed error, not a crash.
+Driver errors are cleaned at the client's boundary, so a failed query no longer puts a caller's
+phone number into a log line, and every command prints a failure as class and code only. A
+connection the client has marked lost is destroyed instead of going back into the pool. The call
+row's lock takes `for no key update`. The model timeouts in `src/config/env.ts` get the strict
+parser (RE-2) and the environment loader's `require` option is now `required` (the boundary
+check's ruling). Review record: APPROVED WITH FIXES, nothing above Low on re-review.
+
+| ID | What it means for a real call or a real operator | Recorded in |
+|---|---|---|
+| DR-2 | A COMMIT whose reply is lost is reported as an outage although it committed (shown on real PostgreSQL with a one-way proxy). The caller is moved to the fallback and the details are spooled, so at replay the same turn or lead can be written twice. Replay is keyed by spool id, which does not protect against a live write that already committed. The proof that replay does not double such a write belongs to the call-path lane and is not done | the db-edge review; sweep list below |
+| DR2-2 | A server error raised with a value in `constraint`, `table` or `column` keeps that value on the cleaned error. No migration does this today. A trigger or a function must never put a value in those fields. A test pins the guard | the db-edge review (re-review) |
+| DR2-4 | With every statement ending in a lock timeout or a statement timeout, health stays ok and the readiness probe still succeeds, because those two do not mark the database unhealthy (D-055). An operator cannot see a database that is up but timing out from `/readyz`. The operations layer's per-call score and alerts are where it is to be noticed, and that layer does not exist yet | the db-edge review (re-review) |
+| DR-13 | The time bound is per query, not per turn. A turn that runs several statements can wait about 2 s plus 4 s per statement at worst | the db-edge review (DR-11 to DR-14 row) |
+| DR-14 | The simulator's database template still hands out raw embedded handles that do not go through the bounded client, so the simulator does not prove the client's limits | the db-edge review (DR-11 to DR-14 row) |
+| DR-11, DR-12 | A callback that throws inside `pool.query(cb)` (no code uses callbacks), and an error raised by hand with a connection-state code, are not specially handled | the db-edge review (DR-11 to DR-14 row) |
+| DR2-6 | A set-up that sets only `DATABASE_STATEMENT_TIMEOUT_MS` at or below 1,000 ms now refuses to start, because the default lock timeout (1,000 ms) is not below it. It fails closed and is tested. Set the lock timeout as well. Runbook: "Database limits" in `docs/runbooks/operations.md` | the db-edge review (re-review) |
+| No id (session log) | The real brain and admin servers were never started in a test: that needs a model key and the login file, which only Bobby creates. The bounded client is proved against fake servers and a local PostgreSQL 17 server, not against the servers as they run | session log (lane B entry) |
+| No id (reviewer, "Cannot be proven on a local loopback cluster") | Real network partitions and TCP retransmission timing; TLS against a real certificate; a connection pooler; `retention:purge` against real data volumes; a login refusal from a server that asks for a password | the db-edge review |
+| DR-6 follow-up | Booking does not answer lock contention by re-checking slots. A lock wait of 1 s sends the caller to the kept-lead fallback, which is better for the caller than seconds of silence. Offline commands that lock a live call's rows should commit in small chunks: not done | the db-edge review; sweep list below |
+
+### The import-boundary check (lane C, decision D-056)
+
+What it does. `pnpm boundaries` (part of `pnpm check`) reads every file under `src/` twice: with
+the parser that runs the code (the esbuild that `tsx` depends on) and with the check's own lexer.
+The rules apply to the union of what the two find. Rules are in a table with ids
+(`scripts/import_boundaries/rules.ts`, 28 rules at the end of round 1). Each layer has an
+allow-list of packages. No file's import closure may hold both a file in a public folder and a
+file in an owner folder (owner files are exempt: invariant 1 forbids the public world reaching
+owner code, not the reverse). Under `src/` only TypeScript modules are allowed. Words that load
+code without an import (`eval`, `Function`, `createRequire` and the rest of one table) are looked
+for in the lexer's tokens and in esbuild's printed output of each file. Review record: three
+reviews, no fourth. The coordinator ran the reviewer's last two bypass fixtures against the final
+check (the CommonJS `arguments[1]` file is refused by the layout rule; the re-exported `process`
+and `.binding` in a second file is refused by the word scan).
+
+**The registered limit, as the reviewer states it.** A code-loading word is caught only when it
+appears whole in esbuild's printed text (folded chains of string literals, templates without
+substitutions, enum constants, decoded escapes) or as a literal computed name the lexer reads. Not
+caught: a name assembled at run time, including from constants esbuild does not fold (template
+substitutions, `String.raw`, variables, `.join`, `.slice`, `fromCharCode`); values reached by
+reflection that lists properties without naming them; run-time registries, process flags, loader
+hooks, and packages changed after install. D-030's run-time control exists for exactly that (the
+registry check of the caps lane below). Nothing here claims the check stops a determined person
+with the right to write code under `src/`.
+
+Fail-closed false positives a developer will meet in a public file (the receptionist, the public
+tools, the brain app and their imports). Each message names the word, quotes the text around it and
+says to move or rewrite it. Runbook step: "The import-boundary check refused my change".
+
+| What the developer wrote | What to do |
+|---|---|
+| A class method named `eval` | Rename it |
+| `a.constructor === b.constructor` | Compare another way. Only the exact text `.constructor.name` is exempt from the scan; every other use of `constructor` in the expression is still a finding |
+| A string or a pattern that contains the word `Function` | Reword it or move the text to data outside the public closure |
+| An object key named `require` (the environment loader's option was renamed `required`) | Rename the key. The text cannot be told apart from `{ require: load } = module`, which is the form the rule exists for |
+| The sentence "We require a deposit" | Reword it. The word scan reads strings |
+| "not binding" in a file that reads `process.env` | Reword it. `binding` counts wherever it is a property name in the printed output, and anywhere in a file that names `process` |
+| A file under `src/` that is not `.ts` (`.js`, `.mjs`, `.cjs`, `.mts`, `.cts`, `.jsx`, `.tsx`) | Convert it to `.ts`. This is a layout violation by ruling (BR3-1). JSX text is moot for the same reason (BR2-5) |
+| A package not in the layer's allow-list | A deliberate, reviewed edit of the package table in `scripts/import_boundaries/rules.ts` |
+
+The named-exceptions table. `PRINTED_SCAN_EXCEPTIONS` in `scripts/import_boundaries/rules.ts`
+skips the scan of esbuild's printed output for one word in one file, and only if the lexer read
+that file with certainty. It has one entry: file `src/cli/eval_live.ts`, word `eval`, reason "the
+command's own name in its messages". The table is pinned exactly by a test, a stale entry fails the
+check, and an entry may never name a file of the receptionist, the public tools or the brain app.
+The lexer's own token scan still refuses a real use of the word. A separate, listed exception to
+the rule that only `src/cli/eval_callers.ts` imports `src/evals`: `src/adapters/eval_models/*` may
+import `src/evals/ports.ts`, which imports nothing (the reviewer accepted it).
+
+| ID | What it means for a developer or an operator | Recorded in |
+|---|---|---|
+| Registered limit (above) | A static check cannot see run-time assembly of a name or a changed install | the boundary review ("The registered limit") |
+| BR2-5 | JSX text and comments in the fallback scan are fail-closed false positives. Comments are no longer scanned; the tree has no JSX and `.tsx` is now refused | the boundary review (round 2 re-review) |
+| BR2-6 | Findings of the one-world rule surface one meeting point at a time, so a developer may fix one and meet the next | the boundary review (round 2 re-review) |
+| BR2-8 | An esbuild planted inside `node_modules` with the matching version would be accepted (it needs a tampered install). A specifier folded by esbuild shows line 0 in the message | the boundary review (round 2 re-review) |
+| BR-11 (remainder) | A tampered install stays a registered limit. Any `link:` or `file:` dependency, or a `node_modules` link, that points into the project is refused | the boundary review (round 0) |
+| BR3-1 to BR3-6 | Fixed in the last round (`7302731`) and checked only by the coordinator's run of the reviewer's two High fixtures. There was no fourth review, so these fixes have had no independent read | the boundary review (final scoped check); session log |
+| No id (session log) | The checker depends on `tsx`'s own esbuild and on the lockfile's pin for `tsx`; it is not declared in `package.json` because declaring it failed offline. It fails closed if it cannot load that esbuild, but it follows `tsx` on an upgrade | session log (lane C entries); `docs/architecture.md` |
+| No id (session log) | The package allow-list was derived from the tree as it stood on 2026-11-16. Any new package, or a package in a new folder, needs a deliberate edit of the table | `docs/architecture.md` |
+
+### Call caps and the run-time control for the two worlds (lane E, decision D-057)
+
+What it does. Three daily caps by default: 20 calls from one stored caller number, 500 calls with a
+stored caller ID in total, and 50 calls with a withheld, missing or unreadable caller ID
+(`limits.max_calls_per_number_per_day`, `limits.max_calls_per_day`,
+`limits.max_withheld_calls_per_day`). A call counts every stored row of its bucket in the rolling
+24 hours before its start, whatever the row's start time. A call over a cap gets the fixed lines
+and no model, is still answered, and its details are kept. Limits are checked at configuration
+load and at run time, and a bad value is a controlled fallback, never "no cap". The first trip of
+a cap in a rolling 24 hours writes one owner task; the alert takes its lock without waiting,
+sets no limits of its own, and `end()` never waits on it (alerts in flight are drained, with a
+bound, when the brain app closes). `createCallSession` and `buildBrainApp` accept only a genuine
+registry whose scope is the unchangeable `public`. Review record: three rounds; verdict on the
+code, approved.
+
+**The alert's identity.** Kind `follow_up`, no call link, no caller number in any form. The exact
+titles, one per cap:
+
+| Cap | Exact title |
+|---|---|
+| Shared daily cap | `Call limit reached: shared daily cap` |
+| Withheld caller-ID daily cap | `Call limit reached: withheld caller-ID daily cap` |
+| Per-number daily cap | `Call limit reached: per-number daily cap` |
+
+The alert is found by its kind and title alone (`src/services/spend_cap_alerts.ts`). **To do
+before any owner-side task creation exists (the reviewer's condition, not done):** add a marker an
+owner cannot create, so that an owner-made task with the same kind and title cannot be taken for
+the alert. Until then no owner-side task creation exists.
+
+| ID | What it means for a real call or a real operator | Recorded in |
+|---|---|---|
+| CR-5 | Three genuine public registries that behave as something else are accepted (own `execute`, `names` and `specs` replaced by an owner registry's bound methods; a subclass whose constructor resets the prototype; a prototype swapped after the check). Each needs code already running inside the brain's process, at which point nothing in the process is safe. The cheap hardenings break tests that spy on a registry instance | the caps review (round 1) |
+| CR-6 | The freeze of the public tool list is shallow: the schema objects inside a frozen definition can still be changed. Nothing in `src/` writes to a definition | the caps review (round 1) |
+| CR-7 | A closed 24-hour edge lets the limit plus one through across exactly 24 hours | the caps review (round 1) |
+| CR-8 | A burst of simultaneous calls can be capped below the limit (same-instant calls count each other). It fails closed: the calls are answered and get a callback task | the caps review (round 1) |
+| CR2-2 | **A forward clock jump over-caps callers for the length of the jump.** Rows stamped in the future count until real time passes them. A clock that jumps forward a year and comes back caps every caller for a year. It fails closed (callers answered, leads kept, one alert per cap per day) but nothing bounds it, and recovery is a database edit. Not fixed: bounding future rows by a skew brings the backward-step hole back for any step larger than the skew, and moving cap accounting to the database server's clock is a design change for the operations layer. Keep the host's clock with the usual time service. An alert on clock jumps is on the operations list and does not exist. Runbook: "The clock on the brain's computer jumped forward" | the caps review (round 2 re-review) |
+| CR2-4 | A start repeated with the same provider call id reuses the stored row and leaves it out of its own count (five sessions of one provider call all reach the model at a limit of 1). One provider call is one call for the caps. Reachable only by the authenticated transport after a restart or after more than 1,000 ended calls | the caps review (round 2 re-review) |
+| CR2-5 | A session-level advisory lock held by a session that never ends suppresses the alert. It needs database access | the caps review (round 2 re-review) |
+| CR2-6 | The alert holds one pooled connection per cap for up to its limit | the caps review (round 2 re-review) |
+| CR2-7 | On the embedded database the greeting queues behind the alert's transaction (no deadlock) | the caps review (round 2 re-review) |
+| CR3-1 | An alert abandoned during its audit insert is still committed by the driver and written after close began. It is the one correct alert, so harmless. A check after the audit insert is on the sweep list | the caps review (final scoped check) |
+| CR3-2 | Test gaps: the frozen suite proves abandonment only before the transaction starts. Start-after-close, abandonment at each statement, the check between two caps, the drain loop and the default close bound are not pinned (7 of 15 mutations survive the frozen suite) | the caps review (final scoped check) |
+| CR3-4 | A greeting in flight when close starts may reach the cap decision after close: its alert is refused and written by the next capped call. `drain()` has no bound (only tests call it) | the caps review (final scoped check) |
+| SEC-3 | 20 calls spoofing one customer's number lock that customer out of the model for 24 hours. Pinned as a known limit by a test (CAP-5) | `stages/04_failing_proof/output/2026-11-16-w2-r3-caps-and-scope-proofs.md` |
+| No id (reviewer, accepted) | The cap decision and the alert are separate transactions (the next capped call retries a failed alert). An outage during the alert can cost the capped call its greeting (the caller is answered by the spool apology and the name is kept). The meaning of `calls_total` changed: withheld calls no longer count in it | the caps review (round 1) |
+| No id (reviewer, "Not provable on one machine") | How often the old counting race (CR-1) happened under production pool and network timing (3 of 40 rounds locally); a real runtime-role login; lock behaviour under a real network stall | the caps review (round 1) |
+| No id (reviewer, found outside this change) | A permanently invalid clock throws a `RangeError` in `src/receptionist/finalize.ts:126`, so `end()` fails while writing the spool record. Older than this change | the caps review (round 1); sweep list below |
+
+### Sweep list (small items found outside every lane's scope, not done)
+
+Copied from the session log's sweep list and its later additions. Nothing here is done unless it
+says so.
+
+- `src/tools/registry.ts` still coerces a tool name with `String(name)` (F2-R2).
+- `src/receptionist/fallback_flow.ts` does not put the unusable-response reason into the audit row.
+- `src/receptionist/confirmation_flow.ts:150-161` can leave the history ending with an assistant
+  message (MR-14).
+- The model timeouts in `src/config/env.ts` were parsed with coercion (RE-2, D-031). The session
+  log records that lane B's fix round 2 took this item; no later check of it is recorded here.
+- Booking does not answer lock contention by re-checking slots.
+- The simulator's database template hands out raw embedded handles (DR-14).
+- `README.md` described the old boundary check. Taken by the documents pass of 2026-11-17.
+- Five scratch databases named `dbedge_*` were left on the local test cluster by interrupted runs;
+  the reviewer dropped the three it could prove were its own, and two older ones remain for the
+  coordinator.
+- After code has handled an input, if neither code nor the model says anything, code should say a
+  fixed line (the empty-turn ruling). It changes two fixtures, so a test author's proofs come first.
+- The option named `require` in the environment loader is renamed `required` (done in lane B's fix
+  round 2, per the session log).
+- A check after the alert's audit insert, and pins for the abandonment cases (CR3-1, CR3-2).
+- A fresh embedded database per scenario run costs about 340 ms; speeding up that boot.
+- Offline commands that lock a live call's rows should commit in small chunks (call-path lane).
+- A permanently invalid clock makes `end()` fail at `src/receptionist/finalize.ts:126`.
+
 ## Findings from the 2026-11-14 reviews: what is open on this branch (2026-11-15)
 
 Seven independent reviews ran on the second computer (`stages/07_review/output/2026-11-14-*.md`). The
@@ -548,17 +794,17 @@ shows only the money, lead, task and simulator-schema files). Findings fixed by 
 
 | ID | Severity | Finding | State here |
 |---|---|---|---|
-| CORE-1 | Critical | Both model adapters send `temperature`; the provider's reference is documented to refuse it, so every real call could fail | **Open.** Ruled (D-025), not on this branch. See the judge section (wave 2) |
-| CORE-2 | Medium | The adapter never reads `stop_reason`; a refusal or a length cut is treated as a normal finish | **Open.** Ruled (D-025, D-031: only a clean stop is acted on; an unterminated tool block is unusable), not on this branch |
-| CORE-9, SEC-1 | High, Medium | The PostgreSQL pool has no `error` listener and no timeouts (`src/db/client.ts` line 44): an idle-connection error can crash the brain, a hung database blocks a turn without limit | **Open.** Ruled (D-031: read deadline, health recovery, maintenance timeout for the start-up migration), not on this branch; that task was approved on the second computer after two fix rounds |
+| CORE-1 | Critical | Both model adapters send `temperature`; the provider's reference is documented to refuse it, so every real call could fail | **Closed in the code on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "Open. Ruled (D-025), not on this branch." *Now:* neither model adapter sends any sampling parameter (requirement ME-1; lane A, `rebuild/model-edge`, final lane commit `5115e20`, merged with its fixture fix as `f73cf15`). Thinking and effort are set per model from a capability table (`src/adapters/llm/anthropic_models.ts`); an unknown model id gets the most conservative request. Independent review (`stages/07_review/output/2026-11-16-model-edge-review.md`): APPROVED WITH FIXES after two fix rounds, every finding closed. Proving command and recorded result: `pnpm ci:local --record` on the clean tree at `9f44e06`, exit 0, complete: 320 test files, 5,802 tests, 65 fixtures; secret scan 242 commits, no leaks; audit passed; 9 files, 46 PostgreSQL proofs (`docs/status/gate_runs.jsonl`). **Layer: implemented and tested in simulation against a local fake of the provider.** Never run against the real API, so whether the provider accepts the request is not known. Still open and registered: see the 2026-11-17 section below (what rests on the reference alone) |
+| CORE-2 | Medium | The adapter never reads `stop_reason`; a refusal or a length cut is treated as a normal finish | **Closed in the code on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "Open. Ruled (D-025, D-031: only a clean stop is acted on; an unterminated tool block is unusable), not on this branch." *Now:* only a clean stop (`end_turn`, `tool_use`) is acted on; every other, missing or unknown stop reason is an unusable response and nothing held is released (ME-4); a duplicated tool block, a clean response with no visible text and no tool call, and a refusal each have a rule (MR-2, MR-3, MR-1; a refusal is never retried by the loop). Review, lane, commits and proving command as for CORE-1 (recorded run at `9f44e06`). **Layer: tested in simulation only.** Registered, not fixed: MR-12 (text before the first tool call is spoken before the stop reason is known), MR-14 (the confirmation flow can leave the history ending with an assistant message) and a turn that code handled can still end with nothing said to the caller (two of four fixtures); see the 2026-11-17 section |
+| CORE-9, SEC-1 | High, Medium | The PostgreSQL pool has no `error` listener and no timeouts (`src/db/client.ts` line 44): an idle-connection error can crash the brain, a hung database blocks a turn without limit | **Closed in the code on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "Open. Ruled (D-031: read deadline, health recovery, maintenance timeout for the start-up migration), not on this branch." *Now:* every connection has an error listener for its whole life and a connection error is a typed error, not a crash; every connection and statement is bounded by the `DATABASE_*_MS` settings (`docs/database_roles.md`); driver errors are cleaned at the client's boundary; a connection the client marked lost is always destroyed instead of going back into the pool (lane B, `rebuild/db-edge`: fix round 2 `f506713` merged as `9df62d4`; follow-up `f9c3690` merged as `0732f92`; pool fix `412a2e3` merged as `1f15b82`). Independent review (`stages/07_review/output/2026-11-16-db-edge-review.md`): APPROVED WITH FIXES, nothing above Low on re-review; the reviewer could not hang, crash or corrupt the turn path on fake servers and a local PostgreSQL 17 server. Proving commands and recorded results: `pnpm ci:local --record` at `fc5c202`, exit 0, complete: 337 files, 5,964 tests, 65 fixtures, `pnpm test:pg` 12 files, 65 proofs; again at `31d9702`: 343 files, 6,785 tests, 65 fixtures, 12 files, 65 proofs. The pool fix itself was proved in its lane (`pnpm test:pg` 13 files, 70 proofs on the second run; `pnpm check` exit 0, 344 files, 6,793 tests); that run is not a line in `gate_runs.jsonl`. **Layer: tested in simulation and on a local PostgreSQL 17 server on one computer; never on a deployed database.** The real brain and admin servers were never started (that needs a key and the login file, which only Bobby creates). Registered, not fixed: DR-2, DR2-2, DR2-4, DR-13, DR-14, DR2-6 and the rest listed in the 2026-11-17 section |
 | CORE-8 | Low | The no-double-booking exclusion constraint ignores `buffer_minutes` under concurrency | Open |
 | CORE-11 | Low | `hours.weekly` is validated and never read | Open |
-| SEC-2, SEC-3 | Medium, Low | Withheld caller IDs count toward the shared daily cap and can put every caller on the fallback; 20 calls spoofing one number cap that customer | **Open.** Ruled (D-030: a separate withheld bucket, one owner task when a cap first trips; the spoofing limit pinned as known), not on this branch |
+| SEC-2, SEC-3 | Medium, Low | Withheld caller IDs count toward the shared daily cap and can put every caller on the fallback; 20 calls spoofing one number cap that customer | **Closed in the code on 2026-11-17, with one pinned limit.** *Earlier state (2026-11-15), kept as written:* "Open. Ruled (D-030: a separate withheld bucket, one owner task when a cap first trips; the spoofing limit pinned as known), not on this branch." *Now:* withheld caller IDs have their own daily bucket (`limits.max_withheld_calls_per_day`, default 50) and count in no other; the shared and per-number caps count every stored row of their bucket in the rolling 24 hours whatever its start time (CR-1, CR-2); one owner task per cap per 24 hours when a cap trips; every limit is checked at configuration load and again at run time (lane E, `rebuild/caps`: round 3 code `6142497`, merged as `4f230ff`). SEC-3 (20 calls spoofing one number cap that customer for 24 hours) is **not fixed**: it is pinned as a known limit by a test (CAP-5). Security review (`stages/07_review/output/2026-11-16-w2-r3-caps-and-scope-review.md`): three rounds; the last verdict on the code is APPROVED WITH FIXES (the fix was documents, CR3-3). Proving commands and recorded results, in the lane on the kernel branch with the pool fix (`b61773a`, the coordinator's own run): `pnpm boundaries` printed `import boundaries: ok`; `pnpm test:pg` 17 files, 87 proofs; `pnpm check` exit 0, 353 files, 6,901 tests; `pnpm sim:all` 65 fixtures. On real PostgreSQL as the runtime role the reviewer ran 120 rounds of 30 concurrent calls with a limit of 3 and never saw more than 3 reach the model. **Recorded gate run on the merged tree at `4f230ff` (`pnpm ci:local --record`, 2026-11-17): exit 0, complete; 353 files, 6,901 tests, 65 fixtures; 17 files, 87 PostgreSQL proofs.** **Layer: tested in simulation and on a local PostgreSQL 17 server on one computer; a real runtime-role login was not tested (invariant 12).** Registered, not fixed: CR-5 to CR-8, CR2-2, CR2-4 to CR2-7, CR3-1, CR3-2, CR3-4; see the 2026-11-17 section |
 | SEC-4 | Medium | `contact:delete --confirm` leaves already-imported spool records (name, email, address, transcript) in the spool file and still reports the data deleted | Open (reported by reading and a probe by the reviewer; not re-run here) |
 | SEC-5 | Low | Erasing the contact who owns a line also blanks other contacts' calls, turns and leads made from that line | Open |
 | SEC-6 | Low | The embedded database's files are created 0666 and its directories 0755 | Open |
 | SEC-7 | Low | Some single-input card forms are not redacted; an expiry and a bare security code never are | Open |
-| SEC-8 | Low | The import-boundary check can be bypassed in nine ways; no owner code exists, so nothing is reachable today | **Open.** The check on this branch is still the old one (`scripts/check_import_boundaries.ts` unchanged since `35252fc`). A rewrite (D-030, task `r3`) was not approved on its first review and is not on this branch; D-030 also rules a runtime check that `createCallSession` and `buildBrainApp` refuse a non-public registry, not on this branch |
+| SEC-8 | Low | The import-boundary check can be bypassed in nine ways; no owner code exists, so nothing is reachable today | **Closed in the code on 2026-11-17, as a static check with a stated limit.** *Earlier state (2026-11-15), kept as written:* "Open. The check on this branch is still the old one (`scripts/check_import_boundaries.ts` unchanged since `35252fc`). A rewrite (D-030, task `r3`) was not approved on its first review and is not on this branch; D-030 also rules a runtime check that `createCallSession` and `buildBrainApp` refuse a non-public registry, not on this branch." *Now:* the check is an entry point plus files under `scripts/import_boundaries/` (lane C, `rebuild/boundaries`, last round `7302731`, test fix `1060719`, merged as `13fa887`). It reads every file twice (the parser that runs the code, and a lexer) and applies its rules to the union; it has a rules table and a per-layer package allow-list; under `src/` only `.ts` modules are allowed. The run-time half is in the caps lane: `createCallSession` and `buildBrainApp` refuse anything but a genuine registry whose scope is the unchangeable `public` (RS-1 to RS-5). Review: three rounds (`stages/07_review/output/2026-11-16-boundary-check-review.md`); SEC-8.1 to 8.9 and RB-2 to RB-12 closed. Proving commands and recorded result: `pnpm boundaries` prints `import boundaries: ok` on the merged kernel branch; `pnpm ci:local --record` at `31d9702`, exit 0, complete: 343 files, 6,785 tests, 65 fixtures, secret scan 261 commits, no leaks, 12 files, 65 PostgreSQL proofs. **Layer: tested in simulation.** What a static check cannot see is stated in full in the 2026-11-17 section; D-030's run-time control exists for it. The last round (BR3-1 to BR3-6) was checked by the coordinator's own run of the reviewer's two High fixtures, not by a fourth review |
 | SEC-9 | Low | With `DATABASE_URL` unset every command silently uses the on-disk embedded database; only `seed` checks `NODE_ENV` | Open |
 | W2-1 | High | A proposal made after `/end` is left pending for good and no owner task names it (safe, not live) | **Open.** Ruled (D-027, task 15), not on this branch. Blocks closing wave 2 |
 | W2-2 | Medium | An agreed booking whose slot is lost at commit, followed by a hang-up, leaves no task naming the booking | **Open.** D-027 rules it (unfinished business at call end), not on this branch |
@@ -568,10 +814,10 @@ shows only the money, lead, task and simulator-schema files). Findings fixed by 
 | R13B-2, 4, 5, 6, 7, 8, 9 | Medium to Low | Compaction can discard an append the brain already synced; half a card number stays in the transcript when an outage splits it; a card split over two fallback answers becomes the callback phone; a simulated start can land on a real row; a valid record after a torn line becomes a corrupt line; two concurrent replays can import one record twice; input after the transport's end is dropped unscreened | **Open.** All ruled in D-024 (task 13c), not on this branch. The review of task 13c itself (`2026-11-14-w2-t13c-review.md`, commit `04eab3f`) is not approved: four ways to lose a caller's words remain |
 | F1 | not rated | The owner task "A request did not go through on the call" (`src/tools/registry.ts` lines 310 to 313, `kind: "callback"`, `match: "kind_and_title"`) can be overwritten by a later callback task write that uses the default match (`kind` only): `src/receptionist/model_turn.ts` line 26, `src/receptionist/fallback_flow.ts` line 194, `src/services/spool_replay.ts` line 244, `src/tools/public/request_callback.ts` line 34. Found by the first computer's triage review; not found by the second computer's reviews | **Open.** Waits for task 13c, which rewrites two of those files |
 | F2 | not rated | An unknown tool name could be written into the append-only audit table: `tool_unknown` stored `attempted_name` when the model's tool name looked like a tool name | **Fixed on this branch 2026-11-15** (D-044; `b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`): the row carries the name's length and the scope only; independent review approved (`stages/07_review/output/2026-11-15-f2-unknown-tool-name-review.md`). Simulation only. No scrub exists for rows written before the fix (no real database has ever existed) |
-| F2-R2 | Low | A tool name that is not a string is not refused by the model adapter; `String(name)` in `src/tools/registry.ts` can then throw before any audit row is written, and the turn ends in an error instead of the controlled fallback. Older than the F2 fix; the real provider API returns names as strings | **Open**; carried to the model-edge task (its branch is not on this computer) |
+| F2-R2 | Low | A tool name that is not a string is not refused by the model adapter; `String(name)` in `src/tools/registry.ts` can then throw before any audit row is written, and the turn ends in an error instead of the controlled fallback. Older than the F2 fix; the real provider API returns names as strings | **Partly closed on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "Open; carried to the model-edge task (its branch is not on this computer)." *Now:* the model adapter stops a tool name that is not a string before it reaches the registry (implementer's record, `stages/05_implement/output/2026-11-16-model-edge.md`; the review found hostile streams end in the adapter's typed error only). `src/tools/registry.ts` still coerces a name with `String(name)`: it is on the sweep list below, so a non-string name that reached the registry by another route would still throw before an audit row. Simulation only |
 | F2-R5 | Info | An unknown tool name stays in the in-memory history of the call, which is sent back to the model provider on later turns, and the development chat command prints it. Neither is stored | Accepted; registered |
 | HYG-1 | Low | No CI and no pre-commit hook; `pnpm secrets` is outside `pnpm check` | Partly answered 2026-11-15 (D-046): `.github/workflows/ci.yml` runs `pnpm check`, `pnpm sim:all`, the secret scan, `pnpm audit` and `pnpm test:pg` on push and pull request; its structure is pinned by `tests/security/ci_workflow.test.ts` (37 tests) and it was independently reviewed (`stages/07_review/output/2026-11-15-ci-workflow-review.md`, APPROVED after one fix round). **Implemented only: no step of it has ever run on GitHub.** It was pushed on 2026-11-15 (run 43804262695), and GitHub started none of its four jobs: the account's Actions billing refused them ("recent account payments have failed or your spending limit needs to be increased"). No step has ever executed on GitHub; pnpm 10.33.4 has still never run this repository. Only Bobby can settle the billing (invariant 8). Still open: no pre-commit hook; no process for bumping the pinned actions, gitleaks and image |
-| HYG-10 | Low | `.env.example` lists the retired `ADMIN_PASSWORD` as required and omits `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read from `process.env` | Open (confirmed by reading `.env.example` on 2026-11-15; this session may not edit it) |
+| HYG-10 | Low | `.env.example` lists the retired `ADMIN_PASSWORD` as required and omits `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read from `process.env` | Open (confirmed by reading `.env.example` on 2026-11-15; this session may not edit it). *Added 2026-11-17 (DR-8):* the `DATABASE_*_MS` settings, `LLM_EFFORT`, `REPLY_JUDGE_EFFORT` and `LLM_REFUSAL_FALLBACKS` are also absent from it; `.env.example` stays Bobby's file |
 
 Also open from the 2026-11-12 round-2 reviews and missing from the table below until now (definitions
 in `stages/07_review/output/2026-11-12-phase1a-security-review-round2.md` and the verdict
@@ -622,7 +868,7 @@ was reviewed. O-1, O-2, O-4 and O-5 are unchanged and belong to waves 2 to 4.
 | O-3 | Medium | A policy whose concessions can push the target below the minimum makes responses differ by condition set, which bounds the floor. The validation that would reject such a policy is not called. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified:* a policy with any below-floor concession combination is refused at activation and treated as no policy at use, and policy lists are length-limited (`src/services/owner/negotiation_policy.ts`, `src/services/negotiation.ts`). Open until verified. *Reworded 2026-11-15:* the wave 1 section records an independent review of tasks 1 to 5 by an agent that wrote none of the code, and the whole-wave review; what stays open is the bracket through `target_below_floor` (R2-L1), real-model behaviour, and the points below. A drifted policy turns negotiation off with only an audit row as signal (see the wave 1 section, item 6) | Verifier F-R2-01 |
 | O-4 | Medium | The spoken-price guard misses shorthand ("It's 4.5k.") and 11 of 18 tested evasions without a price word ("you're looking at 4500") | Verifier F-R2-02 |
 | O-5 | Medium | A caller's figure followed by an unlisted acceptance ("You offered $900, no problem.") is spoken | Verifier F-R2-03 |
-| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. *2026-11-15:* on the second computer `pnpm test:pg` passed on 2026-11-14 (PostgreSQL 17, 46 proofs in 9 files, D-023), including the runtime-role files; BLOCKED remains true on this computer, and one throwaway cluster is not a deployment claim. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps and the other items in the wave 1 section. *Reworded 2026-11-15:* the audit-trigger clause is answered in code by migration 0005 (`ENABLE ALWAYS`, PGlite-tested; the real-PostgreSQL case ran once on the second computer); the withheld-caller-ID cap gap is SEC-2 | Security M-3, M-4, M-5 |
+| O-6 | Medium | Deletion still leaves some columns; the audit trigger can be disabled by a table owner (needs a non-owner runtime role, unproven on PGlite); spend is capped per call only, not per number or per day. *Wave 1 on `k1/kernel` (2026-11-13), not yet independently verified (the privilege checker's task was approved after independent review; PostgreSQL enforcement is unproven):* age purge of call data, closed records, call numbers, inactive contacts and imported spool records (`pnpm retention:purge`); per-number (20) and per-day (500) call caps *(2026-11-17: plus a withheld-caller-ID cap of 50, and a count that no longer lets concurrent calls through together)*; a grant command and privilege checker for a non-owner runtime role (`pnpm db:grant-runtime`, `docs/database_roles.md`; logic tested on PGlite only). Real-PostgreSQL proof: BLOCKED (`pnpm test:pg` exit 3, 2026-11-13); the grants are unproven on a real server. *2026-11-15:* on the second computer `pnpm test:pg` passed on 2026-11-14 (PostgreSQL 17, 46 proofs in 9 files, D-023), including the runtime-role files; BLOCKED remains true on this computer, and one throwaway cluster is not a deployment claim. Accepted limits: spool records never imported are kept until replayed; both retention periods are placeholders until Q-19; the purge runs only by hand; the purge's activity-check race, soft caps (*superseded 2026-11-17: the caps are no longer soft under concurrency, see the CR-1 bullet in wave 1 item 3 and the review's registered limits*) and the other items in the wave 1 section. *Reworded 2026-11-15:* the audit-trigger clause is answered in code by migration 0005 (`ENABLE ALWAYS`, PGlite-tested; the real-PostgreSQL case ran once on the second computer); the withheld-caller-ID cap gap is SEC-2 | Security M-3, M-4, M-5 |
 | O-7 | Low | README has stale lines; `docs/threat_model.md` rows T-05, T-08, T-09, T-10, T-14 overstate controls (gitleaks is not in the gate; no per-number rate limit or spend alarm exists). *Wave 1 on `k1/kernel` (2026-11-13):* rewrote the README lines and the threat-model rows T-03, T-05, T-08, T-09, T-10, T-14 and T-15 against the code; *superseded 2026-11-13 (kept as written):* "(the read by someone who did not write them is pending)"; *current:* the documents were read against the code by an independent agent and approved after one round of corrections (session log); the wave-close pass has its own read. *2026-11-15:* the second computer's documents audit (`stages/07_review/output/2026-11-14-docs-audit.md`, 135 items, written against `35252fc` before it saw the first computer's rewrite) and the merged code of that computer's tasks made a second truth pass necessary; it is this pass | Both round-2 reports |
 | O-8 | Low | Two test gaps where a mutation survived (N06, N11). *Wave 1 on `k1/kernel` (2026-11-13):* added tests for the two gaps (N06, N11); mutant runs by a reviewer are in `docs/sessions/2026-11-13-k1-build-continued.md`. Not yet independently verified at wave close. *Reworded 2026-11-15:* the mutant runs of task 4 were made by an independent reviewer in a scratch clone (`docs/sessions/2026-11-13-k1-build-continued.md`, Task 4 review); the two gaps are closed by tests | Verifier round 2 |
 | R2-L2 | Low | The admin login has a per-address bound on failed attempts and in-flight scrypt checks, but no global bound on concurrent scrypt checks (`src/http/admin/auth.ts`, the check at lines 40 to 70) | Security round 2 |
@@ -649,9 +895,9 @@ Anyone with access to the files can write the login file directly.
 
 | Item | State | What unblocks it |
 |---|---|---|
-| Anthropic model client (`src/adapters/llm/anthropic.ts`) and reply judge (`src/adapters/reply_judge/anthropic.ts`) | Contract-tested against a local fake server only. Both still send `temperature` on this branch, which the provider's reference is documented to refuse (CORE-1); neither request has ever reached a real model. D-025 (no sampling parameter, stop reasons) is ruled and not on this branch | A model key (approval: cost) |
+| Anthropic model client (`src/adapters/llm/anthropic.ts` and its split files) and reply judge (`src/adapters/reply_judge/anthropic.ts`) | **Still never run against the real thing.** Contract-tested against a local fake server only; neither request has ever reached a real model. *Superseded 2026-11-17 (kept as written: "Both still send `temperature` on this branch ... D-025 is ruled and not on this branch"):* neither adapter sends any sampling parameter, only a clean stop is acted on, thinking and effort are set per model, and tool definitions are strict (lane A, D-054; section "2026-11-17"). Whether the provider accepts the request is not known | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
-| Real PostgreSQL | Code path exists; **no test has run on it**; concurrency proven only on single-connection PGlite. Superseded 2026-11-13 by the following: `pnpm test:pg` (2026-11-13): `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3. *Superseded 2026-11-15 for the second computer only:* `pnpm test:pg` passed there on 2026-11-14 (PostgreSQL 17, 46 proofs in 9 files, D-023). On this computer it is still BLOCKED. The pool has no `error` listener and no timeouts (CORE-9) | On this computer: a PostgreSQL 15+ instance (a superuser login in `PG_TEST_ADMIN_URL`) and a test run |
+| Real PostgreSQL | **Still never run against a deployed server.** Superseded 2026-11-17 (the earlier text of this row said no test had run on it, that the pool had no `error` listener and no timeouts, and that on this computer `pnpm test:pg` was BLOCKED; it is kept in the older sections above): `pnpm test:pg` runs on this computer against a local PostgreSQL 17 test server (D-045); the last recorded result is 12 files, 65 proofs (`docs/status/gate_runs.jsonl`, `31d9702`). The pool has an error listener on every connection and every connection and statement is time-bound (CORE-9 closed in the code, lane B). One computer, loopback only | A deployed or managed PostgreSQL 15+ instance and a test run against it |
 | Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
 
 ## Not built
@@ -686,7 +932,7 @@ campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old 
 | L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
 | L-07 | Claimed negotiation conditions are trusted | They are written into the proposal the owner approves |
 | L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
-| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded | Decompose |
+| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded. *Updated 2026-11-17:* `scripts/check_import_boundaries.ts` is now an entry point of 86 lines (`wc -l` run in the worktree on 2026-11-17); the check is 17 files under `scripts/import_boundaries/` (counted with `ls` on 2026-11-17). Over 400 lines, measured with `wc -l` on 2026-11-17: `esbuild_reader.ts` 659, `lexer.ts` 599, `scan.ts` 546, `resolve.ts` 434, `project.ts` 427. (The boundary review gave `lexer.ts` 577, `scan.ts` 528 and `esbuild_reader.ts` 518 as reviewed, before its later rounds.) The model-edge adapter was split into four files of 77 to 347 lines and the database client into eight | Decompose |
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
 | L-11 | This session cannot read or write `.env*` files other than `.env.example`, and may not edit that one in a documents pass | `src/config/env.ts` is authoritative. *Confirmed 2026-11-15 by reading `.env.example`:* it lists `ADMIN_PASSWORD` as required (retired: not read), calls `BRAIN_API_TOKEN` required for everything (only `pnpm brain` needs it), and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names the CLIs read from `process.env` (`PGLITE_DATA_DIR`, `SPOOL_DIR`, `DATABASE_MIGRATE`, `PG_TEST_ADMIN_URL`). Open item for Bobby or a code-writing task: fix the file; the README documents every name |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
@@ -709,4 +955,7 @@ negotiation; `[gate]` the first real call; `[gate]` merging `wip/round2-remediat
 PostgreSQL 15 or later server and a superuser login for `pnpm test:pg` on this computer (it ran on the
 second computer's throwaway cluster, D-023; not here); `[gate]` a model key for the truth pass and for
 checking the adapters against the live API (D-025); `[gate]` pushing the second computer's task
-branches (13c, `r1-model-edge`, `r3`, task 15) and the merge `177390c`.
+branches (13c, `r1-model-edge`, `r3`, task 15) and the merge `177390c`. *Updated 2026-11-17:* under
+D-053 the model edge, the database edge, the boundary check and the call caps were rebuilt here and
+merged (not those branches). The call path (task 13c and task 15) is being rebuilt and is not merged.
+The four `task/*` branches were still not on the remote on 2026-11-16.

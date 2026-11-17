@@ -134,6 +134,9 @@ export class LiveCalls {
 				...(this.deps.io_timer === undefined
 					? {}
 					: { io_timer: this.deps.io_timer }),
+				...(this.deps.owner_alerts === undefined
+					? {}
+					: { owner_alerts: this.deps.owner_alerts }),
 			},
 			{ ...params, is_simulated: false },
 		);

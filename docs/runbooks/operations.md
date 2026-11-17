@@ -250,13 +250,79 @@ provider.
    under `/tasks` a task of kind callback titled "Callback requested (assistant fallback)".
    Anything not confirmed is stored flagged unverified.
 4. Provider errors are classified `timeout`, `rate_limit`, `unavailable`,
-   `invalid_response`. `LLM_TIMEOUT_MS` (default 8000) is the per-call timeout.
+   `invalid_response`. `LLM_TIMEOUT_MS` (default 8000) is the per-call timeout. *Added 2026-11-17 (model
+   edge, D-054; never run against the real API):* `LLM_EFFORT` and `REPLY_JUDGE_EFFORT` (default `low`)
+   set the reasoning effort; `xhigh` or `max` is refused at start unless the timeout is raised.
+   `LLM_REFUSAL_FALLBACKS` (on or off, default on) lets a refused request be served by the chain's
+   fallback models. `REPLY_JUDGE_TIMEOUT_MS` (default 1500) bounds one reply-judge request. Only a
+   clean stop is acted on: any other stop reason, a repeated tool block or an empty answer is an
+   unusable response, retried once and then the fallback. A refusal is not retried.
 5. Operator action: read the tasks, call the people back. There is no alert; nothing
    notifies anyone that a fallback happened. Check `/tasks` and `/calls` yourself.
-6. Call caps (not a provider failure, same fallback): a call that starts when 20 calls from its
-   stored caller number, or 500 calls in total, began in the previous 24 hours, or whose cap check
-   fails for a reason other than a database outage (an outage goes to spool mode, section 7), gets fixed lines and no model. The owner summary labels it "call limit reached" (or "call limit could not be checked" when the cap check itself failed; only a real model failure says "model failure: <kind>", `src/receptionist/finalize.ts`). Calls with a withheld or unparseable caller ID count toward the 500 total and not the per-number cap, so a flood of them can put every caller on the fixed lines (SEC-2; ruled in D-030, not on this branch). Per-call limits are also enforced (turns 80, minutes 15,
-   model requests 120, tool executions 200). Limits and gaps: `docs/limitations.md`, wave 1 item 3.
+6. Call caps (not a provider failure, same fallback). *Corrected 2026-11-17; the earlier text
+   described the caps before D-030 was on this branch.* There are three caps, each counted over the
+   rolling 24 hours before the call starts (UTC), and each a configured limit in `limits`:
+   `max_calls_per_number_per_day` (default 20, calls from one stored caller number),
+   `max_calls_per_day` (default 500, calls with a stored caller ID, all numbers together) and
+   `max_withheld_calls_per_day` (default 50, calls whose caller ID is withheld, missing or
+   unreadable; these count in this bucket only). A call over a cap, or whose cap check fails for a
+   reason other than a database outage (an outage goes to spool mode, section 7), gets fixed lines
+   and no model, and is still answered and kept. The owner summary labels it "call limit reached"
+   (or "call limit could not be checked" when the cap check itself failed; only a real model
+   failure says "model failure: <kind>", `src/receptionist/finalize.ts`). The first trip of each
+   cap in 24 hours writes one owner task (step 6a). Per-call limits are also enforced (turns 80,
+   minutes 15, model requests 120, tool executions 200). Tested in simulation and on a local
+   PostgreSQL 17 server only; no real call has been capped. Limits and gaps:
+   `docs/limitations.md`, the section "2026-11-17".
+
+### 6a. A caller-facing cap tripped (the owner task says "Call limit reached")
+
+1. What you see: an owner task of kind `follow_up` in `/tasks` with exactly one of these titles:
+   "Call limit reached: shared daily cap", "Call limit reached: withheld caller-ID daily cap" or
+   "Call limit reached: per-number daily cap". It describes the bucket that tripped. It has no call
+   link and no caller number in it.
+2. One task is written per cap per rolling 24 hours. A second trip of the same cap inside 24 hours
+   adds no task, so the task does not tell you how many calls were capped. Count them in `/calls`
+   (the summary says "call limit reached").
+3. Capped callers are not turned away. Each is answered with the fixed lines, their details are
+   kept, and a callback task linked to the call is stored. Call them back from `/tasks`.
+4. Decide whether the volume is real. A flood of withheld caller IDs trips the withheld cap and
+   leaves the other two untouched. The per-number cap can be tripped by someone spoofing one
+   customer's number: 20 such calls keep that customer off the model for 24 hours (SEC-3, a known
+   limit). A capped call still counts toward its own bucket, so a flood does not refill the bucket
+   while it lasts.
+5. A burst of simultaneous calls can be capped a little below the limit. That is accepted (it fails
+   closed).
+6. If no task appears for a cap you know tripped, the alert write failed (it is logged by class and
+   swallowed). The next capped call writes it. A failed cap check writes no owner task at all: it is
+   a logged event and an audit row `spend_cap_check_failed`.
+7. Simulated calls never count toward a cap and never raise this task.
+8. The limits are placeholders until the client's volumes are known. Changing one is an edit of
+   `limits` in `config/business/` and Bobby's decision. A missing, non-numeric or non-positive limit
+   stops configuration load (and, if one slips through at run time, the call goes to the fixed
+   lines, never to "no cap").
+
+### 6b. The clock on the brain's computer jumped forward
+
+Read with 6a. Derived from the security review of the caps (CR2-2); not observed on a real system.
+
+1. What you see: every caller gets the fixed lines and the summary "call limit reached", for far
+   longer than one day, and you get one owner task per cap per day (6a), not one per call. Callers
+   are still answered and their leads are kept.
+2. Why: a call counts every stored row of its bucket whatever the row's start time, with no upper
+   bound on start time. A row stamped in the future counts until real time passes it. A clock that
+   jumped a year ahead and came back leaves rows stamped a year ahead, and each one counts against
+   every caller until then. This is deliberate: bounding future rows brings back the hole that a
+   clock stepping back opens.
+3. Confirm: look at the start times of recent calls in the inspection UI (section 3). Rows dated
+   later than now are the cause.
+4. Recovery: the start times of the rows stamped in the future must be corrected so they stop
+   counting. That is an edit of the database. It is a change to stored call records, so only Bobby
+   approves it. No statement for it is given here, and none has been written or tested. Do not edit
+   rows without his word.
+5. Until then, keep calling people back from `/tasks`.
+6. Prevention: keep the host's clock with the usual time service. An alert on clock jumps is on the
+   operations list and does not exist.
 
 ## 7. The database goes down mid-call
 
@@ -276,13 +342,38 @@ provider.
 3. While the database is down the brain's `/readyz` returns 503 with `database:
    "unavailable"`, and the inspection UI's `/readyz` returns 503.
 4. Recovery: restore the database, then run `pnpm spool:replay` and review `/tasks`.
-5. The database client's pool has no `error` listener and no timeouts on this branch (`src/db/client.ts`;
-   core review CORE-9, security review SEC-1): a dropped idle connection can crash the brain and end every
-   live call, and a database that goes silent mid-query can hold a turn without limit. Ruled in D-031, not
-   on this branch. Restart the brain and run `pnpm spool:replay` (step 4).
+5. *Superseded 2026-11-17 (kept as written):* "The database client's pool has no `error` listener and no timeouts on this branch (CORE-9, SEC-1) ... Ruled in D-031, not on this branch." *Current:* every connection has an error listener for its whole life, a connection error is a typed error and not a crash, and every connection and statement is time-bound (section 7a). A connection the client marked lost never goes back into the pool. A dropped idle connection no longer ends every live call; a database that goes silent ends the statement at its bound and the caller goes to the fallback. Tested against fake servers and a local PostgreSQL 17 server only. After an outage still run `pnpm spool:replay` (step 4).
 6. If the brain cannot write the spool either (disk full, permissions) the behaviour was
    not examined; treat it as unknown (this includes the end of a call, where `end()` can still
    fail if the spool write itself fails).
+
+### 7a. Database limits
+
+Derived from `docs/database_roles.md` and the review of the database edge; not run against a
+deployed database.
+
+1. Every connection and statement has a time bound. The settings are the `DATABASE_*_MS` family and
+   the table of names, defaults and ranges is in `docs/database_roles.md`, section "Time limits on
+   every connection". Each is plain digits in milliseconds. Do not set `statement_timeout`,
+   `lock_timeout`, `idle_in_transaction_session_timeout` or `query_timeout` in the connection
+   string: the client sets them.
+2. The rule: `DATABASE_LOCK_TIMEOUT_MS` (default 1000) must be below `DATABASE_STATEMENT_TIMEOUT_MS`
+   (default 3000), and the read deadline must be above the statement timeout.
+3. A set-up that sets only the statement timeout, at or below 1,000 ms, now refuses to start,
+   because the default lock timeout is then not below it. The command prints one line naming the
+   setting (never its value). Set the lock timeout as well, below the statement timeout (DR2-6).
+4. The offline commands run under the maintenance limits: `retention:purge`, `seed` and
+   `contact:delete` (and `db:grant-runtime`, per `docs/database_roles.md`) put every connection under
+   `DATABASE_MAINTENANCE_TIMEOUT_MS` (default 300000) with a read deadline that much longer. The
+   lock timeout stays the same, so such a command never queues a caller's statements behind a long
+   lock wait. `spool:replay`, the brain and the admin server run under the per-turn limits.
+5. A failed command prints one line: the error class and its code or reason, and exits 1. It never
+   prints the query, its parameters or the driver's message.
+6. A lock timeout or a statement timeout sends the live caller to the fallback (the lead is kept)
+   but does not mark the database unhealthy, so `/readyz` stays ok while every statement times out
+   (DR2-4). Look at the client's log lines for the reason and the driver's code, and at the count of
+   callers on the fallback in `/calls`.
+7. The time bound is per query, not per turn (DR-13).
 
 ## 3a. Create or replace the inspection login (only Bobby performs this)
 
@@ -343,6 +434,32 @@ rehearsed, a documented retention period consistent with `retention.transcript_d
 backup keeps deleted data until it ages out), and a way to carry out contact deletions
 against backups. `docs/architecture.md` lists managed Postgres with backups as the
 production target; its status there is "not started".
+
+## 9a. The import-boundary check refused my change
+
+For a developer. `pnpm boundaries` is the third step of `pnpm check`. Derived from
+`scripts/import_boundaries/` and the review of the check; it is a static check with a stated limit
+(`docs/limitations.md`, the section "2026-11-17").
+
+1. Read the message. It names the rule (for example `no-owner-from-public` or
+   `package-not-allowed`), the file, the chain of imports where there is one, and, for a word, the
+   word and the text around it with what to do. Rules and their ids: `docs/architecture.md`.
+2. The three common causes:
+   a. A code-loading word in a string or key. The check looks for `eval`, `Function`,
+      `createRequire`, `getBuiltinModule`, `dlopen`, `binding`, `require` and `constructor` (and the
+      rest of one table) in the files a public root reaches, strings and patterns included. A class
+      method named `eval`, a key named `require` or the sentence "We require a deposit" is refused.
+      Move or rewrite the text. Only the exact text `.constructor.name` is exempt, and one file has
+      a named exception (`src/cli/eval_live.ts`, the word `eval`).
+   b. A file under `src/` that is not `.ts`. Only TypeScript modules are allowed there. Convert it.
+   c. A package not on the layer's allow-list. A folder may import only the packages its row of the
+      package table names.
+3. An exception is never a quick fix. It is a reviewed edit of the rule table in
+   `scripts/import_boundaries/rules.ts`, with a reason, pinned by a test. It is never possible for a
+   file of the receptionist, the public tools or the brain app. A stale exception fails the check.
+4. If the message says the reader is unavailable (`reader-unavailable`), the check could not load
+   the esbuild that `tsx` depends on, or it is not the version the lockfile pins. Reinstall
+   dependencies from the lockfile; do not loosen the check.
 
 ## 10. Not covered
 

@@ -4,11 +4,18 @@ import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { IoTimer } from "../../receptionist/io_bound.js";
+import {
+	createOwnerAlerts,
+	type OwnerAlerts,
+} from "../../receptionist/owner_alerts.js";
 import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
-import type { ToolRegistry } from "../../tools/registry.js";
+import {
+	requirePublicRegistry,
+	type ToolRegistry,
+} from "../../tools/registry.js";
 import { parseBearer, sameSecret } from "../shared/constant_time.js";
 import { FailureLimiter } from "../shared/failure_limiter.js";
 import { BrainHttpError, describeError } from "./errors.js";
@@ -127,6 +134,8 @@ export interface BrainAppDeps {
 	readonly io_timer?: IoTimer;
 	/** Remote addresses (exact match on request.ip) the failure limiter never throttles. */
 	readonly trusted_transport_addresses?: readonly string[];
+	/** D-030 round 3: the owner alerts in flight; default one of the app's own. Closed at close. */
+	readonly owner_alerts?: OwnerAlerts;
 }
 
 export interface BrainControl {
@@ -175,6 +184,7 @@ function spokenRefusal(
 }
 
 export function buildBrainApp(deps: BrainAppDeps): BrainApp {
+	const registry = requirePublicRegistry(deps.registry); // D-030: first, before anything else
 	if (typeof deps.api_token !== "string" || deps.api_token.trim() === "") {
 		throw new Error(
 			"BRAIN_API_TOKEN is not configured: refusing to build the brain API",
@@ -184,6 +194,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const { services, logger } = deps;
 	const limiter = new FailureLimiter(services.clock);
 	const trusted = new Set(deps.trusted_transport_addresses ?? []);
+	const ownerAlerts =
+		deps.owner_alerts ??
+		createOwnerAlerts(logger === undefined ? {} : { logger });
 	// Live calls exist only when both the model and the reply judge are configured.
 	const live: LiveCalls | undefined =
 		deps.llm === undefined || deps.reply_judge === undefined
@@ -191,7 +204,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 			: new LiveCallsImpl({
 					services,
 					llm: deps.llm,
-					registry: deps.registry,
+					registry,
 					lexicon: deps.lexicon,
 					spool: deps.spool,
 					monotonic_ms: deps.monotonic_ms,
@@ -201,6 +214,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					...(logger === undefined ? {} : { logger }),
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
 					...(deps.io_timer === undefined ? {} : { io_timer: deps.io_timer }),
+					owner_alerts: ownerAlerts,
 				});
 
 	const app = Fastify({
@@ -392,6 +406,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	app.addHook("onClose", async () => {
 		stopSweeping();
 		await control.endAll();
+		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;

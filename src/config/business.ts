@@ -197,8 +197,13 @@ export const businessConfigSchema = z
 				max_tool_calls_per_call: positiveInt.default(200),
 				/** O-6 (T-10): calls from one stored caller ID in the 24 hours before a call. */
 				max_calls_per_number_per_day: positiveInt.default(20),
-				/** O-6 (T-10): calls from every number in the 24 hours before a call. */
+				/** O-6 (T-10), D-030: calls with a caller ID in the 24 hours before a call (the shared cap). */
 				max_calls_per_day: positiveInt.default(500),
+				/**
+				 * D-030 (SEC-2): calls with a withheld, missing or unparseable caller ID in the 24 hours
+				 * before a call, a bucket of their own that never uses up the shared cap. Placeholder.
+				 */
+				max_withheld_calls_per_day: positiveInt.default(50),
 				/** K-04: unclear replies to one read-back before the keypad is asked for. */
 				unclear_replies_before_keypad: positiveInt.default(2),
 				/** Task 13 (R2-W2-C1): code prompts not reported heard before the action is closed. */

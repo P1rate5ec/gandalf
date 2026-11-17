@@ -45,6 +45,20 @@ interface PgInternals {
 	readonly _ending: boolean;
 }
 
+/**
+ * Connections known to be gone (a socket error, or a server code that ends the session read
+ * by a statement). The pool reads it when a connection is released, so a dead connection is
+ * destroyed instead of pooled even when the caller releases it without an error (drizzle's
+ * transaction does): node-postgres alone still counts such a connection queryable when the
+ * server's FATAL error reached an active statement before the socket's end.
+ */
+const LOST_CONNECTIONS = new WeakSet<object>();
+
+/** True once this connection has been marked lost (see LOST_CONNECTIONS). */
+export function isLostConnection(client: object): boolean {
+	return LOST_CONNECTIONS.has(client);
+}
+
 /** The client class for one handle's pool. */
 export function boundedClientClass(state: ClientState): typeof pg.Client {
 	return class BoundedClient extends pg.Client {
@@ -66,8 +80,7 @@ export function boundedClientClass(state: ClientState): typeof pg.Client {
 			// DB-1 / DB-3: for the client's whole life, idle or checked out.
 			this.on("error", (error: unknown) => {
 				if (this.#lost) return;
-				this.#lost = true;
-				this.#lostCode = codeOf(error);
+				this.#markLost(codeOf(error));
 				const reason = this.#fired ?? "connection_lost";
 				state.failed(reason);
 				state.report("database_connection_error", reason, error);
@@ -232,12 +245,14 @@ export function boundedClientClass(state: ClientState): typeof pg.Client {
 
 		/**
 		 * The connection is gone; every later statement on it (drizzle's ROLLBACK, which then
-		 * replaces the original error) reports the code that ended it, 57P01 for example.
+		 * replaces the original error) reports the code that ended it, 57P01 for example, and
+		 * the pool destroys it on release (LOST_CONNECTIONS).
 		 */
 		#markLost(code: string | undefined): void {
 			if (this.#lost) return;
 			this.#lost = true;
 			this.#lostCode = code;
+			LOST_CONNECTIONS.add(this);
 		}
 
 		/** DR-6: one log line per query-level outage (reason, the error's class, the driver's code). */
