@@ -1,4 +1,6 @@
 import {
+	knownRefusalCategory,
+	knownUnusableReason,
 	LlmError,
 	type LlmErrorKind,
 	LlmUnusableResponse,
@@ -16,12 +18,13 @@ import type { ToolResult } from "../tools/registry.js";
 import { settleAfterEnd } from "./ended_turn.js";
 import { LINES } from "./lines.js";
 import { LookaheadEmitter } from "./lookahead.js";
+import { classify } from "./model_failure.js";
 import {
 	executeToolCall,
+	modelEventOf,
 	recordedCall,
 	refuseCall,
 	type ToolCall,
-	toolCallOf,
 	toolMessage,
 } from "./model_tool_call.js";
 import { buildSystemPrompt } from "./prompt.js";
@@ -101,15 +104,18 @@ async function* emitGuarded(
 	yield core.emit(turn, SAFE_REPLACEMENT_LINE);
 }
 
-/** ME-4: an unusable response's reason and, for a refusal, its category; nothing else. */
+/**
+ * ME-4: an unusable response's reason and, for a refusal, its category; nothing else. G3: each is
+ * read once and kept only when it is one of the port's words: an outside reason is dropped (still
+ * retried as any reason not ruled out) and an outside category is null.
+ */
 function unusableOf(error: unknown): Unusable {
 	if (!(error instanceof LlmUnusableResponse)) return {};
-	return error.reason === "stop_refusal"
-		? {
-				unusable_reason: error.reason,
-				refusal_category: error.refusal_category ?? null,
-			}
-		: { unusable_reason: error.reason };
+	const reason = knownUnusableReason(error.reason);
+	if (reason !== "stop_refusal")
+		return reason === undefined ? {} : { unusable_reason: reason };
+	const category = knownRefusalCategory(error.refusal_category);
+	return { unusable_reason: reason, refusal_category: category };
 }
 
 /**
@@ -165,21 +171,6 @@ function emptyReply(
 	};
 }
 
-function classify(
-	error: unknown,
-	timedOut: boolean,
-): { kind: LlmErrorKind; error_class: string } {
-	const error_class = error instanceof Error ? error.name : typeof error;
-	if (timedOut) return { kind: "timeout", error_class };
-	if (error instanceof LlmError)
-		return {
-			kind: error.kind === "aborted" ? "timeout" : error.kind,
-			error_class,
-		};
-	// Fail closed: an unexpected adapter error is treated as an unusable response.
-	return { kind: "invalid_response", error_class };
-}
-
 async function* streamOnce(
 	core: SessionCore,
 	turn: TurnState,
@@ -209,17 +200,18 @@ async function* streamOnce(
 	try {
 		for await (const event of deps.llm.stream(request, controller.signal)) {
 			if (timedOut) throw new LlmError("timeout", "llm timeout");
-			if (event.type === "text_delta") {
+			// G1: every field read once, here; everything after holds the locals only.
+			const read = modelEventOf(event);
+			if (read.kind === "text") {
 				turn.timer.llmFirstEvent();
-				for (const sentence of lookahead.text(event.text))
+				for (const sentence of lookahead.text(read.text))
 					yield* emitGuarded(core, turn, sentence, emitted);
-			} else if (event.type === "tool_call") {
+			} else if (read.kind === "tool_call") {
 				turn.timer.llmFirstEvent();
 				lookahead.toolCall();
-				// SA-5: normalised once, here; everything after holds strings only.
-				tool_calls.push(toolCallOf(event));
+				tool_calls.push(read.call); // SA-5: names and ids are strings from here.
 			} else {
-				provider_content = event.content;
+				provider_content = read.content;
 				break;
 			}
 		}

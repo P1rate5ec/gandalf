@@ -1,3 +1,4 @@
+import type { LlmEvent, ProviderTurnContent } from "../adapters/llm/port.js";
 import type { ToolResult } from "../tools/registry.js";
 import { type NonStringType, nonStringType } from "../tools/registry_checks.js";
 import type { SessionCore } from "./session_core.js";
@@ -23,23 +24,49 @@ export interface ToolCall {
 /**
  * SA-5: the one place the loop reads a tool call from the model. Only `typeof` reads the name
  * and the id, so no getter, conversion or Proxy trap of either ever runs, here or later.
+ * G1 (round 1): each field is read exactly once, into a local, and only the locals are used
+ * after, so a getter that answers differently the second time is never asked a second time.
+ * G2: a call whose name was not a string is refused without its arguments: the field is not
+ * read at all and the call records a fresh empty object (nothing of the value is kept).
  */
 export function toolCallOf(event: {
 	id: unknown;
 	name: unknown;
 	arguments: unknown;
 }): ToolCall {
-	const id = typeof event.id === "string" ? event.id : "";
-	const name_type = nonStringType(event.name);
+	const name: unknown = event.name;
+	const rawId: unknown = event.id;
+	const id = typeof rawId === "string" ? rawId : "";
+	const name_type = nonStringType(name);
 	// No type word means the name is a string (nonStringType's contract).
 	return name_type === undefined
-		? { id, name: event.name as string, arguments: event.arguments }
-		: {
-				id,
-				name: INVALID_TOOL_NAME,
-				arguments: event.arguments,
-				name_type,
-			};
+		? { id, name: name as string, arguments: event.arguments }
+		: { id, name: INVALID_TOOL_NAME, arguments: {}, name_type };
+}
+
+type EventOf<T extends LlmEvent["type"]> = Extract<LlmEvent, { type: T }>;
+
+/** A model event as the loop acts on it, built by `modelEventOf` from one read of each field. */
+export type ModelEvent =
+	| { kind: "text"; text: string }
+	| { kind: "tool_call"; call: ToolCall }
+	| { kind: "done"; content: ProviderTurnContent | undefined };
+
+/**
+ * G1 (round 1): the one place the loop reads a model event. `type` is read once and decides the
+ * kind; each other field the loop uses is read once (`text`, the tool call's fields through
+ * `toolCallOf`, `content`). Any type but text or tool call ends the response, as before.
+ */
+export function modelEventOf(event: LlmEvent): ModelEvent {
+	const type: unknown = event.type;
+	if (type === "text_delta")
+		return { kind: "text", text: (event as EventOf<"text_delta">).text };
+	if (type === "tool_call")
+		return {
+			kind: "tool_call",
+			call: toolCallOf(event as EventOf<"tool_call">),
+		};
+	return { kind: "done", content: (event as EventOf<"done">).content };
 }
 
 /** The call as the history records it in the assistant message: no `name_type`. */
