@@ -274,14 +274,17 @@ function reportUsage(
 		response === null
 	)
 		return;
-	const { usage, served_by_fallback } = billedUsage(
-		(response as { usage?: unknown }).usage,
-	);
-	if (usage === undefined) return;
+	const billed = billedUsage((response as { usage?: unknown }).usage);
+	if (billed.usage === undefined) return;
+	const fallback = billed.served_by_fallback || servedByFallback(response);
+	const named = (response as { model?: unknown }).model;
+	const served_model =
+		(typeof named === "string" ? named : undefined) ?? billed.served_model;
 	try {
 		observer.usage({
-			...usage,
-			served_by_fallback: served_by_fallback || servedByFallback(response),
+			...billed.usage,
+			served_by_fallback: fallback,
+			...(fallback && served_model !== undefined ? { served_model } : {}),
 		});
 	} catch {
 		// A meter's failure is not the check's: the judgement stands.

@@ -25,6 +25,12 @@ export type LlmEvent =
 			 * meter can price its attempts at the dearest model of the chain (MR-5).
 			 */
 			served_by_fallback?: true;
+			/**
+			 * MR2-1: the model that served, as the response names it (the message's own model, else
+			 * the serving attempt's iterations entry, else the fallback block's target); only with
+			 * served_by_fallback, and absent when the response names none.
+			 */
+			served_model?: string;
 	  };
 
 export interface LlmToolSpec {
@@ -96,6 +102,35 @@ export const REASONING_ALLOWANCE_BY_EFFORT: Readonly<
 	xhigh: 64_000,
 	max: 64_000,
 };
+
+/**
+ * The output rate the provider's SDK assumes when it sizes a request's time
+ * (@anthropic-ai/sdk calculateNonstreamingTimeout: 60 minutes per 128,000 max_tokens; the
+ * reference: "TS scales the default up to 60 min for large max_tokens").
+ */
+export const SDK_ASSUMED_OUTPUT_TOKENS_PER_HOUR = 128_000;
+
+/**
+ * The shortest LLM_TIMEOUT_MS a receptionist effort above `high` is accepted with: the time the
+ * SDK's own rate gives its 64,000-token reasoning allowance (64,000 x 3,600,000 / 128,000 =
+ * 1,800,000 ms, 30 minutes). Below it the whole-call deadline would cut a turn that uses its
+ * allowance; a phone turn (8,000 ms by default) cannot wait for one, so such an effort is for
+ * runs that are not live calls.
+ */
+export const LONG_EFFORT_MIN_TIMEOUT_MS =
+	(Math.max(
+		REASONING_ALLOWANCE_BY_EFFORT.xhigh,
+		REASONING_ALLOWANCE_BY_EFFORT.max,
+	) *
+		3_600_000) /
+	SDK_ASSUMED_OUTPUT_TOKENS_PER_HOUR;
+
+/** Why an effort above high is refused under a shorter LLM_TIMEOUT_MS (after "LLM_EFFORT"). */
+export const LONG_EFFORT_TIMEOUT_MESSAGE = `above high (xhigh, max) needs LLM_TIMEOUT_MS of at least ${LONG_EFFORT_MIN_TIMEOUT_MS} ms: its 64,000-token reasoning allowance takes that long at the 128,000 output tokens an hour the provider's SDK assumes; a phone turn cannot wait for it`;
+
+/** Whether an effort asks for more than `high`'s allowance (xhigh, max). */
+export const isLongEffort = (effort: ModelEffort): boolean =>
+	REASONING_ALLOWANCE_BY_EFFORT[effort] > REASONING_ALLOWANCE_BY_EFFORT.high;
 
 /**
  * The output-token ceiling an adapter sends for a request: the reply budget plus the reasoning
@@ -215,6 +250,8 @@ export class LlmUnusableResponse extends LlmError {
 	readonly usage: { input_tokens: number; output_tokens: number } | undefined;
 	/** A server-side fallback model ran for this response (MR-5). */
 	readonly served_by_fallback: boolean;
+	/** MR2-1: the model that served, when a fallback ran and the response names it. */
+	readonly served_model: string | undefined;
 
 	constructor(
 		reason: UnusableReason,
@@ -222,6 +259,7 @@ export class LlmUnusableResponse extends LlmError {
 		read: {
 			usage?: { input_tokens: number; output_tokens: number };
 			served_by_fallback?: boolean;
+			served_model?: string;
 		} = {},
 	) {
 		super("invalid_response", `model response unusable (${reason})`);
@@ -230,5 +268,6 @@ export class LlmUnusableResponse extends LlmError {
 		this.refusal_category = refusal_category;
 		this.usage = read.usage;
 		this.served_by_fallback = read.served_by_fallback ?? false;
+		this.served_model = this.served_by_fallback ? read.served_model : undefined;
 	}
 }

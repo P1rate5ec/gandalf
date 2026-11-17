@@ -29,6 +29,11 @@ export interface ReplyJudgeUsage {
 	output_tokens: number;
 	/** A server-side fallback model ran for it. */
 	served_by_fallback: boolean;
+	/**
+	 * MR2-1: the model that served, when a fallback ran and the response names it (the
+	 * response's own model, else the serving attempt's iterations entry).
+	 */
+	served_model?: string;
 }
 
 /** Told what a check was billed, when a response arrived (the live run's meter). */

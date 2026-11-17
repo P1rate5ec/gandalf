@@ -71,7 +71,12 @@ describe("item 7: effort checked against the model at configuration load", () =>
 	);
 
 	test("LLM_EFFORT=max loads for a table model (the receptionist streams)", () => {
-		expect(loadEnv({ ...base, LLM_EFFORT: "max" }).LLM_EFFORT).toBe("max");
+		// Superseded in fix round 2 (the Info item): an effort above high also needs
+		// LLM_TIMEOUT_MS of at least 1,800,000 (model_edge_round2_env.test.ts).
+		expect(
+			loadEnv({ ...base, LLM_EFFORT: "max", LLM_TIMEOUT_MS: "1800000" })
+				.LLM_EFFORT,
+		).toBe("max");
 	});
 
 	test("a factory handed a partial Env refuses the reply check's xhigh by name too", () => {

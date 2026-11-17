@@ -172,8 +172,15 @@ describe("MR-5 the reply check reports the usage it was billed", () => {
 			verdict: "agreed",
 			failed: false,
 		});
+		// Superseded in fix round 2 (MR2-1): the report also names the serving model (here the
+		// fixture's response model).
 		expect(seen).toEqual([
-			{ input_tokens: 80, output_tokens: 530, served_by_fallback: true },
+			{
+				input_tokens: 80,
+				output_tokens: 530,
+				served_by_fallback: true,
+				served_model: "claude-haiku-5-5",
+			},
 		]);
 	});
 

@@ -31,28 +31,31 @@ export function promptTokens(usage: unknown): number | undefined {
 }
 
 /**
- * The sum over `usage.iterations` (undefined when absent, empty or any entry unreadable), and
- * whether any entry is a fallback attempt.
+ * The sum over `usage.iterations` (undefined when absent, empty or any entry unreadable),
+ * whether any entry is a fallback attempt, and the model the last fallback entry names (the
+ * attempt that served, MR2-1; undefined when it names none).
  */
 export function iterationsUsage(iterations: unknown): {
 	sum: Usage | undefined;
 	fallback: boolean;
+	served_model: string | undefined;
 } {
 	if (!Array.isArray(iterations) || iterations.length === 0)
-		return { sum: undefined, fallback: false };
-	const fallback = iterations.some(
-		(e) => record(e).type === "fallback_message",
-	);
+		return { sum: undefined, fallback: false, served_model: undefined };
+	const entries = iterations.map(record);
+	const fallbacks = entries.filter((e) => e.type === "fallback_message");
+	const fallback = fallbacks.length > 0;
+	const named = fallbacks.at(-1)?.model;
+	const served_model = typeof named === "string" ? named : undefined;
 	const sum: Usage = { input_tokens: 0, output_tokens: 0 };
-	for (const raw of iterations) {
-		const entry = record(raw);
+	for (const entry of entries) {
 		const input = promptTokens(entry);
 		if (input === undefined || !isCount(entry.output_tokens))
-			return { sum: undefined, fallback };
+			return { sum: undefined, fallback, served_model };
 		sum.input_tokens += input;
 		sum.output_tokens += entry.output_tokens;
 	}
-	return { sum, fallback };
+	return { sum, fallback, served_model };
 }
 
 /**
@@ -62,10 +65,12 @@ export function iterationsUsage(iterations: unknown): {
 export function billedUsage(usage: unknown): {
 	usage: Usage | undefined;
 	served_by_fallback: boolean;
+	served_model: string | undefined;
 } {
 	const u = record(usage);
-	const { sum, fallback } = iterationsUsage(u.iterations);
-	if (sum !== undefined) return { usage: sum, served_by_fallback: fallback };
+	const { sum, fallback, served_model } = iterationsUsage(u.iterations);
+	if (sum !== undefined)
+		return { usage: sum, served_by_fallback: fallback, served_model };
 	const input = promptTokens(u);
 	return {
 		usage:
@@ -73,5 +78,6 @@ export function billedUsage(usage: unknown): {
 				? { input_tokens: input, output_tokens: u.output_tokens }
 				: undefined,
 		served_by_fallback: fallback,
+		served_model,
 	};
 }

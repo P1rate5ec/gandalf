@@ -251,6 +251,9 @@ export class AnthropicLlmClient implements LlmClient {
 			usage,
 			...(content === undefined ? {} : { content }),
 			...(reader.servedByFallback ? { served_by_fallback: true as const } : {}),
+			...(reader.servedByFallback && reader.servedModel !== undefined
+				? { served_model: reader.servedModel }
+				: {}),
 		};
 	}
 }

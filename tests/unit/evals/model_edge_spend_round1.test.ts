@@ -147,6 +147,9 @@ describe("MR-5 an unusable response is charged the usage it read", () => {
 				throw new LlmUnusableResponse("stop_refusal", "cyber", {
 					usage: { input_tokens: 6000, output_tokens: 8000 },
 					served_by_fallback: true,
+					// Superseded in fix round 2 (MR2-1): a fallback with no serving model named is
+					// charged the reservation; a chain model is named so the chain's rate applies.
+					served_model: "claude-opus-4-8",
 				});
 			},
 		};
@@ -205,6 +208,8 @@ describe("MR-5 an unusable response is charged the usage it read", () => {
 					type: "done",
 					usage: { input_tokens: 10, output_tokens: 20 },
 					served_by_fallback: true,
+					// Superseded in fix round 2 (MR2-1): as above, a chain model is named.
+					served_model: "claude-opus-4-8",
 				};
 			},
 		};
@@ -256,6 +261,8 @@ describe("MR-5 the reply check: the chain reserved, the reported usage charged",
 				input_tokens: 80,
 				output_tokens: 530,
 				served_by_fallback: true,
+				// Superseded in fix round 2 (MR2-1): as above, a chain model is named.
+				served_model: "claude-opus-4-8",
 			}),
 			"claude-opus-5-5",
 			spend,

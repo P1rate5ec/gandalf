@@ -6,14 +6,23 @@ import {
 } from "../reply_judge/port.js";
 import { AnthropicLlmClient } from "./anthropic.js";
 import { type AdapterLogger, effortsOf } from "./anthropic_models.js";
-import { type LlmClient, MODEL_EFFORTS, type ModelEffort } from "./port.js";
+import {
+	isLongEffort,
+	type LlmClient,
+	LONG_EFFORT_MIN_TIMEOUT_MS,
+	LONG_EFFORT_TIMEOUT_MESSAGE,
+	MODEL_EFFORTS,
+	type ModelEffort,
+} from "./port.js";
 
 /**
  * The model settings both factories read (ME-2, ME-10), checked here as well as in loadEnv: a
  * caller may hand a partial Env (src/cli/live_model.ts builds one from raw variables). A missing
  * setting takes the documented default; a bad one is refused by name, never echoing its value.
  * Item 7: the effort must be one the configured model accepts (anthropic_models.ts), and the
- * reply check's one of its own three (it is not streamed, MR-9).
+ * reply check's one of its own three (it is not streamed, MR-9). Round 2: the receptionist's
+ * effort above high needs LLM_TIMEOUT_MS of at least LONG_EFFORT_MIN_TIMEOUT_MS (unset: the
+ * default 8,000 applies).
  */
 export function modelSettings(
 	env: Env,
@@ -36,6 +45,11 @@ export function modelSettings(
 		throw new Error(
 			`${effortVariable} is not an effort the model in ${model.variable} accepts`,
 		);
+	if (effortVariable === "LLM_EFFORT" && isLongEffort(effort as ModelEffort)) {
+		const timeout: unknown = env.LLM_TIMEOUT_MS ?? 8000;
+		if (typeof timeout !== "number" || !(timeout >= LONG_EFFORT_MIN_TIMEOUT_MS))
+			throw new Error(`LLM_EFFORT ${LONG_EFFORT_TIMEOUT_MESSAGE}`);
+	}
 	const raw: unknown = env.LLM_REFUSAL_FALLBACKS ?? true;
 	const refusalFallbacks =
 		raw === true || raw === "on"

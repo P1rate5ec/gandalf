@@ -35,7 +35,12 @@ export class ResponseReader {
 	finished = false;
 	hasToolCall = false;
 	servedByFallback = false;
-	servedModel: string | undefined;
+	/** The model message_start names (the reference: the response's model is the serving one). */
+	private messageModel: string | undefined;
+	/** The target of the first fallback block. */
+	private blockModel: string | undefined;
+	/** The model the last fallback_message iterations entry names (the attempt that served). */
+	private entryModel: string | undefined;
 	private holding = false;
 	private readonly blocks = new Map<number, Block & { open: boolean }>();
 	private readonly order: number[] = [];
@@ -49,6 +54,15 @@ export class ResponseReader {
 	private finalUsage = false;
 	private readonly toolIds = new Set<string>();
 
+	/**
+	 * MR2-1: the model that served, as the response names it: the message's own model (the
+	 * reference reads "Served by" from it), else the serving attempt's iterations entry, else
+	 * the fallback block's target.
+	 */
+	get servedModel(): string | undefined {
+		return this.messageModel ?? this.entryModel ?? this.blockModel;
+	}
+
 	/** An unusable response, carrying the usage read when its end was reached (MR-5). */
 	unusable(
 		reason: UnusableReason,
@@ -57,6 +71,9 @@ export class ResponseReader {
 		return new LlmUnusableResponse(reason, category, {
 			...(this.finalUsage ? { usage: this.usage() } : {}),
 			served_by_fallback: this.servedByFallback,
+			...(this.servedByFallback && this.servedModel !== undefined
+				? { served_model: this.servedModel }
+				: {}),
 		});
 	}
 
@@ -65,7 +82,8 @@ export class ResponseReader {
 		switch (event.type) {
 			case "message_start": {
 				const message = asRecord(event.message);
-				if (typeof message.model === "string") this.servedModel = message.model;
+				if (typeof message.model === "string")
+					this.messageModel = message.model;
 				this.applyUsage(asRecord(message.usage));
 				return;
 			}
@@ -127,7 +145,7 @@ export class ResponseReader {
 			if (this.toolSeen) throw this.unusable("fallback_after_tool_call");
 			this.servedByFallback = true;
 			const to = asRecord(block.to);
-			if (typeof to.model === "string") this.servedModel ??= to.model;
+			if (typeof to.model === "string") this.blockModel ??= to.model;
 			this.open(index, {
 				type,
 				from: block.from,
@@ -261,8 +279,9 @@ export class ResponseReader {
 
 	/** Server-side fallbacks bill every attempt; top-level usage covers only the serving one (ME-12). */
 	private applyIterations(iterations: unknown): void {
-		const { sum, fallback } = iterationsUsage(iterations);
+		const { sum, fallback, served_model } = iterationsUsage(iterations);
 		if (fallback) this.servedByFallback = true;
+		if (served_model !== undefined) this.entryModel = served_model;
 		if (sum !== undefined) this.iterationTotals = sum;
 	}
 

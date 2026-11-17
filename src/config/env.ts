@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { effortsOf } from "../adapters/llm/anthropic_models.js";
-import { MODEL_EFFORTS } from "../adapters/llm/port.js";
+import {
+	isLongEffort,
+	LONG_EFFORT_MIN_TIMEOUT_MS,
+	LONG_EFFORT_TIMEOUT_MESSAGE,
+	MODEL_EFFORTS,
+} from "../adapters/llm/port.js";
 import {
 	isReplyJudgeEffort,
 	REPLY_JUDGE_EFFORTS,
@@ -133,6 +138,17 @@ const envSchema = z
 					path: [variable],
 					message: `is not an effort the model in ${modelVariable} accepts`,
 				});
+		// A receptionist effort above high asks for a 64,000-token allowance; the whole-call
+		// deadline must be able to hold it (port.ts, LONG_EFFORT_MIN_TIMEOUT_MS).
+		if (
+			isLongEffort(env.LLM_EFFORT) &&
+			env.LLM_TIMEOUT_MS < LONG_EFFORT_MIN_TIMEOUT_MS
+		)
+			ctx.addIssue({
+				code: "custom",
+				path: ["LLM_EFFORT"],
+				message: LONG_EFFORT_TIMEOUT_MESSAGE,
+			});
 		for (const role of ["EVAL_CALLER_PROVIDER", "EVAL_JUDGE_PROVIDER"] as const)
 			if (env[role] === "anthropic" && env.ANTHROPIC_API_KEY === undefined)
 				ctx.addIssue({
