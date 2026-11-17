@@ -78,11 +78,8 @@ function isIdentifier(value: unknown): value is string {
 	return typeof value === "string" && IDENTIFIER.test(value);
 }
 
-type DriverErrorClass = new (
-	message: string,
-	length: number,
-	name: string,
-) => Error;
+/** A driver's own error class, named by the client that uses that driver. */
+export type DriverErrorClass = abstract new (...args: never[]) => Error;
 
 /**
  * DR-1 (a): a copy of a driver error, of the same class, that keeps `code`, `severity`,
@@ -90,20 +87,28 @@ type DriverErrorClass = new (
  * value is dropped: the server's message (`invalid input syntax ... "<value>"`), `detail`
  * (`Key (phone)=(<value>)`), `hint`, `where`, `internalQuery`, positions, the source file,
  * and PGlite's own `query` and `params`. Idempotent.
+ *
+ * Boundary follow-up: the copy is made without calling, or reading, anything of the error's
+ * own class. It is a native Error created by the Error built-in, given the prototype of one
+ * of `driverClasses` (the driver's own classes, passed by the client) only when the error's
+ * prototype is exactly that one; no code of the driver class runs. An error with any other
+ * prototype, a subclass included, becomes a plain Error, so a prototype carrying getters
+ * cannot ride along.
  */
-export function cleanDriverError(error: Error): Error {
+export function cleanDriverError(
+	error: Error,
+	driverClasses: readonly DriverErrorClass[],
+): Error {
 	const fields = error as unknown as Record<string, unknown>;
 	const code = printableCode(fields.code);
 	const message =
 		code === undefined ? "database error" : `database error ${code}`;
-	let clean: Error;
-	try {
-		clean = new (error.constructor as DriverErrorClass)(message, 0, "error");
-		if (!(clean instanceof Error) || clean.message !== message)
-			clean = new Error(message);
-	} catch {
-		clean = new Error(message);
-	}
+	const own = Object.getPrototypeOf(error);
+	const driverClass = driverClasses.find((known) => known.prototype === own);
+	const clean: Error =
+		driverClass === undefined
+			? new Error(message)
+			: Reflect.construct(Error, [message], driverClass);
 	const target = clean as unknown as Record<string | symbol, unknown>;
 	for (const key of Reflect.ownKeys(clean))
 		if (key !== "stack" && key !== "message") delete target[key];
