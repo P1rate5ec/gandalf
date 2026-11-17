@@ -82,15 +82,48 @@ tests/            unit, contract, integration, e2e (conversation fixtures), secu
 config/business/  what the receptionist may say (Layer 3)
 ```
 
-Import rules as `scripts/check_import_boundaries.ts` enforces them: `domain` imports only `domain`
-plus `zod`, `libphonenumber-js` and `yaml`; `services` import `domain`, `db`, `config`, other
-`services` and adapter ports; `tools` import `services`, `domain`, `tools`, `config` and ports;
-`http/admin` reads through `services`, `domain` and `config`; nothing under `tools/public`,
-`receptionist`, `http/brain` or `simulator` imports `tools/owner` or `owner`; `services/owner` is
-importable only from the owner side and `cli`; nothing imports a vendor SDK except a file under
-`adapters/`. `receptionist` has no layer rule of its own: it imports `tools`, `services` (for example
-pending actions) and `domain` (safety, confirmation). The script is the old one; the D-030 rewrite is
-ruled and not on this branch, and its known bypasses are SEC-8 in `docs/limitations.md`.
+Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8; the rule and
+layout tables are in `scripts/import_boundaries/rules.ts`, each rule with its id and invariant):
+
+- Direct rules, per import: `domain` imports only `domain` plus `zod`, `libphonenumber-js` and
+  `yaml`, so no adapter, service, http, cli, db, Node built-in or vendor SDK [domain-pure];
+  `services` import `domain`, `db`, `config`, other `services` and adapter ports
+  [services-layer]; `tools` import `services`, `domain`, `tools`, `config` and ports
+  [tools-layer]; `http/admin` reads through `services`, `domain` and `config`
+  [http-admin-layer]; `http/brain` reaches `receptionist`, `tools`, `services`, `domain`,
+  `config`, `http/shared` and ports [http-brain-layer]; `http/shared` imports only itself and
+  ports [http-shared-layer]; `services/owner` is importable only from the owner side and `cli`
+  [owner-services-only]; vendor SDKs only under `adapters/`, `src/evals` included
+  [vendor-sdk-only-in-adapters]; database packages only under `db/` and `services/`
+  [db-packages-only-in-db-and-services]; only `src/cli/eval_callers.ts` imports `src/evals`,
+  with one listed exception (`adapters/eval_models` may import `src/evals/ports.ts`, the ports it
+  implements) [evals-only-from-eval-cli]; no file under `src/` imports a project file outside
+  `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`, `services`
+  (for example pending actions) and `domain` (safety, confirmation).
+- Closure rules, through any chain of imports: nothing reachable from a public root
+  (`receptionist`, `tools/public`, `http/brain`, `simulator`, and any `cli` file that imports one
+  of them, such as the brain server) reaches `owner`, `tools/owner` or `services/owner`
+  [no-owner-from-public]; inside that closure no `vm`, `worker_threads`, `child_process`,
+  `module`, `cluster`, `inspector`, `repl` or `wasi`, and no `eval`, `Function`, `.constructor`
+  or `process.dlopen` [public-no-code-loading]; nothing reachable from `src/evals` reaches owner
+  code [evals-no-owner]. A finding names the shortest chain.
+- Fail closed: every specifier is resolved as Node, TypeScript `NodeNext` and `tsx` resolve it
+  (a superset where they differ) [unresolved]; every file must be readable [unparseable];
+  `import()`, `require` and `import.meta.resolve` must name a literal, and `createRequire` and
+  `process.getBuiltinModule` are refused under `src/` [non-literal-load]; a bare specifier must
+  be a package declared in `package.json` with a registry range, pinned in `pnpm-lock.yaml` to a
+  registry tarball, unpatched and installed at `node_modules/<name>` with the locked version
+  [package-untrusted]; every file under `src/` is a source type, JSON, or SQL under
+  `db/migrations` [src-file-type]; every folder under `src/` is in the layout table in its own
+  letter case, with no symlink, `node_modules`, `package.json` or `tsconfig` [src-layout]; an
+  empty or missing `src/` is an error [no-source]; outside `src/evals` and its command no string
+  literal names the `evals/` data folder [evals-data-only-in-evals].
+
+Trusted packages are leaves of the graph: their own code is not walked. A static check cannot see
+code built at run time (a computed property reaching `eval`, `globalThis[name]`), a registry
+handed in by start-up code, a path built by string concatenation, or process flags and loader
+hooks; D-030's run-time control (the public registry check in `createCallSession` and
+`buildBrainApp`) covers invariant 1 there.
 
 ## Turn lifecycle (cascaded transport or simulator)
 

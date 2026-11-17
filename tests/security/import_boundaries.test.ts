@@ -1,6 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
 	checkImportBoundaries,
@@ -8,23 +6,17 @@ import {
 	formatViolation,
 	type Violation,
 } from "../../scripts/check_import_boundaries.js";
+import { makeProject, removeProjects } from "../support/boundary_project.js";
 
-const roots: string[] = [];
-afterEach(() => {
-	for (const root of roots.splice(0))
-		rmSync(root, { recursive: true, force: true });
-});
+afterEach(removeProjects);
 
-/** Build a tiny project: { "src/a/b.ts": "import ..." } and check it. */
+/**
+ * Build a tiny project: { "src/a/b.ts": "import ..." } and check it. Since D-030 a bare
+ * specifier must resolve to a declared, locked, installed package, so every package a
+ * fixture names is installed as a stub, as `pnpm install` would.
+ */
 function check(files: Record<string, string>): Violation[] {
-	const root = mkdtempSync(join(tmpdir(), "boundaries-"));
-	roots.push(root);
-	for (const [rel, content] of Object.entries(files)) {
-		const abs = join(root, rel);
-		mkdirSync(dirname(abs), { recursive: true });
-		writeFileSync(abs, content);
-	}
-	return checkImportBoundaries(root);
+	return checkImportBoundaries(makeProject({ files }));
 }
 
 const rulesOf = (violations: Violation[]) => violations.map((v) => v.rule);
@@ -100,8 +92,9 @@ export const x = [s, readFileSync, path, lodash];`,
 			"domain-pure",
 			"domain-pure",
 		]);
-		expect(formatViolation(v[0] as Violation)).toBe(
-			"src/domain/x.ts -> src/db/schema.ts (domain-pure)",
+		// D-030 (BC-10): the line names the rule, the file and line, the specifier and the target.
+		expect(formatViolation(v[0] as Violation)).toMatch(
+			/^domain-pure src\/domain\/x\.ts:1 "\.\.\/db\/schema\.js" -> src\/db\/schema\.ts: /,
 		);
 	});
 });
