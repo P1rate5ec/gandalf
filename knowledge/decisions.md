@@ -500,3 +500,25 @@ still his to check.
      approval. Which model providers may receive names, addresses and transcripts is his decision
      and counsel's question.
   5. Only the pure rules are built now (new files); the rest waits for the frozen files.
+- **D-053 The limit on the absent branches is brought forward to 2026-11-16; the stranded wave 2
+  work is rebuilt on the first computer (coordinator, 2026-11-16, under Bobby's words typed that
+  day: "make the resonable decisions for your questions and just dont stop until youre done and
+  refined", "do not ask me for further questions").** D-050 set 2026-11-18 as the day after which
+  the model edge, the caps and boundary work, the outage path and the end of call are rebuilt here
+  if `task/outage`, `task/model_edge`, `task/hanging` and `task/caps_boundaries` have not reached
+  the remote. On 2026-11-16 they had not (`git ls-remote --heads origin`), nearly every remaining
+  step waits for the files they change, and the question "wait or rebuild" was the coordinator's
+  open question to him. Ruling:
+  1. Rebuild now, test first, in the council's order, in four lanes with their own worktrees and
+     local branches named `rebuild/*` (never `task/*`, so nothing collides by name if he pushes
+     the others later). Process by risk as in D-032 and D-045; every agent on the deep tier.
+  2. The model-edge rebuild is wider than the absent branch: it also covers thinking and effort,
+     `max_tokens` sizing, every stop reason, strict tool definitions and the reply judge (the
+     council's step 5), checked against the provider's current reference.
+  3. If the `task/*` branches reach the remote later: `k1/kernel` stays the line. Their tests are
+     read; any proof they hold that this line lacks is ported as a new failing test first; their
+     implementation is not merged over this one. Nothing on the other computer is deleted by an
+     agent.
+  4. Cost accepted: some work approved on the other computer (`r1-model-edge`) is done twice.
+  FOR BOBBY TO CHECK (he can strike it; the rebuild is local commits and fast-forward pushes of
+  `k1/kernel` only).
