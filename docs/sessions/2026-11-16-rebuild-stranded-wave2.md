@@ -435,3 +435,8 @@ provider.
   the real brain and admin servers were not started (that needs a key and the login file, which
   only Bobby creates). No third review (two-role lane); the recorded gate on the merged tree
   decides.
+- **Recorded run, clean tree at `fc5c202` (lanes A and B merged): exit 0, passed, complete.** Gate
+  337 files, 5,964 tests, 65 fixtures; secret scan 250 commits, no leaks; audit passed; 12 files,
+  65 PostgreSQL proofs. Lane B is APPROVED on that evidence (review: approved with fixes, every
+  finding ruled "fix" closed; the gate green on the merged tree). CORE-9 / SEC-1 are closed in
+  the code: tested in simulation and on a local PostgreSQL 17 server; never on a deployed one.
