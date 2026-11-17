@@ -814,3 +814,25 @@ provider.
   booking path, not a sweep item); offline commands committing in small chunks; the simulator's
   template handles and boot time; the invalid-clock `RangeError` in `finalize.ts` (the system
   clock cannot return an invalid date; registered).
+- **HR lane, proofs frozen** (`64caa3f` on `rebuild/hr1`; record
+  `stages/04_failing_proof/output/2026-11-17-w2-hr1-line-owner-move-proofs.md`): 117 tests, 81
+  failing today, 36 pins. Rulings made on the author's questions: with two confirmed numbers and
+  one free place the move does not happen and a contact's own confirmed raw number is kept (the
+  calling line stays on the call row); two saves at once must both succeed (today one fails on
+  the uniqueness rule); the refusal's fixed message and its cap of ten names stay, with a new
+  total for "and N more"; number words are the fallback parser's own; an unreadable name in the
+  live fallback is handled as today; a "(" or "+" before a long number is inside the mark.
+  **Seven earlier pins superseded by ruling** (edited by the test author, each title marked):
+  the OP-36 pin for case 4; four "kept" pins and the "two marks" pin of the long-number rule;
+  the KL-5 known-limit test (now closed). Accepted and to be registered: the rule now also
+  hides amounts of a million or more written with commas, year ranges, and a unit number next
+  to a street number (fails closed; the transcript keeps the words). A different implementer
+  has the lane.
+- **Sweep A, proofs frozen** (`bfb018d` on `rebuild/sweep-a`; record
+  `stages/04_failing_proof/output/2026-11-17-sweep-a-proofs.md`): 138 tests, 108 failing today.
+  The author found the unusable-response reason is in the log line but not in the audit row;
+  that MR-14's hole opens only when another path closes the action between the apology and the
+  keypad prompt; and, outside the four items, the same coercion of a tool name in the dialogue
+  loop and the raw value kept in the history (added as SA-5). **Two fixtures superseded by
+  ruling** (`declined_then_hangup`, `voice_yes_then_keypad_one`: the fixed line "Okay. What
+  else can I help you with?" is now expected). A different implementer has the lane.
