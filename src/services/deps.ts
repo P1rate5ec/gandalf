@@ -67,7 +67,7 @@ export async function lockCall(
 	from_e164: string | null;
 }> {
 	const result = await tx.execute(
-		sql`select ${calls.id} as id, ${calls.contactId} as contact_id, ${calls.fromE164} as from_e164 from ${calls} where ${calls.id} = ${call_id} for update`,
+		sql`select ${calls.id} as id, ${calls.contactId} as contact_id, ${calls.fromE164} as from_e164 from ${calls} where ${calls.id} = ${call_id} for no key update`,
 	);
 	const row = result.rows[0];
 	if (row === undefined) {

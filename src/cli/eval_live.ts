@@ -22,6 +22,7 @@ import { join, resolve } from "node:path";
 import type { LlmClient, LlmRequest } from "../adapters/llm/port.js";
 import { ScriptedLlmClient } from "../adapters/llm/scripted.js";
 import type { ReplyJudge } from "../adapters/reply_judge/port.js";
+import { describeFailure } from "../db/describe_failure.js";
 import { loadFixture } from "../simulator/fixture_schema.js";
 import { runFixture } from "../simulator/runner.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
@@ -97,9 +98,8 @@ async function evaluateOne(path: string, ctx: EvalLiveContext): Promise<Row> {
 		return {
 			name,
 			outcome: "FAIL",
-			hard: [
-				`evaluation threw: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
-			],
+			// DR-1: class and code or reason only; a message can carry seeded details.
+			hard: [`evaluation threw: ${describeFailure(error)}`],
 			informational: [],
 		};
 	}

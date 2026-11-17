@@ -54,19 +54,19 @@ describe("loadEnv", () => {
 	test("a command names only the variables it needs", () => {
 		expect(() => loadEnv({})).not.toThrow();
 		expect(() =>
-			loadEnv({ BRAIN_API_TOKEN: TOKEN }, { require: ["BRAIN_API_TOKEN"] }),
+			loadEnv({ BRAIN_API_TOKEN: TOKEN }, { required: ["BRAIN_API_TOKEN"] }),
 		).not.toThrow();
 		expect(() =>
 			loadEnv(
 				{ ADMIN_LOGIN_FILE: "x/login.json" },
-				{ require: ["ADMIN_LOGIN_FILE"] },
+				{ required: ["ADMIN_LOGIN_FILE"] },
 			),
 		).not.toThrow();
 	});
 
 	test("missing required variables are named, one problem each", () => {
 		try {
-			loadEnv({}, { require: ["BRAIN_API_TOKEN", "ANTHROPIC_API_KEY"] });
+			loadEnv({}, { required: ["BRAIN_API_TOKEN", "ANTHROPIC_API_KEY"] });
 			throw new Error("expected rejection");
 		} catch (error) {
 			expect(error).toBeInstanceOf(EnvError);
@@ -79,7 +79,7 @@ describe("loadEnv", () => {
 
 	test("a required variable that is not listed is not demanded", () => {
 		try {
-			loadEnv({}, { require: ["BRAIN_API_TOKEN"] });
+			loadEnv({}, { required: ["BRAIN_API_TOKEN"] });
 			throw new Error("expected rejection");
 		} catch (error) {
 			expect(error).toBeInstanceOf(EnvError);
