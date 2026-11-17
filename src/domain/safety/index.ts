@@ -6,7 +6,10 @@ export {
 	digitRunsOf,
 	isCardRedactionOf,
 	MIN_MASKED_DIGITS,
+	MIN_SEQUENCE_DIGITS,
 	maskDigitRuns,
+	maskLongNumbers,
+	NUMBER_REMOVED_MARK,
 } from "./card_redaction_of.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {

@@ -6,6 +6,7 @@ import {
 	normalizeName,
 	normalizePhone,
 } from "../domain/contact/index.js";
+import { maskLongNumbers, redactCardNumbers } from "../domain/safety/index.js";
 import { closeUnfinishedActions } from "./action_settle.js";
 import { recordAudit } from "./audit.js";
 import { endCall, markCallUrgent, startCall } from "./calls.js";
@@ -75,17 +76,33 @@ function recordedAt(record: SpoolRecord, now: Date): Date | undefined {
 	return new Date(at);
 }
 
+/**
+ * Round 5 (GR-3, OP-32): every captured field of the record, card-redacted before anything reads
+ * it, on the first import and on every later attempt alike (both read the capture through here).
+ */
+function redactedCapture(record: SpoolRecord): SpoolRecord["captured"] {
+	const out: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(record.captured))
+		out[key] =
+			typeof value === "string" ? redactCardNumbers(value).text : value;
+	return out as SpoolRecord["captured"];
+}
+
+/**
+ * Round 5 (GR-2, OP-31): captured digits live only in the transcript turn and the contact's
+ * phone fields. A captured field that cannot be stored is named in the callback task by what it
+ * was, never by its value; the task points to the call's transcript, which holds the words.
+ */
 function capturedDetails(
 	deps: ServiceDeps,
-	record: SpoolRecord,
-): { details: CallerDetailsInput; unparsed: string[] } {
+	captured: SpoolRecord["captured"],
+): { details: CallerDetailsInput; unreadable: string[] } {
 	const details: CallerDetailsInput = {};
-	const unparsed: string[] = [];
-	const { captured } = record;
+	const unreadable: string[] = [];
 	if (captured.name !== undefined) {
 		const name = normalizeName(captured.name);
 		if (name.ok) details.full_name = name.value;
-		else unparsed.push(`name: ${captured.name}`);
+		else unreadable.push("A name");
 	}
 	if (captured.phone !== undefined) {
 		const phone = normalizePhone(
@@ -95,16 +112,16 @@ function capturedDetails(
 		if (phone.ok) details.phone_e164 = phone.value.e164;
 		else if (phone.error.digits !== undefined)
 			details.phone_raw = phone.error.digits;
-		else unparsed.push(`phone: ${captured.phone}`);
+		else unreadable.push("A phone number");
 	}
 	if (captured.email !== undefined) {
 		const email = normalizeEmail(captured.email);
 		if (email.ok) details.email = email.value;
-		else unparsed.push(`email: ${captured.email}`);
+		else unreadable.push("An email address");
 	}
 	if (captured.address !== undefined)
 		details.address = captured.address.trim().slice(0, 300);
-	return { details, unparsed };
+	return { details, unreadable };
 }
 
 /** Task 13b Part I: the live path's urgent mark and task (fixed text, no caller data). */
@@ -228,7 +245,7 @@ async function mergeIntoImported(
 	const turns = await mergeRecordTurns(deps, row.id, record);
 	const urgent = await urgentOnce(tx, deps, row.id, record);
 	if (row.contactId === null) {
-		const { details } = capturedDetails(deps, record);
+		const { details } = capturedDetails(deps, redactedCapture(record));
 		await saveUnverifiedCallerDetails(deps, row.id, details, "system");
 	}
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
@@ -256,14 +273,18 @@ async function addCapturedWork(
 	call_id: string,
 	record: SpoolRecord,
 ): Promise<void> {
-	const { details, unparsed } = capturedDetails(deps, record);
+	const captured = redactedCapture(record);
+	const { details, unreadable } = capturedDetails(deps, captured);
 	await saveUnverifiedCallerDetails(deps, call_id, details, "system");
 	const body = [
-		record.captured.need_summary
-			? `Need: ${record.captured.need_summary}`
+		captured.need_summary
+			? `Need: ${maskLongNumbers(captured.need_summary)}`
 			: undefined,
 		`${whatHappened(record.reason)}; details are unverified.`,
-		...unparsed.map((line) => `Unparsed ${line}`),
+		...unreadable.map(
+			(what) =>
+				`${what} was given that could not be read; see the call's transcript.`,
+		),
 	]
 		.filter((line) => line !== undefined)
 		.join("\n");

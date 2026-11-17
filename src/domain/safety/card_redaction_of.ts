@@ -70,6 +70,41 @@ export function digitRunsOf(text: string): string[] {
 	return runs;
 }
 
+/** A number at least this long may be a card's or a phone's digits (a phone number has 7 or more). */
+export const MIN_SEQUENCE_DIGITS = 7;
+export const NUMBER_REMOVED_MARK = "[number removed]";
+const SEQUENCE_JOINERS = "dash|hyphen|dot|space";
+/** "double four" is two digits, "triple one" three. */
+const SPOKEN_DIGIT = String.raw`(?:\b(?:double|triple)\s+)?${DIGIT_TOKEN}`;
+const NUMBER_SEQUENCE = new RegExp(
+	String.raw`${SPOKEN_DIGIT}(?:(?:[\s.\-]|\b(?:${SEQUENCE_JOINERS})\b)*${SPOKEN_DIGIT})*`,
+	"gi",
+);
+const SPOKEN_DIGIT_ONE = new RegExp(SPOKEN_DIGIT, "gi");
+
+/**
+ * Round 5 (OP-31, the coordinator's refinement): free text shown in a task keeps its ordinary
+ * numbers and loses only those that could be a card's or a phone's. A digit SEQUENCE is digits
+ * and digit words joined only by spaces, dashes or dots (written or said: "dash", "dot"); a
+ * comma, a slash or any other word ends it. A sequence of MIN_SEQUENCE_DIGITS or more digits is
+ * replaced by NUMBER_REMOVED_MARK; shorter ones ("2 bathrooms", "1998", "unit 12, 45 King St")
+ * stay. Pure; the text is returned in normal form (normalizeSpokenText).
+ */
+export function maskLongNumbers(text: string): string {
+	return normalizeSpokenText(text).replace(NUMBER_SEQUENCE, (run) => {
+		let digits = 0;
+		for (const [token] of run.matchAll(SPOKEN_DIGIT_ONE)) {
+			const word = token.toLowerCase();
+			digits += word.startsWith("triple")
+				? 3
+				: word.startsWith("double")
+					? 2
+					: 1;
+		}
+		return digits >= MIN_SEQUENCE_DIGITS ? NUMBER_REMOVED_MARK : run;
+	});
+}
+
 const WORD_CHAR = /[A-Za-z0-9_]/;
 const DIGIT_WORD_SET = new Set(DIGIT_WORDS.split("|"));
 const RUN_WORDS = [...DIGIT_WORDS.split("|"), ...SEPARATOR_WORDS.split("|")];

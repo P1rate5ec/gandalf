@@ -57,6 +57,13 @@ export interface SaveDetailsResult {
  * valid) and confirms their own number, but another contact holds that number only as
  * 'stated', the stated number is moved to that contact's phone_raw (nothing else on it
  * changes) so the line owner can hold it; a possible-duplicate task is raised.
+ *
+ * Round 5 (GR-1, OP-30): each phone field has its own confirmation. phone_verified_at is the
+ * E.164 number's; phone_raw_verified_at (migration 0006) is the raw number's, stamped by a
+ * confirmed save that writes the raw number (given as raw, or an E.164 number kept as raw) and
+ * cleared whenever an unconfirmed raw number is written. An unverified save never replaces a
+ * confirmed raw number, as it never replaces a confirmed E.164 one. The marker always moves
+ * with its value (the line-owner move carries the moved number's confirmation).
  */
 
 function providedFields(details: CallerDetailsInput): string[] {
@@ -285,6 +292,12 @@ async function writeCallerDetails(
 		const writable = (verified: Date | null | undefined) =>
 			options.verified || verified === null || verified === undefined;
 		const set: ContactSet = { updatedAt: now };
+		// GR-1: the raw number and its confirmation are written together, never over a confirmed one.
+		const setRaw = (raw: string) => {
+			if (!writable(existing?.phoneRawVerifiedAt)) return;
+			set.phoneRaw = raw;
+			set.phoneRawVerifiedAt = verifiedAt;
+		};
 		if (details.full_name !== undefined && writable(existing?.nameVerifiedAt)) {
 			set.fullName = details.full_name;
 			if (verifiedAt !== null) set.nameVerifiedAt = verifiedAt;
@@ -301,9 +314,11 @@ async function writeCallerDetails(
 				callerId,
 				verifiedAt,
 			);
-			Object.assign(set, phonePlan.set);
+			const { phoneRaw: keptAsRaw, ...planned } = phonePlan.set;
+			Object.assign(set, planned);
+			if (typeof keptAsRaw === "string") setRaw(keptAsRaw);
 		}
-		if (details.phone_raw !== undefined) set.phoneRaw = details.phone_raw;
+		if (details.phone_raw !== undefined) setRaw(details.phone_raw);
 		let emailDuplicate: ContactRow | undefined;
 		if (details.email !== undefined && writable(existing?.emailVerifiedAt)) {
 			set.email = details.email;
@@ -325,6 +340,11 @@ async function writeCallerDetails(
 					phoneOwnership: null,
 					phoneVerifiedAt: null,
 					phoneRaw: from.phoneRaw ?? from.phoneE164,
+					// The raw number keeps its own confirmation, or takes the moved number's.
+					phoneRawVerifiedAt:
+						from.phoneRaw !== null
+							? from.phoneRawVerifiedAt
+							: from.phoneVerifiedAt,
 					updatedAt: now,
 				})
 				.where(eq(contacts.id, from.id));

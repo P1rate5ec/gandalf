@@ -115,6 +115,7 @@ export async function eraseLocked(
 			preferredContactMethod: null,
 			nameVerifiedAt: null,
 			phoneVerifiedAt: null,
+			phoneRawVerifiedAt: null,
 			emailVerifiedAt: null,
 			notes: null,
 			deletedAt: now,

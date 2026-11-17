@@ -1,13 +1,7 @@
-import { and, eq } from "drizzle-orm";
-import { auditEvents, contacts } from "../db/schema.js";
+import { eq } from "drizzle-orm";
+import { contacts } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
-import {
-	inTransaction,
-	isUuid,
-	lockCall,
-	type ServiceDeps,
-	type Tx,
-} from "./deps.js";
+import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 
 /*
  * Task 13c round 2 (OR-1, OP-12): a callback number this call saved from digits that turned out
@@ -23,11 +17,12 @@ import {
  * Round 3 (ER-2, OP-23): the same guards hold for the raw number. A raw number equal to the
  * call's caller ID is the line's own and is never touched either.
  *
- * Round 4 (FR-3, OP-27): a contact whose phone was EVER confirmed keeps it, raw and E.164: any
- * `contact_details_confirmed` save of the contact naming `phone_raw` or `phone_e164` (planPhone
- * may keep a stated E.164 as raw), whatever unverified saves followed. The existing audit trail
- * is the marker, no column is added; it names fields, never values, so the rule holds for the
- * contact's phone as a whole.
+ * Round 5 (GR-1, OP-30), per field: a confirmed number is never withdrawn (the E.164 number by
+ * `phone_verified_at`, the raw number by `phone_raw_verified_at`, migration 0006), and an
+ * unverified one made of the digits is always withdrawn, whatever else the contact holds. An
+ * unverified save never replaces a confirmed number (contacts.ts), so a confirmed number stays
+ * confirmed until a confirmed save changes it (round 4's contact-wide "ever confirmed" check is
+ * removed: it kept card digits saved after any confirmation).
  */
 
 /** Longest country code in front of a national number (ITU E.164: one to three digits). */
@@ -42,29 +37,6 @@ function madeFrom(stored: string, run: string): boolean {
 	if (digits === run) return true;
 	const extra = digits.length - run.length;
 	return extra >= 1 && extra <= MAX_COUNTRY_CODE && digits.endsWith(run);
-}
-
-const PHONE_FIELDS = new Set(["phone_raw", "phone_e164"]);
-
-/** True when any confirmed details save of the contact wrote its phone (FR-3: ever, not latest). */
-async function everConfirmed(tx: Tx, contact_id: string): Promise<boolean> {
-	const saves = await tx
-		.select({ data: auditEvents.data })
-		.from(auditEvents)
-		.where(
-			and(
-				eq(auditEvents.entityType, "contact"),
-				eq(auditEvents.entityId, contact_id),
-				eq(auditEvents.action, "contact_details_confirmed"),
-			),
-		);
-	return saves.some((save) => {
-		const fields = (save.data as { fields?: unknown } | null)?.fields;
-		return (
-			Array.isArray(fields) &&
-			fields.some((f) => typeof f === "string" && PHONE_FIELDS.has(f))
-		);
-	});
 }
 
 /** Removes the call's unverified phone made from one of `digits`; true when one was removed. */
@@ -83,7 +55,6 @@ export async function withdrawCallPhone(
 			.from(contacts)
 			.where(eq(contacts.id, call.contact_id));
 		if (contact === undefined || contact.deletedAt !== null) return false;
-		if (await everConfirmed(tx, contact.id)) return false;
 		const matches = (value: string | null) =>
 			value !== null && runs.some((run) => madeFrom(value, run));
 		// The line's own number written as raw (with or without its country code) is never taken.
@@ -100,9 +71,11 @@ export async function withdrawCallPhone(
 		if (
 			contact.phoneRaw !== null &&
 			matches(contact.phoneRaw) &&
+			contact.phoneRawVerifiedAt === null &&
 			!isLine(contact.phoneRaw)
 		) {
 			set.phoneRaw = null;
+			set.phoneRawVerifiedAt = null;
 			fields.push("phone_raw");
 		}
 		if (
