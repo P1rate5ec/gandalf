@@ -78,3 +78,14 @@ the earlier "do not ask me for further questions".
   `src/http/admin/` the lane changed `src/db/template.ts` (a snapshot of an in-memory database,
   for the preview's two steps), `package.json` (the `ui:preview` command) and `README.md`: the
   reviewer is asked about each.
+- **Independent review of `7fac5b5`: APPROVED WITH FIXES** (filed:
+  `stages/07_review/output/2026-11-17-inspection-ui-review.md`). Nothing High or Medium:
+  escaping, masking, the headers, the routes and the hook were all checked by probes, and 19 of
+  22 mutations die (2 equivalent, 1 real test gap). Low: printing leaves merged cells nearly
+  invisible; the preview could replace files in a folder it did not create and would render any
+  embedded-database tarball it was handed; metric values were rounded. Rulings: fix all of
+  them; class names no longer built from database values; one older pinned assertion on the
+  contacts page relaxed by ruling. Fix round 1 is with the implementer (it was told not to run
+  the whole suite: another session's recorded gates are running and the machine is loaded).
+- FOR BOBBY TO CHECK (UR-10): the tone of three states: a tool status `refused` and a consent
+  `declined` show neutral, a negotiation `counter` shows mint.
