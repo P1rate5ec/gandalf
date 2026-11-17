@@ -479,3 +479,14 @@ provider.
   The boundary lane's implementer replaces its wall-clock assertion with a deterministic count
   of work; the model-edge implementer replaces three in the model contract tests with ordering
   by explicit gates and looks at why three evaluation tests reach the 90 s limit under load.
+- **Lane D security re-review: NOT APPROVED on one finding** (appended to its review record).
+  Task 15 has no High: on real PostgreSQL no proposal stayed pending, nothing committed after
+  the end (330 races), nothing was spoken after `/end`. Round 1's findings are closed. ER-2 (High
+  by the rule that any loss of a caller's words is High): once the comparison budget is spent the
+  cheap rule masks every run of four digits in other rows (phone numbers, addresses, amounts)
+  and can delete a confirmed raw phone. Two Medium: `/end` and the keeper of ended calls wait
+  without limit on a spool append that never settles; an erased contact still gets a "follow up
+  with the caller" task. Rulings are in the record. Round 3 follows, on the kernel branch as
+  merged: the merge of the kernel branch into the lane left two files in conflict
+  (`src/cli/brain_server.ts`, `src/receptionist/dialogue_loop.ts`), being resolved by an opus
+  agent that edits only those two files and changes no git state.
