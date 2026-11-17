@@ -31,6 +31,7 @@ import {
 	closeForLimit,
 	limitReached,
 	modelTurn,
+	sayIfNothingSaid,
 } from "./model_turn.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
@@ -274,7 +275,17 @@ async function* closeAtLimit(
 	yield* closeForLimit(core, turn);
 }
 
+/** One caller input in a turn; SA-4: a turn code handled ends with something said. */
 export async function* handleCallerInput(
+	core: SessionCore,
+	turn: TurnState,
+	input: CallerInput,
+): AsyncGenerator<OutputEvent> {
+	yield* routeInput(core, turn, input);
+	yield* sayIfNothingSaid(core, turn);
+}
+
+async function* routeInput(
 	core: SessionCore,
 	turn: TurnState,
 	input: CallerInput,

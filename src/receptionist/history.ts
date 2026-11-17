@@ -204,6 +204,11 @@ export class History {
 		);
 	}
 
+	/** SA-3 (MR-14): the newest message is the assistant's (a request may not end on one). */
+	endsWithAssistant(): boolean {
+		return this.messages.at(-1)?.role === "assistant";
+	}
+
 	snapshot(): LlmMessage[] {
 		return structuredClone(this.messages);
 	}

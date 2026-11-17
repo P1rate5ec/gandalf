@@ -1,4 +1,8 @@
-import type { LlmErrorKind } from "../adapters/llm/port.js";
+import type {
+	LlmErrorKind,
+	RefusalCategory,
+	UnusableReason,
+} from "../adapters/llm/port.js";
 import {
 	saveConfirmedCallerDetails,
 	saveUnverifiedCallerDetails,
@@ -44,7 +48,12 @@ export function enterSpoolModeQuietly(core: SessionCore, error: unknown): void {
 export async function* enterLlmFallback(
 	core: SessionCore,
 	turn: TurnState,
-	failure: { error_kind: LlmErrorKind; error_class: string },
+	failure: {
+		error_kind: LlmErrorKind;
+		error_class: string;
+		unusable_reason?: UnusableReason;
+		refusal_category?: RefusalCategory;
+	},
 ): AsyncGenerator<OutputEvent> {
 	core.mode = "fallback";
 	core.llmFailureKind = failure.error_kind;
@@ -52,13 +61,31 @@ export async function* enterLlmFallback(
 		{ call_id: core.callId, event: "llm_fallback_entered", ...failure },
 		"model failed; deterministic fallback",
 	);
-	await core.audit("llm_fallback_entered", {
-		error_kind: failure.error_kind,
-		error_class: failure.error_class,
-	});
+	await core.audit("llm_fallback_entered", fallbackAuditData(failure));
 	const step = core.fallback.start(LINES.llm_fallback_apology);
 	yield* core.speakCode(turn, step.lines);
 	turn.actions.push(...step.actions);
+}
+
+/**
+ * SA-2: the audit row's fields. An unusable response adds its reason (fixed words) and, for a
+ * refusal, its category (null when the provider gave none); a timeout, rate limit or outage keeps
+ * the kind and class only. Nothing of the model's text is in any of them.
+ */
+function fallbackAuditData(
+	failure: Parameters<typeof enterLlmFallback>[2],
+): Record<string, unknown> {
+	const { error_kind, error_class, unusable_reason } = failure;
+	if (error_kind !== "invalid_response" || unusable_reason === undefined)
+		return { error_kind, error_class };
+	return {
+		error_kind,
+		error_class,
+		unusable_reason,
+		...(unusable_reason === "stop_refusal"
+			? { refusal_category: failure.refusal_category ?? null }
+			: {}),
+	};
 }
 
 /** O-6 (T-10): why a call starts in the code-only fallback: a cap is over, or the cap check failed. */

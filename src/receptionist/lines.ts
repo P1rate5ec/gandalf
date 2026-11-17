@@ -41,6 +41,8 @@ export const LINES = {
 		"Thank you. The team will follow up with you. Goodbye.",
 	/** Task 11: said before the keypad prompt when the reply could not be checked. */
 	reply_not_understood: "Sorry, I didn't catch that.",
+	/** SA-4: said once when code handled the turn's input and nothing else was said in it. */
+	nothing_said: "Okay. What else can I help you with?",
 } as const;
 
 /** Code-generated system-event lines. Each starts with "[" (the caller cannot forge one: see history.ts). */

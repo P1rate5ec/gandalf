@@ -16,6 +16,14 @@ import type { ToolResult } from "../tools/registry.js";
 import { settleAfterEnd } from "./ended_turn.js";
 import { LINES } from "./lines.js";
 import { LookaheadEmitter } from "./lookahead.js";
+import {
+	executeToolCall,
+	recordedCall,
+	refuseCall,
+	type ToolCall,
+	toolCallOf,
+	toolMessage,
+} from "./model_tool_call.js";
 import { buildSystemPrompt } from "./prompt.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
@@ -48,8 +56,6 @@ function modelCapReached(core: SessionCore): boolean {
 		core.modelCalls >= core.services.config.limits.max_model_calls_per_call
 	);
 }
-
-type ToolCall = { id: string; name: string; arguments: unknown };
 
 type Unusable = {
 	unusable_reason?: UnusableReason;
@@ -210,11 +216,8 @@ async function* streamOnce(
 			} else if (event.type === "tool_call") {
 				turn.timer.llmFirstEvent();
 				lookahead.toolCall();
-				tool_calls.push({
-					id: event.id,
-					name: event.name,
-					arguments: event.arguments,
-				});
+				// SA-5: normalised once, here; everything after holds strings only.
+				tool_calls.push(toolCallOf(event));
 			} else {
 				provider_content = event.content;
 				break;
@@ -248,21 +251,6 @@ async function* streamOnce(
 /** K-03: dropped words are audited by count only, never by content. */
 async function auditDropped(core: SessionCore, count: number): Promise<void> {
 	if (count > 0) await core.audit("pre_tool_text_dropped", { count });
-}
-
-/**
- * JSON text the model sees for a tool result: status, code, data, and what the server
- * already spoke to the caller (K-02). No `say` or `speak` key; never internal errors.
- */
-function toolMessage(result: ToolResult): string {
-	return JSON.stringify({
-		status: result.status,
-		...(result.code !== undefined ? { code: result.code } : {}),
-		...(result.data !== undefined ? { data: result.data } : {}),
-		...(result.speak !== undefined
-			? { spoken_to_caller_by_system: result.speak }
-			: {}),
-	});
 }
 
 /** K-02: a tool's words are built by code and spoken by the server, sentence by sentence, unguarded. */
@@ -316,31 +304,6 @@ async function openProposal(
 	return row?.id === id ? { action_id: id, content: row.readBack } : undefined;
 }
 
-/**
- * Task 9: a tool call that is not executed (after a proposal) or whose stale proposal is not
- * read out. The model gets the code; the audit names the tool only when it is registered, so
- * a name the model made up never reaches the audit table (fix round 1, I).
- */
-async function refuseCall(
-	core: SessionCore,
-	call: ToolCall,
-	code: "one_proposal_per_turn" | "proposal_not_open",
-): Promise<void> {
-	core.history.addTool(
-		call.id,
-		call.name,
-		toolMessage({ status: "refused", code }),
-		false,
-	);
-	const name = String(call.name);
-	await core.audit("tool_call_refused", {
-		...(core.deps.registry.names().includes(name)
-			? { tool_name: name }
-			: { attempted_name_length: name.length }),
-		code,
-	});
-}
-
 function rememberIds(core: SessionCore, result: ToolResult): void {
 	const id = result.data?.product_request_id;
 	if (typeof id === "string") core.productRequestIds.add(id);
@@ -359,6 +322,7 @@ export async function* runModelTurn(
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent, LoopOutcome> {
 	const soleResponder = core.history.endsWithCallerWords();
+	if (!soleResponder) turn.modelAfterCode = true;
 	try {
 		return yield* modelRounds(core, turn, soleResponder);
 	} finally {
@@ -408,7 +372,7 @@ async function* modelRounds(
 		core.history.addAssistant(
 			turn.id,
 			attempt.text,
-			attempt.tool_calls,
+			attempt.tool_calls.map(recordedCall),
 			attempt.provider_content,
 		);
 		// EC-2: the call ended while the model answered; nothing it returned is acted on.
@@ -425,12 +389,7 @@ async function* modelRounds(
 				return { kind: "limit_reached", limit: "tool_calls" };
 			core.toolCalls++;
 			const started = deps.monotonic_ms();
-			const result = await deps.registry.execute(
-				core.toolContext(),
-				call.name,
-				call.arguments,
-				call.id,
-			);
+			const result = await executeToolCall(core, call);
 			turn.timer.addToolMs(deps.monotonic_ms() - started);
 			const proposal =
 				result.status === "needs_confirmation"
