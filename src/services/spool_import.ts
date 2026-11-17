@@ -240,12 +240,13 @@ async function mergeIntoImported(
 	if (await isErasedCall(tx, row.id))
 		return auditErased(tx, deps, row.id, record);
 	const turns = await mergeRecordTurns(deps, row.id, record);
-	await afterTurnMerge(tx, deps, row.id, record, turns);
 	const urgent = await urgentOnce(tx, deps, row.id, record);
 	if (row.contactId === null) {
 		const { details } = capturedDetails(deps, record);
 		await saveUnverifiedCallerDetails(deps, row.id, details, "system");
 	}
+	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
+	await afterTurnMerge(tx, deps, row.id, record, turns);
 	if (turns.appended > 0 || turns.redacted > 0 || urgent)
 		await recordAudit(tx, {
 			actor_type: "system",
@@ -345,9 +346,10 @@ async function importNew(
 	const turns = erased
 		? undefined
 		: await mergeRecordTurns(deps, call.id, record);
+	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
+	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
 	if (turns !== undefined)
 		await afterTurnMerge(tx, deps, call.id, record, turns);
-	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");

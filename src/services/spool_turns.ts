@@ -6,6 +6,7 @@ import {
 	digitRunsOf,
 	isCardRedactionOf,
 	maskDigitRuns,
+	normalizeSpokenText,
 	redactCardNumbers,
 } from "../domain/safety/index.js";
 import { appendTurn, MAX_TURN_TEXT } from "./calls.js";
@@ -37,9 +38,15 @@ export interface TurnMergePlan {
 	/** Stored turns to replace with the record's more redacted text. */
 	redact: { turn_id: string; text: string }[];
 	/**
-	 * OR-7: record turns the comparison budget left unchecked (0 when it was enough). Then every
-	 * unmatched stored row of their role is masked by the cheap rule (`maskDigitRuns`), so no
-	 * unredacted row is left beside a redacted copy.
+	 * Round 3: record turns matched to a stored row already more redacted than they are (an
+	 * earlier attempt replayed after a later one): their digits were proven a card's.
+	 */
+	withheld: { turn: string; stored: string }[];
+	/**
+	 * OR-7: record turns the comparison budget left unchecked (0 when it was enough). Round 3
+	 * (ER-2): such a turn is still matched by the cheap rule (a stored row of its skeleton whose
+	 * digit runs masked give exactly its text, which proves the row a redaction of it); no other
+	 * stored row is ever masked for it.
 	 */
 	unchecked: number;
 }
@@ -54,6 +61,33 @@ const hasMark = (text: string): boolean => text.includes(CARD_REDACTION_MARK);
 const MAX_REDACTION_COMPARISONS = 20_000;
 
 const keyOf = (role: string, text: string) => `${role}\u0000${text}`;
+
+/** Digit words and separator words: the words a digit run may hold (card_redaction_of.ts). */
+const RUN_WORDS = new Set(
+	"zero oh one two three four five six seven eight nine double triple dash hyphen slash dot and then space comma".split(
+		" ",
+	),
+);
+const LETTERS = /\p{L}+/gu;
+
+/**
+ * Round 3 (ER-2): a text's skeleton, its letter words other than the words a digit run may hold
+ * and those of the redaction mark, in order. Replacing digit runs by the mark (what
+ * `isCardRedactionOf` accepts) never changes it, so a stored row can be a redaction of a record
+ * turn (or the reverse) only when both have one skeleton: the exact check is made only there,
+ * and the budget is spent only on real candidates.
+ */
+export function skeletonOf(text: string): string {
+	return (
+		normalizeSpokenText(text)
+			.split(CARD_REDACTION_MARK)
+			.join(" ")
+			.toLowerCase()
+			.match(LETTERS) ?? []
+	)
+		.filter((word) => !RUN_WORDS.has(word))
+		.join(" ");
+}
 
 /** Each stored row's index under `key(row)`, in order (a key may hold several rows). */
 function indexBy(
@@ -80,6 +114,7 @@ export function planTurnMerge(
 	const used = new Array<boolean>(stored.length).fill(false);
 	const matched = new Array<boolean>(wanted.length).fill(false);
 	const redact: TurnMergePlan["redact"] = [];
+	const withheld: TurnMergePlan["withheld"] = [];
 	const take = (i: number, j: number | undefined, text?: string): void => {
 		if (j === undefined) return;
 		used[j] = true;
@@ -93,16 +128,21 @@ export function planTurnMerge(
 	wanted.forEach((turn, i) => {
 		take(i, byText.get(keyOf(turn.role, turn.text))?.shift());
 	});
-	// Pass 2: one of the two is the other with digit runs masked (the exact check). Bounded work:
-	// a turn met with the budget spent is counted as unchecked.
+	// Pass 2: one of the two is the other with digit runs masked (the exact check), tried only
+	// against stored rows of the turn's role and skeleton. Bounded work: a turn met with the
+	// budget spent is counted as unchecked.
+	const bySkeleton = indexBy(stored, (s) => keyOf(s.role, skeletonOf(s.text)));
+	const skeletons = wanted.map((turn) =>
+		keyOf(turn.role, skeletonOf(turn.text)),
+	);
 	let budget = MAX_REDACTION_COMPARISONS;
 	const unchecked = new Set<number>();
 	wanted.forEach((turn, i) => {
 		if (matched[i]) return;
 		let spent = false;
-		const j = stored.findIndex((s, k) => {
-			if (used[k] || s.role !== turn.role) return false;
-			if (!hasMark(turn.text) && !hasMark(s.text)) return false;
+		const j = (bySkeleton.get(skeletons[i] as string) ?? []).find((k) => {
+			const s = stored[k] as StoredTurn;
+			if (used[k] || (!hasMark(turn.text) && !hasMark(s.text))) return false;
 			if (budget <= 0) {
 				spent = true;
 				return false;
@@ -114,12 +154,16 @@ export function planTurnMerge(
 			);
 		});
 		if (spent) unchecked.add(i);
-		const row = stored[j];
+		const row = j === undefined ? undefined : stored[j];
 		if (row === undefined) return;
-		take(i, j, isCardRedactionOf(turn.text, row.text) ? turn.text : undefined);
+		const further = isCardRedactionOf(turn.text, row.text);
+		if (!further) withheld.push({ turn: turn.text, stored: row.text });
+		take(i, j, further ? turn.text : undefined);
 	});
 	// Pass 3 (OR-7), only for the turns the budget left unchecked: the cheap rule, the record
-	// turn is the stored row with its digit runs masked (one mask per row, one lookup per turn).
+	// turn is a stored row with its digit runs masked (one mask per row, one lookup per turn).
+	// Nothing else is masked (ER-2): an unchecked turn left unmatched is appended, and every
+	// other stored row keeps its numbers.
 	const byMasked =
 		unchecked.size === 0
 			? new Map<string, number[]>()
@@ -134,24 +178,10 @@ export function planTurnMerge(
 		while (j !== undefined && used[j]) j = list?.shift();
 		take(i, j, turn.text);
 	});
-	// The budget ran out with a redacted record turn unmatched: no stored row of its role is left
-	// holding digit runs beside it (fail closed toward masking).
-	if (unchecked.size > 0) {
-		const roles = new Set(
-			wanted
-				.filter((turn, i) => !matched[i] && hasMark(turn.text))
-				.map((turn) => turn.role),
-		);
-		stored.forEach((row, k) => {
-			if (used[k] || !roles.has(row.role as Role)) return;
-			const masked = maskDigitRuns(row.text);
-			if (masked.masked > 0)
-				redact.push({ turn_id: row.id, text: masked.text });
-		});
-	}
 	return {
 		append: wanted.filter((_, i) => !matched[i]),
 		redact,
+		withheld,
 		unchecked: unchecked.size,
 	};
 }
@@ -178,6 +208,10 @@ export async function mergeRecordTurns(
 			const kept = new Set(digitRunsOf(step.text));
 			masked_digits.push(...digitRunsOf(old).filter((d) => !kept.has(d)));
 		}
+	for (const { turn, stored: row } of plan.withheld) {
+		const kept = new Set(digitRunsOf(row));
+		masked_digits.push(...digitRunsOf(turn).filter((d) => !kept.has(d)));
+	}
 	for (const turn of plan.append)
 		await appendTurn(deps, call_id, {
 			role: turn.role,

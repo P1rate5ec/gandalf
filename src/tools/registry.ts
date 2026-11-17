@@ -167,6 +167,21 @@ export class ToolRegistry {
 		return [...this.byName.keys()];
 	}
 
+	/**
+	 * Task 15 round 2 (ER-4): the tool writes something: tier 1 (it writes in `execute`), a
+	 * `commit` (tier 2 and the committing tier-3 tools), or tier 4. Tier 0 and a tier-3 tool
+	 * without `commit` only read. False for a name that is not registered.
+	 */
+	writes(name: string): boolean {
+		const definition = this.byName.get(name);
+		if (definition === undefined) return false;
+		return (
+			definition.tier === 1 ||
+			definition.tier === 4 ||
+			definition.commit !== undefined
+		);
+	}
+
 	namesAtTier(tier: ToolTier): string[] {
 		return [...this.byName.values()]
 			.filter((definition) => definition.tier === tier)
@@ -296,7 +311,11 @@ export class ToolRegistry {
 		const call_id = ctx.call.call_id;
 		const outcome = await confirmAndRun<ToolResult>(
 			ctx.deps,
-			{ ...request, call_id },
+			{
+				...request,
+				call_id,
+				...(ctx.call_ended === undefined ? {} : { ended: ctx.call_ended }),
+			},
 			(action, txDeps) =>
 				this.commitConfirmed({ ...ctx, deps: txDeps }, action),
 			() => notCompleted("internal"),

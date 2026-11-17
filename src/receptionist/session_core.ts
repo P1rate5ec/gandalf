@@ -88,6 +88,8 @@ export class SessionCore {
 	spoolAttempts = 0;
 	/** Task 15 (OR-4): the latest spool write failed; the capture is in memory only. */
 	spoolUnwritten = false;
+	/** ER-6: a capture retry's database import still running (finalize.ts). */
+	captureImport: Promise<void> | undefined;
 	/** Task 13c round 2 (OR-2): turns whose read-back digits were masked (reports keep them masked). */
 	readonly maskedTurns = new Set<string>();
 	/** Task 13b Part C: the one spool_id every spool attempt for this call carries. */
@@ -274,7 +276,12 @@ export class SessionCore {
 			from_e164: this.callerId,
 			latest_caller_seq: this.latestCallerSeq,
 		};
-		return { deps: this.services, call, ledger: this.ledger };
+		return {
+			deps: this.services,
+			call,
+			ledger: this.ledger,
+			call_ended: () => this.ended,
+		};
 	}
 
 	/** Stores the finished assistant turn (no database in spool mode) and returns its metrics. */

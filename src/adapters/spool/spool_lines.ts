@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import {
+	isCardRedactionOf,
+	redactCardNumbers,
+} from "../../domain/safety/index.js";
 import type { SpoolRecord } from "./port.js";
 
 /*
@@ -136,13 +140,71 @@ export function covers(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	return true;
 }
 
+/** Turns one check may compare (each comparison is linear in the texts); more fails safe. */
+const MAX_HOLD_COMPARISONS = 20_000;
+
+/** `later` holds `earlier`: the same text, or it with digit runs redacted (a card number). */
+function holdsTurn(
+	later: SpoolRecord["turns"][number],
+	earlier: SpoolRecord["turns"][number],
+): boolean {
+	if (later.role !== earlier.role) return false;
+	if (later.text === earlier.text) return true;
+	return (
+		later.text === redactCardNumbers(earlier.text).text ||
+		isCardRedactionOf(later.text, earlier.text)
+	);
+}
+
+/**
+ * Round 3 (ER-8): every turn of `earlier` is held by its own turn of `later` (equal, or more
+ * redacted). Exact matches are taken first; then each remaining earlier turn takes the first
+ * free later turn that holds it. Bounded: past the comparison budget the answer is false, so
+ * both attempts are applied (each turn is stored once by the merge), never one lost unseen.
+ */
+export function holdsEveryTurn(
+	later: SpoolRecord,
+	earlier: SpoolRecord,
+): boolean {
+	if (earlier.turns.length > later.turns.length) return false;
+	const free = new Map<string, number[]>();
+	later.turns.forEach((turn, index) => {
+		const list = free.get(turnKey(turn)) ?? [];
+		list.push(index);
+		free.set(turnKey(turn), list);
+	});
+	const used = new Array<boolean>(later.turns.length).fill(false);
+	const rest: SpoolRecord["turns"] = [];
+	for (const turn of earlier.turns) {
+		const index = free.get(turnKey(turn))?.shift();
+		if (index === undefined) rest.push(turn);
+		else used[index] = true;
+	}
+	let budget = MAX_HOLD_COMPARISONS;
+	for (const turn of rest) {
+		let found = false;
+		for (const [index, candidate] of later.turns.entries()) {
+			if (used[index]) continue;
+			if (--budget < 0) return false;
+			if (holdsTurn(candidate, turn)) {
+				used[index] = true;
+				found = true;
+				break;
+			}
+		}
+		if (!found) return false;
+	}
+	return true;
+}
+
 /**
  * Task 13c round 2 (OR-1): true when `later` is a newer attempt of the same session than
  * `earlier` and therefore replaces it. Each attempt carries the session's whole capture as it
  * then stood, so a value a later attempt no longer holds was withdrawn (a number that turned out
  * to be part of a card) or redacted, never lost. Both lines must carry an attempt number and
  * agree on the call, the simulated flag and urgency (an urgent earlier needs an urgent later);
- * anything else is decided by `covers` alone.
+ * round 3 (ER-8): the later must also hold every turn of the earlier, allowing for redaction.
+ * Anything else is decided by `covers` alone.
  */
 export function supersedes(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (later.spool_id !== earlier.spool_id) return false;
@@ -151,5 +213,6 @@ export function supersedes(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (later.attempt <= earlier.attempt) return false;
 	if (JSON.stringify(later.call) !== JSON.stringify(earlier.call)) return false;
 	if ((later.simulated === true) !== (earlier.simulated === true)) return false;
-	return earlier.urgent !== true || later.urgent === true;
+	if (earlier.urgent === true && later.urgent !== true) return false;
+	return holdsEveryTurn(later, earlier);
 }

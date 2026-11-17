@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
-import { calls, callTurns, contacts } from "../db/schema.js";
+import { calls, callTurns, contacts, pendingActions } from "../db/schema.js";
 import type { Tx } from "./deps.js";
 import { DELETED, EXPIRED } from "./retention_markers.js";
 
@@ -10,7 +10,7 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
  * mark, no task. Read under the call row's lock, so an erase that commits first is seen.
  */
 
-/** True when the call's contact is erased or any of its turns carries an erasure marker. */
+/** True when the call's contact is erased, or a turn or action of it carries an erasure marker. */
 export async function isErasedCall(tx: Tx, call_id: string): Promise<boolean> {
 	const [erasedContact] = await tx
 		.select({ id: contacts.id })
@@ -29,5 +29,17 @@ export async function isErasedCall(tx: Tx, call_id: string): Promise<boolean> {
 			),
 		)
 		.limit(1);
-	return marked !== undefined;
+	if (marked !== undefined) return true;
+	// Round 3 (OP-21): an action whose read-back an erasure or the age purge blanked.
+	const [blanked] = await tx
+		.select({ id: pendingActions.id })
+		.from(pendingActions)
+		.where(
+			and(
+				eq(pendingActions.callId, call_id),
+				inArray(pendingActions.readBack, [DELETED, EXPIRED]),
+			),
+		)
+		.limit(1);
+	return blanked !== undefined;
 }

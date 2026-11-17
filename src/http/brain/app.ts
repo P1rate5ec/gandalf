@@ -3,6 +3,7 @@ import type { Logger } from "pino";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
+import type { IoTimer } from "../../receptionist/io_bound.js";
 import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
@@ -122,6 +123,8 @@ export interface BrainAppDeps {
 	readonly reply_judge_timeout_ms: number;
 	readonly limits?: BrainLimits;
 	readonly scheduler?: IdleScheduler;
+	/** ER-1: bounds every spool append and capture retry; a real timer when absent. */
+	readonly io_timer?: IoTimer;
 	/** Remote addresses (exact match on request.ip) the failure limiter never throttles. */
 	readonly trusted_transport_addresses?: readonly string[];
 }
@@ -197,6 +200,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					reply_judge_timeout_ms: deps.reply_judge_timeout_ms,
 					...(logger === undefined ? {} : { logger }),
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
+					...(deps.io_timer === undefined ? {} : { io_timer: deps.io_timer }),
 				});
 
 	const app = Fastify({

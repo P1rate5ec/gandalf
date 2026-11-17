@@ -1,3 +1,8 @@
+import {
+	bounded,
+	type IoTimer,
+	realIoTimer,
+} from "../../receptionist/io_bound.js";
 import type {
 	CallerInput,
 	CallSession,
@@ -22,9 +27,14 @@ import { BrainHttpError } from "./errors.js";
  *   (the call id and the number of tries) and freed. At shutdown each unwritten capture gets one
  *   last try, and the same line when it fails; nothing is retried after shutdown.
  * - The bound. At most MAX_ENDED sessions are kept. Past it the oldest entry with nothing left to
- *   write is dropped first; when every entry still holds an unwritten capture, the oldest is
- *   given up (logged as above). Late input, retries and shutdown tries of one session run one at
- *   a time (a queue per session), so two writes never race.
+ *   write is dropped first; when every entry still holds an unwritten capture, the oldest gets one
+ *   last try (ER-5) and is given up (logged as above) only when it fails. Late input, retries and
+ *   shutdown tries of one session run one at a time (a queue per session), so two writes never
+ *   race.
+ * - No wait without limit (ER-1). Every try is bounded by the injected timer (`io_timer`), and
+ *   the tries of different entries run side by side: one stuck entry blocks no other entry, no
+ *   other call's late input, not the brain's orphan pass (live_calls.ts runs it beside this tick)
+ *   and not shutdown. An entry whose try is still running is not tried again until it settles.
  *
  * Logs carry the call id, an event name and counts: never caller data or error messages.
  */
@@ -56,6 +66,10 @@ interface Entry {
 	capture: Capture | undefined;
 	/** `spool_capture_unwritten` is logged once per call. */
 	logged: boolean;
+	/** A try of this entry is still running (bounded for the keeper, maybe not settled). */
+	busy: boolean;
+	/** ER-5: the last try before a capacity give-up was started. */
+	lastTry: boolean;
 }
 
 const queues = new WeakMap<CallSession, Promise<unknown>>();
@@ -88,8 +102,13 @@ export class EndedCalls {
 			now: () => number;
 			grace_ms: number;
 			logger?: BrainLogger | undefined;
+			io_timer?: IoTimer | undefined;
 		},
 	) {}
+
+	private get timer(): IoTimer {
+		return this.opts.io_timer ?? realIoTimer;
+	}
 
 	get size(): number {
 		return this.entries.size;
@@ -109,6 +128,8 @@ export class EndedCalls {
 			late,
 			capture: undefined,
 			logged: false,
+			busy: false,
+			lastTry: false,
 		};
 		this.entries.delete(id);
 		this.entries.set(id, entry);
@@ -141,7 +162,20 @@ export class EndedCalls {
 			throw new BrainHttpError(410, "call_ended");
 		}
 		const { session } = held;
-		await onQueue(session, () => drain(session.handleInput(input)));
+		try {
+			await onQueue(session, () => drain(session.handleInput(input)));
+		} catch (error) {
+			this.error(
+				{
+					call_id: id,
+					event: "late_input_failed",
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+				},
+				"input after the end of the call could not be kept",
+			);
+			throw error;
+		}
 		if (entry !== undefined) this.track(entry);
 		throw new BrainHttpError(202, "call_ended");
 	}
@@ -150,14 +184,18 @@ export class EndedCalls {
 	async tick(): Promise<void> {
 		if (this.stopped) return;
 		const now = this.opts.now();
-		for (const entry of [...this.entries.values()]) {
-			if (entry.capture !== undefined) await this.retry(entry, now);
-			if (
-				entry.capture === undefined &&
-				now - entry.ended_ms > this.opts.grace_ms
-			)
-				this.entries.delete(entry.id);
-		}
+		await Promise.all(
+			[...this.entries.values()].map(async (entry) => {
+				if (entry.busy) return;
+				if (entry.capture !== undefined) await this.retry(entry, now);
+				if (
+					entry.capture === undefined &&
+					now - entry.ended_ms > this.opts.grace_ms &&
+					this.entries.get(entry.id) === entry
+				)
+					this.entries.delete(entry.id);
+			}),
+		);
 	}
 
 	/** Shutdown: one last try for each unwritten capture; nothing is retried after this. */
@@ -188,13 +226,23 @@ export class EndedCalls {
 		};
 	}
 
+	/** One try, bounded by the timer; the entry stays busy until the try itself settles. */
 	private async tryOnce(entry: Entry): Promise<boolean> {
 		const { session } = entry;
-		const written = await onQueue(session, async () =>
+		entry.busy = true;
+		const work = onQueue(session, async () =>
 			unwritten(session) ? ((await session.retryCapture?.()) ?? false) : true,
-		).catch(() => false);
+		);
+		work
+			.catch(() => false)
+			.finally(() => {
+				entry.busy = false;
+			});
+		const outcome = await bounded(work, this.timer).catch(() => ({
+			done: false as const,
+		}));
 		if (entry.capture !== undefined) entry.capture.tries++;
-		return written;
+		return outcome.done && outcome.value;
 	}
 
 	private async retry(entry: Entry, now: number): Promise<void> {
@@ -223,7 +271,15 @@ export class EndedCalls {
 		if (entry.capture === undefined && !unwritten(entry.session)) return;
 		entry.capture ??= { tries: 0, due_ms: 0, give_up_ms: 0 };
 		if (await this.tryOnce(entry)) entry.capture = undefined;
-		else this.abandon(entry, why);
+		else if (this.entries.get(entry.id) === entry) this.abandon(entry, why);
+	}
+
+	/** ER-5: the capacity give-up's one last try; the bound is applied again after it. */
+	private async lastTryForCapacity(entry: Entry): Promise<void> {
+		entry.lastTry = true;
+		await this.lastTry(entry, "capacity");
+		entry.lastTry = false;
+		this.bound();
 	}
 
 	/** Gives the capture up: one error-level line, and the session is freed. */
@@ -238,16 +294,29 @@ export class EndedCalls {
 			"the call's capture was never written to the spool and is given up",
 		);
 		entry.capture = undefined;
-		this.entries.delete(entry.id);
+		if (this.entries.get(entry.id) === entry) this.entries.delete(entry.id);
 	}
 
-	/** Past MAX_ENDED: the oldest entry with nothing to write goes first, else the oldest capture. */
+	/**
+	 * Past MAX_ENDED: the oldest entry with nothing to write goes first; when every entry holds a
+	 * capture, the oldest not yet in its last try gets one (ER-5): until it settles the keeper
+	 * holds one entry more than the bound per try in flight (each bounded by the timer).
+	 */
 	private bound(): void {
-		while (this.entries.size > MAX_ENDED) {
-			const all = [...this.entries.values()];
-			const idle = all.find((e) => e.capture === undefined);
-			if (idle !== undefined) this.entries.delete(idle.id);
-			else if (all[0] !== undefined) this.abandon(all[0], "capacity");
+		const all = [...this.entries.values()];
+		let excess = all.length - all.filter((e) => e.lastTry).length - MAX_ENDED;
+		for (const entry of all) {
+			if (excess <= 0) return;
+			if (entry.capture === undefined && !entry.lastTry) {
+				this.entries.delete(entry.id);
+				excess--;
+			}
+		}
+		for (const entry of all) {
+			if (excess <= 0) return;
+			if (entry.lastTry || !this.entries.has(entry.id)) continue;
+			void this.lastTryForCapacity(entry);
+			excess--;
 		}
 	}
 

@@ -7,6 +7,7 @@ import {
 	detailsConfirmedOnCall,
 	retireReviewTask,
 } from "./details_truth.js";
+import { isErasedCall } from "./erased_call.js";
 import { raiseLostSlots } from "./lost_slot.js";
 import type { PendingActionRow } from "./pending_actions.js";
 import {
@@ -189,6 +190,9 @@ export async function closeUnfinishedActions(
 			if (await closeAction(txDeps, { ...input, status: "expired", audit }))
 				closed++;
 		}
+		// Round 3 (ER-3, OP-21): an erased call gets its proposals closed and no task, whoever
+		// closes it (replay, the start-up pass, the idle sweep, the end of the call).
+		if (await isErasedCall(tx, call_id)) return { closed, task: false };
 		let task = await raiseFollowUp(txDeps, call_id);
 		const all = await actionsOf(txDeps, call_id);
 		// EC-5: a booking or move whose time was lost at commit, with nothing later confirmed.

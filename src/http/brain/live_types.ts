@@ -2,6 +2,7 @@ import type { LlmClient } from "../../adapters/llm/port.js";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
+import type { IoTimer } from "../../receptionist/io_bound.js";
 import type { OutputEvent } from "../../receptionist/types.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { ToolRegistry } from "../../tools/registry.js";
@@ -37,6 +38,8 @@ export interface LiveCallsDeps {
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
 	limits?: BrainLimits;
+	/** ER-1: bounds every spool append and capture retry (sessions and the keeper). */
+	io_timer?: IoTimer | undefined;
 }
 
 export interface StartParams {

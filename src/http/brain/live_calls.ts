@@ -83,6 +83,7 @@ export class LiveCalls {
 			now: () => this.nowMs(),
 			grace_ms: deps.limits?.late_input_grace_ms ?? DEFAULT_LATE_INPUT_GRACE_MS,
 			logger: deps.logger,
+			io_timer: deps.io_timer,
 		});
 	}
 
@@ -130,6 +131,9 @@ export class LiveCalls {
 				reply_judge: this.deps.reply_judge,
 				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
 				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
+				...(this.deps.io_timer === undefined
+					? {}
+					: { io_timer: this.deps.io_timer }),
 			},
 			{ ...params, is_simulated: false },
 		);
@@ -341,10 +345,12 @@ export class LiveCalls {
 		);
 		await this.endMany(idle, "provider_failure", "idle_session_finalized");
 		// EC-8: due capture retries and the grace's end ride this tick (never a timer of their own).
-		await this.ended.tick().catch(() => undefined);
+		// ER-1: beside the orphan pass, never before it (a stuck capture never delays it).
+		const keeping = this.ended.tick().catch(() => undefined);
 		const held = [...this.byProvider.values()].map((l) => l.session.callId);
 		const live = [...this.byId.keys(), ...held];
 		await this.orphans.run(live, wait);
+		await keeping;
 	}
 
 	/** Shutdown: every live session is finalized; each unwritten capture gets one last try. */

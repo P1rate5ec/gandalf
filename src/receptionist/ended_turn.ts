@@ -23,7 +23,8 @@ export async function* quietAfterEnd(
 
 /**
  * The model round returned after the end: its tool calls are not run. One owner task names the
- * registered tools among them (a made-up name is never written); best effort, so a failure here
+ * registered tools among them that write something (a made-up name is never written, nor a
+ * read-only lookup: task 15 round 2, ER-4); best effort, so a failure here
  * never costs the caller the input. Nothing in spool mode, where no task can be stored.
  */
 export async function settleAfterEnd(
@@ -38,10 +39,11 @@ async function raiseSkippedTools(
 	core: SessionCore,
 	tool_calls: readonly { name: string }[],
 ): Promise<void> {
-	const known = new Set(core.deps.registry.names());
+	// ER-4: only tools that write something; a skipped read-only lookup leaves nothing undone.
+	const { registry } = core.deps;
 	const tools = [
 		...new Set(
-			tool_calls.map((c) => String(c.name)).filter((n) => known.has(n)),
+			tool_calls.map((c) => String(c.name)).filter((n) => registry.writes(n)),
 		),
 	].sort();
 	if (tools.length === 0 || core.mode === "spool" || core.callId === "") return;

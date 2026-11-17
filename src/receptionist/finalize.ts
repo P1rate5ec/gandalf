@@ -6,6 +6,8 @@ import { hasProposedAction } from "../services/call_ended.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
+import { applyRecord } from "../services/spool_import.js";
+import { bounded, type IoTimer, realIoTimer } from "./io_bound.js";
 import type { SessionCore } from "./session_core.js";
 import type { CallSummary } from "./types.js";
 
@@ -162,11 +164,31 @@ const END_TRIES = 3;
 /** The reason a retried capture carries when the session never set one (an outage). */
 const SPOOL_RETRY_REASON = "database_unavailable";
 
+const errorClass = (error: unknown): string =>
+	error instanceof Error ? error.constructor.name : typeof error;
+
+const timerOf = (core: SessionCore): IoTimer =>
+	core.deps.io_timer ?? realIoTimer;
+
+/** Nothing captured since `record` was built: it holds the whole capture. */
+const isLatest = (core: SessionCore, record: SpoolRecord, turns: number) =>
+	record.attempt === core.spoolAttempts && core.transcript.length === turns;
+
+function markWritten(core: SessionCore): void {
+	core.spoolWritten = true;
+	core.spoolUnwritten = false;
+}
+
 /**
  * One spool write, tried `tries` times. The record is built at each try, so it holds everything
  * captured by then. A failure is logged (`spool_write_failed`: the call id and the error's
  * class, never its message or caller data) and never thrown: the capture stays in the session
  * (`spoolUnwritten`) for the next chance to write. True when a write resolved.
+ *
+ * ER-1: each try is bounded by the injected timer. A try that does not settle in time is logged
+ * (`spool_write_stuck`) and ends the tries (the keeper retries later); if it lands after all and
+ * nothing was captured since, the capture counts as written (the line is in the spool; a newer
+ * attempt, if any, replaces it at replay).
  */
 async function appendRecord(
 	core: SessionCore,
@@ -175,20 +197,32 @@ async function appendRecord(
 ): Promise<boolean> {
 	core.spoolAttempted = true;
 	for (let attempt = 1; attempt <= tries; attempt++) {
+		const record = buildSpoolRecord(core, core.spoolReason ?? reason);
+		const turns = core.transcript.length;
+		const work = (async () => core.deps.spool.append(record))();
 		try {
-			await core.deps.spool.append(
-				buildSpoolRecord(core, core.spoolReason ?? reason),
+			const outcome = await bounded(work, timerOf(core));
+			if (outcome.done) {
+				markWritten(core);
+				return true;
+			}
+			work.then(
+				() => {
+					if (isLatest(core, record, turns)) markWritten(core);
+				},
+				() => undefined,
 			);
-			core.spoolWritten = true;
-			core.spoolUnwritten = false;
-			return true;
+			core.deps.logger?.warn(
+				{ call_id: core.callId, event: "spool_write_stuck", attempt },
+				"spool write did not settle in time; the capture is kept in memory",
+			);
+			break;
 		} catch (error) {
 			core.deps.logger?.warn(
 				{
 					call_id: core.callId,
 					event: "spool_write_failed",
-					error_class:
-						error instanceof Error ? error.constructor.name : typeof error,
+					error_class: errorClass(error),
 					attempt,
 				},
 				"spool write failed; the capture is kept in memory",
@@ -241,10 +275,47 @@ export function captureUnwritten(core: SessionCore): boolean {
 	return core.ended && core.mode === "spool" && core.spoolUnwritten;
 }
 
-/** Task 15 (EC-8): one more try at an unwritten capture (the brain's scheduled retry). */
+/**
+ * Task 15 (EC-8): one more try at an unwritten capture (the brain's scheduled retry). ER-6: the
+ * database first, through the normal end-of-call path for a spooled call (the spool import, once
+ * per spool_id); then the spool. Each bounded by the injected timer (ER-1).
+ */
 export async function retryCapture(core: SessionCore): Promise<boolean> {
 	if (!captureUnwritten(core)) return true;
+	if (await captureThroughDatabase(core)) return true;
 	return appendRecord(core, SPOOL_RETRY_REASON, 1);
+}
+
+/**
+ * ER-6: the capture applied to the database as the replay would apply its spool record (one call
+ * row, its turns, the unverified details, the callback and urgent work), when the database is
+ * back. True when it landed and nothing was captured since. An import still running from an
+ * earlier retry is not started again (the spool is tried meanwhile: whichever lands, the replay
+ * applies a spool_id once). A failure is expected while the database is down: not logged.
+ */
+async function captureThroughDatabase(core: SessionCore): Promise<boolean> {
+	if (core.captureImport !== undefined) return false;
+	const record = buildSpoolRecord(core, core.spoolReason ?? SPOOL_RETRY_REASON);
+	const turns = core.transcript.length;
+	// Wrapped: a database that is down may throw before returning a promise.
+	const work = (async () => applyRecord(core.services, record))().then(() => {
+		if (isLatest(core, record, turns)) markWritten(core);
+	});
+	core.captureImport = work;
+	work
+		.then(
+			() => undefined,
+			() => undefined,
+		)
+		.finally(() => {
+			if (core.captureImport === work) core.captureImport = undefined;
+		});
+	try {
+		const outcome = await bounded(work, timerOf(core));
+		return outcome.done && !captureUnwritten(core);
+	} catch {
+		return false;
+	}
 }
 
 export function spoolSummary(

@@ -27,8 +27,14 @@ import {
 type ActionRow = typeof pendingActions.$inferSelect;
 
 export type ConfirmFailure = {
-	code: ConfirmError["code"] | "not_found";
+	code: ConfirmError["code"] | "not_found" | "call_ended";
 	message: string;
+};
+
+/** Task 15 round 2 (ER-7): the end of the call began before the commit took the call's lock. */
+const CALL_ENDED: ConfirmFailure = {
+	code: "call_ended",
+	message: "The call has ended; nothing is committed.",
 };
 
 export interface ConfirmedAction {
@@ -101,6 +107,11 @@ export async function confirmAndRun<
 		action_id: string;
 		source: ConfirmSource;
 		dtmf_digits?: string;
+		/**
+		 * ER-7: true once the session's end began. Read under the call's lock, so a commit that
+		 * reaches the database after the end began never commits (the end closes the action).
+		 */
+		ended?: () => boolean;
 	},
 	run: (action: ConfirmedAction, txDeps: ServiceDeps) => Promise<T>,
 	onThrow: (error: unknown) => T,
@@ -122,6 +133,14 @@ export async function confirmAndRun<
 				return err(NOT_FOUND);
 			throw error;
 		}
+		if (input.ended?.() === true)
+			return refuse(
+				txDeps,
+				call_id,
+				isUuid(action_id) ? action_id : undefined,
+				CALL_ENDED,
+				source,
+			);
 		const now = txDeps.clock.now();
 		// 2. The action, by id and call.
 		const [row] = isUuid(action_id)

@@ -5,6 +5,7 @@ import type { EmergencyLexicon } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import type { ServiceDeps } from "../services/deps.js";
 import type { ToolRegistry } from "../tools/registry.js";
+import type { IoTimer } from "./io_bound.js";
 
 /** What the voice transport (or the simulator) hands the brain. */
 export type CallerInput =
@@ -106,6 +107,8 @@ export interface CallSessionDeps {
 	/** K-04: decides a reply to a read-back that is not a plain answer. */
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
+	/** ER-1: bounds every spool append and capture retry (io_bound.ts); a real timer by default. */
+	io_timer?: IoTimer;
 }
 
 export interface CallSessionParams {
