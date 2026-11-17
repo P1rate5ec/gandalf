@@ -751,3 +751,20 @@ provider.
   `contacts.phone_raw_verified_at` (the first migration of this rebuild; three roles, as for
   every migration). The existing schema gate test was updated by the test author to expect the
   column. Registered, not fixed: KL-4. Round 5 is with the implementer.
+- **Lane D, round 5 implemented** (`476fdfc` on `rebuild/callpath`; no test changed): migration
+  `0006` (one statement adding a nullable `contacts.phone_raw_verified_at`; nothing rewritten; no
+  grant change, the runtime role's grants are per table); a confirmed phone never overwritten or
+  withdrawn, an unverified one proven to be card digits always withdrawn; an unreadable phone,
+  name or email described in the callback task and never copied; card redaction on every
+  captured field at import. One refinement asked for and made before the commit: the need line
+  in the task keeps ordinary numbers and hides only number sequences of seven or more digits
+  (the first version hid every digit, so "2 bathrooms" lost its number). In the lane: every
+  frozen family 69 files and 408 tests; the suites; lint, typecheck 0; `import boundaries: ok`;
+  65 fixtures; `pnpm test:pg` 19 files and 90 proofs. Stated consequence of the migration: a raw
+  number confirmed before `0006` counts as unconfirmed (no backfill is possible; no deployment
+  exists). The coordinator is running the lane's whole gate and the security reviewer has the
+  last check, limited to GR-1 to GR-3 and the migration.
+- **Lane D, the coordinator's own run of the whole gate inside the lane after round 5:**
+  `import boundaries: ok`; `pnpm check` exit 0 (413 files, 7,201 tests, 1 skipped: the
+  Linux-only lock proof); 65 fixtures; `pnpm test:pg` 19 files, 90 proofs. The last check is
+  still running.

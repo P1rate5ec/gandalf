@@ -231,3 +231,48 @@ W2-1 to W2-4 and F1 open). Round 5 is the last: it fixes GR-1 to GR-3 and pins t
 limited to those follows; whatever that check finds, the lane is then merged, with anything still
 open written into `docs/limitations.md` as open, and wave 2 is called closed only if nothing High
 is left.
+
+## The last check, round 5 (commit `476fdfc`, with migration `0006`): APPROVED WITH FIXES
+
+GR-1, GR-2 and GR-3 are CLOSED and nothing earlier has reopened. `git diff 55ad0ff 476fdfc --
+tests` is empty. Through real sessions and through spool records, with and without a default
+country, with the database up, in spool mode and after a replay in the middle of the call: a
+confirmed number is kept, card digits never stay as an unverified phone once they are proven part
+of a card, no task title, body or audit payload holds captured digits, and a callback task exists
+in every case. No sequence put the raw-phone marker out of step with its value (a confirmed save
+of either number, an unverified save over a confirmed one, a number kept as raw, a later call
+through the calling line, erasure and retention). Migration `0006` on real PostgreSQL: applied to
+a database at 0005 holding contacts and to an empty one, twice each; rows kept, marker null; the
+schema gate reports the missing column before it and nothing after; a start-up with migrations
+off is refused before it; the runtime role reads and writes the column.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| HR-1 | High by the rule; older than round 5; not on the outage path | In the line-owner move (`src/services/contacts.ts:342`) a confirmed number can be dropped from a contact's record: contact A stated and confirmed the calling line's number and also holds a second, raw number; a later call from that line confirm-saves contact B with it; A keeps only the raw number, and the only trace is a "possible duplicate contact" task that gives contact ids and no number | Its own task, straight after the merge (three roles): the move never drops a confirmed number. Wave 2 is not called closed while it is open |
+| HR-2 | Low | The start-up refusal for a database behind the code does not name what is missing (the list is held and never printed) | Fixed in the same task |
+| HR-3 | Low | A fallback name accepts digit words ("Ana four one one one ...") | Fixed in the same task |
+| HR-4 | Low | With no default country, a phone number withdrawn as card digits is not mentioned in the callback task at all | Fixed in the same task: the task says a number was given and withdrawn, and points to the transcript |
+
+Registered (each needs a hand-made record or cannot be reached by a session): the comma weakness
+of the need line, wider than first stated (commas, slashes, "and", semicolons, colons between
+groups all end a sequence): before anything fills the need line from speech, the masking must
+treat any punctuation or "and" as part of the sequence; twelve digits in a captured email or
+address; raw numbers confirmed before `0006` counting as unconfirmed; a caller who says only
+twelve card digits and hangs up leaves them as an unverified phone number (they can never be
+proven a card); GR-4 to GR-6; two processes appending very large records at once under load.
+
+Test gaps found by the sweep (13 of 23 mutations survived at the reviewed commit): the long-number
+rule had no direct test; the kept-as-raw write, the move's marker, the erasure clearing the
+marker, and an unreadable name's value copied into the task. All are pinned since by 49 tests
+frozen at `3cb8684`, each shown to fail under its mutation.
+
+**The reviewer's answer on a first supervised test call:** yes for the outage path and the end
+of a call, provided the operator knows: apply `0006` first; use fresh contacts (HR-1); if a
+callback task shows no number, read the transcript; do not import hand-made spool records that
+carry a need summary, an email or an address; a caller who says only twelve card digits and
+hangs up leaves them as an unverified number; records without turn ids keep card digits in the
+transcript.
+
+**Verdict on the lane after five rounds:** approved with fixes. Tasks 13c (with F1) and 15 are
+implemented, reviewed and gate-green, and the lane is merged. One High outside those tasks
+(HR-1) keeps wave 2 open until its task lands.
