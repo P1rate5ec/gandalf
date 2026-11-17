@@ -631,3 +631,30 @@ provider.
   `docs/status/gate_runs.jsonl`; two failed lines today are kept there with their causes).
 - Single next step: take the call path's round 3 implementation through the lane's whole gate
   and its final security check, merge it, record the gate, close wave 2.
+- **Caps sweep:** proofs frozen (`ef5c0c1` on `rebuild/caps`: 17 tests; the one that fails today is
+  an alert abandoned during its audit insert still being committed; 16 pins, each shown to fail
+  under its mutation, close the reviewer's seven test gaps). The one-line fix is with the caps
+  implementer.
+- **Lane D, round 3 implemented** (`7848081` on `rebuild/callpath`; no test changed; no migration):
+  all five families of frozen files pass together (40 files, 185 tests, one Linux-only skipped;
+  29 failed before). In the lane: unit suites 87 files and 627 tests; integration 117 files and
+  1,133; e2e, regression and security 27 files and 904; lint, typecheck 0;
+  `import boundaries: ok`; 65 fixtures; `pnpm test:pg` 14 files and 68 proofs. The implementer
+  also found and closed a hole its own change opened (card digits captured as the phone by an
+  earlier attempt that is no longer superseded).
+  **Ruling on the weakness it raised:** a confirmed number is never withdrawn even when its
+  digits were later judged part of a card. The ruling stands: a false "card" reading must not
+  delete a callback number the caller confirmed; the read-back of digits recognised as a card is
+  withdrawn before any confirmation (OP-12), so the residual needs a caller to confirm a card as
+  their phone number. Registered as a known limit against invariant 6.
+- **Merging the kernel branch into lane D again** (the caps lane is on it now) left two files in
+  conflict, `src/receptionist/call_session.ts` and `src/receptionist/types.ts`; the same resolver
+  agent has them, with the instruction to read the automatically merged files where both lanes
+  meet and report, not edit, anything wrong there.
+- **Caps sweep fixed and merged** (`587123f`): three lines in `src/services/spend_cap_alerts.ts`; an
+  alert abandoned during its last statement rolls back. CR3-1 and CR3-2 are closed. Registered
+  remainder: abandonment between the last check and the driver's own commit still commits (the
+  one correct alert).
+- **Recorded run, clean tree at `587123f`: exit 0, passed, complete.** Gate 356 files, 6,918
+  tests, 65 fixtures; secret scan 276 commits, no leaks; audit passed; 17 files, 87 PostgreSQL
+  proofs.
