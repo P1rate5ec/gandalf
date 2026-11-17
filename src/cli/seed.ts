@@ -72,7 +72,8 @@ export async function runSeed(
 }
 
 async function main(): Promise<void> {
-	const handle = await openDatabase();
+	// DR-7: an offline command, under the maintenance limits.
+	const handle = await openDatabase(process.env, { profile: "batch" });
 	try {
 		const code = await runSeed(process.argv.slice(2), {
 			deps: {

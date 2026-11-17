@@ -6,6 +6,7 @@
  */
 import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { describeFailure } from "../db/describe_failure.js";
 import { loadFixture } from "../simulator/fixture_schema.js";
 import { type FixtureRun, runFixture } from "../simulator/runner.js";
 
@@ -89,9 +90,8 @@ async function main(): Promise<void> {
 		} catch (error) {
 			failed++;
 			write(`=== ${name} ===`);
-			write(
-				`  FAIL: ${error instanceof Error ? error.message : String(error)}`,
-			);
+			// DR-1: class and code or reason only; a message can carry seeded details.
+			write(`  FAIL: ${describeFailure(error)}`);
 			write();
 		}
 	}

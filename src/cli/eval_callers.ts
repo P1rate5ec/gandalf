@@ -549,14 +549,13 @@ function liveNotice(
 					`  WARNING: the caller's and judge's requests, with the API key, go to ${p.eval_origin} (--base-url), not the provider's official API origin.`,
 				]
 			: []),
-		"  KNOWN ISSUE (docs/limitations.md, CORE-1): both of the receptionist's own adapters still",
-		"  need the pending model-edge fix, and the provider is documented to reject what they send:",
-		"  - its model adapter sends `temperature`, so the receptionist's requests may be refused",
-		"    (it then takes its fallback path);",
-		"  - the reply checks' adapter sends `temperature: 0`, so every reply check may be refused",
-		"    (it fails closed, and the receptionist sends the caller to the keypad instead of",
-		"    accepting a spoken yes).",
-		"  Until that fix lands, such a run measures those fallback paths, not the receptionist.",
+		"  NOTE (docs/limitations.md, CORE-1): the receptionist's own adapters (its model adapter",
+		"  and the reply checks' adapter) send no sampling parameter since the model-edge fix, and",
+		"  set thinking, effort and max_tokens per model from the provider's reference. That request",
+		"  shape has never been sent to the real API, so this run is also its first check. A refused",
+		"  request takes the fallback path: the receptionist offers to take a message, and a refused",
+		"  reply check fails closed (the caller confirms on the keypad instead of by voice); the",
+		"  report then measures those paths, not the receptionist.",
 		"",
 	].join("\n");
 }

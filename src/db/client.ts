@@ -1,37 +1,45 @@
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
-import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import type {
-	NodePgDatabase,
-	NodePgQueryResultHKT,
-} from "drizzle-orm/node-postgres";
-import { drizzle as drizzleNodePg } from "drizzle-orm/node-postgres";
-import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
-import pg from "pg";
-import * as schema from "./schema.js";
+	CreateDatabaseOptions,
+	Database,
+	ManagedDatabaseHandle,
+} from "./handle.js";
+import { createPglite } from "./pglite_handle.js";
+import { createPostgres, MANAGED } from "./postgres_handle.js";
+
+export type { DatabaseLimits } from "../config/env.js";
+export type {
+	DatabaseHealth,
+	DatabaseHealthReason,
+	DatabaseLogger,
+	DatabaseProfile,
+} from "./client_state.js";
+export {
+	DatabaseClosedError,
+	DatabaseConfigError,
+	DatabaseUnavailableError,
+	type DatabaseUnavailableReason,
+	DatabaseUsageError,
+} from "./errors.js";
+export type {
+	CreateDatabaseOptions,
+	Database,
+	DatabaseHandle,
+	DatabaseQueryResult,
+	ManagedDatabaseHandle,
+} from "./handle.js";
+export {
+	type DatabaseSession,
+	type OpenSessionOptions,
+	openSession,
+} from "./postgres_handle.js";
 
 /**
- * The database handle services depend on. It is the same typed query surface
- * whichever driver is underneath (PGlite or node-postgres).
+ * CORE-9 / SEC-1, D-031: the one way the code opens the database. PostgreSQL when a
+ * connection string is given (postgres_handle.ts: every query bounded, every failure typed,
+ * every driver error cleaned), else the embedded PGlite (pglite_handle.ts).
  */
-export type Database = NodePgDatabase<typeof schema>;
-export type { NodePgQueryResultHKT as DatabaseQueryResult };
-
-export interface CreateDatabaseOptions {
-	/** Real Postgres when set. Takes precedence over `dataDir`. */
-	readonly connectionString?: string;
-	/** PGlite on-disk directory (for example `var/pglite`); in-memory when undefined. */
-	readonly dataDir?: string;
-}
-
-export interface DatabaseHandle {
-	readonly db: Database;
-	readonly driver: "postgres" | "pglite";
-	close(): Promise<void>;
-}
 
 export const MIGRATIONS_FOLDER = fileURLToPath(
 	new URL("./migrations", import.meta.url),
@@ -39,30 +47,10 @@ export const MIGRATIONS_FOLDER = fileURLToPath(
 
 export async function createDatabase(
 	options: CreateDatabaseOptions = {},
-): Promise<DatabaseHandle> {
-	if (options.connectionString !== undefined) {
-		const pool = new pg.Pool({ connectionString: options.connectionString });
-		return {
-			db: drizzleNodePg(pool, { schema }),
-			driver: "postgres",
-			close: () => pool.end(),
-		};
-	}
-	if (options.dataDir !== undefined) {
-		// PGlite creates the leaf directory only.
-		mkdirSync(dirname(options.dataDir), { recursive: true });
-	}
-	// Single options object: the (dataDir, options) overload drops extensions
-	// when dataDir is undefined (verified against PGlite 0.5.16).
-	const client = new PGlite({
-		...(options.dataDir !== undefined ? { dataDir: options.dataDir } : {}),
-		extensions: { btree_gist },
-	});
-	await client.waitReady;
-	// Both drivers expose the same query builder API and `execute()` row shape;
-	// only the result type parameter differs, so this cast is safe.
-	const db = drizzlePglite(client, { schema }) as unknown as Database;
-	return { db, driver: "pglite", close: () => client.close() };
+): Promise<ManagedDatabaseHandle> {
+	if (options.connectionString !== undefined)
+		return createPostgres(options.connectionString, options);
+	return createPglite(options);
 }
 
 /**
@@ -81,13 +69,35 @@ interface MigratableDatabase {
 	readonly session: unknown;
 }
 
-/** Apply every pending migration. Safe to call repeatedly. */
-export async function migrate(db: Database): Promise<void> {
-	const config = { migrationsFolder: MIGRATIONS_FOLDER };
-	const internals = db as unknown as MigratableDatabase;
-	await internals.dialect.migrate(
-		readMigrationFiles(config),
-		internals.session,
-		config,
-	);
+export interface MigrateOptions {
+	/** Another migrations folder (tests only); the repository's own by default. */
+	readonly migrationsFolder?: string;
+}
+
+/**
+ * Apply every pending migration. Safe to call repeatedly. On a PostgreSQL handle from
+ * `createDatabase` it runs on one dedicated session under the maintenance timeout and
+ * its longer read deadline, never under the per-turn limits (DB-8); that session is
+ * discarded afterwards. A database built outside this module (only the PostgreSQL test
+ * harness does that; the import-boundary check keeps `pg` out of everything but src/db
+ * and src/services) runs without that wrapper.
+ */
+export async function migrate(
+	db: Database,
+	options: MigrateOptions = {},
+): Promise<void> {
+	const config = {
+		migrationsFolder: options.migrationsFolder ?? MIGRATIONS_FOLDER,
+	};
+	const migrations = readMigrationFiles(config);
+	const run = async (target: Database) => {
+		const internals = target as unknown as MigratableDatabase;
+		await internals.dialect.migrate(migrations, internals.session, config);
+	};
+	const managed = MANAGED.get(db);
+	if (managed !== undefined) {
+		await managed.maintenance(run);
+		return;
+	}
+	await run(db);
 }
