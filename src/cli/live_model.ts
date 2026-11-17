@@ -74,6 +74,15 @@ export function resolveLiveModel(
 			? source.REPLY_JUDGE_MODEL
 			: undefined,
 		REPLY_JUDGE_TIMEOUT_MS: reply_judge_timeout_ms,
+		// ME-2, ME-10: passed through as given; unset takes the default and a bad value is
+		// refused by name in the factories.
+		...(isSet(source.LLM_EFFORT) ? { LLM_EFFORT: source.LLM_EFFORT } : {}),
+		...(isSet(source.REPLY_JUDGE_EFFORT)
+			? { REPLY_JUDGE_EFFORT: source.REPLY_JUDGE_EFFORT }
+			: {}),
+		...(isSet(source.LLM_REFUSAL_FALLBACKS)
+			? { LLM_REFUSAL_FALLBACKS: source.LLM_REFUSAL_FALLBACKS }
+			: {}),
 	} as unknown as Env;
 	return {
 		ok: true,

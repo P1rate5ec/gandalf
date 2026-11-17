@@ -1,4 +1,15 @@
 import { z } from "zod";
+import { effortsOf } from "../adapters/llm/anthropic_models.js";
+import {
+	isLongEffort,
+	LONG_EFFORT_MIN_TIMEOUT_MS,
+	LONG_EFFORT_TIMEOUT_MESSAGE,
+	MODEL_EFFORTS,
+} from "../adapters/llm/port.js";
+import {
+	isReplyJudgeEffort,
+	REPLY_JUDGE_EFFORTS,
+} from "../adapters/reply_judge/port.js";
 
 /** Validated process environment. Errors name variables, never their values. */
 
@@ -35,6 +46,20 @@ export const EVAL_DEFAULT_MODELS = {
 	caller: "claude-haiku-5-5",
 	judge: "claude-opus-5-5",
 } as const;
+/**
+ * A model id as configured: no surrounding whitespace (D-031, review RE-2). A padded id would be
+ * sent as is and match no entry of the adapters' capability table.
+ */
+const modelId = z
+	.string()
+	.min(1)
+	.refine((value) => value === value.trim(), {
+		message: "has surrounding whitespace",
+	});
+
+/** "on" or "off", read as a boolean (ME-10). */
+const onOff = z.enum(["on", "off"]).transform((value) => value === "on");
+
 /** Providers the evaluation harness can use for its caller and judge roles. */
 export const EVAL_PROVIDERS = ["anthropic"] as const;
 
@@ -195,11 +220,20 @@ const envSchema = z
 		BRAIN_PORT: z.coerce.number().int().min(1).max(65535).default(4300),
 		LLM_PROVIDER: z.enum(["scripted", "anthropic"]).default("scripted"),
 		ANTHROPIC_API_KEY: z.string().min(1).optional(),
-		LLM_MODEL: z.string().min(1).optional(),
+		LLM_MODEL: modelId.optional(),
+		// The receptionist's per-request timeout and SDK retries 0 (the dialogue loop retries once).
 		LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+		// ME-2: reasoning effort where the model supports it. Low: a phone turn is short and
+		// time to first token matters (the reference's advice for Opus 5.5 and Sonnet 5.5).
+		LLM_EFFORT: z.enum(MODEL_EFFORTS).default("low"),
 		// K-04: the reply judge's model (falls back to LLM_MODEL) and its own timeout.
-		REPLY_JUDGE_MODEL: z.string().min(1).optional(),
+		REPLY_JUDGE_MODEL: modelId.optional(),
 		REPLY_JUDGE_TIMEOUT_MS: z.coerce.number().int().positive().default(1500),
+		// ME-2: the reply check is a four-way classification; low effort. Item 7 / MR-9: only
+		// low, medium or high (it is one non-streamed request), checked below.
+		REPLY_JUDGE_EFFORT: z.enum(MODEL_EFFORTS).default("low"),
+		// ME-10: server-side refusal fallbacks for both adapters, where the model has them.
+		LLM_REFUSAL_FALLBACKS: onOff.default(true),
 		// The evaluation harness's caller and judge (pnpm eval:callers --live). The key is
 		// ANTHROPIC_API_KEY, the same variable the receptionist's adapter uses.
 		EVAL_CALLER_PROVIDER: z.enum(EVAL_PROVIDERS).optional(),
@@ -226,6 +260,40 @@ const envSchema = z
 				message: "is required when LLM_PROVIDER is anthropic",
 			});
 		}
+		// Item 7: an effort the configured model's request cannot carry is refused here, by name.
+		if (!isReplyJudgeEffort(env.REPLY_JUDGE_EFFORT))
+			ctx.addIssue({
+				code: "custom",
+				path: ["REPLY_JUDGE_EFFORT"],
+				message: `must be one of ${REPLY_JUDGE_EFFORTS.join(", ")} (the reply check is not streamed)`,
+			});
+		const judgeModel = env.REPLY_JUDGE_MODEL ?? env.LLM_MODEL;
+		for (const [variable, effort, model, modelVariable] of [
+			["LLM_EFFORT", env.LLM_EFFORT, env.LLM_MODEL, "LLM_MODEL"],
+			[
+				"REPLY_JUDGE_EFFORT",
+				env.REPLY_JUDGE_EFFORT,
+				judgeModel,
+				env.REPLY_JUDGE_MODEL === undefined ? "LLM_MODEL" : "REPLY_JUDGE_MODEL",
+			],
+		] as const)
+			if (model !== undefined && !effortsOf(model).includes(effort))
+				ctx.addIssue({
+					code: "custom",
+					path: [variable],
+					message: `is not an effort the model in ${modelVariable} accepts`,
+				});
+		// A receptionist effort above high asks for a 64,000-token allowance; the whole-call
+		// deadline must be able to hold it (port.ts, LONG_EFFORT_MIN_TIMEOUT_MS).
+		if (
+			isLongEffort(env.LLM_EFFORT) &&
+			env.LLM_TIMEOUT_MS < LONG_EFFORT_MIN_TIMEOUT_MS
+		)
+			ctx.addIssue({
+				code: "custom",
+				path: ["LLM_EFFORT"],
+				message: LONG_EFFORT_TIMEOUT_MESSAGE,
+			});
 		for (const role of ["EVAL_CALLER_PROVIDER", "EVAL_JUDGE_PROVIDER"] as const)
 			if (env[role] === "anthropic" && env.ANTHROPIC_API_KEY === undefined)
 				ctx.addIssue({
