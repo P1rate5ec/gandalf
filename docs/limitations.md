@@ -25,9 +25,11 @@ met a real model or a real call.
 
 **2026-11-17 update to the two paragraphs above.** Under D-053 the model edge, the database edge,
 the import-boundary check and the call caps were rebuilt on this computer, reviewed and merged into
-`k1/kernel` (section "2026-11-17: the stranded wave 2 work rebuilt on this computer"). The call path
-(task 13c, the outage path, and task 15, the end of a call) is being rebuilt and is **not merged**.
-The four `task/*` branches on the other computer (`task/outage`, `task/model_edge`, `task/hanging`,
+`k1/kernel` (section "2026-11-17: the stranded wave 2 work rebuilt on this computer"). *Later on
+2026-11-17:* the call path (task 13c, the outage path, with F1, and task 15, the end of a call) was
+rebuilt, reviewed five times and merged into `k1/kernel` as `b8ac220` (section "2026-11-17: the
+call path rebuilt (task 13c with F1, task 15)"). It was approved with fixes, one High is open
+(HR-1, not on the outage path), and **wave 2 is still not called closed**. The four `task/*` branches on the other computer (`task/outage`, `task/model_edge`, `task/hanging`,
 `task/caps_boundaries`) were still not on the remote on 2026-11-16 (`git ls-remote --heads origin`).
 Where a sentence above says a branch "was never pushed", that was true when written and stays true
 of those branches; their work is not what is merged here.
@@ -266,6 +268,10 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      empty) until `pnpm spool:replay` is run by hand. Its disclosure timestamp can be empty
      although the disclosure was spoken; replay does not set it, and replay does not import the
      spooled transcript when the call already has turn rows (`src/services/spool_replay.ts`).
+     *Superseded 2026-11-17 (kept as written), for the last clause:* replay now files a record's
+     turns by the id each carries, so a call that already has turn rows gets the turns it lacks
+     (the turn identity rule, section "2026-11-17: the call path rebuilt"; `src/services/spool_turns.ts`).
+     Still true: the disclosure timestamp is not set by replay.
    - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* the replay's task text said
      "Captured during an outage (greeting_failed)". *Current:* "outage" is used only for the
      reason `database_unavailable`; `greeting_failed` and `finalize_failed` have their own wording,
@@ -281,7 +287,10 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
      unchanged by Task 8. The end of the call is now covered: any error there spools the call
      (reason `finalize_failed`; an outage keeps `database_unavailable`) and `end()` resolves (unless the spool write itself fails; see the runbook, section 7)
      (`src/receptionist/call_session.ts`, `finish`). Replay of such a record attaches to the same
-     call and can leave one extra callback task (Task 8 review).
+     call and can leave one extra callback task (Task 8 review). *Superseded 2026-11-17 (kept as
+     written), for "unless the spool write itself fails":* `end()` now always resolves; a failed
+     spool write is logged (`spool_write_failed`) and the capture is kept in memory and retried
+     (the end of a call, section "2026-11-17: the call path rebuilt"). Tested in simulation only.
    - *Superseded 2026-11-13, wave 2 task 13b (kept as written):* "When a driver sends caller input
      before the greeting and the greeting fails (or the database is down), that first input is not
      kept and is not screened for an emergency." *Current:* the input is kept and screened
@@ -312,7 +321,12 @@ Limits of the runtime-role work (`docs/database_roles.md`, "Not checked" and "Ac
   only lines the last read saw and keeps later appends, but the file's own comment still says a
   window of microseconds between the check and the rename remains. The task 13b re-review found
   more (R13B-1, R13B-2, R13B-7, R13B-8; see "Findings from the 2026-11-14 reviews"); D-024 rules on
-  them for task 13c, which is not on this branch.
+  them for task 13c, which is not on this branch. *Superseded 2026-11-17 (kept as written):* task
+  13c is on this branch (`b8ac220`): a rewrite takes a lock that is broken only for a holder proven
+  dead, appends never wait on it, a held file's tail is read by replay, and R13B-2 and R13B-7 are
+  closed in simulation and on a local PostgreSQL 17 server (section "2026-11-17: the call path
+  rebuilt"). What stays open is listed there (two brain processes on one spool directory; one
+  hung write blocking all spool writes).
 - The disclosure timestamp is not set by replay (`src/services/spool_replay.ts` has no
   `recordDisclosure`). Owner: K2, with Q-21.
 - There is no safe minimum for the retention periods (`src/config/business.ts`: any positive
@@ -341,7 +355,9 @@ review and the wave verdict were still running or unrecorded when this section w
 **NOT READY TO CLOSE**: the protocol is safe but not live, because a proposal made after `/end` can
 stay pending for good (W2-1, High; `2026-11-14-w2-whole-wave-review.md`). The wave closes after task
 13c (outage path) and task 15 (end of a call) are implemented, reviewed and gate-green; neither is
-on this branch. "Fit for a real caller" is not claimed anywhere here. Section "Findings from the
+on this branch. *Updated 2026-11-17:* both are on this branch (`b8ac220`), reviewed five times and
+approved with fixes; the wave is still open while HR-1 (High) is open (section "2026-11-17: the call
+path rebuilt"). "Fit for a real caller" is not claimed anywhere here. Section "Findings from the
 2026-11-14 reviews" lists what is open.
 
 **What was and was not run.**
@@ -478,6 +494,10 @@ Recorded gaps:
 - A spoken "no" over a read-back that was not reported heard goes to the model and is not recorded as
   a rejection (the reply check acts only on the awaited, heard read-back, `awaitedAction`); the
   details can then be stored unverified at the end.
+- *Updated 2026-11-17 (call path, `b8ac220`; the captured-digits rule in the call path section):* an
+  unverified save never replaces a confirmed phone, raw or E.164, and a confirmed phone is never
+  withdrawn; an unverified one proven to be card digits always is. The next bullet is the
+  2026-11-13 reading, kept as written.
 - An unverified phone value is never written over a contact that already has a verified number or any
   raw number, nor when it would take a number away from another contact; the value stays in the call
   record and the review task says some details were not stored, and the phone duplicate hint is not
@@ -498,6 +518,8 @@ before any database access in a turn; a keyed all-digit emergency number of thre
 - Replay appends spooled turns only when the call has none stored; words kept during an outage are
   not merged into a call that already has stored turns, so an emergency turn captured after the
   greeting can be in the spool file and not in the stored transcript (`importRecord`; K2).
+  *Superseded 2026-11-17 (kept as written; R13B-3 closed):* replay merges a record's turns into a
+  call that already has turns, by turn id (section "2026-11-17: the call path rebuilt").
 - `src/services/calls.ts` and `src/db/schema.ts` are 422 lines each, over the review threshold
   (see L-09 for the current sizes).
 - The whole-wave review's deferred list (lexicon loader and one- or two-digit entries, concurrent
@@ -505,7 +527,8 @@ before any database access in a turn; a keyed all-digit emergency number of thre
   a name, a limit reached with the database down) is not re-verified here; it is in the ledger (first computer only, see above).
 
 **Carried, still open.** Wave 3 (contact identity): `writeCallerDetails` updates a contact with no
-`deleted_at IS NULL` condition, and `phoneRaw` has no verified marker. Wave 4: the digit-run rule (card
+`deleted_at IS NULL` condition, and `phoneRaw` has no verified marker (*2026-11-17: the marker
+exists since migration `0006`, `contacts.phone_raw_verified_at`; see the call path section*). Wave 4: the digit-run rule (card
 numbers across keypad entries, and a card typed straight after "911"), the reply check must see the
 caller's words before masking (for example "Yes, 4521" masked to symbols reads as a plain "yes"),
 bracket look-alikes in the judge's input beyond the six listed. Wave 5 (the truth pass): measure the
@@ -513,7 +536,10 @@ agreement rule's re-asks, "mm-hmm", the judge's `temperature` setting, the fragm
 `reply_judge_calls`. K2: the spool rewrite race across processes, more than one brain process, the
 orphan pass ending abandoned calls, activation hardening and the policy drift task before negotiation
 goes live (D-017). Negotiation is not live. Plan T-10 (wave 1) counts reply-check requests toward
-`max_model_calls_per_call`; wave 6 restates it to name both request kinds.
+`max_model_calls_per_call`; wave 6 restates it to name both request kinds. *Updated 2026-11-17:*
+of the items in this paragraph, `phoneRaw` having no verified marker is answered by migration `0006`
+(`contacts.phone_raw_verified_at`), and the spool rewrite race across processes is answered by the
+rewrite lock (section "2026-11-17: the call path rebuilt"); more than one brain process stays open.
 
 ## 2026-11-15: money, lead and test changes merged from the second computer
 
@@ -582,8 +608,10 @@ one computer.** Nothing has run against a real language-model provider, a real p
 CI or a deployed database. "Closed in the code" in the findings table means exactly that.
 
 **Not in this section:** the call path (the outage path and the end of a call: findings R13B-*,
-W2-*, F1, OR-*, ER-*). That lane is not merged. Every row about it above is unchanged and none of
-it is done.
+W2-*, F1, OR-*, ER-*). *As written 2026-11-17 when this section was made (superseded the same
+day, kept as written):* "That lane is not merged. Every row about it above is unchanged and none of
+it is done." *Current:* the call path was merged later on 2026-11-17 as `b8ac220`; its own section
+is "2026-11-17: the call path rebuilt (task 13c with F1, task 15)" below.
 
 What each lane has as proof. The only recorded gate lines are in `docs/status/gate_runs.jsonl`
 (written by `pnpm ci:local --record` on a clean tree).
@@ -638,7 +666,7 @@ check's ruling). Review record: APPROVED WITH FIXES, nothing above Low on re-rev
 
 | ID | What it means for a real call or a real operator | Recorded in |
 |---|---|---|
-| DR-2 | A COMMIT whose reply is lost is reported as an outage although it committed (shown on real PostgreSQL with a one-way proxy). The caller is moved to the fallback and the details are spooled, so at replay the same turn or lead can be written twice. Replay is keyed by spool id, which does not protect against a live write that already committed. The proof that replay does not double such a write belongs to the call-path lane and is not done | the db-edge review; sweep list below |
+| DR-2 | A COMMIT whose reply is lost is reported as an outage although it committed (shown on real PostgreSQL with a one-way proxy). The caller is moved to the fallback and the details are spooled, so at replay the same turn or lead can be written twice. Replay is keyed by spool id, which does not protect against a live write that already committed. The proof that replay does not double such a write belongs to the call-path lane and is not done. *Updated 2026-11-17 (call path merged as `b8ac220`):* the proof exists (OP-19, pins; also OP-25 for a turn whose commit succeeded and whose reply was lost). Every turn gets its id when the session creates it and the live write uses it as the row id, so replay finds the committed row by id and does not write it twice; the urgent task, callback task and details are stored once. Tested in simulation and on a local PostgreSQL 17 server (300 rounds per variant of a live write racing a replay on one turn id: nothing lost, nothing doubled). Known limit KL-4 (a greeting's row write that committed with the reply lost: the assistant's later words of that turn are not in the stored transcript) | the db-edge review; the outage proofs record (OP-19, OP-25, KL-4); sweep list below |
 | DR2-2 | A server error raised with a value in `constraint`, `table` or `column` keeps that value on the cleaned error. No migration does this today. A trigger or a function must never put a value in those fields. A test pins the guard | the db-edge review (re-review) |
 | DR2-4 | With every statement ending in a lock timeout or a statement timeout, health stays ok and the readiness probe still succeeds, because those two do not mark the database unhealthy (D-055). An operator cannot see a database that is up but timing out from `/readyz`. The operations layer's per-call score and alerts are where it is to be noticed, and that layer does not exist yet | the db-edge review (re-review) |
 | DR-13 | The time bound is per query, not per turn. A turn that runs several statements can wait about 2 s plus 4 s per statement at worst | the db-edge review (DR-11 to DR-14 row) |
@@ -782,6 +810,150 @@ says so.
 - A fresh embedded database per scenario run costs about 340 ms; speeding up that boot.
 - Offline commands that lock a live call's rows should commit in small chunks (call-path lane).
 - A permanently invalid clock makes `end()` fail at `src/receptionist/finalize.ts:126`.
+- *Added 2026-11-17 (call path):* an exclusive start-up lock on the brain's spool directory, so a second
+  brain on the same directory is refused (today only the runbook forbids it).
+- *Added 2026-11-17 (call path):* before anything fills a callback task's need line from speech, the
+  masking in `maskLongNumbers` (`src/domain/safety/card_redaction_of.ts`) must treat any punctuation
+  or the word "and" as part of a digit sequence (today commas, slashes, "and", semicolons and colons
+  between groups end a sequence).
+- A check after the alert's audit insert (CR3-1) and the pins for the abandonment cases (CR3-2) are
+  already in this list above; nothing is added for them.
+
+## 2026-11-17: the call path rebuilt (task 13c with F1, task 15)
+
+Written 2026-11-17 on `k1/kernel`. Lane D (the outage path with the overwritten-task finding F1, and
+the end of a call) was built test first on the local branch `rebuild/callpath`, reviewed by agents
+that wrote none of its code in five rounds, and merged into `k1/kernel` as `b8ac220`. Records: the
+session log `docs/sessions/2026-11-16-rebuild-stranded-wave2.md` (every "Lane D" entry), the review
+`stages/07_review/output/2026-11-16-w2-13r-outage-review.md`, the proofs
+`stages/04_failing_proof/output/2026-11-16-w2-13r-outage-proofs.md` and
+`stages/04_failing_proof/output/2026-11-16-w2-15r-end-of-call-proofs.md`, decisions D-059 to D-063.
+
+**Layer: implemented and tested in simulation on this computer: tests on the embedded database and on
+a local PostgreSQL 17 cluster, with simulated conversations.** Nothing has run in a real call, with a
+real language model, on hosted CI or against a deployed database. Counts from the coordinator's own
+run of the whole gate inside the lane after round 5 (before the merge and before the 49 pins):
+`pnpm check` exit 0, 413 files, 7,201 tests (1 skipped: the Linux-only lock proof), 65 fixtures;
+`pnpm test:pg` 19 files, 90 proofs. The 49 pins frozen at `3cb8684` (all passing, each shown to fail
+under its mutation) came after that run. The recorded gate on the merged tree, if one has been run,
+is in `docs/status/gate_runs.jsonl`; this section quotes no number from it. On the merged tree `pnpm boundaries` printed
+`import boundaries: ok`; the merge had not been gated and not been pushed when the session log
+line for it was written.
+
+**Verdict of the last check (round 5): APPROVED WITH FIXES.** Tasks 13c (with F1) and 15 are
+implemented, reviewed and gate-green in the lane; the lane is merged; one High outside those tasks
+(HR-1) is open. The reviewer's answer on a first supervised test call: yes for the outage path and
+the end of a call, provided the operator knows the notes at the end of this section. The rulebook sends a loop to a human after three failed
+verification rounds; this lane failed four, and the coordinator continued under Bobby's instruction
+not to stop or ask (D-062; he may overrule).
+
+### The rules now in force
+
+**The turn identity rule (D-059).** Every turn gets its id when the session creates it. The live
+write uses that id as the row's id, and the spool record carries it for every turn. At replay, a
+turn is matched to a stored row by id only: an id that is a row of this call (same role) is that
+row (rewritten only if the record's text is a card redaction of the stored text; never stored
+twice); an id not in the database is inserted with that id; an id of another call, an id of this
+call's row of the other role, a malformed id or an id repeated in the record is not trusted and the
+turn is treated as having none. A turn with no id (an older record format) is stored unless an
+identical turn (same role and text) of the call is already there. Nothing is matched by what a turn
+resembles: the comparison budget, the cheap rule and the skeleton of the earlier rounds are gone
+(`src/services/spool_turns.ts`). Two identical turns ("yes" twice) stay two rows for records with
+ids.
+
+**The captured-digits rule (D-060).** Captured digits live in exactly two places: the transcript
+turn (redacted by its id) and the contact's phone fields. A confirmed phone, raw or E.164, is never
+overwritten by an unverified save and never withdrawn (the raw number's confirmation is the new
+column `contacts.phone_raw_verified_at`; the E.164 number's is `phone_verified_at`). An unverified
+phone proven to be part of a card is always withdrawn, whatever else the contact holds
+(`src/services/phone_withdrawal.ts`; the line's own caller ID is never touched). No task title, task
+body or audit payload holds captured digits: an unreadable phone, name or email is described in the
+callback task ("given that could not be read; see the call's transcript") and never copied; card
+redaction is applied to every captured field at import. The need line of a callback task keeps
+ordinary numbers and hides number sequences of seven or more digits (`maskLongNumbers`, a digit
+sequence being digits and digit words joined by spaces, dashes or dots only).
+
+**The end of a call (D-061).** The end request takes no lock and never waits behind a turn in flight.
+Nothing is proposed, executed or emitted after the end; a turn in flight is settled when it returns
+and its words are stored as a row whose kind is not speech. A confirmation commit refuses an ended
+call under the call's lock; the agreed action becomes unfinished business with one owner task. Late
+input is accepted for a grace period after the end (default 60,000 ms, measured by the services'
+clock from the moment the end arrived, not sliding): it is screened and kept, never spoken, no
+model call, no tool, and answered 202 `call_ended`. After the grace it is refused with 410
+`call_ended` and one logged `late_input_refused` event (call id only); an unknown call id is 404.
+Every spool append and capture retry is bounded at 10 s by an injected timer; `end()` always
+resolves. A capture whose spool write failed is kept by the brain's keeper of ended calls, which
+holds at most 500 sessions, and retried on the brain's tick (30 s, 60 s, then every 120 s), trying
+the database first when it is back; at 30 minutes, or at shutdown, a last try is made and the
+capture is given up with one error-level `spool_capture_abandoned` line (call id and tries, no
+caller data). **The grace is not a business setting.** It is `late_input_grace_ms` in the brain
+app's optional `limits` (`src/http/brain/live_types.ts`); `src/config/business.ts` and the
+environment do not read it and the brain command does not pass it, so a running brain always uses
+60,000 ms.
+
+**Migration `0006` (D-060).** `0006_contact_phone_raw_verified_at.sql` adds the nullable column
+`contacts.phone_raw_verified_at` and nothing else; no row is rewritten and no grant changes. A raw
+number confirmed before `0006` counts as unconfirmed afterwards (no backfill is possible). No
+deployment exists. Applied by the reviewer on real PostgreSQL to a database at 0005 holding
+contacts and to an empty one, twice each: rows kept, marker null; the schema gate names the missing
+column before it and nothing after it; a start-up with migrations off is refused before it.
+
+### OPEN findings of the last check (round 5)
+
+| ID | Severity | State |
+|---|---|---|
+| HR-1 | **OPEN, High by the rule** (older than this lane; not on the outage path) | In the line-owner move (`src/services/contacts.ts`) a confirmed number can be dropped from a contact's record: contact A stated and confirmed the calling line's number and also holds a second, raw number; a later call from that line confirm-saves contact B with it; A keeps only the raw number, and the only trace is a "possible duplicate contact" task that gives contact ids and no number. Ruled: its own task straight after the merge (three roles): the move never drops a confirmed number |
+| HR-2 | **OPEN, Low** | The start-up refusal for a database behind the code does not name what is missing (the list is held and never printed). Ruled: fixed in the same task as HR-1 |
+| HR-3 | **OPEN, Low** | A fallback name accepts digit words ("Ana four one one one ..."). Same task |
+| HR-4 | **OPEN, Low** | With no default country, a phone number withdrawn as card digits is not mentioned in the callback task at all. Ruled: the task will say a number was given and withdrawn and point to the transcript. Same task |
+
+Wave 2 is not called closed while HR-1 is open; its task (three roles) is in progress on 2026-11-17.
+Nothing in this table has been fixed: no test or code for it exists yet.
+
+### Registered limits (each stated by a review or proofs record; none is fixed)
+
+| ID | What it means | Recorded in |
+|---|---|---|
+| KL-1, KL-2 | A card split between two sessions of one call is not recognised: no session loads stored turns when a call resumes, so neither holds both halves, whether or not the database was up. Labelled known limits (pinned as such) | the outage proofs record, round 4 |
+| O-1 (older), three-way split | A card split three ways stays a registered residue, as pinned | the review, "Earlier findings" |
+| KL-4 | When a greeting's row write commits but its reply is lost, the assistant's later words of that turn are not in the stored transcript | the outage proofs record, round 5 |
+| The need line | The rule hides only sequences joined by spaces, dashes or dots. The reviewer found the weakness wider than first stated: commas, slashes, "and", semicolons and colons between groups all end a sequence, so a long number written with them is not hidden. It needs a hand-made record today (no code fills the need line from speech). Before anything does, the masking must treat any punctuation or "and" as part of the sequence (sweep list) | the review, round 5 |
+| Card digits in an email or address | Twelve digits in a captured email or address are not recognised as a card (needs a hand-made record or no session can reach it) | the review, round 5 |
+| Raw numbers confirmed before `0006` | Count as unconfirmed (see migration `0006`) | the review, round 5; D-060 |
+| Twelve card digits, then a hang-up | A caller who says only twelve card digits and hangs up leaves them as an unverified phone number: they can never be proven a card | the review, round 5 |
+| A confirmed number is never withdrawn | Reachable only by reading 12 card digits when asked for a phone number and confirming the read-back; digits already recognised as a card are never offered for confirmation. A known limit against invariant 6 | the session log (round 3 ruling); the review (round 3 weaknesses) |
+| GR-4 | A hand-made record naming its own row by id with every digit run masked rewrites that row (a caller cannot set ids) | the review, round 4 |
+| GR-5 | An older-format record without ids leaves a stored half card unredacted and folds an identical turn (no deployment ever wrote that format) | the review, round 4 |
+| GR-6 | The nil uuid is accepted as a turn id (harmless) | the review, round 4 |
+| FR-4 | An attempt whose assistant turn a spoken report shortened no longer supersedes the earlier attempt, so the full never-spoken assistant text is stored as an extra row. Closed for records with ids | the review, round 3 and round 4 |
+| OR-8 | An identical turn in a resumed session is folded into the earlier one. Applies to the old record format only since the id rule | the review, round 1 and round 4 |
+| ER-9 | A held file whose offset lies inside a line is reported as a corrupt line on every replay while it stays | the review, round 2 |
+| Held file keeping digits | A held file can keep withdrawn digits until a rewrite folds it back; runbook step | the review, round 2 |
+| Size limits (OR-10) | Round 1 measured: a 100 MB line costs about 1.8 GB; a spool file over about 512 MB cannot be read; 50,000 turns take 55 s; up to five callback tasks per call; the content digest differs between `.000Z` and `Z`. The code now reports a line over 16 Mi characters as corrupt without parsing it (`MAX_LINE_CHARS`); whether the round 1 figures still hold was not re-measured | the review, round 1; `src/adapters/spool/spool_lines.ts` |
+| The keeper's capacity | At most 500 ended calls are kept. Under a flood the oldest entry with nothing to write is dropped first; when every entry still holds an unwritten capture the oldest gets one last try and is given up if it fails (ER-5). The keeper is briefly over capacity. Far beyond this business's call volume | the review, round 2 and round 3 |
+| One hung write blocks all spool writes | Nothing hangs (the operator sees a warning and an error per call), but a crash during the hang loses captures held in memory | the review, round 3 |
+| Two brain processes on one spool directory | Not prevented. Two processes appending very large records at once under heavy load interleaved lines (clean when run alone). An exclusive start-up lock is on the sweep list. Never run two | the review, rounds 3 to 5 |
+| A spool on another machine's disk | Two machines with one host name sharing a spool directory over a network file system both report the root pid namespace, so a live rewrite lock could be broken across machines. The spool directory must be a local disk; a start-up check refuses a file system that cannot make hard links (`src/adapters/spool/link_check.ts`) | the review, round 2 |
+| Not provable on one machine | Separate pid namespaces and container host names (the Linux-only lock proof was skipped here and first runs on hosted CI or a Linux machine); file systems without atomic rename; network file systems; power loss (no fsync of the directory after a rename); whether a real model echoes card digits; interleaving of very large appends on Linux | the review, round 1; the outage proofs record |
+| Smaller accepted items | A near-duplicate turn when a spoken report's database write fails; mid-call spool write failures are logged and not thrown; a digit word next to a mark is masked; a late input failing with a non-outage error answers 500 (the call id is to be added to the log line); late input on an erased live call still appends turns in database mode; bounded work is not cancelled; the review task is retired only at the end of the call | the review, rounds 1 to 3 |
+| Files over 400 lines | `src/services/contacts.ts` (520), `src/services/calls.ts` (468), `src/db/schema.ts` (428), `src/services/spool_import.ts` (402); see L-09 | `wc -l` on 2026-11-17 |
+
+### What an operator must know before a first supervised test call
+
+These are the reviewer's notes (last section of the review record), not tested procedures. The
+runbook (`docs/runbooks/operations.md`, sections 1, 5 and 7) has the steps. Nothing here has been
+run outside tests on this computer.
+
+1. Apply migration `0006` first (`pnpm db:migrate` as the owner). A brain built from this code
+   refuses a database behind it when migrations are off.
+2. Use fresh contacts: HR-1 is open and can drop a confirmed number in the line-owner move.
+3. If a callback task shows no number, read the transcript: an unreadable or withdrawn number is
+   described in the task and never copied into it (HR-4 means a withdrawn number may not be
+   mentioned at all when no default country is set).
+4. Do not import hand-made spool records that carry a need summary, an email or an address.
+5. A caller who says only twelve card digits and hangs up leaves them as an unverified number.
+6. Records without turn ids keep card digits in the transcript.
+7. Never run two brain processes on one spool directory.
 
 ## Findings from the 2026-11-14 reviews: what is open on this branch (2026-11-15)
 
@@ -806,13 +978,13 @@ shows only the money, lead, task and simulator-schema files). Findings fixed by 
 | SEC-7 | Low | Some single-input card forms are not redacted; an expiry and a bare security code never are | Open |
 | SEC-8 | Low | The import-boundary check can be bypassed in nine ways; no owner code exists, so nothing is reachable today | **Closed in the code on 2026-11-17, as a static check with a stated limit.** *Earlier state (2026-11-15), kept as written:* "Open. The check on this branch is still the old one (`scripts/check_import_boundaries.ts` unchanged since `35252fc`). A rewrite (D-030, task `r3`) was not approved on its first review and is not on this branch; D-030 also rules a runtime check that `createCallSession` and `buildBrainApp` refuse a non-public registry, not on this branch." *Now:* the check is an entry point plus files under `scripts/import_boundaries/` (lane C, `rebuild/boundaries`, last round `7302731`, test fix `1060719`, merged as `13fa887`). It reads every file twice (the parser that runs the code, and a lexer) and applies its rules to the union; it has a rules table and a per-layer package allow-list; under `src/` only `.ts` modules are allowed. The run-time half is in the caps lane: `createCallSession` and `buildBrainApp` refuse anything but a genuine registry whose scope is the unchangeable `public` (RS-1 to RS-5). Review: three rounds (`stages/07_review/output/2026-11-16-boundary-check-review.md`); SEC-8.1 to 8.9 and RB-2 to RB-12 closed. Proving commands and recorded result: `pnpm boundaries` prints `import boundaries: ok` on the merged kernel branch; `pnpm ci:local --record` at `31d9702`, exit 0, complete: 343 files, 6,785 tests, 65 fixtures, secret scan 261 commits, no leaks, 12 files, 65 PostgreSQL proofs. **Layer: tested in simulation.** What a static check cannot see is stated in full in the 2026-11-17 section; D-030's run-time control exists for it. The last round (BR3-1 to BR3-6) was checked by the coordinator's own run of the reviewer's two High fixtures, not by a fourth review |
 | SEC-9 | Low | With `DATABASE_URL` unset every command silently uses the on-disk embedded database; only `seed` checks `NODE_ENV` | Open |
-| W2-1 | High | A proposal made after `/end` is left pending for good and no owner task names it (safe, not live) | **Open.** Ruled (D-027, task 15), not on this branch. Blocks closing wave 2 |
-| W2-2 | Medium | An agreed booking whose slot is lost at commit, followed by a hang-up, leaves no task naming the booking | **Open.** D-027 rules it (unfinished business at call end), not on this branch |
-| W2-3, W2-4 | Low | A shorter embedded report that throws a non-outage error leaves the earlier wait standing; owner task texts can contradict what was stored | Open; D-027 rules "an owner task never contradicts the stored record", not on this branch |
-| R13B-1 | High | A later non-urgent spool record for an already-imported call is deleted unseen | **Open.** Ruled (D-024, task 13c), not on this branch |
-| R13B-3 | High | Replay drops every outage turn when the call row already has turns (an emergency turn can be missing from the stored transcript) | **Open.** D-024, not on this branch. The first computer's wave 2 entry above names a version of this as a K2 gap |
-| R13B-2, 4, 5, 6, 7, 8, 9 | Medium to Low | Compaction can discard an append the brain already synced; half a card number stays in the transcript when an outage splits it; a card split over two fallback answers becomes the callback phone; a simulated start can land on a real row; a valid record after a torn line becomes a corrupt line; two concurrent replays can import one record twice; input after the transport's end is dropped unscreened | **Open.** All ruled in D-024 (task 13c), not on this branch. The review of task 13c itself (`2026-11-14-w2-t13c-review.md`, commit `04eab3f`) is not approved: four ways to lose a caller's words remain |
-| F1 | not rated | The owner task "A request did not go through on the call" (`src/tools/registry.ts` lines 310 to 313, `kind: "callback"`, `match: "kind_and_title"`) can be overwritten by a later callback task write that uses the default match (`kind` only): `src/receptionist/model_turn.ts` line 26, `src/receptionist/fallback_flow.ts` line 194, `src/services/spool_replay.ts` line 244, `src/tools/public/request_callback.ts` line 34. Found by the first computer's triage review; not found by the second computer's reviews | **Open.** Waits for task 13c, which rewrites two of those files |
+| W2-1 | High | A proposal made after `/end` is left pending for good and no owner task names it (safe, not live) | **Closed in the code on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "**Open.** Ruled (D-027, task 15), not on this branch. Blocks closing wave 2". *Now:* after the end nothing is proposed, executed or emitted (EC-2); `propose` refuses an ended call with `call_ended` under the call's lock (EC-3); a pending action on an ended call is closed at the end, by the start-up pass and by the idle sweep, each leaving one owner task (EC-4); a commit refuses an ended call under the call's lock (EC-14). Lane D, merged into `k1/kernel` as `b8ac220`. Review: "The end of a call (task 15) has no High finding": on real PostgreSQL 150 races of `propose` against the end, 120 of a confirmation against the end, and later 300 more of a confirmation against the end left no proposal pending for good and nothing committed after the end (the re-review of round 2 and the final scoped check of round 3 in `stages/07_review/output/2026-11-16-w2-13r-outage-review.md`). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** The recorded gate on the merged tree is in `docs/status/gate_runs.jsonl` (see the call path section). Wave 2 is still not called closed, because of HR-1 |
+| W2-2 | Medium | An agreed booking whose slot is lost at commit, followed by a hang-up, leaves no task naming the booking | **Closed in the code on 2026-11-17 (EC-5, pinned; the review records do not name W2-2 itself).** *Earlier state, kept as written:* "**Open.** D-027 rules it (unfinished business at call end), not on this branch". *Now:* an agreed booking or move whose slot was lost at commit is unfinished business at call end, unless a later action of the same tool was confirmed: one task naming the slot (the slot's time may appear in the task; caller names and purposes may not). Lane D (`b8ac220`); proofs in `stages/04_failing_proof/output/2026-11-16-w2-15r-end-of-call-proofs.md`. **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
+| W2-3, W2-4 | Low | A shorter embedded report that throws a non-outage error leaves the earlier wait standing; owner task texts can contradict what was stored | **Closed in the code on 2026-11-17 (EC-6 and EC-7, pinned; the review records do not name W2-3 or W2-4 themselves).** *Earlier state, kept as written:* "Open; D-027 rules 'an owner task never contradicts the stored record', not on this branch". *Now:* a "not heard" report that cannot be stored still clears the wait (EC-6); a task that a later outcome made untrue is rewritten, checked by a small checker that compares task text with the stored rows (EC-7); the "did not run" task is raised only for skipped tools that write (EC-11, ER-4). Lane D (`b8ac220`). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
+| R13B-1 | High | A later non-urgent spool record for an already-imported call is deleted unseen | **Closed in the code on 2026-11-17.** *Earlier state, kept as written:* "**Open.** Ruled (D-024, task 13c), not on this branch". *Now:* a record is applied by the digest of its content, not by its id, and a line is removable from the file only when its own digest was applied; a later attempt for an imported call is merged into the call by turn id (OP-1, OP-2). Reviewer round 1: R13B-1 closed; five concurrent replays on real PostgreSQL gave one import per record, each turn once, one urgent task, one callback task. Lane D (`b8ac220`). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
+| R13B-3 | High | Replay drops every outage turn when the call row already has turns (an emergency turn can be missing from the stored transcript) | **Closed in the code on 2026-11-17.** *Earlier state, kept as written:* "**Open.** D-024, not on this branch". *Now:* replay files a record's turns by the id each carries, so a call that already has turns gets the ones it lacks, and an emergency turn captured during the outage is stored and raises the urgent task (OP-1, OP-11, OP-25). Reviewer round 1 closed it; the id rule held under every attack in the last scoped check of round 4. Lane D (`b8ac220`). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
+| R13B-2, 4, 5, 6, 7, 8, 9 | Medium to Low | Compaction can discard an append the brain already synced; half a card number stays in the transcript when an outage splits it; a card split over two fallback answers becomes the callback phone; a simulated start can land on a real row; a valid record after a torn line becomes a corrupt line; two concurrent replays can import one record twice; input after the transport's end is dropped unscreened | **Closed in the code on 2026-11-17, with registered residue.** *Earlier state, kept as written:* "**Open.** All ruled in D-024 (task 13c), not on this branch. The review of task 13c itself (`2026-11-14-w2-t13c-review.md`, commit `04eab3f`) is not approved: four ways to lose a caller's words remain". *Now* (lane D, `b8ac220`; five reviews of the rebuilt lane, the last "approved with fixes"): R13B-2 compaction keeps later appends (a rewrite lock; the old file is kept linked across the rename and its tail copied; OP-3); R13B-4 half a card is redacted in every store when the session held the earlier row, and the model's read-back of it is masked (OP-4, OP-13); R13B-5 a number withdrawn as card digits reaches no store from any attempt, and card digits never stay as an unverified phone once proven part of a card (OP-12, OP-30); R13B-6 a simulated record, start or session never lands on a real row, and the reverse is refused (OP-5, OP-18); R13B-7 a newline guard on append and each rewrite cut at its last line break (OP-6); R13B-8 one import per record under an advisory lock inside the import transaction, on real PostgreSQL too (OP-7); R13B-9 input after the end is screened and kept (OP-8; over HTTP 202 inside the grace period, then 410, EC-8). Residue that stays registered: a card split between two sessions of one call (KL-1, KL-2), a card split three ways (O-1), and a caller who says only twelve card digits and hangs up (see the call path section). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
+| F1 | not rated | The owner task "A request did not go through on the call" (`src/tools/registry.ts`, `kind: "callback"`, `match: "kind_and_title"`) can be overwritten by a later callback task write that uses the default match (`kind` only), from `src/receptionist/model_turn.ts`, `src/receptionist/fallback_flow.ts`, `src/services/spool_replay.ts` and `src/tools/public/request_callback.ts`. Found by the first computer's triage review; not found by the second computer's reviews | **Closed in the code on 2026-11-17.** *Earlier state, kept as written:* "**Open.** Waits for task 13c, which rewrites two of those files". *Now:* the four writers named, and the replay's callback task (`src/services/spool_import.ts`), each pass `match: "kind_and_title"`, so each keeps its own task (OP-10, every order of the writers). Review: "F1 closed (the mutation back to matching on kind alone is caught)". Lane D (`b8ac220`). **Layer: tested in simulation (embedded database) and on a local PostgreSQL 17 server on one computer; never a real call, a real model, hosted CI or a deployed database.** |
 | F2 | not rated | An unknown tool name could be written into the append-only audit table: `tool_unknown` stored `attempted_name` when the model's tool name looked like a tool name | **Fixed on this branch 2026-11-15** (D-044; `b9d9e94`, `56728a4`, `c7ac7f2`, `5144d56`): the row carries the name's length and the scope only; independent review approved (`stages/07_review/output/2026-11-15-f2-unknown-tool-name-review.md`). Simulation only. No scrub exists for rows written before the fix (no real database has ever existed) |
 | F2-R2 | Low | A tool name that is not a string is not refused by the model adapter; `String(name)` in `src/tools/registry.ts` can then throw before any audit row is written, and the turn ends in an error instead of the controlled fallback. Older than the F2 fix; the real provider API returns names as strings | **Partly closed on 2026-11-17.** *Earlier state (2026-11-15), kept as written:* "Open; carried to the model-edge task (its branch is not on this computer)." *Now:* the model adapter stops a tool name that is not a string before it reaches the registry (implementer's record, `stages/05_implement/output/2026-11-16-model-edge.md`; the review found hostile streams end in the adapter's typed error only). `src/tools/registry.ts` still coerces a name with `String(name)`: it is on the sweep list below, so a non-string name that reached the registry by another route would still throw before an audit row. Simulation only |
 | F2-R5 | Info | An unknown tool name stays in the in-memory history of the call, which is sent back to the model provider on later turns, and the development chat command prints it. Neither is stored | Accepted; registered |
@@ -846,7 +1018,7 @@ real transport. **F-R2-09** (stale README) is the subject of this documents pass
 | Confirm before commit, only after the read-back was reported spoken | `tests/unit/confirmation`, fixtures `confirm_before_read_back_heard`, `heard_read_back_keypad` (wave 2: code speaks the read-back; the reply check or the keypad commits) | A transport must report `/spoken`; a dishonest transport defeats it |
 | Brain HTTP API: token auth, exact route list, streaming | `pnpm exec vitest run tests/integration/http` | In-process, plus one localhost socket test |
 | Inspection UI: auth on every route, read-only, escaped output | same command | In-process only. See "Inspection login" |
-| Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | *2026-11-15:* the replay half is **not approved** on re-review (R13B-1, R13B-3 and others; see "Findings from the 2026-11-14 reviews"); a model failure of the kind CORE-1 describes has never been seen with a real provider |
+| Model failure → fallback → callback task; database down → spool → replay once | fixtures `llm_outage`, `db_outage`; `tests/integration/cli` | *2026-11-15:* the replay half is **not approved** on re-review (R13B-1, R13B-3 and others; see "Findings from the 2026-11-14 reviews"); *2026-11-17:* rebuilt and merged as `b8ac220`, approved with fixes, tested in simulation and on a local PostgreSQL 17 server only (section "2026-11-17: the call path rebuilt"); a model failure of the kind CORE-1 describes has never been seen with a real provider |
 | Secret scan over history, dependency audit | `pnpm secrets` (exit 0), `pnpm audit --prod` (no known vulnerabilities) | Secret scan is not part of `pnpm check`. *2026-11-15:* the second computer's hygiene scan reports one moderate esbuild advisory (GHSA-67mh-4wv8-2f99), reached only through the development tool `drizzle-kit`; its `pnpm secrets` run on 2026-11-14 was exit 0 over 155 commits. This computer has not re-run either |
 
 *Added 2026-11-15.* This table is dated at `e125ddd` and its figures are as then observed. The latest
@@ -932,7 +1104,7 @@ campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old 
 | L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
 | L-07 | Claimed negotiation conditions are trusted | They are written into the proposal the owner approves |
 | L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
-| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded. *Updated 2026-11-17:* `scripts/check_import_boundaries.ts` is now an entry point of 86 lines (`wc -l` run in the worktree on 2026-11-17); the check is 17 files under `scripts/import_boundaries/` (counted with `ls` on 2026-11-17). Over 400 lines, measured with `wc -l` on 2026-11-17: `esbuild_reader.ts` 659, `lexer.ts` 599, `scan.ts` 546, `resolve.ts` 434, `project.ts` 427. (The boundary review gave `lexer.ts` 577, `scan.ts` 528 and `esbuild_reader.ts` 518 as reviewed, before its later rounds.) The model-edge adapter was split into four files of 77 to 347 lines and the database client into eight | Decompose |
+| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded. *Updated 2026-11-17:* `scripts/check_import_boundaries.ts` is now an entry point of 86 lines (`wc -l` run in the worktree on 2026-11-17); the check is 17 files under `scripts/import_boundaries/` (counted with `ls` on 2026-11-17). Over 400 lines, measured with `wc -l` on 2026-11-17: `esbuild_reader.ts` 659, `lexer.ts` 599, `scan.ts` 546, `resolve.ts` 434, `project.ts` 427. (The boundary review gave `lexer.ts` 577, `scan.ts` 528 and `esbuild_reader.ts` 518 as reviewed, before its later rounds.) The model-edge adapter was split into four files of 77 to 347 lines and the database client into eight. *Updated 2026-11-17 after the call path merge (`wc -l` in the worktree at `051762b`):* over 400 lines and touched by the call path: `src/services/contacts.ts` 520, `src/services/calls.ts` 468, `src/db/schema.ts` 428, `src/services/spool_import.ts` 402 (the lane's own new file, close to the limit); also over 400 on that tree: `src/http/brain/app.ts` 413 and `src/tools/registry.ts` 423 (both were under 400 on 2026-11-15; the lane edited both). Decompose | Decompose |
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
 | L-11 | This session cannot read or write `.env*` files other than `.env.example`, and may not edit that one in a documents pass | `src/config/env.ts` is authoritative. *Confirmed 2026-11-15 by reading `.env.example`:* it lists `ADMIN_PASSWORD` as required (retired: not read), calls `BRAIN_API_TOKEN` required for everything (only `pnpm brain` needs it), and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names the CLIs read from `process.env` (`PGLITE_DATA_DIR`, `SPOOL_DIR`, `DATABASE_MIGRATE`, `PG_TEST_ADMIN_URL`). Open item for Bobby or a code-writing task: fix the file; the README documents every name |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
@@ -957,5 +1129,6 @@ second computer's throwaway cluster, D-023; not here); `[gate]` a model key for 
 checking the adapters against the live API (D-025); `[gate]` pushing the second computer's task
 branches (13c, `r1-model-edge`, `r3`, task 15) and the merge `177390c`. *Updated 2026-11-17:* under
 D-053 the model edge, the database edge, the boundary check and the call caps were rebuilt here and
-merged (not those branches). The call path (task 13c and task 15) is being rebuilt and is not merged.
-The four `task/*` branches were still not on the remote on 2026-11-16.
+merged (not those branches). The call path (task 13c with F1, and task 15) was rebuilt and merged
+later the same day as `b8ac220` (not pushed when this was written). The four `task/*` branches
+were still not on the remote on 2026-11-16.
