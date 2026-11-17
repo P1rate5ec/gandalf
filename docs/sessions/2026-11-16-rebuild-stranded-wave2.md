@@ -782,3 +782,19 @@ provider.
 - **Lane D merged into `k1/kernel`** as `b8ac220` (the lane brought up to date first; both
   trees clean; `import boundaries: ok` on the merged tree). Not yet gated on the merged tree and
   not pushed when this line was written.
+- **The recorded gate on the merged tree passed** (`docs/status/gate_runs.jsonl`, commit
+  `051762b`, complete): 417 files, 7,250 tests passed and 1 skipped (the Linux-only lock proof),
+  65 fixtures, 290 commits scanned with no leaks, audit passed, 19 files and 90 PostgreSQL
+  proofs. Tested in simulation on this computer only.
+- **The call path's documents pass** (one sonnet writer in the documents lane, spot-checked by
+  the coordinator; merged): `docs/limitations.md` (the old rows closed or restated, a dated
+  section for the call path with HR-1 to HR-4 marked open, the registered limits, the operator's
+  notes), `docs/runbooks/operations.md` (section 5 rewritten, a new section on the end of a call,
+  migration `0006`), `README.md` (also the stale sentences the four earlier lanes had left),
+  `CONTEXT.md`, decisions D-059 to D-063. The writer found that the late-input grace is an
+  optional limit of the brain app, not a business setting, and that the brain command does not
+  pass it; the documents say so.
+- **Pushed:** `k1/kernel` fast-forwarded on the remote from `47ed858` to `2f74f33` (D-047).
+- **Open, in progress:** the task for HR-1 to HR-4 (three roles) in the lane `rebuild/hr1`
+  (`var/wt/hr1`); the test author has the rulings (HR-1 in five cases: the move never drops a
+  confirmed number, and with two confirmed numbers and one free place the move does not happen).
