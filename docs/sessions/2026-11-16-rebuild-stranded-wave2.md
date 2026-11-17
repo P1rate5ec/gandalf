@@ -936,3 +936,23 @@ provider.
      host; the new start marker; the new symlink refusal; a refusal after three contested rounds.
 - **Recorded gates run one at a time with nothing else running** (the previous coordinator's
   warning, taken): no recorded gate starts while a lane's gate, a review or a fix agent runs.
+- **Hang guards raised (sweep B lane, `f9b9688`, by a test author; the diff read by the
+  coordinator: three constants and a comment above each).** `w2_15r3_late_landing`,
+  `w2_15r2_end_bound` and `w2_15r2_keeper_bound_http` go from 30 s to 300 s (one derived
+  per-test bound from 60 s to 600 s). `tests/integration/db/client_close.test.ts` is NOT
+  changed: its 15 s bound kills a child and feeds the assertion that the process still exits
+  promptly, and the file also asserts on real time (under 4 s, under 800 ms). The author listed
+  other bounds that load alone can trip and changed none: 20 to 60 s per-test bounds in the
+  database client tests, a 45 s start-up wait in `tests/integration/cli/run_cli.ts`, two
+  `spawnSync` bounds (`ci_local.test.ts`, `w2_r3c_alert_connection.pgtest.ts`), and a 2 s
+  wall-clock assertion in `untrusted_text.test.ts`. Ruled: registered for the sweep list at the
+  documents pass, not fixed in this wave (FOR BOBBY TO CHECK). Two file headers still say
+  "30 s": to be corrected by the next test author in that lane.
+- **The two lane gates were stopped by the coordinator at 13:02, unfinished** (its own two
+  background commands, stopped by their task ids; no process of either worktree was left). Why:
+  the load average was 123 to 128 with two gates, three reviewers' mutation sweeps and the other
+  session's lane; the sweep A gate had already failed EC-10a at its 30 s hang guard (the very
+  guard raised above, load only), and a reviewer's mutation sweep had slowed to seven minutes a
+  mutant. A gate that cannot pass for load proves nothing and slows the reviews. **New order per
+  lane: review, fix round, then the whole gate, alone, then the merge.** Nothing is called
+  approved before that gate. The partial logs are not evidence of anything and are not kept.
