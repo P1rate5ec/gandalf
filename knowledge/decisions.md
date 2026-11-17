@@ -522,3 +522,74 @@ still his to check.
   4. Cost accepted: some work approved on the other computer (`r1-model-edge`) is done twice.
   FOR BOBBY TO CHECK (he can strike it; the rebuild is local commits and fast-forward pushes of
   `k1/kernel` only).
+- **D-054 The model edge's rulings (coordinator, 2026-11-16; under D-053; FOR BOBBY TO CHECK).**
+  Detail and the findings behind each: `stages/07_review/output/2026-11-16-model-edge-review.md`
+  and `stages/05_implement/output/2026-11-16-model-edge.md`. Rulings:
+  1. No sampling parameter is sent by either adapter.
+  2. Thinking and effort are set per model from one capability table, with `low` as the default
+     effort for the receptionist and the judge (`LLM_EFFORT`, `REPLY_JUDGE_EFFORT`).
+  3. The model only ever sees what was spoken. When a message's spoken text differs from what the
+     model wrote, its spoken form is sent back and its reasoning is dropped from there on.
+  4. An empty model round is unusable only when the model is the only responder to the caller's own
+     words and nothing has been said in the turn. (The first wording retried rounds in which code
+     had already answered, and four conversation fixtures failed the gate.)
+  5. Refusal fallbacks are on by default (`LLM_REFUSAL_FALLBACKS`).
+  6. The spend meter charges the dearest model in the chain; a serving model outside the chain is
+     charged at its own price.
+  Nothing here has run against the real API. FOR BOBBY TO CHECK (he can strike any of it).
+- **D-055 The database edge's rulings (coordinator, 2026-11-16; under D-031 and D-053; FOR BOBBY TO
+  CHECK).** Detail: `stages/07_review/output/2026-11-16-db-edge-review.md`. Rulings:
+  1. Limits and defaults for a live call: connect 2 s, statement 3 s, lock 1 s (below the
+     statement timeout), read deadline 4 s, idle in transaction 5 s, maintenance 300 s for the
+     offline commands. Table: `docs/database_roles.md`.
+  2. A lock timeout and a statement timeout stay on the outage path for the caller (the lead is
+     kept) but do not mark the database unhealthy.
+  3. Driver errors are cleaned at the client's boundary, and every command prints a failure as
+     class and code only.
+  4. A connection the client has marked lost never goes back into the pool; it is always released
+     for removal.
+  5. The call-row lock takes `for no key update`.
+  FOR BOBBY TO CHECK. Nothing was run against a deployed database.
+- **D-056 The import-boundary check (coordinator, 2026-11-16; under D-030 and D-053; FOR BOBBY TO
+  CHECK).** Detail: `stages/07_review/output/2026-11-16-boundary-check-review.md`. Rulings:
+  1. Two rulings on the reader. This was the third hand-written reader to fail on the same class of
+     defect, so imports are read by the parser that runs the code (the esbuild `tsx` uses, loaded
+     from `tsx`'s own tree and checked against the lockfile), with the lexer as a second reader.
+     Code-loading words are also looked for in esbuild's printed output.
+  2. The rules apply to the union of the two readers.
+  3. An allow-list of packages per layer replaces a deny-list.
+  4. No file's import closure may hold both worlds; owner files are exempt, because invariant 1
+     forbids the public world reaching owner code, not the reverse.
+  5. Under `src/` only TypeScript modules are allowed.
+  6. Named exceptions are a pinned table (one entry: the word `eval` in `src/cli/eval_live.ts`),
+     never for a file of the receptionist, the public tools or the brain app.
+  7. What a static check cannot see is registered in `docs/limitations.md`, and D-030's run-time
+     control exists for it.
+  FOR BOBBY TO CHECK.
+- **D-057 The call caps and the run-time control (coordinator, 2026-11-16; under D-030 and D-053;
+  FOR BOBBY TO CHECK).** Detail: `stages/07_review/output/2026-11-16-w2-r3-caps-and-scope-review.md`
+  and `stages/04_failing_proof/output/2026-11-16-w2-r3-caps-and-scope-proofs.md`. Rulings:
+  1. A correction of the coordinator's own brief. The brief asked that the run-time control refuse
+     a registry holding any tool outside the public list, which is stricter than D-030 and broke 15
+     existing tests. Withdrawn. The control checks that the registry is genuine and that its scope
+     is a known, unchangeable `public`, not membership in the public list.
+  2. The count has no upper bound on start time, so a call counts every stored row of its bucket in
+     the window. A burst may be capped slightly early, which fails closed.
+  3. The alert takes its lock without waiting, sets no limits of its own, and `end()` never waits
+     on it. Alerts in flight are drained, with a bound, when the app closes.
+  4. A forward clock jump over-capping callers is a registered limit with a runbook step, not
+     fixed.
+  FOR BOBBY TO CHECK.
+- **D-058 Process rulings of the stranded-work rebuild (coordinator, 2026-11-17; FOR BOBBY TO
+  CHECK).** Record: `docs/sessions/2026-11-16-rebuild-stranded-wave2.md`. Rulings:
+  1. A lane is not called approved before the full gate has run on it. The first merge of the model
+     edge was refused by the gate (four conversation fixtures) after the lane and its review had
+     both been called approved.
+  2. A test that can fail from machine load alone is a defect. A per-test timeout is a guard
+     against hanging, not an assertion.
+  3. Agents never stop or signal processes by name or pattern; they stop only child processes whose
+     pid they hold. A test worker was killed twice by a signal from another lane's agent.
+  4. The three safety rules from the incidents of 2026-11-16 stand: work only inside the lane's
+     worktree; scratch work is real copies outside any checkout, never symlinks; destructive
+     commands use absolute paths and a guarded `cd`, with no `rm -rf` on a relative path.
+  FOR BOBBY TO CHECK.
