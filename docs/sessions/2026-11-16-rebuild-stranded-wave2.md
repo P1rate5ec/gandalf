@@ -798,3 +798,19 @@ provider.
 - **Open, in progress:** the task for HR-1 to HR-4 (three roles) in the lane `rebuild/hr1`
   (`var/wt/hr1`); the test author has the rulings (HR-1 in five cases: the move never drops a
   confirmed number, and with two confirmed numbers and one free place the move does not happen).
+- **Three lanes started after the push** (each in its own worktree under `var/wt/`):
+  - `rebuild/hr1`, three roles: HR-1 to HR-4, plus HR-5 added by the coordinator (the need
+    line's long-number rule treats punctuation and the word "and" as joiners; the pins of
+    today's limit will need a supersession ruling).
+  - `rebuild/sweep-a`, three roles (it changes what a caller hears and two fixtures): a tool
+    name that is not a string never throws in the registry (F2-R2); the unusable-response
+    reason in the fallback's audit row; the history never ends with an assistant message
+    because of `replyNotChecked` (MR-14); a turn that code handled never ends with nothing said
+    (one fixed line; the empty-reply rule for model-only turns stays).
+  - `rebuild/sweep-b`, two roles: an exclusive start-up lock on the brain's spool directory;
+    the owner alert's check after its audit insert and the missing pins (CR3-1, CR3-2); the
+    checker's files over 400 lines split with no change of behaviour.
+  Left on the list on purpose: booking re-checking slots on lock contention (a feature in the
+  booking path, not a sweep item); offline commands committing in small chunks; the simulator's
+  template handles and boot time; the invalid-clock `RangeError` in `finalize.ts` (the system
+  clock cannot return an invalid date; registered).
