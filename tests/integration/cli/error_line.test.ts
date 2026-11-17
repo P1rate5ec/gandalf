@@ -144,13 +144,20 @@ describe("DR-1 (c) no command prints a planted value", () => {
 			async () => {
 				const result = await run([LEAK_CHILD, scenario, PLANT]);
 				expect(result.out).not.toContain(PLANT);
-				expect(result.out).not.toMatch(STACK_LINE);
 				expect(result.code).toBe(1);
-				expect(result.stderr).toBe(
-					scenario === "database"
-						? "probe: failed: DrizzleQueryError (23505)\n"
-						: "probe: failed: Error\n",
-				);
+				if (scenario === "database") {
+					expect(result.out).not.toMatch(STACK_LINE);
+					expect(result.stderr).toBe(
+						"probe: failed: DrizzleQueryError (23505)\n",
+					);
+				} else {
+					// Fix round 2: a programming error also prints its frames, location only.
+					const [first, ...frames] = result.stderr.trimEnd().split("\n");
+					expect(first).toBe("probe: failed: Error");
+					expect(frames.length).toBeGreaterThan(0);
+					for (const frame of frames)
+						expect(frame).toMatch(/^ {4}at \S+:\d+:\d+$/);
+				}
 			},
 		);
 	}

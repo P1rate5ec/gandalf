@@ -122,8 +122,16 @@ export const DATABASE_LIMIT_DEFAULTS: DatabaseLimits = Object.freeze(
 /** Plain ASCII digits only; at most 9 of them, so the number is exact. */
 const PLAIN_DIGITS = /^[0-9]{1,9}$/;
 
-function durationMs(limit: keyof DatabaseLimits) {
-	const range = DATABASE_LIMIT_RANGES[limit];
+/**
+ * A duration in milliseconds, parsed strictly (D-031; RE-2): plain ASCII digits within an
+ * inclusive range, or unset for the default. No coercion: a sign, unit, decimal point,
+ * exponent, separator or surrounding whitespace is refused, under the variable's name only.
+ */
+function strictMs(range: {
+	readonly min: number;
+	readonly max: number;
+	readonly default: number;
+}) {
 	return z
 		.string()
 		.regex(PLAIN_DIGITS)
@@ -131,6 +139,22 @@ function durationMs(limit: keyof DatabaseLimits) {
 		.pipe(z.number().int().min(range.min).max(range.max))
 		.default(range.default);
 }
+
+function durationMs(limit: keyof DatabaseLimits) {
+	return strictMs(DATABASE_LIMIT_RANGES[limit]);
+}
+
+/**
+ * RE-2 (D-031, fix round 2): the model and judge timeouts, parsed like the database
+ * settings. Defaults unchanged; LLM_TIMEOUT_MS reaches past the 1,800,000 ms a
+ * receptionist effort above high needs (LONG_EFFORT_MIN_TIMEOUT_MS).
+ */
+export const MODEL_TIMEOUT_RANGES = {
+	LLM_TIMEOUT_MS: { min: 100, max: 3_600_000, default: 8_000 },
+	REPLY_JUDGE_TIMEOUT_MS: { min: 100, max: 60_000, default: 1_500 },
+	EVAL_CALLER_TIMEOUT_MS: { min: 1_000, max: 3_600_000, default: 30_000 },
+	EVAL_JUDGE_TIMEOUT_MS: { min: 1_000, max: 3_600_000, default: 600_000 },
+} as const;
 
 const DATABASE_SETTINGS = {
 	DATABASE_URL: z
@@ -210,7 +234,7 @@ const databaseSettingsSchema = z
 const envSchema = z
 	.object({
 		...DATABASE_SETTINGS,
-		// Optional here; each command lists what it needs through `loadEnv(.., { require })`.
+		// Optional here; each command lists what it needs through `loadEnv(.., { required })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
 		// Where the inspection login (salted hash) lives; created only by `pnpm admin:set-login`.
 		ADMIN_LOGIN_FILE: z.string().min(1).default("var/admin_login.json"),
@@ -222,13 +246,15 @@ const envSchema = z
 		ANTHROPIC_API_KEY: z.string().min(1).optional(),
 		LLM_MODEL: modelId.optional(),
 		// The receptionist's per-request timeout and SDK retries 0 (the dialogue loop retries once).
-		LLM_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+		LLM_TIMEOUT_MS: strictMs(MODEL_TIMEOUT_RANGES.LLM_TIMEOUT_MS),
 		// ME-2: reasoning effort where the model supports it. Low: a phone turn is short and
 		// time to first token matters (the reference's advice for Opus 5.5 and Sonnet 5.5).
 		LLM_EFFORT: z.enum(MODEL_EFFORTS).default("low"),
 		// K-04: the reply judge's model (falls back to LLM_MODEL) and its own timeout.
 		REPLY_JUDGE_MODEL: modelId.optional(),
-		REPLY_JUDGE_TIMEOUT_MS: z.coerce.number().int().positive().default(1500),
+		REPLY_JUDGE_TIMEOUT_MS: strictMs(
+			MODEL_TIMEOUT_RANGES.REPLY_JUDGE_TIMEOUT_MS,
+		),
 		// ME-2: the reply check is a four-way classification; low effort. Item 7 / MR-9: only
 		// low, medium or high (it is one non-streamed request), checked below.
 		REPLY_JUDGE_EFFORT: z.enum(MODEL_EFFORTS).default("low"),
@@ -238,11 +264,13 @@ const envSchema = z
 		// ANTHROPIC_API_KEY, the same variable the receptionist's adapter uses.
 		EVAL_CALLER_PROVIDER: z.enum(EVAL_PROVIDERS).optional(),
 		EVAL_CALLER_MODEL: z.string().min(1).default(EVAL_DEFAULT_MODELS.caller),
-		EVAL_CALLER_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
+		EVAL_CALLER_TIMEOUT_MS: strictMs(
+			MODEL_TIMEOUT_RANGES.EVAL_CALLER_TIMEOUT_MS,
+		),
 		EVAL_JUDGE_PROVIDER: z.enum(EVAL_PROVIDERS).optional(),
 		EVAL_JUDGE_MODEL: z.string().min(1).default(EVAL_DEFAULT_MODELS.judge),
 		// The judge's whole-response deadline: its answer is long (high effort) and streamed.
-		EVAL_JUDGE_TIMEOUT_MS: z.coerce.number().int().positive().default(600_000),
+		EVAL_JUDGE_TIMEOUT_MS: strictMs(MODEL_TIMEOUT_RANGES.EVAL_JUDGE_TIMEOUT_MS),
 		LOG_LEVEL: z.enum(LOG_LEVELS).default("info"),
 		NODE_ENV: z
 			.enum(["development", "test", "production"])
@@ -285,8 +313,10 @@ const envSchema = z
 				});
 		// A receptionist effort above high asks for a 64,000-token allowance; the whole-call
 		// deadline must be able to hold it (port.ts, LONG_EFFORT_MIN_TIMEOUT_MS).
+		// zod runs this even when LLM_TIMEOUT_MS failed its own checks; that one is reported once.
 		if (
 			isLongEffort(env.LLM_EFFORT) &&
+			typeof env.LLM_TIMEOUT_MS === "number" &&
 			env.LLM_TIMEOUT_MS < LONG_EFFORT_MIN_TIMEOUT_MS
 		)
 			ctx.addIssue({
@@ -313,7 +343,7 @@ export type EnvWith<K extends EnvName> = Readonly<
 
 export interface LoadEnvOptions<K extends EnvName> {
 	/** Variables this command cannot run without. The schema stays the one source of names, defaults and validation. */
-	readonly require?: readonly K[];
+	readonly required?: readonly K[];
 }
 
 /** Only the variable name and a fixed reason: zod messages can echo input. */
@@ -379,7 +409,7 @@ export function loadEnv<K extends EnvName = never>(
 ): EnvWith<K> {
 	const cleaned = withoutEmpty(source);
 	const result = envSchema.safeParse(cleaned);
-	const missing = (options.require ?? []).filter(
+	const missing = (options.required ?? []).filter(
 		(name) => cleaned[name] === undefined,
 	);
 	if (!result.success) fail(result.error.issues, missing);

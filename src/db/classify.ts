@@ -65,15 +65,17 @@ export function isDriverError(
 
 /** The fields a cleaned driver error keeps: none of them carries a value from a row or a parameter. */
 const KEPT_IDENTIFIERS = ["constraint", "table", "column"] as const;
-/** A PostgreSQL identifier: at most 63 bytes, no control characters. */
+/**
+ * DR2-2: what `constraint`, `table` and `column` may hold to be kept: an ordinary SQL
+ * identifier (a letter or underscore, then letters, digits, underscores or dollar signs; at
+ * most 63 characters, PostgreSQL's limit). Anything else is dropped: a server error raised by
+ * hand can put a value there (`raise ... using constraint = 'c-' || x`). A value shaped like
+ * an identifier would still pass; triggers must not put values in these fields.
+ */
+const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/;
+
 function isIdentifier(value: unknown): value is string {
-	if (typeof value !== "string" || value === "") return false;
-	if (Buffer.byteLength(value, "utf8") > 63) return false;
-	for (let i = 0; i < value.length; i++) {
-		const c = value.charCodeAt(i);
-		if (c < 0x20 || c === 0x7f) return false;
-	}
-	return true;
+	return typeof value === "string" && IDENTIFIER.test(value);
 }
 
 type DriverErrorClass = new (
