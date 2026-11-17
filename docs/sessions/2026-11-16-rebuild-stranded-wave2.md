@@ -993,3 +993,43 @@ provider.
   fixed: H1R-7, H1R-8, the separators outside the ruled list, superscript digits in a name.
   A test author (opus) has the round; a different implementer follows; then a check of the
   fixes by a reviewer, then the lane's whole gate, alone.
+- **Sweep B's review: approved with fixes; SB-2 and SB-3 clean** (157 of the checker's top-level
+  chunks matched exactly once; the base and the new checker gave identical output and exit codes
+  on 12 inputs; a forbidden import refused in four forms). Two High on the new lock:
+  **SBR-1** three or more brains starting at once on a dead holder's lock can end with two
+  holders (reproduced with a gated rename, with six real child processes in 4 of 25 rounds, and
+  in-process in 9 of 1,000); **SBR-2** the lock is released at close while a spool append that
+  lost its 10 s bound can still land. Medium: SBR-3 `pnpm chat` writes the brain's spool
+  directory. Low: SBR-4 the "live" line tells the operator to stop a process that may not be a
+  brain; SBR-5 the line prints the host name, which can carry a person's name; SBR-6 a failed
+  staged write leaves a file; SBR-7 no test runs the entry point's own sequence; SBR-8 the
+  rewrite lock now honours a start marker it never writes.
+- **Rulings for sweep B's fix round 1 (FOR BOBBY TO CHECK):** B1 breakers are serialised by an
+  exclusive breaker file, nobody renames or removes a lock it has not verified; B2 the release
+  waits, bounded by the injected timer, for the spool's write queue, and if the bound passes the
+  lock is NOT released; **B3 the coordinator's provisional ruling on `pnpm chat` is withdrawn
+  for the reviewer's:** chat never opens the brain's spool directory and writes to a fixed
+  directory of its own (if chat held the brain's lock, a crashed brain could not restart while a
+  developer chats); B4 new wording for the "live" line; B5 the host is printed only when it is
+  another host; B6 no staged file left; B8 the rewrite lock's proof stays pid-only; pins for the
+  surviving mutations; the two stale "30 s" comments. Registered, not fixed: SBR-7; the
+  container limit (a crashed brain's lock on a persistent volume needs the operator; the runbook
+  gets the reviewer's steps and a stop grace period longer than the shutdown bounds); no start
+  marker outside Linux; the Linux start marker and namespace proof never run on Linux. Two
+  roles: one implementer (opus), tests first, then a check by a reviewer.
+- **Sweep A's review: approved with fixes** (findings read while its mutation sweep runs).
+  SAR-1 (Medium): the "normalised once" point reads the event's `name` and `id` twice, so a
+  getter that answers a string and then a Proxy still makes the turn throw (not reachable from
+  the real adapter, which refuses a name or id that is not a string). Low: SAR-2 the raw
+  arguments of a refused call can make the next snapshot throw; SAR-3 the unusable reason is a
+  closed set only by TypeScript; SAR-4 a tool-call id that is not a string does NOT end in the
+  fallback in-process as the record said: the call continues and the model's next answer is
+  spoken (safe; the record overstated). The five unruled decisions accepted, (e) with SAR-2's
+  fix. **Rulings for sweep A's fix round 1 (FOR BOBBY TO CHECK):** G1 each field of a tool-call
+  event is read exactly once; G2 a refused call whose name was not a string records empty
+  arguments; G3 a run-time allowlist: a reason or category outside the closed set is not
+  written; G4 a pin for the id case and the record corrected; pins for the surviving mutations
+  that matter. Its test author starts when the review's mutation table is complete.
+- **A test gap that matters, from the HR lane's sweep so far:** dropping the row lock on the
+  other holder survives every test, and that lock is what stops a number being written back onto
+  an erased contact. A pin goes to the HR lane's test author.
