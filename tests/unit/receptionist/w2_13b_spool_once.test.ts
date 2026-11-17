@@ -123,9 +123,22 @@ describe("exactly one spool record per call (Task 13b Part C)", () => {
 		const summary = await h.session.end("caller_hangup");
 		expect(summary.call_id).toBe(h.session.callId);
 		expect(h.spool.records).toHaveLength(1);
+		// Round 4 ruling: the turn exactly, with its id (equal to the transcript entry's id).
+		const entryId = (
+			h.session as unknown as {
+				core: { transcript: { role: string; text: string; row_id?: string }[] };
+			}
+		).core.transcript.find(
+			(e) => e.role === "caller" && e.text === "I need a new deck",
+		)?.row_id;
+		expect(
+			typeof entryId === "string" && entryId !== "",
+			"the entry has an id",
+		).toBe(true);
 		expect(h.spool.records[0]?.turns).toContainEqual({
 			role: "caller",
 			text: "I need a new deck",
+			row_id: entryId,
 		});
 	});
 

@@ -4,6 +4,7 @@
 // database_unavailable), a warning with the error class only, and end() resolves.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
 import { FINALIZE_FAILED_REASON } from "../../../src/receptionist/fallback_flow.js";
 import type { SessionLogger } from "../../../src/receptionist/types.js";
 import type * as CallsModule from "../../../src/services/calls.js";
@@ -65,6 +66,26 @@ function recordingLogger(): { logger: SessionLogger; recorded: Recorded[] } {
 	return { logger: sink, recorded };
 }
 
+/**
+ * The record holds the turn exactly (role, text) with its id (the ruling "turns carry their stored
+ * identity", round 4): `row_id` is a non-empty string equal to the transcript entry's id.
+ */
+function expectTurnWithItsId(
+	x: Harness,
+	turns: SpoolRecord["turns"] | undefined,
+	role: "caller" | "assistant",
+	text: string,
+): void {
+	const transcript = (
+		x.session as unknown as {
+			core: { transcript: { role: string; text: string; row_id?: string }[] };
+		}
+	).core.transcript;
+	const id = transcript.find((e) => e.role === role && e.text === text)?.row_id;
+	expect(typeof id === "string" && id !== "", "the entry has an id").toBe(true);
+	expect(turns).toContainEqual({ role, text, row_id: id });
+}
+
 function finalizeFailedWarns(recorded: Recorded[]): Recorded[] {
 	return recorded.filter(
 		(r) =>
@@ -90,7 +111,7 @@ describe("end() never loses the lead to a database error (Task 8 Part D)", () =>
 		expect(record?.reason).toBe("finalize_failed");
 		expect(FINALIZE_FAILED_REASON).toBe("finalize_failed");
 		expect(record?.call.from_e164).toBe(CALLER);
-		expect(record?.turns).toContainEqual({ role: "caller", text: SENTENCE });
+		expectTurnWithItsId(h, record?.turns, "caller", SENTENCE);
 		expect(JSON.stringify(record)).not.toContain("relation exploded");
 
 		const failed = finalizeFailedWarns(recorded);
@@ -135,10 +156,7 @@ describe("end() never loses the lead to a database error (Task 8 Part D)", () =>
 		await expect(h.session.end("caller_hangup")).resolves.toBeDefined();
 		expect(h.spool.records).toHaveLength(1);
 		expect(h.spool.records[0]?.reason).toBe("database_unavailable");
-		expect(h.spool.records[0]?.turns).toContainEqual({
-			role: "caller",
-			text: SENTENCE,
-		});
+		expectTurnWithItsId(h, h.spool.records[0]?.turns, "caller", SENTENCE);
 	});
 
 	test("control: end() called twice still writes one record", async () => {
