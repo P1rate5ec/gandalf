@@ -500,3 +500,12 @@ provider.
   reviews; what a static check cannot see is stated precisely for `docs/limitations.md`.
   The recorded gate for this tip waits for the model contract tests' timing fix and a quieter
   machine.
+- **Recorded run, clean tree at `b6a8556` (lanes A, B, C and B's follow-up merged): exit 1,
+  FAILED.** Secret scan (258 commits, no leaks), audit and the 65 PostgreSQL proofs passed.
+  `pnpm check`: 6,552 of 6,557 tests passed; the 5 failures are all timeouts in two evaluation
+  test files (`eval_callers_cli.test.ts`: the whole scenario set at 90.1 s against a 90 s limit;
+  `misbehaving_receptionists.test.ts`: four tests at about 120.2 s against a 120 s limit) while
+  other lanes' agents loaded the machine. No assertion failed. These are exactly the tests the
+  load-proofing task already rewrote in the model-edge worktree (one test per scenario; an
+  explicit hang guard for the one command run of 78 conversations); that fix is not merged yet.
+  The failed line is kept in `docs/status/gate_runs.jsonl`; nothing was pushed.
