@@ -598,3 +598,19 @@ provider.
   processes by name is in every brief since.
 - **Lane D round 3 sent to the implementer:** both frozen sets (OP-20 to OP-23; EC-10 to EC-16)
   on the kernel branch as merged.
+- **Lane E final scoped security check: APPROVED WITH FIXES** (appended to its review record).
+  CR2-1, OUT-1 and CR2-3 are closed on the bounded client; the one must-fix was documents
+  (stale descriptions of the caps); two Low items registered (an alert abandoned during its last
+  statement is still committed; seven test gaps). Merged locally as `4f230ff`.
+- **Recorded run, clean tree at `4f230ff` (lanes A, B, C, E and the pool fix): exit 0, passed,
+  complete.** Gate 353 files, 6,901 tests, 65 fixtures; secret scan 269 commits, no leaks; audit
+  passed; 17 files, 87 PostgreSQL proofs. Lane E is APPROVED on that evidence. SEC-2 and SEC-3
+  are closed in the code, and D-030's run-time control is in place.
+- **Documents pass (one sonnet writer, spot-checked), merged as `c066722`:** `docs/limitations.md`
+  (six rows updated, a dated section with what each of the four reviews registered, the sweep
+  list, stale passages marked superseded), `docs/runbooks/operations.md` (a tripped cap, a clock
+  jump, database limits, a refused boundary check), `README.md`, and decisions D-054 to D-058.
+  The coordinator read the decision entries against the review records and corrected three
+  evidence sentences to cite the recorded run at `4f230ff`. The call path's rows were left as
+  they were. For Bobby: `.env.example` does not list the variable names the code now reads (the
+  README names them); no agent opens that file.
