@@ -1,5 +1,5 @@
 import { readFileSync, readlinkSync } from "node:fs";
-import { link, open, readFile, rename, unlink } from "node:fs/promises";
+import { link, lstat, open, readFile, unlink } from "node:fs/promises";
 import { hostname } from "node:os";
 import { z } from "zod";
 import { FILE_MODE } from "./sidecars.js";
@@ -17,8 +17,18 @@ import { FILE_MODE } from "./sidecars.js";
  * - Provably dead: the same host, the same pid-namespace identity, and either the pid gone
  *   (ESRCH) or, when the lock records a start marker and that pid's marker can be read now, a
  *   different marker (the pid is another process now). Anything else is never broken.
- * - Breaking moves the lock aside (rename) and checks it moved the dead holder's lock; if a live
- *   lock was moved instead (a race with another breaker), it is linked back.
+ * - Breaking is serialised (fix round 1, review SBR-1: renaming the lock aside could move a live
+ *   lock that another breaker had just made, and a third taker then took the empty path). A
+ *   breaker first takes an exclusive breaker file, written like a lock, named for the dead lock:
+ *   `<lock>.<dead token>.break`. Only its holder re-reads the lock, checks it still carries the
+ *   dead holder's token, and removes it. Nothing ever renames a lock or removes one it has not
+ *   just verified under its breaker file. A breaker file that exists means another breaker is at
+ *   work: contended, never waited for. One whose own holder is provably dead (a breaker that
+ *   crashed) is passed over by one more level, `<that breaker file>.<its holder's token>`, at most
+ *   BREAKER_LEVELS levels in all; the files are created only, never replaced, so at most one
+ *   process holds the newest level. The breaker removes its own file and the stale ones it passed
+ *   over when it is done. A breaker that crashes after removing the lock leaves its file; it names
+ *   a lock that is gone, so it blocks nothing (it stays, with no caller data, until removed).
  */
 
 export const holderSchema = z.object({
@@ -140,44 +150,95 @@ export async function tryCreate(
 	lock: HolderFacts,
 ): Promise<boolean> {
 	const staged = `${path}.${lock.token}.new`;
+	// Exclusive: a file or link already at the staged name is refused, never followed or removed.
 	const handle = await open(staged, "wx", FILE_MODE);
 	try {
-		await handle.writeFile(JSON.stringify(lock), "utf8");
-		await handle.sync();
-	} finally {
-		await handle.close();
-	}
-	try {
+		try {
+			await handle.writeFile(JSON.stringify(lock), "utf8");
+			await handle.sync();
+		} finally {
+			await handle.close();
+		}
 		await link(staged, path);
 		return true;
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
 		throw error;
 	} finally {
+		// Review SBR-6: also after a failed write, the staged file of this taker never stays.
 		await unlink(staged).catch(() => undefined);
 	}
 }
 
-/** Moves a dead holder's lock away; true when it was that lock (and is gone). */
+/** A lock or breaker file read only when it is a regular file (a link is never followed). */
+export async function readRegular(
+	path: string,
+): Promise<HolderFacts | "missing" | "unreadable"> {
+	try {
+		const info = await lstat(path);
+		if (!info.isFile()) return "unreadable";
+		return await readLock(path);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+		return "unreadable";
+	}
+}
+
+/** How many breaker files may stand in a row (each one's holder dead) before a break refuses. */
+export const BREAKER_LEVELS = 3;
+
+/**
+ * What breaking a dead holder's lock came to: `broken`, the dead holder's lock is gone (removed
+ * here, or already); `changed`, the lock is no longer the dead holder's (another taker got there
+ * first: look again); `contended`, another breaker is at work (`breaker`: its holder), or a
+ * breaker file cannot be judged (no `breaker`): refuse, never wait.
+ */
+export type BreakOutcome =
+	| { kind: "broken" }
+	| { kind: "changed" }
+	| { kind: "contended"; breaker?: HolderFacts };
+
+/** Removes the dead holder's lock at `path` under an exclusive breaker file (see above). */
 export async function breakDead(
 	path: string,
 	dead: HolderFacts,
+	mine: HolderFacts,
+	markerOf: StartMarkerReader = processStartMarker,
+): Promise<BreakOutcome> {
+	const passed: string[] = [];
+	let name = `${path}.${dead.token}.break`;
+	for (let level = 0; level < BREAKER_LEVELS; level++) {
+		if (await tryCreate(name, mine)) {
+			try {
+				return await removeIfStill(path, dead.token);
+			} finally {
+				for (const file of [...passed, name])
+					await unlink(file).catch(() => undefined);
+			}
+		}
+		const breaker = await readRegular(name);
+		if (breaker === "missing") return { kind: "changed" };
+		if (breaker === "unreadable") return { kind: "contended" };
+		if (!provablyDead(breaker, markerOf)) return { kind: "contended", breaker };
+		passed.push(name);
+		name = `${name}.${breaker.token}`;
+	}
+	return { kind: "contended" };
+}
+
+/** Under the breaker file: removes the lock only while it still carries `token`. */
+async function removeIfStill(
+	path: string,
 	token: string,
-): Promise<boolean> {
-	const aside = `${path}.${token}.broken`;
+): Promise<BreakOutcome> {
+	const current = await readRegular(path);
+	if (current === "missing") return { kind: "broken" };
+	if (current === "unreadable" || current.token !== token)
+		return { kind: "changed" };
 	try {
-		await rename(path, aside);
+		await unlink(path);
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
-		throw error;
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 	}
-	const moved = await readLock(aside);
-	if (typeof moved !== "string" && moved.token === dead.token) {
-		await unlink(aside).catch(() => undefined);
-		return true;
-	}
-	// Another breaker replaced the dead lock first: put the live one back.
-	await link(aside, path).catch(() => undefined);
-	await unlink(aside).catch(() => undefined);
-	return false;
+	return { kind: "broken" };
 }

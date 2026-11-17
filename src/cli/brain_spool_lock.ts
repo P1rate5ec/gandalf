@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import type {
 	SpoolStartLock,
 	SpoolStartLockResult,
@@ -9,9 +10,13 @@ import type {
  * refused, one fixed line on stderr (the caller exits 1 before it listens); taken over from a
  * provably dead holder, one log line; taken, nothing.
  *
- * Another process's details are its pid and host only. The host comes from the lock file, so it
+ * Another process's details are its pid and host only. The host is printed only when it is
+ * another host (fix round 1, review SBR-5: a host name can carry a person's name and lands in a
+ * service journal); for `live` it is always this host. The host comes from the lock file, so it
  * is someone else's text: anything but printable ASCII becomes "?" and it is cut to 64
- * characters, so it cannot add a line or a control sequence.
+ * characters, so it cannot add a line or a control sequence. The `live` line never tells the
+ * operator to stop the pid outright (review SBR-4): without a start marker a reused pid looks
+ * alive, so it may be an unrelated process.
  */
 
 type Refused = Extract<SpoolStartLockResult, { status: "refused" }>;
@@ -28,12 +33,19 @@ function printable(host: string): string {
 }
 
 /** The one line (with its line break) a refused brain writes to stderr. */
-export function spoolStartLockRefusal(result: Refused): string {
+export function spoolStartLockRefusal(
+	result: Refused,
+	thisHost: string = hostname(),
+): string {
 	const head = "brain: refusing to start.";
 	switch (result.reason) {
-		case "live":
-			return `${head} Another brain process (pid ${result.holder.pid} on host ${printable(result.holder.host)}) holds the spool directory's start-up lock, and two brains must never share one spool directory. Stop that process, or give this brain a spool directory of its own (SPOOL_DIR).\n`;
+		case "live": {
+			const pid = result.holder.pid;
+			return `${head} The spool directory's start-up lock (brain.lock) names pid ${pid}, a process on this host: a brain holds it, or that pid was reused by another process. Check that pid ${pid} is a brain before stopping it; if it is not a brain, remove brain.lock from the spool directory. Two brains must never share one spool directory (give a second brain a spool directory of its own: SPOOL_DIR).\n`;
+		}
 		case "unprovable":
+			if (result.holder.host === thisHost)
+				return `${head} The spool directory's start-up lock is held by pid ${result.holder.pid} in another pid namespace on this host, which cannot be proven stopped from here. Check that no brain uses this spool directory there, then remove brain.lock from the spool directory.\n`;
 			return `${head} The spool directory's start-up lock is held by pid ${result.holder.pid} on host ${printable(result.holder.host)}, which cannot be proven stopped from here (another host or pid namespace). Check that no brain uses this spool directory there, then remove brain.lock from the spool directory.\n`;
 		case "unreadable":
 			return `${head} The spool directory's start-up lock (brain.lock) cannot be read, so its holder cannot be proven stopped. Check that no brain uses this spool directory, then remove brain.lock from the spool directory.\n`;

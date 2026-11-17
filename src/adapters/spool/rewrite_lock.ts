@@ -6,6 +6,7 @@ import {
 	ownFacts,
 	provablyDead,
 	readLock,
+	type StartMarkerReader,
 	tryCreate,
 } from "./lock_file.js";
 import type { SpoolLockHolder } from "./port.js";
@@ -26,13 +27,18 @@ import type { SpoolLockHolder } from "./port.js";
  *   unreadable lock, or a pid that exists (even if it was reused) is never broken; a person
  *   must look (docs/runbooks/operations.md). Replay still reads what a held file keeps
  *   (held_tails.ts), so a lock left this way strands no record.
- * - Breaking moves the lock aside (rename) and checks it moved the dead holder's lock; if a
- *   live lock was moved instead (a race with another breaker), it is linked back.
+ * - Breaking goes through lock_file.ts's serialised break (SB-1 fix round 1, review SBR-1: the
+ *   old rename-aside could move a live lock another breaker had just made); anything but the
+ *   dead lock gone (another breaker at work, the lock changed) is a skip, as before.
  * - The holder checks it still holds the lock right before its commit (the rename).
  * Sweep SB-1: the holder facts, the writing and the proof of a dead holder moved, unchanged, to
  * lock_file.ts, which the brain's start-up lock (start_lock.ts) shares. A rewrite lock records
- * no start marker, so it is judged by its pid alone, as before.
+ * no start marker and its proof stays pid-only, as before: a start marker found in a
+ * `leads.lock` (a hand-made or hostile file) is ignored (fix round 1, review SBR-8).
  */
+
+/** The rewrite lock's proof reads no start marker: a live pid is never broken. */
+const PID_ONLY: StartMarkerReader = () => undefined;
 
 const LOCK_FILE = "leads.lock";
 
@@ -58,8 +64,10 @@ export async function acquireRewriteLock(
 		if (await tryCreate(path, mine)) return { token: mine.token, path };
 		const holder = await readLock(path);
 		if (holder === "missing") continue;
-		if (holder === "unreadable" || !provablyDead(holder)) return undefined;
-		if (!(await breakDead(path, holder, mine.token))) return undefined;
+		if (holder === "unreadable" || !provablyDead(holder, PID_ONLY))
+			return undefined;
+		const outcome = await breakDead(path, holder, mine, PID_ONLY);
+		if (outcome.kind !== "broken") return undefined;
 	}
 	return undefined;
 }

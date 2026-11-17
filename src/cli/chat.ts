@@ -4,7 +4,10 @@
  * Needs LLM_PROVIDER (and its key and LLM_MODEL); without them it says what is missing and
  * exits 1. There is no fake fallback. It always uses the on-disk local database
  * (PGLITE_DATA_DIR, default var/pglite) and ignores DATABASE_URL, so a chat can never write
- * into a real Postgres. The call is marked is_simulated.
+ * into a real Postgres. The call is marked is_simulated. Its spool (used only when that local
+ * database fails mid-chat) is a directory of its own, CHAT_SPOOL_DIR (var/spool-chat): chat
+ * ignores SPOOL_DIR, never opens the brain's spool directory and takes no lock (SB-1 fix round
+ * 1, review SBR-3), so it can neither write a brain's spool nor block a brain's restart.
  *
  * Commands: /dtmf <digits>, /silence, /interrupt <words the caller heard>, /transfer
  * connected|failed (answers a transfer action), /end. Plain text is caller speech.
@@ -38,7 +41,7 @@ import { createPublicToolRegistry } from "../tools/public/index.js";
 import { loadEmergencyLexicon } from "./brain_server.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import { isDirectRun, resolveDataDir } from "./open_database.js";
-import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
+import { CHAT_SPOOL_DIR } from "./spool_replay.js";
 
 export interface ChatContext {
 	services: ServiceDeps;
@@ -291,7 +294,7 @@ export async function runChatCli(ctx: ChatCliContext): Promise<number> {
 			stdout: ctx.stdout,
 			stderr: ctx.stderr,
 			color: ctx.color ?? false,
-			spool: new FileLeadSpool(ctx.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+			spool: new FileLeadSpool(CHAT_SPOOL_DIR),
 			llm_timeout_ms: model.timeout_ms,
 		});
 	} finally {

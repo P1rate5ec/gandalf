@@ -23,7 +23,11 @@ import { DIR_MODE } from "./sidecars.js";
  *   the holder facts the rewrite lock uses plus this process's start marker where the system
  *   provides one.
  * - A lock already there is taken over only when its holder is provably dead (lock_file.ts, the
- *   rewrite lock's proof); the caller is told the old pid, for one log line. Otherwise refused:
+ *   rewrite lock's proof), and only through lock_file.ts's serialised break (fix round 1, review
+ *   SBR-1: exactly one brain ever holds the lock, also when several find a dead holder at once);
+ *   the caller is told the old pid, for one log line. Another taker breaking the same dead lock
+ *   right now is refused as that taker's holder (`live`, or `unprovable` from another host), a
+ *   breaker file that cannot be judged as `unreadable`; neither is waited for. Otherwise refused:
  *   `live` (this host and namespace, the pid alive), `unprovable` (another host or namespace),
  *   `unreadable` (contents or file type that cannot be read as a lock), `symlink` (a symbolic
  *   link at the lock path: never followed, never removed). Nothing is ever broken on refusal.
@@ -106,6 +110,16 @@ function heldLock(path: string, token: string): SpoolStartLock {
 	};
 }
 
+/** Another breaker is at work: refused as its holder, or as unreadable when it cannot be judged. */
+function contended(breaker: HolderFacts | undefined): SpoolStartLockResult {
+	if (breaker === undefined) return { status: "refused", reason: "unreadable" };
+	return {
+		status: "refused",
+		reason: sameHostAndNamespace(breaker) ? "live" : "unprovable",
+		holder: { pid: breaker.pid, host: breaker.host },
+	};
+}
+
 /** Takes the start-up lock of `directory` (created when missing), or says why not. */
 export async function takeSpoolStartLock(
 	directory: string,
@@ -139,8 +153,9 @@ export async function takeSpoolStartLock(
 				holder: { pid: holder.pid, host: holder.host },
 			};
 		}
-		if (!(await breakDead(path, holder, mine.token))) continue;
-		tookOver = holder.pid;
+		const outcome = await breakDead(path, holder, mine, markerOf);
+		if (outcome.kind === "contended") return contended(outcome.breaker);
+		if (outcome.kind === "broken") tookOver = holder.pid;
 	}
 	if (await tryCreate(path, mine)) return taken();
 	// Still contended after three rounds: whoever holds it now is treated as live.

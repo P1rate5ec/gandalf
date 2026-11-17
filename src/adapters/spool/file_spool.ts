@@ -79,6 +79,10 @@ export class FileLeadSpool implements LeadSpool {
 	private readonly spoolPath: string;
 	private readonly sidecars: SpoolSidecars;
 	private queue: Promise<unknown> = Promise.resolve();
+	/** Writes queued or running (SB-1 fix round 1, review SBR-2). */
+	private queued = 0;
+	/** Set by sealWrites: every later write is refused. */
+	private sealed = false;
 	/** Per spool_id handed out by the last readPending: the digests applying it applies. */
 	private handed: Map<string, string[]> | undefined;
 
@@ -95,6 +99,22 @@ export class FileLeadSpool implements LeadSpool {
 	/** Sweep SB-1: the brain's exclusive start-up lock on this directory (start_lock.ts). */
 	takeStartLock(): Promise<SpoolStartLockResult> {
 		return takeSpoolStartLock(this.directory);
+	}
+
+	/** SBR-2: resolves once no write of this instance is queued or running (later ones included). */
+	async idle(): Promise<void> {
+		while (this.queued > 0) await this.queue;
+	}
+
+	/**
+	 * SBR-2: when no write is queued or running, refuses every later write and returns true, so
+	 * no write of this instance can land after it (the brain then releases its start-up lock);
+	 * otherwise changes nothing and returns false.
+	 */
+	sealWrites(): boolean {
+		if (this.queued > 0) return false;
+		this.sealed = true;
+		return true;
 	}
 
 	append(record: SpoolRecord): Promise<void> {
@@ -324,7 +344,14 @@ export class FileLeadSpool implements LeadSpool {
 	}
 
 	private serialize<T>(task: () => Promise<T>): Promise<T> {
-		const run = this.queue.then(task, task);
+		if (this.sealed)
+			return Promise.reject(
+				new Error("the spool takes no more writes (sealed at shutdown)"),
+			);
+		this.queued++;
+		const run = this.queue.then(task, task).finally(() => {
+			this.queued--;
+		});
 		this.queue = run.catch(() => undefined);
 		return run;
 	}

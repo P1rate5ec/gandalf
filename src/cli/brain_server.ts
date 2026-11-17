@@ -12,6 +12,7 @@ import {
 import { type Env, type EnvWith, loadEnv } from "../config/env.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
+import { releaseAfterLastWrite } from "../http/brain/spool_lock_release.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { takeBrainSpoolLock } from "./brain_spool_lock.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
@@ -77,9 +78,9 @@ async function main(): Promise<void> {
 	try {
 		await serve(env, live, spool, spoolLock, logger);
 	} catch (error) {
-		// A start that failed releases the lock (after the app's close released it, a second
-		// release does nothing).
-		await spoolLock.release();
+		// A start that failed releases the lock once this process's last spool write has landed
+		// (SBR-2; bounded, else kept). After the app's close released it, this does nothing.
+		await releaseAfterLastWrite({ spool, spool_lock: spoolLock }, logger);
 		throw error;
 	}
 }

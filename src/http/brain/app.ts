@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
@@ -25,7 +25,7 @@ import {
 	LiveCalls as LiveCallsImpl,
 	type LlmSource,
 } from "./live_calls.js";
-import { ndjsonLine, ndjsonStream } from "./ndjson.js";
+import { ndjsonLine, ndjsonReply, ndjsonStream } from "./ndjson.js";
 import {
 	callerInputBody,
 	endBody,
@@ -36,6 +36,7 @@ import {
 	transferResultBody,
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
+import { releaseAfterLastWrite } from "./spool_lock_release.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -148,7 +149,6 @@ export interface BrainControl {
 
 export type BrainApp = FastifyInstance & { brain: BrainControl };
 
-const NDJSON = "application/x-ndjson; charset=utf-8";
 const JSON_TYPE = "application/json; charset=utf-8";
 
 interface IdParams {
@@ -160,14 +160,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function callIdOf(params: { id: string }): string {
 	if (!UUID.test(params.id)) throw new BrainHttpError(404, "call_not_found");
 	return params.id;
-}
-
-function ndjsonReply(reply: FastifyReply): FastifyReply {
-	return reply
-		.code(200)
-		.header("content-type", NDJSON)
-		.header("cache-control", "no-store")
-		.header("x-accel-buffering", "no");
 }
 
 const SPOKEN_REFUSALS: Readonly<
@@ -409,7 +401,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		stopSweeping();
 		await control.endAll();
 		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
-		await deps.spool_lock?.release(); // SB-1: last, after every spool write of this process
+		await releaseAfterLastWrite(deps, logger); // SB-1, SBR-2: last, after its last spool write
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;
