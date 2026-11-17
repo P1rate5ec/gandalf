@@ -877,3 +877,10 @@ provider.
   refusal lines instead of one; a start marker that is new; a symlink refusal that is new; `pnpm
   chat` shares the spool directory and takes no lock; a container's crashed lock is never taken
   over and needs the operator.
+- **A fourth lane exists and is not this session's** (told by the previous coordinator session,
+  2026-11-17): `rebuild/ui` in `var/wt/ui`, the inspection UI's redesign, coordinated by that
+  session. This session does not touch that worktree or branch. It is merged into `k1/kernel`
+  only after this session reports its three lanes merged, gated and pushed ("main tree free"),
+  so two coordinators never change the main tree at once. Consequence for the end of this
+  session: the PostgreSQL test cluster is left RUNNING (the UI lane's gate needs it; the other
+  session stops it).
