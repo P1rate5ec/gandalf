@@ -1,5 +1,5 @@
 import pg from "pg";
-import { boundedClientClass } from "./bounded_client.js";
+import { boundedClientClass, isLostConnection } from "./bounded_client.js";
 import type { ClientState } from "./client_state.js";
 import {
 	DatabaseClosedError,
@@ -18,6 +18,18 @@ import {
  */
 
 type Callback = (error: Error | null | undefined, result?: unknown) => void;
+
+/**
+ * Wraps this checkout's `release` (pg-pool gives each checkout its own) so that a connection
+ * the client marked lost is released with `true`: node-postgres's documented way to have the
+ * pool disconnect and remove a client instead of keeping it, whatever the caller passed.
+ * pg-pool then frees the slot and serves the next waiter on a new connection.
+ */
+function destroyIfLost(client: pg.PoolClient): void {
+	const release = client.release.bind(client);
+	client.release = (destroy?: Error | boolean) =>
+		release(destroy || isLostConnection(client) || undefined);
+}
 
 /** The pool for one handle. `connectionString` is kept off every enumerable field. */
 export function createBoundedPool(
@@ -63,6 +75,7 @@ export function createBoundedPool(
 				super.connect().then(
 					(client) => {
 						clearTimeout(timer);
+						destroyIfLost(client);
 						if (timedOut) client.release();
 						else resolve(client);
 					},
@@ -124,7 +137,7 @@ export function createBoundedPool(
 						client.query as (t: unknown, v: unknown) => Promise<unknown>
 					).call(client, text, vals);
 				} finally {
-					// A dead connection is not queryable, so the pool discards it.
+					// A dead connection is destroyed, not pooled (destroyIfLost).
 					client.release();
 				}
 			})();
