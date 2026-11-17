@@ -99,8 +99,15 @@ export interface TcpProxy {
 	close(): Promise<void>;
 }
 
-/** A loopback proxy to the PostgreSQL server named by PG_TEST_ADMIN_URL. */
-export async function startProxy(): Promise<TcpProxy> {
+/**
+ * A loopback proxy to the PostgreSQL server named by PG_TEST_ADMIN_URL. `replyDelayMs`
+ * holds every chunk from the server for that long (in order), so each round trip takes at
+ * least that long: a slow link, with the server itself untouched.
+ */
+export async function startProxy(
+	options: { replyDelayMs?: number } = {},
+): Promise<TcpProxy> {
+	const replyDelayMs = options.replyDelayMs ?? 0;
 	const upstream = new URL(adminUrl());
 	const upstreamPort = Number(upstream.port || "5432");
 	const upstreamHost =
@@ -133,7 +140,12 @@ export async function startProxy(): Promise<TcpProxy> {
 			if (!frozen) up.write(chunk);
 		});
 		up.on("data", (chunk) => {
-			if (!frozen) downstream.write(chunk);
+			if (frozen) return;
+			if (replyDelayMs === 0) downstream.write(chunk);
+			else
+				setTimeout(() => {
+					if (!downstream.destroyed) downstream.write(chunk);
+				}, replyDelayMs);
 		});
 	});
 	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

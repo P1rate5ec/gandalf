@@ -17,6 +17,8 @@ export type DatabaseUnavailableReason =
 	| "read_deadline"
 	/** The server cancelled the statement (SQLSTATE 57014: statement timeout, or an operator). */
 	| "statement_timeout"
+	/** The statement waited for a lock longer than the lock timeout (SQLSTATE 55P03). */
+	| "lock_timeout"
 	/** The connection died under a query or a transaction. */
 	| "connection_lost";
 
@@ -86,15 +88,24 @@ export function printableCode(code: unknown): string | undefined {
 }
 
 const PRINTABLE_CLASS = /^[A-Za-z0-9_]{1,64}$/;
+/** A `name` that reads as a class name (node-postgres names its errors "error"). */
+const CLASS_LIKE = /^[A-Z][A-Za-z0-9_]{0,63}$/;
 
-/** An error's class name, when it is a plain identifier; otherwise "Error". */
+/**
+ * An error's class name, when it is a plain identifier; otherwise "Error". The `name` wins
+ * when it reads as a specific class name; the generic "Error" and a lower-case name (the
+ * driver's "error") give way to the constructor's name (DrizzleQueryError, DatabaseError).
+ */
 export function printableClass(error: unknown): string {
-	const name =
-		error instanceof Error
-			? error.name
-			: (error as { constructor?: { name?: unknown } } | undefined)?.constructor
-					?.name;
-	return typeof name === "string" && PRINTABLE_CLASS.test(name)
-		? name
+	const name = error instanceof Error ? error.name : undefined;
+	if (typeof name === "string" && name !== "Error" && CLASS_LIKE.test(name))
+		return name;
+	const constructorName =
+		error === null || error === undefined
+			? undefined
+			: (error as { constructor?: { name?: unknown } }).constructor?.name;
+	return typeof constructorName === "string" &&
+		PRINTABLE_CLASS.test(constructorName)
+		? constructorName
 		: "Error";
 }

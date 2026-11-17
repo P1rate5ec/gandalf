@@ -11,6 +11,7 @@ import * as client from "../../src/db/client.js";
 export const FAST_LIMITS = {
 	connectTimeoutMs: 300,
 	statementTimeoutMs: 300,
+	lockTimeoutMs: 200,
 	readDeadlineMs: 600,
 	idleInTransactionTimeoutMs: 1_000,
 	maintenanceTimeoutMs: 2_000,

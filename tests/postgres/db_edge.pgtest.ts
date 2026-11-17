@@ -33,6 +33,7 @@ import {
 const LIMITS = {
 	connectTimeoutMs: 1_000,
 	statementTimeoutMs: 500,
+	lockTimeoutMs: 250,
 	readDeadlineMs: 1_000,
 	idleInTransactionTimeoutMs: 1_000,
 	maintenanceTimeoutMs: 5_000,
@@ -140,7 +141,9 @@ describe("DB-2 (PostgreSQL) every query is bounded", () => {
 						sql`update edge_rows set v = 'waited' where id = 1`,
 					),
 				);
-				expect(unavailable(error)?.reason).toBe("statement_timeout");
+				// DR-6 supersedes "statement_timeout": the lock timeout, set below the statement
+				// timeout, now ends the wait first and names it.
+				expect(unavailable(error)?.reason).toBe("lock_timeout");
 				expect(isDatabaseUnavailable(error)).toBe(true);
 			} finally {
 				await holder.query("rollback").catch(() => undefined);
@@ -258,6 +261,11 @@ describe("DB-3 (PostgreSQL) a connection dropped mid-transaction applies nothing
 			expect(watched.uncaught).toEqual([]);
 			expect(watched.unhandled).toEqual([]);
 			expect(isDatabaseUnavailable(watched.result.error)).toBe(true);
+			// DR-5: typed by the client as a lost connection (57P01 from the server), not
+			// merely recognised by the outage path's own code list.
+			const typed = unavailable(watched.result.error);
+			expect(typed?.reason).toBe("connection_lost");
+			expect(typed?.sourceCode).toBe("57P01");
 			expect(await committed([300])).toBe(0);
 		},
 	);
@@ -451,27 +459,38 @@ describe("DB-8 (PostgreSQL) the start-up migration's maintenance timeout", () =>
 		},
 	);
 
-	test(
-		"DB-8 (PostgreSQL) the repository's own migrations apply through the client under per-turn limits far below their running time",
-		PROOF,
-		async () => {
-			const db = await createScratchDatabase();
+	test("DB-8 (PostgreSQL) the repository's own migrations apply through the client when every round trip takes longer than the per-turn read deadline (DR-5)", {
+		timeout: 180_000,
+	}, async () => {
+		// Every reply from the server is held for longer than the per-turn read deadline,
+		// so any migration statement run under the per-turn limits ends in read_deadline.
+		// Only the maintenance session's longer deadline lets the migrations through.
+		const slow = await startProxy({ replyDelayMs: 300 });
+		const db = await createScratchDatabase();
+		const limits = {
+			...LIMITS,
+			statementTimeoutMs: 100,
+			lockTimeoutMs: 50,
+			readDeadlineMs: 200,
+			connectTimeoutMs: 5_000,
+		};
+		try {
+			const handle = await openPg(urlFor(db.name, slow.port), { limits });
 			try {
-				const handle = await openPg(urlFor(db.name), {
-					limits: { ...LIMITS, statementTimeoutMs: 100, readDeadlineMs: 200 },
-				});
-				try {
-					await client.migrate(handle.db);
-					const rows = await handle.db.execute(
-						sql`select to_regclass('public.calls') is not null as present`,
-					);
-					expect(rows.rows[0]).toEqual({ present: true });
-				} finally {
-					await handle.close();
-				}
+				// Control: a per-turn query through the same link misses its deadline.
+				const control = await rejection(() => handle.db.execute(sql`select 1`));
+				expect(unavailable(control.error)?.reason).toBe("read_deadline");
+				await client.migrate(handle.db);
 			} finally {
-				await db.drop();
+				await handle.close();
 			}
-		},
-	);
+			const rows = await db.admin(
+				"select to_regclass('public.calls') is not null as present",
+			);
+			expect(rows[0]).toEqual({ present: true });
+		} finally {
+			await slow.close();
+			await db.drop();
+		}
+	});
 });

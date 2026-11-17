@@ -12,6 +12,7 @@ import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import { parseBusinessConfig } from "../config/business.js";
 import type { Database } from "../db/client.js";
+import { describeFailure } from "../db/describe_failure.js";
 import { createMigratedMemoryDatabase } from "../db/template.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { createCallSession } from "../receptionist/call_session.js";
@@ -276,9 +277,7 @@ export async function runFixture(
 			if (refused !== undefined) failures.push(refused);
 			summary = await session.end("caller_hangup");
 		} catch (error) {
-			failures.push(
-				`session threw: ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`,
-			);
+			failures.push(`session threw: ${describeFailure(error)}`);
 		}
 		const used = model.requests.length;
 		// An injected model (eval:live) has no script to run out of or leave over.

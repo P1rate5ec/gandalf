@@ -50,6 +50,11 @@ export interface DatabaseLimits {
 	readonly connectTimeoutMs: number;
 	/** Server-side `statement_timeout` on every runtime connection. */
 	readonly statementTimeoutMs: number;
+	/**
+	 * Server-side `lock_timeout` on every connection: a statement waiting this long for a
+	 * lock ends (SQLSTATE 55P03). Below the statement timeout, so a lock wait is told apart.
+	 */
+	readonly lockTimeoutMs: number;
 	/** Client-side: a query with no answer by then has its connection destroyed. */
 	readonly readDeadlineMs: number;
 	/** Server-side `idle_in_transaction_session_timeout` on every runtime connection. */
@@ -62,6 +67,7 @@ export interface DatabaseLimits {
 export const DATABASE_LIMIT_VARIABLES = {
 	connectTimeoutMs: "DATABASE_CONNECT_TIMEOUT_MS",
 	statementTimeoutMs: "DATABASE_STATEMENT_TIMEOUT_MS",
+	lockTimeoutMs: "DATABASE_LOCK_TIMEOUT_MS",
 	readDeadlineMs: "DATABASE_READ_DEADLINE_MS",
 	idleInTransactionTimeoutMs: "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS",
 	maintenanceTimeoutMs: "DATABASE_MAINTENANCE_TIMEOUT_MS",
@@ -76,6 +82,7 @@ export const DATABASE_LIMIT_RANGES: Readonly<
 > = {
 	connectTimeoutMs: { min: 100, max: 60_000, default: 2_000 },
 	statementTimeoutMs: { min: 100, max: 60_000, default: 3_000 },
+	lockTimeoutMs: { min: 50, max: 60_000, default: 1_000 },
 	readDeadlineMs: { min: 200, max: 120_000, default: 4_000 },
 	idleInTransactionTimeoutMs: { min: 100, max: 600_000, default: 5_000 },
 	maintenanceTimeoutMs: { min: 1_000, max: 3_600_000, default: 300_000 },
@@ -110,6 +117,7 @@ const DATABASE_SETTINGS = {
 		.optional(),
 	DATABASE_CONNECT_TIMEOUT_MS: durationMs("connectTimeoutMs"),
 	DATABASE_STATEMENT_TIMEOUT_MS: durationMs("statementTimeoutMs"),
+	DATABASE_LOCK_TIMEOUT_MS: durationMs("lockTimeoutMs"),
 	DATABASE_READ_DEADLINE_MS: durationMs("readDeadlineMs"),
 	DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: durationMs(
 		"idleInTransactionTimeoutMs",
@@ -131,6 +139,7 @@ function inRange(limit: keyof DatabaseLimits, value: unknown): value is number {
 function refineDatabaseSettings(
 	env: {
 		DATABASE_STATEMENT_TIMEOUT_MS: unknown;
+		DATABASE_LOCK_TIMEOUT_MS: unknown;
 		DATABASE_READ_DEADLINE_MS: unknown;
 		DATABASE_MAINTENANCE_TIMEOUT_MS: unknown;
 	},
@@ -140,6 +149,15 @@ function refineDatabaseSettings(
 	// passed them, so a malformed value is reported once, under its own name.
 	const statement = env.DATABASE_STATEMENT_TIMEOUT_MS;
 	if (!inRange("statementTimeoutMs", statement)) return;
+	if (
+		inRange("lockTimeoutMs", env.DATABASE_LOCK_TIMEOUT_MS) &&
+		env.DATABASE_LOCK_TIMEOUT_MS >= statement
+	)
+		ctx.addIssue({
+			code: "custom",
+			path: ["DATABASE_LOCK_TIMEOUT_MS"],
+			message: "must be less than DATABASE_STATEMENT_TIMEOUT_MS",
+		});
 	if (
 		inRange("readDeadlineMs", env.DATABASE_READ_DEADLINE_MS) &&
 		env.DATABASE_READ_DEADLINE_MS <= statement
@@ -276,6 +294,7 @@ export function loadDatabaseLimits(
 	return Object.freeze({
 		connectTimeoutMs: env.DATABASE_CONNECT_TIMEOUT_MS,
 		statementTimeoutMs: env.DATABASE_STATEMENT_TIMEOUT_MS,
+		lockTimeoutMs: env.DATABASE_LOCK_TIMEOUT_MS,
 		readDeadlineMs: env.DATABASE_READ_DEADLINE_MS,
 		idleInTransactionTimeoutMs: env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
 		maintenanceTimeoutMs: env.DATABASE_MAINTENANCE_TIMEOUT_MS,

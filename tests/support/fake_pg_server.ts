@@ -20,16 +20,52 @@ export type FakeAction =
 			readonly kind: "error";
 			readonly code: string;
 			readonly severity?: string;
+			/** Extra ErrorResponse fields (message, detail, hint, ...), as a real server sends. */
+			readonly fields?: ErrorFields;
 	  }
 	| { readonly kind: "delay"; readonly ms: number; readonly then: FakeAction };
 
 export const OK: FakeAction = { kind: "ok" };
 export const SILENT: FakeAction = { kind: "silent" };
 export const DROP: FakeAction = { kind: "drop" };
-export const errorAction = (code: string, severity = "ERROR"): FakeAction => ({
+/** ErrorResponse fields beyond the code and severity, by their protocol meaning. */
+export interface ErrorFields {
+	readonly message?: string;
+	readonly detail?: string;
+	readonly hint?: string;
+	readonly where?: string;
+	readonly internalQuery?: string;
+	readonly schema?: string;
+	readonly table?: string;
+	readonly column?: string;
+	readonly dataType?: string;
+	readonly constraint?: string;
+	readonly routine?: string;
+}
+
+const FIELD_LETTERS: Readonly<Record<keyof ErrorFields, string>> = {
+	message: "M",
+	detail: "D",
+	hint: "H",
+	where: "W",
+	internalQuery: "q",
+	schema: "s",
+	table: "t",
+	column: "c",
+	dataType: "d",
+	constraint: "n",
+	routine: "R",
+};
+
+export const errorAction = (
+	code: string,
+	severity = "ERROR",
+	fields?: ErrorFields,
+): FakeAction => ({
 	kind: "error",
 	code,
 	severity,
+	...(fields !== undefined ? { fields } : {}),
 });
 export const delay = (ms: number, then: FakeAction = OK): FakeAction => ({
 	kind: "delay",
@@ -44,8 +80,14 @@ export type FakeStartup =
 	| "silent"
 	/** Refuse TLS ('N') to an SSLRequest, then continue in plain text. */
 	| "no_tls"
-	/** Answer the start-up with a FATAL error carrying this SQLSTATE, then close. */
-	| { readonly fatal: string };
+	/** Close the TCP connection as soon as it is accepted (a FIN, nothing sent). */
+	| "close_on_accept"
+	/** Reset the TCP connection as soon as it is accepted. */
+	| "reset_on_accept"
+	/** Read the start-up message, then close without answering. */
+	| "close_after_startup"
+	/** Answer the start-up with a FATAL error carrying this SQLSTATE (and fields), then close. */
+	| { readonly fatal: string; readonly fields?: ErrorFields };
 
 export interface FakeConnection {
 	readonly id: number;
@@ -94,7 +136,17 @@ function int32(value: number): Buffer {
 	return b;
 }
 
-function errorResponse(code: string, severity: string): Buffer {
+function errorResponse(
+	code: string,
+	severity: string,
+	fields: ErrorFields = {},
+): Buffer {
+	const extra: Buffer[] = [];
+	for (const [name, letter] of Object.entries(FIELD_LETTERS)) {
+		if (name === "message") continue;
+		const value = fields[name as keyof ErrorFields];
+		if (value !== undefined) extra.push(Buffer.from(letter), cstring(value));
+	}
 	return message(
 		"E",
 		Buffer.concat([
@@ -105,7 +157,8 @@ function errorResponse(code: string, severity: string): Buffer {
 			Buffer.from("C"),
 			cstring(code),
 			Buffer.from("M"),
-			cstring(`fake server error ${code}`),
+			cstring(fields.message ?? `fake server error ${code}`),
+			...extra,
 			Buffer.from([0]),
 		]),
 	);
@@ -118,17 +171,34 @@ export async function startFakePgServer(
 	options: {
 		respond?: (statement: string, c: FakeConnection) => FakeAction;
 		startup?: FakeStartup;
+		/**
+		 * A peer that ignores the client's goodbye: the Terminate message is not answered
+		 * and the client's FIN does not close the server's side (a half-open peer).
+		 */
+		ignoreTerminate?: boolean;
 	} = {},
 ): Promise<FakePgServer> {
 	const sockets = new Set<Socket>();
 	const connections: FakeConnection[] = [];
 	let nextId = 1;
-	const server: Server = createServer((socket) => {
-		sockets.add(socket);
-		socket.on("close", () => sockets.delete(socket));
-		socket.on("error", () => undefined);
-		handle(socket);
-	});
+	const ignoreTerminate = options.ignoreTerminate === true;
+	const server: Server = createServer(
+		{ allowHalfOpen: ignoreTerminate },
+		(socket) => {
+			sockets.add(socket);
+			socket.on("close", () => sockets.delete(socket));
+			socket.on("error", () => undefined);
+			if (fake.startup === "close_on_accept") {
+				socket.end();
+				return;
+			}
+			if (fake.startup === "reset_on_accept") {
+				socket.resetAndDestroy();
+				return;
+			}
+			handle(socket);
+		},
+	);
 
 	const fake: FakePgServer = {
 		port: 0,
@@ -186,7 +256,7 @@ export async function startFakePgServer(
 			action: FakeAction,
 			statement: string,
 			reply: () => void,
-			fail: (code: string, severity: string) => void,
+			fail: (code: string, severity: string, fields?: ErrorFields) => void,
 		) => {
 			switch (action.kind) {
 				case "ok":
@@ -200,7 +270,7 @@ export async function startFakePgServer(
 					connection.drop();
 					return;
 				case "error":
-					fail(action.code, action.severity ?? "ERROR");
+					fail(action.code, action.severity ?? "ERROR", action.fields);
 					return;
 				case "delay": {
 					const timer = setTimeout(
@@ -236,8 +306,12 @@ export async function startFakePgServer(
 				silent = true;
 				return;
 			}
+			if (startup === "close_after_startup") {
+				socket.end();
+				return;
+			}
 			if (typeof startup === "object") {
-				socket.end(errorResponse(startup.fatal, "FATAL"));
+				socket.end(errorResponse(startup.fatal, "FATAL", startup.fields));
 				return;
 			}
 			write(message("R", int32(0)));
@@ -258,8 +332,8 @@ export async function startFakePgServer(
 							write(message("C", cstring("SELECT 0")));
 							write(readyForQuery(txStatus));
 						},
-						(code, severity) => {
-							write(errorResponse(code, severity));
+						(code, severity, fields) => {
+							write(errorResponse(code, severity, fields));
 							if (severity === "FATAL") socket.end();
 							else {
 								if (txStatus === "T") txStatus = "E";
@@ -316,8 +390,8 @@ export async function startFakePgServer(
 							write(message("C", cstring("SELECT 0")));
 							write(readyForQuery(txStatus));
 						},
-						(code, severity) => {
-							write(errorResponse(code, severity));
+						(code, severity, fields) => {
+							write(errorResponse(code, severity, fields));
 							if (severity === "FATAL") socket.end();
 							else {
 								if (txStatus === "T") txStatus = "E";
@@ -328,7 +402,7 @@ export async function startFakePgServer(
 					return;
 				}
 				case "X":
-					socket.end();
+					if (!ignoreTerminate) socket.end();
 					return;
 			}
 		};

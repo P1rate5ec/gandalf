@@ -11,6 +11,7 @@ import { EnvError, loadEnv } from "../../../src/config/env.js";
 const DURATIONS = [
 	"DATABASE_CONNECT_TIMEOUT_MS",
 	"DATABASE_STATEMENT_TIMEOUT_MS",
+	"DATABASE_LOCK_TIMEOUT_MS",
 	"DATABASE_READ_DEADLINE_MS",
 	"DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS",
 	"DATABASE_MAINTENANCE_TIMEOUT_MS",
@@ -19,6 +20,7 @@ const DURATIONS = [
 const DEFAULTS: Record<(typeof DURATIONS)[number], number> = {
 	DATABASE_CONNECT_TIMEOUT_MS: 2_000,
 	DATABASE_STATEMENT_TIMEOUT_MS: 3_000,
+	DATABASE_LOCK_TIMEOUT_MS: 1_000,
 	DATABASE_READ_DEADLINE_MS: 4_000,
 	DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: 5_000,
 	DATABASE_MAINTENANCE_TIMEOUT_MS: 300_000,
@@ -182,12 +184,59 @@ describe("DB-7 database settings", () => {
 		expect(limits).toEqual({
 			connectTimeoutMs: 2_000,
 			statementTimeoutMs: 2_500,
+			lockTimeoutMs: 1_000,
 			readDeadlineMs: 4_000,
 			idleInTransactionTimeoutMs: 5_000,
 			maintenanceTimeoutMs: 300_000,
 		});
 		expect(() =>
 			loadDatabaseLimits?.({ DATABASE_CONNECT_TIMEOUT_MS: "1e3" }),
+		).toThrow(EnvError);
+	});
+});
+
+/** DR-6 (fix round 1, D-031): the lock wait on runtime connections, below the statement timeout. */
+describe("DR-6 DATABASE_LOCK_TIMEOUT_MS", () => {
+	test("DR-6 plain digits within its range are accepted and reach loadDatabaseLimits", () => {
+		const env = loadEnv({
+			DATABASE_LOCK_TIMEOUT_MS: "750",
+		}) as unknown as Record<string, unknown>;
+		expect(env.DATABASE_LOCK_TIMEOUT_MS).toBe(750);
+		expect(
+			loadDatabaseLimits?.({ DATABASE_LOCK_TIMEOUT_MS: "50" }),
+		).toMatchObject({ lockTimeoutMs: 50 });
+	});
+
+	test("DR-6 its range is 50 to 60000", () => {
+		expect(problemsOf({ DATABASE_LOCK_TIMEOUT_MS: "49" })).toHaveLength(1);
+		expect(problemsOf({ DATABASE_LOCK_TIMEOUT_MS: "60001" })).toHaveLength(1);
+		expect(
+			loadDatabaseLimits?.({
+				DATABASE_STATEMENT_TIMEOUT_MS: "60000",
+				DATABASE_READ_DEADLINE_MS: "60001",
+				DATABASE_MAINTENANCE_TIMEOUT_MS: "60001",
+				DATABASE_LOCK_TIMEOUT_MS: "59999",
+			}),
+		).toMatchObject({ lockTimeoutMs: 59_999 });
+	});
+
+	test("DR-6 it must be below the statement timeout, the default included", () => {
+		for (const [statement, lock] of [
+			["3000", "3000"],
+			["3000", "3001"],
+			["800", undefined],
+		] as const) {
+			const problems = problemsOf({
+				DATABASE_STATEMENT_TIMEOUT_MS: statement,
+				...(lock !== undefined ? { DATABASE_LOCK_TIMEOUT_MS: lock } : {}),
+			});
+			expect(problems, `${statement}/${lock}`).toHaveLength(1);
+			expect(problems[0]).toContain("DATABASE_LOCK_TIMEOUT_MS");
+			expect(problems[0]).toContain("DATABASE_STATEMENT_TIMEOUT_MS");
+			if (lock !== undefined) expect(problems[0]).not.toContain(lock);
+		}
+		expect(() =>
+			loadDatabaseLimits?.({ DATABASE_STATEMENT_TIMEOUT_MS: "800" }),
 		).toThrow(EnvError);
 	});
 });

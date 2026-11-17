@@ -34,6 +34,7 @@ import {
 const LIMITS = {
 	connectTimeoutMs: 300,
 	statementTimeoutMs: 100,
+	lockTimeoutMs: 50,
 	readDeadlineMs: 200,
 	idleInTransactionTimeoutMs: 1_000,
 	maintenanceTimeoutMs: 1_000,
@@ -387,7 +388,8 @@ describe("DB-9 a checked-out client", () => {
 			const [instance, bounded, pgClient] = levels;
 			expect(instance?.names).toEqual(Object.keys(CLIENT_INSTANCE).sort());
 			expect(bounded?.level).toBe(pool().Client.prototype);
-			expect(bounded?.names).toEqual(["connect", "query"]);
+			// DR-3 added `end` (the close grace); it sends no SQL.
+			expect(bounded?.names).toEqual(["connect", "end", "query"]);
 			expect(pgClient?.names).toEqual(Object.keys(PG_CLIENT).sort());
 			expect(levels[3]?.level).toBe(EventEmitter.prototype);
 			expect(levels).toHaveLength(4);
