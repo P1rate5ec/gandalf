@@ -123,13 +123,26 @@ function retryable(attempt: Attempt): boolean {
 }
 
 /**
- * MR-3: a clean response with no visible text and no tool call, when nothing has been said in the
- * turn yet, would leave the caller in silence: it is unusable (`empty_reply`), retried once like
- * any other, then the controlled fallback. After words were said (a tool's own, or the model's in
- * an earlier round) an empty final round is a normal end.
+ * MR-3 (as corrected in fix round 3): a clean response with no visible text and no tool call is
+ * unusable (`empty_reply`, retried once like any other, then the controlled fallback) only when
+ * both hold:
+ * - the model is the sole responder to the caller's own words: the turn's model work began with
+ *   the caller's words as the newest message (`soleResponder`, read once when the turn's model
+ *   work starts). When code handled the input first and told the model so in an event (a reply
+ *   to a read-back decided by code, a key press, "nothing was saved", a lapsed read-back, an
+ *   unclear reply), code owns the turn's answer and either has spoken, will speak (a repeated
+ *   or re-asked read-back) or has decided nothing needs saying; the model adding nothing is a
+ *   normal end;
+ * - nothing has been said in the turn yet (a code line, a tool's own words, or the model's in an
+ *   earlier round).
  */
-function emptyReply(attempt: Attempt, turn: TurnState): Attempt {
+function emptyReply(
+	attempt: Attempt,
+	turn: TurnState,
+	soleResponder: boolean,
+): Attempt {
 	if (
+		!soleResponder ||
 		!attempt.ok ||
 		attempt.text !== "" ||
 		attempt.tool_calls.length > 0 ||
@@ -344,8 +357,9 @@ export async function* runModelTurn(
 	core: SessionCore,
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent, LoopOutcome> {
+	const soleResponder = core.history.endsWithCallerWords();
 	try {
-		return yield* modelRounds(core, turn);
+		return yield* modelRounds(core, turn, soleResponder);
 	} finally {
 		core.history.closeTurn(turn.id);
 	}
@@ -354,20 +368,25 @@ export async function* runModelTurn(
 async function* modelRounds(
 	core: SessionCore,
 	turn: TurnState,
+	soleResponder: boolean,
 ): AsyncGenerator<OutputEvent, LoopOutcome> {
 	const { deps } = core;
 	const limits = core.services.config.limits;
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
 		if (modelCapReached(core))
 			return { kind: "limit_reached", limit: "model_calls" };
-		let attempt = emptyReply(yield* streamOnce(core, turn), turn);
+		let attempt = emptyReply(
+			yield* streamOnce(core, turn),
+			turn,
+			soleResponder,
+		);
 		if (
 			!attempt.ok &&
 			attempt.text === "" &&
 			retryable(attempt) &&
 			!modelCapReached(core)
 		)
-			attempt = emptyReply(yield* streamOnce(core, turn), turn);
+			attempt = emptyReply(yield* streamOnce(core, turn), turn, soleResponder);
 		if (!attempt.ok) {
 			core.history.addAssistant(turn.id, attempt.text);
 			return {

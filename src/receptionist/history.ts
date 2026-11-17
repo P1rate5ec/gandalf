@@ -175,6 +175,17 @@ export class History {
 				this.dropProviderContent(entry.index);
 	}
 
+	/**
+	 * Round 3 (MR-3): the newest message is the caller's own words, with no code event after
+	 * them: the model is about to answer the caller directly.
+	 */
+	endsWithCallerWords(): boolean {
+		return (
+			this.lastCallerIndex >= 0 &&
+			this.lastCallerIndex === this.messages.length - 1
+		);
+	}
+
 	snapshot(): LlmMessage[] {
 		return structuredClone(this.messages);
 	}
