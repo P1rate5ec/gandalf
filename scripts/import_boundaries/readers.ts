@@ -135,6 +135,10 @@ export function readSource(text: string, options: ReadOptions): SourceScan {
 		findings: findings.sort((a, b) => a.line - b.line),
 		strings,
 		lexerRead: lexed !== undefined,
+		...(lexError === undefined
+			? {}
+			: { lexerProblem: `line ${lexError.line}: ${lexError.message}` }),
+		printedWords: [...new Set(esbuild.words.map((f) => f.construct))],
 	};
 }
 

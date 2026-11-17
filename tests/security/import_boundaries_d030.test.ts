@@ -362,12 +362,13 @@ describe("BC-3 every source extension is scanned", () => {
 		expect(ofRule(v, "unparseable")).toEqual([]);
 	});
 
-	test("BC-3 an apostrophe in JSX text cannot swallow an import (esbuild reads the JSX)", () => {
+	test("BC-3 an apostrophe in JSX text cannot swallow an import (esbuild reads the JSX; a .tsx file is a layout violation too, BR3-1)", () => {
 		const v = files({
 			...SECRET,
 			"src/receptionist/v.tsx": `export const V = () => <p>don't</p>; import "../owner/secret.js"; const x = "a"; //'\n`,
 		});
 		expect(v.map((x) => [x.rule, x.file, x.imported])).toEqual([
+			["src-layout", "src/receptionist/v.tsx", ""],
 			["no-owner-from-public", "src/receptionist/v.tsx", "src/owner/secret.ts"],
 		]);
 	});
@@ -681,11 +682,11 @@ describe("BC-6 fail closed", () => {
 		});
 		expect(v).toEqual([]);
 	});
-	test("BC-6 an escaped require is still seen", () => {
+	test("BC-6 an escaped require is still seen (and a .cjs file is a layout violation, BR3-1)", () => {
 		const v = files({
 			"src/services/s.cjs": `const n = "x"; \\u0072equire(n);\n`,
 		});
-		expect(rules(v)).toEqual(["non-literal-load"]);
+		expect(rules(v)).toEqual(["src-layout", "non-literal-load"]);
 	});
 	test("BC-6 an import after a slash the lexer must read both ways is seen by each reader", () => {
 		// A slash after a closing class-expression brace: the lexer tries both readings.

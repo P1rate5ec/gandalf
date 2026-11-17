@@ -316,11 +316,15 @@ describe("BR-4 code-loading names in any position that is not a plain property r
 			const v = files({ [A]: text });
 			expect(rules(v)).toContain("public-no-code-loading");
 		});
-	test("BR-4 L8 a JSX apostrophe cannot hide process.getBuiltinModule (and the word scan names it, BR2-2)", () => {
+	test("BR-4 L8 a JSX apostrophe cannot hide process.getBuiltinModule (and the word scan names it, BR2-2; a .tsx file is a layout violation, BR3-1)", () => {
 		const v = files({
 			"src/receptionist/a.tsx": `export const A = () => <p>don't</p>; export const cp = process.getBuiltinModule("node:child_process"); export const B = () => <p>won't</p>;\n`,
 		});
-		expect(rules(v)).toEqual(["non-literal-load", "public-no-code-loading"]);
+		expect(rules(v)).toEqual([
+			"non-literal-load",
+			"public-no-code-loading",
+			"src-layout",
+		]);
 	});
 	test("BR-4 L9 a JSX apostrophe cannot hide .constructor and dlopen", () => {
 		const v = files({
@@ -458,7 +462,7 @@ describe("BR-7 non-literal loads in expression positions", () => {
 			);
 			expect(rules(v)).toEqual(["non-literal-load"]);
 		});
-		test(`BR-7 L11 t ? 2 * require(name) : 0 in .cts (${mode})`, () => {
+		test(`BR-7 L11 t ? 2 * require(name) : 0 in .cts (${mode}; a .cts file is a layout violation, BR3-1)`, () => {
 			const v = files(
 				{
 					"src/receptionist/a.cts":
@@ -469,17 +473,21 @@ describe("BR-7 non-literal loads in expression positions", () => {
 			// With esbuild reading, its printed output names require too (BR2-2).
 			expect(rules(v)).toEqual(
 				options === undefined
-					? ["non-literal-load", "public-no-code-loading"]
-					: ["non-literal-load"],
+					? ["non-literal-load", "public-no-code-loading", "src-layout"]
+					: ["non-literal-load", "src-layout"],
 			);
 		});
 	}
-	test("BR-7 const { require: load } = module (and the word scan names it, BR2-2)", () => {
+	test("BR-7 const { require: load } = module (and the word scan names it, BR2-2; a .cts file is a layout violation, BR3-1)", () => {
 		const v = files({
 			"src/receptionist/a.cts":
 				"const { require: load } = module;\nexport const l = load;\n",
 		});
-		expect(rules(v)).toEqual(["non-literal-load", "public-no-code-loading"]);
+		expect(rules(v)).toEqual([
+			"non-literal-load",
+			"public-no-code-loading",
+			"src-layout",
+		]);
 	});
 	test("BR-7 near miss: a generator method named import is a definition", () => {
 		const v = files({
@@ -520,9 +528,15 @@ describe("BR-8 ordinary code is not refused, and a refusal names its line and wh
 			"src/http/admin/y.ts": "export const y = 1;\n",
 		},
 	};
+	// BR3-1: only .ts is a source extension under src/, so a .tsx or .cjs fixture is refused by
+	// the layout rule alone (one violation per such file) and is otherwise clean.
+	const layoutOnly = (f: Record<string, string>) =>
+		Object.keys(f)
+			.filter((p) => !p.endsWith(".ts"))
+			.map((p) => ["src-layout", p]);
 	for (const [name, f] of Object.entries(clean))
-		test(`BR-8 ${name} is clean`, () => {
-			expect(files(f)).toEqual([]);
+		test(`BR-8 ${name} is clean${layoutOnly(f).length > 0 ? " but for the layout rule (BR3-1)" : ""}`, () => {
+			expect(files(f).map((x) => [x.rule, x.file])).toEqual(layoutOnly(f));
 		});
 	test("BR-8 FP8 v.constructor === Object in public code is clean to the lexer, and refused by the esbuild-output scan (BR2-2)", () => {
 		const tree = {
@@ -758,11 +772,12 @@ describe("MS the mutation survivors of the review, each now killed by a test", (
 		});
 		expect(pairs(v, "no-owner-from-public")).toEqual([HIT]);
 	});
-	test("MS-5 module.require taken as a value", () => {
+	test("MS-5 module.require taken as a value (and a .cts file is a layout violation, BR3-1)", () => {
 		const v = files({
 			"src/services/s.cts": "const r = module.require;\nexport = r;\n",
 		});
 		expect(v.map((x) => [x.rule, x.specifier])).toEqual([
+			["src-layout", ""],
 			["non-literal-load", "module.require"],
 		]);
 	});
@@ -772,7 +787,7 @@ describe("MS the mutation survivors of the review, each now killed by a test", (
 			["public-no-code-loading", "process.binding"],
 		]);
 	});
-	test("MS-7 the cross-check's require pattern refuses a require hidden by JSX text (lexer alone)", () => {
+	test("MS-7 the cross-check's require pattern refuses a require hidden by JSX text (lexer alone; a .tsx file is a layout violation, BR3-1)", () => {
 		const v = files(
 			{
 				...OWNER,
@@ -780,10 +795,10 @@ describe("MS the mutation survivors of the review, each now killed by a test", (
 			},
 			LEXER_ONLY,
 		);
-		expect(v.map((x) => x.rule)).toEqual(["unparseable"]);
-		expect(v[0]?.detail).toMatch(/plain-text scan reads "require/);
+		expect(v.map((x) => x.rule)).toEqual(["src-layout", "unparseable"]);
+		expect(v[1]?.detail).toMatch(/plain-text scan reads "require/);
 	});
-	test("MS-8 .jsx files are cross-checked too (lexer alone)", () => {
+	test("MS-8 .jsx files are cross-checked too (lexer alone; a .jsx file is a layout violation, BR3-1)", () => {
 		const v = files(
 			{
 				...OWNER,
@@ -791,7 +806,7 @@ describe("MS the mutation survivors of the review, each now killed by a test", (
 			},
 			LEXER_ONLY,
 		);
-		expect(v.map((x) => x.rule)).toEqual(["unparseable"]);
+		expect(v.map((x) => x.rule)).toEqual(["src-layout", "unparseable"]);
 	});
 	test("MS-9 a lockfile specifier that is not the package.json range", () => {
 		const v = run({

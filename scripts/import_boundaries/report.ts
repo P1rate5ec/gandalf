@@ -25,7 +25,10 @@ export class Report {
 		detail: string,
 		extra: Partial<
 			Pick<Violation, "line" | "specifier" | "imported" | "chain">
-		> = {},
+		> & {
+			/** What to do, in place of the rule's own remedy (review BR3-3). */
+			readonly remedy?: string;
+		} = {},
 	): void {
 		const v: Violation = {
 			rule,
@@ -34,7 +37,7 @@ export class Report {
 			specifier: extra.specifier ?? "",
 			imported: extra.imported ?? "",
 			chain: extra.chain ?? [],
-			detail: `${detail}; ${ruleById(rule).remedy}`,
+			detail: `${detail}; ${extra.remedy ?? ruleById(rule).remedy}`,
 		};
 		this.found.set(
 			[v.rule, v.file, v.line, v.specifier, v.imported].join("\0"),

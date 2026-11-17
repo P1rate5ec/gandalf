@@ -201,16 +201,16 @@ export const RULES: readonly Rule[] = [
 		id: "src-file-type",
 		invariant: "D-030 BC-3",
 		summary:
-			"every file under src/ is source the check reads (.ts .tsx .mts .cts .js .jsx .mjs .cjs), JSON, or SQL under src/db/migrations",
+			"every file under src/ is source the check reads (.ts .tsx .mts .cts .js .jsx .mjs .cjs, of which only .ts is allowed there: src-layout), JSON, or SQL under src/db/migrations",
 		remedy: "move other files out of src/, or teach the check the file type",
 	},
 	{
 		id: "src-layout",
-		invariant: "1; review RB-5, RB-6, RB-7",
+		invariant: "1; review RB-5, RB-6, RB-7, BR3-1",
 		summary:
-			"every folder under src/ named in the layout table (the top level, http/ and tools/) is one of its entries, in its own letter case; no symlink, and no node_modules, package.json, .npmrc, .pnpmfile.cjs, pnpm-workspace.yaml or tsconfig in any letter case, anywhere under src/",
+			"the project is TypeScript modules only: the only source extension under src/ is .ts (.d.ts included), so a .cjs, .cts, .mjs, .mts, .js, .jsx or .tsx file there is refused; every folder under src/ named in the layout table (the top level, http/ and tools/) is one of its entries, in its own letter case; no symlink, and no node_modules, package.json, .npmrc, .pnpmfile.cjs, pnpm-workspace.yaml or tsconfig in any letter case, anywhere under src/",
 		remedy:
-			"add a new folder to the layout table in scripts/import_boundaries/rules.ts with its rules",
+			"rename a source file to .ts (TypeScript in ES module syntax); add a new folder to the layout table in scripts/import_boundaries/rules.ts with its rules",
 	},
 	{
 		id: "import-leaves-src",
@@ -271,7 +271,10 @@ export const LAYOUT = {
 	ignoredNames: [".DS_Store"],
 } as const;
 
+/** The extensions the check reads (any letter case). */
 export const SOURCE_EXTENSION = /\.(?:[mc]?ts|tsx|[mc]?js|jsx)$/i;
+/** The only source extension allowed under src/ (review BR3-1): TypeScript modules, `.d.ts` included. */
+export const TYPESCRIPT_MODULE = /\.ts$/;
 export const isAllowedData = (srcPath: string): boolean =>
 	/\.json$/i.test(srcPath) ||
 	(/\.sql$/i.test(srcPath) &&

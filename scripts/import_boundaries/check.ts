@@ -1,5 +1,5 @@
 /** The check's entry: never throws; every problem is a violation (D-030, BC-6). */
-import { lstatSync, readFileSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadReader } from "./esbuild_reader.js";
@@ -33,18 +33,8 @@ export interface CheckOptions {
 	readonly readers?: { readonly esbuild?: boolean; readonly lexer?: boolean };
 	/** For tests only: the named exceptions to the printed scan (default the rule table's). */
 	readonly printedExceptions?: readonly PrintedScanException[];
-}
-
-/** This checker's own package name: the repository PRINTED_SCAN_EXCEPTIONS describes. */
-function checkerPackageName(): string | undefined {
-	try {
-		const name: unknown = JSON.parse(
-			readFileSync(join(CHECKER_ROOT, "package.json"), "utf8"),
-		).name;
-		return typeof name === "string" ? name : undefined;
-	} catch {
-		return undefined;
-	}
+	/** For tests only: the repository the exception table describes (default CHECKER_ROOT). */
+	readonly repositoryRoot?: string;
 }
 
 /** Check every file under <projectRoot>/src and everything it reaches. Never throws. */
@@ -111,11 +101,12 @@ export function checkImportBoundaries(
 		esbuild: esbuild?.ok === true ? esbuild.reader : undefined,
 		lexer: useLexer,
 	});
-	const own = checkerPackageName();
 	evaluate(cfg, nodes, report, {
 		printedExceptions: options.printedExceptions ?? PRINTED_SCAN_EXCEPTIONS,
-		// A missing excepted file is stale only in the repository the table was written for.
-		ownRepository: own !== undefined && cfg.manifest?.name === own,
+		// A missing excepted file is stale only in the repository the table was written for: the
+		// checked root is the checker's own root (review BR3-4; package.json's name plays no part).
+		ownRepository:
+			root === realOf(resolve(options.repositoryRoot ?? CHECKER_ROOT)),
 	});
 	return report.list();
 }

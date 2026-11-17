@@ -40,7 +40,8 @@ export const LOADING_WORDS = {
 	dlopen: { lexer: "code-loading", printed: "the whole word, anywhere" },
 	binding: {
 		lexer: "code-loading",
-		printed: "the whole word, in a file whose output names `process`",
+		printed:
+			"the whole word as a property name (after `.` or `?.`, a key in an object literal or pattern, a string that is exactly the word), and anywhere in a file whose output names `process`",
 	},
 	_linkedBinding: {
 		lexer: "code-loading",
@@ -94,6 +95,14 @@ const PROCESS = new RegExp(`${START}process(?!${ID})`, "u");
 const DECLARATION = /[{};]$/;
 /** `.name` as a whole word right after `.constructor` (the ruled exemption: a string read). */
 const NAME_READ = new RegExp(`^\\.name(?!${ID})`, "u");
+/**
+ * `binding` as a property name in esbuild's printed output (review BR3-2): after `.` (so also
+ * `?.`), a key in an object literal or pattern (`{binding:`, `,binding}`, `{binding=`,
+ * `{binding(`), or a string that is exactly the word (`["binding"]`, `Reflect.get(p,"binding")`).
+ */
+const PROPERTY_BEFORE = /[.]$/;
+const KEY_BEFORE = /[{,]$/;
+const KEY_AFTER = /^[:,}=(]/;
 /** `("x")` or `.resolve("x")` right after `require`, with one double-quoted literal. */
 const REQUIRE_CALL = /^(\.resolve)?\("((?:[^"\\\n]|\\.)*)"\)/;
 
@@ -136,7 +145,13 @@ export function printedFindings(
 			// `x.constructor.name` reads a string; any other constructor in it is its own match.
 			if (code[at - 1] === "." && NAME_READ.test(after)) continue;
 		} else if (word === "binding") {
-			if (!namesProcess) continue;
+			const before = code.slice(Math.max(0, at - 1), at);
+			const quoted = /^["'`]$/.test(before) && after.startsWith(before);
+			const property =
+				PROPERTY_BEFORE.test(before) ||
+				(KEY_BEFORE.test(before) && KEY_AFTER.test(after)) ||
+				quoted;
+			if (!namesProcess && !property) continue;
 		} else if (word === "require") {
 			const call = REQUIRE_CALL.exec(after);
 			const property = /\??\.$/.test(code.slice(Math.max(0, at - 2), at));

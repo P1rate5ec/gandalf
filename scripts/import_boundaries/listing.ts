@@ -1,7 +1,8 @@
 /**
- * Listing src/ (D-030, BC-3, RB-5 to RB-7; review BR-9, BR-10): every file, symlinks followed
- * and reported, each folder checked against the layout table, each file against the known
- * source and data types. What cannot be inspected (a folder that cannot be searched, a pipe, a
+ * Listing src/ (D-030, BC-3, RB-5 to RB-7; review BR-9, BR-10, BR3-1): every file, symlinks
+ * followed and reported, each folder checked against the layout table, each file against the
+ * known source and data types. The only source extension under src/ is .ts (BR3-1): any other
+ * is a layout violation, and the file is still read so the other rules report it too. What cannot be inspected (a folder that cannot be searched, a pipe, a
  * socket or a device) is a violation, never skipped.
  */
 import { lstatSync, readdirSync, statSync } from "node:fs";
@@ -9,7 +10,12 @@ import { extname, join, relative } from "node:path";
 import { display, kindOf, realOf, toPosix } from "./project.js";
 import type { Report } from "./report.js";
 import type { Located } from "./resolve.js";
-import { isAllowedData, LAYOUT, SOURCE_EXTENSION } from "./rules.js";
+import {
+	isAllowedData,
+	LAYOUT,
+	SOURCE_EXTENSION,
+	TYPESCRIPT_MODULE,
+} from "./rules.js";
 
 export interface Listing {
 	readonly files: Located[];
@@ -85,6 +91,13 @@ export function listSrc(root: string, report: Report): Listing {
 						"a file directly under src/ that is not in the layout table",
 					);
 				if (SOURCE_EXTENSION.test(name)) {
+					// BR3-1: still read, so the other rules report what the file does too.
+					if (!TYPESCRIPT_MODULE.test(name))
+						report.add(
+							"src-layout",
+							shown,
+							`${extOf(name)} under src/: the project is TypeScript modules only, so the only source extension under src/ is .ts (declarations .d.ts included)`,
+						);
 					sourceCount++;
 					files.push({ listed, real: realOf(listed) });
 				} else if (isAllowedData(rel)) {
@@ -110,6 +123,10 @@ export function listSrc(root: string, report: Report): Listing {
 	if (kindOf(src) === "dir") walk(src);
 	return { files, sourceCount };
 }
+
+/** The source extension as written (`.cjs`, `.d.mts`, `.TS`). */
+const extOf = (name: string): string =>
+	/(?:\.d)?\.[^.]+$/i.exec(name)?.[0] ?? extname(name);
 
 const codeOf = (error: unknown): string =>
 	(error as { code?: string }).code ?? String(error);

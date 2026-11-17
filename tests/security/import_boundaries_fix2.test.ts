@@ -321,7 +321,7 @@ describe("WORDS the second ruling: code-loading words in esbuild's printed outpu
 				specs(one(`export const k = "${word}";\n`, ESBUILD_ONLY), A, CODE),
 			).toContain(word);
 		});
-	test("WORDS binding is refused where the file names process, and clean where it does not", () => {
+	test("WORDS binding is refused where the file names process, and as a property name (a string that is exactly the word, BR3-2), and clean in a sentence where the file does not name process", () => {
 		expect(
 			specs(
 				one('export const b = (process as any)["binding"];\n', ESBUILD_ONLY),
@@ -329,9 +329,13 @@ describe("WORDS the second ruling: code-loading words in esbuild's printed outpu
 				CODE,
 			),
 		).toContain("binding");
-		expect(one('export const label = "binding";\n')).toEqual([]);
+		// BR3-2: a string that is exactly the word is the printed form of P["binding"], so it counts.
+		expect(specs(one('export const label = "binding";\n'), A, CODE)).toEqual([
+			"binding",
+		]);
+		expect(one('export const label = "not binding";\n')).toEqual([]);
 	});
-	test("WORDS require: a literal require esbuild reported is clean; any other require is refused", () => {
+	test("WORDS require: a literal require esbuild reported is clean (the .cts files are layout violations, BR3-1); any other require is refused", () => {
 		const tree = {
 			"src/receptionist/b.cts": "module.exports = { b: 1 };\n",
 		};
@@ -343,7 +347,10 @@ describe("WORDS the second ruling: code-loading words in esbuild's printed outpu
 			},
 			ESBUILD_ONLY,
 		);
-		expect(ok).toEqual([]);
+		expect(ok.map((x) => [x.rule, x.file])).toEqual([
+			["src-layout", "src/receptionist/a.cts"],
+			["src-layout", "src/receptionist/b.cts"],
+		]);
 		for (const text of [
 			'module.exports = module.require("./b.cts");\n',
 			'module.exports = typeof require === "function";\n',
@@ -821,10 +828,9 @@ describe("RULING-3 named exceptions to the printed scan, each for one file and o
 		expect(v.map((x) => [x.rule, x.file])).toEqual([[STALE, LIVE]]);
 	});
 	test("RULING-3 in this repository, an entry whose file is gone is stale", () => {
-		const v = run({
-			files: { ...R },
-			packageJson: { name: "nick-ai-os" },
-		});
+		// BR3-4: "this repository" is the checker's own root, not a package.json name.
+		const root = makeProject({ files: { ...R } });
+		const v = checkImportBoundaries(root, { repositoryRoot: root });
 		expect(v.map((x) => [x.rule, x.file])).toEqual([[STALE, LIVE]]);
 	});
 	for (const file of [

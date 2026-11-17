@@ -83,7 +83,7 @@ config/business/  what the receptionist may say (Layer 3)
 ```
 
 Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8, fix rounds 1
-and 2 of the 2026-11-16 review; the rule, layout and package tables are in
+to 3 of the 2026-11-16 review; the rule, layout and package tables are in
 `scripts/import_boundaries/rules.ts`, each rule with its id and invariant):
 
 - Readers: what a file imports is read twice, independently. The first reader is the parser that
@@ -135,19 +135,23 @@ and 2 of the 2026-11-16 review; the rule, layout and package tables are in
   `node:test`, no `eval`, `Function`, `.constructor` or `process.dlopen`, also when taken out of
   an object by destructuring or a named import, and none of the shared table's words anywhere in
   esbuild's printed output of the file: `eval`, `Function`, `createRequire`, `getBuiltinModule`,
-  `dlopen`, `_linkedBinding`, `_load`, `_resolveFilename`, `_compile`, `binding` (where the file
-  names `process`), `constructor` (except a class's own constructor declaration), `require`
+  `dlopen`, `_linkedBinding`, `_load`, `_resolveFilename`, `_compile`, `binding` (as a property
+  name: after `.` or `?.`, a key in an object literal or pattern, or a string that is exactly the
+  word; and anywhere in a file that names `process`), `constructor` (except a class's own constructor declaration), `require`
   (except a literal `require("x")` or `require.resolve("x")` esbuild recorded) and `import.meta`
   (except reading `url`, `dirname` or `filename`), whether in code, a string or a regular
   expression: a string or pattern that holds such a word is refused on purpose, and must be
-  moved out of the public closure or rewritten [public-no-code-loading]. Two rulings narrow that
+  moved out of the public closure or rewritten, and a file in a public folder is never told to
+  ask for an exception, since none may be granted there [public-no-code-loading]. Two rulings narrow that
   scan: the exact read `.constructor.name` is not a finding (it reads a string; any other
   `constructor` in the same expression still is), and `PRINTED_SCAN_EXCEPTIONS` in `rules.ts`
   names exceptions, each one file and one word with its reason (today `src/cli/eval_live.ts` and
   `eval`, the command's own name in its messages). An exception applies only where the lexer read
-  the file itself, whose token scan still refuses a real use of the word; an entry that no longer
-  matches a hit is stale, and an entry naming a public folder is refused
-  [printed-scan-exception]; nothing reachable from
+  the file itself with certainty, whose token scan still refuses a real use of the word; where it
+  could not, the entry is reported as not applied and the finding stands; an entry whose word the
+  printed scan no longer finds in its file in the public closure is stale, and so is an entry
+  whose file is gone when the checked root is the checker's own repository; an entry naming a
+  file outside `src/` or in a public folder is refused [printed-scan-exception]; nothing reachable from
   `src/evals` reaches owner code [evals-no-owner]. A finding names the shortest chain; a chain longer than 12
   files is printed as its ends and its length.
 - Fail closed: every specifier is resolved as Node, TypeScript `NodeNext` and `tsx` resolve it
@@ -160,7 +164,10 @@ and 2 of the 2026-11-16 review; the rule, layout and package tables are in
   registry tarball, unpatched and installed at `node_modules/<name>` with the locked version, and
   no `link:` or `file:` dependency and no link in `node_modules` may point into the project
   [package-untrusted]; every file under `src/` is a source type, JSON, or SQL under
-  `db/migrations` [src-file-type]; the folders the layout table names (the top level of `src/`,
+  `db/migrations` [src-file-type]; the project is TypeScript modules only, so the only source
+  extension under `src/` is `.ts` (declarations `.d.ts` included) and a `.cjs`, `.cts`, `.mjs`,
+  `.mts`, `.js`, `.jsx` or `.tsx` file there is refused (it is still read, so the other rules
+  report what it does too); the folders the layout table names (the top level of `src/`,
   `http/` and `tools/`) hold only its entries, in their own letter case, and nowhere under `src/`
   is there a symlink or a `node_modules`, `package.json`, `.npmrc`, `.pnpmfile.cjs`,
   `pnpm-workspace.yaml` or `tsconfig` in any letter case [src-layout]; deeper folders are not in
@@ -168,13 +175,15 @@ and 2 of the 2026-11-16 review; the rule, layout and package tables are in
   `src/evals` and its command no string literal names the `evals/` data folder, a bare `"evals"`
   counting only as a path argument [evals-data-only-in-evals].
 
-Trusted packages are leaves of the graph: their own code is not walked. A static check cannot see
-code built at run time (a property name computed from parts that are not constants, such as
-`globalThis[name]` or `Reflect.get(globalThis, prefix + "al")`; a literal name such as
-`Reflect.get(globalThis, "eval")` is caught by the word scan), a registry handed in by start-up
-code, a path built by string concatenation, a package changed in `node_modules` after it was installed, or process flags and
-loader hooks; D-030's run-time control (the public registry check in `createCallSession` and
-`buildBrainApp`) covers invariant 1 there.
+Trusted packages are leaves of the graph: their own code is not walked. The limit of the static
+check, as the 2026-11-16 review registered it: a code-loading word is caught only when it appears
+whole in esbuild's printed text (folded chains of string literals, templates without
+substitutions, enum constants, decoded escapes) or as a literal computed name the lexer reads. Not
+caught: a name assembled at run time, including from constants esbuild does not fold (template
+substitutions, `String.raw`, variables, `.join`, `.slice`, `fromCharCode`); values reached by
+reflection that lists properties without naming them; run-time registries, process flags, loader
+hooks, and packages changed after install. D-030's run-time control (the public registry check in
+`createCallSession` and `buildBrainApp`) exists for exactly that.
 
 ## Turn lifecycle (cascaded transport or simulator)
 

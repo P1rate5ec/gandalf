@@ -18,6 +18,10 @@ import {
 } from "./rules.js";
 import type { Finding } from "./scan.js";
 
+/** The remedy for a code-loading finding in a public folder, where no exception may be granted (BR3-3). */
+const PUBLIC_FOLDER_REMEDY =
+	"move it out of the public folder or rewrite it; no exception can be granted for a file in a public folder";
+
 export interface ClosureOptions {
 	readonly printedExceptions: readonly PrintedScanException[];
 	/** The project is the repository the exception table was written for. */
@@ -43,6 +47,8 @@ export function evaluateClosures(
 	const isPublic = (node: GraphNode) => srcPaths(root, node).some(isPublicPath);
 	const isAdmin = (node: GraphNode) =>
 		srcPaths(root, node).some((p) => isUnder(p, "http/admin"));
+	const remedyFor = (node: GraphNode) =>
+		isPublic(node) ? { remedy: PUBLIC_FOLDER_REMEDY } : {};
 	const successors = (node: GraphNode): GraphNode[] => [
 		...new Set(node.edges.flatMap((e) => e.outcomes.flatMap(targetsOf))),
 	];
@@ -60,17 +66,11 @@ export function evaluateClosures(
 			);
 		else exceptions.push(e);
 	}
-	const hit = new Set<PrintedScanException>();
-	const excepted = (node: GraphNode, f: Finding): boolean => {
-		if (f.printed !== true) return false;
-		const e = exceptions.find(
-			(x) => x.file === shownOf(node) && x.word === f.construct,
-		);
-		if (e === undefined) return false;
-		hit.add(e);
+	const excepted = (node: GraphNode, f: Finding): boolean =>
+		f.printed === true &&
 		// Only where the lexer read the file itself; its own scan still refuses a real use.
-		return node.scan?.lexerRead === true;
-	};
+		node.scan?.lexerRead === true &&
+		exceptions.some((x) => x.file === shownOf(node) && x.word === f.construct);
 
 	// The closure rules: one walk from all roots at once, shortest chains, owner code not entered.
 	const closure = (
@@ -110,6 +110,7 @@ export function evaluateClosures(
 								specifier: edge.ref.specifier,
 								imported: o.name,
 								chain: chainTo(node),
+								...remedyFor(node),
 							},
 						);
 					for (const target of targetsOf(o)) {
@@ -163,6 +164,7 @@ export function evaluateClosures(
 								line: f.line,
 								specifier: f.construct,
 								chain: chainTo(node),
+								...remedyFor(node),
 							},
 						);
 		}
@@ -191,19 +193,42 @@ export function evaluateClosures(
 		false,
 	);
 	oneWorld(all, publicClosure);
-	const shown = new Set(all.map(shownOf));
+	// Each exception must still match what the printed scan finds in its file (before the readers'
+	// findings are joined, so a lexer finding on the same line does not hide the match).
+	const byShown = new Map(all.map((n) => [shownOf(n), n]));
 	for (const e of exceptions) {
-		if (hit.has(e)) continue;
-		const gone = !shown.has(e.file);
-		if (gone && !options.ownRepository) continue;
-		report.add(
-			"printed-scan-exception",
-			e.file,
-			gone
-				? `the exception for "${e.word}" is stale: the file is gone`
-				: `the exception for "${e.word}" is stale: the printed scan no longer finds the word in this file in the public closure`,
-			{ specifier: e.word },
-		);
+		const node = byShown.get(e.file);
+		if (node === undefined) {
+			if (options.ownRepository)
+				report.add(
+					"printed-scan-exception",
+					e.file,
+					`the exception for "${e.word}" is stale: the file is gone`,
+					{ specifier: e.word },
+				);
+			continue;
+		}
+		const found =
+			publicClosure.has(node) &&
+			(node.scan?.printedWords ?? []).includes(e.word);
+		if (!found)
+			report.add(
+				"printed-scan-exception",
+				e.file,
+				`the exception for "${e.word}" is stale: the printed scan no longer finds the word in this file in the public closure`,
+				{ specifier: e.word },
+			);
+		else if (node.scan?.lexerRead !== true)
+			report.add(
+				"printed-scan-exception",
+				e.file,
+				`the exception for "${e.word}" was not applied: the file could not be read with certainty by the lexer (${node.scan?.lexerProblem ?? "it did not read"}), and an exception applies only where it did, so the printed scan's finding stands; the entry itself still matches its file`,
+				{
+					specifier: e.word,
+					remedy:
+						"rewrite the file so the lexer reads it with certainty, or move the word out of the public closure",
+				},
+			);
 	}
 
 	/**

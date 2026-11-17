@@ -63,6 +63,10 @@ export interface SourceScan {
 	readonly strings: readonly StringLiteral[];
 	/** Whether the lexer read the file itself (no refusal, the ambiguity cap not reached). */
 	readonly lexerRead?: boolean;
+	/** Why the lexer did not read the file (when it was reading and refused it). */
+	readonly lexerProblem?: string;
+	/** Every word the printed-output scan found in the file, before the readers' findings are joined. */
+	readonly printedWords?: readonly string[];
 	/** JSX files read with `crossCheck: "report"`: code-shaped text the lexer read as text. */
 	readonly suspects?: readonly (Suspect & { readonly line: number })[];
 }
