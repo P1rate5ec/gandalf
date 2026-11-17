@@ -459,3 +459,23 @@ provider.
   exempt text. Ruling: both are rewritten in `src/` (no new exemption), by lane B's implementer,
   who checks the result with the new checker run read-only against its worktree. The new checker
   thus found a real instance of the pattern it exists for in code written the same day.
+- **Lane B follow-up for the boundary check** (`f9c3690`, merged locally as `0732f92`, not pushed
+  yet): the cleaned driver error is now built from classes each client names itself, with only
+  the built-in Error running, and the class name is read behind a guard; the file no longer
+  contains the word `constructor`. The new checker, run read-only against that worktree: two
+  violations before, `import boundaries: ok` after. 21 new tests. Its whole `pnpm check` failed
+  twice under a load average of about 60, in model-contract and evaluation tests only (one
+  wall-clock assertion in the first run; five 90 s timeouts and another wall-clock assertion in
+  the second); those files pass when re-run alone (77 of 77). **No clean whole-gate pass exists
+  at this tip yet**; the recorded run waits for a quieter machine.
+- **Coordinator's own run of the reviewer's last two bypass fixtures** against the final checker
+  (`7302731`), in a scratch project: the CommonJS `arguments[1]` file is refused by the layout
+  rule; the re-exported `process` and `.binding` in a second file is refused by the word scan.
+- **The boundary lane brought up to date** with the kernel branch (an automatic merge); on that
+  merged tree the new checker prints `import boundaries: ok`, lint and typecheck exit 0, and
+  `tests/security` passes 755 of 756: the one failure is a wall-clock assertion ("a 3000-file
+  chain is checked in a few seconds") at a load average above 80.
+- **Load-proofing, two small tasks:** a test that can fail from machine load alone is a defect.
+  The boundary lane's implementer replaces its wall-clock assertion with a deterministic count
+  of work; the model-edge implementer replaces three in the model contract tests with ordering
+  by explicit gates and looks at why three evaluation tests reach the 90 s limit under load.
