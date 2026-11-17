@@ -490,3 +490,13 @@ provider.
   merged: the merge of the kernel branch into the lane left two files in conflict
   (`src/cli/brain_server.ts`, `src/receptionist/dialogue_loop.ts`), being resolved by an opus
   agent that edits only those two files and changes no git state.
+- **Lane C merged locally** (`13fa887`, not pushed yet). Its last test fix (`1060719`): the
+  3,000-file test now counts the checker's work on chains of 1,500 and 3,000 files (each file
+  read once, each import resolved once, the step ratio between 1.9 and 2.1) instead of reading
+  the clock; with the original quadratic defect put back the ratio is 3.98 and the test fails.
+  In the lane on the merged base: lint, typecheck 0, `import boundaries: ok`, `tests/security`
+  14 files and 756 tests. On the kernel branch after the merge `pnpm boundaries` prints
+  `import boundaries: ok`. SEC-8 is closed in the code by a check that went through three
+  reviews; what a static check cannot see is stated precisely for `docs/limitations.md`.
+  The recorded gate for this tip waits for the model contract tests' timing fix and a quieter
+  machine.
