@@ -10,6 +10,7 @@ import { say } from "../../../src/adapters/llm/scripted.js";
 import type { ReplyVerdict } from "../../../src/adapters/reply_judge/port.js";
 import { auditEvents, pendingActions } from "../../../src/db/schema.js";
 import { expectPresent } from "../../support/narrow.js";
+import { taskContradictions } from "../../support/w2_15r_task_truth.js";
 import {
 	awaitedCall,
 	contactRows,
@@ -170,12 +171,23 @@ describe("ruling K: details closed mid-call, proposed again, then CONFIRMED", ()
 			expect(
 				await auditCount(harness, "contact_details_saved_unverified"),
 			).toBe(0);
-			// The mid-call task remains (round-3 note 5 accepts it); it says nothing was stored.
+			// W2-4 / D-027 EC-7b (supersedes round-3 note 5): the mid-call task no longer says the
+			// details are unconfirmed or that nothing was stored; every owner task agrees with the
+			// stored record (the confirmed, verified contact).
+			const review = (await tasksOf(harness)).filter(
+				(t) => t.kind === "review_unverified",
+			);
+			expect(review.length).toBeLessThanOrEqual(1);
+			expect(review.map((t) => [t.title, t.body])).not.toContainEqual([
+				REVIEW_TITLE,
+				UNCONFIRMED_BODY,
+			]);
 			expect(
-				(await tasksOf(harness))
-					.filter((t) => t.kind === "review_unverified")
-					.map((t) => [t.title, t.body]),
-			).toEqual([[REVIEW_TITLE, UNCONFIRMED_BODY]]);
+				await taskContradictions({
+					db: harness.db,
+					call_id: harness.session.callId,
+				}),
+			).toEqual([]);
 		},
 	);
 });

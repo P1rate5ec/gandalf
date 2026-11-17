@@ -94,7 +94,7 @@ describe("a full call over HTTP", () => {
 		expect(await countRows(fx.deps, "audit_events")).toBeGreaterThan(0);
 	});
 
-	test("end is idempotent and a finished call takes no more input", async () => {
+	test("end is idempotent and a finished call runs no more turns", async () => {
 		const { callId } = await startCall(fx.app);
 		const first = await post(`/v1/calls/${callId}/end`, {
 			reason: "caller_hangup",
@@ -104,10 +104,15 @@ describe("a full call over HTTP", () => {
 		});
 		expect(second.statusCode).toBe(200);
 		expect(second.json().end_reason).toBe(first.json().end_reason);
+		const turnsBefore = await countRows(fx.deps, "call_turns");
 		const input = await post(`/v1/calls/${callId}/input`, {
 			kind: "silence",
 		});
-		expect(input.statusCode).toBe(404);
+		// D-024, D-027 EC-8: input after /end inside the grace is taken (202 call_ended) and
+		// screened; silence carries no words, so nothing is kept and no turn runs.
+		expect(input.statusCode).toBe(202);
+		expect(input.json()).toEqual({ code: "call_ended" });
+		expect(await countRows(fx.deps, "call_turns")).toBe(turnsBefore);
 	});
 
 	test("DTMF and silence inputs are accepted", async () => {

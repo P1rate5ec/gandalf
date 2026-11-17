@@ -1,6 +1,8 @@
 // Wave 2 task 8, fix round 1 (ruling M): /end and the idle sweep against the call lock.
-// - /end does not take the lock. A report or a turn still WAITING for the lock when /end
-//   arrives answers 404 call_not_found once it gets the lock, writes nothing, and nothing hangs.
+// - /end does not take the lock. A report still WAITING for the lock when /end arrives answers
+//   404 call_not_found once it gets the lock, writes nothing, and nothing hangs. A turn waiting
+//   there is input after the end (D-024, D-027 EC-8): 202 call_ended, screened and kept as the
+//   caller's words, never spoken, no model call, no tool.
 // - sweepIdle skips a call whose lock is busy and sweeps it once the lock is free.
 //
 // Holding the lock with a report: `src/services/calls.js` is mocked as a pass-through whose
@@ -101,15 +103,20 @@ describe("/end while something waits for the lock", () => {
 		expect(rows.filter((r) => r.wasInterrupted)).toHaveLength(0);
 		expect(rows.map((r) => r.text)).not.toContain("Sure thing.");
 		expect(await calls.actions(turn.callId)).not.toContain("read_back_spoken");
-		// The call is gone: a later input is a clean 404, not a hang.
+		// D-027 EC-8: a later input inside the grace is taken (202 call_ended), not a hang, and
+		// kept as the caller's words; nothing is said.
 		const later = await turn.post(
 			`/v1/calls/${turn.callId}/input`,
 			speech("Hello?"),
 		);
-		expect(later.status).toBe(404);
+		expect(later.status).toBe(202);
+		expect(await later.json()).toEqual({ code: "call_ended" });
+		expect((await calls.callerRows(turn.callId)).map((r) => r.text)).toContain(
+			"Hello?",
+		);
 	});
 
-	test("a turn waiting behind a report answers 404 call_not_found after /end and writes nothing", async () => {
+	test("a turn waiting behind a report when /end arrives is screened and kept (202 call_ended): never spoken, no model call, no tool", async () => {
 		const llm = new ScriptedLlmClient([
 			{ events: say("Sure thing.") },
 			{ events: say("Okay.") },
@@ -120,6 +127,7 @@ describe("/end while something waits for the lock", () => {
 		// database is read before the hold, and /end is started (it marks the call ending at
 		// once, before any write) but finishes only after the gate opens.
 		const callerBefore = (await calls.callerRows(callId)).length;
+		const assistantBefore = (await calls.assistantRows(callId)).length;
 		armHold();
 		const report = trackedResult(calls.spoken(callId, t1.id, "Sure thing."));
 		await until(() => hold.entered);
@@ -141,13 +149,14 @@ describe("/end while something waits for the lock", () => {
 		await report.response;
 		const answered = await waiting.response;
 		expect(turnWaited).toBe(true);
-		expect(answered.statusCode).toBe(404);
-		expect(answered.json()).toEqual({ code: "call_not_found" });
-		// The waiting turn ran nothing: no caller turn stored, no model request made.
-		expect((await calls.callerRows(callId)).length).toBe(callerBefore);
-		expect((await calls.callerRows(callId)).map((r) => r.text)).not.toContain(
-			"Hello?",
-		);
+		expect(answered.statusCode).toBe(202);
+		expect(answered.json()).toEqual({ code: "call_ended" });
+		// D-027 EC-8: the waiting input is kept as the caller's words (once) and runs nothing:
+		// no model request (so no tool), nothing new said.
+		const callerAfter = await calls.callerRows(callId);
+		expect(callerAfter.length).toBe(callerBefore + 1);
+		expect(callerAfter.map((r) => r.text)).toContain("Hello?");
+		expect((await calls.assistantRows(callId)).length).toBe(assistantBefore);
 		expect(llm.requests).toHaveLength(1);
 	});
 });
