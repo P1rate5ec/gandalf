@@ -1,5 +1,11 @@
-import { EnvError } from "../config/env.js";
-import { createDatabase, type DatabaseHandle, migrate } from "../db/client.js";
+import { EnvError, loadDatabaseLimits } from "../config/env.js";
+import {
+	createDatabase,
+	type DatabaseHandle,
+	type DatabaseLogger,
+	type DatabaseProfile,
+	migrate,
+} from "../db/client.js";
 import { missingSchemaColumns } from "../db/schema_check.js";
 
 export const DEFAULT_PGLITE_DATA_DIR = "var/pglite";
@@ -17,6 +23,13 @@ export interface OpenDatabaseOptions {
 	 * (only `pnpm db:migrate`, which runs as the owner role).
 	 */
 	readonly migrate?: "env" | "always";
+	/**
+	 * "turn" (the default: the brain, admin, spool:replay) or "batch": the maintenance
+	 * limits on every connection, for the offline commands (DR-7).
+	 */
+	readonly profile?: DatabaseProfile;
+	/** Where the database client logs (DR-4). Default: one JSON line on stderr. */
+	readonly logger?: DatabaseLogger;
 }
 
 /**
@@ -69,9 +82,19 @@ export async function openDatabase(
 ): Promise<DatabaseHandle> {
 	// Decided before anything is opened, so a bad value leaves nothing to close.
 	const migrateNow = shouldMigrate(env, options.migrate ?? "env");
+	// DR-4: the limits of the environment given (not the process's), refused when malformed.
+	const limits = loadDatabaseLimits(env);
+	const logger = options.logger === undefined ? {} : { logger: options.logger };
 	const connectionString = env.DATABASE_URL;
 	const handle = await createDatabase(
-		connectionString ? { connectionString } : { dataDir: resolveDataDir(env) },
+		connectionString
+			? {
+					connectionString,
+					limits,
+					profile: options.profile ?? "turn",
+					...logger,
+				}
+			: { dataDir: resolveDataDir(env), ...logger },
 	);
 	try {
 		if (migrateNow) {

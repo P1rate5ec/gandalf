@@ -1,4 +1,4 @@
-import type { LlmMessage } from "../adapters/llm/port.js";
+import type { LlmMessage, ProviderTurnContent } from "../adapters/llm/port.js";
 
 export const INTERRUPTED_MARKER = "[interrupted by caller]";
 const CALLER_PREFIX = "(caller said) ";
@@ -94,14 +94,26 @@ export class History {
 		this.messages.push({ role: "user", text: line });
 	}
 
+	/**
+	 * `provider_content` is the response as the model produced it (ME-7), kept only so the
+	 * adapter can send it back inside the same caller turn; nothing else reads it. It is dropped
+	 * when the turn ends (`closeTurn`) or is rewritten (MR-11): it holds raw, unguarded text and
+	 * tool input, which must not outlive the turn.
+	 */
 	addAssistant(
 		turn_id: string,
 		text: string,
 		tool_calls: { id: string; name: string; arguments: unknown }[] = [],
+		provider_content?: ProviderTurnContent,
 	): void {
 		if (text === "" && tool_calls.length === 0) return;
 		this.spoken.push({ turn_id, index: this.messages.length, text });
-		this.messages.push({ role: "assistant", text, tool_calls });
+		this.messages.push({
+			role: "assistant",
+			text,
+			tool_calls,
+			...(provider_content === undefined ? {} : { provider_content }),
+		});
 	}
 
 	/**
@@ -143,6 +155,7 @@ export class History {
 	rewriteTurn(turn_id: string, spoken: string, was_interrupted: boolean): void {
 		const entries = this.spoken.filter((e) => e.turn_id === turn_id);
 		if (entries.length === 0) return;
+		this.closeTurn(turn_id);
 		let remaining = words(spoken);
 		const heard = new Map<SpokenEntry, string[]>();
 		let lastWithWords: SpokenEntry | undefined;
@@ -173,6 +186,24 @@ export class History {
 		}
 	}
 
+	/** MR-11: the turn is over; its provider content is dropped. */
+	closeTurn(turn_id: string): void {
+		for (const entry of this.spoken)
+			if (entry.turn_id === turn_id && entry.tool_content === undefined)
+				this.dropProviderContent(entry.index);
+	}
+
+	/**
+	 * Round 3 (MR-3): the newest message is the caller's own words, with no code event after
+	 * them: the model is about to answer the caller directly.
+	 */
+	endsWithCallerWords(): boolean {
+		return (
+			this.lastCallerIndex >= 0 &&
+			this.lastCallerIndex === this.messages.length - 1
+		);
+	}
+
 	snapshot(): LlmMessage[] {
 		return structuredClone(this.messages);
 	}
@@ -198,6 +229,14 @@ export class History {
 			});
 		}
 		this.messages[entry.index] = { ...message, content };
+	}
+
+	private dropProviderContent(index: number): void {
+		const message = this.messages[index];
+		if (message?.role !== "assistant" || message.provider_content === undefined)
+			return;
+		const { provider_content: _dropped, ...rest } = message;
+		this.messages[index] = rest;
 	}
 
 	private setText(index: number, text: string): void {

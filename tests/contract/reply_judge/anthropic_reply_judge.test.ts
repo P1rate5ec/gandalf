@@ -8,7 +8,10 @@
 import type { ServerResponse } from "node:http";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { AnthropicReplyJudge } from "../../../src/adapters/reply_judge/anthropic.js";
-import type { ReplyJudgement } from "../../../src/adapters/reply_judge/port.js";
+import {
+	REPLY_JUDGE_MAX_TOKENS,
+	type ReplyJudgement,
+} from "../../../src/adapters/reply_judge/port.js";
 import { FakeProvider, type Handler, httpError } from "../llm/fake_provider.js";
 
 const API_KEY = "sk-test-JUDGE-SECRET-456"; // gitleaks:allow (fake key for leak assertions)
@@ -237,8 +240,9 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		expect(await provider.connectionClosedEarly).toBe(true);
 	});
 
-	// Coordinator ruling (Q1): a judgement counts only when the response ended normally
-	// (stop_reason "end_turn" or "stop_sequence").
+	// Coordinator ruling (Q1), narrowed by the model-edge review (MR-1): a judgement counts only
+	// when the response ended normally, and a stop is clean only if this request could produce it:
+	// "end_turn" alone (no stop sequences are sent).
 	test.each(["max_tokens", "refusal", "pause_turn", "tool_use", null])(
 		"the right word with stop reason %j is unclear and failed (bad_answer)",
 		async (stop_reason) => {
@@ -259,25 +263,27 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		);
 	});
 
-	test("the right word with stop reason stop_sequence counts", async () => {
+	// Superseded by ruling MR-1 (was: "the right word with stop reason stop_sequence counts").
+	test("the right word with stop reason stop_sequence is unclear and failed (bad_answer): no stop sequences are sent", async () => {
 		provider.on(json(message([text("declined")], "stop_sequence")));
-		expect(await ask("No, that's not it.")).toEqual({
-			verdict: "declined",
-			failed: false,
-		});
+		await expect(ask("No, that's not it.")).resolves.toEqual(
+			failedAs("bad_answer"),
+		);
 	});
 });
 
 describe("AnthropicReplyJudge: the request", () => {
-	test("max_tokens 5, temperature 0, no tools, the exact system prompt, the model, not streamed", async () => {
+	test("max_tokens REPLY_JUDGE_MAX_TOKENS, no temperature, no tools, the exact system prompt, the model, not streamed", async () => {
 		provider.on(json(message([text("agreed")])));
 		await ask("Sounds good to me.");
 		expect(provider.seen).toHaveLength(1);
 		const seen = provider.seen[0];
 		const body = seen?.body ?? {};
 		expect(seen?.url).toContain("/v1/messages");
-		expect(body.max_tokens).toBe(5);
-		expect(body.temperature).toBe(0);
+		// ME-3 supersedes max_tokens 5 (no room for reasoning): the judge's sized limit.
+		expect(body.max_tokens).toBe(REPLY_JUDGE_MAX_TOKENS);
+		// ME-1 / D-025 supersede temperature 0: no sampling parameter is ever sent.
+		expect(Object.hasOwn(body, "temperature")).toBe(false);
 		expect("tools" in body).toBe(false);
 		expect("tool_choice" in body).toBe(false);
 		expect(body.stream === true).toBe(false);
@@ -296,14 +302,9 @@ describe("AnthropicReplyJudge: the request", () => {
 			`<read_back>${READ_BACK}</read_back>\n<reply>Sounds good to me.</reply>`,
 		);
 		for (const key of Object.keys(body)) {
-			expect([
-				"model",
-				"max_tokens",
-				"temperature",
-				"system",
-				"messages",
-				"stream",
-			]).toContain(key);
+			expect(["model", "max_tokens", "system", "messages", "stream"]).toContain(
+				key,
+			);
 		}
 	});
 

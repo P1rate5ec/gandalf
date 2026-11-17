@@ -57,3 +57,425 @@ provider.
 
 ## Log
 
+- **Baseline gate before any change** (`pnpm ci:local` at `5b5e3d2`, the docs commit that opened
+  this log and D-053; PostgreSQL cluster started first): exit 0. Gate 302 files, 5,511 tests, 65
+  fixtures; secret scan 224 commits, no leaks; audit passed; 9 files, 46 PostgreSQL proofs. Not
+  recorded in `gate_runs.jsonl` (run without `--record`).
+- Four worktrees created under `var/wt/` (git-ignored), dependencies installed offline from the
+  store (exit 0 each); lint, typecheck, the boundary check and the model contract tests ran
+  clean inside one of them, so a lane can verify itself without touching the main tree.
+- The provider's current API reference was loaded before the model-edge brief was written (the
+  `claude-api` skill), as the resume prompt requires. What it changes against the code: no
+  sampling parameter on any model; thinking cannot be switched off on the current Opus and
+  Sonnet and counts toward `max_tokens`; forced tool choice and assistant prefill are refused;
+  thinking blocks are tied to the conversation, so a kernel that rewrites history needs a
+  deliberate arrangement; a refusal is a stop reason with a category.
+- Dispatched in parallel, all opus, one per lane: A implementer (requirements ME-1 to ME-12),
+  B implementer (DB-1 to DB-11), C implementer (BC-1 to BC-10), D test author (OP-1 to OP-11,
+  which folds finding F1 into task 13c because both change the same four writers).
+- **Lane D, failing proofs frozen** (`f60202d` on `rebuild/callpath`): 53 tests for task 13c and
+  F1 (52 embedded, one on real PostgreSQL); 38 fail for the reason each names, 15 are labelled
+  regression pins. Coordinator's check before the commit: 13 new files under `tests/` only, no
+  change under `src/`, no `.only` or `.skip`. The author's record, with every ambiguity it
+  resolved, is `stages/04_failing_proof/output/2026-11-16-w2-13r-outage-proofs.md`. All thirteen
+  resolutions are accepted (FOR BOBBY TO CHECK); the HTTP half of "input after the end" is carried
+  to task 15. A different agent (opus) is implementing; it may not touch any test.
+- **Lane E added** (`rebuild/caps`, its own worktree): call caps and the run-time control for the
+  two worlds (SEC-2, SEC-3, D-030), three roles. It was first planned to follow the boundary
+  checker in lane C; a separate worktree lets its test author start now.
+- **Lane A implemented** (`486a911` on `rebuild/model-edge`; not reviewed yet): ME-1 to ME-12,
+  161 new tests in six files, three existing assertions rewritten (each pinned a field D-025 or
+  the new `max_tokens` rule supersedes). The implementer's record, with eleven decisions, what
+  rests on the reference alone, and seven things it found outside its scope:
+  `stages/05_implement/output/2026-11-16-model-edge.md`. Coordinator's check before the commit:
+  the removed test lines are only the superseded ones; no `.only` or `.skip`.
+  Ruling handed to the reviewer: a stop reason is clean only if the request could legitimately
+  produce it, so `stop_sequence` counts for the reply judge only if the judge sends stop
+  sequences. `src/adapters/llm/anthropic.ts` is 861 lines; the review is asked where to split it.
+  An independent reviewer (opus) is working in its own copy.
+- **Lane C implemented** (`6431231` on `rebuild/boundaries`; not reviewed yet): BC-1 to BC-10.
+  The checker is now an entry point plus eleven files under `scripts/import_boundaries/`; 207 new
+  tests; one existing assertion rewritten (the output format, which D-030 changes); the real tree
+  is clean in about 1.4 s. The implementer kept a lexer because TypeScript 7 ships no stable
+  parsing API. One named exception loosens a rule (`src/adapters/eval_models/*` imports
+  `src/evals/ports.ts`); the reviewer is asked whether it is acceptable. `README.md` still
+  describes the old check. An independent reviewer (opus) has a deliberately narrow brief: the
+  static analysis only, with inert text fixtures.
+- **Lane B implemented** (`a75008e` on `rebuild/db-edge`; not reviewed yet): DB-1 to DB-11, 99
+  tests and 13 proofs on real PostgreSQL (the lane's `pnpm test:pg`: 10 files, 59 proofs); no
+  existing test changed. Defaults chosen for a live call: connect 2 s, statement 3 s, read
+  deadline 4 s, idle in transaction 5 s, maintenance 300 s. The implementer reported three things
+  it left undone or outside its scope, all handed to the reviewer as explicit questions:
+  `src/cli/open_database.ts` does not pass the limits or the logger (the client reads the
+  environment itself); `/readyz` does not consult the new health; drizzle's own error message
+  carries the SQL text and its parameters for every failed query, so any log line that prints
+  such a message can leak customer data.
+- **Lane A reviewed: APPROVED WITH FIXES** (`stages/07_review/output/2026-11-16-model-edge-review.md`).
+  The request shape matches the reference for the three current models; nothing Critical or
+  High; five Medium (the judge treating a stop reason it cannot produce as clean; a duplicated
+  tool block delivered twice; a thinking-only answer leaving the caller in silence; the model
+  being sent, as its own, words the caller never heard; spend estimates that are not an upper
+  bound when fallbacks run) and six Low. Coordinator's rulings are in the record; the one that
+  is a design choice: the history's rule stands, so a message whose spoken text differs from
+  what the model wrote is sent back as spoken and its reasoning is dropped from there on.
+  Fix round 1 (of at most two) sent to the same implementer, tests first, adopting the
+  reviewer's probes inverted.
+- **Lane E, proofs written, not frozen yet:** 84 tests for the call caps and the run-time control
+  (71 failing, 13 pins); 13 deliberately wrong versions each caught; a reference implementation
+  outside the repository passes all of them. The author found a real fail-open on the way: a
+  configuration handed in without the schema drops the daily caps silently (the comparison is
+  against `undefined`).
+  **Ruling, a correction of the coordinator's own brief:** the brief asked that the run-time
+  control refuse a registry holding any tool that is not in the public list. That is stricter
+  than D-030, and the author showed it breaks 15 existing tests in six files that hand the call
+  session a public-scoped registry with test tools. Withdrawn: the control checks that the
+  registry is genuine (not an imitation, a subclass or a swapped prototype), that its scope is a
+  known, unchangeable `public`, and that every tool in it declares scope `public`; the import
+  check keeps owner code out of every public root. A production flag that lets tests through
+  would have been the hole the control exists to close.
+  Also ruled: a failed cap check raises no owner task; a simulated call never alerts the owner;
+  the one existing assertion that lists every limit is updated by the test author for the new
+  key; "exactly one alert task" gets a proof on real PostgreSQL. Sent back to the author.
+- **Lane D implemented** (`6f02b37` on `rebuild/callpath`; not reviewed yet): all 53 frozen
+  tests pass (the 38 that were red, the 15 pins, the PostgreSQL proof among them). Coordinator's
+  check: `git diff f60202d 6f02b37 -- tests` is empty; every changed or new file is under
+  `src/` (14 modified, 10 new); no migration. Design in one line: a spool record is "applied" by
+  the digest of its content, not by its id; a rewrite takes a lock that is broken only for a
+  provably dead holder and keeps the old file linked across the rename; each record is applied
+  in one transaction under an advisory lock. The implementer's own list of eleven weaknesses
+  went to the security reviewer (opus, its own copy, real PostgreSQL) as places to start.
+- **Task 15 (the end of a call), proofs being written** in the same lane on top of `6f02b37` by a
+  new test author (EC-1 to EC-9: D-027, W2-1 to W2-4, and the HTTP half of "input after the end"
+  carried from task 13c). Ruling given for the HTTP half: an ended call stays reachable for late
+  input for a bounded grace period by the injected clock; after it late input is refused with a
+  clear status and a countable logged event.
+- **Lane E, proofs frozen** (`4512b43` on `rebuild/caps`): 85 tests (70 failing, 15 pins; one on
+  real PostgreSQL), and one existing assertion extended for the new limit. Record:
+  `stages/04_failing_proof/output/2026-11-16-w2-r3-caps-and-scope-proofs.md`. A different agent
+  (opus) is implementing; it is told to keep its edits in `call_session.ts` and the brain app
+  to a call into its own new file, because two other lanes change those files.
+- **Lane C reviewed: NOT APPROVED** (`stages/07_review/output/2026-11-16-boundary-check-review.md`).
+  Everything from SEC-8 and all but one item of the earlier review are closed and 49 of 60
+  mutations are caught, but the hand-written lexer still guesses wrong in four places whether a
+  `/` starts a regular expression, and where it does an import disappears: two planted files
+  passed biome, `tsc` and the boundary check while importing owner code from the receptionist.
+  **Ruling on the reader (a change of design, not a patch):** this is the third hand-written
+  reader to fail on the same class. From now the imports of a file are read by the parser that
+  runs the code (esbuild, the version `tsx` uses, declared as a development dependency; already
+  in the lockfile and the store, nothing downloaded), the lexer stays as a second independent
+  reader, and the rules apply to the union of the two. Eleven smaller findings are ruled in the
+  record (an allow-list of packages per layer instead of a deny-list; invariant 1 stated as "no
+  file's import closure holds both worlds"; development dependencies not importable from
+  `src/`). Fix round 1 (of at most two) sent to the same implementer.
+- **Lane C, the fix round stopped at its first step and was re-ruled.** Declaring esbuild as a
+  development dependency failed offline (`pnpm install --offline`: no matching version for
+  `vite@8.3.8`; esbuild is a peer of vite, so declaring it makes pnpm resolve vite's peers again
+  and this computer's cached registry metadata is older than the lockfile). The implementer
+  stopped as briefed, restored `package.json`, and showed the lockfile byte-identical. Ruling:
+  the checker loads esbuild from `tsx`'s own dependency tree without declaring it, checks its
+  version against what the lockfile pins for `tsx`, and fails closed if it cannot. That is the
+  parser that runs the code by construction, and it needs no change to `package.json` or the
+  lockfile and no network. The round continues.
+- **Lane B reviewed: APPROVED WITH FIXES** (`stages/07_review/output/2026-11-16-db-edge-review.md`).
+  The reviewer could not hang, crash or corrupt the turn path (fake servers and real PostgreSQL;
+  29 mutations). Two Medium: a failed query's parameters reach stderr in full through the
+  commands that re-throw (a customer's phone number in a duplicate-key error, for example); a
+  COMMIT whose reply is lost is reported as an outage although it committed. Rulings in the
+  record: driver errors are cleaned at the client's boundary and every command prints an error
+  through one helper (class and code only); a lock timeout below the statement timeout, with
+  lock and statement timeouts staying on the outage path for the caller but no longer marking
+  the database unhealthy; a batch profile for the offline commands; the lost-reply case gets a
+  limitations row and its replay proof goes to the call-path lane. Fix round 1 (of at most two)
+  sent to the same implementer.
+- **Sweep list for after the merges** (small items found outside every lane's scope):
+  `src/tools/registry.ts` still coerces a tool name with `String(name)` (F2-R2);
+  `src/receptionist/fallback_flow.ts` does not put the unusable-response reason into the audit
+  row; `src/receptionist/confirmation_flow.ts:150-161` can leave the history ending with an
+  assistant message (MR-14); the model timeouts in `src/config/env.ts` are parsed with coercion
+  (RE-2, D-031); booking does not answer lock contention by re-checking slots; the simulator's
+  database template hands out raw embedded handles; `README.md` describes the old boundary
+  check; five scratch databases named `dbedge_*` left on the local test cluster.
+- **Lane E implemented** (`2184627` on `rebuild/caps`; not reviewed yet): all 85 frozen tests
+  pass, the PostgreSQL race proof among them; `git diff 4512b43 2184627 -- tests` is empty; no
+  migration. Edits in the two shared files are six lines in `call_session.ts` and eight in the
+  brain app. The implementer confirmed the advisory lock is load-bearing (without it the
+  PostgreSQL proof wrote five tasks where one is required) and listed seven weaknesses, which
+  went to the security reviewer (opus) as places to start, with one explicit task: prove the
+  alert path with the runtime database role's privileges, not the owner role's.
+- **Lane A, fix round 1 done** (`3a83231` on `rebuild/model-edge`; in scoped re-review by the
+  same reviewer): every finding MR-1 to MR-13 has a test that failed first (48 new tests failing
+  before the fixes); the adapter is split into four files of 77 to 347 lines; six existing
+  assertions rewritten as superseded by the rulings. Decisions for Bobby to check: the reasoning
+  allowance by effort (4,096 at low; 16,000 at medium and high; 64,000 above, which the reply
+  check refuses); five current models in the capability table with their fallback chains; three
+  fallback-target prices added to `evals/model_prices.yaml` from the reference so a fallback
+  attempt is never priced at zero. The implementer's lane-local run: lint, typecheck and
+  boundaries exit 0; 151 files, 1,596 tests.
+- **Lane D security review: NOT APPROVED** (`stages/07_review/output/2026-11-16-w2-13r-outage-review.md`).
+  Most of D-024 holds, also on real PostgreSQL (five concurrent replays: one import per record,
+  each turn once), and the tests were not touched. Four High: card digits kept as the callback
+  phone after the fallback's bounded close (OR-1); the model's read-back of half a split card
+  kept in the transcript and the spool (OR-2); an urgent record stranded for good in a held file
+  when a crashed rewrite's lock cannot be proven dead, which is always so for a command running
+  as pid 1 in a container (OR-3); a failed spool write at the end of a call losing the whole
+  call through HTTP (OR-4). One Medium that undoes an erasure (OR-5).
+  Rulings are in the record. Round 2 (three roles): the first test author pins OR-1 to OR-7,
+  four surviving mutations, and the lost-commit-reply case from the database review (OP-12 to
+  OP-19); OR-4 goes to the end-of-call proofs (EC-8) with the ruling that the capture outlives
+  `end()` until a write lands. The lock is made safe in the cautious direction: a holder is
+  broken only when it is provably dead (same host, same pid-namespace identity, process gone).
+- **Task 15 (the end of a call), first draft of the proofs:** 40 tests in nine files (19 failing,
+  21 pins and self-checks of a small checker that compares an owner task's text with the stored
+  rows). The author chose for the grace period `limits.late_input_grace_ms`, default 60 s by the
+  injected clock: inside it late input is answered 202 and kept; after it 410 with a logged,
+  countable event; an unknown call id stays 404. It listed five existing assertions that
+  contradict the rulings. Coordinator's rulings, sent back before the freeze: three of them are
+  superseded and are edited by the test author (late input after `/end` is no longer 404; an
+  input waiting behind a report at `/end` is kept, not dropped; a review task that a later
+  confirmation made untrue is corrected); one stands, so words from a turn that returns after
+  the end are stored with a kind other than speech, not as "interrupted"; a booking slot's time
+  may appear in an owner task, caller names and purposes may not; the same lost-slot rule is
+  pinned for a moved appointment; OR-4 is added to EC-8.
+- **Lane E security review: NOT APPROVED** (`stages/07_review/output/2026-11-16-w2-r3-caps-and-scope-review.md`).
+  A counting race older than this change, which D-030 now makes a broken promise: a call counts
+  only rows that started no later than itself, so two calls whose rows land out of order both
+  miss each other. On real PostgreSQL as the runtime role, 30 concurrent greetings with a limit
+  of 3 gave 4 or 5 model-path calls in 3 of 40 rounds. A clock stepping back does the same. One
+  Medium: every capped call waited, with no bound, on the alert's advisory lock before its
+  greeting. Rulings: count every stored row of the bucket in the window whatever its start time
+  (a burst may then be capped slightly early, which fails closed); the alert takes its lock
+  without waiting and never delays the greeting; one rule decides a row's bucket. Registered,
+  not fixed: three ways to make a genuine registry behave as another one, each needing code
+  already running in the brain's process. The runtime role's right to take the lock is now
+  proven. Round 2 proofs (CAP-7 to CAP-11) are with the test author.
+- **Lane A re-reviewed: APPROVED WITH FIXES, everything earlier CLOSED** (appended to the lane's
+  review record). One new Low (the spend meter charges a fallback-served response by the chain's
+  list, not by the model that actually served it) and one Info settled in code (an effort that
+  needs 64,000 reasoning tokens inside an 8-second deadline is refused at configuration load).
+  Fix round 2, the last for this lane, sent; the coordinator checks it by running its tests.
+- **Task 15, proofs frozen** (`0bfd918` on `rebuild/callpath`): 47 tests (25 failing, 22 pins),
+  four existing assertions superseded and edited by the test author. Record with the grace-period
+  rule and the choices for a capture that outlives a failed spool write:
+  `stages/04_failing_proof/output/2026-11-16-w2-15r-end-of-call-proofs.md`. The implementation
+  waits for the outage path's round 2 proofs, because both change the end of the call and the
+  spool write; one implementer will take both sets.
+- **Lane C, fix round 1 done** (`918da1d` on `rebuild/boundaries`; in scoped re-review by the same
+  reviewer): imports are read by `tsx`'s own esbuild (version checked against the lockfile; seven
+  fail-closed cases; `package.json` and the lockfile unchanged) with the lexer as a second
+  reader; 28 rules in the table, six of them new; an allow-list of packages per layer derived
+  from the real tree; 97 new tests, 500 in `tests/security`; fourteen existing assertions
+  rewritten for the new rules and output; the real tree clean in about 1 s (0.8 s before).
+  To watch at the merge: the allow-list was derived from this lane's base, and the other lanes
+  add files and imports, so `pnpm boundaries` on the merged tree decides.
+- **Lane D, round 2 proofs frozen** (`7c814b5`): 34 tests (16 failing, 17 pins, one Linux-only),
+  appended to the lane's proofs record. One implementer (the one who built the outage path) now
+  takes both frozen sets together: OP-12 to OP-19 and EC-1 to EC-9.
+- **Lane B, fix round 1 done** (`efde6a8` on `rebuild/db-edge`; in scoped re-review by the same
+  reviewer): driver errors are rebuilt at the client's boundary with a fixed message and five
+  safe fields; on a failed query drizzle's parameter array is overwritten in place before
+  drizzle builds its own error, so no value is left in it (the SQL text stays; it is
+  parameterised); every command prints a failure as one line (class and code) and exits 1;
+  `DATABASE_LOCK_TIMEOUT_MS` (default 1 s) below the statement timeout; a batch profile for the
+  offline commands; the client split into eight files. Lane-local evidence: 115 integration
+  files with 1,284 tests, 65 fixtures, 11 PostgreSQL files with 63 proofs, lint, typecheck and
+  boundaries exit 0. Questions put to the reviewer: whether the in-place redaction can corrupt a
+  transaction that continues after a caught error; whether a 1 s lock wait sends callers to the
+  fallback on a healthy but busy system; whether a truly stuck database can now report healthy.
+- **Lane A: APPROVED after two fix rounds** (`5115e20` on `rebuild/model-edge`). Round 2 fixed
+  MR2-1 and settled the effort-against-timeout item. There is no third review (two-role lane);
+  the coordinator checked it: in the lane, `pnpm lint`, `pnpm typecheck` and `pnpm boundaries`
+  exit 0; the contract, evals and config suites and the lane's receptionist tests pass (44
+  files, 785 tests); and the reviewer's own probe for MR2-1, copied in, run and removed again,
+  now fails where it used to pass (the defect is gone). Five of the lane's own round-1
+  assertions were updated for the round-2 rules (a served model is now named). Layer claimed:
+  implemented and tested against a local fake of the provider. Never run against the real API.
+- **The gate refused the first merge.** Lane A was merged into `k1/kernel` locally (`a1c1743`) and
+  `pnpm ci:local --record` on that clean tree exited 1: secret scan (238 commits, no leaks),
+  audit and the 46 PostgreSQL proofs passed; `pnpm check` failed with 4 tests in one file
+  (`tests/e2e/fixtures.test.ts`: `declined_then_hangup`, `heard_read_back_keypad`,
+  `model_spoke_after_read_back`, `voice_yes_then_keypad_one`), 5,792 others passing. The failed
+  line is kept in `docs/status/gate_runs.jsonl`. **Nothing was pushed.**
+  Cause on the coordinator's side: the lane's list of final commands, and the reviewer's, did
+  not include `tests/e2e` or `pnpm sim:all`, so "approved" was claimed for a lane that had never
+  run the conversation fixtures. Corrected: every lane's final commands now include both, and a
+  lane is not called approved before the full gate has run on it. The earlier entry "Lane A:
+  APPROVED" is withdrawn until this is fixed.
+  Likely cause in the code, to be verified by the implementer: the new rule that an empty model
+  reply is unusable (MR-3) retries a round in which saying nothing is legitimate because code
+  has already spoken in the turn. Sent back with the fixtures frozen: no fixture or existing
+  test may be edited to fit.
+- **Lane E, round 2 proofs frozen** on `rebuild/caps` (26 tests, 11 of them on real PostgreSQL as
+  the runtime role; appended to the lane's proofs record). The skewed-start rounds exceed a limit
+  of 3 in 30 of 30 rounds against today's code (5 to 16 model-path calls). Round 2 sent to the
+  implementer.
+- **Lane C re-reviewed: NOT APPROVED** (appended to the lane's review record). Everything from
+  round 0 is CLOSED and no fixture found an import that neither reader saw. Two High remain, both
+  about constructs that load code without an import statement, which only the lexer reads: a
+  narrow misreading (`of++ /`) hides them, and when the lexer refuses a file the fallback catches
+  only call and dot forms. One Medium: the one-world rule is silent on import cycles.
+  **Second ruling on the reader:** the same remedy as for imports. Inside the public closure,
+  code-loading words are also looked for in esbuild's own printed output of each file (types and
+  comments gone) by plain patterns that need no lexing, and the findings are the union with the
+  lexer's. Ruled as intended: owner files may import public code (invariant 1 forbids the other
+  direction); a type-only import from a development dependency is allowed. Fix round 2, the last
+  for this lane, sent; a final scoped check follows.
+- **Lane A, the fixture regression fixed** (`513e11e`, merged as `f73cf15`). Root cause, found by
+  running each fixture: the new empty-reply rule ignored that code may already have handled the
+  caller's input before the model ran, so the empty round was retried, which used one more model
+  step than the conversation has. Rule now: an empty model round is unusable only when the model
+  is the only responder to the caller's own words and nothing has been said in the turn. No
+  fixture, runner or earlier test was edited. Lane evidence: `tests/e2e` 66 tests, `pnpm sim:all`
+  65 fixtures, lint, typecheck, boundaries exit 0, and the whole `pnpm check` exit 0 (320 files,
+  5,802 tests).
+  **Ruling, with a registered limit.** In two of the four fixtures the whole turn ends with
+  nothing said to the caller (a "No." to a read-back that code closes as declined; a key press
+  when nothing is awaited). That is what the code did before this lane and what the frozen
+  fixtures script, so it is accepted here. It is not good enough for a live call (a real model
+  that returns only reasoning after a decline would leave the caller in silence), so it is
+  registered as a limit and put on the sweep list: after code has handled an input, if neither
+  code nor the model says anything, code says a fixed line. That changes two fixtures and so
+  needs a test author's proofs first.
+- **Recorded run, clean tree at `9f44e06` (lane A merged with its fixture fix): exit 0, passed,
+  complete.** Gate 320 files, 5,802 tests, 65 fixtures; secret scan 242 commits, no leaks; audit
+  passed; 9 files, 46 PostgreSQL proofs. Lane A is APPROVED on that evidence (review: approved
+  with fixes, every finding closed; the gate green on the merged tree). Layer claimed: tested in
+  simulation against a local fake of the provider; never run against the real API.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote from `8431cce` to `3d6b666` (the model edge,
+  the records, the gate lines) under the standing word of D-047, after the recorded green run.
+  `pnpm eval:callers --live --dry-run` still prints BLOCKED and exits 1 (no provider or model is
+  configured); a real run needs a key only Bobby can create.
+- **Lane E, round 2 implemented** (`73718af` on `rebuild/caps`; in scoped security re-review):
+  all 111 frozen tests of both rounds pass, `pnpm test:pg` three times (12 files, 58 proofs each),
+  no test changed. The count has no upper bound on start time; the stored caller ID decides the
+  bucket; the alert takes its lock without waiting and is awaited at the end of the call with a
+  bound. Question put to the reviewer because another lane requires `/end` to stay prompt: can a
+  stuck alert delay the end of a call.
+- **Lane C, fix round 2: the new scan found 13 hits in the real tree, reported, not loosened.**
+  The implementer did the work of the second ruling (the scan of esbuild's printed output, the
+  lexer fix, the one-world rule on strongly connected components, 169 new tests, 15 of 15 new
+  mutations caught) and stopped at the real tree as briefed. Coordinator's rulings on the hits:
+  1. Ten are `error.constructor.name` (the class name of an error for a log line): a narrow
+     exemption for exactly `.constructor.name`; every other `constructor` in the same expression
+     is still a finding.
+  2. Two are an option named `require` (`loadEnv(env, { require: [...] })`): no exemption, because
+     `{ require: load } = module` is the very form the rule exists for and text cannot tell them
+     apart. The option is renamed in `src/` by a separate task on the kernel branch (sweep list).
+  3. Two are the command's own name in message text (`eval:live:`): no text exemption. Checked
+     before ruling: a nested conditional prints as `a?b?eval:live:z` and passes the function
+     itself, and `const{eval:live}=globalThis` binds it. Instead a table of named exceptions
+     (file, word, reason) under which the printed scan is skipped for that word in that file only
+     if the lexer read the file with certainty; pinned exactly by a test; a stale entry fails the
+     check; never for a file of the receptionist, the public tools or the brain app.
+  The implementer also runs the checker read-only against the kernel branch as merged, because
+  the allow-list was derived before the model edge landed.
+- **Lane D, round 2 and task 15 implemented** (`6c023cb` on `rebuild/callpath`; not reviewed yet):
+  both frozen sets and round 1 pass except four tests that the newer rulings contradict; no test
+  file was touched (`git diff 7c814b5 --stat -- tests` empty); 27 files changed and 11 new under
+  `src/`; no migration; lint, typecheck, boundaries and 65 fixtures pass in the lane; 47
+  PostgreSQL proofs. Design points: spool records carry an attempt number and a newer attempt
+  supersedes older ones; replay reads held tails read-only; an erased call receives nothing; the
+  lock records a pid-namespace identity; late input and capture retries ride the brain's
+  existing tick with no timers, with at most 500 ended sessions kept.
+  **Rulings on the four contradicted tests** (edited by the lane's test author, not the
+  implementer): an existing test that an ended call's proposed row is never touched is
+  superseded by EC-4; a held-out regression test that input after `/end` is refused with a 4xx
+  is superseded by EC-8 (202, kept, no turn runs); two of the author's own round 1 tests propose
+  on a call the replay had already closed, which EC-3 now refuses: no carve-out in production
+  code; the tests are rebuilt on a sequence that can really happen.
+- **Lane D, the three superseded tests edited** by the test author (`d03d8bf`); with them the
+  author's run passes: 29 `w2_*` files (131 tests, one Linux-only skipped), the services,
+  regression and HTTP suites (90 files, 865 tests), 47 PostgreSQL proofs. One order of the
+  callback-task proof was dropped with a comment naming the ruling: "the replay writer first,
+  then the follow-up" cannot happen, because replay ends the call it imports and a follow-up is
+  only written on a live call. The lane's whole gate is being run by the coordinator, and the
+  security reviewer has both parts (round 2 of the outage path; the end of a call, which it has
+  not seen before).
+- **Lane C, fix round 2 committed** (`03604d5`): with the three rulings applied, the lane's own
+  tree and the kernel branch as merged both show exactly the two known `require` lines and
+  nothing else (no allow-list edit was needed for the model edge's imports). Nine more
+  mutations of the new logic all caught. The final scoped check is with the reviewer.
+- **Lane B re-reviewed: APPROVED WITH FIXES, nothing above Low** (appended to its review record).
+  The reviewer's own scanner found no planted value in fifteen kinds of failed query; the
+  in-place redaction is safe on every path found; the lock timeout stays 1 s. Fix round 2, the
+  last, sent after the lane was brought up to date with the kernel branch (`ff57ec9`, an
+  automatic merge). It also takes two items because it already edits the same files: the option
+  named `require` is renamed `required` (the boundary check's ruling 2), and the model timeouts
+  get the strict parser (RE-2). `lockCall` moves to `for no key update` with a PostgreSQL proof.
+  The separate sweep worktree made for the rename was removed unused.
+- **Lane E re-reviewed: NOT APPROVED** (appended to its review record). CR-1 to CR-4 are closed
+  (300 concurrent rounds on real PostgreSQL never over the limit). New High: the alert armed an
+  idle-in-transaction limit, and a connection the server ends raises an error nobody listens for,
+  which exits the brain. The reviewer showed the same crash for any transaction whose backend is
+  killed, older than this lane; the database-edge lane closes that class. Rulings: the alert sets
+  no limits of its own and is rebuilt on the bounded client; `end()` no longer waits on the alert
+  (alerts in flight are drained with a bound when the app closes), which keeps `/end` prompt as
+  task 15 requires; a forward clock jump over-capping callers is registered with a runbook step,
+  not fixed. The lane waits for lane B to merge.
+- **Lane D, the coordinator's own run of the whole gate inside the lane** (at `d03d8bf`, before
+  the kernel branch is merged in): `pnpm check` exit 0 (331 files, 5,642 tests, 1 skipped: the
+  Linux-only lock proof); `pnpm test:pg` 10 files, 47 proofs. This is the lane's tree on the old
+  base, not the merged tree; the security re-review is still running.
+- **Lane C, final scoped check: NOT APPROVED on two narrow High findings** (appended to its
+  record); everything from round 2 is closed and the named exceptions hold. BR3-1: in a CommonJS
+  file `require` can be reached as `arguments[1]`. BR3-2: `binding` counted only in a file that
+  names `process`. **Ruling for BR3-1, at the root:** under `src/` the only source extension
+  allowed is `.ts` (the kernel branch has 261 `.ts`, 7 `.json`, 6 `.sql` files there), so
+  CommonJS and JSX files are refused outright and their special cases stop mattering. This was
+  the third review of the lane; there is no fourth. A last small round fixes the table, and the
+  coordinator runs the reviewer's two fixtures against it. The reviewer's precise statement of
+  what a static check cannot see goes into `docs/limitations.md`.
+- **Lane B, fix round 2 done and merged locally** (`f506713`, merge `9df62d4`). Every item has a
+  test that failed first; three existing assertions updated (the renamed option; a programming
+  error's frames; the call-row lock's spelling). In the lane, on top of the kernel branch with
+  the model edge: `pnpm check` exit 0 (337 files, 5,964 tests), `pnpm sim:all` 65 fixtures,
+  `tests/e2e` 66 tests, `pnpm test:pg` 12 files and 65 proofs, lint, typecheck, boundaries 0.
+  Decisions for Bobby to check: ranges for the model and evaluation timeouts (defaults
+  unchanged); an identifier kept on a cleaned error only if it is an ordinary SQL identifier of
+  at most 63 characters; a programming error prints up to 12 location-only frames. Not proven:
+  the real brain and admin servers were not started (that needs a key and the login file, which
+  only Bobby creates). No third review (two-role lane); the recorded gate on the merged tree
+  decides.
+- **Recorded run, clean tree at `fc5c202` (lanes A and B merged): exit 0, passed, complete.** Gate
+  337 files, 5,964 tests, 65 fixtures; secret scan 250 commits, no leaks; audit passed; 12 files,
+  65 PostgreSQL proofs. Lane B is APPROVED on that evidence (review: approved with fixes, every
+  finding ruled "fix" closed; the gate green on the merged tree). CORE-9 / SEC-1 are closed in
+  the code: tested in simulation and on a local PostgreSQL 17 server; never on a deployed one.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `36ef825` (lanes A and B, the records,
+  the gate lines) after the recorded green run.
+- **Lane E brought up to date** with the kernel branch (`07edfa1`, an automatic merge) and its
+  round 3 proofs requested from the test author: the alert on the bounded client with no limits
+  of its own and no crash when the server ends its connection (CAP-12); `end()` never waiting on
+  an alert, with alerts in flight drained at app close (CAP-13); pins for the two accepted
+  limits (CAP-14). The author may re-point its own frozen tests at the drain where they waited
+  on `end()`.
+- **Lane C, last round done** (`7302731` on `rebuild/boundaries`): BR3-1 to BR3-6 and the three
+  test gaps, 60 new tests, 17 more mutations all caught; 755 tests in `tests/security` pass in
+  the lane with one expected failure (the real-tree test, on the two `require` lines of the
+  lane's old base). Run read-only against the kernel branch as pushed (`36ef825`) the checker
+  shows something else: the `require` lines are gone (lane B renamed the option), and two new
+  lines from lane B's merged code are refused: `src/db/classify.ts:101` calls a value's
+  constructor to rebuild a cleaned error, and `src/db/errors.ts:106` reads
+  `.constructor?.name`. The first is exactly what the rule forbids; the second is not the exact
+  exempt text. Ruling: both are rewritten in `src/` (no new exemption), by lane B's implementer,
+  who checks the result with the new checker run read-only against its worktree. The new checker
+  thus found a real instance of the pattern it exists for in code written the same day.
+- **Lane B follow-up for the boundary check** (`f9c3690`, merged locally as `0732f92`, not pushed
+  yet): the cleaned driver error is now built from classes each client names itself, with only
+  the built-in Error running, and the class name is read behind a guard; the file no longer
+  contains the word `constructor`. The new checker, run read-only against that worktree: two
+  violations before, `import boundaries: ok` after. 21 new tests. Its whole `pnpm check` failed
+  twice under a load average of about 60, in model-contract and evaluation tests only (one
+  wall-clock assertion in the first run; five 90 s timeouts and another wall-clock assertion in
+  the second); those files pass when re-run alone (77 of 77). **No clean whole-gate pass exists
+  at this tip yet**; the recorded run waits for a quieter machine.
+- **Coordinator's own run of the reviewer's last two bypass fixtures** against the final checker
+  (`7302731`), in a scratch project: the CommonJS `arguments[1]` file is refused by the layout
+  rule; the re-exported `process` and `.binding` in a second file is refused by the word scan.
+- **The boundary lane brought up to date** with the kernel branch (an automatic merge); on that
+  merged tree the new checker prints `import boundaries: ok`, lint and typecheck exit 0, and
+  `tests/security` passes 755 of 756: the one failure is a wall-clock assertion ("a 3000-file
+  chain is checked in a few seconds") at a load average above 80.
+- **Load-proofing, two small tasks:** a test that can fail from machine load alone is a defect.
+  The boundary lane's implementer replaces its wall-clock assertion with a deterministic count
+  of work; the model-edge implementer replaces three in the model contract tests with ordering
+  by explicit gates and looks at why three evaluation tests reach the 90 s limit under load.
