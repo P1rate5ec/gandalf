@@ -1053,3 +1053,25 @@ provider.
   non-ASCII digit in a name, a run of two leading marks. Not pinned by ruling: the two number
   locks taken alone (each covers the other on every path today), the forced key collision (only
   waiting), the re-sort (equivalent).
+- **The HR lane, fix round 1: proofs frozen** (`018a0a5` on `rebuild/hr1`; record
+  `stages/04_failing_proof/output/2026-11-17-w2-hr1-round1-fix-proofs.md`): 69 tests in ten
+  files and a helper, 23 failing today, 46 pins and controls; no existing test edited. F1 two
+  red on PostgreSQL (the concurrent end state is not one of the sequential ones); F2 three red
+  ("card digits stored: contacts: 411111111111"); F3 fifteen red ("function Object() { [native
+  code] }" where digits should be); F4 two red; F5 one red (the long-number rule was handed
+  1,051,619 characters; the bound pinned is 8,192, proven by pass-through spies, no clock); F6
+  four pins (a deadlock abort and a lock timeout leave a legitimate state; the tool path says
+  "that didn't go through" and raises a callback task). The review's surviving mutations are
+  pinned, each shown red under its mutation. The mirror of F1 for the saving contact cannot be
+  reached as a race (every writer of that raw number takes the call row first); the one
+  interleaving that can happen is pinned.
+- **A new finding from the test author, N1, ruled registered (FOR BOBBY TO CHECK):** the card
+  redaction (`src/domain/safety/redact_card_numbers.ts`) slows with the square of a long run of
+  spaced digits (125 ms at 2,048 characters, 0.98 s at 8,192, 3.84 s at 16,384; 131,072 did not
+  finish in minutes). The turn paths cut text to 8,000 characters first (about a second at
+  worst); the spool import hands it a record line of up to 16 MiB, so a hand-made line could hold
+  a replay for hours. Not fixed in this wave: it is older code in the safety module and deserves
+  its own task with proofs; F5 bounds the need line's path; the rest goes on the sweep list with
+  these measurements.
+- **Rulings on the author's questions:** "phone lines" in F4 keeps HR-4's definition; the F5
+  bound is 8,192. A different implementer (opus) has the round; it may not touch `tests/`.
