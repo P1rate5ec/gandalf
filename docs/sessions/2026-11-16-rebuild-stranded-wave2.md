@@ -509,3 +509,44 @@ provider.
   load-proofing task already rewrote in the model-edge worktree (one test per scenario; an
   explicit hang guard for the one command run of 78 conversations); that fix is not merged yet.
   The failed line is kept in `docs/status/gate_runs.jsonl`; nothing was pushed.
+- **Load-proofing merged locally** (`31d9702`, test files only): no wall-clock assertion is left in
+  the model contract and evaluation-provider tests (a held response behind a gate the test
+  opens; the call must settle while the gate is closed); two heavy evaluation test files run one
+  test per scenario; the one command run of 78 scenario conversations has an explicit hang guard
+  of 600 s (a per-test timeout is a guard against hanging, not an assertion). Registered for
+  later: a fresh embedded database per scenario run costs about 340 ms; speeding up that boot.
+  The lane's focused suite: 116 files, 1,634 tests, exit 0 at a load average of 43 to 50. A
+  recorded gate is running on this tip.
+- **Lane D brought up to date with the kernel branch** (`f185d21`, then `cd387e9`). The two
+  conflicts were resolved by an opus agent that edited only those two files and changed no git
+  state: the hard-link check stays before the database opens; the ended-call checks sit inside
+  the model edge's new round loop, and `closeTurn()` still runs in its `finally`. One addition
+  beyond a plain union, found by reading both lanes together: a call that ends while the first
+  model attempt is in flight could have been retried after the end; a guard now prevents it
+  (nothing pins it yet: it is in round 3's proofs as EC-15). After the resolution, in the lane:
+  lint, typecheck 0; unit receptionist 532; CLI and HTTP 266; e2e 66; 65 fixtures; services and
+  regression 711. The new boundary check on the lane's merged tree: `import boundaries: ok`.
+- **Lane D round 3 proofs requested** from the two test authors in parallel: the outage author
+  (ER-2, ER-3, ER-8 and three guard mutations: OP-20 to OP-23) and the end-of-call author (ER-1,
+  ER-4 to ER-7, the merge's guard and six surviving mutations: EC-10 to EC-16).
+- **Recorded run, clean tree at `31d9702` (lanes A, B and C, B's follow-up, load-proofing): exit
+  0, passed, complete.** Gate 343 files, 6,785 tests, 65 fixtures; secret scan 261 commits, no
+  leaks; audit passed; 12 files, 65 PostgreSQL proofs. Lane C is APPROVED on that evidence: three
+  reviews, every finding closed or registered with its precise limit, the reviewer's last two
+  bypasses refused in the coordinator's own run, and the gate green with the new check in it.
+  SEC-8 is closed in the code (a static check; its limit is stated in the review record).
+  While the gate ran, the coordinator's pending lines for this log were set aside in the
+  scratchpad and restored afterwards, because the recorder needs a clean tree.
+- **Lane E, round 3 proofs frozen** (`a82709f` on `rebuild/caps`): 15 new tests (9 failing, 6
+  pins), and the author's own earlier tests re-pointed from `end()` at the drain. The seam:
+  `createOwnerAlerts` in `src/receptionist/owner_alerts.ts` with `drain`, `close` and
+  `in_flight`. **A defect found in lane B's merged client by these proofs:** a connection the
+  client has marked lost goes back into the pool, because drizzle's transaction releases it
+  without an error, so the next unrelated query fails once. Lane B's implementer is fixing it in
+  `src/db/` with a proof on real PostgreSQL; the caps implementer builds round 3 meanwhile and
+  one caps proof stays red until that fix is merged.
+- **Lane D, the outage author's round 3 proofs frozen** (`8fa44cd`): 22 tests (13 failing, 9
+  pins): OP-20 to OP-23. It also found that a seven-digit tail of a phone number is enough to
+  withdraw the whole number today (pinned as OP-23e), and adjusted its own OP-17 so the budget
+  event is required exactly when the budget was spent. The end-of-call author's round is still
+  being written.
