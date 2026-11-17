@@ -1136,3 +1136,25 @@ provider.
   pin. SBC-4 goes to the runbook. The round 1 implementer has the round, tests first; the same
   reviewer checks it. If that check still finds a High, the lane stops there by the rulebook's
   loop rule and the lock is not merged in this wave.
+- **Sweep A, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-sweep-a-round1-check.md`): approved with fixes; SAR-1 to
+  SAR-5 all closed (each event field read exactly once, also on a Proxy event; arguments of a
+  refused call never read; exact set membership for the audit row and the log line; the old and
+  the new loop compared on 46 cases, 45 identical and the one difference the intended one). New,
+  all Low, none with a path from the real adapter: SAC-1 a text delta's `text` is read once but
+  not type-checked (`undefined` is spoken as "undefined"); SAC-2 `error_class` is still the
+  thrown error's own name (already a registered limit); SAC-3 a test gap (membership through
+  `String(value)` passes the frozen tests). 15 mutations of the new code, 10 killed, one
+  survivor that matters (SAC-3).
+- **Ruling (FOR BOBBY TO CHECK): sweep A gets no second fix round.** The reviewer says none of
+  the three blocks the merge if registered. SAC-1, SAC-2 and SAC-3 are registered in
+  `docs/limitations.md` and go on the sweep list (a type check on the text delta with its test;
+  the membership pins for a `String` object, an array, an object with `toString` and a Proxy;
+  the error class as a closed set). The lane's review is complete at `6b9d42b`.
+- **Sweep A prepared for its gate:** the three raised hang guards brought into the lane by a
+  cherry-pick of `f9b9688` (`06840cb`; the same change arrives again with sweep B and merges as
+  identical), then `k1/kernel` merged in (`eaa3d0b`, session-log commits only). The coordinator
+  is running the whole gate there (load average 82 to 98 at the start: the HR implementer's last
+  runs, sweep B's round 2 and the other session's lane are running; a load-only failure will be
+  re-run, not argued away). **Merge order changed:** sweep A first, since sweep B is in its
+  second fix round.
