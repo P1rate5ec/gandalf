@@ -1,0 +1,159 @@
+import { randomUUID } from "node:crypto";
+import { lstat, mkdir, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import {
+	breakDead,
+	type HolderFacts,
+	ownFacts,
+	processStartMarker,
+	provablyDead,
+	readLock,
+	type StartMarkerReader,
+	sameHostAndNamespace,
+	tryCreate,
+} from "./lock_file.js";
+import { DIR_MODE } from "./sidecars.js";
+
+/*
+ * Sweep SB-1: the brain's exclusive start-up lock on its spool directory. Two brain processes
+ * appending to one spool directory interleaved lines under load, so a brain takes `brain.lock`
+ * there before it listens, and a second brain on the same directory is refused.
+ *
+ * - Taken whole and exclusively (lock_file.ts: a staged file hard-linked to the name), holding
+ *   the holder facts the rewrite lock uses plus this process's start marker where the system
+ *   provides one.
+ * - A lock already there is taken over only when its holder is provably dead (lock_file.ts, the
+ *   rewrite lock's proof); the caller is told the old pid, for one log line. Otherwise refused:
+ *   `live` (this host and namespace, the pid alive), `unprovable` (another host or namespace),
+ *   `unreadable` (contents or file type that cannot be read as a lock), `symlink` (a symbolic
+ *   link at the lock path: never followed, never removed). Nothing is ever broken on refusal.
+ * - Released only by its holder: release reads the lock and removes it only when it is a regular
+ *   file naming this lock's token. It holds no file handle and no timer, so it never keeps the
+ *   event loop open.
+ * - Offline commands do not take it (spool:replay, retention:purge): they work beside a running
+ *   brain exactly as before.
+ */
+
+export const START_LOCK_FILE = "brain.lock";
+
+export interface SpoolStartLock {
+	readonly path: string;
+	readonly token: string;
+	/** Removes the lock when it is still this one; does nothing otherwise. Never throws. */
+	release(): Promise<void>;
+}
+
+export type SpoolStartLockResult =
+	| { status: "held"; lock: SpoolStartLock; took_over?: { pid: number } }
+	| {
+			status: "refused";
+			reason: "live" | "unprovable";
+			holder: { pid: number; host: string };
+	  }
+	| { status: "refused"; reason: "unreadable" | "symlink" };
+
+export interface SpoolStartLockOptions {
+	/** How a process's start marker is read; the system's own by default (tests inject one). */
+	readonly startMarkerOf?: StartMarkerReader;
+}
+
+type Found =
+	| { kind: "missing" }
+	| { kind: "symlink" }
+	| { kind: "unreadable" }
+	| { kind: "lock"; holder: HolderFacts };
+
+async function inspect(path: string): Promise<Found> {
+	let isLink: boolean;
+	let isFile: boolean;
+	try {
+		const info = await lstat(path);
+		isLink = info.isSymbolicLink();
+		isFile = info.isFile();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT")
+			return { kind: "missing" };
+		return { kind: "unreadable" };
+	}
+	if (isLink) return { kind: "symlink" };
+	if (!isFile) return { kind: "unreadable" };
+	try {
+		const holder = await readLock(path);
+		if (holder === "missing") return { kind: "missing" };
+		if (holder === "unreadable") return { kind: "unreadable" };
+		return { kind: "lock", holder };
+	} catch {
+		return { kind: "unreadable" };
+	}
+}
+
+function heldLock(path: string, token: string): SpoolStartLock {
+	let released = false;
+	return {
+		path,
+		token,
+		async release() {
+			if (released) return;
+			released = true;
+			try {
+				const found = await inspect(path);
+				if (found.kind === "lock" && found.holder.token === token)
+					await unlink(path);
+			} catch {
+				// a lock that cannot be removed stays; the next start proves its holder dead
+			}
+		},
+	};
+}
+
+/** Takes the start-up lock of `directory` (created when missing), or says why not. */
+export async function takeSpoolStartLock(
+	directory: string,
+	options: SpoolStartLockOptions = {},
+): Promise<SpoolStartLockResult> {
+	const markerOf = options.startMarkerOf ?? processStartMarker;
+	await mkdir(directory, { recursive: true, mode: DIR_MODE });
+	const path = join(directory, START_LOCK_FILE);
+	const mine = ownFacts(randomUUID(), {
+		start_marker: markerOf(process.pid),
+	});
+	let tookOver: number | undefined;
+	const taken = (): SpoolStartLockResult => {
+		const lock = heldLock(path, mine.token);
+		return tookOver === undefined
+			? { status: "held", lock }
+			: { status: "held", lock, took_over: { pid: tookOver } };
+	};
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if (await tryCreate(path, mine)) return taken();
+		const found = await inspect(path);
+		if (found.kind === "missing") continue;
+		if (found.kind === "symlink" || found.kind === "unreadable")
+			return { status: "refused", reason: found.kind };
+		const { holder } = found;
+		if (!provablyDead(holder, markerOf)) {
+			const reason = sameHostAndNamespace(holder) ? "live" : "unprovable";
+			return {
+				status: "refused",
+				reason,
+				holder: { pid: holder.pid, host: holder.host },
+			};
+		}
+		if (!(await breakDead(path, holder, mine.token))) continue;
+		tookOver = holder.pid;
+	}
+	if (await tryCreate(path, mine)) return taken();
+	// Still contended after three rounds: whoever holds it now is treated as live.
+	const last = await inspect(path);
+	if (last.kind === "lock")
+		return {
+			status: "refused",
+			reason: sameHostAndNamespace(last.holder) ? "live" : "unprovable",
+			holder: { pid: last.holder.pid, host: last.holder.host },
+		};
+	// A lock that kept vanishing and reappearing is refused, never guessed at.
+	return {
+		status: "refused",
+		reason: last.kind === "symlink" ? "symlink" : "unreadable",
+	};
+}

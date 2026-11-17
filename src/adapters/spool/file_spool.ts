@@ -25,6 +25,7 @@ import {
 	wholeLines,
 } from "./spool_lines.js";
 import { rewriteSpool } from "./spool_rewrite.js";
+import { type SpoolStartLockResult, takeSpoolStartLock } from "./start_lock.js";
 
 const SPOOL_FILE = "leads.jsonl";
 const NEWLINE = 0x0a;
@@ -89,6 +90,11 @@ export class FileLeadSpool implements LeadSpool {
 	/** Start-up check: a message when the directory's file system cannot make hard links. */
 	startupProblem(): Promise<string | undefined> {
 		return hardLinkProblem(this.directory);
+	}
+
+	/** Sweep SB-1: the brain's exclusive start-up lock on this directory (start_lock.ts). */
+	takeStartLock(): Promise<SpoolStartLockResult> {
+		return takeSpoolStartLock(this.directory);
 	}
 
 	append(record: SpoolRecord): Promise<void> {

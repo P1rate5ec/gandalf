@@ -4,14 +4,16 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
+import type { SpoolStartLock } from "../adapters/spool/start_lock.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
 } from "../config/business.js";
-import { type Env, loadEnv } from "../config/env.js";
+import { type Env, type EnvWith, loadEnv } from "../config/env.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
+import { takeBrainSpoolLock } from "./brain_spool_lock.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import {
 	isDirectRun,
@@ -63,6 +65,32 @@ async function main(): Promise<void> {
 		return;
 	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
+	// SB-1: one brain per spool directory; a second is refused here, before it listens.
+	const spoolLock = await takeBrainSpoolLock(spool, {
+		stderr: (text) => process.stderr.write(text),
+		logger,
+	});
+	if (spoolLock === undefined) {
+		process.exitCode = 1;
+		return;
+	}
+	try {
+		await serve(env, live, spool, spoolLock, logger);
+	} catch (error) {
+		// A start that failed releases the lock (after the app's close released it, a second
+		// release does nothing).
+		await spoolLock.release();
+		throw error;
+	}
+}
+
+async function serve(
+	env: EnvWith<"BRAIN_API_TOKEN">,
+	live: Extract<ReturnType<typeof resolveLiveModel>, { ok: true }>,
+	spool: FileLeadSpool,
+	spoolLock: SpoolStartLock,
+	logger: ReturnType<typeof createLogger>,
+): Promise<void> {
 	const handle = await openDatabase(process.env, { logger });
 	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
 	// and the database before the error reaches runCli, so the process can exit.
@@ -85,6 +113,7 @@ async function main(): Promise<void> {
 			llm_timeout_ms: env.LLM_TIMEOUT_MS,
 			reply_judge: live.reply_judge,
 			reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
+			spool_lock: spoolLock, // SB-1: released on the app's close path
 		});
 		app = started;
 		let stopping = false;

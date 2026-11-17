@@ -136,6 +136,8 @@ export interface BrainAppDeps {
 	readonly trusted_transport_addresses?: readonly string[];
 	/** D-030 round 3: the owner alerts in flight; default one of the app's own. Closed at close. */
 	readonly owner_alerts?: OwnerAlerts;
+	/** SB-1: the spool directory's start-up lock (`pnpm brain`); released last at close. */
+	readonly spool_lock?: { release(): Promise<void> };
 }
 
 export interface BrainControl {
@@ -407,6 +409,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		stopSweeping();
 		await control.endAll();
 		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
+		await deps.spool_lock?.release(); // SB-1: last, after every spool write of this process
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;

@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readlinkSync } from "node:fs";
-import { link, open, readFile, rename, stat, unlink } from "node:fs/promises";
-import { hostname } from "node:os";
+import { stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { z } from "zod";
+import {
+	breakDead,
+	ownFacts,
+	provablyDead,
+	readLock,
+	tryCreate,
+} from "./lock_file.js";
 import type { SpoolLockHolder } from "./port.js";
-import { FILE_MODE } from "./sidecars.js";
 
 /*
  * Task 13c (R13C-1, OP-3b): the lock between spool REWRITERS (compaction and purge). Appends
@@ -26,27 +29,12 @@ import { FILE_MODE } from "./sidecars.js";
  * - Breaking moves the lock aside (rename) and checks it moved the dead holder's lock; if a
  *   live lock was moved instead (a race with another breaker), it is linked back.
  * - The holder checks it still holds the lock right before its commit (the rename).
+ * Sweep SB-1: the holder facts, the writing and the proof of a dead holder moved, unchanged, to
+ * lock_file.ts, which the brain's start-up lock (start_lock.ts) shares. A rewrite lock records
+ * no start marker, so it is judged by its pid alone, as before.
  */
 
 const LOCK_FILE = "leads.lock";
-
-const lockSchema = z.object({
-	pid: z.number().int().positive(),
-	host: z.string(),
-	token: z.uuid(),
-	pid_namespace: z.string().optional(),
-});
-type LockContent = z.infer<typeof lockSchema>;
-
-/** This process's pid-namespace identity, or undefined where the system provides none. */
-function pidNamespace(): string | undefined {
-	if (process.platform !== "linux") return undefined;
-	try {
-		return readlinkSync("/proc/self/ns/pid");
-	} catch {
-		return undefined;
-	}
-}
 
 /**
  * What the operator is told about the lock's holder (no caller data): `readable` false when
@@ -60,91 +48,12 @@ export interface RewriteLock {
 	readonly path: string;
 }
 
-async function readLock(
-	path: string,
-): Promise<LockContent | "missing" | "unreadable"> {
-	let text: string;
-	try {
-		text = await readFile(path, "utf8");
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-		throw error;
-	}
-	try {
-		return lockSchema.parse(JSON.parse(text));
-	} catch {
-		return "unreadable";
-	}
-}
-
-/** Provably dead: this host, this pid namespace, not this process, and the pid is gone (ESRCH). */
-function provablyDead(holder: LockContent): boolean {
-	if (holder.host !== hostname() || holder.pid === process.pid) return false;
-	if (holder.pid_namespace !== pidNamespace()) return false;
-	try {
-		process.kill(holder.pid, 0);
-		return false;
-	} catch (error) {
-		return (error as NodeJS.ErrnoException).code === "ESRCH";
-	}
-}
-
-async function tryCreate(path: string, lock: LockContent): Promise<boolean> {
-	const staged = `${path}.${lock.token}.new`;
-	const handle = await open(staged, "wx", FILE_MODE);
-	try {
-		await handle.writeFile(JSON.stringify(lock), "utf8");
-		await handle.sync();
-	} finally {
-		await handle.close();
-	}
-	try {
-		await link(staged, path);
-		return true;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
-		throw error;
-	} finally {
-		await unlink(staged).catch(() => undefined);
-	}
-}
-
-/** Moves a dead holder's lock away; true when it was that lock (and is gone). */
-async function breakDead(
-	path: string,
-	dead: LockContent,
-	token: string,
-): Promise<boolean> {
-	const aside = `${path}.${token}.broken`;
-	try {
-		await rename(path, aside);
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
-		throw error;
-	}
-	const moved = await readLock(aside);
-	if (typeof moved !== "string" && moved.token === dead.token) {
-		await unlink(aside).catch(() => undefined);
-		return true;
-	}
-	// Another breaker replaced the dead lock first: put the live one back.
-	await link(aside, path).catch(() => undefined);
-	await unlink(aside).catch(() => undefined);
-	return false;
-}
-
 /** The lock, or undefined when another rewriter may be holding it (skip, remove nothing). */
 export async function acquireRewriteLock(
 	directory: string,
 ): Promise<RewriteLock | undefined> {
 	const path = join(directory, LOCK_FILE);
-	const namespace = pidNamespace();
-	const mine: LockContent = {
-		pid: process.pid,
-		host: hostname(),
-		token: randomUUID(),
-		...(namespace === undefined ? {} : { pid_namespace: namespace }),
-	};
+	const mine = ownFacts(randomUUID());
 	for (let attempt = 0; attempt < 3; attempt++) {
 		if (await tryCreate(path, mine)) return { token: mine.token, path };
 		const holder = await readLock(path);
