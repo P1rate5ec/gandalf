@@ -335,3 +335,8 @@ provider.
   registered as a limit and put on the sweep list: after code has handled an input, if neither
   code nor the model says anything, code says a fixed line. That changes two fixtures and so
   needs a test author's proofs first.
+- **Recorded run, clean tree at `9f44e06` (lane A merged with its fixture fix): exit 0, passed,
+  complete.** Gate 320 files, 5,802 tests, 65 fixtures; secret scan 242 commits, no leaks; audit
+  passed; 9 files, 46 PostgreSQL proofs. Lane A is APPROVED on that evidence (review: approved
+  with fixes, every finding closed; the gate green on the merged tree). Layer claimed: tested in
+  simulation against a local fake of the provider; never run against the real API.
