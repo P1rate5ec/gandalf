@@ -1158,3 +1158,25 @@ provider.
   runs, sweep B's round 2 and the other session's lane are running; a load-only failure will be
   re-run, not argued away). **Merge order changed:** sweep A first, since sweep B is in its
   second fix round.
+- **The HR lane, fix round 1 committed** (`c951aab`; `git diff 018a0a5 -- tests` printed
+  nothing; no migration; record `stages/05_implement/output/2026-11-17-w2-hr1-round1-fixes.md`;
+  the implementer's own claims): the call's own contact is read `FOR UPDATE` before any check
+  that protects a confirmed value (the lock order is now: the call row, the number's advisory
+  lock, the call's own contact, the number's other holder, plain writes); an earlier attempt's
+  capture is never applied after a later attempt of the same session (the record's attempt is
+  written on the import and merge audit rows); the digit words are read from own keys and no
+  read-back is offered for a candidate that is not digits; the withdrawn flag only for a
+  captured number; the need summary cut to 8,192 characters first. The round's 69 proofs pass
+  (59 and 10 on PostgreSQL); its broad run 228 files and 2,673 tests; 65 fixtures; all
+  PostgreSQL proofs 24 files and 107 tests on the final tree. **An earlier full PostgreSQL run
+  failed two spend-cap proofs from load alone** (CAP-7 at the 90 s bound; CAP-12 (b) on a check
+  that depends on timing; both pass alone): not this lane's, registered for the sweep list as
+  tests that load can fail (D-058).
+- **Decided by the implementer with no proof, sent to the reviewer to reproduce or refute:**
+  `withdrawCallPhone` now also reads the contact under a row lock (the same stale read as
+  H1R-1, by its reasoning). If the race is real, a test author pins it before the merge (the
+  rule of D-063). Found and not changed: the spoken-email parser and the number-word classifier
+  also look words up in plain objects ("constructor" again); the reviewer is asked to run and
+  rate them.
+- The lane's first reviewer checks the round on a fresh copy, with a mutation sweep of the new
+  code and an attack on the new lock order.
