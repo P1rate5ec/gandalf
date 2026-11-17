@@ -74,11 +74,11 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | Command | What it does | Ran? |
 |---|---|---|
 | `pnpm install --frozen-lockfile` | Install dependencies from the lockfile | Ran, exit 0 |
-| `pnpm check` | The single gate: `biome check .`, `tsc --noEmit`, the import-boundary check, then `vitest run` | Ran 2026-11-13 by the coordinator at `df69d1f` (wave 2 code): exit 0, 3,490 tests in 226 files; an independent runner on a fresh clone at `df69d1f` reported the same (session log `docs/sessions/2026-11-13-k1-build-continued.md`). Ran again 2026-11-15 by the coordinator on the first computer after the two-computer merge and fix F2: exit 0, 3,973 tests in 240 files (3,918 in 239 at the merge commit `177390c`); again later that day with the CI files, at the tree committed as `cad23f9`: exit 0, 4,010 tests in 241 files. Simulation only: PGlite and a scripted model; `tests/postgres/` is not part of it |
+| `pnpm check` | The single gate: `biome check .`, `tsc --noEmit`, the import-boundary check, then `vitest run` | Ran 2026-11-13 by the coordinator at `df69d1f` (wave 2 code): exit 0, 3,490 tests in 226 files; an independent runner on a fresh clone at `df69d1f` reported the same (session log `docs/sessions/2026-11-13-k1-build-continued.md`). Ran again 2026-11-15 by the coordinator on the first computer after the two-computer merge and fix F2: exit 0, 3,973 tests in 240 files (3,918 in 239 at the merge commit `177390c`); again later that day with the CI files, at the tree committed as `cad23f9`: exit 0, 4,010 tests in 241 files. Simulation only: PGlite and a scripted model; `tests/postgres/` is not part of it Last recorded passing run (`docs/status/gate_runs.jsonl`, `pnpm ci:local --record`): 2026-11-17 at `31d9702`, exit 0: 343 files, 6,785 tests, 65 fixtures. Simulation only |
 | `pnpm lint` | `biome check .` | Run as the first step of `pnpm check` (above) |
 | `pnpm format` | `biome check --write .` (rewrites files) | Not run |
 | `pnpm typecheck` | `tsc --noEmit` | Run as the second step of `pnpm check` (above) |
-| `pnpm boundaries` | `tsx scripts/check_import_boundaries.ts`: fails if a file imports across a forbidden layer | Ran, exit 0 ("import boundaries: ok") |
+| `pnpm boundaries` | `tsx scripts/check_import_boundaries.ts`: reads every file under `src/` with two independent readers (the parser that runs the code, and a lexer), applies a table of rules to what both find, and fails if a file imports across a forbidden layer, loads code by a forbidden word, or is not a `.ts` module. It is a static check with a stated limit (`docs/limitations.md`, the section "2026-11-17") | Ran, exit 0 ("import boundaries: ok"), 2026-11-17 on the merged `k1/kernel` |
 | `pnpm test` | `vitest run`, every test | Run as the last step of `pnpm check` (above) |
 | `pnpm test:e2e` | `vitest run tests/e2e` (every conversation fixture as a test) | Not run on its own; the same tests run inside `pnpm check` |
 | `pnpm db:generate` | `drizzle-kit generate`: write a new SQL migration from `src/db/schema.ts` | Not run |
@@ -96,7 +96,7 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
 | `pnpm contact:delete --contact-id <uuid> [--confirm]` | Remove a contact's personal data (dry run unless `--confirm`). Also prints the number of un-replayed outage-spool records (they are outside the deletion until replayed). Get the id from the inspection UI, `/contacts` | Ran dry run then `--confirm` on a seeded contact id copied from `/contacts` (scratch database): exit 0 both; earlier also a nonexistent id (exit 1) and no arguments (exit 2) |
 | `pnpm spool:replay [--dir <path>]` | Import the outage spool into the database, then remove replayed records from the spool file (atomic rewrite, mode 0600; corrupt lines are kept and reported). Run it with the brain stopped. Since wave 2 a call is dated at its record's own time, each `spool_id` is imported once, unfinished pending actions are closed, and a record marked urgent raises the urgent task (`docs/runbooks/operations.md`, section 5) | Ran against an empty spool: exit 0. Compaction is covered by tests only, not run against a real outage spool |
-| `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm`, which cannot be undone. `--confirm` refuses (exit 1, no data changed; pending migrations are applied first unless `DATABASE_MIGRATE=off`) while spool records have not been imported or spool lines are unreadable: run `pnpm spool:replay` first (an unset `SPOOL_DIR` means `var/spool`); a record that can never be imported blocks `--confirm` until a person deals with it; **run the purge with the brain's `SPOOL_DIR`**: nothing checks that it is the directory the brain writes to, and on an empty or missing directory the check passes; the dry run only warns. The erase re-checks activity inside its transaction and never changes a row newer than the cutoff, and a contact that became active is kept and counted; this is verified on single-connection PGlite and by reasoning only, never with real concurrent connections, so running `--confirm` when the line is quiet remains a recommendation (`docs/limitations.md`). Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
+| `pnpm retention:purge [--confirm]` | Always run the dry run first (no `--confirm`): it only prints counts and changes nothing; read them, then re-run with `--confirm`, which cannot be undone. `--confirm` refuses (exit 1, no data changed; pending migrations are applied first unless `DATABASE_MIGRATE=off`) while spool records have not been imported or spool lines are unreadable: run `pnpm spool:replay` first (an unset `SPOOL_DIR` means `var/spool`); a record that can never be imported blocks `--confirm` until a person deals with it; **run the purge with the brain's `SPOOL_DIR`**: nothing checks that it is the directory the brain writes to, and on an empty or missing directory the check passes; the dry run only warns. The erase re-checks activity inside its transaction and never changes a row newer than the cutoff, and a contact that became active is kept and counted; this is verified on single-connection PGlite and by reasoning only, never with real concurrent connections, so running `--confirm` when the line is quiet remains a recommendation (`docs/limitations.md`). Blanks transcript text and call data (summaries, tool calls, pending actions) older than `retention.transcript_days`; erases contacts inactive for `retention.record_days` (no recent call, appointment, record or open work); blanks closed records and call numbers older than `retention.record_days` that belong to no kept contact (with or without a contact of their own); removes imported outage-spool records older than `retention.transcript_days` from `SPOOL_DIR` (default `var/spool`). Open work, a kept contact's records and spool records never imported are kept and counted. *Added 2026-11-17:* it runs under the maintenance database limits (`DATABASE_MAINTENANCE_TIMEOUT_MS`, default 300000), as do `seed`, `contact:delete` and `db:grant-runtime` (`docs/database_roles.md`); a failure prints one line, class and code only. Both periods are placeholders until Q-19. Nothing schedules it or runs it at start-up | Transcript dry run ran on a scratch database: 0 turns, exit 0. The call-data, record and spool purge (O-6) is covered by tests only; `--confirm` not run outside tests |
 | `pnpm test:pg` | Run `tests/postgres` (9 `*.pgtest.ts` files, real-PostgreSQL proofs: the two-connection booking race, the two-session commit race, the two-session store-once settle, the schema gate read as the runtime role, and the runtime-role grants, checker and trigger shape) against the server at `PG_TEST_ADMIN_URL`, which must be a PostgreSQL 15 or later **superuser** login supplied by Bobby (no agent creates a role or a password). Without it, or when the server is unreachable or older than 15, it prints `test:pg BLOCKED: ...` and exits 3. `pnpm check` never runs it | **On this computer, never run with a server:** 2026-11-13 (again with wave 2) without `PG_TEST_ADMIN_URL`: `test:pg BLOCKED: PG_TEST_ADMIN_URL is not set; no PostgreSQL server was given.`, exit 3; there is no PostgreSQL server here. **On the second computer, run once and green:** 2026-11-14, a throwaway PostgreSQL 17 cluster (no password, loopback), 46 proofs in 9 files, exit 0, and again after the money and lead merge (D-023; session log `docs/sessions/2026-11-14-resume-wave2-close-full-review.md`). Not re-run at the merged head `177390c`. **On this computer, later on 2026-11-15 (D-045, Bobby's word to install):** `brew install postgresql@17`, a throwaway cluster under the git-ignored `var/pg17` (`initdb --auth=trust`, loopback port 54329, no Unix socket, no password, not a service, stopped after the run), then `PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg` at `bf18418`: exit 0, 9 files, 46 tests |
 | `pnpm db:grant-runtime --runtime <role> --owner <role>` | Apply the seven grant statements for a non-owner runtime role, as the owner (`DATABASE_URL` connects as the owner role), in one transaction; it refuses a runtime role that could change or disable the audit-trail protection through ownership, membership or leftover privileges, and rolls back if the role is still unsafe afterwards. It never creates a role or a password. PostgreSQL 15 or later. What the checker refuses and does not check: `docs/database_roles.md` | Logic tested on PGlite only (`tests/integration/cli/db_grant_runtime.test.ts`, `tests/integration/db/runtime_role_check.test.ts`, `runtime_role_bypass.test.ts`, `runtime_role_predefined_owner.test.ts`); its real connection helper has never run against a server and PostgreSQL enforcement is unproven (`pnpm test:pg` BLOCKED) |
 
@@ -134,6 +134,15 @@ start, so a changed value needs a restart.
 | `LLM_TIMEOUT_MS` | No | `8000` | Per-model-call timeout in milliseconds |
 | `REPLY_JUDGE_MODEL` | No | none; the reply judge uses `LLM_MODEL` when this is unset, and `LLM_MODEL` is required when `LLM_PROVIDER=anthropic` and this is unset | Name of the model that judges whether a caller's reply to a read-back agreed (`src/adapters/reply_judge/factory.ts`). This repository does not choose one |
 | `REPLY_JUDGE_TIMEOUT_MS` | No | `1500` | Timeout in milliseconds of one reply-judge request (one request, no retries); on a timeout the caller is sent to the keypad (`src/config/env.ts`) |
+| `LLM_EFFORT` | No | `low` | Reasoning effort of the conversation model, set per model from the capability table in `src/adapters/llm/anthropic_models.ts`. Checked against the model's range at configuration load; `xhigh` or `max` needs a longer `LLM_TIMEOUT_MS` or is refused. Never run against the real API |
+| `REPLY_JUDGE_EFFORT` | No | `low` | The same for the reply judge |
+| `LLM_REFUSAL_FALLBACKS` | No | on | `on` or `off`: whether a refused request may be served by the fallback models of the chain (Opus and Sonnet only) |
+| `DATABASE_CONNECT_TIMEOUT_MS` | No | `2000` | Time allowed to get a connection; otherwise the outage path. The `DATABASE_*_MS` settings are plain digits in milliseconds; names, ranges and meanings: `docs/database_roles.md` |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | No | `3000` | Server-side statement timeout of each statement a caller can be waiting on |
+| `DATABASE_LOCK_TIMEOUT_MS` | No | `1000` | Server-side lock timeout; must be below the statement timeout, so a set-up that sets only a statement timeout at or below 1,000 ms refuses to start |
+| `DATABASE_READ_DEADLINE_MS` | No | `4000` | Client-side deadline; a statement with no answer by then has its connection destroyed |
+| `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | No | `5000` | A transaction left idle this long is ended by the server |
+| `DATABASE_MAINTENANCE_TIMEOUT_MS` | No | `300000` | Statement timeout of the start-up migration's session and of the offline commands |
 | `LOG_LEVEL` | No | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace` |
 | `NODE_ENV` | No | `development` | `development`, `test`, `production`. `seed` refuses `production` |
 
@@ -154,7 +163,7 @@ spool directory, default `var/spool`; read by `brain`, `chat`, `contact:delete` 
 it lists `ADMIN_PASSWORD` as required although that variable is no longer read, calls
 `BRAIN_API_TOKEN` required for everything, and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`,
 `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names read straight from `process.env`.
-Fixing that file is open (`docs/limitations.md`, L-11). Treat `src/config/env.ts` and the tables above
+Fixing that file is open (`docs/limitations.md`, L-11). *Note for Bobby, 2026-11-17 (no agent may open or edit that file, so it was not read again):* the code now also reads `LLM_EFFORT`, `REPLY_JUDGE_EFFORT`, `LLM_REFUSAL_FALLBACKS` and the six `DATABASE_*_MS` settings (`DATABASE_CONNECT_TIMEOUT_MS`, `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_LOCK_TIMEOUT_MS`, `DATABASE_READ_DEADLINE_MS`, `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS`, `DATABASE_MAINTENANCE_TIMEOUT_MS`); the file, as read on 2026-11-15, cannot list them. Treat `src/config/env.ts` and the tables above
 as authoritative.
 
 Never put real values in a file that is committed; `.env` and `.env.*` are git-ignored.
@@ -346,23 +355,28 @@ tests/            see Tests
 docs/             architecture, threat model, decisions, runbooks
 ```
 
-Import rules, enforced by `scripts/check_import_boundaries.ts` (rule names in brackets):
-`domain` imports only `domain` and a short package allowlist [domain-pure]; `services`
-import only `domain`, `db`, `services`, `config` and adapter ports [services-layer]; `tools`
-import `services`, `domain`, `tools`, `config` and ports [tools-layer]; `http/admin` reads
-only through `services`, `domain`, `config` and itself [http-admin-layer]; `http/brain` may
-reach `receptionist`, `tools`, `services`, `domain`, `config`, `http/shared` and ports
-[http-brain-layer]; `http/shared` imports nothing else [http-shared-layer]; code under
-`tools/public`, `receptionist`, `http/brain` and `simulator` must never import
-`tools/owner` or `owner` [no-owner-from-public]; `src/services/owner/` (policy activation) is
-importable only from `services/owner`, `owner`, `tools/owner` and `cli` [owner-services-only]; vendor
-SDKs only under `adapters/` [vendor-sdk-only-in-adapters]; database packages only under `db/` and
-`services/` [db-packages-only-in-db-and-services]. `receptionist` has no layer rule beyond
-no-owner-from-public (it imports `services` and `domain`). Neither `src/tools/owner` nor `src/owner`
-exists yet (the owner agent, phase 3). The script is the old one: a rewrite that resolves every
-specifier and refuses dynamic imports (D-030) is ruled and not on this branch, and the check's
-known bypasses are listed as SEC-8 in `docs/limitations.md`. `docs/architecture.md` describes a `VoiceTransport` seam under adapters;
-no such file exists yet.
+Import rules, enforced by `pnpm boundaries` (`scripts/check_import_boundaries.ts`, an entry point
+over the files in `scripts/import_boundaries/`). The check reads every file twice: with the parser
+that runs the code (the esbuild that `tsx` depends on, found in `tsx`'s own dependency tree and
+checked against the lockfile; the check stops if it cannot load it) and with its own lexer. The
+rules table (`scripts/import_boundaries/rules.ts`, each rule with an id) applies to the union of what
+the two readers find. In short: `domain` imports only `domain` and a short package allow-list
+[domain-pure]; `services`, `tools`, `http/admin`, `http/brain` and `http/shared` each import only
+the layers named in their rule; every folder may import only the packages its row of the package
+allow-list names, and vendor SDKs only under `adapters/` [package-not-allowed,
+vendor-sdk-only-in-adapters]; no development dependency except a type-only import; only `src/cli/eval_callers.ts` imports `src/evals`. For the two worlds, nothing
+reachable from `receptionist`, `tools/public`, `http/brain` or `simulator` may reach `tools/owner`,
+`owner`, `services/owner` or `http/admin`, and no file's import closure may hold both a public file
+and an owner file [no-owner-from-public, one-world-per-closure]. Words that load code without an
+import (`eval`, `Function`, `createRequire` and the rest of one table) are refused inside the
+public closure, and under `src/` only TypeScript (`.ts`) modules are allowed. The few named
+exceptions are in the rules table and pinned by a test. The full list of rules, with their ids, is
+in `docs/architecture.md`. A static check cannot see a name assembled at run time or a changed
+install: that limit is stated in `docs/limitations.md` (SEC-8 and the section "2026-11-17"), and
+the run-time half is in the call session and the brain app, which accept only a genuine registry
+whose scope is `public`. Neither `src/tools/owner` nor `src/owner` exists yet (the owner agent,
+phase 3). `docs/architecture.md` describes a `VoiceTransport` seam under adapters; no such file
+exists yet. If the check refuses a change: `docs/runbooks/operations.md`, section 9a.
 
 ## Rules a contributor must not break
 
