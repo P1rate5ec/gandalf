@@ -1,4 +1,5 @@
-import pg from "pg";
+import { loadDatabaseLimits } from "../config/env.js";
+import { openSession } from "./client.js";
 import {
 	checkRuntimeRole,
 	type RoleProblem,
@@ -98,34 +99,24 @@ export async function applyRuntimeGrants(
 	}
 }
 
-const CONNECT_TIMEOUT_MS = 10_000;
-
 /**
  * One real PostgreSQL connection for `pnpm db:grant-runtime` (the `pg` package stays
- * out of src/cli). The connection string is never logged; errors keep the driver's own
- * shape, and the command prints only their code.
+ * out of src/cli). DR-7: it is the database client's bounded session (connect timeout,
+ * read deadline, typed outages, cleaned errors, an error listener for its whole life),
+ * under the batch profile and the limits of the environment given. The connection string
+ * is never logged; the command prints only an error's code or class.
  */
 export async function connectGrantClient(
 	connectionString: string,
+	env: Readonly<Record<string, string | undefined>> = process.env,
 ): Promise<GrantQueryClient & { end(): Promise<void> }> {
-	const client = new pg.Client({
+	const session = await openSession({
 		connectionString,
-		connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+		limits: loadDatabaseLimits(env),
+		profile: "batch",
 	});
-	// A dropped connection fails the pending query; without a listener it would crash
-	// the process with a message that can name the host.
-	client.on("error", () => undefined);
-	try {
-		await client.connect();
-	} catch (error) {
-		await client.end().catch(() => undefined);
-		throw error;
-	}
 	return {
-		query: async (text, values) => {
-			const result = await client.query(text, values);
-			return { rows: result.rows as Record<string, unknown>[] };
-		},
-		end: () => client.end(),
+		query: (text, values) => session.query(text, values),
+		end: () => session.close(),
 	};
 }

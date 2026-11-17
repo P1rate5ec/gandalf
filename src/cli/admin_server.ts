@@ -19,6 +19,7 @@ import {
 	refuseSchemaBehind,
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
+import { closeAfterFailedStart } from "./server_start.js";
 
 const LOGIN_PROBLEMS: Readonly<Record<LoginReadFailure, string>> = {
 	missing:
@@ -54,32 +55,44 @@ async function main(): Promise<void> {
 	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
 	logger.info({ event: "admin_login_loaded" });
-	const handle = await openDatabase(process.env);
-	const app = buildAdminApp({
-		services: {
-			db: handle.db,
-			clock: new SystemClock(),
-			ids: new RandomIdGenerator(),
-			config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-		},
-		login: resolved.login,
-		logger,
-	});
-	let stopping = false;
-	const shutdown = async (signal: string): Promise<void> => {
-		if (stopping) return;
-		stopping = true;
-		logger.info({ event: "admin_shutdown", signal });
-		await app.close();
-		await handle.close();
-	};
-	for (const signal of ["SIGINT", "SIGTERM"] as const) {
-		process.once(signal, () => {
-			void shutdown(signal).then(() => process.exit(0));
+	const handle = await openDatabase(process.env, { logger });
+	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
+	// and the database before the error reaches runCli, so the process can exit.
+	let app: ReturnType<typeof buildAdminApp> | undefined;
+	try {
+		const started = buildAdminApp({
+			services: {
+				db: handle.db,
+				clock: new SystemClock(),
+				ids: new RandomIdGenerator(),
+				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+			},
+			login: resolved.login,
+			logger,
 		});
+		app = started;
+		let stopping = false;
+		const shutdown = async (signal: string): Promise<void> => {
+			if (stopping) return;
+			stopping = true;
+			logger.info({ event: "admin_shutdown", signal });
+			await started.close();
+			await handle.close();
+		};
+		for (const signal of ["SIGINT", "SIGTERM"] as const) {
+			process.once(signal, () => {
+				void shutdown(signal).then(() => process.exit(0));
+			});
+		}
+		const url = await started.listen({
+			host: env.ADMIN_HOST,
+			port: env.ADMIN_PORT,
+		});
+		logger.info({ event: "admin_listening", url, driver: handle.driver });
+	} catch (error) {
+		await closeAfterFailedStart(app, handle);
+		throw error;
 	}
-	const url = await app.listen({ host: env.ADMIN_HOST, port: env.ADMIN_PORT });
-	logger.info({ event: "admin_listening", url, driver: handle.driver });
 }
 
 if (isDirectRun(import.meta.url))

@@ -4,6 +4,7 @@ import {
 	LlmError,
 	type LlmEvent,
 	type LlmRequest,
+	REASONING_ALLOWANCE_TOKENS,
 } from "../../../src/adapters/llm/port.js";
 import {
 	blockStop,
@@ -41,7 +42,6 @@ const request: LlmRequest = {
 		},
 	],
 	max_output_tokens: 256,
-	temperature: 0.2,
 };
 
 let provider: FakeProvider;
@@ -300,8 +300,10 @@ describe("request shape", () => {
 		expect(seen?.url).toContain("/v1/messages");
 		expect(body.model).toBe("test-model");
 		expect(body.stream).toBe(true);
-		expect(body.max_tokens).toBe(256);
-		expect(body.temperature).toBe(0.2);
+		// ME-3 supersedes max_tokens 256: the reply budget plus the reasoning allowance.
+		expect(body.max_tokens).toBe(256 + REASONING_ALLOWANCE_TOKENS);
+		// ME-1 / D-025 supersede `temperature` 0.2: no sampling parameter is ever sent.
+		expect(Object.hasOwn(body, "temperature")).toBe(false);
 		expect(body.system).toEqual([
 			{
 				type: "text",

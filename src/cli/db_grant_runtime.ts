@@ -81,6 +81,7 @@ export async function runGrantRuntime(
 	io: Io,
 	connect: (
 		connectionString: string,
+		env: Readonly<Record<string, string | undefined>>,
 	) => Promise<GrantClient> = connectGrantClient,
 ): Promise<number> {
 	const roles = parseRoles(argv);
@@ -113,7 +114,7 @@ export async function runGrantRuntime(
 
 	let client: GrantClient;
 	try {
-		client = await connect(connectionString);
+		client = await connect(connectionString, env);
 	} catch (error) {
 		io.stderr(`${PREFIX}failed (${describeError(error)})\n`);
 		return 1;

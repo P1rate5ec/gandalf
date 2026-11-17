@@ -187,7 +187,9 @@ Limits: it checks tables, columns and enum labels only (not constraints, indexes
 `information_schema.columns` lists only tables the role holds a privilege on, so a runtime role
 that lacks privileges on a table sees it as missing and gets the same line, although the cure is
 re-running `pnpm db:grant-runtime` as the owner. With the database down at start the command does
-not start (as with migration on), and the error printed is the driver's, which names host and port.
+not start (as with migration on) and prints one line, `<command>: failed: <class> (<code or reason>)`,
+the reason being `connect_failed` or `connect_timeout`: never the driver's message,
+the host, the port, the connection string or a query's values (`src/db/describe_failure.ts`, D-031 DR-1).
 This is tested on PGlite only (`tests/integration/cli/w1_schema_gate.test.ts`); the case on a real
 server with the runtime role is `tests/postgres/w1_schema_gate.pgtest.ts`, never run (BLOCKED, `pnpm test:pg`).
 
@@ -210,6 +212,29 @@ Derived from the code (not run against a real server):
 | `pnpm contact:delete` | runtime, with `DATABASE_MIGRATE=off` | erasure overwrites columns (`UPDATE`) and writes an audit row (`INSERT`); no service deletes a row |
 | `pnpm admin:set-login` | neither | it never opens the database; it writes the login file (`ADMIN_LOGIN_FILE`) |
 | `pnpm db:migrate`, `pnpm db:grant-runtime` | owner | migrations need `CREATE` and ownership; the grants are given by the owner |
+
+### Time limits on every connection (`DATABASE_*_MS`)
+
+The database client (`src/db/client.ts`, D-031) bounds every connection and statement. Each
+setting is plain digits in milliseconds; unset or empty takes the default; anything else, or a
+value outside its range or out of order, stops the command at start with one line naming the
+setting (never its value). The connection string must not set `statement_timeout`,
+`lock_timeout`, `idle_in_transaction_session_timeout` or `query_timeout`: the client sets them.
+
+| Setting | Default | Range | Meaning |
+|---|---|---|---|
+| `DATABASE_CONNECT_TIMEOUT_MS` | 2000 | 100 to 60000 | A new connection, or a free pooled one, within this; otherwise the outage path (`connect_timeout`) |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | 3000 | 100 to 60000 | Server-side `statement_timeout` of each statement a caller can be waiting on (`statement_timeout`; health stays up) |
+| `DATABASE_LOCK_TIMEOUT_MS` | 1000 | 50 to 60000, below the statement timeout | Server-side `lock_timeout`: a statement waiting this long for a lock ends (`lock_timeout`; health stays up) |
+| `DATABASE_READ_DEADLINE_MS` | 4000 | 200 to 120000, above the statement timeout | Client-side: a statement with no answer by then has its connection destroyed (`read_deadline`; health goes down) |
+| `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` | 5000 | 100 to 600000 | Server-side `idle_in_transaction_session_timeout`: a transaction left idle this long is ended and its locks released |
+| `DATABASE_MAINTENANCE_TIMEOUT_MS` | 300000 | 1000 to 3600000, above the statement timeout | `statement_timeout` of the start-up migration's own session, and of every connection of the offline commands |
+
+The brain, the admin server and `pnpm spool:replay` run under the per-turn limits. The offline
+commands `pnpm retention:purge`, `pnpm seed`, `pnpm contact:delete` and `pnpm db:grant-runtime`
+run every connection under the maintenance timeout (and a read deadline that much longer); the
+lock timeout is the same for every command, so an offline command never queues a caller's
+statements behind a long lock wait. A failed command prints its class and code or reason only.
 
 ## Accepted limits
 

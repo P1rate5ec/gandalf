@@ -162,6 +162,118 @@ export const messageEnd = (
 	{ type: "message_stop" },
 ];
 
+/** message_start naming the model that serves the response (ME-10: the served-by signal). */
+export const messageStartFrom = (
+	model: string,
+	input = 12,
+): Record<string, unknown> => {
+	const start = messageStart(input);
+	return {
+		...start,
+		message: { ...(start.message as Record<string, unknown>), model },
+	};
+};
+
+export const thinkingStart = (index: number): Record<string, unknown> => ({
+	type: "content_block_start",
+	index,
+	content_block: { type: "thinking", thinking: "", signature: "" },
+});
+
+export const thinkingDelta = (
+	index: number,
+	thinking: string,
+): Record<string, unknown> => ({
+	type: "content_block_delta",
+	index,
+	delta: { type: "thinking_delta", thinking },
+});
+
+export const signatureDelta = (
+	index: number,
+	signature: string,
+): Record<string, unknown> => ({
+	type: "content_block_delta",
+	index,
+	delta: { type: "signature_delta", signature },
+});
+
+export const redactedThinkingStart = (
+	index: number,
+	data: string,
+): Record<string, unknown> => ({
+	type: "content_block_start",
+	index,
+	content_block: { type: "redacted_thinking", data },
+});
+
+/** A server-side fallback switch point (beta `server-side-fallback-2026-07-01`). */
+export const fallbackStart = (
+	index: number,
+	from: string,
+	to: string,
+): Record<string, unknown> => ({
+	type: "content_block_start",
+	index,
+	content_block: {
+		type: "fallback",
+		from: { model: from },
+		to: { model: to },
+		trigger: { type: "refusal" },
+	},
+});
+
+/** message_delta and message_stop with any stop reason, stop details and usage. */
+export function messageEndWith(options: {
+	stop_reason: unknown;
+	stop_details?: unknown;
+	output_tokens?: number;
+	thinking_tokens?: number;
+	/** Per-attempt usage (server-side fallbacks): `{type, input_tokens, output_tokens, ...}`. */
+	iterations?: Record<string, unknown>[];
+}): Record<string, unknown>[] {
+	return [
+		{
+			type: "message_delta",
+			delta: {
+				stop_reason: options.stop_reason,
+				stop_sequence: null,
+				stop_details: options.stop_details ?? null,
+				container: null,
+			},
+			usage: {
+				output_tokens: options.output_tokens ?? 7,
+				input_tokens: null,
+				cache_creation_input_tokens: null,
+				cache_read_input_tokens: null,
+				output_tokens_details:
+					options.thinking_tokens === undefined
+						? null
+						: { thinking_tokens: options.thinking_tokens },
+				...(options.iterations === undefined
+					? {}
+					: { iterations: options.iterations }),
+			},
+		},
+		{ type: "message_stop" },
+	];
+}
+
+/** An HTTP error whose provider message is the given text (to prove it is never echoed). */
+export function httpErrorSaying(
+	status: number,
+	type: string,
+	message: string,
+): Handler {
+	return (_req, res) => {
+		res.writeHead(status, {
+			"content-type": "application/json",
+			"x-echo": message.replace(/[^\x20-\x7e]/g, " "),
+		});
+		res.end(JSON.stringify({ type: "error", error: { type, message } }));
+	};
+}
+
 /** Reply with a complete SSE stream. */
 export function sseReply(events: Record<string, unknown>[]): Handler {
 	return (_req, res) => {

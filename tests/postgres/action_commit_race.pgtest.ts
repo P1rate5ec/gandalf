@@ -56,8 +56,9 @@ async function waitForOneLockWaiter(
 	}
 }
 
-/** lockCall's row lock on the call (not the step-5 UPDATE of the pending action). */
-const CALL_LOCK = /\bfrom\s+"calls"\s+where\b[\s\S]*\bfor\s+update\b/i;
+/** lockCall's row lock on the call (not the step-5 UPDATE of the pending action); FOR NO KEY UPDATE since DR2-5. */
+const CALL_LOCK =
+	/\bfrom\s+"calls"\s+where\b[\s\S]*\bfor\s+(?:no\s+key\s+)?update\b/i;
 
 test("G1: two sessions confirm one action at once: the second waits on the call lock, then is already_resolved; one run", async () => {
 	const connA = scratch.connect("owner", 1);

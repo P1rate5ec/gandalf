@@ -2,12 +2,15 @@ import { isDirectRun, openDatabase } from "../cli/open_database.js";
 import { runCli } from "../cli/run_cli.js";
 import { EnvError } from "../config/env.js";
 import type { DatabaseHandle } from "./client.js";
+import { describeFailure } from "./describe_failure.js";
 
 /**
  * `pnpm db:migrate`: DATABASE_URL set => real Postgres, else on-disk PGlite (shared rule
  * in cli/open_database.ts). Always migrates, whatever DATABASE_MIGRATE says: it runs as
  * the owner role. An invalid environment prints one line per problem (variable names,
- * never values), migrates nothing and returns 1. Returns the exit code.
+ * never values), migrates nothing and returns 1; any other failure prints one line with
+ * its class and code or reason (DR-1, never its message) and returns 1. Returns the
+ * exit code.
  */
 export async function runMigrateCli(
 	env: Readonly<Record<string, string | undefined>>,
@@ -17,10 +20,11 @@ export async function runMigrateCli(
 	try {
 		handle = await openDatabase(env, { migrate: "always" });
 	} catch (error) {
-		if (!(error instanceof EnvError)) throw error;
 		const stderr =
 			io.stderr ?? ((text: string) => void process.stderr.write(text));
-		for (const problem of error.problems) stderr(`db:migrate: ${problem}\n`);
+		if (error instanceof EnvError)
+			for (const problem of error.problems) stderr(`db:migrate: ${problem}\n`);
+		else stderr(`db:migrate: failed: ${describeFailure(error)}\n`);
 		return 1;
 	}
 	try {

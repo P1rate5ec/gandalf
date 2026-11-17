@@ -95,9 +95,11 @@ export async function dryRun(options: {
 	);
 	const recordingReceptionist: LlmClient = {
 		stream(request: LlmRequest, signal: AbortSignal) {
+			// The shape of this one request (one attempt); the budget's reservation covers the chain.
 			const estimate = receptionistEstimate(
 				options.models.receptionist,
 				request,
+				{ refusalFallbacks: false, prices },
 			);
 			receptionist.push({
 				role: "receptionist",
@@ -109,7 +111,8 @@ export async function dryRun(options: {
 				max_output_tokens: request.max_output_tokens,
 				messages: request.messages.length,
 				tools: request.tools.length,
-				temperature_set: request.temperature !== undefined,
+				// ME-1: the port has no sampling field; this records one if anything ever adds it.
+				temperature_set: Object.hasOwn(request, "temperature"),
 				max_input_tokens: estimate.max_input_tokens,
 			});
 			return standIn.stream(request, signal);
@@ -128,7 +131,7 @@ export async function dryRun(options: {
 				replyChecks += 1;
 				replyChecksUsd += worstCaseUsd(
 					prices,
-					replyJudgeEstimate(options.models.reply_judge, input),
+					replyJudgeEstimate(options.models.reply_judge, input, { prices }),
 				);
 				return ruleReplyJudge.judge(input);
 			},

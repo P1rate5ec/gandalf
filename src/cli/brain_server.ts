@@ -19,6 +19,7 @@ import {
 	refuseSchemaBehind,
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
+import { closeAfterFailedStart } from "./server_start.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 const LEXICON_URL = new URL(
@@ -41,7 +42,7 @@ export function brainStartupProblem(env: Env): string | undefined {
 
 /** `pnpm brain`: the public brain HTTP API. Binds to BRAIN_HOST (default 127.0.0.1) on BRAIN_PORT (default 4300). */
 async function main(): Promise<void> {
-	const env = loadEnv(process.env, { require: ["BRAIN_API_TOKEN"] });
+	const env = loadEnv(process.env, { required: ["BRAIN_API_TOKEN"] });
 	const problem = brainStartupProblem(env);
 	if (problem !== undefined) {
 		process.stderr.write(`${problem}\n`);
@@ -55,41 +56,53 @@ async function main(): Promise<void> {
 		return;
 	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
-	const handle = await openDatabase(process.env);
-	const app = buildBrainApp({
-		services: {
-			db: handle.db,
-			clock: new SystemClock(),
-			ids: new RandomIdGenerator(),
-			config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-		},
-		llm: live.client,
-		registry: createPublicToolRegistry(),
-		lexicon: loadEmergencyLexicon(),
-		spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
-		api_token: env.BRAIN_API_TOKEN,
-		logger,
-		monotonic_ms: () => performance.now(),
-		llm_timeout_ms: env.LLM_TIMEOUT_MS,
-		reply_judge: live.reply_judge,
-		reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
-	});
-	let stopping = false;
-	const shutdown = async (signal: string): Promise<void> => {
-		if (stopping) return;
-		stopping = true;
-		logger.info({ event: "brain_shutdown", signal });
-		// Closing the app ends every live session (end reason internal_failure) before the database closes.
-		await app.close();
-		await handle.close();
-	};
-	for (const signal of ["SIGINT", "SIGTERM"] as const) {
-		process.once(signal, () => {
-			void shutdown(signal).then(() => process.exit(0));
+	const handle = await openDatabase(process.env, { logger });
+	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
+	// and the database before the error reaches runCli, so the process can exit.
+	let app: ReturnType<typeof buildBrainApp> | undefined;
+	try {
+		const started = buildBrainApp({
+			services: {
+				db: handle.db,
+				clock: new SystemClock(),
+				ids: new RandomIdGenerator(),
+				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+			},
+			llm: live.client,
+			registry: createPublicToolRegistry(),
+			lexicon: loadEmergencyLexicon(),
+			spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+			api_token: env.BRAIN_API_TOKEN,
+			logger,
+			monotonic_ms: () => performance.now(),
+			llm_timeout_ms: env.LLM_TIMEOUT_MS,
+			reply_judge: live.reply_judge,
+			reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
 		});
+		app = started;
+		let stopping = false;
+		const shutdown = async (signal: string): Promise<void> => {
+			if (stopping) return;
+			stopping = true;
+			logger.info({ event: "brain_shutdown", signal });
+			// Closing the app ends every live session (end reason internal_failure) before the database closes.
+			await started.close();
+			await handle.close();
+		};
+		for (const signal of ["SIGINT", "SIGTERM"] as const) {
+			process.once(signal, () => {
+				void shutdown(signal).then(() => process.exit(0));
+			});
+		}
+		const url = await started.listen({
+			host: env.BRAIN_HOST,
+			port: env.BRAIN_PORT,
+		});
+		logger.info({ event: "brain_listening", url, driver: handle.driver });
+	} catch (error) {
+		await closeAfterFailedStart(app, handle);
+		throw error;
 	}
-	const url = await app.listen({ host: env.BRAIN_HOST, port: env.BRAIN_PORT });
-	logger.info({ event: "brain_listening", url, driver: handle.driver });
 }
 
 if (isDirectRun(import.meta.url))
