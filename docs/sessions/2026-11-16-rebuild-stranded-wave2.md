@@ -1033,3 +1033,14 @@ provider.
 - **A test gap that matters, from the HR lane's sweep so far:** dropping the row lock on the
   other holder survives every test, and that lock is what stops a number being written back onto
   an erased contact. A pin goes to the HR lane's test author.
+- **Sweep A's review final and filed** (`stages/07_review/output/2026-11-17-sweep-a-review.md`
+  in the lane, `3864a69`): approved with fixes; 27 mutations, 16 killed, 11 survived, of which
+  five are equivalent and five are test gaps (the mode guard of the fixed line; a tool-call id
+  that is not a string; the refused call's audit row not asserted exactly; decisions (c) and (d)
+  unpinned). A test author (opus) has fix round 1: G1 to G4 and those pins, each pin shown to
+  fail under its mutation in a scratch copy.
+- **Sweep B's review final and filed** (`stages/07_review/output/2026-11-17-sweep-b-review.md`
+  in the lane, `a38562f`): approved with fixes; SB-1 16 mutations, 9 killed, 7 survived (after
+  three contested rounds a mutated brain starts without the lock and no test sees it: SBR-9);
+  SB-2 9 mutations, 8 killed (the check after the audit insert is pinned for one cap only). The
+  survivors that matter were sent to the lane's fix implementer as additions to its round.
