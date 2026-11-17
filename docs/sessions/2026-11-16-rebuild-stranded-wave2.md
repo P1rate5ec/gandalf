@@ -1112,3 +1112,27 @@ provider.
 - **Merge order decided:** sweep B first (it carries the raised hang guards), then sweep A, then
   the HR lane; each lane is brought up to date with `k1/kernel` before its own whole gate, run
   alone, so the later lanes are gated with the earlier ones already in.
+- **Sweep B, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-sweep-b-round1-check.md`, `490e34c`): approved with fixes.
+  Closed: SBR-1 as reported (0 rounds with two holders in 2,500 in-process rounds of six takers
+  and in 45 rounds of six real processes; seven gated attacks never removed a live lock), SBR-3
+  to SBR-6, SBR-8, SBR-9. **Not closed: SBR-2.** Two new High: **SBC-1** the seal added in round
+  1 throws away a lead's words that the code before it saved (a capture try still running
+  upstream of the spool at close is refused once sealed; run on both versions: the spool is
+  empty on the new code, the words land on the old); **SBC-2** one transient read error in a
+  breaker, with a crashed breaker's file present and three takers in a narrow window, ends with
+  two holders (reproduced with gates and one injected EIO). Low: SBC-3 two refusal lines point
+  at the wrong file; SBC-4 a crashed breaker's files are never cleaned up (they block nothing);
+  SBC-5 one check unpinned. The four changed assertions were judged justified.
+- **Rulings for sweep B's fix round 2, the last this lane gets (FOR BOBBY TO CHECK):**
+  **C1 the seal is removed:** nothing at shutdown may refuse a spool write and lose a lead's
+  words (invariant 7: a late line landing is tolerated by design, a lost lead is not; the
+  coordinator had accepted nothing about a seal, the round 1 implementer added it). The lock is
+  released only when the spool's queue is idle and no capture try is outstanding upstream (a
+  busy keeper entry, a session queue, a running sweep tick), waited for under the one bound;
+  when the bound passes, or when the app cannot tell, the lock is kept, one line is logged, and
+  the late write still lands. C2 a breaker removes passed-over files only when its break is
+  `broken`, and a failed read of the lock is never "changed". C3 the two lines corrected. C5 the
+  pin. SBC-4 goes to the runbook. The round 1 implementer has the round, tests first; the same
+  reviewer checks it. If that check still finds a High, the lane stops there by the rulebook's
+  loop rule and the lock is not merged in this wave.
