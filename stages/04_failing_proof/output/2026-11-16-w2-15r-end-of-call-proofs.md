@@ -78,3 +78,39 @@ is why EC-2 requires a kind other than speech.
 
 The idle sweep and the start-up pass share one function today (now pinned equal). Input during a
 running end is not pinned.
+
+## Round 2 (after the security review; frozen at `f44b924` on `rebuild/callpath`)
+
+32 more tests in nine files with the prefix `w2_15r2_`, two of them races on real PostgreSQL: 16
+fail at the frozen commit, 16 are labelled pins. They pin the rulings on ER-1 and ER-4 to ER-7 of
+`stages/07_review/output/2026-11-16-w2-13r-outage-review.md`, a guard added while merging the
+kernel branch, and six surviving mutations.
+
+| ID | What it pins | Fails today because |
+|---|---|---|
+| EC-10 | Nothing at the end of a call waits without limit on the spool: `end()` resolves with an append that never settles; one stuck entry in the keeper of ended calls blocks no other call's retry, no late input, not the pass that closes orphaned actions, not shutdown | the append is awaited without limit (seven tests reach their 30 s guard) |
+| EC-11 | The "did not run" task is raised only for skipped tools that write (tier 1, a `commit` function, or tier 4) | every skipped tool counts, `end_call` and read-only lookups included |
+| EC-12 | Exactly one last try, logged at error level, before a capture is given up for capacity | none is made |
+| EC-13 | A capture retry tries the database first when it is back; nothing is written twice when the spool returns | the retry goes through the spool only |
+| EC-14 | Nothing commits after `session.end()` was called, by a judged reply or by the keypad; the agreed action becomes unfinished business with one task | the commit lands after the end began |
+| EC-15 | A call that ends during the first model attempt gets no retry (pin for the guard added in the merge) | (pins) |
+| EC-16 | Pins for surviving mutations: each "ended" check in the dialogue loop on its own; the task in spool mode; what the keeper drops first; grace clean-up; the end's second settle pass | (pins) |
+
+The author's choices, accepted (FOR BOBBY TO CHECK): the seam for bounding spool input and output
+is `io_timer: { after(ms): Promise<void> }` on the session's and the brain app's dependencies, and
+every append and capture retry is bounded by at most 10,000 ms (a local append that takes longer
+is a broken disk; three tries at the end stay within 30 s); "after the end began" means after
+`session.end()` was called, so the check sits inside the commit under the call's lock.
+
+Honest notes. The two PostgreSQL races (60 rounds each) pass against today's code in the
+coordinator's run (`pnpm test:pg`: 14 files, 68 proofs, all passing): the timing that loses is
+not hit on this machine, so they are pins, backed by the deterministic embedded proofs 14a and
+14b, which fail. The author could not run them itself (it left out the admin URL). One mutation
+survives by construction: removing the "ended" check after a model round is equivalent to the
+check before the first tool.
+
+An incident, reported by the author itself: to read a stuck test worker's stack it sent SIGUSR2 to
+processes matching the test runner's worker name, which also hit a worker of another lane (the
+database lane's PostgreSQL run; the same thing had happened to the caps lane). Both affected runs
+were re-run before any result was accepted. Rule added to every brief: never stop or signal a
+process by name or pattern; only child processes whose pid the agent holds.

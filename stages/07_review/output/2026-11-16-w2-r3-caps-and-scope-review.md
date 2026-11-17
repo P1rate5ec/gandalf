@@ -89,3 +89,33 @@ the PostgreSQL proof.
 Order: this lane waits for the database-edge lane to merge, is then brought up to date with the
 kernel branch, and gets a third round (the test author first: the drain, CR2-1 on the bounded
 client, the tests that waited on `end()` re-pointed at the drain).
+
+## Final scoped check of round 3 (commits `a82709f` tests, `6142497` code, on the kernel branch with the pool fix): APPROVED WITH FIXES
+
+CR2-1, OUT-1 and CR2-3 are CLOSED on the bounded client: with the event loop blocked for 7 s the
+alert's caller gets a typed error and nothing reaches the process; a backend terminated inside
+any transaction gives a typed error and the next query succeeds; an alert whose call ended first
+is still written exactly once, after the drain. `git diff a82709f 6142497 -- tests` is empty.
+
+What bounds the alert now, measured on real PostgreSQL (in each case the failed alert writes
+nothing and the next capped call writes exactly one): a lock wait ends at the lock timeout (about
+1 s); a slow statement at the statement timeout (3 s); an answer lost on the network at the read
+deadline (4 s); an idle transaction at the idle limit (5 s); a terminated backend at once. Exactly
+two alerts in each of 15 windows of 24 concurrent calls over two caps. `/end` with a real lock
+held answered in 4 ms and freed the call's slot while the alert was still in flight. App close
+with a bound of 300 ms took 307 ms and nothing was written afterwards. Under 60 concurrent capped
+calls with the task table locked the greeting's median was 70 ms (66 ms with no tracker).
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| CR3-1 | Low | An alert abandoned during its audit insert is still committed by the driver and written after close began (the one correct alert; harmless) | Registered; a check after the audit insert goes on the sweep list |
+| CR3-2 | Low | Test gaps: the frozen suite proves abandonment only before the transaction starts; start-after-close, abandonment at each statement, the check between two caps, the drain loop and the default close bound are not pinned (7 of 15 mutations survive the frozen suite; the reviewer's own probe kills 4 of them) | Registered; pins on the sweep list |
+| CR3-3 | Medium, documents | `docs/limitations.md` and `docs/runbooks/operations.md` still describe the old caps and say D-030 is not on this branch; the runbook step the accepted-limit pin names does not exist | Must be fixed before this is pushed: done in the documents pass that goes up with the merge |
+| CR3-4 | Info | A greeting in flight when close starts may reach the cap decision after close: its alert is refused and written by the next capped call. `drain()` has no bound (only tests call it) | Registered |
+
+Registered as before: CR2-2 (a forward clock jump over-caps for the length of the jump), CR2-4
+(one provider call id is one call), CR2-5 to CR2-7, CR-5 and CR-6.
+
+This was the last review of the lane. Verdict on the code: approved. The coordinator's run of the
+whole gate inside the lane on this base: `import boundaries: ok`; `pnpm test:pg` 17 files, 87
+proofs; `pnpm check` exit 0, 353 files, 6,901 tests; 65 fixtures.

@@ -562,3 +562,39 @@ provider.
   server ended: `connection_lost`, server code 25P03). In one of the four runs a test worker
   also exited on a signal while another lane's whole gate ran on the machine; it did not recur.
   The lane waits for lane B's pool fix, then a final scoped security check.
+- **Lane B's pool fix merged locally** (`412a2e3`, merge `1f15b82`; not pushed yet). Cause, from
+  reading the pool's own release logic: a fatal error that reaches an active statement before
+  the socket's end leaves the client "queryable", and both drizzle's transaction and the
+  client's own query path release it without an error, so the pool kept it. The defect hit plain
+  statements too, not only transactions. Fix: a connection the client has marked lost is always
+  released for removal (the driver's documented `release(destroy)`), whatever the caller passed.
+  Proofs on real PostgreSQL (a pool of 2, five rounds per case, then a full pool): after an
+  idle-in-transaction end during a stall, a backend terminated in a transaction, and one
+  terminated in a plain statement, the next four queries succeed on other backends and health
+  recovers. In the lane: lint, typecheck 0; `import boundaries: ok`; 65 fixtures; `pnpm check`
+  exit 0 (344 files, 6,793 tests); `pnpm test:pg` 13 files and 70 proofs on the second run.
+- **A third incident, cross-lane: a signal from outside killed a test worker twice.** The first
+  `pnpm test:pg` of this fix, and one of the caps lane's four runs, each lost a vitest worker to
+  SIGUSR2 while another lane's processes were being stopped on the same machine. Nothing in the
+  repository's sources, tests or the test runner sends that signal (searched). Most likely an
+  agent stopped its own slow batch by name or pattern and hit other lanes' workers. New rule in
+  every brief from here: never stop processes by name or pattern; stop only child processes
+  whose pid you hold. No result was accepted from an affected run; each was re-run.
+- **Lane E brought up to date** (`b61773a`, an automatic merge) with the pool fix; the
+  coordinator is running the lane's boundary check, PostgreSQL proofs and whole gate, and the
+  security reviewer has the final scoped check of round 3.
+- **Lane E, the coordinator's own run of the whole gate inside the lane** (`b61773a`: round 3 on
+  top of the kernel branch with the pool fix): `import boundaries: ok`; `pnpm test:pg` 17 files,
+  87 proofs, all passing, CAP-12 (b) among them (it was red only on the pool defect);
+  `pnpm check` exit 0 (353 files, 6,901 tests); 65 fixtures. The final scoped security check is
+  still running.
+- **Lane D, the end-of-call author's round 2 proofs frozen** (`f44b924`): 32 tests (16 failing,
+  16 pins), appended to the end-of-call proofs record. The coordinator ran the PostgreSQL proofs
+  the author could not (14 files, 68 proofs, all passing: the two new races are pins today,
+  backed by deterministic proofs that fail).
+  **The signal incident explained by the agent that caused it:** this author sent SIGUSR2 to
+  processes matching the test runner's worker name to read a stuck worker's stack, and hit
+  other lanes' workers. It reported it unprompted. The rule against stopping or signalling
+  processes by name is in every brief since.
+- **Lane D round 3 sent to the implementer:** both frozen sets (OP-20 to OP-23; EC-10 to EC-16)
+  on the kernel branch as merged.
