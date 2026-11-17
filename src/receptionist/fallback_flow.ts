@@ -195,6 +195,8 @@ export async function saveFallbackCapture(core: SessionCore): Promise<void> {
 		kind: "callback",
 		title: "Callback requested (assistant fallback)",
 		body: `The assistant could not continue (${capLabel(core.llmFailureKind) ?? core.llmFailureKind ?? "unknown"}). Details were taken by the fallback script; the number is ${captured.phone_confirmed ? "confirmed by the caller" : "not confirmed"}.`,
+		// F1: never the registry's "request did not go through" task, nor another writer's.
+		match: "kind_and_title",
 		actor: "system",
 	});
 }

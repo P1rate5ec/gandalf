@@ -84,7 +84,13 @@ export const contacts = pgTable(
 		email: text("email"),
 		preferredContactMethod: text("preferred_contact_method"),
 		nameVerifiedAt: ts("name_verified_at"),
+		/** The E.164 number's confirmation (phone_e164). */
 		phoneVerifiedAt: ts("phone_verified_at"),
+		/**
+		 * Round 5 (GR-1, migration 0006): the raw number's confirmation (phone_raw). Null for a raw
+		 * number saved unverified, and for every raw number stored before the migration.
+		 */
+		phoneRawVerifiedAt: ts("phone_raw_verified_at"),
 		emailVerifiedAt: ts("email_verified_at"),
 		notes: text("notes"),
 		deletedAt: ts("deleted_at"),

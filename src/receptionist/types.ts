@@ -5,6 +5,7 @@ import type { EmergencyLexicon } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import type { ServiceDeps } from "../services/deps.js";
 import type { ToolRegistry } from "../tools/registry.js";
+import type { IoTimer } from "./io_bound.js";
 import type { OwnerAlerts } from "./owner_alerts.js";
 
 /** What the voice transport (or the simulator) hands the brain. */
@@ -84,6 +85,10 @@ export interface CallSession {
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent>;
 	end(reason: CallEndReason): Promise<CallSummary>;
+	/** Task 15 (OR-4, EC-8): after end(), whether the call's capture is still unwritten. */
+	captureUnwritten?(): boolean;
+	/** Task 15 (EC-8): one more try at an unwritten capture; true once nothing is left to write. */
+	retryCapture?(): Promise<boolean>;
 }
 
 /** Narrow logging surface; never pass caller text or prompts to it. */
@@ -103,6 +108,8 @@ export interface CallSessionDeps {
 	/** K-04: decides a reply to a read-back that is not a plain answer. */
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
+	/** ER-1: bounds every spool append and capture retry (io_bound.ts); a real timer by default. */
+	io_timer?: IoTimer;
 	/**
 	 * D-030 round 3: the process's owner alerts in flight (src/receptionist/owner_alerts.ts). The
 	 * session starts its cap alert through it and never waits for it; the brain app drains it.

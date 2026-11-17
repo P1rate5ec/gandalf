@@ -26,12 +26,13 @@ import {
 	ServiceError,
 	SQLSTATE_UNIQUE_VIOLATION,
 	sqlState,
+	type Tx,
 } from "./deps.js";
 
 export type CallRow = typeof calls.$inferSelect;
 export type TurnRow = typeof callTurns.$inferSelect;
 
-const MAX_TURN_TEXT = 8000;
+export const MAX_TURN_TEXT = 8000;
 
 export interface StartCallInput {
 	provider: string;
@@ -40,8 +41,6 @@ export interface StartCallInput {
 	to_e164: string | null;
 	is_simulated: boolean;
 	actor?: ActorType;
-	/** Task 13b: replay only. A real start never resumes a row a simulated call created. */
-	allow_simulated_row?: boolean;
 }
 
 /** Idempotent on (provider, provider_call_id): a repeat returns the existing call (R-17). */
@@ -101,8 +100,14 @@ export async function startCall(
 	if (existing === undefined) {
 		throw new ServiceError("startCall", "conflicting call row disappeared");
 	}
-	if (existing.isSimulated && !input.is_simulated && !input.allow_simulated_row)
-		throw new ServiceError("startCall", "a real call met a simulated call row");
+	// Task 13c (R13B-6): simulated and real never share a row, in either direction.
+	if (existing.isSimulated !== input.is_simulated)
+		throw new ServiceError(
+			"startCall",
+			existing.isSimulated
+				? "a real call met a simulated call row"
+				: "a simulated call met a real call row",
+		);
 	return { call: existing, created: false };
 }
 
@@ -113,11 +118,37 @@ export interface AppendTurnInput {
 	stt_confidence?: number;
 	was_interrupted?: boolean;
 	metrics?: Record<string, unknown>;
+	/** Round 4 (FR-1): the turn's own id, given when the session created the turn. */
+	id?: string;
+}
+
+/** Round 4: the id given to appendTurn is a row of another call or of the other role. */
+export class TurnIdTaken extends ServiceError {
+	constructor() {
+		super("appendTurn", "the turn id names another turn");
+		this.name = "TurnIdTaken";
+	}
+}
+
+/** The row with `id` when it is this call's turn of `role`; throws when it is another turn. */
+async function rowWithId(
+	tx: Tx,
+	call_id: string,
+	role: TurnRole,
+	id: string,
+): Promise<TurnRow | undefined> {
+	const [row] = await tx.select().from(callTurns).where(eq(callTurns.id, id));
+	if (row === undefined) return undefined;
+	if (row.callId !== call_id || row.role !== role) throw new TurnIdTaken();
+	return row;
 }
 
 /**
  * Stores one transcript turn with the next sequence number of the call. Card
  * numbers are redacted here as defence in depth; the original is never stored.
+ * Round 4 (FR-1): with `id`, the row gets that id, and a turn already stored with it (a write
+ * whose reply was lost, or a replay that got there first) is returned as it is: the id decides,
+ * so a write and a replay of one turn never store it twice.
  */
 export async function appendTurn(
 	deps: ServiceDeps,
@@ -126,10 +157,17 @@ export async function appendTurn(
 ): Promise<TurnRow> {
 	const redacted = redactCardNumbers(input.text.slice(0, MAX_TURN_TEXT));
 	const now = deps.clock.now();
+	const id = input.id?.toLowerCase();
+	if (id !== undefined && !isUuid(id))
+		throw new ServiceError("appendTurn", "turn id is not a uuid");
 	for (let attempt = 0; ; attempt++) {
 		try {
 			return await inTransaction(deps, async (tx) => {
 				await lockCall(tx, call_id);
+				if (id !== undefined) {
+					const stored = await rowWithId(tx, call_id, input.role, id);
+					if (stored !== undefined) return stored;
+				}
 				const [last] = await tx
 					.select({ seq: max(callTurns.seq) })
 					.from(callTurns)
@@ -138,7 +176,7 @@ export async function appendTurn(
 				const [row] = await tx
 					.insert(callTurns)
 					.values({
-						id: deps.ids.uuid(),
+						id: id ?? deps.ids.uuid(),
 						callId: call_id,
 						seq,
 						role: input.role,
@@ -149,9 +187,17 @@ export async function appendTurn(
 						metrics: input.metrics ?? null,
 						createdAt: now,
 					})
+					.onConflictDoNothing({ target: callTurns.id })
 					.returning();
-				if (row === undefined)
+				if (row === undefined) {
+					// Another transaction stored the id between the read and the insert.
+					const stored =
+						id === undefined
+							? undefined
+							: await rowWithId(tx, call_id, input.role, id);
+					if (stored !== undefined) return stored;
 					throw new ServiceError("appendTurn", "insert returned no row");
+				}
 				if (redacted.redactions > 0) {
 					await recordAudit(tx, {
 						actor_type: "system",

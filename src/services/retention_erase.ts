@@ -115,6 +115,7 @@ export async function eraseLocked(
 			preferredContactMethod: null,
 			nameVerifiedAt: null,
 			phoneVerifiedAt: null,
+			phoneRawVerifiedAt: null,
 			emailVerifiedAt: null,
 			notes: null,
 			deletedAt: now,
@@ -234,6 +235,18 @@ export async function eraseLocked(
 					})
 					.where(actionCond)
 					.returning({ id: pendingActions.id });
+	// Round 3 (ER-3, OP-21): the erasure itself closes the call's proposed actions (nothing of
+	// them is left to confirm), and raises no task: the owner is not asked about a caller who
+	// asked to be forgotten.
+	if (actionCond !== undefined)
+		await tx
+			.update(pendingActions)
+			.set({
+				status: "expired",
+				resolvedAt: now,
+				result: { closed_by: "system", verdict: "expired", erased: true },
+			})
+			.where(and(actionCond, eq(pendingActions.status, "proposed")));
 	const invocationCond = inCalls(toolInvocations.callId);
 	const invocations =
 		invocationCond === undefined

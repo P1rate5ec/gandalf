@@ -4,6 +4,7 @@
 // later turn's error still propagates.
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
 import { tasks } from "../../../src/db/schema.js";
 import { LINES } from "../../../src/receptionist/lines.js";
 import type {
@@ -58,6 +59,26 @@ const NORMAL_GREETING = [
 ];
 const SPOOL_TAIL = [LINES.spool_apology, LINES.fallback_ask_name];
 const PER_NUMBER_2 = { limits: { max_calls_per_number_per_day: 2 } };
+
+/**
+ * The record holds the turn exactly (role, text) with its id (the ruling "turns carry their stored
+ * identity", round 4): `row_id` is a non-empty string equal to the transcript entry's id.
+ */
+function expectTurnWithItsId(
+	x: Harness,
+	turns: SpoolRecord["turns"] | undefined,
+	role: "caller" | "assistant",
+	text: string,
+): void {
+	const transcript = (
+		x.session as unknown as {
+			core: { transcript: { role: string; text: string; row_id?: string }[] };
+		}
+	).core.transcript;
+	const id = transcript.find((e) => e.role === role && e.text === text)?.row_id;
+	expect(typeof id === "string" && id !== "", "the entry has an id").toBe(true);
+	expect(turns).toContainEqual({ role, text, row_id: id });
+}
 
 function nonOutage(): Error {
 	return new Error("relation exploded for +14165550101");
@@ -231,10 +252,12 @@ describe("a greeting that fails for a non-outage reason still speaks and capture
 		expect(h.scripted.requests).toHaveLength(0);
 		expect(h.spool.records).toHaveLength(1);
 		expect(h.spool.records[0]?.reason).toBe("greeting_failed");
-		expect(h.spool.records[0]?.turns).toContainEqual({
-			role: "caller",
-			text: "I need a quote for a new roof",
-		});
+		expectTurnWithItsId(
+			h,
+			h.spool.records[0]?.turns,
+			"caller",
+			"I need a quote for a new roof",
+		);
 		// startCall succeeded, so the warning names the stored call.
 		const callId = h.session.callId;
 		expect(typeof callId).toBe("string");

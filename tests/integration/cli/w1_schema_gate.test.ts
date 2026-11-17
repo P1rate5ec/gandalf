@@ -204,8 +204,9 @@ async function pendingActionLabels(
 describe("the schema gate compares enum labels (Task 3b Part A)", () => {
 	test("a directory migrated only through 0003 with off rejects and names the missing labels", async () => {
 		await migrateThrough(AT_0003);
-		// At 0003 every table and column of the code exists; only 0004's labels are absent:
-		// `declined` (0004 renames `cancelled` to it) and `failed` (0004 adds it).
+		// At 0003 every table of the code exists; absent are 0004's labels, `declined` (0004
+		// renames `cancelled` to it) and `failed` (0004 adds it), and 0006's column
+		// `contacts.phone_raw_verified_at` (outage path round 5: a confirmed raw phone).
 		const outcome = await outcomeOf({
 			PGLITE_DATA_DIR: dataDir,
 			DATABASE_MIGRATE: "off",
@@ -215,6 +216,7 @@ describe("the schema gate compares enum labels (Task 3b Part A)", () => {
 		expect(error.message).toBe(MESSAGE);
 		expect(error.missing).toContain("enum pending_action_status.declined");
 		expect([...error.missing].sort()).toEqual([
+			"contacts.phone_raw_verified_at",
 			"enum pending_action_status.declined",
 			"enum pending_action_status.failed",
 		]);

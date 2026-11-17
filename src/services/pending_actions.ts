@@ -12,6 +12,7 @@ import { pendingActions } from "../db/schema.js";
 import { stablePayloadHash, supersede } from "../domain/confirmation/index.js";
 import { toDomain } from "./action_commit.js";
 import { recordAudit } from "./audit.js";
+import { refuseEndedCall } from "./call_ended.js";
 import { latestCallerSeq } from "./calls.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 
@@ -153,7 +154,8 @@ export async function withdrawReadBackSpoken(
 
 /**
  * Stores a read-back awaiting confirmation. Every proposed action of the call is
- * superseded, whatever its tool: a call holds at most one pending action.
+ * superseded, whatever its tool: a call holds at most one pending action. An ended call is
+ * refused with CallEndedError (EC-3), nothing written.
  */
 export async function propose(
 	deps: ServiceDeps,
@@ -167,6 +169,7 @@ export async function propose(
 	>;
 	return inTransaction(deps, async (tx, txDeps) => {
 		await lockCall(tx, input.call_id);
+		await refuseEndedCall(tx, input.call_id);
 		const existing = await tx
 			.select()
 			.from(pendingActions)

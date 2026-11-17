@@ -55,6 +55,13 @@ async function main(): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
+	const spool = new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR);
+	const spoolProblem = await spool.startupProblem();
+	if (spoolProblem !== undefined) {
+		process.stderr.write(`brain: refusing to start. ${spoolProblem}\n`);
+		process.exitCode = 1;
+		return;
+	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
 	const handle = await openDatabase(process.env, { logger });
 	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
@@ -71,7 +78,7 @@ async function main(): Promise<void> {
 			llm: live.client,
 			registry: createPublicToolRegistry(),
 			lexicon: loadEmergencyLexicon(),
-			spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+			spool,
 			api_token: env.BRAIN_API_TOKEN,
 			logger,
 			monotonic_ms: () => performance.now(),

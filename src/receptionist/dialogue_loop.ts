@@ -13,6 +13,7 @@ import {
 } from "../domain/safety/index.js";
 import { pendingActionOf } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
+import { settleAfterEnd } from "./ended_turn.js";
 import { LINES } from "./lines.js";
 import { LookaheadEmitter } from "./lookahead.js";
 import { buildSystemPrompt } from "./prompt.js";
@@ -373,6 +374,7 @@ async function* modelRounds(
 	const { deps } = core;
 	const limits = core.services.config.limits;
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+		if (core.ended) return { kind: "completed" };
 		if (modelCapReached(core))
 			return { kind: "limit_reached", limit: "model_calls" };
 		let attempt = emptyReply(
@@ -380,10 +382,12 @@ async function* modelRounds(
 			turn,
 			soleResponder,
 		);
+		// EC-2: a call that ended during the first attempt gets no retry.
 		if (
 			!attempt.ok &&
 			attempt.text === "" &&
 			retryable(attempt) &&
+			!core.ended &&
 			!modelCapReached(core)
 		)
 			attempt = emptyReply(yield* streamOnce(core, turn), turn, soleResponder);
@@ -407,9 +411,12 @@ async function* modelRounds(
 			attempt.tool_calls,
 			attempt.provider_content,
 		);
+		// EC-2: the call ended while the model answered; nothing it returned is acted on.
+		if (core.ended) return settleAfterEnd(core, attempt.tool_calls);
 		if (attempt.tool_calls.length === 0) return { kind: "completed" };
 		let terminal = false;
-		for (const call of attempt.tool_calls) {
+		for (const [i, call] of attempt.tool_calls.entries()) {
+			if (core.ended) return settleAfterEnd(core, attempt.tool_calls.slice(i));
 			if (turn.proposed.length > 0) {
 				await refuseCall(core, call, "one_proposal_per_turn");
 				continue;

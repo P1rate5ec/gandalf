@@ -2,11 +2,13 @@ import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordDisclosure, startCall } from "../services/calls.js";
 import { checkSpendCaps } from "../services/spend_caps.js";
 import { requirePublicRegistry } from "../tools/registry.js";
+import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
+import { quietAfterEnd } from "./ended_turn.js";
 import {
 	enterSpoolMode,
 	enterSpoolModeQuietly,
@@ -20,9 +22,11 @@ import {
 	speakSpendCapIntro,
 } from "./fallback_flow.js";
 import {
+	captureUnwritten,
 	finalizeWithDatabase,
+	retryCapture,
 	spoolSummary,
-	writeSpoolOnce,
+	writeSpoolAtEnd,
 } from "./finalize.js";
 import { buildGreeting } from "./greeting.js";
 import { handleCallerInput, modelTurn } from "./input_handlers.js";
@@ -91,17 +95,26 @@ class ReceptionistSession implements CallSession {
 	}
 
 	greet(): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.greeting(turn));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.greeting(turn)),
+		);
 	}
 
 	handleInput(input: CallerInput): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.input(turn, input));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.input(turn, input)),
+		);
 	}
 
 	noteTransferResult(
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.transferResult(turn, result));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.transferResult(turn, result)),
+		);
 	}
 
 	noteSpoken(
@@ -144,10 +157,21 @@ class ReceptionistSession implements CallSession {
 		return this.ending;
 	}
 
+	/** Task 15 (OR-4, EC-8): the ended call's capture has not reached the spool yet. */
+	captureUnwritten(): boolean {
+		return captureUnwritten(this.core);
+	}
+
+	/** Task 15 (EC-8): one more try at the unwritten capture; true once nothing is left to write. */
+	retryCapture(): Promise<boolean> {
+		return retryCapture(this.core);
+	}
+
 	private async finish(reason: CallEndReason): Promise<CallSummary> {
 		const { core } = this;
 		const finalReason = core.endReasonOverride ?? reason;
 		core.hungUp = true;
+		core.ended = true;
 		// Fix round 2, smaller item 1: an outage still waiting (no turn or transfer result came)
 		// spools the call; its words and any emergency are only in memory.
 		if (core.pendingSpool && core.mode !== "spool") {
@@ -158,7 +182,7 @@ class ReceptionistSession implements CallSession {
 			);
 		}
 		if (core.mode === "spool" || core.callId === "") {
-			await writeSpoolOnce(core, SPOOL_REASON);
+			await writeSpoolAtEnd(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);
 		}
 		try {
@@ -186,7 +210,7 @@ class ReceptionistSession implements CallSession {
 				core.spoolReason = FINALIZE_FAILED_REASON;
 			}
 			core.mode = "spool";
-			await writeSpoolOnce(core, SPOOL_REASON);
+			await writeSpoolAtEnd(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);
 		}
 	}
@@ -316,8 +340,12 @@ class ReceptionistSession implements CallSession {
 				throw error;
 			}
 		}
-		// The transport ended the call (end()): nothing after that is a turn of it.
-		if (this.ending !== undefined) return;
+		// The transport ended the call (end()): nothing after that is a turn of it, but the words
+		// are screened and kept (Task 13c, R13B-9), while end() runs and after it resolved.
+		if (this.ending !== undefined) {
+			await keepInputAfterEnd(core, input);
+			return;
+		}
 		// Task 13b Part M: a pending transfer or the brain's hang-up stands, but the words are
 		// screened and kept.
 		if (core.hungUp || core.awaitingTransfer) {

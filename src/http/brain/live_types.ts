@@ -1,0 +1,67 @@
+import type { LlmClient } from "../../adapters/llm/port.js";
+import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
+import type { LeadSpool } from "../../adapters/spool/port.js";
+import type { EmergencyLexicon } from "../../domain/safety/index.js";
+import type { IoTimer } from "../../receptionist/io_bound.js";
+import type { OwnerAlerts } from "../../receptionist/owner_alerts.js";
+import type { OutputEvent } from "../../receptionist/types.js";
+import type { ServiceDeps } from "../../services/deps.js";
+import type { ToolRegistry } from "../../tools/registry.js";
+import type { DroppedReportCode } from "./embedded_report.js";
+import type { BrainLogger } from "./ended_calls.js";
+
+// The live calls' public types, moved out of live_calls.ts unchanged (400-line rule); task 15
+// adds `late_input_grace_ms` and the BrainLogger (an error level for the capture's logs).
+
+export interface CallStartInfo {
+	provider: string;
+	provider_call_id: string;
+}
+
+export type LlmSource = LlmClient | ((call: CallStartInfo) => LlmClient);
+
+export interface BrainLimits {
+	max_active_calls?: number;
+	idle_session_ms?: number;
+	/** EC-8: how long after `/end` caller input is still screened and kept (ended_calls.ts). */
+	late_input_grace_ms?: number;
+}
+
+export interface LiveCallsDeps {
+	services: ServiceDeps;
+	llm: LlmSource;
+	registry: ToolRegistry;
+	lexicon: EmergencyLexicon;
+	spool: LeadSpool;
+	logger?: BrainLogger;
+	monotonic_ms: () => number;
+	llm_timeout_ms: number;
+	reply_judge: ReplyJudge;
+	reply_judge_timeout_ms: number;
+	limits?: BrainLimits;
+	/** ER-1: bounds every spool append and capture retry (sessions and the keeper). */
+	io_timer?: IoTimer | undefined;
+	/** D-030 round 3: every session's owner alerts go through the app's one tracker. */
+	owner_alerts?: OwnerAlerts;
+}
+
+export interface StartParams {
+	provider: string;
+	provider_call_id: string;
+	from_e164: string | null;
+	to_e164: string | null;
+}
+
+export type StartResult =
+	| { resumed: true; call_id: string }
+	| {
+			resumed: false;
+			call_id: string;
+			events: AsyncGenerator<OutputEvent>;
+	  };
+
+/** An input's turn, and the code of the report it carried when that report was dropped. */
+export interface BegunInput {
+	events: AsyncGenerator<OutputEvent>;
+	droppedReport(): DroppedReportCode | undefined;
+}

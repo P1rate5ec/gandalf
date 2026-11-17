@@ -25,6 +25,11 @@ export interface TranscriptEntry {
 	role: "caller" | "assistant";
 	text: string;
 	turn_id?: string;
+	/**
+	 * Round 4 (FR-1): the turn's stored identity, from the id port when the turn is created: the
+	 * live write stores the row with it and a spool record carries it, so replay finds the row.
+	 */
+	row_id: string;
 }
 
 /** One assistant turn being produced. */
@@ -80,6 +85,18 @@ export class SessionCore {
 	endReasonOverride: CallEndReason | undefined;
 	llmFailureKind: string | undefined;
 	spoolWritten = false;
+	/** Task 13c (OP-9): a spool write was started for this call (it may have failed or be in flight). */
+	spoolAttempted = false;
+	/** Task 13c (OP-8): the transport ended the call (end() was called). */
+	ended = false;
+	/** Task 13c round 2 (OR-1): spool records built for this call (each carries its number). */
+	spoolAttempts = 0;
+	/** Task 15 (OR-4): the latest spool write failed; the capture is in memory only. */
+	spoolUnwritten = false;
+	/** ER-6: a capture retry's database import still running (finalize.ts). */
+	captureImport: Promise<void> | undefined;
+	/** Task 13c round 2 (OR-2): turns whose read-back digits were masked (reports keep them masked). */
+	readonly maskedTurns = new Set<string>();
 	/** Task 13b Part C: the one spool_id every spool attempt for this call carries. */
 	spoolId: string | undefined;
 	/** Set when spool mode was entered for a reason other than an outage; writeSpoolOnce prefers it. */
@@ -127,6 +144,13 @@ export class SessionCore {
 	awaitingReplyFor: string | undefined;
 	/** The tool of the awaited action, for the audit when a shorter report clears the wait. */
 	awaitedToolName: string | undefined;
+	/**
+	 * Task 15 (EC-6): a wait a shorter report cleared in memory while its writes failed; the
+	 * report's retry still writes `reply_wait_cleared` for it (once).
+	 */
+	owedWaitClear:
+		| { action_id: string; tool_name: string | undefined }
+		| undefined;
 	/** Task 9 (R2-W2-C12): the action ids each turn's accepted reports marked as heard. */
 	readonly markedByTurn = new Map<string, string[]>();
 	/** Task 10: replies to each action's read-back the reply check kept (unclear or failed). */
@@ -257,7 +281,12 @@ export class SessionCore {
 			from_e164: this.callerId,
 			latest_caller_seq: this.latestCallerSeq,
 		};
-		return { deps: this.services, call, ledger: this.ledger };
+		return {
+			deps: this.services,
+			call,
+			ledger: this.ledger,
+			call_ended: () => this.ended,
+		};
 	}
 
 	/** Stores the finished assistant turn (no database in spool mode) and returns its metrics. */
@@ -277,14 +306,18 @@ export class SessionCore {
 			role: "assistant",
 			text,
 			turn_id: turn.id,
+			// A turn stored again (after a failed write) keeps its identity.
+			row_id: this.transcript[index]?.row_id ?? this.services.ids.uuid(),
 		};
 		if (index < 0) this.transcript.push(entry);
 		else this.transcript[index] = entry;
 		// Fix round 2, smaller item 1: nothing is written while an outage waits to be handled.
 		if (this.mode !== "spool" && this.callId !== "" && !this.pendingSpool) {
 			const row = await appendTurn(this.services, this.callId, {
+				id: entry.row_id,
 				role: "assistant",
-				kind: "speech",
+				// EC-2: words produced after the call ended were spoken to no one.
+				kind: this.ended ? "event" : "speech",
 				text,
 				metrics: { ...metrics },
 			});

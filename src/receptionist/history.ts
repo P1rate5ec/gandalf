@@ -70,6 +70,24 @@ export class History {
 		};
 	}
 
+	/**
+	 * Task 13c round 2 (OR-2): every assistant message (and its spoken words, so an interruption
+	 * rewrite cannot bring them back) since the most recent caller message is passed through
+	 * `mask`: a card number split across two caller turns was read back in between.
+	 */
+	maskAssistantSinceLastCaller(mask: (text: string) => string): void {
+		for (let i = this.lastCallerIndex + 1; i < this.messages.length; i++) {
+			const message = this.messages[i];
+			if (message?.role === "assistant") this.setText(i, mask(message.text));
+		}
+		for (const entry of this.spoken)
+			if (
+				entry.index > this.lastCallerIndex &&
+				entry.tool_content === undefined
+			)
+				entry.text = mask(entry.text);
+	}
+
 	/** Only code may call this, with a line that starts with "[". */
 	addEvent(line: string): void {
 		if (!line.startsWith("[")) throw new Error("system events start with [");

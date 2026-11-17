@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "phone_raw_verified_at" timestamp with time zone;

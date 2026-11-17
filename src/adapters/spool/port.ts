@@ -18,7 +18,11 @@ export interface SpoolRecord {
 		address?: string;
 		need_summary?: string;
 	};
-	turns: { role: "caller" | "assistant"; text: string }[];
+	/**
+	 * Round 4 (FR-1): `row_id` is the turn's stored identity (absent on older records); replay
+	 * trusts it only when it names no other call's turn.
+	 */
+	turns: { role: "caller" | "assistant"; text: string; row_id?: string }[];
 	reason: string;
 	/** Task 13b Part I: true when the call's emergency path ran. Absent on older records. */
 	urgent?: boolean;
@@ -27,6 +31,12 @@ export interface SpoolRecord {
 	 * (every older record is one); replay attaches only such a record to a simulated row.
 	 */
 	simulated?: boolean;
+	/**
+	 * Task 13c round 2 (OR-1): the session's attempt number for this spool_id, counting from 1.
+	 * A higher attempt holds the whole capture as it then stood and replaces the lower ones;
+	 * absent on older records (they are matched by content only).
+	 */
+	attempt?: number;
 }
 
 export interface CorruptSpoolLine {
@@ -64,16 +74,16 @@ export interface LeadSpool {
 	/** Durable (fsync'd) before it resolves. */
 	append(record: SpoolRecord): Promise<void>;
 	/**
-	 * Records not yet marked replayed; corrupt lines are reported, never dropped silently. When
-	 * several valid records share a spool_id, the last one is the record (Task 13b Part N). An
-	 * id already marked replayed is hidden unless that record is urgent (Part P).
+	 * Records whose content was not yet applied; corrupt lines are reported, never dropped
+	 * silently. When several valid records share a spool_id, the last one not yet applied is the
+	 * record (Task 13b Part N; Task 13c: applied is decided by content, not by id).
 	 */
 	readPending(): Promise<SpoolReadResult>;
-	/** Idempotent. */
+	/** Idempotent. Marks applied the content each id was handed out as by the last readPending. */
 	markReplayed(spool_ids: string[]): Promise<void>;
 	/**
-	 * Optional. Rewrites the spool without replayed records so personal data does
-	 * not linger on disk in clear text. Corrupt lines are kept (a human must look).
+	 * Optional. Rewrites the spool without the lines whose content was applied, so personal
+	 * data does not linger on disk in clear text. Corrupt lines are kept (a human must look).
 	 */
 	compact?(): Promise<SpoolCompaction>;
 	/**
@@ -84,4 +94,17 @@ export interface LeadSpool {
 		cutoff: Date,
 		options: { dry_run: boolean },
 	): Promise<SpoolPurge>;
+	/**
+	 * Optional (OP-14c). Who holds the lock between rewriters, so a skipped compaction can say
+	 * why: the holder's host and pid (unknown for an unreadable lock) and when it was taken.
+	 * Undefined when no lock is held.
+	 */
+	rewriteLockHolder?(): Promise<SpoolLockHolder | undefined>;
+}
+
+export interface SpoolLockHolder {
+	readable: boolean;
+	host?: string;
+	pid?: number;
+	taken_at?: Date;
 }

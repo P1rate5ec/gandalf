@@ -156,6 +156,11 @@ With `DATABASE_URL` connecting as `nick_owner`:
    Run `pnpm db:migrate` before `pnpm db:grant-runtime`: on a database not yet at 0005 the grant
    command refuses with `append_only_triggers_not_enabled`, which the schema gate does not catch
    (0005 adds no table, column or enum label).
+   Migration 0006 (`0006_contact_phone_raw_verified_at.sql`) adds one nullable column,
+   `contacts.phone_raw_verified_at` (the raw phone number's confirmation). It needs no grant
+   change: the runtime role's `SELECT, INSERT, UPDATE` are granted on whole tables (statements 2
+   and 5), so they cover a column added to an existing table. The schema gate does catch a
+   database that has missed it (a missing column).
 2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the seven grant
    statements of `runtimeRoleStatements` in one transaction:
    - It first checks the runtime role, ignoring `create_on_public` (statement 1 fixes it).

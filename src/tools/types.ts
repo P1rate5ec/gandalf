@@ -54,4 +54,9 @@ export interface ToolContext {
 	 * fragments are guarded with an empty ledger (task 4 ruling).
 	 */
 	ledger: FactLedger;
+	/**
+	 * Task 15 round 2 (ER-7): true once the session's end began (`end()` was called). The commit
+	 * reads it under the call's lock and refuses (`call_ended`); absent outside a session.
+	 */
+	call_ended?: () => boolean;
 }
