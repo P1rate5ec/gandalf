@@ -4,7 +4,6 @@
 // stages/07_review/output/2026-11-14-r3-boundary-check-review.md). Every fixture is a small
 // inert text tree in a temp folder; nothing is executed. Assertions name the rule AND the
 // resolved target, so a change that turns a correct resolution into "unresolved" fails.
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -13,10 +12,12 @@ import {
 	formatViolation,
 	type Violation,
 } from "../../scripts/check_import_boundaries.js";
+import { workDone } from "../../scripts/import_boundaries/work.js";
 import {
 	makeProject,
 	type ProjectSpec,
 	removeProjects,
+	runToExit,
 	type StubPackage,
 } from "../support/boundary_project.js";
 
@@ -503,18 +504,31 @@ describe("BC-4 the check is transitive from every public root and names the chai
 		expect(v).toEqual([]);
 	});
 
-	test("BC-4 RB-11 a 3000-file chain is checked in a few seconds", () => {
-		const f: Record<string, string> = { ...SECRET };
-		for (let i = 0; i < 3000; i++)
-			f[`src/services/c${i}.ts`] =
-				i === 2999
-					? `import "../owner/secret.js";\n`
-					: `import "./c${i + 1}.js";\n`;
-		f[R] = `import "../services/c0.js";\n`;
-		const started = Date.now();
-		const v = files(f);
-		expect(Date.now() - started).toBeLessThan(10_000);
-		const hit = ofRule(v, "no-owner-from-public");
+	test("BC-4 RB-11 the work on a chain grows linearly with its length, and a 3000-file chain is checked", () => {
+		// RB-11 was a walk that rebuilt each node's chain: quadratic in the chain's depth. The
+		// check counts its work deterministically (scripts/import_boundaries/work.ts), so the
+		// growth is measured by steps, not by the clock (the test's timeout is the only deadline).
+		const chainOf = (n: number) => {
+			const f: Record<string, string> = { ...SECRET };
+			for (let i = 0; i < n; i++)
+				f[`src/services/c${i}.ts`] =
+					i === n - 1
+						? `import "../owner/secret.js";\n`
+						: `import "./c${i + 1}.js";\n`;
+			f[R] = `import "../services/c0.js";\n`;
+			const v = files(f);
+			return { v, work: workDone() };
+		};
+		const half = chainOf(1500);
+		const full = chainOf(3000);
+		// Every file is read once and every import resolved once.
+		expect([half.work.reads, half.work.resolutions]).toEqual([1502, 1501]);
+		expect([full.work.reads, full.work.resolutions]).toEqual([3002, 3001]);
+		// Twice the files, about twice the walk steps (a quadratic walk gives about four times).
+		const ratio = full.work.steps / half.work.steps;
+		expect(ratio).toBeGreaterThan(1.9);
+		expect(ratio).toBeLessThan(2.1);
+		const hit = ofRule(full.v, "no-owner-from-public");
 		expect(hit).toHaveLength(1);
 		expect(hit[0]?.chain).toHaveLength(3002);
 	});
@@ -1216,15 +1230,14 @@ describe("BC-10 the output names rule, file, specifier, target and chain, in a f
 		]);
 	});
 
-	test("BC-10 the command: exit 0 and ok when clean, exit 1 with one line per violation", () => {
+	test("BC-10 the command: exit 0 and ok when clean, exit 1 with one line per violation", async () => {
 		const tsx = join(process.cwd(), "node_modules", "tsx", "dist", "cli.mjs");
 		const script = join(process.cwd(), "scripts", "check_import_boundaries.ts");
 		const clean = makeProject({
 			files: { "src/services/s.ts": "export const s = 1;\n" },
 		});
-		const ok = spawnSync(process.execPath, [tsx, script, clean], {
-			encoding: "utf8",
-		});
+		// Each run is awaited to its own exit (the test's timeout is the only deadline).
+		const ok = await runToExit(process.execPath, [tsx, script, clean]);
 		expect([ok.status, ok.stdout]).toEqual([0, "import boundaries: ok\n"]);
 		const dirty = makeProject({
 			files: {
@@ -1232,9 +1245,7 @@ describe("BC-10 the output names rule, file, specifier, target and chain, in a f
 				[R]: `import "../owner/secret.js";\nimport "./gone.js";\n`,
 			},
 		});
-		const bad = spawnSync(process.execPath, [tsx, script, dirty], {
-			encoding: "utf8",
-		});
+		const bad = await runToExit(process.execPath, [tsx, script, dirty]);
 		expect(bad.status).toBe(1);
 		const lines = bad.stderr.trimEnd().split("\n");
 		expect(lines).toHaveLength(3);

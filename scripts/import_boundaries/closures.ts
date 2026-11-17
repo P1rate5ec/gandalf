@@ -17,6 +17,7 @@ import {
 	type PrintedScanException,
 } from "./rules.js";
 import type { Finding } from "./scan.js";
+import { countWork } from "./work.js";
 
 /** The remedy for a code-loading finding in a public folder, where no exception may be granted (BR3-3). */
 const PUBLIC_FOLDER_REMEDY =
@@ -87,15 +88,19 @@ export function evaluateClosures(
 		}
 		const chainTo = (node: GraphNode): string[] => {
 			const chain: string[] = [];
-			for (let n: GraphNode | null | undefined = node; n; n = parent.get(n))
-				chain.unshift(shownOf(n));
-			return chain;
+			for (let n: GraphNode | null | undefined = node; n; n = parent.get(n)) {
+				countWork("steps");
+				chain.push(shownOf(n));
+			}
+			return chain.reverse();
 		};
 		for (let k = 0; k < order.length; k++) {
 			const node = order[k] as GraphNode;
 			const shown = shownOf(node);
+			countWork("steps");
 			for (const edge of node.edges) {
 				for (const o of edge.outcomes) {
+					countWork("steps");
 					if (
 						codeLoading &&
 						o.kind === "builtin" &&
@@ -281,11 +286,14 @@ export function evaluateClosures(
 			const queue = [from];
 			for (let k = 0; k < queue.length; k++) {
 				const n = queue[k] as GraphNode;
+				countWork("steps");
 				if (goal(n)) {
 					const out: string[] = [];
-					for (let p: GraphNode | null | undefined = n; p; p = parent.get(p))
-						out.unshift(shownOf(p));
-					return out;
+					for (let p: GraphNode | null | undefined = n; p; p = parent.get(p)) {
+						countWork("steps");
+						out.push(shownOf(p));
+					}
+					return out.reverse();
 				}
 				for (const t of successors(n))
 					if (!parent.has(t)) {
@@ -334,6 +342,7 @@ export function evaluateClosures(
 			if (index.has(start)) continue;
 			const work: Array<{ node: GraphNode; succ: GraphNode[]; i: number }> = [];
 			const enter = (n: GraphNode) => {
+				countWork("steps");
 				index.set(n, counter);
 				low.set(n, counter);
 				counter++;
@@ -346,6 +355,7 @@ export function evaluateClosures(
 				const top = work[work.length - 1] as (typeof work)[number];
 				if (top.i < top.succ.length) {
 					const t = top.succ[top.i++] as GraphNode;
+					countWork("steps");
 					if (!index.has(t)) enter(t);
 					else if (onStack.has(t))
 						low.set(

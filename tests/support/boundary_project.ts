@@ -3,7 +3,7 @@
 // Third-party packages are stubs laid out the way pnpm lays them out (or hoisted), declared in
 // package.json and pinned in pnpm-lock.yaml, so the check's package-trust rule sees an
 // ordinary install.
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import {
 	chmodSync,
 	mkdirSync,
@@ -69,9 +69,52 @@ export interface ProjectSpec {
 
 const created: string[] = [];
 const restored: Array<[string, number]> = [];
+const running = new Set<ChildProcess>();
+
+export interface CommandResult {
+	/** The exit code, or null when a signal ended the process. */
+	readonly status: number | null;
+	readonly signal: NodeJS.Signals | null;
+	readonly stdout: string;
+	readonly stderr: string;
+}
+
+/**
+ * Run a command and wait for it to exit by itself. There is no clock in here: the test's own
+ * timeout is the only deadline, so a command that does not exit fails the test by its timeout,
+ * whatever the machine's load. A command still running when the test ends is killed by
+ * removeProjects.
+ */
+export function runToExit(
+	command: string,
+	args: readonly string[],
+): Promise<CommandResult> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+		running.add(child);
+		let stdout = "";
+		let stderr = "";
+		child.stdout?.setEncoding("utf8").on("data", (c: string) => {
+			stdout += c;
+		});
+		child.stderr?.setEncoding("utf8").on("data", (c: string) => {
+			stderr += c;
+		});
+		child.on("error", (error) => {
+			running.delete(child);
+			reject(error);
+		});
+		child.on("close", (status, signal) => {
+			running.delete(child);
+			resolve({ status, signal, stdout, stderr });
+		});
+	});
+}
 
 /** Remove every fixture project made since the last call (use in afterEach). */
 export function removeProjects(): void {
+	for (const child of running) child.kill("SIGKILL");
+	running.clear();
 	for (const [path, mode] of restored.splice(0)) chmodSync(path, mode);
 	for (const root of created.splice(0))
 		rmSync(root, { recursive: true, force: true });

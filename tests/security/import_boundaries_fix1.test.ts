@@ -3,7 +3,6 @@
 // the mutation survivor (MS-n) it closes. Fixtures are small inert text trees in temp folders,
 // adopted from the reviewer's runners; nothing in them is executed. A test of one reader alone
 // passes `readers` to the check (both readers read in every other test and in the command).
-import { spawnSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -24,6 +23,7 @@ import {
 	makeProject,
 	type ProjectSpec,
 	removeProjects,
+	runToExit,
 } from "../support/boundary_project.js";
 
 afterEach(removeProjects);
@@ -159,7 +159,7 @@ describe("READER the imports are read by tsx's own esbuild, fail closed", () => 
 		refused(toolchain({}), /esbuild cannot be loaded/);
 	});
 
-	test("READER the command reads with esbuild and exits at once (its service is stopped)", () => {
+	test("READER the command reads with esbuild and exits by itself (its service is stopped)", async () => {
 		const root = makeProject({
 			files: {
 				...OWNER,
@@ -167,16 +167,13 @@ describe("READER the imports are read by tsx's own esbuild, fail closed", () => 
 			},
 		});
 		const tsx = join(CHECKER_ROOT, "node_modules/.bin/tsx");
-		const started = Date.now();
-		const r = spawnSync(
-			tsx,
-			[join(CHECKER_ROOT, "scripts/check_import_boundaries.ts"), root],
-			{
-				encoding: "utf8",
-				timeout: 30_000,
-			},
-		);
-		expect(Date.now() - started).toBeLessThan(15_000);
+		// A running esbuild service would keep the process alive: it must exit by itself, with no
+		// signal, before the test's timeout (the only deadline; no clock is read).
+		const r = await runToExit(tsx, [
+			join(CHECKER_ROOT, "scripts/check_import_boundaries.ts"),
+			root,
+		]);
+		expect(r.signal).toBeNull();
 		expect(r.status).toBe(1);
 		expect(r.stderr).toMatch(/^no-owner-from-public src\/receptionist\/a\.ts/m);
 	});

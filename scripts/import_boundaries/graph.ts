@@ -18,6 +18,7 @@ import type { Report } from "./report.js";
 import { type Located, type Outcome, Resolver } from "./resolve.js";
 import { SOURCE_EXTENSION } from "./rules.js";
 import { type ModuleRef, ScanError, type SourceScan } from "./scan.js";
+import { countWork } from "./work.js";
 
 export interface Edge {
 	readonly ref: ModuleRef;
@@ -50,6 +51,7 @@ type Decoded =
 
 function decode(path: string): Decoded {
 	try {
+		countWork("reads");
 		const bytes = readFileSync(path);
 		if (bytes.length > MAX_SOURCE_BYTES)
 			return {
@@ -129,6 +131,7 @@ export function buildGraph(
 	for (const file of listing.files) touch(file);
 	for (let k = 0; k < queue.length; k++) {
 		const node = queue[k] as GraphNode;
+		countWork("steps");
 		if (node.resolvedAliases >= node.aliases.size) continue;
 		const shown = displayNode(root, node);
 		if (node.resolvedAliases === 0) {
@@ -163,6 +166,7 @@ export function buildGraph(
 		node.resolvedAliases = node.aliases.size;
 		node.edges.length = 0;
 		for (const ref of node.scan?.refs ?? []) {
+			countWork("resolutions");
 			const outcomes = dedupe(resolver.resolve(from, ref));
 			node.edges.push({ ref, outcomes });
 			for (const o of outcomes) {

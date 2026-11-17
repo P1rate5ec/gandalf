@@ -18,6 +18,7 @@ import {
 import { Report, type Violation } from "./report.js";
 import { resetManifestCache } from "./resolve.js";
 import { PRINTED_SCAN_EXCEPTIONS, type PrintedScanException } from "./rules.js";
+import { resetWork } from "./work.js";
 
 /** This checker's own repository: where `tsx` and its esbuild are installed. */
 export const CHECKER_ROOT = resolve(
@@ -45,6 +46,7 @@ export function checkImportBoundaries(
 	resetFsCache();
 	resetTrustCache();
 	resetManifestCache();
+	resetWork();
 	const report = new Report();
 	const useEsbuild = options.readers?.esbuild !== false;
 	const useLexer = options.readers?.lexer !== false;
