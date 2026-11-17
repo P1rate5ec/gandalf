@@ -149,6 +149,61 @@ describe("SB2-1 (CR3-1) an abandoned alert leaves nothing that stops the next on
 	);
 });
 
+// Fix round 1 (review R4): the CR3-1 check (after the audit insert) is pinned for every cap the
+// alert code has, not only the withheld one: a check skipped for one cap is caught for that cap.
+describe("SB2-1 r1 (CR3-1, review R4) the check after the audit insert holds for the shared and the per-number cap too", () => {
+	test.each(["per_day", "per_number"] as const)(
+		"SB2-1 r1 %s abandoned at the audit insert: nothing written; the next capped call writes exactly one alert",
+		async (cap) => {
+			const { db, services } = await openRaw();
+			const title = SPEND_CAP_ALERT_TITLES[cap];
+			const count = async (): Promise<number> => {
+				const [row] = await db.raw(
+					"select count(*)::int as n from tasks where title = $1",
+					[title],
+				);
+				return Number(row?.n);
+			};
+			const alerts = createOwnerAlerts({ wait: async () => {} });
+			let reached = false;
+			db.beforeStatement = async (s) => {
+				if (!reached && s.inTransaction && POINTS.audit_insert.test(s.sql)) {
+					reached = true;
+					await alerts.close(); // the bound passes at once: abandoned here
+				}
+			};
+			const settled = gate();
+			let outcome = "none";
+			alerts.start(async (signal: OwnerAlertSignal) => {
+				try {
+					const r = await raiseSpendCapAlert(
+						services,
+						{ cap, started_at: START },
+						signal,
+					);
+					outcome = `returned ${JSON.stringify(r)}`;
+				} catch (error) {
+					outcome =
+						error instanceof SpendCapAlertAbandoned ? "abandoned" : "failed";
+				} finally {
+					settled.open();
+				}
+			});
+			await settled.promise;
+			db.beforeStatement = null;
+			expect(reached).toBe(true);
+			expect(outcome).toBe("abandoned");
+			expect(await count(), "the abandoned alert was written").toBe(0);
+			const next = await raiseSpendCapAlert(services, {
+				cap,
+				started_at: new Date(START.getTime() + 60_000),
+			});
+			expect(next.raised, JSON.stringify(next)).toBe(true);
+			expect(await count()).toBe(1);
+		},
+	);
+});
+
 describe("SB2-2 and SB2-3 (CR3-2) abandoned before its first statement", () => {
 	test("SB2-2 called with a signal already abandoned: it throws the abandonment, begins no transaction and issues no statement", async () => {
 		const { db, services } = await openRaw();

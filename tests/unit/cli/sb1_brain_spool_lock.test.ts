@@ -9,6 +9,7 @@
 // A host name read from the lock file is someone else's text: it cannot add a line or a control
 // character to the refusal.
 import { readFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { describe, expect, test } from "vitest";
 import type {
 	SpoolStartLock,
@@ -73,7 +74,8 @@ describe("SB-1 the brain's report of its spool directory's start-up lock", () =>
 				reason: "live",
 				holder: { pid: 4242, host: "box-1" },
 			},
-			"brain: refusing to start. Another brain process (pid 4242 on host box-1) holds the spool directory's start-up lock, and two brains must never share one spool directory. Stop that process, or give this brain a spool directory of its own (SPOOL_DIR).\n",
+			// Fix round 1 (B4, B5): the pid may be another process; the host is not printed.
+			"brain: refusing to start. The spool directory's start-up lock (brain.lock) names pid 4242, a process on this host: a brain holds it, or that pid was reused by another process. Check that pid 4242 is a brain before stopping it; if it is not a brain, remove brain.lock from the spool directory. Two brains must never share one spool directory (give a second brain a spool directory of its own: SPOOL_DIR).\n",
 		],
 		[
 			"unprovable",
@@ -105,9 +107,10 @@ describe("SB-1 the brain's report of its spool directory's start-up lock", () =>
 	);
 
 	test("SB-1 a host name from the lock file cannot add a line or control characters to the refusal", () => {
+		// Fix round 1 (B5): the host is printed only for another host, so this case is unprovable.
 		const line = spoolStartLockRefusal({
 			status: "refused",
-			reason: "live",
+			reason: "unprovable",
 			holder: { pid: 7, host: "evil\nbrain: started\u001b[2J" },
 		});
 		expect(line.endsWith("\n")).toBe(true);
@@ -127,6 +130,46 @@ describe("SB-1 the brain's report of its spool directory's start-up lock", () =>
 		});
 		expect(line).toContain(`on host ${"h".repeat(64)},`);
 		expect(line).not.toContain("h".repeat(65));
+	});
+});
+
+describe("SB-1 r1 B4 and B5 the refusal lines never send the operator after the wrong process, and print a host only when it is another host", () => {
+	test("SB-1 r1 B5 live: the host is never printed (it is this host, and its name can carry a person's name)", () => {
+		for (const host of [hostname(), "Someones-MacBook-Pro.local"]) {
+			const line = spoolStartLockRefusal({
+				status: "refused",
+				reason: "live",
+				holder: { pid: 4242, host },
+			});
+			expect(line).not.toContain(host);
+			expect(line).not.toContain("on host");
+		}
+	});
+
+	test("SB-1 r1 B4 live: the line says the pid may not be a brain, to check it before stopping it, and what to do when it is not", () => {
+		const line = spoolStartLockRefusal({
+			status: "refused",
+			reason: "live",
+			holder: { pid: 4242, host: hostname() },
+		});
+		expect(line).toContain("or that pid was reused by another process");
+		expect(line).toContain("Check that pid 4242 is a brain before stopping it");
+		expect(line).toContain(
+			"if it is not a brain, remove brain.lock from the spool directory",
+		);
+		expect(line).not.toMatch(/Another brain process|Stop that process/);
+	});
+
+	test("SB-1 r1 B5 unprovable on this very host (another pid namespace): the host is not printed", () => {
+		const line = spoolStartLockRefusal({
+			status: "refused",
+			reason: "unprovable",
+			holder: { pid: 4242, host: hostname() },
+		});
+		expect(line).toBe(
+			"brain: refusing to start. The spool directory's start-up lock is held by pid 4242 in another pid namespace on this host, which cannot be proven stopped from here. Check that no brain uses this spool directory there, then remove brain.lock from the spool directory.\n",
+		);
+		expect(line).not.toContain(hostname());
 	});
 });
 
@@ -159,8 +202,10 @@ describe("SB-1 pnpm brain takes the lock before it opens anything and hands it t
 			/if \(spoolLock === undefined\) \{\s*process\.exitCode = 1;\s*return;\s*\}/,
 		);
 		expect(source).toMatch(/spool_lock: spoolLock\b/);
+		// Fix round 1 (B2): the failed start's release also waits for this process's last spool
+		// write (bounded), and keeps the lock when that bound passes.
 		expect(source).toMatch(
-			/catch \(error\) \{(?:\s*\/\/[^\n]*)*\s*await spoolLock\.release\(\);\s*throw error;/,
+			/catch \(error\) \{(?:\s*\/\/[^\n]*)*\s*await releaseAfterLastWrite\(\{ spool, spool_lock: spoolLock \}, logger\);\s*throw error;/,
 		);
 	});
 });

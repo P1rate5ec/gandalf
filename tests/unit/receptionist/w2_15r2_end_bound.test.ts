@@ -4,7 +4,7 @@
 // a capture retry with such an append still returns. The bound comes from the injected timer
 // (`io_timer`, see w2_15r2_support.ts): each append asks it for at most MAX_IO_BOUND_MS, and the
 // test fires it. Today end() awaits the append itself, asks no timer, and never resolves: the
-// test then fails by its own timeout (30 s here; the test never waits for real time otherwise).
+// test then fails by its own timeout (300 s here; the test never waits for real time otherwise).
 import { afterEach, describe, expect, test } from "vitest";
 import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
 import { collect, type Harness } from "./support.js";

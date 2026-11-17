@@ -113,7 +113,8 @@ describe("SB-1 two brain processes on one spool directory", () => {
 			expect(lines).toHaveLength(1);
 			expect(lines[0]).toMatch(
 				new RegExp(
-					`^brain: refusing to start\\. Another brain process \\(pid ${first.child.pid} on host [^ ]+\\) holds the spool directory's start-up lock`,
+					// Fix round 1 (B4, B5): the pid may be another process; no host is printed.
+					`^brain: refusing to start\\. The spool directory's start-up lock \\(brain\\.lock\\) names pid ${first.child.pid}, a process on this host: a brain holds it, or that pid was reused by another process\\. Check that pid ${first.child.pid} is a brain before stopping it`,
 				),
 			);
 			// The refused brain left the first one's lock alone.
