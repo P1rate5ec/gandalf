@@ -651,3 +651,10 @@ provider.
   conflict, `src/receptionist/call_session.ts` and `src/receptionist/types.ts`; the same resolver
   agent has them, with the instruction to read the automatically merged files where both lanes
   meet and report, not edit, anything wrong there.
+- **Caps sweep fixed and merged** (`587123f`): three lines in `src/services/spend_cap_alerts.ts`; an
+  alert abandoned during its last statement rolls back. CR3-1 and CR3-2 are closed. Registered
+  remainder: abandonment between the last check and the driver's own commit still commits (the
+  one correct alert).
+- **Recorded run, clean tree at `587123f`: exit 0, passed, complete.** Gate 356 files, 6,918
+  tests, 65 fixtures; secret scan 276 commits, no leaks; audit passed; 17 files, 87 PostgreSQL
+  proofs.
