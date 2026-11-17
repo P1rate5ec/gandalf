@@ -193,6 +193,21 @@ const FIXTURES: Record<
 		options: (root) => ({ toolchainRoot: root }),
 		nearMiss: one("src/services/s.ts", "export const s = 1;\n"),
 	},
+	"printed-scan-exception": {
+		// The table's entry for src/cli/eval_live.ts, whose file no longer has the word: stale.
+		violation: {
+			files: {
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/cli/eval_live.ts": `import { r } from "../receptionist/r.js";\nexport const m = \`live \${r}\`;\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/cli/eval_live.ts": `import { r } from "../receptionist/r.js";\nexport const m = \`eval:live: \${r}\`;\n`,
+			},
+		},
+	},
 	"db-packages-only-in-db-and-services": {
 		violation: one("src/http/h.ts", `import "pg";\n`),
 		nearMiss: one("src/db/c.ts", `import "pg";\n`),

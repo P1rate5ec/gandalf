@@ -125,6 +125,14 @@ export const RULES: readonly Rule[] = [
 			"do it outside the public closure (a cli command), or ask for a reviewed exception in the rule table",
 	},
 	{
+		id: "printed-scan-exception",
+		invariant: "1; the rulings on the printed-output scan (2026-11-16)",
+		summary:
+			"each named exception to the printed-output scan (PRINTED_SCAN_EXCEPTIONS) still matches a hit in its file, and none names a public folder (receptionist, tools/public, http/brain, simulator)",
+		remedy:
+			"remove the stale entry from PRINTED_SCAN_EXCEPTIONS in scripts/import_boundaries/rules.ts; a public file's words are moved or rewritten instead",
+	},
+	{
 		id: "evals-no-owner",
 		invariant: "1; D-030 BC-8",
 		summary: "no file reachable from src/evals reaches owner code",
@@ -293,6 +301,26 @@ export const EVALS_IMPORT_EXCEPTIONS: ReadonlyArray<{
 		to: "evals/ports.ts",
 		reason:
 			"the model adapters implement the evaluation ports (ports and adapters, like adapters/*/port.ts)",
+	},
+];
+
+/**
+ * Named exceptions to the printed-output scan (ruled 2026-11-16): for this file and this word the
+ * scan of esbuild's printed output is not applied, provided the lexer read the file itself; if it
+ * could not, the exception does not apply and the finding stands. The lexer's own token scan
+ * still runs and still refuses a real use of the word. An entry that no longer matches a hit is
+ * stale and fails the check; an entry may never name a file in a public folder.
+ */
+export interface PrintedScanException {
+	readonly file: string;
+	readonly word: string;
+	readonly reason: string;
+}
+export const PRINTED_SCAN_EXCEPTIONS: readonly PrintedScanException[] = [
+	{
+		file: "src/cli/eval_live.ts",
+		word: "eval",
+		reason: "the command's own name in its messages",
 	},
 ];
 

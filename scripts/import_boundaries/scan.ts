@@ -13,6 +13,10 @@
  */
 import { crossCheck, type Suspect } from "./crosscheck.js";
 import { type Ambiguity, LexError, type Token, tokenize } from "./lexer.js";
+import { COMPUTED_WORDS, type LoadingWordName } from "./loading_words.js";
+
+/** The words the scan acts on: the shared table's, and the two of import statements. */
+type ScanWord = LoadingWordName | "export" | "from";
 
 export type RefForm =
 	| "import"
@@ -39,6 +43,10 @@ export interface Finding {
 	readonly kind: "non-literal-load" | "code-loading";
 	readonly construct: string;
 	readonly line: number;
+	/** The full reason, when the construct alone does not say it (the esbuild-output scan). */
+	readonly note?: string;
+	/** Found by the esbuild-output word scan (a named exception may apply; rules.ts). */
+	readonly printed?: true;
 }
 
 export interface StringLiteral {
@@ -53,6 +61,8 @@ export interface SourceScan {
 	readonly refs: readonly ModuleRef[];
 	readonly findings: readonly Finding[];
 	readonly strings: readonly StringLiteral[];
+	/** Whether the lexer read the file itself (no refusal, the ambiguity cap not reached). */
+	readonly lexerRead?: boolean;
 	/** JSX files read with `crossCheck: "report"`: code-shaped text the lexer read as text. */
 	readonly suspects?: readonly (Suspect & { readonly line: number })[];
 }
@@ -248,12 +258,15 @@ function extract(
 				template: t.kind === "template",
 				...(callee !== undefined ? { callee } : {}),
 			});
+			// `x["eval"]` is `x.eval`, wherever it is (review BR2-2: `globalThis["Function"]`).
+			const computed = COMPUTED_WORDS.get(t.value);
 			if (
 				t.kind === "string" &&
-				t.value === "constructor" &&
-				isPunct(at(k - 1), "[")
+				computed !== undefined &&
+				isPunct(at(k - 1), "[") &&
+				isPunct(at(k + 1), "]")
 			)
-				addFinding("code-loading", '["constructor"]', t);
+				addFinding(computed, `[${JSON.stringify(t.value)}]`, t);
 			continue;
 		}
 		if (t.kind === "punct") {
@@ -265,7 +278,8 @@ function extract(
 		}
 		if (t.kind !== "word") continue;
 		const next = at(k + 1);
-		switch (t.value) {
+		// Typed by the shared table: a case for a word it does not hold does not compile.
+		switch (t.value as ScanWord) {
 			case "import": {
 				if (isProperty(k)) break;
 				if (next?.kind === "string") {

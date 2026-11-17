@@ -82,8 +82,8 @@ tests/            unit, contract, integration, e2e (conversation fixtures), secu
 config/business/  what the receptionist may say (Layer 3)
 ```
 
-Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8, fix round 1 of
-the 2026-11-16 review; the rule, layout and package tables are in
+Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8, fix rounds 1
+and 2 of the 2026-11-16 review; the rule, layout and package tables are in
 `scripts/import_boundaries/rules.ts`, each rule with its id and invariant):
 
 - Readers: what a file imports is read twice, independently. The first reader is the parser that
@@ -92,10 +92,13 @@ the 2026-11-16 review; the rule, layout and package tables are in
   re-resolve vite's peers (esbuild is one of them); it follows `tsx` on an upgrade. If it cannot
   be found or loaded, lies outside `node_modules`, or is not the esbuild `pnpm-lock.yaml` pins for
   the installed `tsx`, the check stops with one violation [reader-unavailable]. The second reader
-  is the checker's own lexer, which also finds what loads code without an import (`eval`,
-  `.constructor`, `createRequire` and the rest). The rules see the union of both. A file esbuild
-  cannot parse is refused; a file only the lexer cannot read is not, and its type-only imports
-  (which esbuild erases) are then found by a plain pattern.
+  is the checker's own lexer. The rules see the union of both. A file esbuild cannot parse is
+  refused; a file only the lexer cannot read is not, and its type-only imports (which esbuild
+  erases) are then found by a plain pattern. What loads code without an import (`eval`,
+  `Function`, `.constructor`, `createRequire` and the rest of one shared word table,
+  `scripts/import_boundaries/loading_words.ts`) is also read twice: by the lexer's token scan,
+  and by plain word patterns over esbuild's own printed output of each file, with types erased
+  and no comment left in it (a file esbuild cannot print is refused).
 - Direct rules, per import: `domain` imports only `domain` plus `zod`, `libphonenumber-js` and
   `yaml`, so no adapter, service, http, cli, db, Node built-in or vendor SDK [domain-pure];
   `services` import `domain`, `db`, `config`, other `services` and adapter ports
@@ -112,8 +115,8 @@ the 2026-11-16 review; the rule, layout and package tables are in
   `pg` and `@electric-sql/pglite` only in `db/`; `drizzle-orm` in `db/` and `services/`;
   `fastify` only in `http/admin` and `http/brain`; the receptionist, the owner folders and
   `http/shared` import no package), so a new package needs a deliberate edit of the table
-  [package-not-allowed]; no development dependency, except a type-only import of an `@types`
-  package [dev-dependency-in-src]; only `src/cli/eval_callers.ts` imports `src/evals`, with one
+  [package-not-allowed]; no development dependency, except a type-only import (erased at run
+  time, so it loads nothing) [dev-dependency-in-src]; only `src/cli/eval_callers.ts` imports `src/evals`, with one
   listed exception (`adapters/eval_models` may import `src/evals/ports.ts`, the ports it
   implements) [evals-only-from-eval-cli]; no file under `src/` imports a project file outside
   `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`,
@@ -123,13 +126,29 @@ the 2026-11-16 review; the rule, layout and package tables are in
   of them, such as the brain server) reaches `owner`, `tools/owner` or `services/owner`
   [no-owner-from-public] or `http/admin` [public-no-admin]; no file's import closure holds both a
   file in a public folder and a file in an owner folder, whoever imports them (`src/index.ts`, a
-  command that reaches the brain app through a helper); the file where the two worlds meet is
-  reported with a chain to each [one-world-per-closure]; inside the public closure no `vm`,
+  command that reaches the brain app through a helper); the files are taken as strongly
+  connected components, so an import cycle cannot hide the meeting point, and the component
+  where the two worlds first meet is reported at its first file with a chain to each; owner
+  files are exempt from `one-world-per-closure` (invariant 1 forbids the public world reaching
+  owner code, not the reverse) [one-world-per-closure]; inside the public closure no `vm`,
   `worker_threads`, `child_process`, `module`, `cluster`, `inspector`, `repl`, `wasi` or
-  `node:test`, and no
-  `eval`, `Function`, `.constructor` or `process.dlopen`, also when taken out of an object by
-  destructuring or a named import [public-no-code-loading]; nothing reachable from `src/evals`
-  reaches owner code [evals-no-owner]. A finding names the shortest chain; a chain longer than 12
+  `node:test`, no `eval`, `Function`, `.constructor` or `process.dlopen`, also when taken out of
+  an object by destructuring or a named import, and none of the shared table's words anywhere in
+  esbuild's printed output of the file: `eval`, `Function`, `createRequire`, `getBuiltinModule`,
+  `dlopen`, `_linkedBinding`, `_load`, `_resolveFilename`, `_compile`, `binding` (where the file
+  names `process`), `constructor` (except a class's own constructor declaration), `require`
+  (except a literal `require("x")` or `require.resolve("x")` esbuild recorded) and `import.meta`
+  (except reading `url`, `dirname` or `filename`), whether in code, a string or a regular
+  expression: a string or pattern that holds such a word is refused on purpose, and must be
+  moved out of the public closure or rewritten [public-no-code-loading]. Two rulings narrow that
+  scan: the exact read `.constructor.name` is not a finding (it reads a string; any other
+  `constructor` in the same expression still is), and `PRINTED_SCAN_EXCEPTIONS` in `rules.ts`
+  names exceptions, each one file and one word with its reason (today `src/cli/eval_live.ts` and
+  `eval`, the command's own name in its messages). An exception applies only where the lexer read
+  the file itself, whose token scan still refuses a real use of the word; an entry that no longer
+  matches a hit is stale, and an entry naming a public folder is refused
+  [printed-scan-exception]; nothing reachable from
+  `src/evals` reaches owner code [evals-no-owner]. A finding names the shortest chain; a chain longer than 12
   files is printed as its ends and its length.
 - Fail closed: every specifier is resolved as Node, TypeScript `NodeNext` and `tsx` resolve it
   (a superset where they differ) [unresolved]; every source file up to 2 MB must be readable and
@@ -150,9 +169,10 @@ the 2026-11-16 review; the rule, layout and package tables are in
   counting only as a path argument [evals-data-only-in-evals].
 
 Trusted packages are leaves of the graph: their own code is not walked. A static check cannot see
-code built at run time (a computed property reaching `eval`, `globalThis[name]`,
-`Reflect.get(globalThis, "eval")`), a registry handed in by start-up code, a path built by string
-concatenation, a package changed in `node_modules` after it was installed, or process flags and
+code built at run time (a property name computed from parts that are not constants, such as
+`globalThis[name]` or `Reflect.get(globalThis, prefix + "al")`; a literal name such as
+`Reflect.get(globalThis, "eval")` is caught by the word scan), a registry handed in by start-up
+code, a path built by string concatenation, a package changed in `node_modules` after it was installed, or process flags and
 loader hooks; D-030's run-time control (the public registry check in `createCallSession` and
 `buildBrainApp`) covers invariant 1 there.
 

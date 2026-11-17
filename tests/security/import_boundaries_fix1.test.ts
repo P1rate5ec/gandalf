@@ -237,14 +237,14 @@ describe("BR-2 a development dependency is not importable from src/", () => {
 		]);
 		expect(rules(v)).toEqual(["dev-dependency-in-src"]);
 	});
-	test("BR-2 a type-only import of a dev dependency that is not @types is refused", () => {
+	test("BR-2 a type-only import of a dev dependency that is not @types is allowed (erased at run time, BR2-7)", () => {
 		const v = run({
 			files: {
 				"src/services/s.ts": `import type { Mock } from "vitest";\nexport type M = Mock;\n`,
 			},
 			packages: { vitest: { group: "devDependencies" } },
 		});
-		expect(rules(v)).toEqual(["dev-dependency-in-src"]);
+		expect(rules(v)).toEqual([]);
 	});
 	test("BR-2 near miss: a type-only reference to an @types package is allowed", () => {
 		const v = run({
@@ -316,11 +316,11 @@ describe("BR-4 code-loading names in any position that is not a plain property r
 			const v = files({ [A]: text });
 			expect(rules(v)).toContain("public-no-code-loading");
 		});
-	test("BR-4 L8 a JSX apostrophe cannot hide process.getBuiltinModule", () => {
+	test("BR-4 L8 a JSX apostrophe cannot hide process.getBuiltinModule (and the word scan names it, BR2-2)", () => {
 		const v = files({
 			"src/receptionist/a.tsx": `export const A = () => <p>don't</p>; export const cp = process.getBuiltinModule("node:child_process"); export const B = () => <p>won't</p>;\n`,
 		});
-		expect(rules(v)).toEqual(["non-literal-load"]);
+		expect(rules(v)).toEqual(["non-literal-load", "public-no-code-loading"]);
 	});
 	test("BR-4 L9 a JSX apostrophe cannot hide .constructor and dlopen", () => {
 		const v = files({
@@ -339,15 +339,21 @@ describe("BR-4 code-loading names in any position that is not a plain property r
 			["public-no-code-loading", "node:test"],
 		]);
 	});
-	test("BR-4 near miss: object keys with literal values and ordinary members are data", () => {
-		const v = files({
+	test("BR-4 near miss: object keys with literal values and ordinary members are data to the lexer, and words to the esbuild-output scan (BR2-2; .constructor.name is exempt, ruling 1)", () => {
+		const tree = {
 			[A]: [
 				"export const o = { require: 1, eval: 2, import: 3, dlopen: 4 };",
 				"export class Q { import(x: number) { return x; } require(y: number) { return y; } }",
 				"export const name = new Error('x').constructor.name;",
 			].join("\n"),
-		});
-		expect(v).toEqual([]);
+		};
+		expect(files(tree, LEXER_ONLY)).toEqual([]);
+		expect(files(tree).map((x) => [x.rule, x.line, x.specifier])).toEqual([
+			["public-no-code-loading", 1, "dlopen"],
+			["public-no-code-loading", 1, "eval"],
+			["public-no-code-loading", 1, "require"],
+			["public-no-code-loading", 2, "require"],
+		]);
 	});
 });
 
@@ -460,15 +466,20 @@ describe("BR-7 non-literal loads in expression positions", () => {
 				},
 				options,
 			);
-			expect(rules(v)).toEqual(["non-literal-load"]);
+			// With esbuild reading, its printed output names require too (BR2-2).
+			expect(rules(v)).toEqual(
+				options === undefined
+					? ["non-literal-load", "public-no-code-loading"]
+					: ["non-literal-load"],
+			);
 		});
 	}
-	test("BR-7 const { require: load } = module", () => {
+	test("BR-7 const { require: load } = module (and the word scan names it, BR2-2)", () => {
 		const v = files({
 			"src/receptionist/a.cts":
 				"const { require: load } = module;\nexport const l = load;\n",
 		});
-		expect(rules(v)).toEqual(["non-literal-load"]);
+		expect(rules(v)).toEqual(["non-literal-load", "public-no-code-loading"]);
 	});
 	test("BR-7 near miss: a generator method named import is a definition", () => {
 		const v = files({
@@ -498,9 +509,6 @@ describe("BR-8 ordinary code is not refused, and a refusal names its line and wh
 		"FP7 a .tsx comment mentioning an import": {
 			"src/http/admin/v.tsx": `// We import "x" lazily elsewhere.\nexport const V = () => <p>ok</p>;\n`,
 		},
-		"FP8 v.constructor === Object in public code": {
-			[A]: "export const isPlain = (v: object) => v.constructor === Object;\n",
-		},
 		"FP11 the require.main idiom": {
 			"src/cli/x.cjs": "if (require.main === module) { module.exports = 1; }\n",
 		},
@@ -516,6 +524,15 @@ describe("BR-8 ordinary code is not refused, and a refusal names its line and wh
 		test(`BR-8 ${name} is clean`, () => {
 			expect(files(f)).toEqual([]);
 		});
+	test("BR-8 FP8 v.constructor === Object in public code is clean to the lexer, and refused by the esbuild-output scan (BR2-2)", () => {
+		const tree = {
+			[A]: "export const isPlain = (v: object) => v.constructor === Object;\n",
+		};
+		expect(files(tree, LEXER_ONLY)).toEqual([]);
+		expect(files(tree).map((x) => [x.rule, x.line, x.specifier])).toEqual([
+			["public-no-code-loading", 1, "constructor"],
+		]);
+	});
 	test("BR-8 near miss: a path built from the bare name evals is still the data folder", () => {
 		const v = files({
 			"src/services/s.ts": `import { join } from "node:path";\nexport const p = join(process.cwd(), "evals");\n`,

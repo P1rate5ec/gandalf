@@ -6,12 +6,15 @@
  *
  * - A file esbuild cannot parse is refused (fail closed): it would not run either.
  * - A file only the lexer cannot read is not refused for that alone. Its type-only imports,
- *   which esbuild erases, are then found by a plain pattern over the text, and its code-loading
- *   constructs, which no parser reports, by the plain-text scan of crosscheck.ts.
+ *   which esbuild erases, are then found by a plain pattern over the source text, and its
+ *   code-loading constructs by the plain-text scan of crosscheck.ts over esbuild's printed
+ *   output (no comments, review BR2-5).
  * - In a JSX file, code-shaped text the lexer read as text is settled by esbuild when it is an
  *   import, and is a finding when it is a code-loading construct.
- * - Token-level constructs that load code without an import (eval, .constructor, createRequire
- *   and the rest) come from the lexer's scan; esbuild adds non-literal loads and direct eval.
+ * - Constructs that load code without an import (eval, .constructor, createRequire and the
+ *   rest) come from two readers as well (the second ruling, review BR2-1, BR2-2): the lexer's
+ *   token scan, and the plain word scan of esbuild's printed output (loading_words.ts). esbuild
+ *   adds its own warnings: non-literal loads and direct eval.
  */
 import { crossCheck } from "./crosscheck.js";
 import type { EsbuildRead, EsbuildRef } from "./esbuild_reader.js";
@@ -84,12 +87,13 @@ export function readSource(text: string, options: ReadOptions): SourceScan {
 	if (options.lexer && lexed === undefined) {
 		refs.push(...typeOnlyRefs(text, lineOf));
 		strings = quotedStrings(text, lineOf);
-		for (const s of crossCheck(text, undefined))
+		const printed = esbuild.printed;
+		for (const s of crossCheck(printed.code, undefined))
 			if (s.kind !== "import")
 				findings.push({
 					kind: s.kind,
 					construct: s.construct,
-					line: lineOf(s.offset),
+					line: printed.lineAt(s.offset),
 				});
 	}
 	for (const s of lexed?.suspects ?? [])
@@ -117,10 +121,20 @@ export function readSource(text: string, options: ReadOptions): SourceScan {
 		findingKeys.add(key);
 		findings.push(f);
 	}
+	// The word scan: each word once per line, where the other readers found nothing there.
+	const words = new Set<string>();
+	for (const f of esbuild.words) {
+		const key = `${f.kind}\0${f.line}`;
+		const word = `${key}\0${f.construct}`;
+		if (findingKeys.has(key) || words.has(word)) continue;
+		words.add(word);
+		findings.push(f);
+	}
 	return {
 		refs: refs.sort((a, b) => a.offset - b.offset),
 		findings: findings.sort((a, b) => a.line - b.line),
 		strings,
+		lexerRead: lexed !== undefined,
 	};
 }
 

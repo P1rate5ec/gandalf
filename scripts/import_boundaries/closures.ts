@@ -14,12 +14,21 @@ import {
 	isOwnerPath,
 	isPublicPath,
 	isUnder,
+	type PrintedScanException,
 } from "./rules.js";
+import type { Finding } from "./scan.js";
+
+export interface ClosureOptions {
+	readonly printedExceptions: readonly PrintedScanException[];
+	/** The project is the repository the exception table was written for. */
+	readonly ownRepository: boolean;
+}
 
 export function evaluateClosures(
 	cfg: ProjectConfig,
 	nodes: Map<string, GraphNode>,
 	report: Report,
+	options: ClosureOptions,
 ): void {
 	const root = cfg.root;
 	const nodeOf = (real: string) => nodes.get(real) as GraphNode;
@@ -37,6 +46,31 @@ export function evaluateClosures(
 	const successors = (node: GraphNode): GraphNode[] => [
 		...new Set(node.edges.flatMap((e) => e.outcomes.flatMap(targetsOf))),
 	];
+
+	// The named exceptions to the printed scan: none may name a public folder (refused here).
+	const exceptions: PrintedScanException[] = [];
+	for (const e of options.printedExceptions) {
+		const srcPath = e.file.replace(/^src\//, "").toLowerCase();
+		if (!e.file.startsWith("src/") || isPublicPath(srcPath))
+			report.add(
+				"printed-scan-exception",
+				e.file,
+				`the exception for "${e.word}" may not name a file outside src/ or in a public folder; it is not applied`,
+				{ specifier: e.word },
+			);
+		else exceptions.push(e);
+	}
+	const hit = new Set<PrintedScanException>();
+	const excepted = (node: GraphNode, f: Finding): boolean => {
+		if (f.printed !== true) return false;
+		const e = exceptions.find(
+			(x) => x.file === shownOf(node) && x.word === f.construct,
+		);
+		if (e === undefined) return false;
+		hit.add(e);
+		// Only where the lexer read the file itself; its own scan still refuses a real use.
+		return node.scan?.lexerRead === true;
+	};
 
 	// The closure rules: one walk from all roots at once, shortest chains, owner code not entered.
 	const closure = (
@@ -119,11 +153,12 @@ export function evaluateClosures(
 			}
 			if (codeLoading)
 				for (const f of node.scan?.findings ?? [])
-					if (f.kind === "code-loading")
+					if (f.kind === "code-loading" && !excepted(node, f))
 						report.add(
 							"public-no-code-loading",
 							shown,
-							`${f.construct} can run code the import graph cannot see`,
+							f.note ??
+								`${f.construct} can run code the import graph cannot see`,
 							{
 								line: f.line,
 								specifier: f.construct,
@@ -156,37 +191,63 @@ export function evaluateClosures(
 		false,
 	);
 	oneWorld(all, publicClosure);
+	const shown = new Set(all.map(shownOf));
+	for (const e of exceptions) {
+		if (hit.has(e)) continue;
+		const gone = !shown.has(e.file);
+		if (gone && !options.ownRepository) continue;
+		report.add(
+			"printed-scan-exception",
+			e.file,
+			gone
+				? `the exception for "${e.word}" is stale: the file is gone`
+				: `the exception for "${e.word}" is stale: the printed scan no longer finds the word in this file in the public closure`,
+			{ specifier: e.word },
+		);
+	}
 
 	/**
-	 * Invariant 1 itself (BR-5): no file's import closure holds both a public file and an owner
-	 * file. Files inside the public closure are already reported by no-owner-from-public. Of
-	 * the rest, only the files where the two worlds first meet are reported (none of their
-	 * imports already holds both), each with its shortest chain to each world.
+	 * Invariant 1 itself (BR-5, BR2-3): no file's import closure holds both a public file and an
+	 * owner file. It works on strongly connected components (files that import each other, a
+	 * file that imports itself), so a cycle cannot hide where the two worlds meet. Owner files
+	 * are exempt (as ruled, BR2-4): invariant 1 forbids the public world reaching owner code,
+	 * not the reverse. Files inside the public closure are already reported by
+	 * no-owner-from-public. Of the rest, a component is reported where the worlds first meet
+	 * (no component it imports already holds both), once, at its first file, with that file's
+	 * shortest chain to each world.
 	 */
 	function oneWorld(all: GraphNode[], inPublic: ReadonlySet<GraphNode>): void {
-		const importers = new Map<GraphNode, GraphNode[]>();
-		for (const node of all)
+		const ordered = [...all].sort((a, b) => cmp(shownOf(a), shownOf(b)));
+		const component = components(ordered);
+		const members = new Map<number, GraphNode[]>();
+		for (const node of ordered) {
+			const c = component.get(node) as number;
+			members.set(c, [...(members.get(c) ?? []), node]);
+		}
+		// Tarjan numbers components so every component a component imports has a smaller number.
+		const imports = new Map<number, Set<number>>();
+		for (const node of ordered) {
+			const c = component.get(node) as number;
+			const set = imports.get(c) ?? new Set<number>();
 			for (const t of successors(node)) {
-				const list = importers.get(t) ?? [];
-				list.push(node);
-				importers.set(t, list);
+				const d = component.get(t) as number;
+				if (d !== c) set.add(d);
 			}
-		const reaching = (seeds: GraphNode[]): Set<GraphNode> => {
-			const seen = new Set(seeds);
-			const queue = [...seeds];
-			for (let k = 0; k < queue.length; k++)
-				for (const i of importers.get(queue[k] as GraphNode) ?? [])
-					if (!seen.has(i)) {
-						seen.add(i);
-						queue.push(i);
-					}
-			return seen;
-		};
-		const toPublic = reaching(all.filter(isPublic));
-		const toOwner = reaching(all.filter(isOwner));
-		// Where the two worlds meet; files in the public closure are no-owner-from-public's.
-		const both = (n: GraphNode) =>
-			toPublic.has(n) && toOwner.has(n) && !isOwner(n);
+			imports.set(c, set);
+		}
+		const count = members.size;
+		const toPublic: boolean[] = [];
+		const toOwner: boolean[] = [];
+		for (let c = 0; c < count; c++) {
+			const own = members.get(c) ?? [];
+			const next = [...(imports.get(c) ?? [])];
+			toPublic[c] = own.some(isPublic) || next.some((d) => toPublic[d]);
+			toOwner[c] = own.some(isOwner) || next.some((d) => toOwner[d]);
+		}
+		const both = (c: number) =>
+			(toPublic[c] as boolean) &&
+			(toOwner[c] as boolean) &&
+			(members.get(c) ?? []).some((n) => !isOwner(n));
 		const chain = (
 			from: GraphNode,
 			goal: (n: GraphNode) => boolean,
@@ -209,20 +270,86 @@ export function evaluateClosures(
 			}
 			return [shownOf(from)];
 		};
-		for (const node of all) {
-			if (!both(node) || inPublic.has(node) || successors(node).some(both))
-				continue;
+		for (let c = 0; c < count; c++) {
+			const own = members.get(c) ?? [];
+			if (!both(c) || own.some((n) => inPublic.has(n))) continue;
+			if ([...(imports.get(c) ?? [])].some(both)) continue;
+			const node = own.find((n) => !isOwner(n)) as GraphNode;
 			const toPublicChain = chain(node, isPublic);
 			const toOwnerChain = chain(node, isOwner);
+			const cycle =
+				own.length > 1
+					? `; it imports, and is imported by, ${own
+							.filter((n) => n !== node)
+							.map(shownOf)
+							.join(", ")}`
+					: "";
 			report.add(
 				"one-world-per-closure",
 				shownOf(node),
-				`its import closure holds public code (${toPublicChain.join(" -> ")}) and owner code (${toOwnerChain.join(" -> ")})`,
+				`its import closure holds public code (${toPublicChain.join(" -> ")}) and owner code (${toOwnerChain.join(" -> ")})${cycle}`,
 				{
 					imported: toOwnerChain[toOwnerChain.length - 1] ?? "",
 					chain: toOwnerChain,
 				},
 			);
 		}
+	}
+
+	/** Tarjan's strongly connected components, iteratively (a long chain must not overflow). */
+	function components(nodes: readonly GraphNode[]): Map<GraphNode, number> {
+		const index = new Map<GraphNode, number>();
+		const low = new Map<GraphNode, number>();
+		const onStack = new Set<GraphNode>();
+		const stack: GraphNode[] = [];
+		const out = new Map<GraphNode, number>();
+		let counter = 0;
+		let next = 0;
+		for (const start of nodes) {
+			if (index.has(start)) continue;
+			const work: Array<{ node: GraphNode; succ: GraphNode[]; i: number }> = [];
+			const enter = (n: GraphNode) => {
+				index.set(n, counter);
+				low.set(n, counter);
+				counter++;
+				stack.push(n);
+				onStack.add(n);
+				work.push({ node: n, succ: successors(n), i: 0 });
+			};
+			enter(start);
+			while (work.length > 0) {
+				const top = work[work.length - 1] as (typeof work)[number];
+				if (top.i < top.succ.length) {
+					const t = top.succ[top.i++] as GraphNode;
+					if (!index.has(t)) enter(t);
+					else if (onStack.has(t))
+						low.set(
+							top.node,
+							Math.min(low.get(top.node) as number, index.get(t) as number),
+						);
+					continue;
+				}
+				work.pop();
+				const parent = work[work.length - 1];
+				if (parent !== undefined)
+					low.set(
+						parent.node,
+						Math.min(
+							low.get(parent.node) as number,
+							low.get(top.node) as number,
+						),
+					);
+				if (low.get(top.node) === index.get(top.node)) {
+					for (;;) {
+						const n = stack.pop() as GraphNode;
+						onStack.delete(n);
+						out.set(n, next);
+						if (n === top.node) break;
+					}
+					next++;
+				}
+			}
+		}
+		return out;
 	}
 }

@@ -5,7 +5,7 @@
 import { isBuiltin } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { evaluateClosures } from "./closures.js";
+import { type ClosureOptions, evaluateClosures } from "./closures.js";
 import { directRules, type EdgeTarget } from "./direct.js";
 import { displayNode, type GraphNode, srcPaths } from "./graph.js";
 import { isInside, type ProjectConfig } from "./project.js";
@@ -34,6 +34,7 @@ export function evaluate(
 	cfg: ProjectConfig,
 	nodes: Map<string, GraphNode>,
 	report: Report,
+	options: ClosureOptions,
 ): void {
 	const root = cfg.root;
 	const nodeOf = (real: string) => nodes.get(real) as GraphNode;
@@ -85,12 +86,15 @@ export function evaluate(
 						`${o.name} is not a trusted package: ${o.reason}`,
 						{ ...at, imported: o.name },
 					);
-				// A type-only import of an @types package names no code (BR-2, BR-3).
+				// A type-only import is erased at run time: from a development dependency it loads
+				// nothing (BR2-7), and an @types package names no code (BR-2, BR-3).
+				const erased = edge.ref.typeOnly || edge.ref.form === "reference-types";
 				const typesOnly =
 					(o.kind === "package" || o.kind === "untrusted") &&
 					o.name.startsWith("@types/") &&
-					(edge.ref.typeOnly || edge.ref.form === "reference-types");
-				const dev = o.kind === "package" && o.dev && !typesOnly;
+					erased;
+				const devPackage = o.kind === "package" && o.dev;
+				const dev = devPackage && !erased;
 				if (dev && fromPaths.length > 0)
 					report.add(
 						"dev-dependency-in-src",
@@ -101,7 +105,7 @@ export function evaluate(
 				for (const from of fromPaths) {
 					for (const [view, imported] of viewsOf(o)) {
 						for (const rule of directRules(from, view)) {
-							if (rule === "package-not-allowed" && (dev || typesOnly))
+							if (rule === "package-not-allowed" && (devPackage || typesOnly))
 								continue;
 							report.add(rule, shown, `${ruleById(rule).summary}`, {
 								...at,
@@ -160,7 +164,7 @@ export function evaluate(
 		return views;
 	}
 
-	evaluateClosures(cfg, nodes, report);
+	evaluateClosures(cfg, nodes, report, options);
 }
 
 /** Calls whose bare-name argument is a path segment (`join(root, "evals")`). */

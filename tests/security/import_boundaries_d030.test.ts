@@ -587,12 +587,17 @@ describe("BC-5 code-loading modules and constructs are refused in the public clo
 		]);
 	});
 
-	test("BC-5 outside the public closure the modules are allowed (near miss)", () => {
-		const v = files({
+	test("BC-5 outside the public closure the modules are allowed (near miss); a .constructor.name read is allowed by both readers (ruling 1 on the printed scan)", () => {
+		const tree = {
 			"src/cli/ci.ts": `import { spawn } from "node:child_process";\nimport vm from "node:vm";\nexport const s = [spawn, vm];\n`,
 			[R]: `export const n = (() => 1).constructor.name;\n`,
-		});
-		expect(v).toEqual([]);
+		};
+		expect(
+			checkImportBoundaries(makeProject({ files: tree }), {
+				readers: { esbuild: false },
+			}),
+		).toEqual([]);
+		expect(files(tree)).toEqual([]);
 	});
 });
 

@@ -16,12 +16,19 @@
  * `require`, dynamic `import()` (and, for CommonJS output, `require.resolve`) without resolving
  * or reading anything else. Its warnings for a load whose argument is not a string literal, an
  * indirect `require` and a direct `eval` become findings. Nothing is written or executed.
+ *
+ * Then the same files are printed by esbuild (a second build, no bundling, output kept in
+ * memory; see PRINT_OPTIONS), and the code-loading words of loading_words.ts are looked for in
+ * that text (the second ruling on the reader, review BR2-1, BR2-2). A file esbuild cannot print
+ * is refused like a file it cannot parse.
  */
 import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, extname, join, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
+import { type Printed, printedFindings, sourceLines } from "./loading_words.js";
 import { isInside } from "./project.js";
+import type { Finding } from "./scan.js";
 
 export type EsbuildKind =
 	| "import-statement"
@@ -42,7 +49,12 @@ export type EsbuildRead =
 	| {
 			readonly ok: true;
 			readonly refs: readonly EsbuildRef[];
+			/** esbuild's own warnings (non-literal loads, indirect require, direct eval). */
 			readonly findings: readonly EsbuildFinding[];
+			/** The code-loading words in esbuild's printed output (loading_words.ts). */
+			readonly words: readonly Finding[];
+			/** That printed output, for the plain-text scan of a file the lexer cannot read. */
+			readonly printed: Printed;
 	  }
 	| { readonly ok: false; readonly line: number; readonly message: string };
 
@@ -77,9 +89,49 @@ interface Esbuild {
 	buildSync(options: Record<string, unknown>): {
 		readonly metafile?: Metafile;
 		readonly warnings: readonly Message[];
+		readonly outputFiles?: ReadonlyArray<{
+			readonly path: string;
+			readonly text: string;
+		}>;
 	};
+	transformSync(
+		input: string,
+		options: Record<string, unknown>,
+	): { readonly code: string; readonly map: string };
 	stop(): Promise<void>;
 }
+
+/**
+ * How a file is printed for the word scan. From esbuild's typings (lib/main.d.ts, CommonOptions)
+ * and its documented behaviour, checked by tests (import_boundaries_fix2.test.ts, WORDS):
+ * - `legalComments: "none"` drops legal comments (`/*!`, `@license`, `@preserve`), the only
+ *   comments esbuild keeps by option;
+ * - `minifyWhitespace: true` drops every other comment esbuild would otherwise reprint (comments
+ *   inside call arguments such as `import(/* @vite-ignore *\/ "x")`, `/* @__PURE__ *\/` and the
+ *   ones it writes itself after an inlined enum value); it removes whitespace only, so no name is
+ *   renamed and no code is dropped (`minifyIdentifiers` and `minifySyntax` stay off, and
+ *   `treeShaking: false` keeps unused code);
+ * - `target: "esnext"` lowers nothing, so esbuild adds no helper code of its own (decorators are
+ *   the exception: their helpers are scanned too, fail closed);
+ * - `charset: "utf8"` prints names and strings unescaped (`\u0065val` is printed `eval`);
+ * - types are erased by the TypeScript loader; `verbatimModuleSyntax` keeps every value import.
+ * A source map (`sourcemap: "external"`, kept in memory) maps each match back to its source line.
+ */
+const PRINT_OPTIONS: Readonly<Record<string, unknown>> = {
+	target: "esnext",
+	legalComments: "none",
+	minifyWhitespace: true,
+	minifyIdentifiers: false,
+	minifySyntax: false,
+	treeShaking: false,
+	keepNames: false,
+	charset: "utf8",
+	sourcemap: "external",
+	sourcesContent: false,
+	logLevel: "silent",
+	logLimit: 0,
+	tsconfigRaw: { compilerOptions: { verbatimModuleSyntax: true } },
+};
 
 const LOADERS: Readonly<Record<string, string>> = {
 	".ts": "ts",
@@ -140,6 +192,9 @@ export class EsbuildReader {
 			failed.push(...this.batch(batchable.slice(k, k + BATCH), out));
 		for (const f of [...single, ...failed])
 			out.set(f, this.one(f, texts.get(f) ?? ""));
+		const read = [...out.entries()].filter(([, r]) => r.ok).map(([f]) => f);
+		for (let k = 0; k < read.length; k += BATCH)
+			this.print(read.slice(k, k + BATCH), texts, out);
 		for (const f of files) {
 			const text = texts.get(f) ?? "";
 			const read = out.get(f);
@@ -149,7 +204,78 @@ export class EsbuildReader {
 					out.set(f, { ...read, refs: [...read.refs, ...extra] });
 			}
 		}
+		// The words are looked for last, so `require.resolve("x")` esbuild recorded is known.
+		for (const [f, read] of out)
+			if (read.ok)
+				out.set(f, {
+					...read,
+					words: printedFindings(read.printed, read.refs),
+				});
 		return out;
+	}
+
+	/** Print files (already parsed) for the word scan; a file that cannot be printed is refused. */
+	private print(
+		files: readonly string[],
+		texts: ReadonlyMap<string, string>,
+		out: Map<string, EsbuildRead>,
+	): void {
+		const printed = new Map<string, Printed>();
+		const batchable = files.filter((f) => LOADERS[extname(f)] !== undefined);
+		try {
+			if (batchable.length > 0) {
+				const dir = "/import-boundaries-output-is-never-written";
+				const result = this.esbuild.buildSync({
+					...PRINT_OPTIONS,
+					bundle: false,
+					write: false,
+					absWorkingDir: "/",
+					outdir: dir,
+					entryPoints: batchable.map((f, i) => ({ in: f, out: `e${i}` })),
+				});
+				const text = new Map(
+					(result.outputFiles ?? []).map((o) => [o.path, o.text]),
+				);
+				batchable.forEach((f, i) => {
+					const code = text.get(`${dir}/e${i}.js`);
+					if (code !== undefined)
+						printed.set(f, {
+							code: withoutHashbang(code),
+							lineAt: sourceLines(code, text.get(`${dir}/e${i}.js.map`)),
+						});
+				});
+			}
+		} catch {
+			// Printed one by one below.
+		}
+		for (const f of files) {
+			const read = out.get(f);
+			if (read?.ok !== true) continue;
+			const p = printed.get(f) ?? this.printOne(f, texts.get(f) ?? "");
+			if (typeof p === "string") out.set(f, { ok: false, line: 0, message: p });
+			else out.set(f, { ...read, printed: p });
+		}
+	}
+
+	/** One file through esbuild's transform; a string is why it cannot be printed. */
+	private printOne(file: string, text: string): Printed | string {
+		const loader = LOADERS[extname(file).toLowerCase()];
+		if (loader === undefined)
+			return `esbuild cannot print it: no loader for ${extname(file)}`;
+		try {
+			const result = this.esbuild.transformSync(text, {
+				...PRINT_OPTIONS,
+				loader,
+				sourcefile: file,
+			});
+			return {
+				code: withoutHashbang(result.code),
+				lineAt: sourceLines(result.code, result.map),
+			};
+		} catch (error) {
+			const first = errorsOf(error)[0];
+			return `esbuild cannot print it: ${first?.text ?? (error instanceof Error ? error.message.split("\n")[0] : String(error))}`;
+		}
 	}
 
 	stop(): Promise<void> {
@@ -198,6 +324,7 @@ export class EsbuildReader {
 					ok: true,
 					refs: refsOf(input.imports),
 					findings: [],
+					...UNPRINTED,
 				});
 			}
 			for (const w of result.warnings) {
@@ -255,6 +382,7 @@ export class EsbuildReader {
 					ok: true,
 					refs: inputs.flatMap((i) => refsOf(i.imports)),
 					findings: result.warnings.flatMap((w) => findingOf(w) ?? []),
+					...UNPRINTED,
 				};
 			} catch (error) {
 				const errors = errorsOf(error);
@@ -306,6 +434,19 @@ export class EsbuildReader {
 			return [];
 		}
 	}
+}
+
+/** Until a file is printed (print() replaces it, or refuses the file). */
+const UNPRINTED = {
+	words: [] as readonly Finding[],
+	printed: { code: "", lineAt: () => 0 } as Printed,
+};
+
+/** A `#!` line is not code; it is blanked (same length, so offsets keep) before the word scan. */
+function withoutHashbang(code: string): string {
+	return code.startsWith("#!")
+		? code.replace(/^#![^\n]*/, (line) => " ".repeat(line.length))
+		: code;
 }
 
 function refsOf(

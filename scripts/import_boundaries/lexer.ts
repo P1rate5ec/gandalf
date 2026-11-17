@@ -7,7 +7,8 @@
  * regex or as division the way the grammar does, marks the readings it cannot be sure of so
  * `scan.ts` tries both, and throws on anything unterminated or unbalanced. Review BR-1 fixed
  * four readings it had treated as certain: a control word used as a property name
- * (`r.if(4) / 2`, `Symbol.for("k") / 2`), `extends` before a regex, and prefix `++` / `--`.
+ * (`r.if(4) / 2`, `Symbol.for("k") / 2`), `extends` before a regex, and prefix `++` / `--`;
+ * review BR2-1 a fifth: `of`, `await` or `yield` then `++`, `--` or `!` before a `/`.
  */
 
 export type TokenKind =
@@ -314,6 +315,21 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 		}
 	};
 
+	/**
+	 * `of`, `await` and `yield` are keywords in some places and plain names in others, so after
+	 * `of++`, `await--` or `yield!` a `/` may divide or start a regex (review BR2-1).
+	 */
+	const contextualWord = (t: Token | undefined): boolean => {
+		if (t?.kind !== "word") return false;
+		if (t.value !== "of" && t.value !== "await" && t.value !== "yield")
+			return false;
+		const dot = tokens[tokens.lastIndexOf(t) - 1];
+		return !(
+			dot?.kind === "punct" &&
+			(dot.value === "." || dot.value === "?.")
+		);
+	};
+
 	/** Whether a `/` here starts a regex, and whether that reading is a heuristic choice. */
 	const slashReading = (): { regex: boolean; ambiguous: boolean } => {
 		const prev = last();
@@ -356,7 +372,10 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 				// A postfix `++` or `--` follows the end of an expression on the same line (ASI
 				// makes `a\n++b` a prefix); anything else makes it a prefix.
 				if (prev.value === "++" || prev.value === "--") {
-					if (before?.kind === "punct" && before.value === "}")
+					if (
+						(before?.kind === "punct" && before.value === "}") ||
+						contextualWord(before)
+					)
 						return { regex: true, ambiguous: true };
 					return endsExpression(before) && !prev.newlineBefore
 						? guess(false)
@@ -365,7 +384,10 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 				// TypeScript's non-null `x!` follows the end of an expression on the same line
 				// (TypeScript refuses it after a line break); a prefix `!` starts an expression.
 				if (prev.value === "!") {
-					if (before?.kind === "punct" && before.value === "}")
+					if (
+						(before?.kind === "punct" && before.value === "}") ||
+						contextualWord(before)
+					)
 						return { regex: true, ambiguous: true };
 					return endsExpression(before) && !prev.newlineBefore
 						? sure(false)
