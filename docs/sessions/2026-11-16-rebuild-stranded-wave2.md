@@ -895,3 +895,18 @@ provider.
   that is not a string becomes the empty string; SA-3 reuses the existing closed-confirmation
   event and is guarded in one place; the unusable reason only for an invalid response; the fixed
   line only after the model was asked; raw arguments kept in the history.
+- **The HR lane in hand (its implementer's report forwarded).** `git diff 64caa3f -- tests`
+  printed nothing (0 bytes). Committed by the coordinator in the worktree with explicit paths as
+  `8f6f510` (17 files: `src/` and the implementer's record; no migration). The whole gate is
+  being run by the coordinator inside the worktree (the implementer never ran a whole
+  `pnpm check`). A security reviewer (opus, wrote none of it) reviews `64caa3f..8f6f510` on a
+  real copy under the scratchpad, using the test cluster only through the project's own harness.
+  Asked for by name: every state of the two contacts beyond the five tested; the lock order and
+  what a lock timeout or a deadlock abort leaves behind; the seven unruled decisions
+  (provisionally accepted: the spool field `phone_withdrawn`; the second concurrent save joining
+  the first save's contact; case 5 keeping the number as raw under the unverified store; a run of
+  leading "(" or "+"; digits of any script for the name cut; the withdrawn sentence on open
+  tasks only, with clipping near the cap; the missing list sorted before its cap); what a caller
+  saying "constructor" does to the digit-word look-up; and the long-number scan measured alone
+  for linear time, with the length bound at every caller (the previous coordinator's flag: 0.75,
+  1.8 and 4.2 s at 1, 2 and 4 MB looked worse than linear).
