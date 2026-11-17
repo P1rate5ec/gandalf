@@ -2,6 +2,11 @@ export {
 	type BareNumberClaim,
 	findBareNumberClaims,
 } from "./bare_numbers.js";
+export {
+	isCardRedactionOf,
+	MIN_MASKED_DIGITS,
+	maskDigitRuns,
+} from "./card_redaction_of.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {
 	findCommercialTerms,

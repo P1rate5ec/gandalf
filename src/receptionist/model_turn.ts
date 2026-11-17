@@ -27,6 +27,8 @@ export async function callbackIfCaptured(
 		kind: "callback",
 		title: `Callback: call closed (${why})`,
 		body: "The call was closed before the caller's need was fully handled.",
+		// F1: never the registry's "request did not go through" task, nor another writer's.
+		match: "kind_and_title",
 		actor: "system",
 	});
 }

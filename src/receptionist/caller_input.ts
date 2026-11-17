@@ -9,6 +9,7 @@ import {
 	rewriteCallerTurn,
 } from "../services/calls.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
+import { maskStoredTurnDigits } from "../services/turn_redaction.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import {
 	DependencyUnavailableError,
@@ -19,6 +20,7 @@ import { respoolIfWritten } from "./finalize.js";
 import { MAX_DTMF_DIGITS } from "./keypad_flow.js";
 import { EVENTS } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
+import { withdrawSplitCardCapture } from "./split_card_capture.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
 // Split from input_handlers.ts (400-line rule, Task 13b). A caller input is handled in three
@@ -36,6 +38,8 @@ export interface NotedInput {
 	previous?: string;
 	/** That previous turn's stored row, when it has one (rewritten in storage too). */
 	previous_row_id?: string;
+	/** Task 13c (R13B-5): stored assistant rows whose read-back digits are masked in storage too. */
+	masked_rows?: string[];
 	transcript_index: number;
 }
 
@@ -93,11 +97,13 @@ export function noteCallerInput(
 	if (input.kind === "silence") return { ...prepared, transcript_index };
 	const last = core.lastCallerTurn;
 	let previous_row_id: string | undefined;
+	let masked_rows: string[] = [];
 	if (prepared.previous !== undefined && last !== undefined) {
 		const entry = core.transcript[last.transcript_index];
 		if (entry !== undefined) entry.text = prepared.previous;
 		if (last.in_history) core.history.rewriteLastCaller(prepared.previous);
 		previous_row_id = last.row_id;
+		masked_rows = withdrawSplitCardCapture(core, last.transcript_index);
 	}
 	core.transcript.push({ role: "caller", text: prepared.text });
 	// Task 13b Part O: this is the caller's previous turn for the next cross-turn card check,
@@ -118,6 +124,7 @@ export function noteCallerInput(
 		...prepared,
 		transcript_index,
 		...(previous_row_id !== undefined ? { previous_row_id } : {}),
+		...(masked_rows.length > 0 ? { masked_rows } : {}),
 	};
 }
 
@@ -140,6 +147,9 @@ export async function persistCallerInput(
 			noted.previous_row_id,
 			noted.previous,
 		);
+	if (core.mode !== "spool")
+		for (const row of noted.masked_rows ?? [])
+			await maskStoredTurnDigits(core.services, core.callId, row);
 	let row_id: string | undefined;
 	if (core.mode !== "spool") {
 		const row = await appendTurn(core.services, core.callId, {

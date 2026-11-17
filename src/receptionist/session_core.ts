@@ -80,6 +80,10 @@ export class SessionCore {
 	endReasonOverride: CallEndReason | undefined;
 	llmFailureKind: string | undefined;
 	spoolWritten = false;
+	/** Task 13c (OP-9): a spool write was started for this call (it may have failed or be in flight). */
+	spoolAttempted = false;
+	/** Task 13c (OP-8): the transport ended the call (end() was called). */
+	ended = false;
 	/** Task 13b Part C: the one spool_id every spool attempt for this call carries. */
 	spoolId: string | undefined;
 	/** Set when spool mode was entered for a reason other than an outage; writeSpoolOnce prefers it. */

@@ -117,6 +117,8 @@ export class FallbackConversation {
 	private turns = 0;
 	private readonly data: FallbackCaptured = { phone_confirmed: false };
 	private candidate: { e164?: string; raw?: string } | undefined;
+	/** The number last read back (the candidate it came from), for a withdrawal. */
+	private lastReadBack: { e164?: string; raw?: string } | undefined;
 
 	constructor(
 		private options: {
@@ -251,9 +253,38 @@ export class FallbackConversation {
 		return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
 	}
 
+	/**
+	 * Task 13c (R13B-5): the digits last read back turned out to be part of a card number split
+	 * across two answers. The candidate is dropped, and so is a number taken from it but never
+	 * confirmed (the bounded close); the next question asks for the number again. True when
+	 * something was withdrawn.
+	 */
+	withdrawReadBack(): boolean {
+		const read = this.lastReadBack;
+		this.lastReadBack = undefined;
+		let withdrawn = false;
+		if (this.candidate !== undefined) {
+			this.candidate = undefined;
+			withdrawn = true;
+		}
+		if (read !== undefined && !this.data.phone_confirmed) {
+			if (read.e164 !== undefined && this.data.phone_e164 === read.e164) {
+				delete this.data.phone_e164;
+				withdrawn = true;
+			}
+			if (read.raw !== undefined && this.data.phone_raw === read.raw) {
+				delete this.data.phone_raw;
+				withdrawn = true;
+			}
+		}
+		if (this.state === "awaiting_confirm") this.state = "awaiting_number";
+		return withdrawn;
+	}
+
 	private readBack(digits: string): FallbackStep {
 		const phone = normalizePhone(digits, this.options.default_country);
 		this.candidate = phone.ok ? { e164: phone.value.e164 } : { raw: digits };
+		this.lastReadBack = { ...this.candidate };
 		this.state = "awaiting_confirm";
 		return this.ask(
 			LINES.fallback_read_back(

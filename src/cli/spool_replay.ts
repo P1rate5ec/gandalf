@@ -49,7 +49,7 @@ export async function runSpoolReplay(
 	);
 	if (report.compaction_skipped) {
 		ctx.stderr(
-			"spool:replay: the spool file changed during replay, so compaction was skipped; run again.\n",
+			"spool:replay: the spool file changed during replay, or another replay or purge is rewriting it, so compaction was skipped; run again.\n",
 		);
 	}
 	for (const line of report.corrupt_lines) {
@@ -59,7 +59,7 @@ export async function runSpoolReplay(
 	}
 	for (const item of report.failed) {
 		ctx.stderr(
-			`spool:replay: record ${item.spool_id} failed (${item.error_class})\n`,
+			`spool:replay: record ${item.spool_id} failed (${item.error_class}${item.code !== undefined ? `, ${item.code}` : ""}${item.call_id !== undefined ? `, call ${item.call_id}` : ""})\n`,
 		);
 	}
 	return report.corrupt_lines.length > 0 || report.failed.length > 0 ? 1 : 0;

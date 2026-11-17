@@ -1,6 +1,7 @@
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordDisclosure, startCall } from "../services/calls.js";
 import { checkSpendCaps } from "../services/spend_caps.js";
+import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import {
 	DependencyUnavailableError,
@@ -21,7 +22,7 @@ import {
 import {
 	finalizeWithDatabase,
 	spoolSummary,
-	writeSpoolOnce,
+	writeSpoolAtEnd,
 } from "./finalize.js";
 import { buildGreeting } from "./greeting.js";
 import { handleCallerInput, modelTurn } from "./input_handlers.js";
@@ -145,6 +146,7 @@ class ReceptionistSession implements CallSession {
 		const { core } = this;
 		const finalReason = core.endReasonOverride ?? reason;
 		core.hungUp = true;
+		core.ended = true;
 		// Fix round 2, smaller item 1: an outage still waiting (no turn or transfer result came)
 		// spools the call; its words and any emergency are only in memory.
 		if (core.pendingSpool && core.mode !== "spool") {
@@ -155,7 +157,7 @@ class ReceptionistSession implements CallSession {
 			);
 		}
 		if (core.mode === "spool" || core.callId === "") {
-			await writeSpoolOnce(core, SPOOL_REASON);
+			await writeSpoolAtEnd(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);
 		}
 		try {
@@ -183,7 +185,7 @@ class ReceptionistSession implements CallSession {
 				core.spoolReason = FINALIZE_FAILED_REASON;
 			}
 			core.mode = "spool";
-			await writeSpoolOnce(core, SPOOL_REASON);
+			await writeSpoolAtEnd(core, SPOOL_REASON);
 			return spoolSummary(core, finalReason);
 		}
 	}
@@ -312,8 +314,12 @@ class ReceptionistSession implements CallSession {
 				throw error;
 			}
 		}
-		// The transport ended the call (end()): nothing after that is a turn of it.
-		if (this.ending !== undefined) return;
+		// The transport ended the call (end()): nothing after that is a turn of it, but the words
+		// are screened and kept (Task 13c, R13B-9), while end() runs and after it resolved.
+		if (this.ending !== undefined) {
+			await keepInputAfterEnd(core, input);
+			return;
+		}
 		// Task 13b Part M: a pending transfer or the brain's hang-up stands, but the words are
 		// screened and kept.
 		if (core.hungUp || core.awaitingTransfer) {

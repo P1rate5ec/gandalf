@@ -64,16 +64,16 @@ export interface LeadSpool {
 	/** Durable (fsync'd) before it resolves. */
 	append(record: SpoolRecord): Promise<void>;
 	/**
-	 * Records not yet marked replayed; corrupt lines are reported, never dropped silently. When
-	 * several valid records share a spool_id, the last one is the record (Task 13b Part N). An
-	 * id already marked replayed is hidden unless that record is urgent (Part P).
+	 * Records whose content was not yet applied; corrupt lines are reported, never dropped
+	 * silently. When several valid records share a spool_id, the last one not yet applied is the
+	 * record (Task 13b Part N; Task 13c: applied is decided by content, not by id).
 	 */
 	readPending(): Promise<SpoolReadResult>;
-	/** Idempotent. */
+	/** Idempotent. Marks applied the content each id was handed out as by the last readPending. */
 	markReplayed(spool_ids: string[]): Promise<void>;
 	/**
-	 * Optional. Rewrites the spool without replayed records so personal data does
-	 * not linger on disk in clear text. Corrupt lines are kept (a human must look).
+	 * Optional. Rewrites the spool without the lines whose content was applied, so personal
+	 * data does not linger on disk in clear text. Corrupt lines are kept (a human must look).
 	 */
 	compact?(): Promise<SpoolCompaction>;
 	/**

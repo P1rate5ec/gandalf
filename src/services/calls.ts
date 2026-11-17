@@ -31,7 +31,7 @@ import {
 export type CallRow = typeof calls.$inferSelect;
 export type TurnRow = typeof callTurns.$inferSelect;
 
-const MAX_TURN_TEXT = 8000;
+export const MAX_TURN_TEXT = 8000;
 
 export interface StartCallInput {
 	provider: string;
@@ -40,8 +40,6 @@ export interface StartCallInput {
 	to_e164: string | null;
 	is_simulated: boolean;
 	actor?: ActorType;
-	/** Task 13b: replay only. A real start never resumes a row a simulated call created. */
-	allow_simulated_row?: boolean;
 }
 
 /** Idempotent on (provider, provider_call_id): a repeat returns the existing call (R-17). */
@@ -101,8 +99,14 @@ export async function startCall(
 	if (existing === undefined) {
 		throw new ServiceError("startCall", "conflicting call row disappeared");
 	}
-	if (existing.isSimulated && !input.is_simulated && !input.allow_simulated_row)
-		throw new ServiceError("startCall", "a real call met a simulated call row");
+	// Task 13c (R13B-6): simulated and real never share a row, in either direction.
+	if (existing.isSimulated !== input.is_simulated)
+		throw new ServiceError(
+			"startCall",
+			existing.isSimulated
+				? "a real call met a simulated call row"
+				: "a simulated call met a real call row",
+		);
 	return { call: existing, created: false };
 }
 

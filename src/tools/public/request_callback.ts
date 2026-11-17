@@ -35,6 +35,8 @@ export const requestCallbackTool = defineTool({
 			kind: "callback",
 			title: "Callback requested",
 			body,
+			// F1: never the registry's "request did not go through" task, nor another writer's.
+			match: "kind_and_title",
 		});
 		return {
 			status: "ok",

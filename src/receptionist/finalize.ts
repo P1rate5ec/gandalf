@@ -146,34 +146,84 @@ export function buildSpoolRecord(
 	};
 }
 
+/** Task 13c (R13C-4, OP-9): the waits before the second and third spool write at the end. */
+const RETRY_DELAYS_MS: readonly number[] = [50, 200];
+
+const sleep = (ms: number) =>
+	new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /**
- * Appends one spool record per call, with `core.spoolReason` when one was set. The marker is
- * set only after the append resolves, so a write that did not land is retried by the next
- * caller (end()); every attempt carries the call's one spool_id (Part C).
+ * One spool write, tried again after each of `delays`. The record is built at each try, so it
+ * holds everything captured by then. A failure is logged (`spool_write_failed`: the call id and
+ * the error's class, never its message or caller data) and never thrown: the capture stays in
+ * the session for the next chance to write (a late input). True when a write resolved.
+ */
+async function appendRecord(
+	core: SessionCore,
+	reason: string,
+	delays: readonly number[],
+): Promise<boolean> {
+	core.spoolAttempted = true;
+	for (let attempt = 0; ; attempt++) {
+		try {
+			await core.deps.spool.append(
+				buildSpoolRecord(core, core.spoolReason ?? reason),
+			);
+			core.spoolWritten = true;
+			return true;
+		} catch (error) {
+			core.deps.logger?.warn(
+				{
+					call_id: core.callId,
+					event: "spool_write_failed",
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+					attempt: attempt + 1,
+				},
+				"spool write failed; the capture is kept in memory",
+			);
+			const delay = delays[attempt];
+			if (delay === undefined) return false;
+			await sleep(delay);
+		}
+	}
+}
+
+/**
+ * Appends one spool record per call during the call (the fallback finished), with
+ * `core.spoolReason` when one was set. One try: the marker is set only after the append
+ * resolves, so a write that did not land is written by end(); every attempt carries the call's
+ * one spool_id (Part C).
  */
 export async function writeSpoolOnce(
 	core: SessionCore,
 	reason: string,
 ): Promise<void> {
 	if (core.spoolWritten) return;
-	await core.deps.spool.append(
-		buildSpoolRecord(core, core.spoolReason ?? reason),
-	);
-	core.spoolWritten = true;
+	await appendRecord(core, reason, []);
+}
+
+/** Task 13c (OP-9): the write at the end of the call, tried a bounded number of times; never throws. */
+export async function writeSpoolAtEnd(
+	core: SessionCore,
+	reason: string,
+): Promise<void> {
+	if (core.spoolWritten) return;
+	await appendRecord(core, reason, RETRY_DELAYS_MS);
 }
 
 /**
- * Task 13b Part M: a late input added to a call whose record was already written; the record is
- * written again with the same spool_id (the last valid record for an id is the record, Part N).
+ * Task 13b Part M, Task 13c: a late input added to a call in spool mode is written again with the
+ * same spool_id (the replay applies every attempt's new content) once a write was started or the
+ * call has ended (R13B-9, R13C-4: also when the earlier write failed or is still in flight).
+ * Before that, the write that ends the call carries the words.
  */
 export async function respoolIfWritten(
 	core: SessionCore,
 	reason: string,
 ): Promise<void> {
-	if (!core.spoolWritten) return;
-	await core.deps.spool.append(
-		buildSpoolRecord(core, core.spoolReason ?? reason),
-	);
+	if (!core.spoolWritten && !core.spoolAttempted && !core.ended) return;
+	await appendRecord(core, reason, RETRY_DELAYS_MS);
 }
 
 export function spoolSummary(
