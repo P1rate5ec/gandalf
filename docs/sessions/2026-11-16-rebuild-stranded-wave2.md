@@ -768,3 +768,17 @@ provider.
   `import boundaries: ok`; `pnpm check` exit 0 (413 files, 7,201 tests, 1 skipped: the
   Linux-only lock proof); 65 fixtures; `pnpm test:pg` 19 files, 90 proofs. The last check is
   still running.
+- **Lane D, the last check of round 5: APPROVED WITH FIXES** (appended to the review record).
+  GR-1 to GR-3 are closed; migration `0006` was applied on real PostgreSQL to a database at 0005
+  with rows and to an empty one. Four findings, none on the outage path: HR-1 (High by the rule,
+  older than this lane: the line-owner move in `src/services/contacts.ts` can drop a confirmed
+  number from a contact), HR-2 to HR-4 (Low). Ruling: one three-role task for all four straight
+  after the merge; **wave 2 is not called closed while HR-1 is open.**
+- **Pins for round 5 code no test covered** (`3cb8684`, 49 tests, all passing, each shown to
+  fail under its mutation): the long-number rule of the need line, the raw-phone marker's three
+  writers and the erasure, an unreadable field's value never in the task. Written after the
+  code because the coordinator asked for the need-line refinement after the proofs were frozen:
+  a refinement without a proof is the coordinator's slip, recorded here.
+- **Lane D merged into `k1/kernel`** as `b8ac220` (the lane brought up to date first; both
+  trees clean; `import boundaries: ok` on the merged tree). Not yet gated on the merged tree and
+  not pushed when this line was written.
