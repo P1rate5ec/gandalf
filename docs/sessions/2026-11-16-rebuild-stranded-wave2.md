@@ -440,3 +440,22 @@ provider.
   65 PostgreSQL proofs. Lane B is APPROVED on that evidence (review: approved with fixes, every
   finding ruled "fix" closed; the gate green on the merged tree). CORE-9 / SEC-1 are closed in
   the code: tested in simulation and on a local PostgreSQL 17 server; never on a deployed one.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `36ef825` (lanes A and B, the records,
+  the gate lines) after the recorded green run.
+- **Lane E brought up to date** with the kernel branch (`07edfa1`, an automatic merge) and its
+  round 3 proofs requested from the test author: the alert on the bounded client with no limits
+  of its own and no crash when the server ends its connection (CAP-12); `end()` never waiting on
+  an alert, with alerts in flight drained at app close (CAP-13); pins for the two accepted
+  limits (CAP-14). The author may re-point its own frozen tests at the drain where they waited
+  on `end()`.
+- **Lane C, last round done** (`7302731` on `rebuild/boundaries`): BR3-1 to BR3-6 and the three
+  test gaps, 60 new tests, 17 more mutations all caught; 755 tests in `tests/security` pass in
+  the lane with one expected failure (the real-tree test, on the two `require` lines of the
+  lane's old base). Run read-only against the kernel branch as pushed (`36ef825`) the checker
+  shows something else: the `require` lines are gone (lane B renamed the option), and two new
+  lines from lane B's merged code are refused: `src/db/classify.ts:101` calls a value's
+  constructor to rebuild a cleaned error, and `src/db/errors.ts:106` reads
+  `.constructor?.name`. The first is exactly what the rule forbids; the second is not the exact
+  exempt text. Ruling: both are rewritten in `src/` (no new exemption), by lane B's implementer,
+  who checks the result with the new checker run read-only against its worktree. The new checker
+  thus found a real instance of the pattern it exists for in code written the same day.
