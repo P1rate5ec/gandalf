@@ -190,3 +190,44 @@ belongs to another call or is malformed is not trusted and the turn is treated a
 turn with no id (an older format) is stored unless an identical turn of the call exists. Both
 gaps close, and for new-format records two identical turns ("yes" twice) are no longer folded
 into one.
+
+## Last scoped check of round 4 (commit `bcf336b`): NOT APPROVED on two findings about captured digits; the id rule holds
+
+FR-1, FR-2 and FR-3 are CLOSED, FR-4 is closed for records with ids, FR-5 is moot (the skeleton
+is gone), and nothing that was closed has reopened except as GR-1 describes. The id rule held
+under every attack: the same id with two texts in both orders (always one row, ending redacted);
+another call's row id (the other call unchanged, the record applied); the other role; repeated,
+empty, upper-case, over-long and quoted ids; an erased contact's row; 5,000 turns. On real
+PostgreSQL, 300 rounds per variant of a live write racing a replay on one turn id: nothing lost,
+nothing stored twice, no stranded record; a replay that dies after its lookup, 150 rounds: rolled
+back and applied once by the next. `git diff 60e2a82 bcf336b -- tests` is empty.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| GR-1 | High, new in round 4 | The fix for FR-3 is too wide: once any number of the contact was ever confirmed, a later unverified raw number is never withdrawn even when it turns out to be card digits (a number is confirmed, the fallback's bounded close then takes 12 card digits as the phone, the caller says the last group: the digits stay in `contacts.phone_raw`). In the shipped configuration the confirmed number was also overwritten by the unverified digits, because an unverified save always overwrites the raw phone | Fix by outcome: a confirmed phone, raw or e164, is never overwritten by an unverified save and never withdrawn; an unverified phone is always withdrawn when its digits are proven part of a card, whatever else the contact holds |
+| GR-2 | High, older than round 4 | With a default country set, a captured phone that will not parse is copied into the callback task's body as `Unparsed phone: <digits>`; a replay in the middle of the call imports it before the card is recognised, and no later attempt rewrites the body | Fix: captured digits live in exactly two places, the transcript turn (redacted by its id) and the contact's phone fields (withdrawn when proven card digits); no task body ever carries captured digits (it says a number was given that could not be read, and points to the transcript) |
+| GR-3 | registered by the reviewer; fixed here because it is the same change | A hand-made record with a full card in a captured field puts it unredacted into a task body and the job site | Card redaction is applied to every captured field at import |
+| GR-4 | Info | A hand-made record naming its own row by id with every digit run masked rewrites that row (a caller cannot set ids) | Registered |
+| GR-5 | Info | An older-format record without ids leaves a stored half card unredacted and folds an identical turn (no deployment ever wrote that format) | Registered |
+| GR-6 | Info | The nil uuid is accepted as a turn id (harmless) | Registered |
+
+Test gaps to pin (the code is correct): the guard that a less redacted text never overwrites a
+more redacted row (first); the id handling in the merge (a repeated id, lower-casing, the retry
+with a fresh id); `appendTurn`'s checks that a row with the id belongs to this call and role; the
+confirmed check reading the right fields; an assistant turn stored again after a failed write
+keeping its id.
+
+Registered: two processes appending very large records at once under heavy load interleaved
+lines (clean when run alone); more than one brain process is already a registered limit.
+
+**The loop's stop, stated plainly (rulebook principle 18).** A bounded loop stops after three
+failed verification rounds and goes to a human with the evidence. This lane has now failed four.
+The coordinator continued, under Bobby's instruction of 2026-11-16 not to stop and not to ask,
+for two reasons that are recorded so he can overrule them: no round repeated a failure (each
+closed everything before it and found something narrower: lost words, then masked numbers, then
+cross-session matching, now where captured digits are copied), and the lane as it stands is
+better than the kernel branch on every finding (the kernel branch still has R13B-1 to R13B-9,
+W2-1 to W2-4 and F1 open). Round 5 is the last: it fixes GR-1 to GR-3 and pins the gaps; a check
+limited to those follows; whatever that check finds, the lane is then merged, with anything still
+open written into `docs/limitations.md` as open, and wave 2 is called closed only if nothing High
+is left.

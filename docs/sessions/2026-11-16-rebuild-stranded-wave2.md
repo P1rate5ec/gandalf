@@ -714,3 +714,32 @@ provider.
   (`60e2a82`); with it `pnpm test:pg` in the lane passes 19 files and 90 proofs, the first real
   run of those two races. No migration is expected for the id rule: the application already
   supplies turn ids on insert. Round 4 is with the implementer.
+- **Lane D, round 4 implemented** (`bcf336b` on `rebuild/callpath`; no test changed; no migration):
+  every turn gets its id when the session creates it, the live write and the spool record carry
+  it, and replay matches by id alone. Removed: the redaction-pair pass, the skeleton, the
+  comparison budget and its audit, the cheap rule (the merge file went from 236 lines to 165).
+  A number ever confirmed for the contact is never withdrawn; a name holding the redaction mark
+  is rejected. In the lane: every frozen family 63 files and 357 tests (one Linux-only skipped);
+  the twelve suites 253 files and 2,817 tests; lint, typecheck 0; `import boundaries: ok`; 65
+  fixtures; `pnpm test:pg` 19 files and 90 proofs. Stated by the implementer as not proven: a
+  live write and a replay racing on one turn id on real PostgreSQL. The coordinator is running
+  the lane's whole gate, and the security reviewer has the last check, limited to FR-1 to FR-3
+  and the id rule, with that race as an explicit task.
+- **Lane D, the coordinator's own run of the whole gate inside the lane after round 4** (on the
+  kernel branch with every other lane merged): `import boundaries: ok`; `pnpm check` exit 0 (407
+  files, 7,150 tests, 1 skipped: the Linux-only lock proof); 65 fixtures; `pnpm test:pg` 19
+  files, 90 proofs. The last security check is still running.
+- **Lane D, last scoped check of round 4: NOT APPROVED on two findings; the id rule holds**
+  (appended to the review record). FR-1 to FR-3 are closed; 300 rounds per variant of a live
+  write racing a replay on one turn id on real PostgreSQL lost and doubled nothing. GR-1 (new,
+  from an over-wide fix): once any number of a contact was confirmed, an unverified number that
+  turns out to be card digits is never withdrawn. GR-2 (older): an unparseable captured phone is
+  copied into a task body and stays there. Ruling: captured digits live in exactly two places,
+  the transcript turn and the contact's phone fields; a confirmed phone is never overwritten or
+  withdrawn; an unverified one proven to be card digits always is.
+  **The loop's stop.** By the rulebook a loop goes to a human after three failed verification
+  rounds; this lane has failed four. Continued under Bobby's instruction not to stop or ask,
+  with the reasons written into the review record for him to overrule: no round repeated a
+  failure, and the lane is better than the kernel branch on every finding. Round 5 is the last;
+  after its check the lane is merged whatever is found, anything still open is written into
+  `docs/limitations.md` as open, and wave 2 is called closed only if nothing High is left.
