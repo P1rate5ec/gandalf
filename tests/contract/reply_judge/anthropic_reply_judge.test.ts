@@ -12,7 +12,12 @@ import {
 	REPLY_JUDGE_MAX_TOKENS,
 	type ReplyJudgement,
 } from "../../../src/adapters/reply_judge/port.js";
-import { FakeProvider, type Handler, httpError } from "../llm/fake_provider.js";
+import {
+	FakeProvider,
+	type Handler,
+	heldResponse,
+	httpError,
+} from "../llm/fake_provider.js";
 
 const API_KEY = "sk-test-JUDGE-SECRET-456"; // gitleaks:allow (fake key for leak assertions)
 const READ_BACK =
@@ -149,13 +154,18 @@ describe("AnthropicReplyJudge: answers (the brief's cases)", () => {
 		},
 	);
 
-	test("a response held past timeoutMs: 300 gives unclear and failed, and does not reject", async () => {
-		provider.on(() => undefined);
-		const started = Date.now();
-		await expect(ask("Sounds good to me.", judge(300))).resolves.toEqual(
+	test("a response held past timeoutMs gives unclear and failed, and does not reject", async () => {
+		// Order, not elapsed time: the response is held until the check has settled (round 4).
+		// The deadline (2,000 ms) leaves the request ample time to arrive under load.
+		const held = heldResponse({ release: json(message([text("agreed")])) });
+		provider.on(held.handler);
+		await expect(ask("Sounds good to me.", judge(2000))).resolves.toEqual(
 			failedAs("timeout"),
 		);
-		expect(Date.now() - started).toBeLessThan(5000);
+		expect(held.opened).toBe(false);
+		await held.received;
+		expect(await provider.connectionClosedEarly).toBe(true);
+		held.open();
 	});
 
 	test("an aborted signal gives unclear and failed, and does not reject", async () => {
@@ -209,7 +219,8 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		const dead = new AnthropicReplyJudge({
 			apiKey: API_KEY,
 			model: "judge-model",
-			timeoutMs: 1000,
+			// Round 4: a refusal is immediate; the deadline must never win under load.
+			timeoutMs: 30_000,
 			baseURL: "http://127.0.0.1:1",
 		});
 		await expect(ask("Sounds good to me.", dead)).resolves.toEqual(
@@ -228,16 +239,19 @@ describe("AnthropicReplyJudge: more failures, all unclear and failed", () => {
 		);
 	});
 
-	test("an abort arriving mid-request gives unclear and failed (aborted) promptly, and closes the request", async () => {
-		provider.on(() => undefined);
+	test("an abort arriving mid-request gives unclear and failed (aborted) before the response, and closes the request", async () => {
+		// Order, not elapsed time (round 4): the abort comes once the request has arrived; the
+		// check settles while the response is still held, and the provider sees the close.
+		const held = heldResponse({ release: json(message([text("agreed")])) });
+		provider.on(held.handler);
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), 50);
-		const started = Date.now();
+		void held.received.then(() => controller.abort());
 		await expect(
 			ask("Sounds good to me.", judge(10_000), controller.signal),
 		).resolves.toEqual(failedAs("aborted"));
-		expect(Date.now() - started).toBeLessThan(3000);
+		expect(held.opened).toBe(false);
 		expect(await provider.connectionClosedEarly).toBe(true);
+		held.open();
 	});
 
 	// Coordinator ruling (Q1), narrowed by the model-edge review (MR-1): a judgement counts only
@@ -344,16 +358,18 @@ describe("AnthropicReplyJudge: the request", () => {
 
 	test("a slow, failing or rate-limited provider is asked once: no retry stretches the wait", async () => {
 		// Review Focus 1: "the call never stalls". The SDK retries twice by default.
-		for (const [h, kind] of [
-			[() => undefined, "timeout"],
-			[httpError(500, "api_error"), "provider_error"],
-			[httpError(429, "rate_limit_error"), "provider_error"],
-		] as [Handler, Kind][]) {
+		// Round 4: the held case's deadline (2,000 ms) leaves the request time to arrive under
+		// load; the error cases get one that can never win the race with their answer.
+		for (const [h, kind, timeoutMs] of [
+			[() => undefined, "timeout", 2000],
+			[httpError(500, "api_error"), "provider_error", 30_000],
+			[httpError(429, "rate_limit_error"), "provider_error", 30_000],
+		] as [Handler, Kind, number][]) {
 			provider.seen.length = 0;
 			provider.on(h);
-			await expect(ask("Sounds good to me.", judge(300))).resolves.toEqual(
-				failedAs(kind),
-			);
+			await expect(
+				ask("Sounds good to me.", judge(timeoutMs)),
+			).resolves.toEqual(failedAs(kind));
 			expect(provider.seen).toHaveLength(1);
 		}
 	});

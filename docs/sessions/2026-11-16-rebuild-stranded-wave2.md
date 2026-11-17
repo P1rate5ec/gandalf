@@ -479,3 +479,33 @@ provider.
   The boundary lane's implementer replaces its wall-clock assertion with a deterministic count
   of work; the model-edge implementer replaces three in the model contract tests with ordering
   by explicit gates and looks at why three evaluation tests reach the 90 s limit under load.
+- **Lane D security re-review: NOT APPROVED on one finding** (appended to its review record).
+  Task 15 has no High: on real PostgreSQL no proposal stayed pending, nothing committed after
+  the end (330 races), nothing was spoken after `/end`. Round 1's findings are closed. ER-2 (High
+  by the rule that any loss of a caller's words is High): once the comparison budget is spent the
+  cheap rule masks every run of four digits in other rows (phone numbers, addresses, amounts)
+  and can delete a confirmed raw phone. Two Medium: `/end` and the keeper of ended calls wait
+  without limit on a spool append that never settles; an erased contact still gets a "follow up
+  with the caller" task. Rulings are in the record. Round 3 follows, on the kernel branch as
+  merged: the merge of the kernel branch into the lane left two files in conflict
+  (`src/cli/brain_server.ts`, `src/receptionist/dialogue_loop.ts`), being resolved by an opus
+  agent that edits only those two files and changes no git state.
+- **Lane C merged locally** (`13fa887`, not pushed yet). Its last test fix (`1060719`): the
+  3,000-file test now counts the checker's work on chains of 1,500 and 3,000 files (each file
+  read once, each import resolved once, the step ratio between 1.9 and 2.1) instead of reading
+  the clock; with the original quadratic defect put back the ratio is 3.98 and the test fails.
+  In the lane on the merged base: lint, typecheck 0, `import boundaries: ok`, `tests/security`
+  14 files and 756 tests. On the kernel branch after the merge `pnpm boundaries` prints
+  `import boundaries: ok`. SEC-8 is closed in the code by a check that went through three
+  reviews; what a static check cannot see is stated precisely for `docs/limitations.md`.
+  The recorded gate for this tip waits for the model contract tests' timing fix and a quieter
+  machine.
+- **Recorded run, clean tree at `b6a8556` (lanes A, B, C and B's follow-up merged): exit 1,
+  FAILED.** Secret scan (258 commits, no leaks), audit and the 65 PostgreSQL proofs passed.
+  `pnpm check`: 6,552 of 6,557 tests passed; the 5 failures are all timeouts in two evaluation
+  test files (`eval_callers_cli.test.ts`: the whole scenario set at 90.1 s against a 90 s limit;
+  `misbehaving_receptionists.test.ts`: four tests at about 120.2 s against a 120 s limit) while
+  other lanes' agents loaded the machine. No assertion failed. These are exactly the tests the
+  load-proofing task already rewrote in the model-edge worktree (one test per scenario; an
+  explicit hang guard for the one command run of 78 conversations); that fix is not merged yet.
+  The failed line is kept in `docs/status/gate_runs.jsonl`; nothing was pushed.

@@ -20,7 +20,7 @@ import {
 } from "../../../src/evals/ports.js";
 import { loadRubric } from "../../../src/evals/rubric.js";
 import { loadScenario } from "../../../src/evals/scenario_schema.js";
-import { FakeProvider } from "../llm/fake_provider.js";
+import { FakeProvider, heldResponse } from "../llm/fake_provider.js";
 import {
 	answer,
 	errorBody,
@@ -440,17 +440,20 @@ describe("caller retries, timeouts, aborts and the budget", () => {
 	);
 
 	test("a provider that never answers times out once, is not retried (review fix F5), and is charged at its worst case", async () => {
-		provider.on(() => undefined);
+		// Order, not elapsed time (round 4): the response is held until the call has settled; the
+		// deadline (2,000 ms) leaves the request ample time to arrive under load.
+		const held = heldResponse();
+		provider.on(held.handler);
 		const spend = recordingGuard();
-		const started = Date.now();
 		const error = await evalError(
-			caller({ timeoutMs: 200, maxRetries: 1, spend }).model.nextTurn(
+			caller({ timeoutMs: 2000, maxRetries: 1, spend }).model.nextTurn(
 				input,
 				signal(),
 			),
 		);
 		expect(error.kind).toBe("timeout");
-		expect(Date.now() - started).toBeLessThan(3000);
+		expect(held.opened).toBe(false);
+		held.open();
 		expect(provider.seen).toHaveLength(1);
 		expect(spend.after.map((a) => a.outcome.kind)).toEqual(["unknown"]);
 	});
@@ -467,12 +470,16 @@ describe("caller retries, timeouts, aborts and the budget", () => {
 	});
 
 	test("the harness's signal aborts the call and is not retried", async () => {
-		provider.on(() => undefined);
+		// Order, not a timer (round 4): the abort comes once the request has arrived.
+		const held = heldResponse();
+		provider.on(held.handler);
 		const controller = new AbortController();
+		void held.received.then(() => controller.abort());
 		const run = caller().model.nextTurn(input, controller.signal);
-		setTimeout(() => controller.abort(), 50);
 		const error = await evalError(run);
 		expect(error.kind).toBe("aborted");
+		expect(held.opened).toBe(false);
+		held.open();
 		expect(provider.seen).toHaveLength(1);
 	});
 
@@ -480,7 +487,8 @@ describe("caller retries, timeouts, aborts and the budget", () => {
 		const model = new AnthropicCallerModel({
 			apiKey: KEY,
 			model: MODEL,
-			timeoutMs: 1000,
+			// Round 4: a refusal is immediate; the deadline must never win under load.
+			timeoutMs: 30_000,
 			maxRetries: 0,
 			baseURL: "http://127.0.0.1:1",
 			spend: NO_SPEND_GUARD,
