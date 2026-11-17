@@ -72,3 +72,47 @@ parentheses. Run times: the real tree 410 ms in the checker (2.7 s for `pnpm bou
 
 `pnpm lint` 0; `pnpm typecheck` 0; `pnpm boundaries` 0; `npx vitest run tests/security` 0 (11
 files, 391 tests); its fixture runners; a 60-mutation script.
+
+## Re-review of fix round 1 (commit `918da1d`): NOT APPROVED
+
+BR-1 to BR-12 are all CLOSED, as are RB-1 to RB-12 and SEC-8.1 to 8.9. The new reader holds for
+imports: no fixture found an import that neither reader saw; the seven fail-closed cases for
+loading esbuild all refuse; the option that points the checker at another toolchain cannot be
+reached from the command line; the process exits promptly on success, on a violation and on a
+thrown error. 16 of 27 new mutations are caught. The fourteen rewritten assertions are covered
+by the rulings or are stronger than before.
+
+What blocks it is no longer imports but constructs that load code without an import statement,
+which only the lexer reads:
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| BR2-1 | High | The identifiers `of`, `await` or `yield` followed by `++`, `--` or `!` and then `/` are read as the start of a regular expression, with certainty; a code-loading construct after it is hidden (`of++ / 2 + process.getBuiltinModule("module").createRequire(...)(...)` in a receptionist file passes biome, `tsc` and the boundary check) | See "The second ruling on the reader" |
+| BR2-2 | High | When the lexer refuses a file, the plain-text fallback catches only call and dot forms: `Reflect.construct(Function, [...])`, `const run = eval`, `const { constructor: AF } = async () => 1` pass in such a file | Same ruling |
+| BR2-3 | Medium | `one-world-per-closure` is silent on any import cycle (two files importing each other, a file importing itself, the BR-5 case with a cycle) | Fix: the rule works on strongly connected components |
+| BR2-4 | Low | Owner files are exempt from the one-world rule while the document says otherwise; neither is pinned | Ruled: the exemption is intended. Invariant 1 forbids the public world reaching owner code, not the reverse. The document is corrected and a test pins it |
+| BR2-5 | Low | The fallback flags words in comments and in JSX text | Comments are closed by the ruling below (the text scanned has no comments); JSX text stays a fail-closed false positive, registered (the tree has no JSX) |
+| BR2-6 | Low | Only the deepest meeting point of the two worlds is reported, so findings surface one per fix | Registered |
+| BR2-7 | Info | A type-only import from a development dependency in `src/` is refused although it is erased at run time | Ruled: allowed (type-only imports load nothing) |
+| BR2-8 | Info | An esbuild planted inside `node_modules` with the matching version would be accepted (needs a tampered install); a folded specifier shows line 0 | Registered |
+
+Mutation survivors that are real gaps, each to get a test: an esbuild warning for no file in the
+batch ignored; the second read for `require.resolve` off; the fallback's type-only references
+off; the fallback's code-loading scan off; every esbuild finding dropped (no test asserts a
+finding only esbuild reports); owner files counted in the one-world rule.
+
+### The second ruling on the reader (coordinator, 2026-11-16)
+
+The first ruling moved import reading to the parser that runs the code and kept the lexer as a
+second reader. The same class of defect then showed up in the one job still left to the lexer
+alone. The same remedy is applied: code-loading constructs inside the public closure are also
+looked for in esbuild's own printed output of each file (types erased, comments removed), by
+plain patterns that need no lexing: a word such as `eval`, `Function`, `createRequire`,
+`getBuiltinModule`, `dlopen` anywhere in that output, and `constructor` in any form other than a
+class's own constructor declaration, is a finding, whether it sits in code, a string or a regular
+expression. The lexer's token scan stays as the second reader and the findings are the union.
+This fails closed: a string that merely contains such a word in a public file is refused, with a
+message that says so. If the real tree trips over it, that is reported, not loosened silently.
+
+Round 2 is the last fix round for this lane. A final scoped check follows because High findings
+were open.

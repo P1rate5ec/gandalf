@@ -304,3 +304,34 @@ provider.
   reply is unusable (MR-3) retries a round in which saying nothing is legitimate because code
   has already spoken in the turn. Sent back with the fixtures frozen: no fixture or existing
   test may be edited to fit.
+- **Lane E, round 2 proofs frozen** on `rebuild/caps` (26 tests, 11 of them on real PostgreSQL as
+  the runtime role; appended to the lane's proofs record). The skewed-start rounds exceed a limit
+  of 3 in 30 of 30 rounds against today's code (5 to 16 model-path calls). Round 2 sent to the
+  implementer.
+- **Lane C re-reviewed: NOT APPROVED** (appended to the lane's review record). Everything from
+  round 0 is CLOSED and no fixture found an import that neither reader saw. Two High remain, both
+  about constructs that load code without an import statement, which only the lexer reads: a
+  narrow misreading (`of++ /`) hides them, and when the lexer refuses a file the fallback catches
+  only call and dot forms. One Medium: the one-world rule is silent on import cycles.
+  **Second ruling on the reader:** the same remedy as for imports. Inside the public closure,
+  code-loading words are also looked for in esbuild's own printed output of each file (types and
+  comments gone) by plain patterns that need no lexing, and the findings are the union with the
+  lexer's. Ruled as intended: owner files may import public code (invariant 1 forbids the other
+  direction); a type-only import from a development dependency is allowed. Fix round 2, the last
+  for this lane, sent; a final scoped check follows.
+- **Lane A, the fixture regression fixed** (`513e11e`, merged as `f73cf15`). Root cause, found by
+  running each fixture: the new empty-reply rule ignored that code may already have handled the
+  caller's input before the model ran, so the empty round was retried, which used one more model
+  step than the conversation has. Rule now: an empty model round is unusable only when the model
+  is the only responder to the caller's own words and nothing has been said in the turn. No
+  fixture, runner or earlier test was edited. Lane evidence: `tests/e2e` 66 tests, `pnpm sim:all`
+  65 fixtures, lint, typecheck, boundaries exit 0, and the whole `pnpm check` exit 0 (320 files,
+  5,802 tests).
+  **Ruling, with a registered limit.** In two of the four fixtures the whole turn ends with
+  nothing said to the caller (a "No." to a read-back that code closes as declined; a key press
+  when nothing is awaited). That is what the code did before this lane and what the frozen
+  fixtures script, so it is accepted here. It is not good enough for a live call (a real model
+  that returns only reasoning after a decline would leave the caller in silence), so it is
+  registered as a limit and put on the sweep list: after code has handled an input, if neither
+  code nor the model says anything, code says a fixed line. That changes two fixtures and so
+  needs a test author's proofs first.

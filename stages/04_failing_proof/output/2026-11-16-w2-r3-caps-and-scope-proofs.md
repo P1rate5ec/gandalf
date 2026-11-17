@@ -95,3 +95,37 @@ calls counted (1). A reference implementation outside the repository passes all 
 Swapping a live registry's prototype after a session was built; replacing methods on a registry
 instance; mutating a tool's schema internals; patching `ToolRegistry.prototype` for the whole
 process. Each needs code already running inside the brain's process.
+
+## Round 2 (after the security review; frozen on `rebuild/caps`, see `git log rebuild/caps`)
+
+26 more tests with the prefix `w2_r3b_`: 15 on the embedded database, 11 on real PostgreSQL as
+the runtime role. They pin the rulings on CR-1 to CR-4 of
+`stages/07_review/output/2026-11-16-w2-r3-caps-and-scope-review.md`.
+
+| ID | What it pins | Fails today because |
+|---|---|---|
+| CAP-7 | Calls whose rows land in a different order from their start times still count each other, for the per-number, shared and withheld buckets: a deterministic reproduction at the service and the session level; on PostgreSQL a deterministic proof (call A has read the clock, its insert is held back, another session commits call B started 1 ms later, A must be capped), 20 rounds of 30 concurrent calls, and 10 rounds whose start times run against the sending order | the count has an upper bound on start time; the skewed rounds went over the limit in 30 of 30 rounds (5 to 16 model-path calls against a limit of 3) |
+| CAP-8 | A clock stepping back (an hour; more than a day) hides no call already made | same line |
+| CAP-9 | A capped call's greeting completes while another session still holds what the alert needs, and that call never queues behind the alert; exactly one alert afterwards, including when the first writer's statement is cancelled (the next capped call writes it) | the alert takes a blocking lock before the greeting |
+| CAP-10 | One rule decides a row's bucket (the reviewer's five rows, all limits 1: the first reaches the model, the other four are capped) | the call's bucket and the rows' buckets are decided by two rules |
+| CAP-11 | Pins for the two accepted limits: a burst may be capped below the limit but every caller is answered and gets a callback task; the 24-hour edge as ruled | (pins) |
+
+Honest note on the race rounds: against today's code the ticking-clock rounds go over the limit in
+about 1 round in 100, so that test fails only sometimes; it is backed by the deterministic proof
+and by the skewed rounds, which fail every time. Six wrong implementations were built outside the
+repository and each is caught (keeping the upper bound; a mutex inside one process; a blocking
+lock before the greeting; a blocking lock in the background; a try-lock that never retries; the
+bucket decided by normalising again). A reference fix passes all of them and the whole suite.
+
+Resolutions accepted by the coordinator: on PostgreSQL the second call of the deterministic proof
+is a row committed by another database session, so serialising calls inside one process cannot
+pass; the alert is stalled with a table lock, not by naming the implementation's lock keys; a
+capped call must never become a second lock waiter, so an alert that waits in the background is
+also refused; the alert is expected to be written by the time `end()` resolves. Ruled by the
+coordinator for the implementer: an outage inside the alert is logged and swallowed (the call's
+own writes meet the outage and spool on their own); the wait for the alert at the end of a call
+is bounded by the database client's limits.
+
+Recorded as a slip, with no effect on the repository: the author's first command had a shell glob
+error and ran the whole embedded suite once in the lane (309 files; only its own 12 new tests
+failed).
