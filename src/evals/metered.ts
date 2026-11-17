@@ -7,9 +7,12 @@ import {
 	LlmError,
 	type LlmEvent,
 	type LlmRequest,
+	requestTokenCeiling,
 } from "../adapters/llm/port.js";
+import { replyJudgeRequestBody } from "../adapters/reply_judge/anthropic.js";
 import {
 	failedJudgement,
+	REPLY_JUDGE_MAX_TOKENS,
 	type ReplyJudge,
 	type ReplyJudgement,
 } from "../adapters/reply_judge/port.js";
@@ -27,9 +30,10 @@ import {
  * - the receptionist's client reports input tokens with cached and uncached together, so its
  *   input is charged at the cache-write rate: an upper bound, likely well above the real bill
  *   when caching works;
- * - the reply judge reports no usage at all, so each check is charged at its worst case: its
- *   request body rebuilt from the adapter's known shape and prompt length, priced by the same
- *   bytes-per-token rule as the caller's and judge's requests (at least one byte a token).
+ * - the reply judge reports no usage at all, so each check is charged at its worst case: the
+ *   adapter's own request body (built by its exported builder, at the largest effort and with
+ *   fallbacks), priced by the same bytes-per-token rule as the caller's and judge's requests (at
+ *   least one byte a token), and all of its max_tokens (reasoning included) as output.
  * Each wrapper asks the budget first; a refused request is never sent (the receptionist sees a
  * model failure and takes its fallback; the reply check fails closed).
  */
@@ -46,7 +50,8 @@ export function receptionistEstimate(
 	return {
 		model,
 		max_input_tokens: tokensOf(request, 2000),
-		max_output_tokens: request.max_output_tokens,
+		// ME-12: the adapter sends the reply budget plus its reasoning allowance as max_tokens.
+		max_output_tokens: requestTokenCeiling(request),
 	};
 }
 
@@ -118,37 +123,23 @@ export class MeteredLlmClient implements LlmClient {
 }
 
 /**
- * The length in characters of the reply judge's system prompt (REPLY_JUDGE_SYSTEM_PROMPT in
- * src/adapters/reply_judge/anthropic.ts, not exported; 480 when this was written). A contract
- * test (tests/contract/eval_models/review_round1.test.ts, F7) sends a real reply check to a fake
+ * The worst case of one reply check: the adapter's own body, as built for this model, with the
+ * settings that make it largest (ME-12). A contract test
+ * (tests/contract/eval_models/review_round1.test.ts, F7) sends a real reply check to a fake
  * server and fails if the recorded worst case no longer covers the request actually built.
  */
-export const REPLY_JUDGE_PROMPT_CHARS = 480;
-/** At least the adapter's own max_tokens (5). */
-const REPLY_JUDGE_MAX_OUTPUT_TOKENS = 16;
-
-/** The worst case of one reply check: the adapter's body shape, rebuilt, at the shared rule. */
 export function replyJudgeEstimate(
 	model: string,
 	input: { read_back: string; reply: string },
 ): RequestEstimate {
-	// The adapter applies NFKC (which can lengthen text) before placing the text in its tags.
-	const body = {
-		model,
-		max_tokens: REPLY_JUDGE_MAX_OUTPUT_TOKENS,
-		temperature: 0,
-		system: "x".repeat(REPLY_JUDGE_PROMPT_CHARS),
-		messages: [
-			{
-				role: "user",
-				content: `<read_back>${input.read_back.normalize("NFKC")}</read_back>\n<reply>${input.reply.normalize("NFKC")}</reply>`,
-			},
-		],
-	};
+	const body = replyJudgeRequestBody(model, input, {
+		effort: "xhigh", // the longest effort word
+		refusalFallbacks: true,
+	});
 	return {
 		model,
 		max_input_tokens: estimateInputTokens(body),
-		max_output_tokens: REPLY_JUDGE_MAX_OUTPUT_TOKENS,
+		max_output_tokens: REPLY_JUDGE_MAX_TOKENS,
 	};
 }
 

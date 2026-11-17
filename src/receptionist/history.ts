@@ -1,4 +1,4 @@
-import type { LlmMessage } from "../adapters/llm/port.js";
+import type { LlmMessage, ProviderTurnContent } from "../adapters/llm/port.js";
 
 export const INTERRUPTED_MARKER = "[interrupted by caller]";
 const CALLER_PREFIX = "(caller said) ";
@@ -76,14 +76,24 @@ export class History {
 		this.messages.push({ role: "user", text: line });
 	}
 
+	/**
+	 * `provider_content` is the response as the model produced it (ME-7), kept only so the
+	 * adapter can send it back inside the same caller turn; nothing else reads it.
+	 */
 	addAssistant(
 		turn_id: string,
 		text: string,
 		tool_calls: { id: string; name: string; arguments: unknown }[] = [],
+		provider_content?: ProviderTurnContent,
 	): void {
 		if (text === "" && tool_calls.length === 0) return;
 		this.spoken.push({ turn_id, index: this.messages.length, text });
-		this.messages.push({ role: "assistant", text, tool_calls });
+		this.messages.push({
+			role: "assistant",
+			text,
+			tool_calls,
+			...(provider_content === undefined ? {} : { provider_content }),
+		});
 	}
 
 	/**

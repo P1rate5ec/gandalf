@@ -109,7 +109,8 @@ export async function dryRun(options: {
 				max_output_tokens: request.max_output_tokens,
 				messages: request.messages.length,
 				tools: request.tools.length,
-				temperature_set: request.temperature !== undefined,
+				// ME-1: the port has no sampling field; this records one if anything ever adds it.
+				temperature_set: Object.hasOwn(request, "temperature"),
 				max_input_tokens: estimate.max_input_tokens,
 			});
 			return standIn.stream(request, signal);

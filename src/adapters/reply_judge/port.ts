@@ -30,6 +30,14 @@ export interface ReplyJudge {
 	): Promise<ReplyJudgement>;
 }
 
+/**
+ * The reply check's output limit (ME-3). Thinking counts toward max_tokens on current models, so
+ * the old limit of 5 left no room for any reasoning. 1024 is the reference's own example for a
+ * one-word classification at low effort (claude-api skill, shared/model-migration.md, "Migrating
+ * to Claude Haiku 5.5"); the verdict itself is a few tokens of JSON. A cap, not a target.
+ */
+export const REPLY_JUDGE_MAX_TOKENS = 1024;
+
 /** The one failed judgement: unclear, failed, with its kind. */
 export function failedJudgement(kind: ReplyJudgeFailure): ReplyJudgement {
 	return { verdict: "unclear", failed: true, failure_kind: kind };
