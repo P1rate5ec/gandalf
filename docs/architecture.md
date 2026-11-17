@@ -82,9 +82,20 @@ tests/            unit, contract, integration, e2e (conversation fixtures), secu
 config/business/  what the receptionist may say (Layer 3)
 ```
 
-Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8; the rule and
-layout tables are in `scripts/import_boundaries/rules.ts`, each rule with its id and invariant):
+Import rules as `scripts/check_import_boundaries.ts` enforces them (D-030, SEC-8, fix round 1 of
+the 2026-11-16 review; the rule, layout and package tables are in
+`scripts/import_boundaries/rules.ts`, each rule with its id and invariant):
 
+- Readers: what a file imports is read twice, independently. The first reader is the parser that
+  runs the code: the esbuild that `tsx` depends on, loaded from the real folder of
+  `node_modules/tsx`. It is not declared in `package.json`, because declaring it makes pnpm
+  re-resolve vite's peers (esbuild is one of them); it follows `tsx` on an upgrade. If it cannot
+  be found or loaded, lies outside `node_modules`, or is not the esbuild `pnpm-lock.yaml` pins for
+  the installed `tsx`, the check stops with one violation [reader-unavailable]. The second reader
+  is the checker's own lexer, which also finds what loads code without an import (`eval`,
+  `.constructor`, `createRequire` and the rest). The rules see the union of both. A file esbuild
+  cannot parse is refused; a file only the lexer cannot read is not, and its type-only imports
+  (which esbuild erases) are then found by a plain pattern.
 - Direct rules, per import: `domain` imports only `domain` plus `zod`, `libphonenumber-js` and
   `yaml`, so no adapter, service, http, cli, db, Node built-in or vendor SDK [domain-pure];
   `services` import `domain`, `db`, `config`, other `services` and adapter ports
@@ -95,34 +106,54 @@ layout tables are in `scripts/import_boundaries/rules.ts`, each rule with its id
   ports [http-shared-layer]; `services/owner` is importable only from the owner side and `cli`
   [owner-services-only]; vendor SDKs only under `adapters/`, `src/evals` included
   [vendor-sdk-only-in-adapters]; database packages only under `db/` and `services/`
-  [db-packages-only-in-db-and-services]; only `src/cli/eval_callers.ts` imports `src/evals`,
-  with one listed exception (`adapters/eval_models` may import `src/evals/ports.ts`, the ports it
+  [db-packages-only-in-db-and-services]; every other package only where the folder's row of the
+  package allow-list names it, a list derived from what each folder imported on 2026-11-16
+  (`@anthropic-ai/sdk` only in `adapters/llm`, `adapters/reply_judge` and `adapters/eval_models`;
+  `pg` and `@electric-sql/pglite` only in `db/`; `drizzle-orm` in `db/` and `services/`;
+  `fastify` only in `http/admin` and `http/brain`; the receptionist, the owner folders and
+  `http/shared` import no package), so a new package needs a deliberate edit of the table
+  [package-not-allowed]; no development dependency, except a type-only import of an `@types`
+  package [dev-dependency-in-src]; only `src/cli/eval_callers.ts` imports `src/evals`, with one
+  listed exception (`adapters/eval_models` may import `src/evals/ports.ts`, the ports it
   implements) [evals-only-from-eval-cli]; no file under `src/` imports a project file outside
-  `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`, `services`
-  (for example pending actions) and `domain` (safety, confirmation).
+  `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`,
+  `services` (for example pending actions) and `domain` (safety, confirmation).
 - Closure rules, through any chain of imports: nothing reachable from a public root
   (`receptionist`, `tools/public`, `http/brain`, `simulator`, and any `cli` file that imports one
   of them, such as the brain server) reaches `owner`, `tools/owner` or `services/owner`
-  [no-owner-from-public]; inside that closure no `vm`, `worker_threads`, `child_process`,
-  `module`, `cluster`, `inspector`, `repl` or `wasi`, and no `eval`, `Function`, `.constructor`
-  or `process.dlopen` [public-no-code-loading]; nothing reachable from `src/evals` reaches owner
-  code [evals-no-owner]. A finding names the shortest chain.
+  [no-owner-from-public] or `http/admin` [public-no-admin]; no file's import closure holds both a
+  file in a public folder and a file in an owner folder, whoever imports them (`src/index.ts`, a
+  command that reaches the brain app through a helper); the file where the two worlds meet is
+  reported with a chain to each [one-world-per-closure]; inside the public closure no `vm`,
+  `worker_threads`, `child_process`, `module`, `cluster`, `inspector`, `repl`, `wasi` or
+  `node:test`, and no
+  `eval`, `Function`, `.constructor` or `process.dlopen`, also when taken out of an object by
+  destructuring or a named import [public-no-code-loading]; nothing reachable from `src/evals`
+  reaches owner code [evals-no-owner]. A finding names the shortest chain; a chain longer than 12
+  files is printed as its ends and its length.
 - Fail closed: every specifier is resolved as Node, TypeScript `NodeNext` and `tsx` resolve it
-  (a superset where they differ) [unresolved]; every file must be readable [unparseable];
-  `import()`, `require` and `import.meta.resolve` must name a literal, and `createRequire` and
+  (a superset where they differ) [unresolved]; every source file up to 2 MB must be readable and
+  parse [unparseable]; every folder under `src/` must be searchable and every entry a file, a
+  folder or a symlink to one, never a pipe, socket or device [uninspectable]; `import()`,
+  `require` and `import.meta.resolve` must name a literal, and `createRequire` and
   `process.getBuiltinModule` are refused under `src/` [non-literal-load]; a bare specifier must
   be a package declared in `package.json` with a registry range, pinned in `pnpm-lock.yaml` to a
-  registry tarball, unpatched and installed at `node_modules/<name>` with the locked version
+  registry tarball, unpatched and installed at `node_modules/<name>` with the locked version, and
+  no `link:` or `file:` dependency and no link in `node_modules` may point into the project
   [package-untrusted]; every file under `src/` is a source type, JSON, or SQL under
-  `db/migrations` [src-file-type]; every folder under `src/` is in the layout table in its own
-  letter case, with no symlink, `node_modules`, `package.json` or `tsconfig` [src-layout]; an
-  empty or missing `src/` is an error [no-source]; outside `src/evals` and its command no string
-  literal names the `evals/` data folder [evals-data-only-in-evals].
+  `db/migrations` [src-file-type]; the folders the layout table names (the top level of `src/`,
+  `http/` and `tools/`) hold only its entries, in their own letter case, and nowhere under `src/`
+  is there a symlink or a `node_modules`, `package.json`, `.npmrc`, `.pnpmfile.cjs`,
+  `pnpm-workspace.yaml` or `tsconfig` in any letter case [src-layout]; deeper folders are not in
+  the table and are free; an empty or missing `src/` is an error [no-source]; outside
+  `src/evals` and its command no string literal names the `evals/` data folder, a bare `"evals"`
+  counting only as a path argument [evals-data-only-in-evals].
 
 Trusted packages are leaves of the graph: their own code is not walked. A static check cannot see
-code built at run time (a computed property reaching `eval`, `globalThis[name]`), a registry
-handed in by start-up code, a path built by string concatenation, or process flags and loader
-hooks; D-030's run-time control (the public registry check in `createCallSession` and
+code built at run time (a computed property reaching `eval`, `globalThis[name]`,
+`Reflect.get(globalThis, "eval")`), a registry handed in by start-up code, a path built by string
+concatenation, a package changed in `node_modules` after it was installed, or process flags and
+loader hooks; D-030's run-time control (the public registry check in `createCallSession` and
 `buildBrainApp`) covers invariant 1 there.
 
 ## Turn lifecycle (cascaded transport or simulator)

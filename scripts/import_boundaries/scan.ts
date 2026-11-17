@@ -2,14 +2,16 @@
  * What a source file loads (D-030, BC-2): every module reference, every construct that loads
  * code the graph cannot see, and every string literal (for the evals data-folder rule).
  *
- * Fail closed: a file the lexer cannot read throws ScanError. The one place where JavaScript's
- * lexical grammar needs parser context, a `/` that may be a regex or a division, is explored
- * both ways wherever the lexer's choice is a heuristic (see `Ambiguity`), and the references of
- * every reading that lexes cleanly are united: the true reading is one of them, so nothing it
- * loads can be missed. JSX text has no such guarantee, so .jsx/.tsx files are also cross-checked
- * against a plain-text scan.
+ * This is the lexer's reading (the second reader; readers.ts joins it with esbuild's). A file
+ * the lexer cannot read throws ScanError. The one place where JavaScript's lexical grammar
+ * needs parser context, a `/` that may be a regex or a division, is explored both ways wherever
+ * the lexer's choice is a heuristic (see `Ambiguity`), and the references of every reading that
+ * lexes cleanly are united. JSX text has no such guarantee, so .jsx/.tsx files are also compared
+ * with a plain-text scan (crosscheck.ts). Code-loading names are flagged wherever they are not a
+ * plain property read: destructured (`{ eval: run } = globalThis`), imported by name, or read as
+ * a value (review BR-4, BR-7).
  */
-import { crossCheck } from "./crosscheck.js";
+import { crossCheck, type Suspect } from "./crosscheck.js";
 import { type Ambiguity, LexError, type Token, tokenize } from "./lexer.js";
 
 export type RefForm =
@@ -43,12 +45,16 @@ export interface StringLiteral {
 	readonly value: string;
 	readonly line: number;
 	readonly template: boolean;
+	/** The function a string is passed to directly (`join(root, "x")` gives `join`). */
+	readonly callee?: string;
 }
 
 export interface SourceScan {
 	readonly refs: readonly ModuleRef[];
 	readonly findings: readonly Finding[];
 	readonly strings: readonly StringLiteral[];
+	/** JSX files read with `crossCheck: "report"`: code-shaped text the lexer read as text. */
+	readonly suspects?: readonly (Suspect & { readonly line: number })[];
 }
 
 export class ScanError extends Error {
@@ -77,7 +83,7 @@ const MEMBER_MODIFIERS = new Set([
 	"declare",
 ]);
 
-function lineIndex(source: string): (offset: number) => number {
+export function lineIndex(source: string): (offset: number) => number {
 	const starts = [0];
 	for (let i = 0; i < source.length; i++) {
 		const c = source[i];
@@ -158,10 +164,13 @@ function extract(
 		if (after === undefined || after.newlineBefore || !isPunct(after, "{", ":"))
 			return false;
 		const prev = at(k - 1);
-		return (
-			isPunct(prev, "{", "}", ";", ",", "*") ||
-			(prev?.kind === "word" && MEMBER_MODIFIERS.has(prev.value))
-		);
+		const memberStart = (t: Token | undefined) =>
+			t === undefined ||
+			isPunct(t, "{", "}", ";", ",") ||
+			(t.kind === "word" && MEMBER_MODIFIERS.has(t.value));
+		// `*name()` is a generator method only where a member starts (not `2 * import(x)`).
+		if (isPunct(prev, "*")) return memberStart(at(k - 2));
+		return memberStart(prev);
 	};
 	/** `name:` or `name?:` as an object key, type member or parameter. */
 	const isKey = (k: number): boolean => {
@@ -174,6 +183,49 @@ function extract(
 			(isPunct(prev, "{", ",", ";", "}", "(") ||
 				(prev?.kind === "word" && MEMBER_MODIFIERS.has(prev.value)))
 		);
+	};
+	/** `name: value` where the value is a name or a pattern (not a type: no `?:`). */
+	const isAliasKey = (k: number): boolean => {
+		if (!isKey(k) || !isPunct(at(k + 1), ":")) return false;
+		const value = at(k + 2);
+		return value?.kind === "word" || isPunct(value, "{", "[");
+	};
+	/** `{ name }`, `{ name = x }` or `{ name as x }`: shorthand, a default, or a named import. */
+	const isShorthand = (k: number): boolean =>
+		isPunct(at(k - 1), "{", ",") &&
+		(isPunct(at(k + 1), ",", "}", "=") || isWord(at(k + 1), "as"));
+	const COMPARISON = ["===", "!==", "==", "!="];
+	/** `{ ... } = <word>` for the braces around the token at k: the object destructured. */
+	const destructured = (k: number): string | undefined => {
+		let depth = 0;
+		for (let j = k; j < tokens.length; j++) {
+			const t = at(j);
+			if (isPunct(t, "{", "(", "[")) depth++;
+			else if (isPunct(t, "}", ")", "]") && --depth < 0) {
+				const source = isPunct(at(j + 1), "=") ? at(j + 2) : undefined;
+				return source?.kind === "word" ? source.value : undefined;
+			}
+		}
+		return undefined;
+	};
+	/** `{ eval: run } = globalThis`: a destructuring alias, which takes the value out. */
+	const isDestructuredAlias = (k: number): boolean =>
+		isAliasKey(k) && destructured(k) !== undefined;
+	/** The callee of the call a string at k is a direct argument of (`f("x")`, `f(a, "x")`). */
+	const calleeOf = (k: number): string | undefined => {
+		if (!isPunct(at(k - 1), "(", ",")) return undefined;
+		let depth = 0;
+		for (let j = k - 1; j >= 0 && k - j < 200; j--) {
+			const t = at(j);
+			if (isPunct(t, ")", "]", "}")) depth++;
+			else if (isPunct(t, "(", "[", "{")) {
+				if (depth-- > 0) continue;
+				if (!isPunct(t, "(")) return undefined;
+				const name = at(j - 1);
+				return name?.kind === "word" ? name.value : undefined;
+			}
+		}
+		return undefined;
 	};
 	/** A literal argument `( "x" )` or `( "x", ...)` starting at the `(` at k. */
 	const literalCall = (k: number): string | undefined => {
@@ -189,10 +241,12 @@ function extract(
 	for (let k = 0; k < tokens.length; k++) {
 		const t = at(k) as Token;
 		if (t.kind === "string" || t.kind === "template") {
+			const callee = calleeOf(k);
 			sink.strings.set(t.start, {
 				value: t.value,
 				line: lineOf(t.start),
 				template: t.kind === "template",
+				...(callee !== undefined ? { callee } : {}),
 			});
 			if (
 				t.kind === "string" &&
@@ -273,7 +327,18 @@ function extract(
 					}
 					break;
 				}
+				if (isDestructuredAlias(k)) {
+					addFinding("non-literal-load", "require taken out of an object", t);
+					break;
+				}
 				if (isKey(k)) break;
+				// `require.main === module` compares; `require.main.require(x)` would load.
+				if (
+					isPunct(next, ".") &&
+					isWord(at(k + 2), "main") &&
+					!isPunct(at(k + 3), ".", "?.", "[", "(")
+				)
+					break;
 				if (isPunct(next, "(")) {
 					const value = literalCall(k + 1);
 					const importEquals =
@@ -309,19 +374,42 @@ function extract(
 			case "eval":
 			case "Function":
 				if (isProperty(k) && !isWord(at(k - 2), ...GLOBAL_OBJECTS)) break;
-				if (isKey(k)) break;
+				// A key with a literal value is data (`{ eval: 2 }`); `{ eval: run } = x` is not.
+				if (isKey(k) && !isDestructuredAlias(k)) break;
+				if (isMemberDefinition(k)) break;
 				addFinding("code-loading", t.value, t);
 				break;
-			case "constructor":
-				if (isProperty(k) && !(isPunct(next, ".") && isWord(at(k + 2), "name")))
-					addFinding("code-loading", ".constructor", t);
+			case "constructor": {
+				if (isProperty(k)) {
+					const read =
+						(isPunct(next, ".") && isWord(at(k + 2), "name")) ||
+						isPunct(next, ...COMPARISON) ||
+						(isPunct(at(k - 3), ...COMPARISON) &&
+							!isPunct(next, "(", ".", "?.", "[", "="));
+					if (!read) addFinding("code-loading", ".constructor", t);
+				} else if (
+					isDestructuredAlias(k) ||
+					(isShorthand(k) && destructured(k) !== undefined)
+				)
+					addFinding("code-loading", "constructor taken out of an object", t);
 				break;
+			}
 			case "dlopen":
 				if (isProperty(k)) addFinding("code-loading", ".dlopen", t);
+				else if (
+					!(isKey(k) && !isDestructuredAlias(k)) &&
+					!isMemberDefinition(k)
+				)
+					addFinding("code-loading", "dlopen", t);
 				break;
 			case "binding":
 			case "_linkedBinding":
 				if (isProperty(k) && isWord(at(k - 2), "process"))
+					addFinding("code-loading", `process.${t.value}`, t);
+				else if (
+					(isAliasKey(k) || isShorthand(k)) &&
+					destructured(k) === "process"
+				)
 					addFinding("code-loading", `process.${t.value}`, t);
 				break;
 		}
@@ -333,6 +421,11 @@ const REFERENCE =
 
 export interface ScanOptions {
 	readonly jsx?: boolean;
+	/**
+	 * JSX files: "refuse" (the default) throws at the first code-shaped text the lexer read as
+	 * text; "report" returns them as `suspects` for the caller to settle (see readers.ts).
+	 */
+	readonly crossCheck?: "refuse" | "report";
 }
 
 /** Scan one source file. Throws ScanError when it cannot be read reliably. */
@@ -345,6 +438,7 @@ export function scanSource(
 	let firstError: LexError | undefined;
 	const queue: Array<Map<number, "regex" | "division">> = [new Map()];
 	const tried = new Set<string>();
+	let firstAmbiguous: number | undefined;
 	while (queue.length > 0) {
 		const decisions = queue.shift() as Map<number, "regex" | "division">;
 		const key = [...decisions].sort((a, b) => a[0] - b[0]).join(";");
@@ -352,8 +446,8 @@ export function scanSource(
 		tried.add(key);
 		if (tried.size > MAX_READINGS)
 			throw new ScanError(
-				1,
-				`more than ${MAX_READINGS} readings of its ambiguous slashes; add parentheses or semicolons`,
+				firstAmbiguous === undefined ? 1 : lineOf(firstAmbiguous),
+				`more than ${MAX_READINGS} readings of its ambiguous slashes (the first is on this line); put the operands of a division in parentheses or end the statement before it with a semicolon`,
 			);
 		let ambiguous: readonly Ambiguity[];
 		try {
@@ -366,6 +460,7 @@ export function scanSource(
 			ambiguous = error.ambiguous;
 		}
 		for (const a of ambiguous) {
+			firstAmbiguous ??= a.offset;
 			if (decisions.has(a.offset)) continue;
 			const other = new Map(decisions);
 			other.set(a.offset, a.chose === "regex" ? "division" : "regex");
@@ -392,14 +487,22 @@ export function scanSource(
 			typeOnly: true,
 		});
 	}
+	let suspects: Array<Suspect & { readonly line: number }> | undefined;
 	if (options.jsx === true) {
 		const codeWords = new Map<number, string>();
 		for (const tokens of readings)
 			for (const t of tokens)
 				if (t.kind === "word") codeWords.set(t.start, t.value);
-		const problem = crossCheck(source, codeWords);
-		if (problem !== undefined)
-			throw new ScanError(lineOf(problem.offset), problem.message);
+		suspects = crossCheck(source, codeWords).map((x) => ({
+			...x,
+			line: lineOf(x.offset),
+		}));
+		const first = suspects[0];
+		if (options.crossCheck !== "report" && first !== undefined)
+			throw new ScanError(
+				first.line,
+				`a plain-text scan reads "${first.text}" as code but the lexer read it as text; rewrite it so the checker can read it`,
+			);
 	}
 	const byOffset = <T extends { readonly line: number }>(
 		entries: Iterable<[string | number, T]>,
@@ -415,6 +518,7 @@ export function scanSource(
 		refs: byOffset(sink.refs),
 		findings: byOffset(sink.findings),
 		strings: byOffset(sink.strings),
+		...(suspects !== undefined ? { suspects } : {}),
 	};
 }
 

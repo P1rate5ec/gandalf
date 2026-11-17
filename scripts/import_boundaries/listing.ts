@@ -1,8 +1,10 @@
 /**
- * Listing src/ (D-030, BC-3, RB-5 to RB-7): every file, symlinks followed and reported, each
- * folder checked against the layout table, each file against the known source and data types.
+ * Listing src/ (D-030, BC-3, RB-5 to RB-7; review BR-9, BR-10): every file, symlinks followed
+ * and reported, each folder checked against the layout table, each file against the known
+ * source and data types. What cannot be inspected (a folder that cannot be searched, a pipe, a
+ * socket or a device) is a violation, never skipped.
  */
-import { lstatSync, readdirSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { display, kindOf, realOf, toPosix } from "./project.js";
 import type { Report } from "./report.js";
@@ -40,8 +42,13 @@ export function listSrc(root: string, report: Report): Listing {
 			let link = false;
 			try {
 				link = lstatSync(listed).isSymbolicLink();
-			} catch {
-				// vanished while listing: kindOf below reports nothing for it
+			} catch (error) {
+				report.add(
+					"uninspectable",
+					shown,
+					`it cannot be inspected (${codeOf(error)}): the folder above it may not be searchable`,
+				);
+				continue;
 			}
 			if (link)
 				report.add(
@@ -50,7 +57,9 @@ export function listSrc(root: string, report: Report): Listing {
 					"a symlink under src/ (the check follows it, but it hides where the code lives)",
 				);
 			if (
-				(LAYOUT.forbiddenNames as readonly string[]).includes(name) ||
+				(LAYOUT.forbiddenNames as readonly string[]).some(
+					(f) => f.toLowerCase() === name.toLowerCase(),
+				) ||
 				LAYOUT.forbiddenPattern.test(name)
 			)
 				report.add(
@@ -87,13 +96,37 @@ export function listSrc(root: string, report: Report): Listing {
 						`${extname(name) || "a file without an extension"} is not a source type the check reads`,
 					);
 				}
-			} else if (link) {
+			} else if (link && special(listed) === undefined) {
 				report.add("unresolved", shown, "a symlink that points nowhere");
+			} else {
+				report.add(
+					"uninspectable",
+					shown,
+					`it is ${special(listed) ?? "something that cannot be inspected"}, not a file or a folder`,
+				);
 			}
 		}
 	};
 	if (kindOf(src) === "dir") walk(src);
 	return { files, sourceCount };
+}
+
+const codeOf = (error: unknown): string =>
+	(error as { code?: string }).code ?? String(error);
+
+/** What a path that is neither a file nor a folder is, or undefined when it does not exist. */
+function special(path: string): string | undefined {
+	try {
+		const s = statSync(path);
+		if (s.isFIFO()) return "a named pipe (FIFO)";
+		if (s.isSocket()) return "a socket";
+		if (s.isCharacterDevice() || s.isBlockDevice()) return "a device";
+		return "neither a file nor a folder";
+	} catch (error) {
+		return codeOf(error) === "ENOENT"
+			? undefined
+			: `not inspectable (${codeOf(error)})`;
+	}
 }
 
 function checkFolder(

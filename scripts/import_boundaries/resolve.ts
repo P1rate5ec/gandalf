@@ -31,7 +31,12 @@ export interface Located {
 export type Outcome =
 	| { readonly kind: "builtin"; readonly name: string }
 	| { readonly kind: "file"; readonly at: Located }
-	| { readonly kind: "package"; readonly name: string }
+	| {
+			readonly kind: "package";
+			readonly name: string;
+			/** Declared only in devDependencies. */
+			readonly dev: boolean;
+	  }
 	| {
 			readonly kind: "untrusted";
 			readonly name: string;
@@ -410,7 +415,12 @@ export class Resolver {
 					kind: "problem",
 					reason: `${pkgName} does not serve ${subpath}`,
 				});
-			else out.push({ kind: "package", name: pkgName });
+			else
+				out.push({
+					kind: "package",
+					name: pkgName,
+					dev: trust.ok && trust.group === "devDependencies",
+				});
 		}
 		if (out.length === 0)
 			return [

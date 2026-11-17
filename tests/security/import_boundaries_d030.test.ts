@@ -362,14 +362,13 @@ describe("BC-3 every source extension is scanned", () => {
 		expect(ofRule(v, "unparseable")).toEqual([]);
 	});
 
-	test("BC-3 an apostrophe in JSX text cannot swallow an import (plain-text cross-check)", () => {
+	test("BC-3 an apostrophe in JSX text cannot swallow an import (esbuild reads the JSX)", () => {
 		const v = files({
 			...SECRET,
 			"src/receptionist/v.tsx": `export const V = () => <p>don't</p>; import "../owner/secret.js"; const x = "a"; //'\n`,
 		});
-		expect(v.map((x) => [x.rule, x.file])).toContainEqual([
-			"unparseable",
-			"src/receptionist/v.tsx",
+		expect(v.map((x) => [x.rule, x.file, x.imported])).toEqual([
+			["no-owner-from-public", "src/receptionist/v.tsx", "src/owner/secret.ts"],
 		]);
 	});
 
@@ -622,7 +621,9 @@ describe("BC-6 fail closed", () => {
 			files: { [R]: `import "@o/secret";\n` },
 			autoPackages: false,
 		});
+		// The package rules still apply to the bare name: the receptionist imports no package.
 		expect(v.map((x) => [x.rule, x.file, x.specifier])).toEqual([
+			["package-not-allowed", R, "@o/secret"],
 			["unresolved", R, "@o/secret"],
 		]);
 	});
@@ -657,11 +658,11 @@ describe("BC-6 fail closed", () => {
 		expect(pairs(v, "no-owner-from-public")).toEqual([OWNER_HIT]);
 		expect(ofRule(v, "unparseable")).toEqual([]);
 	});
-	test("BC-6 more ambiguous slashes than the check will explore is unparseable, not a guess", () => {
+	test("BC-6 more ambiguous slashes than the lexer will explore: esbuild reads the file, nothing is refused", () => {
 		const v = files({
 			"src/services/s.ts": "if (1) {} /x/.test('a');\n".repeat(7),
 		});
-		expect(v.map((x) => x.rule)).toEqual(["unparseable"]);
+		expect(v).toEqual([]);
 	});
 	test("BC-6 TypeScript's non-null x! before a slash is read both ways", () => {
 		const v = reaching(
@@ -681,15 +682,21 @@ describe("BC-6 fail closed", () => {
 		});
 		expect(rules(v)).toEqual(["non-literal-load"]);
 	});
-	test("BC-6 an import the lexer would misread is refused by the plain-text cross-check", () => {
-		// A construct the lexer reads as a regex (a slash after a closing class-expression brace);
-		// whichever way it reads it, the import text must not vanish.
-		const v = reaching(
-			`const C = class {} / 1 / 2; import "../owner/secret.js"; // /`,
-		);
-		expect(
-			rules(v).some((r) => r === "no-owner-from-public" || r === "unparseable"),
-		).toBe(true);
+	test("BC-6 an import after a slash the lexer must read both ways is seen by each reader", () => {
+		// A slash after a closing class-expression brace: the lexer tries both readings.
+		const line = `const C = class {} / 1 / 2; import "../owner/secret.js"; // /`;
+		for (const readers of [undefined, { esbuild: false }, { lexer: false }]) {
+			const v = checkImportBoundaries(
+				makeProject({
+					files: { ...SECRET, [R]: `${line}\nexport const r = 1;\n` },
+				}),
+				readers === undefined ? undefined : { readers },
+			);
+			expect(pairs(v, "no-owner-from-public"), JSON.stringify(readers)).toEqual(
+				[OWNER_HIT],
+			);
+			expect(rules(v)).toEqual(["no-owner-from-public"]);
+		}
 	});
 	test("BC-6 invalid UTF-8 is unparseable", () => {
 		const root = makeProject({
@@ -733,6 +740,10 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 	const adapter = (spec: string) => ({
 		"src/adapters/llm/a.ts": `import x from "${spec}";\nexport const a = x;\n`,
 	});
+	// An adapter whose allow-list row names zod (BR-3), for tests that need a clean zod import.
+	const zodAdapter = () => ({
+		"src/adapters/eval_models/a.ts": `import x from "zod";\nexport const a = x;\n`,
+	});
 
 	test("BC-7 lockfile layout 1: a scoped package with a peer suffix in the lockfile", () => {
 		expect(
@@ -763,20 +774,22 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 		).toEqual([]);
 	});
 	test("BC-7 a hoisted layout (node-linker=hoisted)", () => {
-		expect(run({ files: adapter("zod"), layout: "hoisted" })).toEqual([]);
+		expect(run({ files: zodAdapter(), layout: "hoisted" })).toEqual([]);
 	});
-	test("BC-7 a devDependency and an optionalDependency", () => {
-		expect(
-			run({
-				files: {
-					"src/services/s.ts": `import "dev-pkg";\nimport "opt-pkg";\n`,
-				},
-				packages: {
-					"dev-pkg": { group: "devDependencies" },
-					"opt-pkg": { group: "optionalDependencies" },
-				},
-			}),
-		).toEqual([]);
+	test("BC-7 a devDependency and an optionalDependency are trusted (BR-2 then refuses the dev one in src/)", () => {
+		const v = run({
+			files: {
+				"src/services/s.ts": `import "dev-pkg";\nimport "opt-pkg";\n`,
+			},
+			packages: {
+				"dev-pkg": { group: "devDependencies" },
+				"opt-pkg": { group: "optionalDependencies" },
+			},
+		});
+		expect(v.map((x) => [x.rule, x.imported])).toEqual([
+			["dev-dependency-in-src", "dev-pkg"],
+			["package-not-allowed", "opt-pkg"],
+		]);
 	});
 
 	const untrusted: Array<[string, StubPackage]> = [
@@ -823,7 +836,7 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 	}
 
 	test("BC-7 a patched dependency is untrusted", () => {
-		const root = makeProject({ files: adapter("zod") });
+		const root = makeProject({ files: zodAdapter() });
 		const lock = join(root, "pnpm-lock.yaml");
 		const text = readFileSync(lock, "utf8").replace(
 			"importers:",
@@ -834,7 +847,7 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 	});
 
 	test("BC-7 a missing lockfile makes every package untrusted", () => {
-		expect(rules(run({ files: adapter("zod"), noLockfile: true }))).toEqual([
+		expect(rules(run({ files: zodAdapter(), noLockfile: true }))).toEqual([
 			"package-untrusted",
 		]);
 	});
@@ -889,7 +902,11 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 				},
 			},
 		});
-		expect(ofRule(v, "package-untrusted").map((x) => x.file)).toEqual([R]);
+		// The file: dependency points into the project, so it is refused at package.json too (BR-11).
+		expect(ofRule(v, "package-untrusted").map((x) => x.file)).toEqual([
+			"package.json",
+			R,
+		]);
 		expect(ofRule(v, "no-owner-from-public").map((x) => x.chain)).toEqual([
 			[
 				R,
@@ -965,7 +982,11 @@ describe("BC-7 third-party packages are trusted only when declared, locked and i
 			packages: { zod: { notInstalled: true } },
 			symlinks: { "node_modules/zod": "../vendor/zod" },
 		});
-		expect(ofRule(v, "package-untrusted").map((x) => x.file)).toEqual([R]);
+		// The link into the project is refused where it is too (BR-11).
+		expect(ofRule(v, "package-untrusted").map((x) => x.file)).toEqual([
+			"node_modules/zod",
+			R,
+		]);
 		expect(ofRule(v, "no-owner-from-public").map((x) => x.chain)).toEqual([
 			[R, "vendor/zod/index.js", "src/owner/secret.ts"],
 		]);

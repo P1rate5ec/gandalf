@@ -79,6 +79,22 @@ export const RULES: readonly Rule[] = [
 		remedy: "go through a service",
 	},
 	{
+		id: "package-not-allowed",
+		invariant: "5; review BR-3",
+		summary:
+			"a file under src/ imports only the packages its folder's row of PACKAGE_ALLOW_LIST names (derived from what each folder imported on 2026-11-16)",
+		remedy:
+			"put the call behind an adapter, or add the package to the folder's row in scripts/import_boundaries/rules.ts as a reviewed change",
+	},
+	{
+		id: "dev-dependency-in-src",
+		invariant: "1, 5; review BR-2",
+		summary:
+			"src/ imports no development dependency (only a type-only import of an @types package)",
+		remedy:
+			"development tools do not run in production; move the import out of src/ or make it a dependency through a reviewed change",
+	},
+	{
 		id: "no-owner-from-public",
 		invariant: "1; D-030 BC-4",
 		summary:
@@ -86,10 +102,25 @@ export const RULES: readonly Rule[] = [
 		remedy: "break the chain: owner code is wired only by an owner entrypoint",
 	},
 	{
+		id: "one-world-per-closure",
+		invariant: "1; review BR-5",
+		summary:
+			"no file's import closure holds both a file in a public folder (receptionist, tools/public, http/brain, simulator) and a file in an owner folder (owner, tools/owner, services/owner)",
+		remedy:
+			"the public and owner entrypoints are separate commands: wire each world in its own entrypoint",
+	},
+	{
+		id: "public-no-admin",
+		invariant: "1; review BR-12",
+		summary:
+			"no file reachable from a public root reaches src/http/admin (the inspection surface)",
+		remedy: "the inspection UI is wired only by its own entrypoint",
+	},
+	{
 		id: "public-no-code-loading",
 		invariant: "1; D-030 BC-5",
 		summary:
-			"inside the public closure, no vm, worker_threads, child_process, module, cluster, inspector, repl or wasi, and no eval, Function, .constructor or process.dlopen: each can load code the import graph cannot see",
+			"inside the public closure, no vm, worker_threads, child_process, module, cluster, inspector, repl, wasi or node:test, and no eval, Function, .constructor or process.dlopen: each can load code the import graph cannot see",
 		remedy:
 			"do it outside the public closure (a cli command), or ask for a reviewed exception in the rule table",
 	},
@@ -131,14 +162,30 @@ export const RULES: readonly Rule[] = [
 		id: "unparseable",
 		invariant: "7; D-030 BC-6",
 		summary:
-			"every source file, package.json, pnpm-lock.yaml and tsconfig.json can be read",
+			"every source file (up to 2 MB), package.json, pnpm-lock.yaml and tsconfig.json can be read; a source file esbuild cannot parse is refused",
 		remedy: "fix the syntax, or rewrite the construct the message names",
+	},
+	{
+		id: "uninspectable",
+		invariant: "7; review BR-9",
+		summary:
+			"every folder under src/ can be searched and every entry in it is a file, a folder or a symlink to one",
+		remedy:
+			"give the folder its normal permissions, and move pipes, sockets and devices out of src/",
+	},
+	{
+		id: "reader-unavailable",
+		invariant: "7; the ruling on the reader (review BR-1)",
+		summary:
+			"the parser that reads imports, the esbuild that node_modules/tsx depends on, loads, lies inside node_modules and is the version pnpm-lock.yaml pins for the installed tsx",
+		remedy:
+			"run pnpm install so node_modules matches pnpm-lock.yaml; the check does not run without its parser",
 	},
 	{
 		id: "package-untrusted",
 		invariant: "1, 5; D-030 BC-7",
 		summary:
-			"a bare specifier resolves to a package declared in package.json with a registry range, pinned in pnpm-lock.yaml to a registry tarball, not patched, installed at node_modules/<name> with the locked version",
+			"a bare specifier resolves to a package declared in package.json with a registry range, pinned in pnpm-lock.yaml to a registry tarball, not patched, installed at node_modules/<name> with the locked version; no link: or file: dependency and no node_modules link points into the project",
 		remedy:
 			"declare the dependency and run pnpm install; a local or linked package goes under src/ instead",
 	},
@@ -153,7 +200,7 @@ export const RULES: readonly Rule[] = [
 		id: "src-layout",
 		invariant: "1; review RB-5, RB-6, RB-7",
 		summary:
-			"every folder under src/ is in the layout table, in its own letter case; no symlink, node_modules, package.json or tsconfig under src/",
+			"every folder under src/ named in the layout table (the top level, http/ and tools/) is one of its entries, in its own letter case; no symlink, and no node_modules, package.json, .npmrc, .pnpmfile.cjs, pnpm-workspace.yaml or tsconfig in any letter case, anywhere under src/",
 		remedy:
 			"add a new folder to the layout table in scripts/import_boundaries/rules.ts with its rules",
 	},
@@ -258,9 +305,35 @@ export const CODE_LOADING_BUILTINS = new Set([
 	"inspector",
 	"repl",
 	"wasi",
+	// node:test's mock.module() replaces a module by name (reviewer fixture C6).
+	"test",
 ]);
-const DOMAIN_ALLOWED_PACKAGES = new Set(["zod", "libphonenumber-js", "yaml"]);
-const VENDOR_PATTERNS: readonly RegExp[] = [
+/**
+ * The packages each folder under src/ may import (review BR-3). Derived on 2026-11-16 from what
+ * the real tree imported (type-only imports included); a folder may import a package when the
+ * row of the folder or of one of its parents names it. A new package needs a deliberate edit
+ * of this table. Vendor SDKs appear only under adapters/; the database driver and ORM only
+ * where they are used today. A type-only import of an @types package needs no row.
+ */
+export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
+	"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
+	"adapters/llm": ["@anthropic-ai/sdk"],
+	"adapters/logging": ["pino"],
+	"adapters/reply_judge": ["@anthropic-ai/sdk"],
+	"adapters/spool": ["zod"],
+	cli: ["yaml"],
+	config: ["yaml", "zod"],
+	db: ["@electric-sql/pglite", "drizzle-orm", "pg"],
+	domain: ["libphonenumber-js", "yaml", "zod"],
+	evals: ["yaml", "zod"],
+	"http/admin": ["fastify", "pino", "zod"],
+	"http/brain": ["fastify", "pino", "zod"],
+	services: ["drizzle-orm", "libphonenumber-js", "zod"],
+	simulator: ["yaml", "zod"],
+	tools: ["zod"],
+};
+export const DOMAIN_ALLOWED_PACKAGES = new Set(PACKAGE_ALLOW_LIST.domain);
+export const VENDOR_PATTERNS: readonly RegExp[] = [
 	/^@anthropic-ai\//,
 	/^openai(\/|$)/,
 	/^twilio(\/|$)/,
@@ -275,7 +348,7 @@ const VENDOR_PATTERNS: readonly RegExp[] = [
 	/^@google\//,
 	/^googleapis(\/|$)/,
 ];
-const DB_PACKAGE_PATTERNS: readonly RegExp[] = [
+export const DB_PACKAGE_PATTERNS: readonly RegExp[] = [
 	/^pg(\/|$)/,
 	/^@electric-sql\/pglite(\/|$)/,
 	/^drizzle-orm[^/]*(\/|$)/,
@@ -287,97 +360,3 @@ export const isOwnerPath = (srcPath: string): boolean =>
 	OWNER_FOLDERS.some((f) => isUnder(srcPath, f));
 export const isPublicPath = (srcPath: string): boolean =>
 	PUBLIC_FOLDERS.some((f) => isUnder(srcPath, f));
-
-/** What an import edge points at, as the direct rules see it. Paths are src-relative, lower case. */
-export type EdgeTarget =
-	| { readonly kind: "src"; readonly path: string }
-	| { readonly kind: "outside" }
-	| { readonly kind: "package"; readonly name: string }
-	| { readonly kind: "builtin"; readonly name: string };
-
-const isAdapterPort = (path: string): boolean =>
-	isUnder(path, "adapters") && /(^|\/)port\.(?:d\.)?[mc]?ts$/.test(path);
-
-/** The direct (one-edge) rules an import from `from` (src-relative, lower case) to `target` breaks. */
-export function directRules(from: string, target: EdgeTarget): string[] {
-	const broken: string[] = [];
-	const local = target.kind === "src" || target.kind === "outside";
-	const to = (...prefixes: string[]): boolean =>
-		target.kind === "src" && prefixes.some((p) => isUnder(target.path, p));
-	const port = target.kind === "src" && isAdapterPort(target.path);
-
-	if (isUnder(from, "domain")) {
-		const ok =
-			target.kind === "src"
-				? isUnder(target.path, "domain")
-				: target.kind === "package" && DOMAIN_ALLOWED_PACKAGES.has(target.name);
-		if (!ok) broken.push("domain-pure");
-	}
-	if (
-		isUnder(from, "services") &&
-		local &&
-		!(to("domain", "db", "services", "config") || port)
-	)
-		broken.push("services-layer");
-	if (
-		isUnder(from, "tools") &&
-		local &&
-		!(to("services", "domain", "tools", "config") || port)
-	)
-		broken.push("tools-layer");
-	if (
-		isUnder(from, "http/admin") &&
-		local &&
-		!(to("services", "domain", "config", "http/admin") || port)
-	)
-		broken.push("http-admin-layer");
-	if (
-		isUnder(from, "http/brain") &&
-		local &&
-		!(
-			to(
-				"services",
-				"domain",
-				"config",
-				"receptionist",
-				"tools",
-				"http/brain",
-				"http/shared",
-			) || port
-		)
-	)
-		broken.push("http-brain-layer");
-	if (isUnder(from, "http/shared") && local && !(to("http/shared") || port))
-		broken.push("http-shared-layer");
-	if (
-		to("services/owner") &&
-		!["services/owner", "owner", "tools/owner", "cli"].some((p) =>
-			isUnder(from, p),
-		)
-	)
-		broken.push("owner-services-only");
-	if (
-		to(EVALS_FOLDER) &&
-		!isUnder(from, EVALS_FOLDER) &&
-		from !== EVALS_CLI &&
-		!EVALS_IMPORT_EXCEPTIONS.some(
-			(e) =>
-				isUnder(from, e.from) && target.kind === "src" && target.path === e.to,
-		)
-	)
-		broken.push("evals-only-from-eval-cli");
-	if (target.kind === "outside") broken.push("import-leaves-src");
-	if (target.kind === "package") {
-		if (
-			!isUnder(from, "adapters") &&
-			VENDOR_PATTERNS.some((p) => p.test(target.name))
-		)
-			broken.push("vendor-sdk-only-in-adapters");
-		if (
-			!(isUnder(from, "db") || isUnder(from, "services")) &&
-			DB_PACKAGE_PATTERNS.some((p) => p.test(target.name))
-		)
-			broken.push("db-packages-only-in-db-and-services");
-	}
-	return broken;
-}

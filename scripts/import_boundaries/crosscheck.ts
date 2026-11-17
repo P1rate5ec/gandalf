@@ -1,10 +1,15 @@
 /**
- * A plain-text cross-check for JSX files (D-030, BC-6). JSX text is not JavaScript, so the
- * lexer can misread an apostrophe in it as the start of a string and swallow real code. Each
- * code-shaped match of a stateless pattern (an import, from "x", require(, createRequire,
- * eval(, Function() must sit where the lexer saw a code word, or the file is refused. Not used
- * for other files: there the regex-or-division ambiguity is explored both ways instead, and
- * prose in comments may freely mention imports.
+ * A plain-text scan for code-shaped text (D-030, BC-6; review BR-4, BR-8). It is stateless, so
+ * no misreading can hide anything from it; it is also blind to context, so a match may be prose.
+ * Two uses:
+ *
+ * - JSX files: JSX text is not JavaScript, so the lexer can take an apostrophe in it for a
+ *   string and swallow real code. A code-shaped match where the lexer saw no code word is a
+ *   suspect. A code-loading suspect (eval, Function, createRequire, getBuiltinModule,
+ *   .constructor, dlopen, process.binding) becomes a finding, because no parser reports those.
+ *   An import-shaped suspect is settled by esbuild, which parses JSX as the runtime does; only
+ *   when esbuild is not reading (a test of the lexer alone) is it a refusal.
+ * - A file the lexer cannot read at all: every code-loading match becomes a finding.
  */
 
 const WS = String.raw`(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n\r]*[\n\r])*`;
@@ -23,31 +28,119 @@ function word(w: string): string {
 }
 const B = String.raw`(?<![\p{ID_Continue}$])`;
 const E = String.raw`(?![\p{ID_Continue}$\\])`;
-const CODE_SHAPED: ReadonlyArray<readonly [string, RegExp]> = [
-	["from", new RegExp(`${B}${word("from")}${E}${WS}${QUOTED}`, "gu")],
-	[
-		"import",
-		new RegExp(`${B}${word("import")}${E}${WS}(?:${QUOTED}|\\(|\\.)`, "gu"),
-	],
-	["require", new RegExp(`${B}${word("require")}${E}${WS}[(.]`, "gu")],
-	["createRequire", new RegExp(`${B}${word("createRequire")}${E}`, "gu")],
-	["eval", new RegExp(`${B}${word("eval")}${E}${WS}\\(`, "gu")],
-	["Function", new RegExp(`${B}${word("Function")}${E}${WS}\\(`, "gu")],
+
+export type SuspectKind = "import" | "non-literal-load" | "code-loading";
+
+interface Pattern {
+	/** The code word the lexer must have seen at the match for it not to be a suspect. */
+	readonly expected: string;
+	readonly kind: SuspectKind;
+	readonly construct: string;
+	readonly pattern: RegExp;
+	/** Where the expected word starts inside the match (after a leading `.`). */
+	readonly wordAt?: RegExp;
+}
+
+const PATTERNS: readonly Pattern[] = [
+	{
+		expected: "from",
+		kind: "import",
+		construct: "from",
+		pattern: new RegExp(`${B}${word("from")}${E}${WS}${QUOTED}`, "gu"),
+	},
+	{
+		expected: "import",
+		kind: "import",
+		construct: "import",
+		pattern: new RegExp(
+			`${B}${word("import")}${E}${WS}(?:${QUOTED}|\\(|\\.)`,
+			"gu",
+		),
+	},
+	{
+		expected: "require",
+		kind: "import",
+		construct: "require",
+		pattern: new RegExp(`${B}${word("require")}${E}${WS}[(.]`, "gu"),
+	},
+	{
+		expected: "createRequire",
+		kind: "non-literal-load",
+		construct: "createRequire",
+		pattern: new RegExp(`${B}${word("createRequire")}${E}`, "gu"),
+	},
+	{
+		expected: "getBuiltinModule",
+		kind: "non-literal-load",
+		construct: "getBuiltinModule",
+		pattern: new RegExp(`${B}${word("getBuiltinModule")}${E}`, "gu"),
+	},
+	{
+		expected: "eval",
+		kind: "code-loading",
+		construct: "eval",
+		pattern: new RegExp(`${B}${word("eval")}${E}${WS}[(:]`, "gu"),
+	},
+	{
+		expected: "Function",
+		kind: "code-loading",
+		construct: "Function",
+		pattern: new RegExp(`${B}${word("Function")}${E}${WS}[(:]`, "gu"),
+	},
+	{
+		expected: "constructor",
+		kind: "code-loading",
+		construct: ".constructor",
+		pattern: new RegExp(`\\.${WS}${word("constructor")}${E}`, "gu"),
+		wordAt: new RegExp(word("constructor"), "u"),
+	},
+	{
+		expected: "dlopen",
+		kind: "code-loading",
+		construct: "dlopen",
+		pattern: new RegExp(`${B}${word("dlopen")}${E}`, "gu"),
+	},
+	{
+		expected: "binding",
+		kind: "code-loading",
+		construct: "process.binding",
+		pattern: new RegExp(
+			`${B}${word("process")}${WS}\\.${WS}${word("binding")}${E}`,
+			"gu",
+		),
+		wordAt: new RegExp(`${word("binding")}$`, "u"),
+	},
 ];
 
-/** The first code-shaped match the lexer did not read as code, or undefined. */
+export interface Suspect {
+	readonly offset: number;
+	readonly kind: SuspectKind;
+	readonly construct: string;
+	readonly text: string;
+}
+
+/**
+ * Code-shaped matches the lexer did not read as code. `codeWords` maps the offset of each word
+ * the lexer saw to the word; pass undefined when the lexer could not read the file (every match
+ * is then a suspect).
+ */
 export function crossCheck(
 	source: string,
-	codeWords: ReadonlyMap<number, string>,
-): { readonly offset: number; readonly message: string } | undefined {
-	for (const [expected, pattern] of CODE_SHAPED) {
-		for (const match of source.matchAll(pattern)) {
-			if (codeWords.get(match.index) === expected) continue;
-			return {
+	codeWords: ReadonlyMap<number, string> | undefined,
+): Suspect[] {
+	const out: Suspect[] = [];
+	for (const p of PATTERNS) {
+		for (const match of source.matchAll(p.pattern)) {
+			const inner = p.wordAt?.exec(match[0]);
+			const at = match.index + (inner?.index ?? 0);
+			if (codeWords?.get(at) === p.expected) continue;
+			out.push({
 				offset: match.index,
-				message: `a plain-text scan reads "${match[0].slice(0, 40)}" as code but the lexer read it as text; rewrite it so the checker can read it`,
-			};
+				kind: p.kind,
+				construct: p.construct,
+				text: match[0].slice(0, 40),
+			});
 		}
 	}
-	return undefined;
+	return out.sort((a, b) => a.offset - b.offset);
 }

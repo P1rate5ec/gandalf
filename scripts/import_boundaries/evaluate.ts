@@ -1,25 +1,20 @@
 /**
- * The rules over the finished graph (D-030, BC-4, BC-5, BC-8, BC-10): the direct rules per
- * edge, the per-file findings, and the closure rules by one breadth-first walk from all roots
- * at once, so each finding carries the shortest chain and the walk is linear in the graph.
+ * The rules over the finished graph (D-030, BC-8, BC-10; review BR-2, BR-3): the direct rules
+ * per edge, the per-file findings, then the closure rules (closures.ts).
  */
 import { isBuiltin } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluateClosures } from "./closures.js";
+import { directRules, type EdgeTarget } from "./direct.js";
 import { displayNode, type GraphNode, srcPaths } from "./graph.js";
 import { isInside, type ProjectConfig } from "./project.js";
 import { cmp, type Report } from "./report.js";
 import type { Outcome } from "./resolve.js";
 import {
-	CODE_LOADING_BUILTINS,
-	directRules,
-	type EdgeTarget,
-	ENTRY_FOLDER,
 	EVALS_CLI,
 	EVALS_DATA,
 	EVALS_FOLDER,
-	isOwnerPath,
-	isPublicPath,
 	isUnder,
 	ruleById,
 } from "./rules.js";
@@ -49,7 +44,6 @@ export function evaluate(
 			: o.kind === "untrusted"
 				? o.files.map((f) => nodeOf(f.real))
 				: [];
-	const isOwner = (node: GraphNode) => srcPaths(root, node).some(isOwnerPath);
 
 	const ordered = [...nodes.values()].sort((a, b) =>
 		cmp(shownOf(a), shownOf(b)),
@@ -91,13 +85,29 @@ export function evaluate(
 						`${o.name} is not a trusted package: ${o.reason}`,
 						{ ...at, imported: o.name },
 					);
+				// A type-only import of an @types package names no code (BR-2, BR-3).
+				const typesOnly =
+					(o.kind === "package" || o.kind === "untrusted") &&
+					o.name.startsWith("@types/") &&
+					(edge.ref.typeOnly || edge.ref.form === "reference-types");
+				const dev = o.kind === "package" && o.dev && !typesOnly;
+				if (dev && fromPaths.length > 0)
+					report.add(
+						"dev-dependency-in-src",
+						shown,
+						`${o.name} is declared only in devDependencies`,
+						{ ...at, imported: o.name },
+					);
 				for (const from of fromPaths) {
 					for (const [view, imported] of viewsOf(o)) {
-						for (const rule of directRules(from, view))
+						for (const rule of directRules(from, view)) {
+							if (rule === "package-not-allowed" && (dev || typesOnly))
+								continue;
 							report.add(rule, shown, `${ruleById(rule).summary}`, {
 								...at,
 								imported,
 							});
+						}
 					}
 				}
 			}
@@ -117,7 +127,7 @@ export function evaluate(
 			!fromPaths.some((p) => isUnder(p, EVALS_FOLDER) || p === EVALS_CLI)
 		) {
 			for (const s of node.scan.strings)
-				if (namesEvalsData(root, node, s.value, s.template))
+				if (namesEvalsData(root, node, s.value, s.template, s.callee))
 					report.add(
 						"evals-data-only-in-evals",
 						shown,
@@ -150,113 +160,42 @@ export function evaluate(
 		return views;
 	}
 
-	// The closure rules: one walk from all roots at once, shortest chains, owner code not entered.
-	const closure = (
-		roots: GraphNode[],
-		rule: "no-owner-from-public" | "evals-no-owner",
-		codeLoading: boolean,
-	): void => {
-		const parent = new Map<GraphNode, GraphNode | null>();
-		const order: GraphNode[] = [];
-		for (const r of roots.sort((a, b) => cmp(shownOf(a), shownOf(b)))) {
-			if (parent.has(r) || isOwner(r)) continue;
-			parent.set(r, null);
-			order.push(r);
-		}
-		const chainTo = (node: GraphNode): string[] => {
-			const chain: string[] = [];
-			for (let n: GraphNode | null | undefined = node; n; n = parent.get(n))
-				chain.unshift(shownOf(n));
-			return chain;
-		};
-		for (let k = 0; k < order.length; k++) {
-			const node = order[k] as GraphNode;
-			const shown = shownOf(node);
-			for (const edge of node.edges) {
-				for (const o of edge.outcomes) {
-					if (
-						codeLoading &&
-						o.kind === "builtin" &&
-						CODE_LOADING_BUILTINS.has(o.name.slice(5).split("/")[0] as string)
-					)
-						report.add(
-							"public-no-code-loading",
-							shown,
-							`${o.name} can load code the import graph cannot see`,
-							{
-								line: edge.ref.line,
-								specifier: edge.ref.specifier,
-								imported: o.name,
-								chain: chainTo(node),
-							},
-						);
-					for (const target of targetsOf(o)) {
-						if (isOwner(target)) {
-							report.add(
-								rule,
-								shown,
-								`${rule === "evals-no-owner" ? "the evaluation harness" : "public code"} reaches owner code`,
-								{
-									line: edge.ref.line,
-									specifier: edge.ref.specifier,
-									imported: shownOf(target),
-									chain: [...chainTo(node), shownOf(target)],
-								},
-							);
-						} else if (!parent.has(target)) {
-							parent.set(target, node);
-							order.push(target);
-						}
-					}
-				}
-			}
-			if (codeLoading)
-				for (const f of node.scan?.findings ?? [])
-					if (f.kind === "code-loading")
-						report.add(
-							"public-no-code-loading",
-							shown,
-							`${f.construct} can run code the import graph cannot see`,
-							{
-								line: f.line,
-								specifier: f.construct,
-								chain: chainTo(node),
-							},
-						);
-		}
-	};
-
-	const all = [...nodes.values()];
-	const publicRoots = all.filter((node) => {
-		const paths = srcPaths(root, node);
-		if (paths.some(isPublicPath)) return true;
-		return (
-			paths.some((p) => isUnder(p, ENTRY_FOLDER)) &&
-			node.edges.some((e) =>
-				e.outcomes.some((o) =>
-					targetsOf(o).some((t) => srcPaths(root, t).some(isPublicPath)),
-				),
-			)
-		);
-	});
-	closure(publicRoots, "no-owner-from-public", true);
-	closure(
-		all.filter((node) =>
-			srcPaths(root, node).some((p) => isUnder(p, EVALS_FOLDER)),
-		),
-		"evals-no-owner",
-		false,
-	);
+	evaluateClosures(cfg, nodes, report);
 }
 
-/** Whether a string literal names the project's evals/ data folder (BC-8). */
+/** Calls whose bare-name argument is a path segment (`join(root, "evals")`). */
+const PATH_CALLEES = new Set([
+	"join",
+	"resolve",
+	"URL",
+	"readFileSync",
+	"readFile",
+	"readdirSync",
+	"readdir",
+	"opendirSync",
+	"opendir",
+	"existsSync",
+	"statSync",
+	"stat",
+	"createReadStream",
+	"glob",
+	"globSync",
+]);
+
+/**
+ * Whether a string literal names the project's evals/ data folder (BC-8). A bare name with no
+ * separator ("evals", for example a tag) names the folder only as a path argument (BR-8).
+ */
 function namesEvalsData(
 	root: string,
 	node: GraphNode,
 	value: string,
 	template: boolean,
+	callee: string | undefined,
 ): boolean {
 	if (value === "" || value.length > 4096) return false;
+	const bare = !/[\\/]/.test(value) && !/^file:/i.test(value);
+	if (bare && !(callee !== undefined && PATH_CALLEES.has(callee))) return false;
 	const data = join(root, EVALS_DATA);
 	if (template) return /(^|[\\/])evals([\\/]|$)/.test(value);
 	const candidates: string[] = [];

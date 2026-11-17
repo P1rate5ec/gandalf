@@ -4,20 +4,20 @@
  * including the files of untrusted packages) becomes a node and is scanned in turn. A node is
  * keyed by its real path and remembers every path it was reached under (its aliases), so a
  * symlinked file is classified by both and resolves its imports from both folders.
+ *
+ * Files are read in batches: every file waiting in the queue is decoded and handed to esbuild in
+ * one build (esbuild_reader.ts), then each is read by both readers (readers.ts).
  */
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import type { EsbuildRead, EsbuildReader } from "./esbuild_reader.js";
 import type { Listing } from "./listing.js";
 import { display, isInside, type ProjectConfig, toPosix } from "./project.js";
+import { readSource } from "./readers.js";
 import type { Report } from "./report.js";
 import { type Located, type Outcome, Resolver } from "./resolve.js";
 import { SOURCE_EXTENSION } from "./rules.js";
-import {
-	type ModuleRef,
-	ScanError,
-	type SourceScan,
-	scanSource,
-} from "./scan.js";
+import { type ModuleRef, ScanError, type SourceScan } from "./scan.js";
 
 export interface Edge {
 	readonly ref: ModuleRef;
@@ -34,11 +34,52 @@ export interface GraphNode {
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
+/** Files larger than this are refused, not read (review BR-12: a 50 MB file took 2.3 GB). */
+export const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+
+export interface Readers {
+	/** esbuild, or undefined only in tests of the lexer alone. */
+	readonly esbuild: EsbuildReader | undefined;
+	/** The lexer (false only in tests of esbuild alone). */
+	readonly lexer: boolean;
+}
+
+type Decoded =
+	| { readonly ok: true; readonly text: string }
+	| { readonly ok: false; readonly line: number; readonly message: string };
+
+function decode(path: string): Decoded {
+	try {
+		const bytes = readFileSync(path);
+		if (bytes.length > MAX_SOURCE_BYTES)
+			return {
+				ok: false,
+				line: 0,
+				message: `the file is ${(bytes.length / 1048576).toFixed(1)} MB and the check reads source files up to ${MAX_SOURCE_BYTES / 1048576} MB; split it`,
+			};
+		const text = decoder.decode(bytes);
+		const nul = text.indexOf("\u0000");
+		if (nul >= 0)
+			return {
+				ok: false,
+				line: text.slice(0, nul).split("\n").length,
+				message: "a NUL byte: this is not a text source file",
+			};
+		return { ok: true, text };
+	} catch (error) {
+		return {
+			ok: false,
+			line: 0,
+			message: `the file cannot be read as UTF-8 text (${error instanceof Error ? error.message : String(error)})`,
+		};
+	}
+}
 
 export function buildGraph(
 	cfg: ProjectConfig,
 	listing: Listing,
 	report: Report,
+	readers: Readers,
 ): Map<string, GraphNode> {
 	const root = cfg.root;
 	const resolver = new Resolver(cfg);
@@ -63,24 +104,53 @@ export function buildGraph(
 		if (node.source && node.aliases.size > node.resolvedAliases)
 			queue.push(node);
 	};
+	const decoded = new Map<string, Decoded>();
+	const parsed = new Map<string, EsbuildRead>();
+	/** Decode every unread file still in the queue and give the decodable ones to esbuild. */
+	const prefetch = (from: number): void => {
+		const wave: string[] = [];
+		for (let j = from; j < queue.length; j++) {
+			const n = queue[j] as GraphNode;
+			if (n.resolvedAliases !== 0 || decoded.has(n.real)) continue;
+			const d = decode(n.real);
+			decoded.set(n.real, d);
+			if (d.ok) wave.push(n.real);
+		}
+		if (readers.esbuild !== undefined && wave.length > 0) {
+			const texts = new Map(
+				wave.map(
+					(f) => [f, (decoded.get(f) as { text: string }).text] as const,
+				),
+			);
+			for (const [f, r] of readers.esbuild.readAll(wave, texts))
+				parsed.set(f, r);
+		}
+	};
 	for (const file of listing.files) touch(file);
 	for (let k = 0; k < queue.length; k++) {
 		const node = queue[k] as GraphNode;
 		if (node.resolvedAliases >= node.aliases.size) continue;
 		const shown = displayNode(root, node);
 		if (node.resolvedAliases === 0) {
+			if (!decoded.has(node.real)) prefetch(k);
+			const d = decoded.get(node.real) as Decoded;
 			try {
-				const bytes = readFileSync(node.real);
-				const text = decoder.decode(bytes);
-				if (text.includes("\u0000"))
-					throw new ScanError(1, "a NUL byte: this is not a text source file");
-				node.scan = scanSource(text, { jsx: /\.[jt]sx$/i.test(node.real) });
+				if (!d.ok) throw new ScanError(d.line, d.message);
+				node.scan = readSource(d.text, {
+					jsx: /\.[jt]sx$/i.test(node.real),
+					lexer: readers.lexer,
+					esbuild:
+						readers.esbuild === undefined
+							? undefined
+							: (parsed.get(node.real) ?? {
+									ok: false,
+									line: 0,
+									message: "esbuild returned nothing for it",
+								}),
+				});
 			} catch (error) {
 				const line = error instanceof ScanError ? error.line : 0;
-				const why =
-					error instanceof ScanError
-						? error.message
-						: `the file cannot be read as UTF-8 text (${error instanceof Error ? error.message : String(error)})`;
+				const why = error instanceof Error ? error.message : String(error);
 				report.add("unparseable", shown, why, { line });
 				node.resolvedAliases = node.aliases.size;
 				continue;

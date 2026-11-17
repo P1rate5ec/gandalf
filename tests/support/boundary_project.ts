@@ -3,11 +3,14 @@
 // Third-party packages are stubs laid out the way pnpm lays them out (or hoisted), declared in
 // package.json and pinned in pnpm-lock.yaml, so the check's package-trust rule sees an
 // ordinary install.
+import { execFileSync } from "node:child_process";
 import {
+	chmodSync,
 	mkdirSync,
 	mkdtempSync,
 	realpathSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -37,6 +40,10 @@ export interface StubPackage {
 	readonly undeclared?: boolean;
 	/** Leave it out of node_modules. */
 	readonly notInstalled?: boolean;
+	/** The `specifier:` written in the lockfile importer (default the declared range). */
+	readonly lockSpecifier?: string;
+	/** The `resolution:` written in the lockfile (default a registry integrity hash). */
+	readonly lockResolution?: string;
 }
 
 export interface ProjectSpec {
@@ -54,12 +61,18 @@ export interface ProjectSpec {
 	readonly lockfileText?: string;
 	/** Extra top-level package.json fields (merged). */
 	readonly packageJson?: Readonly<Record<string, unknown>>;
+	/** Permission bits to set last (path relative to the root to mode, e.g. 0o444). */
+	readonly modes?: Readonly<Record<string, number>>;
+	/** Named pipes to create (paths relative to the root), with the system's mkfifo. */
+	readonly fifos?: readonly string[];
 }
 
 const created: string[] = [];
+const restored: Array<[string, number]> = [];
 
 /** Remove every fixture project made since the last call (use in afterEach). */
 export function removeProjects(): void {
+	for (const [path, mode] of restored.splice(0)) chmodSync(path, mode);
 	for (const root of created.splice(0))
 		rmSync(root, { recursive: true, force: true });
 }
@@ -124,10 +137,10 @@ export function makeProject(spec: ProjectSpec): string {
 		if (!pkg.unlocked) {
 			importer[group] ??= [];
 			(importer[group] as string[]).push(
-				`      ${yamlKey(name)}:\n        specifier: ${declared}\n        version: ${pkg.lockVersion ?? `${version}${pkg.peerSuffix ?? ""}`}`,
+				`      ${yamlKey(name)}:\n        specifier: ${pkg.lockSpecifier ?? declared}\n        version: ${pkg.lockVersion ?? `${version}${pkg.peerSuffix ?? ""}`}`,
 			);
 			locked.push(
-				`  ${yamlKey(`${name}@${version}`)}:\n    resolution: {integrity: sha512-${"A".repeat(86)}==}`,
+				`  ${yamlKey(`${name}@${version}`)}:\n    resolution: ${pkg.lockResolution ?? `{integrity: sha512-${"A".repeat(86)}==}`}`,
 			);
 		}
 		if (pkg.notInstalled) continue;
@@ -190,6 +203,16 @@ export function makeProject(spec: ProjectSpec): string {
 		const abs = join(root, link);
 		mkdirSync(dirname(abs), { recursive: true });
 		symlinkSync(target, abs);
+	}
+	for (const fifo of spec.fifos ?? []) {
+		const abs = join(root, fifo);
+		mkdirSync(dirname(abs), { recursive: true });
+		execFileSync("mkfifo", [abs]);
+	}
+	for (const [rel, mode] of Object.entries(spec.modes ?? {})) {
+		const abs = join(root, rel);
+		restored.unshift([abs, statSync(abs).isDirectory() ? 0o755 : 0o644]);
+		chmodSync(abs, mode);
 	}
 	return root;
 }

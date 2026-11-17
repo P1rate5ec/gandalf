@@ -4,7 +4,13 @@
  * third-party package is trusted. A file that cannot be read is recorded as a problem (the
  * check reports it as `unparseable`); it never throws.
  */
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import {
+	lstatSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	statSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parse as parseYaml } from "yaml";
 
@@ -256,7 +262,7 @@ const isRegistryRange = (spec: string): boolean =>
 	!/[:/\\]/.test(spec) && /^[\w.*^~<>=|\s+-]+$/.test(spec);
 
 export type Trust =
-	| { readonly ok: true }
+	| { readonly ok: true; readonly group: (typeof GROUPS)[number] }
 	| { readonly ok: false; readonly reason: string };
 const trustCache = new Map<string, Trust>();
 export const resetTrustCache = (): void => trustCache.clear();
@@ -353,5 +359,69 @@ function decideTrust(cfg: ProjectConfig, name: string, found: string): Trust {
 		return no(
 			`the installed package.json says ${String(installed?.name)}@${String(installed?.version)}, the lockfile ${name}@${version}`,
 		);
-	return { ok: true };
+	return { ok: true, group };
+}
+
+/**
+ * Links into the project (review BR-11): a `link:` or `file:` dependency whose target lies in
+ * the project, or a link anywhere in node_modules (the top level, scopes, and pnpm's store
+ * folders) whose real target is in the project but outside node_modules. Such a "package" is
+ * project code wearing a package name, so it is refused whether or not anything imports it.
+ */
+export function linksIntoProject(cfg: ProjectConfig): ConfigProblem[] {
+	const root = cfg.root;
+	const modules = join(root, "node_modules");
+	const out: ConfigProblem[] = [];
+	for (const group of GROUPS) {
+		const deps = asRecord(cfg.manifest?.[group]) ?? {};
+		for (const [name, spec] of Object.entries(deps)) {
+			if (typeof spec !== "string") continue;
+			const m = /^(link|file):(.*)$/.exec(spec);
+			if (m === null) continue;
+			const target = realOf(resolve(root, m[2] as string));
+			if (isInside(target, root))
+				out.push({
+					file: "package.json",
+					message: `${name} is declared as "${spec}", which points into the project`,
+				});
+		}
+	}
+	const linkIn = (dir: string): void => {
+		let names: string[];
+		try {
+			names = readdirSync(dir);
+		} catch {
+			return;
+		}
+		for (const name of names.sort()) {
+			const path = join(dir, name);
+			if (name.startsWith("@")) {
+				linkIn(path);
+				continue;
+			}
+			let link = false;
+			try {
+				link = lstatSync(path).isSymbolicLink();
+			} catch {
+				continue;
+			}
+			if (!link) continue;
+			const real = realOf(path);
+			if (isInside(real, root) && !isInside(real, modules))
+				out.push({
+					file: display(root, path),
+					message: `the link really is ${display(root, real)}, project code outside node_modules`,
+				});
+		}
+	};
+	linkIn(modules);
+	let store: string[] = [];
+	try {
+		store = readdirSync(join(modules, ".pnpm"));
+	} catch {
+		store = [];
+	}
+	for (const folder of store.sort())
+		linkIn(join(modules, ".pnpm", folder, "node_modules"));
+	return out;
 }

@@ -1,12 +1,13 @@
 /**
  * A JavaScript / TypeScript tokenizer for the import-boundary check (D-030, BC-2, BC-6).
  *
- * TypeScript 7 ships no stable parser API (only `typescript/unstable/*`, which drives a native
- * binary), and Node's `stripTypeScriptTypes` is experimental, so the check keeps its own lexer.
- * It is hardened in two ways: it tracks paren and brace contexts so a `/` is read as a regex or
- * as division the way the grammar does, and it throws on anything unterminated or unbalanced.
- * The extraction in `scan.ts` then cross-checks it against a stateless plain-text scan, so a
- * construct the lexer misreads fails closed instead of hiding an import.
+ * It is the second, independent reader of a file (the first is tsx's own esbuild, see
+ * esbuild_reader.ts; the rules see the union of both), and the only one that sees constructs
+ * that load code without an import. It tracks paren and brace contexts so a `/` is read as a
+ * regex or as division the way the grammar does, marks the readings it cannot be sure of so
+ * `scan.ts` tries both, and throws on anything unterminated or unbalanced. Review BR-1 fixed
+ * four readings it had treated as certain: a control word used as a property name
+ * (`r.if(4) / 2`, `Symbol.for("k") / 2`), `extends` before a regex, and prefix `++` / `--`.
  */
 
 export type TokenKind =
@@ -106,6 +107,8 @@ const REGEX_AFTER_WORD = new Set([
 	"await",
 	"instanceof",
 	"default",
+	// `class extends /re/.constructor {}`: `extends` is followed by an expression (review BR-1).
+	"extends",
 ]);
 /** Words after which `{` opens an object literal (an expression), not a block. */
 const EXPR_BRACE_AFTER_WORD = new Set([
@@ -289,6 +292,28 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 		}
 	};
 
+	/** Whether a token ends an operand (so a following `++`, `--` or `!` is postfix). */
+	const endsExpression = (t: Token | undefined): boolean => {
+		if (t === undefined) return false;
+		switch (t.kind) {
+			case "word": {
+				const index = tokens.lastIndexOf(t);
+				const dot = tokens[index - 1];
+				const property =
+					dot?.kind === "punct" && (dot.value === "." || dot.value === "?.");
+				return property || !REGEX_AFTER_WORD.has(t.value);
+			}
+			case "number":
+			case "string":
+			case "regex":
+				return true;
+			case "template":
+				return t.part === "full" || t.part === "tail";
+			case "punct":
+				return (t.value === ")" && t.controlParen !== true) || t.value === "]";
+		}
+	};
+
 	/** Whether a `/` here starts a regex, and whether that reading is a heuristic choice. */
 	const slashReading = (): { regex: boolean; ambiguous: boolean } => {
 		const prev = last();
@@ -326,19 +351,26 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 				// Whether a `}` closed a block or an expression is a heuristic: try both.
 				if (prev.value === "}")
 					return { regex: prev.blockBrace === true, ambiguous: true };
-				if (prev.value === "]" || prev.value === "++" || prev.value === "--")
-					return guess(false);
-				// TypeScript's non-null `x!` ends an expression; a prefix `!` starts one.
-				if (
-					prev.value === "!" &&
-					before !== undefined &&
-					(before.kind === "word" ||
-						before.kind === "number" ||
-						before.kind === "string" ||
-						(before.kind === "punct" &&
-							(before.value === ")" || before.value === "]")))
-				)
-					return { regex: false, ambiguous: true };
+				if (prev.value === "]") return guess(false);
+				// `x++ / 2` divides; `++/re/.lastIndex` is a prefix `++` on a regex (review BR-1).
+				// A postfix `++` or `--` follows the end of an expression on the same line (ASI
+				// makes `a\n++b` a prefix); anything else makes it a prefix.
+				if (prev.value === "++" || prev.value === "--") {
+					if (before?.kind === "punct" && before.value === "}")
+						return { regex: true, ambiguous: true };
+					return endsExpression(before) && !prev.newlineBefore
+						? guess(false)
+						: sure(true);
+				}
+				// TypeScript's non-null `x!` follows the end of an expression on the same line
+				// (TypeScript refuses it after a line break); a prefix `!` starts an expression.
+				if (prev.value === "!") {
+					if (before?.kind === "punct" && before.value === "}")
+						return { regex: true, ambiguous: true };
+					return endsExpression(before) && !prev.newlineBefore
+						? sure(false)
+						: sure(true);
+				}
 				return sure(true);
 		}
 	};
@@ -495,11 +527,16 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 				i += value.length;
 				if (value === "(") {
 					const prev = last();
+					// `r.if(4)` and `Symbol.for("k")` are calls of properties, not statement headers.
+					const before = tokens[tokens.length - 2];
+					const property =
+						before?.kind === "punct" &&
+						(before.value === "." || before.value === "?.");
 					const control =
 						prev?.kind === "word" &&
+						!property &&
 						(CONTROL_WORDS.has(prev.value) ||
-							(prev.value === "await" &&
-								tokens[tokens.length - 2]?.value === "for"));
+							(prev.value === "await" && before?.value === "for"));
 					stack.push({ kind: "paren", control });
 					push({ kind: "punct", value, start, end: i });
 				} else if (value === ")") {

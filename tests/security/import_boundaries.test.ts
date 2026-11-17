@@ -244,7 +244,9 @@ import { o } from "../../tools/owner/o.js";
 import { p } from "../../tools/public/p.js";
 export const a = [s, r, o, p];`,
 		});
+		// It also holds public and owner code in one closure (BR-5).
 		expect(rulesOf(v)).toEqual([
+			"one-world-per-closure",
 			"http-admin-layer",
 			"http-admin-layer",
 			"http-admin-layer",
@@ -287,11 +289,13 @@ import { y } from "../../simulator/runner.js";
 import { z } from "../admin/app.js";
 export const a = [s, x, y, z];`,
 		});
+		// Public code reaching the admin UI is also a closure finding (BR-12).
 		expect(rulesOf(v)).toEqual([
 			"http-brain-layer",
 			"http-brain-layer",
 			"http-brain-layer",
 			"http-brain-layer",
+			"public-no-admin",
 		]);
 	});
 
@@ -336,9 +340,17 @@ describe("rule 5: vendor SDKs only in adapters", () => {
 		"@google/genai",
 		"googleapis",
 	];
-	test("clean: adapters may import vendors", () => {
+	test("adapters may import vendors: never vendor-sdk-only-in-adapters there, and only the SDKs their allow-list row names (BR-3)", () => {
 		const lines = vendors.map((v, i) => `import v${i} from "${v}";`).join("\n");
-		expect(check({ "src/adapters/llm/anthropic.ts": lines })).toEqual([]);
+		const v = check({ "src/adapters/llm/anthropic.ts": lines });
+		expect(
+			rulesOf(v).filter((r) => r === "vendor-sdk-only-in-adapters"),
+		).toEqual([]);
+		expect(new Set(rulesOf(v))).toEqual(new Set(["package-not-allowed"]));
+		expect(v.map((x) => x.imported)).not.toContain("@anthropic-ai/sdk");
+		expect(v).toHaveLength(
+			vendors.filter((x) => x !== "@anthropic-ai/sdk").length,
+		);
 	});
 	for (const vendor of vendors) {
 		test(`violation: ${vendor} outside adapters`, () => {
@@ -348,12 +360,14 @@ describe("rule 5: vendor SDKs only in adapters", () => {
 			expect(rulesOf(v)).toEqual(["vendor-sdk-only-in-adapters"]);
 		});
 	}
-	test("a package that merely starts with a vendor-like word is not a vendor", () => {
+	test("a package that merely starts with a vendor-like word is not a vendor (the allow-list still refuses it, BR-3)", () => {
 		expect(
-			check({
-				"src/services/s.ts": `import x from "openai-compatible-thing";\nexport const s = x;`,
-			}),
-		).toEqual([]);
+			rulesOf(
+				check({
+					"src/services/s.ts": `import x from "openai-compatible-thing";\nexport const s = x;`,
+				}),
+			),
+		).toEqual(["package-not-allowed"]);
 	});
 });
 

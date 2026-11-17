@@ -3,6 +3,7 @@
 // inert text trees; nothing is executed.
 import { afterEach, describe, expect, test } from "vitest";
 import {
+	type CheckOptions,
 	checkImportBoundaries,
 	RULES,
 } from "../../scripts/check_import_boundaries.js";
@@ -21,7 +22,12 @@ const SECRET = { "src/owner/secret.ts": "export const secret = 1;\n" };
 
 const FIXTURES: Record<
 	string,
-	{ readonly violation: ProjectSpec; readonly nearMiss: ProjectSpec }
+	{
+		readonly violation: ProjectSpec;
+		readonly nearMiss: ProjectSpec;
+		/** Options for the violation's check, given its project root. */
+		readonly options?: (root: string) => CheckOptions;
+	}
 > = {
 	"domain-pure": {
 		violation: one("src/domain/x.ts", `import "node:fs";\n`),
@@ -118,7 +124,74 @@ const FIXTURES: Record<
 	},
 	"vendor-sdk-only-in-adapters": {
 		violation: one("src/services/s.ts", `import "twilio";\n`),
-		nearMiss: one("src/adapters/messaging/t.ts", `import "twilio";\n`),
+		nearMiss: one("src/adapters/llm/t.ts", `import "@anthropic-ai/sdk";\n`),
+	},
+	"package-not-allowed": {
+		violation: one("src/receptionist/r.ts", `import "zod";\n`),
+		nearMiss: one("src/tools/public/t.ts", `import "zod";\n`),
+	},
+	"dev-dependency-in-src": {
+		violation: {
+			files: { "src/services/s.ts": `import "zod";\n` },
+			packages: { zod: { group: "devDependencies" } },
+		},
+		nearMiss: {
+			files: { "src/services/s.ts": `import "zod";\n` },
+			packages: { zod: { group: "dependencies" } },
+		},
+	},
+	"one-world-per-closure": {
+		violation: {
+			files: {
+				...SECRET,
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/index.ts": `import "./receptionist/r.js";\nimport "./owner/secret.js";\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				...SECRET,
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/cli/pub.ts": `import "../receptionist/r.js";\n`,
+				"src/cli/own.ts": `import "../owner/secret.js";\n`,
+			},
+		},
+	},
+	"public-no-admin": {
+		violation: {
+			files: {
+				"src/http/admin/a.ts": "export const a = 1;\n",
+				"src/receptionist/r.ts": `import "../http/admin/a.js";\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/http/admin/a.ts": "export const a = 1;\n",
+				"src/cli/admin.ts": `import "../http/admin/a.js";\n`,
+			},
+		},
+	},
+	uninspectable: {
+		violation: {
+			files: {
+				"src/services/sub/a.ts": "export const a = 1;\n",
+				"src/services/s.ts": "export const s = 1;\n",
+			},
+			modes: { "src/services/sub": 0o444 },
+		},
+		nearMiss: {
+			files: {
+				"src/services/sub/a.ts": "export const a = 1;\n",
+				"src/services/s.ts": "export const s = 1;\n",
+			},
+			modes: { "src/services/sub": 0o755 },
+		},
+	},
+	"reader-unavailable": {
+		// The fixture project is its own toolchain root and has no tsx: the reader cannot start.
+		violation: one("src/services/s.ts", "export const s = 1;\n"),
+		options: (root) => ({ toolchainRoot: root }),
+		nearMiss: one("src/services/s.ts", "export const s = 1;\n"),
 	},
 	"db-packages-only-in-db-and-services": {
 		violation: one("src/http/h.ts", `import "pg";\n`),
@@ -264,7 +337,8 @@ describe("BC-9 the rule table", () => {
 	for (const id of Object.keys(FIXTURES).sort()) {
 		const fixture = FIXTURES[id] as (typeof FIXTURES)[string];
 		test(`BC-9 ${id}: a fixture that violates only this rule is caught`, () => {
-			const v = checkImportBoundaries(makeProject(fixture.violation));
+			const root = makeProject(fixture.violation);
+			const v = checkImportBoundaries(root, fixture.options?.(root));
 			expect([...new Set(v.map((x) => x.rule))]).toEqual([id]);
 		});
 		test(`BC-9 ${id}: the near-miss fixture is allowed`, () => {
