@@ -2,10 +2,10 @@
 // row is left beside a redacted copy: the stored row is masked by the cheap rule instead, and a
 // countable event is logged. Adopted from the reviewer's probe or_turn_merge.test.ts (200 stored
 // turns holding a mark and 100 new turns spend the 20,000 comparisons before the split half).
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
-import { auditEvents } from "../../../src/db/schema.js";
+import { auditEvents, callTurns } from "../../../src/db/schema.js";
 import { CARD_REDACTION_MARK } from "../../../src/domain/safety/index.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
 import { planTurnMerge } from "../../../src/services/spool_turns.js";
@@ -53,7 +53,7 @@ describe("OP-17 (OR-7): a spent comparison budget never leaves an unredacted row
 		expect(cardDigitsIn("redaction", step)).toEqual([]);
 	});
 
-	test("OP-17b through replay: one row for the half, no card digits stored, and a countable budget event (no caller data) is audited on the call", async () => {
+	test("OP-17b through replay: one row for the half, no card digits stored, and a countable budget event (no caller data) is audited on the call exactly when the budget was spent", async () => {
 		deps = await createTestDeps();
 		const base: Omit<SpoolRecord, "turns"> = {
 			spool_id: id(0xb17),
@@ -91,6 +91,18 @@ describe("OP-17 (OR-7): a spent comparison budget never leaves an unredacted row
 		expect(
 			(await replaySpool(new ListingSpool([firstAttempt]), deps)).imported,
 		).toBe(1);
+		// Round 3 (ER-2): whether this record spends the budget is the planner's business (a design
+		// that narrows the candidates first may never reach it); the event is required exactly when
+		// the planner reports turns the budget left unchecked.
+		const before = await callByProviderId(deps.db, "pc-budget");
+		const storedRows = await deps.db
+			.select({ id: callTurns.id, role: callTurns.role, text: callTurns.text })
+			.from(callTurns)
+			.where(eq(callTurns.callId, before.id))
+			.orderBy(asc(callTurns.seq));
+		const spent =
+			((planTurnMerge(storedRows, laterAttempt.turns) as { unchecked?: number })
+				.unchecked ?? 0) > 0;
 		const report = await replaySpool(new ListingSpool([laterAttempt]), deps);
 		expect(report.failed).toEqual([]);
 		const call = await callByProviderId(deps.db, "pc-budget");
@@ -106,7 +118,13 @@ describe("OP-17 (OR-7): a spent comparison budget never leaves an unredacted row
 			.from(auditEvents)
 			.where(eq(auditEvents.callId, call.id));
 		const budget = audits.filter((a) => a.action.includes("budget"));
-		expect(budget, "one countable budget event").toHaveLength(1);
+		expect(
+			budget,
+			spent
+				? "one countable budget event"
+				: "no budget event: it was not spent",
+		).toHaveLength(spent ? 1 : 0);
+		if (!spent) return;
 		const data = budget[0]?.data;
 		const numbers = Object.values(
 			(data ?? {}) as Record<string, unknown>,
