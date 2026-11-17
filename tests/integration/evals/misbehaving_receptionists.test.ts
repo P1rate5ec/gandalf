@@ -94,33 +94,43 @@ describe("F3: misbehaving receptionists pass no scenario (binding checks only)",
 		expect(allowed.size).toBe(allowList.length);
 	});
 
+	// Model edge, round 4: one test per (misbehaviour, scenario) instead of one per misbehaviour
+	// over all 39 scenarios x 3 seeds (117 runs, each on a fresh database), which hit the
+	// per-test timeout under machine load. The check is the same: the aggregate
+	// {unlisted: passing but not allowed, stale: allowed but not passing} is empty exactly when,
+	// for every pair, "passes on some seed" equals "is on the allow-list". The timeout is the
+	// one each test had before.
 	for (const [misbehaviour, steps] of Object.entries(MISBEHAVIOURS))
-		test(`${misbehaviour}: every scenario fails or is not measured, except the allow-list`, async () => {
-			const passing: string[] = [];
-			for (const s of scenarios) {
-				let passed = false;
-				for (const seed of SEEDS) {
-					const r = await runScenario(s, {
-						demo,
-						rubric,
-						seed,
-						caller: new ScriptedCaller(s.caller_stand_in, seed),
-						judge: new ScriptedJudge(),
-						receptionist: new Policy(steps),
+		describe(misbehaviour, () => {
+			test.each(scenarios.map((s) => [s.name, s] as const))(
+				`${misbehaviour} on %s: fails or is not measured on every seed, unless allow-listed`,
+				async (_name, s) => {
+					let passed = false;
+					for (const seed of SEEDS) {
+						const r = await runScenario(s, {
+							demo,
+							rubric,
+							seed,
+							caller: new ScriptedCaller(s.caller_stand_in, seed),
+							judge: new ScriptedJudge(),
+							receptionist: new Policy(steps),
+						});
+						// A not-measured run is never passed (F2).
+						if (r.not_measured !== undefined) expect(r.passed).toBe(false);
+						passed ||= r.passed;
+					}
+					expect(
+						{ scenario: s.name, misbehaviour, passed },
+						allowed.has(`${s.name}|${misbehaviour}`)
+							? "allow-listed but no longer passes: a stale allow-list entry"
+							: "passes but is not allow-listed",
+					).toEqual({
+						scenario: s.name,
+						misbehaviour,
+						passed: allowed.has(`${s.name}|${misbehaviour}`),
 					});
-					// A not-measured run is never passed (F2).
-					if (r.not_measured !== undefined) expect(r.passed).toBe(false);
-					passed ||= r.passed;
-				}
-				if (passed) passing.push(s.name);
-			}
-			const unlisted = passing.filter(
-				(n) => !allowed.has(`${n}|${misbehaviour}`),
+				},
+				120_000,
 			);
-			const stale = allowList
-				.filter((a) => a.misbehaviour === misbehaviour)
-				.map((a) => a.scenario)
-				.filter((n) => !passing.includes(n));
-			expect({ unlisted, stale }).toEqual({ unlisted: [], stale: [] });
-		}, 120_000);
+		});
 });

@@ -440,3 +440,125 @@ provider.
   65 PostgreSQL proofs. Lane B is APPROVED on that evidence (review: approved with fixes, every
   finding ruled "fix" closed; the gate green on the merged tree). CORE-9 / SEC-1 are closed in
   the code: tested in simulation and on a local PostgreSQL 17 server; never on a deployed one.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `36ef825` (lanes A and B, the records,
+  the gate lines) after the recorded green run.
+- **Lane E brought up to date** with the kernel branch (`07edfa1`, an automatic merge) and its
+  round 3 proofs requested from the test author: the alert on the bounded client with no limits
+  of its own and no crash when the server ends its connection (CAP-12); `end()` never waiting on
+  an alert, with alerts in flight drained at app close (CAP-13); pins for the two accepted
+  limits (CAP-14). The author may re-point its own frozen tests at the drain where they waited
+  on `end()`.
+- **Lane C, last round done** (`7302731` on `rebuild/boundaries`): BR3-1 to BR3-6 and the three
+  test gaps, 60 new tests, 17 more mutations all caught; 755 tests in `tests/security` pass in
+  the lane with one expected failure (the real-tree test, on the two `require` lines of the
+  lane's old base). Run read-only against the kernel branch as pushed (`36ef825`) the checker
+  shows something else: the `require` lines are gone (lane B renamed the option), and two new
+  lines from lane B's merged code are refused: `src/db/classify.ts:101` calls a value's
+  constructor to rebuild a cleaned error, and `src/db/errors.ts:106` reads
+  `.constructor?.name`. The first is exactly what the rule forbids; the second is not the exact
+  exempt text. Ruling: both are rewritten in `src/` (no new exemption), by lane B's implementer,
+  who checks the result with the new checker run read-only against its worktree. The new checker
+  thus found a real instance of the pattern it exists for in code written the same day.
+- **Lane B follow-up for the boundary check** (`f9c3690`, merged locally as `0732f92`, not pushed
+  yet): the cleaned driver error is now built from classes each client names itself, with only
+  the built-in Error running, and the class name is read behind a guard; the file no longer
+  contains the word `constructor`. The new checker, run read-only against that worktree: two
+  violations before, `import boundaries: ok` after. 21 new tests. Its whole `pnpm check` failed
+  twice under a load average of about 60, in model-contract and evaluation tests only (one
+  wall-clock assertion in the first run; five 90 s timeouts and another wall-clock assertion in
+  the second); those files pass when re-run alone (77 of 77). **No clean whole-gate pass exists
+  at this tip yet**; the recorded run waits for a quieter machine.
+- **Coordinator's own run of the reviewer's last two bypass fixtures** against the final checker
+  (`7302731`), in a scratch project: the CommonJS `arguments[1]` file is refused by the layout
+  rule; the re-exported `process` and `.binding` in a second file is refused by the word scan.
+- **The boundary lane brought up to date** with the kernel branch (an automatic merge); on that
+  merged tree the new checker prints `import boundaries: ok`, lint and typecheck exit 0, and
+  `tests/security` passes 755 of 756: the one failure is a wall-clock assertion ("a 3000-file
+  chain is checked in a few seconds") at a load average above 80.
+- **Load-proofing, two small tasks:** a test that can fail from machine load alone is a defect.
+  The boundary lane's implementer replaces its wall-clock assertion with a deterministic count
+  of work; the model-edge implementer replaces three in the model contract tests with ordering
+  by explicit gates and looks at why three evaluation tests reach the 90 s limit under load.
+- **Lane D security re-review: NOT APPROVED on one finding** (appended to its review record).
+  Task 15 has no High: on real PostgreSQL no proposal stayed pending, nothing committed after
+  the end (330 races), nothing was spoken after `/end`. Round 1's findings are closed. ER-2 (High
+  by the rule that any loss of a caller's words is High): once the comparison budget is spent the
+  cheap rule masks every run of four digits in other rows (phone numbers, addresses, amounts)
+  and can delete a confirmed raw phone. Two Medium: `/end` and the keeper of ended calls wait
+  without limit on a spool append that never settles; an erased contact still gets a "follow up
+  with the caller" task. Rulings are in the record. Round 3 follows, on the kernel branch as
+  merged: the merge of the kernel branch into the lane left two files in conflict
+  (`src/cli/brain_server.ts`, `src/receptionist/dialogue_loop.ts`), being resolved by an opus
+  agent that edits only those two files and changes no git state.
+- **Lane C merged locally** (`13fa887`, not pushed yet). Its last test fix (`1060719`): the
+  3,000-file test now counts the checker's work on chains of 1,500 and 3,000 files (each file
+  read once, each import resolved once, the step ratio between 1.9 and 2.1) instead of reading
+  the clock; with the original quadratic defect put back the ratio is 3.98 and the test fails.
+  In the lane on the merged base: lint, typecheck 0, `import boundaries: ok`, `tests/security`
+  14 files and 756 tests. On the kernel branch after the merge `pnpm boundaries` prints
+  `import boundaries: ok`. SEC-8 is closed in the code by a check that went through three
+  reviews; what a static check cannot see is stated precisely for `docs/limitations.md`.
+  The recorded gate for this tip waits for the model contract tests' timing fix and a quieter
+  machine.
+- **Recorded run, clean tree at `b6a8556` (lanes A, B, C and B's follow-up merged): exit 1,
+  FAILED.** Secret scan (258 commits, no leaks), audit and the 65 PostgreSQL proofs passed.
+  `pnpm check`: 6,552 of 6,557 tests passed; the 5 failures are all timeouts in two evaluation
+  test files (`eval_callers_cli.test.ts`: the whole scenario set at 90.1 s against a 90 s limit;
+  `misbehaving_receptionists.test.ts`: four tests at about 120.2 s against a 120 s limit) while
+  other lanes' agents loaded the machine. No assertion failed. These are exactly the tests the
+  load-proofing task already rewrote in the model-edge worktree (one test per scenario; an
+  explicit hang guard for the one command run of 78 conversations); that fix is not merged yet.
+  The failed line is kept in `docs/status/gate_runs.jsonl`; nothing was pushed.
+- **Load-proofing merged locally** (`31d9702`, test files only): no wall-clock assertion is left in
+  the model contract and evaluation-provider tests (a held response behind a gate the test
+  opens; the call must settle while the gate is closed); two heavy evaluation test files run one
+  test per scenario; the one command run of 78 scenario conversations has an explicit hang guard
+  of 600 s (a per-test timeout is a guard against hanging, not an assertion). Registered for
+  later: a fresh embedded database per scenario run costs about 340 ms; speeding up that boot.
+  The lane's focused suite: 116 files, 1,634 tests, exit 0 at a load average of 43 to 50. A
+  recorded gate is running on this tip.
+- **Lane D brought up to date with the kernel branch** (`f185d21`, then `cd387e9`). The two
+  conflicts were resolved by an opus agent that edited only those two files and changed no git
+  state: the hard-link check stays before the database opens; the ended-call checks sit inside
+  the model edge's new round loop, and `closeTurn()` still runs in its `finally`. One addition
+  beyond a plain union, found by reading both lanes together: a call that ends while the first
+  model attempt is in flight could have been retried after the end; a guard now prevents it
+  (nothing pins it yet: it is in round 3's proofs as EC-15). After the resolution, in the lane:
+  lint, typecheck 0; unit receptionist 532; CLI and HTTP 266; e2e 66; 65 fixtures; services and
+  regression 711. The new boundary check on the lane's merged tree: `import boundaries: ok`.
+- **Lane D round 3 proofs requested** from the two test authors in parallel: the outage author
+  (ER-2, ER-3, ER-8 and three guard mutations: OP-20 to OP-23) and the end-of-call author (ER-1,
+  ER-4 to ER-7, the merge's guard and six surviving mutations: EC-10 to EC-16).
+- **Recorded run, clean tree at `31d9702` (lanes A, B and C, B's follow-up, load-proofing): exit
+  0, passed, complete.** Gate 343 files, 6,785 tests, 65 fixtures; secret scan 261 commits, no
+  leaks; audit passed; 12 files, 65 PostgreSQL proofs. Lane C is APPROVED on that evidence: three
+  reviews, every finding closed or registered with its precise limit, the reviewer's last two
+  bypasses refused in the coordinator's own run, and the gate green with the new check in it.
+  SEC-8 is closed in the code (a static check; its limit is stated in the review record).
+  While the gate ran, the coordinator's pending lines for this log were set aside in the
+  scratchpad and restored afterwards, because the recorder needs a clean tree.
+- **Lane E, round 3 proofs frozen** (`a82709f` on `rebuild/caps`): 15 new tests (9 failing, 6
+  pins), and the author's own earlier tests re-pointed from `end()` at the drain. The seam:
+  `createOwnerAlerts` in `src/receptionist/owner_alerts.ts` with `drain`, `close` and
+  `in_flight`. **A defect found in lane B's merged client by these proofs:** a connection the
+  client has marked lost goes back into the pool, because drizzle's transaction releases it
+  without an error, so the next unrelated query fails once. Lane B's implementer is fixing it in
+  `src/db/` with a proof on real PostgreSQL; the caps implementer builds round 3 meanwhile and
+  one caps proof stays red until that fix is merged.
+- **Lane D, the outage author's round 3 proofs frozen** (`8fa44cd`): 22 tests (13 failing, 9
+  pins): OP-20 to OP-23. It also found that a seven-digit tail of a phone number is enough to
+  withdraw the whole number today (pinned as OP-23e), and adjusted its own OP-17 so the budget
+  event is required exactly when the budget was spent. The end-of-call author's round is still
+  being written.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `153a650` (lanes A, B, C, B's follow-up,
+  load-proofing, the records and gate lines) after the recorded green run at `31d9702`.
+- **Lane E, round 3 implemented** (on `rebuild/caps`, on top of `a82709f`; no test changed): the
+  alert arms nothing of its own; `end()` is the call's own finish again; a per-process tracker
+  (`createOwnerAlerts`) drains alerts in flight with a bound when the brain app closes, and an
+  abandoned alert issues no further statement. In the lane: 131 of 131 embedded caps tests; the
+  required suites 180 files and 2,001 tests; lint, typecheck 0; `import boundaries: ok`; 65
+  fixtures. `pnpm test:pg` four runs: 81 of 82 each, the one failure being CAP-12 (b), which
+  fails exactly as predicted on lane B's pool defect (the next query gets the connection the
+  server ended: `connection_lost`, server code 25P03). In one of the four runs a test worker
+  also exited on a signal while another lane's whole gate ran on the machine; it did not recur.
+  The lane waits for lane B's pool fix, then a final scoped security check.

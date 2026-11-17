@@ -41,7 +41,8 @@ describe("eval_callers CLI", () => {
 		expect(report.overall.pass_all_rate).toBe(1);
 		for (const s of report.scenarios) expect(s.runs).toHaveLength(2);
 		expect(existsSync(join(out, "latest.md"))).toBe(true);
-	});
+		// Hang guard for one run of 78 scenario conversations (39 x 2), each on a fresh embedded database (about 340 ms per boot: src/db/template.ts, via the simulator's runner).
+	}, 600_000);
 
 	test("a run that fails layer 1 fails the threshold and exits 1, naming the failure", async () => {
 		const dir = join(out, "scenarios");

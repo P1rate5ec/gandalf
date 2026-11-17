@@ -1071,7 +1071,8 @@ describe("ME-9 provider errors: most specific first, one request, nothing leaked
 		const dead = new AnthropicLlmClient({
 			apiKey: API_KEY,
 			model: "claude-opus-5-5",
-			timeoutMs: 1000,
+			// Round 4: a refusal is immediate; the deadline must never win under load.
+			timeoutMs: 30_000,
 			baseURL: "http://127.0.0.1:1",
 		});
 		const refused = await failing(dead);
@@ -1080,7 +1081,11 @@ describe("ME-9 provider errors: most specific first, one request, nothing leaked
 			"connection",
 		]);
 		provider.on(() => undefined);
-		const silent = await failing(client("claude-opus-5-5", { timeoutMs: 200 }));
+		// Round 4: a deadline that leaves the request ample time to arrive under load (the
+		// provider never answers, so the outcome does not depend on the figure).
+		const silent = await failing(
+			client("claude-opus-5-5", { timeoutMs: 2000 }),
+		);
 		expect([silent.error.kind, silent.error.detail]).toEqual([
 			"timeout",
 			"timeout",

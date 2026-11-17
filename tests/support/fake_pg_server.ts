@@ -22,6 +22,11 @@ export type FakeAction =
 			readonly severity?: string;
 			/** Extra ErrorResponse fields (message, detail, hint, ...), as a real server sends. */
 			readonly fields?: ErrorFields;
+			/**
+			 * A FATAL error whose socket end the client has not read yet: no ReadyForQuery and
+			 * no close, the deterministic form of a FATAL read before the FIN.
+			 */
+			readonly keepOpen?: boolean;
 	  }
 	| { readonly kind: "delay"; readonly ms: number; readonly then: FakeAction };
 
@@ -66,6 +71,13 @@ export const errorAction = (
 	code,
 	severity,
 	...(fields !== undefined ? { fields } : {}),
+});
+/** A FATAL error read before the socket's end (the end never comes while the test runs). */
+export const fatalKeepOpen = (code: string): FakeAction => ({
+	kind: "error",
+	code,
+	severity: "FATAL",
+	keepOpen: true,
 });
 export const delay = (ms: number, then: FakeAction = OK): FakeAction => ({
 	kind: "delay",
@@ -256,7 +268,12 @@ export async function startFakePgServer(
 			action: FakeAction,
 			statement: string,
 			reply: () => void,
-			fail: (code: string, severity: string, fields?: ErrorFields) => void,
+			fail: (
+				code: string,
+				severity: string,
+				fields?: ErrorFields,
+				keepOpen?: boolean,
+			) => void,
 		) => {
 			switch (action.kind) {
 				case "ok":
@@ -270,7 +287,12 @@ export async function startFakePgServer(
 					connection.drop();
 					return;
 				case "error":
-					fail(action.code, action.severity ?? "ERROR", action.fields);
+					fail(
+						action.code,
+						action.severity ?? "ERROR",
+						action.fields,
+						action.keepOpen,
+					);
 					return;
 				case "delay": {
 					const timer = setTimeout(
@@ -332,10 +354,11 @@ export async function startFakePgServer(
 							write(message("C", cstring("SELECT 0")));
 							write(readyForQuery(txStatus));
 						},
-						(code, severity, fields) => {
+						(code, severity, fields, keepOpen) => {
 							write(errorResponse(code, severity, fields));
-							if (severity === "FATAL") socket.end();
-							else {
+							if (severity === "FATAL") {
+								if (!keepOpen) socket.end();
+							} else {
 								if (txStatus === "T") txStatus = "E";
 								write(readyForQuery(txStatus));
 							}
@@ -390,10 +413,11 @@ export async function startFakePgServer(
 							write(message("C", cstring("SELECT 0")));
 							write(readyForQuery(txStatus));
 						},
-						(code, severity, fields) => {
+						(code, severity, fields, keepOpen) => {
 							write(errorResponse(code, severity, fields));
-							if (severity === "FATAL") socket.end();
-							else {
+							if (severity === "FATAL") {
+								if (!keepOpen) socket.end();
+							} else {
 								if (txStatus === "T") txStatus = "E";
 								write(readyForQuery(txStatus));
 							}

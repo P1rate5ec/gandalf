@@ -19,6 +19,7 @@ import {
 	FakeProvider,
 	fallbackStart,
 	frame,
+	heldResponse,
 	httpErrorSaying,
 	jsonDelta,
 	messageEnd,
@@ -197,51 +198,63 @@ describe("MR-2 a tool block repeated in one response is an unusable response", (
 });
 
 describe("MR-7 the adapter's timeoutMs bounds the whole stream", () => {
-	test("after the headers arrive, a stream that never ends fails as a timeout within the configured time", async () => {
-		provider.on((_req, res) => {
-			startSse(res);
-			res.write(frame(messageStart()));
-			const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
-			res.on("close", () => clearInterval(ping));
+	test("after the headers arrive, a stream that never ends fails as a timeout, cut by the adapter", async () => {
+		// Order, not elapsed time (round 4): the headers and the first event are sent, then the
+		// rest is held (pings keep the stream alive) until the call has settled; the stream
+		// never ends on its own, so only the adapter's deadline can settle it.
+		const held = heldResponse({
+			prelude: (_req, res) => {
+				startSse(res);
+				res.write(frame(messageStart()));
+				const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
+				res.on("close", () => clearInterval(ping));
+			},
+			release: (_req, res) => {
+				res.write(frame(messageEnd("end_turn")[0] as Record<string, unknown>));
+				res.end(frame({ type: "message_stop" }));
+			},
 		});
-		const started = Date.now();
-		const pending = run(client("claude-opus-5-5", { timeoutMs: 200 }));
-		const settled = await Promise.race([
-			pending.then(() => "settled"),
-			new Promise((r) => setTimeout(() => r("still running"), 1500)),
-		]);
-		expect(settled).toBe("settled");
-		const { error } = await pending;
+		provider.on(held.handler);
+		const { error } = await run(client("claude-opus-5-5", { timeoutMs: 2000 }));
+		expect(held.opened).toBe(false);
 		expect(error).toBeInstanceOf(LlmError);
 		expect([(error as LlmError).kind, (error as LlmError).detail]).toEqual([
 			"timeout",
 			"timeout",
 		]);
-		expect(Date.now() - started).toBeLessThan(1500);
 		expect(await provider.connectionClosedEarly).toBe(true);
+		held.open();
 	});
 
 	test("the caller's own abort is still an abort, not a timeout", async () => {
-		provider.on((_req, res) => {
-			startSse(res);
-			res.write(frame(messageStart()));
-			const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
-			res.on("close", () => clearInterval(ping));
+		// Order, not a timer (round 4): the abort comes once the headers and the first event
+		// were sent; the stream is held, so only the abort can settle the call.
+		const held = heldResponse({
+			prelude: (_req, res) => {
+				startSse(res);
+				res.write(frame(messageStart()));
+				const ping = setInterval(() => res.write(frame({ type: "ping" })), 50);
+				res.on("close", () => clearInterval(ping));
+			},
 		});
+		provider.on(held.handler);
 		const controller = new AbortController();
-		setTimeout(() => controller.abort(), 100);
+		void held.received.then(() => controller.abort());
 		const { error } = await run(
-			client("claude-opus-5-5", { timeoutMs: 5000 }),
+			client("claude-opus-5-5", { timeoutMs: 60_000 }),
 			base,
 			controller.signal,
 		);
+		expect(held.opened).toBe(false);
 		expect((error as LlmError).kind).toBe("aborted");
+		held.open();
 	});
 
 	test("a response that completes inside the time is unaffected", async () => {
 		provider.on(ok());
+		// A generous deadline (round 4): a completed response must not depend on machine load.
 		const { events, error } = await run(
-			client("claude-opus-5-5", { timeoutMs: 2000 }),
+			client("claude-opus-5-5", { timeoutMs: 30_000 }),
 		);
 		expect(error).toBeUndefined();
 		expect(events.at(-1)?.type).toBe("done");

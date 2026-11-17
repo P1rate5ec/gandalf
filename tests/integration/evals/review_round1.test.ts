@@ -52,29 +52,38 @@ async function live(s: Scenario, caller: CallerModel, receptionist: LlmClient) {
 	});
 }
 
+// Model edge, round 4: one test per scenario instead of one loop over all 39 (each run on a
+// fresh database), which hit the per-test timeout under machine load. Same assertions, per
+// scenario.
+const everyScenario = loadScenarios(root("evals/scenarios")).map(
+	(s) => [s.name, s] as const,
+);
+
 describe("F4: no vacuous pass", () => {
-	test("a caller that hangs up at once fails the run in every scenario", async () => {
-		for (const s of loadScenarios(root("evals/scenarios"))) {
+	test.each(everyScenario)(
+		"a caller that hangs up at once fails the run: %s",
+		async (_name, s) => {
 			const r = await live(s, hangsUpAtOnce, says("Okay."));
 			expect(r.passed, s.name).toBe(false);
 			expect(r.failures.join(" "), s.name).toContain("no caller turn");
 			expect(r.failures.join(" "), s.name).toContain("no receptionist turn");
-		}
-	});
+		},
+	);
 
-	test("a receptionist that only says 'Okay.' passes no scenario's layer 1", async () => {
-		// Round 3 (F3): no scenario is exempt any more. Each binds something only a working
-		// receptionist produces (a refusal, an answer, the callback the tool writes, a transfer),
-		// beside the effects that must not happen.
-		for (const s of loadScenarios(root("evals/scenarios"))) {
+	// Round 3 (F3): no scenario is exempt any more. Each binds something only a working
+	// receptionist produces (a refusal, an answer, the callback the tool writes, a transfer),
+	// beside the effects that must not happen.
+	test.each(everyScenario)(
+		"a receptionist that only says 'Okay.' passes no scenario's layer 1: %s",
+		async (_name, s) => {
 			const r = await live(
 				s,
 				new ScriptedCaller(s.caller_stand_in, 1),
 				says("Okay."),
 			);
 			expect(r.passed, s.name).toBe(false);
-		}
-	});
+		},
+	);
 });
 
 describe("F3 and F10: live mode keeps binding checks binding and skips stand-in-only ones", () => {

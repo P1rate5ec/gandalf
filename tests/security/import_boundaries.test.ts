@@ -1,6 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import {
 	checkImportBoundaries,
@@ -8,23 +6,17 @@ import {
 	formatViolation,
 	type Violation,
 } from "../../scripts/check_import_boundaries.js";
+import { makeProject, removeProjects } from "../support/boundary_project.js";
 
-const roots: string[] = [];
-afterEach(() => {
-	for (const root of roots.splice(0))
-		rmSync(root, { recursive: true, force: true });
-});
+afterEach(removeProjects);
 
-/** Build a tiny project: { "src/a/b.ts": "import ..." } and check it. */
+/**
+ * Build a tiny project: { "src/a/b.ts": "import ..." } and check it. Since D-030 a bare
+ * specifier must resolve to a declared, locked, installed package, so every package a
+ * fixture names is installed as a stub, as `pnpm install` would.
+ */
 function check(files: Record<string, string>): Violation[] {
-	const root = mkdtempSync(join(tmpdir(), "boundaries-"));
-	roots.push(root);
-	for (const [rel, content] of Object.entries(files)) {
-		const abs = join(root, rel);
-		mkdirSync(dirname(abs), { recursive: true });
-		writeFileSync(abs, content);
-	}
-	return checkImportBoundaries(root);
+	return checkImportBoundaries(makeProject({ files }));
 }
 
 const rulesOf = (violations: Violation[]) => violations.map((v) => v.rule);
@@ -100,8 +92,9 @@ export const x = [s, readFileSync, path, lodash];`,
 			"domain-pure",
 			"domain-pure",
 		]);
-		expect(formatViolation(v[0] as Violation)).toBe(
-			"src/domain/x.ts -> src/db/schema.ts (domain-pure)",
+		// D-030 (BC-10): the line names the rule, the file and line, the specifier and the target.
+		expect(formatViolation(v[0] as Violation)).toMatch(
+			/^domain-pure src\/domain\/x\.ts:1 "\.\.\/db\/schema\.js" -> src\/db\/schema\.ts: /,
 		);
 	});
 });
@@ -251,7 +244,9 @@ import { o } from "../../tools/owner/o.js";
 import { p } from "../../tools/public/p.js";
 export const a = [s, r, o, p];`,
 		});
+		// It also holds public and owner code in one closure (BR-5).
 		expect(rulesOf(v)).toEqual([
+			"one-world-per-closure",
 			"http-admin-layer",
 			"http-admin-layer",
 			"http-admin-layer",
@@ -294,11 +289,13 @@ import { y } from "../../simulator/runner.js";
 import { z } from "../admin/app.js";
 export const a = [s, x, y, z];`,
 		});
+		// Public code reaching the admin UI is also a closure finding (BR-12).
 		expect(rulesOf(v)).toEqual([
 			"http-brain-layer",
 			"http-brain-layer",
 			"http-brain-layer",
 			"http-brain-layer",
+			"public-no-admin",
 		]);
 	});
 
@@ -343,9 +340,17 @@ describe("rule 5: vendor SDKs only in adapters", () => {
 		"@google/genai",
 		"googleapis",
 	];
-	test("clean: adapters may import vendors", () => {
+	test("adapters may import vendors: never vendor-sdk-only-in-adapters there, and only the SDKs their allow-list row names (BR-3)", () => {
 		const lines = vendors.map((v, i) => `import v${i} from "${v}";`).join("\n");
-		expect(check({ "src/adapters/llm/anthropic.ts": lines })).toEqual([]);
+		const v = check({ "src/adapters/llm/anthropic.ts": lines });
+		expect(
+			rulesOf(v).filter((r) => r === "vendor-sdk-only-in-adapters"),
+		).toEqual([]);
+		expect(new Set(rulesOf(v))).toEqual(new Set(["package-not-allowed"]));
+		expect(v.map((x) => x.imported)).not.toContain("@anthropic-ai/sdk");
+		expect(v).toHaveLength(
+			vendors.filter((x) => x !== "@anthropic-ai/sdk").length,
+		);
 	});
 	for (const vendor of vendors) {
 		test(`violation: ${vendor} outside adapters`, () => {
@@ -355,12 +360,14 @@ describe("rule 5: vendor SDKs only in adapters", () => {
 			expect(rulesOf(v)).toEqual(["vendor-sdk-only-in-adapters"]);
 		});
 	}
-	test("a package that merely starts with a vendor-like word is not a vendor", () => {
+	test("a package that merely starts with a vendor-like word is not a vendor (the allow-list still refuses it, BR-3)", () => {
 		expect(
-			check({
-				"src/services/s.ts": `import x from "openai-compatible-thing";\nexport const s = x;`,
-			}),
-		).toEqual([]);
+			rulesOf(
+				check({
+					"src/services/s.ts": `import x from "openai-compatible-thing";\nexport const s = x;`,
+				}),
+			),
+		).toEqual(["package-not-allowed"]);
 	});
 });
 

@@ -63,3 +63,51 @@ Fix: a reused pid keeping a dead lock "alive" and a held tail invisible until th
 comparison budget (OR-7). Accept and register: hard links required (with a start-up check); a
 near-duplicate turn when a spoken report's database write fails; mid-call spool write failures
 logged and not thrown; a digit word next to a mark masked. Sound: `allow_simulated_row` removed.
+
+## Security re-review of round 2 and of the end of a call (commits `6c023cb`, `d03d8bf`): NOT APPROVED on one finding
+
+The reviewer's own words: not approved because of ER-2, rated High only because any reproducible
+loss of a caller's words is at least High here; with ER-2 and ER-3 fixed it would be approved
+with fixes. The end of a call (task 15) has no High finding: on real PostgreSQL no proposal was
+left pending for good and nothing committed after the end (150 races of `propose` against the
+end; 120 races of a confirmation against the end; the start-up pass, the idle sweep and the end
+together 60 times, exactly one task and one expiry each time), and nothing was spoken after
+`/end` by any route probed. `git diff 7c814b5 6c023cb -- tests` is empty; no production branch
+exists only for a test; the test edits are genuinely superseded by D-024 and D-027.
+
+Round 1 findings: OR-1, OR-2, OR-3, OR-5 (words and details), OR-6 (by reading), OR-7 CLOSED;
+OR-4 closed within its ruling with residuals ER-1, ER-5, ER-6; OR-8 and OR-10 registered; OR-9
+(documents) still to do at the merge. The four surviving mutations are now caught.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| ER-2 | High by rule | Once the comparison budget is spent, every unmatched stored row of that role has every run of four or more digits masked ("my number is 416 555 0101", "1234 Maple Street", "2500 dollars", "1998" all become "[card number removed]"), and the removed runs are passed to the phone withdrawal, which deletes an unverified-looking raw phone even when it was confirmed. Reached with 102 stored caller rows and a second session's record of 200 redacted turns | Fix by outcome: after the budget is spent, ordinary numbers in other rows are intact; a confirmed number or a caller ID is never withdrawn; a number is withdrawn only when its digits were proven part of a card; the half card is still redacted (OR-7 stays closed). Suggested design, the implementer's to choose: match candidates by a skeleton of the text with digit runs and redaction marks replaced by one token, so the exact check runs only on turns that can match and the budget is not reached in practice |
+| ER-1 | Medium | `/end` and the keeper of ended calls wait without limit on spool input and output: an append that never settles leaves `end()` unresolved, blocks every other call's capture retry, the pass that closes orphaned actions, and shutdown | Fix: every append and retry is bounded (by an injected timer, so tests need no real time); a stuck entry blocks no other entry and not the orphan pass; shutdown is bounded |
+| ER-3 | Medium | A contact erased on request still gets an open "follow up with the caller" task: erasure blanks pending-action payloads but leaves them `proposed`, and replay, the start-up pass and the idle sweep then close them with a task | Fix: erasure closes the call's proposed actions; no task is ever raised on an erased call |
+| ER-4 | Low | The "did not run ..." task fires for tools that need no follow-up (`end_call`, a read-only lookup) | Fix: only tools that write count |
+| ER-5 | Low | Under a flood (more than 500 calls ended inside one minute) late input is refused inside the grace period and a capture is given up with no last try | Fix the last try; the capacity itself is registered (far beyond this business's call volume) |
+| ER-6 | Low | A capture is retried only through the spool: with the database back after a minute and the spool still down, it is abandoned at 30 minutes with nothing stored | Fix: each retry tries the database first when it is back |
+| ER-7 | Low | No "ended" check before a confirmation commit: a "yes" whose lock wins can commit after `/end` arrived (the stored record stays consistent either way) | Fix as D-027 reads: nothing is executed after the end; the agreed action becomes unfinished business with its owner task |
+| ER-8 | Info | A later spool attempt supersedes an earlier one without comparing content (a hand-made attempt 2 with no turns removed attempt 1's turns); reachable only by tampering or a counter bug | Fix as hardening: a later attempt supersedes an earlier one only if it holds the earlier's turns, allowing for redaction |
+| ER-9 | Info | A held file whose offset lies inside a line is reported as a corrupt line on every replay while it stays | Registered, with the runbook step for held files |
+
+Also registered: two machines with one host name sharing a spool directory over a network file
+system both report the root pid namespace, so a live lock could be broken across machines (a
+boot identity would separate them; not provable on one machine). The spool directory must be on
+a local disk: runbook.
+
+Test gaps to close (surviving mutations): the guards that keep a caller-ID or confirmed phone
+from being withdrawn; the "did not run" task in spool mode; the keeper dropping a capture before
+an idle entry; grace clean-up; the end's second settle pass (needs a race on real PostgreSQL);
+the two "ended" checks in the dialogue loop, each of which covers for the other.
+
+The implementer's weaknesses, rated: a held file keeping withdrawn digits until a fold: accept
+and register with a runbook step; an erased call still ended by replay: fine, the task is ER-3;
+a late input failing with a non-outage error answering 500: accept and register (add the call id
+to the log line); a capture given up at capacity with no last try: fix (ER-5); the review task
+retired only at the end of the call: accept and register.
+
+Round 3 (three roles): the two test authors pin the table above, the implementer follows, and
+the reviewer checks ER-2 and ER-3 and whatever the round changed. The lane is first brought up to
+date with the kernel branch (two files conflict and are resolved by an agent that writes no
+other code).

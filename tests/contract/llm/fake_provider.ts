@@ -294,3 +294,48 @@ export function httpError(status: number, type: string): Handler {
 		);
 	};
 }
+
+/**
+ * A response held behind a gate the test controls, so a test proves order instead of elapsed
+ * time (a wall-clock bound fails under machine load alone). `received` resolves when the request
+ * has reached the provider; `prelude` (if given) is written at once, the rest (`release`) only
+ * when the test calls `open()`, and never into a connection already closed. `opened` says
+ * whether the test has opened the gate yet.
+ */
+export interface HeldResponse {
+	readonly handler: Handler;
+	readonly received: Promise<void>;
+	readonly opened: boolean;
+	open(): void;
+}
+
+export function heldResponse(
+	options: { prelude?: Handler; release?: Handler } = {},
+): HeldResponse {
+	let arrived: () => void = () => undefined;
+	const received = new Promise<void>((resolve) => {
+		arrived = resolve;
+	});
+	let opened = false;
+	let release: () => void = () => undefined;
+	const handler: Handler = (req, res, raw) => {
+		options.prelude?.(req, res, raw);
+		release = () => {
+			if (!res.destroyed && !res.writableEnded)
+				(options.release ?? ((_q, r) => r.end()))(req, res, raw);
+		};
+		if (opened) release();
+		arrived();
+	};
+	return {
+		handler,
+		received,
+		get opened() {
+			return opened;
+		},
+		open() {
+			opened = true;
+			release();
+		},
+	};
+}

@@ -1,10 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import {
+	messages,
 	PGlite,
 	type QueryOptions,
 	type Results,
 	type Transaction,
+	TransactionAbortedError,
 } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
@@ -118,8 +120,16 @@ export async function createPglite(
  */
 function cleaned(error: unknown, params?: unknown): unknown {
 	redactValues(params);
-	return isDriverError(error) ? cleanDriverError(error) : error;
+	return isDriverError(error)
+		? cleanDriverError(error, PGLITE_ERROR_CLASSES)
+		: error;
 }
+
+/** The classes PGlite gives a server error; a cleaned copy takes the prototype of its own. */
+const PGLITE_ERROR_CLASSES = [
+	messages.DatabaseError,
+	TransactionAbortedError,
+] as const;
 
 /** PGlite's transaction object, with every statement's failure cleaned. */
 function cleaningTransaction(tx: Transaction): Transaction {
