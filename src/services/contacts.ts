@@ -15,13 +15,13 @@ import {
 	type ContactRow,
 	type ContactSet,
 	type DuplicateMatch,
-	findByPhone,
 	lockPhone,
 	type PhonePlan,
 	planPhone,
+	resolveCallContact,
 } from "./phone_plan.js";
 
-export { planPhone };
+export { planPhone, resolveCallContact };
 
 /** Already normalized by the caller (src/domain/contact). */
 export interface CallerDetailsInput {
@@ -99,31 +99,6 @@ async function findOtherByEmail(
 		)
 		.limit(1);
 	return row;
-}
-
-async function findById(
-	tx: Tx,
-	id: string | null,
-): Promise<ContactRow | undefined> {
-	if (id === null) return undefined;
-	const [row] = await tx
-		.select()
-		.from(contacts)
-		.where(and(eq(contacts.id, id), isNull(contacts.deletedAt)));
-	return row;
-}
-
-/** The only contact this call may write to (rules 1 and 2), or undefined (create, rule 3). */
-export async function resolveCallContact(
-	tx: Tx,
-	call: { contact_id: string | null; from_e164: string | null },
-): Promise<ContactRow | undefined> {
-	const own = await findById(tx, call.contact_id);
-	if (own !== undefined) return own;
-	const callerId = callerIdOrNull(call.from_e164);
-	if (callerId === null) return undefined;
-	const line = await findByPhone(tx, callerId);
-	return line?.phoneOwnership === "caller_id" ? line : undefined;
 }
 
 async function upsertJobSite(
@@ -231,10 +206,11 @@ async function writeCallerDetails(
 		const call = await lockCall(tx, call_id);
 		const callerId = callerIdOrNull(call.from_e164);
 		// HR-1: a save of a number serializes on it before the call's contact is resolved, so a
-		// second call from the line sees the first one's contact (lock order: phone_plan.ts).
+		// second call from the line sees the first one's contact. H1R-1: that contact is read under
+		// its row lock, so every check below decides on the row it writes (lock order: phone_plan.ts).
 		if (details.phone_e164 !== undefined)
 			await lockPhone(tx, details.phone_e164);
-		const existing = await resolveCallContact(tx, call);
+		const existing = await resolveCallContact(tx, call, true);
 		const verifiedAt = options.verified ? now : null;
 		// Unconfirmed values never overwrite a value that was confirmed.
 		const writable = (verified: Date | null | undefined) =>

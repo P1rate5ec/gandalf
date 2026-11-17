@@ -54,10 +54,13 @@ export async function withdrawCallPhone(
 	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
 		if (call.contact_id === null) return false;
+		// H1R-1's rule: decided on the row it writes (the call, then its contact, row-locked), so a
+		// line-owner move committed meanwhile (a confirmed raw number) is seen, never withdrawn.
 		const [contact] = await tx
 			.select()
 			.from(contacts)
-			.where(eq(contacts.id, call.contact_id));
+			.where(eq(contacts.id, call.contact_id))
+			.for("update");
 		if (contact === undefined || contact.deletedAt !== null) return false;
 		const matches = (value: string | null) =>
 			value !== null && runs.some((run) => madeFrom(value, run));

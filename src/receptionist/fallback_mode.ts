@@ -73,15 +73,17 @@ const NO = new Set(["no", "nope", "nah", "wrong", "incorrect", "not"]);
 const NAME_LEAD_INS =
 	/^(?:(?:hi|hello|hey|yes|yeah|sure|ok|okay)[,\s]+)*(?:my name is|my name's|the name is|name's|this is|it's|it is|i am|i'm|im)\s+/i;
 
-/** Digits said or typed, in order ("four one six" and "416" both count). */
+/** The digit a spoken word stands for: own keys of DIGIT_WORDS only (H1R-3: never "constructor"). */
+function digitOfWord(word: string): string | undefined {
+	return Object.hasOwn(DIGIT_WORDS, word) ? DIGIT_WORDS[word] : undefined;
+}
+
+/** Digits said or typed, in order ("four one six" and "416" both count); ASCII digits only. */
 export function extractDigits(text: string): string {
 	let out = "";
 	for (const token of text.toLowerCase().match(/\d+|[a-z]+/g) ?? []) {
 		if (/^\d+$/.test(token)) out += token;
-		else {
-			const digit = DIGIT_WORDS[token];
-			if (digit !== undefined) out += digit;
-		}
+		else out += digitOfWord(token) ?? "";
 	}
 	return out;
 }
@@ -114,7 +116,7 @@ function nameEnd(text: string): number {
 	let runStart = -1;
 	let run = 0;
 	for (const match of text.slice(0, end).matchAll(/\d+|[a-z]+/gi)) {
-		if (!Object.hasOwn(DIGIT_WORDS, match[0].toLowerCase())) {
+		if (digitOfWord(match[0].toLowerCase()) === undefined) {
 			run = 0;
 			continue;
 		}
@@ -172,6 +174,13 @@ export class FallbackConversation {
 				out.phone_raw = this.candidate.raw;
 		}
 		return out;
+	}
+
+	/** HR-4 / F4: true when a number was taken as the phone (not a candidate only read back). */
+	hasCapturedPhone(): boolean {
+		return (
+			this.data.phone_e164 !== undefined || this.data.phone_raw !== undefined
+		);
 	}
 
 	/** True when a name or number was given (used to decide whether to save anything). */
@@ -308,6 +317,9 @@ export class FallbackConversation {
 	}
 
 	private readBack(digits: string): FallbackStep {
+		// H1R-3: only a candidate made of digits is ever read back (or kept); anything else is
+		// not a number, and the current question is asked again.
+		if (!/^\d+$/.test(digits)) return this.repeatQuestion();
 		const phone = normalizePhone(digits, this.options.default_country);
 		this.candidate = phone.ok ? { e164: phone.value.e164 } : { raw: digits };
 		this.lastReadBack = { ...this.candidate };

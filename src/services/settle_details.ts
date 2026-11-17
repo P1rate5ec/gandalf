@@ -13,6 +13,7 @@ import {
 import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
 import type { PendingActionRow } from "./pending_actions.js";
+import { lockPhone } from "./phone_plan.js";
 
 // Task 13, fix rounds 1 and 2: the owner tasks' texts and the unverified store of caller details,
 // split out of action_settle.ts (400-line rule). Every function here runs inside its caller's
@@ -166,7 +167,10 @@ async function storeGiven(
 ): Promise<"all" | "partial" | undefined> {
 	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
-		const held = await resolveCallContact(tx, call);
+		// H1R-1: decided on the held contact under its row lock, taken in writeCallerDetails' order
+		// (the call, the number, the call's own contact; phone_plan.ts).
+		if (given.phone_e164 !== undefined) await lockPhone(tx, given.phone_e164);
+		const held = await resolveCallContact(tx, call, true);
 		const phoneGiven =
 			given.phone_raw !== undefined || given.phone_e164 !== undefined;
 		let dropPhone = phoneGiven && keepsPhone(held);

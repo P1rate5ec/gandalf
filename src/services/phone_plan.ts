@@ -2,6 +2,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { contacts } from "../db/schema.js";
 import type { PhoneOwnership } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
+import { callerIdOrNull } from "./caller_id.js";
 import type { Tx } from "./deps.js";
 
 /*
@@ -20,11 +21,14 @@ import type { Tx } from "./deps.js";
  * The possible-duplicate task is raised in every case.
  *
  * Concurrency (PostgreSQL). Lock order: the call row (lockCall), then the number's
- * transaction-scoped advisory lock (lockPhone), then the other contact's row (FOR UPDATE), then
- * the call's own contact row (its update). Two saves of one number serialize on the advisory
+ * transaction-scoped advisory lock (lockPhone, only when an E.164 number is saved), then the
+ * call's own contact row (resolveCallContact with `lock`: FOR UPDATE, H1R-1), then the other
+ * holder's row (FOR UPDATE, in planPhone). Two saves of one number serialize on the advisory
  * lock; the second plans after the first committed (each read-committed statement takes a fresh
  * snapshot), so it sees the number's new holder and never meets the uniqueness rule on
- * phone_e164. Every wait is bounded by the client's lock_timeout; there is no retry.
+ * phone_e164. H1R-1: a save decides every "never over a confirmed value" check on its own
+ * contact as it stands under that row lock, so a move committed meanwhile is seen, never written
+ * over. Every wait is bounded by the client's lock_timeout; there is no retry.
  */
 
 export type ContactRow = typeof contacts.$inferSelect;
@@ -56,6 +60,34 @@ export async function findByPhone(
 		.where(and(eq(contacts.phoneE164, phone), isNull(contacts.deletedAt)));
 	const [row] = await (lock ? query.for("update") : query);
 	return row;
+}
+
+/**
+ * The only contact a call may write to (contacts.ts, identity binding): the call's own contact
+ * (rule 1), else the live contact holding the call's valid caller ID as its 'caller_id' line
+ * (rule 2), else undefined (create, rule 3). With `lock` (H1R-1), the row returned is read FOR
+ * UPDATE, so a save decides on the row it writes; a contact that only states the line's number
+ * is never locked here.
+ */
+export async function resolveCallContact(
+	tx: Tx,
+	call: { contact_id: string | null; from_e164: string | null },
+	lock = false,
+): Promise<ContactRow | undefined> {
+	if (call.contact_id !== null) {
+		const query = tx
+			.select()
+			.from(contacts)
+			.where(and(eq(contacts.id, call.contact_id), isNull(contacts.deletedAt)));
+		const [own] = await (lock ? query.for("update") : query);
+		if (own !== undefined) return own;
+	}
+	const callerId = callerIdOrNull(call.from_e164);
+	if (callerId === null) return undefined;
+	const line = await findByPhone(tx, callerId);
+	if (line?.phoneOwnership !== "caller_id") return undefined;
+	const fresh = lock ? await findByPhone(tx, callerId, true) : line;
+	return fresh?.phoneOwnership === "caller_id" ? fresh : undefined;
 }
 
 export interface PhonePlan {

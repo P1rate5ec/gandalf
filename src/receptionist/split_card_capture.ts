@@ -7,6 +7,11 @@ export interface SplitCardWithdrawal {
 	rows: string[];
 	/** The digits of a callback number taken from the card's first half (none when none was). */
 	phone_digits: string[];
+	/**
+	 * F4 (H1R-4): true only when a number the fallback had taken as the phone (the bounded close)
+	 * was withdrawn; a candidate that was only read back is not a captured number.
+	 */
+	captured_phone: boolean;
 }
 
 const digitsOf = (value: string | undefined): string[] =>
@@ -26,8 +31,10 @@ export function withdrawSplitCardCapture(
 	previous_in_history: boolean,
 ): SplitCardWithdrawal {
 	const before = core.fallback.captured();
+	const capturedBefore = core.fallback.hasCapturedPhone();
 	core.fallback.withdrawReadBack();
 	const after = core.fallback.captured();
+	const captured_phone = capturedBefore && !core.fallback.hasCapturedPhone();
 	const phone_digits = [
 		...(after.phone_raw === undefined ? digitsOf(before.phone_raw) : []),
 		...(after.phone_e164 === undefined ? digitsOf(before.phone_e164) : []),
@@ -46,5 +53,5 @@ export function withdrawSplitCardCapture(
 		const row = core.turnRows.get(entry.turn_id);
 		if (row !== undefined) rows.push(row);
 	});
-	return { rows, phone_digits };
+	return { rows, phone_digits, captured_phone };
 }
