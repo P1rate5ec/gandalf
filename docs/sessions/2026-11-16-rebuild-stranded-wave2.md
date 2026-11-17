@@ -884,3 +884,14 @@ provider.
   so two coordinators never change the main tree at once. Consequence for the end of this
   session: the PostgreSQL test cluster is left RUNNING (the UI lane's gate needs it; the other
   session stops it).
+- **Sweep A in hand (its implementer's report forwarded).** `git diff bfb018d -- tests` printed
+  nothing (0 bytes). Committed by the coordinator in the worktree with explicit paths as
+  `a28bddc` (13 files under `src/` and the implementer's record). The whole gate is being run by
+  the coordinator inside the worktree (`pnpm check`, `pnpm sim:all`, `pnpm boundaries`,
+  `pnpm test:pg`); the lane is not approved before it ends. A security reviewer (opus, wrote
+  none of it) reviews `bfb018d..a28bddc` on a real copy under the scratchpad, never in the
+  worktree, with a mutation sweep and the implementer's five unruled decisions to judge; these
+  are provisionally accepted by the coordinator until the review says otherwise: a tool-call id
+  that is not a string becomes the empty string; SA-3 reuses the existing closed-confirmation
+  event and is guarded in one place; the unusable reason only for an invalid response; the fixed
+  line only after the model was asked; raw arguments kept in the history.
