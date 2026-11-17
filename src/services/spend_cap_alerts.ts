@@ -167,6 +167,9 @@ export async function raiseSpendCapAlert(
 				data: { kind: SPEND_CAP_ALERT_KIND, cap },
 				at: deps.clock.now(),
 			});
+			// CR3-1: abandoned during its last statement: throwing here rolls the transaction back,
+			// so neither the task nor its audit row is committed after close began.
+			go();
 			return { raised: true, task_id };
 		},
 		{ isolationLevel: "read committed" },
