@@ -38,9 +38,135 @@ export const EVAL_DEFAULT_MODELS = {
 /** Providers the evaluation harness can use for its caller and judge roles. */
 export const EVAL_PROVIDERS = ["anthropic"] as const;
 
+/**
+ * CORE-9 / SEC-1, D-031 (DB-7): the database client's bounds, in milliseconds. Each value
+ * is plain ASCII digits (no sign, unit, decimal point, exponent, separator or surrounding
+ * whitespace); unset or empty takes the default; zero or a value past the maximum is
+ * refused at start-up. Defaults are chosen for a caller waiting on a live phone line; the
+ * reasoning is in docs/limitations.md (CORE-9) and the task's review record.
+ */
+export interface DatabaseLimits {
+	/** A new connection, or a free pooled one, within this; else the outage path. */
+	readonly connectTimeoutMs: number;
+	/** Server-side `statement_timeout` on every runtime connection. */
+	readonly statementTimeoutMs: number;
+	/** Client-side: a query with no answer by then has its connection destroyed. */
+	readonly readDeadlineMs: number;
+	/** Server-side `idle_in_transaction_session_timeout` on every runtime connection. */
+	readonly idleInTransactionTimeoutMs: number;
+	/** `statement_timeout` of the start-up migration's own session (never the per-turn one). */
+	readonly maintenanceTimeoutMs: number;
+}
+
+/** Environment variable per limit; each name carries its unit. */
+export const DATABASE_LIMIT_VARIABLES = {
+	connectTimeoutMs: "DATABASE_CONNECT_TIMEOUT_MS",
+	statementTimeoutMs: "DATABASE_STATEMENT_TIMEOUT_MS",
+	readDeadlineMs: "DATABASE_READ_DEADLINE_MS",
+	idleInTransactionTimeoutMs: "DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS",
+	maintenanceTimeoutMs: "DATABASE_MAINTENANCE_TIMEOUT_MS",
+} as const satisfies Record<keyof DatabaseLimits, string>;
+
+/** Inclusive range and default of each limit. */
+export const DATABASE_LIMIT_RANGES: Readonly<
+	Record<
+		keyof DatabaseLimits,
+		{ readonly min: number; readonly max: number; readonly default: number }
+	>
+> = {
+	connectTimeoutMs: { min: 100, max: 60_000, default: 2_000 },
+	statementTimeoutMs: { min: 100, max: 60_000, default: 3_000 },
+	readDeadlineMs: { min: 200, max: 120_000, default: 4_000 },
+	idleInTransactionTimeoutMs: { min: 100, max: 600_000, default: 5_000 },
+	maintenanceTimeoutMs: { min: 1_000, max: 3_600_000, default: 300_000 },
+};
+
+export const DATABASE_LIMIT_DEFAULTS: DatabaseLimits = Object.freeze(
+	Object.fromEntries(
+		Object.entries(DATABASE_LIMIT_RANGES).map(([k, r]) => [k, r.default]),
+	) as unknown as DatabaseLimits,
+);
+
+/** Plain ASCII digits only; at most 9 of them, so the number is exact. */
+const PLAIN_DIGITS = /^[0-9]{1,9}$/;
+
+function durationMs(limit: keyof DatabaseLimits) {
+	const range = DATABASE_LIMIT_RANGES[limit];
+	return z
+		.string()
+		.regex(PLAIN_DIGITS)
+		.transform(Number)
+		.pipe(z.number().int().min(range.min).max(range.max))
+		.default(range.default);
+}
+
+const DATABASE_SETTINGS = {
+	DATABASE_URL: z
+		.string()
+		.min(1)
+		.refine((value) => value.trim() === value, {
+			message: "must not have surrounding whitespace",
+		})
+		.optional(),
+	DATABASE_CONNECT_TIMEOUT_MS: durationMs("connectTimeoutMs"),
+	DATABASE_STATEMENT_TIMEOUT_MS: durationMs("statementTimeoutMs"),
+	DATABASE_READ_DEADLINE_MS: durationMs("readDeadlineMs"),
+	DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: durationMs(
+		"idleInTransactionTimeoutMs",
+	),
+	DATABASE_MAINTENANCE_TIMEOUT_MS: durationMs("maintenanceTimeoutMs"),
+};
+
+function inRange(limit: keyof DatabaseLimits, value: unknown): value is number {
+	const range = DATABASE_LIMIT_RANGES[limit];
+	return (
+		typeof value === "number" &&
+		Number.isInteger(value) &&
+		value >= range.min &&
+		value <= range.max
+	);
+}
+
+/** The orderings the limits must respect; one problem per broken ordering. */
+function refineDatabaseSettings(
+	env: {
+		DATABASE_STATEMENT_TIMEOUT_MS: unknown;
+		DATABASE_READ_DEADLINE_MS: unknown;
+		DATABASE_MAINTENANCE_TIMEOUT_MS: unknown;
+	},
+	ctx: z.RefinementCtx,
+): void {
+	// zod runs this even when a field failed its own checks; compare only values that
+	// passed them, so a malformed value is reported once, under its own name.
+	const statement = env.DATABASE_STATEMENT_TIMEOUT_MS;
+	if (!inRange("statementTimeoutMs", statement)) return;
+	if (
+		inRange("readDeadlineMs", env.DATABASE_READ_DEADLINE_MS) &&
+		env.DATABASE_READ_DEADLINE_MS <= statement
+	)
+		ctx.addIssue({
+			code: "custom",
+			path: ["DATABASE_READ_DEADLINE_MS"],
+			message: "must be greater than DATABASE_STATEMENT_TIMEOUT_MS",
+		});
+	if (
+		inRange("maintenanceTimeoutMs", env.DATABASE_MAINTENANCE_TIMEOUT_MS) &&
+		env.DATABASE_MAINTENANCE_TIMEOUT_MS <= statement
+	)
+		ctx.addIssue({
+			code: "custom",
+			path: ["DATABASE_MAINTENANCE_TIMEOUT_MS"],
+			message: "must be greater than DATABASE_STATEMENT_TIMEOUT_MS",
+		});
+}
+
+const databaseSettingsSchema = z
+	.object(DATABASE_SETTINGS)
+	.superRefine(refineDatabaseSettings);
+
 const envSchema = z
 	.object({
-		DATABASE_URL: z.string().min(1).optional(),
+		...DATABASE_SETTINGS,
 		// Optional here; each command lists what it needs through `loadEnv(.., { require })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
 		// Where the inspection login (salted hash) lives; created only by `pnpm admin:set-login`.
@@ -71,6 +197,7 @@ const envSchema = z
 			.default("development"),
 	})
 	.superRefine((env, ctx) => {
+		refineDatabaseSettings(env, ctx);
 		if (
 			env.LLM_PROVIDER === "anthropic" &&
 			env.ANTHROPIC_API_KEY === undefined
@@ -124,6 +251,37 @@ function fail(
 	throw new EnvError([...required, ...lines]);
 }
 
+/** Empty strings count as unset (so `.env.example` placeholders behave). */
+function withoutEmpty(
+	source: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+	const cleaned: Record<string, string> = {};
+	for (const [key, value] of Object.entries(source)) {
+		if (value !== undefined && value !== "") cleaned[key] = value;
+	}
+	return cleaned;
+}
+
+/**
+ * The database client's limits from an environment, parsed exactly as `loadEnv` parses
+ * them but looking at the database settings only, so the database layer can apply them
+ * without demanding the rest of a command's variables. Throws EnvError (names only).
+ */
+export function loadDatabaseLimits(
+	source: Readonly<Record<string, string | undefined>> = process.env,
+): DatabaseLimits {
+	const result = databaseSettingsSchema.safeParse(withoutEmpty(source));
+	if (!result.success) fail(result.error.issues, []);
+	const env = result.data;
+	return Object.freeze({
+		connectTimeoutMs: env.DATABASE_CONNECT_TIMEOUT_MS,
+		statementTimeoutMs: env.DATABASE_STATEMENT_TIMEOUT_MS,
+		readDeadlineMs: env.DATABASE_READ_DEADLINE_MS,
+		idleInTransactionTimeoutMs: env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+		maintenanceTimeoutMs: env.DATABASE_MAINTENANCE_TIMEOUT_MS,
+	});
+}
+
 /**
  * Parse an environment. Empty strings count as unset (so `.env.example`
  * placeholders behave). The result serializes with secrets redacted.
@@ -132,10 +290,7 @@ export function loadEnv<K extends EnvName = never>(
 	source: Readonly<Record<string, string | undefined>> = process.env,
 	options: LoadEnvOptions<K> = {},
 ): EnvWith<K> {
-	const cleaned: Record<string, string> = {};
-	for (const [key, value] of Object.entries(source)) {
-		if (value !== undefined && value !== "") cleaned[key] = value;
-	}
+	const cleaned = withoutEmpty(source);
 	const result = envSchema.safeParse(cleaned);
 	const missing = (options.require ?? []).filter(
 		(name) => cleaned[name] === undefined,
