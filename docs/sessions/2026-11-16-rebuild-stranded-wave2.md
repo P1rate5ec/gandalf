@@ -910,3 +910,29 @@ provider.
   saying "constructor" does to the digit-word look-up; and the long-number scan measured alone
   for linear time, with the length bound at every caller (the previous coordinator's flag: 0.75,
   1.8 and 4.2 s at 1, 2 and 4 MB looked worse than linear).
+- **Sweep B in hand (its implementer's report forwarded; all three lanes are now this
+  session's).** Committed by the coordinator in the worktree as two commits with explicit paths:
+  `bdcf57f` (the tests, written first by the implementer) and `fae7227` (the code and the
+  record). One reviewer (opus, wrote none of it) reviews `750058d..fae7227` on a real copy:
+  the lock attacked with real child processes, each stated weakness rated, "no change of
+  behaviour" of the checker's split proven mechanically and the checker shown still to refuse a
+  forbidden import in four forms. Its gate waits until one of the two running gates has ended:
+  the machine's load average was 117 at 12:29 with two gates and three agents' test runs, and the
+  implementer saw two load-only timeouts at 136.
+- **Rulings on sweep B (FOR BOBBY TO CHECK, to be written as a decision at the documents pass):**
+  1. The 900 s bound on the two-brains process test is accepted: three real child processes in
+     turn, a hang guard, no assertion on time.
+  2. **A hang guard below the project's default is a defect waiting for load (D-058).** EC-18a
+     (`w2_15r3_late_landing`, in the call path's frozen family) failed at its own 30 s guard under
+     load and passes alone. Four test files carry a guard below the 90 s default (three at 30 s,
+     one at 15 s). Ruled: a test author (opus, tests only, in the sweep-B lane) raises each to
+     300 s, the CLI tests' own value, only where the constant is purely a hang guard; where it is
+     an assertion or feeds the code under test, it is reported and not changed. This supersedes a
+     guard constant in already-frozen tests, no assertion.
+  3. `pnpm chat` writes the same spool directory without the lock: provisionally, it must take
+     the same lock (a fix in this lane, test first); the reviewer is asked to confirm or object
+     and to look for any other writer that takes no lock.
+  4. Provisionally accepted until the review: four refusal lines instead of one; the cleaned
+     host; the new start marker; the new symlink refusal; a refusal after three contested rounds.
+- **Recorded gates run one at a time with nothing else running** (the previous coordinator's
+  warning, taken): no recorded gate starts while a lane's gate, a review or a fix agent runs.
