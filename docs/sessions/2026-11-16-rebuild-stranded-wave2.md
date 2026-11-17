@@ -1075,3 +1075,27 @@ provider.
   these measurements.
 - **Rulings on the author's questions:** "phone lines" in F4 keeps HR-4's definition; the F5
   bound is 8,192. A different implementer (opus) has the round; it may not touch `tests/`.
+- **Sweep B, fix round 1 committed** (`82a286d` the tests, `912384e` the code and the record
+  `stages/05_implement/output/2026-11-17-sweep-b-round1-fixes.md`; the implementer's own claims,
+  not a verdict): breakers serialised by an exclusive breaker file keyed by the dead holder's
+  token, with up to three levels for crashed breakers, nothing renamed or linked back; the
+  release waits for the spool's write queue, seals it, and keeps the lock with one warning line
+  (`spool_start_lock_kept`) if the bound passes; chat writes `var/spool-chat` and ignores
+  `SPOOL_DIR`; the refusal lines reworded and the host printed only for another host; the staged
+  file always removed; the rewrite lock's proof pid-only. Its named test set: 92 files, 1,458
+  tests passed, 65 fixtures; 31 mutations, 30 killed. **Four existing assertions changed on
+  rulings B2, B4 and B5** (three in `sb1_brain_spool_lock`, one in `sb1_spool_lock_processes`:
+  the refusal wording and the pinned source line of the release). Decided by the implementer
+  without a ruling, for the reviewer to judge: the same serialised break applied to the rewrite
+  lock; the spool sealed at release, so a capture reaching it later is refused and its words are
+  lost (it was already logged as abandoned); a spool that cannot say it is idle keeps the lock.
+  The lane's first reviewer (who wrote none of it) checks the round on a fresh copy.
+- **Sweep A, fix round 1: proofs frozen** (`c523fd0` on `rebuild/sweep-a`; record
+  `stages/04_failing_proof/output/2026-11-17-sweep-a-round1-fix-proofs.md`): 93 tests, 56 failing
+  today. Two rulings made on the author's questions before the freeze, each with its own proofs
+  (the rule of D-063): a reason or category outside the closed set reaches neither the audit row
+  nor the log line, with retries unchanged; an event's `type` is read exactly once. No test for
+  two of the review's survivors, by the author's reasoning, accepted: no real sequence reaches
+  the mode guard of the fixed line with nothing said (registered as defence in depth), and the
+  "only after the model was asked" flag is equivalent in effect. A different implementer (opus)
+  has the round; it may not touch `tests/`.
