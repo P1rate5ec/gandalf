@@ -658,3 +658,59 @@ provider.
 - **Recorded run, clean tree at `587123f`: exit 0, passed, complete.** Gate 356 files, 6,918
   tests, 65 fixtures; secret scan 276 commits, no leaks; audit passed; 17 files, 87 PostgreSQL
   proofs.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote to `a826459` (the caps sweep and its
+  recorded gate line).
+- **Lane D brought up to date with the kernel branch a second time** (`b28994f`, then `b4e45e7`
+  for the caps sweep). Four files were in conflict, not two; the resolver resolved all four as
+  the union of both lanes and, as briefed, reported instead of editing two automatically merged
+  files that were wrong: the call path's new `writes(name)` in `src/tools/registry.ts` read a
+  field the caps lane had made private (it would have thrown whenever a model round returned
+  tool calls after the end: 10 unit tests failed on it), and `owner_alerts` had landed on the old
+  copy of a type the call path had moved (the type check failed). Both fixed by ruling, one line
+  each. After that, in the lane: lint, typecheck 0; `import boundaries: ok`; unit 90 files and
+  666 tests; security and integration 57 files and 1,158; e2e 66; 65 fixtures. Lesson for the
+  merge of long-lived lanes: a clean automatic merge is not a correct one; the type check and
+  the unit suites are what found these.
+- The coordinator is running the lane's whole gate on this base; the security reviewer has the
+  final scoped check of round 3, including the interaction of the two lanes that no test covers
+  (a capped call whose alert is in flight when its capture must be retried).
+- **Lane D, the coordinator's own run of the whole gate inside the lane** (`b4e45e7`: round 3 on
+  the kernel branch with everything else merged): `import boundaries: ok`; `pnpm check` exit 0
+  (396 files, 7,103 tests, 1 skipped: the Linux-only lock proof); 65 fixtures; `pnpm test:pg` 19
+  files, 90 proofs. The final scoped security check is still running; the lane is merged only
+  after it reports.
+- **Lane D final scoped security check: NOT APPROVED on one new High** (appended to its review
+  record). ER-1 to ER-8 are closed and the merge of the lanes is correct by reading. FR-1: on a
+  call resumed in a second session, replay matched that session's turns against the first
+  session's stored rows by "one is a redaction of the other": an ordinary phone turn was
+  rewritten as a card and its number withdrawn, and a real phone turn was dropped. FR-3: a
+  confirmed raw number could be withdrawn after a later unverified save.
+  **Ruling, a change of design at the root.** Three of the four reviews of the outage path
+  found a defect in the same place: replay inferring from text which stored row a spooled turn
+  belongs to. The inference is removed: a turn the session knows is stored carries that row's
+  identity into the spool record, and replay applies it to exactly that row; a turn without an
+  identity is new and is stored unless an identical turn is already there. The comparison
+  budget, the cheap rule and the skeleton all go. Registered: a card split between two sessions
+  when the second started with the database down cannot be recognised. Round 4: the outage
+  author rewrites its own OP-17 and OP-20 for the rule and pins FR-1 and FR-3; the end-of-call
+  author pins the surviving mutations in its area; then the implementer; then a last check
+  limited to FR-1 to FR-3.
+- **Lane D round 4, end-of-call pins frozen** (`2544f8e`): 10 tests, all passing, each failing
+  under its mutation (the 10 s ceiling; a late-landing append in both directions; database before
+  spool; a busy entry skipped).
+- **Lane D round 4, the outage author's first draft** (37 tests, 20 failing, 17 pins; all pass
+  against a sketch of the ruling; nine wrong implementations caught). It found two things, and
+  the ruling was sharpened (recorded in the review record): no session loads stored turns on
+  resume; and an identity only for turns "known stored" leaves two gaps (a replay in the middle
+  of a call; a commit whose reply was lost). Ruling: every turn gets its id when the session
+  creates it, the live write uses it as the row's id, and the record carries it for every turn.
+  Also added as a failing proof: the fallback took "it's [card number removed]" as the caller's
+  name, and replay saved it as the contact's name. Sent back for a short revision before the
+  freeze.
+- **Lane D round 4, the outage author's proofs frozen** (`97e0391`): 47 tests (35 failing, 12
+  pins), appended to the outage proofs record; four existing assertions on record turns updated
+  to expect the turn's id. A harness defect in the end-of-call author's PostgreSQL race file
+  (both tests reused the same id ranges and provider call ids) was fixed by its author
+  (`60e2a82`); with it `pnpm test:pg` in the lane passes 19 files and 90 proofs, the first real
+  run of those two races. No migration is expected for the id rule: the application already
+  supplies turn ids on insert. Round 4 is with the implementer.

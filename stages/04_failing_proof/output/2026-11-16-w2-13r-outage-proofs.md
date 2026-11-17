@@ -179,3 +179,33 @@ the callback task "exactly once" means the committed task exists once and replay
 own recovered-from-outage task (each writer keeps its own task, as F1 ruled). Not provable on
 this machine: separate pid namespaces and container host names (OP-16c runs on Linux only, so its
 first run will be on hosted CI or a Linux machine).
+
+## Rounds 3 and 4 (frozen on `rebuild/callpath`: `8fa44cd` round 3, `97e0391` round 4)
+
+Round 3 (22 tests, OP-20 to OP-23) pinned the rulings on ER-2, ER-3 and ER-8 of the security
+re-review: ordinary numbers intact when the comparison budget is spent, an erased call never
+given a task, a later spool attempt superseding an earlier one only if it holds its turns, and
+the withdrawal's caller-ID, confirmed and suffix guards.
+
+Round 4 (47 tests; 35 failing at the frozen commit, 12 pins) replaces round 3's budget proofs,
+because the final security check found the defect one level down (FR-1) and the coordinator ruled
+that replay no longer infers from text which stored row a turn belongs to (the ruling and its
+sharpening are in `stages/07_review/output/2026-11-16-w2-13r-outage-review.md`):
+
+| ID | What it pins |
+|---|---|
+| OP-24 | A second session's spooled turn never rewrites, masks or withdraws anything of a row the first session stored; a turn of the second session is never dropped against a first-session row that looks like its redaction (FR-1, both reproductions, and a real two-session run) |
+| OP-25 | The rule: every turn carries its id from the session into the live write and the record; at replay an id that is a row of this call is that row; an id not in the database is inserted with it; another call's id or a malformed one is not trusted; two identical turns stay two rows; a replay in the middle of a call and a commit whose reply was lost both end with the half card redacted and nothing doubled; an older-format record with no ids gets "new unless identical" |
+| OP-26 | There is no budget to spend: hundreds of look-alike turns leave no half card unredacted when the session knew the row and touch no row they have no id for |
+| OP-27 | A number that was ever confirmed for the contact is never withdrawn, raw and e164 (FR-3) |
+| OP-28 | Pins: a card spoken in digit words across a replay; the superseding rule's exact match, role and cap; the blanked read-back check for an erased call |
+| OP-29 | A caller turn holding the redaction mark is never taken as a name, in the live fallback or at replay |
+| OP-17, OP-20 | Rewritten for the rule by their author (the budget cases are gone; the outcomes stay) |
+| KL-1, KL-2 | Labelled known limits: a card split between two sessions of one call is not recognised (no session loads stored turns when a call resumes) |
+
+Four existing assertions on spool record turns were updated by the test author to expect the
+turn's id (`w1_finalize_failure`, two tests; `w1_greeting_failure`; `w2_13b_spool_once`). A sketch
+of the ruling outside the repository passes all of them and 15 wrong implementations are caught;
+one mutation (an id match ignoring the role) is equivalent, since a session never writes a turn
+whose role differs from its row. No migration is expected: the application already supplies turn
+ids on insert.
