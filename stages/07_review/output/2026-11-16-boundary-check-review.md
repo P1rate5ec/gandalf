@@ -116,3 +116,40 @@ message that says so. If the real tree trips over it, that is reported, not loos
 
 Round 2 is the last fix round for this lane. A final scoped check follows because High findings
 were open.
+
+## Final scoped check of fix round 2 (commit `03604d5`): NOT APPROVED, two narrow High findings
+
+BR2-1 to BR2-4 and BR2-7 are CLOSED, the six surviving mutations are now killed, and the named
+exceptions hold (a real use of the word in the excepted file is still refused in ten forms; an
+entry is not applied when the lexer refuses the file; a stale or forbidden entry fails). 26 of 30
+new mutations are caught.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| BR3-1 | High | In a CommonJS file `require` can be reached as `arguments[1]` (`const load = arguments[1]; module.exports = load("../services/owner/...")` in `src/receptionist/x.cjs` passes lint, is not type-checked, and passes the check) | Closed at the root: under `src/` the only source extension allowed is `.ts`. A `.cjs`, `.cts`, `.mjs`, `.mts`, `.js`, `.jsx` or `.tsx` file there is a layout violation. The tree is TypeScript modules only (on the kernel branch today: 261 `.ts` files, 7 `.json`, 6 `.sql`), so nothing legitimate is refused, and the CommonJS and JSX special cases stop mattering |
+| BR3-2 | High | `binding` counts only in a file that names `process`, so `import proc from "node:process"` re-exported under another name and then `.binding` in a second file passes | Fix: `binding` counts wherever it is a property name in the printed output, and anywhere in a file that names `process` |
+| BR3-3 | Low | The message for a file in a public folder advises asking for an exception the table may never grant there | Fix the message |
+| BR3-4 | Low | The "excepted file is gone" check is skipped when `package.json` has no name | Fix: compare the project root with the checker's own root instead of the package name |
+| BR3-5 | Low | When the lexer refuses the excepted file the entry is reported as stale although the cause is the refusal | Fix the message |
+| BR3-6 | Low | `docs/architecture.md` understates the limit: names built from constants esbuild does not fold are missed too | Fix the document with the reviewer's precise statement |
+
+Test gaps to close: a non-ASCII letter before a word (the `charset` option); a cycle of three
+files; the `require` exemption's kind.
+
+**The registered limit, as the reviewer states it and as it goes into `docs/limitations.md`:** a
+code-loading word is caught only when it appears whole in esbuild's printed text (folded chains
+of string literals, templates without substitutions, enum constants, decoded escapes) or as a
+literal computed name the lexer reads. Not caught: a name assembled at run time, including from
+constants esbuild does not fold (template substitutions, `String.raw`, variables, `.join`,
+`.slice`, `fromCharCode`); values reached by reflection that lists properties without naming
+them; run-time registries, process flags, loader hooks, and packages changed after install.
+D-030's run-time control exists for exactly that.
+
+Fail-closed false positives now refused in a public file, for the record: a class method named
+`eval`; `a.constructor === b.constructor`; a string or pattern containing "Function"; a key
+named `require`; the sentence "We require a deposit"; "not binding" in a file that reads
+`process.env`. Each message names the word, quotes the text around it and says to move or
+rewrite it.
+
+This was the third review of this lane. There is no fourth: a last small round fixes the table
+above, and the coordinator runs the reviewer's BR3-1 and BR3-2 fixtures against it.

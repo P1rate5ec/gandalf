@@ -411,3 +411,27 @@ provider.
   (alerts in flight are drained with a bound when the app closes), which keeps `/end` prompt as
   task 15 requires; a forward clock jump over-capping callers is registered with a runbook step,
   not fixed. The lane waits for lane B to merge.
+- **Lane D, the coordinator's own run of the whole gate inside the lane** (at `d03d8bf`, before
+  the kernel branch is merged in): `pnpm check` exit 0 (331 files, 5,642 tests, 1 skipped: the
+  Linux-only lock proof); `pnpm test:pg` 10 files, 47 proofs. This is the lane's tree on the old
+  base, not the merged tree; the security re-review is still running.
+- **Lane C, final scoped check: NOT APPROVED on two narrow High findings** (appended to its
+  record); everything from round 2 is closed and the named exceptions hold. BR3-1: in a CommonJS
+  file `require` can be reached as `arguments[1]`. BR3-2: `binding` counted only in a file that
+  names `process`. **Ruling for BR3-1, at the root:** under `src/` the only source extension
+  allowed is `.ts` (the kernel branch has 261 `.ts`, 7 `.json`, 6 `.sql` files there), so
+  CommonJS and JSX files are refused outright and their special cases stop mattering. This was
+  the third review of the lane; there is no fourth. A last small round fixes the table, and the
+  coordinator runs the reviewer's two fixtures against it. The reviewer's precise statement of
+  what a static check cannot see goes into `docs/limitations.md`.
+- **Lane B, fix round 2 done and merged locally** (`f506713`, merge `9df62d4`). Every item has a
+  test that failed first; three existing assertions updated (the renamed option; a programming
+  error's frames; the call-row lock's spelling). In the lane, on top of the kernel branch with
+  the model edge: `pnpm check` exit 0 (337 files, 5,964 tests), `pnpm sim:all` 65 fixtures,
+  `tests/e2e` 66 tests, `pnpm test:pg` 12 files and 65 proofs, lint, typecheck, boundaries 0.
+  Decisions for Bobby to check: ranges for the model and evaluation timeouts (defaults
+  unchanged); an identifier kept on a cleaned error only if it is an ordinary SQL identifier of
+  at most 63 characters; a programming error prints up to 12 location-only frames. Not proven:
+  the real brain and admin servers were not started (that needs a key and the login file, which
+  only Bobby creates). No third review (two-role lane); the recorded gate on the merged tree
+  decides.
