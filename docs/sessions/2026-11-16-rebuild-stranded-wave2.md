@@ -853,3 +853,27 @@ provider.
 - Last recorded green gate: `051762b` (417 files, 7,250 tests, 65 fixtures, 90 PostgreSQL
   proofs). Remote `k1/kernel` holds everything up to this log entry's commit.
 - Next: `docs/sessions/RESUME-PROMPT.md`, "Where things stand".
+
+## Continued in a new session (2026-11-17, from the hand-over)
+
+- **Started from the written records** (the resume prompt, this log from "Three lanes started
+  after the push", decisions D-053 to D-063, the two frozen proofs records), not from chat. The
+  coordinator of this session writes no code; every code, test and review agent runs on opus,
+  documents and plain gate runs on sonnet.
+- **State found at 12:13 local time:** main tree clean at `84da166`; the three lanes' work
+  uncommitted in their worktrees, each with a report file under `stages/05_implement/output/`;
+  the implementers of `hr1` and `sweep-a` still running their last commands (a `pnpm check` and a
+  vitest run were alive in those worktrees) and the `sweep-b` report still without its final
+  commands. The PostgreSQL test cluster is running. Nothing in a lane's worktree is touched before
+  that lane's final report has been forwarded; until then the reports were only read.
+- **Read ahead, to be ruled once each lane is in hand** (what the implementers decided that no
+  test or ruling covers): `hr1`: the new optional spool field `phone_withdrawn`; the second of
+  two concurrent saves joining the first save's contact; case 5 under the unverified store keeping
+  the number as raw; a run of leading "(" or "+" inside the mark; the missing list sorted before
+  its cap; `\p{Nd}` for the name cut, and an old flaw noted in the digit-word look-up (a word such
+  as "constructor" reads an inherited property); the withdrawn line only on open callback tasks.
+  `sweep-a`: a tool-call id that is not a string becomes the empty string; the fixed line only
+  after the model was asked; arguments and provider content still trusted. `sweep-b`: four
+  refusal lines instead of one; a start marker that is new; a symlink refusal that is new; `pnpm
+  chat` shares the spool directory and takes no lock; a container's crashed lock is never taken
+  over and needs the operator.
