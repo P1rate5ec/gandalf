@@ -56,3 +56,36 @@ runtime-role login; lock behaviour with a real network stall.
 Found outside this change: a permanently invalid clock throws a `RangeError` in
 `src/receptionist/finalize.ts:126`, so `end()` fails while writing the spool record (older than
 this change; registered).
+
+## Re-review of round 2 (commit `73718af`): NOT APPROVED
+
+CR-1 to CR-4 are CLOSED. On real PostgreSQL as the runtime role: 120 rounds of 30 concurrent
+calls with a limit of 3 never went over (highest round 3); 180 more rounds with identical and
+skewed start times across the three buckets, highest 2. The capped greeting arrived in 4 to 41 ms
+while a lock was held on the task table. Exactly one alert per cap per window in every run. The
+alert's own limits fire at 10.0 s and release its lock, leak nothing to the pooled connection's
+next user, and the 30 s backstop resolves `end()`. `git diff fe4b181 73718af -- tests` is empty.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| CR2-1 | High | The alert arms an idle-in-transaction limit; when the server ends that connection (the event loop stalled 10 s during an alert), the client emits an error nobody listens for and the brain process exits: every live call goes silent | Fix: the alert arms nothing that ends its session. The database-edge lane's client already bounds every runtime connection and keeps an error listener on it; this lane is rebuilt on top of it and sets no limits of its own |
+| OUT-1 | High, older than this change | Any transaction whose backend the server ends crashes the process the same way (a failover, an operator's kill) | Closed by the database-edge lane (DB-1, DB-3: listeners for a connection's whole life; a typed error instead of a crash). To be shown with this reviewer's probe after that lane is merged |
+| CR2-2 | Medium | With no upper bound on start time, rows stamped in the future count until real time passes them: a clock that jumps forward a year and comes back caps every caller for a year. Fails closed (callers answered, leads kept, the owner alerted) but nothing bounds it and recovery means editing the database | Registered as a known limit with a runbook step, not fixed: bounding future rows by a skew brings the backward-step hole back for any step larger than the skew, and moving cap accounting to the database server's clock is a design change for the operations layer. The host's clock is to be kept by the usual time service; an alert on clock jumps goes on the operations list |
+| CR2-3 | Low | If `/end` arrives before the cap decision, `end()` resolves with no alert pending and the alert is written afterwards | Closed by the ruling on item 4 below |
+| CR2-4 | Low | A start repeated with the same provider call id reuses the stored row and leaves it out of its own count (five sessions of one provider call all reach the model at a limit of 1) | Accepted and registered: one provider call is one call for the caps; reachable only by the authenticated transport after a restart or after more than 1,000 ended calls |
+| CR2-5 to CR2-7 | Info | A session-level advisory lock held by a session that never ends suppresses the alert (needs database access); the alert holds one pooled connection per cap for up to its limit; on the embedded database the greeting queues behind the alert's transaction (no deadlock) | Registered |
+
+**Item 4, the reviewer's plain answer, and the ruling.** Waiting for the alert inside `end()` is
+not compatible with keeping `/end` prompt and lock-free: with the task table locked, each capped
+call whose alert holds the lock takes 10 s to end, and 30 s if the alert never settles; the HTTP
+response waits and the call keeps its slot. Ruling: `end()` resolves on the call's own finish
+alone; alerts in flight are tracked for the process and drained, with a bound, when the app
+closes; tests wait on that drain. This also closes CR2-3.
+
+Test gaps: removing the transaction's limits survives every frozen test (moot once the lane sets
+none of its own); a blocking lock, a remembered "busy" and `end()` not waiting are caught only by
+the PostgreSQL proof.
+
+Order: this lane waits for the database-edge lane to merge, is then brought up to date with the
+kernel branch, and gets a third round (the test author first: the drain, CR2-1 on the bounded
+client, the tests that waited on `end()` re-pointed at the drain).

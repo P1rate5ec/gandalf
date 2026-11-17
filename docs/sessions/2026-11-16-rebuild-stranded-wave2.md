@@ -340,3 +340,74 @@ provider.
   passed; 9 files, 46 PostgreSQL proofs. Lane A is APPROVED on that evidence (review: approved
   with fixes, every finding closed; the gate green on the merged tree). Layer claimed: tested in
   simulation against a local fake of the provider; never run against the real API.
+- **Pushed.** `k1/kernel` fast-forwarded on the remote from `8431cce` to `3d6b666` (the model edge,
+  the records, the gate lines) under the standing word of D-047, after the recorded green run.
+  `pnpm eval:callers --live --dry-run` still prints BLOCKED and exits 1 (no provider or model is
+  configured); a real run needs a key only Bobby can create.
+- **Lane E, round 2 implemented** (`73718af` on `rebuild/caps`; in scoped security re-review):
+  all 111 frozen tests of both rounds pass, `pnpm test:pg` three times (12 files, 58 proofs each),
+  no test changed. The count has no upper bound on start time; the stored caller ID decides the
+  bucket; the alert takes its lock without waiting and is awaited at the end of the call with a
+  bound. Question put to the reviewer because another lane requires `/end` to stay prompt: can a
+  stuck alert delay the end of a call.
+- **Lane C, fix round 2: the new scan found 13 hits in the real tree, reported, not loosened.**
+  The implementer did the work of the second ruling (the scan of esbuild's printed output, the
+  lexer fix, the one-world rule on strongly connected components, 169 new tests, 15 of 15 new
+  mutations caught) and stopped at the real tree as briefed. Coordinator's rulings on the hits:
+  1. Ten are `error.constructor.name` (the class name of an error for a log line): a narrow
+     exemption for exactly `.constructor.name`; every other `constructor` in the same expression
+     is still a finding.
+  2. Two are an option named `require` (`loadEnv(env, { require: [...] })`): no exemption, because
+     `{ require: load } = module` is the very form the rule exists for and text cannot tell them
+     apart. The option is renamed in `src/` by a separate task on the kernel branch (sweep list).
+  3. Two are the command's own name in message text (`eval:live:`): no text exemption. Checked
+     before ruling: a nested conditional prints as `a?b?eval:live:z` and passes the function
+     itself, and `const{eval:live}=globalThis` binds it. Instead a table of named exceptions
+     (file, word, reason) under which the printed scan is skipped for that word in that file only
+     if the lexer read the file with certainty; pinned exactly by a test; a stale entry fails the
+     check; never for a file of the receptionist, the public tools or the brain app.
+  The implementer also runs the checker read-only against the kernel branch as merged, because
+  the allow-list was derived before the model edge landed.
+- **Lane D, round 2 and task 15 implemented** (`6c023cb` on `rebuild/callpath`; not reviewed yet):
+  both frozen sets and round 1 pass except four tests that the newer rulings contradict; no test
+  file was touched (`git diff 7c814b5 --stat -- tests` empty); 27 files changed and 11 new under
+  `src/`; no migration; lint, typecheck, boundaries and 65 fixtures pass in the lane; 47
+  PostgreSQL proofs. Design points: spool records carry an attempt number and a newer attempt
+  supersedes older ones; replay reads held tails read-only; an erased call receives nothing; the
+  lock records a pid-namespace identity; late input and capture retries ride the brain's
+  existing tick with no timers, with at most 500 ended sessions kept.
+  **Rulings on the four contradicted tests** (edited by the lane's test author, not the
+  implementer): an existing test that an ended call's proposed row is never touched is
+  superseded by EC-4; a held-out regression test that input after `/end` is refused with a 4xx
+  is superseded by EC-8 (202, kept, no turn runs); two of the author's own round 1 tests propose
+  on a call the replay had already closed, which EC-3 now refuses: no carve-out in production
+  code; the tests are rebuilt on a sequence that can really happen.
+- **Lane D, the three superseded tests edited** by the test author (`d03d8bf`); with them the
+  author's run passes: 29 `w2_*` files (131 tests, one Linux-only skipped), the services,
+  regression and HTTP suites (90 files, 865 tests), 47 PostgreSQL proofs. One order of the
+  callback-task proof was dropped with a comment naming the ruling: "the replay writer first,
+  then the follow-up" cannot happen, because replay ends the call it imports and a follow-up is
+  only written on a live call. The lane's whole gate is being run by the coordinator, and the
+  security reviewer has both parts (round 2 of the outage path; the end of a call, which it has
+  not seen before).
+- **Lane C, fix round 2 committed** (`03604d5`): with the three rulings applied, the lane's own
+  tree and the kernel branch as merged both show exactly the two known `require` lines and
+  nothing else (no allow-list edit was needed for the model edge's imports). Nine more
+  mutations of the new logic all caught. The final scoped check is with the reviewer.
+- **Lane B re-reviewed: APPROVED WITH FIXES, nothing above Low** (appended to its review record).
+  The reviewer's own scanner found no planted value in fifteen kinds of failed query; the
+  in-place redaction is safe on every path found; the lock timeout stays 1 s. Fix round 2, the
+  last, sent after the lane was brought up to date with the kernel branch (`ff57ec9`, an
+  automatic merge). It also takes two items because it already edits the same files: the option
+  named `require` is renamed `required` (the boundary check's ruling 2), and the model timeouts
+  get the strict parser (RE-2). `lockCall` moves to `for no key update` with a PostgreSQL proof.
+  The separate sweep worktree made for the rename was removed unused.
+- **Lane E re-reviewed: NOT APPROVED** (appended to its review record). CR-1 to CR-4 are closed
+  (300 concurrent rounds on real PostgreSQL never over the limit). New High: the alert armed an
+  idle-in-transaction limit, and a connection the server ends raises an error nobody listens for,
+  which exits the brain. The reviewer showed the same crash for any transaction whose backend is
+  killed, older than this lane; the database-edge lane closes that class. Rulings: the alert sets
+  no limits of its own and is rebuilt on the bounded client; `end()` no longer waits on the alert
+  (alerts in flight are drained with a bound when the app closes), which keeps `/end` prompt as
+  task 15 requires; a forward clock jump over-capping callers is registered with a runbook step,
+  not fixed. The lane waits for lane B to merge.

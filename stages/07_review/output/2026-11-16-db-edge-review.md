@@ -55,3 +55,39 @@ that asks for a password.
 real-PostgreSQL probes 0; 29 mutations. Five scratch databases named `dbedge_*` were left on the
 throwaway cluster by interrupted runs; the reviewer could not tell which were its own and dropped
 none (the coordinator removes them when no lane is using the cluster).
+
+## Re-review of fix round 1 (commit `efde6a8`): APPROVED WITH FIXES
+
+Every round-0 finding ruled "fix" is CLOSED except the logger half of DR-4. No new finding is
+above Low. The reviewer's own scanner (every key, hidden keys, getters, prototypes, the cause
+chain, every rendering) found no planted value in fifteen kinds of failed query on PostgreSQL and
+on the embedded database; every command prints one line such as `failed: DatabaseError (23505)`.
+The in-place redaction of the parameter array is safe on every path found (prepared statements,
+a savepoint that continues after a caught error, two queries sharing an array, the booking and
+commit races through the bounded client). 44 mutations; the survivors that are real gaps are
+DR2-2 and DR2-3 below.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| DR-4 (logger) | Low, open | `src/cli/brain_server.ts:58` and `src/cli/admin_server.ts:57` open the database without the logger each has just built, so the client's lines still go out as raw JSON on stderr | Fix in round 2 |
+| DR2-1 | Low | A failed command can stay alive for about 10 s: `runCli` sets the exit code instead of exiting, and the brain and admin servers do not close the database when `listen` throws | Fix: flush stderr, then exit; both servers close the app and the database on a failed start |
+| DR2-2 | Info | A server error raised with a value in `constraint`, `table` or `column` keeps it (no migration does this today) | A test pins the guard; a line in `docs/limitations.md`: triggers must not put values in those fields |
+| DR2-3 | Low | Test gaps: values not redacted when a query runs on a connection already marked lost; the batch profile's read deadline; the grant session's copy of its values | A test for each |
+| DR2-4 | Low | With every statement ending in a lock or statement timeout, health stays ok and the readiness probe still succeeds | Registered in `docs/limitations.md`; the operations layer's per-call score and alerts are where a degraded database is to be noticed |
+| DR2-5 | Info | `lockCall` (`src/services/deps.ts:70`) uses `for update`, which waits behind any open transaction that inserts a row referencing the call (shown on real PostgreSQL: blocked until the 1 s lock timeout; `for no key update` acquired in 2 ms and still serialises writers to one call) | Fix in round 2, with a proof on real PostgreSQL |
+| DR2-6 | Info | A set-up that sets only the statement timeout at or below 1,000 ms now refuses to start, because the default lock timeout is not below it | Fails closed and is tested; goes in the merge note and the runbook |
+
+Recommendations accepted: the lock timeout stays 1,000 ms for the turn profile and the batch
+profile (a longer wait means something unhealthy, and the kept-lead fallback is better for the
+caller than seconds of silence); a programming error printed as one bare class name is too quiet,
+so a non-database error also prints its stack frames (file and line, no message). Still for the
+call-path lane: offline commands that lock a live call's rows should commit in small chunks.
+
+Scratch databases: the reviewer dropped the three it could prove were its own; two older ones
+(`dbedge_084a7836812adeb5`, `dbedge_410adace0df8aa97`) remain for the coordinator.
+
+Round 2 is the last fix round for this lane. It also takes two items from other places, because
+it already edits the same two files: the option named `require` of the environment loader is
+renamed (the boundary check's ruling), and the model timeouts in `src/config/env.ts`, still
+parsed with coercion, get the strict parser (RE-2, D-031). The lane was brought up to date with
+the kernel branch first (`ff57ec9`, an automatic merge).
