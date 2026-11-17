@@ -17,11 +17,22 @@ import { PRIORITY_NORMAL } from "./tasks.js";
  * created in the 24 hours before this call's start (strictly), so a trip exactly 24 hours after
  * the last alert raises a new one.
  *
- * Exactly one, also under concurrency on PostgreSQL: the look-up and the insert run in one
- * read-committed transaction after a transaction-scoped advisory lock per cap. A second
- * transaction waits on the lock and, once it holds it, its next statement sees the first one's
- * committed task. No schema change is needed; `pg_advisory_xact_lock` is executable by PUBLIC,
- * so the runtime role can take it (docs/database_roles.md).
+ * Exactly one, also under concurrency on PostgreSQL, and never a queue (D-030 round 2, CR-3):
+ * the look-up and the insert run in one read-committed transaction that first TRIES a
+ * transaction-scoped advisory lock per cap (`pg_try_advisory_xact_lock`, which never waits). If
+ * another call holds it, that call is writing the alert: this one writes none, remembers
+ * nothing, and returns at once. A holder that fails without writing (its transaction aborts or
+ * is cancelled) releases the lock with its transaction, and the next capped call writes the
+ * alert. A writer that gets the lock after another committed sees that task: the lock is
+ * released only after the commit is visible, and each read-committed statement takes a fresh
+ * snapshot. No schema change is needed; both advisory-lock functions are executable by PUBLIC,
+ * so the runtime role can take them (docs/database_roles.md).
+ *
+ * Bounded by the database itself, with no timer in this process: the transaction sets its own
+ * `lock_timeout`, `statement_timeout` and `idle_in_transaction_session_timeout`
+ * (`set_config(..., true)`, local to the transaction), so a writer stalled behind another
+ * session's lock, or a statement that never finishes on the server, fails after that bound and
+ * rolls back, releasing the advisory lock.
  */
 
 export const SPEND_CAP_ALERT_KIND: TaskKind = "follow_up";
@@ -38,6 +49,14 @@ const BUCKET_TEXT = Object.freeze({
 	withheld: "calls whose caller ID was withheld, missing or unreadable",
 	per_number: "calls from one single caller ID",
 } as const satisfies Record<SpendCap, string>);
+
+/** The server-side bound on each wait and statement of the alert's transaction. */
+export const SPEND_CAP_ALERT_DB_TIMEOUT = "10s";
+const TIMEOUT_SETTINGS = Object.freeze([
+	"lock_timeout",
+	"statement_timeout",
+	"idle_in_transaction_session_timeout",
+] as const);
 
 /** Advisory-lock keys (two int4 form): a namespace for this lock and one key per cap. */
 const LOCK_NAMESPACE = 0x4e43_4150; // "NCAP"
@@ -63,6 +82,8 @@ export function isSpendCap(value: unknown): value is SpendCap {
 
 export interface SpendCapAlertResult {
 	raised: boolean;
+	/** Why none was raised: one exists in the window, or another call holds the lock. */
+	skipped?: "exists" | "busy";
 	task_id?: string;
 }
 
@@ -84,9 +105,16 @@ export async function raiseSpendCapAlert(
 	const title = SPEND_CAP_ALERT_TITLES[cap];
 	return deps.db.transaction(
 		async (tx) => {
-			await tx.execute(
-				sql`select pg_advisory_xact_lock(${LOCK_NAMESPACE}::int4, ${LOCK_KEYS[cap]}::int4)`,
+			for (const setting of TIMEOUT_SETTINGS)
+				await tx.execute(
+					sql`select set_config(${setting}, ${SPEND_CAP_ALERT_DB_TIMEOUT}, true)`,
+				);
+			const locked = await tx.execute(
+				sql`select pg_try_advisory_xact_lock(${LOCK_NAMESPACE}::int4, ${LOCK_KEYS[cap]}::int4) as acquired`,
 			);
+			// Held by another call, which is writing the alert: never wait, never queue.
+			if (locked.rows[0]?.acquired !== true)
+				return { raised: false, skipped: "busy" };
 			// No upper bound: an alert written by a call that started later still counts.
 			const [existing] = await tx
 				.select({ id: tasks.id })
@@ -100,7 +128,7 @@ export async function raiseSpendCapAlert(
 					),
 				)
 				.limit(1);
-			if (existing !== undefined) return { raised: false };
+			if (existing !== undefined) return { raised: false, skipped: "exists" };
 			const task_id = deps.ids.uuid();
 			await tx.insert(tasks).values({
 				id: task_id,

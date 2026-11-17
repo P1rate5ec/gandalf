@@ -29,7 +29,7 @@ import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
-import { raiseSpendCapAlerts } from "./spend_cap_alert.js";
+import { afterSpendCapAlerts, startSpendCapAlerts } from "./spend_cap_alert.js";
 import { applySpokenReport } from "./spoken_report.js";
 import type {
 	CallerInput,
@@ -140,7 +140,7 @@ class ReceptionistSession implements CallSession {
 	}
 
 	end(reason: CallEndReason): Promise<CallSummary> {
-		this.ending ??= this.finish(reason);
+		this.ending ??= afterSpendCapAlerts(this.core, this.finish(reason));
 		return this.ending;
 	}
 
@@ -287,7 +287,7 @@ class ReceptionistSession implements CallSession {
 			buildTurnContext(services.config, services.clock.now()),
 		);
 		if (entry !== undefined) await markSpendCapFallback(core, entry);
-		await raiseSpendCapAlerts(core, call, entry);
+		startSpendCapAlerts(core, call, entry); // D-030: never awaited here (CR-3)
 		yield* core.speakCode(
 			turn,
 			buildGreeting(services.config, { openQuestion: entry === undefined }),

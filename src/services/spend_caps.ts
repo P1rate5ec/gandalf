@@ -1,4 +1,4 @@
-import { and, eq, gt, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gt, ne, sql } from "drizzle-orm";
 import { calls } from "../db/schema.js";
 import {
 	checkedCount,
@@ -7,7 +7,6 @@ import {
 	type SpendCap,
 	type SpendCapDecision,
 } from "../domain/spend_caps/index.js";
-import { callerIdOrNull } from "./caller_id.js";
 import type { ServiceDeps } from "./deps.js";
 
 export {
@@ -30,7 +29,13 @@ export interface SpendCapVerdict {
 }
 
 /**
- * Counts calls with started_at in (started_at - window, started_at], excluding call_id. per_number wins when both are over.
+ * Counts the rows of the call's bucket already stored with started_at after (started_at - window),
+ * excluding call_id. per_number wins when both are over.
+ * D-030 round 2 (CR-1, CR-2): there is no upper bound on a row's start time. A row whose start
+ * time is later than this call's (it read the clock later but was stored first, or this call's
+ * clock stepped back) still counts, so calls whose rows land out of order count each other and a
+ * clock stepping back hides nothing. A burst of same-instant calls may then be capped slightly
+ * below the limit (CR-8, accepted: it fails closed and every call is still answered).
  * Task 13b Part F: rows marked is_simulated (simulator, developer chat, seed; never settable by a
  * caller or transport) are not counted; every other row is. The check itself runs for every call.
  *
@@ -49,10 +54,12 @@ export async function checkSpendCaps(
 	const startedAtMs = call.started_at.getTime();
 	if (!Number.isFinite(startedAtMs))
 		throw new RangeError("the call's start time is not a valid time");
-	const startedAt = new Date(startedAtMs);
 	const since = new Date(startedAtMs - SPEND_CAP_WINDOW_MS);
-	// The stored value is already normalised; anything that is not E.164 is withheld here too.
-	const from = callerIdOrNull(call.from_e164);
+	// D-030 round 2 (CR-4): one rule decides the bucket, for this call and for the stored rows:
+	// the stored caller ID, null meaning withheld. It is not normalised again here.
+	const from = call.from_e164;
+	if (from !== null && typeof from !== "string")
+		throw new TypeError("the stored caller ID is neither text nor null");
 	const [row] = await deps.db
 		.select({
 			identified: sql<number>`count(*) filter (where ${calls.fromE164} is not null)::int`,
@@ -66,7 +73,6 @@ export async function checkSpendCaps(
 		.where(
 			and(
 				gt(calls.startedAt, since),
-				lte(calls.startedAt, startedAt),
 				ne(calls.id, call.call_id),
 				// NOT NULL in the schema: every row not marked simulated counts.
 				eq(calls.isSimulated, false),
