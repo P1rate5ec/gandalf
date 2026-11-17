@@ -1,4 +1,4 @@
-import { redactCardNumbers } from "../domain/safety/index.js";
+import { maskDigitRuns, redactCardNumbers } from "../domain/safety/index.js";
 import { recordAudit } from "../services/audit.js";
 import { markTurnSpoken } from "../services/calls.js";
 import { inTransaction, lockCall } from "../services/deps.js";
@@ -50,15 +50,27 @@ export async function applySpokenReport(
 	if (last !== undefined && match.covered > last)
 		return { ok: false, code: "not_shorter" };
 	if (last === match.covered) return { ok: true };
-	const text = redactCardNumbers(coveredText(emitted, match.covered)).text;
+	const covered = redactCardNumbers(coveredText(emitted, match.covered)).text;
+	// Task 13c round 2 (OR-2): a turn masked for a split card stays masked in every rewrite.
+	const text = core.maskedTurns.has(turnId)
+		? maskDigitRuns(covered).text
+		: covered;
 	const prompt =
 		core.promptTurn?.turn_id === turnId ? core.promptTurn : undefined;
 	const reachesEnd =
 		prompt !== undefined && match.covered >= prompt.content_end;
+	// Task 15 (EC-6): a wait an earlier report failed to clear in storage is cleared in memory
+	// already; its audit is still owed, so a retry of that report writes it once.
+	const owed = core.owedWaitClear;
 	const clearsWait =
 		prompt !== undefined &&
 		!reachesEnd &&
-		core.awaitingReplyFor === prompt.action_id;
+		(core.awaitingReplyFor === prompt.action_id ||
+			owed?.action_id === prompt.action_id);
+	const clearTool =
+		core.awaitingReplyFor === prompt?.action_id
+			? core.awaitedToolName
+			: owed?.tool_name;
 	let writes: ReportWrites = {
 		marked: [],
 		withdrawn: [],
@@ -77,12 +89,26 @@ export async function applySpokenReport(
 						? prompt.action_id
 						: undefined,
 				clearAction: clearsWait ? prompt.action_id : undefined,
+				clearTool,
 			});
 		} catch (error) {
-			if (!isDatabaseUnavailable(error)) throw error;
+			if (!isDatabaseUnavailable(error)) {
+				// EC-6 (W2-3): the caller did not hear the read-back to its end, whatever storage
+				// did: the wait ends now, so a following "yes" is never taken as agreement.
+				if (clearsWait) {
+					core.owedWaitClear = {
+						action_id: prompt.action_id,
+						tool_name: clearTool,
+					};
+					core.awaitingReplyFor = undefined;
+					core.awaitedToolName = undefined;
+				}
+				throw error;
+			}
 			core.pendingSpool = true;
 		}
 	}
+	if (clearsWait) core.owedWaitClear = undefined;
 	const entry = core.transcript.find((e) => e.turn_id === turnId);
 	if (entry !== undefined) entry.text = text;
 	core.history.rewriteTurn(turnId, text, spoken.was_interrupted);
@@ -113,6 +139,8 @@ function writeReport(
 		awaitAction: string | undefined;
 		/** The awaited action, when the report stops inside its content. */
 		clearAction: string | undefined;
+		/** The awaited action's tool, for the clearing's audit. */
+		clearTool: string | undefined;
 	},
 ): Promise<ReportWrites> {
 	const call_id = core.callId;
@@ -159,7 +187,7 @@ function writeReport(
 				entity_type: "pending_action",
 				entity_id: input.clearAction,
 				call_id,
-				data: { tool_name: core.awaitedToolName },
+				data: { tool_name: input.clearTool },
 				at,
 			});
 		return { marked, withdrawn, awaited };

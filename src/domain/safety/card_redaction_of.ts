@@ -40,6 +40,36 @@ export function maskDigitRuns(text: string): { text: string; masked: number } {
 	return { text: out, masked };
 }
 
+const DIGIT_OF_WORD: Readonly<Record<string, string>> = {
+	zero: "0",
+	oh: "0",
+	one: "1",
+	two: "2",
+	three: "3",
+	four: "4",
+	five: "5",
+	six: "6",
+	seven: "7",
+	eight: "8",
+	nine: "9",
+};
+
+/**
+ * Task 13c round 2 (OR-1): the digits (digit words read as digits) of every run `maskDigitRuns`
+ * would mask, in order. A number saved from a run that turned out to be part of a card is found
+ * by these digits (phone_withdrawal.ts); nothing here is stored or logged.
+ */
+export function digitRunsOf(text: string): string[] {
+	const runs: string[] = [];
+	for (const run of normalizeSpokenText(text).match(DIGIT_RUN) ?? []) {
+		const digits = (run.match(DIGIT_COUNT) ?? [])
+			.map((token) => DIGIT_OF_WORD[token.toLowerCase()] ?? token)
+			.join("");
+		if (digits.length >= MIN_MASKED_DIGITS) runs.push(digits);
+	}
+	return runs;
+}
+
 const WORD_CHAR = /[A-Za-z0-9_]/;
 const DIGIT_WORD_SET = new Set(DIGIT_WORDS.split("|"));
 const RUN_WORDS = [...DIGIT_WORDS.split("|"), ...SEPARATOR_WORDS.split("|")];

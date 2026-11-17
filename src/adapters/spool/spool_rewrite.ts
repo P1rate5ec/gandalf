@@ -9,6 +9,7 @@ import {
 	unlink,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { HELD_PREFIX } from "./held_tails.js";
 import {
 	acquireRewriteLock,
 	holdsRewriteLock,
@@ -48,7 +49,6 @@ import { FILE_MODE } from "./sidecars.js";
  */
 
 const SPOOL_FILE = "leads.jsonl";
-const HELD_PREFIX = "leads.held.";
 const TEMP_PREFIX = "leads.rewrite.";
 const NEWLINE = 0x0a;
 const TAIL_WAITS_MS = [5, 20, 50];

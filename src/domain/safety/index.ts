@@ -3,6 +3,7 @@ export {
 	findBareNumberClaims,
 } from "./bare_numbers.js";
 export {
+	digitRunsOf,
 	isCardRedactionOf,
 	MIN_MASKED_DIGITS,
 	maskDigitRuns,

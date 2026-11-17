@@ -83,6 +83,10 @@ export interface CallSession {
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent>;
 	end(reason: CallEndReason): Promise<CallSummary>;
+	/** Task 15 (OR-4, EC-8): after end(), whether the call's capture is still unwritten. */
+	captureUnwritten?(): boolean;
+	/** Task 15 (EC-8): one more try at an unwritten capture; true once nothing is left to write. */
+	retryCapture?(): Promise<boolean>;
 }
 
 /** Narrow logging surface; never pass caller text or prompts to it. */

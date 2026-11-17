@@ -1,7 +1,13 @@
-import { and, asc, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { auditEvents, calls, callTurns, pendingActions } from "../db/schema.js";
 import { closeAction } from "./action_close.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
+import {
+	AFTER_CONFIRMED,
+	detailsConfirmedOnCall,
+	retireReviewTask,
+} from "./details_truth.js";
+import { raiseLostSlots } from "./lost_slot.js";
 import type { PendingActionRow } from "./pending_actions.js";
 import {
 	BODY,
@@ -73,16 +79,26 @@ async function settleWithin(
 	if (current === undefined || !settleable(current)) return { task: false };
 	if (current.toolName !== DETAILS)
 		return { task: await raiseFollowUp(deps, call_id) };
+	// EC-7: "nothing was stored" is said only when no details of the call were confirmed.
+	const confirmedBefore = await detailsConfirmedOnCall(deps, call_id);
 	if (rejectedByCaller(current))
 		return {
-			task: !midCall && (await raise(deps, call_id, REJECTED, BODY.rejected)),
+			task:
+				!midCall &&
+				(await raise(
+					deps,
+					call_id,
+					REJECTED,
+					confirmedBefore ? AFTER_CONFIRMED.rejected : BODY.rejected,
+				)),
 		};
 	if (!midCall) return { task: await storeUnverified(deps, call_id, current) };
 	const result = resultOf(current);
 	if (result.stored_unverified === true) return { task: true };
 	if (result.no_values === true || holdsNoValues(current.payload))
 		return { task: false };
-	return { task: await raise(deps, call_id, REVIEW, BODY.unconfirmed) };
+	const body = confirmedBefore ? AFTER_CONFIRMED.unconfirmed : BODY.unconfirmed;
+	return { task: await raise(deps, call_id, REVIEW, body) };
 }
 
 /**
@@ -155,6 +171,8 @@ async function detailsRefusedLast(
  * 2. Ruling P: each other tool's latest action, unless confirmed or failed, is named in one
  *    follow-up task; the latest details action, unless confirmed, is settled.
  * 3. Addition E: the latest details run refused for its values raises a follow-up task.
+ * 4. EC-5 (task 15 rebuild): each booking or move lost at commit, with no later confirmed
+ *    action of its tool, raises one task naming its time (lost_slot.ts).
  */
 export async function closeUnfinishedActions(
 	deps: ServiceDeps,
@@ -172,12 +190,16 @@ export async function closeUnfinishedActions(
 				closed++;
 		}
 		let task = await raiseFollowUp(txDeps, call_id);
-		const details = (await actionsOf(txDeps, call_id)).find(
-			(a) => a.toolName === DETAILS,
-		);
+		const all = await actionsOf(txDeps, call_id);
+		// EC-5: a booking or move whose time was lost at commit, with nothing later confirmed.
+		task = (await raiseLostSlots(txDeps, call_id, all)) || task;
+		const details = all.find((a) => a.toolName === DETAILS);
 		if (details !== undefined && details.status !== "confirmed")
 			task =
 				(await settleWithin(txDeps, call_id, details.id, false)).task || task;
+		// EC-7: confirmed after all; the mid-call review task is made true.
+		if (details?.status === "confirmed")
+			await retireReviewTask(txDeps, call_id);
 		if (await detailsRefusedLast(txDeps, call_id))
 			task = await raise(txDeps, call_id, NOT_SAVED, BODY.not_saved);
 		return { closed, task };
@@ -210,8 +232,10 @@ async function lastActivityMs(
 }
 
 /**
- * Task 13: start-up and idle sweep. Open calls (`ended_at` null) not in `live_call_ids` with a
- * `proposed` action are closed as at call end; the rows stay open for `/end`. One brain per
+ * Task 13: start-up and idle sweep. Calls not in `live_call_ids` with a `proposed` action are
+ * closed as at call end; an open call's row stays open for `/end`. Task 15 rebuild (EC-4): an
+ * ENDED call too (a proposal that committed after the end's settle pass, or a brain that died
+ * between the two writes), the same way. One brain per
  * database is assumed (ruling O). Ruling S: the periodic pass gives `idle_ms` and skips a call
  * whose last activity is younger; start-up and direct calls give none. Each call is its own
  * transaction: one failing does not stop the others, and the first failure is thrown after.
@@ -226,7 +250,7 @@ export async function closeOrphanedActions(
 		.selectDistinct({ id: calls.id, started: calls.startedAt })
 		.from(calls)
 		.innerJoin(pendingActions, eq(pendingActions.callId, calls.id))
-		.where(and(isNull(calls.endedAt), eq(pendingActions.status, "proposed")))
+		.where(eq(pendingActions.status, "proposed"))
 		.orderBy(asc(calls.id));
 	const now = deps.clock.now().getTime();
 	const orphans: string[] = [];

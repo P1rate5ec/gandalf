@@ -36,6 +36,8 @@ export const spoolRecordSchema = z.object({
 	urgent: z.boolean().optional(),
 	// Task 13b Part Q: optional; any value but a boolean makes the line corrupt.
 	simulated: z.boolean().optional(),
+	// Task 13c round 2 (OR-1): the session's attempt number for this spool_id (1, 2, ...).
+	attempt: z.number().int().positive().optional(),
 });
 
 export type ParsedLine =
@@ -132,4 +134,22 @@ export function covers(later: SpoolRecord, earlier: SpoolRecord): boolean {
 		counts.set(key, left - 1);
 	}
 	return true;
+}
+
+/**
+ * Task 13c round 2 (OR-1): true when `later` is a newer attempt of the same session than
+ * `earlier` and therefore replaces it. Each attempt carries the session's whole capture as it
+ * then stood, so a value a later attempt no longer holds was withdrawn (a number that turned out
+ * to be part of a card) or redacted, never lost. Both lines must carry an attempt number and
+ * agree on the call, the simulated flag and urgency (an urgent earlier needs an urgent later);
+ * anything else is decided by `covers` alone.
+ */
+export function supersedes(later: SpoolRecord, earlier: SpoolRecord): boolean {
+	if (later.spool_id !== earlier.spool_id) return false;
+	if (later.attempt === undefined || earlier.attempt === undefined)
+		return false;
+	if (later.attempt <= earlier.attempt) return false;
+	if (JSON.stringify(later.call) !== JSON.stringify(earlier.call)) return false;
+	if ((later.simulated === true) !== (earlier.simulated === true)) return false;
+	return earlier.urgent !== true || later.urgent === true;
 }

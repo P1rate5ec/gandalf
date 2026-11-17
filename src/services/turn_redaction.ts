@@ -27,7 +27,14 @@ export async function redactStoredTurn(
 		.where(and(eq(callTurns.id, turn_id), eq(callTurns.callId, call_id)));
 	if (row === undefined) return false;
 	const redacted = redactCardNumbers(text.slice(0, MAX_TURN_TEXT)).text;
-	if (redacted === row.text || !isCardRedactionOf(redacted, row.text))
+	if (redacted === row.text) return false;
+	// Round 2 (OR-7): the stored text with every digit run masked is always a redaction of it,
+	// however many runs it holds (the exact check stops at a fixed number of marks).
+	const everyRunMasked = maskDigitRuns(row.text);
+	if (
+		!(everyRunMasked.masked > 0 && redacted === everyRunMasked.text) &&
+		!isCardRedactionOf(redacted, row.text)
+	)
 		return false;
 	await deps.db
 		.update(callTurns)

@@ -1,7 +1,3 @@
-import type { LlmClient } from "../../adapters/llm/port.js";
-import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
-import type { LeadSpool } from "../../adapters/spool/port.js";
-import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { CallEndReason } from "../../domain/shared/enums.js";
 import { createCallSession } from "../../receptionist/call_session.js";
 import type {
@@ -9,20 +5,25 @@ import type {
 	CallSession,
 	CallSummary,
 	OutputEvent,
-	SessionLogger,
 	SpokenResult,
 } from "../../receptionist/types.js";
-import type { ServiceDeps } from "../../services/deps.js";
-import type { ToolRegistry } from "../../tools/registry.js";
 import { CallLock } from "./call_lock.js";
 import {
 	applyEmbeddedReport,
 	type DroppedReportCode,
 	type SpokenReport,
 } from "./embedded_report.js";
+import { DEFAULT_LATE_INPUT_GRACE_MS, EndedCalls } from "./ended_calls.js";
 import { BrainHttpError } from "./errors.js";
+import type {
+	BegunInput,
+	LiveCallsDeps,
+	StartParams,
+	StartResult,
+} from "./live_types.js";
 import { OrphanPass } from "./orphan_pass.js";
 import { endWithoutSession } from "./session_lost.js";
+import { Tombstones } from "./tombstones.js";
 
 /**
  * Live sessions of this process.
@@ -35,56 +36,18 @@ import { endWithoutSession } from "./session_lost.js";
  * and is not supported.
  */
 
-export interface CallStartInfo {
-	provider: string;
-	provider_call_id: string;
-}
-
-export type LlmSource = LlmClient | ((call: CallStartInfo) => LlmClient);
-
-export interface BrainLimits {
-	max_active_calls?: number;
-	idle_session_ms?: number;
-}
-
 export const DEFAULT_MAX_ACTIVE_CALLS = 20;
 export const DEFAULT_IDLE_SESSION_MS = 15 * 60_000;
-const MAX_TOMBSTONES = 1000;
 
-export interface LiveCallsDeps {
-	services: ServiceDeps;
-	llm: LlmSource;
-	registry: ToolRegistry;
-	lexicon: EmergencyLexicon;
-	spool: LeadSpool;
-	logger?: SessionLogger;
-	monotonic_ms: () => number;
-	llm_timeout_ms: number;
-	reply_judge: ReplyJudge;
-	reply_judge_timeout_ms: number;
-	limits?: BrainLimits;
-}
-
-export interface StartParams {
-	provider: string;
-	provider_call_id: string;
-	from_e164: string | null;
-	to_e164: string | null;
-}
-
-export type StartResult =
-	| { resumed: true; call_id: string }
-	| {
-			resumed: false;
-			call_id: string;
-			events: AsyncGenerator<OutputEvent>;
-	  };
-
-/** An input's turn, and the code of the report it carried when that report was dropped. */
-export interface BegunInput {
-	events: AsyncGenerator<OutputEvent>;
-	droppedReport(): DroppedReportCode | undefined;
-}
+export type {
+	BegunInput,
+	BrainLimits,
+	CallStartInfo,
+	LiveCallsDeps,
+	LlmSource,
+	StartParams,
+	StartResult,
+} from "./live_types.js";
 
 interface Live {
 	id: string;
@@ -94,12 +57,10 @@ interface Live {
 	/** K-07: serialises this call's turns (greeting included) and its /spoken reports. */
 	lock: CallLock;
 	ending: Promise<CallSummary> | undefined;
+	/** EC-8: when the end began (services clock), and whether `/end` ended it (late input). */
+	ended_ms?: number;
+	late: boolean;
 	ready: Promise<string>;
-}
-
-interface Tombstone {
-	providerKey: string;
-	summary: CallSummary;
 }
 
 const providerKey = (provider: string, id: string): string =>
@@ -108,16 +69,21 @@ const providerKey = (provider: string, id: string): string =>
 export class LiveCalls {
 	private readonly byProvider = new Map<string, Live>();
 	private readonly byId = new Map<string, Live>();
-	private readonly tombstones = new Map<string, Tombstone>();
-	private readonly tombstoneByProvider = new Map<string, string>();
+	private readonly tombstones = new Tombstones();
 	private readonly maxActive: number;
 	private readonly idleMs: number;
 	private readonly orphans: OrphanPass;
+	private readonly ended: EndedCalls;
 
 	constructor(private readonly deps: LiveCallsDeps) {
 		this.maxActive = deps.limits?.max_active_calls ?? DEFAULT_MAX_ACTIVE_CALLS;
 		this.idleMs = deps.limits?.idle_session_ms ?? DEFAULT_IDLE_SESSION_MS;
 		this.orphans = new OrphanPass(deps.services, deps.logger, this.idleMs);
+		this.ended = new EndedCalls({
+			now: () => this.nowMs(),
+			grace_ms: deps.limits?.late_input_grace_ms ?? DEFAULT_LATE_INPUT_GRACE_MS,
+			logger: deps.logger,
+		});
 	}
 
 	get idleSessionMs(): number {
@@ -139,7 +105,7 @@ export class LiveCalls {
 			existing.lastActivityMs = this.nowMs();
 			return { resumed: true, call_id: await existing.ready };
 		}
-		const endedId = this.tombstoneByProvider.get(key);
+		const endedId = this.tombstones.idOfProvider(key);
 		if (endedId !== undefined) return { resumed: true, call_id: endedId };
 		if (this.byProvider.size >= this.maxActive) {
 			throw new BrainHttpError(429, "too_many_calls");
@@ -184,6 +150,7 @@ export class LiveCalls {
 			lastActivityMs: this.nowMs(),
 			lock,
 			ending: undefined,
+			late: false,
 			ready,
 		};
 		this.byProvider.set(key, live);
@@ -238,6 +205,7 @@ export class LiveCalls {
 	turn(
 		id: string,
 		run: (session: CallSession) => AsyncIterable<OutputEvent>,
+		afterEnd?: (live: Live) => Promise<never> | undefined,
 	): AsyncGenerator<OutputEvent> {
 		const live = this.liveOrNotFound(id);
 		const claimed = live.lock.acquireTurn();
@@ -248,8 +216,10 @@ export class LiveCalls {
 				throw new BrainHttpError(409, "turn_in_progress");
 			try {
 				// The call may have ended while this turn waited behind a report.
-				if (live.ending !== undefined)
+				if (live.ending !== undefined) {
+					await afterEnd?.(live);
 					throw new BrainHttpError(404, "call_not_found");
+				}
 				yield* run(live.session);
 			} finally {
 				release();
@@ -269,12 +239,26 @@ export class LiveCalls {
 		spoken?: SpokenReport,
 	): BegunInput {
 		let dropped: DroppedReportCode | undefined;
-		const events = this.turn(id, async function* (session) {
-			if (spoken !== undefined)
-				dropped = await applyEmbeddedReport(session, spoken);
-			yield* session.handleInput(input);
-		});
+		// EC-8: input after `/end` is kept (202) within the grace, refused (410) after it.
+		const late = (live?: Live) => this.ended.keepLate(id, input, live);
+		const known = this.byId.get(id);
+		if (known === undefined ? this.endedHere(id) : known.late && known.ending)
+			return { events: settleLate(() => late(known)), droppedReport: () => {} };
+		const events = this.turn(
+			id,
+			async function* (session) {
+				if (spoken !== undefined)
+					dropped = await applyEmbeddedReport(session, spoken);
+				yield* session.handleInput(input);
+			},
+			(live) => (live.late ? late(live) : undefined),
+		);
 		return { events, droppedReport: () => dropped };
+	}
+
+	/** EC-8: `/end` ended the call here (its session is kept, or only its summary is). */
+	private endedHere(id: string): boolean {
+		return this.ended.has(id) || this.tombstones.get(id)?.late === true;
 	}
 
 	transferResult(
@@ -309,36 +293,35 @@ export class LiveCalls {
 		reason: CallEndReason,
 	): Promise<Record<string, unknown>> {
 		const live = this.byId.get(id);
-		if (live !== undefined) return { ...(await this.finalize(live, reason)) };
+		if (live !== undefined) {
+			live.late = true;
+			return { ...(await this.finalize(live, reason)) };
+		}
 		const tomb = this.tombstones.get(id);
 		if (tomb !== undefined) return { ...tomb.summary };
 		return endWithoutSession(this.deps.services, id, reason);
 	}
 
+	/** EC-8: a failed end() keeps the session; an ended one is kept by `ended` (ended_calls.ts). */
 	private finalize(live: Live, reason: CallEndReason): Promise<CallSummary> {
 		live.ending ??= (async () => {
-			try {
-				const summary = await live.session.end(reason);
-				this.remember(live, summary);
-				return summary;
-			} finally {
-				this.byId.delete(live.id);
-				this.byProvider.delete(live.providerKey);
-			}
+			live.ended_ms ??= this.nowMs();
+			const summary = await live.session.end(reason).catch((error: unknown) => {
+				live.ending = undefined;
+				throw error;
+			});
+			this.byId.delete(live.id);
+			this.byProvider.delete(live.providerKey);
+			this.remember(live, summary);
+			this.ended.add(live.id, live.session, live.ended_ms, live.late);
+			return summary;
 		})();
 		return live.ending;
 	}
 
 	private remember(live: Live, summary: CallSummary): void {
-		this.tombstones.set(live.id, { providerKey: live.providerKey, summary });
-		this.tombstoneByProvider.set(live.providerKey, live.id);
-		while (this.tombstones.size > MAX_TOMBSTONES) {
-			const oldest = this.tombstones.keys().next().value;
-			if (oldest === undefined) break;
-			const gone = this.tombstones.get(oldest);
-			this.tombstones.delete(oldest);
-			if (gone !== undefined) this.tombstoneByProvider.delete(gone.providerKey);
-		}
+		const { providerKey, late } = live;
+		this.tombstones.remember(live.id, { providerKey, summary, late });
 	}
 
 	/**
@@ -357,18 +340,21 @@ export class LiveCalls {
 				now - live.lastActivityMs >= this.idleMs,
 		);
 		await this.endMany(idle, "provider_failure", "idle_session_finalized");
+		// EC-8: due capture retries and the grace's end ride this tick (never a timer of their own).
+		await this.ended.tick().catch(() => undefined);
 		const held = [...this.byProvider.values()].map((l) => l.session.callId);
 		const live = [...this.byId.keys(), ...held];
 		await this.orphans.run(live, wait);
 	}
 
-	/** Shutdown: every live session is finalized. */
+	/** Shutdown: every live session is finalized; each unwritten capture gets one last try. */
 	async endAll(reason: CallEndReason): Promise<void> {
 		await this.endMany(
 			[...this.byId.values()],
 			reason,
 			"session_finalized_on_shutdown",
 		);
+		await this.ended.shutdown();
 	}
 
 	private async endMany(
@@ -395,4 +381,9 @@ export class LiveCalls {
 			}),
 		);
 	}
+}
+
+/** A stream whose first step settles a late input (it always throws: 202 or 410). */
+async function* settleLate(keep: () => Promise<never>): AsyncGenerator<never> {
+	yield await keep();
 }

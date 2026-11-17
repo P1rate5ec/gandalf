@@ -84,6 +84,12 @@ export class SessionCore {
 	spoolAttempted = false;
 	/** Task 13c (OP-8): the transport ended the call (end() was called). */
 	ended = false;
+	/** Task 13c round 2 (OR-1): spool records built for this call (each carries its number). */
+	spoolAttempts = 0;
+	/** Task 15 (OR-4): the latest spool write failed; the capture is in memory only. */
+	spoolUnwritten = false;
+	/** Task 13c round 2 (OR-2): turns whose read-back digits were masked (reports keep them masked). */
+	readonly maskedTurns = new Set<string>();
 	/** Task 13b Part C: the one spool_id every spool attempt for this call carries. */
 	spoolId: string | undefined;
 	/** Set when spool mode was entered for a reason other than an outage; writeSpoolOnce prefers it. */
@@ -131,6 +137,13 @@ export class SessionCore {
 	awaitingReplyFor: string | undefined;
 	/** The tool of the awaited action, for the audit when a shorter report clears the wait. */
 	awaitedToolName: string | undefined;
+	/**
+	 * Task 15 (EC-6): a wait a shorter report cleared in memory while its writes failed; the
+	 * report's retry still writes `reply_wait_cleared` for it (once).
+	 */
+	owedWaitClear:
+		| { action_id: string; tool_name: string | undefined }
+		| undefined;
 	/** Task 9 (R2-W2-C12): the action ids each turn's accepted reports marked as heard. */
 	readonly markedByTurn = new Map<string, string[]>();
 	/** Task 10: replies to each action's read-back the reply check kept (unclear or failed). */
@@ -288,7 +301,8 @@ export class SessionCore {
 		if (this.mode !== "spool" && this.callId !== "" && !this.pendingSpool) {
 			const row = await appendTurn(this.services, this.callId, {
 				role: "assistant",
-				kind: "speech",
+				// EC-2: words produced after the call ended were spoken to no one.
+				kind: this.ended ? "event" : "speech",
 				text,
 				metrics: { ...metrics },
 			});

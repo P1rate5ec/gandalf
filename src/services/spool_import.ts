@@ -14,8 +14,10 @@ import {
 	saveUnverifiedCallerDetails,
 } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
+import { isErasedCall } from "./erased_call.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "./intake.js";
-import { mergeRecordTurns } from "./spool_turns.js";
+import { withdrawCallPhone } from "./phone_withdrawal.js";
+import { mergeRecordTurns, type TurnMerge } from "./spool_turns.js";
 
 /*
  * Task 13c (D-024): one spool record applied in ONE transaction. Everything that decides
@@ -30,6 +32,10 @@ import { mergeRecordTurns } from "./spool_turns.js";
 export const IMPORTED_ACTION = "spool_record_imported";
 const MERGED_ACTION = "spool_record_merged";
 const UNDATED_ACTION = "spool_replay_undated";
+/** OR-5: a record met a call whose data was erased; nothing of it was applied. */
+const ERASED_ACTION = "spool_record_skipped_erased";
+/** OR-7: the turn merge's comparison budget ran out; the unchecked turns were masked instead. */
+const BUDGET_ACTION = "spool_merge_budget_spent";
 export const OUTAGE_REASON = "database_unavailable";
 
 /** A record that may not be applied; reported by a fixed code and the call id (no caller data). */
@@ -167,6 +173,49 @@ async function urgentOnce(
 	return true;
 }
 
+/** OR-5: one audit row (the record's id, no caller data) for a record an erasure stops. */
+async function auditErased(
+	tx: Tx,
+	deps: ServiceDeps,
+	call_id: string,
+	record: SpoolRecord,
+): Promise<void> {
+	await recordAudit(tx, {
+		actor_type: "system",
+		action: ERASED_ACTION,
+		entity_type: "spool_record",
+		entity_id: record.spool_id,
+		call_id,
+		data: { erased: true, turns: record.turns.length },
+		at: deps.clock.now(),
+	});
+}
+
+/**
+ * OR-7 and OR-1, after the turns are merged: one countable audit when the comparison budget ran
+ * out, and a saved phone made of digits the redaction masked is withdrawn (it was a card's).
+ */
+async function afterTurnMerge(
+	tx: Tx,
+	deps: ServiceDeps,
+	call_id: string,
+	record: SpoolRecord,
+	turns: TurnMerge,
+): Promise<void> {
+	if (turns.unchecked > 0)
+		await recordAudit(tx, {
+			actor_type: "system",
+			action: BUDGET_ACTION,
+			entity_type: "spool_record",
+			entity_id: record.spool_id,
+			call_id,
+			data: { turns_unchecked: turns.unchecked },
+			at: deps.clock.now(),
+		});
+	if (turns.masked_digits.length > 0)
+		await withdrawCallPhone(deps, call_id, turns.masked_digits);
+}
+
 /** A later attempt for a spool_id already imported: merged into that import's call. */
 async function mergeIntoImported(
 	tx: Tx,
@@ -187,7 +236,11 @@ async function mergeIntoImported(
 	if (row === undefined) return;
 	refuseMismatch(row, record);
 	await lockCall(tx, row.id);
+	// OR-5: an erased or expired call gets nothing back; the record still counts as applied.
+	if (await isErasedCall(tx, row.id))
+		return auditErased(tx, deps, row.id, record);
 	const turns = await mergeRecordTurns(deps, row.id, record);
+	await afterTurnMerge(tx, deps, row.id, record, turns);
 	const urgent = await urgentOnce(tx, deps, row.id, record);
 	if (row.contactId === null) {
 		const { details } = capturedDetails(deps, record);
@@ -207,6 +260,39 @@ async function mergeIntoImported(
 			},
 			at: deps.clock.now(),
 		});
+}
+
+/** The first import's caller details, callback task and urgent step (never on an erased call). */
+async function addCapturedWork(
+	tx: Tx,
+	deps: ServiceDeps,
+	call_id: string,
+	record: SpoolRecord,
+): Promise<void> {
+	const { details, unparsed } = capturedDetails(deps, record);
+	await saveUnverifiedCallerDetails(deps, call_id, details, "system");
+	const body = [
+		record.captured.need_summary
+			? `Need: ${record.captured.need_summary}`
+			: undefined,
+		`${whatHappened(record.reason)}; details are unverified.`,
+		...unparsed.map((line) => `Unparsed ${line}`),
+	]
+		.filter((line) => line !== undefined)
+		.join("\n");
+	await upsertTaskForCall(deps, call_id, {
+		kind: "callback",
+		title:
+			record.reason === OUTAGE_REASON
+				? "Callback (recovered from outage)"
+				: "Callback (recovered call)",
+		body,
+		// F1: never the registry's "request did not go through" task, nor another writer's.
+		match: "kind_and_title",
+		actor: "system",
+	});
+	// Task 13b Part I. A call the live path already marked urgent keeps its own task.
+	await urgentOnce(tx, deps, call_id, record);
 }
 
 /** The first import of a spool_id: the call row (found or made), its turns, details and tasks. */
@@ -235,6 +321,9 @@ async function importNew(
 		actor: "system",
 	});
 	await lockCall(tx, call.id);
+	// OR-5: a call row the live path made and an erasure blanked since gets nothing back.
+	const erased = !created && (await isErasedCall(tx, call.id));
+	if (erased) await auditErased(tx, deps, call.id, record);
 	const at = recordedAt(record, deps.clock.now());
 	if (created) {
 		if (at !== undefined)
@@ -253,31 +342,12 @@ async function importNew(
 				at: deps.clock.now(),
 			});
 	}
-	const turns = await mergeRecordTurns(deps, call.id, record);
-	const { details, unparsed } = capturedDetails(deps, record);
-	await saveUnverifiedCallerDetails(deps, call.id, details, "system");
-	const body = [
-		record.captured.need_summary
-			? `Need: ${record.captured.need_summary}`
-			: undefined,
-		`${whatHappened(record.reason)}; details are unverified.`,
-		...unparsed.map((line) => `Unparsed ${line}`),
-	]
-		.filter((line) => line !== undefined)
-		.join("\n");
-	await upsertTaskForCall(deps, call.id, {
-		kind: "callback",
-		title:
-			record.reason === OUTAGE_REASON
-				? "Callback (recovered from outage)"
-				: "Callback (recovered call)",
-		body,
-		// F1: never the registry's "request did not go through" task, nor another writer's.
-		match: "kind_and_title",
-		actor: "system",
-	});
-	// Task 13b Part I. A call the live path already marked urgent keeps its own task.
-	await urgentOnce(tx, deps, call.id, record);
+	const turns = erased
+		? undefined
+		: await mergeRecordTurns(deps, call.id, record);
+	if (turns !== undefined)
+		await afterTurnMerge(tx, deps, call.id, record, turns);
+	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");
@@ -294,7 +364,7 @@ async function importNew(
 		data: {
 			call_created: created,
 			turns: record.turns.length,
-			turns_added: turns.appended,
+			turns_added: turns?.appended ?? 0,
 		},
 		at: deps.clock.now(),
 	});

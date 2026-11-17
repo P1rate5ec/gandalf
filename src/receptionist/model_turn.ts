@@ -67,6 +67,8 @@ export async function* modelTurn(
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent> {
 	const outcome = yield* runModelTurn(core, turn);
+	// EC-2: after the end no fallback and no limit close: the caller is gone.
+	if (core.ended) return;
 	if (outcome.kind === "llm_failed")
 		yield* enterLlmFallback(core, turn, outcome);
 	else if (outcome.kind === "limit_reached")

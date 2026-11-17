@@ -27,6 +27,12 @@ export interface SpoolRecord {
 	 * (every older record is one); replay attaches only such a record to a simulated row.
 	 */
 	simulated?: boolean;
+	/**
+	 * Task 13c round 2 (OR-1): the session's attempt number for this spool_id, counting from 1.
+	 * A higher attempt holds the whole capture as it then stood and replaces the lower ones;
+	 * absent on older records (they are matched by content only).
+	 */
+	attempt?: number;
 }
 
 export interface CorruptSpoolLine {
@@ -84,4 +90,17 @@ export interface LeadSpool {
 		cutoff: Date,
 		options: { dry_run: boolean },
 	): Promise<SpoolPurge>;
+	/**
+	 * Optional (OP-14c). Who holds the lock between rewriters, so a skipped compaction can say
+	 * why: the holder's host and pid (unknown for an unreadable lock) and when it was taken.
+	 * Undefined when no lock is held.
+	 */
+	rewriteLockHolder?(): Promise<SpoolLockHolder | undefined>;
+}
+
+export interface SpoolLockHolder {
+	readable: boolean;
+	host?: string;
+	pid?: number;
+	taken_at?: Date;
 }

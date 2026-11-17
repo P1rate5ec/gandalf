@@ -1,5 +1,7 @@
 import { mkdir, open, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { readHeldTails } from "./held_tails.js";
+import { hardLinkProblem } from "./link_check.js";
 import type {
 	CorruptSpoolLine,
 	LeadSpool,
@@ -8,19 +10,42 @@ import type {
 	SpoolReadResult,
 	SpoolRecord,
 } from "./port.js";
+import { lockHolder, type RewriteLockHolder } from "./rewrite_lock.js";
 import {
 	DIR_MODE,
 	FILE_MODE,
 	readIfExists,
 	SpoolSidecars,
 } from "./sidecars.js";
-import { covers, lineOf, parseLine, wholeLines } from "./spool_lines.js";
+import {
+	covers,
+	lineOf,
+	parseLine,
+	supersedes,
+	wholeLines,
+} from "./spool_lines.js";
 import { rewriteSpool } from "./spool_rewrite.js";
 
 const SPOOL_FILE = "leads.jsonl";
 const NEWLINE = 0x0a;
 /** An append whose file is replaced under it this many times in a row gives up (and throws). */
 const MAX_APPEND_ATTEMPTS = 5;
+
+/**
+ * The line to apply among one spool_id's pending lines: the highest attempt number (the later
+ * line on a tie); with no attempt numbers, the last line (Part N).
+ */
+function newest(lines: readonly ValidLine[]): ValidLine | undefined {
+	let best: ValidLine | undefined;
+	for (const line of lines) {
+		const attempt = line.record.attempt;
+		if (best === undefined) best = line;
+		else if (attempt === undefined) {
+			if (best.record.attempt === undefined) best = line;
+		} else if ((best.record.attempt ?? 0) <= attempt) best = line;
+	}
+	return best;
+}
 
 /** A valid line of the file: its record, its content digest and where it is. */
 interface ValidLine {
@@ -37,9 +62,11 @@ interface ValidLine {
  *   torn line (R13B-7); then the path is checked to still name the file written to, and the
  *   record is written again when a rewrite replaced it meanwhile (R13B-2). Never waits on a
  *   rewrite.
- * - readPending: per spool_id, the LAST valid record whose content was not applied (Part N).
- *   Applied means its digest is in applied.json (sidecars.ts), so a later attempt for an
- *   imported call is handed out again until its own content is applied (R13B-1).
+ * - readPending: per spool_id, the newest valid record whose content was not applied: the
+ *   highest attempt number, or with none the last line (Part N; round 2, OR-1). Applied means
+ *   its digest is in applied.json (sidecars.ts), so a later attempt for an imported call is
+ *   handed out again until its own content is applied (R13B-1). The whole lines a held file
+ *   keeps past its offset are read too, read only (held_tails.ts; OR-3).
  * - markReplayed: marks applied the content each id was handed as by this instance's last read,
  *   plus earlier lines of that id the handed record covers (spool_lines.ts `covers`). An id this
  *   instance did not hand out marks every line of that id now in the file (direct use).
@@ -57,6 +84,11 @@ export class FileLeadSpool implements LeadSpool {
 	constructor(private readonly directory: string) {
 		this.spoolPath = join(directory, SPOOL_FILE);
 		this.sidecars = new SpoolSidecars(directory);
+	}
+
+	/** Start-up check: a message when the directory's file system cannot make hard links. */
+	startupProblem(): Promise<string | undefined> {
+		return hardLinkProblem(this.directory);
 	}
 
 	append(record: SpoolRecord): Promise<void> {
@@ -92,11 +124,26 @@ export class FileLeadSpool implements LeadSpool {
 		}
 	}
 
+	/**
+	 * Per spool_id, the record to apply: the newest attempt not yet applied (a line with no
+	 * attempt number: the last such line), from the spool file and, read only, from the whole
+	 * lines held past a held file's offset (OP-14: a rewrite that died after its rename). Earlier
+	 * lines the record covers or supersedes are applied with it.
+	 */
 	async readPending(): Promise<SpoolReadResult> {
 		// Both sidecars are read so a damaged one is an error here, not a silent re-hand.
 		await this.sidecars.readReplayed();
 		const applied = await this.sidecars.readApplied();
 		const { valid, corrupt_lines } = await this.readLines();
+		for (const held of await readHeldTails(this.directory, this.spoolPath)) {
+			const parsed = parseLine(held.text);
+			if (parsed.ok) valid.push({ line_number: 0, text: held.text, ...parsed });
+			else
+				corrupt_lines.push({
+					line_number: held.line_number,
+					reason: `in held file ${held.file}: ${parsed.reason}`,
+				});
+		}
 		const byId = new Map<string, ValidLine[]>();
 		for (const line of valid) {
 			const list = byId.get(line.record.spool_id) ?? [];
@@ -108,16 +155,25 @@ export class FileLeadSpool implements LeadSpool {
 		for (const [id, lines] of byId) {
 			const done = applied.get(id) ?? new Set<string>();
 			const pending = lines.filter((line) => !done.has(line.digest));
-			const chosen = pending.at(-1);
+			const chosen = newest(pending);
 			if (chosen === undefined) continue;
 			records.push(chosen.record);
 			const digests = new Set([chosen.digest]);
 			for (const line of pending)
-				if (covers(chosen.record, line.record)) digests.add(line.digest);
+				if (
+					covers(chosen.record, line.record) ||
+					supersedes(chosen.record, line.record)
+				)
+					digests.add(line.digest);
 			handed.set(id, [...digests]);
 		}
 		this.handed = handed;
 		return { records, corrupt_lines };
+	}
+
+	/** OP-14c: who holds the rewrite lock (for the operator), or undefined when none does. */
+	rewriteLockHolder(): Promise<RewriteLockHolder | undefined> {
+		return lockHolder(this.directory);
 	}
 
 	markReplayed(spool_ids: string[]): Promise<void> {

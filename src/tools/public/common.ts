@@ -13,6 +13,7 @@ import {
 	type Interval,
 } from "../../domain/scheduling/index.js";
 import { findSlots, schedulingRules } from "../../services/booking.js";
+import { CallEndedError } from "../../services/call_ended.js";
 import {
 	type ConfirmedContact,
 	getConfirmedContactForCall,
@@ -61,12 +62,20 @@ export async function proposeAction(
 ): Promise<ToolResult> {
 	// R2-W2-A1: the stored read-back is the unwrapped content; `speak` wraps it, so a
 	// report cut inside the closing question still counts the content as heard.
-	const action = await propose(ctx.deps, {
-		call_id: ctx.call.call_id,
-		tool_name,
-		payload,
-		read_back: readBack,
-	});
+	let action: { action_id: string };
+	try {
+		action = await propose(ctx.deps, {
+			call_id: ctx.call.call_id,
+			tool_name,
+			payload,
+			read_back: readBack,
+		});
+	} catch (error) {
+		// EC-3: the call ended (the caller hung up while the model was answering): nothing to say.
+		if (error instanceof CallEndedError)
+			return { status: "refused", code: "call_ended" };
+		throw error;
+	}
 	return {
 		status: "needs_confirmation",
 		data: { confirmation_id: action.action_id },

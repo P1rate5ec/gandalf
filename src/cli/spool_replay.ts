@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
+import type { SpoolLockHolder } from "../adapters/spool/port.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -49,7 +50,9 @@ export async function runSpoolReplay(
 	);
 	if (report.compaction_skipped) {
 		ctx.stderr(
-			"spool:replay: the spool file changed during replay, or another replay or purge is rewriting it, so compaction was skipped; run again.\n",
+			report.compaction_lock === undefined
+				? "spool:replay: the spool file changed during replay, or another replay or purge is rewriting it, so compaction was skipped; run again.\n"
+				: `spool:replay: compaction was skipped: ${describeLock(report.compaction_lock, ctx.deps.clock.now())}. Records a held file keeps were still replayed. If that process is gone, see the runbook (a stale spool rewrite lock).\n`,
 		);
 	}
 	for (const line of report.corrupt_lines) {
@@ -63,6 +66,22 @@ export async function runSpoolReplay(
 		);
 	}
 	return report.corrupt_lines.length > 0 || report.failed.length > 0 ? 1 : 0;
+}
+
+/** OP-14c: the lock's holder and age for the operator (host and pid only; no caller data). */
+function describeLock(holder: SpoolLockHolder, now: Date): string {
+	const who = holder.readable
+		? `the rewrite lock is held by pid ${holder.pid} on host ${holder.host}`
+		: "the rewrite lock cannot be read";
+	if (holder.taken_at === undefined) return who;
+	const minutes = Math.max(
+		0,
+		Math.floor((now.getTime() - holder.taken_at.getTime()) / 60_000),
+	);
+	const days = Math.floor(minutes / 1440);
+	const age =
+		days > 0 ? `${days} days (${minutes} minutes)` : `${minutes} minutes`;
+	return `${who}, taken ${age} ago at ${holder.taken_at.toISOString()}`;
 }
 
 async function main(): Promise<void> {

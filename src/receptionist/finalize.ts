@@ -2,6 +2,7 @@ import type { SpoolRecord } from "../adapters/spool/port.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { closeUnfinishedActions } from "../services/action_settle.js";
+import { hasProposedAction } from "../services/call_ended.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
@@ -104,6 +105,10 @@ export async function finalizeWithDatabase(
 		records = await collectRecords(core);
 	}
 	await endCall(core.services, core.callId, reason, summaryText(core, records));
+	// EC-3/EC-4: a proposal that committed before `ended_at` was set is closed now; none can
+	// commit after it (propose refuses an ended call under the call row's lock).
+	if (await hasProposedAction(core.services.db, core.callId))
+		await closeUnfinishedActions(core.services, core.callId);
 	return {
 		call_id: core.callId,
 		end_reason: reason,
@@ -139,6 +144,8 @@ export function buildSpoolRecord(
 			text: redactCardNumbers(t.text).text,
 		})),
 		reason,
+		// Task 13c round 2 (OR-1): this attempt replaces the call's earlier ones.
+		attempt: ++core.spoolAttempts,
 		// Task 13b Part I: the emergency path ran on this call; absent otherwise (as on old records).
 		...(core.emergencyDelivered ? { urgent: true } : {}),
 		// Task 13b Part Q: only a simulated session says so; a real call's record never does.
@@ -146,30 +153,34 @@ export function buildSpoolRecord(
 	};
 }
 
-/** Task 13c (R13C-4, OP-9): the waits before the second and third spool write at the end. */
-const RETRY_DELAYS_MS: readonly number[] = [50, 200];
-
-const sleep = (ms: number) =>
-	new Promise<void>((resolve) => setTimeout(resolve, ms));
+/**
+ * Task 13c (R13C-4, OP-9) and task 15 (OR-4, EC-8): tries of one write at the end of the call (or
+ * of a late input after it), made at once. No timer: later tries ride the brain's clock-driven
+ * tick (`retryCapture`), never a real-timer sleep here.
+ */
+const END_TRIES = 3;
+/** The reason a retried capture carries when the session never set one (an outage). */
+const SPOOL_RETRY_REASON = "database_unavailable";
 
 /**
- * One spool write, tried again after each of `delays`. The record is built at each try, so it
- * holds everything captured by then. A failure is logged (`spool_write_failed`: the call id and
- * the error's class, never its message or caller data) and never thrown: the capture stays in
- * the session for the next chance to write (a late input). True when a write resolved.
+ * One spool write, tried `tries` times. The record is built at each try, so it holds everything
+ * captured by then. A failure is logged (`spool_write_failed`: the call id and the error's
+ * class, never its message or caller data) and never thrown: the capture stays in the session
+ * (`spoolUnwritten`) for the next chance to write. True when a write resolved.
  */
 async function appendRecord(
 	core: SessionCore,
 	reason: string,
-	delays: readonly number[],
+	tries: number,
 ): Promise<boolean> {
 	core.spoolAttempted = true;
-	for (let attempt = 0; ; attempt++) {
+	for (let attempt = 1; attempt <= tries; attempt++) {
 		try {
 			await core.deps.spool.append(
 				buildSpoolRecord(core, core.spoolReason ?? reason),
 			);
 			core.spoolWritten = true;
+			core.spoolUnwritten = false;
 			return true;
 		} catch (error) {
 			core.deps.logger?.warn(
@@ -178,15 +189,14 @@ async function appendRecord(
 					event: "spool_write_failed",
 					error_class:
 						error instanceof Error ? error.constructor.name : typeof error,
-					attempt: attempt + 1,
+					attempt,
 				},
 				"spool write failed; the capture is kept in memory",
 			);
-			const delay = delays[attempt];
-			if (delay === undefined) return false;
-			await sleep(delay);
 		}
 	}
+	core.spoolUnwritten = true;
+	return false;
 }
 
 /**
@@ -200,7 +210,7 @@ export async function writeSpoolOnce(
 	reason: string,
 ): Promise<void> {
 	if (core.spoolWritten) return;
-	await appendRecord(core, reason, []);
+	await appendRecord(core, reason, 1);
 }
 
 /** Task 13c (OP-9): the write at the end of the call, tried a bounded number of times; never throws. */
@@ -209,13 +219,13 @@ export async function writeSpoolAtEnd(
 	reason: string,
 ): Promise<void> {
 	if (core.spoolWritten) return;
-	await appendRecord(core, reason, RETRY_DELAYS_MS);
+	await appendRecord(core, reason, END_TRIES);
 }
 
 /**
  * Task 13b Part M, Task 13c: a late input added to a call in spool mode is written again with the
- * same spool_id (the replay applies every attempt's new content) once a write was started or the
- * call has ended (R13B-9, R13C-4: also when the earlier write failed or is still in flight).
+ * same spool_id (the replay applies the newest attempt) once a write was started or the call
+ * has ended (R13B-9, R13C-4: also when the earlier write failed or is still in flight).
  * Before that, the write that ends the call carries the words.
  */
 export async function respoolIfWritten(
@@ -223,7 +233,18 @@ export async function respoolIfWritten(
 	reason: string,
 ): Promise<void> {
 	if (!core.spoolWritten && !core.spoolAttempted && !core.ended) return;
-	await appendRecord(core, reason, RETRY_DELAYS_MS);
+	await appendRecord(core, reason, core.ended ? END_TRIES : 1);
+}
+
+/** Task 15 (OR-4, EC-8): the call ended and its capture has not reached the spool yet. */
+export function captureUnwritten(core: SessionCore): boolean {
+	return core.ended && core.mode === "spool" && core.spoolUnwritten;
+}
+
+/** Task 15 (EC-8): one more try at an unwritten capture (the brain's scheduled retry). */
+export async function retryCapture(core: SessionCore): Promise<boolean> {
+	if (!captureUnwritten(core)) return true;
+	return appendRecord(core, SPOOL_RETRY_REASON, 1);
 }
 
 export function spoolSummary(

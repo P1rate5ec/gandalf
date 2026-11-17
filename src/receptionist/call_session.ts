@@ -7,6 +7,7 @@ import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
+import { quietAfterEnd } from "./ended_turn.js";
 import {
 	enterSpoolMode,
 	enterSpoolModeQuietly,
@@ -20,7 +21,9 @@ import {
 	speakSpendCapIntro,
 } from "./fallback_flow.js";
 import {
+	captureUnwritten,
 	finalizeWithDatabase,
+	retryCapture,
 	spoolSummary,
 	writeSpoolAtEnd,
 } from "./finalize.js";
@@ -89,17 +92,26 @@ class ReceptionistSession implements CallSession {
 	}
 
 	greet(): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.greeting(turn));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.greeting(turn)),
+		);
 	}
 
 	handleInput(input: CallerInput): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.input(turn, input));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.input(turn, input)),
+		);
 	}
 
 	noteTransferResult(
 		result: "connected" | "failed",
 	): AsyncIterable<OutputEvent> {
-		return this.runTurn((turn) => this.transferResult(turn, result));
+		return quietAfterEnd(
+			this.core,
+			this.runTurn((turn) => this.transferResult(turn, result)),
+		);
 	}
 
 	noteSpoken(
@@ -140,6 +152,16 @@ class ReceptionistSession implements CallSession {
 	end(reason: CallEndReason): Promise<CallSummary> {
 		this.ending ??= this.finish(reason);
 		return this.ending;
+	}
+
+	/** Task 15 (OR-4, EC-8): the ended call's capture has not reached the spool yet. */
+	captureUnwritten(): boolean {
+		return captureUnwritten(this.core);
+	}
+
+	/** Task 15 (EC-8): one more try at the unwritten capture; true once nothing is left to write. */
+	retryCapture(): Promise<boolean> {
+		return retryCapture(this.core);
 	}
 
 	private async finish(reason: CallEndReason): Promise<CallSummary> {

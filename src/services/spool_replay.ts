@@ -1,4 +1,8 @@
-import type { CorruptSpoolLine, LeadSpool } from "../adapters/spool/port.js";
+import type {
+	CorruptSpoolLine,
+	LeadSpool,
+	SpoolLockHolder,
+} from "../adapters/spool/port.js";
 import type { ServiceDeps } from "./deps.js";
 import { applyRecord, SpoolRecordRefused } from "./spool_import.js";
 
@@ -20,6 +24,8 @@ export interface ReplayReport {
 	compacted: number;
 	/** True when compaction was skipped (the file changed, or another rewrite holds the lock). */
 	compaction_skipped: boolean;
+	/** OP-14c: who holds the rewrite lock when compaction was skipped for it (no caller data). */
+	compaction_lock?: SpoolLockHolder;
 }
 
 /**
@@ -67,6 +73,10 @@ export async function replaySpool(
 		const compaction = await spool.compact();
 		report.compacted = compaction.removed;
 		report.compaction_skipped = compaction.skipped;
+		const holder = compaction.skipped
+			? await spool.rewriteLockHolder?.()
+			: undefined;
+		if (holder !== undefined) report.compaction_lock = holder;
 	}
 	return report;
 }
