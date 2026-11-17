@@ -956,3 +956,40 @@ provider.
   mutant. A gate that cannot pass for load proves nothing and slows the reviews. **New order per
   lane: review, fix round, then the whole gate, alone, then the merge.** Nothing is called
   approved before that gate. The partial logs are not evidence of anything and are not kept.
+- **The HR lane's security review: NOT APPROVED** (its findings read from the report at
+  `review-hr1.md` in the coordinator's scratchpad while its mutation sweep was still running; to
+  be filed under `stages/07_review/output/` when complete). Three High findings, each with a
+  reproduction the reviewer ran:
+  - **H1R-1 (High):** an unverified save on contact A's own call, racing the line-owner move,
+    replaces the confirmed number the move just gave A (a stale read of the call's own contact;
+    reproduced on PostgreSQL 17, ordered by a held row lock; the same result on the base, so
+    older than the lane, but the lane's ruling claims it closed).
+  - **H1R-2 (High):** replayed with the latest attempt first and no name captured, the twelve
+    card digits stay in `contacts.phone_raw`, and the new sentence tells the team they were
+    withdrawn (the storage is older; the false sentence is new).
+  - **H1R-3 (High, older than the lane):** the fallback's digit-word look-up reads an inherited
+    property, so a caller who says "constructor" gets "I have . Is that right?", the contact's
+    raw phone holds the text "function Object", a real number said beside it is destroyed, and
+    the task says the number is confirmed. A lost lead, at a construction company.
+  - Low: H1R-4 (the sentence differs between modes when only a read-back candidate was
+    withdrawn), H1R-5 (the long-number scan is linear in CPU time, 14x to 17x for 16x the input,
+    but slow, and its one caller's input is bounded only by the 16 MiB spool line), H1R-6 (two
+    crossing saves deadlock and one is aborted), H1R-7 (a confirmed save of a new number
+    replaces the contact's confirmed number of that kind), H1R-8 (the release audit says
+    "confirmed" on an unverified save).
+  - Found fixed without being named: on the base, a move that waited on an erased contact wrote
+    the number back onto the erased contact; the lane's re-check under the row lock stops that.
+  - The seven unruled decisions: all accepted by the reviewer.
+- **Rulings for the HR lane's fix round 1 (FOR BOBBY TO CHECK):** F1 the racing unverified save
+  never replaces a confirmed number, the end state equals one of the two sequential orders
+  (PostgreSQL proof by a held lock); F2 after any replay order no card digits are on a contact
+  and the sentence is true; F3 a word that is not a digit word is never read as digits, and no
+  read-back is offered for a candidate that is not digits (the older flaw is fixed here because
+  it loses a lead); F4 **the withdrawn sentence is for a number that was captured and then
+  withdrawn, not for a candidate that was only read back** (so both modes carry the same lines);
+  F5 the need line is built from a bounded prefix of the summary, proven without any assertion
+  on time; F6 a save aborted by a deadlock or a lock timeout leaves nothing half-written and
+  the commit's failure path leaves a task (pins, or a new finding if red). Registered, not
+  fixed: H1R-7, H1R-8, the separators outside the ruled list, superscript digits in a name.
+  A test author (opus) has the round; a different implementer follows; then a check of the
+  fixes by a reviewer, then the lane's whole gate, alone.
