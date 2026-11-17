@@ -743,3 +743,11 @@ provider.
   failure, and the lane is better than the kernel branch on every finding. Round 5 is the last;
   after its check the lane is merged whatever is found, anything still open is written into
   `docs/limitations.md` as open, and wave 2 is called closed only if nothing High is left.
+- **Lane D round 5 (the last), proofs frozen** (`55ad0ff`): 51 tests (25 failing, 26 pins),
+  appended to the outage proofs record. The author showed the defect is wider than the review:
+  in the shipped configuration a second ordinary number given after a confirmed one overwrites
+  the confirmed raw number today. **Ruling: a migration.** Nothing records whether a raw phone
+  was confirmed, so an additive migration `0006` adds a nullable
+  `contacts.phone_raw_verified_at` (the first migration of this rebuild; three roles, as for
+  every migration). The existing schema gate test was updated by the test author to expect the
+  column. Registered, not fixed: KL-4. Round 5 is with the implementer.

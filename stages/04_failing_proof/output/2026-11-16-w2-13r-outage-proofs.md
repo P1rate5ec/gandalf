@@ -209,3 +209,25 @@ of the ruling outside the repository passes all of them and 15 wrong implementat
 one mutation (an id match ignoring the role) is equivalent, since a session never writes a turn
 whose role differs from its row. No migration is expected: the application already supplies turn
 ids on insert.
+
+## Round 5, the last (frozen at `55ad0ff` on `rebuild/callpath`)
+
+51 tests (25 failing at the frozen commit, 26 pins) for the rulings on GR-1 to GR-3 of the last
+check of round 4: captured digits live only in the transcript turn and the contact's phone
+fields.
+
+| ID | What it pins |
+|---|---|
+| OP-30 | A confirmed phone, raw or E.164, is never overwritten by an unverified save and never withdrawn; an unverified one proven to be card digits is always withdrawn, whatever else the contact holds: through a real session with the database up, through a replay in the middle of the call, with and without a default country, and when the number was confirmed on an earlier call |
+| OP-31 | No task body, title or audit payload carries captured digits; an unparseable captured phone is described, not copied; the callback task still exists |
+| OP-32 | Card redaction on every captured field at import, on the first import and on a later attempt merged into the call |
+| OP-33 | Pins for eleven surviving mutations of the id rule (a less redacted text never overwrites a more redacted row; repeated and upper-case ids; the retry with a fresh id; `appendTurn`'s checks; the confirmed check; an assistant turn stored again keeping its id) |
+| KL-4 | Known limit: when a greeting's row write commits but its reply is lost, the assistant's later words in that turn are not in the stored transcript |
+
+What the author established: in the shipped configuration a second, ordinary number given after
+a confirmed one overwrites the confirmed raw number today (now a failing proof); a later call
+reaches the same contact only through the calling line; nothing today records whether the raw
+phone was confirmed. Ruled by the coordinator: an additive migration `0006` adds a nullable
+`contacts.phone_raw_verified_at`; the one existing test that lists the columns an old database
+lacks was updated by the test author to expect it. A sketch outside the repository passes all 51
+tests and the whole suite; six wrong implementations and eleven mutations are caught.
