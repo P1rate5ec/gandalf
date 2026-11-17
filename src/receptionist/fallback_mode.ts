@@ -102,13 +102,39 @@ export function matchYesNo(input: CallerInput): "yes" | "no" | "unclear" {
 	return yes ? "yes" : "no";
 }
 
+/**
+ * HR-3: where a spoken name ends. Before any digit character, and before the first run of two
+ * or more consecutive number words (the words extractDigits reads as digits); a single number
+ * word inside a name stays ("Ana Nine Lopez"). Tokens as extractDigits reads them.
+ */
+function nameEnd(text: string): number {
+	// Any decimal digit, of any script, ends the name.
+	const digit = text.search(/\p{Nd}/u);
+	const end = digit < 0 ? text.length : digit;
+	let runStart = -1;
+	let run = 0;
+	for (const match of text.slice(0, end).matchAll(/\d+|[a-z]+/gi)) {
+		if (!Object.hasOwn(DIGIT_WORDS, match[0].toLowerCase())) {
+			run = 0;
+			continue;
+		}
+		if (run === 0) runStart = match.index;
+		run++;
+		if (run >= 2) return runStart;
+	}
+	return end;
+}
+
+/** The caller's name from an answer; the words after where it ends are kept only in the transcript. */
 function nameFrom(text: string): string | undefined {
-	const stripped = text
-		.trim()
-		.replace(NAME_LEAD_INS, "")
-		.replace(/[.!?,]+$/, "")
-		.trim();
-	const name = normalizeName(stripped);
+	const stripped = text.trim().replace(NAME_LEAD_INS, "");
+	const name = normalizeName(
+		stripped
+			.slice(0, nameEnd(stripped))
+			.trim()
+			.replace(/[.!?,]+$/, "")
+			.trim(),
+	);
 	return name.ok ? name.value : undefined;
 }
 

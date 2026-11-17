@@ -48,6 +48,8 @@ export const spoolRecordSchema = z.object({
 	simulated: z.boolean().optional(),
 	// Task 13c round 2 (OR-1): the session's attempt number for this spool_id (1, 2, ...).
 	attempt: z.number().int().positive().optional(),
+	// HR-4: optional; any value but a boolean makes the line corrupt.
+	phone_withdrawn: z.boolean().optional(),
 });
 
 export type ParsedLine =
@@ -127,6 +129,8 @@ export function covers(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (later.reason !== earlier.reason) return false;
 	if ((later.simulated === true) !== (earlier.simulated === true)) return false;
 	if (earlier.urgent === true && later.urgent !== true) return false;
+	if (earlier.phone_withdrawn === true && later.phone_withdrawn !== true)
+		return false;
 	const keys = Object.keys(
 		earlier.captured,
 	) as (keyof SpoolRecord["captured"])[];
@@ -220,5 +224,7 @@ export function supersedes(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (JSON.stringify(later.call) !== JSON.stringify(earlier.call)) return false;
 	if ((later.simulated === true) !== (earlier.simulated === true)) return false;
 	if (earlier.urgent === true && later.urgent !== true) return false;
+	if (earlier.phone_withdrawn === true && later.phone_withdrawn !== true)
+		return false;
 	return holdsEveryTurn(later, earlier);
 }

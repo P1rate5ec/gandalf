@@ -17,8 +17,8 @@ import {
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { isErasedCall } from "./erased_call.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "./intake.js";
-import { withdrawCallPhone } from "./phone_withdrawal.js";
-import { mergeRecordTurns, type TurnMerge } from "./spool_turns.js";
+import { withdrawAfterReplay } from "./phone_withdrawal.js";
+import { mergeRecordTurns } from "./spool_turns.js";
 
 /*
  * Task 13c (D-024): one spool record applied in ONE transaction. Everything that decides
@@ -206,19 +206,6 @@ async function auditErased(
 	});
 }
 
-/**
- * OR-1, after the turns are merged: a saved phone made of digits that the redaction of a row
- * named by its id masked is withdrawn (it was a card's; withdrawCallPhone keeps a confirmed one).
- */
-async function afterTurnMerge(
-	deps: ServiceDeps,
-	call_id: string,
-	turns: TurnMerge,
-): Promise<void> {
-	if (turns.masked_digits.length > 0)
-		await withdrawCallPhone(deps, call_id, turns.masked_digits);
-}
-
 /** A later attempt for a spool_id already imported: merged into that import's call. */
 async function mergeIntoImported(
 	tx: Tx,
@@ -249,7 +236,7 @@ async function mergeIntoImported(
 		await saveUnverifiedCallerDetails(deps, row.id, details, "system");
 	}
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	await afterTurnMerge(deps, row.id, turns);
+	await withdrawAfterReplay(deps, row.id, turns.masked_digits, record);
 	if (turns.appended > 0 || turns.redacted > 0 || urgent)
 		await recordAudit(tx, {
 			actor_type: "system",
@@ -355,7 +342,8 @@ async function importNew(
 		: await mergeRecordTurns(deps, call.id, record);
 	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	if (turns !== undefined) await afterTurnMerge(deps, call.id, turns);
+	if (turns !== undefined)
+		await withdrawAfterReplay(deps, call.id, turns.masked_digits, record);
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");

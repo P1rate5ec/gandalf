@@ -56,17 +56,36 @@ function shouldMigrate(
 /**
  * Task 8 (review I-3): DATABASE_MIGRATE=off on a database that lacks a table or column
  * of src/db/schema.ts, or an enum label (Task 3b). `missing` holds up to 10 names, never a
- * value: `table.column` or `enum <type>.<label>`.
+ * value: `table.column` or `enum <type>.<label>`, identifiers of the code's own schema.
+ * HR-2: `missing_total` is the full count (`missing` stays capped); the message stays fixed.
  */
 export class SchemaBehindError extends Error {
 	readonly missing: readonly string[];
-	constructor(missing: readonly string[]) {
+	readonly missing_total: number;
+	constructor(
+		missing: readonly string[],
+		missingTotal: number = missing.length,
+	) {
 		super(
 			"database schema is behind the code; run pnpm db:migrate as the owner role",
 		);
 		this.name = "SchemaBehindError";
 		this.missing = missing;
+		this.missing_total = Math.max(missingTotal, missing.length);
 	}
+}
+
+/**
+ * HR-2: the printed refusal. The fixed message, then the names of `missing` sorted, then
+ * "and N more" for the rest of `missing_total`. Nothing about the connection or the
+ * directory: the names come from the code's own schema, never from the database.
+ */
+export function describeSchemaBehind(error: SchemaBehindError): string {
+	const names = [...error.missing].sort();
+	if (names.length === 0) return error.message;
+	const more = error.missing_total - names.length;
+	const tail = more > 0 ? ` and ${more} more` : "";
+	return `${error.message} (missing: ${names.join(", ")}${tail})`;
 }
 
 const MAX_MISSING = 10;
@@ -100,9 +119,14 @@ export async function openDatabase(
 		if (migrateNow) {
 			await migrate(handle.db);
 		} else {
-			const missing = await missingSchemaColumns(handle.db);
+			// Sorted before the cap (HR-2): the order of the schema module's exports differs
+			// between loaders, so the ten names kept must not depend on it.
+			const missing = (await missingSchemaColumns(handle.db)).sort();
 			if (missing.length > 0)
-				throw new SchemaBehindError(missing.slice(0, MAX_MISSING));
+				throw new SchemaBehindError(
+					missing.slice(0, MAX_MISSING),
+					missing.length,
+				);
 		}
 	} catch (error) {
 		await handle.close();
@@ -113,7 +137,7 @@ export async function openDatabase(
 
 /**
  * Wraps a command's `main` (inside runCli): a SchemaBehindError prints its one line
- * and exits 1 with no stack trace, as runCli does for an EnvError.
+ * (describeSchemaBehind) and exits 1 with no stack trace, as runCli does for an EnvError.
  */
 export function refuseSchemaBehind(
 	name: string,
@@ -125,7 +149,7 @@ export function refuseSchemaBehind(
 			await main();
 		} catch (error) {
 			if (!(error instanceof SchemaBehindError)) throw error;
-			stderr(`${name}: ${error.message}\n`);
+			stderr(`${name}: ${describeSchemaBehind(error)}\n`);
 			process.exitCode = 1;
 		}
 	};

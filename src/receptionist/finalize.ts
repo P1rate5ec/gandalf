@@ -151,6 +151,8 @@ export function buildSpoolRecord(
 		attempt: ++core.spoolAttempts,
 		// Task 13b Part I: the emergency path ran on this call; absent otherwise (as on old records).
 		...(core.emergencyDelivered ? { urgent: true } : {}),
+		// HR-4: a captured number was withdrawn as card digits; absent otherwise (no digits).
+		...(core.phoneWithdrawn ? { phone_withdrawn: true } : {}),
 		// Task 13b Part Q: only a simulated session says so; a real call's record never does.
 		...(core.params.is_simulated ? { simulated: true } : {}),
 	};

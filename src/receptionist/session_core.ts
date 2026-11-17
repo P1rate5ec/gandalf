@@ -91,6 +91,8 @@ export class SessionCore {
 	ended = false;
 	/** Task 13c round 2 (OR-1): spool records built for this call (each carries its number). */
 	spoolAttempts = 0;
+	/** HR-4: a captured callback number was withdrawn as card digits (spool records say so). */
+	phoneWithdrawn = false;
 	/** Task 15 (OR-4): the latest spool write failed; the capture is in memory only. */
 	spoolUnwritten = false;
 	/** ER-6: a capture retry's database import still running (finalize.ts). */

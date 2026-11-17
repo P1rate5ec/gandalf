@@ -114,6 +114,7 @@ export function noteCallerInput(
 		);
 		masked_rows = withdrawn.rows;
 		withdrawn_phone = withdrawn.phone_digits;
+		if (withdrawn_phone.length > 0) core.phoneWithdrawn = true;
 	}
 	core.transcript.push({
 		role: "caller",
