@@ -32,8 +32,14 @@ export const spoolRecordSchema = z.object({
 		address: z.string().optional(),
 		need_summary: z.string().optional(),
 	}),
+	// Round 4 (FR-1): a turn's identity is any string here (replay decides whether to trust it),
+	// so a malformed id never makes the line corrupt.
 	turns: z.array(
-		z.object({ role: z.enum(["caller", "assistant"]), text: z.string() }),
+		z.object({
+			role: z.enum(["caller", "assistant"]),
+			text: z.string(),
+			row_id: z.string().optional(),
+		}),
 	),
 	reason: z.string(),
 	// Task 13b Part I: optional; any value but a boolean makes the line corrupt.

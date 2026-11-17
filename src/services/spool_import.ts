@@ -34,8 +34,6 @@ const MERGED_ACTION = "spool_record_merged";
 const UNDATED_ACTION = "spool_replay_undated";
 /** OR-5: a record met a call whose data was erased; nothing of it was applied. */
 const ERASED_ACTION = "spool_record_skipped_erased";
-/** OR-7: the turn merge's comparison budget ran out; the unchecked turns were masked instead. */
-const BUDGET_ACTION = "spool_merge_budget_spent";
 export const OUTAGE_REASON = "database_unavailable";
 
 /** A record that may not be applied; reported by a fixed code and the call id (no caller data). */
@@ -192,26 +190,14 @@ async function auditErased(
 }
 
 /**
- * OR-7 and OR-1, after the turns are merged: one countable audit when the comparison budget ran
- * out, and a saved phone made of digits the redaction masked is withdrawn (it was a card's).
+ * OR-1, after the turns are merged: a saved phone made of digits that the redaction of a row
+ * named by its id masked is withdrawn (it was a card's; withdrawCallPhone keeps a confirmed one).
  */
 async function afterTurnMerge(
-	tx: Tx,
 	deps: ServiceDeps,
 	call_id: string,
-	record: SpoolRecord,
 	turns: TurnMerge,
 ): Promise<void> {
-	if (turns.unchecked > 0)
-		await recordAudit(tx, {
-			actor_type: "system",
-			action: BUDGET_ACTION,
-			entity_type: "spool_record",
-			entity_id: record.spool_id,
-			call_id,
-			data: { turns_unchecked: turns.unchecked },
-			at: deps.clock.now(),
-		});
 	if (turns.masked_digits.length > 0)
 		await withdrawCallPhone(deps, call_id, turns.masked_digits);
 }
@@ -246,7 +232,7 @@ async function mergeIntoImported(
 		await saveUnverifiedCallerDetails(deps, row.id, details, "system");
 	}
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	await afterTurnMerge(tx, deps, row.id, record, turns);
+	await afterTurnMerge(deps, row.id, turns);
 	if (turns.appended > 0 || turns.redacted > 0 || urgent)
 		await recordAudit(tx, {
 			actor_type: "system",
@@ -348,8 +334,7 @@ async function importNew(
 		: await mergeRecordTurns(deps, call.id, record);
 	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	if (turns !== undefined)
-		await afterTurnMerge(tx, deps, call.id, record, turns);
+	if (turns !== undefined) await afterTurnMerge(deps, call.id, turns);
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");

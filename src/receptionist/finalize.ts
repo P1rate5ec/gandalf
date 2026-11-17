@@ -144,6 +144,7 @@ export function buildSpoolRecord(
 		turns: core.transcript.map((t) => ({
 			role: t.role,
 			text: redactCardNumbers(t.text).text,
+			row_id: t.row_id,
 		})),
 		reason,
 		// Task 13c round 2 (OR-1): this attempt replaces the call's earlier ones.

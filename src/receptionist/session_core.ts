@@ -25,6 +25,11 @@ export interface TranscriptEntry {
 	role: "caller" | "assistant";
 	text: string;
 	turn_id?: string;
+	/**
+	 * Round 4 (FR-1): the turn's stored identity, from the id port when the turn is created: the
+	 * live write stores the row with it and a spool record carries it, so replay finds the row.
+	 */
+	row_id: string;
 }
 
 /** One assistant turn being produced. */
@@ -301,12 +306,15 @@ export class SessionCore {
 			role: "assistant",
 			text,
 			turn_id: turn.id,
+			// A turn stored again (after a failed write) keeps its identity.
+			row_id: this.transcript[index]?.row_id ?? this.services.ids.uuid(),
 		};
 		if (index < 0) this.transcript.push(entry);
 		else this.transcript[index] = entry;
 		// Fix round 2, smaller item 1: nothing is written while an outage waits to be handled.
 		if (this.mode !== "spool" && this.callId !== "" && !this.pendingSpool) {
 			const row = await appendTurn(this.services, this.callId, {
+				id: entry.row_id,
 				role: "assistant",
 				// EC-2: words produced after the call ended were spoken to no one.
 				kind: this.ended ? "event" : "speech",

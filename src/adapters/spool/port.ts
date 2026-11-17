@@ -18,7 +18,11 @@ export interface SpoolRecord {
 		address?: string;
 		need_summary?: string;
 	};
-	turns: { role: "caller" | "assistant"; text: string }[];
+	/**
+	 * Round 4 (FR-1): `row_id` is the turn's stored identity (absent on older records); replay
+	 * trusts it only when it names no other call's turn.
+	 */
+	turns: { role: "caller" | "assistant"; text: string; row_id?: string }[];
 	reason: string;
 	/** Task 13b Part I: true when the call's emergency path ran. Absent on older records. */
 	urgent?: boolean;

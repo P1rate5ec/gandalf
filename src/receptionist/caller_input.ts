@@ -115,7 +115,11 @@ export function noteCallerInput(
 		masked_rows = withdrawn.rows;
 		withdrawn_phone = withdrawn.phone_digits;
 	}
-	core.transcript.push({ role: "caller", text: prepared.text });
+	core.transcript.push({
+		role: "caller",
+		text: prepared.text,
+		row_id: core.services.ids.uuid(),
+	});
 	// Task 13b Part O: this is the caller's previous turn for the next cross-turn card check,
 	// whatever happens to its storing. Not in the model's history yet; persist completes it.
 	core.lastCallerTurn =
@@ -170,7 +174,9 @@ export async function persistCallerInput(
 	}
 	let row_id: string | undefined;
 	if (core.mode !== "spool") {
+		const entry = core.transcript[noted.transcript_index];
 		const row = await appendTurn(core.services, core.callId, {
+			...(entry !== undefined ? { id: entry.row_id } : {}),
 			role: "caller",
 			kind: input.kind,
 			text,
