@@ -18,6 +18,10 @@ import {
 	MemorySpool,
 	said,
 } from "../unit/receptionist/support.js";
+import {
+	loadOwnerAlerts,
+	withOwnerAlerts,
+} from "../unit/receptionist/w2_r3c_owner_alerts_support.js";
 import { createScratchPg, type ScratchPg } from "./support.js";
 
 // D-030 CAP-4 on a real server: N calls that trip the same cap at once, each on its own server
@@ -47,21 +51,26 @@ test("CAP-4 on PostgreSQL: N concurrent calls tripping the withheld bucket in on
 	const connections = Array.from({ length: N + 1 }, () =>
 		scratch.connect("owner", 1),
 	);
+	// Round 3: end() no longer waits for the owner alert; these sessions share the drain seam.
+	const alerts = (await loadOwnerAlerts())?.createOwnerAlerts();
 	let n = 0;
 	const callOn = (db: Database): CallSession => {
 		n += 1;
 		return createCallSession(
-			{
-				services: { db, clock, ids, config },
-				llm: new ScriptedLlmClient([]),
-				registry: createPublicToolRegistry(),
-				lexicon,
-				spool: new MemorySpool(),
-				monotonic_ms: () => 0,
-				llm_timeout_ms: 2_000,
-				reply_judge: new ScriptedReplyJudge([]),
-				reply_judge_timeout_ms: 1_500,
-			},
+			withOwnerAlerts(
+				{
+					services: { db, clock, ids, config },
+					llm: new ScriptedLlmClient([]),
+					registry: createPublicToolRegistry(),
+					lexicon,
+					spool: new MemorySpool(),
+					monotonic_ms: () => 0,
+					llm_timeout_ms: 2_000,
+					reply_judge: new ScriptedReplyJudge([]),
+					reply_judge_timeout_ms: 1_500,
+				},
+				alerts,
+			),
 			{
 				provider: "sim",
 				provider_call_id: `pg-cap-${n}`,
@@ -86,6 +95,7 @@ test("CAP-4 on PostgreSQL: N concurrent calls tripping the withheld bucket in on
 		expect(await first.db.select().from(tasks)).toEqual([]);
 		// N calls on N server sessions, all over the cap, all at once.
 		const greetings = await Promise.all(rest.map((c) => greet(c.db)));
+		await alerts?.drain(); // round 3
 		for (const lines of greetings) {
 			expect(lines).toContain(LINES.spend_cap_intro);
 			expect(lines).not.toContain(LINES.open_question);

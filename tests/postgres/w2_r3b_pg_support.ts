@@ -13,7 +13,10 @@ import {
 	checkRuntimeRole,
 } from "../../src/db/runtime_role.js";
 import { createCallSession } from "../../src/receptionist/call_session.js";
-import type { CallSession } from "../../src/receptionist/types.js";
+import type {
+	CallSession,
+	SessionLogger,
+} from "../../src/receptionist/types.js";
 import { createPublicToolRegistry } from "../../src/tools/public/index.js";
 import { until } from "../support/until.js";
 import {
@@ -23,7 +26,15 @@ import {
 	said,
 } from "../unit/receptionist/support.js";
 import { type Path, pathOf } from "../unit/receptionist/w2_r3_caps_support.js";
+import {
+	loadOwnerAlerts,
+	type OwnerAlerts,
+	withOwnerAlerts,
+} from "../unit/receptionist/w2_r3c_owner_alerts_support.js";
 import type { ScratchPg } from "./support.js";
+
+/** Round 3 (item 4): the drain seam's module, or undefined while it does not exist. */
+const ownerAlertsModule = await loadOwnerAlerts();
 
 export type BusinessConfig = ReturnType<typeof parseBusinessConfig>;
 
@@ -76,12 +87,24 @@ export class TickingClock implements Clock {
 	}
 }
 
-/** Builds call sessions that share one id generator (one per database, never one per call). */
-export function sessionFactory(prefix: string) {
+/**
+ * Builds call sessions that share one id generator (one per database, never one per call).
+ * Round 3: they also share one owner-alerts object (the drain seam, when it exists); `drain()`
+ * waits for their alerts, since end() no longer does.
+ */
+export function sessionFactory(
+	prefix: string,
+	options: { alerts?: OwnerAlerts; logger?: SessionLogger } = {},
+) {
 	const ids = new SequentialIdGenerator();
 	const lexicon = loadLexicon();
+	const alerts =
+		options.alerts ??
+		ownerAlertsModule?.createOwnerAlerts(
+			options.logger === undefined ? {} : { logger: options.logger },
+		);
 	let n = 0;
-	return (
+	const make = (
 		db: Database,
 		clock: Clock,
 		config: BusinessConfig,
@@ -90,17 +113,21 @@ export function sessionFactory(prefix: string) {
 	): CallSession => {
 		n += 1;
 		return createCallSession(
-			{
-				services: { db, clock, ids, config },
-				llm: new ScriptedLlmClient([]),
-				registry: createPublicToolRegistry(),
-				lexicon,
-				spool: new MemorySpool(),
-				monotonic_ms: () => 0,
-				llm_timeout_ms: 2_000,
-				reply_judge: new ScriptedReplyJudge([]),
-				reply_judge_timeout_ms: 1_500,
-			},
+			withOwnerAlerts(
+				{
+					services: { db, clock, ids, config },
+					llm: new ScriptedLlmClient([]),
+					registry: createPublicToolRegistry(),
+					lexicon,
+					spool: new MemorySpool(),
+					monotonic_ms: () => 0,
+					llm_timeout_ms: 2_000,
+					reply_judge: new ScriptedReplyJudge([]),
+					reply_judge_timeout_ms: 1_500,
+					...(options.logger === undefined ? {} : { logger: options.logger }),
+				},
+				alerts,
+			),
 			{
 				provider: "sim",
 				provider_call_id: provider_call_id ?? `${prefix}-${n}`,
@@ -110,6 +137,13 @@ export function sessionFactory(prefix: string) {
 			},
 		);
 	};
+	return Object.assign(make, {
+		alerts,
+		/** Resolves once every owner alert these sessions started has settled. */
+		drain: async (): Promise<void> => {
+			await alerts?.drain();
+		},
+	});
 }
 
 /** The greeting's path once it has been spoken. */

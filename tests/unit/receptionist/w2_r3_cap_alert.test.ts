@@ -49,6 +49,7 @@ async function paths(
 
 /** The cap each task's title names, in creation order; a title naming none or two fails. */
 async function alerts(harness: CapHarness): Promise<CapWord[]> {
+	await harness.drainAlerts(); // round 3: end() no longer waits for the alert
 	const rows = await harness.tasks();
 	return rows.map((row) => {
 		const named = capsNamedBy(row.title);
@@ -62,6 +63,7 @@ async function expectNoNumbers(
 	harness: CapHarness,
 	numbers: string[],
 ): Promise<void> {
+	await harness.drainAlerts(); // round 3: end() no longer waits for the alert
 	for (const row of await harness.tasks()) {
 		const text = `${row.title}\n${row.body ?? ""}`;
 		for (const e164 of numbers) {
@@ -76,6 +78,7 @@ describe("CAP-4 one owner task the first time a cap trips in a window", () => {
 	test("CAP-4 the withheld bucket's first trip raises exactly one task naming it; further trips in the window add none", async () => {
 		h = await openCapHarness({ config: LIMITS(2, 50, 20) });
 		expect(await paths(h, [null, null])).toEqual(["model", "model"]);
+		await h.drainAlerts(); // round 3
 		expect(await h.tasks()).toEqual([]);
 		expect(await paths(h, [null])).toEqual(["capped"]);
 		expect(await alerts(h)).toEqual(["withheld"]);
@@ -86,6 +89,7 @@ describe("CAP-4 one owner task the first time a cap trips in a window", () => {
 			"capped",
 		]);
 		expect(await alerts(h)).toEqual(["withheld"]);
+		await h.drainAlerts(); // round 3
 		const [alert] = await h.tasks();
 		expect(alert?.status).toBe("open");
 	});
@@ -194,6 +198,7 @@ describe("CAP-4 one owner task the first time a cap trips in a window", () => {
 		expect(path).toBe("capped");
 		await collect(session.handleInput({ kind: "speech", text: "Ana Lima" }));
 		await session.end("caller_hangup");
+		await h.drainAlerts(); // round 3: end() no longer waits for the alert
 		const rows = await h.tasks();
 		const callback = rows.filter(
 			(t) =>
@@ -222,6 +227,7 @@ describe("CAP-4 one owner task the first time a cap trips in a window", () => {
 		expect(
 			(await h.audits()).filter((a) => a.action === "spend_cap_check_failed"),
 		).toHaveLength(3);
+		await h.drainAlerts(); // round 3
 		expect(await h.tasks()).toEqual([]);
 	});
 
@@ -242,11 +248,13 @@ describe("CAP-4 one owner task the first time a cap trips in a window", () => {
 		expect(
 			await paths(h, [null, null, identified(71), identified(72)]),
 		).toEqual(["model", "model", "model", "model"]);
+		await h.drainAlerts(); // round 3
 		expect(await h.tasks()).toEqual([]);
 		// Real calls have filled the withheld bucket (2) and the shared cap (2): the check still
 		// runs for a simulated call, which is capped, but tells the owner nothing.
 		expect(await h.greetAndHangUp(null, simulated)).toBe("capped");
 		expect(await h.greetAndHangUp(identified(73), simulated)).toBe("capped");
+		await h.drainAlerts(); // round 3
 		expect(await h.tasks()).toEqual([]);
 		// A real call tripping the same caps still raises its tasks.
 		expect(await paths(h, [null, identified(74)])).toEqual([

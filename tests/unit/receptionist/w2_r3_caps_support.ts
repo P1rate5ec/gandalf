@@ -23,6 +23,7 @@ import { LINES } from "../../../src/receptionist/lines.js";
 import type {
 	CallSession,
 	CallSessionDeps,
+	SessionLogger,
 } from "../../../src/receptionist/types.js";
 import type { ServiceDeps } from "../../../src/services/deps.js";
 import { createPublicToolRegistry } from "../../../src/tools/public/index.js";
@@ -31,6 +32,12 @@ import {
 	type HookedDatabase,
 } from "../../support/hooked_db.js";
 import { collect, loadLexicon, MemorySpool, said } from "./support.js";
+// Round 3 (item 4): end() no longer waits for the owner alert; tests wait on the drain seam.
+import {
+	loadOwnerAlerts,
+	type OwnerAlerts,
+	withOwnerAlerts,
+} from "./w2_r3c_owner_alerts_support.js";
 
 /** Monday 2030-01-07 15:00 UTC, as in the other receptionist tests. */
 export const START = new Date("2030-01-07T15:00:00.000Z");
@@ -85,6 +92,10 @@ export interface CapHarness {
 	readonly services: ServiceDeps & { clock: ManualClock };
 	readonly scripted: ScriptedLlmClient;
 	readonly spool: MemorySpool;
+	/** Round 3: the owner alerts the sessions start (undefined while the seam does not exist). */
+	readonly alerts: OwnerAlerts | undefined;
+	/** Round 3: resolves once every owner alert started so far has settled (the drain seam). */
+	drainAlerts(): Promise<void>;
 	/** A new call on this database: real unless `simulated` (D-041: simulated calls are not counted). */
 	call(from: string | null, options?: CallOptions): CallSession;
 	/** Starts a call, greets it, and says which path the greeting put it on. */
@@ -117,6 +128,10 @@ export async function openCapHarness(
 	options: {
 		config?: unknown;
 		services_config?: (parsed: BusinessConfig) => BusinessConfig;
+		/** Round 3: owner alerts to use instead of a fresh one from the seam. */
+		owner_alerts?: OwnerAlerts;
+		/** Round 3: the sessions' logger. */
+		logger?: SessionLogger;
 	} = {},
 ): Promise<CapHarness> {
 	const parsed = parseBusinessConfig(options.config ?? {});
@@ -134,7 +149,12 @@ export async function openCapHarness(
 	const scripted = new ScriptedLlmClient([]);
 	const spool = new MemorySpool();
 	let tick = 0;
-	const deps: CallSessionDeps = {
+	const alerts =
+		options.owner_alerts ??
+		(await loadOwnerAlerts())?.createOwnerAlerts(
+			options.logger === undefined ? {} : { logger: options.logger },
+		);
+	const base: CallSessionDeps = {
 		services,
 		llm: scripted,
 		registry: createPublicToolRegistry(),
@@ -147,7 +167,9 @@ export async function openCapHarness(
 		llm_timeout_ms: 2_000,
 		reply_judge: new ScriptedReplyJudge([]),
 		reply_judge_timeout_ms: 1_500,
+		...(options.logger === undefined ? {} : { logger: options.logger }),
 	};
+	const deps = withOwnerAlerts(base, alerts);
 	let n = 0;
 	const call = (
 		from: string | null,
@@ -172,6 +194,10 @@ export async function openCapHarness(
 		services,
 		scripted,
 		spool,
+		alerts,
+		drainAlerts: async () => {
+			await alerts?.drain();
+		},
 		call,
 		greet,
 		async greetAndHangUp(from, options) {
@@ -191,7 +217,11 @@ export async function openCapHarness(
 				callId: r.callId,
 			}));
 		},
-		close: () => db.close(),
+		async close() {
+			// Round 3: no alert of this harness outlives its database.
+			await alerts?.drain();
+			await db.close();
+		},
 	};
 }
 

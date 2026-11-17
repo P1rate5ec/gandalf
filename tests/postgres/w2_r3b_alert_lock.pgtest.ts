@@ -105,7 +105,12 @@ describe.each([
 			// X trips the cap; its alert writer stalls at its insert, holding the alert's lock.
 			const x = newSession(px.db, clock, config, null);
 			const xPath = watch(greetingPath(x));
-			const xRun = watch(xPath.promise.then(() => x.end("caller_hangup")));
+			// Round 3: end() no longer waits for the alert; the drain does.
+			const xRun = watch(
+				xPath.promise
+					.then(() => x.end("caller_hangup"))
+					.then(() => newSession.drain()),
+			);
 			xAll = xRun.promise;
 			const [xPid] = await waitForLockWaiters(
 				scratch,
@@ -155,12 +160,14 @@ describe.each([
 				const z = newSession(pz.db, clock, config, null);
 				expect(await greetingPath(z)).toBe("capped");
 				await z.end("caller_hangup");
+				await newSession.drain(); // round 3
 				expect(await withheldAlerts(pw.db, clock.now())).toBe(1);
 			}
 			// A further capped call in the window adds none.
 			const z2 = newSession(pz.db, clock, config, null);
 			expect(await greetingPath(z2)).toBe("capped");
 			await z2.end("caller_hangup");
+			await newSession.drain(); // round 3
 			expect(await withheldAlerts(pw.db, clock.now())).toBe(1);
 		} finally {
 			if (holding) await holder.query("rollback").catch(() => {});
