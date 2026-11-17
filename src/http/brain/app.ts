@@ -3,6 +3,10 @@ import type { Logger } from "pino";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
+import {
+	createOwnerAlerts,
+	type OwnerAlerts,
+} from "../../receptionist/owner_alerts.js";
 import type { CallerInput, SpokenResult } from "../../receptionist/types.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { ServiceDeps } from "../../services/deps.js";
@@ -127,6 +131,8 @@ export interface BrainAppDeps {
 	readonly scheduler?: IdleScheduler;
 	/** Remote addresses (exact match on request.ip) the failure limiter never throttles. */
 	readonly trusted_transport_addresses?: readonly string[];
+	/** D-030 round 3: the owner alerts in flight; default one of the app's own. Closed at close. */
+	readonly owner_alerts?: OwnerAlerts;
 }
 
 export interface BrainControl {
@@ -185,6 +191,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const { services, logger } = deps;
 	const limiter = new FailureLimiter(services.clock);
 	const trusted = new Set(deps.trusted_transport_addresses ?? []);
+	const ownerAlerts =
+		deps.owner_alerts ??
+		createOwnerAlerts(logger === undefined ? {} : { logger });
 	// Live calls exist only when both the model and the reply judge are configured.
 	const live: LiveCalls | undefined =
 		deps.llm === undefined || deps.reply_judge === undefined
@@ -201,6 +210,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					reply_judge_timeout_ms: deps.reply_judge_timeout_ms,
 					...(logger === undefined ? {} : { logger }),
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
+					owner_alerts: ownerAlerts,
 				});
 
 	const app = Fastify({
@@ -392,6 +402,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	app.addHook("onClose", async () => {
 		stopSweeping();
 		await control.endAll();
+		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;

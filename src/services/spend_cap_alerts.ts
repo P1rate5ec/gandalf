@@ -28,11 +28,12 @@ import { PRIORITY_NORMAL } from "./tasks.js";
  * snapshot. No schema change is needed; both advisory-lock functions are executable by PUBLIC,
  * so the runtime role can take them (docs/database_roles.md).
  *
- * Bounded by the database itself, with no timer in this process: the transaction sets its own
- * `lock_timeout`, `statement_timeout` and `idle_in_transaction_session_timeout`
- * (`set_config(..., true)`, local to the transaction), so a writer stalled behind another
- * session's lock, or a statement that never finishes on the server, fails after that bound and
- * rolls back, releasing the advisory lock.
+ * D-030 round 3 (CR2-1): the alert arms no limit of its own. The database client bounds every
+ * statement of it (connect, statement, lock, read deadline and idle-in-transaction limits,
+ * src/db and docs/database_roles.md), and turns a connection the server ends into a typed
+ * error; the caller logs that by class and swallows it, and the next capped call writes the
+ * alert. Before each statement it issues, the alert reads `signal.abandoned` and stops (the
+ * process is closing, src/receptionist/owner_alerts.ts).
  */
 
 export const SPEND_CAP_ALERT_KIND: TaskKind = "follow_up";
@@ -50,13 +51,22 @@ const BUCKET_TEXT = Object.freeze({
 	per_number: "calls from one single caller ID",
 } as const satisfies Record<SpendCap, string>);
 
-/** The server-side bound on each wait and statement of the alert's transaction. */
-export const SPEND_CAP_ALERT_DB_TIMEOUT = "10s";
-const TIMEOUT_SETTINGS = Object.freeze([
-	"lock_timeout",
-	"statement_timeout",
-	"idle_in_transaction_session_timeout",
-] as const);
+/** Thrown when an alert's process abandoned it: it issues no further statement. */
+export class SpendCapAlertAbandoned extends Error {
+	constructor() {
+		super("the owner alert was abandoned at close");
+		this.name = "SpendCapAlertAbandoned";
+	}
+}
+
+/** What the alert reads before each statement: true once its process abandoned it. */
+export interface SpendCapAlertSignal {
+	readonly abandoned: boolean;
+}
+
+const NEVER_ABANDONED: SpendCapAlertSignal = Object.freeze({
+	abandoned: false,
+});
 
 /** Advisory-lock keys (two int4 form): a namespace for this lock and one key per cap. */
 const LOCK_NAMESPACE = 0x4e43_4150; // "NCAP"
@@ -94,7 +104,11 @@ export interface SpendCapAlertResult {
 export async function raiseSpendCapAlert(
 	deps: ServiceDeps,
 	input: { cap: SpendCap; started_at: Date },
+	signal: SpendCapAlertSignal = NEVER_ABANDONED,
 ): Promise<SpendCapAlertResult> {
+	const go = (): void => {
+		if (signal.abandoned) throw new SpendCapAlertAbandoned();
+	};
 	const { cap } = input;
 	if (!isSpendCap(cap)) throw new RangeError("unknown spend cap");
 	const startedAtMs = input.started_at.getTime();
@@ -103,12 +117,10 @@ export async function raiseSpendCapAlert(
 	const createdAt = new Date(startedAtMs);
 	const since = new Date(startedAtMs - SPEND_CAP_WINDOW_MS);
 	const title = SPEND_CAP_ALERT_TITLES[cap];
+	go();
 	return deps.db.transaction(
 		async (tx) => {
-			for (const setting of TIMEOUT_SETTINGS)
-				await tx.execute(
-					sql`select set_config(${setting}, ${SPEND_CAP_ALERT_DB_TIMEOUT}, true)`,
-				);
+			go();
 			const locked = await tx.execute(
 				sql`select pg_try_advisory_xact_lock(${LOCK_NAMESPACE}::int4, ${LOCK_KEYS[cap]}::int4) as acquired`,
 			);
@@ -116,6 +128,7 @@ export async function raiseSpendCapAlert(
 			if (locked.rows[0]?.acquired !== true)
 				return { raised: false, skipped: "busy" };
 			// No upper bound: an alert written by a call that started later still counts.
+			go();
 			const [existing] = await tx
 				.select({ id: tasks.id })
 				.from(tasks)
@@ -130,6 +143,7 @@ export async function raiseSpendCapAlert(
 				.limit(1);
 			if (existing !== undefined) return { raised: false, skipped: "exists" };
 			const task_id = deps.ids.uuid();
+			go();
 			await tx.insert(tasks).values({
 				id: task_id,
 				kind: SPEND_CAP_ALERT_KIND,
@@ -143,6 +157,7 @@ export async function raiseSpendCapAlert(
 				createdAt,
 				updatedAt: createdAt,
 			});
+			go();
 			await recordAudit(tx, {
 				actor_type: "system",
 				action: "task_created",

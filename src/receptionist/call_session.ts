@@ -29,7 +29,7 @@ import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
-import { afterSpendCapAlerts, startSpendCapAlerts } from "./spend_cap_alert.js";
+import { startSpendCapAlerts } from "./spend_cap_alert.js";
 import { applySpokenReport } from "./spoken_report.js";
 import type {
 	CallerInput,
@@ -140,7 +140,7 @@ class ReceptionistSession implements CallSession {
 	}
 
 	end(reason: CallEndReason): Promise<CallSummary> {
-		this.ending ??= afterSpendCapAlerts(this.core, this.finish(reason));
+		this.ending ??= this.finish(reason);
 		return this.ending;
 	}
 

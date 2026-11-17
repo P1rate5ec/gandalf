@@ -1,9 +1,11 @@
 import {
 	isSpendCap,
 	raiseSpendCapAlert,
+	SpendCapAlertAbandoned,
 } from "../services/spend_cap_alerts.js";
 import type { SpendCap } from "../services/spend_caps.js";
 import { errorClass, type SpendCapEntry } from "./fallback_flow.js";
+import type { OwnerAlertSignal } from "./owner_alerts.js";
 import type { SessionCore } from "./session_core.js";
 
 /**
@@ -12,39 +14,33 @@ import type { SessionCore } from "./session_core.js";
  * Nothing for a call on the model path, for a failed cap check (a logged, audited event only),
  * or for a simulated call (D-041: only a stored `is_simulated` of exactly false is real).
  *
- * Round 2 (CR-3): the greeting never waits on the alert. `startSpendCapAlerts` starts it and
- * returns at once, so the first sentence is not delayed; `afterSpendCapAlerts` is where the call
- * waits for it, when `end()` resolves. Every failure of the alert, an outage included, is logged
- * (class only) and swallowed: it never changes the call's mode, and the call's own writes meet
- * an outage and spool on their own.
- *
- * The wait at the end is bounded twice. First by the database: the alert's transaction sets its
- * own lock, statement and idle-in-transaction timeouts, so on a reachable server it ends, written
- * or rolled back, within that bound. Second, for a server that goes silent (no answer at all, so
- * no server-side timeout can help), `end()` stops waiting after `ALERT_WAIT_BACKSTOP_MS` and the
- * alert carries on alone; that timer is unref'd and cleared as soon as the alert settles, so in
- * tests, where every alert settles, it never fires and no test depends on it.
+ * Round 2 (CR-3) and round 3 (item 4): the call never waits on its alert, neither in the
+ * greeting nor in `end()`. The alert is started through the process's owner-alerts tracker
+ * (`CallSessionDeps.owner_alerts`, src/receptionist/owner_alerts.ts), which drains it, or
+ * abandons it at close. Without a tracker (a session built directly, outside the brain app) it
+ * runs untracked, with the same handling. Every failure, a connection the server ended or an
+ * outage included, is logged (event, cap and class only) and swallowed: it never changes the
+ * call's mode; the call's own writes meet an outage and spool on their own.
  */
 
-/** Longer than the database's own bound (src/services/spend_cap_alerts.ts), so that one acts first. */
-export const ALERT_WAIT_BACKSTOP_MS = 30_000;
-
-/** The alert started for each session; absent when none was started. */
-const pending = new WeakMap<SessionCore, Promise<void>>();
+const NOT_ABANDONED: OwnerAlertSignal = Object.freeze({ abandoned: false });
 
 async function raiseAll(
 	core: SessionCore,
-	call: { readonly startedAt: Date },
+	startedAt: Date,
 	caps: ReadonlySet<SpendCap>,
+	signal: OwnerAlertSignal,
 ): Promise<void> {
 	for (const cap of caps) {
+		if (signal.abandoned) return;
 		try {
-			await raiseSpendCapAlert(core.services, {
-				cap,
-				started_at: call.startedAt,
-			});
+			await raiseSpendCapAlert(
+				core.services,
+				{ cap, started_at: startedAt },
+				signal,
+			);
 		} catch (error) {
-			// An outage included: logged and swallowed; the call's mode is never changed here.
+			if (error instanceof SpendCapAlertAbandoned) return;
 			try {
 				core.deps.logger?.warn(
 					{
@@ -68,40 +64,26 @@ export function startSpendCapAlerts(
 	call: { readonly isSimulated: boolean; readonly startedAt: Date },
 	entry: SpendCapEntry | undefined,
 ): void {
-	if (entry === undefined || entry.over === "check_failed") return;
-	if (call.isSimulated !== false) return;
-	const listed: readonly unknown[] = Array.isArray(entry.caps_over)
-		? entry.caps_over
-		: [];
-	const caps = new Set<SpendCap>([entry.over]);
-	for (const cap of listed) if (isSpendCap(cap)) caps.add(cap);
-	const run = raiseAll(core, call, caps).catch(() => {});
-	const previous = pending.get(core);
-	pending.set(
-		core,
-		previous === undefined ? run : Promise.all([previous, run]).then(() => {}),
-	);
-}
-
-/** Waits for this session's alerts, bounded (see above). Never rejects. */
-function settled(core: SessionCore): Promise<void> {
-	const alert = pending.get(core);
-	if (alert === undefined) return Promise.resolve();
-	return new Promise<void>((resolve) => {
-		const timer = setTimeout(resolve, ALERT_WAIT_BACKSTOP_MS);
-		timer.unref?.();
-		void alert.then(() => {
-			clearTimeout(timer);
-			resolve();
-		});
-	});
-}
-
-/** `end()`'s result, resolved once the call's owner alerts are written or have given up. */
-export async function afterSpendCapAlerts<T>(
-	core: SessionCore,
-	ending: Promise<T>,
-): Promise<T> {
-	const [result] = await Promise.all([ending, settled(core)]);
-	return result;
+	try {
+		if (entry === undefined || entry.over === "check_failed") return;
+		if (call.isSimulated !== false) return;
+		const listed: readonly unknown[] = Array.isArray(entry.caps_over)
+			? entry.caps_over
+			: [];
+		const caps = new Set<SpendCap>([entry.over]);
+		for (const cap of listed) if (isSpendCap(cap)) caps.add(cap);
+		const { startedAt } = call;
+		const job = (signal: OwnerAlertSignal) =>
+			raiseAll(core, startedAt, caps, signal);
+		const tracker = core.deps.owner_alerts;
+		if (tracker !== undefined && typeof tracker.start === "function") {
+			// false: the process is closing; no new alert starts (the next process's first
+			// capped call writes it).
+			tracker.start(job);
+			return;
+		}
+		void job(NOT_ABANDONED).catch(() => {});
+	} catch {
+		// starting an alert never costs the caller anything
+	}
 }
