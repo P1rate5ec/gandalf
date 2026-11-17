@@ -5,6 +5,7 @@ import type { EmergencyLexicon } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import type { ServiceDeps } from "../services/deps.js";
 import type { ToolRegistry } from "../tools/registry.js";
+import type { OwnerAlerts } from "./owner_alerts.js";
 
 /** What the voice transport (or the simulator) hands the brain. */
 export type CallerInput =
@@ -102,6 +103,11 @@ export interface CallSessionDeps {
 	/** K-04: decides a reply to a read-back that is not a plain answer. */
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
+	/**
+	 * D-030 round 3: the process's owner alerts in flight (src/receptionist/owner_alerts.ts). The
+	 * session starts its cap alert through it and never waits for it; the brain app drains it.
+	 */
+	owner_alerts?: OwnerAlerts;
 }
 
 export interface CallSessionParams {

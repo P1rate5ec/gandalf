@@ -4,6 +4,7 @@ import type { LeadSpool } from "../../adapters/spool/port.js";
 import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import type { CallEndReason } from "../../domain/shared/enums.js";
 import { createCallSession } from "../../receptionist/call_session.js";
+import type { OwnerAlerts } from "../../receptionist/owner_alerts.js";
 import type {
 	CallerInput,
 	CallSession,
@@ -63,6 +64,8 @@ export interface LiveCallsDeps {
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
 	limits?: BrainLimits;
+	/** D-030 round 3: every session's owner alerts go through the app's one tracker. */
+	owner_alerts?: OwnerAlerts;
 }
 
 export interface StartParams {
@@ -164,6 +167,9 @@ export class LiveCalls {
 				reply_judge: this.deps.reply_judge,
 				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
 				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
+				...(this.deps.owner_alerts === undefined
+					? {}
+					: { owner_alerts: this.deps.owner_alerts }),
 			},
 			{ ...params, is_simulated: false },
 		);

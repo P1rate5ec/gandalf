@@ -1,4 +1,4 @@
-import { ToolRegistry } from "../registry.js";
+import { type AnyToolDefinition, ToolRegistry } from "../registry.js";
 import { bookAppointmentTool } from "./book_appointment.js";
 import { cancelAppointmentTool } from "./cancel_appointment.js";
 import { createLeadTool } from "./create_lead.js";
@@ -17,25 +17,32 @@ import { saveCallerDetailsTool } from "./save_caller_details.js";
 import { searchProductsTool } from "./search_products.js";
 import { transferToHumanTool } from "./transfer_to_human.js";
 
-export const PUBLIC_TOOL_DEFINITIONS = [
-	getBusinessInfoTool,
-	saveCallerDetailsTool,
-	createLeadTool,
-	findAppointmentSlotsTool,
-	bookAppointmentTool,
-	getMyAppointmentsTool,
-	rescheduleAppointmentTool,
-	cancelAppointmentTool,
-	searchProductsTool,
-	getProductQuoteTool,
-	requestProductHoldTool,
-	evaluateOfferTool,
-	requestCallbackTool,
-	requestConfirmationMessageTool,
-	transferToHumanTool,
-	reportUrgentSituationTool,
-	endCallTool,
-] as const;
+/**
+ * D-030 (SEC-8): the public tool list and every definition in it are frozen at module load, so
+ * nothing can add, remove, reorder or replace a tool, or swap a tool's handler, scope or tier.
+ */
+export const PUBLIC_TOOL_DEFINITIONS: readonly AnyToolDefinition[] =
+	Object.freeze(
+		[
+			getBusinessInfoTool,
+			saveCallerDetailsTool,
+			createLeadTool,
+			findAppointmentSlotsTool,
+			bookAppointmentTool,
+			getMyAppointmentsTool,
+			rescheduleAppointmentTool,
+			cancelAppointmentTool,
+			searchProductsTool,
+			getProductQuoteTool,
+			requestProductHoldTool,
+			evaluateOfferTool,
+			requestCallbackTool,
+			requestConfirmationMessageTool,
+			transferToHumanTool,
+			reportUrgentSituationTool,
+			endCallTool,
+		].map((definition) => Object.freeze(definition)),
+	);
 
 /** The only tools the receptionist can see. Service dependencies arrive per call in ToolContext. */
 export function createPublicToolRegistry(): ToolRegistry {
