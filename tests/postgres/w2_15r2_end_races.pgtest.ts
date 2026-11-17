@@ -76,25 +76,33 @@ afterAll(async () => {
 	await scratch?.drop();
 });
 
-function services(db: Database, round: number, config: unknown): ServiceDeps {
+/**
+ * Both tests and all their rounds share one database, so every session and every other-side
+ * writer takes its own slot: its own id range and (for a session) its own provider call id.
+ * No two of them can ever draw the same id or the same provider call id, however many ids a
+ * round uses (fewer than 1,000,000).
+ */
+let lastSlot = 0;
+const freshSlot = (): number => ++lastSlot;
+
+function services(db: Database, slot: number, config: unknown): ServiceDeps {
 	return {
 		db,
 		clock: new ManualClock(START),
-		// Distinct ids per round and per side: rounds share one database.
-		ids: new SequentialIdGenerator(round * 1_000_000),
+		ids: new SequentialIdGenerator(slot * 1_000_000),
 		config: parseBusinessConfig(config),
 	};
 }
 
 /** A session on the real server; a Harness view of it for the shared row readers. */
 function pgSession(
-	round: number,
 	config: unknown,
 	steps: ScriptedStep[],
 	registry = createPublicToolRegistry(),
 ): Harness {
+	const slot = freshSlot();
 	const deps: CallSessionDeps = {
-		services: services(sessionConn.db, round, config),
+		services: services(sessionConn.db, slot, config),
 		llm: new ScriptedLlmClient(steps),
 		registry,
 		lexicon: loadLexicon(),
@@ -112,7 +120,7 @@ function pgSession(
 	};
 	const session = createCallSession(deps, {
 		provider: "sim",
-		provider_call_id: `w2-15r2-race-${round}`,
+		provider_call_id: `w2-15r2-race-${slot}`,
 		from_e164: CALLER,
 		to_e164: null,
 		is_simulated: true,
@@ -143,7 +151,6 @@ describe("EC-14 (ER-7) on real PostgreSQL: the keypad 1 raced against the end", 
 					return realCommit(ctx, input);
 				};
 				const h = pgSession(
-					round,
 					SCHEDULING_CONFIG,
 					[
 						tools({
@@ -207,7 +214,7 @@ describe("EC-16 on real PostgreSQL: the end raced against a proposal on another 
 			const pending: number[] = [];
 			const untold: number[] = [];
 			for (let round = 0; round < ROUNDS; round++) {
-				const h = pgSession(round, { locale: { default_country: "CA" } }, [
+				const h = pgSession({ locale: { default_country: "CA" } }, [
 					{ events: say("Sure, one moment.") },
 				]);
 				await collect(h.session.greet());
@@ -217,7 +224,7 @@ describe("EC-16 on real PostgreSQL: the end raced against a proposal on another 
 						text: "I'd like a deck estimate next week.",
 					}),
 				);
-				const other = services(otherConn.db, round + ROUNDS, SCHEDULING_CONFIG);
+				const other = services(otherConn.db, freshSlot(), SCHEDULING_CONFIG);
 				const ending = h.session.end("caller_hangup");
 				for (let k = 0; k < round % JITTER; k++) await nextMacrotask();
 				const accepted = await propose(other, {
