@@ -15,12 +15,16 @@
 // overwritten (title and body) by the next default-match write (OP-10a, OP-10d); the reverse orders
 // (OP-10b) and a writer repeated after the follow-up (OP-10c) pass today and are regression pins
 // (OP-10c only because the writer's own row is found first: the kind-only lookup has no order).
+// Since D-027 (EC-3) the replay writer cannot write before the follow-up (OP-10b drops it); its
+// repeat after the follow-up is proven by a real sequence instead (OP-10c, replay).
 // Tasks are found by title, not kind: the fix may give the follow-up a kind of its own.
 import { readFileSync } from "node:fs";
+import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient } from "../../../src/adapters/llm/scripted.js";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
+import { calls } from "../../../src/db/schema.js";
 import { parseEmergencyLexicon } from "../../../src/domain/safety/index.js";
 import { saveFallbackCapture } from "../../../src/receptionist/fallback_flow.js";
 import { callbackIfCaptured } from "../../../src/receptionist/model_turn.js";
@@ -44,6 +48,8 @@ const WRITERS: readonly Writer[] = [
 	"fallback",
 	"replay",
 ];
+/** The writers that can write before the follow-up on a live call (D-027, EC-3; see OP-10b). */
+const LIVE_WRITERS: readonly Writer[] = WRITERS.filter((w) => w !== "replay");
 
 /** The title and a body fragment each writer's own task carries. */
 const OWN: Record<Writer, { title: string; body: string }> = {
@@ -194,7 +200,11 @@ describe("OP-10 (F1): the follow-up task is never overwritten by a default-match
 		},
 	);
 
-	test.each(WRITERS)(
+	// D-027 (EC-3): a proposal on an ended call is refused, and the replay writer ends the call it
+	// imports, so "the replay writer first, then the follow-up" cannot happen in any real sequence
+	// (the follow-up is written only when a confirmed commit fails on a live call). That order is
+	// dropped for the replay writer; the order that can happen is proven below (OP-10c, replay).
+	test.each(LIVE_WRITERS)(
 		"OP-10b (regression pin): %s first, then the follow-up: both tasks, each with its details",
 		async (writer) => {
 			const h = await open();
@@ -204,7 +214,7 @@ describe("OP-10 (F1): the follow-up task is never overwritten by a default-match
 		},
 	);
 
-	test.each(WRITERS)(
+	test.each(LIVE_WRITERS)(
 		"OP-10c (regression pin): %s, then the follow-up, then the same writer again: it updates its own task, never the follow-up",
 		async (writer) => {
 			const h = await open();
@@ -214,6 +224,53 @@ describe("OP-10 (F1): the follow-up task is never overwritten by a default-match
 			await expectBoth(h, [writer]);
 		},
 	);
+
+	// The replay writer's repeat, by a sequence that can really happen: the follow-up is written on
+	// the live call before the outage; then two sessions of that call each spool a record with a
+	// spool_id of its own (the brain restarted during the outage and the call resumed spooled);
+	// replay imports both, so the replay writer writes twice (the second write updates its own
+	// task) and ends the call. Neither task overwrites the other.
+	test("OP-10c (regression pin): replay, the real sequence: the follow-up on the live call, then two spooled sessions of the call imported: the replay writer updates its own task, never the follow-up", async () => {
+		const h = await open();
+		await followUp(h);
+		const [before] = await h.deps.db
+			.select()
+			.from(calls)
+			.where(eq(calls.id, h.callId));
+		expect(
+			before?.endedAt,
+			"the follow-up was written on a live call",
+		).toBeNull();
+		const session = (n: number, text: string): SpoolRecord => ({
+			spool_id: `00000000-0000-4000-8000-00000000b10${n}`,
+			recorded_at: START.toISOString(),
+			call: {
+				provider: "sim",
+				provider_call_id: "call-1",
+				from_e164: PHONE,
+				to_e164: null,
+			},
+			captured: { name: NAME },
+			turns: [{ role: "caller", text }],
+			reason: "database_unavailable",
+			simulated: true,
+		});
+		const report = await replaySpool(
+			new ListingSpool([
+				session(1, "please call me back"),
+				session(2, "it is about the porch light"),
+			]),
+			h.deps,
+		);
+		expect(report.failed).toEqual([]);
+		expect(report.imported, "the replay writer wrote twice").toBe(2);
+		const [after] = await h.deps.db
+			.select()
+			.from(calls)
+			.where(eq(calls.id, h.callId));
+		expect(after?.endedAt, "the replay ended the call").not.toBeNull();
+		await expectBoth(h, ["replay"]);
+	});
 
 	test("OP-10d: all five writes in one call, the follow-up first: every task is there with its details", async () => {
 		const h = await open();

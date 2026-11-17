@@ -338,7 +338,8 @@ describe("closeOrphanedActions (start-up and idle sweep)", () => {
 			"book_appointment",
 			BOOKING,
 		);
-		// An ended call is never touched, even with a proposed row left on it.
+		// D-027 (EC-4): an ended call with a proposed row left on it is closed too, leaving exactly
+		// one owner task naming the tool (this superseded "an ended call is never touched").
 		const endedCallId = await openCall(deps, "c3");
 		const endedAction = await proposeAs(
 			deps,
@@ -350,16 +351,21 @@ describe("closeOrphanedActions (start-up and idle sweep)", () => {
 		// An open call with nothing proposed is not counted.
 		await openCall(deps, "c4");
 		expect(await closeOrphanedActions(deps, [liveCallId])).toEqual({
-			calls: 1,
-			closed: 1,
+			calls: 2,
+			closed: 2,
 		});
 		expect((await actionRow(deps, liveAction)).status).toBe("proposed");
 		expect((await actionRow(deps, orphanAction)).status).toBe("expired");
-		expect((await actionRow(deps, endedAction)).status).toBe("proposed");
+		expect((await actionRow(deps, endedAction)).status).toBe("expired");
 		expect(await tasksOf(deps, liveCallId)).toEqual([]);
 		expect(await tasksOf(deps, orphanCallId)).toEqual([
 			expect.objectContaining({ kind: "follow_up", title: FOLLOW_UP_TITLE }),
 		]);
+		const endedTasks = await tasksOf(deps, endedCallId);
+		expect(endedTasks).toEqual([
+			expect.objectContaining({ kind: "follow_up", title: FOLLOW_UP_TITLE }),
+		]);
+		expect(endedTasks[0]?.body).toContain("book_appointment");
 		// The call row stays open; /end still ends it.
 		const [orphan] = await deps.db
 			.select()
@@ -372,5 +378,6 @@ describe("closeOrphanedActions (start-up and idle sweep)", () => {
 			closed: 0,
 		});
 		expect(await tasksOf(deps, orphanCallId)).toHaveLength(1);
+		expect(await tasksOf(deps, endedCallId)).toHaveLength(1);
 	});
 });
