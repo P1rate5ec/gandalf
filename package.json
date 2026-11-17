@@ -21,6 +21,7 @@
     "seed": "tsx src/cli/seed.ts",
     "admin": "tsx src/cli/admin_server.ts",
     "admin:set-login": "tsx src/cli/admin_set_login.ts",
+    "ui:preview": "tsx src/cli/ui_preview_data.ts && tsx src/cli/ui_preview.ts",
     "brain": "tsx src/cli/brain_server.ts",
     "chat": "tsx src/cli/chat.ts",
     "eval:live": "tsx src/cli/eval_live.ts",

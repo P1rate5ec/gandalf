@@ -1,0 +1,188 @@
+/**
+ * `pnpm ui:preview`, step 2 of 2: renders every inspection page from the data step's
+ * snapshot (src/cli/ui_preview_data.ts) and writes them as static files that link to one
+ * another, so the set can be opened and clicked through from disk.
+ * It calls the same render functions the routes call (src/http/admin/pages.ts). It starts
+ * no server and opens no socket, and it has no login: it never loads the server, its
+ * authentication or the login file. Every record shown is seeded or simulated.
+ * Usage: tsx src/cli/ui_preview.ts [--snapshot <file>] [--out <dir>]
+ */
+import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { ManualClock } from "../adapters/clock/manual.js";
+import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
+import { parseBusinessConfig } from "../config/business.js";
+import { openSnapshotDatabase } from "../db/template.js";
+import { createFormatter } from "../http/admin/format.js";
+import type { SafeHtml } from "../http/admin/html.js";
+import {
+	type PageContext,
+	renderAppointments,
+	renderCall,
+	renderCalls,
+	renderContact,
+	renderContacts,
+	renderLeads,
+	renderMessage,
+	renderOffers,
+	renderOverview,
+	renderProducts,
+	renderTasks,
+} from "../http/admin/pages.js";
+import type { ServiceDeps } from "../services/deps.js";
+import { listCallRows, listContactRows } from "../services/inspection.js";
+import { runCli } from "./run_cli.js";
+import {
+	DEFAULT_OUT,
+	DEFAULT_SNAPSHOT,
+	PREVIEW_LOCALE,
+	previewNow,
+} from "./ui_preview_settings.js";
+
+const NOT_FOUND = "not-found.html";
+const LIST_FILES: Readonly<Record<string, string>> = {
+	"/": "index.html",
+	"/calls": "calls.html",
+	"/contacts": "contacts.html",
+	"/leads": "leads.html",
+	"/appointments": "appointments.html",
+	"/tasks": "tasks.html",
+	"/products": "products.html",
+	"/offers": "offers.html",
+};
+/** Only files this command writes are ever replaced or removed in the output folder. */
+const OWN_FILE =
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|not-found)\.html$/;
+
+/** Rewrites every server path in an href to the file that holds that page. */
+export function rewriteLinks(
+	page: string,
+	files: ReadonlyMap<string, string>,
+): string {
+	return page.replace(
+		/(\shref=")([^"]*)(")/g,
+		(_m, open, href: string, close) => {
+			if (href.startsWith("#")) return `${open}${href}${close}`;
+			const path = href.split("?")[0] ?? href;
+			return `${open}${files.get(path) ?? NOT_FOUND}${close}`;
+		},
+	);
+}
+
+/** Renders every page into `outDir`; returns the file names written. */
+export async function writePreviewPages(
+	services: ServiceDeps,
+	outDir: string,
+): Promise<string[]> {
+	const ctx: PageContext = { services, fmt: createFormatter(services.config) };
+	const callRows = (await listCallRows(services, { limit: 200 })).rows;
+	const contactRows = await listContactRows(services);
+	const files = new Map(Object.entries(LIST_FILES));
+	for (const [i, c] of callRows.entries())
+		files.set(`/calls/${c.id}`, `call-${i + 1}.html`);
+	for (const [i, c] of contactRows.entries())
+		files.set(`/contacts/${c.id}`, `contact-${i + 1}.html`);
+	const pages: [string, SafeHtml | undefined][] = [
+		["index.html", await renderOverview(ctx)],
+		["calls.html", await renderCalls(ctx)],
+		["contacts.html", await renderContacts(ctx)],
+		["leads.html", await renderLeads(ctx)],
+		["appointments.html", await renderAppointments(ctx)],
+		["tasks.html", await renderTasks(ctx)],
+		["products.html", await renderProducts(ctx)],
+		["offers.html", await renderOffers(ctx)],
+		[
+			NOT_FOUND,
+			renderMessage(ctx, "Not found", "There is nothing at this address."),
+		],
+	];
+	for (const [i, c] of callRows.entries())
+		pages.push([`call-${i + 1}.html`, await renderCall(ctx, c.id)]);
+	for (const [i, c] of contactRows.entries())
+		pages.push([`contact-${i + 1}.html`, await renderContact(ctx, c.id)]);
+
+	await mkdir(outDir, { recursive: true });
+	for (const name of await readdir(outDir)) {
+		if (OWN_FILE.test(name)) await unlink(join(outDir, name));
+	}
+	const written: string[] = [];
+	for (const [name, body] of pages) {
+		if (body === undefined) continue;
+		await writeFile(join(outDir, name), rewriteLinks(body.value, files));
+		written.push(name);
+	}
+	return written;
+}
+
+export interface PreviewContext {
+	stdout(text: string): void;
+	stderr(text: string): void;
+}
+
+const USAGE =
+	"usage: pnpm ui:preview (step 2: tsx src/cli/ui_preview.ts [--snapshot <file>] [--out <dir>])\n";
+
+/** Returns the process exit code. */
+export async function runUiPreview(
+	argv: string[],
+	ctx: PreviewContext,
+): Promise<number> {
+	let snapshotPath: string;
+	let outDir: string;
+	try {
+		const { values } = parseArgs({
+			args: argv,
+			options: { snapshot: { type: "string" }, out: { type: "string" } },
+			strict: true,
+			allowPositionals: false,
+		});
+		snapshotPath = resolve(values.snapshot ?? DEFAULT_SNAPSHOT);
+		outDir = resolve(values.out ?? DEFAULT_OUT);
+	} catch {
+		ctx.stderr(USAGE);
+		return 2;
+	}
+	let snapshot: Uint8Array<ArrayBuffer>;
+	try {
+		snapshot = new Uint8Array(await readFile(snapshotPath));
+	} catch {
+		ctx.stderr(
+			"ui:preview: no data snapshot yet; run step 1 first (pnpm ui:preview runs both)\n",
+		);
+		return 1;
+	}
+	const handle = await openSnapshotDatabase(snapshot);
+	try {
+		const written = await writePreviewPages(
+			{
+				db: handle.db,
+				clock: new ManualClock(previewNow()),
+				ids: new SequentialIdGenerator(),
+				config: parseBusinessConfig({ locale: PREVIEW_LOCALE }),
+			},
+			outDir,
+		);
+		const shown = relative(process.cwd(), outDir) || ".";
+		ctx.stdout(
+			`ui:preview: wrote ${written.length} pages to ${shown}/ (open ${shown}/index.html).\n` +
+				"ui:preview: every record shown is seeded or simulated (demo seed and simulator runs); none is a real person's data.\n" +
+				`ui:preview: rendered with the routes' own page functions; no server, no socket, no login. Times in ${PREVIEW_LOCALE.timezone} (a preview setting).\n`,
+		);
+		return 0;
+	} finally {
+		await handle.close();
+	}
+}
+
+async function main(): Promise<void> {
+	process.exitCode = await runUiPreview(process.argv.slice(2), {
+		stdout: (text) => process.stdout.write(text),
+		stderr: (text) => process.stderr.write(text),
+	});
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && resolve(entry) === fileURLToPath(import.meta.url))
+	await runCli("ui:preview", main);

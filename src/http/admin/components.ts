@@ -1,0 +1,205 @@
+import { html, type SafeHtml } from "./html.js";
+import { type IconName, icon } from "./icons.js";
+import { type Tone, toneOf } from "./tone.js";
+
+/*
+ * Building blocks shared by every page. Every dynamic value goes through `html`; `raw`
+ * is used only for constant markup written in this file.
+ */
+
+export const text = (value: string | null | undefined): string => value ?? "-";
+
+/** Stored vocabulary words read better with spaces; the value itself is unchanged. */
+export const words = (value: string): string => value.replaceAll("_", " ");
+
+export type PillTone = Tone | "flag";
+
+/** A status label. It always carries its own text; colour only repeats what it says. */
+export function pill(
+	label: string,
+	tone: PillTone = "neutral",
+	extra = "",
+): SafeHtml {
+	return html`<span class="pill pill-${tone}${extra}">${label}</span>`;
+}
+
+export function statusPill(status: string): SafeHtml {
+	return pill(words(status), toneOf(status));
+}
+
+export function verifiedPill(field: string, verified: boolean): SafeHtml {
+	return verified
+		? pill(`${field} verified`, "mint", " pill-check")
+		: pill(`${field} unverified`, "neutral");
+}
+
+export function flags(row: {
+	is_seeded?: boolean;
+	is_simulated?: boolean;
+}): SafeHtml {
+	return html`${row.is_seeded ? pill("seeded", "flag") : ""}${row.is_simulated ? pill("simulated", "flag") : ""}`;
+}
+
+/**
+ * Column types. Each sizes its column by what it holds (styles/data.ts): a time, id,
+ * phone, money, code or pill never wraps; free text sits in a clamped box so an ordinary
+ * word never breaks and only a single word longer than the box does.
+ */
+export type ColKind =
+	| "time"
+	| "id"
+	| "contact"
+	| "status"
+	| "label"
+	| "name"
+	| "text"
+	| "wide"
+	| "num"
+	| "flags"
+	| "code";
+
+export interface Column {
+	readonly label: string;
+	readonly kind: ColKind;
+}
+
+export const col = (label: string, kind: ColKind): Column => ({ label, kind });
+
+/** The classes a cell of each type carries beside `c-<kind>`. */
+const CELL_CLASS: Record<ColKind, string> = {
+	time: "when",
+	id: "mono copy",
+	contact: "mono",
+	status: "status",
+	label: "",
+	name: "strong",
+	text: "",
+	wide: "",
+	num: "num",
+	flags: "flags",
+	code: "mono",
+};
+
+/** Free text is wrapped in the clamped box; tokens and pills are not. */
+const PROSE: ReadonlySet<ColKind> = new Set(["label", "name", "text", "wide"]);
+
+type Content = SafeHtml | string | number;
+
+/**
+ * A cell written out in full, for the one cell whose exact markup an existing test pins
+ * (`<td class="mono copy">id</td>` on /contacts). It carries no role or label.
+ */
+export interface PinnedCell {
+	readonly pinned: SafeHtml;
+}
+
+export type Cell = Content | PinnedCell;
+
+export interface Row {
+	readonly cells: readonly Cell[];
+	/** Extra row classes (is-urgent, is-deleted). */
+	readonly cls?: string;
+}
+
+/** Two lines in one cell: the main value, and a related one muted beneath. */
+export function stack(main: Content, sub: Content): SafeHtml {
+	return html`<span class="cell-main">${main}</span><span class="cell-sub">${sub}</span>`;
+}
+
+const isPinned = (cell: Cell): cell is PinnedCell =>
+	typeof cell === "object" && "pinned" in cell;
+
+/** A merged header ("Job · Location") reads on two lines, like the cells beneath it. */
+function headerCell(c: Column): SafeHtml {
+	const extra = c.kind === "num" ? " num" : c.kind === "time" ? " when" : "";
+	const [first = "", ...rest] = c.label.split(" · ");
+	return html`<th scope="col" role="columnheader" class="c-${c.kind}${extra}">${first}${rest.map((part) => html`<span class="th-sub"> · ${part}</span>`)}</th>`;
+}
+
+function bodyCell(c: Column, cell: Cell): SafeHtml {
+	if (isPinned(cell)) return cell.pinned;
+	const cls = `c-${c.kind}${CELL_CLASS[c.kind] === "" ? "" : ` ${CELL_CLASS[c.kind]}`}`;
+	const content = PROSE.has(c.kind)
+		? html`<span class="cell-text">${cell}</span>`
+		: cell;
+	return html`<td role="cell" data-label="${c.label}" class="${cls}">${content}</td>`;
+}
+
+/**
+ * A data table in a glass panel, or the designed empty state when there are no rows.
+ * The roles are written out so the semantics survive the phone-width card layout.
+ */
+export function table(
+	caption: string,
+	columns: readonly Column[],
+	rows: readonly Row[],
+	emptyText = "Nothing here yet.",
+): SafeHtml {
+	if (rows.length === 0) return emptyState(caption, emptyText);
+	const count = `${rows.length} ${rows.length === 1 ? "row" : "rows"}`;
+	const body = rows.map(
+		(r) =>
+			html`<tr role="row"${r.cls === undefined || r.cls === "" ? "" : html` class="${r.cls}"`}>${columns.map((c, i) => bodyCell(c, r.cells[i] ?? "-"))}</tr>`,
+	);
+	return html`<div class="panel table-panel"><div class="scroll" tabindex="0" role="region" aria-label="${caption}"><table role="table">
+<caption>${caption}<span class="count">${count}</span></caption>
+<thead role="rowgroup"><tr role="row">${columns.map(headerCell)}</tr></thead>
+<tbody role="rowgroup">${body}</tbody>
+</table></div></div>`;
+}
+
+export function emptyState(
+	caption: string,
+	emptyText: string,
+	name: IconName = "empty",
+): SafeHtml {
+	return html`<div class="panel empty"><span class="empty-mark">${icon(name, 22)}</span><p class="eyebrow">${caption}</p><p class="empty-text">${emptyText}</p></div>`;
+}
+
+export function pagehead(options: {
+	eyebrow: string;
+	title: SafeHtml | string;
+	tags?: SafeHtml;
+	lede?: SafeHtml | string;
+}): SafeHtml {
+	return html`<div class="pagehead">
+<div class="pagehead-top"><p class="eyebrow">${options.eyebrow}</p>${options.tags === undefined || options.tags.value === "" ? "" : html`<p class="pagehead-tags">${options.tags}</p>`}</div>
+<h1>${options.title}</h1>
+${options.lede === undefined ? "" : html`<p class="lede">${options.lede}</p>`}
+</div>`;
+}
+
+/** A titled section of a page. */
+export function block(
+	title: SafeHtml | string,
+	content: SafeHtml,
+	hint?: string,
+): SafeHtml {
+	return html`<section class="block"><div class="block-head"><h2>${title}</h2>${hint === undefined ? "" : html`<p class="hint">${hint}</p>`}</div>
+${content}
+</section>`;
+}
+
+export type StatTone = "mint" | "copper" | "danger" | "neutral";
+
+/**
+ * A stat tile. The number then its label, in that order (`<b>n</b><span>label</span>`),
+ * so the pair reads naturally; the rim colour repeats what the label says.
+ */
+export function stat(
+	value: number,
+	label: string,
+	tone: StatTone,
+	hint?: string,
+): SafeHtml {
+	return html`<li class="stat stat-${tone}"><b>${value}</b><span>${label}</span>${hint === undefined ? "" : html`<small>${hint}</small>`}</li>`;
+}
+
+export function note(
+	message: SafeHtml | string,
+	tone: "copper" | "neutral" = "copper",
+): SafeHtml {
+	return html`<p class="note note-${tone}">${icon(tone === "copper" ? "alert" : "info")}<span>${message}</span></p>`;
+}
+
+export const CHEVRON: SafeHtml = html`<span class="chev">${icon("chevron", 14)}</span>`;
