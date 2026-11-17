@@ -1099,3 +1099,16 @@ provider.
   the mode guard of the fixed line with nothing said (registered as defence in depth), and the
   "only after the model was asked" flag is equivalent in effect. A different implementer (opus)
   has the round; it may not touch `tests/`.
+- **Sweep A, fix round 1 committed** (`6b9d42b`; `git diff c523fd0 -- tests` printed nothing;
+  record `stages/05_implement/output/2026-11-17-sweep-a-round1-fixes.md`; the implementer's own
+  claims): one read point for every model event (`type` once, then only the field that kind
+  needs; `name` and `id` once each); a refused call whose name was not a string records a fresh
+  empty object and its arguments are not read at all; the reasons and categories are `as const`
+  lists the types are derived from, checked with a `Set` where the loop builds the outcome, so
+  the audit row and the log line are both covered. The round's 93 tests and the lane's 138 pass;
+  65 fixtures. Its broad run failed one test, EC-10a at its 30 s hang guard (load average about
+  97; passes alone): the guard already raised in the sweep B lane, which is why sweep B merges
+  first. The lane's first reviewer checks the round on a fresh copy.
+- **Merge order decided:** sweep B first (it carries the raised hang guards), then sweep A, then
+  the HR lane; each lane is brought up to date with `k1/kernel` before its own whole gate, run
+  alone, so the later lanes are gated with the earlier ones already in.
