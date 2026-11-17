@@ -1,4 +1,11 @@
-import { LlmError, type LlmErrorKind } from "../adapters/llm/port.js";
+import {
+	LlmError,
+	type LlmErrorKind,
+	LlmUnusableResponse,
+	type ProviderTurnContent,
+	type RefusalCategory,
+	type UnusableReason,
+} from "../adapters/llm/port.js";
 import {
 	guardSpokenClaims,
 	SAFE_REPLACEMENT_LINE,
@@ -14,8 +21,8 @@ import type { OutputEvent } from "./types.js";
 
 /** Model rounds (one model call plus its tool calls) allowed in one caller turn. */
 export const MAX_TOOL_ROUNDS = 6;
+/** The spoken reply's budget; the adapter adds room for reasoning (ME-3). No sampling field (ME-1). */
 const MAX_OUTPUT_TOKENS = 400;
-const TEMPERATURE = 0.3;
 
 export type LoopOutcome =
 	| { kind: "completed" }
@@ -23,7 +30,15 @@ export type LoopOutcome =
 	| { kind: "awaiting_reply" }
 	/** A transfer or end_call effect ended the turn. */
 	| { kind: "terminal" }
-	| { kind: "llm_failed"; error_kind: LlmErrorKind; error_class: string }
+	| {
+			kind: "llm_failed";
+			error_kind: LlmErrorKind;
+			error_class: string;
+			/** ME-4: why an arrived response was not used; fixed words, never content. */
+			unusable_reason?: UnusableReason;
+			/** ME-4: a refusal's category only. */
+			refusal_category?: RefusalCategory;
+	  }
 	/** R-17 extended (T-10): a per-call cap on model or tool calls was hit. */
 	| { kind: "limit_reached"; limit: "model_calls" | "tool_calls" };
 
@@ -35,14 +50,25 @@ function modelCapReached(core: SessionCore): boolean {
 
 type ToolCall = { id: string; name: string; arguments: unknown };
 
+type Unusable = {
+	unusable_reason?: UnusableReason;
+	refusal_category?: RefusalCategory;
+};
+
 type Attempt =
-	| { ok: true; text: string; tool_calls: ToolCall[] }
 	| {
+			ok: true;
+			text: string;
+			tool_calls: ToolCall[];
+			/** ME-7: the response's own content, for the assistant message that records it. */
+			provider_content?: ProviderTurnContent;
+	  }
+	| ({
 			ok: false;
 			text: string;
 			error_kind: LlmErrorKind;
 			error_class: string;
-	  };
+	  } & Unusable);
 
 /** Every sentence the model produces passes the spoken-claims guard before it is emitted (R-11). */
 async function* emitGuarded(
@@ -66,6 +92,57 @@ async function* emitGuarded(
 	turn.replaced = true;
 	emitted.push(SAFE_REPLACEMENT_LINE);
 	yield core.emit(turn, SAFE_REPLACEMENT_LINE);
+}
+
+/** ME-4: an unusable response's reason and, for a refusal, its category; nothing else. */
+function unusableOf(error: unknown): Unusable {
+	if (!(error instanceof LlmUnusableResponse)) return {};
+	return error.reason === "stop_refusal"
+		? {
+				unusable_reason: error.reason,
+				refusal_category: error.refusal_category ?? null,
+			}
+		: { unusable_reason: error.reason };
+}
+
+/**
+ * A second identical request cannot help: a refusal already went through the provider's own
+ * fallback chain, a refused request shape is built the same way again (ME-4, ME-8), and a request
+ * that ran out of max_tokens or of the context window would run out again (MR-9: the reference
+ * treats a max_tokens stop as a failed attempt, not one to retry at the same cap).
+ */
+const NOT_RETRIED: ReadonlySet<UnusableReason | undefined> = new Set([
+	"stop_refusal",
+	"request_shape",
+	"stop_max_tokens",
+	"stop_context_window",
+]);
+
+function retryable(attempt: Attempt): boolean {
+	return attempt.ok || !NOT_RETRIED.has(attempt.unusable_reason);
+}
+
+/**
+ * MR-3: a clean response with no visible text and no tool call, when nothing has been said in the
+ * turn yet, would leave the caller in silence: it is unusable (`empty_reply`), retried once like
+ * any other, then the controlled fallback. After words were said (a tool's own, or the model's in
+ * an earlier round) an empty final round is a normal end.
+ */
+function emptyReply(attempt: Attempt, turn: TurnState): Attempt {
+	if (
+		!attempt.ok ||
+		attempt.text !== "" ||
+		attempt.tool_calls.length > 0 ||
+		turn.texts.length > 0
+	)
+		return attempt;
+	return {
+		ok: false,
+		text: "",
+		error_kind: "invalid_response",
+		error_class: "LlmUnusableResponse",
+		unusable_reason: "empty_reply",
+	};
 }
 
 function classify(
@@ -96,7 +173,6 @@ async function* streamOnce(
 		messages: core.history.snapshot(),
 		tools: deps.registry.specs(),
 		max_output_tokens: MAX_OUTPUT_TOKENS,
-		temperature: TEMPERATURE,
 	};
 	const controller = new AbortController();
 	let timedOut = false;
@@ -108,6 +184,7 @@ async function* streamOnce(
 	const lookahead = new LookaheadEmitter();
 	const emitted: string[] = [];
 	const tool_calls: ToolCall[] = [];
+	let provider_content: ProviderTurnContent | undefined;
 	turn.timer.llmRequestStarted();
 	try {
 		for await (const event of deps.llm.stream(request, controller.signal)) {
@@ -125,6 +202,7 @@ async function* streamOnce(
 					arguments: event.arguments,
 				});
 			} else {
+				provider_content = event.content;
 				break;
 			}
 		}
@@ -137,6 +215,7 @@ async function* streamOnce(
 			text: emitted.join(" "),
 			error_kind: failure.kind,
 			error_class: failure.error_class,
+			...unusableOf(error),
 		};
 	} finally {
 		clearTimeout(timer);
@@ -144,7 +223,12 @@ async function* streamOnce(
 	for (const sentence of lookahead.end())
 		yield* emitGuarded(core, turn, sentence, emitted);
 	await auditDropped(core, lookahead.dropped);
-	return { ok: true, text: emitted.join(" "), tool_calls };
+	return {
+		ok: true,
+		text: emitted.join(" "),
+		tool_calls,
+		...(provider_content === undefined ? {} : { provider_content }),
+	};
 }
 
 /** K-03: dropped words are audited by count only, never by content. */
@@ -253,9 +337,21 @@ function rememberIds(core: SessionCore, result: ToolResult): void {
  * MAX_TOOL_ROUNDS. A proposal ends the turn (Task 9): its read-back is the last thing said,
  * every later tool call is refused and no further model round runs. A failed model call is
  * retried once when nothing was emitted in that attempt; otherwise the caller of this loop
- * switches to fallback mode.
+ * switches to fallback mode. When the turn's model work ends, however it ends, its provider
+ * content leaves the history (MR-11).
  */
 export async function* runModelTurn(
+	core: SessionCore,
+	turn: TurnState,
+): AsyncGenerator<OutputEvent, LoopOutcome> {
+	try {
+		return yield* modelRounds(core, turn);
+	} finally {
+		core.history.closeTurn(turn.id);
+	}
+}
+
+async function* modelRounds(
 	core: SessionCore,
 	turn: TurnState,
 ): AsyncGenerator<OutputEvent, LoopOutcome> {
@@ -264,18 +360,34 @@ export async function* runModelTurn(
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
 		if (modelCapReached(core))
 			return { kind: "limit_reached", limit: "model_calls" };
-		let attempt = yield* streamOnce(core, turn);
-		if (!attempt.ok && attempt.text === "" && !modelCapReached(core))
-			attempt = yield* streamOnce(core, turn);
+		let attempt = emptyReply(yield* streamOnce(core, turn), turn);
+		if (
+			!attempt.ok &&
+			attempt.text === "" &&
+			retryable(attempt) &&
+			!modelCapReached(core)
+		)
+			attempt = emptyReply(yield* streamOnce(core, turn), turn);
 		if (!attempt.ok) {
 			core.history.addAssistant(turn.id, attempt.text);
 			return {
 				kind: "llm_failed",
 				error_kind: attempt.error_kind,
 				error_class: attempt.error_class,
+				...(attempt.unusable_reason === undefined
+					? {}
+					: { unusable_reason: attempt.unusable_reason }),
+				...(attempt.unusable_reason === "stop_refusal"
+					? { refusal_category: attempt.refusal_category ?? null }
+					: {}),
 			};
 		}
-		core.history.addAssistant(turn.id, attempt.text, attempt.tool_calls);
+		core.history.addAssistant(
+			turn.id,
+			attempt.text,
+			attempt.tool_calls,
+			attempt.provider_content,
+		);
 		if (attempt.tool_calls.length === 0) return { kind: "completed" };
 		let terminal = false;
 		for (const call of attempt.tool_calls) {
