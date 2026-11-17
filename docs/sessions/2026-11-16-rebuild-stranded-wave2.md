@@ -836,3 +836,20 @@ provider.
   loop and the raw value kept in the history (added as SA-5). **Two fixtures superseded by
   ruling** (`declined_then_hangup`, `voice_yes_then_keypad_one`: the fixed line "Okay. What
   else can I help you with?" is now expected). A different implementer has the lane.
+- **Hand-over to a new session (Bobby's word, 2026-11-17: "start a new session and continue",
+  after "keep going until everything is merged and pushed").** State at the hand-over: `k1/kernel`
+  pushed through the call path and its documents; three lanes open (`rebuild/hr1`,
+  `rebuild/sweep-a`, `rebuild/sweep-b`), each with an implementer of this session still
+  running or just finished and its work uncommitted in its worktree; the PostgreSQL test
+  cluster left running for them. `docs/sessions/RESUME-PROMPT.md` is rewritten with the exact
+  steps per lane. From here this session only forwards the three implementers' final reports to
+  the new session and makes no git change. Not done by this session: the reviews, merges, gate
+  and push of the three lanes; the closing documents pass; closing wave 2; the wiki log entry
+  and sync; stopping the cluster.
+
+## Status at the hand-over (2026-11-17)
+
+- Status: `working` (handed over; wave 2 open on HR-1).
+- Last recorded green gate: `051762b` (417 files, 7,250 tests, 65 fixtures, 90 PostgreSQL
+  proofs). Remote `k1/kernel` holds everything up to this log entry's commit.
+- Next: `docs/sessions/RESUME-PROMPT.md`, "Where things stand".
