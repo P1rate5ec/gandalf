@@ -1198,3 +1198,20 @@ provider.
   progress); the test cluster running; the battery at 100 percent on mains. The app was asked to
   keep the computer from idle sleep while this session works (it does not stop a closed lid or
   an empty battery).
+- **Sweep B, fix round 2 committed** (`dd770d9` the tests, `9110cf6` the code and the record
+  `stages/05_implement/output/2026-11-17-sweep-b-round2-fixes.md`; the implementer's own
+  claims): the seal deleted, nothing refuses a spool write; a new counter of capture work
+  outstanding (every session queue item from enqueue to settle, every sweep, the finalize and
+  the session's own turns); the lock released only when the spool is not writing and that count
+  is zero, else kept with one line; a breaker removes passed-over files only on `broken`, a
+  failed read gives a new outcome `unreadable`, never `changed`; two new refusal reasons
+  (`starting`, `breaker_files`). 22 mutations, 21 killed (the survivor judged equivalent). The
+  seal's tests of round 1 were replaced, and four expectations of the serialised-break tests
+  changed with the new reasons (listed in the record). Its named set exited 1 on one existing
+  test it did not touch: `tests/unit/cli/ci_local.test.ts`, the "grandchild" test, which gives a
+  child 500 ms of real time to print a pid ("expected NaN to be greater than 0" at a load
+  average of 78 to 94; 116 of 116 alone). Registered for the sweep list as a test that load can
+  fail (D-058); not this lane's.
+- The lane's reviewer has the round 2 check, on a fresh copy, with one question to answer
+  plainly if anything is still open: merge the lock with it registered, or hold the lock out of
+  this wave.
