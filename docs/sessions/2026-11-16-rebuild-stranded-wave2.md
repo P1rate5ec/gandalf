@@ -1215,3 +1215,33 @@ provider.
 - The lane's reviewer has the round 2 check, on a fresh copy, with one question to answer
   plainly if anything is still open: merge the lock with it registered, or hold the lock out of
   this wave.
+- **Sweep A's whole gate passed, alone, at `eaa3d0b`** (run by the coordinator in the worktree,
+  12:20 to 12:26, the worktree clean): `pnpm check` exit 0, 427 files, 7,481 tests passed and 1
+  skipped; `pnpm sim:all` exit 0, 65 fixtures; `pnpm boundaries` ok; `pnpm test:pg` exit 0, 19
+  files and 90 proofs.
+- **Sweep A merged into `k1/kernel` as `840e3ce`** (`--no-ff`, the lane brought up to date
+  first; `import boundaries: ok` on the merged tree).
+- **The recorded gate on the merged tree passed** (`docs/status/gate_runs.jsonl`, commit
+  `840e3ce`, complete): 427 files, 7,481 tests passed and 1 skipped, 65 fixtures, 339 commits
+  scanned with no leaks, audit passed (0 production vulnerabilities; 1 at the high level in the
+  whole tree, as the job reports it and passes), 19 files and 90 PostgreSQL proofs. Tested in
+  simulation on this computer only.
+- **The HR lane, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-w2-hr1-round1-check.md`, `0174a35`): approved with fixes.
+  H1R-1, H1R-2 (for records the code produces) and H1R-3 closed, each re-run by the reviewer;
+  H1R-4 and H1R-5 closed; H1R-6 pinned; H1R-7 and H1R-8 registered. The implementer's unproven
+  lock in the withdrawal (its decision 8) is right and the race is real: on the round's base the
+  move and a withdrawal on the same contact leave it with no number at all. New, all Low: H1C-1
+  a new deadlock between an erase and a withdrawal that matches nothing (nothing half-written);
+  H1C-2 four paths with no proof (22 mutations of the new code, 10 killed; the four survivors
+  that matter: the number lock taken after the own-contact lock, no number lock in the settle
+  path, no row lock in the withdrawal, the lowest attempt kept instead of the highest, which
+  puts the card digits back on a contact); H1C-3 spool lines with no attempt, equal attempts,
+  attempts over the cap, or a call imported before this change can still keep the digits (the
+  writer never produces the first three; nothing is deployed); H1C-4 a spoken email holding
+  "constructor" is refused (fails closed). The lane's earlier proofs still pass (226 tests in 17
+  files; all PostgreSQL proofs, 24 files and 107 tests).
+- **Rulings (FOR BOBBY TO CHECK):** decision 8 is ruled in; **the four missing proofs are
+  written as pins before the merge** (the rule of D-063), by the lane's test author, each shown
+  to fail under its mutation; no code change, so no further implementer round. H1C-1, H1C-3 and
+  H1C-4 are registered.
