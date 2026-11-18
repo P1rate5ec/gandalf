@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
+import type { SpoolRecord } from "../adapters/spool/port.js";
 import { contacts } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
+import { noteWithdrawnPhone } from "./withdrawn_phone_note.js";
 
 /*
  * Task 13c round 2 (OR-1, OP-12): a callback number this call saved from digits that turned out
@@ -23,6 +25,8 @@ import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
  * unverified save never replaces a confirmed number (contacts.ts), so a confirmed number stays
  * confirmed until a confirmed save changes it (round 4's contact-wide "ever confirmed" check is
  * removed: it kept card digits saved after any confirmation).
+ *
+ * HR-4: a withdrawal is named in the call's open callback tasks (withdrawn_phone_note.ts).
  */
 
 /** Longest country code in front of a national number (ITU E.164: one to three digits). */
@@ -47,13 +51,16 @@ export async function withdrawCallPhone(
 ): Promise<boolean> {
 	const runs = digits.filter((d) => d.length > 0);
 	if (!isUuid(call_id) || runs.length === 0) return false;
-	return inTransaction(deps, async (tx) => {
+	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
 		if (call.contact_id === null) return false;
+		// H1R-1's rule: decided on the row it writes (the call, then its contact, row-locked), so a
+		// line-owner move committed meanwhile (a confirmed raw number) is seen, never withdrawn.
 		const [contact] = await tx
 			.select()
 			.from(contacts)
-			.where(eq(contacts.id, call.contact_id));
+			.where(eq(contacts.id, call.contact_id))
+			.for("update");
 		if (contact === undefined || contact.deletedAt !== null) return false;
 		const matches = (value: string | null) =>
 			value !== null && runs.some((run) => madeFrom(value, run));
@@ -102,6 +109,29 @@ export async function withdrawCallPhone(
 			data: { fields, reason: "card_digits" },
 			at: now,
 		});
+		// HR-4: the callback task says a number was withdrawn (fixed words, no digits).
+		await noteWithdrawnPhone(txDeps, call_id, { replaceUnreadable: false });
 		return true;
 	});
+}
+
+/**
+ * OR-1, after a spool record's turns are merged (inside the import's transaction): a saved phone
+ * made of digits that the redaction of a row named by its id masked is withdrawn (it was a
+ * card's; withdrawCallPhone keeps a confirmed one). HR-4: a record whose session withdrew its
+ * number says so in the callback task; when it holds no phone any more, the import's earlier
+ * "could not be read" line was that number and is replaced.
+ */
+export async function withdrawAfterReplay(
+	deps: ServiceDeps,
+	call_id: string,
+	masked_digits: readonly string[],
+	record: SpoolRecord,
+): Promise<void> {
+	if (masked_digits.length > 0)
+		await withdrawCallPhone(deps, call_id, masked_digits);
+	if (record.phone_withdrawn === true)
+		await noteWithdrawnPhone(deps, call_id, {
+			replaceUnreadable: record.captured.phone === undefined,
+		});
 }

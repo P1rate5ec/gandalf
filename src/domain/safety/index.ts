@@ -6,10 +6,7 @@ export {
 	digitRunsOf,
 	isCardRedactionOf,
 	MIN_MASKED_DIGITS,
-	MIN_SEQUENCE_DIGITS,
 	maskDigitRuns,
-	maskLongNumbers,
-	NUMBER_REMOVED_MARK,
 } from "./card_redaction_of.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {
@@ -28,6 +25,11 @@ export {
 } from "./emergency_screen.js";
 export { extractMoneyAndPercentClaims } from "./extract_claims.js";
 export { FactLedger } from "./fact_ledger.js";
+export {
+	MIN_SEQUENCE_DIGITS,
+	maskLongNumbers,
+	NUMBER_REMOVED_MARK,
+} from "./mask_long_numbers.js";
 export { normalizeSpokenText } from "./normalize_text.js";
 export { findSpelledNumbers, type SpelledNumber } from "./number_words.js";
 export {

@@ -114,6 +114,8 @@ export function noteCallerInput(
 		);
 		masked_rows = withdrawn.rows;
 		withdrawn_phone = withdrawn.phone_digits;
+		// F4: the withdrawn sentence is for a captured number, never a read-back candidate only.
+		if (withdrawn.captured_phone) core.phoneWithdrawn = true;
 	}
 	core.transcript.push({
 		role: "caller",

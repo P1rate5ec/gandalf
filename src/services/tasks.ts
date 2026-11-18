@@ -13,7 +13,8 @@ import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 export const PRIORITY_NORMAL = 0;
 export const PRIORITY_HIGH = 2;
 
-const MAX_TEXT = 2000;
+/** The longest task title or body kept (clipText). */
+export const MAX_TEXT = 2000;
 
 /** Trims and clips free text; blank becomes undefined (not provided). */
 export const clipText = (value: string | undefined): string | undefined =>

@@ -1,8 +1,8 @@
 // OP-35 (regression pins): the callback task's need line through the import. The captured need is
 // card-redacted first, then every number sequence of 7 or more digits becomes "[number removed]"
 // (maskLongNumbers, OP-34); ordinary numbers (a count, a year) stay.
-// KL-5 KNOWN LIMIT (registered by the coordinator): twelve card digits read with commas between the
-// groups are three short sequences, so they stay in the need line.
+// KL-5 (registered by the coordinator, closed by HR-5 on 2026-11-17): twelve card digits read with
+// commas between the groups were three short sequences; under HR-5 they are one, and hidden.
 // Card digits are built at run time.
 import { afterEach, describe, expect, test } from "vitest";
 import {
@@ -91,9 +91,10 @@ describe("OP-35: the need line hides long numbers and keeps ordinary ones", () =
 		expect(cardDigitsIn("task", body)).toEqual([]);
 	});
 
-	test("KL-5 KNOWN LIMIT (registered): twelve card digits read with commas between the groups stay in the need line", async () => {
+	test("KL-5 (closed): twelve card digits read with commas between the groups are hidden in the need line (superseded by HR-5, 2026-11-17)", async () => {
 		const commas = [FIRST_GROUP, ONES, ONES].join(", ");
 		const body = await bodyFor(3, `my card is ${commas}`);
-		expect(needLine(body)).toBe(`Need: my card is ${commas}`);
+		expect(needLine(body)).toBe(`Need: my card is ${NUMBER_REMOVED_MARK}`);
+		expect(cardDigitsIn("task", body)).toEqual([]);
 	});
 });
