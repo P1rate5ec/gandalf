@@ -199,7 +199,7 @@ describe("SB-1 r1 B1 a take-over race ends with exactly one holder", () => {
 		expect(readdirSync(d)).toEqual([]);
 	});
 
-	test("SB-1 r1 B1 a taker that finds another taker breaking the same dead lock (its breaker file held) is refused, naming that taker, and removes nothing; the breaker then takes the lock", async () => {
+	test("SB-1 r1 B1 a taker that finds another taker breaking the same dead lock (its breaker file held) is refused, naming that taker as another brain starting now (r2 C3), and removes nothing; the breaker then takes the lock", async () => {
 		const d = freshDir();
 		writeFileSync(lockAt(d), factsOf({ token: DEAD_TOKEN }), { mode: 0o600 });
 		// X's second read of brain.lock is its check under the breaker file: X is held before it.
@@ -213,7 +213,7 @@ describe("SB-1 r1 B1 a take-over race ends with exactly one holder", () => {
 		const y = await takeSpoolStartLock(d);
 		expect(y).toEqual({
 			status: "refused",
-			reason: "live",
+			reason: "starting",
 			holder: { pid: process.pid, host: hostname() },
 		});
 		expect(tokenOnDisk(d), "Y removed nothing").toBe(DEAD_TOKEN);
@@ -276,7 +276,7 @@ describe("SB-1 r1 B1 a breaker file left by a crashed breaker", () => {
 		await releaseAll([result]);
 	});
 
-	test("SB-1 r1 B1 three crashed breakers in a row (the three levels used up): refused as unreadable; nothing is removed", async () => {
+	test("SB-1 r1 B1 three crashed breakers in a row (the three levels used up): refused as breaker files blocking (r2 C3); nothing is removed", async () => {
 		const d = freshDir();
 		const lock = factsOf({ token: DEAD_TOKEN });
 		writeFileSync(lockAt(d), lock, { mode: 0o600 });
@@ -288,12 +288,12 @@ describe("SB-1 r1 B1 a breaker file left by a crashed breaker", () => {
 		writeFileSync(`${level1}.${first}.${second}`, factsOf({}));
 		const before = readdirSync(d).sort();
 		const result = await takeSpoolStartLock(d);
-		expect(result).toEqual({ status: "refused", reason: "unreadable" });
+		expect(result).toEqual({ status: "refused", reason: "breaker_files" });
 		expect(readFileSync(lockAt(d), "utf8")).toBe(lock);
 		expect(readdirSync(d).sort()).toEqual(before);
 	});
 
-	test("SB-1 r1 B1 its holder alive (pid 1): refused as live naming that holder; neither the lock nor the breaker file is touched", async () => {
+	test("SB-1 r1 B1 its holder alive (pid 1): refused as another brain starting now, naming that holder (r2 C3); neither the lock nor the breaker file is touched", async () => {
 		const d = freshDir();
 		const lock = factsOf({ token: DEAD_TOKEN });
 		const breaker = factsOf({ pid: 1 });
@@ -302,7 +302,7 @@ describe("SB-1 r1 B1 a breaker file left by a crashed breaker", () => {
 		const result = await takeSpoolStartLock(d);
 		expect(result).toEqual({
 			status: "refused",
-			reason: "live",
+			reason: "starting",
 			holder: { pid: 1, host: hostname() },
 		});
 		expect(readFileSync(lockAt(d), "utf8")).toBe(lock);
@@ -312,13 +312,13 @@ describe("SB-1 r1 B1 a breaker file left by a crashed breaker", () => {
 		);
 	});
 
-	test("SB-1 r1 B1 a breaker file that cannot be read: refused as unreadable; nothing is touched", async () => {
+	test("SB-1 r1 B1 a breaker file that cannot be read: refused as breaker files blocking (r2 C3); nothing is touched", async () => {
 		const d = freshDir();
 		const lock = factsOf({ token: DEAD_TOKEN });
 		writeFileSync(lockAt(d), lock, { mode: 0o600 });
 		writeFileSync(breakerAt(d, DEAD_TOKEN), "{not json");
 		const result = await takeSpoolStartLock(d);
-		expect(result).toEqual({ status: "refused", reason: "unreadable" });
+		expect(result).toEqual({ status: "refused", reason: "breaker_files" });
 		expect(readFileSync(lockAt(d), "utf8")).toBe(lock);
 		expect(readFileSync(breakerAt(d, DEAD_TOKEN), "utf8")).toBe("{not json");
 	});

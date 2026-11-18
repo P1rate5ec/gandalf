@@ -26,6 +26,7 @@ import {
 	START_LOCK_FILE,
 } from "../../../src/adapters/spool/start_lock.js";
 import type { BrainApp } from "../../../src/http/brain/app.js";
+import { CaptureWork } from "../../../src/http/brain/capture_work.js";
 import { releaseAfterLastWrite } from "../../../src/http/brain/spool_lock_release.js";
 import { createFailingTestDatabase } from "../../support/failing_db.js";
 import { until } from "../../support/until.js";
@@ -255,9 +256,9 @@ describe("SB-1 r1 B2 releaseAfterLastWrite on its own", () => {
 		]);
 	});
 
-	test("SB-1 r1 B2 a write queued between idle() and the seal: the seal is refused, the release waits again, and releases only once the seal holds", async () => {
+	test("SB-1 r2 C1 (supersedes r1's seal test) a write queued after idle() resolved: writing() says so at the check, the release waits again, and releases once nothing is writing", async () => {
 		const steps: string[] = [];
-		const seals = [false, true];
+		const writing = [true, false];
 		await releaseAfterLastWrite(
 			{
 				spool: {
@@ -267,10 +268,10 @@ describe("SB-1 r1 B2 releaseAfterLastWrite on its own", () => {
 					idle: async () => {
 						steps.push("idle");
 					},
-					sealWrites: () => {
-						const sealed = seals.shift() ?? false;
-						steps.push(`seal ${sealed}`);
-						return sealed;
+					writing: () => {
+						const now = writing.shift() ?? false;
+						steps.push(`writing ${now}`);
+						return now;
 					},
 				},
 				spool_lock: {
@@ -279,19 +280,19 @@ describe("SB-1 r1 B2 releaseAfterLastWrite on its own", () => {
 					},
 				},
 				io_timer: new GatedTimer(),
+				capture_work: new CaptureWork(),
 			},
 			fakeLogger(),
 		);
 		expect(steps).toEqual([
+			"writing true",
 			"idle",
-			"seal false",
-			"idle",
-			"seal true",
+			"writing false",
 			"released",
 		]);
 	});
 
-	test("SB-1 r1 B2 an idle file spool: released at once, and the spool takes no more writes", async () => {
+	test("SB-1 r2 C1 (supersedes r1's seal test) an idle file spool: released at once, and a later write still lands (nothing refuses a write)", async () => {
 		const fx = await createBrainFixture();
 		cleanup.push(() => fx.close());
 		const spool = new FileLeadSpool(fx.spoolDir);
@@ -305,26 +306,26 @@ describe("SB-1 r1 B2 releaseAfterLastWrite on its own", () => {
 					},
 				},
 				io_timer: new GatedTimer(),
+				capture_work: new CaptureWork(),
 			},
 			fakeLogger(),
 		);
 		expect(released).toEqual(["released"]);
-		// Sealed by the release itself: a later write is refused and writes nothing.
-		await expect(
-			spool.append({
-				spool_id: "00000000-0000-4000-8000-000000000001",
-				recorded_at: "2026-11-17T10:00:00.000Z",
-				call: {
-					provider: "sim",
-					provider_call_id: "pc",
-					from_e164: null,
-					to_e164: null,
-				},
-				captured: {},
-				turns: [],
-				reason: "db_unavailable",
-			}),
-		).rejects.toThrow();
-		expect(existsSync(join(fx.spoolDir, "leads.jsonl"))).toBe(false);
+		await spool.append({
+			spool_id: "00000000-0000-4000-8000-000000000001",
+			recorded_at: "2026-11-17T10:00:00.000Z",
+			call: {
+				provider: "sim",
+				provider_call_id: "pc",
+				from_e164: null,
+				to_e164: null,
+			},
+			captured: {},
+			turns: [],
+			reason: "db_unavailable",
+		});
+		expect(readFileSync(join(fx.spoolDir, "leads.jsonl"), "utf8")).toContain(
+			"00000000-0000-4000-8000-000000000001",
+		);
 	});
 });

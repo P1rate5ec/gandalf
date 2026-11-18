@@ -3,9 +3,9 @@
 // release what it needs:
 // - idle(): resolves once no write of this spool is queued or running, a write queued while it
 //   waits included;
-// - sealWrites(): when no write is queued or running, refuses every later write and says true;
-//   while one is, it changes nothing and says false. After the seal no write of this spool
-//   starts, so none can land after the lock is released.
+// - writing() (fix round 2, C1, replacing round 1's sealWrites): true while a write is queued or
+//   running, read at the release's one synchronous check. Nothing ever refuses a write: the
+//   round-1 seal lost a lead's words at shutdown (SBC-1) and is removed.
 //
 // Ordering is by a gate on the spool file's open (vi.mock of node:fs/promises; every other call is
 // the real one), never by time.
@@ -86,8 +86,8 @@ const linesIn = (d: string) =>
 		.split("\n")
 		.filter((l) => l !== "");
 
-describe("SB-1 r1 B2 the spool says when its last write has landed, and then takes no more", () => {
-	test("SB-1 r1 B2 idle() waits for a write held in flight and for one queued meanwhile; sealWrites() refuses while they are pending", async () => {
+describe("SB-1 r1 B2 the spool says when its last write has landed; it never refuses a write (r2 C1)", () => {
+	test("SB-1 r1 B2 idle() waits for a write held in flight and for one queued meanwhile; writing() says so while they are pending (r2 C1)", async () => {
 		dir = mkdtempSync(join(tmpdir(), "sb1r1-idle-"));
 		const spool = new FileLeadSpool(dir);
 		const held = holdOpens();
@@ -95,30 +95,30 @@ describe("SB-1 r1 B2 the spool says when its last write has landed, and then tak
 		await held.reached;
 		const idle = spool.idle();
 		const second = spool.append(record());
-		expect(spool.sealWrites(), "a write is pending").toBe(false);
+		expect(spool.writing(), "a write is pending").toBe(true);
 		held.open();
 		await idle;
 		expect(linesIn(dir), "both writes landed before idle()").toHaveLength(2);
 		await first;
 		await second;
-		expect(spool.sealWrites()).toBe(true);
+		expect(spool.writing()).toBe(false);
 	});
 
-	test("SB-1 r1 B2 after sealWrites() every write is refused and nothing more is written", async () => {
+	test("SB-1 r2 C1 (supersedes r1's seal test) after idle() the spool still takes writes: a later write lands", async () => {
 		dir = mkdtempSync(join(tmpdir(), "sb1r1-idle-"));
 		const spool = new FileLeadSpool(dir);
 		await spool.append(record());
 		await spool.idle();
-		expect(spool.sealWrites()).toBe(true);
-		await expect(spool.append(record())).rejects.toThrow();
-		await expect(spool.markReplayed(["x"])).rejects.toThrow();
-		expect(linesIn(dir)).toHaveLength(1);
+		expect(spool.writing()).toBe(false);
+		expect("sealWrites" in spool, "no seal exists").toBe(false);
+		await spool.append(record());
+		expect(linesIn(dir)).toHaveLength(2);
 	});
 
-	test("SB-1 r1 B2 a spool with nothing written is idle at once and can be sealed", async () => {
+	test("SB-1 r1 B2 a spool with nothing written is idle at once and not writing (r2 C1)", async () => {
 		dir = mkdtempSync(join(tmpdir(), "sb1r1-idle-"));
 		const spool = new FileLeadSpool(dir);
 		await spool.idle();
-		expect(spool.sealWrites()).toBe(true);
+		expect(spool.writing()).toBe(false);
 	});
 });

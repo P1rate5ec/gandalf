@@ -171,6 +171,77 @@ describe("SB-1 r1 B4 and B5 the refusal lines never send the operator after the 
 		);
 		expect(line).not.toContain(hostname());
 	});
+
+	// Fix round 2, C3 (the round-1 check's SBC-3): two lines that pointed the operator at the wrong
+	// file. Breaker files, not brain.lock, can block start-up; another taker's live breaker means
+	// another brain is starting right now, not that brain.lock is held by it.
+	const STARTING_HERE =
+		"brain: refusing to start. Another brain is starting on this spool directory right now (pid 4242 on this host is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped.\n";
+	const BREAKER_FILES =
+		"brain: refusing to start. Breaker files beside the spool directory's start-up lock block start-up, not brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that stopped while it took the lock over, which cannot be judged or are too many in a row. Check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n";
+
+	test.each([
+		[
+			"starting",
+			{
+				status: "refused",
+				reason: "starting",
+				holder: { pid: 4242, host: hostname() },
+			},
+			STARTING_HERE,
+		],
+		[
+			"breaker_files",
+			{ status: "refused", reason: "breaker_files" },
+			BREAKER_FILES,
+		],
+	] as const)(
+		"SB-1 r2 C3 refused (%s): no lock; one fixed line on stderr; nothing logged",
+		async (_reason, result, line) => {
+			const r = run(result as SpoolStartLockResult);
+			expect(await r.taken).toBeUndefined();
+			expect(r.err).toEqual([line]);
+			expect(r.logged).toEqual([]);
+		},
+	);
+
+	test("SB-1 r2 C3 starting: the line says another brain is starting now, not that brain.lock is held by it, and names no host for this host", () => {
+		const line = spoolStartLockRefusal({
+			status: "refused",
+			reason: "starting",
+			holder: { pid: 4242, host: hostname() },
+		});
+		expect(line).toContain(
+			"Another brain is starting on this spool directory right now",
+		);
+		expect(line).toContain("pid 4242");
+		expect(line).not.toMatch(/brain\.lock\) names|is held by/);
+		expect(line).not.toContain(hostname());
+	});
+
+	test("SB-1 r2 C3 starting on another host: the host is printed, printable and cut", () => {
+		const line = spoolStartLockRefusal(
+			{
+				status: "refused",
+				reason: "starting",
+				holder: { pid: 7, host: `evil\nbox${"h".repeat(80)}` },
+			},
+			"this-box",
+		);
+		expect(line).toContain("(pid 7 on host evil?box");
+		expect(line).not.toContain("h".repeat(65));
+		expect(line.split("\n")).toHaveLength(2);
+	});
+
+	test("SB-1 r2 C3 breaker files: the line names the breaker files by their pattern, relative to the spool directory, and no path", () => {
+		const line = spoolStartLockRefusal({
+			status: "refused",
+			reason: "breaker_files",
+		});
+		expect(line).toContain("brain.lock.*.break*");
+		expect(line).toContain("not brain.lock itself");
+		expect(line).not.toContain("/");
+	});
 });
 
 // `pnpm brain` itself cannot be started here (a live brain needs a real model provider's
@@ -203,9 +274,16 @@ describe("SB-1 pnpm brain takes the lock before it opens anything and hands it t
 		);
 		expect(source).toMatch(/spool_lock: spoolLock\b/);
 		// Fix round 1 (B2): the failed start's release also waits for this process's last spool
-		// write (bounded), and keeps the lock when that bound passes.
+		// write (bounded), and keeps the lock when that bound passes. Fix round 2 (C1): with the
+		// app's capture work (the one CaptureWork the app was given), so it follows the same rule.
 		expect(source).toMatch(
-			/catch \(error\) \{(?:\s*\/\/[^\n]*)*\s*await releaseAfterLastWrite\(\{ spool, spool_lock: spoolLock \}, logger\);\s*throw error;/,
+			/catch \(error\) \{(?:\s*\/\/[^\n]*)*\s*await releaseAfterLastWrite\(\s*\{ spool, spool_lock: spoolLock, capture_work: work \},\s*logger,?\s*\);\s*throw error;/,
 		);
+		expect(source).toMatch(/const work = new CaptureWork\(\);/);
+		expect(source).toMatch(/capture_work: work\b/);
+		expect(
+			source.match(/capture_work: work\b/g)?.length,
+			"given to the app and to the catch",
+		).toBe(2);
 	});
 });
