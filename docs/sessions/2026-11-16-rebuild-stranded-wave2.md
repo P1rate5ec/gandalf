@@ -1308,3 +1308,45 @@ provider.
   fact sheet the coordinator wrote: the final status of every finding, the limits to register,
   the sweep list, and decisions D-064 to D-070). Wave 2 is not called closed before it is
   spot-checked and merged.
+- **The closing documents pass merged** (`4a6cfe6` in the documents lane, merged as `7b4bd3d`;
+  five files, 682 lines added and 76 removed): `docs/limitations.md` (a dated section "2026-11-18:
+  wave 2 closed" with the merges, the gates, the rules in force per lane, the findings closed by
+  id and every registered limit; HR-1 to HR-4, CR3-1 and CR3-2 restated as closed; the sweep list
+  rewritten), `docs/runbooks/operations.md` (section 5 corrected; a new section 5a on a start
+  refused because of `brain.lock`, with the seven refusal lines quoted from the code, the breaker
+  files, the kept lock, containers, the schema refusal; the chat's spool directory), `README.md`,
+  `CONTEXT.md`, decisions D-064 to D-070. Spot-checked by the coordinator: the refusal lines
+  against `src/cli/brain_spool_lock.ts`, the gate counts against the recorded lines, the
+  decisions, a scan of the added lines for host names, paths and addresses (none). Two
+  corrections by the coordinator: the push state (the writer could not know it) and a stale count
+  of PostgreSQL proof files in the README. The writer found two slips in the coordinator's fact
+  sheet and wrote the documents from the code instead: `spool:replay` takes `--dir`, it does not
+  read `SPOOL_DIR`; sweep B's SB-2 added pins, the code check already existed (`0a493dc`).
+- **Wave 2 is closed (D-070, under D-022).** The layer: tested in simulation on this computer;
+  never a real model, a real call, hosted CI, a deployed database, a container or Linux.
+- **Housekeeping:** the four scratch databases named in the resume prompt were dropped
+  (`dbedge_084a7836812adeb5`, `dbedge_410adace0df8aa97`, `w1_39c9706eaaf1b77d`,
+  `w1_85765d254772426e`; none had a connection and no test process was running). Two others not
+  named there were left (`dbedge_06c3d334022d7f31`, `dbedge_d3683766de8af6e7`): not this
+  session's to judge. **The test cluster was left RUNNING** at the other session's request (its
+  lane's gate needs it; it stops it). `docs/sessions/RESUME-PROMPT.md` is rewritten for this
+  state. The lanes' worktrees and local branches are left in place, merged.
+
+## Status at the end of this session (2026-11-18)
+
+- Status: `done-unverified` at the simulation layer (wave 2 closed, D-070; nothing has met a
+  real model, a real call, hosted CI or a deployed database).
+- Merged and pushed on `k1/kernel`: sweep A `840e3ce`, sweep B `ae24be2`, the HR lane `0590587`,
+  the documents pass `7b4bd3d`.
+- Last recorded green gate: `0590587` (459 files, 7,755 tests passed and 1 skipped, 65 fixtures,
+  348 commits scanned with no leaks, audit passed, 26 files and 111 PostgreSQL proofs). The
+  commits after it are documents, the gate line and this log.
+- Reviews: the HR lane not approved, then approved with fixes after one fix round and four pins
+  (three High closed); sweep A approved with fixes, one fix round, three Low registered; sweep B
+  approved with fixes three times, two fix rounds, four High closed along the way, three Low
+  registered.
+- Decisions of this session, each FOR BOBBY TO CHECK: D-064 to D-070.
+- The main tree is free for the other session's lane (`rebuild/ui`).
+- Only Bobby: hosted CI billing; a spend-capped model key no agent reads; voice and messaging
+  accounts; `.env.example`; the weekly review for 2026-W46.
+- Next: `docs/sessions/RESUME-PROMPT.md`.
