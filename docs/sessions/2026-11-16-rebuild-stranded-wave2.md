@@ -1267,3 +1267,24 @@ provider.
   line with its pin, SBD-2's sentence and SBD-3's test go on the sweep list as the first items.
 - **Sweep B prepared for its gate:** `k1/kernel` (with sweep A) merged into the lane cleanly
   (`849ea05`); the coordinator is running the whole gate there (load average 4 at the start).
+- **Sweep B's whole gate passed, alone, at `849ea05`** (run by the coordinator in the worktree,
+  12:40 to 12:46, the worktree clean): `pnpm check` exit 0, 445 files, 7,584 tests passed and 1
+  skipped; `pnpm sim:all` exit 0, 65 fixtures; `pnpm boundaries` ok; `pnpm test:pg` exit 0, 20
+  files and 91 proofs.
+- **Sweep B merged into `k1/kernel` as `ae24be2`** (`--no-ff`, the lane brought up to date
+  first; `import boundaries: ok` on the merged tree). Its recorded gate is taken together with
+  the HR lane's, on the final merged tree; not pushed yet.
+- **The HR lane's four pins committed** (`eb2b6d5`; record
+  `stages/04_failing_proof/output/2026-11-18-w2-hr1-round2-pins.md`): each passes on the fixed
+  code and fails under its mutation (the withdrawal racing the move: "A keeps N as its raw
+  number: expected null"; the number lock after the own-contact lock: "[ 'ok', 'failed: 40P01'
+  ]"; no number lock in the settle path: "the line owner's confirmed save: expected 'failed:
+  40P01' to be 'saved'"; the lowest attempt kept: "card digits stored: contacts:
+  411111111111"). The default-country variant of the attempt pin cannot fail under its mutation
+  (the twelve digits never parse there); the shipped-configuration test is the one that holds
+  it. No code change, no existing test edited. The lane's review is complete.
+- **The HR lane brought up to date with `k1/kernel`** (both sweeps): an automatic merge with no
+  conflict (`0bea45a`). The two files changed on both sides were read by the coordinator:
+  `session_core.ts` holds both new fields (344 lines), `spool/port.ts` holds the record's
+  `phone_withdrawn` and the spool's `idle` and `writing`. A clean automatic merge is not a
+  correct one: the lane's whole gate is running on the merged lane now.
