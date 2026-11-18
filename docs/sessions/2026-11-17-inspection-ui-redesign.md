@@ -89,3 +89,13 @@ the earlier "do not ask me for further questions".
   the whole suite: another session's recorded gates are running and the machine is loaded).
 - FOR BOBBY TO CHECK (UR-10): the tone of three states: a tool status `refused` and a consent
   `declined` show neutral, a negotiation `counter` shows mint.
+- (2026-11-18) **Fix round 1 committed** (`9650826`, `16181de`) and re-checked by the same
+  reviewer in a fresh copy: UR-1 to UR-9 closed; two new Low items in the preview's folder
+  handling (a refresh that is not all-or-nothing; a test gap) and the default-folder rule to be
+  dropped. The work spanned a night: the implementer's test run sat for hours under a machine
+  load near 100 from the other session's gates.
+- **A ruling reversed by the coordinator.** Round 0 ruled metric values exact again. Seen on
+  the page, exact floats are noise (`total_ms 22.153041999998095`). Re-ruled: whole numbers as
+  stored, other numbers rounded to at most two decimals; written into the README as a display
+  change; the stored values are unchanged. FOR BOBBY TO CHECK.
+- **Fix round 2 (the last) sent:** the three preview items and the metric display.

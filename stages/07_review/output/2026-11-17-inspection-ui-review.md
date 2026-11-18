@@ -52,3 +52,26 @@ bytes; how the lockout feels in a browser.
 
 Found outside this change: rows with equal `created_at` have no fixed order in the existing
 service code (the reviewer's probe saw two tasks swap places).
+
+## Scoped re-check of the fix round (commits `9650826`, `16181de`): APPROVED WITH FIXES
+
+UR-1 to UR-9 are CLOSED (2026-11-18). Print text recomputed: lowest 8.55:1. The preview refused
+14 hostile folder set-ups (a folder that is not its own, a marker listing `../victim` or an
+absolute path, a symlinked folder, marker or page, a directory under a page name) and left each
+target untouched; a snapshot without the provenance marker is refused before any folder exists;
+files 0600 in folders 0700 under three umasks; the marker's SQL takes its value as a parameter
+and its table is read by nothing else; forging the marker is trivial, which is accepted (it
+guards against a mistake). Metric values exact. The tone mutation now dies. No record field
+reaches a class attribute. The hostile-versus-benign and auth probes pass on the new tree; the
+admin, unit and preview files: 13 files, 222 tests, exit 0.
+
+| ID | Severity | Finding | Coordinator's ruling |
+|---|---|---|---|
+| UR2-1 | Low (preview) | A refresh is not all-or-nothing: with a person's file under a page name the marker does not list, the run deletes its listed pages and marker, writes most pages, then refuses, leaving a half-written folder with no marker | Fix: check every name before deleting or writing anything |
+| UR2-2 | Low (test gap) | Removing the marker-name check survives the tests | Fix: a test |
+| UR2-3 | Info | The rule for the default folder ("only the preview's own page names means it is its own") can replace a file a person put there under a page name | Fix: the rule is dropped; the default folder now carries the marker |
+| UR-4, re-ruled | Display | Exact stored floats (for example `total_ms 22.153041999998095`) are noise in the transcript | The coordinator reverses its own round 0 ruling: whole numbers as stored, other numbers rounded to at most two decimals; an accepted display change, written into the README; the stored values are unchanged. FOR BOBBY TO CHECK |
+
+This was the last review of the lane. Fix round 2 is checked by its own tests and by the
+coordinator (the diff, the lane's gate, a look at the pages), not by a third review: its items
+are Low, and none touches the served pages' escaping, masking, headers or routes.
