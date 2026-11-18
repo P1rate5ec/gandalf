@@ -61,6 +61,28 @@ export async function* closeForLimit(
 	hangUp(core, turn);
 }
 
+/**
+ * SA-4: a turn whose input code handled, and in which the model was then asked, never ends with
+ * nothing said: code says one fixed line, once, at the very end of the turn. Never outside
+ * normal mode, after the call ended, after a hang-up or transfer, or when anything was said.
+ */
+export function* sayIfNothingSaid(
+	core: SessionCore,
+	turn: TurnState,
+): Generator<OutputEvent> {
+	if (
+		!turn.modelAfterCode ||
+		turn.texts.length > 0 ||
+		core.mode !== "normal" ||
+		core.ended ||
+		core.hungUp ||
+		core.awaitingTransfer ||
+		turn.actions.some((a) => a.kind === "hangup" || a.kind === "transfer")
+	)
+		return;
+	yield* core.speakCode(turn, [LINES.nothing_said]);
+}
+
 /** A model turn; a model failure switches the call to fallback mode (R-13). */
 export async function* modelTurn(
 	core: SessionCore,

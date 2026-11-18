@@ -798,3 +798,450 @@ provider.
 - **Open, in progress:** the task for HR-1 to HR-4 (three roles) in the lane `rebuild/hr1`
   (`var/wt/hr1`); the test author has the rulings (HR-1 in five cases: the move never drops a
   confirmed number, and with two confirmed numbers and one free place the move does not happen).
+- **Three lanes started after the push** (each in its own worktree under `var/wt/`):
+  - `rebuild/hr1`, three roles: HR-1 to HR-4, plus HR-5 added by the coordinator (the need
+    line's long-number rule treats punctuation and the word "and" as joiners; the pins of
+    today's limit will need a supersession ruling).
+  - `rebuild/sweep-a`, three roles (it changes what a caller hears and two fixtures): a tool
+    name that is not a string never throws in the registry (F2-R2); the unusable-response
+    reason in the fallback's audit row; the history never ends with an assistant message
+    because of `replyNotChecked` (MR-14); a turn that code handled never ends with nothing said
+    (one fixed line; the empty-reply rule for model-only turns stays).
+  - `rebuild/sweep-b`, two roles: an exclusive start-up lock on the brain's spool directory;
+    the owner alert's check after its audit insert and the missing pins (CR3-1, CR3-2); the
+    checker's files over 400 lines split with no change of behaviour.
+  Left on the list on purpose: booking re-checking slots on lock contention (a feature in the
+  booking path, not a sweep item); offline commands committing in small chunks; the simulator's
+  template handles and boot time; the invalid-clock `RangeError` in `finalize.ts` (the system
+  clock cannot return an invalid date; registered).
+- **HR lane, proofs frozen** (`64caa3f` on `rebuild/hr1`; record
+  `stages/04_failing_proof/output/2026-11-17-w2-hr1-line-owner-move-proofs.md`): 117 tests, 81
+  failing today, 36 pins. Rulings made on the author's questions: with two confirmed numbers and
+  one free place the move does not happen and a contact's own confirmed raw number is kept (the
+  calling line stays on the call row); two saves at once must both succeed (today one fails on
+  the uniqueness rule); the refusal's fixed message and its cap of ten names stay, with a new
+  total for "and N more"; number words are the fallback parser's own; an unreadable name in the
+  live fallback is handled as today; a "(" or "+" before a long number is inside the mark.
+  **Seven earlier pins superseded by ruling** (edited by the test author, each title marked):
+  the OP-36 pin for case 4; four "kept" pins and the "two marks" pin of the long-number rule;
+  the KL-5 known-limit test (now closed). Accepted and to be registered: the rule now also
+  hides amounts of a million or more written with commas, year ranges, and a unit number next
+  to a street number (fails closed; the transcript keeps the words). A different implementer
+  has the lane.
+- **Sweep A, proofs frozen** (`bfb018d` on `rebuild/sweep-a`; record
+  `stages/04_failing_proof/output/2026-11-17-sweep-a-proofs.md`): 138 tests, 108 failing today.
+  The author found the unusable-response reason is in the log line but not in the audit row;
+  that MR-14's hole opens only when another path closes the action between the apology and the
+  keypad prompt; and, outside the four items, the same coercion of a tool name in the dialogue
+  loop and the raw value kept in the history (added as SA-5). **Two fixtures superseded by
+  ruling** (`declined_then_hangup`, `voice_yes_then_keypad_one`: the fixed line "Okay. What
+  else can I help you with?" is now expected). A different implementer has the lane.
+- **Hand-over to a new session (Bobby's word, 2026-11-17: "start a new session and continue",
+  after "keep going until everything is merged and pushed").** State at the hand-over: `k1/kernel`
+  pushed through the call path and its documents; three lanes open (`rebuild/hr1`,
+  `rebuild/sweep-a`, `rebuild/sweep-b`), each with an implementer of this session still
+  running or just finished and its work uncommitted in its worktree; the PostgreSQL test
+  cluster left running for them. `docs/sessions/RESUME-PROMPT.md` is rewritten with the exact
+  steps per lane. From here this session only forwards the three implementers' final reports to
+  the new session and makes no git change. Not done by this session: the reviews, merges, gate
+  and push of the three lanes; the closing documents pass; closing wave 2; the wiki log entry
+  and sync; stopping the cluster.
+
+## Status at the hand-over (2026-11-17)
+
+- Status: `working` (handed over; wave 2 open on HR-1).
+- Last recorded green gate: `051762b` (417 files, 7,250 tests, 65 fixtures, 90 PostgreSQL
+  proofs). Remote `k1/kernel` holds everything up to this log entry's commit.
+- Next: `docs/sessions/RESUME-PROMPT.md`, "Where things stand".
+
+## Continued in a new session (2026-11-17, from the hand-over)
+
+- **Started from the written records** (the resume prompt, this log from "Three lanes started
+  after the push", decisions D-053 to D-063, the two frozen proofs records), not from chat. The
+  coordinator of this session writes no code; every code, test and review agent runs on opus,
+  documents and plain gate runs on sonnet.
+- **State found at 12:13 local time:** main tree clean at `84da166`; the three lanes' work
+  uncommitted in their worktrees, each with a report file under `stages/05_implement/output/`;
+  the implementers of `hr1` and `sweep-a` still running their last commands (a `pnpm check` and a
+  vitest run were alive in those worktrees) and the `sweep-b` report still without its final
+  commands. The PostgreSQL test cluster is running. Nothing in a lane's worktree is touched before
+  that lane's final report has been forwarded; until then the reports were only read.
+- **Read ahead, to be ruled once each lane is in hand** (what the implementers decided that no
+  test or ruling covers): `hr1`: the new optional spool field `phone_withdrawn`; the second of
+  two concurrent saves joining the first save's contact; case 5 under the unverified store keeping
+  the number as raw; a run of leading "(" or "+" inside the mark; the missing list sorted before
+  its cap; `\p{Nd}` for the name cut, and an old flaw noted in the digit-word look-up (a word such
+  as "constructor" reads an inherited property); the withdrawn line only on open callback tasks.
+  `sweep-a`: a tool-call id that is not a string becomes the empty string; the fixed line only
+  after the model was asked; arguments and provider content still trusted. `sweep-b`: four
+  refusal lines instead of one; a start marker that is new; a symlink refusal that is new; `pnpm
+  chat` shares the spool directory and takes no lock; a container's crashed lock is never taken
+  over and needs the operator.
+- **A fourth lane exists and is not this session's** (told by the previous coordinator session,
+  2026-11-17): `rebuild/ui` in `var/wt/ui`, the inspection UI's redesign, coordinated by that
+  session. This session does not touch that worktree or branch. It is merged into `k1/kernel`
+  only after this session reports its three lanes merged, gated and pushed ("main tree free"),
+  so two coordinators never change the main tree at once. Consequence for the end of this
+  session: the PostgreSQL test cluster is left RUNNING (the UI lane's gate needs it; the other
+  session stops it).
+- **Sweep A in hand (its implementer's report forwarded).** `git diff bfb018d -- tests` printed
+  nothing (0 bytes). Committed by the coordinator in the worktree with explicit paths as
+  `a28bddc` (13 files under `src/` and the implementer's record). The whole gate is being run by
+  the coordinator inside the worktree (`pnpm check`, `pnpm sim:all`, `pnpm boundaries`,
+  `pnpm test:pg`); the lane is not approved before it ends. A security reviewer (opus, wrote
+  none of it) reviews `bfb018d..a28bddc` on a real copy under the scratchpad, never in the
+  worktree, with a mutation sweep and the implementer's five unruled decisions to judge; these
+  are provisionally accepted by the coordinator until the review says otherwise: a tool-call id
+  that is not a string becomes the empty string; SA-3 reuses the existing closed-confirmation
+  event and is guarded in one place; the unusable reason only for an invalid response; the fixed
+  line only after the model was asked; raw arguments kept in the history.
+- **The HR lane in hand (its implementer's report forwarded).** `git diff 64caa3f -- tests`
+  printed nothing (0 bytes). Committed by the coordinator in the worktree with explicit paths as
+  `8f6f510` (17 files: `src/` and the implementer's record; no migration). The whole gate is
+  being run by the coordinator inside the worktree (the implementer never ran a whole
+  `pnpm check`). A security reviewer (opus, wrote none of it) reviews `64caa3f..8f6f510` on a
+  real copy under the scratchpad, using the test cluster only through the project's own harness.
+  Asked for by name: every state of the two contacts beyond the five tested; the lock order and
+  what a lock timeout or a deadlock abort leaves behind; the seven unruled decisions
+  (provisionally accepted: the spool field `phone_withdrawn`; the second concurrent save joining
+  the first save's contact; case 5 keeping the number as raw under the unverified store; a run of
+  leading "(" or "+"; digits of any script for the name cut; the withdrawn sentence on open
+  tasks only, with clipping near the cap; the missing list sorted before its cap); what a caller
+  saying "constructor" does to the digit-word look-up; and the long-number scan measured alone
+  for linear time, with the length bound at every caller (the previous coordinator's flag: 0.75,
+  1.8 and 4.2 s at 1, 2 and 4 MB looked worse than linear).
+- **Sweep B in hand (its implementer's report forwarded; all three lanes are now this
+  session's).** Committed by the coordinator in the worktree as two commits with explicit paths:
+  `bdcf57f` (the tests, written first by the implementer) and `fae7227` (the code and the
+  record). One reviewer (opus, wrote none of it) reviews `750058d..fae7227` on a real copy:
+  the lock attacked with real child processes, each stated weakness rated, "no change of
+  behaviour" of the checker's split proven mechanically and the checker shown still to refuse a
+  forbidden import in four forms. Its gate waits until one of the two running gates has ended:
+  the machine's load average was 117 at 12:29 with two gates and three agents' test runs, and the
+  implementer saw two load-only timeouts at 136.
+- **Rulings on sweep B (FOR BOBBY TO CHECK, to be written as a decision at the documents pass):**
+  1. The 900 s bound on the two-brains process test is accepted: three real child processes in
+     turn, a hang guard, no assertion on time.
+  2. **A hang guard below the project's default is a defect waiting for load (D-058).** EC-18a
+     (`w2_15r3_late_landing`, in the call path's frozen family) failed at its own 30 s guard under
+     load and passes alone. Four test files carry a guard below the 90 s default (three at 30 s,
+     one at 15 s). Ruled: a test author (opus, tests only, in the sweep-B lane) raises each to
+     300 s, the CLI tests' own value, only where the constant is purely a hang guard; where it is
+     an assertion or feeds the code under test, it is reported and not changed. This supersedes a
+     guard constant in already-frozen tests, no assertion.
+  3. `pnpm chat` writes the same spool directory without the lock: provisionally, it must take
+     the same lock (a fix in this lane, test first); the reviewer is asked to confirm or object
+     and to look for any other writer that takes no lock.
+  4. Provisionally accepted until the review: four refusal lines instead of one; the cleaned
+     host; the new start marker; the new symlink refusal; a refusal after three contested rounds.
+- **Recorded gates run one at a time with nothing else running** (the previous coordinator's
+  warning, taken): no recorded gate starts while a lane's gate, a review or a fix agent runs.
+- **Hang guards raised (sweep B lane, `f9b9688`, by a test author; the diff read by the
+  coordinator: three constants and a comment above each).** `w2_15r3_late_landing`,
+  `w2_15r2_end_bound` and `w2_15r2_keeper_bound_http` go from 30 s to 300 s (one derived
+  per-test bound from 60 s to 600 s). `tests/integration/db/client_close.test.ts` is NOT
+  changed: its 15 s bound kills a child and feeds the assertion that the process still exits
+  promptly, and the file also asserts on real time (under 4 s, under 800 ms). The author listed
+  other bounds that load alone can trip and changed none: 20 to 60 s per-test bounds in the
+  database client tests, a 45 s start-up wait in `tests/integration/cli/run_cli.ts`, two
+  `spawnSync` bounds (`ci_local.test.ts`, `w2_r3c_alert_connection.pgtest.ts`), and a 2 s
+  wall-clock assertion in `untrusted_text.test.ts`. Ruled: registered for the sweep list at the
+  documents pass, not fixed in this wave (FOR BOBBY TO CHECK). Two file headers still say
+  "30 s": to be corrected by the next test author in that lane.
+- **The two lane gates were stopped by the coordinator at 13:02, unfinished** (its own two
+  background commands, stopped by their task ids; no process of either worktree was left). Why:
+  the load average was 123 to 128 with two gates, three reviewers' mutation sweeps and the other
+  session's lane; the sweep A gate had already failed EC-10a at its 30 s hang guard (the very
+  guard raised above, load only), and a reviewer's mutation sweep had slowed to seven minutes a
+  mutant. A gate that cannot pass for load proves nothing and slows the reviews. **New order per
+  lane: review, fix round, then the whole gate, alone, then the merge.** Nothing is called
+  approved before that gate. The partial logs are not evidence of anything and are not kept.
+- **The HR lane's security review: NOT APPROVED** (its findings read from the report at
+  `review-hr1.md` in the coordinator's scratchpad while its mutation sweep was still running; to
+  be filed under `stages/07_review/output/` when complete). Three High findings, each with a
+  reproduction the reviewer ran:
+  - **H1R-1 (High):** an unverified save on contact A's own call, racing the line-owner move,
+    replaces the confirmed number the move just gave A (a stale read of the call's own contact;
+    reproduced on PostgreSQL 17, ordered by a held row lock; the same result on the base, so
+    older than the lane, but the lane's ruling claims it closed).
+  - **H1R-2 (High):** replayed with the latest attempt first and no name captured, the twelve
+    card digits stay in `contacts.phone_raw`, and the new sentence tells the team they were
+    withdrawn (the storage is older; the false sentence is new).
+  - **H1R-3 (High, older than the lane):** the fallback's digit-word look-up reads an inherited
+    property, so a caller who says "constructor" gets "I have . Is that right?", the contact's
+    raw phone holds the text "function Object", a real number said beside it is destroyed, and
+    the task says the number is confirmed. A lost lead, at a construction company.
+  - Low: H1R-4 (the sentence differs between modes when only a read-back candidate was
+    withdrawn), H1R-5 (the long-number scan is linear in CPU time, 14x to 17x for 16x the input,
+    but slow, and its one caller's input is bounded only by the 16 MiB spool line), H1R-6 (two
+    crossing saves deadlock and one is aborted), H1R-7 (a confirmed save of a new number
+    replaces the contact's confirmed number of that kind), H1R-8 (the release audit says
+    "confirmed" on an unverified save).
+  - Found fixed without being named: on the base, a move that waited on an erased contact wrote
+    the number back onto the erased contact; the lane's re-check under the row lock stops that.
+  - The seven unruled decisions: all accepted by the reviewer.
+- **Rulings for the HR lane's fix round 1 (FOR BOBBY TO CHECK):** F1 the racing unverified save
+  never replaces a confirmed number, the end state equals one of the two sequential orders
+  (PostgreSQL proof by a held lock); F2 after any replay order no card digits are on a contact
+  and the sentence is true; F3 a word that is not a digit word is never read as digits, and no
+  read-back is offered for a candidate that is not digits (the older flaw is fixed here because
+  it loses a lead); F4 **the withdrawn sentence is for a number that was captured and then
+  withdrawn, not for a candidate that was only read back** (so both modes carry the same lines);
+  F5 the need line is built from a bounded prefix of the summary, proven without any assertion
+  on time; F6 a save aborted by a deadlock or a lock timeout leaves nothing half-written and
+  the commit's failure path leaves a task (pins, or a new finding if red). Registered, not
+  fixed: H1R-7, H1R-8, the separators outside the ruled list, superscript digits in a name.
+  A test author (opus) has the round; a different implementer follows; then a check of the
+  fixes by a reviewer, then the lane's whole gate, alone.
+- **Sweep B's review: approved with fixes; SB-2 and SB-3 clean** (157 of the checker's top-level
+  chunks matched exactly once; the base and the new checker gave identical output and exit codes
+  on 12 inputs; a forbidden import refused in four forms). Two High on the new lock:
+  **SBR-1** three or more brains starting at once on a dead holder's lock can end with two
+  holders (reproduced with a gated rename, with six real child processes in 4 of 25 rounds, and
+  in-process in 9 of 1,000); **SBR-2** the lock is released at close while a spool append that
+  lost its 10 s bound can still land. Medium: SBR-3 `pnpm chat` writes the brain's spool
+  directory. Low: SBR-4 the "live" line tells the operator to stop a process that may not be a
+  brain; SBR-5 the line prints the host name, which can carry a person's name; SBR-6 a failed
+  staged write leaves a file; SBR-7 no test runs the entry point's own sequence; SBR-8 the
+  rewrite lock now honours a start marker it never writes.
+- **Rulings for sweep B's fix round 1 (FOR BOBBY TO CHECK):** B1 breakers are serialised by an
+  exclusive breaker file, nobody renames or removes a lock it has not verified; B2 the release
+  waits, bounded by the injected timer, for the spool's write queue, and if the bound passes the
+  lock is NOT released; **B3 the coordinator's provisional ruling on `pnpm chat` is withdrawn
+  for the reviewer's:** chat never opens the brain's spool directory and writes to a fixed
+  directory of its own (if chat held the brain's lock, a crashed brain could not restart while a
+  developer chats); B4 new wording for the "live" line; B5 the host is printed only when it is
+  another host; B6 no staged file left; B8 the rewrite lock's proof stays pid-only; pins for the
+  surviving mutations; the two stale "30 s" comments. Registered, not fixed: SBR-7; the
+  container limit (a crashed brain's lock on a persistent volume needs the operator; the runbook
+  gets the reviewer's steps and a stop grace period longer than the shutdown bounds); no start
+  marker outside Linux; the Linux start marker and namespace proof never run on Linux. Two
+  roles: one implementer (opus), tests first, then a check by a reviewer.
+- **Sweep A's review: approved with fixes** (findings read while its mutation sweep runs).
+  SAR-1 (Medium): the "normalised once" point reads the event's `name` and `id` twice, so a
+  getter that answers a string and then a Proxy still makes the turn throw (not reachable from
+  the real adapter, which refuses a name or id that is not a string). Low: SAR-2 the raw
+  arguments of a refused call can make the next snapshot throw; SAR-3 the unusable reason is a
+  closed set only by TypeScript; SAR-4 a tool-call id that is not a string does NOT end in the
+  fallback in-process as the record said: the call continues and the model's next answer is
+  spoken (safe; the record overstated). The five unruled decisions accepted, (e) with SAR-2's
+  fix. **Rulings for sweep A's fix round 1 (FOR BOBBY TO CHECK):** G1 each field of a tool-call
+  event is read exactly once; G2 a refused call whose name was not a string records empty
+  arguments; G3 a run-time allowlist: a reason or category outside the closed set is not
+  written; G4 a pin for the id case and the record corrected; pins for the surviving mutations
+  that matter. Its test author starts when the review's mutation table is complete.
+- **A test gap that matters, from the HR lane's sweep so far:** dropping the row lock on the
+  other holder survives every test, and that lock is what stops a number being written back onto
+  an erased contact. A pin goes to the HR lane's test author.
+- **Sweep A's review final and filed** (`stages/07_review/output/2026-11-17-sweep-a-review.md`
+  in the lane, `3864a69`): approved with fixes; 27 mutations, 16 killed, 11 survived, of which
+  five are equivalent and five are test gaps (the mode guard of the fixed line; a tool-call id
+  that is not a string; the refused call's audit row not asserted exactly; decisions (c) and (d)
+  unpinned). A test author (opus) has fix round 1: G1 to G4 and those pins, each pin shown to
+  fail under its mutation in a scratch copy.
+- **Sweep B's review final and filed** (`stages/07_review/output/2026-11-17-sweep-b-review.md`
+  in the lane, `a38562f`): approved with fixes; SB-1 16 mutations, 9 killed, 7 survived (after
+  three contested rounds a mutated brain starts without the lock and no test sees it: SBR-9);
+  SB-2 9 mutations, 8 killed (the check after the audit insert is pinned for one cap only). The
+  survivors that matter were sent to the lane's fix implementer as additions to its round.
+- **The HR lane's review final and filed** (`stages/07_review/output/2026-11-17-w2-hr1-review.md`
+  in the lane, `766b585`): NOT APPROVED, as recorded above; the lane's own proofs pass in the
+  reviewer's copy (110 of 110 on PGlite, 7 of 7 on PostgreSQL); 36 mutations, 25 killed. The
+  survivors that are test gaps went to the lane's test author as pins, each to be shown failing
+  under its mutation: the row lock on the other holder (the erase race), the merge rule of the
+  new spool field, the sentence not on done tasks, the clip near the cap, no "and 0 more", a
+  non-ASCII digit in a name, a run of two leading marks. Not pinned by ruling: the two number
+  locks taken alone (each covers the other on every path today), the forced key collision (only
+  waiting), the re-sort (equivalent).
+- **The HR lane, fix round 1: proofs frozen** (`018a0a5` on `rebuild/hr1`; record
+  `stages/04_failing_proof/output/2026-11-17-w2-hr1-round1-fix-proofs.md`): 69 tests in ten
+  files and a helper, 23 failing today, 46 pins and controls; no existing test edited. F1 two
+  red on PostgreSQL (the concurrent end state is not one of the sequential ones); F2 three red
+  ("card digits stored: contacts: 411111111111"); F3 fifteen red ("function Object() { [native
+  code] }" where digits should be); F4 two red; F5 one red (the long-number rule was handed
+  1,051,619 characters; the bound pinned is 8,192, proven by pass-through spies, no clock); F6
+  four pins (a deadlock abort and a lock timeout leave a legitimate state; the tool path says
+  "that didn't go through" and raises a callback task). The review's surviving mutations are
+  pinned, each shown red under its mutation. The mirror of F1 for the saving contact cannot be
+  reached as a race (every writer of that raw number takes the call row first); the one
+  interleaving that can happen is pinned.
+- **A new finding from the test author, N1, ruled registered (FOR BOBBY TO CHECK):** the card
+  redaction (`src/domain/safety/redact_card_numbers.ts`) slows with the square of a long run of
+  spaced digits (125 ms at 2,048 characters, 0.98 s at 8,192, 3.84 s at 16,384; 131,072 did not
+  finish in minutes). The turn paths cut text to 8,000 characters first (about a second at
+  worst); the spool import hands it a record line of up to 16 MiB, so a hand-made line could hold
+  a replay for hours. Not fixed in this wave: it is older code in the safety module and deserves
+  its own task with proofs; F5 bounds the need line's path; the rest goes on the sweep list with
+  these measurements.
+- **Rulings on the author's questions:** "phone lines" in F4 keeps HR-4's definition; the F5
+  bound is 8,192. A different implementer (opus) has the round; it may not touch `tests/`.
+- **Sweep B, fix round 1 committed** (`82a286d` the tests, `912384e` the code and the record
+  `stages/05_implement/output/2026-11-17-sweep-b-round1-fixes.md`; the implementer's own claims,
+  not a verdict): breakers serialised by an exclusive breaker file keyed by the dead holder's
+  token, with up to three levels for crashed breakers, nothing renamed or linked back; the
+  release waits for the spool's write queue, seals it, and keeps the lock with one warning line
+  (`spool_start_lock_kept`) if the bound passes; chat writes `var/spool-chat` and ignores
+  `SPOOL_DIR`; the refusal lines reworded and the host printed only for another host; the staged
+  file always removed; the rewrite lock's proof pid-only. Its named test set: 92 files, 1,458
+  tests passed, 65 fixtures; 31 mutations, 30 killed. **Four existing assertions changed on
+  rulings B2, B4 and B5** (three in `sb1_brain_spool_lock`, one in `sb1_spool_lock_processes`:
+  the refusal wording and the pinned source line of the release). Decided by the implementer
+  without a ruling, for the reviewer to judge: the same serialised break applied to the rewrite
+  lock; the spool sealed at release, so a capture reaching it later is refused and its words are
+  lost (it was already logged as abandoned); a spool that cannot say it is idle keeps the lock.
+  The lane's first reviewer (who wrote none of it) checks the round on a fresh copy.
+- **Sweep A, fix round 1: proofs frozen** (`c523fd0` on `rebuild/sweep-a`; record
+  `stages/04_failing_proof/output/2026-11-17-sweep-a-round1-fix-proofs.md`): 93 tests, 56 failing
+  today. Two rulings made on the author's questions before the freeze, each with its own proofs
+  (the rule of D-063): a reason or category outside the closed set reaches neither the audit row
+  nor the log line, with retries unchanged; an event's `type` is read exactly once. No test for
+  two of the review's survivors, by the author's reasoning, accepted: no real sequence reaches
+  the mode guard of the fixed line with nothing said (registered as defence in depth), and the
+  "only after the model was asked" flag is equivalent in effect. A different implementer (opus)
+  has the round; it may not touch `tests/`.
+- **Sweep A, fix round 1 committed** (`6b9d42b`; `git diff c523fd0 -- tests` printed nothing;
+  record `stages/05_implement/output/2026-11-17-sweep-a-round1-fixes.md`; the implementer's own
+  claims): one read point for every model event (`type` once, then only the field that kind
+  needs; `name` and `id` once each); a refused call whose name was not a string records a fresh
+  empty object and its arguments are not read at all; the reasons and categories are `as const`
+  lists the types are derived from, checked with a `Set` where the loop builds the outcome, so
+  the audit row and the log line are both covered. The round's 93 tests and the lane's 138 pass;
+  65 fixtures. Its broad run failed one test, EC-10a at its 30 s hang guard (load average about
+  97; passes alone): the guard already raised in the sweep B lane, which is why sweep B merges
+  first. The lane's first reviewer checks the round on a fresh copy.
+- **Merge order decided:** sweep B first (it carries the raised hang guards), then sweep A, then
+  the HR lane; each lane is brought up to date with `k1/kernel` before its own whole gate, run
+  alone, so the later lanes are gated with the earlier ones already in.
+- **Sweep B, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-sweep-b-round1-check.md`, `490e34c`): approved with fixes.
+  Closed: SBR-1 as reported (0 rounds with two holders in 2,500 in-process rounds of six takers
+  and in 45 rounds of six real processes; seven gated attacks never removed a live lock), SBR-3
+  to SBR-6, SBR-8, SBR-9. **Not closed: SBR-2.** Two new High: **SBC-1** the seal added in round
+  1 throws away a lead's words that the code before it saved (a capture try still running
+  upstream of the spool at close is refused once sealed; run on both versions: the spool is
+  empty on the new code, the words land on the old); **SBC-2** one transient read error in a
+  breaker, with a crashed breaker's file present and three takers in a narrow window, ends with
+  two holders (reproduced with gates and one injected EIO). Low: SBC-3 two refusal lines point
+  at the wrong file; SBC-4 a crashed breaker's files are never cleaned up (they block nothing);
+  SBC-5 one check unpinned. The four changed assertions were judged justified.
+- **Rulings for sweep B's fix round 2, the last this lane gets (FOR BOBBY TO CHECK):**
+  **C1 the seal is removed:** nothing at shutdown may refuse a spool write and lose a lead's
+  words (invariant 7: a late line landing is tolerated by design, a lost lead is not; the
+  coordinator had accepted nothing about a seal, the round 1 implementer added it). The lock is
+  released only when the spool's queue is idle and no capture try is outstanding upstream (a
+  busy keeper entry, a session queue, a running sweep tick), waited for under the one bound;
+  when the bound passes, or when the app cannot tell, the lock is kept, one line is logged, and
+  the late write still lands. C2 a breaker removes passed-over files only when its break is
+  `broken`, and a failed read of the lock is never "changed". C3 the two lines corrected. C5 the
+  pin. SBC-4 goes to the runbook. The round 1 implementer has the round, tests first; the same
+  reviewer checks it. If that check still finds a High, the lane stops there by the rulebook's
+  loop rule and the lock is not merged in this wave.
+- **Sweep A, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-sweep-a-round1-check.md`): approved with fixes; SAR-1 to
+  SAR-5 all closed (each event field read exactly once, also on a Proxy event; arguments of a
+  refused call never read; exact set membership for the audit row and the log line; the old and
+  the new loop compared on 46 cases, 45 identical and the one difference the intended one). New,
+  all Low, none with a path from the real adapter: SAC-1 a text delta's `text` is read once but
+  not type-checked (`undefined` is spoken as "undefined"); SAC-2 `error_class` is still the
+  thrown error's own name (already a registered limit); SAC-3 a test gap (membership through
+  `String(value)` passes the frozen tests). 15 mutations of the new code, 10 killed, one
+  survivor that matters (SAC-3).
+- **Ruling (FOR BOBBY TO CHECK): sweep A gets no second fix round.** The reviewer says none of
+  the three blocks the merge if registered. SAC-1, SAC-2 and SAC-3 are registered in
+  `docs/limitations.md` and go on the sweep list (a type check on the text delta with its test;
+  the membership pins for a `String` object, an array, an object with `toString` and a Proxy;
+  the error class as a closed set). The lane's review is complete at `6b9d42b`.
+- **Sweep A prepared for its gate:** the three raised hang guards brought into the lane by a
+  cherry-pick of `f9b9688` (`06840cb`; the same change arrives again with sweep B and merges as
+  identical), then `k1/kernel` merged in (`eaa3d0b`, session-log commits only). The coordinator
+  is running the whole gate there (load average 82 to 98 at the start: the HR implementer's last
+  runs, sweep B's round 2 and the other session's lane are running; a load-only failure will be
+  re-run, not argued away). **Merge order changed:** sweep A first, since sweep B is in its
+  second fix round.
+- **The HR lane, fix round 1 committed** (`c951aab`; `git diff 018a0a5 -- tests` printed
+  nothing; no migration; record `stages/05_implement/output/2026-11-17-w2-hr1-round1-fixes.md`;
+  the implementer's own claims): the call's own contact is read `FOR UPDATE` before any check
+  that protects a confirmed value (the lock order is now: the call row, the number's advisory
+  lock, the call's own contact, the number's other holder, plain writes); an earlier attempt's
+  capture is never applied after a later attempt of the same session (the record's attempt is
+  written on the import and merge audit rows); the digit words are read from own keys and no
+  read-back is offered for a candidate that is not digits; the withdrawn flag only for a
+  captured number; the need summary cut to 8,192 characters first. The round's 69 proofs pass
+  (59 and 10 on PostgreSQL); its broad run 228 files and 2,673 tests; 65 fixtures; all
+  PostgreSQL proofs 24 files and 107 tests on the final tree. **An earlier full PostgreSQL run
+  failed two spend-cap proofs from load alone** (CAP-7 at the 90 s bound; CAP-12 (b) on a check
+  that depends on timing; both pass alone): not this lane's, registered for the sweep list as
+  tests that load can fail (D-058).
+- **Decided by the implementer with no proof, sent to the reviewer to reproduce or refute:**
+  `withdrawCallPhone` now also reads the contact under a row lock (the same stale read as
+  H1R-1, by its reasoning). If the race is real, a test author pins it before the merge (the
+  rule of D-063). Found and not changed: the spoken-email parser and the number-word classifier
+  also look words up in plain objects ("constructor" again); the reviewer is asked to run and
+  rate them.
+- The lane's first reviewer checks the round on a fresh copy, with a mutation sweep of the new
+  code and an attack on the new lock order.
+
+## 2026-11-18 (the same session, after the machine slept)
+
+- **The computer slept from 15:27 on 2026-11-17 to 12:15 on 2026-11-18** (the power log: a
+  low-power sleep with the battery at 1 percent, then a wake from hibernation). Everything in
+  flight was frozen for 21 hours: sweep A's gate, the HR lane's check, sweep B's second fix
+  round.
+- **Sweep A's gate of 2026-11-17 is VOID, not a result:** it ran across the sleep (vitest's own
+  duration: 76,066 s) and ended with 5 tests failed in 4 files, four of them at the 90 s test or
+  hook bound that the sleep ran out (one test shows 74,892,393 ms) and one assertion in a file
+  whose other test timed out the same way. Simulation 65 fixtures, boundaries, and the
+  PostgreSQL proofs (19 files, 90 tests) had exit 0 after the wake. Nothing is concluded from
+  it. The gate was started again at 12:20 on the same commit (`eaa3d0b`), the worktree clean.
+- State found after the wake: all three worktrees as left (`hr1` at `c951aab` clean, `sweep-a`
+  at `eaa3d0b` clean, `sweep-b` at `490e34c` with its second fix round uncommitted and in
+  progress); the test cluster running; the battery at 100 percent on mains. The app was asked to
+  keep the computer from idle sleep while this session works (it does not stop a closed lid or
+  an empty battery).
+- **Sweep B, fix round 2 committed** (`dd770d9` the tests, `9110cf6` the code and the record
+  `stages/05_implement/output/2026-11-17-sweep-b-round2-fixes.md`; the implementer's own
+  claims): the seal deleted, nothing refuses a spool write; a new counter of capture work
+  outstanding (every session queue item from enqueue to settle, every sweep, the finalize and
+  the session's own turns); the lock released only when the spool is not writing and that count
+  is zero, else kept with one line; a breaker removes passed-over files only on `broken`, a
+  failed read gives a new outcome `unreadable`, never `changed`; two new refusal reasons
+  (`starting`, `breaker_files`). 22 mutations, 21 killed (the survivor judged equivalent). The
+  seal's tests of round 1 were replaced, and four expectations of the serialised-break tests
+  changed with the new reasons (listed in the record). Its named set exited 1 on one existing
+  test it did not touch: `tests/unit/cli/ci_local.test.ts`, the "grandchild" test, which gives a
+  child 500 ms of real time to print a pid ("expected NaN to be greater than 0" at a load
+  average of 78 to 94; 116 of 116 alone). Registered for the sweep list as a test that load can
+  fail (D-058); not this lane's.
+- The lane's reviewer has the round 2 check, on a fresh copy, with one question to answer
+  plainly if anything is still open: merge the lock with it registered, or hold the lock out of
+  this wave.
+- **Sweep A's whole gate passed, alone, at `eaa3d0b`** (run by the coordinator in the worktree,
+  12:20 to 12:26, the worktree clean): `pnpm check` exit 0, 427 files, 7,481 tests passed and 1
+  skipped; `pnpm sim:all` exit 0, 65 fixtures; `pnpm boundaries` ok; `pnpm test:pg` exit 0, 19
+  files and 90 proofs.
+- **Sweep A merged into `k1/kernel` as `840e3ce`** (`--no-ff`, the lane brought up to date
+  first; `import boundaries: ok` on the merged tree).
+- **The recorded gate on the merged tree passed** (`docs/status/gate_runs.jsonl`, commit
+  `840e3ce`, complete): 427 files, 7,481 tests passed and 1 skipped, 65 fixtures, 339 commits
+  scanned with no leaks, audit passed (0 production vulnerabilities; 1 at the high level in the
+  whole tree, as the job reports it and passes), 19 files and 90 PostgreSQL proofs. Tested in
+  simulation on this computer only.
+- **The HR lane, the check of fix round 1** (filed in the lane as
+  `stages/07_review/output/2026-11-17-w2-hr1-round1-check.md`, `0174a35`): approved with fixes.
+  H1R-1, H1R-2 (for records the code produces) and H1R-3 closed, each re-run by the reviewer;
+  H1R-4 and H1R-5 closed; H1R-6 pinned; H1R-7 and H1R-8 registered. The implementer's unproven
+  lock in the withdrawal (its decision 8) is right and the race is real: on the round's base the
+  move and a withdrawal on the same contact leave it with no number at all. New, all Low: H1C-1
+  a new deadlock between an erase and a withdrawal that matches nothing (nothing half-written);
+  H1C-2 four paths with no proof (22 mutations of the new code, 10 killed; the four survivors
+  that matter: the number lock taken after the own-contact lock, no number lock in the settle
+  path, no row lock in the withdrawal, the lowest attempt kept instead of the highest, which
+  puts the card digits back on a contact); H1C-3 spool lines with no attempt, equal attempts,
+  attempts over the cap, or a call imported before this change can still keep the digits (the
+  writer never produces the first three; nothing is deployed); H1C-4 a spoken email holding
+  "constructor" is refused (fails closed). The lane's earlier proofs still pass (226 tests in 17
+  files; all PostgreSQL proofs, 24 files and 107 tests).
+- **Rulings (FOR BOBBY TO CHECK):** decision 8 is ruled in; **the four missing proofs are
+  written as pins before the merge** (the rule of D-063), by the lane's test author, each shown
+  to fail under its mutation; no code change, so no further implementer round. H1C-1, H1C-3 and
+  H1C-4 are registered.
