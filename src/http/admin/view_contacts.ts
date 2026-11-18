@@ -67,8 +67,7 @@ ${table(
 			c.is_deleted ? "-" : stack(maskPhone(c.phone_e164), maskEmail(c.email)),
 			c.is_deleted ? "-" : verifiedList(c),
 			html`${flags(c)}${c.is_deleted ? deletedPill() : ""}`,
-			// Pinned exactly by tests/integration/http/admin_contacts.test.ts.
-			{ pinned: html`<td class="mono copy">${c.id}</td>` },
+			c.id,
 		],
 	})),
 	"No contacts yet.",

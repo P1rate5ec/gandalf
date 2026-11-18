@@ -146,7 +146,7 @@ td.copy:hover { color: var(--bone); }
   .table-panel td.status { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
   .table-panel td.status .pill { margin-left: auto; }
   .table-panel td.mono, .table-panel td.copy { white-space: normal; word-break: break-all; }
-  .table-panel td[data-label]::before, .table-panel td.copy:not([data-label])::before {
+  .table-panel td[data-label]::before {
     content: attr(data-label);
     display: block;
     margin-bottom: 3px;
@@ -156,8 +156,6 @@ td.copy:hover { color: var(--bone); }
     text-transform: uppercase;
     white-space: nowrap;
   }
-  /* The one pinned cell (contact id) carries no attribute; its label is written here. */
-  .table-panel td.copy:not([data-label])::before { content: "Contact id"; }
   .table-panel td:first-child::after { display: none; }
   .table-panel tbody tr:hover td { background: none; }
   .table-panel tr.is-urgent { border-color: var(--line-danger); box-shadow: inset 3px 0 0 var(--danger), var(--elev-1); }

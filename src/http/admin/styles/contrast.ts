@@ -5,7 +5,7 @@
  */
 import { LAYERS, PALETTE } from "./tokens.js";
 
-export interface Rgba {
+interface Rgba {
 	r: number;
 	g: number;
 	b: number;
@@ -51,7 +51,7 @@ function channel(c: number): number {
 	return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
 }
 
-export function luminance(value: string): number {
+function luminance(value: string): number {
 	const { r, g, b } = parseColour(value);
 	return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 }
@@ -70,7 +70,7 @@ export function contrastRatio(fg: string, bg: string): number {
 const glass = over(LAYERS.glassBase, PALETTE.obsidian);
 const glassTop = over(LAYERS.glassSheen, glass);
 const glassHover = over(LAYERS.rowHover, glassTop);
-export const SURFACES = {
+const SURFACES = {
 	obsidian: PALETTE.obsidian,
 	glass: glassTop,
 	glassHover,
@@ -89,7 +89,15 @@ export const SURFACES = {
 	chipOnSteel: over("rgba(255, 255, 255, 0.02)", PALETTE.steel),
 } as const;
 
-export interface ContrastPair {
+/** The print sheet's colours (styles/print.ts writes the same literals). */
+const PRINT = {
+	text: "#111111",
+	muted: "#444444",
+	paper: "#FFFFFF",
+	headRow: "#F0F0F0",
+} as const;
+
+interface ContrastPair {
 	name: string;
 	fg: string;
 	bg: string;
@@ -148,6 +156,11 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
 		SURFACES.chipOnSteel,
 	),
 	text("mist on phone card (cell labels)", PALETTE.mist, SURFACES.glassHover),
+	// Print (styles/print.ts): dark on white paper; the header row on light grey.
+	text("print text on white", PRINT.text, PRINT.paper),
+	text("print muted text on white", PRINT.muted, PRINT.paper),
+	text("print header text on grey", PRINT.text, PRINT.headRow),
+	text("print pill text on white (no tint)", PRINT.text, PRINT.paper),
 	{
 		name: "focus ring mint on obsidian",
 		fg: PALETTE.pulse,

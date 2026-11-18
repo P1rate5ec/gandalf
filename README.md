@@ -260,13 +260,26 @@ The earlier `curl` observations in this document were made with the retired
 It reads the same database as the other commands, so run it after `pnpm db:setup`.
 
 **Look and the preview.** Since 2026-11-17 the pages follow one dark design system
-(`src/http/admin/styles/`: tokens, base, shell, components, data, pages, motion, print):
-mint marks what the system did or what is complete or verified, copper what waits for a
-person, red only urgent or failed (`src/http/admin/tone.ts`); every status pill carries its
-own text. Still no script, font file, image or external request: one inline stylesheet and
-inline SVG icons, under the unchanged Content-Security-Policy. To look at the pages without
-a login, run `pnpm ui:preview` and open `var/ui_preview/index.html`; every record there is
-seeded or simulated.
+(`src/http/admin/styles/`): glass panels on a dark page, mint for what the system did or what
+is complete or verified, copper for what waits for a person, red only for urgent or failed,
+and every status pill carries its own text (`src/http/admin/tone.ts`). Tables size their
+columns by content and merge related columns into two-line cells; at phone width each row
+becomes a labelled card; the call page shows the transcript as a thread beside its facts.
+There is still no script, font file, image or external request: one inline stylesheet and
+inline SVG icons, under the unchanged Content-Security-Policy. Display changes from before:
+stored labels show with spaces instead of underscores (`estimate scheduled`), and transcript
+metrics show exactly as stored, as small chips beneath each turn.
+
+`pnpm ui:preview` renders every page as static files in `var/ui_preview/` (open
+`index.html`) from the demo seed plus seven simulator conversations, with the routes' own
+render functions and no server, socket or login. The layer it shows is "rendered from seeded
+and simulated data on this computer". It does not show the real server behind its login in a
+browser: that walk is Bobby's. The render step refuses a snapshot the data step did not mark
+as its own, a file that is not a snapshot, an output folder it did not write (it keeps a
+`.ui-preview` list of its own files and replaces only those) and any symbolic link, and it
+writes the pages 0600 into a 0700 folder. These checks guard against a mistake, such as
+pointing `--snapshot` at a copy of a real database; they do not guard against someone with
+access to the files.
 
 ## Brain API
 

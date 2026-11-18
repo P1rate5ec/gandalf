@@ -1,4 +1,5 @@
 import type { CallView } from "../../services/inspection.js";
+import { actorClass, kindClass, roleClass } from "./classes.js";
 import {
 	block,
 	col,
@@ -16,17 +17,12 @@ import { html, type SafeHtml } from "./html.js";
 import { icon } from "./icons.js";
 import { page } from "./layout.js";
 
-/** Whole numbers as stored; a fraction to two places (timings carry sub-microsecond noise). */
-function figure(value: number): string {
-	return Number.isInteger(value) ? String(value) : value.toFixed(2);
-}
-
-/** Each numeric metric as "key value", in stored order. */
+/** Each numeric metric as "key value", exactly as stored, in stored order. */
 function metricsList(metrics: unknown): string[] {
 	if (typeof metrics !== "object" || metrics === null) return [];
 	return Object.entries(metrics)
 		.filter(([, value]) => typeof value === "number")
-		.map(([key, value]) => `${key} ${figure(value as number)}`);
+		.map(([key, value]) => `${key} ${String(value)}`);
 }
 
 type Turn = CallView["turns"][number];
@@ -40,7 +36,7 @@ function turnItem(t: Turn): SafeHtml {
 		...metricsList(t.metrics),
 	];
 	const line = t.role === "system" || t.kind !== "speech";
-	return html`<li class="turn turn-${t.role} kind-${t.kind}${line ? " turn-line" : ""}">
+	return html`<li class="turn ${roleClass(t.role)} ${kindClass(t.kind)}${line ? " turn-line" : ""}">
 <div class="turn-head"><b>${t.role}</b><span>#${t.seq}</span><span>${t.kind}</span>${t.wasInterrupted ? pill("interrupted", "neutral") : ""}</div>
 <p>${t.text}</p>
 ${chips.length === 0 ? "" : html`<ul class="turn-metrics" aria-label="Turn metrics">${chips.map((c) => html`<li class="kv">${c}</li>`)}</ul>`}
@@ -90,7 +86,7 @@ function timeline(view: CallView, fmt: Formatter): SafeHtml {
 		return emptyState("Audit events", "No audit events.");
 	return html`<div class="panel timeline-panel"><ol class="timeline" aria-label="Audit events">${view.audit_events.map(
 		(a) =>
-			html`<li class="tl-item tl-${a.actorType}"><time datetime="${a.at.toISOString()}">${fmt.time(a.at)}</time><div class="tl-body"><p class="tl-action">${a.action}</p><p class="tl-meta">${pill(a.actorType, "neutral")}${a.entityType === null ? html`<span class="mono">-</span>` : html`<span class="mono">${`${a.entityType} ${a.entityId ?? ""}`}</span>`}</p></div></li>`,
+			html`<li class="tl-item ${actorClass(a.actorType)}"><time datetime="${a.at.toISOString()}">${fmt.time(a.at)}</time><div class="tl-body"><p class="tl-action">${a.action}</p><p class="tl-meta">${pill(a.actorType, "neutral")}${a.entityType === null ? html`<span class="mono">-</span>` : html`<span class="mono">${`${a.entityType} ${a.entityId ?? ""}`}</span>`}</p></div></li>`,
 	)}</ol></div>`;
 }
 

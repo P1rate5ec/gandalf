@@ -86,7 +86,7 @@ function naturalKey(table: unknown, row: Row): string | undefined {
 	return undefined;
 }
 
-export interface CopyReport {
+interface CopyReport {
 	readonly copied: number;
 	readonly merged: number;
 }

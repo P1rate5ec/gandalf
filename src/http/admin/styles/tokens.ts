@@ -34,9 +34,9 @@ export const LAYERS = {
 	railTop: "rgba(11, 11, 17, 0.86)",
 } as const;
 
-export const FONT_SANS = `Inter, "SF Pro Display", "SF Pro Text", system-ui, -apple-system, "Segoe UI", sans-serif`;
-export const FONT_MONO = `"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace`;
-export const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+const FONT_SANS = `Inter, "SF Pro Display", "SF Pro Text", system-ui, -apple-system, "Segoe UI", sans-serif`;
+const FONT_MONO = `"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace`;
+const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
 
 export const TOKENS_CSS = `
 :root {

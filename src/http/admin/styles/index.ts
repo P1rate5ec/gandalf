@@ -23,5 +23,6 @@ export const STYLESHEET = [
 	MOTION_CSS,
 	PRINT_CSS,
 ]
-	.map((layer) => layer.trim())
+	// Comments stay in the source; the page ships without them.
+	.map((layer) => layer.replace(/\/\*[\s\S]*?\*\//g, "").trim())
 	.join("\n");

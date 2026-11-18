@@ -4,10 +4,22 @@
  * another, so the set can be opened and clicked through from disk.
  * It calls the same render functions the routes call (src/http/admin/pages.ts). It starts
  * no server and opens no socket, and it has no login: it never loads the server, its
- * authentication or the login file. Every record shown is seeded or simulated.
+ * authentication or the login file.
+ * It refuses a snapshot the data step did not write (no provenance marker), a file that is
+ * not a snapshot, an output folder it did not write (no `.ui-preview` marker) and any
+ * symbolic link; it writes the pages 0600 into a 0700 folder. These guard against a
+ * mistake, not against someone with access to the files.
  * Usage: tsx src/cli/ui_preview.ts [--snapshot <file>] [--out <dir>]
  */
-import { mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -37,9 +49,13 @@ import { runCli } from "./run_cli.js";
 import {
 	DEFAULT_OUT,
 	DEFAULT_SNAPSHOT,
+	MARKER_FILE,
 	PREVIEW_LOCALE,
+	PREVIEW_PROVENANCE,
 	previewNow,
 } from "./ui_preview_settings.js";
+
+export { MARKER_FILE };
 
 const NOT_FOUND = "not-found.html";
 const LIST_FILES: Readonly<Record<string, string>> = {
@@ -57,7 +73,7 @@ const OWN_FILE =
 	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
-export function rewriteLinks(
+function rewriteLinks(
 	page: string,
 	files: ReadonlyMap<string, string>,
 ): string {
@@ -71,11 +87,79 @@ export function rewriteLinks(
 	);
 }
 
-/** Renders every page into `outDir`; returns the file names written. */
-export async function writePreviewPages(
-	services: ServiceDeps,
+/** A refusal: one line for the terminal, never a path or a stack. */
+class Refused extends Error {}
+
+const MARKER_HEAD =
+	"# Written by pnpm ui:preview. Its next run replaces exactly the files listed here.";
+
+/**
+ * Makes `outDir` ready to receive the pages, or refuses. A missing folder is created
+ * (0700). An existing one must be a real folder with no symbolic link in it, and either
+ * empty or the preview's own: it holds the marker, and then only the files the marker
+ * lists are removed. `legacyOwn` (the default output path only) also accepts a folder
+ * holding nothing but the preview's own page names, written before the marker existed.
+ */
+export async function prepareOutDir(
 	outDir: string,
-): Promise<string[]> {
+	options: { legacyOwn: boolean },
+): Promise<void> {
+	const info = await lstat(outDir).catch((error: NodeJS.ErrnoException) => {
+		if (error.code === "ENOENT") return null;
+		throw error;
+	});
+	if (info === null) {
+		await mkdir(outDir, { recursive: true, mode: 0o700 });
+		await chmod(outDir, 0o700);
+		return;
+	}
+	if (info.isSymbolicLink())
+		throw new Refused("the output folder is a symbolic link");
+	if (!info.isDirectory()) throw new Refused("the output path is not a folder");
+	const entries = await readdir(outDir, { withFileTypes: true });
+	if (entries.some((e) => e.isSymbolicLink()))
+		throw new Refused("the output folder holds a symbolic link");
+	let own: string[];
+	const marker = entries.find((e) => e.name === MARKER_FILE);
+	if (marker !== undefined) {
+		if (!marker.isFile()) throw new Refused("the preview marker is not a file");
+		own = (await readFile(join(outDir, MARKER_FILE), "utf8"))
+			.split("\n")
+			.filter((line) => line !== "" && !line.startsWith("#"));
+		if (!own.every((name) => OWN_FILE.test(name)))
+			throw new Refused(
+				"the preview marker lists a file the preview never writes",
+			);
+		own.push(MARKER_FILE);
+	} else if (entries.length === 0) {
+		own = [];
+	} else if (
+		options.legacyOwn &&
+		entries.every((e) => e.isFile() && OWN_FILE.test(e.name))
+	) {
+		own = entries.map((e) => e.name);
+	} else {
+		throw new Refused(
+			"the output folder is not empty and was not written by ui:preview (no .ui-preview marker); choose a new or empty folder",
+		);
+	}
+	const present = new Set(entries.map((e) => e.name));
+	for (const name of own) {
+		if (!present.has(name)) continue;
+		const entry = entries.find((e) => e.name === name);
+		if (entry === undefined || !entry.isFile())
+			throw new Refused(
+				"the output folder holds a non-file under a preview name",
+			);
+		await unlink(join(outDir, name));
+	}
+	await chmod(outDir, 0o700);
+}
+
+/** Renders every page; returns file name and content, in writing order. */
+async function renderPreviewPages(
+	services: ServiceDeps,
+): Promise<[string, string][]> {
 	const ctx: PageContext = { services, fmt: createFormatter(services.config) };
 	const callRows = (await listCallRows(services, { limit: 200 })).rows;
 	const contactRows = await listContactRows(services);
@@ -103,20 +187,35 @@ export async function writePreviewPages(
 	for (const [i, c] of contactRows.entries())
 		pages.push([`contact-${i + 1}.html`, await renderContact(ctx, c.id)]);
 
-	await mkdir(outDir, { recursive: true });
-	for (const name of await readdir(outDir)) {
-		if (OWN_FILE.test(name)) await unlink(join(outDir, name));
-	}
-	const written: string[] = [];
-	for (const [name, body] of pages) {
-		if (body === undefined) continue;
-		await writeFile(join(outDir, name), rewriteLinks(body.value, files));
-		written.push(name);
-	}
-	return written;
+	return pages.flatMap(([name, body]): [string, string][] =>
+		body === undefined ? [] : [[name, rewriteLinks(body.value, files)]],
+	);
 }
 
-export interface PreviewContext {
+/** Writes each page as a new file (0600; never through an existing file), then the marker. */
+async function writePages(
+	outDir: string,
+	pages: readonly [string, string][],
+): Promise<void> {
+	const create = async (name: string, body: string) => {
+		try {
+			await writeFile(join(outDir, name), body, { mode: 0o600, flag: "wx" });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code === "EEXIST")
+				throw new Refused(
+					"a page would replace a file the preview did not write",
+				);
+			throw error;
+		}
+	};
+	for (const [name, body] of pages) await create(name, body);
+	await create(
+		MARKER_FILE,
+		`${MARKER_HEAD}\n${pages.map(([name]) => name).join("\n")}\n`,
+	);
+}
+
+interface PreviewContext {
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -153,26 +252,42 @@ export async function runUiPreview(
 		);
 		return 1;
 	}
-	const handle = await openSnapshotDatabase(snapshot);
 	try {
-		const written = await writePreviewPages(
-			{
+		const handle = await openSnapshotDatabase(snapshot).catch(() => {
+			throw new Refused("the --snapshot file is not a preview snapshot");
+		});
+		try {
+			const marker = await handle.provenance().catch(() => null);
+			if (marker !== PREVIEW_PROVENANCE)
+				throw new Refused(
+					"the snapshot was not written by the preview's data step (no provenance marker)",
+				);
+			const pages = await renderPreviewPages({
 				db: handle.db,
 				clock: new ManualClock(previewNow()),
 				ids: new SequentialIdGenerator(),
 				config: parseBusinessConfig({ locale: PREVIEW_LOCALE }),
-			},
-			outDir,
-		);
-		const shown = relative(process.cwd(), outDir) || ".";
-		ctx.stdout(
-			`ui:preview: wrote ${written.length} pages to ${shown}/ (open ${shown}/index.html).\n` +
-				"ui:preview: every record shown is seeded or simulated (demo seed and simulator runs); none is a real person's data.\n" +
-				`ui:preview: rendered with the routes' own page functions; no server, no socket, no login. Times in ${PREVIEW_LOCALE.timezone} (a preview setting).\n`,
-		);
-		return 0;
-	} finally {
-		await handle.close();
+			});
+			await prepareOutDir(outDir, {
+				legacyOwn: outDir === resolve(DEFAULT_OUT),
+			});
+			await writePages(outDir, pages);
+			const shown = relative(process.cwd(), outDir) || ".";
+			ctx.stdout(
+				`ui:preview: wrote ${pages.length} pages to ${shown}/ (open ${shown}/index.html).\n` +
+					"ui:preview: the snapshot carries the data step's provenance marker: every record shown is seeded or simulated (demo seed and simulator runs); none is a real person's data.\n" +
+					`ui:preview: rendered with the routes' own page functions; no server, no socket, no login. Times in ${PREVIEW_LOCALE.timezone} (a preview setting).\n`,
+			);
+			return 0;
+		} finally {
+			await handle.close();
+		}
+	} catch (error) {
+		if (error instanceof Refused) {
+			ctx.stderr(`ui:preview: refused: ${error.message}\n`);
+			return 1;
+		}
+		throw error;
 	}
 }
 

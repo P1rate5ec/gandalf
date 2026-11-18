@@ -1,11 +1,26 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { runUiPreview } from "../../../src/cli/ui_preview.js";
+import {
+	MARKER_FILE,
+	prepareOutDir,
+	runUiPreview,
+} from "../../../src/cli/ui_preview.js";
 import { runUiPreviewData } from "../../../src/cli/ui_preview_data.js";
+import { openSnapshotDatabase } from "../../../src/db/template.js";
 import {
 	activeContentProblems,
 	structureProblems,
@@ -21,6 +36,7 @@ import {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 let dir: string;
 let out: string;
+let snapshot: string;
 let stdout = "";
 let stderr = "";
 let dataCode = -1;
@@ -29,7 +45,7 @@ let renderCode = -1;
 beforeAll(async () => {
 	dir = await mkdtemp(join(tmpdir(), "nick-ui-preview-"));
 	out = join(dir, "pages");
-	const snapshot = join(dir, "work", "preview.tar");
+	snapshot = join(dir, "work", "preview.tar");
 	const ctx = {
 		stdout: (text: string) => {
 			stdout += text;
@@ -46,6 +62,7 @@ afterAll(async () => {
 });
 
 const read = (name: string) => readFileSync(join(out, name), "utf8");
+const pages = () => readdirSync(out).filter((f) => f.endsWith(".html"));
 
 describe("ui:preview output", () => {
 	test("both steps succeed and say the data is seeded and simulated", () => {
@@ -80,11 +97,13 @@ describe("ui:preview output", () => {
 		expect(
 			files.filter((f) => /^contact-\d+\.html$/.test(f)).length,
 		).toBeGreaterThanOrEqual(4);
-		expect(files.every((f) => f.endsWith(".html"))).toBe(true);
+		expect(files.every((f) => f.endsWith(".html") || f === MARKER_FILE)).toBe(
+			true,
+		);
 	});
 
 	test("every internal link resolves to a written file; none is absolute", () => {
-		for (const name of readdirSync(out)) {
+		for (const name of pages()) {
 			const body = read(name);
 			const hrefs = [...body.matchAll(/\shref="([^"]*)"/g)].map(
 				(m) => m[1] ?? "",
@@ -100,7 +119,7 @@ describe("ui:preview output", () => {
 	});
 
 	test("the pages are the real pages: same checks as the served ones", () => {
-		for (const name of readdirSync(out)) {
+		for (const name of pages()) {
 			const body = read(name);
 			// The link check of the served pages expects "/"; here links are file names.
 			const problems = activeContentProblems(body).filter(
@@ -217,6 +236,147 @@ describe("ui:preview structure: no socket, no login, no server", () => {
 		};
 		expect(pkg.scripts["ui:preview"]).toBe(
 			"tsx src/cli/ui_preview_data.ts && tsx src/cli/ui_preview.ts",
+		);
+	});
+});
+
+/*
+ * Fix round 1 after the review of 7fac5b5 (2026-11-17): the preview refuses what it did
+ * not make. UR-2: an output folder that exists, is not empty and holds no marker of an
+ * earlier preview run, or any symbolic link. UR-3: a snapshot without the data step's
+ * provenance marker. UR-7: a file that is not a snapshot (one line, no stack, no path).
+ */
+function capture() {
+	const io = { out: "", err: "" };
+	return {
+		io,
+		ctx: {
+			stdout: (t: string) => {
+				io.out += t;
+			},
+			stderr: (t: string) => {
+				io.err += t;
+			},
+		},
+	};
+}
+
+function expectOneLineRefusal(io: { out: string; err: string }) {
+	expect(io.err.trimEnd().split("\n")).toHaveLength(1);
+	expect(io.err).toMatch(/^ui:preview: refused: /);
+	expect(io.err).not.toMatch(/\n\s+at /);
+	expect(io.err).not.toContain(dir);
+	expect(io.err).not.toContain(tmpdir());
+	expect(io.out).not.toMatch(/seeded|simulated/);
+}
+
+describe("ui:preview refuses what it did not make (fix round 1)", () => {
+	test("UR-7: a file that is not a snapshot is one line and exit 1", async () => {
+		const file = join(dir, "not-a-snapshot.tar");
+		writeFileSync(file, "this is not a database snapshot\n");
+		const target = join(dir, "ur7");
+		const { io, ctx } = capture();
+		expect(await runUiPreview(["--snapshot", file, "--out", target], ctx)).toBe(
+			1,
+		);
+		expectOneLineRefusal(io);
+		expect(existsSync(target)).toBe(false);
+	});
+
+	test("UR-3: a database snapshot without the data step's marker is refused", async () => {
+		const plain = await openSnapshotDatabase();
+		const bytes = await plain.snapshot();
+		await plain.close();
+		const file = join(dir, "unmarked.tar");
+		writeFileSync(file, bytes);
+		const target = join(dir, "ur3");
+		const { io, ctx } = capture();
+		expect(await runUiPreview(["--snapshot", file, "--out", target], ctx)).toBe(
+			1,
+		);
+		expectOneLineRefusal(io);
+		expect(io.err).toMatch(/marker/);
+		expect(existsSync(target)).toBe(false);
+	}, 60_000);
+
+	test("UR-3: the snapshot and the pages are private (files 0600, folders 0700)", () => {
+		expect(statSync(snapshot).mode & 0o777).toBe(0o600);
+		expect(statSync(dirname(snapshot)).mode & 0o777).toBe(0o700);
+		expect(statSync(out).mode & 0o777).toBe(0o700);
+		for (const name of readdirSync(out))
+			expect(statSync(join(out, name)).mode & 0o777, name).toBe(0o600);
+	});
+
+	test("UR-2: a folder it did not write is refused and left exactly as it was", async () => {
+		const target = join(dir, "someone-elses");
+		mkdirSync(target);
+		writeFileSync(join(target, "index.html"), "my own page");
+		const { io, ctx } = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", target], ctx),
+		).toBe(1);
+		expectOneLineRefusal(io);
+		expect(readdirSync(target)).toEqual(["index.html"]);
+		expect(readFileSync(join(target, "index.html"), "utf8")).toBe(
+			"my own page",
+		);
+	}, 60_000);
+
+	test("UR-2: its own folder (marker present) is refreshed; other files stay", async () => {
+		writeFileSync(join(out, "notes.txt"), "keep me");
+		const listed = readFileSync(join(out, MARKER_FILE), "utf8");
+		expect(listed).toContain("index.html");
+		const { io, ctx } = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", out], ctx),
+		).toBe(0);
+		expect(io.err).toBe("");
+		expect(readFileSync(join(out, "notes.txt"), "utf8")).toBe("keep me");
+		expect(existsSync(join(out, "index.html"))).toBe(true);
+		rmSync(join(out, "notes.txt"));
+	}, 60_000);
+
+	test("UR-2: a symbolic link as the folder, or inside it, is refused", async () => {
+		const real = join(dir, "real-target");
+		mkdirSync(real);
+		const link = join(dir, "linked-out");
+		symlinkSync(real, link);
+		const first = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", link], first.ctx),
+		).toBe(1);
+		expectOneLineRefusal(first.io);
+		expect(readdirSync(real)).toEqual([]);
+
+		const victim = join(dir, "victim.txt");
+		writeFileSync(victim, "untouched");
+		rmSync(join(out, "calls.html"));
+		symlinkSync(victim, join(out, "calls.html"));
+		const second = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", out], second.ctx),
+		).toBe(1);
+		expectOneLineRefusal(second.io);
+		expect(readFileSync(victim, "utf8")).toBe("untouched");
+		expect(lstatSync(join(out, "calls.html")).isSymbolicLink()).toBe(true);
+		rmSync(join(out, "calls.html"));
+	}, 60_000);
+
+	test("UR-2: a folder of its own page names from before the marker counts as its own only on the default path", async () => {
+		const legacy = join(dir, "legacy");
+		mkdirSync(legacy);
+		writeFileSync(join(legacy, "index.html"), "old preview page");
+		writeFileSync(join(legacy, "call-3.html"), "old preview page");
+		await expect(prepareOutDir(legacy, { legacyOwn: false })).rejects.toThrow(
+			/not written by ui:preview/,
+		);
+		expect(readdirSync(legacy).sort()).toEqual(["call-3.html", "index.html"]);
+		await prepareOutDir(legacy, { legacyOwn: true });
+		expect(readdirSync(legacy)).toEqual([]);
+		writeFileSync(join(legacy, "index.html"), "old");
+		writeFileSync(join(legacy, "readme.txt"), "not a preview page");
+		await expect(prepareOutDir(legacy, { legacyOwn: true })).rejects.toThrow(
+			/not written by ui:preview/,
 		);
 	});
 });

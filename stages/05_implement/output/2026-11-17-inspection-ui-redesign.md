@@ -167,3 +167,49 @@ An earlier run of the same suite, under heavy machine load, failed `w2_15r2_keep
 - contact-1 to contact-6 (.html)
 
 That is 23 pages, all regenerated after round 1.
+
+## Fix round 1 (after the independent review of `7fac5b5`: approved with fixes)
+
+Tests were written first and seen failing (8 failing, plus one file that could not load because `classes.ts` did not exist yet). The UR-5 page test passed from the start: it is the guard that kills mutation M20.
+
+- **UR-1 print.**
+  - One blanket rule in `@media print` sets every element's and pseudo-element's text to `#111111 !important`.
+  - Muted text prints in `#444444`: `.cell-sub`, `.th-sub`, `.kv`, `.eyebrow`, `.h1-meta`, `caption .count`, `.hint`, `.stat small`, `.tl-meta` and the footer.
+  - Pills, panels, `.hud`, tiles, phone cards and avatars print on white with an outline.
+  - Print pairs were added to `contrast.ts`: text 18.88, muted 9.74, header on `#F0F0F0` 16.57, pill 18.88.
+  - Test: `tests/unit/http/admin_print.test.ts` (5 tests). It reads the print sheet itself: the blanket rule exists, every named colour reaches 4.5:1 on white, and pills and panels print untinted.
+- **UR-2 output folder.**
+  - A folder that exists, is not empty and has no `.ui-preview` marker is refused. A symbolic link as the folder, or inside it, is refused.
+  - With the marker, only the files the marker lists are removed. Pages are created with `wx` (never through an existing file).
+  - Default path only: a folder that holds nothing but the preview's own page names (from runs before the marker existed) counts as the preview's own. That is how the existing `var/ui_preview/` was taken over.
+  - Tests: 4 in `ui_preview.test.ts` (foreign folder untouched, own folder refreshed with other files kept, symbolic links, the legacy default rule).
+- **UR-3 provenance.**
+  - The data step writes `PREVIEW_PROVENANCE` into a table of its own in the snapshot database (`ui_preview_provenance`, via `setProvenance` in `src/db/template.ts`). It is the only writer.
+  - The render step refuses a snapshot without that marker, with one line, before it touches the output folder. The "seeded or simulated" line is printed only after the marker was verified.
+  - The snapshot and pages are 0600; the folders are 0700 (a caller-named existing snapshot folder is left as it is).
+  - The README says this guards against a mistake, not against someone with access to the files.
+  - Tests: unmarked snapshot refused; modes.
+- **UR-4.** Metric values are shown exactly as stored (`String(value)`). The README notes the underscore-to-space display change. Test: a stored `166.48123` renders as `total_ms 166.48123`.
+- **UR-5.** A page test in `admin_tables.test.ts` checks that every status pill's tone class equals `toneOf(value)` on the list pages, a call page and a contact page, and pins `open` (copper) and `urgent` (danger) on /tasks.
+- **UR-6.** `src/http/admin/classes.ts` maps turn role, turn kind and actor type through constant tables, with the defaults `turn-other`, `kind-other` and `tl-other`. Test: `tests/unit/http/admin_markup.test.ts`, with the mappings, odd values (`__proto__`, quotes) and a source scan that allows no record field inside a class attribute.
+- **UR-7.** A file that is not a snapshot gives one line, `ui:preview: refused: the --snapshot file is not a preview snapshot`, and exit 1, with no stack and no path. Test in `ui_preview.test.ts`.
+- **UR-8.** The one `admin_contacts.test.ts` assertion is relaxed as ruled, and its title is marked "(markup relaxed 2026-11-17)". The contact-id cell now has `role="cell"` and `data-label` like every other. The pinned-cell code path and its CSS label are removed.
+- **UR-9.**
+  - Removed the exports nothing imports, from the files this work added: `PillTone`, `ColKind`, `Cell`, `StatTone`, `CALLS_PAGE_SIZE`, `CALL_COLUMNS`, `Rgba`, `luminance`, `SURFACES`, `PRINT`, `ContrastPair`, `FONT_SANS`, `FONT_MONO`, `EASE`, `rewriteLinks`, `writePreviewPages`, `PreviewContext`, `CopyReport`, `PreviewDataContext` and `SnapshotDatabaseHandle`.
+  - Untouched files (`auth.ts`, `login_store.ts`, `format.ts`, `html.ts`, `app.ts`, the older `template.ts` exports) were left alone.
+  - CSS comments are stripped when `STYLESHEET` is built; a test checks for none.
+- **UR-10.** No change.
+- **Polish (a).** A two-line cell whose two values are both missing shows one muted dash. Unit test.
+- **Polish (b).** The README's Inspection UI paragraph is rewritten: the design in plain sentences, `pnpm ui:preview`, what it does not show (the real server behind its login, Bobby's walk), the layer observed and the mistake-not-attacker note.
+
+Commands (worktree; exit codes):
+- `pnpm lint`: 0.
+- `pnpm typecheck`: 0.
+- `pnpm boundaries`: 0 (ok).
+- `pnpm ui:preview` into the default folder: 0, 23 pages plus `.ui-preview`; folder 0700, files 0600.
+- The test set named by the coordinator (`tests/integration/http/admin_*.test.ts tests/unit/http tests/integration/cli/ui_preview.test.ts tests/integration/cli/admin_*.test.ts tests/security`): exit 1 on the first run.
+  - Under a machine load average of about 100 to 117, five files hit hook or test timeouts and nothing else failed. The timeouts were in `ui_preview`, `admin_design`, `admin_views`, `import_boundaries_d030` BC-4 RB-11, and `unknown_tool_name_never_stored` F2 R1. One file reported 74,941,695 ms of wall time: the run spanned the night.
+  - Totals: 29 of 34 files passed; 976 tests passed, 2 failed, 54 skipped.
+  - Rerun of those five files alone: exit 0. The four non-preview files: 252 of 252 tests. `ui_preview.test.ts`: 18 of 18.
+  - Every other file in the set passed on the first run.
+- `pnpm check` was not run (coordinator's instruction).

@@ -12,7 +12,7 @@ export const text = (value: string | null | undefined): string => value ?? "-";
 /** Stored vocabulary words read better with spaces; the value itself is unchanged. */
 export const words = (value: string): string => value.replaceAll("_", " ");
 
-export type PillTone = Tone | "flag";
+type PillTone = Tone | "flag";
 
 /** A status label. It always carries its own text; colour only repeats what it says. */
 export function pill(
@@ -45,7 +45,7 @@ export function flags(row: {
  * phone, money, code or pill never wraps; free text sits in a clamped box so an ordinary
  * word never breaks and only a single word longer than the box does.
  */
-export type ColKind =
+type ColKind =
 	| "time"
 	| "id"
 	| "contact"
@@ -85,15 +85,7 @@ const PROSE: ReadonlySet<ColKind> = new Set(["label", "name", "text", "wide"]);
 
 type Content = SafeHtml | string | number;
 
-/**
- * A cell written out in full, for the one cell whose exact markup an existing test pins
- * (`<td class="mono copy">id</td>` on /contacts). It carries no role or label.
- */
-export interface PinnedCell {
-	readonly pinned: SafeHtml;
-}
-
-export type Cell = Content | PinnedCell;
+type Cell = Content;
 
 export interface Row {
 	readonly cells: readonly Cell[];
@@ -103,11 +95,9 @@ export interface Row {
 
 /** Two lines in one cell: the main value, and a related one muted beneath. */
 export function stack(main: Content, sub: Content): SafeHtml {
+	if (main === "-" && sub === "-") return html`<span class="cell-sub">-</span>`;
 	return html`<span class="cell-main">${main}</span><span class="cell-sub">${sub}</span>`;
 }
-
-const isPinned = (cell: Cell): cell is PinnedCell =>
-	typeof cell === "object" && "pinned" in cell;
 
 /** A merged header ("Job · Location") reads on two lines, like the cells beneath it. */
 function headerCell(c: Column): SafeHtml {
@@ -117,7 +107,6 @@ function headerCell(c: Column): SafeHtml {
 }
 
 function bodyCell(c: Column, cell: Cell): SafeHtml {
-	if (isPinned(cell)) return cell.pinned;
 	const cls = `c-${c.kind}${CELL_CLASS[c.kind] === "" ? "" : ` ${CELL_CLASS[c.kind]}`}`;
 	const content = PROSE.has(c.kind)
 		? html`<span class="cell-text">${cell}</span>`
@@ -180,7 +169,7 @@ ${content}
 </section>`;
 }
 
-export type StatTone = "mint" | "copper" | "danger" | "neutral";
+type StatTone = "mint" | "copper" | "danger" | "neutral";
 
 /**
  * A stat tile. The number then its label, in that order (`<b>n</b><span>label</span>`),

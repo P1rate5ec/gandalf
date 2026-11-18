@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { callTurns } from "../../../src/db/schema.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { LAYERS, PALETTE } from "../../../src/http/admin/styles/tokens.js";
+import { toneOf } from "../../../src/http/admin/tone.js";
 import { cssRules, selectorsOf } from "./page_checks.js";
 import { type AdminFixture, createAdminFixture, GOOD_AUTH } from "./support.js";
 
@@ -20,6 +22,18 @@ beforeAll(async () => {
 });
 afterAll(async () => {
 	await fx.close();
+});
+
+/** A stored metric with many decimals, on a call that exists in the fixture. */
+beforeAll(async () => {
+	await fx.deps.db.insert(callTurns).values({
+		callId: fx.simulatedCallId,
+		seq: 50,
+		role: "assistant",
+		kind: "speech",
+		text: "Metric exactness check.",
+		metrics: { total_ms: 166.48123, tool_ms: 0 },
+	});
 });
 
 const get = async (url: string) =>
@@ -59,9 +73,6 @@ const plain = (s: string) =>
 		.replace(/<[^>]*>/g, "")
 		.replace(/\s+/g, " ")
 		.trim();
-
-/** The pinned contact-id cell: an existing test requires exactly this markup on /contacts. */
-const PINNED_ID_CELL = /^<td class="mono copy">[0-9a-f-]{36}<\/td>$/;
 
 interface Parsed {
 	headers: { tag: string; label: string }[];
@@ -119,7 +130,6 @@ describe("table semantics survive a display change", () => {
 					expect(r.tag, url).toContain('role="row"');
 					expect(r.cells.length, url).toBe(t.headers.length);
 					r.cells.forEach((c, i) => {
-						if (url === "/contacts" && PINNED_ID_CELL.test(c.tag)) return;
 						expect(c.open, url).toContain('role="cell"');
 						expect(c.open, url).toContain(
 							`data-label="${t.headers[i]?.label ?? "?"}"`,
@@ -130,13 +140,14 @@ describe("table semantics survive a display change", () => {
 		}
 	});
 
-	test("only the pinned contact-id cell goes without a role, once per contacts row", async () => {
+	test("the contact-id cell is labelled like every other, still mono and copyable (UR-8)", async () => {
 		const [t] = tables(await get("/contacts"));
-		for (const r of t?.rows ?? []) {
-			const bare = r.cells.filter((c) => !c.open.includes('role="cell"'));
-			expect(bare.length).toBeLessThanOrEqual(1);
-			for (const c of bare) expect(c.tag).toMatch(PINNED_ID_CELL);
-		}
+		const ids = (t?.rows ?? []).map((r) => r.cells[4]?.tag ?? "");
+		expect(ids.length).toBeGreaterThan(0);
+		for (const tag of ids)
+			expect(tag).toMatch(
+				/^<td role="cell" data-label="Contact id" class="c-id mono copy">[0-9a-f-]{36}<\/td>$/,
+			);
 	});
 });
 
@@ -314,5 +325,46 @@ describe("transcript, overview and HUD details", () => {
 			expect(known.has(hex(m[0])), m[0]).toBe(true);
 		for (const m of css.matchAll(/rgba?\((\d+),\s*(\d+),\s*(\d+)/g))
 			expect(known.has(`${m[1]},${m[2]},${m[3]}`), m[0]).toBe(true);
+	});
+});
+
+describe("pill tones and stored values (fix round 1)", () => {
+	test("each status pill's tone class follows toneOf (UR-5)", async () => {
+		let checked = 0;
+		for (const url of [
+			...TABLE_PAGES,
+			`/calls/${fx.callId}`,
+			`/contacts/${fx.contactId}`,
+		]) {
+			const body = await get(url);
+			for (const m of body.matchAll(
+				/<span class="pill pill-([a-z]+)([^"]*)">([^<]*)<\/span>/g,
+			)) {
+				const [, tone, extra, label] = m;
+				// Flags, check marks and the deleted tombstone are not status values.
+				if (tone === "flag" || (extra ?? "").includes("pill-check")) continue;
+				if (
+					label === "unverified" ||
+					label === "read-only" ||
+					label === "interrupted" ||
+					label === "inactive"
+				)
+					continue;
+				checked++;
+				expect(tone, `${url}: ${label}`).toBe(
+					toneOf((label ?? "").replaceAll(" ", "_")),
+				);
+			}
+		}
+		expect(checked).toBeGreaterThan(3);
+		const tasks = await get("/tasks");
+		expect(tasks).toContain('<span class="pill pill-copper">open</span>');
+		expect(tasks).toContain('<span class="pill pill-danger">urgent</span>');
+	});
+
+	test("transcript metric values are shown exactly as stored (UR-4)", async () => {
+		const body = await get(`/calls/${fx.simulatedCallId}`);
+		expect(body).toContain('<li class="kv">total_ms 166.48123</li>');
+		expect(body).toContain('<li class="kv">tool_ms 0</li>');
 	});
 });

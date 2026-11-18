@@ -9,7 +9,7 @@
  * public-no-admin).
  * Usage: tsx src/cli/ui_preview_data.ts [--snapshot <file>]
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { chmod, mkdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -28,6 +28,7 @@ import { copyRun } from "./ui_preview_copy.js";
 import {
 	DEFAULT_SNAPSHOT,
 	PREVIEW_LOCALE,
+	PREVIEW_PROVENANCE,
 	previewNow,
 } from "./ui_preview_settings.js";
 
@@ -50,13 +51,31 @@ const FIXTURE_NOW = new Date("2030-01-07T15:00:00.000Z");
 /** The demo contact whose personal data the preview deletes, to show a tombstone. */
 const TOMBSTONE_NAME = "Demo Caller Three";
 
-export interface PreviewDataContext {
+interface PreviewDataContext {
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
 
 const USAGE =
 	"usage: pnpm ui:preview (step 1: tsx src/cli/ui_preview_data.ts [--snapshot <file>])\n";
+
+/**
+ * Writes the snapshot readable by its owner only (0600). A folder this step creates, and
+ * the default work folder, are made 0700; a folder named by the caller is left as it is.
+ */
+async function writeSnapshot(
+	path: string,
+	bytes: Uint8Array<ArrayBuffer>,
+): Promise<void> {
+	const folder = dirname(path);
+	const created = await mkdir(folder, { recursive: true, mode: 0o700 });
+	if (created !== undefined || folder === dirname(resolve(DEFAULT_SNAPSHOT)))
+		await chmod(folder, 0o700);
+	await unlink(path).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== "ENOENT") throw error;
+	});
+	await writeFile(path, bytes, { mode: 0o600, flag: "wx" });
+}
 
 /** Returns the process exit code. */
 export async function runUiPreviewData(
@@ -119,8 +138,8 @@ export async function runUiPreviewData(
 		const tomb = rows.find((c) => c.fullName === TOMBSTONE_NAME);
 		if (tomb !== undefined) await deleteContactData(deps, tomb.id, "admin");
 		if (failed > 0) return 1;
-		await mkdir(dirname(snapshotPath), { recursive: true });
-		await writeFile(snapshotPath, await handle.snapshot(), { mode: 0o600 });
+		await handle.setProvenance(PREVIEW_PROVENANCE);
+		await writeSnapshot(snapshotPath, await handle.snapshot());
 		ctx.stdout(
 			`ui:preview: data ready: the demo seed plus ${RUNS.length} simulated conversations (${copied} records), one demo contact deleted. Every record is seeded or simulated; no real person's data.\n`,
 		);

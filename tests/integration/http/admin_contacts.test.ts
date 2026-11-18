@@ -36,9 +36,15 @@ describe("GET /contacts", () => {
 		expect((await get("/contacts")).statusCode).toBe(200);
 	});
 
-	test("lists the contact id in a monospace copyable cell, masks phone and email, escapes names", async () => {
+	test("lists the contact id in a monospace copyable cell, masks phone and email, escapes names (markup relaxed 2026-11-17)", async () => {
 		const res = await get("/contacts");
-		expect(res.body).toContain(`<td class="mono copy">${fx.contactId}</td>`);
+		// Relaxed by the coordinator's ruling UR-8: the same cell (mono, copyable, the id
+		// alone) may carry its table role and phone-card label like every other cell.
+		expect(res.body).toMatch(
+			new RegExp(
+				`<td (?:role="cell" data-label="Contact id" )?class="(?:c-id )?mono copy">${fx.contactId}</td>`,
+			),
+		);
 		expect(res.body).toContain("****0123");
 		expect(res.body).not.toContain("+15550100123");
 		expect(res.body).not.toContain("15550100123");

@@ -32,7 +32,7 @@ import {
  * a login; nothing here writes.
  */
 
-export const CALLS_PAGE_SIZE = 50;
+const CALLS_PAGE_SIZE = 50;
 
 export interface PageContext {
 	readonly services: ServiceDeps;

@@ -44,7 +44,7 @@ export function callRows(rows: readonly CallListRow[], fmt: Formatter): Row[] {
 	}));
 }
 
-export const CALL_COLUMNS: readonly Column[] = [
+const CALL_COLUMNS: readonly Column[] = [
 	col("Started", "time"),
 	col("From", "contact"),
 	col("End reason", "label"),
