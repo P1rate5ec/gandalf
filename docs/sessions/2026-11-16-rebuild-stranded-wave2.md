@@ -1299,3 +1299,12 @@ provider.
   `0590587`, complete): 459 files, 7,755 tests passed and 1 skipped, 65 fixtures, 348 commits
   scanned with no leaks, audit passed, 26 files and 111 PostgreSQL proofs. Tested in simulation
   on this computer only: never a real model, a real call, hosted CI or a deployed database.
+- **Pushed:** `k1/kernel` fast-forwarded on the remote from `4c6b086` to `8dc83ef` (D-047), after
+  the recorded gate at `0590587`; the commits after it are the gate line and this log. All three
+  lanes are merged, gated and pushed.
+- **The closing documents pass started** (one sonnet writer in the documents lane `var/wt/docs`,
+  brought up to date with `k1/kernel`; it edits only `docs/limitations.md`,
+  `docs/runbooks/operations.md`, `README.md`, `CONTEXT.md` and `knowledge/decisions.md`, from a
+  fact sheet the coordinator wrote: the final status of every finding, the limits to register,
+  the sweep list, and decisions D-064 to D-070). Wave 2 is not called closed before it is
+  spot-checked and merged.
