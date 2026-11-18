@@ -213,3 +213,26 @@ Commands (worktree; exit codes):
   - Rerun of those five files alone: exit 0. The four non-preview files: 252 of 252 tests. `ui_preview.test.ts`: 18 of 18.
   - Every other file in the set passed on the first run.
 - `pnpm check` was not run (coordinator's instruction).
+
+## Fix round 2 (2026-11-18, the last round)
+
+Tests were written first and seen failing: the 15 `metricValue` cases (the function did not exist), the re-ruled metric page test, UR2-3 and UR2-1. UR2-2 passed against the existing code. A manual mutation run then showed it kills the removal of the marker-name check: with that check replaced by a no-op, UR2-2 fails; the file was restored from a copy and `cmp` confirmed it identical.
+
+- **UR2-1 (all-or-nothing refresh).** `prepareOutDir(outDir, names)` now gets every name the run will write, and runs every check before it deletes anything. A name that exists but is not in the marker list, a marker naming a file the preview never writes, a non-file under a listed name, or any symbolic link refuses with one line. Test: a person's file under a page name the marker does not list; exit 1, one line, and the folder's SHA-256 (names, kinds, contents) is identical before and after.
+- **UR2-2.** Test: a marker listing `keep.txt` and `../x` is refused through the full command, and through `prepareOutDir` with each name alone. The folder hash and the file outside the folder are unchanged.
+- **UR2-3.** The legacy rule for the default folder is gone. A folder with files and no marker is refused everywhere. Test: own page names with no marker are refused and left byte-identical; a source check confirms no legacy path remains. The README never described the rule, so it needed no change for this.
+- **UR-4 (re-ruled).** `metricValue` (exported from `view_call.ts`):
+  - A whole number is shown as stored.
+  - Any other finite number is rounded to two decimals with trailing zeros trimmed (`166.48123` to `166.48`, `0.30000000000000004` to `0.3`, `5e-7` to `0`, and `-0` shown as `0`).
+  - A non-finite value, or one at or above 1e15 in size, uses `String(value)`.
+  - Strings and nested values stay skipped. Each chip is still one escaped "key value" string. The pinned `total_ms 120` still holds.
+  - The README has one sentence saying the display is rounded and the stored values are unchanged.
+  - Tests: `tests/unit/http/admin_metrics.test.ts` (15 cases) and a page test with 7 stored values plus a string and a nested value.
+
+Commands (worktree; exit codes):
+- `pnpm lint`: 0.
+- `pnpm typecheck`: 0.
+- `pnpm boundaries`: 0 (ok).
+- `pnpm exec vitest run --maxWorkers=3 tests/integration/http/admin_ tests/unit/http/admin_ tests/integration/cli/ui_preview`: 0. Test files 14 of 14 passed; tests 239 of 239 passed.
+- `pnpm ui:preview` into the default folder, which already carried the marker: 0, 23 pages. Folder 0700; pages, marker and snapshot 0600.
+- `pnpm check` was not run (coordinator's instruction).

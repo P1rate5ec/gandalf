@@ -17,12 +17,29 @@ import { html, type SafeHtml } from "./html.js";
 import { icon } from "./icons.js";
 import { page } from "./layout.js";
 
-/** Each numeric metric as "key value", exactly as stored, in stored order. */
+/**
+ * How a stored metric reads (UR-4 as re-ruled): a whole number as stored; any other
+ * finite number rounded to at most two decimals, trailing zeros trimmed; a value the
+ * rounding cannot represent sensibly (non-finite, or |v| >= 1e15) as `String(value)`.
+ * Display only: the stored value is unchanged.
+ */
+export function metricValue(value: number): string {
+	if (
+		Number.isInteger(value) ||
+		!Number.isFinite(value) ||
+		Math.abs(value) >= 1e15
+	)
+		return String(value);
+	const rounded = Math.round(value * 100) / 100;
+	return String(rounded === 0 ? 0 : rounded);
+}
+
+/** Each numeric metric as "key value", in stored order. */
 function metricsList(metrics: unknown): string[] {
 	if (typeof metrics !== "object" || metrics === null) return [];
 	return Object.entries(metrics)
 		.filter(([, value]) => typeof value === "number")
-		.map(([key, value]) => `${key} ${String(value)}`);
+		.map(([key, value]) => `${key} ${metricValue(value as number)}`);
 }
 
 type Turn = CallView["turns"][number];

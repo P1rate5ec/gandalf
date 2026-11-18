@@ -94,15 +94,16 @@ const MARKER_HEAD =
 	"# Written by pnpm ui:preview. Its next run replaces exactly the files listed here.";
 
 /**
- * Makes `outDir` ready to receive the pages, or refuses. A missing folder is created
- * (0700). An existing one must be a real folder with no symbolic link in it, and either
- * empty or the preview's own: it holds the marker, and then only the files the marker
- * lists are removed. `legacyOwn` (the default output path only) also accepts a folder
- * holding nothing but the preview's own page names, written before the marker existed.
+ * Makes `outDir` ready to receive the pages named in `names`, or refuses. All-or-nothing:
+ * every check runs before anything is deleted, so a refusal leaves the folder byte for
+ * byte as it was. A missing folder is created (0700). An existing one must be a real
+ * folder with no symbolic link in it, and either empty or the preview's own: it holds the
+ * marker, the marker lists only names the preview writes, and no name this run writes
+ * exists unless the marker lists it. Then only the listed files (and the marker) go.
  */
 export async function prepareOutDir(
 	outDir: string,
-	options: { legacyOwn: boolean },
+	names: readonly string[],
 ): Promise<void> {
 	const info = await lstat(outDir).catch((error: NodeJS.ErrnoException) => {
 		if (error.code === "ENOENT") return null;
@@ -119,8 +120,9 @@ export async function prepareOutDir(
 	const entries = await readdir(outDir, { withFileTypes: true });
 	if (entries.some((e) => e.isSymbolicLink()))
 		throw new Refused("the output folder holds a symbolic link");
-	let own: string[];
-	const marker = entries.find((e) => e.name === MARKER_FILE);
+	const byName = new Map(entries.map((e) => [e.name, e]));
+	let own: string[] = [];
+	const marker = byName.get(MARKER_FILE);
 	if (marker !== undefined) {
 		if (!marker.isFile()) throw new Refused("the preview marker is not a file");
 		own = (await readFile(join(outDir, MARKER_FILE), "utf8"))
@@ -131,28 +133,24 @@ export async function prepareOutDir(
 				"the preview marker lists a file the preview never writes",
 			);
 		own.push(MARKER_FILE);
-	} else if (entries.length === 0) {
-		own = [];
-	} else if (
-		options.legacyOwn &&
-		entries.every((e) => e.isFile() && OWN_FILE.test(e.name))
-	) {
-		own = entries.map((e) => e.name);
-	} else {
+	} else if (entries.length > 0) {
 		throw new Refused(
 			"the output folder is not empty and was not written by ui:preview (no .ui-preview marker); choose a new or empty folder",
 		);
 	}
-	const present = new Set(entries.map((e) => e.name));
-	for (const name of own) {
-		if (!present.has(name)) continue;
-		const entry = entries.find((e) => e.name === name);
-		if (entry === undefined || !entry.isFile())
+	const listed = new Set(own);
+	for (const name of [...names, MARKER_FILE]) {
+		if (byName.has(name) && !listed.has(name))
 			throw new Refused(
-				"the output folder holds a non-file under a preview name",
+				"a page would replace a file the preview did not write (not in its .ui-preview list)",
 			);
-		await unlink(join(outDir, name));
 	}
+	const doomed = own.filter((name) => byName.has(name));
+	if (doomed.some((name) => byName.get(name)?.isFile() !== true))
+		throw new Refused(
+			"the output folder holds a non-file under a preview name",
+		);
+	for (const name of doomed) await unlink(join(outDir, name));
 	await chmod(outDir, 0o700);
 }
 
@@ -268,9 +266,10 @@ export async function runUiPreview(
 				ids: new SequentialIdGenerator(),
 				config: parseBusinessConfig({ locale: PREVIEW_LOCALE }),
 			});
-			await prepareOutDir(outDir, {
-				legacyOwn: outDir === resolve(DEFAULT_OUT),
-			});
+			await prepareOutDir(
+				outDir,
+				pages.map(([name]) => name),
+			);
 			await writePages(outDir, pages);
 			const shown = relative(process.cwd(), outDir) || ".";
 			ctx.stdout(

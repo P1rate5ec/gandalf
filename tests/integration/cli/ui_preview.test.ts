@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	existsSync,
 	lstatSync,
@@ -246,6 +247,20 @@ describe("ui:preview structure: no socket, no login, no server", () => {
  * earlier preview run, or any symbolic link. UR-3: a snapshot without the data step's
  * provenance marker. UR-7: a file that is not a snapshot (one line, no stack, no path).
  */
+/** Every entry of a folder: name, kind and content hash, so "untouched" is byte-exact. */
+function folderHash(folder: string): string {
+	const hash = createHash("sha256");
+	for (const name of readdirSync(folder).sort()) {
+		const info = lstatSync(join(folder, name));
+		hash.update(
+			`${name}\0${info.isSymbolicLink() ? "link" : info.isFile() ? "file" : "other"}\0`,
+		);
+		if (info.isFile()) hash.update(readFileSync(join(folder, name)));
+		hash.update("\0");
+	}
+	return hash.digest("hex");
+}
+
 function capture() {
 	const io = { out: "", err: "" };
 	return {
@@ -362,21 +377,82 @@ describe("ui:preview refuses what it did not make (fix round 1)", () => {
 		rmSync(join(out, "calls.html"));
 	}, 60_000);
 
-	test("UR-2: a folder of its own page names from before the marker counts as its own only on the default path", async () => {
+	test("UR2-3: a folder with files and no marker is refused everywhere, its own page names included", async () => {
 		const legacy = join(dir, "legacy");
 		mkdirSync(legacy);
 		writeFileSync(join(legacy, "index.html"), "old preview page");
 		writeFileSync(join(legacy, "call-3.html"), "old preview page");
-		await expect(prepareOutDir(legacy, { legacyOwn: false })).rejects.toThrow(
+		const before = folderHash(legacy);
+		await expect(prepareOutDir(legacy, ["index.html"])).rejects.toThrow(
 			/not written by ui:preview/,
 		);
-		expect(readdirSync(legacy).sort()).toEqual(["call-3.html", "index.html"]);
-		await prepareOutDir(legacy, { legacyOwn: true });
-		expect(readdirSync(legacy)).toEqual([]);
-		writeFileSync(join(legacy, "index.html"), "old");
-		writeFileSync(join(legacy, "readme.txt"), "not a preview page");
-		await expect(prepareOutDir(legacy, { legacyOwn: true })).rejects.toThrow(
-			/not written by ui:preview/,
-		);
+		expect(folderHash(legacy)).toBe(before);
+		expect(
+			readFileSync(resolve(ROOT, "src/cli/ui_preview.ts"), "utf8"),
+		).not.toMatch(/legacy/i);
 	});
+
+	test("UR2-1: a page name the marker does not list is refused before anything is deleted or written", async () => {
+		const target = join(dir, "ur2-1");
+		const first = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", target], first.ctx),
+		).toBe(0);
+		const pagesWritten = readdirSync(target).filter((f) => f.endsWith(".html"));
+		const victim =
+			pagesWritten
+				.filter((f) => f.startsWith("contact-"))
+				.sort()
+				.at(-1) ?? "";
+		expect(victim).not.toBe("");
+		// The person's own file under a name the next run writes, not in the marker.
+		writeFileSync(join(target, victim), "a person's own page");
+		const markerPath = join(target, MARKER_FILE);
+		writeFileSync(
+			markerPath,
+			readFileSync(markerPath, "utf8")
+				.split("\n")
+				.filter((line) => line !== victim)
+				.join("\n"),
+		);
+		const before = folderHash(target);
+		const second = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", target], second.ctx),
+		).toBe(1);
+		expectOneLineRefusal(second.io);
+		expect(folderHash(target)).toBe(before);
+	}, 120_000);
+
+	test("UR2-2: a marker naming a file the preview never writes is refused, the folder untouched", async () => {
+		const target = join(dir, "ur2-2");
+		mkdirSync(target);
+		writeFileSync(join(target, "keep.txt"), "keep me");
+		writeFileSync(join(target, "index.html"), "old");
+		writeFileSync(
+			join(target, MARKER_FILE),
+			"# Written by pnpm ui:preview.\nindex.html\nkeep.txt\n../x\n",
+		);
+		writeFileSync(join(dir, "x"), "outside the folder");
+		const before = folderHash(target);
+		const outside = readFileSync(join(dir, "x"), "utf8");
+		const { io, ctx } = capture();
+		expect(
+			await runUiPreview(["--snapshot", snapshot, "--out", target], ctx),
+		).toBe(1);
+		expectOneLineRefusal(io);
+		expect(folderHash(target)).toBe(before);
+		expect(readFileSync(join(dir, "x"), "utf8")).toBe(outside);
+		for (const listed of [["keep.txt"], ["../x"]]) {
+			writeFileSync(
+				join(target, MARKER_FILE),
+				`# Written by pnpm ui:preview.\nindex.html\n${listed[0]}\n`,
+			);
+			const again = folderHash(target);
+			await expect(prepareOutDir(target, ["index.html"])).rejects.toThrow(
+				/never writes/,
+			);
+			expect(folderHash(target)).toBe(again);
+		}
+	}, 120_000);
 });

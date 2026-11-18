@@ -268,7 +268,8 @@ becomes a labelled card; the call page shows the transcript as a thread beside i
 There is still no script, font file, image or external request: one inline stylesheet and
 inline SVG icons, under the unchanged Content-Security-Policy. Display changes from before:
 stored labels show with spaces instead of underscores (`estimate scheduled`), and transcript
-metrics show exactly as stored, as small chips beneath each turn.
+metrics show as small chips beneath each turn. Timing metrics are displayed rounded to two
+decimals (whole numbers as stored); the stored values are unchanged.
 
 `pnpm ui:preview` renders every page as static files in `var/ui_preview/` (open
 `index.html`) from the demo seed plus seven simulator conversations, with the routes' own

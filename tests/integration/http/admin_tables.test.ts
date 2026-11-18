@@ -32,7 +32,17 @@ beforeAll(async () => {
 		role: "assistant",
 		kind: "speech",
 		text: "Metric exactness check.",
-		metrics: { total_ms: 166.48123, tool_ms: 0 },
+		metrics: {
+			total_ms: 166.48123,
+			tool_ms: 0,
+			llm_ms: 1.5,
+			sum_ms: 0.30000000000000004,
+			tiny_ms: 5e-7,
+			wait_ms: 22.153041999998095,
+			huge: 1e15 + 0.5,
+			label: "skipped",
+			nested: { a: 1 },
+		},
 	});
 });
 
@@ -362,9 +372,21 @@ describe("pill tones and stored values (fix round 1)", () => {
 		expect(tasks).toContain('<span class="pill pill-danger">urgent</span>');
 	});
 
-	test("transcript metric values are shown exactly as stored (UR-4)", async () => {
+	test("metric values: whole numbers as stored, others to two decimals, trimmed (UR-4 re-ruled)", async () => {
 		const body = await get(`/calls/${fx.simulatedCallId}`);
-		expect(body).toContain('<li class="kv">total_ms 166.48123</li>');
-		expect(body).toContain('<li class="kv">tool_ms 0</li>');
+		for (const chip of [
+			"total_ms 166.48",
+			"tool_ms 0",
+			"llm_ms 1.5",
+			"sum_ms 0.3",
+			"tiny_ms 0",
+			"wait_ms 22.15",
+			"huge 1000000000000000.5",
+		])
+			expect(body, chip).toContain(`<li class="kv">${chip}</li>`);
+		expect(body).not.toContain("skipped");
+		expect(body).not.toContain("nested");
+		const pinned = await get(`/calls/${fx.callId}`);
+		expect(pinned).toContain('<li class="kv">total_ms 120</li>');
 	});
 });
