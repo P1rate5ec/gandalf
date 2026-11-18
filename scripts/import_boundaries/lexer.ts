@@ -10,154 +10,35 @@
  * (`r.if(4) / 2`, `Symbol.for("k") / 2`), `extends` before a regex, and prefix `++` / `--`;
  * review BR2-1 a fifth: `of`, `await` or `yield` then `++`, `--` or `!` before a `/`.
  */
+//
+// Sweep SB-3: the token types, the error and the fixed tables are in lexer_tables.ts, and the
+// reading of `/` and `{` in lexer_slash.ts; split for size, no change of behaviour.
 
-export type TokenKind =
-	| "word"
-	| "string"
-	| "template"
-	| "punct"
-	| "regex"
-	| "number";
+import { slashRules } from "./lexer_slash.js";
+import {
+	type Ambiguity,
+	CONTROL_WORDS,
+	type Context,
+	ID_PART,
+	ID_START,
+	isLineTerminator,
+	isWhitespace,
+	LexError,
+	type Lexed,
+	NUMBER,
+	PUNCTUATORS,
+	type Token,
+	type TokenizeOptions,
+} from "./lexer_tables.js";
 
-export interface Token {
-	readonly kind: TokenKind;
-	/** word: the decoded name; string/template: the cooked text; otherwise the source text. */
-	readonly value: string;
-	readonly start: number;
-	readonly end: number;
-	readonly newlineBefore: boolean;
-	/** Templates: a whole no-substitution template, or the part before/between/after `${}`. */
-	readonly part?: "full" | "head" | "middle" | "tail";
-	/** `)` that closes the header of `if`, `while`, `for` or `with`. */
-	readonly controlParen?: boolean;
-	/** `}` that closes a statement block (not an object literal). */
-	readonly blockBrace?: boolean;
-}
-
-/** A `/` whose reading (regex or division) the lexer chose by heuristic; see `ambiguous`. */
-export interface Ambiguity {
-	readonly offset: number;
-	readonly chose: "regex" | "division";
-}
-
-export class LexError extends Error {
-	constructor(
-		readonly offset: number,
-		message: string,
-		/** The ambiguous slashes met before the error, so a caller can try the other reading. */
-		public ambiguous: readonly Ambiguity[] = [],
-	) {
-		super(message);
-	}
-}
-
-export interface Lexed {
-	readonly tokens: readonly Token[];
-	readonly ambiguous: readonly Ambiguity[];
-}
-
-const PUNCTUATORS = [
-	">>>=",
-	"...",
-	"===",
-	"!==",
-	"**=",
-	"<<=",
-	">>=",
-	">>>",
-	"&&=",
-	"||=",
-	"??=",
-	"=>",
-	"==",
-	"!=",
-	"<=",
-	">=",
-	"&&",
-	"||",
-	"??",
-	"?.",
-	"++",
-	"--",
-	"+=",
-	"-=",
-	"*=",
-	"%=",
-	"&=",
-	"|=",
-	"^=",
-	"**",
-	"<<",
-	">>",
-];
-
-/** Words after which a `/` starts a regular expression. */
-const REGEX_AFTER_WORD = new Set([
-	"return",
-	"typeof",
-	"case",
-	"in",
-	"of",
-	"delete",
-	"void",
-	"throw",
-	"new",
-	"else",
-	"do",
-	"yield",
-	"await",
-	"instanceof",
-	"default",
-	// `class extends /re/.constructor {}`: `extends` is followed by an expression (review BR-1).
-	"extends",
-]);
-/** Words after which `{` opens an object literal (an expression), not a block. */
-const EXPR_BRACE_AFTER_WORD = new Set([
-	"return",
-	"typeof",
-	"void",
-	"delete",
-	"in",
-	"of",
-	"instanceof",
-	"new",
-	"yield",
-	"await",
-	"case",
-	"throw",
-	"default",
-]);
-/** Punctuators after which `{` opens a block. */
-const BLOCK_BRACE_AFTER_PUNCT = new Set([")", ";", "}", "=>"]);
-const CONTROL_WORDS = new Set(["if", "while", "for", "with"]);
-
-const isLineTerminator = (c: string | undefined): boolean =>
-	c === "\n" || c === "\r" || c === "\u2028" || c === "\u2029";
-const isWhitespace = (c: string): boolean =>
-	c === " " ||
-	c === "\t" ||
-	c === "\v" ||
-	c === "\f" ||
-	c === "\u00a0" ||
-	c === "\ufeff" ||
-	/\s/.test(c);
-const ID_START = /[\p{ID_Start}$_]/u;
-const ID_PART = /[\p{ID_Continue}$\u200c\u200d]/u;
-const NUMBER =
-	/0[xXbBoO][0-9a-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?/y;
-
-type Context =
-	| { readonly kind: "paren"; readonly control: boolean }
-	| { readonly kind: "bracket" }
-	| { readonly kind: "brace"; readonly block: boolean }
-	| { readonly kind: "template" };
-
-export interface TokenizeOptions {
-	/** In .jsx/.tsx files `</` is a closing tag, never a regex. */
-	readonly jsx?: boolean;
-	/** Readings forced at ambiguous slashes (by offset), to explore the other branch. */
-	readonly decisions?: ReadonlyMap<number, "regex" | "division">;
-}
+export {
+	type Ambiguity,
+	LexError,
+	type Lexed,
+	type Token,
+	type TokenizeOptions,
+	type TokenKind,
+} from "./lexer_tables.js";
 
 /** Tokenize `source`. Throws LexError on an unterminated or unbalanced construct. */
 export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
@@ -173,6 +54,7 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 		newline = false;
 	};
 	const last = (): Token | undefined => tokens[tokens.length - 1];
+	const { slashReading, braceIsBlock } = slashRules(tokens, () => newline);
 
 	const readEscape = (): string => {
 		// source[i] is the backslash
@@ -292,120 +174,6 @@ export function tokenize(source: string, options: TokenizeOptions = {}): Lexed {
 			}
 		}
 	};
-
-	/** Whether a token ends an operand (so a following `++`, `--` or `!` is postfix). */
-	const endsExpression = (t: Token | undefined): boolean => {
-		if (t === undefined) return false;
-		switch (t.kind) {
-			case "word": {
-				const index = tokens.lastIndexOf(t);
-				const dot = tokens[index - 1];
-				const property =
-					dot?.kind === "punct" && (dot.value === "." || dot.value === "?.");
-				return property || !REGEX_AFTER_WORD.has(t.value);
-			}
-			case "number":
-			case "string":
-			case "regex":
-				return true;
-			case "template":
-				return t.part === "full" || t.part === "tail";
-			case "punct":
-				return (t.value === ")" && t.controlParen !== true) || t.value === "]";
-		}
-	};
-
-	/**
-	 * `of`, `await` and `yield` are keywords in some places and plain names in others, so after
-	 * `of++`, `await--` or `yield!` a `/` may divide or start a regex (review BR2-1).
-	 */
-	const contextualWord = (t: Token | undefined): boolean => {
-		if (t?.kind !== "word") return false;
-		if (t.value !== "of" && t.value !== "await" && t.value !== "yield")
-			return false;
-		const dot = tokens[tokens.lastIndexOf(t) - 1];
-		return !(
-			dot?.kind === "punct" &&
-			(dot.value === "." || dot.value === "?.")
-		);
-	};
-
-	/** Whether a `/` here starts a regex, and whether that reading is a heuristic choice. */
-	const slashReading = (): { regex: boolean; ambiguous: boolean } => {
-		const prev = last();
-		const before = tokens[tokens.length - 2];
-		const sure = (regex: boolean) => ({ regex, ambiguous: false });
-		// A line that starts with `/` after a complete expression may be a new statement (ASI).
-		const guess = (regex: boolean) => ({ regex, ambiguous: !regex && newline });
-		if (prev === undefined) return sure(true);
-		switch (prev.kind) {
-			case "word": {
-				const property =
-					before?.kind === "punct" &&
-					(before.value === "." || before.value === "?.");
-				if (property) return guess(false);
-				// `of`, `await` and `yield` are keywords in some places and plain names in others.
-				if (
-					prev.value === "of" ||
-					prev.value === "await" ||
-					prev.value === "yield"
-				)
-					return { regex: true, ambiguous: true };
-				return REGEX_AFTER_WORD.has(prev.value) ? sure(true) : guess(false);
-			}
-			case "number":
-			case "string":
-			case "regex":
-				return guess(false);
-			case "template":
-				return prev.part === "head" || prev.part === "middle"
-					? sure(true)
-					: guess(false);
-			case "punct":
-				if (prev.value === ")")
-					return prev.controlParen === true ? sure(true) : guess(false);
-				// Whether a `}` closed a block or an expression is a heuristic: try both.
-				if (prev.value === "}")
-					return { regex: prev.blockBrace === true, ambiguous: true };
-				if (prev.value === "]") return guess(false);
-				// `x++ / 2` divides; `++/re/.lastIndex` is a prefix `++` on a regex (review BR-1).
-				// A postfix `++` or `--` follows the end of an expression on the same line (ASI
-				// makes `a\n++b` a prefix); anything else makes it a prefix.
-				if (prev.value === "++" || prev.value === "--") {
-					if (
-						(before?.kind === "punct" && before.value === "}") ||
-						contextualWord(before)
-					)
-						return { regex: true, ambiguous: true };
-					return endsExpression(before) && !prev.newlineBefore
-						? guess(false)
-						: sure(true);
-				}
-				// TypeScript's non-null `x!` follows the end of an expression on the same line
-				// (TypeScript refuses it after a line break); a prefix `!` starts an expression.
-				if (prev.value === "!") {
-					if (
-						(before?.kind === "punct" && before.value === "}") ||
-						contextualWord(before)
-					)
-						return { regex: true, ambiguous: true };
-					return endsExpression(before) && !prev.newlineBefore
-						? sure(false)
-						: sure(true);
-				}
-				return sure(true);
-		}
-	};
-
-	const braceIsBlock = (): boolean => {
-		const prev = last();
-		if (prev === undefined) return true;
-		if (prev.kind === "word") return !EXPR_BRACE_AFTER_WORD.has(prev.value);
-		if (prev.kind === "punct") return BLOCK_BRACE_AFTER_PUNCT.has(prev.value);
-		if (prev.kind === "template") return false;
-		return true;
-	};
-
 	const readWord = (): void => {
 		const start = i;
 		let value = "";

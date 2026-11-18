@@ -8,6 +8,7 @@ import type {
 	SpokenResult,
 } from "../../receptionist/types.js";
 import { CallLock } from "./call_lock.js";
+import { CaptureWork, watchSession } from "./capture_work.js";
 import {
 	applyEmbeddedReport,
 	type DroppedReportCode,
@@ -39,15 +40,7 @@ import { Tombstones } from "./tombstones.js";
 export const DEFAULT_MAX_ACTIVE_CALLS = 20;
 export const DEFAULT_IDLE_SESSION_MS = 15 * 60_000;
 
-export type {
-	BegunInput,
-	BrainLimits,
-	CallStartInfo,
-	LiveCallsDeps,
-	LlmSource,
-	StartParams,
-	StartResult,
-} from "./live_types.js";
+export type * from "./live_types.js"; // the seven public types, unchanged
 
 interface Live {
 	id: string;
@@ -74,8 +67,10 @@ export class LiveCalls {
 	private readonly idleMs: number;
 	private readonly orphans: OrphanPass;
 	private readonly ended: EndedCalls;
+	readonly work: CaptureWork; // SB-1 r2 C1: capture work upstream of the spool
 
 	constructor(private readonly deps: LiveCallsDeps) {
+		this.work = deps.capture_work ?? new CaptureWork();
 		this.maxActive = deps.limits?.max_active_calls ?? DEFAULT_MAX_ACTIVE_CALLS;
 		this.idleMs = deps.limits?.idle_session_ms ?? DEFAULT_IDLE_SESSION_MS;
 		this.orphans = new OrphanPass(deps.services, deps.logger, this.idleMs);
@@ -84,6 +79,7 @@ export class LiveCalls {
 			grace_ms: deps.limits?.late_input_grace_ms ?? DEFAULT_LATE_INPUT_GRACE_MS,
 			logger: deps.logger,
 			io_timer: deps.io_timer,
+			work: this.work,
 		});
 	}
 
@@ -119,7 +115,7 @@ export class LiveCalls {
 						provider_call_id: params.provider_call_id,
 					})
 				: llm;
-		const session = createCallSession(
+		const created = createCallSession(
 			{
 				services,
 				llm: client,
@@ -140,6 +136,7 @@ export class LiveCalls {
 			},
 			{ ...params, is_simulated: false },
 		);
+		const session = watchSession(created, this.work);
 		let resolveReady: (id: string) => void = () => {};
 		let rejectReady: (error: unknown) => void = () => {};
 		const ready = new Promise<string>((resolve, reject) => {
@@ -311,24 +308,25 @@ export class LiveCalls {
 
 	/** EC-8: a failed end() keeps the session; an ended one is kept by `ended` (ended_calls.ts). */
 	private finalize(live: Live, reason: CallEndReason): Promise<CallSummary> {
-		live.ending ??= (async () => {
-			live.ended_ms ??= this.nowMs();
-			const summary = await live.session.end(reason).catch((error: unknown) => {
-				live.ending = undefined;
-				throw error;
-			});
-			this.byId.delete(live.id);
-			this.byProvider.delete(live.providerKey);
-			this.remember(live, summary);
-			this.ended.add(live.id, live.session, live.ended_ms, live.late);
-			return summary;
-		})();
+		live.ending ??= this.work.track(this.ending(live, reason)); // SB-1 r2 C1: counted
 		return live.ending;
 	}
 
-	private remember(live: Live, summary: CallSummary): void {
+	private async ending(
+		live: Live,
+		reason: CallEndReason,
+	): Promise<CallSummary> {
+		live.ended_ms ??= this.nowMs();
+		const summary = await live.session.end(reason).catch((error: unknown) => {
+			live.ending = undefined;
+			throw error;
+		});
+		this.byId.delete(live.id);
+		this.byProvider.delete(live.providerKey);
 		const { providerKey, late } = live;
 		this.tombstones.remember(live.id, { providerKey, summary, late });
+		this.ended.add(live.id, live.session, live.ended_ms, live.late);
+		return summary;
 	}
 
 	/**
@@ -336,9 +334,13 @@ export class LiveCalls {
 	 * then (task 13) closes the pending actions of open calls with no session here (every call
 	 * this process holds, started or starting, is live) and idle (ruling S; orphan_pass.ts).
 	 * With `wait` false (the scheduled sweep) that pass is not awaited: on one PGlite connection
-	 * it would queue behind a busy call's open transaction. It never rejects.
+	 * it would queue behind a busy call's open transaction. It never rejects. SB-1 r2 C1: counted.
 	 */
-	async sweepIdle(wait = true): Promise<void> {
+	sweepIdle(wait = true): Promise<void> {
+		return this.work.track(this.sweep(wait));
+	}
+
+	private async sweep(wait: boolean): Promise<void> {
 		const now = this.nowMs();
 		const idle = [...this.byId.values()].filter(
 			(live) =>

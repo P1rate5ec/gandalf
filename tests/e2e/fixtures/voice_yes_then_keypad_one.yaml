@@ -2,8 +2,9 @@ name: voice_yes_then_keypad_one
 description: >
   Review focus 3. The caller's details are read back and heard. A spoken "Yes." commits them by
   voice and code speaks the outcome; the caller then presses 1. Nothing is awaited any more, so
-  the key is a no-op: no second commit and no commit attempt, and the model is told nothing was
-  saved.
+  the key commits nothing: no second commit and no commit attempt, and the model is told nothing
+  was saved. The model adds nothing, so code says its fixed line (sweep A, SA-4: a turn code
+  handled never ends silent).
 covers: [R-05, K-05]
 setup:
   business:
@@ -20,12 +21,17 @@ model:
   # (the proposal ends the turn)
   # the "Yes." to the heard read-back is committed by code, which speaks the outcome
   - say: ""
-  # keypad 1 with nothing awaited: a no-op; the model is told nothing was saved
+  # keypad 1 with nothing awaited: nothing commits; the model is told nothing was saved, adds
+  # nothing, and code says "Okay. What else can I help you with?" (SA-4)
   - say: ""
 expect:
   llm_calls: 3
   reply_judge_calls: 0
-  spoken_includes: ["Thank you, I've saved your details."]
+  spoken_includes:
+    [
+      "Thank you, I've saved your details.",
+      "Okay. What else can I help you with?",
+    ]
   llm_requests_include:
     [
       "last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands.",

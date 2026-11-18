@@ -593,3 +593,105 @@ still his to check.
      worktree; scratch work is real copies outside any checkout, never symlinks; destructive
      commands use absolute paths and a guarded `cd`, with no `rm -rf` on a relative path.
   FOR BOBBY TO CHECK.
+- **D-059 The turn identity rule (coordinator, 2026-11-17; under D-024 and D-053; FOR BOBBY TO
+  CHECK).** Record: `stages/07_review/output/2026-11-16-w2-13r-outage-review.md` ("Ruling: turns
+  carry their stored identity", sharpened) and the outage proofs record (OP-24 to OP-28). Rule:
+  every turn gets its id when the session creates it, from the id port; the live write uses that id
+  as the row's id; the spool record carries it for every turn; at replay a turn is matched to a
+  stored row by id only. An id that is a row of this call is that row (rewritten only if the
+  record's text is a card redaction of the stored text; never duplicated); an id not in the
+  database is inserted with that id; an id of another call, of this call's row of the other role, a
+  malformed id or a repeated id is not trusted and the turn is treated as having none; a turn with
+  no id (an older format) is stored unless an identical turn (same role and text) of the call is
+  already there. Why: three of the four reviews of the outage path found a defect in the same
+  place, replay inferring from text which stored row a spooled turn belongs to (by position, then by
+  "one is a redaction of the other" with a budget, then with a cheap rule, then with a skeleton).
+  Each fix closed its finding and the next review found a narrower one: lost words, masked ordinary
+  numbers, cross-session rewrites. An id made once at creation is the only name that does not
+  depend on what the text looks like, and it also closes two gaps found by the test author (a replay
+  run in the middle of a call; a commit whose reply was lost). Alternative rejected: matching by a
+  content digest alone, which cannot tell two identical turns ("yes" twice) apart and cannot see
+  that a redacted row is the same turn as its unredacted text. Consequences: the comparison budget,
+  the redaction-pair pass, the cheap rule and the skeleton were removed; a card split between two
+  sessions of one call is a known limit (KL-1, KL-2: no session loads stored turns on resume).
+  Tested in simulation and on a local PostgreSQL 17 server (300 rounds per variant of a live write
+  racing a replay on one turn id, nothing lost, nothing doubled); never in a real call.
+  FOR BOBBY TO CHECK.
+- **D-060 Captured digits live in exactly two places, with migration 0006 (coordinator, 2026-11-17;
+  under D-024; FOR BOBBY TO CHECK).** Record: the outage review (GR-1 to GR-3, HR-1 to HR-4), the
+  outage proofs record (OP-30 to OP-33, round 5). Rule: captured digits live in the transcript turn
+  (redacted by its id) and in the contact's phone fields, and nowhere else. A confirmed phone, raw or
+  E.164, is never overwritten by an unverified save and never withdrawn; an unverified phone proven
+  to be part of a card is always withdrawn, whatever else the contact holds; no task title, body or
+  audit payload holds captured digits (an unreadable phone, name or email is described and pointed
+  to the transcript); card redaction applies to every captured field at import; the need line of a
+  callback task hides number sequences of seven or more digits. Why a migration: round 4's fix for
+  "a confirmed number is never withdrawn" was too wide (once any number was confirmed, card digits
+  saved later were never withdrawn: GR-1), and the round 5 author showed the defect is older: nothing
+  recorded whether a raw phone was confirmed, so in the shipped configuration a second, ordinary
+  number given after a confirmed one overwrote the confirmed raw number. A per-field marker was the
+  only way to tell the two cases apart. `0006_contact_phone_raw_verified_at.sql` adds the nullable
+  `contacts.phone_raw_verified_at`; nothing is rewritten and no grant changes. Consequence: a raw
+  number confirmed before `0006` counts as unconfirmed (no backfill is possible, because nothing
+  recorded the confirmation); no deployment exists, so no real record is affected. Registered, not
+  fixed: HR-1 (High) to HR-4, and the limits in `docs/limitations.md`. FOR BOBBY TO CHECK.
+- **D-061 The end of a call (coordinator, 2026-11-17; under D-027 and D-024; FOR BOBBY TO CHECK).**
+  Record: the end-of-call proofs record (EC-1 to EC-16) and the outage review (ER-1 to ER-8). Rules:
+  the end request takes no lock and never waits behind a turn in flight; after the end nothing is
+  proposed, executed or emitted, and a turn in flight is settled when it returns, its words stored
+  as a row whose kind is not speech; a confirmation commit refuses an ended call under the call's
+  lock, and the agreed action becomes unfinished business with one owner task; a pending action on an
+  ended call is closed at the end, at start-up and by the idle sweep; late input is accepted for a
+  grace period (`late_input_grace_ms`, default 60,000 ms by the services' clock, from the end, not
+  sliding) with 202 `call_ended`, then refused with 410 and a logged `late_input_refused`, and 404 for
+  an unknown call; every spool append and capture retry is bounded at 10 s by an injected timer; a
+  capture whose spool write failed is kept in memory and retried on the brain's tick (database first
+  when it is back) and given up at 30 minutes after a last try, with error-level logs and no caller
+  data; the keeper holds at most 500 ended calls. The grace is an optional `limits` field of the
+  brain app, not a business setting, and the brain command does not pass it (a choice the proofs
+  author made and the coordinator accepted; whether it should be configuration is for Bobby).
+  Nothing was run in a real call. FOR BOBBY TO CHECK.
+- **D-062 The loop's stop: the call-path lane was continued past three failed rounds (coordinator,
+  2026-11-17; FOR BOBBY TO CHECK, he may overrule).** The rulebook (principle 18) sends a loop to a
+  human with the evidence after three failed verification rounds. The call-path lane failed four
+  (rounds 1 to 4 each ended "not approved"). The coordinator continued under Bobby's instruction not
+  to stop and not to ask (the review record dates it 2026-11-16; D-053 quotes his words of that day),
+  for two reasons written down so he can overrule them: no round repeated a failure (each closed
+  everything before it and found something narrower: lost words, then masked numbers, then
+  cross-session matching, then where captured digits are copied), and the lane as it stood was better
+  than the kernel branch on every finding (the kernel branch still had R13B-1 to R13B-9, W2-1 to
+  W2-4 and F1 open). Round 5 was declared the last; a check limited to GR-1 to GR-3 and the
+  migration followed; the lane was merged as `b8ac220` with the verdict "approved with fixes" and
+  everything still open written into `docs/limitations.md` (HR-1 to HR-4 and the registered limits).
+  Wave 2 is not called closed while HR-1 (High by the rule) is open; its task (three roles) follows
+  the merge. FOR BOBBY TO CHECK: he may overrule.
+- **D-063 The call path's superseded tests, and a rule for refinements (coordinator, 2026-11-17; FOR
+  BOBBY TO CHECK).** Test authors, not implementers, changed the following existing assertions; the
+  reasons are in their proofs records. (1) End of a call, on the coordinator's ruling: the late input
+  after `/end` that was a 404 is 202 `call_ended` with the words stored
+  (`tests/integration/http/brain_spoken_end_sweep.test.ts`, test 1); an input waiting behind a report
+  when `/end` arrives "writes nothing" became "is screened and kept: never spoken, no model call, no
+  tool" (same file, test 2); silence after `/end` is 202 and stores nothing
+  (`tests/integration/http/brain_calls.test.ts`); a mid-call review task that a later confirmation
+  made untrue is no longer allowed to remain (`tests/unit/receptionist/details_never_stored_mid_call.test.ts`).
+  (2) After round 2 and task 15 were implemented, the author edited three tests a newer ruling
+  contradicted (`d03d8bf`): an existing test that an ended call's proposed row is never touched
+  (superseded by EC-4); a held-out regression test that input after `/end` is refused with a 4xx
+  (superseded by EC-8); and two of the author's own round 1 tests that proposed on a call the replay
+  had already closed, which EC-3 refuses, were rebuilt on a sequence that can really happen; one
+  order of the callback-task proof was dropped with a comment, because "the replay writer first, then
+  the follow-up" cannot happen (replay ends the call it imports). (3) Round 4: four assertions on
+  record turns were updated to expect the turn's id (`w1_finalize_failure`, two tests;
+  `w1_greeting_failure`; `w2_13b_spool_once`), and the outage author rewrote its own OP-17 and OP-20
+  for the identity rule. (4) Round 5: the one existing test that lists the columns an old database
+  lacks (the schema gate test) was updated to expect `contacts.phone_raw_verified_at` (migration
+  `0006`). Not superseded: an assertion that no row is marked interrupted after the end stands.
+  The records number the end-of-call edits differently (four in the proofs record, "three" and "four"
+  in the session log's two entries); the list above is the union of what they name. **The ruling: a
+  refinement asked for after the proofs are frozen needs its own pins before the merge.** The
+  coordinator asked for the need-line refinement (ordinary numbers kept, sequences of seven or more
+  digits hidden) after round 5's proofs were frozen; the first version hid every digit, so "2
+  bathrooms" lost its number. It was pinned only afterwards (49 tests at `3cb8684`, each shown to fail
+  under its mutation, after the reviewer's mutation sweep found 13 of 23 surviving). That order was
+  the coordinator's slip, recorded in the session log; from now on the pins come first. FOR BOBBY TO
+  CHECK.

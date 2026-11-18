@@ -8,16 +8,15 @@ import { buildGraph } from "./graph.js";
 import { listSrc } from "./listing.js";
 import {
 	kindOf,
-	linksIntoProject,
 	loadProject,
 	realOf,
 	resetFsCache,
-	resetTrustCache,
 	toPosix,
 } from "./project.js";
 import { Report, type Violation } from "./report.js";
 import { resetManifestCache } from "./resolve.js";
 import { PRINTED_SCAN_EXCEPTIONS, type PrintedScanException } from "./rules.js";
+import { linksIntoProject, resetTrustCache } from "./trust.js";
 import { resetWork } from "./work.js";
 
 /** This checker's own repository: where `tsx` and its esbuild are installed. */

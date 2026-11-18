@@ -158,6 +158,10 @@ async function* replyNotChecked(
 	}
 	if (core.mode !== "normal") return;
 	await noteLapsed(core, turn);
+	// SA-3 (MR-14): another path closed the action meanwhile, so noteLapsed added no event after
+	// "Sorry, I didn't catch that."; the model is told it closed, never handed that line last.
+	if (core.history.endsWithAssistant())
+		core.history.addEvent(EVENTS.confirmation_closed);
 	yield* modelTurn(core, turn);
 	yield* repeatPendingReadBack(core, turn);
 }

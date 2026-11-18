@@ -50,6 +50,11 @@ export class TurnState {
 	promptFor:
 		| { action_id: string; content_end: number; source?: "code" }
 		| undefined;
+	/**
+	 * SA-4: the model was asked in this turn after code had handled the input (the request did
+	 * not end with the caller's own words).
+	 */
+	modelAfterCode = false;
 	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
 	awaitingAtStart: string | undefined;
 

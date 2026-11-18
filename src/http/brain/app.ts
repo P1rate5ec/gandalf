@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import type { ReplyJudge } from "../../adapters/reply_judge/port.js";
 import type { LeadSpool } from "../../adapters/spool/port.js";
@@ -25,7 +25,7 @@ import {
 	LiveCalls as LiveCallsImpl,
 	type LlmSource,
 } from "./live_calls.js";
-import { ndjsonLine, ndjsonStream } from "./ndjson.js";
+import { ndjsonLine, ndjsonReply, ndjsonStream } from "./ndjson.js";
 import {
 	callerInputBody,
 	endBody,
@@ -36,6 +36,7 @@ import {
 	transferResultBody,
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
+import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -136,6 +137,10 @@ export interface BrainAppDeps {
 	readonly trusted_transport_addresses?: readonly string[];
 	/** D-030 round 3: the owner alerts in flight; default one of the app's own. Closed at close. */
 	readonly owner_alerts?: OwnerAlerts;
+	/** SB-1: the spool directory's start-up lock (`pnpm brain`); released last at close. */
+	readonly spool_lock?: { release(): Promise<void> };
+	/** SB-1 r2 C1: the capture work that release waits for (capture_work.ts); default the app's. */
+	readonly capture_work?: CaptureWork;
 }
 
 export interface BrainControl {
@@ -146,7 +151,6 @@ export interface BrainControl {
 
 export type BrainApp = FastifyInstance & { brain: BrainControl };
 
-const NDJSON = "application/x-ndjson; charset=utf-8";
 const JSON_TYPE = "application/json; charset=utf-8";
 
 interface IdParams {
@@ -158,14 +162,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function callIdOf(params: { id: string }): string {
 	if (!UUID.test(params.id)) throw new BrainHttpError(404, "call_not_found");
 	return params.id;
-}
-
-function ndjsonReply(reply: FastifyReply): FastifyReply {
-	return reply
-		.code(200)
-		.header("content-type", NDJSON)
-		.header("cache-control", "no-store")
-		.header("x-accel-buffering", "no");
 }
 
 const SPOKEN_REFUSALS: Readonly<
@@ -215,6 +211,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
 					...(deps.io_timer === undefined ? {} : { io_timer: deps.io_timer }),
 					owner_alerts: ownerAlerts,
+					capture_work: deps.capture_work,
 				});
 
 	const app = Fastify({
@@ -389,12 +386,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const scheduler = deps.scheduler ?? realScheduler;
 	const control: BrainControl = {
 		activeCalls: () => live?.activeCount() ?? 0,
-		sweepIdle: async () => {
-			await live?.sweepIdle();
-		},
-		endAll: async () => {
-			await live?.endAll("internal_failure");
-		},
+		sweepIdle: async () => void (await live?.sweepIdle()),
+		endAll: async () => void (await live?.endAll("internal_failure")),
 	};
 	let stopSweeping: () => void = () => {};
 	if (live !== undefined) {
@@ -407,6 +400,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		stopSweeping();
 		await control.endAll();
 		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
+		const capture_work = live?.work ?? deps.capture_work ?? new CaptureWork(); // no calls: none
+		await releaseAfterLastWrite({ ...deps, capture_work }, logger); // SB-1 r2 C1: last
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;

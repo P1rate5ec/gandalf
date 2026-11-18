@@ -194,46 +194,73 @@ export class LlmError extends Error {
 	}
 }
 
-/** Why a response that arrived cannot be acted on (ME-4, ME-5, ME-8). */
-export type UnusableReason =
+/**
+ * Why a response that arrived cannot be acted on (ME-4, ME-5, ME-8). The run-time list is the
+ * source of the type, so the two cannot drift (sweep A round 1, G3).
+ */
+export const UNUSABLE_REASONS = [
 	/** A stop other than a clean one (end_turn, tool_use), named by the provider. */
-	| "stop_max_tokens"
-	| "stop_refusal"
-	| "stop_pause_turn"
-	| "stop_sequence"
-	| "stop_context_window"
-	| "stop_unknown"
-	| "stop_missing"
+	"stop_max_tokens",
+	"stop_refusal",
+	"stop_pause_turn",
+	"stop_sequence",
+	"stop_context_window",
+	"stop_unknown",
+	"stop_missing",
 	/** A tool block that is not well formed. */
-	| "tool_name_not_string"
-	| "tool_id_not_string"
-	| "tool_input_not_object"
-	| "tool_input_unparseable"
-	| "tool_block_unterminated"
-	| "tool_block_unknown"
+	"tool_name_not_string",
+	"tool_id_not_string",
+	"tool_input_not_object",
+	"tool_input_unparseable",
+	"tool_block_unterminated",
+	"tool_block_unknown",
 	/** A stop for a tool block already closed, or a tool_use id already seen in the response (MR-2). */
-	| "tool_block_repeated"
+	"tool_block_repeated",
 	/** A server-side fallback began after a tool call had already been delivered. */
-	| "fallback_after_tool_call"
+	"fallback_after_tool_call",
 	/** The stream ended before the response did. */
-	| "stream_incomplete"
+	"stream_incomplete",
 	/** The request would end with an assistant turn (a prefill) or start with one (ME-8). */
-	| "request_shape"
+	"request_shape",
 	/**
 	 * A clean stop with nothing to say: no visible text and no tool call, and nothing yet said in
 	 * the turn (MR-3). Decided by the dialogue loop, which alone knows what the turn has said.
 	 */
-	| "empty_reply";
+	"empty_reply",
+] as const;
+export type UnusableReason = (typeof UNUSABLE_REASONS)[number];
 
-/** A refusal's policy category (ME-4). Anything not in the provider's published set is "other". */
-export type RefusalCategory =
-	| "cyber"
-	| "bio"
-	| "frontier_llm"
-	| "reasoning_extraction"
-	| "general_harms"
-	| "other"
-	| null;
+/**
+ * A refusal's policy category (ME-4). Anything not in the provider's published set is "other";
+ * none given is null. The run-time list (null aside) is the source of the type (G3).
+ */
+export const REFUSAL_CATEGORIES = [
+	"cyber",
+	"bio",
+	"frontier_llm",
+	"reasoning_extraction",
+	"general_harms",
+	"other",
+] as const;
+export type RefusalCategory = (typeof REFUSAL_CATEGORIES)[number] | null;
+
+const REASON_SET: ReadonlySet<unknown> = new Set(UNUSABLE_REASONS);
+const CATEGORY_SET: ReadonlySet<unknown> = new Set(REFUSAL_CATEGORIES);
+
+/**
+ * G3: the value when it is exactly one of the reason words, else undefined. Exact membership in a
+ * Set (never a property lookup), so `constructor`, `__proto__` and the like are not words.
+ */
+export function knownUnusableReason(
+	value: unknown,
+): UnusableReason | undefined {
+	return REASON_SET.has(value) ? (value as UnusableReason) : undefined;
+}
+
+/** G3: the value when it is exactly one of the category words, else null (as no category). */
+export function knownRefusalCategory(value: unknown): RefusalCategory {
+	return CATEGORY_SET.has(value) ? (value as RefusalCategory) : null;
+}
 
 /**
  * A response that arrived but is not usable: nothing from it is acted on, no tool call

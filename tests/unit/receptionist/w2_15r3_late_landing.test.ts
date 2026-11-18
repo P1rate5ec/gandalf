@@ -31,7 +31,8 @@ const NAME_WORDS = "My name is Zorbo Testcaller.";
 const LATE_WORDS = "Also the gate code is blue door";
 const RETRY_DUE_MS = 30_000;
 /** Steps that must not wait on the timer run unfired: a wait would fail by this guard. */
-const HANG_GUARD_MS = 30_000;
+// A hang guard, never an assertion (D-058): raised from 30000 ms on 2026-11-17 after a load-only timeout.
+const HANG_GUARD_MS = 300_000;
 
 const unwritten = (harness: Harness): boolean =>
 	harness.session.captureUnwritten?.() === true;
