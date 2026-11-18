@@ -1288,3 +1288,14 @@ provider.
   `session_core.ts` holds both new fields (344 lines), `spool/port.ts` holds the record's
   `phone_withdrawn` and the spool's `idle` and `writing`. A clean automatic merge is not a
   correct one: the lane's whole gate is running on the merged lane now.
+- **The HR lane's whole gate passed, alone, at `0bea45a`** (run by the coordinator in the
+  worktree, 12:46 to 12:52, the worktree clean, both sweeps merged in): `pnpm check` exit 0, 459
+  files, 7,755 tests passed and 1 skipped; `pnpm sim:all` exit 0, 65 fixtures; `pnpm boundaries`
+  ok; `pnpm test:pg` exit 0, 26 files and 111 proofs.
+- **The HR lane merged into `k1/kernel` as `0590587`** (`--no-ff`, the lane brought up to date
+  first; `import boundaries: ok` on the merged tree). HR-1, the High finding wave 2 was held open
+  for, is closed and merged.
+- **The recorded gate on the final merged tree passed** (`docs/status/gate_runs.jsonl`, commit
+  `0590587`, complete): 459 files, 7,755 tests passed and 1 skipped, 65 fixtures, 348 commits
+  scanned with no leaks, audit passed, 26 files and 111 PostgreSQL proofs. Tested in simulation
+  on this computer only: never a real model, a real call, hosted CI or a deployed database.
