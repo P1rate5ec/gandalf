@@ -1245,3 +1245,25 @@ provider.
   written as pins before the merge** (the rule of D-063), by the lane's test author, each shown
   to fail under its mutation; no code change, so no further implementer round. H1C-1, H1C-3 and
   H1C-4 are registered.
+- **Pushed:** `k1/kernel` fast-forwarded on the remote from `84da166` to `4c6b086` (D-047), after
+  the recorded gate at `840e3ce`; the two commits after it are the gate line and this log.
+- **Sweep B, the check of fix round 2** (filed in the lane as
+  `stages/07_review/output/2026-11-18-sweep-b-round2-check.md`, `a7d3318`): approved with fixes;
+  the reviewer's advice is to merge the lock in this wave. SBC-1 closed (the late capture's
+  words land, the lock is on disk when close returns, one kept line, no code path refuses a
+  spool write); SBC-2 closed (the injected read error on `lstat` and on `readFile`: one holder);
+  SBR-1 closed (0 rounds with two holders in 2,000 rounds of six in-process takers, in 2,000
+  more with a crashed breaker's file present, and in 30 rounds of six real processes); SBR-2
+  closed; SBR-3 to SBR-6, SBR-8, SBR-9 closed; SBR-7 registered. New, all Low, each failing
+  closed on the lock and none losing a lead: **SBD-1** a start stream closed before it is read
+  leaves the capture count above zero for the life of the process, so every later shutdown waits
+  the 10 s bound and keeps the lock (reproduced in process; not triggered over real HTTP in
+  three abort variants; a one-line fix in `live_calls.ts`); SBD-2 a crashed breaker whose pid
+  was reused refuses every start as "starting" with a line that does not say what to do then;
+  SBD-3 one unpinned path of the counter (the code is correct).
+- **Ruling (FOR BOBBY TO CHECK): the lock merges with SBD-1 to SBD-3 registered.** The lane has
+  had its two fix rounds (the limit); no High is open; holding the lock out would leave two
+  brains able to share one spool directory, which is worse than any open finding. SBD-1's one
+  line with its pin, SBD-2's sentence and SBD-3's test go on the sweep list as the first items.
+- **Sweep B prepared for its gate:** `k1/kernel` (with sweep A) merged into the lane cleanly
+  (`849ea05`); the coordinator is running the whole gate there (load average 4 at the start).
