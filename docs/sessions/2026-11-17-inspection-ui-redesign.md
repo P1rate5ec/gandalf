@@ -99,3 +99,15 @@ the earlier "do not ask me for further questions".
   stored, other numbers rounded to at most two decimals; written into the README as a display
   change; the stored values are unchanged. FOR BOBBY TO CHECK.
 - **Fix round 2 (the last) sent:** the three preview items and the metric display.
+- (2026-11-18) **Fix round 2 committed** (`771ae5f`): a preview refresh checks every name
+  before it deletes or writes; the default-folder exception dropped; timing metrics displayed
+  to two decimals. The implementer's account: lint, typecheck, boundaries 0; the admin, unit
+  and preview files 14 of 14 and 239 of 239; 23 preview pages regenerated. The coordinator
+  looked at the call page and the overview again in the browser (the rounded chips are in the
+  page). **Not done yet:** the lane's whole gate and the merge. Both wait until the other
+  session reports the main tree free (it merged sweep A into `k1/kernel` on 2026-11-18 and is
+  still on the HR lane and sweep B): then this lane is brought up to date with `k1/kernel`,
+  gated in the lane, merged, gated with `--record` on the merged tree, and pushed.
+- Layer observed for the redesign: rendered from seeded and simulated data on this computer and
+  looked at as static files; the running server behind its login in a browser has not been
+  walked by anyone (Bobby's walk: `pnpm admin:set-login`, `pnpm admin`).
