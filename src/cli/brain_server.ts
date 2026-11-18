@@ -12,7 +12,10 @@ import {
 import { type Env, type EnvWith, loadEnv } from "../config/env.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
-import { releaseAfterLastWrite } from "../http/brain/spool_lock_release.js";
+import {
+	CaptureWork,
+	releaseAfterLastWrite,
+} from "../http/brain/spool_lock_release.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { takeBrainSpoolLock } from "./brain_spool_lock.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
@@ -75,12 +78,17 @@ async function main(): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
+	// SB-1 r2 C1: the app's capture work, so a failed start's release follows the close's rule.
+	const work = new CaptureWork();
 	try {
-		await serve(env, live, spool, spoolLock, logger);
+		await serve(env, live, spool, spoolLock, work, logger);
 	} catch (error) {
-		// A start that failed releases the lock once this process's last spool write has landed
-		// (SBR-2; bounded, else kept). After the app's close released it, this does nothing.
-		await releaseAfterLastWrite({ spool, spool_lock: spoolLock }, logger);
+		// A start that failed releases the lock once nothing of this process can still write to
+		// the spool (SBR-2, C1; bounded, else kept). After the app's close released it, nothing.
+		await releaseAfterLastWrite(
+			{ spool, spool_lock: spoolLock, capture_work: work },
+			logger,
+		);
 		throw error;
 	}
 }
@@ -90,6 +98,7 @@ async function serve(
 	live: Extract<ReturnType<typeof resolveLiveModel>, { ok: true }>,
 	spool: FileLeadSpool,
 	spoolLock: SpoolStartLock,
+	work: CaptureWork,
 	logger: ReturnType<typeof createLogger>,
 ): Promise<void> {
 	const handle = await openDatabase(process.env, { logger });
@@ -115,6 +124,7 @@ async function serve(
 			reply_judge: live.reply_judge,
 			reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
 			spool_lock: spoolLock, // SB-1: released on the app's close path
+			capture_work: work,
 		});
 		app = started;
 		let stopping = false;

@@ -26,9 +26,14 @@ import { FILE_MODE } from "./sidecars.js";
  *   work: contended, never waited for. One whose own holder is provably dead (a breaker that
  *   crashed) is passed over by one more level, `<that breaker file>.<its holder's token>`, at most
  *   BREAKER_LEVELS levels in all; the files are created only, never replaced, so at most one
- *   process holds the newest level. The breaker removes its own file and the stale ones it passed
- *   over when it is done. A breaker that crashes after removing the lock leaves its file; it names
- *   a lock that is gone, so it blocks nothing (it stays, with no caller data, until removed).
+ *   process holds the newest level. A breaker that crashes after removing the lock leaves its file;
+ *   it names a lock that is gone, so it blocks nothing (it stays, with no caller data, until removed).
+ * - Fix round 2, C2 (the round-1 check's SBC-2: one read error let two takers hold the lock): the
+ *   breaker removes the stale files it passed over only when its outcome is `broken` (the dead lock
+ *   is gone, so they guard nothing); on any other outcome and on a throw it removes only its own
+ *   file, so a taker that read a passed-over file earlier can never hold a level again beside a
+ *   fresh taker. A read of the lock that fails with anything but "not there" (or finds no regular
+ *   file) is `unreadable`, never `changed`: nothing is removed.
  */
 
 export const holderSchema = z.object({
@@ -190,13 +195,17 @@ export const BREAKER_LEVELS = 3;
 /**
  * What breaking a dead holder's lock came to: `broken`, the dead holder's lock is gone (removed
  * here, or already); `changed`, the lock is no longer the dead holder's (another taker got there
- * first: look again); `contended`, another breaker is at work (`breaker`: its holder), or a
- * breaker file cannot be judged (no `breaker`): refuse, never wait.
+ * first: look again); `contended`, another breaker is at work (`breaker`: its holder, not
+ * provably dead): refuse, never wait; `blocked`, breaker files that cannot be judged, or too many
+ * crashed breakers in a row (round 2, C3): refuse; `unreadable`, the lock itself could not be read
+ * under the breaker file, or is not a regular file (C2): refuse, nothing removed.
  */
 export type BreakOutcome =
 	| { kind: "broken" }
 	| { kind: "changed" }
-	| { kind: "contended"; breaker?: HolderFacts };
+	| { kind: "contended"; breaker: HolderFacts }
+	| { kind: "blocked" }
+	| { kind: "unreadable" };
 
 /** Removes the dead holder's lock at `path` under an exclusive breaker file (see above). */
 export async function breakDead(
@@ -209,21 +218,24 @@ export async function breakDead(
 	let name = `${path}.${dead.token}.break`;
 	for (let level = 0; level < BREAKER_LEVELS; level++) {
 		if (await tryCreate(name, mine)) {
+			let outcome: BreakOutcome | undefined;
 			try {
-				return await removeIfStill(path, dead.token);
+				outcome = await removeIfStill(path, dead.token);
+				return outcome;
 			} finally {
-				for (const file of [...passed, name])
-					await unlink(file).catch(() => undefined);
+				// C2: the passed-over files only once the dead lock is gone; else only its own.
+				const done = outcome?.kind === "broken" ? [...passed, name] : [name];
+				for (const file of done) await unlink(file).catch(() => undefined);
 			}
 		}
 		const breaker = await readRegular(name);
 		if (breaker === "missing") return { kind: "changed" };
-		if (breaker === "unreadable") return { kind: "contended" };
+		if (breaker === "unreadable") return { kind: "blocked" };
 		if (!provablyDead(breaker, markerOf)) return { kind: "contended", breaker };
 		passed.push(name);
 		name = `${name}.${breaker.token}`;
 	}
-	return { kind: "contended" };
+	return { kind: "blocked" };
 }
 
 /** Under the breaker file: removes the lock only while it still carries `token`. */
@@ -233,8 +245,8 @@ async function removeIfStill(
 ): Promise<BreakOutcome> {
 	const current = await readRegular(path);
 	if (current === "missing") return { kind: "broken" };
-	if (current === "unreadable" || current.token !== token)
-		return { kind: "changed" };
+	if (current === "unreadable") return { kind: "unreadable" }; // C2: never "changed"
+	if (current.token !== token) return { kind: "changed" };
 	try {
 		await unlink(path);
 	} catch (error) {

@@ -36,7 +36,7 @@ import {
 	transferResultBody,
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
-import { releaseAfterLastWrite } from "./spool_lock_release.js";
+import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -139,6 +139,8 @@ export interface BrainAppDeps {
 	readonly owner_alerts?: OwnerAlerts;
 	/** SB-1: the spool directory's start-up lock (`pnpm brain`); released last at close. */
 	readonly spool_lock?: { release(): Promise<void> };
+	/** SB-1 r2 C1: the capture work that release waits for (capture_work.ts); default the app's. */
+	readonly capture_work?: CaptureWork;
 }
 
 export interface BrainControl {
@@ -209,6 +211,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					...(deps.limits === undefined ? {} : { limits: deps.limits }),
 					...(deps.io_timer === undefined ? {} : { io_timer: deps.io_timer }),
 					owner_alerts: ownerAlerts,
+					capture_work: deps.capture_work,
 				});
 
 	const app = Fastify({
@@ -383,12 +386,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	const scheduler = deps.scheduler ?? realScheduler;
 	const control: BrainControl = {
 		activeCalls: () => live?.activeCount() ?? 0,
-		sweepIdle: async () => {
-			await live?.sweepIdle();
-		},
-		endAll: async () => {
-			await live?.endAll("internal_failure");
-		},
+		sweepIdle: async () => void (await live?.sweepIdle()),
+		endAll: async () => void (await live?.endAll("internal_failure")),
 	};
 	let stopSweeping: () => void = () => {};
 	if (live !== undefined) {
@@ -401,7 +400,8 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		stopSweeping();
 		await control.endAll();
 		await ownerAlerts.close(); // D-030 round 3: after the live calls, bounded
-		await releaseAfterLastWrite(deps, logger); // SB-1, SBR-2: last, after its last spool write
+		const capture_work = live?.work ?? deps.capture_work ?? new CaptureWork(); // no calls: none
+		await releaseAfterLastWrite({ ...deps, capture_work }, logger); // SB-1 r2 C1: last
 	});
 	app.decorate("brain", control);
 	return app as unknown as BrainApp;

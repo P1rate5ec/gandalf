@@ -103,10 +103,10 @@ export interface LeadSpool {
 	/** Optional (SB-1 fix round 1, SBR-2). Resolves once no write is queued or running. */
 	idle?(): Promise<void>;
 	/**
-	 * Optional (SBR-2). When no write is queued or running, refuses every later write and
-	 * returns true; otherwise changes nothing and returns false.
+	 * Optional (SB-1 fix round 2, C1). True while a write is queued or running: the brain's lock
+	 * release reads it at its one synchronous check. A spool never refuses a write at shutdown.
 	 */
-	sealWrites?(): boolean;
+	writing?(): boolean;
 }
 
 export interface SpoolLockHolder {

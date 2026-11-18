@@ -81,8 +81,6 @@ export class FileLeadSpool implements LeadSpool {
 	private queue: Promise<unknown> = Promise.resolve();
 	/** Writes queued or running (SB-1 fix round 1, review SBR-2). */
 	private queued = 0;
-	/** Set by sealWrites: every later write is refused. */
-	private sealed = false;
 	/** Per spool_id handed out by the last readPending: the digests applying it applies. */
 	private handed: Map<string, string[]> | undefined;
 
@@ -107,14 +105,11 @@ export class FileLeadSpool implements LeadSpool {
 	}
 
 	/**
-	 * SBR-2: when no write is queued or running, refuses every later write and returns true, so
-	 * no write of this instance can land after it (the brain then releases its start-up lock);
-	 * otherwise changes nothing and returns false.
+	 * SB-1 r2 C1: true while a write of this instance is queued or running. Nothing refuses a
+	 * write: the round-1 seal lost a lead's words at shutdown (SBC-1) and is removed.
 	 */
-	sealWrites(): boolean {
-		if (this.queued > 0) return false;
-		this.sealed = true;
-		return true;
+	writing(): boolean {
+		return this.queued > 0;
 	}
 
 	append(record: SpoolRecord): Promise<void> {
@@ -344,10 +339,6 @@ export class FileLeadSpool implements LeadSpool {
 	}
 
 	private serialize<T>(task: () => Promise<T>): Promise<T> {
-		if (this.sealed)
-			return Promise.reject(
-				new Error("the spool takes no more writes (sealed at shutdown)"),
-			);
 		this.queued++;
 		const run = this.queue.then(task, task).finally(() => {
 			this.queued--;

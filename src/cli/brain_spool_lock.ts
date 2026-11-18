@@ -51,6 +51,15 @@ export function spoolStartLockRefusal(
 			return `${head} The spool directory's start-up lock (brain.lock) cannot be read, so its holder cannot be proven stopped. Check that no brain uses this spool directory, then remove brain.lock from the spool directory.\n`;
 		case "symlink":
 			return `${head} The spool directory's start-up lock (brain.lock) is a symbolic link, which is never followed. Check that no brain uses this spool directory, then remove the link.\n`;
+		// Fix round 2, C3 (review SBC-3): the two causes that are not brain.lock itself.
+		case "starting": {
+			const { pid, host } = result.holder;
+			const where =
+				host === thisHost ? "on this host" : `on host ${printable(host)}`;
+			return `${head} Another brain is starting on this spool directory right now (pid ${pid} ${where} is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped.\n`;
+		}
+		case "breaker_files":
+			return `${head} Breaker files beside the spool directory's start-up lock block start-up, not brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that stopped while it took the lock over, which cannot be judged or are too many in a row. Check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n`;
 	}
 }
 

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
+	type BreakOutcome,
 	breakDead,
 	type HolderFacts,
 	ownFacts,
@@ -26,8 +27,10 @@ import { DIR_MODE } from "./sidecars.js";
  *   rewrite lock's proof), and only through lock_file.ts's serialised break (fix round 1, review
  *   SBR-1: exactly one brain ever holds the lock, also when several find a dead holder at once);
  *   the caller is told the old pid, for one log line. Another taker breaking the same dead lock
- *   right now is refused as that taker's holder (`live`, or `unprovable` from another host), a
- *   breaker file that cannot be judged as `unreadable`; neither is waited for. Otherwise refused:
+ *   right now is refused as `starting` (fix round 2, C3: another brain is starting on this
+ *   directory now; its breaker's pid and host), breaker files that cannot be judged or too many
+ *   crashed breakers in a row as `breaker_files` (they block, not brain.lock), a lock that cannot
+ *   be read under the breaker file as `unreadable` or `symlink`; none is waited for. Otherwise refused:
  *   `live` (this host and namespace, the pid alive), `unprovable` (another host or namespace),
  *   `unreadable` (contents or file type that cannot be read as a lock), `symlink` (a symbolic
  *   link at the lock path: never followed, never removed). Nothing is ever broken on refusal.
@@ -51,10 +54,10 @@ export type SpoolStartLockResult =
 	| { status: "held"; lock: SpoolStartLock; took_over?: { pid: number } }
 	| {
 			status: "refused";
-			reason: "live" | "unprovable";
+			reason: "live" | "unprovable" | "starting";
 			holder: { pid: number; host: string };
 	  }
-	| { status: "refused"; reason: "unreadable" | "symlink" };
+	| { status: "refused"; reason: "unreadable" | "symlink" | "breaker_files" };
 
 export interface SpoolStartLockOptions {
 	/** How a process's start marker is read; the system's own by default (tests inject one). */
@@ -110,14 +113,22 @@ function heldLock(path: string, token: string): SpoolStartLock {
 	};
 }
 
-/** Another breaker is at work: refused as its holder, or as unreadable when it cannot be judged. */
-function contended(breaker: HolderFacts | undefined): SpoolStartLockResult {
-	if (breaker === undefined) return { status: "refused", reason: "unreadable" };
-	return {
-		status: "refused",
-		reason: sameHostAndNamespace(breaker) ? "live" : "unprovable",
-		holder: { pid: breaker.pid, host: breaker.host },
-	};
+/** A break that did not end in `broken` or `changed`: refused, never waited for (C2, C3). */
+async function refusedBreak(
+	path: string,
+	outcome: Exclude<BreakOutcome, { kind: "broken" | "changed" }>,
+): Promise<SpoolStartLockResult> {
+	if (outcome.kind === "blocked")
+		return { status: "refused", reason: "breaker_files" };
+	if (outcome.kind === "unreadable") {
+		const found = await inspect(path); // C5: a link put there is named as such
+		return {
+			status: "refused",
+			reason: found.kind === "symlink" ? "symlink" : "unreadable",
+		};
+	}
+	const { pid, host } = outcome.breaker;
+	return { status: "refused", reason: "starting", holder: { pid, host } };
 }
 
 /** Takes the start-up lock of `directory` (created when missing), or says why not. */
@@ -154,8 +165,8 @@ export async function takeSpoolStartLock(
 			};
 		}
 		const outcome = await breakDead(path, holder, mine, markerOf);
-		if (outcome.kind === "contended") return contended(outcome.breaker);
 		if (outcome.kind === "broken") tookOver = holder.pid;
+		else if (outcome.kind !== "changed") return refusedBreak(path, outcome);
 	}
 	if (await tryCreate(path, mine)) return taken();
 	// Still contended after three rounds: whoever holds it now is treated as live.
