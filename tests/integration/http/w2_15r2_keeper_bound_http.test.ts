@@ -9,7 +9,7 @@
 //   the bound of the injected timer (the test fires it whenever something waits on it).
 // The bound is the injected `io_timer` (see tests/unit/receptionist/w2_15r2_support.ts), passed
 // to the brain as `BrainAppDeps.io_timer` (not yet a field: a cast in `open()` below). Today every
-// one of these waits on the stuck append: the failing tests fail by their own timeout (30 s), and
+// one of these waits on the stuck append: the failing tests fail by their own timeout (300 s), and
 // the test never waits for real time otherwise.
 //
 // EC-13 (ER-6): a capture retry tries the database first when the database is back. With the

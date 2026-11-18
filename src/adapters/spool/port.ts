@@ -100,6 +100,13 @@ export interface LeadSpool {
 	 * Undefined when no lock is held.
 	 */
 	rewriteLockHolder?(): Promise<SpoolLockHolder | undefined>;
+	/** Optional (SB-1 fix round 1, SBR-2). Resolves once no write is queued or running. */
+	idle?(): Promise<void>;
+	/**
+	 * Optional (SB-1 fix round 2, C1). True while a write is queued or running: the brain's lock
+	 * release reads it at its one synchronous check. A spool never refuses a write at shutdown.
+	 */
+	writing?(): boolean;
 }
 
 export interface SpoolLockHolder {

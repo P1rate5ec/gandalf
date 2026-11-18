@@ -9,6 +9,7 @@ import type {
 	OutputEvent,
 	SessionLogger,
 } from "../../receptionist/types.js";
+import type { CaptureWork } from "./capture_work.js";
 import { BrainHttpError } from "./errors.js";
 
 /*
@@ -35,6 +36,9 @@ import { BrainHttpError } from "./errors.js";
  *   the tries of different entries run side by side: one stuck entry blocks no other entry, no
  *   other call's late input, not the brain's orphan pass (live_calls.ts runs it beside this tick)
  *   and not shutdown. An entry whose try is still running is not tried again until it settles.
+ * - Sweep SB-1 r2 C1: every queue item (a try, late input) is counted in `work` (capture_work.ts)
+ *   from the moment it is queued until it settles, after shutdown too: the brain's spool lock is
+ *   released only when none is outstanding.
  *
  * Logs carry the call id, an event name and counts: never caller data or error messages.
  */
@@ -75,13 +79,17 @@ interface Entry {
 const queues = new WeakMap<CallSession, Promise<unknown>>();
 
 /** Runs `run` after everything queued for the session before it (late input, a retry). */
-function onQueue<T>(session: CallSession, run: () => Promise<T>): Promise<T> {
+function onQueue<T>(
+	session: CallSession,
+	run: () => Promise<T>,
+	work: CaptureWork | undefined,
+): Promise<T> {
 	const next = (queues.get(session) ?? Promise.resolve()).then(run, run);
 	queues.set(
 		session,
 		next.catch(() => undefined),
 	);
-	return next;
+	return work?.track(next) ?? next;
 }
 
 async function drain(events: AsyncIterable<OutputEvent>): Promise<void> {
@@ -103,6 +111,7 @@ export class EndedCalls {
 			grace_ms: number;
 			logger?: BrainLogger | undefined;
 			io_timer?: IoTimer | undefined;
+			work?: CaptureWork | undefined;
 		},
 	) {}
 
@@ -163,7 +172,11 @@ export class EndedCalls {
 		}
 		const { session } = held;
 		try {
-			await onQueue(session, () => drain(session.handleInput(input)));
+			await onQueue(
+				session,
+				() => drain(session.handleInput(input)),
+				this.opts.work,
+			);
 		} catch (error) {
 			this.error(
 				{
@@ -230,8 +243,11 @@ export class EndedCalls {
 	private async tryOnce(entry: Entry): Promise<boolean> {
 		const { session } = entry;
 		entry.busy = true;
-		const work = onQueue(session, async () =>
-			unwritten(session) ? ((await session.retryCapture?.()) ?? false) : true,
+		const work = onQueue(
+			session,
+			async () =>
+				unwritten(session) ? ((await session.retryCapture?.()) ?? false) : true,
+			this.opts.work,
 		);
 		work
 			.catch(() => false)

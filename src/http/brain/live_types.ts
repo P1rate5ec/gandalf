@@ -7,6 +7,7 @@ import type { OwnerAlerts } from "../../receptionist/owner_alerts.js";
 import type { OutputEvent } from "../../receptionist/types.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { ToolRegistry } from "../../tools/registry.js";
+import type { CaptureWork } from "./capture_work.js";
 import type { DroppedReportCode } from "./embedded_report.js";
 import type { BrainLogger } from "./ended_calls.js";
 
@@ -43,6 +44,8 @@ export interface LiveCallsDeps {
 	io_timer?: IoTimer | undefined;
 	/** D-030 round 3: every session's owner alerts go through the app's one tracker. */
 	owner_alerts?: OwnerAlerts;
+	/** SB-1 r2 C1: the capture work the app's lock release waits for; default one of its own. */
+	capture_work?: CaptureWork | undefined;
 }
 
 export interface StartParams {
