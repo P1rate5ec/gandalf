@@ -1,9 +1,10 @@
 name: declined_then_hangup
 description: >
   Review focus 4. The caller's details are confirmed, a booking is proposed and heard, and the
-  caller says "No." Code closes the booking as declined; the model says nothing more and the
-  caller hangs up. Nothing commits, no appointment exists, and the owner gets one follow-up task
-  for the request the caller did not finish.
+  caller says "No." Code closes the booking as declined; the model adds nothing, so code says its
+  fixed line (sweep A, SA-4: a turn code handled never ends silent), and the caller hangs up.
+  Nothing commits, no appointment exists, and the owner gets one follow-up task for the request
+  the caller did not finish.
 covers: [R-05, R-08, K-04]
 setup:
   business:
@@ -34,12 +35,14 @@ model:
   - tools:
       - name: book_appointment
         args: { starts_at: "$slot:1", purpose: porch estimate visit }
-  # "No." is plainly declined; code closes the booking and the model adds nothing
+  # "No." is plainly declined; code closes the booking, the model adds nothing, and code
+  # says "Okay. What else can I help you with?" (SA-4)
   - say: ""
 expect:
   end_reason: caller_hangup
   llm_calls: 4
   reply_judge_calls: 0
+  spoken_includes: ["Okay. What else can I help you with?"]
   records:
     pending_actions:
       count: 2

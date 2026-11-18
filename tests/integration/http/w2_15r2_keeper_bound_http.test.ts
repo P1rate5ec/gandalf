@@ -52,7 +52,8 @@ import {
 	startCall,
 } from "./brain_support.js";
 
-const HANG_GUARD_MS = 30_000;
+// A hang guard, never an assertion (D-058): raised from 30000 ms on 2026-11-17 after a load-only timeout.
+const HANG_GUARD_MS = 300_000;
 const TICK_MS = 30_000;
 const NAME = "Zorbo Testcaller";
 
