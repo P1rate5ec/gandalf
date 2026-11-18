@@ -34,6 +34,12 @@ call path rebuilt (task 13c with F1, task 15)"). It was approved with fixes, one
 Where a sentence above says a branch "was never pushed", that was true when written and stays true
 of those branches; their work is not what is merged here.
 
+**2026-11-18 update to the paragraphs above.** Wave 2 is called closed on 2026-11-18 (D-070), at the
+simulation layer only (section "2026-11-18: wave 2 closed ..."): HR-1 is closed and merged, and every
+other finding of the wave is closed, pinned or registered. The sentences above that say wave 2 "is not
+closed" or "is still not called closed" were true when written and are kept. Nothing has met a real
+model, a real call, hosted CI or a deployed database.
+
 ## Verdict at `e125ddd` (2026-11-12, end of the first build session)
 
 Phase 1a (the provider-independent core) is **not accepted yet**. The independent
@@ -777,8 +783,8 @@ the alert. Until then no owner-side task creation exists.
 | CR2-5 | A session-level advisory lock held by a session that never ends suppresses the alert. It needs database access | the caps review (round 2 re-review) |
 | CR2-6 | The alert holds one pooled connection per cap for up to its limit | the caps review (round 2 re-review) |
 | CR2-7 | On the embedded database the greeting queues behind the alert's transaction (no deadlock) | the caps review (round 2 re-review) |
-| CR3-1 | An alert abandoned during its audit insert is still committed by the driver and written after close began. It is the one correct alert, so harmless. A check after the audit insert is on the sweep list | the caps review (final scoped check) |
-| CR3-2 | Test gaps: the frozen suite proves abandonment only before the transaction starts. Start-after-close, abandonment at each statement, the check between two caps, the drain loop and the default close bound are not pinned (7 of 15 mutations survive the frozen suite) | the caps review (final scoped check) |
+| CR3-1 | An alert abandoned during its audit insert is still committed by the driver and written after close began. It is the one correct alert, so harmless. *Closed 2026-11-18 (sweep B, SB-2, D-068):* the check after the audit insert was already in the code (`0a493dc`); sweep B added the pins, including a PostgreSQL proof (`tests/postgres/sb2_alert_audit_abandon.pgtest.ts`); tested in simulation and on a local PostgreSQL 17 server only. Earlier text, kept: "A check after the audit insert is on the sweep list" | the caps review (final scoped check) |
+| CR3-2 | Test gaps: the frozen suite proves abandonment only before the transaction starts. Start-after-close, abandonment at each statement, the check between two caps, the drain loop and the default close bound are not pinned (7 of 15 mutations survive the frozen suite). *Closed 2026-11-18 (sweep B, SB-2):* abandonment at each statement, before the transaction, inside it before its first statement and for two caps are pinned (`sb2_alert_after_close`); start-after-close, the drain loop and the default close bound by the older `w2_r3c` and `w2_r3d` files; the reviewer's mutation run killed 8 of 9 of its mutations on the alert's pins | the caps review (final scoped check) |
 | CR3-4 | A greeting in flight when close starts may reach the cap decision after close: its alert is refused and written by the next capped call. `drain()` has no bound (only tests call it) | the caps review (final scoped check) |
 | SEC-3 | 20 calls spoofing one customer's number lock that customer out of the model for 24 hours. Pinned as a known limit by a test (CAP-5) | `stages/04_failing_proof/output/2026-11-16-w2-r3-caps-and-scope-proofs.md` |
 | No id (reviewer, accepted) | The cap decision and the alert are separate transactions (the next capped call retries a failed alert). An outage during the alert can cost the capped call its greeting (the caller is answered by the spool apology and the name is kept). The meaning of `calls_total` changed: withheld calls no longer count in it | the caps review (round 1) |
@@ -788,12 +794,14 @@ the alert. Until then no owner-side task creation exists.
 ### Sweep list (small items found outside every lane's scope, not done)
 
 Copied from the session log's sweep list and its later additions. Nothing here is done unless it
-says so.
+says so. *Rewritten 2026-11-18:* the items that wave 2's last three lanes did are taken off (the tool
+name that is not a string, F2-R2; the unusable-response reason in the fallback's audit row; MR-14; the
+silent turn after code handled the input; the spool directory's start-up lock; CR3-1 and CR3-2; the
+need line's masking; the checker's files over 400 lines); they are recorded in the section "2026-11-18:
+wave 2 closed". The items left on purpose follow, then the new ones.
 
-- `src/tools/registry.ts` still coerces a tool name with `String(name)` (F2-R2).
-- `src/receptionist/fallback_flow.ts` does not put the unusable-response reason into the audit row.
-- `src/receptionist/confirmation_flow.ts:150-161` can leave the history ending with an assistant
-  message (MR-14).
+Left on purpose, unchanged:
+
 - The model timeouts in `src/config/env.ts` were parsed with coercion (RE-2, D-031). The session
   log records that lane B's fix round 2 took this item; no later check of it is recorded here.
 - Booking does not answer lock contention by re-checking slots.
@@ -802,22 +810,39 @@ says so.
 - Five scratch databases named `dbedge_*` were left on the local test cluster by interrupted runs;
   the reviewer dropped the three it could prove were its own, and two older ones remain for the
   coordinator.
-- After code has handled an input, if neither code nor the model says anything, code should say a
-  fixed line (the empty-turn ruling). It changes two fixtures, so a test author's proofs come first.
 - The option named `require` in the environment loader is renamed `required` (done in lane B's fix
   round 2, per the session log).
-- A check after the alert's audit insert, and pins for the abandonment cases (CR3-1, CR3-2).
 - A fresh embedded database per scenario run costs about 340 ms; speeding up that boot.
 - Offline commands that lock a live call's rows should commit in small chunks (call-path lane).
-- A permanently invalid clock makes `end()` fail at `src/receptionist/finalize.ts:126`.
-- *Added 2026-11-17 (call path):* an exclusive start-up lock on the brain's spool directory, so a second
-  brain on the same directory is refused (today only the runbook forbids it).
-- *Added 2026-11-17 (call path):* before anything fills a callback task's need line from speech, the
-  masking in `maskLongNumbers` (`src/domain/safety/card_redaction_of.ts`) must treat any punctuation
-  or the word "and" as part of a digit sequence (today commas, slashes, "and", semicolons and colons
-  between groups end a sequence).
-- A check after the alert's audit insert (CR3-1) and the pins for the abandonment cases (CR3-2) are
-  already in this list above; nothing is added for them.
+- A permanently invalid clock makes `end()` fail at `src/receptionist/finalize.ts:126` (a
+  `RangeError`).
+
+New, added 2026-11-18, in this order (the first is the first to do):
+
+- **N1.** `src/domain/safety/redact_card_numbers.ts` slows with the square of a long run of spaced
+  digits (3.84 s at 16,384 characters); the spool import hands it a record line of up to 16 MiB. Bound
+  the input before it, as the turn paths and the need line already do.
+- **SBD-1.** `src/http/brain/live_calls.ts`, `start()`: in its `events()` `finally`, also close the
+  counted greeting (`await greeting.return?.(undefined)`, guarded) so a start stream closed before it is
+  read ends its count. Pin it with an in-process test that ends with `busy()` false.
+- **SBD-2.** `src/cli/brain_spool_lock.ts`, the `starting` line: add one sentence saying that if the
+  named pid is not a brain, or the refusal repeats, the files named `brain.lock.*.break*` are to be
+  removed. No change in the lock.
+- **SBD-3.** `tests/unit/` sweep B's `sb1r2_capture_work`: a unit test that a tracked promise that
+  rejects leaves `busy()` false and `quiet()` resolves (`src/http/brain/capture_work.ts`, `track`).
+- **SAC-1.** The model edge reads a text delta's `text` once but does not type-check it; make it a
+  string or refuse the event.
+- **SAC-2.** The fallback's audit row writes `error_class` as the thrown error's own `name`; close it
+  as the reason and the category are closed.
+- **SAC-3.** Add a test that fails when set membership goes through `String(value)`.
+- **The load-sensitive tests** listed in the section "2026-11-18: wave 2 closed": give each a guard
+  that is a hang guard only (300 s), or no wall-clock bound.
+- **The other inherited-property look-ups** outside the fallback: the spoken-email parser fails closed
+  on "constructor" and "__proto__" (H1C-4); the number-word classifier is not affected. Make the email
+  parser read own properties only.
+- **Files still over 400 lines among those touched:** `src/services/contacts.ts` 423,
+  `src/receptionist/dialogue_loop.ts` 423, `src/http/brain/app.ts` 408, `src/services/calls.ts` 468,
+  `src/db/schema.ts` 428.
 
 ## 2026-11-17: the call path rebuilt (task 13c with F1, task 15)
 
@@ -900,15 +925,16 @@ column before it and nothing after it; a start-up with migrations off is refused
 
 ### OPEN findings of the last check (round 5)
 
+*Updated 2026-11-18: all four rows below are CLOSED (the HR lane, merge `0590587`; D-064, D-065; section "2026-11-18: wave 2 closed"), tested in simulation and on a local PostgreSQL 17 test server only. The history is kept as written, each row restated as closed.*
+
 | ID | Severity | State |
 |---|---|---|
-| HR-1 | **OPEN, High by the rule** (older than this lane; not on the outage path) | In the line-owner move (`src/services/contacts.ts`) a confirmed number can be dropped from a contact's record: contact A stated and confirmed the calling line's number and also holds a second, raw number; a later call from that line confirm-saves contact B with it; A keeps only the raw number, and the only trace is a "possible duplicate contact" task that gives contact ids and no number. Ruled: its own task straight after the merge (three roles): the move never drops a confirmed number |
-| HR-2 | **OPEN, Low** | The start-up refusal for a database behind the code does not name what is missing (the list is held and never printed). Ruled: fixed in the same task as HR-1 |
-| HR-3 | **OPEN, Low** | A fallback name accepts digit words ("Ana four one one one ..."). Same task |
-| HR-4 | **OPEN, Low** | With no default country, a phone number withdrawn as card digits is not mentioned in the callback task at all. Ruled: the task will say a number was given and withdrawn and point to the transcript. Same task |
+| HR-1 | **CLOSED 2026-11-18** (was OPEN, High by the rule; older than this lane; not on the outage path) | *Closed by the HR lane (D-064): the move never drops a confirmed number, in five cases; in case 5 the move does not happen.* As found: in the line-owner move (`src/services/contacts.ts`) a confirmed number can be dropped from a contact's record: contact A stated and confirmed the calling line's number and also holds a second, raw number; a later call from that line confirm-saves contact B with it; A keeps only the raw number, and the only trace is a "possible duplicate contact" task that gives contact ids and no number. Ruled: its own task straight after the merge (three roles): the move never drops a confirmed number |
+| HR-2 | **CLOSED 2026-11-18** (was OPEN, Low) | *Closed (D-065): the refusal names what is missing, up to 10 names sorted, then "and N more".* As found: the start-up refusal for a database behind the code does not name what is missing (the list is held and never printed). Ruled: fixed in the same task as HR-1 |
+| HR-3 | **CLOSED 2026-11-18** (was OPEN, Low) | *Closed (D-065): a fallback name is cut before a decimal digit of any script or two or more consecutive digit words.* As found: a fallback name accepts digit words ("Ana four one one one ..."). Same task |
+| HR-4 | **CLOSED 2026-11-18** (was OPEN, Low) | *Closed (D-065): the fixed sentence goes once on each open or in-progress callback task of the call, for a number captured and then withdrawn, in spool mode and with the database up.* As found: with no default country, a phone number withdrawn as card digits is not mentioned in the callback task at all. Ruled: the task will say a number was given and withdrawn and point to the transcript. Same task |
 
-Wave 2 is not called closed while HR-1 is open; its task (three roles) is in progress on 2026-11-17.
-Nothing in this table has been fixed: no test or code for it exists yet.
+*As written 2026-11-17 (superseded):* "Wave 2 is not called closed while HR-1 is open; its task (three roles) is in progress on 2026-11-17. Nothing in this table has been fixed: no test or code for it exists yet." *Current, 2026-11-18:* the task merged as `0590587`, every row above is closed, and wave 2 is called closed (D-070). The one recorded gate line for that tree is quoted in the section "2026-11-18: wave 2 closed".
 
 ### Registered limits (each stated by a review or proofs record; none is fixed)
 
@@ -917,7 +943,7 @@ Nothing in this table has been fixed: no test or code for it exists yet.
 | KL-1, KL-2 | A card split between two sessions of one call is not recognised: no session loads stored turns when a call resumes, so neither holds both halves, whether or not the database was up. Labelled known limits (pinned as such) | the outage proofs record, round 4 |
 | O-1 (older), three-way split | A card split three ways stays a registered residue, as pinned | the review, "Earlier findings" |
 | KL-4 | When a greeting's row write commits but its reply is lost, the assistant's later words of that turn are not in the stored transcript | the outage proofs record, round 5 |
-| The need line | The rule hides only sequences joined by spaces, dashes or dots. The reviewer found the weakness wider than first stated: commas, slashes, "and", semicolons and colons between groups all end a sequence, so a long number written with them is not hidden. It needs a hand-made record today (no code fills the need line from speech). Before anything does, the masking must treat any punctuation or "and" as part of the sequence (sweep list) | the review, round 5 |
+| The need line | *Restated 2026-11-18 (HR-5, D-065; closed with accepted limits, see the section "2026-11-18: wave 2 closed"):* the rule now joins digit sequences across spaces, the ruled punctuation and the word "and", on the first 8,192 characters; KL-5 is closed. What it leaves visible and the accepted over-masking are registered there. *As written 2026-11-17 (superseded):* the rule hides only sequences joined by spaces, dashes or dots. The reviewer found the weakness wider than first stated: commas, slashes, "and", semicolons and colons between groups all end a sequence, so a long number written with them is not hidden. It needs a hand-made record today (no code fills the need line from speech). Before anything does, the masking must treat any punctuation or "and" as part of the sequence (sweep list) | the review, round 5 |
 | Card digits in an email or address | Twelve digits in a captured email or address are not recognised as a card (needs a hand-made record or no session can reach it) | the review, round 5 |
 | Raw numbers confirmed before `0006` | Count as unconfirmed (see migration `0006`) | the review, round 5; D-060 |
 | Twelve card digits, then a hang-up | A caller who says only twelve card digits and hangs up leaves them as an unverified phone number: they can never be proven a card | the review, round 5 |
@@ -932,11 +958,11 @@ Nothing in this table has been fixed: no test or code for it exists yet.
 | Size limits (OR-10) | Round 1 measured: a 100 MB line costs about 1.8 GB; a spool file over about 512 MB cannot be read; 50,000 turns take 55 s; up to five callback tasks per call; the content digest differs between `.000Z` and `Z`. The code now reports a line over 16 Mi characters as corrupt without parsing it (`MAX_LINE_CHARS`); whether the round 1 figures still hold was not re-measured | the review, round 1; `src/adapters/spool/spool_lines.ts` |
 | The keeper's capacity | At most 500 ended calls are kept. Under a flood the oldest entry with nothing to write is dropped first; when every entry still holds an unwritten capture the oldest gets one last try and is given up if it fails (ER-5). The keeper is briefly over capacity. Far beyond this business's call volume | the review, round 2 and round 3 |
 | One hung write blocks all spool writes | Nothing hangs (the operator sees a warning and an error per call), but a crash during the hang loses captures held in memory | the review, round 3 |
-| Two brain processes on one spool directory | Not prevented. Two processes appending very large records at once under heavy load interleaved lines (clean when run alone). An exclusive start-up lock is on the sweep list. Never run two | the review, rounds 3 to 5 |
+| Two brain processes on one spool directory | *Restated 2026-11-18 (sweep B, D-068): now prevented by `brain.lock`, with limits:* containers never take over a crashed brain's lock (a person removes it); outside Linux a reused pid looks alive; a lock kept at shutdown; SBD-1 to SBD-3, SBR-7 and SBC-4 registered; nothing run on Linux or in a container; the lock covers one spool directory and does not look at the database (section "2026-11-18: wave 2 closed"). *As written 2026-11-17 (superseded):* "Not prevented. Two processes appending very large records at once under heavy load interleaved lines (clean when run alone). An exclusive start-up lock is on the sweep list. Never run two" | the review, rounds 3 to 5 |
 | A spool on another machine's disk | Two machines with one host name sharing a spool directory over a network file system both report the root pid namespace, so a live rewrite lock could be broken across machines. The spool directory must be a local disk; a start-up check refuses a file system that cannot make hard links (`src/adapters/spool/link_check.ts`) | the review, round 2 |
 | Not provable on one machine | Separate pid namespaces and container host names (the Linux-only lock proof was skipped here and first runs on hosted CI or a Linux machine); file systems without atomic rename; network file systems; power loss (no fsync of the directory after a rename); whether a real model echoes card digits; interleaving of very large appends on Linux | the review, round 1; the outage proofs record |
 | Smaller accepted items | A near-duplicate turn when a spoken report's database write fails; mid-call spool write failures are logged and not thrown; a digit word next to a mark is masked; a late input failing with a non-outage error answers 500 (the call id is to be added to the log line); late input on an erased live call still appends turns in database mode; bounded work is not cancelled; the review task is retired only at the end of the call | the review, rounds 1 to 3 |
-| Files over 400 lines | `src/services/contacts.ts` (520), `src/services/calls.ts` (468), `src/db/schema.ts` (428), `src/services/spool_import.ts` (402); see L-09 | `wc -l` on 2026-11-17 |
+| Files over 400 lines | `src/services/contacts.ts` (520), `src/services/calls.ts` (468), `src/db/schema.ts` (428), `src/services/spool_import.ts` (402); see L-09. *Restated 2026-11-18 (`wc -l` on this tree):* `src/services/contacts.ts` 423, `src/receptionist/dialogue_loop.ts` 423, `src/http/brain/app.ts` 408, `src/services/calls.ts` 468, `src/db/schema.ts` 428; `src/services/spool_import.ts` is 354 and `src/tools/registry.ts` 399 | `wc -l` on 2026-11-17 and 2026-11-18 |
 
 ### What an operator must know before a first supervised test call
 
@@ -946,14 +972,314 @@ run outside tests on this computer.
 
 1. Apply migration `0006` first (`pnpm db:migrate` as the owner). A brain built from this code
    refuses a database behind it when migrations are off.
-2. Use fresh contacts: HR-1 is open and can drop a confirmed number in the line-owner move.
+2. *Superseded 2026-11-18 (kept as written):* "Use fresh contacts: HR-1 is open and can drop a
+   confirmed number in the line-owner move." *Current:* HR-1 is closed (D-064). Case 5 (a line whose old
+   holder has two confirmed numbers) makes a new contact and a duplicate task on every later call from
+   that line; that is registered, not a fault of the call.
 3. If a callback task shows no number, read the transcript: an unreadable or withdrawn number is
-   described in the task and never copied into it (HR-4 means a withdrawn number may not be
-   mentioned at all when no default country is set).
+   described in the task and never copied into it. *Superseded 2026-11-18 (kept as written):* "HR-4
+   means a withdrawn number may not be mentioned at all when no default country is set." *Current:*
+   HR-4 is closed: the task carries the fixed sentence "A phone number was given and then withdrawn
+   because it matched payment card digits; see the call's transcript." for a number that was captured
+   and then withdrawn.
 4. Do not import hand-made spool records that carry a need summary, an email or an address.
 5. A caller who says only twelve card digits and hangs up leaves them as an unverified number.
 6. Records without turn ids keep card digits in the transcript.
-7. Never run two brain processes on one spool directory.
+7. Never run two brain processes on one spool directory. *Updated 2026-11-18:* a second brain on the same
+   directory is now refused by `brain.lock` (limits in the section "2026-11-18: wave 2 closed"; steps in
+   the runbook, section 5a).
+
+## 2026-11-18: wave 2 closed (the line-owner move and four Lows, the model edge's sweep, the brain's spool lock)
+
+Written 2026-11-18 on `k1/kernel`. Three lanes were built test first on local branches, reviewed by
+agents that wrote none of their code, and merged into `k1/kernel` in this order (decided by
+readiness, D-069): sweep A (`rebuild/sweep-a`, the model edge's sweep) as `840e3ce`, sweep B
+(`rebuild/sweep-b`, the brain's start-up lock, the alert pins and the checker's file split) as
+`ae24be2`, and the HR lane (`rebuild/hr1`, the line-owner move and four Lows) as `0590587`. Each lane
+was brought up to date with the earlier ones and gated whole before its merge. Records: the session
+log `docs/sessions/2026-11-16-rebuild-stranded-wave2.md` (from "Continued in a new session"), the
+reviews `stages/07_review/output/2026-11-17-w2-hr1-review.md`, `2026-11-17-w2-hr1-round1-check.md`,
+`2026-11-17-sweep-a-review.md`, `2026-11-17-sweep-a-round1-check.md`, `2026-11-17-sweep-b-review.md`,
+`2026-11-17-sweep-b-round1-check.md` and `2026-11-18-sweep-b-round2-check.md`, the proofs under
+`stages/04_failing_proof/output/` and the implementation records under `stages/05_implement/output/`
+with the same dates, decisions D-064 to D-070.
+
+**Layer: implemented and tested in simulation on this computer only** (a scripted model, the embedded
+database, and a local PostgreSQL 17 test server). **Never a real model, never a real call, never hosted
+CI, never a deployed database, and nothing was run on Linux or in a container**: the lock's Linux start
+marker and pid-namespace proof are unit-tested with injected readers only. **Wave 2 is called closed
+(D-070)** because HR-1, the High it was held open for (D-062), is closed and every other finding of
+the wave is closed, pinned or registered below. That is a statement about the review record, not about
+a real call: nothing here is fit for a real caller yet.
+
+The gates, each run by the coordinator alone (the order per lane was review, fix round, whole gate
+alone, merge; D-069):
+
+| Tree | Result | Source |
+|---|---|---|
+| Sweep A at `eaa3d0b` | 427 files, 7,481 tests passed, 1 skipped; 65 fixtures; boundaries ok; 19 files and 90 PostgreSQL proofs | the coordinator's run (not a recorded line) |
+| Sweep B at `849ea05` | 445 files, 7,584 tests passed, 1 skipped; 65 fixtures; boundaries ok; 20 files and 91 PostgreSQL proofs | the coordinator's run (not a recorded line) |
+| HR lane at `0bea45a` | 459 files, 7,755 tests passed, 1 skipped; 65 fixtures; boundaries ok; 26 files and 111 PostgreSQL proofs | the coordinator's run (not a recorded line) |
+| Recorded line for `840e3ce` (sweep A merged), passed | `pnpm check`: 427 test files, 7,481 passed and 1 skipped (7,482 in all); `pnpm sim:all`: 65 fixtures passed, 0 failed; secret scan: 339 commits, 0 leaks; audit: `--prod` 0 vulnerabilities, `--audit-level high` a count of 1 as recorded; `pnpm test:pg`: 19 files, 90 proofs | `docs/status/gate_runs.jsonl`, 2026-11-18 |
+| **Recorded line for `0590587` (the final merged tree), passed** | `pnpm check`: 459 test files, 7,755 passed and 1 skipped (7,756 in all); `pnpm sim:all`: 65 fixtures passed, 0 failed; secret scan: 348 commits, 0 leaks; audit: `--prod` 0 vulnerabilities, `--audit-level high` a count of 1 as recorded; `pnpm test:pg`: 26 files, 111 proofs | `docs/status/gate_runs.jsonl`, 2026-11-18 |
+
+Sweep B's merge `ae24be2` has no recorded line of its own (the file has lines for `840e3ce` and
+`0590587` after the call path's `051762b`). The recorded lines were written by `pnpm ci:local
+--record`, not by hand. This is a local stand-in; it is not a hosted CI run.
+
+### The HR lane (decisions D-064, D-065; merge `0590587`)
+
+**Rules now in force.**
+- **The line-owner move (`src/services/contacts.ts`).** When a call from line N saves N for contact B
+  while contact A holds N, A keeps every confirmed number it held. Case 1 (A has no raw number) and
+  case 4 (A's raw number differs and is unconfirmed, N confirmed): A's raw number becomes N, with N's
+  confirmation time. Case 2 (A's raw number is N as the same text): the raw number stays, its marker
+  is its own or N's. Case 3 (N unconfirmed on A): A keeps its raw number. Case 5 (A holds two
+  confirmed numbers): the move does not happen; B keeps its own confirmed raw number and N stays on
+  the call row only, for a confirmed and an unverified save alike. Two saves at once must both
+  succeed.
+- **The locks, in this order:** the call row; an advisory lock on a hash of the number (no digits
+  reach `pg_locks`); the call's own contact row; the number's other holder's row; then plain writes.
+  The card-digit withdrawal also reads its contact under a row lock.
+- **Replay order.** An earlier attempt's capture is never applied after a later attempt of the same
+  session; the attempt number (capped at 999,999) is written on the import and merge audit rows.
+- **The withdrawn sentence.** "A phone number was given and then withdrawn because it matched payment
+  card digits; see the call's transcript." goes once on each open or in-progress callback task of the
+  call, only for a number that was captured and then withdrawn (never for a candidate only read back),
+  in spool mode and with the database up. The spool record's optional `phone_withdrawn` carries it.
+- **Digit words** are read from the parser's own list only, and no read-back is offered for a
+  candidate that is not digits. A fallback name is cut before a decimal digit of any script or two or
+  more consecutive digit words.
+- **The need line** hides digit sequences of seven or more digits joined across spaces, the ruled
+  punctuation and the word "and", on the first 8,192 characters of the summary (card redaction
+  first).
+- **The start-up refusal for a database behind the code** names what is missing: up to 10 names,
+  sorted, then "and N more".
+
+**Closed on 2026-11-18** (tested in simulation and on a local PostgreSQL 17 test server): HR-1 (High;
+the move never drops a confirmed number, five cases); HR-2 (the refusal names what is missing); HR-3
+(a fallback name no longer holds digit words); HR-4 (the withdrawn sentence); HR-5 (the need line's
+long-number rule joins across punctuation and "and"); H1R-1 (High: an unverified save racing the move
+replaced a confirmed number); H1R-2 (High: latest attempt first left card digits on the contact, and
+the sentence said they were withdrawn; closed for records the code produces, see H1C-3); H1R-3 (High,
+older than the lane: "constructor" read as digits; "I have . Is that right?"; the text "function
+Object" stored as a phone; the task said the number was confirmed); H1R-4; H1R-5; H1C-2 (four paths
+without proof: closed by four pins, `w2_hr1r2_pins_*`). KL-5 (the need line's known limit, pinned as
+a known-limit test) is closed with HR-5.
+
+**Registered limits (not fixed):**
+1. **H1R-6 (pinned).** Two crossing saves deadlock; PostgreSQL aborts one whole. Nothing is
+   half-written; the tool path tells the caller it did not go through and raises a callback task;
+   there is no retry.
+2. **H1C-1.** An erase against a withdrawal that matches nothing, on the erased contact's call, is a
+   new deadlock cycle of the same kind. Nothing is half-written.
+3. **The third cycle.** An import that settles with a second number against a save of that number
+   holds two number locks (the review did not run it; the failure settle that raises a review task
+   was not run either).
+4. **H1R-7.** A confirmed save of a new number replaces the same contact's confirmed number of that
+   kind without keeping it. After a move, A's two confirmed numbers share one slot.
+5. **H1R-8.** The release audit says `line_owner_confirmed` on an unverified save.
+6. **Case 5 makes a new contact.** Every later call from that line makes a new contact, each with a
+   duplicate task, because no line contact can form while A holds N with two confirmed numbers.
+7. **Writers that do not take the number lock.** Writers of `phone_e164` that do not take it (the
+   seeds) can meet the uniqueness rule (`contacts_phone_e164_key`, 23505) against a live save.
+8. **More waiting.** Every save now holds its contact's row lock from earlier in the transaction:
+   more waiting, bounded by `lock_timeout`, no retry.
+9. **H1C-3.** Spool lines with no attempt, equal attempts, attempts over the cap of 999,999, or a call
+   imported before this change can still keep the digits (and import audit rows written before the
+   attempt number was added are applied as before). The writer never produces the first three and
+   nothing is deployed, so no such rows exist.
+10. **H1C-4.** A spoken email holding "constructor" or "__proto__" is refused (`normalizeEmail`):
+    it fails closed.
+11. **What the long-number rule leaves visible.** Separators outside the ruled list (`* # ~ ' = x`,
+    the middle dot, the bullet, the fraction slash); the letter O for 0; the said words "comma",
+    "point", "then" and "to"; teens and tens; glued digit words. Combining marks between digits also
+    defeat the card redaction. These need typed or hand-made text, never speech recognition.
+12. **Accepted over-masking.** Amounts of a million or more written with commas, year ranges and a
+    unit number next to a street number are hidden. The rule fails closed and the transcript keeps the
+    words.
+13. **F5 (a bound's edge).** When the first 8,192 characters of a need summary shrink by more than
+    three quarters under the long-number rule, the task can show up to 6 digits of a number the
+    bound cut. A run of 7 or more digits is never shown.
+14. **HR-3.** Superscript digits stay in a stored name.
+15. **HR-4.** `phone_withdrawn` is trusted from the local spool file: a hand-made record can add the
+    fixed sentence, or remove the "could not be read" line, on the call its `provider_call_id` names.
+16. **N1 (found by the test author; first on the sweep list).** Card redaction
+    (`src/domain/safety/redact_card_numbers.ts`) slows with the square of a long run of spaced
+    digits: 125 ms at 2,048 characters, 0.98 s at 8,192, 3.84 s at 16,384; 131,072 did not finish in
+    minutes. Turn paths cut text to 8,000 characters first; the spool import hands it a record line
+    of up to 16 MiB. Only the need line's path is bounded (8,192). The round 1 check measured 0.43 s
+    at 8,192 characters under load.
+17. **Older, found by the check.** `clipText` can store U+FFFD for an emoji split at 2,000
+    characters.
+18. **Unchanged.** A raw number confirmed before migration `0006` counts as unconfirmed (D-060).
+
+### Sweep A: the model edge (decision D-067; merge `840e3ce`)
+
+**Rules now in force.**
+- A tool name that is not a string is refused before anything but `typeof` reads it, in the registry
+  and in the loop: one `tool_unknown` row `{ attempted_name_length: 0, name_type, scope }`; the
+  history holds the placeholder `"invalid_tool_name"` and empty arguments.
+- Every field of a model event is read exactly once, at one point.
+- The unusable reason and the refusal category are run-time lists, checked for the fallback's audit
+  row and its log line. Anything outside is not written; a refusal's category outside the set is
+  `null`. Retries are unchanged.
+- After a reply that could not be checked, a request never ends on an assistant message.
+- A turn whose input code handled, and where the model then says nothing, ends with one fixed line,
+  "Okay. What else can I help you with?". Never after a hang-up or transfer, in fallback mode or on an
+  ended call; no retry and no audit row. The empty-reply rule for model-only turns is unchanged. Two
+  conversation fixtures (`declined_then_hangup.yaml`, `voice_yes_then_keypad_one.yaml`) now expect it
+  (D-066).
+
+**Closed on 2026-11-18:** SA-1 to SA-5; SAR-1 (Medium), SAR-2, SAR-3, SAR-4, SAR-5 (closed by fix round
+1). Sweep list items taken off: F2-R2 (a tool name coerced with `String(name)`), the unusable-response
+reason in the fallback's audit row, MR-14 (a history ending with an assistant message) and the silent
+turn after code handled the input.
+
+**Registered limits (not fixed; no second fix round, D-067):**
+1. **SAC-1.** A text delta's `text` is read once but not type-checked: a port other than the real
+   adapter could have `undefined` or a number spoken and stored in the history ("undefined" would be
+   spoken). No path from the real adapter.
+2. **SAC-2.** `error_class` in the fallback's audit row is the thrown error's own `name`.
+3. **SAC-3.** A test gap: set membership through `String(value)` passes the frozen tests. The code
+   is correct.
+4. Hostile `arguments` on a KNOWN tool name, and a non-cloneable `provider_content` from a port
+   other than the real adapter, still make the turn throw at the next snapshot (the real adapter
+   returns `JSON.parse` output and its own captured blocks).
+5. A tool-call id that is not a string becomes the empty string and is refused `invalid_call` with no
+   audit row; the call continues and the model's next answer is spoken. Two such ids in one round
+   collide. Whether a provider refuses the following request was not run. Unreachable from the real
+   adapter.
+6. "Said" for the fixed line means "emitted in this turn": a line cut by a barge-in counts as said and
+   the fixed line is not added after it.
+7. A `pendingSpool` set during the turn (a failed spoken report) does not stop the fixed line; the
+   next turn spools (the implementer's statement; the reviewer did not run it).
+8. A model that answers code-handled input with nothing, turn after turn, is not audited: each such
+   turn ends on the fixed line with no row. MR-3 still catches model-only silent turns.
+9. The guard against a history ending with an assistant message is in one place only
+   (`replyNotChecked`); no general check stops `modelTurn` from sending such a history. Every current
+   caller adds caller words or an event first.
+10. `ToolRegistry.refuseNonStringName` is public; its `name_type` is limited to the `typeof` words only
+    by TypeScript.
+11. The placeholder `"invalid_tool_name"` can be sent by the model as an ordinary unknown name; it is
+    then indistinguishable in the history from the placeholder. No tool has that name.
+12. The mode guard of the fixed line is defence in depth with no test (no real sequence reaches it).
+
+### Sweep B: the brain's start-up lock (decision D-068; merge `ae24be2`)
+
+**Rules now in force.**
+- **One brain per spool directory.** An exclusive lock file `brain.lock` in the spool directory
+  (pid, host, a random token; on Linux the pid namespace and a start marker; mode 0600; no caller
+  data), taken after the spool's start-up check and before the database and the listen
+  (`src/adapters/spool/start_lock.ts`, `src/cli/brain_spool_lock.ts`). The lock covers one spool
+  directory: it does not look at the database, so the older limit "a second brain on the same
+  database closes the first one's read-backs" (wave 2, `src/http/brain/app.ts`) stands for two brains
+  with spool directories of their own.
+- **Taking over.** A lock whose holder is provably dead (same host, same pid namespace, process gone)
+  is broken only through an exclusive breaker file keyed by the dead holder's token, up to three levels
+  for crashed breakers. Nobody renames or removes a lock it has not verified; a failed read is never
+  "changed". A symbolic link at `brain.lock` is never followed. The rewrite lock (`leads.lock`) shares
+  the serialised break and stays pid-only.
+- **Refusal.** One fixed line per reason (`live`, `unprovable`, `unreadable`, `symlink`, `starting`,
+  `breaker_files`; the text is in `src/cli/brain_spool_lock.ts`). It names a pid, the host only when it
+  is another host (cleaned and cut to 64 characters), and never a path or a user.
+- **Release.** Last on close, and only when the spool has no write queued or running and no capture work
+  of the process is outstanding, waited for under one 10 s bound. Otherwise the lock is KEPT, one warn
+  line `spool_start_lock_kept` is logged, and the late write still lands. Nothing at shutdown refuses a
+  spool write (round 1's seal lost a lead's words and was removed, D-068).
+- **Chat.** `pnpm chat` writes its own spool directory, `var/spool-chat`, ignores `SPOOL_DIR` and takes
+  no lock. `spool:replay` and `retention:purge` do not take or touch `brain.lock` and may run beside a
+  brain.
+- **The alert's pins.** CR3-1 and CR3-2: the check after the alert's audit insert already existed in the
+  code (`0a493dc`); sweep B added the pins (`sb2_alert_after_close`, the PostgreSQL proof
+  `sb2_alert_audit_abandon.pgtest.ts`). Both are closed.
+- **The checker's files.** The import-boundary checker's files were split, none over 400 lines, with no
+  change of behaviour: 157 of 162 top-level chunks reappear exactly once, the other five were read, and
+  the old and new checker gave identical output on 12 inputs.
+
+**Closed on 2026-11-18:** SB-1, SB-2, SB-3; SBR-1, SBR-2 (High), SBR-3 (Medium), SBR-4, SBR-5, SBR-6,
+SBR-8, SBR-9; SBC-1, SBC-2 (High), SBC-3, SBC-5. It merged after two fix rounds (the limit) with the
+Low findings below registered, on the reviewer's advice: holding the lock out would leave two brains
+able to share one spool directory.
+
+**Registered limits (not fixed):**
+1. **SBD-1 (Low).** A start stream closed before it is read leaves the
+   capture count above zero for the life of the process (`start()` in `src/http/brain/live_calls.ts`
+   never closes the counted greeting), so every later shutdown waits the 10 s bound and keeps the
+   lock. Reproduced in process; not triggered over real HTTP in three abort variants. A one-line fix.
+2. **SBD-2 (Low).** A crashed breaker whose pid was reused refuses every start as `starting`, and that
+   line does not say what to do then (it never names `brain.lock.*.break*`). Reproduced in a test.
+3. **SBD-3 (Low).** One path of the counter is unpinned (a tracked piece of work that rejects must end
+   its count); the code is correct.
+4. **SBR-7.** No test runs `brain_server`'s own start-up and stop sequence in a real process; a child
+   script mirrors it by hand.
+5. **SBC-4.** A crashed breaker's files (`brain.lock.<dead token>.break…`, `leads.lock.<dead
+   token>.break…`) are never cleaned up. They block nothing except in the two cases of the runbook
+   ("5a").
+6. **Containers.** Each container has its own pid namespace and host name, so a crashed brain's lock on
+   a persistent volume is never taken over: it is refused and a person removes `brain.lock`. Set the
+   stop grace period longer than the shutdown bounds (at least 30 s).
+7. **No start marker outside Linux.** A reused pid looks alive and is refused as `live`; the line can
+   name an unrelated process or the refusing brain itself.
+8. **A kept lock.** When a write or capture work is still outstanding when the 10 s bound passes, or the
+   app cannot tell, the lock is kept: the next start on the same host takes it over once the old
+   process is gone; in a container a person removes it.
+9. **The release depends on the spool adapter** queuing a write as soon as `append` is called (true of
+   the file spool). A future spool adapter must keep that.
+10. **A sweep waiting on a hung database** keeps the lock until its query deadline.
+11. **Not run on Linux or in a container.** The Linux start marker and the pid-namespace proof are
+    unit-tested with injected readers only.
+
+### Tests that machine load alone can fail (D-058 calls each a defect; D-069)
+
+**Fixed:** the hang guards of `w2_15r3_late_landing`, `w2_15r2_end_bound` and
+`w2_15r2_keeper_bound_http` were raised from 30 s to 300 s (a guard constant, no assertion).
+
+**Not fixed, registered:** `tests/integration/db/client_close.test.ts` (a 15 s bound that feeds an
+assertion, and real-time assertions under 4 s and under 800 ms); 20 to 60 s per-test bounds in the
+database client tests; the 45 s start-up wait in `tests/integration/cli/run_cli.ts`; `spawnSync` bounds
+in `tests/unit/cli/ci_local.test.ts` and `tests/postgres/w2_r3c_alert_connection.pgtest.ts`; the 500 ms
+child wait of the "grandchild" test in `ci_local.test.ts` (it failed once at a load average of 78 to 94:
+"expected NaN to be greater than 0"); a 2 s wall-clock assertion in
+`tests/unit/untrusted_text/untrusted_text.test.ts`; the spend-cap proofs CAP-7
+(`w2_r3b_caps_race.pgtest.ts`, hit the 90 s bound) and CAP-12 (b) (`w2_r3c_alert_connection.pgtest.ts`, a
+check that depends on timing), both failed once in a full PostgreSQL run at a load average near 115 and
+pass alone; the PostgreSQL harness's 5 s connect timeout. A gate that cannot pass for load proves
+nothing (D-069); run the gate alone.
+
+### Other registered items
+
+- **Inherited-property look-ups outside the fallback** (D-069, ruling 7): the spoken-email parser fails
+  closed (H1C-4); the number-word classifier is not affected. Registered, not fixed.
+- **Files over 400 lines among those touched** (`wc -l` on this tree, 2026-11-18): `src/services/contacts.ts`
+  423 (was 520), `src/receptionist/dialogue_loop.ts` 423 (was 472), `src/http/brain/app.ts` 408 (was
+  413), `src/services/calls.ts` 468, `src/db/schema.ts` 428. `src/tools/registry.ts` is 399 (was 423)
+  and `src/services/spool_import.ts` is 354 (was 402). The checker's files are all under 400.
+- **Environment variables:** none was added in this wave (`git diff 84da166 8dc83ef -- src/config` is
+  empty). `.env.example` is still stale (L-11) and no agent opened it.
+
+### What an operator must know (steps in `docs/runbooks/operations.md`, sections 1, 5 and 5a; none run outside tests)
+
+1. **`brain.lock`.** A brain refused to start with "brain: refusing to start." names the reason; read
+   section 5a before removing anything. Remove only `brain.lock`, and only when no brain can still be
+   running on that directory on any host or container that mounts it.
+2. **A kept lock.** A warn line `spool_start_lock_kept` at shutdown means the lock stays on disk. On
+   the same host the next start takes it over once the old process is gone (logged
+   `spool_start_lock_taken_over`). In a container a person removes it after checking no container of
+   the service uses that volume. If the line appears at every stop, suspect SBD-1.
+3. **Breaker files** (`brain.lock.*.break*`). A single file blocks nothing. Refused `breaker_files`, or
+   refused `starting` over and over when the named pid is not a brain (SBD-2): check no brain is
+   starting there, then remove those files.
+4. **Containers.** The stop grace period must be longer than the shutdown bounds (at least 30 s); every
+   unclean stop leaves the lock and needs a person. Nothing was run in a container.
+5. **`pnpm chat`** writes `var/spool-chat`, not `SPOOL_DIR`. Replay its records with `pnpm spool:replay
+   --dir var/spool-chat`.
+6. **A database behind the code** is refused with the missing names (up to 10, sorted, then "and N
+   more"); run `pnpm db:migrate` as the owner role.
+7. **A callback task** may carry the fixed withdrawn-number sentence; read the call's transcript.
+   HR-4's older gap (nothing said when no default country was set) is closed.
+8. Case 5 of the line-owner move (a line whose old holder has two confirmed numbers) makes a new contact
+   and a duplicate task on every call; that is registered, not a fault of the call.
 
 ## Findings from the 2026-11-14 reviews: what is open on this branch (2026-11-15)
 
@@ -1069,7 +1395,7 @@ Anyone with access to the files can write the login file directly.
 |---|---|---|
 | Anthropic model client (`src/adapters/llm/anthropic.ts` and its split files) and reply judge (`src/adapters/reply_judge/anthropic.ts`) | **Still never run against the real thing.** Contract-tested against a local fake server only; neither request has ever reached a real model. *Superseded 2026-11-17 (kept as written: "Both still send `temperature` on this branch ... D-025 is ruled and not on this branch"):* neither adapter sends any sampling parameter, only a clean stop is acted on, thinking and effort are set per model, and tool definitions are strict (lane A, D-054; section "2026-11-17"). Whether the provider accepts the request is not known | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
-| Real PostgreSQL | **Still never run against a deployed server.** Superseded 2026-11-17 (the earlier text of this row said no test had run on it, that the pool had no `error` listener and no timeouts, and that on this computer `pnpm test:pg` was BLOCKED; it is kept in the older sections above): `pnpm test:pg` runs on this computer against a local PostgreSQL 17 test server (D-045); the last recorded result is 12 files, 65 proofs (`docs/status/gate_runs.jsonl`, `31d9702`). The pool has an error listener on every connection and every connection and statement is time-bound (CORE-9 closed in the code, lane B). One computer, loopback only | A deployed or managed PostgreSQL 15+ instance and a test run against it |
+| Real PostgreSQL | **Still never run against a deployed server.** Superseded 2026-11-17 (the earlier text of this row said no test had run on it, that the pool had no `error` listener and no timeouts, and that on this computer `pnpm test:pg` was BLOCKED; it is kept in the older sections above): `pnpm test:pg` runs on this computer against a local PostgreSQL 17 test server (D-045); the last recorded result, as first written, was 12 files, 65 proofs (`docs/status/gate_runs.jsonl`, `31d9702`); *updated 2026-11-18:* the last recorded line is for `0590587`: 26 files, 111 proofs. The pool has an error listener on every connection and every connection and statement is time-bound (CORE-9 closed in the code, lane B). One computer, loopback only | A deployed or managed PostgreSQL 15+ instance and a test run against it |
 | Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
 
 ## Not built
@@ -1104,7 +1430,7 @@ campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old 
 | L-06 | Caller ID is the only identity and can be spoofed | Self-service needs a number confirmed from that line; O-2 remains |
 | L-07 | Claimed negotiation conditions are trusted | They are written into the proposal the owner approves |
 | L-08 | Numbers without a country cannot be normalized until Q-18 is answered | Stored raw, unverified |
-| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded. *Updated 2026-11-17:* `scripts/check_import_boundaries.ts` is now an entry point of 86 lines (`wc -l` run in the worktree on 2026-11-17); the check is 17 files under `scripts/import_boundaries/` (counted with `ls` on 2026-11-17). Over 400 lines, measured with `wc -l` on 2026-11-17: `esbuild_reader.ts` 659, `lexer.ts` 599, `scan.ts` 546, `resolve.ts` 434, `project.ts` 427. (The boundary review gave `lexer.ts` 577, `scan.ts` 528 and `esbuild_reader.ts` 518 as reviewed, before its later rounds.) The model-edge adapter was split into four files of 77 to 347 lines and the database client into eight. *Updated 2026-11-17 after the call path merge (`wc -l` in the worktree at `051762b`):* over 400 lines and touched by the call path: `src/services/contacts.ts` 520, `src/services/calls.ts` 468, `src/db/schema.ts` 428, `src/services/spool_import.ts` 402 (the lane's own new file, close to the limit); also over 400 on that tree: `src/http/brain/app.ts` 413 and `src/tools/registry.ts` 423 (both were under 400 on 2026-11-15; the lane edited both). Decompose | Decompose |
+| L-09 | Several files exceed the 300 to 400 line review threshold. *Sizes re-measured 2026-11-15 (`wc -l`):* over 400: `src/services/inspection.ts` 648, `src/services/contacts.ts` 500, `src/services/calls.ts` 422, `src/db/schema.ts` 422; close to it: `src/http/brain/live_calls.ts` 398, `src/http/brain/app.ts` 394, `src/domain/safety/spoken_claims_guard.ts` 381, `src/tools/registry.ts` 344. `src/services/intake.ts` is 227 since the lead and task code was split out into `lead_status.ts` and `tasks.ts` (D-026). `scripts/check_import_boundaries.ts` is also over 400 (the second computer's hygiene scan, HYG-13). The earlier list in this row is superseded. *Updated 2026-11-17:* `scripts/check_import_boundaries.ts` is now an entry point of 86 lines (`wc -l` run in the worktree on 2026-11-17); the check is 17 files under `scripts/import_boundaries/` (counted with `ls` on 2026-11-17). Over 400 lines, measured with `wc -l` on 2026-11-17: `esbuild_reader.ts` 659, `lexer.ts` 599, `scan.ts` 546, `resolve.ts` 434, `project.ts` 427. (The boundary review gave `lexer.ts` 577, `scan.ts` 528 and `esbuild_reader.ts` 518 as reviewed, before its later rounds.) The model-edge adapter was split into four files of 77 to 347 lines and the database client into eight. *Updated 2026-11-17 after the call path merge (`wc -l` in the worktree at `051762b`):* over 400 lines and touched by the call path: `src/services/contacts.ts` 520, `src/services/calls.ts` 468, `src/db/schema.ts` 428, `src/services/spool_import.ts` 402 (the lane's own new file, close to the limit); also over 400 on that tree: `src/http/brain/app.ts` 413 and `src/tools/registry.ts` 423 (both were under 400 on 2026-11-15; the lane edited both). *Updated 2026-11-18 (`wc -l` on this tree):* over 400 lines and touched by wave 2's last lanes: `src/services/contacts.ts` 423, `src/receptionist/dialogue_loop.ts` 423, `src/http/brain/app.ts` 408, `src/services/calls.ts` 468, `src/db/schema.ts` 428; `src/services/spool_import.ts` 354 and `src/tools/registry.ts` 399 are under 400; the import-boundary checker's files are all under 400. Decompose | Decompose |
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
 | L-11 | This session cannot read or write `.env*` files other than `.env.example`, and may not edit that one in a documents pass | `src/config/env.ts` is authoritative. *Confirmed 2026-11-15 by reading `.env.example`:* it lists `ADMIN_PASSWORD` as required (retired: not read), calls `BRAIN_API_TOKEN` required for everything (only `pnpm brain` needs it), and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names the CLIs read from `process.env` (`PGLITE_DATA_DIR`, `SPOOL_DIR`, `DATABASE_MIGRATE`, `PG_TEST_ADMIN_URL`). Open item for Bobby or a code-writing task: fix the file; the README documents every name |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
@@ -1132,3 +1458,10 @@ D-053 the model edge, the database edge, the boundary check and the call caps we
 merged (not those branches). The call path (task 13c with F1, and task 15) was rebuilt and merged
 later the same day as `b8ac220` (not pushed when this was written). The four `task/*` branches
 were still not on the remote on 2026-11-16.
+*Updated 2026-11-18:* sweep A, sweep B and the HR lane were merged into `k1/kernel` as `840e3ce`,
+`ae24be2` and `0590587` and pushed the same day (two fast-forward pushes of `k1/kernel` by the
+coordinator, each after a recorded passing gate: to `4c6b086`, then to `8dc83ef`; D-047). Still
+only Bobby's: hosted CI (the GitHub account's Actions
+billing refused every job on 2026-11-15); a spend-capped model key that no agent reads; voice and
+messaging accounts; a stale `.env.example`; the weekly review for 2026-W46. What is next is the
+council's order (D-050), unchanged.

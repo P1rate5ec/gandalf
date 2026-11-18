@@ -695,3 +695,156 @@ still his to check.
   under its mutation, after the reviewer's mutation sweep found 13 of 23 surviving). That order was
   the coordinator's slip, recorded in the session log; from now on the pins come first. FOR BOBBY TO
   CHECK.
+- **D-064 The line-owner move never drops a confirmed number: five cases and the locks (coordinator,
+  2026-11-17 and 2026-11-18; under D-060 and D-062; FOR BOBBY TO CHECK).** Record:
+  `stages/04_failing_proof/output/2026-11-17-w2-hr1-line-owner-move-proofs.md`, `...-round1-fix-proofs.md`
+  and `2026-11-18-w2-hr1-round2-pins.md`; the reviews `stages/07_review/output/2026-11-17-w2-hr1-review.md`
+  and `2026-11-17-w2-hr1-round1-check.md`. The rule: when a call from line N saves N for contact B
+  while contact A holds N, A keeps every confirmed number it held.
+  - Case 1 (A has no raw number) and case 4 (A's raw number differs and is unconfirmed, and N is
+    confirmed): A's raw number becomes N, with N's confirmation time.
+  - Case 2 (A's raw number is N as the same text; the same text only): the raw number stays, and its
+    marker is the raw number's own or N's.
+  - Case 3 (N is unconfirmed on A): A keeps its raw number.
+  - Case 5 (A holds two confirmed numbers): the move does not happen. B keeps its own confirmed raw
+    number and N stays on the call row only, for a confirmed and an unverified save alike.
+  - Two saves at once must both succeed.
+  The locks, in this order: the call row; an advisory lock on a hash of the number (no digits reach
+  `pg_locks`); the call's own contact row; the number's other holder's row; then plain writes. The
+  card-digit withdrawal also reads its contact under a row lock. The implementer added that lock
+  without a proof; the reviewer reproduced the race on the round's base, and it was pinned before the
+  merge, by the rule of D-063. Why the locks: the review reproduced on PostgreSQL 17 an unverified
+  save, decided on an unlocked read, replacing the confirmed number the move had just given A. Found
+  fixed without being named: on the base, a move that waited on an erased contact wrote the number
+  back onto the erased contact. Consequences registered, not fixed: three deadlock cycles (two
+  crossing saves, H1R-6; an erase against a save or a withdrawal on the erased contact's call,
+  H1C-1; an import that settles with a second number against a save of that number): PostgreSQL
+  aborts one side, nothing is half-written, the tool path tells the caller it did not go through and
+  raises a callback task, and there is no retry. Also registered: H1R-7 (a confirmed save of a new
+  number replaces the same contact's confirmed number of that kind), H1R-8 (the release audit says
+  `line_owner_confirmed` on an unverified save), and case 5 makes a new contact, with a duplicate
+  task, for every later call from that line. Layer: tested in simulation on this computer (the
+  embedded database and a local PostgreSQL 17 test server); never a real call or a deployed
+  database. FOR BOBBY TO CHECK.
+- **D-065 Captured digits: the replay order, the withdrawn sentence, digit words, and the need line
+  (coordinator, 2026-11-17 and 2026-11-18; under D-060; FOR BOBBY TO CHECK).** Record: the HR lane's
+  proofs and reviews named in D-064. Rules:
+  1. An earlier attempt's capture is never applied after a later attempt of the same session. The
+     record's attempt number, capped at 999,999, is written on the import and merge audit rows.
+  2. The fixed sentence "A phone number was given and then withdrawn because it matched payment card
+     digits; see the call's transcript." goes once on each open or in-progress callback task of the
+     call. It is added only for a number that was CAPTURED and then withdrawn, never for a candidate
+     that was only read back (ruled when the review showed the two modes differ). It is the same in
+     spool mode and with the database up. A new optional boolean `phone_withdrawn` on a spool record
+     carries that fact; it is trusted from the local spool file, so a hand-made record can only add
+     the sentence or remove the "could not be read" line.
+  3. Digit words are read from the parser's own list only, and no read-back is offered for a
+     candidate that is not digits. This was an older flaw, fixed here because it loses a lead: a
+     caller saying "constructor", at a construction company, was read as a phone number.
+  4. A fallback name is cut before a decimal digit of any script or before two or more consecutive
+     digit words.
+  5. The need line hides digit sequences of seven or more digits joined across spaces, the ruled
+     punctuation and the word "and", with a run of leading "(" or "+" inside the mark, on the first
+     8,192 characters of the summary (card redaction first).
+  Accepted and registered: the over-masking (amounts of a million or more written with commas, year
+  ranges, a unit number next to a street number: the rule fails closed and the transcript keeps the
+  words); the separators and spellings the rule does not join; N1 (card redaction slows with the
+  square of a long run of spaced digits). Layer: tested in simulation on this computer only.
+  FOR BOBBY TO CHECK.
+- **D-066 Superseded tests of this wave (coordinator, 2026-11-17 and 2026-11-18; under D-063; FOR
+  BOBBY TO CHECK).** Changed by test authors on the coordinator's rulings, never by an implementer
+  of a three-role lane:
+  1. Seven pins in the HR lane: the OP-36 pin for case 4; four "kept" pins and the "two marks" pin
+     of the long-number rule in `w2_13r6_mask_long_numbers.test.ts`; the KL-5 known-limit test in
+     `w2_13r6_need_line.test.ts`, now closed. Each title is marked "(superseded by HR-n,
+     2026-11-17)".
+  2. Two fixtures in sweep A (`declined_then_hangup.yaml`, `voice_yes_then_keypad_one.yaml`): the
+     fixed line is now expected.
+  3. Three hang guards raised from 30 s to 300 s (a guard constant, no assertion).
+  4. In sweep B, a two-role lane where the implementer writes the tests: four assertions of its own
+     round-0 tests changed with the refusal wording and the release line (round 1), then the round-1
+     tests of the seal were replaced when the seal was removed and four expectations changed with
+     the two new refusal reasons (round 2). Each is listed in the lane's records
+     (`stages/05_implement/output/2026-11-17-sweep-b-round1-fixes.md`, `...-round2-fixes.md`).
+  FOR BOBBY TO CHECK.
+- **D-067 The model edge's sweep, sweep A (coordinator, 2026-11-17; under D-054; FOR BOBBY TO
+  CHECK).** Record: `stages/07_review/output/2026-11-17-sweep-a-review.md` and
+  `2026-11-17-sweep-a-round1-check.md`; `stages/05_implement/output/2026-11-17-sweep-a.md` and
+  `...-sweep-a-round1-fixes.md`. Rules:
+  1. A tool name that is not a string is refused before anything but `typeof` reads it, in the
+     registry and in the loop. One `tool_unknown` row `{ attempted_name_length: 0, name_type, scope }`
+     is written; the history holds the placeholder `"invalid_tool_name"` and empty arguments.
+  2. Every field of a model event is read exactly once, at one point. Why: the review showed a
+     getter that answers a string and then a Proxy made the turn throw.
+  3. The unusable reason and the refusal category are run-time lists the types are derived from,
+     checked for the fallback's audit row AND the log line. Anything outside is not written; a
+     refusal's category outside the set is `null`. Retries are unchanged.
+  4. After a reply that could not be checked, a request never ends on an assistant message.
+  5. A turn whose input code handled, and where the model then says nothing, ends with one fixed
+     line, "Okay. What else can I help you with?". Never after a hang-up or transfer, in fallback
+     mode or on an ended call; no retry and no audit row. The empty-reply rule for model-only turns
+     is unchanged.
+  No second fix round: SAC-1 to SAC-3 are Low with no path from the real adapter, and the reviewer
+  said none blocks the merge if registered. Layer: tested in simulation with a scripted model; never
+  a real model. FOR BOBBY TO CHECK.
+- **D-068 The brain's start-up lock on its spool directory, sweep B (coordinator, 2026-11-17 and
+  2026-11-18; under D-053; FOR BOBBY TO CHECK).** Record: `stages/07_review/output/2026-11-17-sweep-b-review.md`,
+  `2026-11-17-sweep-b-round1-check.md`, `2026-11-18-sweep-b-round2-check.md`;
+  `stages/05_implement/output/2026-11-17-sweep-b.md`, `...-round1-fixes.md`, `...-round2-fixes.md`.
+  Rules:
+  1. One brain per spool directory, by an exclusive lock file `brain.lock` (pid, host, a random
+     token; on Linux the pid namespace and a start marker; mode 0600; no caller data). It is taken
+     after the spool's start-up check and before the database and the listen.
+  2. A taker that finds a dead holder breaks the lock only through an exclusive breaker file keyed
+     by the dead holder's token (up to three levels for crashed breakers). Nobody renames or removes
+     a lock it has not verified, and a failed read is never "changed".
+  3. The refusal is one fixed line per reason (the reasons and their text are in
+     `src/cli/brain_spool_lock.ts`). It names a pid, the host only when it is another host, and never
+     a path.
+  4. The lock is released last on close, and only when the spool is not writing and no capture work
+     is outstanding, waited for under one 10 s bound. Otherwise it is KEPT with one warning line
+     `spool_start_lock_kept`, and the late write still lands.
+  5. **Nothing at shutdown may refuse a spool write.** Round 1 added a seal; the check showed it
+     threw away a lead's words that the earlier code saved, and the coordinator ruled it removed
+     (invariant 7: a late line landing is tolerated by design, a lost lead is not).
+  6. `pnpm chat` writes a spool directory of its own. The coordinator's first, provisional ruling
+     (chat takes the same lock) was withdrawn for the reviewer's, because a chat holding the lock
+     would stop a crashed brain from restarting.
+  7. `spool:replay` and `retention:purge` do not take or touch `brain.lock` and may run beside a
+     brain. The rewrite lock shares the serialised break and stays pid-only.
+  Merged after two fix rounds (the limit) with SBD-1 to SBD-3 registered. The reviewer's advice was
+  to merge, because holding the lock out would leave two brains able to share one spool directory.
+  Registered: the container limit, no start marker outside Linux, SBR-7, SBC-4, and that nothing was
+  run on Linux or in a container. Layer: tested in simulation on this computer only. FOR BOBBY TO
+  CHECK.
+- **D-069 Process rulings of 2026-11-17 and 2026-11-18 (coordinator; FOR BOBBY TO CHECK).**
+  1. A hang guard below the project's default is a defect waiting for load (under D-058, ruling 2):
+     three were raised; the other load-sensitive tests are registered in `docs/limitations.md`.
+  2. Lane gates were started beside the reviews and stopped unfinished at a load average of 123 to
+     128 (one had already failed at a 30 s guard from load alone). From then on the order per lane
+     was review, fix round, then the whole gate alone, then the merge. A gate that cannot pass for
+     load proves nothing.
+  3. The computer slept for 21 hours (a low-power sleep at 1 percent battery) with a gate in
+     flight. That run (5 tests failed at bounds the sleep ran out) is void and was run again; the
+     app was asked to prevent idle sleep.
+  4. At most two fix rounds per lane held: the HR lane had one and four pins, sweep A one, sweep B
+     two.
+  5. The rule of D-063 applied twice: two rulings made on a test author's questions got their
+     proofs before the freeze, and the implementer's unproven lock got its pin before the merge.
+  6. The merge order was decided by readiness (sweep A, sweep B, the HR lane), each later lane
+     brought up to date with the earlier ones and gated whole before its merge.
+  7. N1 and the inherited-property look-ups outside the fallback (the spoken-email parser fails
+     closed; the number-word classifier is not affected) were registered, not fixed.
+  FOR BOBBY TO CHECK.
+- **D-070 Wave 2 is closed (coordinator, 2026-11-18; under D-022; FOR BOBBY TO CHECK).** HR-1, the
+  High finding wave 2 was held open for (D-062), is closed and merged. Every other finding of the
+  wave is closed, pinned or registered in `docs/limitations.md`. The layer: tested in simulation on
+  this computer (a scripted model, the embedded database, a local PostgreSQL 17 test server); never
+  a real model, a real call, hosted CI or a deployed database; nothing run on Linux or in a
+  container. The last recorded gate line (`docs/status/gate_runs.jsonl`, written by `pnpm ci:local
+  --record`) is for commit `0590587` (the HR lane merged), passed: 459 test files, 7,755 tests
+  passed and 1 skipped (7,756 in all), 65 fixtures, 348 commits scanned and no leaks, the audit job
+  passed (`pnpm audit --prod`: 0 vulnerabilities; `pnpm audit --audit-level high`: a count of 1, as
+  recorded), 26
+  PostgreSQL files and 111 proofs. What is next is the council's order (D-050), unchanged. FOR
+  BOBBY TO CHECK.
