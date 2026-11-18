@@ -7,15 +7,17 @@ computer (there is none here); on the second computer only the test harness of `
 one (PostgreSQL 17, 2026-11-14, D-023). *Updated 2026-11-17:* the outage path and the end of a call
 were rebuilt and merged (`b8ac220`); they are tested in simulation on this computer (the embedded
 database, and a local PostgreSQL 17 cluster for the proofs) and **no part of them has been run
-outside tests**: no real call, no real outage, no deployed database. Wave 2 is still not called
-closed (HR-1, open: `docs/limitations.md`, "2026-11-17: the call path rebuilt"). Commands marked
+outside tests**: no real call, no real outage, no deployed database. *Updated 2026-11-18:* wave 2 is
+called closed (D-070): the line-owner move (HR-1), the model edge's sweep and the brain's start-up lock
+(`brain.lock`, section 5a) were merged, tested in simulation on this computer only; nothing was run on
+Linux or in a container (`docs/limitations.md`, "2026-11-18: wave 2 closed"). Commands marked
 "observed" were executed against a throwaway local database while this was written; the
 rest are derived from the source and say so.
 
 Conventions: run commands from the repository root. The local database is `var/pglite`
 (git-ignored) unless `PGLITE_DATA_DIR` or `DATABASE_URL` says otherwise. The outage spool
-is `var/spool` unless `SPOOL_DIR` says otherwise (`brain`, `chat`, `contact:delete` and `retention:purge` read `SPOOL_DIR`;
-`spool:replay` takes `--dir`). An empty `PGLITE_DATA_DIR` counts as unset for every command.
+is `var/spool` unless `SPOOL_DIR` says otherwise (`brain`, `contact:delete` and `retention:purge` read `SPOOL_DIR`;
+`spool:replay` takes `--dir`; *since 2026-11-18* `chat` does not read it: it writes `var/spool-chat`, step 16 of section 5). An empty `PGLITE_DATA_DIR` counts as unset for every command.
 A missing required variable prints one line naming it and exits 1 (no stack trace); which
 command needs which variable is in the README environment section.
 
@@ -33,8 +35,8 @@ command needs which variable is in the README environment section.
    `CREATE`; see `docs/database_roles.md`) but refuse to start on a database whose tables or
    columns are behind the code, printing one line that says to run `pnpm db:migrate` as the owner
    (`src/db/schema_check.ts`; tables, columns and enum labels, not constraints, indexes or triggers; a role without privileges on a table gets
-   the same line, and then the cure is `pnpm db:grant-runtime`; the line does not say which table
-   or column is missing, HR-2, open); any value other than `auto` or `off` stops the command
+   the same line, and then the cure is `pnpm db:grant-runtime`; *since 2026-11-18 (HR-2, closed)* the
+   line names what is missing, step 7 of section 5a); any value other than `auto` or `off` stops the command
    with one line. `db:migrate` always migrates, whatever `DATABASE_MIGRATE` says, so run it as the
    owner role. `chat` always migrates its own on-disk PGlite.
 4. There is no documented rollback of a migration in this repository. Take a copy of the
@@ -88,7 +90,8 @@ keep a null marker.
    (section 1, step 3), but apply it deliberately, with the brain stopped.
 2. With `DATABASE_MIGRATE=off`, a start of any command from this branch against a database that
    has not applied `0006` is refused (the schema gate reports the missing column before it and
-   nothing after it); the message does not name the column (HR-2, open). The cure is `pnpm
+   nothing after it); *since 2026-11-18 (HR-2, closed)* the message names the column
+   (`contacts.phone_raw_verified_at`; see the line's shape in section 5a, step 7). The cure is `pnpm
    db:migrate` as the owner. There is no rollback procedure.
 3. Consequence: a raw phone number confirmed by a caller before this migration counts as
    unconfirmed afterwards (the marker did not exist then), so an unverified save may replace it
@@ -235,17 +238,29 @@ derived from the source and the review record, and say so.
      `spool_id` is never discarded unseen. If a sidecar is damaged, replay stops with an error
      rather than guess (guessing would hide a fault a person should see). No repair step has been
      written or tested; a person must look at the file.
+   - `brain.lock`: the brain's start-up lock (section 5a), mode 0600: a brain's pid, host name, a
+     random token and, on Linux, its pid-namespace identity and start marker; no caller data. It is
+     there exactly while a brain runs on this directory, and after a brain that died without a clean
+     stop or that kept it at shutdown. Never delete it as housekeeping while a brain may be running.
    - `leads.lock`: the rewrite lock (see step 9), present only while a replay or purge rewrites.
    - `leads.held.<token>.<offset>`: held files (see step 8), present only after an interrupted rewrite.
+   - Breaker files `brain.lock.<dead token>.break…` and `leads.lock.<dead token>.break…`: left by a
+     process that crashed while taking a dead holder's lock over (section 5a, step 4).
    - Short-lived temporary files (`*.tmp`, `.link-probe.*`), removed when their write finishes; a
      stray one may be left by a crash.
 2. Make sure the database is reachable (`pnpm db:migrate` is a quick test) and that migration
    `0006` has been applied (section 1).
 3. **Stop the brain before replaying, and never run two brain processes on one spool directory.**
    Appends never wait on a rewrite, and a rewrite keeps appends made while it runs, but two
-   processes appending very large records at once under load interleaved lines in one review probe,
-   and nothing prevents a second brain from starting (an exclusive start-up lock is on the sweep
-   list, `docs/limitations.md`).
+   processes appending very large records at once under load interleaved lines in one review probe.
+   *Updated 2026-11-18 (sweep B):* a second brain on the same spool directory is now refused at start
+   by `brain.lock` (section 5a), with limits (containers, no start marker outside Linux, a kept
+   lock; `docs/limitations.md`, "2026-11-18: wave 2 closed"). The lock covers one spool directory
+   only; it does not look at the database, so two brains with directories of their own on one database
+   are still not prevented (section 1, "One brain process per database"). `pnpm spool:replay` and
+   `pnpm retention:purge` do not take or touch `brain.lock` and may run beside a running brain
+   (proven in simulation by `sb1_replay_beside_brain`); the advice to stop the brain before a replay
+   stands for the other reasons above.
 4. Run `pnpm spool:replay` (or `pnpm spool:replay --dir <path>`). It prints one line:
    `spool:replay: replayed N, skipped M (already imported), failed F, corrupt lines C, removed from spool file R`,
    then a stderr line for each corrupt line (line number and reason; a line over 16 Mi characters
@@ -281,11 +296,20 @@ derived from the source and the review record, and say so.
      hidden), says the details are unverified, and says so when a phone, name or email was given
      that could not be read, pointing to the call's transcript. It never holds captured digits. A
      record marked `urgent` also raises the urgent task. Each writer of a callback task keeps its own
-     (F1); one call can have up to five.
+     (F1); one call can have up to five. *Since 2026-11-18 (HR-4):* when a phone number was captured
+     and then withdrawn because it matched payment card digits, each open or in-progress callback task
+     of the call also carries the fixed sentence "A phone number was given and then withdrawn because
+     it matched payment card digits; see the call's transcript." (once per task, with the database up
+     and in spool mode; the spool record's optional `phone_withdrawn` carries the fact). A number
+     that was only read back as a candidate and never captured does not get it.
    Review the tasks in the inspection UI under `/tasks`.
 7. **If a callback task shows no number, read the transcript** (`/calls/<call id>`): an unreadable
-   or withdrawn number is described in the task and never copied into it. With no default country
-   configured, a number withdrawn as card digits is not mentioned in the task at all (HR-4, open).
+   or withdrawn number is described in the task and never copied into it. *Superseded 2026-11-18
+   (kept as written):* "With no default country configured, a number withdrawn as card digits is not
+   mentioned in the task at all (HR-4, open)." *Current:* HR-4 is closed. A task with the fixed
+   withdrawn-number sentence (step 6) means: open the call's transcript (`/calls/<call id>`), see what
+   the caller gave, and ask for the number again by a call back; the digits are not in the task and not
+   on the contact.
 8. Held files. A rewrite (compaction or purge) links the old spool file as
    `leads.held.<token>.<offset>` before its commit rename and copies the old file's tail after it. A
    rewrite that died between the two leaves records only in the held file. Replay reads, read-only,
@@ -320,9 +344,11 @@ derived from the source and the review record, and say so.
     line costs memory many times its length; a spool file over about 512 MB cannot be read; 50,000
     turns in a record take about 55 s. Do not let the spool grow: replay it.
 12. **Never import hand-made spool records** that carry a need summary, an email or an address:
-    the need line's masking hides only digit sequences joined by spaces, dashes or dots (commas,
-    slashes, "and", semicolons and colons between groups end a sequence), and twelve digits in an
-    email or address are not recognised as a card. A hand-made record that names a row by id with
+    *since 2026-11-18 (HR-5)* the need line's masking joins digit sequences across spaces, the ruled
+    punctuation and the word "and", on the first 8,192 characters, but it still leaves visible
+    separators outside its list, the letter O for 0 and some spelled forms, and it hides some
+    ordinary figures (accepted over-masking; `docs/limitations.md`, "2026-11-18: wave 2 closed"). Twelve
+    digits in an email or address are not recognised as a card. A hand-made record that names a row by id with
     every digit run masked rewrites that row (GR-4). Do not edit `leads.jsonl` by hand.
 13. Corrupt lines are reported on every run and stay in the file (replay never drops them); exit 1
     will repeat until the line is dealt with by hand.
@@ -333,6 +359,97 @@ derived from the source and the review record, and say so.
     them as an unverified phone number; records without turn ids keep card digits in the transcript;
     one hung spool write blocks every call's spool writes (the log shows a warning and an error per
     call).
+16. **`pnpm chat` has a spool directory of its own.** It writes `var/spool-chat` (the constant
+    `CHAT_SPOOL_DIR` in `src/cli/spool_replay.ts`), ignores `SPOOL_DIR`, never opens the brain's
+    directory and takes no lock, so it can neither write a brain's spool nor block a brain's restart.
+    Its records are simulated calls. The code's own note says to replay them with `pnpm spool:replay
+    --dir var/spool-chat`; `spool:replay` reads no environment variable for the directory, only
+    `--dir`. Nothing about this was run outside tests.
+
+## 5a. The brain refuses to start because of `brain.lock`
+
+Written 2026-11-18 from `src/cli/brain_spool_lock.ts`, `src/adapters/spool/start_lock.ts`,
+`src/adapters/spool/lock_file.ts`, `src/http/brain/spool_lock_release.ts` and the sweep B reviews
+(`stages/07_review/output/2026-11-17-sweep-b-review.md`, `2026-11-18-sweep-b-round2-check.md`). **Tested
+in simulation on this computer only: never run in a container, on Linux or against a real deployment.**
+The brain takes `brain.lock` in its spool directory after the spool's start-up check and before it opens
+the database or listens; a refusal exits 1 with one line on stderr, and nothing is broken on a refusal.
+
+1. **Read the refusal line.** Each starts "brain: refusing to start." and then says one of these (the
+   pid is the holder's; the host is named only when it is another host, never a path):
+   - `live`: "The spool directory's start-up lock (brain.lock) names pid N, a process on this host: a
+     brain holds it, or that pid was reused by another process. Check that pid N is a brain before
+     stopping it; if it is not a brain, remove brain.lock from the spool directory. Two brains must never
+     share one spool directory (give a second brain a spool directory of its own: SPOOL_DIR)." The pid is
+     alive on this host. Without a start marker (any system but Linux) a reused pid looks alive too.
+   - `unprovable` on this host: "The spool directory's start-up lock is held by pid N in another pid
+     namespace on this host, which cannot be proven stopped from here. Check that no brain uses this
+     spool directory there, then remove brain.lock from the spool directory."
+   - `unprovable` on another host: "The spool directory's start-up lock is held by pid N on host H,
+     which cannot be proven stopped from here (another host or pid namespace). Check that no brain uses
+     this spool directory there, then remove brain.lock from the spool directory." This is also what a
+     container sees after an unclean stop (step 6).
+   - `unreadable`: "The spool directory's start-up lock (brain.lock) cannot be read, so its holder
+     cannot be proven stopped. Check that no brain uses this spool directory, then remove brain.lock
+     from the spool directory."
+   - `symlink`: "The spool directory's start-up lock (brain.lock) is a symbolic link, which is never
+     followed. Check that no brain uses this spool directory, then remove the link." Find out who made
+     the link before removing it.
+   - `starting`: "Another brain is starting on this spool directory right now (pid N on this host [or:
+     on host H] is taking over the spool directory's start-up lock). Two brains must never share one
+     spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one
+     again once that brain has started or stopped." Another brain really is at work, or a crashed
+     breaker's pid was reused (step 4).
+   - `breaker_files`: "Breaker files beside the spool directory's start-up lock block start-up, not
+     brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that
+     stopped while it took the lock over, which cannot be judged or are too many in a row. Check that
+     no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from
+     the spool directory."
+2. **Find out whether the named pid is a brain.** On the host the line names (this host when it names
+   none), the reviewer's note is: `ps -o pid,lstart,command -p <pid>` shows whether the process is
+   `tsx src/cli/brain_server.ts` and when it started; if it started after the time of the lock file, the
+   pid was reused and it is not the holder. In containers, check with the container runtime that no
+   container of this service is running with this volume, because the pid inside a stopped container
+   cannot be checked from the next one. (These are the reviewers' notes; this procedure was not run.)
+3. **Remove `brain.lock` only when no brain can still be running on that directory, on any host or
+   container that mounts it.** Remove that one file (or, for `symlink`, the link) and nothing else in the
+   spool directory, then start the brain. Never remove it while any brain process may be running there:
+   two brains on one directory interleaved lines under load. When the holder is provably dead (same host,
+   same pid namespace, process gone) the next start takes the lock over by itself: no step is needed. A
+   take-over is logged as `{"event":"spool_start_lock_taken_over","previous_pid":N}` (warn); nothing to
+   do.
+4. **Breaker files, `brain.lock.<dead token>.break` and longer names** (and the same for `leads.lock`).
+   A brain that crashed while taking a lock over leaves one. A single file blocks nothing, and every
+   spool reader ignores them; leftovers are not cleaned up by the code (SBC-4, registered). They matter in
+   two cases only, and only these two lines point at them: refused `breaker_files` (three crashed
+   breakers under the same dead token, or a breaker file that is not a regular file or cannot be read), and
+   refused `starting` over and over when the named pid is not a brain (SBD-2, registered: on a system with
+   no start marker a crashed breaker's reused pid looks like a live breaker, and the `starting` line does
+   not say so). In both, check that no brain is starting on that spool directory, then remove the files
+   named `brain.lock.*.break*` from it; the next start takes over a dead holder's lock.
+5. **A lock KEPT at shutdown.** The brain releases the lock last, only when its spool has no write queued
+   or running and no capture work is outstanding, waiting up to 10 s. Otherwise it logs one warn line
+   `{"event":"spool_start_lock_kept"}` ("a spool write of this process could still be on its way at
+   close; the spool directory's start-up lock is kept, and the next start on this host takes it over
+   once this process has stopped"). The lock stays on disk and the late write still lands: no words are
+   dropped. On the same host do nothing: the next start takes the lock over once the old process is gone.
+   In a container remove `brain.lock` by hand after checking that no container of the service runs with
+   that volume. If the line appears at every stop, suspect SBD-1 (registered: a start stream closed before
+   it was read leaves a count above zero).
+6. **Container deployments.** Each container has its own pid namespace and host name, so a start cannot
+   prove a previous container's holder dead: every unclean stop (a crash, a kill, a stop that outlasts
+   the grace period) and every kept lock leaves `brain.lock` and needs a person, and a restart policy
+   will loop on the refusal. Set the service's stop grace period longer than the shutdown bounds (at
+   least 30 s) so a normal stop releases the lock. **Nothing was run in a container or on Linux**; the
+   Linux start marker and the pid-namespace proof are unit-tested with injected readers only.
+7. **A start refused by a database that is behind the code.** With `DATABASE_MIGRATE=off`, a command
+   whose schema is behind the code stops with one line (`src/cli/open_database.ts`,
+   `describeSchemaBehind`): `<command>: database schema is behind the code; run pnpm db:migrate as the
+   owner role (missing: <name>, <name>, ... and N more)`. The names are `table.column` or `enum
+   <type>.<label>` from the code's own schema, sorted, at most 10, then "and N more" for the rest; it
+   names nothing about the connection. Run `pnpm db:migrate` as the owner role (or `pnpm
+   db:grant-runtime` when the role lacks privileges on a table: section 1, step 3), then start again.
+   (This step is about the schema, not the lock; it is here because it is also a refusal at start.)
 
 ## 6. The model provider fails mid-call
 
