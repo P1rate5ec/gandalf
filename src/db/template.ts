@@ -86,10 +86,19 @@ function migratedTemplate(): Promise<Blob> {
 }
 
 /** An in-memory database whose whole content can be saved as a snapshot. */
-export interface SnapshotDatabaseHandle extends DatabaseHandle {
+interface SnapshotDatabaseHandle extends DatabaseHandle {
 	/** The data directory as an uncompressed tarball (PGlite `dumpDataDir`). */
 	snapshot(): Promise<Uint8Array<ArrayBuffer>>;
+	/**
+	 * Records where this database came from, in a table of its own outside the app's
+	 * schema (`ui_preview_provenance`). The preview's data step is its only writer.
+	 */
+	setProvenance(marker: string): Promise<void>;
+	/** The recorded provenance, or null when the database has none. */
+	provenance(): Promise<string | null>;
 }
+
+const PROVENANCE_TABLE = "ui_preview_provenance";
 
 /**
  * An in-memory PGlite database, either fresh and migrated (no argument) or loaded from a
@@ -110,6 +119,25 @@ export async function openSnapshotDatabase(
 		close: () => client.close(),
 		snapshot: async () =>
 			new Uint8Array(await (await client.dumpDataDir("none")).arrayBuffer()),
+		setProvenance: async (marker) => {
+			await client.exec(
+				`create table if not exists ${PROVENANCE_TABLE} (marker text not null); delete from ${PROVENANCE_TABLE};`,
+			);
+			await client.query(
+				`insert into ${PROVENANCE_TABLE} (marker) values ($1)`,
+				[marker],
+			);
+		},
+		provenance: async () => {
+			const present = await client.query<{ present: boolean }>(
+				`select to_regclass('public.${PROVENANCE_TABLE}') is not null as present`,
+			);
+			if (present.rows[0]?.present !== true) return null;
+			const rows = await client.query<{ marker: string }>(
+				`select marker from ${PROVENANCE_TABLE}`,
+			);
+			return rows.rows.length === 1 ? (rows.rows[0]?.marker ?? null) : null;
+		},
 	};
 }
 
