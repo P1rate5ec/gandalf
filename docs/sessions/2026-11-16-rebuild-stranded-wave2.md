@@ -1180,3 +1180,21 @@ provider.
   rate them.
 - The lane's first reviewer checks the round on a fresh copy, with a mutation sweep of the new
   code and an attack on the new lock order.
+
+## 2026-11-18 (the same session, after the machine slept)
+
+- **The computer slept from 15:27 on 2026-11-17 to 12:15 on 2026-11-18** (the power log: a
+  low-power sleep with the battery at 1 percent, then a wake from hibernation). Everything in
+  flight was frozen for 21 hours: sweep A's gate, the HR lane's check, sweep B's second fix
+  round.
+- **Sweep A's gate of 2026-11-17 is VOID, not a result:** it ran across the sleep (vitest's own
+  duration: 76,066 s) and ended with 5 tests failed in 4 files, four of them at the 90 s test or
+  hook bound that the sleep ran out (one test shows 74,892,393 ms) and one assertion in a file
+  whose other test timed out the same way. Simulation 65 fixtures, boundaries, and the
+  PostgreSQL proofs (19 files, 90 tests) had exit 0 after the wake. Nothing is concluded from
+  it. The gate was started again at 12:20 on the same commit (`eaa3d0b`), the worktree clean.
+- State found after the wake: all three worktrees as left (`hr1` at `c951aab` clean, `sweep-a`
+  at `eaa3d0b` clean, `sweep-b` at `490e34c` with its second fix round uncommitted and in
+  progress); the test cluster running; the battery at 100 percent on mains. The app was asked to
+  keep the computer from idle sleep while this session works (it does not stop a closed lid or
+  an empty battery).
