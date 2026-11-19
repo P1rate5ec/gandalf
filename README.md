@@ -105,6 +105,7 @@ stated. "Not run" means it was read from `package.json` and the source only.
 | `pnpm eval:callers` | The evaluation harness: a caller behind a port talks to the production brain path over a fictional demo business; hard rules by code, then a rubric judge; repeated runs as rates. `--live --max-usd <amount>` runs a real caller, judge and receptionist model once the owner has set the variables named in `docs/superpowers/specs/2026-11-15-eval-harness.md`; `--live --dry-run` shows what would be sent and its worst-case cost and sends nothing; unconfigured it exits 3 (BLOCKED); a budget stop exits 4 | Run 2026-11-16 with scripted stand-ins only: exit 0, 15 scenarios, 45 of 45 runs. The real-model providers have never been run against the provider (fake server only). Says nothing about a real model |
 | `pnpm admin:set-login` | Create or replace the inspection login. Interactive, run by Bobby in a terminal: refuses unless stdin and stdout are a TTY; prompts for the user name and the password twice (no echo); never takes the password from an argument, environment variable or pipe; writes a salted scrypt hash to `ADMIN_LOGIN_FILE` (default `var/admin_login.json`, mode 0600). Asks you to type `replace` before overwriting | Not run by any agent. Covered by tests with injected prompts only (see Inspection UI) |
 | `pnpm admin` | Start the read-only inspection UI. Refuses to start (one line, exit 1) until the login file exists | Refusal path covered by tests (in process and as a real process that exits before listening). Starting it with a login has not been done by any agent |
+| `pnpm ui:preview` | Render every inspection page as static files in `var/ui_preview/` (open `index.html`), from the demo seed plus seven simulator conversations, with the routes' own render functions: no server, no socket, no login. Two steps: `src/cli/ui_preview_data.ts` builds the data and saves a database snapshot (`var/ui_preview_work/`), `src/cli/ui_preview.ts` renders it (`--out <dir>`, `--snapshot <file>`) | Ran 2026-11-17 in the UI worktree: exit 0, 23 pages; covered by `tests/integration/cli/ui_preview.test.ts` |
 | `pnpm brain` | Start the brain HTTP API (needs `BRAIN_API_TOKEN` and a real model key; no inspection login needed). *Since 2026-11-18:* it takes an exclusive lock file, `brain.lock`, in its spool directory before it opens the database or listens, and a second brain on that directory is refused with one line (`docs/runbooks/operations.md`, section 5a; tested in simulation only, never in a container or on Linux) | Ran with only `BRAIN_API_TOKEN` and no model key: one-line refusal about the model provider, exit 1, no stack trace |
 | `pnpm chat` | Terminal conversation with a real model. *Since 2026-11-18:* its outage spool is its own directory, `var/spool-chat`; it ignores `SPOOL_DIR` and takes no lock (replay its records with `pnpm spool:replay --dir var/spool-chat`) | Ran without a key only: refuses, exit 1 |
 | `pnpm eval:live` | The fixtures' caller scripts against a real model | Ran without a key only: "not run", exit 2 |
@@ -260,6 +261,29 @@ for the store, the setup logic driven by injected prompts, and the server's refu
 The earlier `curl` observations in this document were made with the retired
 `ADMIN_PASSWORD` mechanism and no longer describe the login.
 It reads the same database as the other commands, so run it after `pnpm db:setup`.
+
+**Look and the preview.** Since 2026-11-17 the pages follow one dark design system
+(`src/http/admin/styles/`): glass panels on a dark page, mint for what the system did or what
+is complete or verified, copper for what waits for a person, red only for urgent or failed,
+and every status pill carries its own text (`src/http/admin/tone.ts`). Tables size their
+columns by content and merge related columns into two-line cells; at phone width each row
+becomes a labelled card; the call page shows the transcript as a thread beside its facts.
+There is still no script, font file, image or external request: one inline stylesheet and
+inline SVG icons, under the unchanged Content-Security-Policy. Display changes from before:
+stored labels show with spaces instead of underscores (`estimate scheduled`), and transcript
+metrics show as small chips beneath each turn. Timing metrics are displayed rounded to two
+decimals (whole numbers as stored); the stored values are unchanged.
+
+`pnpm ui:preview` renders every page as static files in `var/ui_preview/` (open
+`index.html`) from the demo seed plus seven simulator conversations, with the routes' own
+render functions and no server, socket or login. The layer it shows is "rendered from seeded
+and simulated data on this computer". It does not show the real server behind its login in a
+browser: that walk is Bobby's. The render step refuses a snapshot the data step did not mark
+as its own, a file that is not a snapshot, an output folder it did not write (it keeps a
+`.ui-preview` list of its own files and replaces only those) and any symbolic link, and it
+writes the pages 0600 into a 0700 folder. These checks guard against a mistake, such as
+pointing `--snapshot` at a copy of a real database; they do not guard against someone with
+access to the files.
 
 ## Brain API
 

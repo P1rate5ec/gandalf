@@ -1,35 +1,26 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
-import { isUuid, type ServiceDeps } from "../../services/deps.js";
-import {
-	getCallView,
-	getContactView,
-	getOverview,
-	listAppointmentRows,
-	listCallRows,
-	listContactRows,
-	listLeadRows,
-	listOffers,
-	listProductRows,
-	listTaskRows,
-} from "../../services/inspection.js";
+import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
 import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { type AdminLogin, adminLoginSchema } from "./login_store.js";
-import { callPage, messagePage } from "./view_call.js";
-import { contactPage, contactsPage } from "./view_contacts.js";
 import {
-	appointmentsPage,
-	callsPage,
-	leadsPage,
-	offersPage,
-	overviewPage,
-	productsPage,
-	tasksPage,
-} from "./views.js";
+	type PageContext,
+	renderAppointments,
+	renderCall,
+	renderCalls,
+	renderContact,
+	renderContacts,
+	renderLeads,
+	renderOffers,
+	renderOverview,
+	renderProducts,
+	renderTasks,
+} from "./pages.js";
+import { messagePage } from "./view_call.js";
 
 export interface AdminAppDeps {
 	readonly services: ServiceDeps;
@@ -48,7 +39,6 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 const HTML_TYPE = "text/html; charset=utf-8";
 const callsQuery = z.object({ before: z.iso.datetime().optional() });
-const CALLS_PAGE_SIZE = 50;
 
 /**
  * Read-only inspection UI (R-20). Every route, including unknown paths, sits
@@ -122,8 +112,10 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		body: SafeHtml,
 	) => reply.type(HTML_TYPE).send(body.value);
 
+	// Which data feeds which page lives in pages.ts (shared with the static preview).
+	const ctx: PageContext = { services, fmt };
 	app.get("/", async (_request, reply) =>
-		send(reply, overviewPage(await getOverview(services), fmt)),
+		send(reply, await renderOverview(ctx)),
 	);
 	app.get("/calls", async (request, reply) => {
 		const query = callsQuery.safeParse(request.query);
@@ -136,58 +128,56 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 						.value,
 				);
 		}
-		const page = await listCallRows(services, {
-			limit: CALLS_PAGE_SIZE,
-			...(query.data.before === undefined
-				? {}
-				: { before: new Date(query.data.before) }),
-		});
-		return send(reply, callsPage(page, fmt));
+		return send(
+			reply,
+			await renderCalls(
+				ctx,
+				query.data.before === undefined
+					? undefined
+					: new Date(query.data.before),
+			),
+		);
 	});
 	app.get<{ Params: { id: string } }>("/calls/:id", async (request, reply) => {
-		const found = isUuid(request.params.id)
-			? await getCallView(services, request.params.id)
-			: undefined;
-		if (found === undefined || !found.ok) {
+		const body = await renderCall(ctx, request.params.id);
+		if (body === undefined) {
 			return reply
 				.code(404)
 				.type(HTML_TYPE)
 				.send(messagePage(fmt, "Not found", "No such call.").value);
 		}
-		return send(reply, callPage(found.value, fmt));
+		return send(reply, body);
 	});
 	app.get("/contacts", async (_request, reply) =>
-		send(reply, contactsPage(await listContactRows(services), fmt)),
+		send(reply, await renderContacts(ctx)),
 	);
 	app.get<{ Params: { id: string } }>(
 		"/contacts/:id",
 		async (request, reply) => {
-			const found = isUuid(request.params.id)
-				? await getContactView(services, request.params.id)
-				: undefined;
-			if (found === undefined || !found.ok) {
+			const body = await renderContact(ctx, request.params.id);
+			if (body === undefined) {
 				return reply
 					.code(404)
 					.type(HTML_TYPE)
 					.send(messagePage(fmt, "Not found", "No such contact.").value);
 			}
-			return send(reply, contactPage(found.value, fmt));
+			return send(reply, body);
 		},
 	);
 	app.get("/leads", async (_request, reply) =>
-		send(reply, leadsPage(await listLeadRows(services), fmt)),
+		send(reply, await renderLeads(ctx)),
 	);
 	app.get("/appointments", async (_request, reply) =>
-		send(reply, appointmentsPage(await listAppointmentRows(services), fmt)),
+		send(reply, await renderAppointments(ctx)),
 	);
 	app.get("/tasks", async (_request, reply) =>
-		send(reply, tasksPage(await listTaskRows(services), fmt)),
+		send(reply, await renderTasks(ctx)),
 	);
 	app.get("/products", async (_request, reply) =>
-		send(reply, productsPage(await listProductRows(services), fmt)),
+		send(reply, await renderProducts(ctx)),
 	);
 	app.get("/offers", async (_request, reply) =>
-		send(reply, offersPage(await listOffers(services), fmt)),
+		send(reply, await renderOffers(ctx)),
 	);
 	app.get("/healthz", async (_request, reply) =>
 		reply.type("application/json; charset=utf-8").send({ status: "ok" }),
