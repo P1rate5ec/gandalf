@@ -1,7 +1,7 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { calls, contacts, jobSites } from "../db/schema.js";
 import type { PreferredContactMethod } from "../domain/contact/index.js";
-import type { ActorType, PhoneOwnership } from "../domain/shared/enums.js";
+import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import { callerIdOrNull } from "./caller_id.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
@@ -10,9 +10,18 @@ import {
 	refreshCallLinks,
 	upsertTaskForCall,
 } from "./intake.js";
+import {
+	applyRelease,
+	type ContactRow,
+	type ContactSet,
+	type DuplicateMatch,
+	lockPhone,
+	type PhonePlan,
+	planPhone,
+	resolveCallContact,
+} from "./phone_plan.js";
 
-type ContactRow = typeof contacts.$inferSelect;
-type ContactSet = Partial<typeof contacts.$inferInsert>;
+export { planPhone, resolveCallContact };
 
 /** Already normalized by the caller (src/domain/contact). */
 export interface CallerDetailsInput {
@@ -54,9 +63,10 @@ export interface SaveDetailsResult {
  * trusts 'caller_id' numbers.
  *
  * One exception moves data off another contact: when the line owner calls (caller ID
- * valid) and confirms their own number, but another contact holds that number only as
+ * valid) and saves their own number, but another contact holds that number only as
  * 'stated', the stated number is moved to that contact's phone_raw (nothing else on it
- * changes) so the line owner can hold it; a possible-duplicate task is raised.
+ * changes) so the line owner can hold it; a possible-duplicate task is raised. HR-1: the
+ * move never drops a confirmed number; its five cases and lock order are in phone_plan.ts.
  *
  * Round 5 (GR-1, OP-30): each phone field has its own confirmation. phone_verified_at is the
  * E.164 number's; phone_raw_verified_at (migration 0006) is the raw number's, stamped by a
@@ -70,17 +80,6 @@ function providedFields(details: CallerDetailsInput): string[] {
 	return Object.entries(details)
 		.filter(([, value]) => value !== undefined)
 		.map(([key]) => key);
-}
-
-async function findByPhone(
-	tx: Tx,
-	phone: string,
-): Promise<ContactRow | undefined> {
-	const [row] = await tx
-		.select()
-		.from(contacts)
-		.where(and(eq(contacts.phoneE164, phone), isNull(contacts.deletedAt)));
-	return row;
 }
 
 async function findOtherByEmail(
@@ -100,31 +99,6 @@ async function findOtherByEmail(
 		)
 		.limit(1);
 	return row;
-}
-
-async function findById(
-	tx: Tx,
-	id: string | null,
-): Promise<ContactRow | undefined> {
-	if (id === null) return undefined;
-	const [row] = await tx
-		.select()
-		.from(contacts)
-		.where(and(eq(contacts.id, id), isNull(contacts.deletedAt)));
-	return row;
-}
-
-/** The only contact this call may write to (rules 1 and 2), or undefined (create, rule 3). */
-export async function resolveCallContact(
-	tx: Tx,
-	call: { contact_id: string | null; from_e164: string | null },
-): Promise<ContactRow | undefined> {
-	const own = await findById(tx, call.contact_id);
-	if (own !== undefined) return own;
-	const callerId = callerIdOrNull(call.from_e164);
-	if (callerId === null) return undefined;
-	const line = await findByPhone(tx, callerId);
-	return line?.phoneOwnership === "caller_id" ? line : undefined;
 }
 
 async function upsertJobSite(
@@ -162,61 +136,6 @@ async function upsertJobSite(
 		createdAt: now,
 	});
 	return id;
-}
-
-type DuplicateMatch = "phone" | "email";
-
-interface PhonePlan {
-	/** Columns for this call's contact. */
-	set: ContactSet;
-	/** Another contact whose stated number moves to its phone_raw (line owner calling). */
-	moveFrom?: ContactRow;
-	duplicateOf?: { contact: ContactRow; match: DuplicateMatch };
-}
-
-/**
- * Where a stated E.164 number may go on this call's contact. Never touches another
- * contact except the documented line-owner move of a merely stated number.
- */
-export async function planPhone(
-	tx: Tx,
-	self: ContactRow | undefined,
-	phone: string,
-	callerId: string | null,
-	verifiedAt: Date | null,
-): Promise<PhonePlan> {
-	const ownership: PhoneOwnership =
-		callerId !== null && phone === callerId ? "caller_id" : "stated";
-	const asRaw: ContactSet = { phoneRaw: phone };
-	// Never replace a line-verified number from a public call: a different stated
-	// number is kept as a raw callback number instead.
-	if (
-		self?.phoneOwnership === "caller_id" &&
-		self.phoneE164 !== null &&
-		self.phoneE164 !== phone
-	) {
-		return { set: asRaw };
-	}
-	const owner = await findByPhone(tx, phone);
-	const take: ContactSet = {
-		phoneE164: phone,
-		phoneOwnership: ownership,
-		...(verifiedAt !== null ? { phoneVerifiedAt: verifiedAt } : {}),
-	};
-	if (owner === undefined || owner.id === self?.id) {
-		// The same number again keeps the stronger ownership.
-		if (owner !== undefined && owner.phoneOwnership === "caller_id")
-			take.phoneOwnership = "caller_id";
-		return { set: take };
-	}
-	if (ownership === "caller_id" && owner.phoneOwnership !== "caller_id") {
-		return {
-			set: take,
-			moveFrom: owner,
-			duplicateOf: { contact: owner, match: "phone" },
-		};
-	}
-	return { set: asRaw, duplicateOf: { contact: owner, match: "phone" } };
 }
 
 async function raiseDuplicateTask(
@@ -286,7 +205,12 @@ async function writeCallerDetails(
 	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
 		const callerId = callerIdOrNull(call.from_e164);
-		const existing = await resolveCallContact(tx, call);
+		// HR-1: a save of a number serializes on it before the call's contact is resolved, so a
+		// second call from the line sees the first one's contact. H1R-1: that contact is read under
+		// its row lock, so every check below decides on the row it writes (lock order: phone_plan.ts).
+		if (details.phone_e164 !== undefined)
+			await lockPhone(tx, details.phone_e164);
+		const existing = await resolveCallContact(tx, call, true);
 		const verifiedAt = options.verified ? now : null;
 		// Unconfirmed values never overwrite a value that was confirmed.
 		const writable = (verified: Date | null | undefined) =>
@@ -316,7 +240,11 @@ async function writeCallerDetails(
 			);
 			const { phoneRaw: keptAsRaw, ...planned } = phonePlan.set;
 			Object.assign(set, planned);
-			if (typeof keptAsRaw === "string") setRaw(keptAsRaw);
+			// HR-1 case 5: a number kept as raw never replaces a confirmed raw number.
+			const keep =
+				phonePlan.keepConfirmedRaw === true &&
+				(existing?.phoneRawVerifiedAt ?? null) !== null;
+			if (typeof keptAsRaw === "string" && !keep) setRaw(keptAsRaw);
 		}
 		if (details.phone_raw !== undefined) setRaw(details.phone_raw);
 		let emailDuplicate: ContactRow | undefined;
@@ -331,33 +259,8 @@ async function writeCallerDetails(
 		) {
 			set.preferredContactMethod = details.preferred_contact_method;
 		}
-		if (phonePlan?.moveFrom !== undefined) {
-			const from = phonePlan.moveFrom;
-			await tx
-				.update(contacts)
-				.set({
-					phoneE164: null,
-					phoneOwnership: null,
-					phoneVerifiedAt: null,
-					phoneRaw: from.phoneRaw ?? from.phoneE164,
-					// The raw number keeps its own confirmation, or takes the moved number's.
-					phoneRawVerifiedAt:
-						from.phoneRaw !== null
-							? from.phoneRawVerifiedAt
-							: from.phoneVerifiedAt,
-					updatedAt: now,
-				})
-				.where(eq(contacts.id, from.id));
-			await recordAudit(tx, {
-				actor_type: "system",
-				action: "contact_stated_phone_released",
-				entity_type: "contact",
-				entity_id: from.id,
-				call_id,
-				data: { reason: "line_owner_confirmed" },
-				at: now,
-			});
-		}
+		if (phonePlan !== undefined)
+			await applyRelease(tx, phonePlan, call_id, now);
 		let contact_id: string;
 		if (existing === undefined) {
 			contact_id = txDeps.ids.uuid();

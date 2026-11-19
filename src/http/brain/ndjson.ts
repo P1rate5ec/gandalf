@@ -1,4 +1,16 @@
 import { Readable } from "node:stream";
+import type { FastifyReply } from "fastify";
+
+const NDJSON = "application/x-ndjson; charset=utf-8";
+
+/** A 200 NDJSON answer: no caching, no proxy buffering (moved from app.ts, unchanged). */
+export function ndjsonReply(reply: FastifyReply): FastifyReply {
+	return reply
+		.code(200)
+		.header("content-type", NDJSON)
+		.header("cache-control", "no-store")
+		.header("x-accel-buffering", "no");
+}
 
 /**
  * One NDJSON line: JSON.stringify never emits a raw line feed or carriage return

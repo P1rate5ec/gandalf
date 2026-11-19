@@ -1,24 +1,22 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { auditEvents, calls } from "../db/schema.js";
-import {
-	normalizeEmail,
-	normalizeName,
-	normalizePhone,
-} from "../domain/contact/index.js";
-import { maskLongNumbers, redactCardNumbers } from "../domain/safety/index.js";
+import { maskLongNumbers } from "../domain/safety/index.js";
 import { closeUnfinishedActions } from "./action_settle.js";
 import { recordAudit } from "./audit.js";
 import { endCall, markCallUrgent, startCall } from "./calls.js";
-import {
-	type CallerDetailsInput,
-	saveUnverifiedCallerDetails,
-} from "./contacts.js";
+import { saveUnverifiedCallerDetails } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { isErasedCall } from "./erased_call.js";
 import { PRIORITY_HIGH, upsertTaskForCall } from "./intake.js";
-import { withdrawCallPhone } from "./phone_withdrawal.js";
-import { mergeRecordTurns, type TurnMerge } from "./spool_turns.js";
+import { withdrawAfterReplay } from "./phone_withdrawal.js";
+import {
+	appliedAttempt,
+	attemptData,
+	capturedDetails,
+	redactedCapture,
+} from "./spool_capture.js";
+import { mergeRecordTurns } from "./spool_turns.js";
 
 /*
  * Task 13c (D-024): one spool record applied in ONE transaction. Everything that decides
@@ -74,54 +72,6 @@ function recordedAt(record: SpoolRecord, now: Date): Date | undefined {
 	const at = Date.parse(raw);
 	if (Number.isNaN(at) || at > now.getTime()) return undefined;
 	return new Date(at);
-}
-
-/**
- * Round 5 (GR-3, OP-32): every captured field of the record, card-redacted before anything reads
- * it, on the first import and on every later attempt alike (both read the capture through here).
- */
-function redactedCapture(record: SpoolRecord): SpoolRecord["captured"] {
-	const out: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(record.captured))
-		out[key] =
-			typeof value === "string" ? redactCardNumbers(value).text : value;
-	return out as SpoolRecord["captured"];
-}
-
-/**
- * Round 5 (GR-2, OP-31): captured digits live only in the transcript turn and the contact's
- * phone fields. A captured field that cannot be stored is named in the callback task by what it
- * was, never by its value; the task points to the call's transcript, which holds the words.
- */
-function capturedDetails(
-	deps: ServiceDeps,
-	captured: SpoolRecord["captured"],
-): { details: CallerDetailsInput; unreadable: string[] } {
-	const details: CallerDetailsInput = {};
-	const unreadable: string[] = [];
-	if (captured.name !== undefined) {
-		const name = normalizeName(captured.name);
-		if (name.ok) details.full_name = name.value;
-		else unreadable.push("A name");
-	}
-	if (captured.phone !== undefined) {
-		const phone = normalizePhone(
-			captured.phone,
-			deps.config.locale.default_country ?? null,
-		);
-		if (phone.ok) details.phone_e164 = phone.value.e164;
-		else if (phone.error.digits !== undefined)
-			details.phone_raw = phone.error.digits;
-		else unreadable.push("A phone number");
-	}
-	if (captured.email !== undefined) {
-		const email = normalizeEmail(captured.email);
-		if (email.ok) details.email = email.value;
-		else unreadable.push("An email address");
-	}
-	if (captured.address !== undefined)
-		details.address = captured.address.trim().slice(0, 300);
-	return { details, unreadable };
 }
 
 /** Task 13b Part I: the live path's urgent mark and task (fixed text, no caller data). */
@@ -206,19 +156,6 @@ async function auditErased(
 	});
 }
 
-/**
- * OR-1, after the turns are merged: a saved phone made of digits that the redaction of a row
- * named by its id masked is withdrawn (it was a card's; withdrawCallPhone keeps a confirmed one).
- */
-async function afterTurnMerge(
-	deps: ServiceDeps,
-	call_id: string,
-	turns: TurnMerge,
-): Promise<void> {
-	if (turns.masked_digits.length > 0)
-		await withdrawCallPhone(deps, call_id, turns.masked_digits);
-}
-
 /** A later attempt for a spool_id already imported: merged into that import's call. */
 async function mergeIntoImported(
 	tx: Tx,
@@ -244,13 +181,25 @@ async function mergeIntoImported(
 		return auditErased(tx, deps, row.id, record);
 	const turns = await mergeRecordTurns(deps, row.id, record);
 	const urgent = await urgentOnce(tx, deps, row.id, record);
-	if (row.contactId === null) {
+	// H1R-2: a later attempt holds the whole capture as it then stood (port.ts), so an earlier
+	// attempt met after it is stale: what the later one no longer holds was withdrawn.
+	const applied = await appliedAttempt(tx, record.spool_id, [
+		IMPORTED_ACTION,
+		MERGED_ACTION,
+	]);
+	const { attempt } = attemptData(record);
+	const stale =
+		attempt !== undefined && applied !== undefined && attempt < applied;
+	if (row.contactId === null && !stale) {
 		const { details } = capturedDetails(deps, redactedCapture(record));
 		await saveUnverifiedCallerDetails(deps, row.id, details, "system");
 	}
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	await afterTurnMerge(deps, row.id, turns);
-	if (turns.appended > 0 || turns.redacted > 0 || urgent)
+	await withdrawAfterReplay(deps, row.id, turns.masked_digits, record);
+	// The highest attempt applied is kept on these audit rows, so a later replay knows it.
+	const newer =
+		attempt !== undefined && (applied === undefined || attempt > applied);
+	if (turns.appended > 0 || turns.redacted > 0 || urgent || newer)
 		await recordAudit(tx, {
 			actor_type: "system",
 			action: MERGED_ACTION,
@@ -261,6 +210,7 @@ async function mergeIntoImported(
 				turns_added: turns.appended,
 				turns_redacted: turns.redacted,
 				urgent_raised: urgent,
+				...attemptData(record),
 			},
 			at: deps.clock.now(),
 		});
@@ -355,7 +305,8 @@ async function importNew(
 		: await mergeRecordTurns(deps, call.id, record);
 	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	if (turns !== undefined) await afterTurnMerge(deps, call.id, turns);
+	if (turns !== undefined)
+		await withdrawAfterReplay(deps, call.id, turns.masked_digits, record);
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");
@@ -373,6 +324,7 @@ async function importNew(
 			call_created: created,
 			turns: record.turns.length,
 			turns_added: turns?.appended ?? 0,
+			...attemptData(record),
 		},
 		at: deps.clock.now(),
 	});

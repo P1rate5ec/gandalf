@@ -50,6 +50,11 @@ export class TurnState {
 	promptFor:
 		| { action_id: string; content_end: number; source?: "code" }
 		| undefined;
+	/**
+	 * SA-4: the model was asked in this turn after code had handled the input (the request did
+	 * not end with the caller's own words).
+	 */
+	modelAfterCode = false;
 	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
 	awaitingAtStart: string | undefined;
 
@@ -91,6 +96,8 @@ export class SessionCore {
 	ended = false;
 	/** Task 13c round 2 (OR-1): spool records built for this call (each carries its number). */
 	spoolAttempts = 0;
+	/** HR-4: a captured callback number was withdrawn as card digits (spool records say so). */
+	phoneWithdrawn = false;
 	/** Task 15 (OR-4): the latest spool write failed; the capture is in memory only. */
 	spoolUnwritten = false;
 	/** ER-6: a capture retry's database import still running (finalize.ts). */

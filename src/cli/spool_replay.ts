@@ -17,6 +17,12 @@ import {
 import { runCli } from "./run_cli.js";
 
 export const DEFAULT_SPOOL_DIR = "var/spool";
+/**
+ * Sweep SB-1 fix round 1 (review SBR-3): `pnpm chat`'s own spool directory. Chat is a simulated
+ * call; it never opens the brain's spool directory (it ignores SPOOL_DIR) and takes no lock.
+ * Its records, if any, are replayed with `pnpm spool:replay --dir var/spool-chat`.
+ */
+export const CHAT_SPOOL_DIR = "var/spool-chat";
 
 export interface SpoolReplayContext {
 	deps: ServiceDeps;

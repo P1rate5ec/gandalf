@@ -25,6 +25,7 @@ import {
 	wholeLines,
 } from "./spool_lines.js";
 import { rewriteSpool } from "./spool_rewrite.js";
+import { type SpoolStartLockResult, takeSpoolStartLock } from "./start_lock.js";
 
 const SPOOL_FILE = "leads.jsonl";
 const NEWLINE = 0x0a;
@@ -78,6 +79,8 @@ export class FileLeadSpool implements LeadSpool {
 	private readonly spoolPath: string;
 	private readonly sidecars: SpoolSidecars;
 	private queue: Promise<unknown> = Promise.resolve();
+	/** Writes queued or running (SB-1 fix round 1, review SBR-2). */
+	private queued = 0;
 	/** Per spool_id handed out by the last readPending: the digests applying it applies. */
 	private handed: Map<string, string[]> | undefined;
 
@@ -89,6 +92,24 @@ export class FileLeadSpool implements LeadSpool {
 	/** Start-up check: a message when the directory's file system cannot make hard links. */
 	startupProblem(): Promise<string | undefined> {
 		return hardLinkProblem(this.directory);
+	}
+
+	/** Sweep SB-1: the brain's exclusive start-up lock on this directory (start_lock.ts). */
+	takeStartLock(): Promise<SpoolStartLockResult> {
+		return takeSpoolStartLock(this.directory);
+	}
+
+	/** SBR-2: resolves once no write of this instance is queued or running (later ones included). */
+	async idle(): Promise<void> {
+		while (this.queued > 0) await this.queue;
+	}
+
+	/**
+	 * SB-1 r2 C1: true while a write of this instance is queued or running. Nothing refuses a
+	 * write: the round-1 seal lost a lead's words at shutdown (SBC-1) and is removed.
+	 */
+	writing(): boolean {
+		return this.queued > 0;
 	}
 
 	append(record: SpoolRecord): Promise<void> {
@@ -318,7 +339,10 @@ export class FileLeadSpool implements LeadSpool {
 	}
 
 	private serialize<T>(task: () => Promise<T>): Promise<T> {
-		const run = this.queue.then(task, task);
+		this.queued++;
+		const run = this.queue.then(task, task).finally(() => {
+			this.queued--;
+		});
 		this.queue = run.catch(() => undefined);
 		return run;
 	}

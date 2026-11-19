@@ -73,15 +73,17 @@ const NO = new Set(["no", "nope", "nah", "wrong", "incorrect", "not"]);
 const NAME_LEAD_INS =
 	/^(?:(?:hi|hello|hey|yes|yeah|sure|ok|okay)[,\s]+)*(?:my name is|my name's|the name is|name's|this is|it's|it is|i am|i'm|im)\s+/i;
 
-/** Digits said or typed, in order ("four one six" and "416" both count). */
+/** The digit a spoken word stands for: own keys of DIGIT_WORDS only (H1R-3: never "constructor"). */
+function digitOfWord(word: string): string | undefined {
+	return Object.hasOwn(DIGIT_WORDS, word) ? DIGIT_WORDS[word] : undefined;
+}
+
+/** Digits said or typed, in order ("four one six" and "416" both count); ASCII digits only. */
 export function extractDigits(text: string): string {
 	let out = "";
 	for (const token of text.toLowerCase().match(/\d+|[a-z]+/g) ?? []) {
 		if (/^\d+$/.test(token)) out += token;
-		else {
-			const digit = DIGIT_WORDS[token];
-			if (digit !== undefined) out += digit;
-		}
+		else out += digitOfWord(token) ?? "";
 	}
 	return out;
 }
@@ -102,13 +104,39 @@ export function matchYesNo(input: CallerInput): "yes" | "no" | "unclear" {
 	return yes ? "yes" : "no";
 }
 
+/**
+ * HR-3: where a spoken name ends. Before any digit character, and before the first run of two
+ * or more consecutive number words (the words extractDigits reads as digits); a single number
+ * word inside a name stays ("Ana Nine Lopez"). Tokens as extractDigits reads them.
+ */
+function nameEnd(text: string): number {
+	// Any decimal digit, of any script, ends the name.
+	const digit = text.search(/\p{Nd}/u);
+	const end = digit < 0 ? text.length : digit;
+	let runStart = -1;
+	let run = 0;
+	for (const match of text.slice(0, end).matchAll(/\d+|[a-z]+/gi)) {
+		if (digitOfWord(match[0].toLowerCase()) === undefined) {
+			run = 0;
+			continue;
+		}
+		if (run === 0) runStart = match.index;
+		run++;
+		if (run >= 2) return runStart;
+	}
+	return end;
+}
+
+/** The caller's name from an answer; the words after where it ends are kept only in the transcript. */
 function nameFrom(text: string): string | undefined {
-	const stripped = text
-		.trim()
-		.replace(NAME_LEAD_INS, "")
-		.replace(/[.!?,]+$/, "")
-		.trim();
-	const name = normalizeName(stripped);
+	const stripped = text.trim().replace(NAME_LEAD_INS, "");
+	const name = normalizeName(
+		stripped
+			.slice(0, nameEnd(stripped))
+			.trim()
+			.replace(/[.!?,]+$/, "")
+			.trim(),
+	);
 	return name.ok ? name.value : undefined;
 }
 
@@ -146,6 +174,13 @@ export class FallbackConversation {
 				out.phone_raw = this.candidate.raw;
 		}
 		return out;
+	}
+
+	/** HR-4 / F4: true when a number was taken as the phone (not a candidate only read back). */
+	hasCapturedPhone(): boolean {
+		return (
+			this.data.phone_e164 !== undefined || this.data.phone_raw !== undefined
+		);
 	}
 
 	/** True when a name or number was given (used to decide whether to save anything). */
@@ -282,6 +317,9 @@ export class FallbackConversation {
 	}
 
 	private readBack(digits: string): FallbackStep {
+		// H1R-3: only a candidate made of digits is ever read back (or kept); anything else is
+		// not a number, and the current question is asked again.
+		if (!/^\d+$/.test(digits)) return this.repeatQuestion();
 		const phone = normalizePhone(digits, this.options.default_country);
 		this.candidate = phone.ok ? { e164: phone.value.e164 } : { raw: digits };
 		this.lastReadBack = { ...this.candidate };

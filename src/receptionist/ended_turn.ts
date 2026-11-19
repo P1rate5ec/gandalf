@@ -42,9 +42,7 @@ async function raiseSkippedTools(
 	// ER-4: only tools that write something; a skipped read-only lookup leaves nothing undone.
 	const { registry } = core.deps;
 	const tools = [
-		...new Set(
-			tool_calls.map((c) => String(c.name)).filter((n) => registry.writes(n)),
-		),
+		...new Set(tool_calls.map((c) => c.name).filter((n) => registry.writes(n))),
 	].sort();
 	if (tools.length === 0 || core.mode === "spool" || core.callId === "") return;
 	try {

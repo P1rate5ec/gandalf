@@ -11,7 +11,6 @@ import {
 	claimInvocation,
 	completeInvocation,
 	IN_PROGRESS,
-	type InvocationStatus,
 	redactDeepCounting,
 } from "../services/tool_invocations.js";
 import {
@@ -19,13 +18,25 @@ import {
 	fallbackOutcome,
 	OUTCOME,
 } from "./outcome_lines.js";
-import type {
-	ConfirmRequest,
-	ToolContext,
-	ToolResult,
-	ToolStatus,
-} from "./types.js";
+import {
+	COMMITTABLE_TIERS,
+	checkTier,
+	errorClass,
+	invocationStatus,
+	type NonStringType,
+	nonStringType,
+	notCompleted,
+	ToolRegistryError,
+	type ToolTier,
+} from "./registry_checks.js";
+import type { ConfirmRequest, ToolContext, ToolResult } from "./types.js";
 
+export {
+	COMMITTABLE_TIERS,
+	type NonStringType,
+	ToolRegistryError,
+	type ToolTier,
+} from "./registry_checks.js";
 export type {
 	CallContext,
 	ConfirmRequest,
@@ -34,14 +45,6 @@ export type {
 	ToolResult,
 	ToolStatus,
 } from "./types.js";
-
-/** A tool's harm tier (K-01). The registry alone decides what each tier may do. */
-export type ToolTier = 0 | 1 | 2 | 3 | 4;
-
-/** The only tiers whose tools may define `commit` and `payload` (frozen, H2). */
-export const COMMITTABLE_TIERS: readonly ToolTier[] = Object.freeze<ToolTier[]>(
-	[2, 3],
-);
 
 /**
  * A typed tool. A committing tool proposes in `execute` and changes state only
@@ -69,56 +72,7 @@ export function defineTool<Args, Payload = Args>(
 	return definition as unknown as AnyToolDefinition;
 }
 
-export class ToolRegistryError extends Error {
-	constructor(message: string) {
-		super(message);
-		this.name = "ToolRegistryError";
-	}
-}
-
 const TOOL_CALL_ID = z.string().min(1).max(200);
-
-/** A commit that did not go through: spoken by code and followed up (K-02, H1, J2). */
-const notCompleted = (code: string): ToolResult => ({
-	status: "error",
-	code,
-	speak: fallbackOutcome("error"),
-});
-
-function invocationStatus(status: ToolStatus): InvocationStatus {
-	if (status === "error") return "error";
-	if (status === "refused" || status === "needs_correction") return "refused";
-	return "ok";
-}
-
-function errorClass(error: unknown): string {
-	return error instanceof Error ? error.constructor.name : typeof error;
-}
-
-/**
- * K-01: a missing or unknown tier, or a commit the tier does not allow, throws.
- * Presence is `!== undefined`; whatever is present must be usable (H2).
- */
-function checkTier(definition: AnyToolDefinition): void {
-	const { name, tier } = definition;
-	if (!Number.isInteger(tier) || tier < 0 || tier > 4)
-		throw new ToolRegistryError(`tool ${name} has no valid tier`);
-	const present =
-		definition.commit !== undefined || definition.payload !== undefined;
-	const usable =
-		typeof definition.commit === "function" &&
-		typeof definition.payload?.safeParse === "function";
-	if (!COMMITTABLE_TIERS.includes(tier)) {
-		if (present)
-			throw new ToolRegistryError(`tier ${tier} tool ${name} cannot commit`);
-	} else if (tier === 2 && !usable) {
-		throw new ToolRegistryError(`tier 2 tool ${name} needs commit and payload`);
-	} else if (tier === 3 && present && !usable) {
-		throw new ToolRegistryError(
-			`tier 3 tool ${name} needs both commit and payload or neither`,
-		);
-	}
-}
 
 /** The only scopes a registry can have. */
 const SCOPES: readonly unknown[] = Object.freeze(["public", "owner"]);
@@ -231,6 +185,14 @@ export class ToolRegistry {
 		}));
 	}
 
+	/** SA-1: a name that is not a string, known by its type word only, is an unknown tool. */
+	refuseNonStringName(
+		ctx: ToolContext,
+		name_type: NonStringType,
+	): Promise<ToolResult> {
+		return this.#refuseUnknown(ctx, { attempted_name_length: 0, name_type });
+	}
+
 	/** Runs one model tool call: scope, idempotency, validation, execution, storage, audit. */
 	async execute(
 		ctx: ToolContext,
@@ -239,23 +201,14 @@ export class ToolRegistry {
 		tool_call_id: string,
 	): Promise<ToolResult> {
 		const { deps, call } = ctx;
-		const audit = (action: string, data: Record<string, unknown>) =>
-			recordAudit(deps.db, {
-				actor_type: "receptionist",
-				action,
-				call_id: call.call_id,
-				data,
-				at: deps.clock.now(),
-			});
+		// SA-1: only the type of a name that is not a string is read (the name is the model's).
+		const name_type = nonStringType(name);
+		if (name_type !== undefined)
+			return this.refuseNonStringName(ctx, name_type);
 		const definition = this.#byName.get(name);
-		if (definition === undefined) {
-			// D-044: an unknown name is never stored, whatever its shape; only its length.
-			await audit("tool_unknown", {
-				attempted_name_length: String(name).length,
-				scope: this.#scope,
-			});
-			return { status: "refused", code: "unknown_tool" };
-		}
+		// D-044: an unknown name is never stored, whatever its shape; only its length.
+		if (definition === undefined)
+			return this.#refuseUnknown(ctx, { attempted_name_length: name.length });
 		const callId = TOOL_CALL_ID.safeParse(tool_call_id);
 		const bound = callId.success ? await this.bind(ctx) : undefined;
 		if (!callId.success || bound === undefined) {
@@ -281,7 +234,7 @@ export class ToolRegistry {
 		}
 		if (redacted.redactions > 0) {
 			// R-15 clarified: the count only.
-			await audit("card_redacted", { count: redacted.redactions });
+			await this.#audit(ctx, "card_redacted", { count: redacted.redactions });
 		}
 		let result: ToolResult;
 		const parsed = definition.args.safeParse(args);
@@ -301,7 +254,7 @@ export class ToolRegistry {
 				// Task 10: a tool gets call, deps and ledger only; nothing in it can commit.
 				result = await definition.execute(bound, parsed.data);
 			} catch (error) {
-				await audit("tool_failed", {
+				await this.#audit(ctx, "tool_failed", {
 					tool_name: name,
 					error_class: errorClass(error),
 				});
@@ -312,12 +265,35 @@ export class ToolRegistry {
 			status: invocationStatus(result.status),
 			result: result as unknown as Record<string, unknown>,
 		});
-		await audit("tool_executed", {
+		await this.#audit(ctx, "tool_executed", {
 			tool_name: name,
 			status: result.status,
 			code: result.code ?? null,
 		});
 		return result;
+	}
+
+	/** The `tool_unknown` row (`data` plus the scope, nothing of the name) and the refusal. */
+	async #refuseUnknown(
+		ctx: ToolContext,
+		data: Record<string, unknown>,
+	): Promise<ToolResult> {
+		await this.#audit(ctx, "tool_unknown", { ...data, scope: this.#scope });
+		return { status: "refused", code: "unknown_tool" };
+	}
+
+	#audit(
+		ctx: ToolContext,
+		action: string,
+		data: Record<string, unknown>,
+	): Promise<void> {
+		return recordAudit(ctx.deps.db, {
+			actor_type: "receptionist",
+			action,
+			call_id: ctx.call.call_id,
+			data,
+			at: ctx.deps.clock.now(),
+		});
 	}
 
 	/**
