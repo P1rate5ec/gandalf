@@ -189,3 +189,53 @@ writes no code).
   inventory, the baseline from the gate record) with one writer; task 2a (coercion notes, their
   start-up audit, the start-up refusal while scheduling is enabled) with an implementer who
   writes the tests first. Both `fable`, same lane, disjoint folders.
+- **Sweep C re-checked after fix round 1: APPROVED for the gate** (`998f922`, re-check
+  `c3c4734`, brought up to date with `k1/kernel` as `ba6326a`). Its whole gate is NOT run yet:
+  the machine's load was 9 to 12 with six or more agents at work, and a gate beside them proves
+  nothing (D-063). It runs alone when the machine is quiet, then the merge.
+- **Wave 3 task 1 committed in the lane** (`b5e0b2d`): decisions D-071 to D-079 (the
+  coordinator's, each FOR BOBBY TO CHECK except the baseline rule), the supersession block, the
+  index line, an inventory of 184 files. The inventory corrects the plan's lists in sixteen
+  places (task 4's forced rewrites are 10 of the 18 named, plus one the plan called safe; tests
+  the plan called example swaps run the real tier-3 tools). The baseline is taken from the gate
+  record at `333c1c6`, not from a new run: a run of the lane's gate is owed.
+- **Wave 3 task 2a committed in the lane** (`be0ddc0`; the implementer's account: 21 new tests,
+  90 files and 2,123 neighbouring tests green, twelve mutations killed). Deviations it stated:
+  `runCli` never prints an error's message, so the refusal goes through a new wrapper with a
+  forced exit; the transform sits on a private schema because an existing test walks the
+  exported one. Under independent review. The task 4 test author is at work with the
+  inventory's corrections.
+- **A process incident.** Two agents (the 2a implementer and the claim test author) each synced
+  their tree into one generically named folder in the shared scratchpad that neither had made.
+  Both noticed, restored it and moved to folders of their own; neither worktree was touched and
+  neither lost work by its own account. **Rule added to every brief from here:** a scratch copy
+  goes in a folder the agent creates itself with a unique name.
+- **The voice harness's review: APPROVED WITH FIXES** (`b41e7e3`). The boundary change and the
+  two additive security-test edits judged clean (128 planted imports refused both ways). VLR-1
+  (High): the harness passes a brain whose every turn stream is cut before `turn_end`. Fix
+  round 1 sent (thirteen findings). **About the brain, reproduced with its cause (BR-1, High for
+  a live call):** a streaming turn whose client closes the connection stays locked until the
+  model finishes or times out, because a running generator queues its `return()` until the next
+  `yield` and nothing connects the HTTP close to the model's abort; the next input gets 409 and
+  the sentence the caller heard is never stored. What a transport can do today (reproduced):
+  stop audio locally, report the prefix, keep reading to `turn_end`. BR-3 (a report that
+  arrives just after `/end` is refused) and BR-5 (a turn nobody reported is stored as heard in
+  full) go with BR-1 into their own lane, after sweep C merges (same file).
+- **The claim planner's tests written, red** (516 tests in 8 files, a types-only contract; a
+  throwaway model outside the repository passes all of them and 33 wrong implementations die).
+  Of the author's fifteen readings of the specification, thirteen confirmed and two changed:
+  over-long inbound text is a hold, never cut and treated as ordinary; no hand-written SHA-256
+  (the hasher is injected into the pure planner; the built-in one lives outside `src/domain`).
+  The tests are frozen after that adjustment. Found in the existing engine, not fixed here: it
+  would send the owner alert unbounded on an absent history list; `already_sent` ignores
+  status; the channel set is hard-coded in three places.
+- **The speech-rendering layer built and committed in its lane** (`9fb71dc`; the implementer's
+  account: 703 tests, lint, typecheck, boundaries 0). With default options a bare `$` is left as
+  written (never guessed). Its note moved by the coordinator to
+  `docs/reference/speech_rendering.md` (the boundary check refuses a non-source file under
+  `src/`). It listed eleven oddities in today's formatting helpers (a seven-digit number grouped
+  3-3-1; a 16-digit run spaced out by the address helper; two decimals forced for every
+  currency). Under independent review with the reviewer's own exhaustive oracles.
+- **The pre-call check's fix round 1 committed** (`ad75d60`): renamed `pnpm preflight`; the
+  twelve rulings applied by the implementer's account, with proofs on the local PostgreSQL
+  server for six kinds of session. Back with the same reviewer.
