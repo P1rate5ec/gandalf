@@ -720,8 +720,9 @@ For a developer. `pnpm boundaries` is the third step of `pnpm check`. Derived fr
    c. A package not on the layer's allow-list. A folder may import only the packages its row of the
       package table names.
 3. An exception is never a quick fix. It is a reviewed edit of the rule table in
-   `scripts/import_boundaries/rules.ts`, with a reason, pinned by a test. It is never possible for a
-   file of the receptionist, the public tools or the brain app. A stale exception fails the check.
+   `scripts/import_boundaries/rules.ts` (its package tables are in `rules_packages.ts`), with a
+   reason, pinned by a test. It is never possible for a file of the receptionist, the public
+   tools or the brain app. A stale exception fails the check.
 4. If the message says the reader is unavailable (`reader-unavailable`), the check could not load
    the esbuild that `tsx` depends on, or it is not the version the lockfile pins. Reinstall
    dependencies from the lockfile; do not loosen the check.

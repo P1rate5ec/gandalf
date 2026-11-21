@@ -266,6 +266,21 @@ const FIXTURES: Record<
 			`export const u = new URL("../../evals/x.yaml", import.meta.url);\n`,
 		),
 	},
+	"voice-loop-isolated": {
+		violation: {
+			files: {
+				"src/voice_loop/v.ts": "export const v = 1;\n",
+				"src/cli/other.ts": `import "../voice_loop/v.js";\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/voice_loop/v.ts": `import "./w.js";\nexport const v = 1;\n`,
+				"src/voice_loop/w.ts": "export const w = 1;\n",
+				"src/cli/voice_loop.ts": `import "../voice_loop/v.js";\n`,
+			},
+		},
+	},
 	"non-literal-load": {
 		violation: one("src/services/s.ts", `const n = "x";\nawait import(n);\n`),
 		nearMiss: {

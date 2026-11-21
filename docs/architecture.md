@@ -118,7 +118,11 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
   [package-not-allowed]; no development dependency, except a type-only import (erased at run
   time, so it loads nothing) [dev-dependency-in-src]; only `src/cli/eval_callers.ts` imports `src/evals`, with one
   listed exception (`adapters/eval_models` may import `src/evals/ports.ts`, the ports it
-  implements) [evals-only-from-eval-cli]; no file under `src/` imports a project file outside
+  implements) [evals-only-from-eval-cli]; `src/voice_loop` (the transport client, robot caller
+  and latency harness behind `pnpm voice:loop`, added 2026-11-21) imports no project file outside
+  itself and is imported only by itself and `src/cli/voice_loop.ts`: it reaches the brain over
+  HTTP as a transport does, holds its own copy of the wire contract, and may use `zod` only
+  [voice-loop-isolated]; no file under `src/` imports a project file outside
   `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`,
   `services` (for example pending actions) and `domain` (safety, confirmation).
 - Closure rules, through any chain of imports: nothing reachable from a public root
