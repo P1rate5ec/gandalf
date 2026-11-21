@@ -32,6 +32,17 @@ export interface OpenDatabaseOptions {
 	readonly logger?: DatabaseLogger;
 }
 
+/** What DATABASE_MIGRATE says: unset, empty and "auto" are "auto"; any other value but "off" is "invalid". */
+export function migrateSetting(
+	env: Readonly<Record<string, string | undefined>>,
+): "auto" | "off" | "invalid" {
+	const value = env.DATABASE_MIGRATE;
+	if (value === "off") return "off";
+	return value === undefined || value === "" || value === "auto"
+		? "auto"
+		: "invalid";
+}
+
 /**
  * DATABASE_MIGRATE: unset, empty or "auto" migrates; "off" skips (the runtime role has
  * no CREATE, see docs/database_roles.md). Any other value is an EnvError naming the
@@ -41,9 +52,9 @@ function shouldMigrate(
 	env: Readonly<Record<string, string | undefined>>,
 	mode: "env" | "always",
 ): boolean {
-	const value = env.DATABASE_MIGRATE;
-	const off = value === "off";
-	if (!off && value !== undefined && value !== "" && value !== "auto") {
+	const setting = migrateSetting(env);
+	const off = setting === "off";
+	if (setting === "invalid") {
 		throw new EnvError([
 			"DATABASE_MIGRATE has an invalid value (expected auto or off)",
 		]);
@@ -88,7 +99,7 @@ export function describeSchemaBehind(error: SchemaBehindError): string {
 	return `${error.message} (missing: ${names.join(", ")}${tail})`;
 }
 
-const MAX_MISSING = 10;
+export const MAX_MISSING = 10;
 
 /**
  * One selection rule for every command (including `db:migrate`): DATABASE_URL => Postgres,

@@ -48,7 +48,13 @@ export const NO_PG_JOB = "postgres";
 export const NO_AUDIT_JOB = "audit";
 
 export type Verdict = "passed" | "failed" | "blocked" | "skipped";
-export type RunVerdict = "passed" | "failed" | "blocked" | "incomplete";
+export const RUN_VERDICTS = [
+	"passed",
+	"failed",
+	"blocked",
+	"incomplete",
+] as const;
+export type RunVerdict = (typeof RUN_VERDICTS)[number];
 export type Env = Readonly<Record<string, string | undefined>>;
 type Obj = Record<string, unknown>;
 

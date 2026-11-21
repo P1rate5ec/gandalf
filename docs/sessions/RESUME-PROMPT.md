@@ -1,103 +1,80 @@
-# Resume prompt (rewritten 2026-11-18, wave 2 closed; paste this to start the next session)
+# Resume prompt (rewritten 2026-11-21, mid wave 3; paste this to start the next session)
 
 Continue the Nick AI OS build (repo `gandalf`, branch `k1/kernel`) as coordinator: you plan,
-dispatch, rule and commit; you write no code yourself.
+dispatch, rule and commit; you write no code yourself. Agents: opus for code, tests and reviews of
+authority, money, personal data and security; sonnet for mechanical work, gate runs and documents
+(global rule 4, D-028). The fable-only instruction of 2026-11-21 was for that session only.
 
 Read first, in order:
 1. `~/Documents/wiki/agent_os/handoff.md`.
-2. `docs/sessions/2026-11-16-rebuild-stranded-wave2.md`, from "Continued in a new session
-   (2026-11-17, from the hand-over)" to the end (the three lanes, every ruling, with evidence).
-3. `knowledge/decisions.md` from D-064 to the end (D-064 to D-070).
-4. `docs/limitations.md`: the section "2026-11-18: wave 2 closed" and the sweep list.
-5. `docs/runbooks/operations.md`, sections 5 and 5a (the spool and the brain's start-up lock).
+2. `docs/sessions/2026-11-21-wave3-policy.md`, the section "Pause and restart on other models" and
+   everything after it (state per lane, the rulings a continuing agent needs), then the rest.
+3. `docs/research/2026-11-21-synthesis-what-we-are-missing.md` (the ten gaps, the added order).
+4. `knowledge/decisions.md` from D-064; in the lane `var/wt/w3`, D-071 to D-079.
+5. `docs/limitations.md`, section "2026-11-18: wave 2 closed".
 
-## Where things stand (2026-11-18)
+## Lanes (worktrees under the git-ignored `var/wt/`; every branch is pushed to origin)
 
-- **Read the gate's own record first:** `docs/status/gate_runs.jsonl` (written by
-  `pnpm ci:local --record`, never by hand). Last passing line: commit `0590587`, complete: 459
-  files, 7,755 tests passed and 1 skipped, 65 fixtures, 348 commits scanned with no leaks, audit
-  passed, 26 files and 111 PostgreSQL proofs. Run it as
-  `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`, alone
-  (nothing else running tests on the machine) and with the main tree clean.
-- **Wave 2 is CLOSED (D-070, under D-022), at one layer only: tested in simulation on this
-  computer.** Never a real model, a real call, hosted CI, a deployed database, a container or
-  Linux. HR-1, the High finding it was held open for, is closed and merged.
-- **Merged and pushed on `k1/kernel` on 2026-11-18:** sweep A (`840e3ce`: a tool name that is not
-  a string, every field of a model event read once, the unusable reason as a closed set, the fixed
-  line for a silent turn), sweep B (`ae24be2`: the brain's start-up lock `brain.lock` on its spool
-  directory, the chat's own spool directory, the alert pins, the checker's files split), the HR
-  lane (`0590587`: the line-owner move in five cases with its locks, the replay order of attempts,
-  digit words from own keys, the withdrawn sentence, the bounded need line), and the closing
-  documents pass (`7b4bd3d`). The lanes' worktrees under the git-ignored `var/wt/` and their local
-  branches `rebuild/*` are still there, merged; nothing depends on them.
-- **Another lane exists that this record does not cover:** `rebuild/ui` in `var/wt/ui` (the
-  inspection UI's redesign), coordinated by another session, to be merged into `k1/kernel` by that
-  session after this one reported the main tree free. Read its own records before touching it.
-- **The PostgreSQL 17 test cluster under `var/pg17` (port 54329) was left RUNNING** for that lane's
-  gate, at that session's request; it stops it. Check with
-  `/opt/homebrew/opt/postgresql@17/bin/pg_ctl -D var/pg17 status`; start it if needed with
-  `LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D var/pg17 -l var/pg17/server.log -o "-p 54329 -c listen_addresses=127.0.0.1 -c unix_socket_directories=''" -w start`;
-  stop it with `pg_ctl -D var/pg17 -m fast stop` when no lane needs it.
-- **Registered, not fixed (the sweep list in `docs/limitations.md` has each with its place):**
-  N1 (the card redaction slows with the square of a long run of spaced digits); SBD-1 (a start
-  stream closed before it is read keeps the lock at every later shutdown: a one-line fix with a
-  pin), SBD-2, SBD-3; SAC-1 (a text delta's text is not type-checked), SAC-2, SAC-3; the tests
-  that machine load alone can fail (`client_close.test.ts`, the database client tests' short
-  bounds, `run_cli.ts`'s 45 s wait, two `spawnSync` bounds, the "grandchild" test's 500 ms, a 2 s
-  wall-clock assertion, CAP-7 and CAP-12 (b)); the deadlock cycles of the number's lock (one side
-  is aborted whole, no retry); H1R-7, H1R-8; SBR-7 (no test runs the brain's own start-up
-  sequence); the lock in a container (a person removes `brain.lock` after every unclean stop);
-  and, from before, booking re-checking slots on lock contention, offline commands committing in
-  small chunks, the simulator's template handles and boot time, the invalid-clock `RangeError`.
-- **After wave 2:** the council's order (D-050): the first real-model run through the harness as
-  soon as a key exists; wave 3 cut to what a first live call needs; the voice spike; the
-  operations layer; the owner tool server and approvals inbox; the follow-up engine's queue and
-  sender (E-21 to E-27).
+| Lane (branch) | State | Next |
+|---|---|---|
+| `var/wt/sweep-c` (`lane/sweep-c`) | APPROVED after fix round 1 | whole gate alone, merge `--no-ff`, recorded gate, push |
+| `var/wt/doctor` (`lane/doctor`) | `pnpm preflight`; APPROVED for the gate after two rounds; limits L1 to L6 in its review | bring up to date, gate alone, merge, recorded gate, push; limits into `docs/limitations.md` |
+| `var/wt/voice` (`lane/voice`) | `pnpm voice:loop`; fix round 2 (last) is a WIP commit, unverified | finish per `stages/05_implement/output/2026-11-21-voice-fix2-handover.md` (sonnet), final re-check (opus), gate, merge (conflict with `w3/policy` in `docs/architecture.md`: keep both rule names) |
+| `var/wt/speech` (`lane/speech`) | `src/domain/speech/`; review NOT APPROVED | fix round 1 by the session log's rulings (opus), re-check, at most one more round |
+| `var/wt/claim` (`lane/claim`) | claim-time planner implemented; security review: two High | a test author writes the frozen tests for CLM-1 to CLM-9 (rulings in the session log), a different implementer, the security reviewer again (the author's model is in `var/handover/claim_author_scratch`, reviewer only) |
+| `var/wt/w3` (`w3/policy`) | wave 3: tasks 1, 2a (two fix rounds; final check not completed), 4 (complete) committed; 3a and 3b test drafts are a WIP commit, NOT RED | finish 2a's final check; a test author completes 3a and 3b per `stages/04_failing_proof/output/2026-11-21-w3-task3a-test-author-handover.md`, RED commit, implementer, security reviewer; then 5a, 5a2, 5b, 5c, 5e, 2b, 7, 8, 6, 9, 10 (4b and 5d HELD for Bobby) |
 
-## Process, sized by risk (D-032, D-045; every code, test and review agent on opus, D-028)
+Open High findings, none reachable on a real call today: T4-1 (a spoofed caller ID can list, move
+and cancel an appointment until task 3a; a real-call server refuses to start with scheduling on);
+BR-1 (an interrupted streaming turn stays locked: its own lane after sweep C merges, with BR-3 and
+BR-5); CLM-1 and CLM-2 (the claim planner, not wired).
 
-- Authority, money, personal data, emergency paths, auth, migrations: test author (frozen RED
-  commit), a different implementer who may not touch tests, a security reviewer.
-- Adapters, CI, measurement, tooling: implementer writes tests first, one reviewer, at most two
-  fix rounds.
-- Docs and gate runs: one sonnet writer or runner, spot-checked.
-- Rules learnt (D-058, D-063, D-069): a lane is not called approved before its whole gate has run
-  on it; per lane the order is review, fix round, then the whole gate ALONE, then the merge (a
-  gate run beside reviewers' mutation sweeps fails from load and proves nothing); a test that can
-  fail from machine load alone is a defect, and a per-test bound is a hang guard, never an
-  assertion and never below the project's default; a refinement or an implementer's unproven
-  change gets its pins before the merge; mutation survivors of a review go to a test author as
-  pins, each shown to fail under its mutation; agents work only inside their worktree, make no
-  git state change, use real copies for scratch work, absolute paths and a guarded `cd` for
-  anything destructive, and never stop or signal a process by name or pattern; the coordinator
-  commits with explicit paths, keeps the main tree clean while a recorded gate runs, and merges a
-  lane only after bringing it up to date with `k1/kernel`. Keep the computer on mains and awake
-  for long runs: a 21-hour sleep voided a gate on 2026-11-17.
+Queued lanes: the brain's interrupted turn (BR-1, BR-3, BR-5); the card redaction's digit word
+glued to digits (SCR-6, three roles); the pricing helper naming the currency in every written
+amount (SPR-4, three roles; a precondition for wiring speech); the voice seam's contract (the
+`expect` hint, `say` flags and the barge-in ruling, the tool-turn acknowledgement, the fixed lines
+rewritten); the owner side; onboarding; the specification of functions 31 onward; the forty
+research questions merged into `docs/decisions/open_questions.md`.
+
+## The gate
+
+`PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`, ALONE
+(no agent running tests) and with the main tree clean; in a lane the same without `--record`. Read
+`docs/status/gate_runs.jsonl` first. No gate ran on 2026-11-21 until the pause: ten agents kept the
+load between 10 and 110. Run gates before dispatching, or pause dispatching for them. The
+PostgreSQL 17 test cluster under `var/pg17` (port 54329) is RUNNING.
+
+## Process, sized by risk (D-032, D-045, D-058, D-063, D-069)
+
+Three roles (test author with a frozen RED commit, a different implementer who may not touch tests,
+a security reviewer) for authority, money, personal data, emergency paths, auth, migrations. Two
+roles elsewhere, at most two fix rounds. Per lane: review, fix round, the whole gate ALONE, merge.
+Agents work only in their worktree, make no git state change, never open `.env*`, never signal a
+process by name, and put scratch work in a directory they create themselves with `mktemp -d`
+(two agents overwrote a shared folder on 2026-11-21). Secret-looking test strings are built at run
+time (the secrets scan flags literals). The coordinator commits with explicit paths.
+
+## Pushing (Bobby, 2026-11-21: "keep pushing and merging at periodic intervals, so work is not lost")
+
+Push a lane branch whenever it gains commits, after a secrets scan; merge each lane into
+`k1/kernel` as soon as its gate passes; fast-forward pushes of `k1/kernel` after a recorded green
+gate (D-047). Read as not covering a merge to `main`.
 
 ## Still open with Bobby (do not assume answers)
 
-1. Hosted CI: the GitHub account's Actions billing refused every job on 2026-11-15; no step of
-   `.github/workflows/ci.yml` has ever run on GitHub. The local stand-in is the gate until then.
-2. A spend-capped model key that no agent reads; voice and messaging accounts with two test
-   numbers; a bounded standing grant in his own words in `CLAUDE.md` (the council's "one
-   sitting", `docs/council/2026-11-15-direction/README.md`).
-3. Every decision marked "FOR BOBBY TO CHECK": D-022 to D-027, D-030, D-031, D-033 to D-044,
-   D-046, D-047's reading, D-049 to D-070. Of the newest: D-068 (the lock merged after two fix
-   rounds with three Low findings registered; the seal removed; the chat's own spool directory),
-   D-067 (sweep A got no second fix round), D-065 (the withdrawn sentence only for a captured
-   number; N1 registered, not fixed), D-062 (the loop continued past three failed rounds).
-4. `.env.example` is stale (no agent opens it): the README lists the variable names the code
-   reads that it lacks. This wave added no variable.
-5. The questions only he or the client can answer (Q-34 to Q-41, Q-W3-1, Q-W3-14, Q-W3-16,
-   Q-W3-17, Q-W3-19), the opt-out wording for counsel, negotiation timing (D-017), PR 2
-   (`cursor/*` branches), `wip/round2-remediation`.
-6. The weekly review for 2026-W46 is due (told on 2026-11-15).
+1. Every decision marked FOR BOBBY TO CHECK, now including D-071 to D-079, the spoken lines
+   (Q-W3-28), the claim planner's CLM-3, the two `.gitleaksignore` entries of 2026-11-21, and
+   whether a message from a possibly spoofed line is filed under no contact (T4-2).
+2. The synthesis's six proposals (function cuts and merges; negotiation in text first; the owner
+   alert in K2; functions 31 onward; Hermes Agent as a workbench candidate only; invoice reminders).
+3. A spend-capped model key no agent reads; voice and messaging accounts; the client's country and
+   channel; hosted CI billing; `.env.example` is stale.
+4. The weekly review for 2026-W46 is due.
 
 ## Standing rules that did not change
 
 No deploy, merge to `main`, force push, vendor or paid account, API key, real call or message, or
-login creation without Bobby's word. Fast-forward pushes of `k1/kernel` go ahead after a recorded
-green gate (D-047). No agent creates, reads or types a credential or opens any `.env*` file.
-Never edit `src/domain/safety/spoken_claims_guard.ts`, `price_context.ts` or `tests/unit/safety/`.
-Keep a session log current; finish with the wiki log entry and
+login creation without Bobby's word. No agent creates, reads or types a credential or opens any
+`.env*` file. Never edit `src/domain/safety/spoken_claims_guard.ts`, `price_context.ts` or
+`tests/unit/safety/`. Keep a session log current; finish with the wiki log entry and
 `python3 ~/Documents/wiki/scripts/sync/wiki_sync.py`.

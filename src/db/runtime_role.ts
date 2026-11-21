@@ -42,19 +42,34 @@ export interface GrantQueryClient {
 	): Promise<{ rows: Record<string, unknown>[] }>;
 }
 
+/**
+ * What the grant statements below give the runtime role, as data: the one source for the
+ * statements and for `pnpm preflight`, which checks a session holds them (review DR2-3).
+ */
+export const RUNTIME_TABLE_PRIVILEGES = ["SELECT", "INSERT", "UPDATE"] as const;
+export const RUNTIME_SEQUENCE_PRIVILEGES = ["USAGE", "SELECT"] as const;
+/** The append-only tables: the runtime role holds no UPDATE on them (statement 4). */
+export const APPEND_ONLY_TABLES = [
+	"audit_events",
+	"negotiation_events",
+] as const;
+
 /** The seven grant statements, copy fixed by the plan. Re-run them after every migration. */
 export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 	validateRoles(roles);
 	const runtime = `"${roles.runtime_role}"`;
 	const owner = `"${roles.owner_role}"`;
+	const tables = RUNTIME_TABLE_PRIVILEGES.join(", ");
+	const sequences = RUNTIME_SEQUENCE_PRIVILEGES.join(", ");
+	const appendOnly = APPEND_ONLY_TABLES.map((t) => `public."${t}"`).join(", ");
 	return [
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
-		`GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA public TO ${runtime};`,
-		`REVOKE UPDATE ON TABLE public."audit_events", public."negotiation_events" FROM ${runtime};`,
-		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${runtime};`,
-		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO ${runtime};`,
-		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${runtime};`,
+		`GRANT ${tables} ON ALL TABLES IN SCHEMA public TO ${runtime};`,
+		`REVOKE UPDATE ON TABLE ${appendOnly} FROM ${runtime};`,
+		`GRANT ${sequences} ON ALL SEQUENCES IN SCHEMA public TO ${runtime};`,
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${tables} ON TABLES TO ${runtime};`,
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${sequences} ON SEQUENCES TO ${runtime};`,
 	];
 }
 
