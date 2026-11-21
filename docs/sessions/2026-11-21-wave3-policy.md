@@ -130,3 +130,25 @@ writes no code).
      "verified" when the call did not create its contact.
   5. Every code-spoken line this wave writes is in a receptionist's register, in one table,
      with variants, for Bobby to check.
+- **The fourth research report is in** (the owner's operator agent). Its recommendation: do not
+  put authority in Hermes Agent (its own security policy says the only boundary against an
+  adversarial model is the operating system); build an owner desk of our own over the tool
+  server, with approvals on a code-rendered page behind a passkey; give "control the computer"
+  a throwaway virtual machine per job with no secret inside it and default-deny egress, where
+  Hermes Agent and an agent SDK compete in a bake-off (closes Q-44); voice is conversation,
+  never identity or approval.
+- **The coordinator's synthesis written and merged with the four reports** (`28d39c6`, documents
+  only): `docs/research/2026-11-21-synthesis-what-we-are-missing.md`. It names ten gaps, the
+  owner agent's working design, six proposed changes to things Bobby decided (none acted on,
+  each with a default) and the order it adds to the council's.
+- **Two more lanes from the synthesis, both needing no account:** `lane/speech` in
+  `var/wt/speech` (a pure speech-rendering layer in new files under `src/domain/speech/`: money,
+  numbers, times, dates, phone numbers spoken as a receptionist would, with an exact mapping
+  back to the source text so a heard prefix can be reported; two roles); `lane/claim` in
+  `var/wt/claim` (the follow-up engine's claim-time planner behind ports, E-21 to E-27, channel
+  neutral; three roles; the test author is writing the frozen tests and a types-only contract
+  first, and lists every silence of the specification it resolved for the coordinator to
+  confirm before the tests are frozen).
+- Held until the voice harness lane and wave 3 have landed (same files): the `expect` hint on
+  `turn_end`, the `say` flags and barge-in ruling, the tool-turn acknowledgement line, the
+  rewrite of the existing fixed lines.
