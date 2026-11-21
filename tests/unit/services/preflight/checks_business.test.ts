@@ -1,4 +1,4 @@
-// pnpm doctor, check 5: which facts a real call needs are still unknown. The list is derived
+// pnpm preflight, check 5: which facts a real call needs are still unknown. The list is derived
 // from the schema of src/config/business.ts and docs/decisions/open_questions.md (Q-01, Q-04
 // and Q-12 gate a real call; Q-02, Q-03 and Q-06 run on safe defaults). Only paths are
 // reported, never a configured value.
@@ -8,7 +8,7 @@ import {
 	businessNotLoaded,
 	decideAppointments,
 	decideBusinessFacts,
-} from "../../../../src/services/doctor/checks_business.js";
+} from "../../../../src/services/preflight/checks_business.js";
 
 const SENTINEL = "ZZ-sentinel-9f3c1e77aa";
 const EMPTY = parseBusinessConfig({});

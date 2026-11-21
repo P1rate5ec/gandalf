@@ -1,12 +1,12 @@
-// pnpm doctor, check 4: what the spool directory's facts mean. The facts are gathered by the
-// command without writing (src/cli/doctor_probes.ts); these are the pure deciders.
+// pnpm preflight, check 4: what the spool directory's facts mean. The facts are gathered by
+// the command without writing (src/cli/preflight_probes.ts); these are the pure deciders.
 import { describe, expect, test } from "vitest";
 import {
 	decideBreakers,
 	decidePending,
 	decideSpoolDirectory,
 	decideSpoolLock,
-} from "../../../../src/services/doctor/checks_spool.js";
+} from "../../../../src/services/preflight/checks_spool.js";
 
 const RUNBOOK_5A = "docs/runbooks/operations.md section 5a";
 
@@ -28,10 +28,20 @@ describe("decideSpoolDirectory", () => {
 			code: "spool_directory_not_writable",
 		});
 	});
-	test("warn when it does not exist yet (the brain creates it at start)", () => {
-		expect(decideSpoolDirectory({ kind: "missing" })).toMatchObject({
+	test("warn when it does not exist yet and can be created (the brain creates it at start)", () => {
+		expect(
+			decideSpoolDirectory({ kind: "missing", creatable: true }),
+		).toMatchObject({
 			status: "warn",
 			code: "spool_directory_missing",
+		});
+	});
+	test("fail when it does not exist and cannot be created", () => {
+		expect(
+			decideSpoolDirectory({ kind: "missing", creatable: false }),
+		).toMatchObject({
+			status: "fail",
+			code: "spool_directory_not_creatable",
 		});
 	});
 	test("fail when the path is not a directory", () => {
@@ -40,32 +50,53 @@ describe("decideSpoolDirectory", () => {
 			code: "spool_path_not_a_directory",
 		});
 	});
+	test("the directory's label is carried as given", () => {
+		expect(
+			decideSpoolDirectory({ kind: "missing", creatable: true }, "var/spool")
+				.details,
+		).toEqual({ directory: "var/spool" });
+	});
 });
 
 describe("decideSpoolLock", () => {
 	test.each([
-		["absent", "pass", "no_brain_lock"],
-		["live", "warn", "lock_held_by_live_process"],
-		["dead", "warn", "lock_left_by_unclean_stop"],
-		["unprovable", "unknown", "lock_holder_unprovable"],
-		["unreadable", "fail", "lock_unreadable"],
-	] as const)("%s is %s (%s)", (state, status, code) => {
-		const got = decideSpoolLock(state);
-		expect(got).toMatchObject({ id: "spool.lock", status, code });
-		if (state !== "absent") expect(got.runbook).toBe(RUNBOOK_5A);
+		["free", "pass", "pass", "no_brain_lock"],
+		["takeover", "warn", "warn", "lock_left_by_unclean_stop"],
+		["live", "warn", "fail", "lock_held_by_live_process"],
+		["starting", "warn", "fail", "another_brain_is_starting"],
+		["unprovable", "unknown", "fail", "lock_holder_unprovable"],
+		["breaker_files", "fail", "fail", "lock_takeover_blocked_by_breaker_files"],
+		["unreadable", "fail", "fail", "lock_unreadable"],
+		["symlink", "fail", "fail", "lock_is_symbolic_link"],
+	] as const)(
+		"%s: %s by default, %s before a real call (%s)",
+		(state, byDefault, live, code) => {
+			const got = decideSpoolLock(state, "default");
+			expect(got).toMatchObject({ id: "spool.lock", status: byDefault, code });
+			expect(decideSpoolLock(state, "live")).toMatchObject({
+				status: live,
+				code,
+			});
+			if (state !== "free") expect(got.runbook).toBe(RUNBOOK_5A);
+		},
+	);
+	test("a state it does not know is unknown, never a pass", () => {
+		expect(decideSpoolLock("something" as never, "default").status).toBe(
+			"unknown",
+		);
 	});
 });
 
 describe("decideBreakers", () => {
 	test("pass with none", () => {
-		expect(decideBreakers(0)).toMatchObject({
+		expect(decideBreakers(0, false)).toMatchObject({
 			id: "spool.breakers",
 			status: "pass",
 			code: "no_breaker_files",
 		});
 	});
-	test("warn with the count", () => {
-		const got = decideBreakers(2);
+	test("warn with the count when they block nothing", () => {
+		const got = decideBreakers(2, false);
 		expect(got).toMatchObject({
 			status: "warn",
 			code: "breaker_files_present",
@@ -73,9 +104,18 @@ describe("decideBreakers", () => {
 		});
 		expect(got.details).toEqual({ files: 2 });
 	});
+	test("fail when they are what refuses a start", () => {
+		const got = decideBreakers(3, true);
+		expect(got).toMatchObject({
+			status: "fail",
+			code: "breaker_files_block_start",
+			runbook: RUNBOOK_5A,
+		});
+		expect(got.details).toEqual({ files: 3 });
+	});
 	test("a count that is not a whole number is not a pass", () => {
-		expect(decideBreakers(Number.NaN).status).toBe("unknown");
-		expect(decideBreakers(-1).status).toBe("unknown");
+		expect(decideBreakers(Number.NaN, false).status).toBe("unknown");
+		expect(decideBreakers(-1, false).status).toBe("unknown");
 	});
 });
 

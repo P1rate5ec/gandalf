@@ -1,4 +1,4 @@
-// `pnpm doctor` fails closed: a check that throws or does not answer is `fail` or `unknown`,
+// `pnpm preflight` fails closed: a check that throws or does not answer is `fail` or `unknown`,
 // never pass, and the run still ends with every line. The bounds are fired by the test, so no
 // case depends on this machine's speed. Then the command itself, as a child process.
 import { spawnSync } from "node:child_process";
@@ -15,19 +15,19 @@ import {
 } from "vitest";
 import {
 	CHECK_IDS,
-	doctorReportSchema,
-} from "../../../src/services/doctor/report.js";
+	preflightReportSchema,
+} from "../../../src/services/preflight/report.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 import {
 	FULL_BUSINESS,
 	harness,
-	loadDoctor,
+	loadPreflight,
 	makeRepo,
 	manualTimers,
 	SENTINEL,
 	statusOf,
 	writeBusiness,
-} from "./doctor_support.js";
+} from "./preflight_support.js";
 import { REPO_ROOT, STACK_LINE } from "./run_cli.js";
 
 let t: TestDatabase;
@@ -35,13 +35,13 @@ let repo: string;
 let outer: string;
 let spoolDir: string;
 
-beforeAll(loadDoctor);
+beforeAll(loadPreflight);
 beforeEach(async () => {
 	t = await createTestDatabase();
 	repo = makeRepo();
 	writeBusiness(repo, FULL_BUSINESS);
 	// The directory's own name carries the sentinel: a printed absolute path would show it.
-	outer = mkdtempSync(join(tmpdir(), `nick-doctor-${SENTINEL}-`));
+	outer = mkdtempSync(join(tmpdir(), `nick-preflight-${SENTINEL}-`));
 	spoolDir = join(outer, "spool");
 	mkdirSync(spoolDir, { mode: 0o700 });
 });
@@ -67,7 +67,7 @@ describe("it fails closed", () => {
 				},
 			},
 		}).run(["--json"]);
-		const report = doctorReportSchema.parse(JSON.parse(run.stdout));
+		const report = preflightReportSchema.parse(JSON.parse(run.stdout));
 		expect(report.checks.map((check) => check.id)).toEqual([...CHECK_IDS]);
 		const reachable = report.checks.find(
 			(check) => check.id === "database.reachable",
@@ -126,7 +126,7 @@ describe("it fails closed", () => {
 			spoolDir,
 			repoRoot: repo,
 		}).run(["--json"]);
-		const report = doctorReportSchema.parse(JSON.parse(run.stdout));
+		const report = preflightReportSchema.parse(JSON.parse(run.stdout));
 		expect(statusOf(report, "database.reachable")).toBe("fail");
 		for (const id of ["database.schema", "database.role", "database.clock"])
 			expect(statusOf(report, id)).toBe("unknown");
@@ -153,7 +153,7 @@ describe("it fails closed", () => {
 					openDatabase: async () => ({ driver: "pglite", db: t.db, close }),
 				},
 			}).run(["--json"]);
-			const report = doctorReportSchema.parse(JSON.parse(run.stdout));
+			const report = preflightReportSchema.parse(JSON.parse(run.stdout));
 			expect(statusOf(report, "database.reachable")).toBe("pass");
 			expect(statusOf(report, "gate.last_run")).toBe("pass");
 			expect(run.code).toBe(0);
@@ -162,9 +162,9 @@ describe("it fails closed", () => {
 
 	test("an output stream that throws is exit 3, not a crash", async () => {
 		const h = harness({ db: t.db, spoolDir, repoRoot: repo });
-		const { runDoctor } = await import("../../../src/cli/doctor.js");
+		const { runPreflight } = await import("../../../src/cli/preflight.js");
 		const err: string[] = [];
-		const code = await runDoctor([], {
+		const code = await runPreflight([], {
 			...h.ctx,
 			stdout: () => {
 				throw new Error(`${SENTINEL} EPIPE`);
@@ -174,7 +174,7 @@ describe("it fails closed", () => {
 			},
 		});
 		expect(code).toBe(3);
-		expect(err.join("")).toBe("doctor: could not run: Error\n");
+		expect(err.join("")).toBe("preflight: could not run: Error\n");
 	});
 });
 
@@ -186,7 +186,7 @@ describe("the command itself (a child process, an explicit environment, never a 
 			[
 				"--import",
 				import.meta.resolve("tsx"),
-				join(REPO_ROOT, "src/cli/doctor.ts"),
+				join(REPO_ROOT, "src/cli/preflight.ts"),
 				...args,
 			],
 			{
@@ -206,7 +206,7 @@ describe("the command itself (a child process, an explicit environment, never a 
 		expect(done.signal).toBeNull();
 		expect(done.status).toBe(2);
 		expect(done.stdout).toBe("");
-		expect(done.stderr).toBe("usage: pnpm doctor [--for live] [--json]\n");
+		expect(done.stderr).toBe("usage: pnpm preflight [--for live] [--json]\n");
 	});
 
 	test("a bare environment: the JSON document validates, names the missing variable, exit 1, nothing created", () => {
@@ -219,7 +219,7 @@ describe("the command itself (a child process, an explicit environment, never a 
 		expect(done.signal).toBeNull();
 		expect(done.stderr).toBe("");
 		expect(done.status).toBe(1);
-		const report = doctorReportSchema.parse(JSON.parse(done.stdout));
+		const report = preflightReportSchema.parse(JSON.parse(done.stdout));
 		expect(report.checks.map((check) => check.id)).toEqual([...CHECK_IDS]);
 		expect(
 			report.checks.find((check) => check.id === "env.brain")?.details
@@ -228,7 +228,7 @@ describe("the command itself (a child process, an explicit environment, never a 
 		expect(
 			report.checks.find((check) => check.id === "database.target")?.code,
 		).toBe("embedded_database");
-		expect(statusOf(report, "database.reachable")).toBe("unknown");
+		expect(statusOf(report, "database.reachable")).toBe("skipped");
 		expect(statusOf(report, "config.business")).toBe("pass");
 		expect(done.stdout).not.toContain(SENTINEL);
 		expect(done.stdout).not.toMatch(STACK_LINE);

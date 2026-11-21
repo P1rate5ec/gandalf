@@ -1,4 +1,4 @@
-// pnpm doctor, checks 1 and 2: the brain's variables by NAME (the schema in src/config/env.ts is
+// pnpm preflight, checks 1 and 2: the brain's variables by NAME (the schema in src/config/env.ts is
 // the one source) and the database target (SEC-9: with DATABASE_URL unset every command uses the
 // embedded database, silently). No value is ever reported.
 import { describe, expect, test } from "vitest";
@@ -6,7 +6,7 @@ import {
 	checkBrainEnv,
 	checkDatabaseTarget,
 	checkModelEnv,
-} from "../../../../src/services/doctor/checks_env.js";
+} from "../../../../src/services/preflight/checks_env.js";
 
 const SENTINEL = "ZZ-sentinel-9f3c1e77aa";
 const TOKEN = `${SENTINEL}-token-long-enough`;
@@ -59,6 +59,19 @@ describe("checkBrainEnv", () => {
 		expect(got.details?.variables).toEqual(["ANTHROPIC_API_KEY"]);
 	});
 
+	test("the loader's long fixed sentence about LLM_EFFORT is printed whole, not withheld (DR2-10)", () => {
+		const got = checkBrainEnv({ BRAIN_API_TOKEN: TOKEN, LLM_EFFORT: "max" });
+		expect(got.status).toBe("fail");
+		const problems = got.details?.problems as string[];
+		expect(problems).toHaveLength(1);
+		expect(problems).not.toContain("[withheld]");
+		expect(
+			problems.some(
+				(line) => line.startsWith("LLM_EFFORT above high") && line.length > 200,
+			),
+		).toBe(true);
+	});
+
 	test("an error that is not the loader's own propagates (the runner reports it)", () => {
 		const hostile = new Proxy(
 			{},
@@ -73,18 +86,20 @@ describe("checkBrainEnv", () => {
 });
 
 describe("checkModelEnv", () => {
-	test("pass when a real model resolves", () => {
-		expect(checkModelEnv({ ok: true })).toEqual({
+	const none = { missing: [], unknown_model_variables: [] };
+	test("pass when nothing is missing and every model id is known", () => {
+		expect(checkModelEnv(none)).toEqual({
 			id: "env.model",
 			status: "pass",
 			code: "model_configured",
-			message: "A real model provider, its key and a model are configured.",
+			message:
+				"A real model provider, its key and a model the code knows are configured.",
 		});
 	});
 
 	test("fail naming the variables, taken from the first word of each entry only", () => {
 		const got = checkModelEnv({
-			ok: false,
+			...none,
 			missing: [
 				'LLM_PROVIDER (unset or "scripted"; a real provider is required: anthropic)',
 				"ANTHROPIC_API_KEY",
@@ -99,13 +114,30 @@ describe("checkModelEnv", () => {
 	});
 
 	test("an entry that does not start with a variable name is never echoed", () => {
-		const got = checkModelEnv({ ok: false, missing: [`${SENTINEL} oops`] });
+		const got = checkModelEnv({ ...none, missing: [`${SENTINEL} oops`] });
 		expect(got.status).toBe("fail");
 		expect(got.details).toEqual({ variables: ["(unnamed)"] });
 	});
 
-	test("an empty missing list is still not a pass", () => {
-		expect(checkModelEnv({ ok: false, missing: [] }).status).toBe("fail");
+	test("a model id the capability table does not know is a warning naming the VARIABLE", () => {
+		const got = checkModelEnv({
+			...none,
+			unknown_model_variables: ["REPLY_JUDGE_MODEL", "LLM_MODEL"],
+		});
+		expect(got.status).toBe("warn");
+		expect(got.code).toBe("model_not_in_capability_table");
+		expect(got.details).toEqual({
+			variables: ["LLM_MODEL", "REPLY_JUDGE_MODEL"],
+		});
+	});
+
+	test("missing wins over unknown", () => {
+		expect(
+			checkModelEnv({
+				missing: ["LLM_MODEL"],
+				unknown_model_variables: ["REPLY_JUDGE_MODEL"],
+			}).status,
+		).toBe("fail");
 	});
 });
 
@@ -113,11 +145,7 @@ describe("checkDatabaseTarget", () => {
 	const url = `postgres://user:${SENTINEL}@db.internal.example:5432/nick`;
 
 	test("DATABASE_URL set and migrations off: pass, and the value never appears", () => {
-		const got = checkDatabaseTarget(
-			{ DATABASE_URL: url, DATABASE_MIGRATE: "off" },
-			"live",
-		);
-		expect(got).toEqual({
+		expect(checkDatabaseTarget({ DATABASE_URL: url }, "live", "off")).toEqual({
 			id: "database.target",
 			status: "pass",
 			code: "database_url_set",
@@ -126,24 +154,19 @@ describe("checkDatabaseTarget", () => {
 		});
 	});
 
-	test.each([[undefined], [""], ["auto"]])(
-		"DATABASE_URL set and DATABASE_MIGRATE %j: warn, the brain would migrate at start",
-		(migrate) => {
-			const got = checkDatabaseTarget(
-				{ DATABASE_URL: url, DATABASE_MIGRATE: migrate },
-				"live",
-			);
-			expect(got.status).toBe("warn");
-			expect(got.code).toBe("migrations_run_at_start");
-			expect(JSON.stringify(got)).not.toContain(SENTINEL);
-			expect(JSON.stringify(got)).not.toContain("db.internal");
-		},
-	);
+	test("DATABASE_URL set and migrations not off: warn, the brain would migrate at start", () => {
+		const got = checkDatabaseTarget({ DATABASE_URL: url }, "live", "auto");
+		expect(got.status).toBe("warn");
+		expect(got.code).toBe("migrations_run_at_start");
+		expect(JSON.stringify(got)).not.toContain(SENTINEL);
+		expect(JSON.stringify(got)).not.toContain("db.internal");
+	});
 
 	test("an invalid DATABASE_MIGRATE is a fail naming the variable only", () => {
 		const got = checkDatabaseTarget(
 			{ DATABASE_URL: url, DATABASE_MIGRATE: SENTINEL },
 			"default",
+			"invalid",
 		);
 		expect(got.status).toBe("fail");
 		expect(got.code).toBe("database_migrate_invalid");
@@ -153,7 +176,7 @@ describe("checkDatabaseTarget", () => {
 	test.each([[{}], [{ DATABASE_URL: "" }]])(
 		"unset or empty DATABASE_URL %j: the embedded database, warn by default",
 		(env) => {
-			const got = checkDatabaseTarget(env, "default");
+			const got = checkDatabaseTarget(env, "default", "auto");
 			expect(got.status).toBe("warn");
 			expect(got.code).toBe("embedded_database");
 			expect(got.message).toBe(
@@ -163,7 +186,7 @@ describe("checkDatabaseTarget", () => {
 	);
 
 	test("the embedded database is a fail before a real call", () => {
-		const got = checkDatabaseTarget({}, "live");
+		const got = checkDatabaseTarget({}, "live", "off");
 		expect(got.status).toBe("fail");
 		expect(got.code).toBe("embedded_database");
 	});

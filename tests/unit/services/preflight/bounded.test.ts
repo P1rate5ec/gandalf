@@ -1,4 +1,4 @@
-// pnpm doctor: every check runs under a bound and fails closed. A check that throws, times out
+// pnpm preflight: every check runs under a bound and fails closed. A check that throws, times out
 // or returns no line for one of its ids is reported `fail` or `unknown`, never pass, and never
 // ends the run. The timer is injected, so no case depends on how fast this machine is.
 import { describe, expect, test } from "vitest";
@@ -6,8 +6,8 @@ import {
 	type BoundedCheck,
 	runBounded,
 	type Timers,
-} from "../../../../src/services/doctor/bounded.js";
-import { result } from "../../../../src/services/doctor/report.js";
+} from "../../../../src/services/preflight/bounded.js";
+import { result } from "../../../../src/services/preflight/report.js";
 
 /** Timers that fire only when the test says so. */
 function manualTimers() {

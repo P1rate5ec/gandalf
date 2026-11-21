@@ -1,4 +1,4 @@
-// `pnpm doctor`, the read-only pre-call check: the command's main function against a migrated
+// `pnpm preflight`, the read-only pre-call check: the command's main function against a migrated
 // embedded database and a temporary spool directory in each state an operator can meet. The
 // database is PGlite throughout: nothing here ran against a PostgreSQL server or a real brain.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -13,30 +13,32 @@ import {
 	expect,
 	test,
 } from "vitest";
-import { CHECK_IDS } from "../../../src/services/doctor/report.js";
+import { CHECK_IDS } from "../../../src/services/preflight/report.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 import {
 	codeOf,
 	completeEnv,
 	FULL_BUSINESS,
-	GATED_COMMIT,
 	harness,
-	loadDoctor,
+	loadPreflight,
 	makeRepo,
 	statusOf,
 	writeBusiness,
-} from "./doctor_support.js";
+} from "./preflight_support.js";
 
 let t: TestDatabase;
 let repo: string;
 let spoolDir: string;
 
-beforeAll(loadDoctor);
+beforeAll(loadPreflight);
 beforeEach(async () => {
 	t = await createTestDatabase();
 	repo = makeRepo();
 	writeBusiness(repo, FULL_BUSINESS);
-	spoolDir = join(mkdtempSync(join(tmpdir(), "nick-doctor-spool-")), "spool");
+	spoolDir = join(
+		mkdtempSync(join(tmpdir(), "nick-preflight-spool-")),
+		"spool",
+	);
 	mkdirSync(spoolDir, { mode: 0o700 });
 });
 afterEach(async () => {
@@ -65,40 +67,59 @@ describe("a clean setup", () => {
 		expect(run.stderr).toBe("");
 	});
 
-	test("on the embedded driver the role line is unknown and the run is ok by default", async () => {
+	test("on the embedded driver the role line is skipped by design and the run is ok by default", async () => {
 		const { run, report } = await make({ driver: "pglite" }).json();
-		expect(statusOf(report, "database.role")).toBe("unknown");
+		expect(report.version).toBe(2);
+		expect(statusOf(report, "database.role")).toBe("skipped");
 		expect(report.summary).toEqual({
 			pass: 14,
 			warn: 0,
 			fail: 0,
-			unknown: 1,
+			skipped: 1,
+			unknown: 0,
+			not_checked: 1,
+			not_checked_reasons: ["embedded_database_has_one_role"],
 			ok: true,
 			exit_code: 0,
 		});
 		expect(run.code).toBe(0);
 	});
 
-	test("before a real call the same unknown line fails closed", async () => {
+	test("before a real call the same line is a failure", async () => {
 		const { run, report } = await make({ driver: "pglite" }).json([
 			"--for",
 			"live",
 		]);
 		expect(report.mode).toBe("live");
+		expect(statusOf(report, "database.role")).toBe("fail");
 		expect(run.code).toBe(1);
+	});
+
+	test("an unknown line fails the run in BOTH modes (DR2-6)", async () => {
+		for (const argv of [[], ["--for", "live"]]) {
+			const { run, report } = await make({
+				driver: "pglite",
+				over: { git: async () => undefined },
+			}).json(argv);
+			expect(statusOf(report, "gate.last_run")).toBe("unknown");
+			expect(report.summary.ok).toBe(false);
+			expect(run.code).toBe(1);
+		}
 	});
 
 	test("the text form has one line per check and the summary", async () => {
 		const run = await make({ driver: "pglite" }).run();
 		const lines = run.stdout.trimEnd().split("\n");
 		expect(lines).toHaveLength(CHECK_IDS.length + 2);
-		expect(lines[0]).toBe("doctor: pre-call check, mode default");
+		expect(lines[0]).toBe("preflight: pre-call check, mode default");
 		expect(lines.at(-1)).toBe(
-			"doctor: 14 pass, 0 warn, 0 fail, 1 unknown: ok (exit 0)",
+			"preflight: 14 pass, 0 warn, 0 fail, 1 skipped, 0 unknown: ok, but 1 not checked (embedded_database_has_one_role); use --for live before a real call (exit 0)",
 		);
 		for (const [index, id] of CHECK_IDS.entries())
 			expect(lines[index + 1]).toMatch(
-				new RegExp(`^(pass|warn|fail|unknown) +${id.replace(".", "\\.")} `),
+				new RegExp(
+					`^(pass|warn|fail|skipped|unknown) +${id.replace(".", "\\.")} `,
+				),
 			);
 	});
 });
@@ -122,7 +143,7 @@ describe("usage", () => {
 		}).run(argv);
 		expect(run.code).toBe(2);
 		expect(run.stdout).toBe("");
-		expect(run.stderr).toBe("usage: pnpm doctor [--for live] [--json]\n");
+		expect(run.stderr).toBe("usage: pnpm preflight [--for live] [--json]\n");
 		expect(opened).toBe(false);
 	});
 });
@@ -167,7 +188,7 @@ describe("the database target (SEC-9)", () => {
 		return rest;
 	};
 
-	test("DATABASE_URL unset: said plainly, a warning, and the database lines are unknown", async () => {
+	test("DATABASE_URL unset: said plainly, a warning, and the database lines are skipped by design", async () => {
 		const { run, report } = await make({
 			db: undefined,
 			env: embeddedEnv(),
@@ -180,10 +201,14 @@ describe("the database target (SEC-9)", () => {
 			"database.role",
 			"database.clock",
 		]) {
-			expect(statusOf(report, id)).toBe("unknown");
+			expect(statusOf(report, id)).toBe("skipped");
 			expect(codeOf(report, id)).toBe("embedded_database_not_opened");
 		}
 		expect(run.code).toBe(0);
+		const text = await make({ db: undefined, env: embeddedEnv() }).run();
+		expect(text.stdout).toContain(
+			": ok, but 4 not checked (embedded_database_not_opened); use --for live before a real call (exit 0)",
+		);
 	});
 
 	test("DATABASE_URL unset before a real call: fail", async () => {
@@ -192,6 +217,13 @@ describe("the database target (SEC-9)", () => {
 			env: embeddedEnv(),
 		}).json(["--for", "live"]);
 		expect(statusOf(report, "database.target")).toBe("fail");
+		for (const id of [
+			"database.reachable",
+			"database.schema",
+			"database.role",
+			"database.clock",
+		])
+			expect(statusOf(report, id)).toBe("fail");
 		expect(run.code).toBe(1);
 	});
 });
@@ -218,6 +250,14 @@ describe("the database", () => {
 		);
 		const { report } = await make({ driver: "pglite" }).json();
 		expect(codeOf(report, "database.clock")).toBe("stored_call_in_future");
+	});
+
+	test("a simulated call in the future is not looked at: the caps do not count it (DR2-5)", async () => {
+		await t.db.execute(
+			sql`insert into calls (direction, provider, provider_call_id, started_at, is_simulated) values ('inbound', 'test', 'future-sim', '2099-01-01T00:00:00Z', true)`,
+		);
+		const { report } = await make({ driver: "pglite" }).json();
+		expect(codeOf(report, "database.clock")).toBe("clocks_agree");
 	});
 });
 
@@ -256,72 +296,5 @@ describe("the business configuration", () => {
 		rmSync(join(repo, "business.yaml"));
 		const { report } = await make({ driver: "pglite" }).json();
 		expect(statusOf(report, "config.business")).toBe("fail");
-	});
-});
-
-describe("the last recorded gate", () => {
-	const gate = async (over: Parameters<typeof make>[0] = {}) => {
-		const { run, report } = await make({ driver: "pglite", ...over }).json();
-		const line = report.checks.find((check) => check.id === "gate.last_run");
-		return { run, line };
-	};
-
-	test("HEAD is the gated commit: pass, with commit, verdict and date", async () => {
-		const { line } = await gate();
-		expect(line?.status).toBe("pass");
-		expect(line?.details).toEqual({
-			commit: GATED_COMMIT.slice(0, 12),
-			verdict: "passed",
-			complete: true,
-			date: "2026-11-19T13:12:52.597Z",
-			head_is_gated_commit: true,
-		});
-	});
-
-	test("HEAD is another commit: a warning", async () => {
-		const { run, line } = await gate({
-			over: { gitHead: async () => `${"d".repeat(40)}\n` },
-		});
-		expect(line?.status).toBe("warn");
-		expect(line?.code).toBe("head_differs_from_gated_commit");
-		expect(run.code).toBe(0);
-	});
-
-	test("git is unavailable: unknown", async () => {
-		const { line } = await gate({ over: { gitHead: async () => undefined } });
-		expect(line?.status).toBe("unknown");
-		expect(line?.code).toBe("git_head_not_readable");
-	});
-
-	test("git throws: unknown, never a crash", async () => {
-		const { line } = await gate({
-			over: {
-				gitHead: async () => {
-					throw new Error("spawn git ENOENT");
-				},
-			},
-		});
-		expect(line?.status).toBe("unknown");
-	});
-
-	test("the last run failed: fail", async () => {
-		rmSync(repo, { recursive: true, force: true });
-		repo = makeRepo({
-			date: "2026-11-19T13:12:52.597Z",
-			commit: GATED_COMMIT,
-			complete: true,
-			verdict: "failed",
-		});
-		writeBusiness(repo, FULL_BUSINESS);
-		const { run, line } = await gate();
-		expect(line?.status).toBe("fail");
-		expect(run.code).toBe(1);
-	});
-
-	test("no record file: unknown", async () => {
-		rmSync(join(repo, "docs/status/gate_runs.jsonl"));
-		const { line } = await gate();
-		expect(line?.status).toBe("unknown");
-		expect(line?.code).toBe("gate_record_not_readable");
 	});
 });

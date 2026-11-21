@@ -13,84 +13,89 @@ import {
 	runBounded,
 	SYSTEM_TIMERS,
 	type Timers,
-} from "../services/doctor/bounded.js";
+} from "../services/preflight/bounded.js";
 import {
 	businessLoaded,
 	businessNotLoaded,
 	decideAppointments,
 	decideBusinessFacts,
-} from "../services/doctor/checks_business.js";
+} from "../services/preflight/checks_business.js";
 import {
 	decideClock,
 	decideReachable,
 	decideRole,
 	decideSchema,
 	notRun,
-} from "../services/doctor/checks_database.js";
+} from "../services/preflight/checks_database.js";
 import {
 	checkBrainEnv,
 	checkDatabaseTarget,
 	checkModelEnv,
-} from "../services/doctor/checks_env.js";
+} from "../services/preflight/checks_env.js";
 import {
 	decideGate,
 	parseLastGateRecord,
-} from "../services/doctor/checks_gate.js";
+} from "../services/preflight/checks_gate.js";
 import {
 	decideBreakers,
 	decidePending,
 	decideSpoolDirectory,
 	decideSpoolLock,
-} from "../services/doctor/checks_spool.js";
+} from "../services/preflight/checks_spool.js";
 import {
+	failureFacts,
 	probeDatabase,
 	readClockFacts,
-	readMissingSchema,
 	readRoleFacts,
-} from "../services/doctor/db_reads.js";
+	readSchemaFacts,
+} from "../services/preflight/db_reads.js";
 import {
 	buildReport,
 	type CheckId,
 	type CheckResult,
-	type DoctorMode,
+	crashDocument,
+	type PreflightMode,
 	renderText,
-} from "../services/doctor/report.js";
+} from "../services/preflight/report.js";
+import { RUN_VERDICTS } from "./ci_local.js";
+import { liveModelMissing, unknownModelVariables } from "./live_model.js";
+import { isDirectRun, MAX_MISSING, migrateSetting } from "./open_database.js";
+import { type GitRunner, gitRunner, readGateGit } from "./preflight_git.js";
 import {
-	breakerFileCount,
-	type DoctorDatabase,
-	gitHead,
-	openDoctorDatabase,
+	openPreflightDatabase,
+	type PreflightDatabase,
 	pendingSpool,
 	readGateRuns,
 	spoolDirectoryFacts,
-	spoolLockState,
-} from "./doctor_probes.js";
-import { resolveLiveModel } from "./live_model.js";
-import { isDirectRun } from "./open_database.js";
+	startLockFacts,
+} from "./preflight_probes.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 /*
- * `pnpm doctor [--for live] [--json]`: the read-only check an operator runs before a
+ * `pnpm preflight [--for live] [--json]`: the read-only check an operator runs before a
  * supervised call. One line per check (pass, warn, fail or unknown), then a summary.
  *
  * - Read-only: it writes nothing to the database, the spool directory or any file and takes
  *   no lock, so it is safe beside a brain that is serving calls.
  * - It prints names of variables, paths inside the repository, counts and fixed codes; never
  *   a value of a variable, a connection string, a host, a token or a caller's data.
- * - It fails closed: every check runs under a bound (services/doctor/bounded.ts); one that
+ * - It fails closed: every check runs under a bound (services/preflight/bounded.ts); one that
  *   cannot run is `fail` or `unknown`, never pass, and never ends the run.
  * - It reads `process.env` as every command does, and no `.env` file.
  *
- * Exit: 0 no line failed (warnings allowed); 1 a line failed, or with `--for live` a line is
- * unknown; 2 usage; 3 the command itself could not run.
+ * Exit: 0 no line failed or is unknown (warnings allowed; lines skipped by design allowed
+ * unless `--for live`); 1 otherwise; 2 usage; 3 the command itself could not run (`--json`
+ * then prints a small error document).
  */
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 10_000;
+/** The script's name in package.json: the command is `pnpm preflight`. */
+export const SCRIPT_NAME = "preflight";
 export const USAGE_EXIT = 2;
 export const COULD_NOT_RUN_EXIT = 3;
-const USAGE = "usage: pnpm doctor [--for live] [--json]\n";
+export const USAGE = `usage: pnpm ${SCRIPT_NAME} [--for live] [--json]\n`;
 
-export interface DoctorContext {
+export interface PreflightContext {
 	readonly env: Readonly<Record<string, string | undefined>>;
 	readonly clock: Clock;
 	readonly timers: Timers;
@@ -104,15 +109,15 @@ export interface DoctorContext {
 	/** Undefined: the embedded database, which is not opened. */
 	openDatabase(
 		env: Readonly<Record<string, string | undefined>>,
-	): Promise<DoctorDatabase | undefined>;
-	gitHead(repoRoot: string, signal: AbortSignal): Promise<string | undefined>;
+	): Promise<PreflightDatabase | undefined>;
+	readonly git: GitRunner;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
 
 function parseOptions(
 	argv: string[],
-): { mode: DoctorMode; json: boolean } | undefined {
+): { mode: PreflightMode; json: boolean } | undefined {
 	try {
 		const { values } = parseArgs({
 			args: argv,
@@ -144,22 +149,33 @@ const DEPENDENT: readonly CheckId[] = [
 
 /** Check 3 and 6: reachable first; the other three only on a database that answered. */
 async function databaseLines(
-	ctx: DoctorContext,
+	mode: PreflightMode,
+	ctx: PreflightContext,
 	bound: Bound,
 ): Promise<CheckResult[]> {
-	let handle: DoctorDatabase | undefined;
+	let handle: PreflightDatabase | undefined;
 	const reachable = await bound(
 		["database.reachable"],
 		"fail",
 		async (signal) => {
-			const opened = await ctx.openDatabase(ctx.env);
+			let opened: PreflightDatabase | undefined;
+			try {
+				opened = await ctx.openDatabase(ctx.env);
+			} catch (error) {
+				// A server that refuses at connect is told apart from one that is not there.
+				return [decideReachable(failureFacts(error))];
+			}
 			if (signal.aborted) {
 				// The bound passed while it was opening: nobody waits for it any more.
 				void opened?.close().catch(() => undefined);
 				return [];
 			}
 			if (opened === undefined)
-				return notRun(["database.reachable"], "embedded_database_not_opened");
+				return notRun(
+					["database.reachable"],
+					"embedded_database_not_opened",
+					mode,
+				);
 			handle = opened;
 			return [decideReachable(await probeDatabase(opened.db))];
 		},
@@ -174,15 +190,16 @@ async function databaseLines(
 					reachable[0]?.code === "embedded_database_not_opened"
 						? "embedded_database_not_opened"
 						: "database_unreachable",
+					mode,
 				),
 			];
 		return [
 			...reachable,
 			...(await bound(["database.schema"], "fail", async () => [
-				decideSchema(await readMissingSchema(opened.db)),
+				decideSchema(await readSchemaFacts(opened.db), MAX_MISSING),
 			])),
 			...(await bound(["database.role"], "unknown", async () => [
-				decideRole(opened.driver, await readRoleFacts(opened.db)),
+				decideRole(opened.driver, await readRoleFacts(opened.db), mode),
 			])),
 			...(await bound(["database.clock"], "unknown", async () => [
 				decideClock(await readClockFacts(opened.db, ctx.clock)),
@@ -195,8 +212,8 @@ async function databaseLines(
 
 /** Closes the handle, waiting at most the bound; a close that fails or hangs changes nothing. */
 function closeBounded(
-	handle: DoctorDatabase,
-	ctx: DoctorContext,
+	handle: PreflightDatabase,
+	ctx: PreflightContext,
 ): Promise<void> {
 	return new Promise((done) => {
 		const cancel = ctx.timers.set(done, ctx.timeoutMs);
@@ -212,7 +229,8 @@ function closeBounded(
 
 /** Check 4. The path is named only when it is the default: SPOOL_DIR's value is not printed. */
 async function spoolLines(
-	ctx: DoctorContext,
+	mode: PreflightMode,
+	ctx: PreflightContext,
 	bound: Bound,
 ): Promise<CheckResult[]> {
 	const configured = ctx.env.SPOOL_DIR || undefined;
@@ -225,12 +243,14 @@ async function spoolLines(
 		...(await bound(["spool.directory"], "fail", async () => [
 			decideSpoolDirectory(await spoolDirectoryFacts(directory), label),
 		])),
-		...(await bound(["spool.lock"], "unknown", async () => [
-			decideSpoolLock(await spoolLockState(directory)),
-		])),
-		...(await bound(["spool.breakers"], "unknown", async () => [
-			decideBreakers(await breakerFileCount(directory)),
-		])),
+		// One read of the lock module's own inspection answers both lines.
+		...(await bound(["spool.lock", "spool.breakers"], "unknown", async () => {
+			const seen = await startLockFacts(directory);
+			return [
+				decideSpoolLock(seen.state, mode),
+				decideBreakers(seen.breaker_files, seen.state === "breaker_files"),
+			];
+		})),
 		...(await bound(["spool.pending"], "fail", async () => [
 			decidePending(await pendingSpool(directory)),
 		])),
@@ -238,27 +258,26 @@ async function spoolLines(
 }
 
 async function gather(
-	mode: DoctorMode,
-	ctx: DoctorContext,
+	mode: PreflightMode,
+	ctx: PreflightContext,
 ): Promise<CheckResult[]> {
 	const bound: Bound = (ids, unrunnable, run) =>
 		runBounded({ ids, timeoutMs: ctx.timeoutMs, unrunnable, run }, ctx.timers);
 	return [
 		// Checks 1 and 2: as the brain reads its environment (src/cli/brain_server.ts).
 		...(await bound(["env.brain"], "fail", () => [checkBrainEnv(ctx.env)])),
-		...(await bound(["env.model"], "fail", () => {
-			const live = resolveLiveModel(ctx.env);
-			return [
-				checkModelEnv(
-					live.ok ? { ok: true } : { ok: false, missing: live.missing },
-				),
-			];
-		})),
-		...(await bound(["database.target"], "fail", () => [
-			checkDatabaseTarget(ctx.env, mode),
+		// No client is built: a factory logs the model id it does not know (review DR2-2).
+		...(await bound(["env.model"], "fail", () => [
+			checkModelEnv({
+				missing: liveModelMissing(ctx.env),
+				unknown_model_variables: unknownModelVariables(ctx.env),
+			}),
 		])),
-		...(await databaseLines(ctx, bound)),
-		...(await spoolLines(ctx, bound)),
+		...(await bound(["database.target"], "fail", () => [
+			checkDatabaseTarget(ctx.env, mode, migrateSetting(ctx.env)),
+		])),
+		...(await databaseLines(mode, ctx, bound)),
+		...(await spoolLines(mode, ctx, bound)),
 		// Check 5. The loader's message can name a path or quote the file: its class only.
 		...(await bound(
 			["config.business", "config.facts", "config.appointments"],
@@ -280,28 +299,46 @@ async function gather(
 		// Check 7.
 		...(await bound(["gate.last_run"], "unknown", async (signal) => {
 			const text = await readGateRuns(ctx.repoRoot);
-			const record = text === undefined ? undefined : parseLastGateRecord(text);
-			const head = await ctx
-				.gitHead(ctx.repoRoot, signal)
-				.catch(() => undefined);
-			return [decideGate(record, head)];
+			const record =
+				text === undefined
+					? undefined
+					: parseLastGateRecord(text, RUN_VERDICTS);
+			const git = await readGateGit(
+				ctx.git,
+				ctx.repoRoot,
+				record?.commit,
+				signal,
+			).catch(() => ({}));
+			return [decideGate(record, git)];
 		})),
 	];
 }
 
+/** The clock's reading for the report; undefined when the clock throws (DR2-12). */
+function readClock(ctx: PreflightContext): Date | undefined {
+	try {
+		return ctx.clock.now();
+	} catch {
+		return undefined;
+	}
+}
+
 /** Runs the checks and prints them; returns the exit code. Never throws. */
-export async function runDoctor(
+export async function runPreflight(
 	argv: string[],
-	ctx: DoctorContext,
+	ctx: PreflightContext,
 ): Promise<number> {
+	let json = false;
 	try {
 		const options = parseOptions(argv);
 		if (options === undefined) {
 			ctx.stderr(USAGE);
 			return USAGE_EXIT;
 		}
+		json = options.json;
 		const results = await gather(options.mode, ctx);
-		const report = buildReport(results, options.mode, ctx.clock.now());
+		// A clock that cannot be read costs the timestamp, never the finished lines.
+		const report = buildReport(results, options.mode, readClock(ctx));
 		ctx.stdout(
 			options.json
 				? `${JSON.stringify(report, null, 2)}\n`
@@ -309,16 +346,23 @@ export async function runDoctor(
 		);
 		return report.summary.exit_code;
 	} catch (error) {
+		// The class and a plain code only; with --json a consumer still gets one document.
 		try {
-			ctx.stderr(`doctor: could not run: ${describeFailure(error)}\n`);
+			ctx.stderr(`preflight: could not run: ${describeFailure(error)}\n`);
 		} catch {
 			// nowhere left to say it; the exit code still does
 		}
+		if (json)
+			try {
+				ctx.stdout(`${JSON.stringify(crashDocument(printableClass(error)))}\n`);
+			} catch {
+				// the stream that failed is the one that would carry it
+			}
 		return COULD_NOT_RUN_EXIT;
 	}
 }
 
-export function defaultContext(): DoctorContext {
+export function defaultContext(): PreflightContext {
 	return {
 		env: process.env,
 		clock: new SystemClock(),
@@ -327,8 +371,8 @@ export function defaultContext(): DoctorContext {
 		repoRoot: fileURLToPath(new URL("../../", import.meta.url)),
 		cwd: process.cwd(),
 		businessConfigPath: DEFAULT_BUSINESS_CONFIG_PATH,
-		openDatabase: openDoctorDatabase,
-		gitHead,
+		openDatabase: openPreflightDatabase,
+		git: gitRunner(),
 		stdout: (text) => process.stdout.write(text),
 		stderr: (text) => process.stderr.write(text),
 	};
@@ -337,9 +381,9 @@ export function defaultContext(): DoctorContext {
 if (isDirectRun(import.meta.url)) {
 	let code = COULD_NOT_RUN_EXIT;
 	try {
-		code = await runDoctor(process.argv.slice(2), defaultContext());
+		code = await runPreflight(process.argv.slice(2), defaultContext());
 	} catch {
-		process.stderr.write("doctor: could not run\n");
+		process.stderr.write("preflight: could not run\n");
 	}
 	// Flush, then end at once: a connection that never answered must not keep the command alive.
 	process.exitCode = code;

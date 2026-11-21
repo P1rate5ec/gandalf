@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { printableClass } from "../db/errors.js";
 import type { DbOrTx } from "./deps.js";
 
 export type ReadinessResult =
@@ -14,8 +15,8 @@ export async function checkDatabase(db: DbOrTx): Promise<ReadinessResult> {
 		return {
 			ok: false,
 			code: "database_unavailable",
-			error_class:
-				error instanceof Error ? error.constructor.name : typeof error,
+			// An identifier-shaped class name only: a forged name could carry a host (review remark 2).
+			error_class: printableClass(error),
 		};
 	}
 }

@@ -10,8 +10,8 @@ import {
 	test,
 } from "vitest";
 import { FileLeadSpool } from "../../../src/adapters/spool/file_spool.js";
-import { openDoctorDatabase } from "../../../src/cli/doctor_probes.js";
-import { doctorReportSchema } from "../../../src/services/doctor/report.js";
+import { openPreflightDatabase } from "../../../src/cli/preflight_probes.js";
+import { preflightReportSchema } from "../../../src/services/preflight/report.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 import {
 	completeEnv,
@@ -19,7 +19,7 @@ import {
 	FULL_BUSINESS,
 	harness,
 	listing,
-	loadDoctor,
+	loadPreflight,
 	makeRepo,
 	rowCounts,
 	SENTINEL,
@@ -27,7 +27,7 @@ import {
 	statusOf,
 	writeBusiness,
 	writeLock,
-} from "./doctor_support.js";
+} from "./preflight_support.js";
 import { STACK_LINE } from "./run_cli.js";
 
 let t: TestDatabase;
@@ -35,13 +35,13 @@ let repo: string;
 let outer: string;
 let spoolDir: string;
 
-beforeAll(loadDoctor);
+beforeAll(loadPreflight);
 beforeEach(async () => {
 	t = await createTestDatabase();
 	repo = makeRepo();
 	writeBusiness(repo, FULL_BUSINESS);
 	// The directory's own name carries the sentinel: a printed absolute path would show it.
-	outer = mkdtempSync(join(tmpdir(), `nick-doctor-${SENTINEL}-`));
+	outer = mkdtempSync(join(tmpdir(), `nick-preflight-${SENTINEL}-`));
 	spoolDir = join(outer, "spool");
 	mkdirSync(spoolDir, { mode: 0o700 });
 });
@@ -153,12 +153,12 @@ describe("no value is ever printed", () => {
 				openDatabase: async () => {
 					throw new Error(`connect failed for postgres://u:${SENTINEL}@h/db`);
 				},
-				gitHead: async () => {
+				git: async () => {
 					throw new Error(`${SENTINEL} in a git error`);
 				},
 			},
 		}).run(["--json"]);
-		const report = doctorReportSchema.parse(JSON.parse(run.stdout));
+		const report = preflightReportSchema.parse(JSON.parse(run.stdout));
 		expect(statusOf(report, "database.reachable")).toBe("fail");
 		expect(run.all).not.toContain(SENTINEL);
 	});
@@ -173,9 +173,9 @@ describe("no value is ever printed", () => {
 			spoolDir,
 			repoRoot: repo,
 			env,
-			over: { openDatabase: openDoctorDatabase },
+			over: { openDatabase: openPreflightDatabase },
 		}).run(["--json"]);
-		const report = doctorReportSchema.parse(JSON.parse(run.stdout));
+		const report = preflightReportSchema.parse(JSON.parse(run.stdout));
 		expect(statusOf(report, "database.reachable")).toBe("fail");
 		for (const id of ["database.schema", "database.role", "database.clock"])
 			expect(statusOf(report, id)).toBe("unknown");
@@ -216,10 +216,13 @@ describe("nothing is written", () => {
 	test("the real opener never opens or creates the embedded database", async () => {
 		const dataDir = join(outer, "pglite");
 		expect(
-			await openDoctorDatabase({ PGLITE_DATA_DIR: dataDir }),
+			await openPreflightDatabase({ PGLITE_DATA_DIR: dataDir }),
 		).toBeUndefined();
 		expect(
-			await openDoctorDatabase({ PGLITE_DATA_DIR: dataDir, DATABASE_URL: "" }),
+			await openPreflightDatabase({
+				PGLITE_DATA_DIR: dataDir,
+				DATABASE_URL: "",
+			}),
 		).toBeUndefined();
 		expect(existsSync(dataDir)).toBe(false);
 	});

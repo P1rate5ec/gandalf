@@ -2,7 +2,7 @@ import { describeFailure } from "../../db/describe_failure.js";
 import { type CheckId, type CheckResult, result } from "./report.js";
 
 /*
- * `pnpm doctor`: every check runs under a bound and fails closed. A check that throws, does
+ * `pnpm preflight`: every check runs under a bound and fails closed. A check that throws, does
  * not answer within its limit, or answers without a line for one of its ids is reported as
  * `fail` or `unknown` (the check says which), never as pass, and never ends the run.
  */

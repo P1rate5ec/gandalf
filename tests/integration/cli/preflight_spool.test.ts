@@ -1,8 +1,16 @@
-// `pnpm doctor`, check 4: the command against a temporary spool directory in each state (clean,
+// `pnpm preflight`, check 4: the command against a temporary spool directory in each state (clean,
 // a lock held, a lock left by an unclean stop, breaker files, records not yet imported). The
-// lock is never taken and nothing is written by the command (doctor_safety.test.ts proves it).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// lock is never taken and nothing is written by the command (preflight_safety.test.ts proves it).
+import { randomUUID } from "node:crypto";
+import {
+	chmodSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	afterEach,
@@ -19,23 +27,26 @@ import {
 	exitedPid,
 	FULL_BUSINESS,
 	harness,
-	loadDoctor,
+	loadPreflight,
 	makeRepo,
 	spoolRecord,
 	writeBusiness,
 	writeLock,
-} from "./doctor_support.js";
+} from "./preflight_support.js";
 
 let t: TestDatabase;
 let repo: string;
 let spoolDir: string;
 
-beforeAll(loadDoctor);
+beforeAll(loadPreflight);
 beforeEach(async () => {
 	t = await createTestDatabase();
 	repo = makeRepo();
 	writeBusiness(repo, FULL_BUSINESS);
-	spoolDir = join(mkdtempSync(join(tmpdir(), "nick-doctor-spool-")), "spool");
+	spoolDir = join(
+		mkdtempSync(join(tmpdir(), "nick-preflight-spool-")),
+		"spool",
+	);
 	mkdirSync(spoolDir, { mode: 0o700 });
 });
 afterEach(async () => {
@@ -49,8 +60,10 @@ const make = (
 ) => harness({ db: t.db, spoolDir, repoRoot: repo, ...over });
 
 describe("the spool directory", () => {
-	const spoolLines = async (over = {}) => {
-		const { run, report } = await make({ driver: "pglite", ...over }).json();
+	const spoolLines = async (over = {}, argv: string[] = []) => {
+		const { run, report } = await make({ driver: "pglite", ...over }).json(
+			argv,
+		);
 		return {
 			run,
 			lines: Object.fromEntries(
@@ -77,7 +90,52 @@ describe("the spool directory", () => {
 		const { run, lines } = await spoolLines();
 		expect(lines["spool.lock"]).toBe("warn lock_held_by_live_process");
 		expect(run.code).toBe(0);
+		// Before a real call a state in which a start would be refused is a failure (DR2-4).
+		const live = await spoolLines({}, ["--for", "live"]);
+		expect(live.lines["spool.lock"]).toBe("fail lock_held_by_live_process");
+		expect(live.run.code).toBe(1);
 		if (taken.status === "held") await taken.lock.release();
+	});
+
+	/** A dead holder's lock with `levels` crashed breakers in a row beside it. */
+	const deadLockWithBreakers = (levels: number) => {
+		writeLock(spoolDir, exitedPid());
+		const lock = join(spoolDir, "brain.lock");
+		const dead = JSON.parse(readFileSync(lock, "utf8"));
+		let name = `${lock}.${dead.token}.break`;
+		for (let level = 0; level < levels; level++) {
+			const token = randomUUID();
+			writeFileSync(name, JSON.stringify({ ...dead, host: hostname(), token }));
+			name = `${name}.${token}`;
+		}
+	};
+
+	test("a dead lock and one crashed breaker: the takeover still goes through, both lines warn", async () => {
+		deadLockWithBreakers(1);
+		const { run, lines } = await spoolLines();
+		expect(lines["spool.lock"]).toBe("warn lock_left_by_unclean_stop");
+		expect(lines["spool.breakers"]).toBe("warn breaker_files_present");
+		expect(run.code).toBe(0);
+	});
+
+	test("a dead lock and three crashed breakers: a start is refused, both lines fail (DR2-4)", async () => {
+		deadLockWithBreakers(3);
+		const { run, lines } = await spoolLines();
+		expect(lines["spool.lock"]).toBe(
+			"fail lock_takeover_blocked_by_breaker_files",
+		);
+		expect(lines["spool.breakers"]).toBe("fail breaker_files_block_start");
+		expect(run.code).toBe(1);
+	});
+
+	test("a dead lock and a breaker that cannot be read: refused the same way", async () => {
+		writeLock(spoolDir, exitedPid());
+		const lock = join(spoolDir, "brain.lock");
+		const { token } = JSON.parse(readFileSync(lock, "utf8"));
+		writeFileSync(`${lock}.${token}.break`, "torn");
+		expect((await spoolLines()).lines["spool.lock"]).toBe(
+			"fail lock_takeover_blocked_by_breaker_files",
+		);
 	});
 
 	test("a lock left by an unclean stop: a warning", async () => {
@@ -171,6 +229,51 @@ describe("the spool directory", () => {
 			"spool.breakers": "pass no_breaker_files",
 			"spool.pending": "pass nothing_to_import",
 		});
+	});
+
+	const isRoot = process.getuid?.() === 0;
+
+	test.skipIf(isRoot)(
+		"a directory this user may not write to (mode 0500): fail, by its permission bits",
+		async () => {
+			chmodSync(spoolDir, 0o500);
+			try {
+				const { run, lines } = await spoolLines();
+				expect(lines["spool.directory"]).toBe(
+					"fail spool_directory_not_writable",
+				);
+				expect(run.code).toBe(1);
+			} finally {
+				chmodSync(spoolDir, 0o700);
+			}
+		},
+	);
+
+	test.skipIf(isRoot)(
+		"a missing directory the brain could not create (its parent is mode 0500): fail",
+		async () => {
+			const env = {
+				...completeEnv(spoolDir),
+				SPOOL_DIR: join(spoolDir, "a", "b"),
+			};
+			chmodSync(spoolDir, 0o500);
+			try {
+				expect((await spoolLines({ env })).lines["spool.directory"]).toBe(
+					"fail spool_directory_not_creatable",
+				);
+			} finally {
+				chmodSync(spoolDir, 0o700);
+			}
+		},
+	);
+
+	test("a missing directory under a path that is a file: not creatable", async () => {
+		const file = join(spoolDir, "a-file");
+		writeFileSync(file, "");
+		const env = { ...completeEnv(spoolDir), SPOOL_DIR: join(file, "sub") };
+		expect((await spoolLines({ env })).lines["spool.directory"]).toBe(
+			"fail spool_directory_not_creatable",
+		);
 	});
 
 	test("a path that is a file: fail", async () => {

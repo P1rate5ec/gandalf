@@ -3,10 +3,10 @@ import {
 	businessConfigSchema,
 	getBusinessInfo,
 } from "../../config/business.js";
-import { type CheckResult, type DoctorMode, result } from "./report.js";
+import { type CheckResult, type PreflightMode, result } from "./report.js";
 
 /*
- * `pnpm doctor`, check 5: which business facts a real call needs are still unknown. Nothing
+ * `pnpm preflight`, check 5: which business facts a real call needs are still unknown. Nothing
  * is invented: each entry is a path of the schema in src/config/business.ts with the open
  * question that supplies it (docs/decisions/open_questions.md, config/business/README.md).
  * Q-01, Q-04 and Q-12 are `open` and gate a real call; Q-02, Q-03 and Q-06 run on a safe
@@ -14,6 +14,29 @@ import { type CheckResult, type DoctorMode, result } from "./report.js";
  */
 
 const QUESTIONS = "docs/decisions/open_questions.md";
+
+/**
+ * The question ids this file cites, in one place. A test ties them to the register
+ * (tests/unit/services/preflight/open_questions.test.ts): each exists there, the gating ones
+ * are still `open` and the others still run on a `default`. The register has no mark for
+ * "gates a real call", so which ids gate is decided here (review DR2-13).
+ */
+const Q = {
+	business_name: "Q-01",
+	services: "Q-02",
+	service_area: "Q-03",
+	hours: "Q-04",
+	emergency: "Q-06",
+	booking: "Q-08",
+	transfer: "Q-12",
+} as const;
+export const GATING_QUESTION_IDS = [Q.business_name, Q.hours, Q.transfer];
+export const SAFE_DEFAULT_QUESTION_IDS = [
+	Q.services,
+	Q.service_area,
+	Q.emergency,
+	Q.booking,
+];
 
 /** The emergency script the schema supplies when none is configured. */
 const DEFAULT_EMERGENCY_SCRIPT = businessConfigSchema.parse({}).emergency
@@ -29,33 +52,35 @@ function gating(config: BusinessConfig): string[] {
 		config.business.name === undefined &&
 		config.business.spoken_name === undefined
 	)
-		out.push("business.name (Q-01)");
-	if (config.locale.timezone === undefined) out.push("locale.timezone (Q-04)");
+		out.push(`business.name (${Q.business_name})`);
+	if (config.locale.timezone === undefined)
+		out.push(`locale.timezone (${Q.hours})`);
 	if ((config.hours?.weekly.length ?? 0) === 0 && unknownTopic(config, "hours"))
-		out.push("hours (Q-04)");
+		out.push(`hours (${Q.hours})`);
 	if (config.handoff.transfer_target_e164 === undefined)
-		out.push("handoff.transfer_target_e164 (Q-12)");
+		out.push(`handoff.transfer_target_e164 (${Q.transfer})`);
 	return out;
 }
 
 /** Unknown facts the receptionist covers with a safe default (a callback, the generic script). */
 function onSafeDefault(config: BusinessConfig): string[] {
 	const out: string[] = [];
-	if (unknownTopic(config, "services")) out.push("topics.services (Q-02)");
+	if (unknownTopic(config, "services"))
+		out.push(`topics.services (${Q.services})`);
 	if (unknownTopic(config, "service_area"))
-		out.push("topics.service_area (Q-03)");
+		out.push(`topics.service_area (${Q.service_area})`);
 	if (unknownTopic(config, "emergency_policy"))
-		out.push("topics.emergency_policy (Q-06)");
+		out.push(`topics.emergency_policy (${Q.emergency})`);
 	if (config.emergency.script_text === DEFAULT_EMERGENCY_SCRIPT)
-		out.push("emergency.script_text is the built-in default (Q-06)");
+		out.push(`emergency.script_text is the built-in default (${Q.emergency})`);
 	if (!config.emergency.notify_task)
-		out.push("emergency.notify_task is off (Q-06)");
+		out.push(`emergency.notify_task is off (${Q.emergency})`);
 	return out;
 }
 
 export function decideBusinessFacts(
 	config: BusinessConfig,
-	mode: DoctorMode,
+	mode: PreflightMode,
 ): CheckResult {
 	const blocked = gating(config);
 	const defaulted = onSafeDefault(config);

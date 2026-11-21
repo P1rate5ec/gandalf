@@ -1,8 +1,9 @@
+import { LONG_EFFORT_TIMEOUT_MESSAGE } from "../../adapters/llm/port.js";
 import { EnvError, loadEnv } from "../../config/env.js";
-import { type CheckResult, type DoctorMode, result } from "./report.js";
+import { type CheckResult, type PreflightMode, result } from "./report.js";
 
 /*
- * `pnpm doctor`, checks 1 and 2: the environment by NAME and the database target. The names,
+ * `pnpm preflight`, checks 1 and 2: the environment by NAME and the database target. The names,
  * defaults and rules come from the schema in src/config/env.ts through `loadEnv`, called as
  * the brain calls it (src/cli/brain_server.ts); nothing is listed twice. No value is reported.
  */
@@ -19,6 +20,14 @@ const names = (lines: readonly string[]): string[] =>
 			}),
 		),
 	].sort();
+
+/**
+ * Problem lines of the loader that are longer than a name may be and are the code's own fixed
+ * text (review DR2-10). Let through by identity; any other long line stays withheld.
+ */
+const FIXED_PROBLEM_LINES: readonly string[] = [
+	`LLM_EFFORT ${LONG_EFFORT_TIMEOUT_MESSAGE}`,
+];
 
 /** The variables `pnpm brain` cannot start without, and every rule the schema has. */
 export function checkBrainEnv(env: Source): CheckResult {
@@ -37,6 +46,7 @@ export function checkBrainEnv(env: Source): CheckResult {
 					variables: names(error.problems),
 					problems: [...error.problems],
 				},
+				fixed: FIXED_PROBLEM_LINES,
 			},
 		);
 	}
@@ -48,26 +58,38 @@ export function checkBrainEnv(env: Source): CheckResult {
 	);
 }
 
-/** What `resolveLiveModel` (src/cli/live_model.ts) answered, without the clients it built. */
-export type LiveModelProbe =
-	| { readonly ok: true }
-	| { readonly ok: false; readonly missing: readonly string[] };
+/**
+ * What src/cli/live_model.ts answered without building a client: `liveModelMissing` and
+ * `unknownModelVariables` (names of variables; never a model id).
+ */
+export interface LiveModelProbe {
+	readonly missing: readonly string[];
+	readonly unknown_model_variables: readonly string[];
+}
 
 /** The model variables a live brain needs (LLM_PROVIDER, its key, LLM_MODEL), by name. */
 export function checkModelEnv(probe: LiveModelProbe): CheckResult {
-	if (probe.ok)
+	if (probe.missing.length > 0)
 		return result(
 			"env.model",
-			"pass",
-			"model_configured",
-			"A real model provider, its key and a model are configured.",
+			"fail",
+			"model_not_configured",
+			"The brain would refuse to start: a live brain needs a real model provider.",
+			{ details: { variables: names(probe.missing) } },
+		);
+	if (probe.unknown_model_variables.length > 0)
+		return result(
+			"env.model",
+			"warn",
+			"model_not_in_capability_table",
+			"A configured model id is not in the code's capability table (a typo, or a model newer than the table): it would get the conservative request.",
+			{ details: { variables: names(probe.unknown_model_variables) } },
 		);
 	return result(
 		"env.model",
-		"fail",
-		"model_not_configured",
-		"The brain would refuse to start: a live brain needs a real model provider.",
-		{ details: { variables: names(probe.missing) } },
+		"pass",
+		"model_configured",
+		"A real model provider, its key and a model the code knows are configured.",
 	);
 }
 
@@ -78,10 +100,11 @@ export function checkModelEnv(probe: LiveModelProbe): CheckResult {
  */
 export function checkDatabaseTarget(
 	env: Source,
-	mode: DoctorMode,
+	mode: PreflightMode,
+	/** `migrateSetting(env)` of src/cli/open_database.ts, the one rule for DATABASE_MIGRATE. */
+	migrate: "auto" | "off" | "invalid",
 ): CheckResult {
-	const migrate = env.DATABASE_MIGRATE;
-	if (migrate !== undefined && !["", "auto", "off"].includes(migrate))
+	if (migrate === "invalid")
 		return result(
 			"database.target",
 			"fail",

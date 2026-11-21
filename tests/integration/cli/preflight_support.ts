@@ -14,16 +14,14 @@ import { sql } from "drizzle-orm";
 import { SystemClock } from "../../../src/adapters/clock/system.js";
 import { pidNamespace } from "../../../src/adapters/spool/lock_file.js";
 import type { SpoolRecord } from "../../../src/adapters/spool/port.js";
-import type { DoctorContext } from "../../../src/cli/doctor.js";
+import type { PreflightContext } from "../../../src/cli/preflight.js";
+import type { GitRunner } from "../../../src/cli/preflight_git.js";
 import type { Database } from "../../../src/db/client.js";
+import type { Timers } from "../../../src/services/preflight/bounded.js";
 import {
-	SYSTEM_TIMERS,
-	type Timers,
-} from "../../../src/services/doctor/bounded.js";
-import {
-	type DoctorReport,
-	doctorReportSchema,
-} from "../../../src/services/doctor/report.js";
+	type PreflightReport,
+	preflightReportSchema,
+} from "../../../src/services/preflight/report.js";
 import { capture } from "./support.js";
 
 /** Looks like a secret; no output of the command may ever contain it. */
@@ -32,7 +30,7 @@ export const GATED_COMMIT = "c".repeat(40);
 
 /** A stand-in repository: only the gate record the command reads from it. */
 export function makeRepo(lastLine?: Record<string, unknown>): string {
-	const root = mkdtempSync(join(tmpdir(), "nick-doctor-repo-"));
+	const root = mkdtempSync(join(tmpdir(), "nick-preflight-repo-"));
 	mkdirSync(join(root, "docs/status"), { recursive: true });
 	writeFileSync(
 		join(root, "docs/status/gate_runs.jsonl"),
@@ -70,9 +68,9 @@ export interface Run {
 }
 
 export interface Harness {
-	ctx: DoctorContext;
+	ctx: PreflightContext;
 	run(argv?: string[]): Promise<Run>;
-	json(argv?: string[]): Promise<{ run: Run; report: DoctorReport }>;
+	json(argv?: string[]): Promise<{ run: Run; report: PreflightReport }>;
 }
 
 /**
@@ -86,13 +84,14 @@ export function harness(options: {
 	spoolDir: string;
 	repoRoot: string;
 	env?: Record<string, string | undefined>;
-	over?: Partial<DoctorContext>;
+	over?: Partial<PreflightContext>;
 }): Harness {
-	const { runDoctor, DEFAULT_CHECK_TIMEOUT_MS } = doctorModule;
-	const base: Omit<DoctorContext, "stdout" | "stderr"> = {
+	const { runPreflight, DEFAULT_CHECK_TIMEOUT_MS } = preflightModule;
+	const base: Omit<PreflightContext, "stdout" | "stderr"> = {
 		env: options.env ?? completeEnv(options.spoolDir),
 		clock: new SystemClock(),
-		timers: SYSTEM_TIMERS,
+		// Never fire unless a case fires them: no case waits for, or races, a real timeout.
+		timers: manualTimers().timers,
 		timeoutMs: DEFAULT_CHECK_TIMEOUT_MS,
 		repoRoot: options.repoRoot,
 		cwd: options.repoRoot,
@@ -105,12 +104,12 @@ export function harness(options: {
 						db: options.db,
 						close: async () => undefined,
 					},
-		gitHead: async () => `${GATED_COMMIT}\n`,
+		git: fakeGit(options.repoRoot),
 		...options.over,
 	};
 	const run = async (argv: string[] = []): Promise<Run> => {
 		const io = capture();
-		const code = await runDoctor(argv, { ...base, ...io.io });
+		const code = await runPreflight(argv, { ...base, ...io.io });
 		const stdout = io.out.join("");
 		const stderr = io.err.join("");
 		return { code, stdout, stderr, all: stdout + stderr };
@@ -122,21 +121,56 @@ export function harness(options: {
 			const done = await run([...argv, "--json"]);
 			return {
 				run: done,
-				report: doctorReportSchema.parse(JSON.parse(done.stdout)),
+				report: preflightReportSchema.parse(JSON.parse(done.stdout)),
 			};
 		},
 	};
 }
 
-let doctorModule: typeof import("../../../src/cli/doctor.js");
-/** Loads the command once (a static import here would hide a missing module behind this file). */
-export async function loadDoctor(): Promise<void> {
-	doctorModule = await import("../../../src/cli/doctor.js");
+/**
+ * A stand-in for git: this directory is its own working tree's top, HEAD is the gated commit
+ * and nothing is uncommitted, unless a case says otherwise. Records every argument array.
+ */
+export function fakeGit(
+	repoRoot: string,
+	over: {
+		top?: string;
+		head?: string;
+		uncommitted?: string[];
+		changed?: string[];
+		ancestor?: boolean;
+		calls?: string[][];
+	} = {},
+): GitRunner {
+	const z = (paths: string[]) => paths.map((path) => `${path}\0`).join("");
+	return async (_root, args) => {
+		over.calls?.push([...args]);
+		switch (args[0]) {
+			case "rev-parse":
+				return args[1] === "--show-toplevel"
+					? { ok: true, stdout: `${over.top ?? repoRoot}\n` }
+					: { ok: true, stdout: `${over.head ?? GATED_COMMIT}\n` };
+			case "diff-index":
+				return { ok: true, stdout: z(over.uncommitted ?? []) };
+			case "merge-base":
+				return { ok: over.ancestor ?? true, stdout: "" };
+			case "diff-tree":
+				return { ok: true, stdout: z(over.changed ?? []) };
+			default:
+				return undefined;
+		}
+	};
 }
 
-export const statusOf = (report: DoctorReport, id: string) =>
+let preflightModule: typeof import("../../../src/cli/preflight.js");
+/** Loads the command once (a static import here would hide a missing module behind this file). */
+export async function loadPreflight(): Promise<void> {
+	preflightModule = await import("../../../src/cli/preflight.js");
+}
+
+export const statusOf = (report: PreflightReport, id: string) =>
 	report.checks.find((check) => check.id === id)?.status;
-export const codeOf = (report: DoctorReport, id: string) =>
+export const codeOf = (report: PreflightReport, id: string) =>
 	report.checks.find((check) => check.id === id)?.code;
 
 /** A business file with every fact the command asks about. */

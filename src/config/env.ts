@@ -194,8 +194,9 @@ function refineDatabaseSettings(
 	},
 	ctx: z.RefinementCtx,
 ): void {
-	// zod runs this even when a field failed its own checks; compare only values that
-	// passed them, so a malformed value is reported once, under its own name.
+	// Observed 2026-11-21 (zod 4): this does NOT run when any field failed its own checks, so
+	// a cross-variable problem is reported only once every field is valid (two rounds for the
+	// operator). The range guards below are kept: they cost nothing if that ever changes.
 	const statement = env.DATABASE_STATEMENT_TIMEOUT_MS;
 	if (!inRange("statementTimeoutMs", statement)) return;
 	if (
@@ -313,7 +314,8 @@ const envSchema = z
 				});
 		// A receptionist effort above high asks for a 64,000-token allowance; the whole-call
 		// deadline must be able to hold it (port.ts, LONG_EFFORT_MIN_TIMEOUT_MS).
-		// zod runs this even when LLM_TIMEOUT_MS failed its own checks; that one is reported once.
+		// Observed 2026-11-21 (zod 4): this refinement does not run when a field failed its own
+		// checks; the typeof guard below stays in case that ever changes.
 		if (
 			isLongEffort(env.LLM_EFFORT) &&
 			typeof env.LLM_TIMEOUT_MS === "number" &&

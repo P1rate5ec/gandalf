@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir, unlink } from "node:fs/promises";
+import { lstat, mkdir, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
+	BREAKER_LEVELS,
 	type BreakOutcome,
 	breakDead,
 	type HolderFacts,
@@ -9,6 +10,7 @@ import {
 	processStartMarker,
 	provablyDead,
 	readLock,
+	readRegular,
 	type StartMarkerReader,
 	sameHostAndNamespace,
 	tryCreate,
@@ -182,4 +184,76 @@ export async function takeSpoolStartLock(
 		status: "refused",
 		reason: last.kind === "symlink" ? "symlink" : "unreadable",
 	};
+}
+
+/** What a start on this directory would be told now, and how many breaker files stand there. */
+export type StartLockInspection = (
+	| { start: "free" }
+	| { start: "takeover" }
+	| {
+			start: "refused";
+			reason:
+				| "live"
+				| "unprovable"
+				| "starting"
+				| "breaker_files"
+				| "unreadable"
+				| "symlink";
+	  }
+) & { breaker_files: number };
+
+/** `brain.lock.<token>.break` and its further levels (lock_file.ts). */
+const isBreakerFile = (name: string): boolean =>
+	name.startsWith(`${START_LOCK_FILE}.`) &&
+	name
+		.slice(START_LOCK_FILE.length + 1)
+		.split(".")
+		.includes("break");
+
+async function countBreakerFiles(directory: string): Promise<number> {
+	try {
+		return (await readdir(directory)).filter(isBreakerFile).length;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+		throw error;
+	}
+}
+
+/**
+ * Review DR2-4: what `takeSpoolStartLock` would answer for `directory` right now, found by
+ * reading only. Nothing is created, taken, broken or removed, and a missing directory stays
+ * missing. It follows the take's own steps: the lock's `inspect`, the proof of a dead holder,
+ * and for a dead holder the breaker chain `breakDead` would walk (a level that is free means
+ * the break goes through). An answer of `free` or `takeover` is not a promise: another process
+ * can change the directory before a real start.
+ */
+export async function inspectStartLock(
+	directory: string,
+	options: SpoolStartLockOptions = {},
+): Promise<StartLockInspection> {
+	const markerOf = options.startMarkerOf ?? processStartMarker;
+	const breaker_files = await countBreakerFiles(directory);
+	const path = join(directory, START_LOCK_FILE);
+	const found = await inspect(path);
+	if (found.kind === "missing") return { start: "free", breaker_files };
+	if (found.kind === "symlink" || found.kind === "unreadable")
+		return { start: "refused", reason: found.kind, breaker_files };
+	const { holder } = found;
+	if (!provablyDead(holder, markerOf))
+		return {
+			start: "refused",
+			reason: sameHostAndNamespace(holder) ? "live" : "unprovable",
+			breaker_files,
+		};
+	let name = `${path}.${holder.token}.break`;
+	for (let level = 0; level < BREAKER_LEVELS; level++) {
+		const breaker = await readRegular(name);
+		if (breaker === "missing") return { start: "takeover", breaker_files };
+		if (breaker === "unreadable")
+			return { start: "refused", reason: "breaker_files", breaker_files };
+		if (!provablyDead(breaker, markerOf))
+			return { start: "refused", reason: "starting", breaker_files };
+		name = `${name}.${breaker.token}`;
+	}
+	return { start: "refused", reason: "breaker_files", breaker_files };
 }
