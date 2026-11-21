@@ -96,7 +96,9 @@ describe("the pre-call check's script name", () => {
 		expect(names).toEqual([SCRIPT_NAME]);
 	});
 	test("the usage text names the real invocation", () => {
-		expect(USAGE).toBe("usage: pnpm preflight [--for live] [--json]\n");
+		expect(USAGE).toBe(
+			"usage: pnpm preflight [--for live] [--expect-brain stopped|running] [--json]\n",
+		);
 		expect(USAGE).toContain(`pnpm ${SCRIPT_NAME} `);
 	});
 });

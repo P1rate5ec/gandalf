@@ -1,11 +1,7 @@
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { Clock } from "../../adapters/clock/port.js";
 import type { Database } from "../../db/client.js";
 import { describeFailure } from "../../db/describe_failure.js";
-import {
-	APPEND_ONLY_TABLES,
-	RUNTIME_TABLE_PRIVILEGES,
-} from "../../db/runtime_role.js";
 import {
 	checkRuntimeRole,
 	isAllowedRoleName,
@@ -20,6 +16,7 @@ import type {
 	RoleFacts,
 	SchemaFacts,
 } from "./checks_database.js";
+import { declaredTables, readGrants } from "./grant_reads.js";
 
 /*
  * `pnpm preflight`: its database reads. Every one runs inside a READ ONLY transaction, so the
@@ -110,53 +107,6 @@ function queryOn(tx: Tx): Query {
 }
 
 /**
- * Which of the runtime role's grants the session holds. The list is the grant statements' own
- * (src/db/runtime_role.ts): USAGE on schema public, and each of RUNTIME_TABLE_PRIVILEGES on
- * every table of schema public, except UPDATE on the append-only tables (statement 4 takes it
- * away; holding it is the checker's business, not a missing grant).
- */
-async function readGrants(
-	tx: Tx,
-): Promise<Pick<RoleFacts, "grants_held" | "grants_missing">> {
-	const privileges: SQL[] = RUNTIME_TABLE_PRIVILEGES.map(
-		(privilege) => sql`(${sql.param(privilege)}::pg_catalog.text)`,
-	);
-	const answer = await tx.execute(
-		sql`select c.relname::pg_catalog.text as table_name, p.privilege,
-				pg_catalog.has_table_privilege(c.oid, p.privilege) as held
-			from pg_catalog.pg_class c
-			join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-			cross join (values ${sql.join(privileges, sql`, `)}) as p(privilege)
-			where n.nspname = 'public' and c.relkind in ('r', 'p')
-			order by 1, 2`,
-	);
-	const usage = await tx.execute(
-		sql`select pg_catalog.has_schema_privilege('public', 'USAGE') as held`,
-	);
-	const appendOnly: readonly string[] = APPEND_ONLY_TABLES;
-	let held = 0; // table privileges only
-	const missing: string[] = [];
-	for (const row of answer.rows) {
-		const { table_name: table, privilege, held: has } = row;
-		if (
-			typeof table !== "string" ||
-			typeof privilege !== "string" ||
-			typeof has !== "boolean"
-		)
-			throw new Error("preflight: a privilege row has an unexpected shape");
-		if (privilege === "UPDATE" && appendOnly.includes(table)) continue;
-		if (has) held++;
-		else missing.push(`${table}.${privilege}`);
-	}
-	const schemaUsage = usage.rows[0]?.held;
-	if (usage.rows.length !== 1 || typeof schemaUsage !== "boolean")
-		throw new Error("preflight: the schema privilege could not be read");
-	// Not counted as held: PUBLIC has USAGE on schema public, so a role with no grant has it too.
-	if (!schemaUsage) missing.push("schema public.USAGE");
-	return { grants_held: held, grants_missing: missing };
-}
-
-/**
  * Who the connected session acts as, whether it is a superuser, who owns the tables, which
  * grants it holds, and, when there is exactly one owner and it is another role, what the
  * runtime-role checker (src/db/runtime_role_check.ts) says about it against that owner.
@@ -175,8 +125,14 @@ export function readRoleFacts(db: Database): Promise<RoleFacts> {
 			typeof superuser !== "boolean"
 		)
 			throw new Error("preflight: the session's role could not be read");
+		// The owners of the tables the code declares: a table it does not declare, whoever owns
+		// it, says nothing about the owner role (review DR2-15).
+		const declared = declaredTables().map(
+			(table) => sql`${sql.param(table.name)}::pg_catalog.text`,
+		);
 		const owned = await tx.execute(
-			sql`select distinct tableowner::pg_catalog.text as owner from pg_catalog.pg_tables where schemaname = 'public' order by 1`,
+			sql`select distinct tableowner::pg_catalog.text as owner from pg_catalog.pg_tables
+				where schemaname = 'public' and tablename in (${sql.join(declared, sql`, `)}) order by 1`,
 		);
 		const owners = owned.rows.map((row) => row.owner);
 		if (!owners.every((owner) => typeof owner === "string"))

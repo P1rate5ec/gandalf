@@ -200,7 +200,11 @@ export type StartLockInspection = (
 				| "unreadable"
 				| "symlink";
 	  }
-) & { breaker_files: number };
+) & {
+	breaker_files: number;
+	/** The pid the lock names, when the refusal is `live` (review DR2-20: said to the operator). */
+	holder_pid?: number;
+};
 
 /** `brain.lock.<token>.break` and its further levels (lock_file.ts). */
 const isBreakerFile = (name: string): boolean =>
@@ -240,11 +244,14 @@ export async function inspectStartLock(
 		return { start: "refused", reason: found.kind, breaker_files };
 	const { holder } = found;
 	if (!provablyDead(holder, markerOf))
-		return {
-			start: "refused",
-			reason: sameHostAndNamespace(holder) ? "live" : "unprovable",
-			breaker_files,
-		};
+		return sameHostAndNamespace(holder)
+			? {
+					start: "refused",
+					reason: "live",
+					breaker_files,
+					holder_pid: holder.pid,
+				}
+			: { start: "refused", reason: "unprovable", breaker_files };
 	let name = `${path}.${holder.token}.break`;
 	for (let level = 0; level < BREAKER_LEVELS; level++) {
 		const breaker = await readRegular(name);

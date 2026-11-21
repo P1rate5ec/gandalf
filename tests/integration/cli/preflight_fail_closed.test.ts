@@ -1,7 +1,7 @@
 // `pnpm preflight` fails closed: a check that throws or does not answer is `fail` or `unknown`,
 // never pass, and the run still ends with every line. The bounds are fired by the test, so no
 // case depends on this machine's speed. Then the command itself, as a child process.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -206,7 +206,9 @@ describe("the command itself (a child process, an explicit environment, never a 
 		expect(done.signal).toBeNull();
 		expect(done.status).toBe(2);
 		expect(done.stdout).toBe("");
-		expect(done.stderr).toBe("usage: pnpm preflight [--for live] [--json]\n");
+		expect(done.stderr).toBe(
+			"usage: pnpm preflight [--for live] [--expect-brain stopped|running] [--json]\n",
+		);
 	});
 
 	test("a bare environment: the JSON document validates, names the missing variable, exit 1, nothing created", () => {
@@ -234,5 +236,40 @@ describe("the command itself (a child process, an explicit environment, never a 
 		expect(done.stdout).not.toMatch(STACK_LINE);
 		expect(existsSync(scratch)).toBe(false);
 		expect(existsSync(embedded)).toBe(false);
+	});
+
+	test("DR2-19: a reader that closed the pipe (`| true`): exit 3, nothing on stderr, no stack", async () => {
+		const child = spawn(
+			process.execPath,
+			[
+				"--import",
+				import.meta.resolve("tsx"),
+				join(REPO_ROOT, "src/cli/preflight.ts"),
+			],
+			{
+				cwd: REPO_ROOT,
+				env: {
+					PATH: process.env.PATH ?? "",
+					HOME: process.env.HOME ?? "",
+					SPOOL_DIR: join(outer, "cwd-spool"),
+					PGLITE_DATA_DIR: join(outer, "pglite"),
+				},
+				stdio: ["ignore", "pipe", "pipe"],
+			},
+		);
+		// The read end is closed before the command has started: its first write meets EPIPE.
+		child.stdout.destroy();
+		let stderr = "";
+		child.stderr.setEncoding("utf8").on("data", (text: string) => {
+			stderr += text;
+		});
+		const [code, signal] = await new Promise<
+			[number | null, NodeJS.Signals | null]
+		>((resolve) => child.on("close", (c, s) => resolve([c, s])));
+		expect(signal).toBeNull();
+		expect(stderr).not.toMatch(STACK_LINE);
+		expect(stderr).not.toContain("EPIPE");
+		expect(stderr).toBe("");
+		expect(code).toBe(3);
 	});
 });

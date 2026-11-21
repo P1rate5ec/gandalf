@@ -95,7 +95,7 @@ export interface RoleFacts {
 	/** The role the connected session acts as. */
 	readonly current_user: string;
 	readonly is_superuser: boolean;
-	/** The distinct owners of the tables in schema public. */
+	/** The distinct owners of the tables of schema public that src/db/schema.ts declares. */
 	readonly table_owners: readonly string[];
 	/** Table privileges the runtime role is granted (src/db/runtime_role.ts) that the session holds. */
 	readonly grants_held: number;
@@ -137,7 +137,7 @@ export function decideRole(
 		return line(
 			"unknown",
 			"no_tables_in_schema",
-			"The catalog lists no table in schema public, so the owner role cannot be told.",
+			"The catalog lists none of the code's tables in schema public, so the owner role cannot be told.",
 		);
 	if (facts.table_owners.includes(facts.current_user))
 		return line(

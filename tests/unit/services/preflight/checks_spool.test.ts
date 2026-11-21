@@ -62,7 +62,6 @@ describe("decideSpoolLock", () => {
 	test.each([
 		["free", "pass", "pass", "no_brain_lock"],
 		["takeover", "warn", "warn", "lock_left_by_unclean_stop"],
-		["live", "warn", "fail", "lock_held_by_live_process"],
 		["starting", "warn", "fail", "another_brain_is_starting"],
 		["unprovable", "unknown", "fail", "lock_holder_unprovable"],
 		["breaker_files", "fail", "fail", "lock_takeover_blocked_by_breaker_files"],
@@ -71,19 +70,102 @@ describe("decideSpoolLock", () => {
 	] as const)(
 		"%s: %s by default, %s before a real call (%s)",
 		(state, byDefault, live, code) => {
-			const got = decideSpoolLock(state, "default");
+			const got = decideSpoolLock({ state }, "default");
 			expect(got).toMatchObject({ id: "spool.lock", status: byDefault, code });
-			expect(decideSpoolLock(state, "live")).toMatchObject({
+			expect(decideSpoolLock({ state }, "live")).toMatchObject({
 				status: live,
 				code,
 			});
 			if (state !== "free") expect(got.runbook).toBe(RUNBOOK_5A);
 		},
 	);
-	test("a state it does not know is unknown, never a pass", () => {
-		expect(decideSpoolLock("something" as never, "default").status).toBe(
-			"unknown",
+
+	describe("a live brain on this host (DR2-20)", () => {
+		const live = { state: "live", holder_pid: 4242 } as const;
+		test("is a warning in BOTH modes, with the pid and what it means either way", () => {
+			for (const mode of ["default", "live"] as const) {
+				const got = decideSpoolLock(live, mode);
+				expect(got).toMatchObject({
+					status: "warn",
+					code: "lock_held_by_live_process",
+					runbook: RUNBOOK_5A,
+				});
+				expect(got.details).toEqual({ pid: 4242 });
+				expect(got.message).toBe(
+					"A brain is running on this spool directory (pid 4242, alive on this host): expected if you are checking a running system, a failure if you are about to start one (a second brain would be refused).",
+				);
+			}
+		});
+		test("--expect-brain stopped: a live holder fails", () => {
+			for (const mode of ["default", "live"] as const)
+				expect(decideSpoolLock(live, mode, "stopped")).toMatchObject({
+					status: "fail",
+					code: "lock_held_by_live_process",
+					details: { pid: 4242 },
+				});
+		});
+		test("--expect-brain running: a live holder passes", () => {
+			for (const mode of ["default", "live"] as const)
+				expect(decideSpoolLock(live, mode, "running")).toMatchObject({
+					status: "pass",
+					code: "lock_held_by_live_process",
+					details: { pid: 4242 },
+				});
+		});
+		test("a live state without a pid is still reported, without one", () => {
+			const got = decideSpoolLock({ state: "live" }, "live");
+			expect(got.details).toBeUndefined();
+			expect(got.message).toContain(
+				"(the pid in brain.lock is alive on this host)",
+			);
+			expect(
+				decideSpoolLock({ state: "live", holder_pid: Number.NaN }, "live")
+					.details,
+			).toBeUndefined();
+		});
+	});
+
+	describe("--expect-brain running without a live holder", () => {
+		test.each([
+			["free", "no_brain_running"],
+			["takeover", "no_brain_running"],
+			["starting", "another_brain_is_starting"],
+			["unprovable", "lock_holder_unprovable"],
+			["breaker_files", "lock_takeover_blocked_by_breaker_files"],
+			["unreadable", "lock_unreadable"],
+			["symlink", "lock_is_symbolic_link"],
+		] as const)("%s fails (%s)", (state, code) => {
+			for (const mode of ["default", "live"] as const)
+				expect(decideSpoolLock({ state }, mode, "running")).toMatchObject({
+					status: "fail",
+					code,
+				});
+		});
+	});
+
+	test("--expect-brain stopped leaves every other state as it was", () => {
+		expect(decideSpoolLock({ state: "free" }, "live", "stopped").status).toBe(
+			"pass",
 		);
+		expect(
+			decideSpoolLock({ state: "takeover" }, "live", "stopped").status,
+		).toBe("warn");
+		expect(
+			decideSpoolLock({ state: "unprovable" }, "default", "stopped").status,
+		).toBe("unknown");
+		expect(
+			decideSpoolLock({ state: "starting" }, "live", "stopped").status,
+		).toBe("fail");
+	});
+
+	test("a state it does not know is unknown, never a pass", () => {
+		expect(
+			decideSpoolLock({ state: "something" as never }, "default").status,
+		).toBe("unknown");
+		expect(
+			decideSpoolLock({ state: "something" as never }, "default", "running")
+				.status,
+		).not.toBe("pass");
 	});
 });
 

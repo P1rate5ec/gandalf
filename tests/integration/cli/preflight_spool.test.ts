@@ -90,11 +90,41 @@ describe("the spool directory", () => {
 		const { run, lines } = await spoolLines();
 		expect(lines["spool.lock"]).toBe("warn lock_held_by_live_process");
 		expect(run.code).toBe(0);
-		// Before a real call a state in which a start would be refused is a failure (DR2-4).
+		// DR2-20: beside a running brain `--for live` still only warns, and names the pid.
 		const live = await spoolLines({}, ["--for", "live"]);
-		expect(live.lines["spool.lock"]).toBe("fail lock_held_by_live_process");
-		expect(live.run.code).toBe(1);
+		expect(live.lines["spool.lock"]).toBe("warn lock_held_by_live_process");
+		expect(
+			live.report.checks.find((check) => check.id === "spool.lock")?.details,
+		).toEqual({ pid: process.pid });
+		// About to start one: a live holder is a failure.
+		const stopped = await spoolLines({}, ["--expect-brain", "stopped"]);
+		expect(stopped.lines["spool.lock"]).toBe("fail lock_held_by_live_process");
+		expect(stopped.run.code).toBe(1);
+		// Checking a running system: it is what was expected.
+		const running = await spoolLines({}, [
+			"--for",
+			"live",
+			"--expect-brain",
+			"running",
+		]);
+		expect(running.lines["spool.lock"]).toBe("pass lock_held_by_live_process");
+		expect((await spoolLines({}, ["--expect-brain", "running"])).run.code).toBe(
+			0,
+		);
 		if (taken.status === "held") await taken.lock.release();
+	});
+
+	test("--expect-brain running with no brain there: fail", async () => {
+		const { run, lines } = await spoolLines({}, ["--expect-brain", "running"]);
+		expect(lines["spool.lock"]).toBe("fail no_brain_running");
+		expect(run.code).toBe(1);
+		writeLock(spoolDir, exitedPid());
+		expect(
+			(await spoolLines({}, ["--expect-brain", "running"])).lines["spool.lock"],
+		).toBe("fail no_brain_running");
+		expect(
+			(await spoolLines({}, ["--expect-brain", "stopped"])).lines["spool.lock"],
+		).toBe("warn lock_left_by_unclean_stop");
 	});
 
 	/** A dead holder's lock with `levels` crashed breakers in a row beside it. */

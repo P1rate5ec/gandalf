@@ -79,11 +79,13 @@ async function withChangedContent(
 	repoRoot: string,
 	listed: readonly string[],
 	signal: AbortSignal,
-): Promise<string[]> {
+): Promise<{ paths: string[]; over_limit?: number }> {
 	const candidates = listed.filter((path) => !isDocumentPath(path));
-	const records = listed.filter(isDocumentPath);
-	if (candidates.length === 0 || candidates.length > MAX_COMPARED)
-		return [...listed];
+	const records = listed.filter((path) => isDocumentPath(path));
+	// DR2-17: not a list of a thousand paths and not "changed": said as not compared.
+	if (candidates.length > MAX_COMPARED)
+		return { paths: records, over_limit: MAX_COMPARED };
+	if (candidates.length === 0) return { paths: [...listed] };
 	const tree = await git(
 		repoRoot,
 		["ls-tree", "-z", "HEAD", "--", ...candidates],
@@ -94,7 +96,7 @@ async function withChangedContent(
 		["hash-object", "--", ...candidates],
 		signal,
 	);
-	if (tree?.ok !== true || hashed?.ok !== true) return [...listed];
+	if (tree?.ok !== true || hashed?.ok !== true) return { paths: [...listed] };
 	const inHead = new Map<string, string>();
 	for (const entry of tree.stdout.split("\0")) {
 		const tab = entry.indexOf("\t");
@@ -103,11 +105,13 @@ async function withChangedContent(
 			inHead.set(entry.slice(tab + 1), id);
 	}
 	const ids = hashed.stdout.split("\n").filter((id) => id !== "");
-	if (ids.length !== candidates.length) return [...listed];
-	return [
-		...records,
-		...candidates.filter((path, index) => inHead.get(path) !== ids[index]),
-	];
+	if (ids.length !== candidates.length) return { paths: [...listed] };
+	return {
+		paths: [
+			...records,
+			...candidates.filter((path, index) => inHead.get(path) !== ids[index]),
+		],
+	};
 }
 
 /**
@@ -144,7 +148,12 @@ export async function readGateGit(
 	const facts: GateGitFacts = {
 		is_this_repository: true,
 		...(head?.ok === true ? { head: head.stdout.trim() } : {}),
-		...(uncommitted === undefined ? {} : { uncommitted_paths: uncommitted }),
+		...(uncommitted === undefined
+			? {}
+			: { uncommitted_paths: uncommitted.paths }),
+		...(uncommitted?.over_limit === undefined
+			? {}
+			: { uncommitted_over_limit: uncommitted.over_limit }),
 	};
 	if (gated === undefined || facts.head === undefined || facts.head === gated)
 		return facts;

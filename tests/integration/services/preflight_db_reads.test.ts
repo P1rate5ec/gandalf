@@ -23,6 +23,7 @@ import {
 	readRoleFacts,
 	readSchemaFacts,
 } from "../../../src/services/preflight/db_reads.js";
+import { declaredTables } from "../../../src/services/preflight/grant_reads.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 import { createFailingTestDatabase } from "../../support/failing_db.js";
 
@@ -173,6 +174,50 @@ describe("readRoleFacts", () => {
 			const line = decideRole("postgres", facts, "default");
 			expect(line.status).toBe("fail");
 			expect(line.code).toBe("runtime_role_missing_privileges");
+		});
+
+		test("a table the code does not declare is not asked about and never named (DR2-15)", async () => {
+			await raw(t).query('create table public."zz_not_declared" (id int)');
+			await raw(t).query('revoke all on public."zz_not_declared" from doc_rt');
+			await raw(t).query("set role doc_rt");
+			const facts = await readRoleFacts(t.db);
+			expect(facts.grants_missing).toEqual([]);
+			expect(JSON.stringify(facts)).not.toContain("zz_not_declared");
+			expect(decideRole("postgres", facts, "default").status).toBe("pass");
+		});
+
+		test("the tables asked about are exactly the ones src/db/schema.ts declares", async () => {
+			const declared = declaredTables().map((table) => table.name);
+			expect(declared).toContain("calls");
+			expect(declared).toContain("audit_events");
+			expect(declared.length).toBeGreaterThan(10);
+			// The identity columns the schema declares: these are the sequences checked.
+			expect(
+				declaredTables().flatMap((table) =>
+					table.sequence_columns.map((column) => `${table.name}.${column}`),
+				),
+			).toEqual(["negotiation_events.id", "audit_events.id"]);
+			await raw(t).query("set role doc_rt");
+			const facts = await readRoleFacts(t.db);
+			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables.
+			expect(facts.grants_held).toBe(declared.length * 3 - 2);
+		});
+
+		test("sequence privileges taken away are named as table.column.PRIVILEGE (DR2-16)", async () => {
+			await raw(t).query(
+				"revoke all on all sequences in schema public from doc_rt",
+			);
+			await raw(t).query("set role doc_rt");
+			const facts = await readRoleFacts(t.db);
+			expect(facts.grants_missing).toEqual([
+				"audit_events.id.SELECT",
+				"audit_events.id.USAGE",
+				"negotiation_events.id.SELECT",
+				"negotiation_events.id.USAGE",
+			]);
+			expect(decideRole("postgres", facts, "default").code).toBe(
+				"runtime_role_missing_privileges",
+			);
 		});
 
 		test("UPDATE on the append-only tables is not a grant the role should hold", async () => {

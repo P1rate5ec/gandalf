@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import {
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -75,7 +76,7 @@ function fixture(): { repo: string; gated: string } {
 	git(repo, "init", "-q");
 	const gated = commit(repo, {
 		"src/a.ts": "1\n",
-		"docs/a.md": "1\n",
+		"docs/sessions/a.md": "1\n",
 		"README.md": "1\n",
 	});
 	return { repo, gated };
@@ -131,7 +132,7 @@ describe("the gate line against real git", () => {
 		"a later commit that changes %s: a warning with a count",
 		async (_name, path) => {
 			const { repo, gated } = fixture();
-			commit(repo, { "docs/b.md": "2\n", [path]: "2\n" });
+			commit(repo, { "docs/sessions/b.md": "2\n", [path]: "2\n" });
 			const got = decideGate(record(gated), await read(repo, gated));
 			expect(`${got.status} ${got.code}`).toBe(
 				"warn head_differs_from_gated_commit",
@@ -150,7 +151,7 @@ describe("the gate line against real git", () => {
 
 	test("an uncommitted change to a record, and an untracked file, do not warn", async () => {
 		const { repo, gated } = fixture();
-		write(repo, "docs/a.md", "changed\n");
+		write(repo, "docs/sessions/a.md", "changed\n");
 		write(repo, "scratch.txt", "untracked\n");
 		expect(await line(repo, gated)).toBe("pass gate_passed_on_head");
 	});
@@ -164,7 +165,7 @@ describe("the gate line against real git", () => {
 
 	test("a gated commit git does not have: unknown or a warning, never a pass", async () => {
 		const { repo } = fixture();
-		commit(repo, { "docs/b.md": "2\n" });
+		commit(repo, { "docs/sessions/b.md": "2\n" });
 		expect(await line(repo, "e".repeat(40))).not.toMatch(/^pass/);
 	});
 
@@ -208,15 +209,45 @@ describe("the gate line against real git", () => {
 			mtime: statSync(index).mtimeMs,
 			inode: statSync(index).ino,
 		};
+		// DR2-21: no object is stored either (`hash-object -w` would add one per touched file).
+		const objects = () =>
+			(
+				readdirSync(join(repo, ".git", "objects"), {
+					recursive: true,
+				}) as string[]
+			)
+				.map(String)
+				.sort();
+		const objectsBefore = objects();
+		expect(objectsBefore.length).toBeGreaterThan(5);
 		// The touched file's content is HEAD's: it is not reported as a change either.
 		expect((await read(repo, gated)).uncommitted_paths).toEqual([]);
 		write(repo, "src/b.ts", "edited\n");
 		expect((await read(repo, gated)).uncommitted_paths).toEqual(["src/b.ts"]);
+		expect(objects()).toEqual(objectsBefore);
 		write(repo, "src/b.ts", "2\n");
 		expect({
 			digest: createHash("sha256").update(readFileSync(index)).digest("hex"),
 			mtime: statSync(index).mtimeMs,
 			inode: statSync(index).ino,
 		}).toEqual(before);
+	});
+
+	test("more touched files than are compared (DR2-17): said as such, the index and the objects untouched", async () => {
+		const { repo, gated } = fixture();
+		const many = Object.fromEntries(
+			Array.from({ length: 205 }, (_, i) => [`src/many/f${i}.ts`, `${i}\n`]),
+		);
+		const head = commit(repo, many);
+		const later = new Date(Date.now() + 60_000);
+		for (const path of Object.keys(many))
+			utimesSync(join(repo, path), later, later);
+		const facts = await read(repo, head);
+		expect(facts.uncommitted_over_limit).toBe(200);
+		expect(facts.uncommitted_paths).toEqual([]);
+		const got = decideGate(record(head), facts);
+		expect(`${got.status} ${got.code}`).toBe("warn working_tree_not_compared");
+		expect(JSON.stringify(got)).not.toContain("205");
+		expect(gated).not.toBe(head);
 	});
 });

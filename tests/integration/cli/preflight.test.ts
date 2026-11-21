@@ -129,6 +129,9 @@ describe("usage", () => {
 		[["--bogus"]],
 		[["--for"]],
 		[["--for", "production"]],
+		[["--expect-brain"]],
+		[["--expect-brain", "maybe"]],
+		[["--expect-brain", "stopped", "--expect-brain", "running"]],
 		[["extra"]],
 		[["--json", "--json", "x"]],
 	])("%j is a usage error: exit 2, one line, no check run", async (argv) => {
@@ -143,7 +146,9 @@ describe("usage", () => {
 		}).run(argv);
 		expect(run.code).toBe(2);
 		expect(run.stdout).toBe("");
-		expect(run.stderr).toBe("usage: pnpm preflight [--for live] [--json]\n");
+		expect(run.stderr).toBe(
+			"usage: pnpm preflight [--for live] [--expect-brain stopped|running] [--json]\n",
+		);
 		expect(opened).toBe(false);
 	});
 });

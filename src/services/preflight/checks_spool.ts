@@ -79,7 +79,7 @@ export type StartLockState =
 
 const LOCK_LINES: Readonly<
 	Record<
-		Exclude<StartLockState, "free">,
+		Exclude<StartLockState, "free" | "live">,
 		{ status: "warn" | "fail" | "unknown"; code: string; message: string }
 	>
 > = {
@@ -88,12 +88,6 @@ const LOCK_LINES: Readonly<
 		code: "lock_left_by_unclean_stop",
 		message:
 			"brain.lock was left by a brain that stopped uncleanly: the next brain started on this host takes it over.",
-	},
-	live: {
-		status: "warn",
-		code: "lock_held_by_live_process",
-		message:
-			"brain.lock names a live process on this host: a brain is running on this spool directory (or its pid was reused), and a brain started now would be refused.",
 	},
 	starting: {
 		status: "warn",
@@ -127,23 +121,92 @@ const LOCK_LINES: Readonly<
 	},
 };
 
-/** Before a real call (`live`) every state in which a start would be refused is a failure. */
-export function decideSpoolLock(
-	state: StartLockState,
-	mode: PreflightMode,
+/** What the operator said about the brain with `--expect-brain`; undefined when not said. */
+export type ExpectBrain = "stopped" | "running";
+
+export interface StartLockFacts {
+	readonly state: StartLockState;
+	/** The pid `brain.lock` names, when the state is `live`. */
+	readonly holder_pid?: number;
+}
+
+/**
+ * A lock whose holder is alive on this host (review DR2-20). A brain that is already up is the
+ * usual state minutes before a call, so this is a warning in both modes, with the pid; the
+ * operator who knows which moment it is says so: `stopped` makes it a failure, `running` a pass.
+ */
+function liveHolder(
+	pid: number | undefined,
+	expect: ExpectBrain | undefined,
 ): CheckResult {
-	if (state === "free")
+	const known = pid !== undefined && Number.isInteger(pid) && pid > 0;
+	const who = known
+		? `pid ${pid}, alive on this host`
+		: "the pid in brain.lock is alive on this host";
+	const extra = {
+		...(known ? { details: { pid } } : {}),
+		runbook: SECTION_5A,
+	};
+	const code = "lock_held_by_live_process";
+	if (expect === "stopped")
+		return result(
+			"spool.lock",
+			"fail",
+			code,
+			`A brain is running on this spool directory (${who}) and you said none should be: a brain started now would be refused (or the pid was reused; see the runbook).`,
+			extra,
+		);
+	if (expect === "running")
 		return result(
 			"spool.lock",
 			"pass",
-			"no_brain_lock",
-			"No brain.lock: no brain holds this spool directory.",
+			code,
+			`A brain is running on this spool directory (${who}), as expected.`,
+			extra,
 		);
+	return result(
+		"spool.lock",
+		"warn",
+		code,
+		`A brain is running on this spool directory (${who}): expected if you are checking a running system, a failure if you are about to start one (a second brain would be refused).`,
+		extra,
+	);
+}
+
+/**
+ * Before a real call (`live`) a state in which a start would be refused is a failure, except a
+ * live brain on this host (above). With `--expect-brain running` anything but that live brain
+ * is a failure.
+ */
+export function decideSpoolLock(
+	facts: StartLockFacts,
+	mode: PreflightMode,
+	expect?: ExpectBrain,
+): CheckResult {
+	const { state } = facts;
+	if (state === "live") return liveHolder(facts.holder_pid, expect);
+	if (state === "free" || state === "takeover") {
+		if (expect === "running")
+			return result(
+				"spool.lock",
+				"fail",
+				"no_brain_running",
+				"No brain is running on this spool directory, and you said one should be.",
+				{ runbook: SECTION_5A },
+			);
+		if (state === "free")
+			return result(
+				"spool.lock",
+				"pass",
+				"no_brain_lock",
+				"No brain.lock: no brain holds this spool directory.",
+			);
+	}
 	const line = LOCK_LINES[state];
 	if (line === undefined)
 		return result(
 			"spool.lock",
-			"unknown",
+			expect === "running" ? "fail" : "unknown",
 			"lock_state_not_understood",
 			"The lock's state was not understood.",
 			{ runbook: SECTION_5A },
@@ -151,7 +214,7 @@ export function decideSpoolLock(
 	const refused = state !== "takeover";
 	return result(
 		"spool.lock",
-		refused && mode === "live" ? "fail" : line.status,
+		(refused && mode === "live") || expect === "running" ? "fail" : line.status,
 		line.code,
 		line.message,
 		{ runbook: SECTION_5A },

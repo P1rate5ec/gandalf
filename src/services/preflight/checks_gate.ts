@@ -53,28 +53,53 @@ export function parseLastGateRecord(
 }
 
 /**
- * Paths whose change does not change what the gate tested (review DR2-7): the gate record
- * itself and the written records around the code. A commit that touches only these after the
- * gated commit leaves the gate standing; any other path is "not gated". `*` stands for one
- * path segment. Change this list on purpose: it decides when the gate line may say pass.
+ * Paths whose change does not change what the gate tested (reviews DR2-7, DR2-18): the gate
+ * record itself and written records that nothing executes or reads. A commit that touches
+ * only these after the gated commit leaves the gate standing; any other path is "not gated".
+ * `*` stands for one path segment. When in doubt a path is NOT a document: `docs/` as a whole
+ * is not here, because tests read documents under it. Change this list on purpose: it decides
+ * when the gate line may say pass.
  */
 export const GATE_DOCUMENT_PATHS = [
 	"docs/status/gate_runs.jsonl",
-	"docs/",
+	"docs/sessions/",
 	"knowledge/",
 	"stages/*/output/",
 ] as const;
 
-export function isDocumentPath(path: string): boolean {
-	return GATE_DOCUMENT_PATHS.some((pattern) => {
-		if (!pattern.endsWith("/")) return path === pattern;
-		const want = pattern.split("/").slice(0, -1);
-		const have = path.split("/");
-		return (
-			have.length > want.length &&
-			want.every((segment, index) => segment === "*" || segment === have[index])
-		);
-	});
+/**
+ * Paths a test, a script or a gate step reads (found 2026-11-21 by searching tests/, src/,
+ * scripts/, evals/ and the CI workflow). They are never documents, whatever the list above
+ * says; a trailing slash means everything under it. A test
+ * (tests/unit/services/preflight/gate_document_paths.test.ts) scans those trees and fails when
+ * code names a path that still counts as a document: add the path here then.
+ */
+export const GATE_READ_PATHS = [
+	"docs/decisions/open_questions.md",
+	"docs/architecture.md",
+	"docs/superpowers/",
+] as const;
+
+const matches = (pattern: string, path: string): boolean => {
+	if (!pattern.endsWith("/")) return path === pattern;
+	const want = pattern.split("/").slice(0, -1);
+	const have = path.split("/");
+	return (
+		have.length > want.length &&
+		want.every((segment, index) => segment === "*" || segment === have[index])
+	);
+};
+
+/** `documents` and `read` are the two lists above; a test passes others to pin the rule. */
+export function isDocumentPath(
+	path: string,
+	documents: readonly string[] = GATE_DOCUMENT_PATHS,
+	read: readonly string[] = GATE_READ_PATHS,
+): boolean {
+	return (
+		documents.some((pattern) => matches(pattern, path)) &&
+		!read.some((pattern) => matches(pattern, path))
+	);
 }
 
 /** What git answered; a field is undefined when that question could not be asked or answered. */
@@ -89,6 +114,11 @@ export interface GateGitFacts {
 	readonly changed_paths?: readonly string[];
 	/** Tracked paths whose content differs from HEAD (staged or not). */
 	readonly uncommitted_paths?: readonly string[];
+	/**
+	 * Set (to the limit) when more tracked files than that are listed as changed, so their
+	 * contents were not compared: a stale index, not a known change (review DR2-17).
+	 */
+	readonly uncommitted_over_limit?: number;
 }
 
 const count = (paths: readonly string[]): number =>
@@ -172,6 +202,13 @@ export function decideGate(
 				{ head_is_gated_commit: false, non_document_paths_changed: changed },
 			);
 	}
+	if (git.uncommitted_over_limit !== undefined)
+		return line(
+			"warn",
+			"working_tree_not_compared",
+			"Too many tracked files have changed times to compare their contents (a copied tree looks like this): run git status once (it refreshes the index), then run this again.",
+			{ head_is_gated_commit: same, more_than: git.uncommitted_over_limit },
+		);
 	if (uncommitted > 0)
 		return line(
 			"warn",

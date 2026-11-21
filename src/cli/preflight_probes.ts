@@ -8,7 +8,7 @@ import { createDatabase, type Database } from "../db/client.js";
 import type {
 	PendingFacts,
 	SpoolDirectoryFacts,
-	StartLockState,
+	StartLockFacts,
 } from "../services/preflight/checks_spool.js";
 import { GATE_RUNS_PATH } from "./ci_local.js";
 
@@ -73,11 +73,12 @@ export async function spoolDirectoryFacts(
  */
 export async function startLockFacts(
 	directory: string,
-): Promise<{ state: StartLockState; breaker_files: number }> {
+): Promise<StartLockFacts & { breaker_files: number }> {
 	const seen = await inspectStartLock(directory);
 	return {
 		state: seen.start === "refused" ? seen.reason : seen.start,
 		breaker_files: seen.breaker_files,
+		...(seen.holder_pid === undefined ? {} : { holder_pid: seen.holder_pid }),
 	};
 }
 

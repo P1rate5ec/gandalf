@@ -211,6 +211,76 @@ describe("the role line on a real server (DR2-3)", () => {
 		expect(done.all).not.toContain("doctor_fix_");
 	});
 
+	test("a foreign-owned table the code does not declare changes nothing, and its name appears nowhere (DR2-15)", async () => {
+		const before = await preflight(ROLE.runtime);
+		// Made by the admin login, so the owner's default privileges do not cover it.
+		const foreign = `doctor_fix_foreign_${SENTINEL}`;
+		await run(urlFor(DATABASE), `create table public."${foreign}" (id int)`);
+		try {
+			for (const argv of [[], ["--for", "live"]]) {
+				const { done, line } = await preflight(ROLE.runtime, DATABASE, argv);
+				expect(line("database.role")).toEqual(before.line("database.role"));
+				expect(line("database.role").is).toBe("pass session_is_runtime_role");
+				expect(done.all).not.toContain(SENTINEL);
+				expect(done.all).not.toContain("doctor_fix_foreign");
+				expect(done.code).toBe(0);
+			}
+			const text = await harness({
+				db: undefined,
+				spoolDir: join(outer, "spool"),
+				repoRoot: repo,
+				env: {
+					...completeEnv(join(outer, "spool")),
+					DATABASE_URL: urlFor(DATABASE, ROLE.runtime),
+				},
+				over: { openDatabase: openPreflightDatabase },
+			}).run();
+			expect(text.all).not.toContain("doctor_fix_foreign");
+			expect(text.all).not.toContain(SENTINEL);
+		} finally {
+			await run(urlFor(DATABASE), `drop table public."${foreign}"`);
+		}
+	});
+
+	test("sequence privileges revoked: fail, naming table.column and privilege only (DR2-16)", async () => {
+		await asOwner(
+			`revoke all on all sequences in schema public from ${ROLE.runtime}`,
+		);
+		try {
+			const { done, line } = await preflight(ROLE.runtime);
+			expect(line("database.role")).toEqual({
+				is: "fail runtime_role_missing_privileges",
+				details: {
+					missing: [
+						"audit_events.id.SELECT",
+						"audit_events.id.USAGE",
+						"negotiation_events.id.SELECT",
+						"negotiation_events.id.USAGE",
+					],
+					missing_total: 4,
+				},
+			});
+			expect(done.code).toBe(1);
+			expect(done.all).not.toContain("_seq");
+			await asOwner(
+				`grant select on all sequences in schema public to ${ROLE.runtime}`,
+			);
+			expect(
+				(await preflight(ROLE.runtime)).line("database.role").details,
+			).toEqual({
+				missing: ["audit_events.id.USAGE", "negotiation_events.id.USAGE"],
+				missing_total: 2,
+			});
+		} finally {
+			await asOwner(
+				`grant usage, select on all sequences in schema public to ${ROLE.runtime}`,
+			);
+		}
+		expect((await preflight(ROLE.runtime)).line("database.role").is).toBe(
+			"pass session_is_runtime_role",
+		);
+	});
+
 	test("the owner role: fail", async () => {
 		const { done, line } = await preflight(ROLE.owner);
 		expect(line("database.role").is).toBe("fail session_is_owner_role");

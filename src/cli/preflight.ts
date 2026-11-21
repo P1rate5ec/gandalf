@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
 import type { Clock } from "../adapters/clock/port.js";
 import { SystemClock } from "../adapters/clock/system.js";
 import {
@@ -62,6 +61,13 @@ import { liveModelMissing, unknownModelVariables } from "./live_model.js";
 import { isDirectRun, MAX_MISSING, migrateSetting } from "./open_database.js";
 import { type GitRunner, gitRunner, readGateGit } from "./preflight_git.js";
 import {
+	COULD_NOT_RUN_EXIT,
+	type Options,
+	parseOptions,
+	USAGE,
+	USAGE_EXIT,
+} from "./preflight_options.js";
+import {
 	openPreflightDatabase,
 	type PreflightDatabase,
 	pendingSpool,
@@ -69,6 +75,14 @@ import {
 	spoolDirectoryFacts,
 	startLockFacts,
 } from "./preflight_probes.js";
+
+export {
+	COULD_NOT_RUN_EXIT,
+	SCRIPT_NAME,
+	USAGE,
+	USAGE_EXIT,
+} from "./preflight_options.js";
+
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 /*
@@ -84,17 +98,12 @@ import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
  * - It reads `process.env` as every command does, and no `.env` file.
  *
  * Exit: 0 no line failed or is unknown (warnings allowed; lines skipped by design allowed
- * unless `--for live`); 1 otherwise; 2 usage; 3 the command itself could not run (`--json`
+ * unless `--for live`); 1 otherwise; 2 usage (also an `--expect-brain` value that is neither
+ * `stopped` nor `running`); 3 the command itself could not run (`--json`
  * then prints a small error document).
  */
 
 export const DEFAULT_CHECK_TIMEOUT_MS = 10_000;
-/** The script's name in package.json: the command is `pnpm preflight`. */
-export const SCRIPT_NAME = "preflight";
-export const USAGE_EXIT = 2;
-export const COULD_NOT_RUN_EXIT = 3;
-export const USAGE = `usage: pnpm ${SCRIPT_NAME} [--for live] [--json]\n`;
-
 export interface PreflightContext {
 	readonly env: Readonly<Record<string, string | undefined>>;
 	readonly clock: Clock;
@@ -113,26 +122,6 @@ export interface PreflightContext {
 	readonly git: GitRunner;
 	stdout(text: string): void;
 	stderr(text: string): void;
-}
-
-function parseOptions(
-	argv: string[],
-): { mode: PreflightMode; json: boolean } | undefined {
-	try {
-		const { values } = parseArgs({
-			args: argv,
-			options: { for: { type: "string" }, json: { type: "boolean" } },
-			strict: true,
-			allowPositionals: false,
-		});
-		if (values.for !== undefined && values.for !== "live") return undefined;
-		return {
-			mode: values.for === "live" ? "live" : "default",
-			json: values.json === true,
-		};
-	} catch {
-		return undefined;
-	}
 }
 
 type Bound = (
@@ -229,7 +218,7 @@ function closeBounded(
 
 /** Check 4. The path is named only when it is the default: SPOOL_DIR's value is not printed. */
 async function spoolLines(
-	mode: PreflightMode,
+	{ mode, expectBrain }: Options,
 	ctx: PreflightContext,
 	bound: Bound,
 ): Promise<CheckResult[]> {
@@ -247,7 +236,7 @@ async function spoolLines(
 		...(await bound(["spool.lock", "spool.breakers"], "unknown", async () => {
 			const seen = await startLockFacts(directory);
 			return [
-				decideSpoolLock(seen.state, mode),
+				decideSpoolLock(seen, mode, expectBrain),
 				decideBreakers(seen.breaker_files, seen.state === "breaker_files"),
 			];
 		})),
@@ -258,9 +247,10 @@ async function spoolLines(
 }
 
 async function gather(
-	mode: PreflightMode,
+	options: Options,
 	ctx: PreflightContext,
 ): Promise<CheckResult[]> {
+	const { mode } = options;
 	const bound: Bound = (ids, unrunnable, run) =>
 		runBounded({ ids, timeoutMs: ctx.timeoutMs, unrunnable, run }, ctx.timers);
 	return [
@@ -277,7 +267,7 @@ async function gather(
 			checkDatabaseTarget(ctx.env, mode, migrateSetting(ctx.env)),
 		])),
 		...(await databaseLines(mode, ctx, bound)),
-		...(await spoolLines(mode, ctx, bound)),
+		...(await spoolLines(options, ctx, bound)),
 		// Check 5. The loader's message can name a path or quote the file: its class only.
 		...(await bound(
 			["config.business", "config.facts", "config.appointments"],
@@ -336,7 +326,7 @@ export async function runPreflight(
 			return USAGE_EXIT;
 		}
 		json = options.json;
-		const results = await gather(options.mode, ctx);
+		const results = await gather(options, ctx);
 		// A clock that cannot be read costs the timestamp, never the finished lines.
 		const report = buildReport(results, options.mode, readClock(ctx));
 		ctx.stdout(
@@ -379,6 +369,10 @@ export function defaultContext(): PreflightContext {
 }
 
 if (isDirectRun(import.meta.url)) {
+	// DR2-19: a reader that closed the pipe (`| true`) is reported by the stream as an event,
+	// not as a throw. End quietly with the could-not-run code: no message, no stack.
+	for (const stream of [process.stdout, process.stderr])
+		stream.on("error", () => process.exit(COULD_NOT_RUN_EXIT));
 	let code = COULD_NOT_RUN_EXIT;
 	try {
 		code = await runPreflight(process.argv.slice(2), defaultContext());

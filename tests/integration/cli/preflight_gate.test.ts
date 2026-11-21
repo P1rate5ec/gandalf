@@ -103,7 +103,7 @@ describe("the last recorded gate", () => {
 			over: {
 				git: fakeGit(repo, {
 					head: "d".repeat(40),
-					changed: ["docs/a.md", "src/zz-private-name.ts"],
+					changed: ["docs/sessions/a.md", "src/zz-private-name.ts"],
 				}),
 			},
 		});
