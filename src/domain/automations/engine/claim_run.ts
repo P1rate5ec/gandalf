@@ -1,4 +1,5 @@
 import { planClaim } from "./claim.js";
+import { aboutOf, readShell } from "./claim_candidate.js";
 import {
 	type ClaimEffect,
 	type ClaimFacts,
@@ -8,12 +9,13 @@ import {
 	type ClaimRunResult,
 	type FailedEffect,
 	type OwnerTaskEffect,
+	PROVIDER_MESSAGE_ID_MAX_CHARS,
 	SEND_ERROR_CODES,
 	SENDER_THREW_CODE,
 	type SendEffect,
 	type SkipEffect,
 } from "./claim_contract.js";
-import type { Refusal } from "./claim_effects.js";
+import { type Refusal, sentWithoutIdTask } from "./claim_effects.js";
 import { hashClaimPayload } from "./claim_payload_hash.js";
 
 /*
@@ -35,10 +37,13 @@ import { hashClaimPayload } from "./claim_payload_hash.js";
  *     with on_failure) every one of these refusals raises its urgent task before the row
  *     is written. What is transmitted is the payload read back from the text hashed, and
  *     always under the row's own key.
- *   - The row is marked sent only after the sender has answered ok. A refusal or a throw
- *     of the sender is one more failed attempt under the sender's error code (one of
- *     SEND_ERROR_CODES, else SENDER_THREW_CODE; never the thrown text, never a code the
- *     sender made up) and never makes this reject.
+ *   - The row is marked sent only after the sender has answered ok (`ok` exactly true).
+ *     That is a delivery whatever its message id: an id that is not text of 1 to
+ *     PROVIDER_MESSAGE_ID_MAX_CHARS characters is recorded as null, and the owner is told
+ *     once, before the row is written (C13, ruling 7: never transmitted again). A
+ *     refusal, a throw or any other answer of the sender is one more failed attempt under
+ *     the sender's error code (one of SEND_ERROR_CODES, else SENDER_THREW_CODE; never the
+ *     thrown text, never a code the sender made up) and never makes this reject.
  *
  * What does make it reject: the queue, the owner-task port or the clock failing. The
  * row then keeps its lease and is claimed again when the lease expires (at most
@@ -127,10 +132,46 @@ async function refuseSend(
 	return carryOut(row, refusal, carried, ports);
 }
 
-/** The sender's answer as a code: null for ok with a message id, else the error code. */
+/** The sender's answer: a delivery with its message id (null when unusable), else the error code. */
 type Transmitted =
-	| { ok: true; provider_message_id: string }
+	| { ok: true; provider_message_id: string | null }
 	| { ok: false; code: string };
+
+/** A property of the sender's answer, read once; undefined when it cannot be read. */
+function answerField(value: unknown, key: string): unknown {
+	if (typeof value !== "object" || value === null) return undefined;
+	try {
+		return (value as Record<string, unknown>)[key];
+	} catch {
+		return undefined;
+	}
+}
+
+/** C13 (ruling 7): text of 1 to PROVIDER_MESSAGE_ID_MAX_CHARS characters, else null. */
+function messageIdOf(value: unknown): string | null {
+	const id = answerField(value, "provider_message_id");
+	return typeof id === "string" &&
+		id.length >= 1 &&
+		id.length <= PROVIDER_MESSAGE_ID_MAX_CHARS
+		? id
+		: null;
+}
+
+/** The sender's answer as read: each of its parts once, nothing of its text kept. */
+function answerOf(answer: unknown): Transmitted {
+	const ok = answerField(answer, "ok");
+	if (ok === true)
+		return {
+			ok: true,
+			provider_message_id: messageIdOf(answerField(answer, "value")),
+		};
+	if (ok === false) {
+		const given = answerField(answerField(answer, "error"), "code");
+		const code = SEND_ERROR_CODES.find((c) => c === given);
+		if (code !== undefined) return { ok: false, code };
+	}
+	return { ok: false, code: SENDER_THREW_CODE };
+}
 
 async function transmit(
 	row: ClaimQueueRow,
@@ -138,24 +179,37 @@ async function transmit(
 	payload: SendEffect["payload"],
 	ports: ClaimPorts,
 ): Promise<Transmitted> {
+	let answer: unknown;
 	try {
 		/* The row's own key on every transmission (send() checked the effect carries it). */
-		const answer = await ports.sender.transmit({
+		answer = await ports.sender.transmit({
 			payload,
 			payload_hash: effect.payload_hash,
 			idempotency_key: row.idempotency_key,
 		});
-		if (answer.ok === true) {
-			const id = answer.value.provider_message_id;
-			if (typeof id === "string") return { ok: true, provider_message_id: id };
-		} else if (answer.ok === false) {
-			const code = SEND_ERROR_CODES.find((c) => c === answer.error.code);
-			if (code !== undefined) return { ok: false, code };
-		}
 	} catch {
 		/* The thrown text may hold an address or the message: it is never recorded. */
+		return { ok: false, code: SENDER_THREW_CODE };
 	}
-	return { ok: false, code: SENDER_THREW_CODE };
+	return answerOf(answer);
+}
+
+/**
+ * C13 (ruling 7): the one task for a delivery without a usable message id. The owner
+ * alert's is its on_failure task (urgent, the emergency's key); a customer's is normal,
+ * keyed by the row, naming its trigger and contact and no subject.
+ */
+function sentWithoutIdTaskOf(
+	row: ClaimQueueRow,
+	effect: SendEffect,
+): OwnerTaskEffect {
+	if (effect.on_failure !== null)
+		return {
+			...effect.on_failure,
+			reason: "sent_without_message_id",
+			detail: null,
+		};
+	return sentWithoutIdTask(aboutOf(readShell(row, undefined)));
 }
 
 async function send(
@@ -185,12 +239,19 @@ async function send(
 
 	const sent = await transmit(row, effect, checked.payload, ports);
 	if (sent.ok) {
+		const carried: ClaimEffect[] = [...done, effect];
+		if (sent.provider_message_id === null) {
+			/* Delivered, so never transmitted again; the owner is told before the row is written. */
+			const task = sentWithoutIdTaskOf(row, effect);
+			await ports.owner_tasks.raise(task);
+			carried.push(task);
+		}
 		await ports.queue.markSent(row.id, {
 			idempotency_key: effect.idempotency_key,
 			provider_message_id: sent.provider_message_id,
 			payload_hash: effect.payload_hash,
 		});
-		return result("sent", [...done, effect], null, sent.provider_message_id);
+		return result("sent", carried, null, sent.provider_message_id);
 	}
 	const carried: ClaimEffect[] = [...done, effect];
 	if (effect.on_failure !== null) {

@@ -4,12 +4,18 @@ import {
 	STOP_CONFIRMATION_OCCURRENCE,
 	STOP_CONFIRMATION_TRIGGER_ID,
 } from "./claim_contract.js";
-import { type About, faultOf, type Refusal, skipOf } from "./claim_effects.js";
-import { lenientField, type Snapshot, snapshot } from "./claim_facts.js";
+import {
+	type About,
+	faultOf,
+	type Refusal,
+	skipOf,
+	taskId,
+} from "./claim_effects.js";
 import { normaliseAddress, normaliseInstant } from "./claim_normalise.js";
 import { canonicalPayload } from "./claim_payload_hash.js";
+import { lenientField, type Snapshot, snapshot } from "./claim_read.js";
 import { IDEMPOTENCY_KEY_PREFIX, keyOf } from "./idempotency.js";
-import { isRecord, positiveInteger, safeId, text } from "./read.js";
+import { isRecord, positiveInteger, text } from "./read.js";
 import { isOwnerAlert } from "./switches.js";
 
 /*
@@ -79,17 +85,20 @@ export function readShell(rowValue: unknown, factsValue: unknown): ClaimShell {
 	};
 }
 
-/** The safe id part of an idempotency key ("fu1:" and a safe id), or null. */
+/** The task id part of an idempotency key ("fu1:" and a task id), or null. */
 function keyIdOf(key: unknown): string | null {
 	if (typeof key !== "string" || !key.startsWith(IDEMPOTENCY_KEY_PREFIX))
 		return null;
-	return safeId(key.slice(IDEMPOTENCY_KEY_PREFIX.length)) ?? null;
+	return taskId(key.slice(IDEMPOTENCY_KEY_PREFIX.length)) ?? null;
 }
 
 /**
  * What an owner task may name: read leniently, so that a refusal can still tell the
  * owner. A row that cannot be copied whole is read field by field (an unreadable field is
- * absent), so an owner alert behind one accessor still names itself (CLM-12).
+ * absent), so an owner alert behind one accessor still names itself (CLM-12). Every id is
+ * a task id (C8, ruling 10: never digits only) or null. The subject is the candidate's:
+ * it is named only once C6 has bound the candidate to the row (see unbound), and by C7's
+ * dead letters, which keep the emergency's one key.
  */
 export function aboutOf(shell: ClaimShell): About {
 	const { row, row_given } = shell;
@@ -102,12 +111,21 @@ export function aboutOf(shell: ClaimShell): About {
 	const trigger = rowField("trigger_id");
 	return {
 		owner_alert: isOwnerAlert(trigger),
-		trigger_id: safeId(trigger) ?? null,
-		contact_id: safeId(rowField("contact_id")) ?? null,
-		subject_id: safeId(shell.subject?.id) ?? null,
-		row_id: safeId(rowField("id")) ?? null,
+		trigger_id: taskId(trigger) ?? null,
+		contact_id: taskId(rowField("contact_id")) ?? null,
+		subject_id: taskId(shell.subject?.id) ?? null,
+		row_id: taskId(rowField("id")) ?? null,
 		key_id: keyIdOf(rowField("idempotency_key")),
 	};
+}
+
+/**
+ * C8 (ruling 6, CLM-18): what a refusal decided before C6 has bound the fresh candidate to
+ * the row may name. The candidate's subject is not known to be this row's, so none is
+ * named, and the task is keyed by the row.
+ */
+export function unbound(about: About): About {
+	return { ...about, subject_id: null };
 }
 
 /** The claimed row when every part of it is readable; undefined otherwise (row_invalid). */
@@ -154,11 +172,22 @@ function plainCopy(value: unknown): { copy: unknown } | undefined {
 	}
 }
 
+/** The candidate in normal form, read before C6; its message is read once C6 has passed. */
+export type Unbound = Omit<Fresh, "candidate" | "message"> & {
+	readonly parts: {
+		readonly candidate: Snapshot;
+		readonly contact: Snapshot;
+		readonly subject: Snapshot;
+		readonly started_at: string;
+	};
+};
+
 /**
  * C1: the claim instant and the candidate in normal form, or the typed refusal. Facts
- * that are absent or no readable record are the fault facts_incomplete (C12).
+ * that are absent or no readable record are the fault facts_incomplete (C12). Every
+ * refusal here comes before C6 has bound the candidate to the row (C8, ruling 6).
  */
-export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
+export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Unbound> {
 	const now = normaliseInstant(nowValue);
 	if (now === undefined) return refuse("instant_not_normalisable");
 	const { facts, candidate, contact, subject } = shell;
@@ -189,9 +218,6 @@ export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
 		latest_at === undefined
 	)
 		return refuse("instant_not_normalisable");
-	/* What cannot be written down exactly cannot be hashed and transmitted as the same thing. */
-	const message = plainCopy(candidate.message);
-	if (message === undefined) return refuse("invalid_input");
 
 	return {
 		ok: true,
@@ -206,14 +232,33 @@ export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
 			due_at,
 			latest_at,
 			erased_at: contact.erased_at,
+			parts: { candidate, contact, subject, started_at },
+		},
+	};
+}
+
+/**
+ * The candidate's message as plain data, once C6 has bound the candidate to the row:
+ * what cannot be written down exactly cannot be hashed and transmitted as the same thing
+ * (invalid_input). The engine is handed the copies read here, never the input's objects.
+ */
+export function readMessage(fresh: Unbound): Read<Fresh> {
+	const { parts, ...core } = fresh;
+	const { candidate, contact, subject, started_at } = parts;
+	const message = plainCopy(candidate.message);
+	if (message === undefined) return refuse("invalid_input");
+	return {
+		ok: true,
+		value: {
+			...core,
 			candidate: {
 				...candidate,
-				contact: { ...contact, address: address.address },
+				contact: { ...contact, address: core.address },
 				subject,
 				message: message.copy,
 				started_at,
-				due_at,
-				latest_at,
+				due_at: core.due_at,
+				latest_at: core.latest_at,
 			},
 			message: message.copy,
 		},
@@ -227,7 +272,7 @@ export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
  * C11: a STOP confirmation's occurrence is the one constant, compared exactly, so nothing
  * the row supplies makes a second key for one STOP.
  */
-export function rowMismatch(row: Row, fresh: Fresh): ClaimSkipReason | null {
+export function rowMismatch(row: Row, fresh: Unbound): ClaimSkipReason | null {
 	if (
 		row.trigger_id === STOP_CONFIRMATION_TRIGGER_ID &&
 		fresh.occurrence !== STOP_CONFIRMATION_OCCURRENCE

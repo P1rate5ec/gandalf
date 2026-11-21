@@ -24,7 +24,8 @@ import { iso, parseInstant } from "./read.js";
  *           MAX_ADDRESS_INPUT_CHARS is not read.
  *   instant ISO 8601 with a zone (the engine's parseInstant), as Date#toISOString text.
  *   text    at most MAX_INBOUND_TEXT_CHARS UTF-16 code units; the cut alone is done here,
- *           what an over-long text means is the planner's (claim_facts.ts).
+ *           what an over-long text means is the planner's (claim_attribution.ts,
+ *           claim_facts.ts).
  */
 
 const NOT_NORMALISABLE: NormalisedAddress = Object.freeze({
