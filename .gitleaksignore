@@ -14,3 +14,4 @@
 3e118a3222bb7a0aea583c8676865b12f44ed0fe:tests/integration/cli/doctor_spool.test.ts:generic-api-key:96
 fd8692af0733f8ae06d9431d9abdc895de70d001:tests/integration/services/w3_config_coercion_rows.test.ts:stripe-access-token:95
 6b78c6bbcba0c814583d56fc06c8189261b8abb5:stages/07_review/output/2026-11-21-w3-task2a-recheck.md:stripe-access-token:209
+0c21f74eec996a211ad6aaff75a3389902faa9c8:stages/07_review/output/2026-11-21-w3-task2a-final.md:stripe-access-token:102
