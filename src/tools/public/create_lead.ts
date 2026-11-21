@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LEAD_KINDS } from "../../domain/shared/enums.js";
-import { getConfirmedContactForCall } from "../../services/contacts.js";
+import { getConfirmedDetailsForCall } from "../../services/contacts.js";
 import { upsertLeadForCall } from "../../services/intake.js";
 import { OUTCOME } from "../outcome_lines.js";
 import { defineTool } from "../registry.js";
@@ -65,7 +65,7 @@ export const createLeadTool = defineTool({
 				data: { issues: lead.error.issues },
 			};
 		}
-		const contact = await getConfirmedContactForCall(
+		const contact = await getConfirmedDetailsForCall(
 			ctx.deps,
 			ctx.call.call_id,
 		);

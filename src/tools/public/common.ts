@@ -15,8 +15,8 @@ import {
 import { findSlots, schedulingRules } from "../../services/booking.js";
 import { CallEndedError } from "../../services/call_ended.js";
 import {
-	type ConfirmedContact,
-	getConfirmedContactForCall,
+	type CallConfirmedDetails,
+	getConfirmedDetailsForCall,
 } from "../../services/contacts.js";
 import { propose } from "../../services/pending_actions.js";
 import type { ToolContext, ToolResult } from "../registry.js";
@@ -40,18 +40,37 @@ export function describe(...parts: string[]): string {
 
 export async function confirmedContact(
 	ctx: ToolContext,
-): Promise<ConfirmedContact | undefined> {
-	return getConfirmedContactForCall(ctx.deps, ctx.call.call_id);
+): Promise<CallConfirmedDetails | undefined> {
+	return getConfirmedDetailsForCall(ctx.deps, ctx.call.call_id);
 }
 
-export const NEEDS_CONTACT: ToolResult = {
-	status: "refused",
-	code: "needs_contact_details",
-	data: {
-		guidance:
-			"First collect and confirm the caller's name and phone number or email with save_caller_details.",
-	},
-};
+/**
+ * K-08: the refusal when this call has not confirmed what the request needs. The guidance is
+ * read by the model, never spoken. It is fixed text by channel: it holds no stored value and is
+ * the same whether or not a record exists.
+ */
+function needsContact(guidance: string): ToolResult {
+	return Object.freeze({
+		status: "refused",
+		code: "needs_contact_details",
+		data: Object.freeze({ guidance }),
+	});
+}
+
+/** A booking or a hold: a phone number or an email address confirmed on this call. */
+export const NEEDS_CONTACT: ToolResult = needsContact(
+	"This request needs a phone number or an email address agreed on this call. Read one back with save_caller_details first.",
+);
+
+/** A text: a phone number confirmed on this call. */
+export const NEEDS_PHONE: ToolResult = needsContact(
+	"This request needs a phone number agreed on this call. Read the caller's phone number back with save_caller_details first.",
+);
+
+/** An email: an email address confirmed on this call. */
+export const NEEDS_EMAIL: ToolResult = needsContact(
+	"This request needs an email address agreed on this call. Read the caller's email address back with save_caller_details first.",
+);
 
 /** Proposes a pending action and returns the server-built read-back (R-05). */
 export async function proposeAction(

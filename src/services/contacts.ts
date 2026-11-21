@@ -5,11 +5,7 @@ import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import { callerIdOrNull } from "./caller_id.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
-import {
-	isContactVerified,
-	refreshCallLinks,
-	upsertTaskForCall,
-} from "./intake.js";
+import { refreshCallLinks, upsertTaskForCall } from "./intake.js";
 import {
 	applyRelease,
 	type ContactRow,
@@ -21,6 +17,11 @@ import {
 	resolveCallContact,
 } from "./phone_plan.js";
 
+// Wave 3 task 4 (K-08): what a call may act on is what that call confirmed (call_details.ts).
+export {
+	type CallConfirmedDetails,
+	getConfirmedDetailsForCall,
+} from "./call_details.js";
 export { planPhone, resolveCallContact };
 
 /** Already normalized by the caller (src/domain/contact). */
@@ -387,37 +388,4 @@ export async function saveUnverifiedCallerDetails(
 		actor,
 		audit_action: "contact_details_saved_unverified",
 	});
-}
-
-export interface ConfirmedContact {
-	contact_id: string;
-	is_verified: boolean;
-	phone_e164: string | null;
-	email: string | null;
-}
-
-/**
- * The contact this call has itself confirmed (a verified phone or email), or
- * undefined. This is the only contact a public tool may act for.
- */
-export async function getConfirmedContactForCall(
-	deps: ServiceDeps,
-	call_id: string,
-): Promise<ConfirmedContact | undefined> {
-	const [row] = await deps.db
-		.select({ contact: contacts })
-		.from(calls)
-		.innerJoin(contacts, eq(contacts.id, calls.contactId))
-		.where(and(eq(calls.id, call_id), isNull(contacts.deletedAt)));
-	const contact = row?.contact;
-	if (contact === undefined) return undefined;
-	const phone = contact.phoneVerifiedAt !== null ? contact.phoneE164 : null;
-	const email = contact.emailVerifiedAt !== null ? contact.email : null;
-	if (phone === null && email === null) return undefined;
-	return {
-		contact_id: contact.id,
-		is_verified: isContactVerified(contact),
-		phone_e164: phone,
-		email,
-	};
 }

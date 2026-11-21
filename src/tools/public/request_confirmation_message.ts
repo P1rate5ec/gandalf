@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { queueMessage } from "../../services/outbox.js";
 import { defineTool } from "../registry.js";
-import { confirmedContact, describe, NEEDS_CONTACT } from "./common.js";
+import {
+	confirmedContact,
+	describe,
+	NEEDS_EMAIL,
+	NEEDS_PHONE,
+} from "./common.js";
 
 export const requestConfirmationMessageTool = defineTool({
 	name: "request_confirmation_message",
@@ -14,10 +19,11 @@ export const requestConfirmationMessageTool = defineTool({
 	async execute(ctx, input) {
 		if (!ctx.deps.config.messaging.enabled)
 			return { status: "unavailable", code: "messaging_not_enabled" };
+		// K-08: only the number or the address confirmed on this call; no caller ID, no stored value.
 		const contact = await confirmedContact(ctx);
 		const to = input.channel === "sms" ? contact?.phone_e164 : contact?.email;
-		if (contact === undefined || to === null || to === undefined)
-			return NEEDS_CONTACT;
+		if (contact === undefined || to === undefined)
+			return input.channel === "sms" ? NEEDS_PHONE : NEEDS_EMAIL;
 		const business = ctx.deps.config.business.name ?? "our team";
 		await queueMessage(ctx.deps, {
 			call_id: ctx.call.call_id,

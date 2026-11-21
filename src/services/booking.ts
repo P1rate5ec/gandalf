@@ -12,7 +12,7 @@ import {
 } from "../domain/scheduling/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import { getConfirmedContactForCall } from "./contacts.js";
+import { getConfirmedDetailsForCall } from "./contacts.js";
 import {
 	type DbOrTx,
 	inTransaction,
@@ -188,7 +188,7 @@ export async function bookAppointment(
 	const rules = schedulingRules(deps.config);
 	if (!rules.ok)
 		return err({ code: "scheduling_disabled", reason: rules.error.reason });
-	const confirmed = await getConfirmedContactForCall(deps, input.call_id);
+	const confirmed = await getConfirmedDetailsForCall(deps, input.call_id);
 	if (confirmed === undefined || confirmed.contact_id !== input.contact_id) {
 		return err({ code: "contact_not_confirmed" });
 	}

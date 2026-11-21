@@ -68,7 +68,7 @@ export const BODY = {
 		"The caller gave contact details on this call that were not read back or saved. Read the call record and confirm the details with the caller.",
 } as const;
 
-const detailsSchema = z.strictObject({
+export const detailsSchema = z.strictObject({
 	full_name: z.string().optional(),
 	phone_e164: z.string().optional(),
 	phone_raw: z.string().optional(),
