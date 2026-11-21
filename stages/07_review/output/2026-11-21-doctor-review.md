@@ -397,3 +397,296 @@ for databases and roles named `doctor_review%` afterwards returned no row. No ot
 - Linux: the `/proc` start marker and pid namespaces (this is macOS).
 - The whole test suite and `pnpm check` (focused files only, as instructed); hosted CI.
 - No `.env*` file was opened. No wall-clock conclusion is drawn.
+
+---
+
+# Re-check of fix round 1 (2026-11-21)
+
+- Reviewed: commit `ad75d60` against its parent `51103c9`. The command is now `pnpm preflight`
+  (`src/cli/preflight*.ts`, `src/services/preflight/`).
+- Same reviewer, same rules. All probes ran in my own directory made with `mktemp -d`
+  (`.../scratchpad/dr2-recheck-1JYsMEx7`): a copy without `.git`, the parent commit's tree beside it
+  (from `git archive`, read-only) for old-against-new comparisons, and one standalone scratch
+  repository (`git init` inside that directory, `GIT_CEILING_DIRECTORIES` set) for the gate line.
+  The lane was not modified; this section is the only change.
+- Layer: **observed on this computer, in those copies and on the local PostgreSQL 17.11 cluster.**
+
+## Verdict for the lane: APPROVED WITH FIXES (one last round)
+
+The three High findings of the first review are closed, with evidence, and the edits to existing files
+changed no existing behaviour that anything consumes. Four things still stand between the lane and the
+gate; each is one small, well-bounded change: DR2-15 (a name from the database's catalog is printed, and
+the role line fails falsely), DR2-16 (sequence grants are not checked, so the role line still passes
+for a role that cannot write an audit row), DR2-18 (the gate line passes after a change to a document
+that a test reads), DR2-20 (`--for live` fails beside a running brain). DR2-17, DR2-19, DR2-21 and the
+rest of DR2-13 can ride in the same round. A scoped re-check of those lines is enough.
+
+## Status of DR2-1 to DR2-14
+
+| # | Status | Evidence |
+|---|---|---|
+| DR2-1 | **Closed** | `pnpm preflight` in the copy prints the heading, 15 lines and the summary, exit 1; `pnpm doctor` still exits 0 silently (pnpm's own) and nothing in `README.md`, the runbook, `package.json` or `src/` names it any more. `tests/unit/cli/preflight_script_name.test.ts` pins the name |
+| DR2-2 | **Closed** | `LLM_MODEL=SENTINELmodel`, `REPLY_JUDGE_MODEL=SENTINELjudge`: 0 sentinel lines, stderr empty, `--json` parses; `warn env.model ... [variables=LLM_MODEL,REPLY_JUDGE_MODEL]`. Mutation N62 (unknown id passes) dies |
+| DR2-3 | **Closed for tables, open for sequences** | INSERT and UPDATE on `calls` revoked: `fail database.role ... [missing=calls.INSERT,calls.UPDATE missing_total=2]`. A role with no grants: `fail runtime_role_has_no_grants [missing_total=46]`. UPDATE granted on `audit_events`: `fail runtime_role_unsafe [problems=excess_table_privileges]`. See DR2-15 and DR2-16 |
+| DR2-4 | **Closed** | `inspectStartLock` against `takeSpoolStartLock` on 36 states of my construction: 36 agree, 0 directories changed (table below). The preflight lines follow it in both modes |
+| DR2-5 | **Closed** | Simulated call one day ahead: clock `pass`. Real call one day ahead: `fail`. The table is now `public.calls` |
+| DR2-6 | **Closed** | `skipped` is its own status; `unknown` exits 1 in both modes (N51, N52 die). Summary seen: `6 pass, 5 warn, 0 fail, 4 skipped, 0 unknown: ok, but 4 not checked (embedded_database_not_opened); use --for live before a real call (exit 0)` |
+| DR2-7 | **Closed, with DR2-17 and DR2-18** | In the scratch repository: record on HEAD `pass`; record committed (documents only since) `pass gate_passed_only_records_since`; a test file committed after `warn [non_document_paths_changed=1]`; a source file edited `warn [non_document_paths_uncommitted=1]`; a tracked file deleted `warn`; a file added to the index `warn`; a copy nested in another repository `unknown not_this_repository`. `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` in the caller's environment change nothing (N69 dies) |
+| DR2-8 | **Closed** | Wrong database: `database_refused_connection [error=DatabaseError (3D000)]`. Unknown role: `(28000)`. Closed port: `database_unavailable [error=DatabaseUnavailableError (connect_failed)]`. Hung listener: `(connect_timeout)`. No name echoed |
+| DR2-9 | **Closed** | Role without grants: `fail database.schema schema_not_visible ... run pnpm db:grant-runtime ... [missing_total=184]` |
+| DR2-10 | **Closed** | `LLM_EFFORT=max`: the full reason is printed (`LLM_EFFORT above high (xhigh, max) needs LLM_TIMEOUT_MS of at least 1800000 ms ...`). The comments in `env.ts` now say what zod does |
+| DR2-11 | **Closed** | All six survivors now die: M32, M33, M38, M39, M41 in `preflight_pins.test.ts`, M44 in `preflight_spool.test.ts` |
+| DR2-12 | **Closed, except the closed pipe (DR2-19)** | A clock that throws or is invalid: all 15 lines printed, exit by the lines. A crash with `--json`: `{"version":2,"error":"could_not_run","class":...}` on stdout, exit 3 (N60 dies) |
+| DR2-13 | **Partly** | Done: `open_questions.test.ts` ties Q-01, Q-04, Q-12 to the register (and proved itself: it fails when a cited question stops being `open`). Not done: `config.business` still prints `[error=ConfigError]` and no failing path; Q-18 is not reported. If both were ruled out, record the ruling in the runbook row; otherwise Low, fix as written in DR2-13 |
+| DR2-14 | **Closed** | `migrateSetting`, `RUN_VERDICTS`, `MAX_MISSING` have one source each; the harness's timer never fires by default; a missing spool directory under an unwritable parent is `fail` (N70 dies); the superuser has its own sentence; the hard-link check is named as not made |
+
+## The edits to existing files
+
+Old (`51103c9`) and new (`ad75d60`) trees run side by side by one script; the two outputs diffed.
+
+| File | Compared on | Result |
+|---|---|---|
+| `src/db/runtime_role.ts` `runtimeRoleStatements` | 16 owner/runtime pairs: ordinary names, one-letter, 63-character, and ten that must be refused (equal names, upper case, a quote, a space, a semicolon, `pg_` prefix on either side, empty, 64 characters, a non-ASCII letter) | **Byte-identical**: the same seven statements for the 6 valid pairs, the same error text for the 10 refused |
+| `src/cli/live_model.ts` `resolveLiveModel` | 23 environments (unset, empty, scripted, unsupported and mis-cased providers, each missing variable, known and unknown model ids, judge model set and empty, timeouts valid, malformed, zero, fractional, each effort and fallback setting valid and invalid, a padded id), with everything the factories write to stdout and stderr captured | **Identical**: same result shape, same `missing` text, same timeouts, same thrown errors (5), same log lines (2 environments) |
+| `src/cli/open_database.ts` | `openDatabase` on a fresh embedded database for 13 values of `DATABASE_MIGRATE` (unset, empty, `auto`, `off`, `OFF`, ` off`, `off `, `Auto`, `0`, `false`, `on`, `no`, `always`) times the option unset and `always` | **Identical** in all 26: migrated (16 tables), `SchemaBehindError` (`off`), or the same `EnvError` |
+| `src/cli/ci_local.ts` | Type-level only (`RunVerdict` derived from the list); its 44-file neighbourhood of tests passes | No behaviour |
+| `src/config/env.ts` | Comments only | No behaviour |
+| `src/services/readiness.ts` `checkDatabase` | 13 thrown values | **Differs, as intended, in 7**: an `Error` whose `name` differs from its class now reads its `name`; a forged constructor name reads `Error`; a thrown string reads `String` (was `string`), a number `Number`, a plain object `Object`, `null` and `undefined` `Error`. So the report's "a non-Error throw now reads Error" is true only for `null` and `undefined` |
+| `src/adapters/spool/start_lock.ts` | Appended code only; `takeSpoolStartLock` untouched | See the table below |
+
+Who consumes `error_class`: nobody outside the preflight. `/readyz` of the brain (`src/http/brain/app.ts`)
+sends `status`, `database: ok|unavailable`, `llm_configured`; `/readyz` of the inspection UI sends
+`status` and `code`. Neither sends the class, so nothing is lost on `/readyz`. Acceptable.
+
+### `inspectStartLock` against `takeSpoolStartLock`
+
+The inspection ran on each fixture (a snapshot of type, mode, size, mtime, ctime and SHA-256 before and
+after); the real take ran on a rebuilt copy, in the same process.
+
+Agreed, and the directory unchanged, in all 36: directory missing (stays missing); empty; live holder;
+dead holder; dead with 1, 2 and 3 dead breakers (`takeover`, `takeover`, `breaker_files`); dead with a
+live breaker at level 1 and at level 2 (`starting`); dead with a garbage breaker at level 2, an empty
+breaker, a breaker that is a symlink to a valid dead breaker, a directory, a FIFO (`breaker_files`); a
+breaker of another host (`starting`); an orphan breaker of another token and a chain broken at level 2
+(`takeover`); other host with and without a garbage breaker, other pid namespace (`unprovable`); the
+lock a symlink to a valid lock or dangling (`symlink`); the lock a directory, empty, without a token,
+with a token that is not a UUID, with pid 0, mode 000, a FIFO, 2 MB of text, a BOM (`unreadable`);
+extra fields (`takeover`); the lock naming the inspecting process and pid 1 (`live`); no lock with
+stray `.new` and `.break` files (`free`); a live holder with three dead breakers (`live`).
+
+Races staged by hand through the injected start-marker reader (it runs between the read of the lock
+and the read of the breaker chain): the dead lock replaced by a live one mid-inspection answers
+`takeover` once and `live` on the next call; the dead lock removed mid-inspection answers `takeover`
+(a start would find it free); a live breaker appearing mid-inspection answers `starting` with a
+breaker count of 0. Nothing was written in any of them. The answers are stale by one read, which the
+function's comment and the runbook say; no finding.
+
+## The three choices
+
+(a) **`diff-index` plus `ls-tree`/`hash-object`: right.** In the scratch repository, with every
+tracked file's time changed (a fully stale index), `.git/index` had the same SHA-256, mtime, ctime and
+size before and after every preflight run (12 states), and a snapshot of the whole repository
+including `.git` (2,796 lines) was identical around five runs with a real database. The implementer's
+observation is correct: `GIT_OPTIONAL_LOCKS=0 git diff --quiet` on that stale index **rewrote** it
+(git 2.55.0). `git status --porcelain` under the same variable did not, so the first review's
+suggestion would also have held; the plumbing is the safer choice. Mutation N56 (`git diff` in its
+place) dies on 18 tests. The executable bit: `chmod +x` alone on a source file is `pass`, as
+documented. It does not matter today: the repository tracks no file with mode 100755 and no symlink,
+and the gate runs everything through `tsx` and `vitest`. Keep the runbook sentence; revisit if a
+script is ever run by its mode. Two residues: DR2-17 and DR2-21.
+
+(b) **A live brain as `fail` under `--for live`: not the right call** (DR2-20 below).
+
+(c) **The hard-link check left out: right.** It writes a probe file, and nothing that only reads can
+answer it. The `spool.directory` pass sentence now says the check is not made, and the brain refuses
+at start by itself. No finding.
+
+## What is new in the round
+
+| Question | Result |
+|---|---|
+| A value printed on the new paths | Role names: never. Paths from git: never (counts only; a fake git answering `SENTINEL/path` and a home directory path printed nothing). SQLSTATE: the five-character code only. Grant names: **yes, DR2-15**. All 30 schema variables, `DATABASE_MIGRATE`, `SPOOL_DIR`, `GIT_DIR`, `GIT_WORK_TREE` with sentinels: 0 lines, text and `--json` |
+| A new write | None. Database: a wire capture of 3 runs (runtime role twice, owner once) shows 3 connections, 12 `begin read only` and 12 `commit`, every statement between them a `select`, then `Terminate`; `pg_stat_database` and `pg_stat_all_tables` tuple counters of the scratch database, the WAL position and the next transaction id were identical before and after. Files: see (a); 11 spool states unchanged in both modes |
+| An unbounded step | None. The gate line starts at most 7 git processes, one after another (counted with a shim first on `PATH`: 3 on HEAD, 5 with history, 7 with touched files), every one under the check's one abort signal and 10 s bound; over 200 candidate paths the content comparison is skipped (DR2-17). The hung listener: `connect_timeout` by default; with a 60 s connect timeout `timed_out` at the bound, exit 1, process ended |
+| JSON version | `2` in the report schema, the crash document, the runbook; N68 (back to 1) dies on 5 tests |
+
+A correction to my own first review: the "WAL position unchanged" proof there is cluster-wide, not
+per database. On this run other agents' databases were active and both numbers moved during an idle
+interval. The proof above uses the per-database counters and the wire capture; the WAL position
+agreed on the second, quiet, attempt.
+
+## New findings
+
+### DR2-15 (High by the brief's rule; narrow in practice) `database.role` prints table names from the database's catalog, and fails falsely on a table the code does not declare
+
+`readGrants` asks about every table of schema `public` in `pg_class`. A table the code does not know,
+owned by another role (so the owner's default privileges do not cover it):
+
+```
+-- as the cluster's superuser:  create table public."SENTINEL_backup_jane_doe_5551234" (id int);
+fail  database.role  The connected role lacks grants the brain needs to store a call: re-run pnpm
+      db:grant-runtime as the owner role. [missing=SENTINEL_backup_jane_doe_5551234.INSERT,
+      SENTINEL_backup_jane_doe_5551234.SELECT,SENTINEL_backup_jane_doe_5551234.UPDATE missing_total=3]
+```
+
+Three things are wrong: a name that comes from the database, not the code, is printed (text and
+`--json`); the line is a false `fail` (the brain needs nothing from that table); and the cure it names
+cannot work (the owner cannot grant on a table it does not own). Fix: build the table list from
+`src/db/schema.ts` (`getTableConfig(table).name` for every `PgTable`, as `schema_check.ts` does), pass
+the names as bound parameters, and ask `has_table_privilege` only for those (`to_regclass('public.' ||
+quote_ident($n))`; a declared table that is absent is the schema line's business). Pin with a
+PostgreSQL proof: a foreign-owned extra table changes neither the status nor the output.
+
+### DR2-16 (Medium) Sequence grants are not checked: the role line passes for a role that cannot insert an audit row
+
+`RUNTIME_SEQUENCE_PRIVILEGES` is exported and used only to build the statements.
+
+```
+revoke all on all sequences in schema public from doctor_review_runtime;
+pass  database.role  The connected session is not the owner role or a superuser, passes the
+      runtime-role check, and holds every grant the brain needs.
+```
+
+`public` has two sequences, `audit_events_id_seq` and `negotiation_events_id_seq`; without USAGE an
+insert into either table fails. Fix: in `readGrants`, `has_sequence_privilege(c.oid, p)` for each of
+`RUNTIME_SEQUENCE_PRIVILEGES` on the sequences owned by the declared tables (`pg_depend`,
+`deptype in ('a','i')`), reported as `<sequence>.USAGE` (names the migrations give, from the code's
+tables). Add the case to `tests/postgres/preflight_role.pgtest.ts`.
+
+### DR2-17 (Low) A fully stale index reads as "uncommitted changes"
+
+Every tracked file touched (what a tree copied without its times looks like):
+`warn working_tree_has_changes [non_document_paths_uncommitted=1101]`. Nothing was changed. It errs on
+the safe side, but the sentence is false. Fix: when the candidates exceed `MAX_COMPARED`, use a code
+of its own (`working_tree_not_compared`) and say "more than 200 tracked files have changed times; run
+`git status` once (it refreshes the index) and run this again".
+
+### DR2-18 (Medium) The gate line passes after a change to a document that a test reads
+
+`GATE_DOCUMENT_PATHS` contains all of `docs/`. The round's own new test reads
+`docs/decisions/open_questions.md`. In the scratch repository, after committing a change to that file
+on top of the gated commit:
+
+```
+pass  gate.last_run  The last recorded gate run passed, and only records (documents and the gate
+      record) changed since.
+$ vitest run tests/unit/services/preflight/open_questions.test.ts   ->  3 failed
+```
+
+The gate would fail on that tree and the line says it stands. (The `docs/` entry was my suggestion in
+DR2-7; the test that makes it wrong came with this round.) Fix: narrow the list to paths nothing
+executes or reads: `docs/status/gate_runs.jsonl`, `docs/sessions/`, `stages/*/output/`,
+`knowledge/`, and exclude by name anything a test or `src/` opens. Pin it with a test that scans
+`tests/`, `src/` and `scripts/` for string literals under `docs/`, `knowledge/` and `stages/` that are
+passed to a file read, and asserts `isDocumentPath` is false for each (today:
+`docs/decisions/open_questions.md`).
+
+### DR2-19 (Low) A closed pipe is exit 1 with a Node stack trace, not exit 3 as the runbook says
+
+With an environment whose true result is exit 0: `pnpm preflight | true` gave exit 1 three times out
+of three, with 1,354 bytes on stderr (`Error: write EPIPE`, 13 frames with absolute paths);
+`| head -1` gave exit 0. Fix: `process.stdout.on("error", ...)` in the direct-run block, ending with
+`COULD_NOT_RUN_EXIT` and no trace; a process-level test with the read end closed; or correct the
+runbook sentence.
+
+### DR2-20 (Medium) `--for live` cannot pass beside a running brain
+
+A live holder on this host is `warn` by default and `fail` with `--for live`
+(`lock_held_by_live_process`). The moment an operator most wants this command is minutes before the
+call, with the brain already up and `/readyz` green; the command is advertised as safe exactly there.
+In that state `--for live` always exits 1, so the operator either stops using the flag or learns to
+read past a failure, which is how the next real failure gets missed. The rule to ship: a lock whose
+holder is alive on this host gets its own line text and stays `warn` in both modes: "A brain is
+running on this spool directory (pid alive on this host). Expected if it is the brain that will take
+the call; a second brain would be refused." Keep `fail` under `--for live` for `starting`,
+`unprovable`, `breaker_files`, `unreadable` and `symlink`. If Bobby wants the strict reading for the
+"before I start the brain" moment, make it explicit: `--expect-brain stopped` turns that line into
+`fail`. Change the runbook row and the two tests that pin the current behaviour.
+
+### DR2-21 (Low) One surviving mutation: `hash-object -w`
+
+N57 (`hash-object -w`, which stores a blob in `.git/objects` for every touched file) passes all 311
+tests. Pin: in `preflight_git.test.ts`, with one touched and one edited file, the list of files under
+`.git/objects` is the same before and after.
+
+## Mutation table, round 2
+
+31 mutations in the copy against the 20 preflight test files (311 tests); source restored after each
+(`diff -r lane/src copy/src` empty at the end). 30 killed, 1 survived.
+
+| # | Mutation | Result |
+|---|---|---|
+| M32' | business loader's message printed | killed (was a survivor) |
+| M33' | database handle never closed | killed (was a survivor) |
+| M38' | pool of 10 | killed (was a survivor) |
+| M39' | connection errors logged | killed, 3 tests (was a survivor) |
+| M41' | git without `GIT_OPTIONAL_LOCKS=0` | killed (was a survivor) |
+| M44' | `access()` checks read only | killed (was a survivor) |
+| N46 | missing grants never collected | killed |
+| N47 | missing privileges not a failure | killed (3) |
+| N48 | the clock counts simulated rows again | killed (2) |
+| N49 | inspect: an unreadable breaker is a takeover | killed (3) |
+| N50 | a refused start is not a failure for `--for live` | killed (4) |
+| N51 | `unknown` no longer exits 1 | killed (7) |
+| N52 | `skipped` no longer exits 1 for live | killed (1) |
+| N53 | every path is a document | killed (19) |
+| N54 | the top-level comparison dropped | killed (2) |
+| N55 | uncommitted changes ignored | killed (3) |
+| N56 | `git diff` in place of `diff-index` | killed (18) |
+| N57 | `hash-object -w` | **survived** (DR2-21) |
+| N58 | a refused connection reads as unavailable | killed (5) |
+| N59 | `schema_not_visible` never chosen | killed (1) |
+| N60 | no JSON document on a crash | killed (1) |
+| N61 | the failure's message printed on the reachable line | killed (5) |
+| N62 | an unknown model id passes | killed (5) |
+| N63 | not-an-ancestor treated as an ancestor | killed (2) |
+| N64 | a superuser not refused | killed (1) |
+| N65 | blocking breakers are a warning | killed (2) |
+| N66 | inspect: a live breaker is a takeover | killed (1) |
+| N67 | UPDATE on the append-only tables counted as missing | killed (3) |
+| N68 | report version back to 1 | killed (5) |
+| N69 | git given the caller's whole environment | killed (1) |
+| N70 | a missing directory under an unwritable parent is fine | killed (1) |
+
+## Commands run in the copy
+
+- `pnpm lint`: 1,025 files, no fixes. `pnpm typecheck`: clean. `pnpm boundaries`: `import boundaries: ok`.
+- The 20 preflight test files: 311 tests passed.
+- The existing tests that touch an edited file (44 files naming `live_model`, `runtime_role`,
+  `start_lock`, `open_database`, `ci_local`, `readiness` or `config/env`): 480 tests passed.
+- `pnpm test:pg` with `PG_TEST_ADMIN_URL` on the local cluster: the runner takes no file filter, so
+  the whole set ran: 27 files, 119 proofs passed, `tests/postgres/preflight_role.pgtest.ts` among them.
+
+## Real server, this round
+
+Scratch database `doctor_review_r2_354201ef`, migrated and granted with the repository's commands.
+
+| Session | `database.role` |
+|---|---|
+| Runtime role | `pass` (all five database lines `pass`) |
+| Owner | `fail session_is_owner_role` |
+| The cluster's superuser | `fail session_is_superuser` |
+| A member of the owner | `fail session_is_member_of_owner` (5 problem codes) |
+| A role with no grants | `fail runtime_role_has_no_grants`; schema `fail schema_not_visible`; clock `unknown` (`DrizzleQueryError (42501)`) |
+| A role with an upper-case name, no grants | the same as the row above |
+| Runtime role, INSERT and UPDATE on `calls` revoked | `fail runtime_role_missing_privileges` |
+| Runtime role, UPDATE on `audit_events` granted | `fail runtime_role_unsafe` |
+| Runtime role, a foreign-owned table in `public` | `fail`, the table's name printed (DR2-15) |
+| Runtime role, all sequence privileges revoked | `pass` (DR2-16) |
+
+Clean-up: `drop database doctor_review_r2_354201ef` and `drop role` for `doctor_review_owner`,
+`doctor_review_runtime`, `doctor_review_member`, `doctor_review_bare`, `"doctor_review_Upper"`; a
+query for `doctor_review%` databases and roles afterwards returned no row. Four roles named
+`w1_owner_*` / `w1_runtime_*` are on the cluster; they are the repository's proof harness's (mine or
+another agent's run, I cannot tell which) and I left them alone.
+
+## Not checked this round
+
+- pnpm 10.33.4 (the pinned version); the installed 9.15.1 ran everything.
+- A remote, TLS or password-authenticated server; a deployed system; a real brain process beside the
+  command (the lock states were built by hand with a live `sleep` as the holder).
+- Linux start markers and pid namespaces (macOS here; the marker was exercised only through the
+  injected reader).
+- git filters, CRLF conversion, submodules and tracked symlinks in the gate line's content comparison
+  (the repository has none).
+- The whole suite and `pnpm check`; hosted CI. No `.env*` file was opened.
