@@ -2,7 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { appointments, auditEvents, contacts } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import { SCHEDULING_CONFIG } from "../services/support.js";
 import { CallHarness } from "./harness.js";
 
@@ -258,10 +261,13 @@ describe("appointments", () => {
 			purpose: "estimate",
 		});
 		const other = await h.otherCall("call-2", "+14165550202");
-		const saved = await saveConfirmedCallerDetails(h.deps, other.callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(h.deps, other.callId, {
 			full_name: "Ben",
 			phone_e164: "+14165550202",
 		});
+		const saved = { contact_id: await contactIdOfCall(h.deps, other.callId) };
 		await bookAppointment(h.deps, {
 			call_id: other.callId,
 			contact_id: saved.contact_id,

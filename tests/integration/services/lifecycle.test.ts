@@ -20,7 +20,6 @@ import {
 } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
 import { appendTurn, startCall } from "../../../src/services/calls.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import {
 	upsertLeadForCall,
 	upsertTaskForCall,
@@ -32,6 +31,10 @@ import {
 	purgeExpiredTranscripts,
 } from "../../../src/services/retention.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import { expectPresent } from "../../support/narrow.js";
 import {
 	auditRows,
@@ -99,12 +102,15 @@ describe("retention (R-21)", () => {
 			kind: "speech",
 			text: "I'm Ana Lima at 12 King St",
 		});
-		const saved = await saveConfirmedCallerDetails(deps, callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book.
+		await confirmDetailsOnCall(deps, callId, {
 			full_name: "Ana Lima",
 			phone_e164: "+14165550101",
 			email: "ana@example.com",
 			address: "12 King St",
 		});
+		const saved = { contact_id: await contactIdOfCall(deps, callId) };
 		await upsertLeadForCall(deps, callId, {
 			kind: "construction",
 			job_type: "deck",
@@ -116,12 +122,15 @@ describe("retention (R-21)", () => {
 			title: "Call Ana",
 			body: "Ana Lima wants a call",
 		});
-		await bookAppointment(deps, {
+		const booked = await bookAppointment(deps, {
 			call_id: callId,
 			contact_id: saved.contact_id,
 			starts_at: new Date("2030-01-08T15:00:00.000Z"),
 			purpose: "Ana deck",
 		});
+		// The erase below must have an appointment to scrub: a refused booking fails here.
+		expect(booked.ok).toBe(true);
+		expect(await deps.db.select().from(appointments)).toHaveLength(1);
 		await queueMessage(deps, {
 			call_id: callId,
 			contact_id: saved.contact_id,

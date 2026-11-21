@@ -6,7 +6,6 @@ import { parseBusinessConfig } from "../../src/config/business.js";
 import { appointments } from "../../src/db/schema.js";
 import { buildSystemPrompt } from "../../src/receptionist/prompt.js";
 import { bookAppointment } from "../../src/services/booking.js";
-import { saveConfirmedCallerDetails } from "../../src/services/contacts.js";
 import { CONFIRM_RULE, FACTS_RULE } from "../../src/tools/public/common.js";
 import {
 	createPublicToolRegistry,
@@ -20,6 +19,10 @@ import {
 } from "../../src/tools/registry.js";
 import { SCHEDULING_CONFIG } from "../integration/services/support.js";
 import { CallHarness } from "../integration/tools/harness.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../support/confirmed_details.js";
 
 const EXPECTED_PUBLIC_TOOLS = [
 	"book_appointment",
@@ -241,10 +244,13 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 			purpose: "ana visit",
 		});
 		const b = await a.otherCall("call-b", "+14165550202");
-		const saved = await saveConfirmedCallerDetails(a.deps, b.callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(a.deps, b.callId, {
 			full_name: "Ben Ward",
 			phone_e164: "+14165550202",
 		});
+		const saved = { contact_id: await contactIdOfCall(a.deps, b.callId) };
 		const booked = await bookAppointment(a.deps, {
 			call_id: b.callId,
 			contact_id: saved.contact_id,

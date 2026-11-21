@@ -4,9 +4,12 @@ import { SequentialIdGenerator } from "../../src/adapters/ids/sequential.js";
 import type { Database } from "../../src/db/client.js";
 import { bookAppointment } from "../../src/services/booking.js";
 import { startCall } from "../../src/services/calls.js";
-import { saveConfirmedCallerDetails } from "../../src/services/contacts.js";
 import type { DbOrTx, ServiceDeps } from "../../src/services/deps.js";
 import { SCHEDULING_CONFIG } from "../integration/services/support.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../support/confirmed_details.js";
 import {
 	createScratchPg,
 	errorCode,
@@ -168,10 +171,13 @@ test("F2: bookAppointment on two connections races for one slot: exactly one win
 				to_e164: null,
 				is_simulated: true,
 			});
-			const saved = await saveConfirmedCallerDetails(depsA, call.id, {
+			// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+			// confirmed save no longer lets a call book or hold.
+			await confirmDetailsOnCall(depsA, call.id, {
 				full_name: name,
 				phone_e164: phone,
 			});
+			const saved = { contact_id: await contactIdOfCall(depsA, call.id) };
 			return { call_id: call.id, contact_id: saved.contact_id };
 		};
 		const a = await caller("a", "+14165550101", "Ana");

@@ -3,11 +3,10 @@
 // action becomes awaited only when the transport reports at least its whole read-back content
 // as played (the trailing "Is that right?" may be cut). A shorter later report clears the wait
 // and withdraws the hearing that turn made.
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
-import { calls, contacts } from "../../../src/db/schema.js";
 import { SentenceSplitter } from "../../../src/domain/safety/index.js";
+import { confirmDetailsOnCall } from "../../support/confirmed_details.js";
 import {
 	actionRow,
 	audits,
@@ -73,25 +72,18 @@ describe("one pending action per call; a proposal ends the turn", () => {
 				}),
 			],
 			{ config: SCHEDULING },
-			// A confirmed contact for the call, so book_appointment can propose.
+			// Wave 3 task 4 (K-08): details confirmed ON THIS CALL, so book_appointment can propose.
+			// Seeded verified marks linked by hand no longer let a call book.
 			async (h) => {
-				const now = h.services.clock.now();
-				const [contact] = await h.db
-					.insert(contacts)
-					.values({
-						fullName: "Ana Lima",
-						phoneE164: CALLER,
-						nameVerifiedAt: now,
-						phoneVerifiedAt: now,
-					})
-					.returning();
-				await h.db
-					.update(calls)
-					.set({ contactId: contact?.id })
-					.where(eq(calls.id, h.session.callId));
+				await confirmDetailsOnCall(h.services, h.session.callId, {
+					full_name: "Ana Lima",
+					phone_e164: CALLER,
+				});
 			},
 		);
-		const { h, actionId: details } = pc;
+		const { h } = pc;
+		// The call now also holds the setup's confirmed action; the pending one is the turn's own.
+		const details = (await proposedRows(h))[0]?.id ?? "";
 		expect((await actionRow(h, details)).toolName).toBe("save_caller_details");
 		await collect(
 			h.session.handleInput({

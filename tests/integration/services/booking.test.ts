@@ -12,8 +12,11 @@ import {
 	isSlotTakenError,
 } from "../../../src/services/booking.js";
 import { startCall } from "../../../src/services/calls.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import { upsertLeadForCall } from "../../../src/services/intake.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import {
 	auditActions,
 	createTestDeps,
@@ -43,10 +46,13 @@ async function setup(config: unknown = SCHEDULING_CONFIG) {
 			to_e164: null,
 			is_simulated: true,
 		});
-		const saved = await saveConfirmedCallerDetails(deps, call.id, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(deps, call.id, {
 			full_name: name,
 			phone_e164: phone,
 		});
+		const saved = { contact_id: await contactIdOfCall(deps, call.id) };
 		return { call_id: call.id, contact_id: saved.contact_id };
 	};
 	return {

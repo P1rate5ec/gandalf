@@ -4,9 +4,12 @@ import { afterEach, describe, expect, test } from "vitest";
 import { products } from "../../../src/db/schema.js";
 import { confirmAndRun } from "../../../src/services/action_commit.js";
 import { bookAppointment } from "../../../src/services/booking.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import { OUTCOME } from "../../../src/tools/outcome_lines.js";
 import { alternativesSay } from "../../../src/tools/public/common.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import { CallHarness } from "../tools/harness.js";
 import {
 	type ProbeMode,
@@ -144,10 +147,13 @@ describe("confirm and commit in one transaction (K-06)", () => {
 			purpose: "estimate",
 		});
 		const b = await a.otherCall("call-2", "+14165550202");
-		const saved = await saveConfirmedCallerDetails(b.deps, b.callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(b.deps, b.callId, {
 			full_name: "Ben Ode",
 			phone_e164: "+14165550202",
 		});
+		const saved = { contact_id: await contactIdOfCall(b.deps, b.callId) };
 		const taken = await bookAppointment(b.deps, {
 			call_id: b.callId,
 			contact_id: saved.contact_id,

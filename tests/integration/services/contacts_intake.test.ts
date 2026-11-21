@@ -9,7 +9,6 @@ import {
 } from "../../../src/db/schema.js";
 import { startCall } from "../../../src/services/calls.js";
 import {
-	getConfirmedContactForCall,
 	saveConfirmedCallerDetails,
 	saveUnverifiedCallerDetails,
 } from "../../../src/services/contacts.js";
@@ -76,8 +75,9 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 			.from(calls)
 			.where(eq(calls.id, callId));
 		expect(call?.contactId).toBe(contact?.id);
-		const confirmed = await getConfirmedContactForCall(deps, callId);
-		expect(confirmed?.contact_id).toBe(contact?.id);
+		// Wave 3 task 4 (K-08): getConfirmedContactForCall is deleted; what a call may act on is no
+		// longer read from this row (w3_call_confirmed_details.test.ts, "a direct
+		// saveConfirmedCallerDetails without a confirmed action does not count").
 		const audit = await auditRows(deps.db, "contact_details_confirmed");
 		expect(JSON.stringify(audit)).not.toContain("Ana");
 	});
@@ -246,7 +246,8 @@ describe("saveConfirmedCallerDetails (R-06)", () => {
 		expect(contact?.phoneRaw).toBe("5550101");
 		expect(contact?.phoneE164).toBeNull();
 		expect(contact?.phoneVerifiedAt).toBeNull();
-		expect(await getConfirmedContactForCall(deps, callId)).toBeUndefined();
+		// Wave 3 task 4 (K-08): the deleted read's assertion moved to
+		// w3_call_confirmed_details.test.ts, "a raw-only phone number is not a way to reach the caller".
 	});
 });
 

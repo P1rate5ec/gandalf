@@ -13,12 +13,15 @@ import {
 } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
 import { startCall } from "../../../src/services/calls.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import {
 	advanceLead,
 	type LeadInput,
 	upsertLeadForCall,
 } from "../../../src/services/intake.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import { CallHarness } from "../tools/harness.js";
 import { createTestDeps, SCHEDULING_CONFIG, type TestDeps } from "./support.js";
 
@@ -39,10 +42,13 @@ async function caller(lead: LeadInput) {
 		to_e164: null,
 		is_simulated: true,
 	});
-	const saved = await saveConfirmedCallerDetails(deps, call.id, {
+	// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+	// confirmed save no longer lets a call book or hold.
+	await confirmDetailsOnCall(deps, call.id, {
 		full_name: "Ana Lima",
 		phone_e164: "+14165550101",
 	});
+	const saved = { contact_id: await contactIdOfCall(deps, call.id) };
 	const created = await upsertLeadForCall(deps, call.id, lead);
 	if (!created.ok) throw new Error("lead fixture refused");
 	return {

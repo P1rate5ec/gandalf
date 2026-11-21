@@ -18,8 +18,11 @@ import {
 	requestHold,
 	searchProducts,
 } from "../../../src/services/catalog.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import { evaluateOffer } from "../../../src/services/negotiation.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import { auditRows, createTestDeps, type TestDeps } from "./support.js";
 
 let deps: TestDeps;
@@ -137,10 +140,13 @@ describe("catalog (R-09)", () => {
 	});
 
 	test("requestHold creates a pending hold request and an owner task", async () => {
-		const saved = await saveConfirmedCallerDetails(deps, callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(deps, callId, {
 			full_name: "Ana",
 			phone_e164: "+14165550101",
 		});
+		const saved = { contact_id: await contactIdOfCall(deps, callId) };
 		const hold = await requestHold(deps, {
 			call_id: callId,
 			contact_id: saved.contact_id,

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import { z } from "zod";
 import { tasks } from "../../../src/db/schema.js";
 import { bookAppointment } from "../../../src/services/booking.js";
-import { saveConfirmedCallerDetails } from "../../../src/services/contacts.js";
 import { propose } from "../../../src/services/pending_actions.js";
 import { OUTCOME } from "../../../src/tools/outcome_lines.js";
 import {
@@ -14,6 +13,10 @@ import {
 	ToolRegistry,
 	type ToolResult,
 } from "../../../src/tools/registry.js";
+import {
+	confirmDetailsOnCall,
+	contactIdOfCall,
+} from "../../support/confirmed_details.js";
 import type { HookedDatabase } from "../../support/hooked_db.js";
 import type { CallHarness } from "../tools/harness.js";
 import {
@@ -234,10 +237,13 @@ describe("H1: a spoken follow-up is backed by a task in the same transaction", (
 			purpose: "estimate",
 		});
 		const b = await a.otherCall("call-2", "+14165550202");
-		const saved = await saveConfirmedCallerDetails(b.deps, b.callId, {
+		// Wave 3 task 4 (K-08): details are confirmed on the call, as a call does; a direct
+		// confirmed save no longer lets a call book or hold.
+		await confirmDetailsOnCall(b.deps, b.callId, {
 			full_name: "Ben Ode",
 			phone_e164: "+14165550202",
 		});
+		const saved = { contact_id: await contactIdOfCall(b.deps, b.callId) };
 		await bookAppointment(b.deps, {
 			call_id: b.callId,
 			contact_id: saved.contact_id,
