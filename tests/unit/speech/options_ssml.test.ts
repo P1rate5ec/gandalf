@@ -24,6 +24,8 @@ describe("options", () => {
 			repeatedDigits: "plain",
 			spellEmailLocalPart: false,
 			pauseTokens: { short: ", ", long: ", " },
+			dayParts: { morningFrom: 1, eveningFrom: 17, nightFrom: 21 },
+			bareYears: "cardinal",
 		});
 		expect(resolveSpeechOptions()).toEqual(DEFAULT_SPEECH_OPTIONS);
 		expect(resolveSpeechOptions({})).toEqual(DEFAULT_SPEECH_OPTIONS);

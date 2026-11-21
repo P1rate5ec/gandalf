@@ -1,40 +1,51 @@
+import { phoneWordBefore } from "./evidence.js";
 import { chunkSizes, digitWords, splitBySizes } from "./number_words.js";
-import { digitGroups, digitStyle } from "./numbers.js";
+import { digitGroups, digitStyle, rangeEvidenceAfter } from "./numbers.js";
+import { DEFAULT_PHONE_GROUPING } from "./options.js";
 import {
 	endsClean,
 	type Found,
 	grouped,
 	isAsciiDigit,
 	isWordChar,
+	own,
 	pause,
 	type Renderer,
 	type ScanContext,
 	startsClean,
+	untouched,
 	words,
 } from "./scan_support.js";
 import type { Piece } from "./types.js";
 
 /**
- * Phone numbers: digit by digit, in groups, with an abstract pause between groups. The
- * grouping of a national number comes from options by its length; a length with no entry
- * keeps the groups as written. A country code is said as "plus" and its digits.
+ * Phone numbers: digit by digit, in groups, with an abstract pause between groups. A North
+ * American number, and any number written without groups, takes the grouping options give
+ * for its length; another number keeps the groups it is written in unless options set a
+ * grouping for its length. A country code is said as "plus" and its digits.
+ *
+ * Seven digits written "555-0142" are a phone number only on positive evidence: a word such
+ * as call, phone, number, tel, text or fax before it in the clause (SPR-2). Before a unit, a
+ * currency code or a plural noun they are a range (numbers.ts); otherwise they are left as
+ * written with a note.
  *
  * The grouping is never applied to 13 or more digits: the scanner leaves such a run as
  * written (see render.ts), so a card-like number is never made easier to say.
  */
 
-const NATIONAL: readonly RegExp[] = [
+/** North American shapes (an area code, three, four), then a number with a trunk zero. */
+const NANP: readonly RegExp[] = [
 	/^(1)[ -]?\((\d{3})\) ?(\d{3})[-. ](\d{4})(?!\d)/,
 	/^(1)([-. ])(\d{3})\2(\d{3})\2(\d{4})(?!\d)/,
 	/^\((\d{3})\) ?(\d{3})[-. ](\d{4})(?!\d)/,
 	/^(\d{3})([-. ])(\d{3})\2(\d{4})(?!\d)/,
-	/^(0\d{1,4})([ -])(\d{3,4})\2(\d{3,4})(?!\d)/,
+	/^(\d{3}) (\d{3})-(\d{4})(?!\d)/,
 ];
-/** Seven digits are taken as a phone number only with a hyphen ("555-0142"). */
+const TRUNK = /^(0\d{1,4})([ -])(\d{3,4})\2(\d{3,4})(?!\d)/;
+/** Seven digits are a phone number only with a hyphen ("555-0142"), and only on evidence. */
 const LOCAL = /^(\d{3})-(\d{4})(?!\d)/;
-/** ...and not when a unit or a percent sign follows: "200-3000 sq ft" is a range. */
-const NOT_A_PHONE_AFTER =
-	/^ ?(?:%|percent|sq|cu|ft|feet|foot|yds?|lbs?|inch|mm|cm|kg|gal|hrs?|mins?|days?|weeks?|dollars?|units?|pieces?)(?![\p{L}])/iu;
+/** SPR-10: "555 0199", seven digits split by a space. */
+const LOCAL_SPACED = /^(\d{3}) (\d{4})(?!\d|[.,]\d)/;
 const EXTENSION = /^,? ?(?:extension|ext\.?|x) ?(\d{1,6})(?![\p{L}\p{N}])/iu;
 const SPACED = /^\d(?: \d){1,11}(?:, \d(?: \d){0,11}){0,5}/;
 
@@ -60,17 +71,36 @@ function readGroups(
 	return { groups, end: index };
 }
 
-/** The national number's groups: from options for its length, else as written, else threes. */
+const sameSizes = (
+	a: readonly number[] | undefined,
+	b: readonly number[] | undefined,
+) =>
+	a !== undefined &&
+	b !== undefined &&
+	a.length === b.length &&
+	a.every((size, index) => size === b[index]);
+
+/**
+ * The national number's groups: from options for its length, else as written, else threes.
+ * A number that is not North American and is written in groups keeps them, unless options
+ * set their own grouping for its length ("0171 555 0199" is not 1-3-3-4).
+ */
 function nationalGroups(
 	ctx: ScanContext,
 	written: readonly string[],
+	northAmerican: boolean,
 ): string[] {
 	const digits = written.join("");
-	const sizes =
-		ctx.options.phoneGrouping[String(digits.length)] ??
-		(written.length > 1
-			? written.map((group) => group.length)
-			: chunkSizes(digits.length));
+	const length = String(digits.length);
+	const configured = own(ctx.options.phoneGrouping, length);
+	const keepWritten =
+		written.length > 1 &&
+		(configured === undefined ||
+			(!northAmerican &&
+				sameSizes(configured, own(DEFAULT_PHONE_GROUPING, length))));
+	const sizes = keepWritten
+		? written.map((group) => group.length)
+		: (configured ?? chunkSizes(digits.length));
 	return splitBySizes(digits, sizes);
 }
 
@@ -105,11 +135,11 @@ export const internationalPhoneAt: Renderer = (ctx, at, window) => {
 		const isNanp = first.length === 11 && first.startsWith("1");
 		code = isNanp ? "1" : undefined;
 		national = isNanp
-			? nationalGroups(ctx, [first.slice(1)])
+			? nationalGroups(ctx, [first.slice(1)], true)
 			: splitBySizes(first, chunkSizes(first.length));
 	} else if (first.length <= 3) {
 		code = first;
-		national = nationalGroups(ctx, rest);
+		national = nationalGroups(ctx, rest, code === "1");
 	} else {
 		national = groups;
 	}
@@ -134,16 +164,18 @@ export const nationalPhoneAt: Renderer = (ctx, at, window) => {
 	if (first !== "(" && !startsClean(ctx.text, at)) return undefined;
 	if (first === "(" && isWordChar(ctx.text[at - 1])) return undefined;
 	let match: RegExpExecArray | null = null;
-	for (const pattern of NATIONAL) {
+	let northAmerican = true;
+	for (const pattern of NANP) {
 		match = pattern.exec(window);
 		if (match !== null) break;
 	}
 	if (match === null) {
-		match = LOCAL.exec(window);
-		if (match === null) return undefined;
-		const before = ctx.text[at - 1];
-		if (before !== undefined && "$€£¥₹#".includes(before)) return undefined;
-		if (NOT_A_PHONE_AFTER.test(window.slice(match[0].length))) return undefined;
+		match = TRUNK.exec(window);
+		northAmerican = false;
+	}
+	if (match === null) {
+		if (first === "(") return undefined;
+		return localAt(ctx, at, window);
 	}
 	const end = at + match[0].length;
 	if (!endsClean(ctx.text, end)) return undefined;
@@ -155,9 +187,78 @@ export const nationalPhoneAt: Renderer = (ctx, at, window) => {
 	return withExtension(
 		ctx,
 		end,
-		grouped(digitGroups(ctx, nationalGroups(ctx, written))),
+		grouped(digitGroups(ctx, nationalGroups(ctx, written, northAmerican))),
 	);
 };
+
+/** SPR-2: "555-0142" is a phone number after a call word; "500-1000 blocks" is a range. */
+function localAt(
+	ctx: ScanContext,
+	at: number,
+	window: string,
+): Found | undefined {
+	const match = LOCAL.exec(window);
+	if (match === null) return localSpacedAt(ctx, at, window);
+	const before = ctx.text[at - 1];
+	if (before !== undefined && "$€£¥₹#".includes(before)) return undefined;
+	const end = at + match[0].length;
+	if (!endsClean(ctx.text, end)) return undefined;
+	const [, low = "", high = ""] = match;
+	const phone = phoneWordBefore(ctx, at);
+	const range =
+		!high.startsWith("0") &&
+		Number(low) < Number(high) &&
+		rangeEvidenceAfter(ctx, end);
+	if (range && !phone) return undefined; // numberRangeAt says it.
+	if (!phone || range)
+		return untouched(
+			ctx,
+			at,
+			end,
+			"left_alone",
+			range
+				? "seven digits that may be a phone number or a range"
+				: "seven digits with no sign of a phone number",
+		);
+	return withExtension(
+		ctx,
+		end,
+		grouped(digitGroups(ctx, nationalGroups(ctx, [low, high], true))),
+	);
+}
+
+/**
+ * "555 0199": a phone number after a call word. Without one it is left as written when the
+ * second group starts with 0 (it would otherwise be half a quantity, half a digit string);
+ * other pairs ("120 1500") stay two numbers.
+ */
+function localSpacedAt(
+	ctx: ScanContext,
+	at: number,
+	window: string,
+): Found | undefined {
+	const match = LOCAL_SPACED.exec(window);
+	if (match === null) return undefined;
+	const before = ctx.text[at - 1];
+	if (before !== undefined && "$€£¥₹#".includes(before)) return undefined;
+	const end = at + match[0].length;
+	if (!endsClean(ctx.text, end)) return undefined;
+	const [, low = "", high = ""] = match;
+	if (phoneWordBefore(ctx, at))
+		return withExtension(
+			ctx,
+			end,
+			grouped(digitGroups(ctx, nationalGroups(ctx, [low, high], true))),
+		);
+	if (!high.startsWith("0")) return undefined;
+	return untouched(
+		ctx,
+		at,
+		end,
+		"left_alone",
+		"seven digits with no sign of a phone number",
+	);
+}
 
 /**
  * "8 7 6, 5 5 5, 0 1 4 2": digits already spaced out for a read-back by the server's own

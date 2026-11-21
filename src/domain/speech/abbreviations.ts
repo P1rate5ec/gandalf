@@ -4,6 +4,7 @@ import {
 	isLastInText,
 	isWordChar,
 	keepsFullStop,
+	own,
 	type Renderer,
 	type ScanContext,
 	said,
@@ -55,6 +56,13 @@ const BEFORE_NAME = /^\.? \p{Lu}\p{L}/u;
 const ESTABLISHED = /^est\. (\d{4})(?![\p{L}\p{N}])/iu;
 const WITH = /^w\/(o(?![\p{L}\p{N}]))?/iu;
 const AND_OR = /^and\/or(?![\p{L}\p{N}])/iu;
+/**
+ * SPR-13: a word inside an email address the server has already spelled out ("info at qty
+ * dot com") is a label, never an abbreviation: before " dot " or " at <label> dot ", or after
+ * "dot ".
+ */
+const SPELLED_ADDRESS_AFTER = /^\.? (?:dot|at \S{1,64} dot) /;
+const SPELLED_ADDRESS_BEFORE = /(?:^|\s)dot $/;
 
 function expanded(
 	ctx: ScanContext,
@@ -99,9 +107,16 @@ export const abbreviationAt: Renderer = (ctx, at, window) => {
 	const match = WORD.exec(window);
 	if (match === null) return undefined;
 	const [whole, written = "", fullStop] = match;
+	if (
+		SPELLED_ADDRESS_AFTER.test(
+			window.slice(written.length, written.length + 72),
+		) ||
+		SPELLED_ADDRESS_BEFORE.test(ctx.text.slice(Math.max(0, at - 5), at))
+	)
+		return undefined;
 	const end = at + whole.length;
 	const hadFullStop = fullStop !== undefined;
-	const common = COMMON[written.toLowerCase()];
+	const common = own(COMMON, written.toLowerCase());
 	if (common !== undefined && /^[A-Za-z][a-z]+$/.test(written)) {
 		const capital = /^[A-Z]/.test(written);
 		return expanded(
@@ -112,15 +127,15 @@ export const abbreviationAt: Renderer = (ctx, at, window) => {
 			true,
 		);
 	}
-	const road = ROADS[written];
+	const road = own(ROADS, written);
 	if (road !== undefined) return expanded(ctx, end, hadFullStop, road);
-	const beforeNumber = BEFORE_NUMBER[written];
+	const beforeNumber = own(BEFORE_NUMBER, written);
 	if (beforeNumber !== undefined) {
 		return /^\.? #?\d/.test(window.slice(written.length))
 			? expanded(ctx, end, hadFullStop, beforeNumber, true)
 			: undefined;
 	}
-	const street = STREET[written];
+	const street = own(STREET, written);
 	if (street === undefined) {
 		if (written.toLowerCase() === "est" && hadFullStop)
 			return untouched(
@@ -135,7 +150,7 @@ export const abbreviationAt: Renderer = (ctx, at, window) => {
 	const before = ctx.text.slice(Math.max(0, at - 72), at);
 	if (AFTER_HOUSE_AND_NAME.test(before))
 		return expanded(ctx, end, hadFullStop, street);
-	const title = TITLE[written];
+	const title = own(TITLE, written);
 	if (
 		title !== undefined &&
 		BEFORE_NAME.test(window.slice(written.length)) &&

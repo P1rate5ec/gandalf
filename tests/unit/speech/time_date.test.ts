@@ -23,21 +23,25 @@ describe("clock times (12-hour speech, parts of the day)", () => {
 		["8:59 PM", "eight fifty-nine in the evening"],
 		["9:45 PM", "nine forty-five at night"],
 		["2:00 PM", "two in the afternoon"],
-		["14:00", "two in the afternoon"],
-		["14:30", "two thirty in the afternoon"],
+		// SPR-15: a bare "d:dd" needs evidence that it is a time ("at", a meridiem, a weekday).
+		["at 14:00", "at two in the afternoon"],
+		["at 14:30", "at two thirty in the afternoon"],
 		["09:05", "nine oh five in the morning"],
 		["00:00", "twelve midnight"],
 		["00:15", "twelve fifteen at night"],
-		["23:59", "eleven fifty-nine at night"],
-		["9:30", "nine thirty"],
-		["10:00", "ten o'clock"],
-		["12:00", "twelve o'clock"],
+		["by 23:59", "by eleven fifty-nine at night"],
+		["at 9:30", "at nine thirty"],
+		["at 10:00", "at ten o'clock"],
+		["at 12:00", "at twelve o'clock"],
 		["9:00 AM–5:00 PM", "nine in the morning to five in the evening"],
 		[
 			"10:30 AM - 11:30 AM",
 			"ten thirty in the morning to eleven thirty in the morning",
 		],
-		["14:00–15:30", "two in the afternoon to three thirty in the afternoon"],
+		[
+			"from 14:00–15:30",
+			"from two in the afternoon to three thirty in the afternoon",
+		],
 		["9 AM-5 PM", "nine in the morning to five in the evening"],
 	])("%s", (written, spoken) => {
 		expect(say(written)).toBe(spoken);
@@ -45,19 +49,19 @@ describe("clock times (12-hour speech, parts of the day)", () => {
 
 	test.each([
 		["10:30 AM", "ten thirty A M"],
-		["14:00", "two P M"],
+		["at 14:00", "at two P M"],
 		["12:00 PM", "twelve noon"],
-		["9:30", "nine thirty"],
+		["at 9:30", "at nine thirty"],
 	])("letters style: %s", (written, spoken) => {
 		expect(say(written, { meridiemStyle: "letters" })).toBe(spoken);
 	});
 
 	test.each([
-		["14:00", "fourteen hundred"],
+		["at 14:00", "at fourteen hundred"],
 		["2:30 PM", "fourteen thirty"],
 		["09:05", "nine oh five"],
-		["9:30", "nine thirty"],
-		["10:00", "ten hundred"],
+		["at 9:30", "at nine thirty"],
+		["at 10:00", "at ten hundred"],
 		["12:00 PM", "twelve hundred"],
 		["00:00", "midnight"],
 		["00:15", "zero fifteen"],

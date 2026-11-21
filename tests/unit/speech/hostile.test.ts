@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
 	resolveSpeechOptions,
-	sourcePrefixFor,
+	type SpeechRendering,
+	sourcePrefixForHeardText,
 	sourcePrefixForLength,
 } from "../../../src/domain/speech/index.js";
 import { renderCounted } from "../../../src/domain/speech/render.js";
@@ -9,6 +10,8 @@ import { matchWordPrefix } from "../../../src/receptionist/spoken_prefix.js";
 import { CONFIGURED, noteKinds, render, say } from "./support.js";
 
 const OPTIONS = resolveSpeechOptions(CONFIGURED);
+const heardAll = (result: SpeechRendering) =>
+	sourcePrefixForHeardText(result, result.spoken).prefix;
 
 /** Work is counted (characters stepped over and pattern attempts), never timed. */
 function operations(text: string): number {
@@ -56,7 +59,10 @@ describe("hostile input", () => {
 		expect(result.spoken).toBe(digits);
 		expect(result.segments.length).toBe(1);
 		expect(result.notes.map((n) => n.kind)).toEqual(["long_digit_run"]);
-		expect(sourcePrefixFor(result, digits.slice(0, 500))).toBe("");
+		expect(sourcePrefixForHeardText(result, digits.slice(0, 500)).prefix).toBe(
+			"",
+		);
+		expect(result.segments[0]?.speakable).toBe(false);
 	});
 
 	test("a very long sentence keeps every mapping property", () => {
@@ -66,7 +72,7 @@ describe("hostile input", () => {
 		const result = render(text);
 		expect(result.segments.map((s) => s.spoken).join("")).toBe(result.spoken);
 		expect(result.segments.at(-1)?.sourceEnd).toBe(text.length);
-		expect(sourcePrefixFor(result, result.spoken)).toBe(text);
+		expect(heardAll(result)).toBe(text);
 	});
 
 	test.each([
@@ -107,7 +113,7 @@ describe("hostile input", () => {
 		const result = render(text);
 		expect(result.segments.map((s) => s.spoken).join("")).toBe(result.spoken);
 		expect(result.segments.at(-1)?.sourceEnd ?? 0).toBe(text.length);
-		expect(sourcePrefixFor(result, result.spoken)).toBe(text);
+		expect(heardAll(result)).toBe(text);
 	});
 
 	test("a direction mark inside an amount means it is not read as an amount", () => {
@@ -146,11 +152,11 @@ describe("hostile input", () => {
 				expect(segment.sourceStart).toBe(sourceAt);
 				sourceAt = segment.sourceEnd;
 			}
-			expect(sourcePrefixFor(result, result.spoken)).toBe(text);
+			expect(heardAll(result)).toBe(text);
 			// At every cut the prefix is one the brain's own check accepts, and it only grows.
 			let previous = 0;
 			for (let cut = 0; cut <= result.spoken.length; cut++) {
-				const prefix = sourcePrefixForLength(result, cut);
+				const prefix = sourcePrefixForLength(result, cut).prefix;
 				expect(text.startsWith(prefix)).toBe(true);
 				expect(prefix.length).toBeGreaterThanOrEqual(previous);
 				expect(matchWordPrefix(prefix, text, false)).toBeDefined();

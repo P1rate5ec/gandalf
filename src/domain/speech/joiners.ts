@@ -1,7 +1,13 @@
 import { weekdayEndsAt, weekdayStartsAt } from "./dates.js";
 import { moneyAt } from "./money.js";
 import { numberAt } from "./numbers.js";
-import { type Found, type ScanContext, said, WINDOW } from "./scan_support.js";
+import {
+	type Found,
+	own,
+	type ScanContext,
+	said,
+	WINDOW,
+} from "./scan_support.js";
 import { timeAt } from "./times.js";
 
 /**
@@ -45,7 +51,7 @@ export function joinerAt(
 		const per = PER.exec(window);
 		if (per === null) return undefined;
 		const key = (per[1] ?? "").toLowerCase().replace(/[. ]/g, "");
-		const word = PER_WORDS[key] ?? key;
+		const word = own(PER_WORDS, key) ?? key;
 		return said(
 			"symbol",
 			at + per[0].length,

@@ -1,53 +1,76 @@
-import { isInvisible } from "./scan_support.js";
+import { normalizeSpokenText } from "../safety/normalize_text.js";
+import { LONG_DIGIT_RUN, longRunsIn, normalisedView } from "./card_grammar.js";
 import type { Note } from "./types.js";
 
 /**
- * The first pass over the text: runs of 13 or more digits. Such a run may be a payment-card
- * number, and this layer must never make one easier to say, so it is found before any
- * renderer runs and is copied exactly as written, with a note.
+ * The first pass over the text: runs that may be a payment-card number. This layer must never
+ * make one easier to say, so such a run is found before any renderer runs and is copied
+ * exactly as written, with a note, and marked not speakable.
  *
- * A run is digits (of any script) with at most one separator between neighbours: a space, a
- * tab, a full stop, a comma, a slash or a dash, with any invisible characters around it.
- * Detecting card numbers properly (check digits, digit words, wider gaps) is the job of
- * `../safety/redact_card_numbers.ts`, upstream of speech; this pass only refuses to help.
+ * A run is what the card redactor itself counts as one (see card_grammar.ts): digit groups and
+ * digit words joined by white space, `. , / -` and separator words, 13 or more digits, with no
+ * Luhn test. The protected span is widened to whole white-space-delimited words, so a token
+ * that touches the run ("$1,249.50 and ...") is never cut in two.
  */
 
-export const LONG_DIGIT_RUN = 13;
-/** No more than this many characters between two digits of one run. */
-const MAX_GAP = 4;
+export { LONG_DIGIT_RUN };
 
 const DECIMAL_DIGIT = /^\p{Nd}$/u;
-const SEPARATORS = " \t.,/- ‐‑‒–—―";
+const WHITE_SPACE = /\s/;
 
 export interface DigitRun {
 	readonly start: number;
 	readonly end: number;
 }
 
-/** How many UTF-16 units the digit at `index` takes: 0 when it is not a digit. */
-function digitLength(text: string, index: number): 0 | 1 | 2 {
-	const code = text.charCodeAt(index);
-	if (code >= 48 && code <= 57) return 1;
+/** The UTF-16 length of a non-ASCII decimal digit at `index`, or 0. */
+function nonAsciiDigitLength(text: string, index: number): 0 | 1 | 2 {
 	// The first decimal digit outside ASCII is U+0660.
-	if (!(code >= 0x660)) return 0;
+	if (!(text.charCodeAt(index) >= 0x660)) return 0;
 	const point = text.codePointAt(index) ?? 0;
 	if (!DECIMAL_DIGIT.test(String.fromCodePoint(point))) return 0;
 	return point > 0xffff ? 2 : 1;
 }
 
-/** The index of the next digit when only a permitted gap lies between; otherwise -1. */
-function afterGap(text: string, from: number): number {
-	let index = from;
-	let separators = 0;
-	while (index < text.length && index - from < MAX_GAP) {
-		if (digitLength(text, index) > 0) return index;
-		const char = text[index] ?? "";
-		if (SEPARATORS.includes(char)) {
-			if (++separators > 1) return -1;
-		} else if (!isInvisible(char)) return -1;
-		index++;
+function nonAsciiNote(text: string): Note | undefined {
+	let count = 0;
+	let start = -1;
+	let end = -1;
+	for (let index = 0; index < text.length; ) {
+		const length = nonAsciiDigitLength(text, index);
+		if (length === 0) {
+			index++;
+			continue;
+		}
+		if (count++ === 0) start = index;
+		index += length;
+		end = index;
 	}
-	return index < text.length && digitLength(text, index) > 0 ? index : -1;
+	return count === 0
+		? undefined
+		: {
+				kind: "non_ascii_digits",
+				sourceStart: start,
+				sourceEnd: end,
+				detail: `${count} digit characters outside ASCII are left as written, never read as numbers`,
+			};
+}
+
+/** Widens each span to whole white-space-delimited words and merges spans that then touch. */
+function widened(text: string, spans: readonly DigitRun[]): DigitRun[] {
+	const runs: DigitRun[] = [];
+	for (const span of spans) {
+		const previous = runs.at(-1);
+		const floor = previous?.end ?? 0;
+		let start = span.start;
+		while (start > floor && !WHITE_SPACE.test(text[start - 1] ?? " ")) start--;
+		let end = span.end;
+		while (end < text.length && !WHITE_SPACE.test(text[end] ?? " ")) end++;
+		if (previous !== undefined && start <= previous.end)
+			runs[runs.length - 1] = { start: previous.start, end };
+		else runs.push({ start, end });
+	}
+	return runs;
 }
 
 export function findLongDigitRuns(text: string): {
@@ -55,53 +78,25 @@ export function findLongDigitRuns(text: string): {
 	nonAscii: Note | undefined;
 	operations: number;
 } {
-	const runs: DigitRun[] = [];
-	let nonAsciiCount = 0;
-	let nonAsciiStart = -1;
-	let nonAsciiEnd = -1;
-	let operations = 0;
-	let index = 0;
-	while (index < text.length) {
-		operations++;
-		let length = digitLength(text, index);
-		if (length === 0) {
-			index++;
-			continue;
-		}
-		const start = index;
-		let count = 0;
-		let end = index;
-		for (;;) {
-			operations++;
-			if (text.charCodeAt(index) > 57) {
-				if (nonAsciiCount++ === 0) nonAsciiStart = index;
-				nonAsciiEnd = index + length;
-			}
-			count++;
-			index += length;
-			end = index;
-			length = digitLength(text, index);
-			if (length > 0) continue;
-			const next = afterGap(text, index);
-			if (next < 0) break;
-			operations += next - index;
-			index = next;
-			length = digitLength(text, index);
-		}
-		if (count >= LONG_DIGIT_RUN) runs.push({ start, end });
-		index = end;
+	const view = normalisedView(text);
+	const normal = normalizeSpokenText(text);
+	let spans: DigitRun[];
+	if (view.text === normal) {
+		spans = longRunsIn(view.text).map((span) => ({
+			start: view.from[span.start] ?? 0,
+			end: view.to[span.end - 1] ?? text.length,
+		}));
+	} else {
+		// The cluster-by-cluster view did not reproduce the redactor's normal form: positions
+		// cannot be trusted, so a long run anywhere protects the whole text.
+		spans =
+			longRunsIn(normal).length > 0 ? [{ start: 0, end: text.length }] : [];
 	}
+	const runs = widened(text, spans);
+	const covered = runs.reduce((sum, run) => sum + (run.end - run.start), 0);
 	return {
 		runs,
-		operations,
-		nonAscii:
-			nonAsciiCount === 0
-				? undefined
-				: {
-						kind: "non_ascii_digits",
-						sourceStart: nonAsciiStart,
-						sourceEnd: nonAsciiEnd,
-						detail: `${nonAsciiCount} digit characters outside ASCII are left as written, never read as numbers`,
-					},
+		nonAscii: nonAsciiNote(text),
+		operations: 2 * text.length + view.text.length + covered,
 	};
 }

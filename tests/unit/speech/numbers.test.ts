@@ -10,7 +10,9 @@ describe("plain numbers", () => {
 		["40", "forty"],
 		["100", "one hundred"],
 		["105", "one hundred five"],
-		["999", "nine hundred ninety-nine"],
+		["998", "nine hundred ninety-eight"],
+		// SPR-9: an emergency number is always said digit by digit.
+		["999", "nine nine nine"],
 		["1,000", "one thousand"],
 		["1200", "one thousand two hundred"],
 		["12,345", "twelve thousand three hundred forty-five"],

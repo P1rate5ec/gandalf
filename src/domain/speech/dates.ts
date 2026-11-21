@@ -1,7 +1,21 @@
+import {
+	ANY_DAY,
+	DAY_NAME,
+	DAY_SHORT,
+	MONTH,
+	MONTH_KEYS,
+	MONTH_NAME,
+	MONTH_SHORT,
+	MONTHS,
+	NOT_WORD,
+	WEEKDAYS,
+} from "./calendar_words.js";
+import { textBefore } from "./evidence.js";
 import { ordinalWords, yearWords } from "./number_words.js";
 import {
 	endsClean,
 	type Found,
+	isLastInText,
 	keepsFullStop,
 	type Renderer,
 	type ScanContext,
@@ -13,56 +27,13 @@ import {
 /**
  * Dates. A month name with a day, an ISO date, and weekday or month abbreviations where a
  * date stands next to them. A numeric date ("11/21") is said only when options state the
- * day-month order, and without a year only after a word that announces a date ("on 11/21"),
- * because "1/2" is also a fraction. Nothing here computes a weekday or shifts a timezone.
+ * day-month order, and without a year only after a word that announces a date ("on 11/21")
+ * and before what a date allows (the end, a mark, "at", "from" or a weekday), because "1/2"
+ * and "5/8" are also fractions (SPR-8). A date that does not exist is left as written with a
+ * note in every form (SPR-7). Nothing here computes a weekday or shifts a timezone.
  */
 
-const MONTHS = [
-	"January",
-	"February",
-	"March",
-	"April",
-	"May",
-	"June",
-	"July",
-	"August",
-	"September",
-	"October",
-	"November",
-	"December",
-] as const;
-const MONTH_KEYS = [
-	"jan",
-	"feb",
-	"mar",
-	"apr",
-	"may",
-	"jun",
-	"jul",
-	"aug",
-	"sep",
-	"oct",
-	"nov",
-	"dec",
-];
-const WEEKDAYS: Readonly<Record<string, string>> = {
-	mon: "Monday",
-	tue: "Tuesday",
-	wed: "Wednesday",
-	thu: "Thursday",
-	fri: "Friday",
-	sat: "Saturday",
-	sun: "Sunday",
-};
 const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
-
-const MONTH_NAME =
-	"January|February|March|April|May|June|July|August|September|October|November|December";
-const MONTH_SHORT = "Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec";
-const MONTH = `(${MONTH_NAME}|(?:${MONTH_SHORT})\\.?)`;
-const DAY_NAME = "Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday";
-const DAY_SHORT = "Mon|Tues|Tue|Wed|Thurs|Thur|Thu|Fri|Sat|Sun";
-const NOT_WORD = String.raw`(?![\p{L}\p{N}])`;
 
 const MONTH_FIRST = new RegExp(
 	`^(?:(${DAY_NAME}|(?:${DAY_SHORT})\\.?)(,?) )?${MONTH} (\\d{1,2})(st|nd|rd|th)?${NOT_WORD}(?:(, | )(\\d{4})${NOT_WORD})?`,
@@ -76,7 +47,6 @@ const DAY_FIRST = new RegExp(
 const ISO = /^(\d{4})-(\d{2})-(\d{2})(?![\dT])/;
 const NUMERIC = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?![\d/])/;
 const SHORT_DAY = new RegExp(`^(${DAY_SHORT})(\\.)?${NOT_WORD}`, "u");
-const ANY_DAY = `(?:${DAY_NAME}|${DAY_SHORT})`;
 /** What may follow a weekday abbreviation for it to be one: a range, a list, a date or a time. */
 const AFTER_SHORT_DAY = new RegExp(
 	`^(?: ?[\u2013\u2014-] ?${ANY_DAY}|, ${ANY_DAY}|,? (?:\\d|at (?:\\d|noon|midnight)|(?:and|or|to|through|thru) ${ANY_DAY}|(?:${MONTH_NAME}|${MONTH_SHORT})))`,
@@ -93,13 +63,22 @@ const ANNOUNCES_DATE = new RegExp(
 	"iu",
 );
 
+/** What may follow a yearless numeric date: the end, a mark, "at", "from" or a weekday. */
+const AFTER_YEARLESS_DATE = new RegExp(
+	`^(?:[.,;:!?)\\]]|,? (?:at|from)${NOT_WORD}|,? \\(?(?:on )?${ANY_DAY}${NOT_WORD})`,
+	"u",
+);
+const THE_BEFORE = /(?:^|[^\p{L}\p{N}])the $/iu;
+
 const ANNOUNCES_MAY =
 	/\b(?:on|by|until|before|after|since|from|of|for|to|through|starting|due) $/iu;
 
 const monthIndex = (written: string): number =>
-	MONTH_KEYS.indexOf(written.slice(0, 3).toLowerCase());
+	(MONTH_KEYS as readonly string[]).indexOf(written.slice(0, 3).toLowerCase());
 const weekdayName = (written: string): string =>
-	WEEKDAYS[written.slice(0, 3).toLowerCase()] ?? written;
+	WEEKDAYS.get(written.slice(0, 3).toLowerCase()) ?? written;
+const notADate = (ctx: ScanContext, at: number, end: number) =>
+	untouched(ctx, at, end, "invalid_value", "not a calendar date");
 
 function isLeapYear(year: number): boolean {
 	return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
@@ -125,7 +104,10 @@ const isSpokenYear = (year: number) => year >= 1000 && year <= 2999;
 /** A year after a bare space is taken only from this range ("May 5 2000 posts" is not a date). */
 const isNearYear = (year: number) => year >= 1900 && year <= 2099;
 
+/** The date in words. Day first, it starts "the ...", unless the text already says "the" (SPR-11). */
 function dateWords(
+	ctx: ScanContext,
+	at: number,
 	month: number,
 	day: number,
 	year: number | undefined,
@@ -133,7 +115,10 @@ function dateWords(
 ): string {
 	const name = MONTHS[month] ?? "";
 	const dayWords = ordinalWords(day);
-	const date = dayFirst ? `the ${dayWords} of ${name}` : `${name} ${dayWords}`;
+	const article = THE_BEFORE.test(textBefore(ctx, at, 5)) ? "" : "the ";
+	const date = dayFirst
+		? `${article}${dayWords} of ${name}`
+		: `${name} ${dayWords}`;
 	return year === undefined ? date : `${date}, ${yearWords(year)}`;
 }
 
@@ -182,20 +167,20 @@ export const monthFirstDateAt: Renderer = (ctx, at, window) => {
 		((joiner ?? "").length + (yearDigits ?? "").length) +
 		length;
 	if (!endsClean(ctx.text, end)) return undefined;
-	if (!isRealDay(month, day, year)) return undefined;
 	// "May 5 people come": "May" is also a word, so a bare "May 5" needs a sign that it is a date.
 	if (
 		monthWritten === "May" &&
 		weekday === undefined &&
 		year === undefined &&
 		match[5] === undefined &&
-		!ANNOUNCES_MAY.test(ctx.text.slice(Math.max(0, at - 12), at)) &&
+		!ANNOUNCES_MAY.test(textBefore(ctx, at, 12)) &&
 		!/^(?:$|[.,;:!?)]| at )/.test(ctx.text.slice(end, end + 4))
 	)
 		return undefined;
+	if (!isRealDay(month, day, year)) return notADate(ctx, at, end);
 	const lead =
 		weekday === undefined ? "" : `${weekdayName(weekday)}${comma ?? ""} `;
-	return said("date", end, lead + dateWords(month, day, year, false));
+	return said("date", end, lead + dateWords(ctx, at, month, day, year, false));
 };
 
 /** "17 November 2026", "17th of November". */
@@ -212,8 +197,8 @@ export const dayFirstDateAt: Renderer = (ctx, at, window) => {
 		((joiner ?? "").length + (yearDigits ?? "").length) +
 		length;
 	if (!endsClean(ctx.text, end)) return undefined;
-	if (!isRealDay(month, Number(dayDigits), year)) return undefined;
-	const spoken = dateWords(month, Number(dayDigits), year, true);
+	if (!isRealDay(month, Number(dayDigits), year)) return notADate(ctx, at, end);
+	const spoken = dateWords(ctx, at, month, Number(dayDigits), year, true);
 	// The month abbreviation's own full stop ("17 Nov.") follows the usual rule.
 	const fullStop =
 		monthWritten.endsWith(".") && length === 0 && keepsFullStop(ctx.text, end);
@@ -231,11 +216,11 @@ export const isoDateAt: Renderer = (ctx, at, window) => {
 	const month = Number(match[2]) - 1;
 	const day = Number(match[3]);
 	if (!isSpokenYear(year) || !isRealDay(month, day, year))
-		return untouched(ctx, at, end, "invalid_value", "not a calendar date");
+		return notADate(ctx, at, end);
 	return said(
 		"date",
 		end,
-		dateWords(month, day, year, ctx.options.dateOrder === "day_month"),
+		dateWords(ctx, at, month, day, year, ctx.options.dateOrder === "day_month"),
 	);
 };
 
@@ -258,7 +243,11 @@ export const numericDateAt: Renderer = (ctx, at, window) => {
 		return leave("left_alone", "a two-digit year: the century is not guessed");
 	if (
 		yearDigits === undefined &&
-		!ANNOUNCES_DATE.test(ctx.text.slice(Math.max(0, at - 12), at))
+		(!ANNOUNCES_DATE.test(textBefore(ctx, at, 12)) ||
+			!(
+				isLastInText(ctx.text, end) ||
+				AFTER_YEARLESS_DATE.test(ctx.text.slice(end, end + 16))
+			))
 	)
 		return leave("left_alone", "may be a fraction or a ratio, not a date");
 	const month = Number(order === "month_day" ? first : second) - 1;
@@ -272,7 +261,11 @@ export const numericDateAt: Renderer = (ctx, at, window) => {
 			"invalid_value",
 			"not a calendar date in the configured order",
 		);
-	return said("date", end, dateWords(month, day, year, order === "day_month"));
+	return said(
+		"date",
+		end,
+		dateWords(ctx, at, month, day, year, order === "day_month"),
+	);
 };
 
 /**

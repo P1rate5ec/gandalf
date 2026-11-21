@@ -98,7 +98,9 @@ export function ordinalWords(value: number, and = false): string {
 	const cut =
 		Math.max(cardinal.lastIndexOf(" "), cardinal.lastIndexOf("-")) + 1;
 	const last = cardinal.slice(cut);
-	const irregular = IRREGULAR_ORDINALS[last];
+	const irregular = Object.hasOwn(IRREGULAR_ORDINALS, last)
+		? IRREGULAR_ORDINALS[last]
+		: undefined;
 	const ordinal =
 		irregular ??
 		(last.endsWith("y") ? `${last.slice(0, -1)}ieth` : `${last}th`);

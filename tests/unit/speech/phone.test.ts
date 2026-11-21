@@ -10,7 +10,8 @@ describe("phone numbers: digit by digit, in groups, with a pause between", () =>
 		["(876)555-0142", LOCAL],
 		["876.555.0142", LOCAL],
 		["876 555 0142", LOCAL],
-		["555-0142", "five five five, zero one four two"],
+		// SPR-2: seven digits are a phone number only on evidence (a call or number word).
+		["Phone 555-0142", "Phone five five five, zero one four two"],
 		["1-876-555-0142", `one, ${LOCAL}`],
 		["1 (876) 555-0142", `one, ${LOCAL}`],
 		["+1 876 555 0142", `plus one, ${LOCAL}`],
@@ -18,8 +19,9 @@ describe("phone numbers: digit by digit, in groups, with a pause between", () =>
 		["+1 (876) 555-0142", `plus one, ${LOCAL}`],
 		["+1-876-555-0142", `plus one, ${LOCAL}`],
 		[
+			// SPR-28: a number outside North America keeps the groups it was written in.
 			"+44 20 7946 0958",
-			"plus four four, two zero seven, nine four six, zero nine five eight",
+			"plus four four, two zero, seven nine four six, zero nine five eight",
 		],
 		[
 			"+442079460958",
@@ -31,7 +33,7 @@ describe("phone numbers: digit by digit, in groups, with a pause between", () =>
 		],
 		[
 			"020 7946 0958",
-			"zero, two zero seven, nine four six, zero nine five eight",
+			"zero two zero, seven nine four six, zero nine five eight",
 		],
 		["8 7 6, 5 5 5, 0 1 4 2", LOCAL],
 		[
@@ -51,18 +53,20 @@ describe("phone numbers: digit by digit, in groups, with a pause between", () =>
 	});
 
 	test("'oh' instead of 'zero' is an option", () => {
-		expect(say("555-0102", { zeroWord: "oh" })).toBe(
-			"five five five, oh one oh two",
+		expect(say("Call 555-0102", { zeroWord: "oh" })).toBe(
+			"Call five five five, oh one oh two",
 		);
 	});
 
 	test("'double' and 'triple' are off unless asked for", () => {
-		expect(say("555-0042")).toBe("five five five, zero zero four two");
-		expect(say("555-0042", { repeatedDigits: "double_triple" })).toBe(
-			"triple five, double zero four two",
+		expect(say("Call 555-0042")).toBe(
+			"Call five five five, zero zero four two",
 		);
-		expect(say("555-5555", { repeatedDigits: "double_triple" })).toBe(
-			"triple five, triple five five",
+		expect(say("Call 555-0042", { repeatedDigits: "double_triple" })).toBe(
+			"Call triple five, double zero four two",
+		);
+		expect(say("Call 555-5555", { repeatedDigits: "double_triple" })).toBe(
+			"Call triple five, triple five five",
 		);
 	});
 
@@ -78,7 +82,7 @@ describe("phone numbers: digit by digit, in groups, with a pause between", () =>
 	test("a country code can be left unsaid by option", () => {
 		expect(say("+1 876 555 0142", { omitCountryCodes: ["1"] })).toBe(LOCAL);
 		expect(say("+44 20 7946 0958", { omitCountryCodes: ["1"] })).toBe(
-			"plus four four, two zero seven, nine four six, zero nine five eight",
+			"plus four four, two zero, seven nine four six, zero nine five eight",
 		);
 	});
 

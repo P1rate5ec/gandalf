@@ -3,7 +3,12 @@ import { keypadPrompt } from "../../../src/domain/confirmation/read_back.js";
 import { formatEmailForSpeech } from "../../../src/domain/contact/email.js";
 import { formatAddressForSpeech } from "../../../src/domain/contact/name_address.js";
 import { formatPhoneForSpeech } from "../../../src/domain/contact/phone.js";
+import { buildCallerDetailsReadBack } from "../../../src/domain/contact/read_back.js";
+import { summarizeProposedAgreement } from "../../../src/domain/pricing/agreement.js";
+import type { Decision } from "../../../src/domain/pricing/decision.js";
+import type { Quote } from "../../../src/domain/pricing/quote.js";
 import {
+	describeQuoteForSpeech,
 	formatBpsForSpeech,
 	formatMoneyForSpeech,
 } from "../../../src/domain/pricing/speech.js";
@@ -12,7 +17,7 @@ import {
 	formatSlotForSpeech,
 } from "../../../src/domain/scheduling/speech.js";
 import { LINES } from "../../../src/receptionist/lines.js";
-import { say } from "./support.js";
+import { render, say } from "./support.js";
 
 /**
  * Every written form the server puts into a spoken sentence today (collected 2026-11-21 from
@@ -46,7 +51,7 @@ const FORMS: Array<
 	],
 	[
 		"money, cents only",
-		formatMoneyForSpeech(50, "CAD"),
+		formatMoneyForSpeech(50, "USD"),
 		"$0.50",
 		"fifty cents",
 	],
@@ -175,35 +180,81 @@ const FORMS: Array<
 	],
 ];
 
-/** Sentences built by code around those forms (templates copied from the files named above). */
-const SENTENCES: Array<[written: string, spoken: string]> = [
+/** Sentences built by the live helpers around those forms (ruling 6): a change upstream fails here. */
+const QUOTE: Quote = {
+	sku: "CP-1",
+	quantity: 3,
+	unit_price_cents: 1250,
+	subtotal_cents: 3750,
+	fees: [{ id: "delivery", label: "Delivery fee", amount_cents: 2500 }],
+	tax: { status: "added", rate_bps: 500, amount_cents: 309 },
+	total_cents: 6559,
+	currency: "USD",
+	availability: "in_stock",
+	facts: [1250, 3750, 2500, 309, 6559],
+};
+const QUOTE_TTD: Quote = {
+	...QUOTE,
+	fees: [],
+	tax: { status: "unknown" },
+	total_cents: null,
+	currency: "TTD",
+	availability: "unknown",
+};
+const ACCEPT: Decision = {
+	kind: "accept",
+	policy_version: 2,
+	currency: "USD",
+	unit_price_cents: 1100,
+	total_cents: 11000,
+	concessions: [],
+	required_terms: { deposit_bps: 2500, deposit_cents: 2750, validity_days: 7 },
+	requires_owner_approval: true,
+	reasons: [],
+	speakable: { allowed_amounts_cents: [], allowed_percent_bps: [] },
+};
+
+const SENTENCES: Array<
+	[source: string, emitted: string, written: string, spoken: string]
+> = [
 	[
-		"For 3 Cedar post, the price is $12.50 each, which comes to $37.50.",
-		"For three Cedar post, the price is twelve dollars and fifty cents each, which comes to thirty-seven dollars and fifty cents.",
+		"quote, tax added, with a fee",
+		describeQuoteForSpeech(QUOTE, "Cedar post"),
+		"For 3 Cedar post, the price is $12.50 each, which comes to $37.50. There is also a delivery fee of $25.00. Tax is $3.09, for a total of $65.59. It is in stock.",
+		"For three Cedar post, the price is twelve dollars and fifty cents each, which comes to thirty-seven dollars and fifty cents. There is also a delivery fee of twenty-five dollars. Tax is three dollars and nine cents, for a total of sixty-five dollars and fifty-nine cents. It is in stock.",
 	],
 	[
-		"There is also a delivery fee of $25.00.",
-		"There is also a delivery fee of twenty-five dollars.",
+		"quote, another currency, tax unknown",
+		describeQuoteForSpeech(QUOTE_TTD, "Cedar post"),
+		"For 3 Cedar post, the price is 12.50 TTD each, which comes to 37.50 TTD. The total is the amounts above plus applicable taxes, which I can't calculate yet. I can't confirm current stock.",
+		"For three Cedar post, the price is twelve TT dollars and fifty cents each, which comes to thirty-seven TT dollars and fifty cents. The total is the amounts above plus applicable taxes, which I can't calculate yet. I can't confirm current stock.",
 	],
 	[
-		"Tax is $3.09, for a total of $65.59.",
-		"Tax is three dollars and nine cents, for a total of sixty-five dollars and fifty-nine cents.",
+		"proposed agreement",
+		summarizeProposedAgreement(ACCEPT, { sku: "CP-1", name: "Cedar post" }, 10),
+		"Proposed agreement: 10 Cedar post at $11.00 each, for a total of $110.00. Deposit: $27.50 (25% of the total). This proposal is valid for 7 days. This agreement is subject to owner approval.",
+		"Proposed agreement: ten Cedar post at eleven dollars each, for a total of one hundred ten dollars. Deposit: twenty-seven dollars and fifty cents (twenty-five percent of the total). This proposal is valid for seven days. This agreement is subject to owner approval.",
 	],
 	[
-		"Proposed agreement: 10 Cedar post at $11.00 each, for a total of $110.00.",
-		"Proposed agreement: ten Cedar post at eleven dollars each, for a total of one hundred ten dollars.",
+		"no agreement",
+		summarizeProposedAgreement(
+			{ ...ACCEPT, kind: "reject" },
+			{ sku: "CP-1", name: "Cedar post" },
+			10,
+		),
+		"No agreement has been reached, so there is no price to confirm.",
+		"No agreement has been reached, so there is no price to confirm.",
 	],
 	[
-		"Deposit: $27.50 (25% of the total).",
-		"Deposit: twenty-seven dollars and fifty cents (twenty-five percent of the total).",
-	],
-	[
-		"This proposal is valid for 7 days.",
-		"This proposal is valid for seven days.",
-	],
-	[
-		"Your phone number is 8 7 6, 5 5 5, 0 1 4 2.",
-		"Your phone number is eight seven six, five five five, zero one four two.",
+		"caller details read-back",
+		buildCallerDetailsReadBack({
+			name: "Jo Doe",
+			phone: "+18765550142",
+			address: "12 Hope Rd",
+			preferred_method: "sms",
+		}),
+		"I have your name as Jo Doe. Your phone number is 8 7 6, 5 5 5, 0 1 4 2. Your address is 12 Hope Rd. You prefer to be contacted by text message.",
+		"I have your name as Jo Doe. Your phone number is eight seven six, five five five, zero one four two. Your address is twelve Hope Road. You prefer to be contacted by text message.",
 	],
 ];
 
@@ -213,8 +264,20 @@ describe("every written form the server emits today", () => {
 		expect(say(written)).toBe(spoken);
 	});
 
-	test.each(SENTENCES)("%s", (written, spoken) => {
+	test.each(SENTENCES)("%s", (_source, emitted, written, spoken) => {
+		expect(emitted).toBe(written);
 		expect(say(written)).toBe(spoken);
+	});
+
+	test("SPR-4: a CAD amount is written with a bare $; the layer cannot tell and says so", () => {
+		// The pricing helper writes CAD as "$0.50", the same as USD. With "$" mapped to USD
+		// the layer says the USD name and raises currency_assumed: the wiring precondition
+		// (docs/reference/speech_rendering.md) is that every written amount names its currency.
+		const written = formatMoneyForSpeech(50, "CAD");
+		expect(written).toBe(formatMoneyForSpeech(50, "USD"));
+		expect(render(written).notes.map((n) => n.kind)).toContain(
+			"currency_assumed",
+		);
 	});
 
 	test("every fixed line without a digit is spoken exactly as written", () => {

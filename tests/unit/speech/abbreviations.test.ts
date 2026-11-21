@@ -12,7 +12,8 @@ describe("abbreviations and symbols: only where position decides", () => {
 		["45 Hope Rd", "forty-five Hope Road"],
 		["12 St. James Rd", "twelve Saint James Road"],
 		["12 Main St. Kingston", "twelve Main Street. Kingston"],
-		["at 10 a.m. Monday", "at ten in the morning. Monday"],
+		// SPR-28: a weekday after "a.m." does not start a sentence.
+		["at 10 a.m. Monday", "at ten in the morning Monday"],
 		["7 Ocean View Ave.", "seven Ocean View Avenue."],
 		["100 King Dr", "one hundred King Drive"],
 		["5 Oak Ln", "five Oak Lane"],

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
-	sourcePrefixFor,
+	type SpeechRendering,
+	sourcePrefixForHeardText,
 	sourcePrefixForLength,
 } from "../../../src/domain/speech/index.js";
 import { matchWordPrefix } from "../../../src/receptionist/spoken_prefix.js";
@@ -96,6 +97,14 @@ function sentence(next: () => number): Sentence {
 
 const SEEDS = Array.from({ length: 150 }, (_, index) => 1000 + index);
 
+/** Spans left as written because they may hold a card number (they may join two tokens). */
+const protectedSpans = (result: SpeechRendering) =>
+	result.notes.filter((note) => note.kind === "long_digit_run");
+const heard = (result: SpeechRendering, text: string) =>
+	sourcePrefixForHeardText(result, text).prefix;
+const atLength = (result: SpeechRendering, cut: number) =>
+	sourcePrefixForLength(result, cut).prefix;
+
 describe("the mapping from spoken words back to the source text", () => {
 	test.each(SEEDS)("seed %i: every property holds at every cut", (seed) => {
 		const next = seeded(seed);
@@ -120,22 +129,28 @@ describe("the mapping from spoken words back to the source text", () => {
 		}
 		expect(spokenAt).toBe(result.spoken.length);
 		expect(sourceAt).toBe(text.length);
-		// Every generated token is one segment (never split across two).
+		// Every generated token is one segment (never split across two). A run left as written
+		// for the card rule may hold several tokens; it is one segment too.
+		const kept = protectedSpans(result);
 		for (const token of tokens) {
 			const inside = result.segments.filter(
 				(s) => s.sourceStart < token.end && s.sourceEnd > token.start,
 			);
 			expect(inside.length).toBe(1);
+			if (
+				kept.some(
+					(n) => n.sourceStart <= token.start && n.sourceEnd >= token.end,
+				)
+			)
+				expect(inside[0]?.speakable).toBe(false);
 		}
 		// All of it heard gives all of it back.
-		expect(sourcePrefixFor(result, result.spoken)).toBe(text);
-		expect(sourcePrefixFor(result, "")).toBe("");
+		expect(heard(result, result.spoken)).toBe(text);
+		expect(heard(result, "")).toBe("");
 
 		let previous = 0;
 		for (let cut = 0; cut <= result.spoken.length; cut++) {
-			const heard = result.spoken.slice(0, cut);
-			const prefix = sourcePrefixFor(result, heard);
-			expect(sourcePrefixForLength(result, cut)).toBe(prefix);
+			const prefix = atLength(result, cut);
 			// The brain accepts it as a word-prefix of what it emitted (K-07), as a full report.
 			expect(matchWordPrefix(prefix, text, false)).toBeDefined();
 			// A true prefix of the source, growing with what was heard.
@@ -148,18 +163,21 @@ describe("the mapping from spoken words back to the source text", () => {
 					false,
 				);
 			}
-			// A segment only partly heard is not in the prefix.
+			// A segment whose last letter or digit was not reached is not in the prefix.
 			const partial = result.segments.find(
-				(s) => s.spokenStart < cut && s.spokenEnd > cut,
+				(s) => s.spokenStart < cut && s.spokenContentEnd > cut,
 			);
 			if (partial !== undefined) {
 				expect(prefix.length).toBeLessThanOrEqual(partial.sourceStart);
 			}
-			// What is in the prefix was heard in full: its rendering ends at or before the cut.
+			// What is in the prefix was heard: its last letter or digit is at or before the cut.
 			const last = result.segments.findLast(
-				(s) => s.sourceEnd <= prefix.length,
+				(s) =>
+					s.sourceEnd <= prefix.length && s.spokenContentEnd > s.spokenStart,
 			);
-			expect(last === undefined ? 0 : last.spokenEnd).toBeLessThanOrEqual(cut);
+			expect(
+				last === undefined ? 0 : last.spokenContentEnd,
+			).toBeLessThanOrEqual(cut);
 		}
 	});
 
@@ -179,57 +197,49 @@ describe("the mapping from spoken words back to the source text", () => {
 		const amount =
 			"one thousand two hundred forty-nine dollars and fifty cents";
 		const cutInAmount = result.spoken.indexOf(amount) + amount.length - 6;
-		expect(sourcePrefixFor(result, result.spoken.slice(0, cutInAmount))).toBe(
-			"Your total is ",
-		);
+		expect(atLength(result, cutInAmount)).toBe("Your total is ");
 		const cutAfterDollars = result.spoken.indexOf("dollars") + "dollars".length;
-		expect(
-			sourcePrefixFor(result, result.spoken.slice(0, cutAfterDollars)),
-		).toBe("Your total is ");
+		expect(atLength(result, cutAfterDollars)).toBe("Your total is ");
 		const cutInPhone = result.spoken.indexOf("five five five") + 4;
-		expect(sourcePrefixFor(result, result.spoken.slice(0, cutInPhone))).toBe(
+		expect(atLength(result, cutInPhone)).toBe(
 			"Your total is $1,249.50 and your number is ",
 		);
 		const cutAfterPhone =
 			result.spoken.indexOf("zero one four two") + "zero one four two".length;
-		expect(sourcePrefixFor(result, result.spoken.slice(0, cutAfterPhone))).toBe(
-			"Your total is $1,249.50 and your number is 876-555-0142",
+		expect(atLength(result, cutAfterPhone)).toBe(
+			"Your total is $1,249.50 and your number is 876-555-0142. ",
 		);
 	});
 
 	test("the prefix never stops inside a word as the brain counts words", () => {
 		const result = render("I'll re-check A&B and call (876) 555-0142.");
-		const cut = (heard: string) => sourcePrefixFor(result, heard);
+		const cut = (words: string) => heard(result, words);
 		// "re-check" is one word to the brain: half of it is none of it.
 		expect(cut("I'll re")).toBe("I'll ");
 		expect(cut("I'll re-")).toBe("I'll ");
-		expect(cut("I'll re-check")).toBe("I'll re-check");
+		expect(cut("I'll re-check")).toBe("I'll re-check ");
 		// "A&B" is one word; "A and" is not "A&B".
 		expect(cut("I'll re-check A and")).toBe("I'll re-check ");
-		expect(cut("I'll re-check A and B")).toBe("I'll re-check A&B");
-		// Only the closing full stop is missing: the word itself was heard.
+		expect(cut("I'll re-check A and B")).toBe("I'll re-check A&B ");
+		// Only the closing full stop is missing: everything was heard.
 		const all = result.spoken;
 		expect(cut(all.slice(0, -1))).toBe(
-			"I'll re-check A&B and call (876) 555-0142",
+			"I'll re-check A&B and call (876) 555-0142.",
 		);
 	});
 
 	test("a plain word half heard is not in the prefix", () => {
 		const result = render("Someone will call you back.");
-		expect(sourcePrefixFor(result, "Someone will ca")).toBe("Someone will ");
-		expect(sourcePrefixFor(result, "Someone will call")).toBe(
-			"Someone will call",
-		);
+		expect(heard(result, "Someone will ca")).toBe("Someone will ");
+		expect(heard(result, "Someone will call")).toBe("Someone will call ");
 	});
 
 	test("text that is not a prefix of what was sent counts only up to where it agrees", () => {
 		const result = render("Pay $5.00 today.");
-		expect(sourcePrefixFor(result, "Pay five dollars tomorrow")).toBe(
-			"Pay $5.00 ",
-		);
-		expect(sourcePrefixFor(result, "Something else")).toBe("");
-		expect(sourcePrefixForLength(result, -3)).toBe("");
-		expect(sourcePrefixForLength(result, 10_000)).toBe("Pay $5.00 today.");
-		expect(sourcePrefixForLength(result, Number.NaN)).toBe("");
+		expect(heard(result, "Pay five dollars tomorrow")).toBe("Pay $5.00 ");
+		expect(heard(result, "Something else")).toBe("");
+		expect(atLength(result, -3)).toBe("");
+		expect(atLength(result, 10_000)).toBe("Pay $5.00 today.");
+		expect(atLength(result, Number.NaN)).toBe("");
 	});
 });

@@ -1,7 +1,8 @@
 /**
  * The shapes of the speech-rendering layer. A rendering is a list of segments; each segment
  * ties one span of the written source to the words said for it. A segment is the unit of
- * "heard": it was heard only when all of its spoken span was.
+ * "heard": it was heard when its last letter or digit was (trailing punctuation and pause
+ * tokens are not required).
  */
 
 /** How long a pause is, without saying how any speech engine marks it. */
@@ -40,17 +41,33 @@ export interface Segment {
 	/** Half-open span [spokenStart, spokenEnd) in the rendering's `spoken`. */
 	readonly spokenStart: number;
 	readonly spokenEnd: number;
+	/**
+	 * Just after the segment's last letter or digit in `spoken` (as the brain keys words:
+	 * after NFKC). Equal to `spokenStart` when the segment holds none (a space, a mark).
+	 */
+	readonly spokenContentEnd: number;
 	/** Half-open span [sourceStart, sourceEnd) in the rendering's `text`. */
 	readonly sourceStart: number;
 	readonly sourceEnd: number;
+	/**
+	 * False for a run left as written because it may be a payment-card number (note
+	 * `long_digit_run`). Its text is the source exactly; a transport must not hand it to an
+	 * engine's own text normaliser to read out (see docs/reference/speech_rendering.md).
+	 */
+	readonly speakable: boolean;
 }
 
 export type NoteKind =
-	/** 13 or more digits in a row (separators allowed): never regrouped, never put into words. */
+	/** A run the card redactor's grammar counts as 13 or more digits: never regrouped, never put into words. */
 	| "long_digit_run"
 	/** A currency symbol that options do not resolve to a currency: the amount is left as written. */
 	| "currency_symbol_unresolved"
-	/** A currency code with no configured spoken name: the code was spelled. */
+	/**
+	 * A bare "$" was said as the currency options give it; the text did not name the currency.
+	 * The amount is spoken; the note says the currency came from configuration (SPR-4).
+	 */
+	| "currency_assumed"
+	/** A currency code with no configured spoken name: the amount is left as written. */
 	| "currency_name_missing"
 	/** A numeric date while options do not state the day-month order. */
 	| "ambiguous_date"
@@ -78,4 +95,28 @@ export interface SpeechRendering {
 	/** Ordered, gapless and non-overlapping in both the source and the spoken text. */
 	readonly segments: readonly Segment[];
 	readonly notes: readonly Note[];
+	/** The inline text `spoken` holds for each abstract pause (from options). */
+	readonly pauseTokens: Readonly<Record<PauseStrength, string>>;
+}
+
+/** What a transport's report of playback gives back (see source_prefix.ts). */
+export interface HeardPrefix {
+	/** The written text to report to the brain's /spoken: a word-prefix of `text`. */
+	readonly prefix: string;
+	/** How many leading segments lie wholly inside `prefix`. */
+	readonly segmentsHeard: number;
+	/** True when every segment holding a letter or digit was heard; `prefix` is then `text`. */
+	readonly complete: boolean;
+}
+
+/** One spoken word, as word timings would report it (pause tokens produce none). */
+export interface SpokenWord {
+	/** The word as it stands in `spoken`. */
+	readonly text: string;
+	/** As the brain keys words: NFKC, lower case, letters and digits only (never empty). */
+	readonly key: string;
+	/** The segment holding the word's last letter or digit. */
+	readonly segment: number;
+	/** Just after the word's last letter or digit, in `spoken`. */
+	readonly spokenEnd: number;
 }

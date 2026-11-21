@@ -4,6 +4,7 @@ import { digitStyle } from "./numbers.js";
 import {
 	endsClean,
 	grouped,
+	own,
 	type Renderer,
 	type ScanContext,
 	said,
@@ -65,7 +66,7 @@ function sayPart(ctx: ScanContext, part: string, forceSpell: boolean): string {
 	for (const run of part.match(/[A-Za-z]+|\d+|[^A-Za-z\d]/g) ?? []) {
 		if (/^[A-Za-z]/.test(run)) spoken.push(letters(ctx, run, forceSpell));
 		else if (/^\d/.test(run)) spoken.push(digitWords(run, digitStyle(ctx)));
-		else spoken.push(SYMBOL_WORDS[run] ?? run);
+		else spoken.push(own(SYMBOL_WORDS, run) ?? run);
 	}
 	return spoken.join(" ");
 }

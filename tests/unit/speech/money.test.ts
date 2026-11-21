@@ -43,11 +43,7 @@ describe("money: written form to spoken words", () => {
 		["12.25 CAD", "twelve Canadian dollars and twenty-five cents"],
 		["$1,000,000.00", "one million dollars"],
 		["$1,000,000,000.00", "one billion dollars"],
-		["$3.459", "three point four five nine dollars"],
 		["¥500", "five hundred yen"],
-		["¥500.50", "five hundred point five zero yen"],
-		["¥500.00", "five hundred yen"],
-		["$5.000", "five dollars"],
 		["$200–$300", "two hundred dollars to three hundred dollars"],
 		["$200-$300", "two hundred dollars to three hundred dollars"],
 		["$200 – $300", "two hundred dollars to three hundred dollars"],
@@ -75,16 +71,21 @@ describe("money: written form to spoken words", () => {
 		);
 	});
 
-	test("a recognised code with no configured name is spelled and noted", () => {
+	test("a recognised code with no configured name is left as written and noted (SPR-22)", () => {
 		const whole = render("500.00 CHF");
-		expect(whole.spoken).toBe("five hundred C H F");
+		expect(whole.spoken).toBe("500.00 CHF");
 		expect(whole.notes.map((n) => n.kind)).toEqual(["currency_name_missing"]);
-		expect(say("12.50 CHF")).toBe("twelve point five zero C H F");
+		expect(say("12.50 CHF")).toBe("12.50 CHF");
 	});
 
 	test.each([
 		["$20k"],
 		["$1,24"],
+		// SPR-12: more decimals than the currency has.
+		["$3.459"],
+		["$5.000"],
+		["¥500.50"],
+		["¥500.00"],
 		["$05.00"],
 		["$1,2345.00"],
 		["$5.00.00"],

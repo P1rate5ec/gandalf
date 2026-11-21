@@ -5,6 +5,7 @@ import {
 	type Found,
 	isWordChar,
 	keepsFullStop,
+	own,
 	type Renderer,
 	type ScanContext,
 	said,
@@ -17,8 +18,9 @@ import {
  * a fraction with a unit ("3/4 inch"), and feet with inches ("10'6\"").
  *
  * Left alone on purpose: a lone `6"` or `10'` with a straight quote (it may close a
- * quotation), a bare "in" (it is also a word), "m" (metres, minutes or million), a fraction
- * with no unit ("3/4" may be a date), and sizes with marks on each side ("4'x8'").
+ * quotation), a bare "in" (it is also a word; it is read as inches only right after a feet
+ * measure: "12 ft 6 in"), "m" (metres, minutes or million), a fraction with no unit ("3/4"
+ * may be a date), and sizes with marks on each side ("4'x8'").
  */
 
 interface Unit {
@@ -69,6 +71,9 @@ const FRACTION =
 const FEET_INCHES =
 	/^(\d{1,3})(['′]) ?(\d{1,2})(?: (\d{1,2})\/(\d{1,2}))?(["″])/;
 const PRIME_ONLY = /^(\d{1,3})([′″])/;
+/** "6 in." after "12 ft": inches, because a feet measure stands just before. */
+const INCHES_AFTER_FEET = /^(\d{1,2}) ?in(\.)?(?![\p{L}\p{N}])/u;
+const FEET_JUST_BEFORE = /(?:ft|feet|foot)\.? $/i;
 
 const DENOMINATORS: Readonly<Record<string, Unit>> = {
 	"2": unit("half", "halves"),
@@ -84,7 +89,7 @@ const unitKey = (written: string) => written.toLowerCase().replace(/[. ]/g, "");
 
 /** "three quarters", "one half"; undefined unless a proper fraction of a building denominator. */
 function fractionWords(top: string, bottom: string): string | undefined {
-	const name = DENOMINATORS[bottom];
+	const name = own(DENOMINATORS, bottom);
 	const count = Number(top);
 	if (name === undefined || top.startsWith("0")) return undefined;
 	if (count < 1 || count >= Number(bottom)) return undefined;
@@ -114,7 +119,7 @@ export function unitAfter(
 	rest: string,
 ): { words: string; end: number } | undefined {
 	const match = UNIT_AFTER_SIZE.exec(rest);
-	const name = match === null ? undefined : UNITS[unitKey(match[1] ?? "")];
+	const name = match === null ? undefined : own(UNITS, unitKey(match[1] ?? ""));
 	if (match === null || name === undefined) return undefined;
 	const end = at + match[0].length;
 	if (match[2] === undefined)
@@ -125,15 +130,40 @@ export function unitAfter(
 	};
 }
 
+/** "12 ft 6 in", "12 ft. 6 in.": the inches of a feet measure. */
+function inchesAfterFeet(
+	ctx: ScanContext,
+	at: number,
+	window: string,
+): Found | undefined {
+	if (ctx.lastKind !== "measurement" || ctx.lastEnd !== at - 1)
+		return undefined;
+	if (!FEET_JUST_BEFORE.test(ctx.text.slice(Math.max(0, at - 7), at)))
+		return undefined;
+	const match = INCHES_AFTER_FEET.exec(window);
+	if (match === null) return undefined;
+	const end = at + match[0].length;
+	if (match[2] === undefined && !endsClean(ctx.text, end)) return undefined;
+	const count = Number(match[1]);
+	const spoken = `${cardinalWords(count)} ${count === 1 ? INCH.one : INCH.other}`;
+	return withFullStop(
+		ctx,
+		end,
+		match[2] !== undefined,
+		said("measurement", end, spoken),
+		spoken,
+	);
+}
+
 /** "12 ft", "1,200 sq. ft.", "2.5 gal", "12-ft" (said "twelve foot"). */
 export const quantityWithUnitAt: Renderer = (ctx, at, window) => {
 	if (!startsClean(ctx.text, at)) return undefined;
 	const match = WITH_UNIT.exec(window);
-	if (match === null) return undefined;
+	if (match === null) return inchesAfterFeet(ctx, at, window);
 	const [, wholeRaw = "", decimals, joiner, written = "", fullStop] = match;
 	const whole = wholeRaw.replaceAll(",", "");
 	if (whole.length > 1 && whole.startsWith("0")) return undefined;
-	const name = UNITS[unitKey(written)];
+	const name = own(UNITS, unitKey(written));
 	if (name === undefined) return undefined;
 	const end = at + match[0].length;
 	if (fullStop === undefined && !endsClean(ctx.text, end)) return undefined;
@@ -152,6 +182,13 @@ export const quantityWithUnitAt: Renderer = (ctx, at, window) => {
 	);
 };
 
+/** SPR-16: "two by six" made plural is "two by sixes"; "twenty" is "twenties". */
+function pluralOfNumber(spoken: string): string {
+	if (spoken.endsWith("x")) return `${spoken}es`;
+	if (spoken.endsWith("y")) return `${spoken.slice(0, -1)}ies`;
+	return `${spoken}s`;
+}
+
 /** "2x4", "2 x 4", "2×4×8", "2x4s", "10x12 ft". */
 export const sizeAt: Renderer = (ctx, at, window) => {
 	if (!startsClean(ctx.text, at)) return undefined;
@@ -167,9 +204,9 @@ export const sizeAt: Renderer = (ctx, at, window) => {
 	const next = ctx.text[end];
 	if (next === "'" || next === '"') return undefined;
 	let spoken = numbers.map((part) => cardinalWords(Number(part))).join(" by ");
-	if (match[5] !== undefined) spoken += "s";
+	if (match[5] !== undefined) spoken = pluralOfNumber(spoken);
 	const after = UNIT_AFTER_SIZE.exec(window.slice(match[0].length));
-	const name = after === null ? undefined : UNITS[unitKey(after[1] ?? "")];
+	const name = after === null ? undefined : own(UNITS, unitKey(after[1] ?? ""));
 	if (after !== null && name !== undefined && match[5] === undefined) {
 		const unitEnd = end + after[0].length;
 		if (after[2] !== undefined || endsClean(ctx.text, unitEnd)) {
@@ -197,7 +234,8 @@ export const fractionWithUnitAt: Renderer = (ctx, at, window) => {
 	if (fraction === undefined) return undefined;
 	if (whole !== undefined && whole.length > 1 && whole.startsWith("0"))
 		return undefined;
-	const name = doublePrime === undefined ? UNITS[unitKey(written ?? "")] : INCH;
+	const name =
+		doublePrime === undefined ? own(UNITS, unitKey(written ?? "")) : INCH;
 	if (name === undefined) return undefined;
 	const end = at + match[0].length;
 	if (isWordChar(ctx.text[end])) return undefined;

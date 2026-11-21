@@ -1,3 +1,4 @@
+import { CALENDAR_WORD_AHEAD } from "./calendar_words.js";
 import type { SpeechOptions } from "./options.js";
 import type { NoteKind, PauseStrength, Piece, SegmentKind } from "./types.js";
 
@@ -35,6 +36,23 @@ export interface ScanContext {
 	/** Kind and end of the last segment that was not white space. */
 	lastKind: SegmentKind | undefined;
 	lastEnd: number;
+	/** End of the last segment said as a time (a list of times continues from it). */
+	lastTimeEnd: number;
+	/** End of the last segment said as a date (a time may stand beside it). */
+	lastDateEnd: number;
+	/** Facts about the whole text, worked out once when first asked for. */
+	readonly facts: { twentyFourHour?: boolean };
+}
+
+/**
+ * A table entry only when the table itself holds the key: an inherited name
+ * ("constructor", or anything added to Object.prototype) is never an entry.
+ */
+export function own<T>(
+	table: Readonly<Record<string, T>>,
+	key: string,
+): T | undefined {
+	return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
 /** `at` is an index into `ctx.text`; `window` is `ctx.text.slice(at, at + WINDOW)`. */
@@ -153,14 +171,17 @@ export const isMinus = (char: string | undefined): boolean =>
 
 /**
  * An abbreviation's own full stop was consumed up to `end`. It is still said when it also
- * ends the sentence: at the end of the text, or before white space and a capital letter.
- * Anywhere else (before a small letter, a digit, a symbol or a comma) it was only the
- * abbreviation's, and is dropped.
+ * ends the sentence: at the end of the text, or before white space and a capital letter
+ * that does not start a weekday or month name ("10 a.m. Tuesday" runs on). Anywhere else
+ * (before a small letter, a digit, a symbol or a comma) it was only the abbreviation's, and
+ * is dropped.
  */
 export function keepsFullStop(text: string, end: number): boolean {
-	return (
-		isLastInText(text, end) || /^\s+\p{Lu}/u.test(text.slice(end, end + 4))
-	);
+	if (isLastInText(text, end)) return true;
+	const space = /^\s+(?=\p{Lu})/u.exec(text.slice(end, end + 4));
+	if (space === null) return false;
+	const next = end + space[0].length;
+	return !CALENDAR_WORD_AHEAD.test(text.slice(next, next + 12));
 }
 
 /** True when only white space (at most a few characters of it) follows `end`. */
