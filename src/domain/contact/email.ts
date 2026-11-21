@@ -14,6 +14,12 @@ const SPOKEN_TOKENS: Readonly<Record<string, string>> = {
 	plus: "+",
 };
 
+/** The symbol a spoken word stands for: own keys of SPOKEN_TOKENS only (H1C-4: never "constructor"). */
+function symbolOfWord(token: string): string | undefined {
+	const word = token.toLowerCase();
+	return Object.hasOwn(SPOKEN_TOKENS, word) ? SPOKEN_TOKENS[word] : undefined;
+}
+
 function invalidEmail(): Result<never, ContactError> {
 	return err({
 		code: "invalid_email",
@@ -27,15 +33,13 @@ export function normalizeEmail(input: string): Result<string, ContactError> {
 	const tokens = trimmed.split(/\s+/);
 	const isSpoken = tokens.length > 1;
 	const hasSpokenWord = tokens.some(
-		(token) => SPOKEN_TOKENS[token.toLowerCase()] !== undefined,
+		(token) => symbolOfWord(token) !== undefined,
 	);
 	// A literal "@" with stray spaces is a typo, not speech: do not glue the pieces together.
 	if (isSpoken && trimmed.includes("@") && !hasSpokenWord)
 		return invalidEmail();
 	const joined = isSpoken
-		? tokens
-				.map((token) => SPOKEN_TOKENS[token.toLowerCase()] ?? token)
-				.join("")
+		? tokens.map((token) => symbolOfWord(token) ?? token).join("")
 		: trimmed;
 	const at = joined.lastIndexOf("@");
 	if (at < 1 || joined.length > MAX_EMAIL_LENGTH) return invalidEmail();
