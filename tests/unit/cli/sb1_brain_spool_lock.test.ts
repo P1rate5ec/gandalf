@@ -176,7 +176,7 @@ describe("SB-1 r1 B4 and B5 the refusal lines never send the operator after the 
 	// file. Breaker files, not brain.lock, can block start-up; another taker's live breaker means
 	// another brain is starting right now, not that brain.lock is held by it.
 	const STARTING_HERE =
-		"brain: refusing to start. Another brain is starting on this spool directory right now (pid 4242 on this host is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped. If pid 4242 is not a brain, or this refusal repeats, remove the files named brain.lock.*.break* from the spool directory.\n";
+		"brain: refusing to start. Another brain is starting on this spool directory right now (pid 4242 on this host is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped. If pid 4242 on this host is not a brain, check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n";
 	const BREAKER_FILES =
 		"brain: refusing to start. Breaker files beside the spool directory's start-up lock block start-up, not brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that stopped while it took the lock over, which cannot be judged or are too many in a row. Check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n";
 

@@ -398,9 +398,12 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    - `starting`: "Another brain is starting on this spool directory right now (pid N on this host [or:
      on host H] is taking over the spool directory's start-up lock). Two brains must never share one
      spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one
-     again once that brain has started or stopped. If pid N is not a brain, or this refusal repeats,
-     remove the files named brain.lock.*.break* from the spool directory." Another brain really is at
-     work, or a crashed breaker's pid was reused (step 4).
+     again once that brain has started or stopped. If pid N on this host [or: on host H] is not a
+     brain, check that no brain is starting on this spool directory, then remove the files named
+     brain.lock.*.break* from the spool directory." Another brain really is at work, or a crashed
+     breaker's pid was reused (step 4). A refusal that repeats is no reason by itself to remove
+     anything: a brain that is slow or stalled inside its take-over repeats it too, and removing its
+     breaker file then lets two brains take the lock (review SCR-1, 2026-11-21).
    - `breaker_files`: "Breaker files beside the spool directory's start-up lock block start-up, not
      brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that
      stopped while it took the lock over, which cannot be judged or are too many in a row. Check that
@@ -424,10 +427,13 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    spool reader ignores them; leftovers are not cleaned up by the code (SBC-4, registered). They matter in
    two cases only, and only these two lines point at them: refused `breaker_files` (three crashed
    breakers under the same dead token, or a breaker file that is not a regular file or cannot be read), and
-   refused `starting` over and over when the named pid is not a brain (SBD-2, registered: on a system with
-   no start marker a crashed breaker's reused pid looks like a live breaker, and the `starting` line does
-   not say so). In both, check that no brain is starting on that spool directory, then remove the files
-   named `brain.lock.*.break*` from it; the next start takes over a dead holder's lock.
+   refused `starting` over and over when the named pid is not a brain (on a system with no start marker
+   a crashed breaker's reused pid looks like a live breaker; since 2026-11-21 the `starting` line says
+   what to do then, SBD-2, sweep C: implemented and tested in simulation only,
+   `pnpm exec vitest run tests/unit/cli/sb1_brain_spool_lock.test.ts tests/unit/cli/scr1_starting_sentence.test.ts`).
+   In both, check that no brain is starting on that spool directory, then remove the files named
+   `brain.lock.*.break*` from it; the next start takes over a dead holder's lock. Never remove them only
+   because the refusal repeats, and never while the named pid is a brain.
 5. **A lock KEPT at shutdown.** The brain releases the lock last, only when its spool has no write queued
    or running and no capture work is outstanding, waiting up to 10 s. Otherwise it logs one warn line
    `{"event":"spool_start_lock_kept"}` ("a spool write of this process could still be on its way at
@@ -435,8 +441,11 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    once this process has stopped"). The lock stays on disk and the late write still lands: no words are
    dropped. On the same host do nothing: the next start takes the lock over once the old process is gone.
    In a container remove `brain.lock` by hand after checking that no container of the service runs with
-   that volume. If the line appears at every stop, suspect SBD-1 (registered: a start stream closed before
-   it was read leaves a count above zero).
+   that volume. One known cause of the line at every stop was fixed on 2026-11-21 (SBD-1, sweep C: a
+   call-start stream closed before it was read to its end left a count above zero; implemented and
+   tested in simulation only,
+   `pnpm exec vitest run tests/integration/http/sbd1_start_stream_closed.test.ts tests/unit/http/scr4_greeting_events.test.ts`).
+   If the line still appears at every stop, some capture work of that process never ends: report it.
 6. **Container deployments.** Each container has its own pid namespace and host name, so a start cannot
    prove a previous container's holder dead: every unclean stop (a crash, a kill, a stop that outlasts
    the grace period) and every kept lock leaves `brain.lock` and needs a person, and a restart policy

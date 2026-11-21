@@ -55,6 +55,16 @@ describe("H1C-4: a spoken email holding the name of an inherited property", () =
 		}
 	});
 
+	// Review SCR-8: the table is read by the lower-cased word, so a table word said in capitals is
+	// still its symbol (and the local part keeps its own capitals).
+	test.each([
+		["john AT example DOT com", "john@example.com"],
+		["John Dot Smith At Example Dot Com", "John.Smith@example.com"],
+		["a UNDERSCORE b Plus c at x dot io", "a_b+c@x.io"],
+	])("a table word in capitals: %j is read as %j", (spoken, expected) => {
+		expect(normalizeEmail(spoken)).toEqual({ ok: true, value: expected });
+	});
+
 	test("the table's own words are read as before", () => {
 		expect(
 			normalizeEmail("a underscore b dash c hyphen d plus e at x dot io"),

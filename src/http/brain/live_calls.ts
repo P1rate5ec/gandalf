@@ -16,6 +16,7 @@ import {
 } from "./embedded_report.js";
 import { DEFAULT_LATE_INPUT_GRACE_MS, EndedCalls } from "./ended_calls.js";
 import { BrainHttpError } from "./errors.js";
+import { greetingEvents } from "./greeting_events.js";
 import type {
 	BegunInput,
 	LiveCallsDeps,
@@ -174,21 +175,12 @@ export class LiveCalls {
 		live.id = session.callId !== "" ? session.callId : services.ids.uuid();
 		this.byId.set(live.id, live);
 		resolveReady(live.id);
-		const nowMs = (): number => this.nowMs();
-		async function* events(): AsyncGenerator<OutputEvent> {
-			try {
-				let current = first;
-				while (current.done !== true) {
-					yield current.value;
-					current = await greeting.next();
-				}
-			} finally {
-				await greeting.return?.(undefined).catch(() => undefined); // SBD-1: ends its capture count
-				release();
-				live.lastActivityMs = nowMs();
-			}
-		}
-		return { resumed: false, call_id: live.id, events: events() };
+		// SBD-1, SCR-4: the greeting is closed first, then the turn lock released (greeting_events.ts).
+		const events = greetingEvents(first, greeting, () => {
+			release();
+			live.lastActivityMs = this.nowMs();
+		});
+		return { resumed: false, call_id: live.id, events };
 	}
 
 	/** A live session that can take work, or a 404 for anything else (unknown, ended, ending). */

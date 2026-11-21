@@ -21,7 +21,7 @@ import { luhnDigits, seeded } from "./n1_support.js";
 
 const READS_PER_GROUP = 150;
 
-/** A run of one-digit groups whose `digits` reads are counted. */
+/** A run with one group per entry of `digits`, whose `digits` reads are counted. */
 function countedRun(digits: readonly string[]): {
 	run: Group[];
 	reads: () => number;
@@ -64,6 +64,23 @@ const SHAPES: { label: string; digits: (length: number) => string[] }[] = [
 	{
 		label: "spaced ones (no window is valid)",
 		digits: (length) => Array.from({ length }, () => "1"),
+	},
+	// Review SCR-3: groups of several digits, as a number is usually written. A window of such
+	// groups steps over most lengths without landing on them (four 4-digit groups: 4, 8, 12, 16),
+	// so the finder must stop a window as soon as it holds more digits than the length it looks
+	// for. Without that stop every pass reads on to the end of the run. All ones: no valid window.
+	{
+		label: "4-digit groups (no window is valid)",
+		digits: (length) => Array.from({ length }, () => "1111"),
+	},
+	{
+		label: "3-digit groups (no window is valid)",
+		digits: (length) => Array.from({ length }, () => "111"),
+	},
+	{
+		label: "5-digit and 2-digit groups in turn (no window is valid)",
+		digits: (length) =>
+			Array.from({ length }, (_, i) => (i % 2 === 0 ? "11111" : "11")),
 	},
 ];
 
