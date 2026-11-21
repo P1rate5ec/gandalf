@@ -317,3 +317,16 @@ writes no code).
   review; no default tuned to a region: day-part boundaries and bare years made configurable, a
   "Decide per business" list in the document; all Low findings fixed unless a fix would guess;
   the 20 surviving mutants pinned; a golden diff of the old tables (only finding rows may change).
+- **Gates and merges after the pause (the machine quiet, one run at a time):** sweep C's lane gate
+  at `ba6326a`: tests, simulator, audit and PostgreSQL passed; its secrets job failed on three
+  made-up strings on OTHER lanes (the scan reads every branch), now ignored by dated entries on
+  `k1/kernel` (`ffe6a7d`, FOR BOBBY TO CHECK). Sweep C merged (`7639d24`), recorded gate PASSED
+  (478 files, 8,145 tests, 65 fixtures, 401 commits, 111 PostgreSQL proofs), pushed. The
+  pre-call check brought up to date and merged (`933c01b`); recorded gate PASSED (499 files,
+  8,488 tests, 65 fixtures, 402 commits, 27 files and 121 PostgreSQL proofs), pushed. For this
+  second lane one gate was run, on the merged tree, which is the same tree as the lane after it
+  was brought up to date. Owed: `docs/limitations.md` (sweep C's items closed; SCR-6; the
+  pre-call check's row and limits L1 to L6 from its review file).
+- **Agents restarted on opus and sonnet** from the hand-overs: wave 3 (the 3a and 3b test author;
+  2a's final check), the claim planner's test author, the speech fix round (all opus); the voice
+  harness's remaining runs (sonnet).
