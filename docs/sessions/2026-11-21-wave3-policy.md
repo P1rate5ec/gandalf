@@ -152,3 +152,40 @@ writes no code).
 - Held until the voice harness lane and wave 3 have landed (same files): the `expect` hint on
   `turn_end`, the `say` flags and barge-in ruling, the tool-turn acknowledgement line, the
   rewrite of the existing fixed lines.
+- **Sweep C's review: APPROVED WITH FIXES** (`3f77352` in the lane). The card redaction: no
+  difference from the old function over 4,704,498 span-level runs and 550,000 texts, no
+  Luhn-valid window left outside a span. One Medium (SCR-1): the sentence the coordinator had
+  ruled into the `starting` refusal told an operator to remove breaker files when "this refusal
+  repeats"; the reviewer reproduced two brains on one spool directory from following it. Fix
+  round 1 sent (the wording, the stale runbook steps, three test gaps, one more inherited
+  property read in `number_words.ts`). **Registered, not fixed (SCR-6, existed before the lane):** a
+  digit word glued to digits (`four111 1111 1111 1111`) is not redacted; it changes what counts
+  as a card and gets its own three-role task.
+- **The voice harness built and committed in its lane** (`7462a42`; the implementer's account:
+  17 files and 784 tests green three times, lint, typecheck, boundaries 0; run in process only,
+  never against a separate brain process). It reported, about the brain: a streaming turn whose
+  client drops the connection stays locked (the model is not aborted, the next input gets 409,
+  the spoken report does not answer), from a reconstructed snippet that was not re-run. Under
+  independent review, which is asked to reproduce that and find the cause: it decides whether
+  an interruption can work on a real call. The implementer edited two existing security tests
+  additively to register its boundary rule; the reviewer judges it.
+- **The doctor command's review: NOT APPROVED** (`51103c9`). Three High: `pnpm doctor` runs
+  pnpm's own built-in command and never the check (DR2-1); an unknown model id's value is
+  printed (DR2-2); every database line passes for a role that cannot write a call (DR2-3). What
+  held on the local PostgreSQL server: nothing written (the write-ahead log position unchanged
+  over five runs, one connection, read-only blocks only), always bounded. **Rulings:** renamed
+  `preflight`; `skipped` separated from `unknown`, and `unknown` fails in both modes; the grants
+  read from their one source; the lock lines agree with what a start would be told; the gate
+  line passes when only records and documents changed since the gated commit. Fix round 1 sent.
+- **The wave 3 plan revised and committed in the lane** (`e1ac067`, 2,422 lines): every review
+  finding applied (two with a planner's note), one serial lane of sixteen tasks, a spoken-lines
+  table of eleven lines and an acceptance table of seven repeat-caller cases. **Rulings on what
+  it left open:** D-060 is kept (a task body never carries captured digits; in an outage the
+  callback task points at the transcript in fixed words, Q-W3-27); Q-W3-19's default stands (an
+  `act` booking on a call that did not create its contact is allowed on details confirmed on
+  that call). Registered, not closed: the timing difference between "a record exists" and "no
+  record" (the reads are equal, one write differs).
+- **Wave 3 started:** task 1 (the decisions D-071 onward, the supersession block, the
+  inventory, the baseline from the gate record) with one writer; task 2a (coercion notes, their
+  start-up audit, the start-up refusal while scheduling is enabled) with an implementer who
+  writes the tests first. Both `fable`, same lane, disjoint folders.
