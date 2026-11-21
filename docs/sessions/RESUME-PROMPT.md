@@ -15,22 +15,26 @@ Read first, in order:
 
 ## Lanes (worktrees under the git-ignored `var/wt/`; every branch is pushed to origin)
 
+Merged into `k1/kernel` on 2026-11-21, simulation layer only: sweep C (`7639d24`), the pre-call
+check `pnpm preflight` (`933c01b`) and the voice harness `pnpm voice:loop` (`3ab2a39`, after a third
+fix round beyond the usual two). Their limits are in `docs/limitations.md`, section "2026-11-21: sweep
+C ...". Their worktrees can be removed when Bobby agrees.
+
 | Lane (branch) | State | Next |
 |---|---|---|
-| `var/wt/sweep-c` (`lane/sweep-c`) | APPROVED after fix round 1 | whole gate alone, merge `--no-ff`, recorded gate, push |
-| `var/wt/doctor` (`lane/doctor`) | `pnpm preflight`; APPROVED for the gate after two rounds; limits L1 to L6 in its review | bring up to date, gate alone, merge, recorded gate, push; limits into `docs/limitations.md` |
-| `var/wt/voice` (`lane/voice`) | `pnpm voice:loop`; fix round 2 (last) is a WIP commit, unverified | finish per `stages/05_implement/output/2026-11-21-voice-fix2-handover.md` (sonnet), final re-check (opus), gate, merge (conflict with `w3/policy` in `docs/architecture.md`: keep both rule names) |
-| `var/wt/speech` (`lane/speech`) | `src/domain/speech/`; review NOT APPROVED | fix round 1 by the session log's rulings (opus), re-check, at most one more round |
-| `var/wt/claim` (`lane/claim`) | claim-time planner implemented; security review: two High | a test author writes the frozen tests for CLM-1 to CLM-9 (rulings in the session log), a different implementer, the security reviewer again (the author's model is in `var/handover/claim_author_scratch`, reviewer only) |
-| `var/wt/w3` (`w3/policy`) | wave 3: tasks 1, 2a (two fix rounds; final check not completed), 4 (complete) committed; 3a and 3b test drafts are a WIP commit, NOT RED | finish 2a's final check; a test author completes 3a and 3b per `stages/04_failing_proof/output/2026-11-21-w3-task3a-test-author-handover.md`, RED commit, implementer, security reviewer; then 5a, 5a2, 5b, 5c, 5e, 2b, 7, 8, 6, 9, 10 (4b and 5d HELD for Bobby) |
+| `var/wt/speech` (`lane/speech`) | `src/domain/speech/`; fix round 1 done (`f6dd459`); re-check running; not wired | the re-check's verdict; at most one more round |
+| `var/wt/claim` (`lane/claim`) | claim-time planner; round 2 reviewed APPROVED WITH FIXES: CLM-15 and CLM-16 High; last round running; wired to no queue or sender | last round: test author (frozen RED for the amended rule C3), then a different implementer, then the security reviewer |
+| `var/wt/w3` (`w3/policy`) | wave 3: tasks 1, 2a (closed, limits L-2A-1 to L-2A-4), 4, 3a and 3b done in the lane; 3a/3b security review APPROVED WITH FIXES (T3-1, T3-2 Medium; seven Low) | the Low fix round, then 5a, 5a2, 5b, 5c, 5e, 2b, 7, 8, 6, 9, 10 (4b and 5d HELD for Bobby); merge when its gate passes |
 
 Open High findings, none reachable on a real call today: T4-1 (a spoofed caller ID can list, move
-and cancel an appointment until task 3a; a real-call server refuses to start with scheduling on);
-BR-1 (an interrupted streaming turn stays locked: its own lane after sweep C merges, with BR-3 and
-BR-5); CLM-1 and CLM-2 (the claim planner, not wired).
+and cancel an appointment: CLOSED on the call in `w3/policy` only, still OPEN on `k1/kernel` until it
+merges; a real-call server refuses to start with scheduling on); BR-1 (an interrupted streaming turn
+stays locked: its own lane, with BR-3 and BR-5, not started); CLM-15 and CLM-16 (the claim planner,
+not wired). Open Medium of the lane: T3-1 and T3-2 (carried to tasks 5c, 5e and 7; both before any
+real call).
 
 Queued lanes: the brain's interrupted turn (BR-1, BR-3, BR-5); the card redaction's digit word
-glued to digits (SCR-6, three roles); the pricing helper naming the currency in every written
+glued to digits (SCR-6, still OPEN after sweep C, three roles); the pricing helper naming the currency in every written
 amount (SPR-4, three roles; a precondition for wiring speech); the voice seam's contract (the
 `expect` hint, `say` flags and the barge-in ruling, the tool-turn acknowledgement, the fixed lines
 rewritten); the owner side; onboarding; the specification of functions 31 onward; the forty
@@ -40,9 +44,11 @@ research questions merged into `docs/decisions/open_questions.md`.
 
 `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`, ALONE
 (no agent running tests) and with the main tree clean; in a lane the same without `--record`. Read
-`docs/status/gate_runs.jsonl` first. No gate ran on 2026-11-21 until the pause: ten agents kept the
-load between 10 and 110. Run gates before dispatching, or pause dispatching for them. The
-PostgreSQL 17 test cluster under `var/pg17` (port 54329) is RUNNING.
+`docs/status/gate_runs.jsonl` first. Latest recorded pass: `da0cbbc` (2026-11-21): 521 files, 8,849 tests (1 skipped), 65 fixtures, 420
+commits scanned, 27 PostgreSQL files and 121 proofs. The run at `3ab2a39` FAILED on two timing tests
+(`ci_local.test.ts` F6, `client_crash.test.ts` DB-1) with the machine's load near 100 and passed on
+re-run: two tests are sensitive to load, so the gate must run alone; run gates before dispatching, or
+pause dispatching for them. The PostgreSQL 17 test cluster under `var/pg17` (port 54329) is RUNNING.
 
 ## Process, sized by risk (D-032, D-045, D-058, D-063, D-069)
 
@@ -63,13 +69,19 @@ gate (D-047). Read as not covering a merge to `main`.
 ## Still open with Bobby (do not assume answers)
 
 1. Every decision marked FOR BOBBY TO CHECK, now including D-071 to D-079, the spoken lines
-   (Q-W3-28), the claim planner's CLM-3, the two `.gitleaksignore` entries of 2026-11-21, and
+   (Q-W3-28), the claim planner's CLM-3, the four `.gitleaksignore` entries of 2026-11-21, and
    whether a message from a possibly spoofed line is filed under no contact (T4-2).
-2. The synthesis's six proposals (function cuts and merges; negotiation in text first; the owner
+2. The third voice fix round (beyond the usual two, authorised by the coordinator), and the claim
+   planner's rules on the inbound writers, the lease statement, the sender and the STOP confirmation
+   (CLM-16 option 1 or 2; CLM-17 with counsel). The three questions of the 3a/3b review: the owner
+   task's wording (say plainly that caller ID can be faked; file a request under no contact), SL-4's
+   "for them to reach you" (a promise of a call back?), and a guard on the model's words after an
+   owner task (can catch "Are we done?").
+3. The synthesis's six proposals (function cuts and merges; negotiation in text first; the owner
    alert in K2; functions 31 onward; Hermes Agent as a workbench candidate only; invoice reminders).
-3. A spend-capped model key no agent reads; voice and messaging accounts; the client's country and
+4. A spend-capped model key no agent reads; voice and messaging accounts; the client's country and
    channel; hosted CI billing; `.env.example` is stale.
-4. The weekly review for 2026-W46 is due.
+5. The weekly review for 2026-W46 is due.
 
 ## Standing rules that did not change
 
