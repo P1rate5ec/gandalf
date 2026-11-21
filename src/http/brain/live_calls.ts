@@ -183,6 +183,7 @@ export class LiveCalls {
 					current = await greeting.next();
 				}
 			} finally {
+				await greeting.return?.(undefined).catch(() => undefined); // SBD-1: ends its capture count
 				release();
 				live.lastActivityMs = nowMs();
 			}

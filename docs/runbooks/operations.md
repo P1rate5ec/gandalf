@@ -398,8 +398,9 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    - `starting`: "Another brain is starting on this spool directory right now (pid N on this host [or:
      on host H] is taking over the spool directory's start-up lock). Two brains must never share one
      spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one
-     again once that brain has started or stopped." Another brain really is at work, or a crashed
-     breaker's pid was reused (step 4).
+     again once that brain has started or stopped. If pid N is not a brain, or this refusal repeats,
+     remove the files named brain.lock.*.break* from the spool directory." Another brain really is at
+     work, or a crashed breaker's pid was reused (step 4).
    - `breaker_files`: "Breaker files beside the spool directory's start-up lock block start-up, not
      brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that
      stopped while it took the lock over, which cannot be judged or are too many in a row. Check that

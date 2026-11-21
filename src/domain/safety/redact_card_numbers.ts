@@ -48,8 +48,8 @@ const DIGIT_WORDS: Readonly<Record<string, string>> = {
 	nine: "9",
 };
 
-type Group = { start: number; end: number; digits: string };
-type Span = { start: number; end: number };
+export type Group = { start: number; end: number; digits: string };
+export type Span = { start: number; end: number };
 
 export function passesLuhn(digits: string): boolean {
 	let sum = 0;
@@ -111,32 +111,48 @@ function splitIntoRuns(text: string, groups: Group[]): Group[][] {
 	return runs;
 }
 
-/** Spans of Luhn-valid windows in one run: longest first, then earliest; recurse on both sides. */
-function findCardSpans(run: Group[]): Span[] {
-	let best: { from: number; to: number; digitCount: number } | undefined;
-	for (let from = 0; from < run.length; from++) {
-		let digits = "";
-		for (let to = from; to < run.length; to++) {
-			digits += run[to]?.digits ?? "";
-			if (digits.length > MAX_CARD_DIGITS) break;
-			if (
-				digits.length >= MIN_CARD_DIGITS &&
-				passesLuhn(digits) &&
-				(!best || digits.length > best.digitCount)
-			) {
-				best = { from, to, digitCount: digits.length };
-			}
+/**
+ * The last group of the window that starts at group `from` and holds exactly `count` digits,
+ * when that window passes the Luhn check; -1 when there is no such window.
+ */
+function windowEnd(run: readonly Group[], from: number, count: number): number {
+	let digits = "";
+	for (let to = from; to < run.length; to++) {
+		digits += run[to]?.digits ?? "";
+		if (digits.length > count) return -1;
+		if (digits.length === count) return passesLuhn(digits) ? to : -1;
+	}
+	return -1;
+}
+
+/**
+ * Spans of Luhn-valid windows in one run, in text order. The rule is unchanged: the longest
+ * window wins, then the earliest, and the same rule then holds on the groups left of it and right
+ * of it. N1: found in one pass per card length, longest first, each pass from the left, taking a
+ * window when none of its groups is already in a taken one. That picks the same windows as
+ * scanning the run for its best window and then each side again, without scanning any group more
+ * than once per length, so the work grows with the run's length and not with its square.
+ * Exported for the proofs (tests/unit/card_redaction/).
+ */
+export function findCardSpans(run: readonly Group[]): Span[] {
+	const taken = new Uint8Array(run.length); // 1: the group is inside a taken window
+	const lastOf = new Int32Array(run.length).fill(-1); // by first group: the window's last group
+	for (let count = MAX_CARD_DIGITS; count >= MIN_CARD_DIGITS; count--) {
+		for (let from = 0; from < run.length; from++) {
+			if (taken[from] === 1) continue;
+			const to = windowEnd(run, from, count);
+			if (to < 0 || taken.subarray(from, to + 1).includes(1)) continue;
+			taken.fill(1, from, to + 1);
+			lastOf[from] = to;
 		}
 	}
-	if (!best) return [];
-	const first = run[best.from];
-	const last = run[best.to];
-	if (!first || !last) return [];
-	return [
-		...findCardSpans(run.slice(0, best.from)),
-		{ start: first.start, end: last.end },
-		...findCardSpans(run.slice(best.to + 1)),
-	];
+	const spans: Span[] = [];
+	for (let from = 0; from < run.length; from++) {
+		const first = run[from];
+		const last = run[lastOf[from] ?? -1];
+		if (first && last) spans.push({ start: first.start, end: last.end });
+	}
+	return spans;
 }
 
 const CODE_LABEL = "(?:cvv2?|cvc2?|cid|security code|verification code)";
