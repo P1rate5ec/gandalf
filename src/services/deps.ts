@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { PgTransaction } from "drizzle-orm/pg-core";
 import type { Clock } from "../adapters/clock/port.js";
 import type { IdGenerator } from "../adapters/ids/port.js";
 import type { BusinessConfig } from "../config/business.js";
@@ -33,6 +34,29 @@ export function inTransaction<T>(
 	work: (tx: Tx, txDeps: ServiceDeps) => Promise<T>,
 ): Promise<T> {
 	return deps.db.transaction((tx) => work(tx, { ...deps, db: tx }));
+}
+
+/**
+ * `inTransaction` as a new READ COMMITTED transaction, whatever the session's default isolation
+ * (review T3-7): each statement then reads what other transactions committed before it, so a read
+ * made after waiting on a lock sees the rows the lock's holder committed. A savepoint cannot
+ * change its transaction's level, so this refuses to run inside a transaction (fail closed).
+ */
+export function inReadCommittedTransaction<T>(
+	deps: ServiceDeps,
+	work: (tx: Tx, txDeps: ServiceDeps) => Promise<T>,
+): Promise<T> {
+	if (deps.db instanceof PgTransaction)
+		return Promise.reject(
+			new ServiceError(
+				"inReadCommittedTransaction",
+				"an isolation level can only be set on a new transaction",
+			),
+		);
+	return (deps.db as Database).transaction(
+		(tx) => work(tx, { ...deps, db: tx }),
+		{ isolationLevel: "read committed" },
+	);
 }
 
 /** SQLSTATE of a driver error anywhere in the cause chain (drizzle wraps driver errors). */

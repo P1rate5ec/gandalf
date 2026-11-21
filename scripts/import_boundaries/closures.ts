@@ -19,6 +19,12 @@ import {
 import type { Finding } from "./scan.js";
 import { countWork } from "./work.js";
 
+/**
+ * public-no-kept-change-services (review T3-9): the module of the kept change services, which no
+ * call may reach. Src-relative, lower case. Kept here, not in rules.ts, for that file's size.
+ */
+export const KEPT_CHANGE_SERVICES = "services/appointment_changes_kept.ts";
+
 /** The remedy for a code-loading finding in a public folder, where no exception may be granted (BR3-3). */
 const PUBLIC_FOLDER_REMEDY =
 	"move it out of the public folder or rewrite it; no exception can be granted for a file in a public folder";
@@ -48,6 +54,8 @@ export function evaluateClosures(
 	const isPublic = (node: GraphNode) => srcPaths(root, node).some(isPublicPath);
 	const isAdmin = (node: GraphNode) =>
 		srcPaths(root, node).some((p) => isUnder(p, "http/admin"));
+	const isKept = (node: GraphNode) =>
+		srcPaths(root, node).some((p) => p === KEPT_CHANGE_SERVICES);
 	const remedyFor = (node: GraphNode) =>
 		isPublic(node) ? { remedy: PUBLIC_FOLDER_REMEDY } : {};
 	const successors = (node: GraphNode): GraphNode[] => [
@@ -118,18 +126,20 @@ export function evaluateClosures(
 								...remedyFor(node),
 							},
 						);
+					// One finding: this edge reaches `target`, with the shortest chain to it.
+					const reaches = (id: string, message: string, target: GraphNode) =>
+						report.add(id, shown, message, {
+							line: edge.ref.line,
+							specifier: edge.ref.specifier,
+							imported: shownOf(target),
+							chain: [...chainTo(node), shownOf(target)],
+						});
 					for (const target of targetsOf(o)) {
 						if (isOwner(target)) {
-							report.add(
+							reaches(
 								rule,
-								shown,
 								`${rule === "evals-no-owner" ? "the evaluation harness" : "public code"} reaches owner code`,
-								{
-									line: edge.ref.line,
-									specifier: edge.ref.specifier,
-									imported: shownOf(target),
-									chain: [...chainTo(node), shownOf(target)],
-								},
+								target,
 							);
 						} else {
 							if (
@@ -138,16 +148,16 @@ export function evaluateClosures(
 								isAdmin(target) &&
 								!parent.has(target)
 							)
-								report.add(
+								reaches(
 									"public-no-admin",
-									shown,
 									"public code reaches the inspection surface",
-									{
-										line: edge.ref.line,
-										specifier: edge.ref.specifier,
-										imported: shownOf(target),
-										chain: [...chainTo(node), shownOf(target)],
-									},
+									target,
+								);
+							if (codeLoading && isKept(target))
+								reaches(
+									"public-no-kept-change-services",
+									"public code reaches the kept appointment change services",
+									target,
 								);
 							if (!parent.has(target)) {
 								parent.set(target, node);

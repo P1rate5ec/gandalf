@@ -127,7 +127,9 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
 - Closure rules, through any chain of imports: nothing reachable from a public root
   (`receptionist`, `tools/public`, `http/brain`, `simulator`, and any `cli` file that imports one
   of them, such as the brain server) reaches `owner`, `tools/owner` or `services/owner`
-  [no-owner-from-public] or `http/admin` [public-no-admin]; no file's import closure holds both a
+  [no-owner-from-public] or `http/admin` [public-no-admin] or the kept appointment change
+  services `services/appointment_changes_kept.ts` (a call never cancels or moves an appointment:
+  wave 3 review T3-9) [public-no-kept-change-services]; no file's import closure holds both a
   file in a public folder and a file in an owner folder, whoever imports them (`src/index.ts`, a
   command that reaches the brain app through a helper); the files are taken as strongly
   connected components, so an import cycle cannot hide the meeting point, and the component

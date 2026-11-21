@@ -29,7 +29,7 @@ import {
 	ToolRegistryError,
 	type ToolTier,
 } from "./registry_checks.js";
-import { reduceTier3 } from "./registry_tier3.js";
+import { noteRefusedTier3, reduceTier3 } from "./registry_tier3.js";
 import type {
 	AnyToolDefinition,
 	ConfirmRequest,
@@ -237,7 +237,11 @@ export class ToolRegistry {
 		} else {
 			try {
 				// Task 10: a tool gets call, deps and ledger only; nothing in it can commit.
-				result = await definition.execute(bound, parsed.data);
+				const out: unknown = await definition.execute(bound, parsed.data);
+				// T3-3: a result that is not an object is the tool's fault, answered as a throw.
+				if (typeof out !== "object" || out === null)
+					throw new TypeError("a tool resolved a result that is not an object");
+				result = out as ToolResult;
 			} catch (error) {
 				await this.#audit(ctx, "tool_failed", {
 					tool_name: name,
@@ -247,7 +251,8 @@ export class ToolRegistry {
 			}
 		}
 		// K-01 (wave 3 task 3b): every tier-3 outcome, refused arguments and a throw included,
-		// becomes the owner-task outcome BEFORE it is stored, audited or returned.
+		// becomes the owner-task outcome BEFORE it is stored, audited or returned. It never throws
+		// (T3-3): an owner task that cannot be written is the closed `notCompleted` failure.
 		if (definition.tier === 3) result = await reduceTier3(bound, name, result);
 		await completeInvocation(deps, claim.id, {
 			status: invocationStatus(result.status),
@@ -259,6 +264,13 @@ export class ToolRegistry {
 			code: result.code ?? null,
 		});
 		return result;
+	}
+
+	/** Review T3-4: a refused call of a tier-3 tool still gets its task (`noteRefusedTier3`). */
+	async noteRefused(ctx: ToolContext, name: string): Promise<void> {
+		if (this.#byName.get(name)?.tier !== 3) return;
+		const bound = await this.bind(ctx);
+		if (bound !== undefined) await noteRefusedTier3(bound, name);
 	}
 
 	/** The `tool_unknown` row (`data` plus the scope, nothing of the name) and the refusal. */

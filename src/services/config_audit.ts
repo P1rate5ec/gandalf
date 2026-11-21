@@ -9,7 +9,11 @@ import {
 import type { Database } from "../db/client.js";
 import { auditEvents } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
-import { inTransaction, type ServiceDeps, type Tx } from "./deps.js";
+import {
+	inReadCommittedTransaction,
+	type ServiceDeps,
+	type Tx,
+} from "./deps.js";
 
 /*
  * Wave 3, task 2a: what a command that runs calls does with the business configuration before
@@ -139,6 +143,8 @@ function coercionWarning(paths: readonly string[]): string {
  * Transaction-scoped: released at commit or rollback. Two starts on one database, in any two
  * processes, serialize here, so the second reads the first one's committed rows (read committed:
  * each statement takes a new snapshot) and writes nothing it already wrote (T2A-7, ruling 3).
+ * The transaction is read committed whatever the database's default (review T3-7): under
+ * repeatable read the lock call itself would take the snapshot before it waits.
  */
 const COERCION_LOCK_NAMESPACE = 0x4e43_4f45;
 const COERCION_LOCK_KEY = 1;
@@ -186,7 +192,7 @@ async function auditNotes(deps: ServiceDeps): Promise<{
 	const notes = deps.config.coerced.map(auditableNote);
 	if (notes.length === 0) return { notes, written: [] };
 	const at = deps.clock.now();
-	const written = await inTransaction(deps, async (tx) => {
+	const written = await inReadCommittedTransaction(deps, async (tx) => {
 		// Taken BEFORE the first read: a read made before it would let two starts both see no row.
 		await tx.execute(
 			sql`select pg_advisory_xact_lock(${COERCION_LOCK_NAMESPACE}::int4, ${COERCION_LOCK_KEY}::int4)`,

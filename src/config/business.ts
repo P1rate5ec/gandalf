@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { parse as parseYaml } from "yaml";
+import { parseDocument as parseYamlDocument } from "yaml";
 import { z } from "zod";
 import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
 import { ConfigError, schemaPath, unknownKey } from "./config_error.js";
@@ -341,6 +341,24 @@ function parseDocument(raw: unknown, file: string | undefined): BusinessConfig {
 	});
 }
 
+/**
+ * The YAML text as a plain value, or a throw of the parser's first error or warning (whose
+ * `linePos` gives the line). Review T3-8: a warning is a refusal, never a guessed value. An
+ * unresolved `!tag` (its word would be dropped), an unknown `%` directive, and (with
+ * `stringKeys`, whose non-string keys are errors) a collection used as a key (it would be
+ * stringified) each stop the load. `logLevel: "error"` keeps the library's own warning output
+ * off stderr (T2A-16): Node would print it with the file's text.
+ */
+function readYaml(text: string): unknown {
+	const document = parseYamlDocument(text, {
+		logLevel: "error",
+		stringKeys: true,
+	});
+	const [problem] = [...document.errors, ...document.warnings];
+	if (problem !== undefined) throw problem;
+	return document.toJS();
+}
+
 /** Read and validate a business YAML file. An empty document means "nothing configured". */
 export function loadBusinessConfig(
 	path: string = DEFAULT_BUSINESS_CONFIG_PATH,
@@ -357,10 +375,7 @@ export function loadBusinessConfig(
 	}
 	let document: unknown;
 	try {
-		// T2A-16: the library's document warnings (an unresolved `!tag`, a collection used as a
-		// key) go to process.emitWarning, which Node prints on stderr WITH the file's text. At
-		// "error" they are not emitted; a parse error still throws and is handled below.
-		document = parseYaml(text, { logLevel: "error" });
+		document = readYaml(text);
 	} catch (cause) {
 		// The parser's message can quote file content; keep it as the cause only.
 		const at = cause as { linePos?: { line?: unknown }[] } | undefined;

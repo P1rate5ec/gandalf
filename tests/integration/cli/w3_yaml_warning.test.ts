@@ -111,8 +111,10 @@ describe("W3 T2A-16: a bad business file leaves one line on stderr and no value 
 			expect(run.stdout).toBe("");
 			expect(run.stderr).not.toContain(sentinel);
 			expect(run.stderr).not.toMatch(/warning/i);
+			// Review T3-8: a file that draws a parser warning is now refused as not YAML (the line
+			// of the first warning), no longer loaded and then refused for its guessed values.
 			expect(run.stderr).toMatch(
-				/^probe: the business configuration file business\.yaml is not valid, so the command did not start\. Correct these settings in it: [^\n]+\.\n$/,
+				/^probe: the business configuration file business\.yaml is not valid YAML \(line \d+\), so the command did not start\. Correct its syntax\.\n$/,
 			);
 		},
 	);

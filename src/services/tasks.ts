@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { tasks } from "../db/schema.js";
 import type { Actor } from "../domain/lead/index.js";
-import type { TaskKind } from "../domain/shared/enums.js";
+import type { TaskKind, TaskStatus } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 
@@ -30,10 +30,19 @@ export interface TaskInput {
 	due_at?: Date;
 	lead_id?: string;
 	contact_id?: string;
-	/** "kind" (default): one per call and kind; "kind_and_title": one per call, kind and title; "none": always new. */
-	match?: "kind" | "kind_and_title" | "none";
+	/**
+	 * "kind" (default): one per call and kind; "kind_and_title": one per call, kind and title;
+	 * "open_kind_and_title": one OPEN task per call, kind and title (a closed one is left as it is
+	 * and a new one is written: review T3-6); "none": always new.
+	 */
+	match?: "kind" | "kind_and_title" | "open_kind_and_title" | "none";
 	actor?: Actor;
 }
+
+/** The statuses of a task the owner has not closed (review T3-6). */
+export const OPEN_TASK_STATUSES: readonly TaskStatus[] = Object.freeze<
+	TaskStatus[]
+>(["open", "in_progress"]);
 
 /** One task per (call, kind) unless told otherwise; a repeat updates title, body and priority. */
 export async function upsertTaskForCall(
@@ -53,7 +62,9 @@ export async function upsertTaskForCall(
 				eq(tasks.callId, call_id),
 				eq(tasks.kind, input.kind),
 			];
-			if (match === "kind_and_title") conditions.push(eq(tasks.title, title));
+			if (match !== "kind") conditions.push(eq(tasks.title, title));
+			if (match === "open_kind_and_title")
+				conditions.push(inArray(tasks.status, [...OPEN_TASK_STATUSES]));
 			[existing] = await tx
 				.select({ id: tasks.id })
 				.from(tasks)
@@ -105,18 +116,28 @@ export async function upsertTaskForCall(
 /**
  * Wave 3 task 3b: true only when `task_id` is a string naming a task row of this call. A tier-3
  * tool's claimed `task_id` is kept by the registry only on this answer; anything else (another
- * call's task, an unknown id, a word, a number) is not.
+ * call's task, an unknown id, a word, a number) is not. With `kinds` (review T3-5), the task must
+ * also be of one of those kinds and still open (`OPEN_TASK_STATUSES`): the call's urgent or
+ * callback task, or a task the owner closed, is not the request's.
  */
 export async function isTaskOfCall(
 	deps: ServiceDeps,
 	call_id: string,
 	task_id: unknown,
+	kinds?: readonly TaskKind[],
 ): Promise<boolean> {
 	if (typeof task_id !== "string" || !isUuid(task_id) || !isUuid(call_id))
 		return false;
+	if (kinds?.length === 0) return false;
+	const conditions = [eq(tasks.id, task_id), eq(tasks.callId, call_id)];
+	if (kinds !== undefined)
+		conditions.push(
+			inArray(tasks.kind, [...kinds]),
+			inArray(tasks.status, [...OPEN_TASK_STATUSES]),
+		);
 	const [row] = await deps.db
 		.select({ id: tasks.id })
 		.from(tasks)
-		.where(and(eq(tasks.id, task_id), eq(tasks.callId, call_id)));
+		.where(and(...conditions));
 	return row !== undefined;
 }

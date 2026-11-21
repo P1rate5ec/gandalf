@@ -271,6 +271,24 @@ const FIXTURES: Record<
 			},
 		},
 	},
+	"public-no-kept-change-services": {
+		// Wave 3 review T3-9: a public tool reaching the kept change services through a service.
+		violation: {
+			files: {
+				"src/services/appointment_changes_kept.ts":
+					"export const cancelAppointment = 1;\n",
+				"src/services/helper.ts": `import { cancelAppointment } from "./appointment_changes_kept.js";\nexport const h = cancelAppointment;\n`,
+				"src/tools/public/p.ts": `import { h } from "../../services/helper.js";\nexport const p = h;\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/services/appointment_changes_kept.ts":
+					"export const cancelAppointment = 1;\n",
+				"src/cli/back_office.ts": `import { cancelAppointment } from "../services/appointment_changes_kept.js";\nexport const c = cancelAppointment;\n`,
+			},
+		},
+	},
 	"evals-data-only-in-evals": {
 		violation: one(
 			"src/services/s.ts",

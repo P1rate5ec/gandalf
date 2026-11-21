@@ -108,7 +108,8 @@ export function executeToolCall(
  * Task 9: a tool call that is not executed (after a proposal) or whose stale proposal is not
  * read out. The model gets the code; the audit names the tool only when it is registered, so
  * a name the model made up never reaches the audit table (fix round 1, I). SA-5: a name that
- * was not a string is audited by its type word only, as the registry does (SA-1).
+ * was not a string is audited by its type word only, as the registry does (SA-1). A refused
+ * tier-3 call still gets the registry's fallback task, with nothing spoken (review T3-4).
  */
 export async function refuseCall(
 	core: SessionCore,
@@ -130,4 +131,7 @@ export async function refuseCall(
 				: { attempted_name_length: name.length }),
 		code,
 	});
+	// Review T3-4: a refused tier-3 request still reaches the owner (the registry decides the tier).
+	if (name_type === undefined && core.mode !== "spool" && core.callId !== "")
+		await core.deps.registry.noteRefused(core.toolContext(), name);
 }

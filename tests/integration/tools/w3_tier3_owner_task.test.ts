@@ -325,8 +325,13 @@ describe("W3 3a: the kept change services are out of a call's reach (T4-1)", () 
 		expect(text).not.toMatch(/\blistUpcomingForCaller\b/);
 		expect(text).not.toMatch(/\bisOwnedUpcoming\b/);
 		expect(text).toMatch(/export async function recordChangeRequest\b/);
-		expect(text).toMatch(/export async function cancelAppointment\b/);
-		expect(text).toMatch(/export async function rescheduleAppointment\b/);
+		// Review T3-9: the kept change services moved, unchanged, to a module of their own.
+		const kept = readFileSync(
+			join(SRC, "services/appointment_changes_kept.ts"),
+			"utf8",
+		);
+		expect(kept).toMatch(/export async function cancelAppointment\b/);
+		expect(kept).toMatch(/export async function rescheduleAppointment\b/);
 	});
 });
 

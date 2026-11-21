@@ -117,6 +117,13 @@ export const RULES: readonly Rule[] = [
 		remedy: "the inspection UI is wired only by its own entrypoint",
 	},
 	{
+		id: "public-no-kept-change-services",
+		invariant: "1; K-01; wave 3 review T3-9",
+		summary:
+			"no file reachable from a public root reaches the kept appointment change services (KEPT_CHANGE_SERVICES in closures.ts): a call never cancels or moves an appointment",
+		remedy: "a call records an owner task (recordChangeRequest) instead",
+	},
+	{
 		id: "public-no-code-loading",
 		invariant: "1; D-030 BC-5",
 		summary:

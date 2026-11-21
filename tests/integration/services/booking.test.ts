@@ -4,7 +4,7 @@ import { appointments, leads, tasks } from "../../../src/db/schema.js";
 import {
 	cancelAppointment,
 	rescheduleAppointment,
-} from "../../../src/services/appointment_changes.js";
+} from "../../../src/services/appointment_changes_kept.js";
 import {
 	bookAppointment,
 	findSlots,
