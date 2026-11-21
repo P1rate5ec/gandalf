@@ -239,3 +239,21 @@ writes no code).
 - **The pre-call check's fix round 1 committed** (`ad75d60`): renamed `pnpm preflight`; the
   twelve rulings applied by the implementer's account, with proofs on the local PostgreSQL
   server for six kinds of session. Back with the same reviewer.
+- **Bobby, in chat: "make sure to keep pushing and merging at periodic intervals, so work is not
+  lost".** Done at once: `k1/kernel` (documents only since the last recorded gate) and the six
+  lane branches (`lane/sweep-c`, `lane/doctor`, `lane/voice`, `lane/speech`, `lane/claim`,
+  `w3/policy`) pushed to origin as backups, after a secrets scan of all of them. From here a lane
+  branch is pushed whenever it gains commits, and each lane is merged as soon as its gate passes.
+  Read as not covering a merge to `main`. The scan flagged two made-up strings in test fixtures
+  (a fixed UUID as a lock token in the pre-call check's tests; a secret-looking hostile value in
+  task 2a's audit test); neither is a credential; each lane's `.gitleaksignore` got a dated
+  entry (FOR BOBBY TO CHECK) and the second fixture is to be rewritten so it no longer matches.
+- **Machine load 110** at 11:49 with ten agents and their mutation runs: no gate can run; sweep
+  C still waits.
+- Since the last entry: task 4 implemented (`7e38934`), security-reviewed (approved with fixes;
+  T4-1 High stays open until 3a: a spoofed caller ID can still list, move and cancel an
+  appointment, unreachable on a real call only because 2a refuses to start with scheduling on),
+  pins and T4-6 fixed (`eee6dab`, `1be1aae`); task 2a fix round 1 (`fd8692a`) in re-check; task
+  3a's test author at work; the claim planner implemented (`edcb2b5`, nine files) and under
+  security review; the voice harness in its last fix round (VLR-14: the prescribed run exhausts
+  the withheld-caller limit); the pre-call check's round 2 (`bcea627`) in final re-check.
