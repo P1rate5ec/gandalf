@@ -330,3 +330,13 @@ writes no code).
 - **Agents restarted on opus and sonnet** from the hand-overs: wave 3 (the 3a and 3b test author;
   2a's final check), the claim planner's test author, the speech fix round (all opus); the voice
   harness's remaining runs (sonnet).
+- **The voice harness's fix round 2 completed** by a sonnet agent (`abfdbe8`): 35 of 35 mutants
+  killed, 312 tests in 17 files three times, the runbook proofread; in final re-check (opus).
+- **Wave 3 task 2a CLOSED** after its final check (opus; `stages/07_review/output/2026-11-21-w3-task2a-final.md`
+  in the lane). Limits L-2A-1 to L-2A-4 for `docs/limitations.md`. **Carried into task 3a's
+  implementer brief (it changes the loader):** T2A-16, the YAML library prints a Node warning
+  quoting file text on stderr beside the one line (an unquoted value starting with `!`, a list
+  used as a key): `parseYaml(text, { logLevel: "error" })` plus a child-process test, before any
+  real call; and the three unpinned properties (a lower-case hyphenated key, a topic id before
+  an unknown key inside a topic, admin's login-before-configuration order) go to the test author
+  as pins.
