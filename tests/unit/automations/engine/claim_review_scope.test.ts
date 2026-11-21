@@ -60,6 +60,16 @@ import {
  *      fault facts_incomplete, C12);
  *   R35 the copy of an event drops its non-enumerable fields (the engine reads them);
  *   R31 an over-long text of any kind holds, not only the contact's inbound words (C2).
+ *
+ * RE-FROZEN 2026-11-21 by review round 3, rulings 1 and 2 (CLM-15, CLM-16; contract C3 as
+ * amended again; the new pins are in claim_final_scope.test.ts). Every event of the first
+ * two describes is now UNATTRIBUTED: its address has no normal form and it does not name
+ * this contact. Such an event never reaches the engine, so it is never a definite skip:
+ * where the decision without it would send, the plan is the skip opt_out_uncertain with
+ * one owner task per event (reason opt_out_unattributed). So: the cases that expected
+ * opted_out now expect that hold; the X2 cases (naming another contact) are held too
+ * (ruling 1 struck "whether or not its address has a normal form"); and the same-text
+ * opt-in no longer lifts (ruling 2 b: an unattributed opt_in lifts nothing).
  */
 
 const TRIGGER = "missed_call";
@@ -138,6 +148,24 @@ function expectHeld(
 	);
 }
 
+/**
+ * Round 3, ruling 2 b: the planner's hold for unattributed events. No send; the skip
+ * opt_out_uncertain; the engine's own decision (made without the events) is a send; and
+ * the tasks are the unattributed ones (one per distinct key; these events carry no id, so
+ * one, keyed by the row).
+ */
+function expectHeldUnattributed(claim: ClaimObj): void {
+	const result = plan(claim);
+	expect(sendsOf(result)).toEqual([]);
+	expect(dispositions(result)).toEqual([
+		{ kind: "skip", reason: "opt_out_uncertain" },
+	]);
+	expect(result.decision).toMatchObject({ outcome: "send" });
+	expect(ownerTasksOf(result).map((t) => t.reason)).toEqual([
+		"opt_out_unattributed",
+	]);
+}
+
 function expectSent(claim: ClaimObj): void {
 	const result = plan(claim);
 	expect(sendsOf(result)).toHaveLength(1);
@@ -146,12 +174,13 @@ function expectSent(claim: ClaimObj): void {
 
 describe("C3 amended (ruling 1): an opt-out whose address has no normal form and names no contact is seen", () => {
 	/* Kills X1. Each row of the review's table, as a fixed input: none of them is a send. */
-	describe.each(OPT_OUTS)("%s", (_, make, reason) => {
+	/* Re-frozen (round 3, ruling 2 b): each case was expectHeld(claim, reason), the engine's own skip. */
+	describe.each(OPT_OUTS)("%s", (_, make) => {
 		it.each(NO_NORMAL_FORM)("from %j holds the contact", (address) => {
 			const claim = claimFor(TRIGGER);
 			expectSent(claim);
 			claim.facts.events.push(make(address));
-			expectHeld(claim, reason);
+			expectHeldUnattributed(claim);
 		});
 	});
 
@@ -169,7 +198,8 @@ describe("C3 amended (ruling 1): an opt-out whose address has no normal form and
 					contact_id: contactId,
 				}),
 			);
-			expectHeld(claim, "opted_out");
+			/* Re-frozen (round 3, ruling 2 b): was expectHeld(claim, "opted_out"). */
+			expectHeldUnattributed(claim);
 		},
 	);
 
@@ -181,7 +211,8 @@ describe("C3 amended (ruling 1): an opt-out whose address has no normal form and
 				address: "Pat Example <pat.example@example.com>",
 			}),
 		);
-		expectHeld(claim, "opted_out");
+		/* Re-frozen (round 3, ruling 2 b): was expectHeld(claim, "opted_out"). */
+		expectHeldUnattributed(claim);
 	});
 
 	it("an over-long inbound text from an address with no normal form holds the contact too (C2 with C3)", () => {
@@ -196,7 +227,13 @@ describe("C3 amended (ruling 1): an opt-out whose address has no normal form and
 		expectHeld(claim, "opt_out_uncertain", "planner");
 	});
 
-	it("such an event is still lifted as any is: a later opt-in from the same text clears the STOP", () => {
+	/*
+	 * Re-frozen (round 3, ruling 2 b and c): this was "such an event is still lifted as any
+	 * is: a later opt-in from the same text clears the STOP", ending expectSent(claim). An
+	 * unattributed opt_in lifts nothing; only the owner's clearing by id does
+	 * (claim_final_clearing.test.ts).
+	 */
+	it("such an event is NOT lifted by a later opt-in from the same text: still held, with its task", () => {
 		const claim = claimFor(TRIGGER);
 		claim.facts.events.push(
 			event("stop_keyword", TWO_HOURS_AGO, { address: "2025550123" }),
@@ -210,14 +247,20 @@ describe("C3 amended (ruling 1): an opt-out whose address has no normal form and
 				recorded_at: addMs(NOW, -minutes(30)),
 			}),
 		];
-		expectSent(claim);
+		expectHeldUnattributed(claim);
 	});
 });
 
 describe("C3 amended (ruling 1): the repair is bounded", () => {
-	/* Kills X2: an opt-out that names ANOTHER contact is that contact's, normal form or not. */
+	/*
+	 * Re-frozen (round 3, ruling 1, CLM-15): this was "an un-normalisable opt-out from %j
+	 * naming another contact does not hold this one", ending expectSent(claim) (it killed
+	 * X2). Ruling 1 makes such an event UNATTRIBUTED: an address with no normal form cannot
+	 * show it is another's, so it holds this contact too, as the bounded hold (one task, no
+	 * definite skip). It now kills the round-2 code (which sends) and FIX-A (opted_out).
+	 */
 	it.each(NO_NORMAL_FORM)(
-		"an un-normalisable opt-out from %j naming another contact does not hold this one",
+		"an un-normalisable opt-out from %j naming another contact holds this one too, as unattributed",
 		(address) => {
 			const claim = claimFor(TRIGGER);
 			claim.facts.events.push(
@@ -231,7 +274,7 @@ describe("C3 amended (ruling 1): the repair is bounded", () => {
 					text: "STOP",
 				}),
 			);
-			expectSent(claim);
+			expectHeldUnattributed(claim);
 		},
 	);
 

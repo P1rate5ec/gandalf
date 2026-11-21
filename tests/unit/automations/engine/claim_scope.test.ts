@@ -56,6 +56,17 @@ import {
  *   M3 does not filter at all: another contact's STOP, reply, complaint or erasure stops
  *      this contact's message (cases "not seen");
  *   M4 drops an event that names nobody.
+ *
+ * RE-FROZEN 2026-11-21 by review round 3, rulings 1 and 2 (contract C3 amended again; the
+ * new pins are in claim_final_scope.test.ts). Rule (c) above is gone: an event whose
+ * address is absent and that does not name this contact is UNATTRIBUTED. It never reaches
+ * the engine; it is kept only when opt-out-relevant, and then holds as the bounded
+ * opt_out_uncertain with its own task. So two cases moved:
+ *   - "9. a complaint that names neither a contact nor an address (rule c)" (was SEEN,
+ *     reason stopped) is now among the events NOT seen: a complaint is not
+ *     opt-out-relevant (ruling 2 a);
+ *   - "an opt-out naming the other contact and no address" (was NOT seen) is
+ *     unattributed and opt-out-relevant: it holds, pinned in claim_final_scope.test.ts.
  */
 
 const TRIGGER = "estimate_day_2_5_10";
@@ -154,11 +165,6 @@ const SEEN: Case[] = [
 		reason: "stopped",
 	},
 	{
-		name: "9. a complaint that names neither a contact nor an address (rule c)",
-		events: [event("complaint_open", EARLIER)],
-		reason: "stopped",
-	},
-	{
 		name: "10. a STOP from the contact's own number recorded under another contact (rule b: a shared number)",
 		events: [
 			event("stop_keyword", EARLIER, {
@@ -197,9 +203,10 @@ const OTHERS_EVENTS: Array<{ name: string; event: Obj }> = [
 		name: "an opt-out on another number, naming no contact",
 		event: event("opt_out", EARLIER, { address: PHONE_C }),
 	},
+	/* Re-frozen (round 3, ruling 2 a): was SEEN case 9, reason stopped. */
 	{
-		name: "an opt-out naming the other contact and no address",
-		event: event("opt_out", EARLIER, { contact_id: OTHER_CONTACT_ID }),
+		name: "a complaint that names neither a contact nor an address (unattributed, not opt-out-relevant)",
+		event: event("complaint_open", EARLIER),
 	},
 	{
 		name: "the word STOP emailed by the other contact",

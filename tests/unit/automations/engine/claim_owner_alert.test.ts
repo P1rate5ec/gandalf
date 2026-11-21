@@ -432,6 +432,8 @@ const SKIPS: SkipCase[] = [
 	{
 		name: "the channel is not one of the closed set",
 		reason: ["channel_unknown", "channel_not_allowed"],
+		/* Re-frozen (review round 3, ruling 6, CLM-18): refused before C6 binds the candidate, so no subject (was SUBJECT_ID). */
+		subject: null,
 		change: (c) => {
 			at(c.facts.candidate, "contact").channel = "whatsapp";
 		},
@@ -460,6 +462,8 @@ const SKIPS: SkipCase[] = [
 	{
 		name: "the owner's number cannot be normalised",
 		reason: "address_not_normalisable",
+		/* Re-frozen (review round 3, ruling 6, CLM-18): refused before C6 binds the candidate, so no subject (was SUBJECT_ID). */
+		subject: null,
 		change: (c) => {
 			at(c.facts.candidate, "contact").address = "202-555-0100";
 			c.row.address = "202-555-0100";
@@ -477,6 +481,8 @@ const SKIPS: SkipCase[] = [
 	{
 		name: "the row is not this candidate's",
 		reason: "row_mismatch",
+		/* Re-frozen (review round 3, ruling 6, CLM-18; the review's claim_owner_alert.test.ts:478): row_mismatch names no subject (was SUBJECT_ID). */
+		subject: null,
 		change: (c) => {
 			c.facts.candidate.occurrence = "attempt_9";
 		},
@@ -484,6 +490,8 @@ const SKIPS: SkipCase[] = [
 	{
 		name: "the claim instant cannot be read",
 		reason: ["instant_not_normalisable", "invalid_now", "invalid_input"],
+		/* Re-frozen (review round 3, ruling 6, CLM-18): refused before C6 binds the candidate, so no subject (was SUBJECT_ID). */
+		subject: null,
 		change: (c) => {
 			c.now = "soon";
 		},

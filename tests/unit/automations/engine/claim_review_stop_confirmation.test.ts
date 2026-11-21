@@ -257,18 +257,38 @@ describe("C11 amended: only within 24 hours of the STOP and never after latest_a
 		expectSkip(stopAt(addMs(NOW, -age)), "window_passed");
 	});
 
-	/* Kills R44. */
+	/*
+	 * Kills R44. Re-frozen 2026-11-21 (review round 3, ruling 5 c, CLM-17; FOR COUNSEL):
+	 * this was "a STOP dated a millisecond / five minutes after the claim instant is not
+	 * found", both expectSkip(claim, "stop_not_found"). A STOP dated after now by at most
+	 * STOP_CLOCK_TOLERANCE_MS (5 minutes: the inbound writer's clock ahead of the
+	 * worker's) is waited for, to its own instant; one later than that is still not found.
+	 */
 	it.each([
 		["a millisecond", 1],
 		["five minutes", minutes(5)],
 	] as const)(
-		"a STOP dated %s after the claim instant is not found",
+		"a STOP dated %s after the claim instant is waited for: a reschedule to its instant",
 		(_, ahead) => {
 			const claim = confirmationClaim();
 			(claim.facts.events[0] as Obj).at = addMs(NOW, ahead);
-			expectSkip(claim, "stop_not_found");
+			const result = plan(claim);
+			expect(result.effects).toEqual([
+				{
+					kind: "reschedule",
+					not_before: addMs(NOW, ahead),
+					reason: "not_due",
+				},
+			]);
+			expect(result.decision).toBeNull();
 		},
 	);
+
+	it("a STOP dated five minutes and a millisecond after the claim instant is not found", () => {
+		const claim = confirmationClaim();
+		(claim.facts.events[0] as Obj).at = addMs(NOW, minutes(5) + 1);
+		expectSkip(claim, "stop_not_found");
+	});
 
 	it("latest_at passed thirty minutes ago: window_passed", () => {
 		const claim = confirmationClaim();

@@ -4,6 +4,7 @@ import {
 	type ClaimPlan,
 	claimEffectSchema,
 	claimSendPayloadSchema,
+	UNUSABLE_DATA_SKIP_REASONS,
 } from "../../../../src/domain/automations/engine/claim_contract.js";
 import { claimPayloadHash } from "../../../../src/domain/automations/engine/claim_payload_hash.js";
 import {
@@ -34,6 +35,7 @@ import {
 	refSha,
 	sendsOf,
 	spyHasher,
+	unattributedHoldKeys,
 } from "../../../support/claim_world.js";
 import {
 	addMs,
@@ -71,6 +73,14 @@ import {
  *     send unless decide() says send for the reference input (or the reference cannot
  *     even be read).
  * Seeded and deterministic; the loop bound is the only limit.
+ *
+ * RE-FROZEN 2026-11-21 by review round 3 (rulings 1, 2, 8 and 9): the reference engine
+ * input (claim_world.ts engineInputOf) now leaves unattributed events out and counts one
+ * message once (C3, C14); a claim the engine would let go is the skip opt_out_uncertain
+ * when an unattributed opt-out-relevant event stands un-cleared, with exactly the tasks
+ * claim_world.ts unattributedHoldKeys names (nothing hashed); and a customer's skip for
+ * unusable data raises its one claim_refused task (C15). Every other expectation is as it
+ * was.
  */
 
 const RUNS = 3000;
@@ -339,16 +349,24 @@ describe("hostile sweep: claims in normal form", () => {
 			const sameAddress =
 				claim.row.address === at(claim.facts.candidate, "contact").address;
 			const held = longTextHeld(claim) && holdReplaces(reference);
+			/* Round 3, ruling 2 b: the unattributed hold, for what the engine would let go. */
+			const unattributed = unattributedHoldKeys(claim);
+			const heldUnattributed =
+				!held &&
+				unattributed.length > 0 &&
+				["send", "defer", "needs_approval"].includes(String(reference.outcome));
 			const maySend =
 				reference.outcome === "send" &&
 				claim.row.attempts < MAX_ATTEMPTS &&
 				sameAddress &&
 				!held &&
+				!heldUnattributed &&
 				shaOk(claim);
 			const hashed =
 				claim.row.attempts < MAX_ATTEMPTS &&
 				sameAddress &&
 				!held &&
+				!heldUnattributed &&
 				(reference.outcome === "send" ||
 					reference.outcome === "needs_approval");
 			if (hashed) expect(spy.calls.length, label).toBeGreaterThanOrEqual(1);
@@ -371,6 +389,7 @@ describe("hostile sweep: claims in normal form", () => {
 			}
 			expect(result.decision, label).toEqual(reference);
 			let expectTask = false;
+			let unattributedTasks = 0;
 			if (held) {
 				heldCount += 1;
 				expect(only, label).toEqual({
@@ -378,6 +397,19 @@ describe("hostile sweep: claims in normal form", () => {
 					reason: "opt_out_uncertain",
 				});
 				expectTask = true;
+			} else if (heldUnattributed) {
+				heldCount += 1;
+				expect(only, label).toEqual({
+					kind: "skip",
+					reason: "opt_out_uncertain",
+				});
+				expect(
+					ownerTasksOf(result)
+						.map((t) => t.dedupe_key)
+						.sort(),
+					label,
+				).toEqual([...unattributed].sort());
+				unattributedTasks = unattributed.length;
 			} else if (reference.outcome === "send" && !shaOk(claim)) {
 				expect(only, label).toEqual({
 					kind: "skip",
@@ -407,9 +439,16 @@ describe("hostile sweep: claims in normal form", () => {
 				});
 			} else {
 				expect(only, label).toEqual({ kind: "skip", reason: reference.reason });
-				expectTask = owner || reference.reason === "opt_out_uncertain";
+				expectTask =
+					owner ||
+					reference.reason === "opt_out_uncertain" ||
+					(UNUSABLE_DATA_SKIP_REASONS as readonly string[]).includes(
+						String(reference.reason),
+					);
 			}
-			expect(ownerTasksOf(result).length, label).toBe(expectTask ? 1 : 0);
+			expect(ownerTasksOf(result).length, label).toBe(
+				expectTask ? 1 : unattributedTasks,
+			);
 			if (owner && sendsOf(result).length === 1)
 				expect(result.decision?.audit.unbounded, label).toBe(false);
 		}
@@ -541,6 +580,14 @@ describe("hostile sweep: junk anywhere in the claim", () => {
 				held = undefined;
 			}
 			expect(held, label).not.toBe(true);
+			/* Round 3, ruling 2 b: no send while an unattributed opt-out stands. */
+			let unattributed: string[] | undefined;
+			try {
+				unattributed = unattributedHoldKeys(claim as unknown as ClaimObj);
+			} catch {
+				unattributed = undefined;
+			}
+			expect(unattributed ?? [], label).toEqual([]);
 			let reference: Loose | undefined;
 			try {
 				reference = referenceDecision(claim as unknown as ClaimObj);

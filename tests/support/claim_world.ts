@@ -28,7 +28,10 @@ import type {
 } from "../../src/domain/automations/engine/claim_contract.js";
 import { MAX_INBOUND_TEXT_CHARS as TEXT_BOUND } from "../../src/domain/automations/engine/claim_contract.js";
 import { SKIP_REASONS } from "../../src/domain/automations/engine/decide.js";
-import { isOptOutUncertain } from "../../src/domain/automations/engine/stops.js";
+import {
+	classifyInbound,
+	isOptOutUncertain,
+} from "../../src/domain/automations/engine/stops.js";
 import {
 	approvalFor,
 	at,
@@ -235,33 +238,170 @@ const IN_FLIGHT: ReadonlySet<Json | undefined> = new Set([
 	"cancelled",
 ]);
 
+const plainOf = (value: Json | undefined): Obj =>
+	value !== null &&
+	value !== undefined &&
+	typeof value === "object" &&
+	!Array.isArray(value)
+		? value
+		: {};
+const isPlain = (value: Json | undefined): boolean =>
+	value !== null &&
+	value !== undefined &&
+	typeof value === "object" &&
+	!Array.isArray(value);
+
 /**
- * The reference of rules C3 to C5 for inputs that are already in normal form: what the
- * planner must hand to decide(). Customer triggers get the events scoped to the contact
- * across its addresses; the owner alert gets every event. The claimed row's own in-flight
- * rows are left out of history.
+ * Whether an address in a claim that is already in normal form HAS a normal form: E.164,
+ * or a lower-case email of two labels at least. For inputs in normal form only (the
+ * references below); the rule itself is C1 and C2, pinned by the claim_*normalise files.
+ */
+export function inNormalForm(address: Json | undefined): boolean {
+	return (
+		typeof address === "string" &&
+		(/^\+[1-9][0-9]{6,14}$/.test(address) ||
+			/^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(address))
+	);
+}
+
+/**
+ * C3 as amended by ruling 1 of review round 3, for a customer trigger and inputs in normal
+ * form: "attributed", "another" or "unattributed" (an item that is no plain object is
+ * "attributed": it reaches the engine, which refuses it).
+ */
+export function attributionOf(
+	claim: ClaimObj,
+	item: Json,
+): "attributed" | "another" | "unattributed" {
+	if (!isPlain(item)) return "attributed";
+	const e = plainOf(item);
+	const contact = at(claim.facts.candidate, "contact");
+	if (e.contact_id === contact.id) return "attributed";
+	if (!inNormalForm(e.address)) return "unattributed";
+	const addresses = new Set<Json | undefined>([
+		contact.address,
+		...claim.facts.contact_addresses
+			.map((a) => plainOf(a).address)
+			.filter(inNormalForm),
+	]);
+	return addresses.has(e.address) ? "attributed" : "another";
+}
+
+const DEFINITE: ReadonlySet<Json | undefined> = new Set([
+	"stop_keyword",
+	"opt_out",
+	"owner_console_opt_out",
+]);
+
+/**
+ * C3 (b), (c) and C8 as amended by ruling 2 of review round 3, for inputs in normal form:
+ * the dedupe keys of the unattributed events that would hold a customer's claim (kept,
+ * not an opt_in, not cleared by the owner by id), one per distinct key. [] for the owner
+ * alert and the STOP confirmation, which no unattributed event holds.
+ */
+export function unattributedHoldKeys(claim: ClaimObj): string[] {
+	const { row, facts } = claim;
+	if (
+		isOwnerAlertTrigger(row.trigger_id) ||
+		row.trigger_id === "keyword_answer"
+	)
+		return [];
+	const cleared = new Set<Json | undefined>(
+		facts.events
+			.map(plainOf)
+			.filter((e) => e.kind === "owner_cleared_opt_out")
+			.map((e) => e.clears_event_id),
+	);
+	const keys = new Set<string>();
+	for (const item of facts.events) {
+		if (attributionOf(claim, item) !== "unattributed") continue;
+		const e = plainOf(item);
+		const words = INBOUND_TEXT_KINDS.has(e.kind)
+			? typeof e.text === "string" && e.text.length > TEXT_BOUND
+				? "stop_uncertain"
+				: classifyInbound(e.text)
+			: "other";
+		const holds =
+			DEFINITE.has(e.kind) || words === "stop" || words === "stop_uncertain";
+		if (!holds) continue;
+		if (
+			typeof e.id === "string" &&
+			SAFE_ID_SHAPE.test(e.id) &&
+			cleared.has(e.id)
+		)
+			continue;
+		keys.add(
+			typeof e.id === "string" &&
+				SAFE_ID_SHAPE.test(e.id) &&
+				!/^[0-9]+$/.test(e.id)
+				? `claim:unattributed:event:${e.id}`
+				: `claim:${row.trigger_id}:subject:${String(at(facts.candidate, "subject").id)}:opt_out_unattributed`,
+		);
+	}
+	return [...keys];
+}
+
+/* C14 (ruling 9 of review round 3): the status that blocks most, per key. */
+const BLOCKING_RANK: Readonly<Record<string, number>> = {
+	sent: 6,
+	dead: 5,
+	skipped: 4,
+	queued: 3,
+	leased: 3,
+	pending_approval: 3,
+	approved: 3,
+	failed: 2,
+	cancelled: 1,
+};
+
+/**
+ * C14: history with one row per idempotency key (other than the claimed row's), of the
+ * status that blocks most, and without the keys whose rows hold no transmission (dead or
+ * failed at most). Rows that are not well-formed records stay as they are.
+ */
+export function historyOnceOf(history: Json[], rowKey: string): Json[] {
+	const best = new Map<string, Obj>();
+	const out: Json[] = [];
+	for (const item of history) {
+		const h = plainOf(item);
+		const key = h.idempotency_key;
+		const status = typeof h.status === "string" ? h.status : "";
+		if (
+			!isPlain(item) ||
+			typeof key !== "string" ||
+			key === rowKey ||
+			!(status in BLOCKING_RANK)
+		) {
+			out.push(item);
+			continue;
+		}
+		const kept = best.get(key);
+		if (
+			kept === undefined ||
+			(BLOCKING_RANK[status] ?? 0) > (BLOCKING_RANK[String(kept.status)] ?? 0)
+		)
+			best.set(key, h);
+	}
+	for (const h of best.values())
+		if (h.status !== "dead" && h.status !== "failed") out.push(h);
+	return out;
+}
+
+/**
+ * The reference of rules C3 to C5 and C14 for inputs that are already in normal form:
+ * what the planner must hand to decide(). Customer triggers get the events attributed to
+ * the contact (C3 as amended by review round 3: unattributed events never reach the
+ * engine); the owner alert gets every event. The claimed row's own in-flight rows are
+ * left out of history, and one message counts once (C14).
  */
 export function engineInputOf(claim: ClaimObj): Obj {
 	const { facts, row } = claim;
-	const plain = (value: Json): Obj =>
-		value !== null && typeof value === "object" && !Array.isArray(value)
-			? value
-			: {};
+	const plain = plainOf;
 	let events = facts.events;
-	if (!isOwnerAlertTrigger(row.trigger_id)) {
-		const contact = at(facts.candidate, "contact");
-		const addresses = new Set<Json | undefined>([
-			contact.address,
-			...facts.contact_addresses.map((a) => plain(a).address),
-		]);
-		const mine = (e: Obj): boolean =>
-			e.contact_id === contact.id ||
-			(typeof e.address === "string" && addresses.has(e.address)) ||
-			((e.contact_id === undefined || e.contact_id === null) &&
-				(e.address === undefined || e.address === null));
-		/* An item that is not a plain object names nobody: it is kept for the engine to judge. */
-		events = facts.events.filter((e) => mine(plain(e)));
-	}
+	if (!isOwnerAlertTrigger(row.trigger_id))
+		events = facts.events.filter(
+			(e) => attributionOf(claim, e) === "attributed",
+		);
 	/* C2: the engine is handed at most MAX_INBOUND_TEXT_CHARS characters of an event's text. */
 	events = events.map((e) => {
 		const item = plain(e);
@@ -269,12 +409,16 @@ export function engineInputOf(claim: ClaimObj): Obj {
 			? { ...item, text: item.text.slice(0, TEXT_BOUND) }
 			: e;
 	});
-	const history = facts.history.filter((h) => {
-		const item = plain(h);
-		return !(
-			item.idempotency_key === row.idempotency_key && IN_FLIGHT.has(item.status)
-		);
-	});
+	const history = historyOnceOf(
+		facts.history.filter((h) => {
+			const item = plain(h);
+			return !(
+				item.idempotency_key === row.idempotency_key &&
+				IN_FLIGHT.has(item.status)
+			);
+		}),
+		row.idempotency_key,
+	);
 	return {
 		trigger_id: row.trigger_id,
 		switches: facts.switches,
@@ -579,7 +723,7 @@ export class MemoryQueue implements ClaimQueuePort {
 		row_id: string,
 		sent: {
 			idempotency_key: string;
-			provider_message_id: string;
+			provider_message_id: string | null;
 			payload_hash: string;
 		},
 	): Promise<void> {

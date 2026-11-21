@@ -63,28 +63,55 @@ import { DEFER_REASONS, type Decision, SKIP_REASONS } from "./decide.js";
  *      candidate's channel: an email that normalises has one for an sms candidate too,
  *      and a text that the rule C2 picks for it refuses has none (the other rule is never
  *      tried).
- *  C3  (E-24; amended 2026-11-21, review round 2 ruling 1, finding CLM-1) For a customer
- *      trigger an event reaches the engine UNLESS it is shown to be another contact's.
- *      An event "names a contact" when its contact_id is non-empty text. It is kept when
- *        (a) its contact_id is the candidate's contact id; or
- *        (b) its address, in normal form (C2), is one of that contact's addresses
- *            (contact_addresses and the candidate's own, each in normal form); or
- *        (c) it names no contact and its address is absent, not text, empty, or has NO
- *            normal form (C2): an opt-out that cannot be attributed holds everyone it
- *            could belong to; or
- *        (d) it is not a readable record (the engine refuses what it cannot read).
- *      It is left out, as another contact's, only when it names another contact and (b)
- *      does not hold (whether or not its address has a normal form), or it names no
- *      contact and its address has a normal form that is none of the contact's.
+ *  C3  (E-24; amended 2026-11-21 twice: review round 2 ruling 1 (CLM-1), then review
+ *      round 3 rulings 1 and 2 (CLM-15, CLM-16); see claim_final_scope.test.ts) For a
+ *      customer trigger every event that is a readable record is of exactly one of three
+ *      classes. "Names a contact": its contact_id is non-empty text. "The contact's normal
+ *      forms": the candidate's address and every contact_addresses address that HAS a
+ *      normal form (C2), each in it; a listed address with no normal form is none of them.
+ *        ATTRIBUTED  it names this contact (contact_id is the candidate's contact id), or
+ *                    its address has a normal form that is one of the contact's normal
+ *                    forms (whatever contact it names). It reaches the engine.
+ *        ANOTHER'S   its address has a normal form that is none of the contact's normal
+ *                    forms, and it does not name this contact. It is left out.
+ *        UNATTRIBUTED every other event: its address is absent, not text, empty or has
+ *                    NO normal form, and it does not name this contact, whether it names
+ *                    no contact or another contact. It NEVER reaches the engine.
+ *      An item that is not a readable record still reaches the engine, which refuses it
+ *      (CLM-12: a plain object that cannot be copied is the skip invalid_input).
+ *      What an unattributed event may do (ruling 2, the review's option 2):
+ *        (a) it is KEPT only when opt-out-relevant: a kind of DEFINITE_OPT_OUT_KINDS,
+ *            opt_in, or a kind of INBOUND_TEXT_EVENT_KINDS whose text the engine's words
+ *            (stops.ts classifyInbound) read as a STOP or an uncertain STOP, or whose text
+ *            is longer than MAX_INBOUND_TEXT_CHARS. Any other (an ordinary reply,
+ *            contact_deleted, a bounce, a record-state kind, a malformed kind) is left out:
+ *            it stops, erases and bounces nothing;
+ *        (b) it never makes a definite or a silent skip and never voids a consent: the
+ *            planner decides WITHOUT it. When that decision would send, defer or ask for
+ *            approval and a kept unattributed event other than an opt_in stands
+ *            un-cleared, the plan is the skip opt_out_uncertain and, instead of the row's
+ *            opt_out_uncertain task, one owner task per such event (C8: reason
+ *            opt_out_unattributed, one key per event, so a thousand claims make one task
+ *            per event). Nothing is hashed for it. When the decision without them is
+ *            already a refusal, that refusal and its tasks stand unchanged. An unattributed
+ *            opt_in lifts nothing and holds nothing;
+ *        (c) an owner_cleared_opt_out anywhere in the events whose clears_event_id is
+ *            such an event's id lifts it, whatever its kind and address; nothing else
+ *            does (no opt-in, no clearing by address);
+ *        (d) the owner alert is never held by any of this (C4: it is handed every event).
  *      Addresses with no normal form include: bare national digits (2025550123,
  *      12025550123), punctuation forms without "+" ((202) 555-0123), a doubled or
  *      international-prefix country code (+1 1 202 555 0123, 001 202 555 0123), an
  *      extension, tel: and mailto: forms, full-width digits, display-name forms
- *      (Pat Example <pat@example.com>, <pat@example.com>) and a trailing dot. An event
- *      kept under (c) reaches the engine with its address as given.
- *      NOT changed by ruling 1 (open question 2 of the review): a contact address LISTED
- *      in contact_addresses with no normal form is kept raw in the contact's set, so it
- *      matches only an event carrying the very same text.
+ *      (Pat Example <pat@example.com>, <pat@example.com>), a trailing dot, and any text
+ *      holding a character outside printable ASCII (a no-break space, a byte-order mark,
+ *      the Kelvin sign, a non-ASCII email: C1).
+ *      Ruling 4 (the first review's open question 2): a contact address listed with no
+ *      normal form is never sent to: a candidate on it is the skip
+ *      address_not_normalisable with its owner task (C15). An event from it that does not
+ *      name the contact is unattributed. (Struck by ruling 1 of round 3: "(whether or not
+ *      its address has a normal form)" in the old exclusion of an event naming another
+ *      contact.)
  *  C4  (E-22) For the owner alert every event and history row given is passed on
  *      (the engine picks its own). An events or history list that is absent, null or not
  *      a list is never passed on and never replaced by an empty one: it is the fault
@@ -117,6 +144,31 @@ import { DEFER_REASONS, type Decision, SKIP_REASONS } from "./decide.js";
  *      (`claim:<trigger id>:subject:<subject id>:<owner task reason>`), so a dead letter
  *      and an uncertain hold of one subject are two tasks. No address, text or fact
  *      value is in a task, and every id in one is a safe id (read.ts safeId) or null.
+ *      Amended 2026-11-21, review round 3 (claim_final_keys.test.ts):
+ *        - ruling 10 (CLM-23): an id that is digits only (phone-shaped) is not a safe id
+ *          anywhere in a task or a dedupe key: it is null, and the key falls back as for
+ *          any unsafe id (subject, then `row:<row id>`, then `key:<key id>`, then
+ *          `unknown`);
+ *        - ruling 6 (CLM-18): for the owner alert, a plan decided before C6 has bound the
+ *          fresh candidate to the row (row_invalid, the facts fault before the candidate
+ *          is read, C1's refusals, invalid_input before C6) and the skip row_mismatch
+ *          itself name no subject (subject_id null) and are keyed
+ *          `claim:owner_alert:row:<row id>` (then `key:<key id>`, then `unknown`): the
+ *          candidate's subject is not known to be this row's until C6 has passed. From
+ *          address_changed on, the subject (bound by the key) is named as before. C7's
+ *          dead letters are no refusal and keep the emergency's one key, as round 2
+ *          pinned them (claim_review_faults.test.ts, claim_run.test.ts). The
+ *          checks run in the order C7, C1, then C6 (contact and key; the confirmation's
+ *          occurrence; then the address);
+ *        - ruling 2: a task for an unattributed event (C3 b) has reason
+ *          opt_out_unattributed, normal urgency, detail opt_out_uncertain, trigger_id,
+ *          contact_id and subject_id null, and dedupe_key
+ *          UNATTRIBUTED_EVENT_KEY_PREFIX + <event id> when the event's id is a safe id;
+ *          else the row's own form (`claim:<trigger id>:subject:<subject id>:
+ *          opt_out_unattributed`, with the row's ids). One task per distinct key;
+ *        - ruling 8: the tasks of C15 (claim_refused);
+ *        - ruling 7: the task of C13 for an ok answer without a message id
+ *          (sent_without_message_id).
  *  C9  (E-27) A send carries the payload exactly as it is to be transmitted and its
  *      hash: deps.hash(canonicalPayload(payload)), SHA-256 when the hasher is
  *      src/adapters/hash/sha256.ts. The hasher is called on nothing else, and never on
@@ -150,6 +202,25 @@ import { DEFER_REASONS, type Decision, SKIP_REASONS } from "./decide.js";
  *          before it (an older one is window_passed), and now is not after the
  *          candidate's latest_at (window_passed);
  *        - everything the first round pinned (claim_stop_confirmation.test.ts) still holds.
+ *      Amended 2026-11-21, review round 3 ruling 5 (CLM-17; FOR BOBBY AND COUNSEL TO
+ *      CHECK; claim_final_stop_confirmation.test.ts):
+ *        - already_sent also when history holds ANY keyword_answer row whose subject_id
+ *          is this STOP's id, whatever its contact or key, in a blocking state (sent,
+ *          skipped, dead) or in flight (OWN_ROW_IN_FLIGHT_STATUSES); the row's own rows
+ *          are still read as C5 says. already_sent is decided before
+ *          confirmation_not_configured (a replayed row of a confirmed STOP raises no
+ *          configuration task);
+ *        - the skip opted_back_in when an opt_in for the candidate's address (in normal
+ *          form) is later than the STOP and recorded at or before now;
+ *        - a STOP dated after now by at most STOP_CLOCK_TOLERANCE_MS is found, and the
+ *          plan is a reschedule (not_due) to the STOP's own instant; dated later than
+ *          that, stop_not_found;
+ *        - the configured template id is text after trimming: blank (spaces, tabs) is
+ *          not configured (confirmation_not_configured);
+ *        - a candidate not yet due is rescheduled (not_due) to its own due_at, never to
+ *          now; a required fact that is blank text is missing_fact;
+ *        - a STOP replayed by the provider under a NEW event id is another STOP and gets
+ *          its own confirmation (counsel's question; left as it is).
  *  C12 (new 2026-11-21, ruling 4, CLM-4) Faults are not skips. A fault that may be
  *      transient is the disposition { kind: "failed", fault } with a code of
  *      CLAIM_FAULT_CODES: hash_unavailable (the hasher is missing, threw or answered
@@ -176,6 +247,58 @@ import { DEFER_REASONS, type Decision, SKIP_REASONS } from "./decide.js";
  *      hasher that throws on its second call (the runner's) therefore yields exactly
  *      one task and no transmission. For any other send the same refusals are carried
  *      out without a task: the skips as skips, the fault by markFailed.
+ *      Amended 2026-11-21, review round 3 ruling 7 (CLM-19; claim_final_run.test.ts): a
+ *      sender answer whose `ok` is true is a delivery. When its provider_message_id is
+ *      not text of 1 to PROVIDER_MESSAGE_ID_MAX_CHARS characters, the row is marked sent
+ *      with provider_message_id null, the result is "sent" with a null id, and the runner
+ *      raises one owner task, reason sent_without_message_id, detail null: for a customer
+ *      row normal, keyed `claim:<trigger id>:row:<row id>:sent_without_message_id` (then
+ *      `key:<key id>`, then `unknown`), naming the row's trigger and contact (safe ids)
+ *      and no subject; for the owner alert { ...on_failure, reason:
+ *      "sent_without_message_id", detail: null } (urgent, the emergency's key). It is
+ *      never transmitted again. A sender that throws or answers anything else is a failed
+ *      attempt retried under the same idempotency key, as before.
+ *  C14 (new 2026-11-21, review round 3 ruling 9, CLM-20; claim_final_caps.test.ts) The
+ *      history the planner hands the engine counts one message once: the rows of one
+ *      idempotency key (other than the claimed row's, which C5 governs) count as one, of
+ *      the status that blocks most (sent, then dead, skipped, in flight, failed,
+ *      cancelled); and a key whose rows hold no transmission (its most blocking status is
+ *      dead or failed) is not a send for any cap. Done in how the claim builds history:
+ *      the existing engine (caps.ts) is not changed. A row that is not a well-formed
+ *      history record is still handed on (the engine refuses it).
+ *  C15 (new 2026-11-21, review round 3 ruling 8, CLM-22; claim_final_refusals.test.ts) A
+ *      customer's terminal skip whose cause is unusable data rather than a decision on
+ *      the merits (UNUSABLE_DATA_SKIP_REASONS: an address with no normal form, the
+ *      candidate's or a listed one it is sent to; row_invalid; invalid_input, an empty or
+ *      candidate-less facts read included; channel_unknown; instant_not_normalisable)
+ *      raises one normal owner task, reason claim_refused, detail the skip reason. Its
+ *      dedupe_key: for address_not_normalisable `claim:contact:<contact id>:
+ *      address_not_normalisable` (the row's contact id, when safe), one per contact;
+ *      otherwise one per row, `claim:<trigger id>:row:<row id>:claim_refused` (then
+ *      `key:<key id>`, then `unknown`). Refusals on the merits (opted_out, stopped,
+ *      no_consent, the caps, quiet hours and the rest) stay silent. The owner alert is
+ *      unchanged (every skip is its urgent task, C8).
+ *
+ * Binding on the readers and writers, stated here and NOT built in this unit (review round
+ * 3 ruling 3, the review's option 1 of CLM-16; FOR BOBBY TO CHECK):
+ *   - inbound writers and the owner console store every address in normal form beside
+ *     the raw text kept for audit, and attribute an event to EVERY contact holding that
+ *     address; an event they can neither normalise nor attribute raises one owner task
+ *     at write time; the console refuses an opt-out it cannot normalise;
+ *   - the facts reader hands every claim every un-cleared unattributed opt-out-relevant
+ *     event (C3), not only those naming the claim's contact;
+ *   - the lease statement increments ClaimQueueRow.claims on every lease, in the same
+ *     write; the planner's bound on re-sends rests on it (CLM-19, CLM-21);
+ *   - the sender de-duplicates on the idempotency key: a lost answer is otherwise a second
+ *     delivery (CLM-19 b: a ledger unique on the key, written before transmitting).
+ *
+ * Known limit, NOT fixed (review round 3 ruling 12, finding CLM-21, Low): `claims` counts
+ * deferrals. The test queue and this contract both count every lease, so a row
+ * rescheduled for quiet hours, a cap or not_due, or released after approval, more than
+ * MAX_CLAIMS - 1 times is dead (claim_limit). The claim limit was meant for leases that
+ * ended with no written disposition (crash loops). The review's rule, for a later round:
+ * the lease statement increments claims; a written return to the queue (reschedule,
+ * markFailed, the approval release) resets it to 0.
  */
 
 /** The channels a claim may send on: the messaging port's (src/adapters/messaging/port.ts). */
@@ -218,9 +341,37 @@ export const STOP_CONFIRMATION_TEMPLATE_FIELD = "stop_confirmation_template_id";
 export const STOP_CONFIRMATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * C11 (review round 3 ruling 5, CLM-17; FOR COUNSEL TO CHECK): a STOP dated after the
+ * claim instant by at most this much (the inbound writer's clock ahead of the worker's)
+ * is waited for, not lost: 5 minutes, counsel's number to change.
+ */
+export const STOP_CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+
+/** C3 (ruling 2 a): opt-outs recorded as such (stops.ts OPT_OUT_KINDS). */
+export const DEFINITE_OPT_OUT_KINDS = Object.freeze([
+	"stop_keyword",
+	"opt_out",
+	"owner_console_opt_out",
+] as const);
+
+/** C2, C3: the kinds whose text is the contact's own words (stops.ts INBOUND_KINDS). */
+export const INBOUND_TEXT_EVENT_KINDS = Object.freeze([
+	"inbound_message",
+	"reply",
+	"inbound_contact",
+] as const);
+
+/** C8 (ruling 2): the dedupe_key of the one task per unattributed event, before its id. */
+export const UNATTRIBUTED_EVENT_KEY_PREFIX = "claim:unattributed:event:";
+
+/** C13 (ruling 7): the longest provider message id recorded; a longer one is no id. */
+export const PROVIDER_MESSAGE_ID_MAX_CHARS = 200;
+
+/**
  * C7: the most times one queue row may be leased. The specification sets no number
  * (E-20 bounds only failed attempts); 5 is the coordinator's default (ruling 5). The
- * lease statement increments ClaimQueueRow.claims; this unit only reads it.
+ * lease statement increments ClaimQueueRow.claims; this unit only reads it. Known limit
+ * (CLM-21, review round 3 ruling 12): it counts deferrals too (see the header).
  */
 export const MAX_CLAIMS = 5;
 
@@ -269,12 +420,26 @@ export const CLAIM_ONLY_SKIP_REASONS = Object.freeze([
 	"payload_hash_mismatch",
 	"stop_not_found",
 	"confirmation_not_configured",
+	/* C11 (review round 3 ruling 5): the person opted back in after the STOP. */
+	"opted_back_in",
 ] as const);
 export const CLAIM_SKIP_REASONS = Object.freeze([
 	...SKIP_REASONS,
 	...CLAIM_ONLY_SKIP_REASONS,
 ] as const);
 export type ClaimSkipReason = (typeof CLAIM_SKIP_REASONS)[number];
+
+/**
+ * C15 (review round 3 ruling 8, CLM-22): a customer's terminal skip for one of these is a
+ * refusal of unusable data, not a decision on the merits, and raises the task claim_refused.
+ */
+export const UNUSABLE_DATA_SKIP_REASONS = Object.freeze([
+	"address_not_normalisable",
+	"row_invalid",
+	"invalid_input",
+	"channel_unknown",
+	"instant_not_normalisable",
+] as const satisfies readonly ClaimSkipReason[]);
 
 export const DEAD_REASONS = Object.freeze([
 	"retry_limit",
@@ -288,6 +453,10 @@ export const OWNER_TASK_REASONS = Object.freeze([
 	"owner_alert_failed",
 	"dead_letter",
 	"confirmation_not_configured",
+	/* Review round 3: C3 b (ruling 2), C15 (ruling 8), C13 (ruling 7). */
+	"opt_out_unattributed",
+	"claim_refused",
+	"sent_without_message_id",
 ] as const);
 export type OwnerTaskReason = (typeof OWNER_TASK_REASONS)[number];
 
@@ -512,7 +681,8 @@ export interface ClaimQueuePort {
 		row_id: string,
 		sent: {
 			idempotency_key: string;
-			provider_message_id: string;
+			/** null when the sender answered ok without a usable id (C13, ruling 7). */
+			provider_message_id: string | null;
 			payload_hash: string;
 		},
 	): Promise<void>;

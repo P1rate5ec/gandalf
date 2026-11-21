@@ -145,7 +145,8 @@ describe("C7 (ruling 5): a row leased more than MAX_CLAIMS times is dead", () =>
 			expect(dispositions(result)).toEqual([
 				{ kind: "skip", reason: "row_invalid" },
 			]);
-			expect(ownerTasksOf(result)).toHaveLength(id === OWNER_ALERT ? 1 : 0);
+			/* Re-frozen (review round 3, ruling 8, CLM-22): the customer row now raises claim_refused too (was 0 for it). */
+			expect(ownerTasksOf(result)).toHaveLength(1);
 		}
 	});
 
@@ -410,7 +411,8 @@ describe("owner tasks name safe ids only, and the catch-all still tells the owne
 			expect(dispositions(result)).toEqual([
 				{ kind: "skip", reason: "row_invalid" },
 			]);
-			expect(ownerTasksOf(result)).toHaveLength(id === OWNER_ALERT ? 1 : 0);
+			/* Re-frozen (review round 3, ruling 8, CLM-22): the customer row now raises claim_refused too (was 0 for it). */
+			expect(ownerTasksOf(result)).toHaveLength(1);
 		}
 	});
 });

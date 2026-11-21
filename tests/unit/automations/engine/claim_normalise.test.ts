@@ -639,12 +639,27 @@ describe("E-25, ruling A: inbound text longer than the bound is an uncertain hol
 		for (const extra of [
 			{ address: PHONE_C },
 			{ address: PHONE_C, contact_id: OTHER_CONTACT_ID },
-			{ address: null, contact_id: OTHER_CONTACT_ID },
 		]) {
 			const result = plan(withText(ONE_OVER, extra));
 			expect(sendsOf(result)).toHaveLength(1);
 			expect(ownerTasksOf(result)).toEqual([]);
 		}
+		/*
+		 * Re-frozen 2026-11-21 (review round 3, rulings 1 and 2 b): { address: null,
+		 * contact_id: OTHER_CONTACT_ID } was in the list above (sent, no task). With no
+		 * address it cannot be shown to be the other contact's: it is unattributed, and an
+		 * over-long inbound text is opt-out-relevant, so it holds with its own task.
+		 */
+		const unattributed = plan(
+			withText(ONE_OVER, { address: null, contact_id: OTHER_CONTACT_ID }),
+		);
+		expect(sendsOf(unattributed)).toEqual([]);
+		expect(dispositions(unattributed)).toEqual([
+			{ kind: "skip", reason: "opt_out_uncertain" },
+		]);
+		expect(ownerTasksOf(unattributed).map((t) => t.reason)).toEqual([
+			"opt_out_unattributed",
+		]);
 	});
 
 	it("it stands where the engine's own hold stands: earlier skips are kept, everything later becomes the hold", () => {

@@ -3,6 +3,7 @@ import { planClaim } from "../../../../src/domain/automations/engine/claim.js";
 import {
 	type ClaimRunResult,
 	STOP_CONFIRMATION_TRIGGER_ID,
+	UNUSABLE_DATA_SKIP_REASONS,
 } from "../../../../src/domain/automations/engine/claim_contract.js";
 import { runClaim } from "../../../../src/domain/automations/engine/claim_run.js";
 import { triggerInfo } from "../../../../src/domain/automations/engine/switches.js";
@@ -165,8 +166,18 @@ function expectNoSend(claim: ClaimObj, reasons: readonly string[]): void {
 	const only = dispositions(result);
 	expect(only).toHaveLength(1);
 	expect(only[0]?.kind).toBe("skip");
-	expect(reasons).toContain((only[0] as { reason: string }).reason);
-	expect(ownerTasksOf(result)).toEqual([]);
+	const reason = (only[0] as { reason: string }).reason;
+	expect(reasons).toContain(reason);
+	/*
+	 * Re-frozen (review round 3, ruling 8, CLM-22): this was toEqual([]) for every case. A
+	 * refusal of unusable data (address_not_normalisable, channel_unknown, invalid_input)
+	 * now raises the one task claim_refused; refusals on the merits stay silent.
+	 */
+	expect(ownerTasksOf(result).map((t) => t.reason)).toEqual(
+		(UNUSABLE_DATA_SKIP_REASONS as readonly string[]).includes(reason)
+			? ["claim_refused"]
+			: [],
+	);
 }
 
 describe("E-26: one confirmation is sent for a STOP", () => {
