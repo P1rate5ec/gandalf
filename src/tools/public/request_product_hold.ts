@@ -20,7 +20,7 @@ export const requestProductHoldTool = defineTool({
 	name: "request_product_hold",
 	scope: "public",
 	description: describe(
-		"Ask the owner to hold items for the caller. It is a request, never a guaranteed reservation. Requires confirmed contact details.",
+		"Ask the owner to hold items for the caller. It is a request, never a guaranteed reservation. Requires contact details confirmed on this call.",
 		CONFIRM_RULE,
 	),
 	args,

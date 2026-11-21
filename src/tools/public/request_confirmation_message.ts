@@ -12,7 +12,7 @@ export const requestConfirmationMessageTool = defineTool({
 	name: "request_confirmation_message",
 	scope: "public",
 	description: describe(
-		"Request a written confirmation by text or email to the caller's confirmed contact details. It is queued for the team's approval; never say it has been sent.",
+		"Request a written confirmation by text or email to the caller's contact details confirmed on this call. It is queued for the team's approval; never say it has been sent.",
 	),
 	args: z.strictObject({ channel: z.enum(["sms", "email"]) }),
 	tier: 1,

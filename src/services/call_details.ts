@@ -1,5 +1,7 @@
 import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { calls, contacts, pendingActions } from "../db/schema.js";
+import { normalizeEmail } from "../domain/contact/index.js";
+import { callerIdOrNull } from "./caller_id.js";
 import { isUuid, type ServiceDeps } from "./deps.js";
 import { DETAILS, detailsSchema } from "./settle_details.js";
 
@@ -29,6 +31,20 @@ const filled = (value: string | undefined): value is string =>
 	value !== undefined && value !== "";
 
 /**
+ * T4-6: a stored payload's shape is not trusted beyond the strict schema. A phone counts only
+ * when the repository's own E.164 check gives it back unchanged, an email only when the email
+ * normaliser does. Anything else is treated as absent; no message is queued to an unchecked string.
+ */
+const reachablePhone = (value: string | undefined): value is string =>
+	filled(value) && callerIdOrNull(value) === value;
+
+function reachableEmail(value: string | undefined): value is string {
+	if (!filled(value)) return false;
+	const normalized = normalizeEmail(value);
+	return normalized.ok && normalized.value === value;
+}
+
+/**
  * What this call confirmed about its caller, or undefined when the call confirmed no way to
  * reach them (a phone in E.164 or an email; a name alone or a raw number is not one), or when
  * the call's contact is missing, deleted or erased.
@@ -36,7 +52,7 @@ const filled = (value: string | undefined): value is string =>
  * One read of at most MAX_ACTIONS rows: this call's actions with the details tool and status
  * `confirmed`. They are merged oldest `resolved_at` first, ties by `id`; a later field replaces
  * an earlier one and an absent field erases nothing. A payload the details schema refuses is
- * skipped whole.
+ * skipped whole; a phone or an email that fails its own check is skipped alone (T4-6).
  */
 export async function getConfirmedDetailsForCall(
 	deps: ServiceDeps,
@@ -76,8 +92,9 @@ export async function getConfirmedDetailsForCall(
 		if (!parsed.success) continue;
 		contact_id = row.contact_id;
 		if (filled(parsed.data.full_name)) name = parsed.data.full_name;
-		if (filled(parsed.data.phone_e164)) phone_e164 = parsed.data.phone_e164;
-		if (filled(parsed.data.email)) email = parsed.data.email;
+		if (reachablePhone(parsed.data.phone_e164))
+			phone_e164 = parsed.data.phone_e164;
+		if (reachableEmail(parsed.data.email)) email = parsed.data.email;
 		confirmed_at = row.resolved_at;
 	}
 	if (contact_id === undefined || confirmed_at === undefined) return undefined;
