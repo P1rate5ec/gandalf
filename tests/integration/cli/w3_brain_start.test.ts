@@ -113,6 +113,15 @@ scheduling:
 `;
 const SCHEDULING_OFF = SCHEDULING_ON.replace("enabled: true", "enabled: false");
 
+/** Four keys that are somebody's text (review T2A-11), joined at run time: none is a credential. */
+const HOSTILE_KEYS = [
+	"4165550199",
+	["AKIA", "IOSFODNN7", "EXAMPLE"].join(""),
+	`jane-doe-${SENTINEL}`,
+	["sk", "live", `${SENTINEL}4eC39Hq`].join("_"),
+];
+const HOSTILE_KEYS_YAML = `${HOSTILE_KEYS.map((key) => `"${key}": 1`).join("\n")}\nscheduling:\n  "${HOSTILE_KEYS[1]}": 1\n`;
+
 let root: string | undefined;
 let runs = 0;
 afterEach(() => {
@@ -237,6 +246,16 @@ describe("W3 2a: pnpm brain and the business configuration, through the real top
 		expect(run.out).toEqual([]);
 		expect(run.exits).toEqual([1]);
 		expect(run.events).toEqual(["stderr:line", "exit:1"]);
+		expect(run.atExit).toEqual([{ lock: false, spool: false, data: false }]);
+	});
+
+	test("unknown keys that are somebody's text are never printed as typed (T2A-11)", async () => {
+		const run = await runBrain(HOSTILE_KEYS_YAML);
+		expect(run.err).toEqual([
+			"brain: the business configuration file business.yaml is not valid, so the command did not start. Correct these settings in it: (key), scheduling.(key).\n",
+		]);
+		expect(run.out).toEqual([]);
+		expect(run.exits).toEqual([1]);
 		expect(run.atExit).toEqual([{ lock: false, spool: false, data: false }]);
 	});
 

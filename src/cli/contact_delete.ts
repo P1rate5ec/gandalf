@@ -101,6 +101,9 @@ async function warnAboutSpool(ctx: ContactDeleteContext): Promise<void> {
 }
 
 async function main(): Promise<void> {
+	// W3 2a (T2A-15): read before the database is opened or migrated, so a business
+	// configuration that cannot be loaded stops the command with nothing touched.
+	const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
 	// DR-7: an offline command, under the maintenance limits.
 	const handle = await openDatabase(process.env, { profile: "batch" });
 	try {
@@ -110,7 +113,7 @@ async function main(): Promise<void> {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config,
 			},
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),

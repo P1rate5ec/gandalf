@@ -41,7 +41,7 @@ import type {
 import { loadCallConfig, prepareServices } from "../services/config_audit.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
-import { loadEmergencyLexicon } from "./brain_server.js";
+import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import { isDirectRun, resolveDataDir } from "./open_database.js";
 import { CHAT_SPOOL_DIR } from "./spool_replay.js";

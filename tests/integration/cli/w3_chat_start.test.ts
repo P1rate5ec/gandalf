@@ -61,6 +61,15 @@ scheduling:
     - { day: 1, open: '09:00', close: '17:00' }
 `;
 
+/** Four keys that are somebody's text (review T2A-11), joined at run time: none is a credential. */
+const HOSTILE_KEYS = [
+	"4165550199",
+	["AKIA", "IOSFODNN7", "EXAMPLE"].join(""),
+	`jane-doe-${SENTINEL}`,
+	["sk", "live", `${SENTINEL}4eC39Hq`].join("_"),
+];
+const HOSTILE_KEYS_YAML = `${HOSTILE_KEYS.map((key) => `"${key}": 1`).join("\n")}\nscheduling:\n  "${HOSTILE_KEYS[1]}": 1\n`;
+
 let root: string | undefined;
 afterEach(() => {
 	if (root !== undefined) rmSync(root, { recursive: true, force: true });
@@ -103,6 +112,16 @@ describe("W3 2a: pnpm chat and the business configuration", () => {
 		);
 		expect(run.err).toEqual([
 			"chat: the business configuration file business.yaml is not valid, so the command did not start. Correct these settings in it: bogus_key, scheduling.enabled.\n",
+		]);
+		expect(run.code).toBe(1);
+		expect(run.out).toBe("");
+		expect(existsSync(run.data)).toBe(false);
+	});
+
+	test("unknown keys that are somebody's text are never printed as typed (T2A-11)", async () => {
+		const run = await runChat(HOSTILE_KEYS_YAML);
+		expect(run.err).toEqual([
+			"chat: the business configuration file business.yaml is not valid, so the command did not start. Correct these settings in it: (key), scheduling.(key).\n",
 		]);
 		expect(run.code).toBe(1);
 		expect(run.out).toBe("");

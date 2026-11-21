@@ -28,9 +28,62 @@ export interface ConfigErrorDetail {
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const PLAIN_KEY = /^[A-Za-z0-9_-]{1,40}$/;
-/** What stands for a key that is not a plain name: it is somebody's text, never printed as typed. */
-const UNPRINTABLE_KEY = "(key)";
+/** What stands for a key that is somebody's text: it is never printed as typed. */
+export const UNPRINTABLE_KEY = "(key)";
 const MAX_SEGMENTS = 12;
+/**
+ * The only shape of an UNKNOWN key that is named (review T2A-11): a lower-case word, which is
+ * how a mistyped setting is found. Digits, capitals and hyphens are refused: a phone number, an
+ * access key or a name typed where a key belongs must not reach a terminal or a service journal.
+ */
+const UNKNOWN_KEY_NAME = /^[a-z][a-z_]{0,39}$/;
+
+/** The part of a zod schema the walk below reads (zod 4: `def`, and `shape` on an object). */
+interface SchemaNode {
+	readonly def?: {
+		readonly type?: string;
+		readonly innerType?: SchemaNode;
+		readonly element?: SchemaNode;
+		readonly valueType?: SchemaNode;
+	};
+	readonly shape?: Readonly<Record<string, SchemaNode>>;
+}
+
+/**
+ * The keys of a failing setting, each kept only when the schema itself has it at that place: a
+ * key of an object's shape, or the index of a list. Every other key is somebody's text (the key
+ * of a record such as a topic id; anything the walk does not recognise) and becomes `(key)`.
+ * Fail closed: once the walk loses the schema, every later key is `(key)`.
+ */
+export function schemaPath(
+	schema: unknown,
+	keys: readonly PropertyKey[],
+): PropertyKey[] {
+	let node = schema as SchemaNode | undefined;
+	return keys.map((key) => {
+		while (node?.def?.innerType !== undefined) node = node.def.innerType;
+		const shape = node?.shape;
+		if (
+			shape !== undefined &&
+			typeof key === "string" &&
+			Object.hasOwn(shape, key)
+		) {
+			node = shape[key];
+			return key;
+		}
+		if (node?.def?.type === "array" && typeof key === "number") {
+			node = node.def.element;
+			return key;
+		}
+		node = node?.def?.type === "record" ? node.def.valueType : undefined;
+		return UNPRINTABLE_KEY;
+	});
+}
+
+/** An unknown key as it may be named: itself when it is a lower-case word, else `(key)`. */
+export function unknownKey(key: string): string {
+	return UNKNOWN_KEY_NAME.test(key) ? key : UNPRINTABLE_KEY;
+}
 
 /** A setting's dotted path from its keys; a key that is not a plain name becomes `(key)`. */
 export function printablePath(keys: readonly PropertyKey[]): string {

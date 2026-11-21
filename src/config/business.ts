@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
-import { ConfigError } from "./config_error.js";
+import { ConfigError, schemaPath, unknownKey } from "./config_error.js";
 
 export { ConfigError };
 
@@ -300,12 +300,14 @@ function parseDocument(raw: unknown, file: string | undefined): BusinessConfig {
 	const paths: PropertyKey[][] = [];
 	const lines = result.error.issues.map((issue) => {
 		// Unrecognized keys are reported at the parent; name the keys themselves.
+		// A path names only keys the schema has; an unknown key only when it is a plain word (T2A-11).
+		const known = schemaPath(businessConfigSchema, issue.path);
 		if (issue.code === "unrecognized_keys") {
-			for (const key of issue.keys) paths.push([...issue.path, key]);
+			for (const key of issue.keys) paths.push([...known, unknownKey(key)]);
 			const parent = describePath(issue.path);
 			return `${parent}: unknown key(s) ${issue.keys.join(", ")}`;
 		}
-		paths.push([...issue.path]);
+		paths.push(known);
 		return `${describePath(issue.path)}: ${issue.message}`;
 	});
 	throw new ConfigError(`Invalid business config:\n- ${lines.join("\n- ")}`, {

@@ -149,8 +149,8 @@ export const RULES: readonly Rule[] = [
 		id: "brain-app-only-from-brain-cli",
 		invariant: "7; wave 3 task 2a (review T2A-1)",
 		summary:
-			"only src/cli/brain_server.ts imports src/http/brain/app.ts: the brain app is built by the one command that checks the business configuration first (BRAIN_APP_FILE and BRAIN_APP_ENTRY in direct.ts)",
-		remedy: "start calls through pnpm brain; pass the built app to a helper",
+			"only src/cli/brain_server.ts imports src/http/brain/app.ts, and no file under src/ imports src/cli/brain_server.ts: the brain app is built by the one command that checks the business configuration first, and is reached through no other file (BRAIN_APP_FILE and BRAIN_APP_ENTRY in direct.ts)",
+		remedy: "start calls through pnpm brain; share a helper from its own file",
 	},
 	{
 		id: "evals-data-only-in-evals",

@@ -469,25 +469,31 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    appointment types.
    (This step is about the configuration, not the lock; it is here because it is also a refusal at start.)
 9. **A start stopped by a business configuration that cannot be loaded.** Written 2026-11-21 from
-   `src/config/config_error.ts` and `src/cli/run_cli.ts` (wave 3, task 2a, fix round 1). **Tested in
-   simulation only**, as step 8. `pnpm brain` and `pnpm chat` read
+   `src/config/config_error.ts` and `src/cli/run_cli.ts` (wave 3, task 2a, fix rounds 1 and 2).
+   **Tested in simulation only**, as step 8. `pnpm brain`, `pnpm chat`, `pnpm seed`,
+   `pnpm spool:replay`, `pnpm retention:purge` and `pnpm contact:delete` read
    `config/business/business.yaml` before they open anything; when it cannot be loaded they print one
-   line on stderr and exit 1, with the spool directory, the lock and the database untouched. The line
-   starts with the command's name (`brain:`, `chat:`) and is one of three:
+   line on stderr and exit 1, with the spool directory, the lock and the database untouched (the
+   database is not opened, so it is not migrated). `pnpm admin` checks its login first and then
+   reads the configuration, also before it opens its database; that order was read in
+   `src/cli/admin_server.ts` and not run, because it needs the login. The line starts with the
+   command's name (`brain:`, `chat:`, `seed:` and so on) and is one of three:
    - not valid: "the business configuration file config/business/business.yaml is not valid, so the
      command did not start. Correct these settings in it: <path>, <path> and N more." Each path is a
-     setting's dotted path (`scheduling.weekly.0.close`, or an unknown key such as
-     `scheduling.bogus_key`), sorted, at most 10, then "and N more". A key that is not a plain name
-     (letters, digits, `_`, `-`, at most 40) is shown as `(key)`.
+     setting's dotted path (`scheduling.weekly.0.close`), sorted, at most 10, then "and N more". A
+     path names only keys the configuration schema has, and list positions. A key the schema does
+     not have is somebody's text: it is named only when it is a lower-case word (letters and `_`,
+     starting with a letter, at most 40, for example a mistyped `scheduling.enabld`), and is shown
+     as `(key)` otherwise (digits, capitals, hyphens, anything longer). A topic id is always shown
+     as `(key)` (`topics.(key).answer`). So several wrong keys under one setting can appear as one
+     `(key)`. What can still be printed as typed: an unknown key that is a lower-case word.
    - cannot be read: "the business configuration file config/business/business.yaml cannot be read,
      so the command did not start. Check that the file exists and that this user may read it."
    - not YAML: "the business configuration file config/business/business.yaml is not valid YAML
      (line N), so the command did not start. Correct its syntax."
    The line never holds a value from the file, the reason a setting is wrong, or a stack trace: the
    reason can quote what was typed. To see the reason, check the named settings against
-   `config/business/README.md`. Every other command that loads the configuration inside `runCli` prints
-   the same line; those commands were not each tested for it, and they may have opened their database
-   first.
+   `config/business/README.md`.
 
 ## 6. The model provider fails mid-call
 

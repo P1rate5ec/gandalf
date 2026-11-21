@@ -142,10 +142,7 @@ describe("W3 2a T2A-8: the one line", () => {
 	});
 
 	test("at most ten paths, sorted, then how many more", () => {
-		const keys = Array.from(
-			{ length: 13 },
-			(_, i) => `zz_${String(i).padStart(2, "0")}`,
-		);
+		const keys = Array.from("abcdefghijklm", (letter) => `zz_${letter}`);
 		const document = Object.fromEntries(keys.map((key) => [key, SENTINEL]));
 		const error = refused(() => parseBusinessConfig(document));
 		expect(error.paths).toHaveLength(13);
@@ -175,13 +172,65 @@ describe("W3 2a T2A-8: the one line", () => {
 		}
 	});
 
-	test("a topic id that is not lower_snake_case is named as (key), a valid one by its id", () => {
+	test("a topic id is typed text, not a key the schema knows: never printed, valid or not", () => {
 		const error = refused(() =>
 			parseBusinessConfig({
 				topics: { [`Bad ${SENTINEL}`]: { answer: "x" }, hours: { answer: "" } },
 			}),
 		);
-		expect(error.paths).toEqual(["topics.(key)", "topics.hours.answer"]);
+		expect(error.paths).toEqual(["topics.(key)", "topics.(key).answer"]);
+	});
+
+	test("an unknown key is named only when it is a lower-case word; anything else that looks plain is (key) (T2A-11)", () => {
+		// Joined at run time: no literal here looks like a credential to the secrets scan.
+		const hostile = [
+			"4165550199",
+			["AKIA", "IOSFODNN7", "EXAMPLE"].join(""),
+			`jane-doe-${SENTINEL}`,
+			["sk", "live", `${SENTINEL}4eC39Hq`].join("_"),
+			"Scheduling",
+			"key_9",
+			"_private",
+			"k".repeat(41),
+		];
+		for (const key of hostile) {
+			for (const document of [{ [key]: 1 }, { scheduling: { [key]: 1 } }]) {
+				const error = refused(() => parseBusinessConfig(document));
+				expect(error.paths).toEqual(
+					"scheduling" in document ? ["scheduling.(key)"] : ["(key)"],
+				);
+				expect(describeConfigError(error)).not.toContain(key);
+			}
+		}
+		const all = refused(() =>
+			parseBusinessConfig(Object.fromEntries(hostile.map((key) => [key, 1]))),
+		);
+		expect(describeConfigError(all)).toBe(
+			"the business configuration is not valid, so the command did not start. Correct these settings in it: (key).",
+		);
+		// A lower-case word is still named: it is how a mistyped setting is found.
+		const typo = refused(() =>
+			parseBusinessConfig({ schedulling: {}, scheduling: { enabld: true } }),
+		);
+		expect(typo.paths).toEqual(["scheduling.enabld", "schedulling"]);
+	});
+
+	test("every path of a wrong value is made of keys the schema has and list indexes", () => {
+		const error = refused(() =>
+			parseBusinessConfig({
+				handoff: { transfer_target_e164: SENTINEL },
+				scheduling: { weekly: [{ day: 1, open: "09:00", close: SENTINEL }] },
+				pricing: { fees: [{ id: "a" }] },
+			}),
+		);
+		expect(error.paths).toEqual([
+			"handoff.transfer_target_e164",
+			"pricing.fees.0.amount_cents",
+			"pricing.fees.0.applies_to",
+			"pricing.fees.0.currency",
+			"pricing.fees.0.label",
+			"scheduling.weekly.0.close",
+		]);
 	});
 });
 

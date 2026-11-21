@@ -55,6 +55,9 @@ async function main(): Promise<void> {
 	}
 	const logger = createLogger({ level: env.LOG_LEVEL });
 	logger.info({ event: "admin_login_loaded" });
+	// W3 2a (T2A-15): read before the database is opened or migrated, so a business
+	// configuration that cannot be loaded stops the command with nothing touched.
+	const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
 	const handle = await openDatabase(process.env, { logger });
 	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
 	// and the database before the error reaches runCli, so the process can exit.
@@ -65,7 +68,7 @@ async function main(): Promise<void> {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config,
 			},
 			login: resolved.login,
 			logger,

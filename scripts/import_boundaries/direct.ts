@@ -16,8 +16,10 @@ import {
 /**
  * brain-app-only-from-brain-cli (wave 3 task 2a, review T2A-1): the file that builds the brain
  * app, and the one file under src/ that may import it, the command that refuses to serve real
- * calls on a business configuration it must not serve. Src-relative, lower case. The data lives
- * here, not in rules.ts, to keep that file within the size limit.
+ * calls on a business configuration it must not serve. That command's file is itself imported
+ * by no file under src/ (review T2A-12), so the app cannot be reached through an alias or a
+ * re-export there. Src-relative, lower case. The data lives here, not in rules.ts, to keep that
+ * file within the size limit.
  */
 export const BRAIN_APP_FILE = "http/brain/app.ts";
 export const BRAIN_APP_ENTRY = "cli/brain_server.ts";
@@ -102,8 +104,8 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		broken.push("evals-only-from-eval-cli");
 	if (
 		target.kind === "src" &&
-		target.path === BRAIN_APP_FILE &&
-		from !== BRAIN_APP_ENTRY
+		(target.path === BRAIN_APP_ENTRY ||
+			(target.path === BRAIN_APP_FILE && from !== BRAIN_APP_ENTRY))
 	)
 		broken.push("brain-app-only-from-brain-cli");
 	if (target.kind === "outside") broken.push("import-leaves-src");

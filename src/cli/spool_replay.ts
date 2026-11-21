@@ -91,6 +91,9 @@ function describeLock(holder: SpoolLockHolder, now: Date): string {
 }
 
 async function main(): Promise<void> {
+	// W3 2a (T2A-15): read before the database is opened or migrated, so a business
+	// configuration that cannot be loaded stops the command with nothing touched.
+	const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
 	const handle = await openDatabase();
 	try {
 		process.exitCode = await runSpoolReplay(process.argv.slice(2), {
@@ -98,7 +101,7 @@ async function main(): Promise<void> {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config,
 			},
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),
