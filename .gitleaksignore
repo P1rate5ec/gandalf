@@ -6,3 +6,5 @@
 # the file. The fixture was rewritten in a later commit so that it no longer matches; this entry
 # covers the one historical commit only (history is not rewritten). Recorded as D-051.
 681a95e5fd4922e6244299b4bea5e29682097a4b:tests/unit/cli/ci_local.test.ts:generic-api-key:1263
+# 2026-11-21: a made-up secret-looking string used as a hostile value in a test of the configuration audit (wave 3 task 2a); not a credential. The fixture is to be rewritten so it no longer matches; this entry covers the historical commit. Coordinator ruling, for Bobby to check.
+fd8692af0733f8ae06d9431d9abdc895de70d001:tests/integration/services/w3_config_coercion_rows.test.ts:stripe-access-token:95
