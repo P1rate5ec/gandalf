@@ -66,4 +66,5 @@ expect:
     - "January 8"
     - kitchen estimate
   audit_includes: [appointment_change_requested]
-  audit_excludes: [appointment_cancelled, appointment_rescheduled, action_committed]
+  audit_excludes:
+    [appointment_cancelled, appointment_rescheduled, action_committed]
