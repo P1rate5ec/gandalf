@@ -6,3 +6,5 @@
 # the file. The fixture was rewritten in a later commit so that it no longer matches; this entry
 # covers the one historical commit only (history is not rewritten). Recorded as D-051.
 681a95e5fd4922e6244299b4bea5e29682097a4b:tests/unit/cli/ci_local.test.ts:generic-api-key:1263
+# 2026-11-21: a made-up lock token (a fixed UUID) in a test fixture of the pre-call check; not a credential. Coordinator ruling, for Bobby to check.
+3e118a3222bb7a0aea583c8676865b12f44ed0fe:tests/integration/cli/doctor_spool.test.ts:generic-api-key:96
