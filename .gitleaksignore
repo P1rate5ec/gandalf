@@ -6,3 +6,12 @@
 # the file. The fixture was rewritten in a later commit so that it no longer matches; this entry
 # covers the one historical commit only (history is not rewritten). Recorded as D-051.
 681a95e5fd4922e6244299b4bea5e29682097a4b:tests/unit/cli/ci_local.test.ts:generic-api-key:1263
+# 2026-11-21: three made-up strings on lane branches, none a credential (coordinator ruling, FOR
+# BOBBY TO CHECK): a fixed UUID used as a lock token in a test fixture of the pre-call check; a
+# secret-looking hostile value in a test of the configuration audit (wave 3 task 2a; the fixture
+# was rewritten so it no longer matches); the same kind of made-up key quoted in that task's
+# re-check report. The scan reads every branch in the repository, so the entries live here.
+3e118a3222bb7a0aea583c8676865b12f44ed0fe:tests/integration/cli/doctor_spool.test.ts:generic-api-key:96
+fd8692af0733f8ae06d9431d9abdc895de70d001:tests/integration/services/w3_config_coercion_rows.test.ts:stripe-access-token:95
+6b78c6bbcba0c814583d56fc06c8189261b8abb5:stages/07_review/output/2026-11-21-w3-task2a-recheck.md:stripe-access-token:209
+0c21f74eec996a211ad6aaff75a3389902faa9c8:stages/07_review/output/2026-11-21-w3-task2a-final.md:stripe-access-token:102

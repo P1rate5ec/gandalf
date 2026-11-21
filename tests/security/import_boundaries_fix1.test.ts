@@ -272,6 +272,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],
 			simulator: ["yaml", "zod"],
 			tools: ["zod"],
+			// 2026-11-21, the voice lane: the harness folder, added with its rule (voice-loop-isolated).
+			voice_loop: ["zod"],
 		});
 	});
 	test("BR-3 a vendor SDK outside the deny-list, in the receptionist (P16)", () => {

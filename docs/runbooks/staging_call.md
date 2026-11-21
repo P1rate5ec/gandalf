@@ -96,6 +96,14 @@ order:
    `transfer` action. A failure moves the session to callback capture.
 5. `POST /v1/calls/:id/end` with an end reason: finalizes the call. Safe to repeat.
 
+A text-level robot caller already drives these routes in this order, with a scripted model
+and no audio: `pnpm voice:loop` (`docs/runbooks/voice_loop.md`, which also says what that proves
+and what it does not). Its client and its latency recorder are meant to be reused by the
+transport adapter when one is written. Before writing that adapter read the section "What a
+transport must do today" there: never abandon a turn's stream except to abandon the call; on a
+barge-in stop the audio locally, report the prefix heard and keep reading to `turn_end`; report
+every turn before the next input and before `/end`; and the table of every refusal code.
+
 Rules the transport must respect: one brain process only (sessions are in memory); a
 brain restart loses live sessions; input for a call the brain no longer holds returns 404;
 if the brain is unreachable the transport itself must fail over (section 7). The speech
@@ -134,6 +142,31 @@ tool time, total), which exclude speech and network.
 Proposed pass bar for AC-2 (from the ADR, to be confirmed against the first measurements,
 not yet a requirement): p95 response under 1.5 seconds, and assistant audio stops within
 0.5 seconds of barge-in.
+
+How `pnpm voice:loop` reads these at the text layer (decided 2026-11-21): "under" is strict, so
+a p95 equal to the limit does not pass; a bar is judged on at least 20 samples (below that a
+nearest-rank p95 is only the largest sample); and the 0.5 seconds for audio to stop is not
+measured there at all. Its two barge-in measures are different quantities that borrow the same
+number as a default limit: `barge_in_report_idle_p95_ms` (the round trip of an interrupted
+report when nothing is streaming) and `barge_in_mid_stream_wait_p95_ms` (a report sent
+mid-stream until the cut turn ends; reported, and not judged until the brain's interrupted-turn
+fix lands, because until then it is the rest of the model's turn). With a scripted model no
+latency bar is judged at all.
+
+**What a harness run costs a staging brain.** Each run makes real, stored calls: seven scripts
+times the passes, 70 for the documented `--repeat 10`. Ten of them send no caller id and count
+against `limits.max_withheld_calls_per_day` (50 by default, rolling 24 hours); sixty carry a
+fictional number each (`+1` area code `555-01xx`) and count against `limits.max_calls_per_day`
+(500) and, once each, `limits.max_calls_per_number_per_day` (20). So five runs in 24 hours use
+up the whole allowance of callers who withhold their number, and a real caller who does is then
+answered by the call-limit path (callback capture, no model) until the window moves on; a call
+that crosses a limit also raises the owner's spend-cap alert (D-030). The command prints its
+plan first and refuses a plan with more withheld calls than `--withheld-limit` (default 50; set
+it to what the staging brain really allows), but it cannot see calls made earlier that day. If
+a limit is reached the report fails under the name `brain_call_limit_reached`. Agree the run
+with whoever else uses the staging brain that day, and never point it at production. The table
+of limits and counts is in `docs/runbooks/voice_loop.md`, "Calls, caller ids and the brain's
+daily limits".
 
 Also required to pass Phase 1 (spec, "1b" column): a customer completes a staging call
 through the intended telephony path (AC-1); the construction and product flows repeat by

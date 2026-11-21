@@ -819,27 +819,28 @@ Left on purpose, unchanged:
 
 New, added 2026-11-18, in this order (the first is the first to do):
 
-- **N1.** `src/domain/safety/redact_card_numbers.ts` slows with the square of a long run of spaced
+- **N1.** *(Closed 2026-11-21, sweep C: the span finder is linear; see the section "2026-11-21: sweep C ...".)* `src/domain/safety/redact_card_numbers.ts` slows with the square of a long run of spaced
   digits (3.84 s at 16,384 characters); the spool import hands it a record line of up to 16 MiB. Bound
   the input before it, as the turn paths and the need line already do.
-- **SBD-1.** `src/http/brain/live_calls.ts`, `start()`: in its `events()` `finally`, also close the
+- **SBD-1.** *(Closed 2026-11-21, sweep C, tested in simulation.)* `src/http/brain/live_calls.ts`, `start()`: in its `events()` `finally`, also close the
   counted greeting (`await greeting.return?.(undefined)`, guarded) so a start stream closed before it is
   read ends its count. Pin it with an in-process test that ends with `busy()` false.
-- **SBD-2.** `src/cli/brain_spool_lock.ts`, the `starting` line: add one sentence saying that if the
+- **SBD-2.** *(Closed 2026-11-21, sweep C, with the wording ruled in SCR-1.)* `src/cli/brain_spool_lock.ts`, the `starting` line: add one sentence saying that if the
   named pid is not a brain, or the refusal repeats, the files named `brain.lock.*.break*` are to be
   removed. No change in the lock.
-- **SBD-3.** `tests/unit/` sweep B's `sb1r2_capture_work`: a unit test that a tracked promise that
+- **SBD-3.** *(Closed 2026-11-21, sweep C.)* `tests/unit/` sweep B's `sb1r2_capture_work`: a unit test that a tracked promise that
   rejects leaves `busy()` false and `quiet()` resolves (`src/http/brain/capture_work.ts`, `track`).
 - **SAC-1.** The model edge reads a text delta's `text` once but does not type-check it; make it a
   string or refuse the event.
 - **SAC-2.** The fallback's audit row writes `error_class` as the thrown error's own `name`; close it
   as the reason and the category are closed.
-- **SAC-3.** Add a test that fails when set membership goes through `String(value)`.
+- **SAC-3.** *(Closed 2026-11-21, sweep C.)* Add a test that fails when set membership goes through `String(value)`.
 - **The load-sensitive tests** listed in the section "2026-11-18: wave 2 closed": give each a guard
   that is a hang guard only (300 s), or no wall-clock bound.
 - **The other inherited-property look-ups** outside the fallback: the spoken-email parser fails closed
   on "constructor" and "__proto__" (H1C-4); the number-word classifier is not affected. Make the email
-  parser read own properties only.
+  parser read own properties only. *(Closed 2026-11-21, sweep C: both the email parser and the number-word
+  classifier, which did read the inherited name with no effect, now read own properties only.)*
 - **Files still over 400 lines among those touched:** `src/services/contacts.ts` 423,
   `src/receptionist/dialogue_loop.ts` 423, `src/http/brain/app.ts` 408, `src/services/calls.ts` 468,
   `src/db/schema.ts` 428.
@@ -989,6 +990,14 @@ run outside tests on this computer.
    directory is now refused by `brain.lock` (limits in the section "2026-11-18: wave 2 closed"; steps in
    the runbook, section 5a).
 
+**2026-11-21 update to the paragraphs above.** Three more lanes were merged into `k1/kernel` on
+2026-11-21, all at the simulation layer only: sweep C (`7639d24`), the pre-call check `pnpm preflight`
+(`933c01b`) and the voice harness `pnpm voice:loop` (`3ab2a39`); wave 3, the claim-time planner and
+speech rendering are still in lanes and not merged (section "2026-11-21: sweep C, the pre-call check ...").
+The latest recorded gate pass is at `da0cbbc`. Still never a real model, call, audio, carrier, hosted
+CI run or deployed database; nothing has reached "working in staging" or "verified in production".
+
+
 ## 2026-11-18: wave 2 closed (the line-owner move and four Lows, the model edge's sweep, the brain's spool lock)
 
 Written 2026-11-18 on `k1/kernel`. Three lanes were built test first on local branches, reviewed by
@@ -1089,7 +1098,7 @@ a known-limit test) is closed with HR-5.
    imported before this change can still keep the digits (and import audit rows written before the
    attempt number was added are applied as before). The writer never produces the first three and
    nothing is deployed, so no such rows exist.
-10. **H1C-4.** A spoken email holding "constructor" or "__proto__" is refused (`normalizeEmail`):
+10. **H1C-4.** *(Closed 2026-11-21, sweep C: own properties only, pinned.)* A spoken email holding "constructor" or "__proto__" is refused (`normalizeEmail`):
     it fails closed.
 11. **What the long-number rule leaves visible.** Separators outside the ruled list (`* # ~ ' = x`,
     the middle dot, the bullet, the fraction slash); the letter O for 0; the said words "comma",
@@ -1104,7 +1113,7 @@ a known-limit test) is closed with HR-5.
 14. **HR-3.** Superscript digits stay in a stored name.
 15. **HR-4.** `phone_withdrawn` is trusted from the local spool file: a hand-made record can add the
     fixed sentence, or remove the "could not be read" line, on the call its `provider_call_id` names.
-16. **N1 (found by the test author; first on the sweep list).** Card redaction
+16. **N1 (found by the test author; first on the sweep list).** *(Closed 2026-11-21, sweep C: linear, equal output on 4,704,498 runs.)* Card redaction
     (`src/domain/safety/redact_card_numbers.ts`) slows with the square of a long run of spaced
     digits: 125 ms at 2,048 characters, 0.98 s at 8,192, 3.84 s at 16,384; 131,072 did not finish in
     minutes. Turn paths cut text to 8,000 characters first; the spool import hands it a record line
@@ -1141,7 +1150,7 @@ turn after code handled the input.
    adapter could have `undefined` or a number spoken and stored in the history ("undefined" would be
    spoken). No path from the real adapter.
 2. **SAC-2.** `error_class` in the fallback's audit row is the thrown error's own `name`.
-3. **SAC-3.** A test gap: set membership through `String(value)` passes the frozen tests. The code
+3. **SAC-3.** *(Closed 2026-11-21, sweep C.)* A test gap: set membership through `String(value)` passes the frozen tests. The code
    is correct.
 4. Hostile `arguments` on a KNOWN tool name, and a non-cloneable `provider_content` from a port
    other than the real adapter, still make the turn throw at the next snapshot (the real adapter
@@ -1203,13 +1212,13 @@ Low findings below registered, on the reviewer's advice: holding the lock out wo
 able to share one spool directory.
 
 **Registered limits (not fixed):**
-1. **SBD-1 (Low).** A start stream closed before it is read leaves the
+1. **SBD-1 (Low).** *(Closed 2026-11-21, sweep C.)* A start stream closed before it is read leaves the
    capture count above zero for the life of the process (`start()` in `src/http/brain/live_calls.ts`
    never closes the counted greeting), so every later shutdown waits the 10 s bound and keeps the
    lock. Reproduced in process; not triggered over real HTTP in three abort variants. A one-line fix.
-2. **SBD-2 (Low).** A crashed breaker whose pid was reused refuses every start as `starting`, and that
+2. **SBD-2 (Low).** *(Closed 2026-11-21, sweep C: the line now names the files, behind a check that no brain is starting.)* A crashed breaker whose pid was reused refuses every start as `starting`, and that
    line does not say what to do then (it never names `brain.lock.*.break*`). Reproduced in a test.
-3. **SBD-3 (Low).** One path of the counter is unpinned (a tracked piece of work that rejects must end
+3. **SBD-3 (Low).** *(Closed 2026-11-21, sweep C.)* One path of the counter is unpinned (a tracked piece of work that rejects must end
    its count); the code is correct.
 4. **SBR-7.** No test runs `brain_server`'s own start-up and stop sequence in a real process; a child
    script mirrors it by hand.
@@ -1266,7 +1275,8 @@ nothing (D-069); run the gate alone.
 2. **A kept lock.** A warn line `spool_start_lock_kept` at shutdown means the lock stays on disk. On
    the same host the next start takes it over once the old process is gone (logged
    `spool_start_lock_taken_over`). In a container a person removes it after checking no container of
-   the service uses that volume. If the line appears at every stop, suspect SBD-1.
+   the service uses that volume. If the line appears at every stop, suspect SBD-1 *(closed
+   2026-11-21, sweep C)*.
 3. **Breaker files** (`brain.lock.*.break*`). A single file blocks nothing. Refused `breaker_files`, or
    refused `starting` over and over when the named pid is not a brain (SBD-2): check no brain is
    starting there, then remove those files.
@@ -1280,6 +1290,187 @@ nothing (D-069); run the gate alone.
    HR-4's older gap (nothing said when no default country was set) is closed.
 8. Case 5 of the line-owner move (a line whose old holder has two confirmed numbers) makes a new contact
    and a duplicate task on every call; that is registered, not a fault of the call.
+
+## 2026-11-21: sweep C, the pre-call check and the voice harness merged; wave 3, the claim planner and speech rendering still in lanes
+
+Written 2026-11-21 on `k1/kernel`. Three lanes were reviewed by agents that wrote none of their code
+and merged into `k1/kernel` with `--no-ff`: sweep C (`lane/sweep-c`) as `7639d24`, the pre-call check
+(`lane/doctor`) as `933c01b`, and the voice harness (`lane/voice`) as `3ab2a39`. **Layer for all
+three: implemented and tested in simulation on this computer only.** No real model, call, audio,
+carrier, hosted CI run or deployed database has ever been used; nothing here is "working in staging"
+or "verified in production". Records: the reviews `stages/07_review/output/2026-11-21-sweep-c-review.md`,
+`2026-11-21-doctor-review.md`, `2026-11-21-voice-loop-review.md`, `2026-11-21-voice-loop-final-recheck.md`
+and `2026-11-21-voice-loop-round3-check.md`, the voice lane's hand-over
+`stages/05_implement/output/2026-11-21-voice-fix2-handover.md`, and the session logs of the day.
+
+### Recorded gates (`docs/status/gate_runs.jsonl`, written by `pnpm ci:local --record`; a local stand-in, not hosted CI)
+
+| Commit | Result | Source |
+|---|---|---|
+| `7639d24` (sweep C merged), passed | `pnpm check`: 478 files, 8,145 tests passed and 1 skipped; 65 fixtures; secret scan 401 commits, 0 leaks; `pnpm test:pg`: 26 files, 111 proofs | the line the status commit `33fe2c0` wrote |
+| `933c01b` (the pre-call check merged), passed | 499 files, 8,488 tests passed and 1 skipped; 65 fixtures; secret scan 402 commits, 0 leaks; 27 files, 121 proofs | status commit `bda0764` |
+| `3ab2a39` (the voice harness merged), **FAILED** | the gate job failed on two timing tests, unrelated to the merge, with the machine's load near 100: `tests/unit/cli/ci_local.test.ts` (F6) and `tests/integration/db/client_crash.test.ts` (DB-1); secret scan (418 commits, 0 leaks), audit and PostgreSQL (27 files, 121 proofs) passed | status commit `da0cbbc` |
+| **`da0cbbc` (the same code, re-run), passed** | `pnpm check`: 521 files, 8,849 tests passed and 1 skipped (8,850 in all); `pnpm sim:all`: 65 fixtures, 0 failed; secret scan: 420 commits, 0 leaks; `pnpm test:pg`: 27 files, 121 proofs | status commit `5a98e57` |
+
+**Limit (registered 2026-11-21): two tests are sensitive to machine load.** The failed line above is
+a case of what the section "Tests that machine load alone can fail" (D-069) already warned of: timing
+tests, not a defect in the merge, stopped a gate. `ci_local.test.ts` F6 and
+`client_crash.test.ts` DB-1 failed with a load average near 100 and passed when the machine was
+quiet. They are not fixed. **The gate must run alone**, with no agent running tests. A passing line
+taken on a quiet machine is the only one that counts.
+
+### Sweep C (merge `7639d24`; review `2026-11-21-sweep-c-review.md`, with its re-check of fix round 1 at the end)
+
+Verdict APPROVED WITH FIXES, then APPROVED for the gate after one fix round (`998f922`). **Closed**
+(each is tested in simulation; proving command: the focused `vitest run` list at the head of the
+review's findings (`tests/unit/card_redaction`, `tests/unit/safety`, `tests/unit/cli`,
+`tests/unit/contact`, `tests/unit/http`, `tests/unit/number_words`, `tests/security` and the named
+integration files), which the re-check ran in a copy as 56 files, 2,021 tests, all passing; the whole
+suite was not run by the reviewer):
+
+- **N1:** the card-number span finder is now linear. It gave the old finder's spans on 4,704,498 runs
+  and the old text and count on 550,000 texts, with no card window left unredacted. Cost is higher on
+  a run with no card (SCR-7: about 112 reads per group against 20), still linear.
+- **SBD-1:** a start stream closed before it is read now ends the capture count (`greeting_events.ts`;
+  `live_calls.ts` is 393 lines). **SBD-2 and SCR-1 (Medium):** the `starting` refusal now says, once:
+  if the pid is not a brain, check that no brain is starting, then remove the `brain.lock.*.break*`
+  files; the first draft's "or this refusal repeats" branch could put two brains on one spool
+  directory (reproduced) and was removed. **SBD-3, SAC-3, H1C-4:** pinned or fixed, mutations killed.
+  **SCR-3, SCR-4, SCR-5, SCR-8:** closed (pins for multi-digit groups, the greeting's close, one more
+  own-property read in `number_words.ts`, a capitalised table word).
+- Frozen files `tests/unit/safety/` unchanged.
+
+**Still open after sweep C:**
+
+- **SCR-6 (Low): the card redaction does not read a digit word glued to digits as a digit.** `card
+  four111 1111 1111 1111` and `4111 1111 1111 111one` come out unchanged, the whole number stays. Same
+  in the old code and the new. Found in 382 of 400,000 fuzzed texts. A queued three-role task of its
+  own (card data), not done. It sits beside the existing "digits split by other words" gap.
+- **BR-1, BR-3, BR-5 (the brain's interrupted streaming turn stays locked).** Found by the voice
+  harness's review (`2026-11-21-voice-loop-review.md`, round 0, not fixed by any merge): BR-1 (High
+  for a live call): a turn the transport walks away from stays locked (the next input is refused 409
+  `turn_in_progress`) until the model next speaks or times out, and what the caller heard of it is
+  lost; BR-3 (Low to medium): after `/end`, `/spoken` and `/transfer-result` answer 404 while `/input`
+  answers 202 then 410; BR-5 (Low to medium): a turn that is never reported is recorded as spoken in
+  full. A queued lane of its own, not started. BR-2 and BR-4 are Low and also open. No real call
+  reaches this code today.
+- SCR-7 (wording of a doc comment; the reference copy under `tests/` is not walled off from `src/`)
+  and SCR-9 (the merge keeps the 23 session-log lines of `d288e6c`) are information only. SCR-1's
+  residue: removing a live breaker's file still gives two holders; only the operator's check prevents
+  it, no code enforces it. Not checked in either round: the whole suite, PostgreSQL proofs, Linux,
+  a container, a networked Postgres, a two-process run of the lock.
+
+### `pnpm preflight` (merge `933c01b`; review `2026-11-21-doctor-review.md`)
+
+Row: `pnpm preflight [--for live] [--expect-brain stopped|running] [--json]`, the read-only pre-call
+check (`src/cli/preflight.ts`; `docs/runbooks/operations.md`, section 11). 2026-11-21: implemented and
+**tested in simulation only**; it was named `pnpm doctor` in its first draft, which pnpm's own
+built-in command shadowed (DR2-1, closed). Approved after two fix rounds (the last two reviews are
+the "Re-check of fix round 1" and "Re-check of fix round 2 (final)" in that file); all High and
+Medium findings closed. It prints names and counts, never a value, writes nothing and takes no lock.
+Proving commands: its unit and integration tests (the review ran 45 files, 474 passed, 1 skipped, in
+a copy), `tests/postgres/preflight_role.pgtest.ts` (10 of 10 on a local PostgreSQL 17.11 cluster as six
+kinds of session) and `pnpm preflight` run once with an empty environment. Never run against a
+remote server, a deployed database, a running brain in earnest, pnpm 10.33.4 (the pinned version; the
+runs used 9.15.1) or Linux pid namespaces. **Registered limits (the reviewer's words, L1 to L6):**
+
+- **L1.** Gate line: which paths count as records is a hand-kept list (`GATE_DOCUMENT_PATHS`,
+  `GATE_READ_PATHS`). The test that guards it finds only paths written out as one string; a test that
+  reads a file under `docs/sessions/`, `knowledge/` or `stages/*/output/` through `join(...)`, a
+  template or by listing the directory is not seen, and the line would then say `pass` after a change
+  the gate never ran against. No test or gate step reads those directories that way as of 2026-11-21.
+  Rule: a test must not read them; if one must, add the path to `GATE_READ_PATHS` in the same commit.
+- **L2.** Gate line: `pass` with "only records changed since" means the code and what tests read are
+  as gated. It does not mean the whole gate would pass again: the secret scan reads every committed
+  file, records included, and the command does not re-run it.
+- **L3.** Role line: missing `USAGE` or `SELECT` on the sequences behind `audit_events.id` and
+  `negotiation_events.id` is reported as `fail runtime_role_missing_privileges`, although PostgreSQL
+  does not need them for an identity column and the brain can still store a call (shown on 17.11).
+  The line checks that the grants are as `pnpm db:grant-runtime` leaves them, which is stricter than a
+  call needs.
+- **L4.** `pnpm preflight | true` (a reader that closes the pipe): the command ends quietly with exit
+  3, but pnpm 9.15.1 then prints a Node `EPIPE` stack trace and exits 1. The trace is pnpm's. Not
+  tried with pnpm 10.33.4. The runbook's "ends quietly with exit code 3" is true of the command, not
+  of `pnpm` around it.
+- **L5.** `config.business` gives the error's class and no failing path (it waits for `ConfigError`
+  to carry its paths, wave 3); open question Q-18 is not among the business facts reported as unknown.
+- **L6.** `pnpm preflight --expect-brain running`: `pass` on the lock line means `brain.lock` names a
+  process that is alive on this host. It does not prove that process is the brain or that it answers;
+  a reused pid passes too (runbook, section 5a).
+
+Also open (reviewer's note, outside this change): with a table or sequence in `public` that the owner
+role does not own, `pnpm db:grant-runtime` fails (`42501`) and the role line advises it anyway; worth
+a line in `docs/database_roles.md`. Already in the runbook's known limits: an executable-bit-only change
+and untracked files are not seen; the role line trusts the catalog it is connected to; the lock line is
+the state at that moment.
+
+### `pnpm voice:loop` (merge `3ab2a39`; review `2026-11-21-voice-loop-round3-check.md`, the corrected row)
+
+Row: `pnpm voice:loop`, the text-level robot caller and latency harness (`src/voice_loop/`,
+`src/cli/voice_loop.ts`; `docs/runbooks/voice_loop.md`). 2026-11-21: implemented and **tested in
+simulation only**. Text over HTTP against the brain app built inside the test process (scripted
+model, embedded database, loopback port 0) and against hostile servers on loopback. Never run against a
+brain process started with `pnpm brain`, a live model, audio, a speech vendor or a carrier. A pass
+requires every script to play all of its steps (`scripts_cut_short`) and the plan's totals of caller
+turns, read-backs, barge-ins and mid-turn hang-ups to be reached. The scripts are the caller's half
+only: nothing checks that the brain closed a silent call or asked for the keypad, and a brain
+configured with fewer silence re-prompts than the default fails `silence` as cut short. With a scripted
+model no latency bar is judged; the model kind is a declaration the command cannot check, so a run
+declared `scripted` judges no latency whatever the brain runs. The mid-stream barge-in wait is reported
+and not judged until the brain's interrupted-turn fix (BR-1). Each run makes real stored calls that
+count against the brain's daily call limits (70 for `--repeat 10`: 10 with no caller id, 60 with
+numbers from the 555-0100 to 0199 fictional block). The plan is checked against `--withheld-limit`,
+`--calls-per-day-limit` and `--calls-per-number-limit`, which must match the brain's configuration and
+cannot see earlier calls that day. A report built without the run's plan judges no totals. A black-box
+harness cannot see what the brain stored for an interrupted turn. Proving commands: `pnpm vitest run
+tests/unit/voice_loop tests/integration/voice_loop` (351 tests in 21 files, three runs in the
+reviewer's copy) and `pnpm vitest run tests/security/import_boundaries` (622 tests in 7 files). Next:
+a model key and a brain started with `pnpm brain`, then a transport adapter and the bake-off (K2). The
+implementer's own row in the hand-over was the round-2 text and was not true as written; this row
+replaces it.
+
+- **VLR-26 (Low, open):** on a run that has calls answered on the brain's call-limit path, the verdict
+  line lists the totals those calls excused as "not in the plan"; the check lines give the true reason.
+  No verdict is affected (the run already fails `brain_call_limit_reached`).
+- **VLR-27 (Low, open):** repeated `--script` names within a pass get the same provider call id; the
+  brain resumes the second call and the run fails `failed_calls` ("CallResumed"). It fails closed with
+  an honest message. Name each script once and use `--repeat`.
+- **A third fix round** was authorised by the coordinator after the final re-check (NOT APPROVED, new
+  High VLR-21: a call ended before its script reached its point still counted as completed), beyond
+  the usual two rounds, limited to VLR-21 to VLR-25 (**FOR BOBBY TO CHECK**: the usual limit is two fix
+  rounds). The check found VLR-21, 22, 23 and 25 closed (VLR-24, the hand-over's record, closed in
+  part); 20 mutants of the reviewer's own, all killed.
+- Not checked: any brain process, live model, audio or staging brain; any latency figure from a quiet
+  machine; whether a real brain can emit `voicemail` or a connected transfer before a script's last
+  step.
+
+### Not merged: state in the lanes (nothing here is on `k1/kernel` except where said)
+
+- **Wave 3 (`w3/policy`).** Tasks 1, 2a, 4, 3a and 3b are done in the lane. Task 2a was closed with
+  four limits (L-2A-1: an unknown configuration key is shown as typed only when it is 1 to 40 lower-case
+  ASCII letters or `_`; L-2A-2: the import rule for the brain app covers `src/` only; L-2A-3, Medium:
+  the YAML library's warnings print the source line on stderr, values included; L-2A-4: three
+  properties of the configuration error line held by no test; wording in
+  `stages/07_review/output/2026-11-21-w3-task2a-final.md` on `w3/policy`). The 3a/3b commit says the
+  warnings are kept off stderr (T2A-16). The 3a/3b security review (`2026-11-21-w3-task3ab-security-review.md`
+  on `w3/policy`) is APPROVED WITH FIXES: **T4-1 (a spoofed caller ID could list, move or cancel an
+  appointment) is closed on the call in the lane**, no High; **T3-1** (the owner's task reads as if the
+  customer on record asked, so a spoofed line can still get a change made through the owner) and
+  **T3-2** (after a tier-3 result the model may say the change was made, and nothing stops it) are
+  Medium, open, carried to tasks 5c, 5e and 7 and both to be fixed before any real call; seven Low
+  findings (T3-3 to T3-9) go to a fix round. Tested in simulation in the lane; not merged.
+  **On `k1/kernel` itself T4-1 and L-13 remain OPEN** until `w3/policy` merges; a real-call server
+  refuses to start with scheduling on.
+- **The claim-time planner (`lane/claim`).** Round 2 reviewed: APPROVED WITH FIXES (one last round);
+  **CLM-15 (High)** (an opt-out naming another contact, sent from this contact's address in a form
+  with no normal form, is dropped and the message goes) and **CLM-16 (High)** (rule C3(c) has no
+  bound: one un-attributable event holds every contact the facts reader hands it) are open; six
+  Medium findings, CLM-17 among them (one confirmation per STOP holds per contact, not per STOP).
+  Review: `2026-11-21-claim-planner-security-review-round2.md` on `lane/claim`. Last round running.
+  Wired to no queue and no sender; nothing is exposed.
+- **Speech rendering (`lane/speech`).** First review NOT APPROVED; fix round 1 is done and its
+  re-check is running. Not wired to a transport or the brain.
+- None of the three lanes' code has met a real model, call or carrier.
 
 ## Findings from the 2026-11-14 reviews: what is open on this branch (2026-11-15)
 
@@ -1409,7 +1600,7 @@ campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old 
 | Item | Phase |
 |---|---|
 | Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | K2 (was 1b) |
-| Measured voice latency, interruption quality, recognition accuracy. The only timings are brain-only with a scripted model | K2 (was 1b) |
+| Measured voice latency, interruption quality, recognition accuracy. The only timings are text-level and brain-only with a scripted model: the in-process tests of `pnpm voice:loop` (row dated 2026-11-21), which judge no latency bar for a scripted model. No timing of a live model, of audio or of a carrier exists | K2 (was 1b) |
 | Call transfer and voicemail on a real carrier (the session only emits the actions) | K2 (was 1b) |
 | Live evaluation of a real model on the fixtures (and of the reply judge) | end of K1, the truth pass (needs a model key from Bobby); was 1b |
 | Owner agent: a private voice and text agent for the owner, reached over a channel that proves who is talking (D-016). No owner tool registry, no `src/tools/owner`, no `src/owner` | 3 (was "owner-only voice endpoint", 2) |

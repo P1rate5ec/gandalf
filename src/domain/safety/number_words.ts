@@ -186,7 +186,10 @@ function tokenize(text: string): Token[] {
 	}
 	const tokens: Token[] = [];
 	for (const item of raw) {
-		const entry = WORD_TABLE[item.word];
+		// Own keys only (review SCR-5): "constructor" is a word like any other, never Object's.
+		const entry = Object.hasOwn(WORD_TABLE, item.word)
+			? WORD_TABLE[item.word]
+			: undefined;
 		if (entry) {
 			tokens.push({ ...item, ...entry });
 		} else if (item.word === "a") {

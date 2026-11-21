@@ -11,6 +11,8 @@ import {
 	isUnder,
 	PACKAGE_ALLOW_LIST,
 	VENDOR_PATTERNS,
+	VOICE_LOOP_CLI,
+	VOICE_LOOP_FOLDER,
 } from "./rules.js";
 
 /** What an import edge points at, as the direct rules see it. Paths are src-relative, lower case. */
@@ -91,6 +93,13 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		)
 	)
 		broken.push("evals-only-from-eval-cli");
+	// The voice harness: nothing of the project goes in, and only its own command reaches it.
+	const fromVoice = isUnder(from, VOICE_LOOP_FOLDER);
+	if (
+		(fromVoice && target.kind === "src" && !to(VOICE_LOOP_FOLDER)) ||
+		(to(VOICE_LOOP_FOLDER) && !fromVoice && from !== VOICE_LOOP_CLI)
+	)
+		broken.push("voice-loop-isolated");
 	if (target.kind === "outside") broken.push("import-leaves-src");
 	if (target.kind === "package") {
 		if (

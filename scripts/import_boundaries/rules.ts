@@ -153,6 +153,14 @@ export const RULES: readonly Rule[] = [
 		remedy: "read evaluation data only from the harness",
 	},
 	{
+		id: "voice-loop-isolated",
+		invariant: "1, 5; the voice lane (2026-11-21)",
+		summary:
+			"src/voice_loop (the transport client, robot caller and latency harness) imports no project file outside src/voice_loop, and only src/voice_loop itself and src/cli/voice_loop.ts import it: the harness reaches the brain over HTTP as a transport does, and no product code depends on a measuring tool",
+		remedy:
+			"keep the harness on the wire contract (its own copy in src/voice_loop/wire.ts); product code that needs something from it should own that code instead",
+	},
+	{
 		id: "non-literal-load",
 		invariant: "1; D-030 BC-2",
 		summary:
@@ -251,6 +259,7 @@ export const LAYOUT = {
 		"services",
 		"simulator",
 		"tools",
+		"voice_loop",
 	],
 	topFiles: ["index.ts"],
 	/** Folders whose sub-folders are fixed (their direct files are free). */
@@ -291,6 +300,13 @@ export const ENTRY_FOLDER = "cli";
 export const OWNER_FOLDERS = ["owner", "tools/owner", "services/owner"];
 export const EVALS_FOLDER = "evals";
 export const EVALS_CLI = "cli/eval_callers.ts";
+/**
+ * The voice harness (voice-loop-isolated): a client of the brain API, so it is neither a
+ * public folder nor an owner folder, and it shares no code with either.
+ */
+export const VOICE_LOOP_FOLDER = "voice_loop";
+/** The one file outside src/voice_loop that may import it: `pnpm voice:loop`. */
+export const VOICE_LOOP_CLI = "cli/voice_loop.ts";
 /** The project-level data folder of the evaluation harness. */
 export const EVALS_DATA = "evals";
 /** Named, listed exceptions to evals-only-from-eval-cli (each reported in the review record). */
@@ -327,63 +343,15 @@ export const PRINTED_SCAN_EXCEPTIONS: readonly PrintedScanException[] = [
 	},
 ];
 
-export const CODE_LOADING_BUILTINS = new Set([
-	"vm",
-	"worker_threads",
-	"child_process",
-	"module",
-	"cluster",
-	"inspector",
-	"repl",
-	"wasi",
-	// node:test's mock.module() replaces a module by name (reviewer fixture C6).
-	"test",
-]);
-/**
- * The packages each folder under src/ may import (review BR-3). Derived on 2026-11-16 from what
- * the real tree imported (type-only imports included); a folder may import a package when the
- * row of the folder or of one of its parents names it. A new package needs a deliberate edit
- * of this table. Vendor SDKs appear only under adapters/; the database driver and ORM only
- * where they are used today. A type-only import of an @types package needs no row.
- */
-export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
-	"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
-	"adapters/llm": ["@anthropic-ai/sdk"],
-	"adapters/logging": ["pino"],
-	"adapters/reply_judge": ["@anthropic-ai/sdk"],
-	"adapters/spool": ["zod"],
-	cli: ["yaml"],
-	config: ["yaml", "zod"],
-	db: ["@electric-sql/pglite", "drizzle-orm", "pg"],
-	domain: ["libphonenumber-js", "yaml", "zod"],
-	evals: ["yaml", "zod"],
-	"http/admin": ["fastify", "pino", "zod"],
-	"http/brain": ["fastify", "pino", "zod"],
-	services: ["drizzle-orm", "libphonenumber-js", "zod"],
-	simulator: ["yaml", "zod"],
-	tools: ["zod"],
-};
-export const DOMAIN_ALLOWED_PACKAGES = new Set(PACKAGE_ALLOW_LIST.domain);
-export const VENDOR_PATTERNS: readonly RegExp[] = [
-	/^@anthropic-ai\//,
-	/^openai(\/|$)/,
-	/^twilio(\/|$)/,
-	/^telnyx(\/|$)/,
-	/^livekit[^/]*(\/|$)/,
-	/^@livekit\//,
-	/^@deepgram\//,
-	/^elevenlabs(\/|$)/,
-	/^@elevenlabs\//,
-	/^@cartesia\//,
-	/^stripe(\/|$)/,
-	/^@google\//,
-	/^googleapis(\/|$)/,
-];
-export const DB_PACKAGE_PATTERNS: readonly RegExp[] = [
-	/^pg(\/|$)/,
-	/^@electric-sql\/pglite(\/|$)/,
-	/^drizzle-orm[^/]*(\/|$)/,
-];
+// The package tables are in rules_packages.ts (split out 2026-11-21, no change of behaviour) and
+// re-exported here so that importers are unaffected.
+export {
+	CODE_LOADING_BUILTINS,
+	DB_PACKAGE_PATTERNS,
+	DOMAIN_ALLOWED_PACKAGES,
+	PACKAGE_ALLOW_LIST,
+	VENDOR_PATTERNS,
+} from "./rules_packages.js";
 
 export const isUnder = (path: string, prefix: string): boolean =>
 	path === prefix || path.startsWith(`${prefix}/`);
