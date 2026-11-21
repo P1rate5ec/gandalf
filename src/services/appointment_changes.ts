@@ -9,29 +9,108 @@ import {
 	type DbOrTx,
 	inTransaction,
 	isUuid,
+	lockCall,
 	type ServiceDeps,
 	ServiceError,
+	type Tx,
 } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
 
 /*
- * Caller-ID-scoped reads and changes of existing appointments (R-08, T-05).
- * A foreign id, a missing id and a malformed id all look the same.
+ * Changes of existing appointments, and the one thing a call may do about them.
+ *
+ * Wave 3 task 3a (K-01, K-08; supersedes R-08 and T-05 for a call): on a call, a request to
+ * cancel, move or list appointments is `recordChangeRequest`: an owner task and one audit row.
+ * It reads no appointment and gives the call nothing. The listing read and the ownership read
+ * the tools used are deleted with their only callers.
+ *
+ * `rescheduleAppointment` and `cancelAppointment` are KEPT for the phase that reaches them again
+ * (Q-W3-18). No file under src/tools/public or src/receptionist imports them, and with the
+ * setting always `owner_task_only` once loaded their direct-change branch is unreachable. Their
+ * caller-ID ownership check (`callerOwnsContact`) is therefore reachable from no call.
  */
 
-export interface UpcomingAppointment {
-	id: string;
-	starts_at: Date;
-	ends_at: Date;
+/** The fixed title of each change request's owner task: one task per call and kind of request. */
+const CHANGE_REQUEST_TITLES = {
+	cancel: "Caller asked to cancel an appointment",
+	reschedule: "Caller asked to reschedule an appointment",
+	list: "Caller asked about their appointments",
+} as const;
+
+export type ChangeRequest = keyof typeof CHANGE_REQUEST_TITLES;
+
+const CHANGE_REQUEST_TAIL =
+	"Nothing was changed or disclosed on the call. What the caller asked for is in the call's transcript.";
+
+/**
+ * The first sentence of a change request's task body: what the call's stored caller ID matches
+ * by the line rule of `resolveCallContact` (a live contact whose own line it is,
+ * `phone_ownership = 'caller_id'`), never a number a contact merely stated. It names the match
+ * for the owner only and grants nothing: no verified mark is read, and nothing of it reaches the
+ * call. One statement whatever is on record, so the work done is the same (T4-1).
+ */
+async function callerIdSentence(
+	tx: Tx,
+	from_e164: string | null,
+): Promise<string> {
+	const callerId = callerIdOrNull(from_e164);
+	if (callerId === null) return "No caller ID.";
+	const [line] = await tx
+		.select({ id: contacts.id })
+		.from(contacts)
+		.where(
+			and(
+				eq(contacts.phoneE164, callerId),
+				eq(contacts.phoneOwnership, "caller_id"),
+				isNull(contacts.deletedAt),
+			),
+		)
+		.limit(1);
+	return line === undefined
+		? "Caller ID matches no contact."
+		: `Caller ID matches contact ${line.id}.`;
 }
 
 /**
- * Self-service matching rule (R-06/R-16 identity binding, C-1): an appointment is the
- * caller's own only when it belongs to a live contact whose phone_e164 equals the
- * call's stored, valid E.164 caller ID, whose phone_ownership is 'caller_id' (the
- * number was confirmed on a call FROM that line) and whose phone was confirmed. A
- * number a caller merely stated ('stated', or NULL for rows of unknown provenance)
- * never grants self-service, so pre-registering someone else's number achieves nothing.
+ * K-01: a tier-3 request on a call (cancel, reschedule, list) becomes one open owner task of
+ * kind `appointment_change_notice` with the request's fixed title (`match: "kind_and_title"`: a
+ * repeat of the same request on the call updates it), and one `appointment_change_requested`
+ * audit row `{ change }` per request. No appointment is read, changed or named. The task is filed
+ * under the call's own linked contact or none (`upsertTaskForCall`), never under the caller-ID
+ * match (ruling 10). One transaction, under the call's row lock.
+ */
+export async function recordChangeRequest(
+	deps: ServiceDeps,
+	input: { call_id: string; change: ChangeRequest },
+): Promise<{ task_id: string }> {
+	const title = CHANGE_REQUEST_TITLES[input.change];
+	return inTransaction(deps, async (tx, txDeps) => {
+		const call = await lockCall(tx, input.call_id);
+		const first = await callerIdSentence(tx, call.from_e164);
+		const { task_id } = await upsertTaskForCall(txDeps, input.call_id, {
+			kind: "appointment_change_notice",
+			title,
+			body: `${first} ${CHANGE_REQUEST_TAIL} Call: ${input.call_id}.`,
+			match: "kind_and_title",
+		});
+		await recordAudit(tx, {
+			actor_type: "receptionist",
+			action: "appointment_change_requested",
+			entity_type: "task",
+			entity_id: task_id,
+			call_id: input.call_id,
+			data: { change: input.change },
+			at: txDeps.clock.now(),
+		});
+		return { task_id };
+	});
+}
+
+/**
+ * Self-service matching rule (R-06/R-16 identity binding, C-1) of the KEPT change services: an
+ * appointment is the caller's own only when it belongs to a live contact whose phone_e164 equals
+ * the call's stored, valid E.164 caller ID, whose phone_ownership is 'caller_id' and whose phone
+ * was confirmed. Since wave 3 task 3a no call reaches it (see the header).
  */
 function callerOwnsContact(from_e164: string) {
 	return and(
@@ -49,33 +128,6 @@ function ownedCondition(appointment_id: string, from_e164: string, now: Date) {
 		gt(appointments.startsAt, now),
 		callerOwnsContact(from_e164),
 	);
-}
-
-/** Only id and times of the caller's own upcoming appointments, never the purpose (R-08, T-05). */
-export async function listUpcomingForCaller(
-	deps: ServiceDeps,
-	raw_from_e164: string | null,
-): Promise<UpcomingAppointment[]> {
-	const from_e164 = callerIdOrNull(raw_from_e164);
-	if (from_e164 === null) return [];
-	const now = deps.clock.now();
-	return deps.db
-		.select({
-			id: appointments.id,
-			starts_at: appointments.startsAt,
-			ends_at: appointments.endsAt,
-		})
-		.from(appointments)
-		.innerJoin(contacts, eq(contacts.id, appointments.contactId))
-		.where(
-			and(
-				eq(appointments.status, "booked"),
-				gt(appointments.startsAt, now),
-				callerOwnsContact(from_e164),
-			),
-		)
-		.orderBy(appointments.startsAt)
-		.limit(10);
 }
 
 type OwnedRow = typeof appointments.$inferSelect;
@@ -98,28 +150,6 @@ async function loadOwned(
 		? await query.for("update", { of: appointments })
 		: await query;
 	return row?.appointment;
-}
-
-/** True when the caller ID owns this upcoming appointment. Missing and foreign ids look the same. */
-export async function isOwnedUpcoming(
-	deps: ServiceDeps,
-	appointment_id: string,
-	from_e164: string | null,
-): Promise<UpcomingAppointment | undefined> {
-	const row = await loadOwned(
-		deps.db,
-		appointment_id,
-		from_e164,
-		deps.clock.now(),
-		false,
-	);
-	return row === undefined
-		? undefined
-		: {
-				id: row.id,
-				starts_at: row.startsAt,
-				ends_at: row.endsAt,
-			};
 }
 
 const NOT_YOURS = { code: "not_your_appointment" } as const;

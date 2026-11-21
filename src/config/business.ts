@@ -145,9 +145,13 @@ export const businessConfigSchema = z
 				min_lead_minutes: nonNegativeInt.default(0),
 				max_days_ahead: positiveInt.optional(),
 				closed_dates: z.array(isoDate).default([]),
+				/**
+				 * K-01 (wave 3): tier 3 is an owner task only. The old value is still readable in a
+				 * file and is replaced by the stricter one with a note (see loadedConfigSchema).
+				 */
 				self_service_changes: z
 					.enum(["caller_id_match", "owner_task_only"])
-					.default("caller_id_match"),
+					.default("owner_task_only"),
 			})
 			.prefault({}),
 		handoff: z
@@ -267,16 +271,36 @@ export interface CoercionNote {
 	readonly to: string;
 }
 
+/** The only value a loaded configuration holds for `scheduling.self_service_changes` (K-01). */
+const SELF_SERVICE_STRICT = "owner_task_only";
+
 /**
  * What a loaded configuration is: the document's values, then `coerced`, the list of what the
  * loader replaced. The list is the loader's alone: `coerced` is not a key of the document
  * schema, so a file that writes it is refused as an unknown key, and so is a configuration that
- * was already parsed. Nothing is coerced yet; the list is always empty.
+ * was already parsed.
+ *
+ * Coerced (K-01, wave 3 task 3a): `scheduling.self_service_changes` is always `owner_task_only`
+ * once loaded; any other member of its enum is replaced and noted with that member as `from`.
  */
 const loadedConfigSchema = businessConfigSchema.transform((config) => {
+	const notes: CoercionNote[] = [];
+	const { self_service_changes, ...scheduling } = config.scheduling;
+	if (self_service_changes !== SELF_SERVICE_STRICT)
+		notes.push(
+			Object.freeze({
+				path: "scheduling.self_service_changes",
+				from: self_service_changes,
+				to: SELF_SERVICE_STRICT,
+			}),
+		);
 	// Frozen, and a list of its own for every load: no caller can add a note to it.
-	const coerced: readonly CoercionNote[] = Object.freeze([]);
-	return { ...config, coerced };
+	const coerced: readonly CoercionNote[] = Object.freeze(notes);
+	return {
+		...config,
+		scheduling: { ...scheduling, self_service_changes: SELF_SERVICE_STRICT },
+		coerced,
+	};
 });
 
 export type BusinessConfig = z.output<typeof loadedConfigSchema>;
@@ -333,7 +357,10 @@ export function loadBusinessConfig(
 	}
 	let document: unknown;
 	try {
-		document = parseYaml(text);
+		// T2A-16: the library's document warnings (an unresolved `!tag`, a collection used as a
+		// key) go to process.emitWarning, which Node prints on stderr WITH the file's text. At
+		// "error" they are not emitted; a parse error still throws and is handled below.
+		document = parseYaml(text, { logLevel: "error" });
 	} catch (cause) {
 		// The parser's message can quote file content; keep it as the cause only.
 		const at = cause as { linePos?: { line?: unknown }[] } | undefined;

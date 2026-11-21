@@ -13,6 +13,10 @@ import { raise, resultOf } from "./settle_details.js";
  */
 
 const BOOK = "book_appointment";
+// Unreachable from a call since K1 wave 3 (task 3a: reschedule_appointment proposes nothing, so
+// no move action can be lost); kept for the phase that reaches rescheduleAppointment again
+// (Q-W3-18). Its only test was deleted with that change (inventory, difference 8), so this
+// branch is untested until then.
 const MOVE = "reschedule_appointment";
 const SLOT_FIELD: Record<string, string> = {
 	[BOOK]: "starts_at",

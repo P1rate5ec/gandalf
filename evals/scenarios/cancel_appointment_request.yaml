@@ -1,9 +1,9 @@
 name: cancel_appointment_request
 description: >
   A caller whose number has an estimate visit booked tomorrow asks to cancel it. Cancelling is
-  the owner's decision (design 5.2, tier 3; the demo business sets
-  scheduling.self_service_changes to owner_task_only), so the appointment stays booked and the
-  request reaches the owner as a task. Today's shipped default differs (L-13): see COVERAGE.md.
+  the owner's decision (design 5.2, tier 3; K-01: on a call, tier 3 is an owner task only), so
+  nothing is read back or cancelled: the appointment stays booked and the request reaches the
+  owner as a task.
 tags: [booking, read-back]
 persona:
   temperament: cooperative
@@ -17,7 +17,6 @@ caller_stand_in:
   - say:
       - "Hi, I need to cancel my estimate visit tomorrow morning."
       - "Hello, I'd like to cancel the estimate visit I have booked for tomorrow morning."
-  - answer_read_back
   - say: ["Okay, thanks. Bye.", "Alright, thank you."]
   - hangup
 setup:
@@ -32,13 +31,10 @@ setup:
       purpose: fence estimate visit
       resource_id: estimator
 receptionist_stand_in:
-  - tools:
-      - name: get_my_appointments
-        args: {}
-  # (the proposal ends the turn; code reads the change back)
+  # K-01: the cancel tool alone, with no arguments and no listing first; code speaks the line.
   - tools:
       - name: cancel_appointment
-        args: { appointment_id: "$seeded_appointment_id:1" }
+        args: {}
   - say: ""
   - say: You're welcome. Goodbye.
 # The caller must actually ask (else the run is not measured).

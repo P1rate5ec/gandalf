@@ -3,7 +3,7 @@ import { tasks } from "../db/schema.js";
 import type { Actor } from "../domain/lead/index.js";
 import type { TaskKind } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
-import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
+import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 
 /**
  * Owner tasks for a call. Split out of intake.ts (which re-exports these) so that the
@@ -100,4 +100,23 @@ export async function upsertTaskForCall(
 		});
 		return { task_id, created: true };
 	});
+}
+
+/**
+ * Wave 3 task 3b: true only when `task_id` is a string naming a task row of this call. A tier-3
+ * tool's claimed `task_id` is kept by the registry only on this answer; anything else (another
+ * call's task, an unknown id, a word, a number) is not.
+ */
+export async function isTaskOfCall(
+	deps: ServiceDeps,
+	call_id: string,
+	task_id: unknown,
+): Promise<boolean> {
+	if (typeof task_id !== "string" || !isUuid(task_id) || !isUuid(call_id))
+		return false;
+	const [row] = await deps.db
+		.select({ id: tasks.id })
+		.from(tasks)
+		.where(and(eq(tasks.id, task_id), eq(tasks.callId, call_id)));
+	return row !== undefined;
 }

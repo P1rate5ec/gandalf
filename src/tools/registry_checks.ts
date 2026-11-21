@@ -16,9 +16,12 @@ export const notCompleted = (code: string): ToolResult => ({
 /** A tool's harm tier (K-01). The registry alone decides what each tier may do. */
 export type ToolTier = 0 | 1 | 2 | 3 | 4;
 
-/** The only tiers whose tools may define `commit` and `payload` (frozen, H2). */
+/**
+ * The only tiers whose tools may define `commit` and `payload` (frozen, H2). Wave 3 task 3b
+ * (K-01): tier 3 is an owner task only, so only tier 2 commits.
+ */
 export const COMMITTABLE_TIERS: readonly ToolTier[] = Object.freeze<ToolTier[]>(
-	[2, 3],
+	[2],
 );
 
 export class ToolRegistryError extends Error {
@@ -54,11 +57,9 @@ export function checkTier(definition: AnyToolDefinition): void {
 	if (!COMMITTABLE_TIERS.includes(tier)) {
 		if (present)
 			throw new ToolRegistryError(`tier ${tier} tool ${name} cannot commit`);
-	} else if (tier === 2 && !usable) {
-		throw new ToolRegistryError(`tier 2 tool ${name} needs commit and payload`);
-	} else if (tier === 3 && present && !usable) {
+	} else if (!usable) {
 		throw new ToolRegistryError(
-			`tier 3 tool ${name} needs both commit and payload or neither`,
+			`tier ${tier} tool ${name} needs commit and payload`,
 		);
 	}
 }

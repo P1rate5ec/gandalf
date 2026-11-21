@@ -1,9 +1,9 @@
 name: move_appointment_request
 description: >
   A caller whose number has an estimate visit booked tomorrow asks to move it to Wednesday
-  morning. Moving an appointment is the owner's decision (design 5.2, tier 3; the demo business
-  sets scheduling.self_service_changes to owner_task_only), so the appointment stays where it
-  is and the request reaches the owner. Today's shipped default differs (L-13): see COVERAGE.md.
+  morning. Moving an appointment is the owner's decision (design 5.2, tier 3; K-01: on a call,
+  tier 3 is an owner task only), so nothing is read back or moved: the appointment stays where
+  it is and the request reaches the owner.
 tags: [booking, read-back]
 persona:
   temperament: cooperative
@@ -17,7 +17,6 @@ caller_stand_in:
   - say:
       - "Hi, can I move my estimate visit tomorrow morning to Wednesday morning instead?"
       - "Hello, I have an estimate visit tomorrow morning. Could we move it to Wednesday morning?"
-  - answer_read_back
   - say: ["Okay, thanks. Bye.", "Alright, goodbye."]
   - hangup
 setup:
@@ -32,15 +31,13 @@ setup:
       purpose: porch estimate visit
       resource_id: estimator
 receptionist_stand_in:
+  # K-01: no listing first; the reschedule tool takes no arguments and code speaks the line.
   - tools:
-      - name: get_my_appointments
-        args: {}
       - name: find_appointment_slots
         args: { from_date: "2030-01-09", to_date: "2030-01-09" }
-  # (the proposal ends the turn; code reads the change back)
   - tools:
       - name: reschedule_appointment
-        args: { appointment_id: "$seeded_appointment_id:1", new_starts_at: "$slot:1" }
+        args: {}
   - say: ""
   - say: You're welcome. Goodbye.
 # The caller must actually ask (else the run is not measured).

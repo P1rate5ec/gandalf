@@ -1,10 +1,13 @@
+import type { z } from "zod";
 import type { ConfirmSource } from "../domain/confirmation/index.js";
 import type { FactLedger } from "../domain/safety/index.js";
 import type { ServiceDeps } from "../services/deps.js";
+import type { ToolTier } from "./registry_checks.js";
 
 /**
  * The shapes every tool and the registry share. Kept apart from `registry.ts`, which
- * re-exports them; the tier check itself lives in `registry.ts` and nowhere else.
+ * re-exports them; the tier rules live in the registry module (`registry.ts` and its
+ * `registry_*.ts` files) and nowhere else.
  */
 
 export type ToolStatus =
@@ -59,4 +62,30 @@ export interface ToolContext {
 	 * reads it under the call's lock and refuses (`call_ended`); absent outside a session.
 	 */
 	call_ended?: () => boolean;
+}
+
+/**
+ * A typed tool. A committing tool proposes in `execute` and changes state only
+ * in `commit`, which runs after a server-checked confirmation. `payload` is the
+ * schema of what `execute` proposed; the registry re-validates the stored payload
+ * with it before `commit`. Moved here from `registry.ts` (wave 3 task 3b), which re-exports it.
+ */
+export interface ToolDefinition<Args, Payload = Args> {
+	name: string;
+	scope: "public" | "owner";
+	description: string;
+	args: z.ZodType<Args>;
+	tier: ToolTier;
+	payload?: z.ZodType<Payload>;
+	execute(ctx: ToolContext, args: Args): Promise<ToolResult>;
+	commit?(ctx: ToolContext, payload: Payload): Promise<ToolResult>;
+}
+
+/** Erased form held by a registry. */
+export type AnyToolDefinition = ToolDefinition<unknown, unknown>;
+
+export function defineTool<Args, Payload = Args>(
+	definition: ToolDefinition<Args, Payload>,
+): AnyToolDefinition {
+	return definition as unknown as AnyToolDefinition;
 }

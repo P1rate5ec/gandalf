@@ -1,125 +1,33 @@
 import { z } from "zod";
-import {
-	isOwnedUpcoming,
-	rescheduleAppointment,
-} from "../../services/appointment_changes.js";
-import { checkSlot } from "../../services/booking.js";
-import { defineTool, type ToolContext, type ToolResult } from "../registry.js";
-import {
-	alternatives,
-	alternativesSay,
-	CONFIRM_RULE,
-	describe,
-	isoInstant,
-	proposeAction,
-	slotLabel,
-} from "./common.js";
+import { recordChangeRequest } from "../../services/appointment_changes.js";
+import { defineTool } from "../registry.js";
+import { tier3Line } from "../tier3_lines.js";
+import { describe } from "./common.js";
 
-const args = z.strictObject({
-	appointment_id: z
-		.string()
-		.min(1)
-		.max(64)
-		.describe("An appointment_id from get_my_appointments."),
-	new_starts_at: isoInstant.describe(
-		"The starts_at of a slot from find_appointment_slots, unchanged.",
-	),
-});
-const payload = z.strictObject({
-	appointment_id: z.string(),
-	new_starts_at: isoInstant,
-});
-
-/** Identical for a foreign id and a missing one, so ids cannot be probed. */
-export const NOT_YOURS: ToolResult = {
-	status: "refused",
-	code: "not_your_appointment",
-	data: {
-		guidance:
-			"Only appointments booked under the number the caller is calling from can be changed. Offer a callback.",
-	},
-};
-
-export const OWNER_WILL_HANDLE: ToolResult = {
-	status: "ok",
-	code: "owner_will_handle",
-	speak:
-		"I've passed your request to the team, and they'll confirm the change with you.",
-};
-
-async function slotProblem(
-	ctx: ToolContext,
-	code: string,
-): Promise<ToolResult> {
-	if (code === "scheduling_disabled")
-		return { status: "unavailable", code: "scheduling_not_configured" };
-	const options = await alternatives(ctx);
-	return {
-		status: "unavailable",
-		code: code === "slot_taken" ? "slot_taken" : "slot_not_bookable",
-		data: { alternatives: options },
-		speak: alternativesSay(options),
-	};
-}
-
+/**
+ * Wave 3 task 3a (K-01, K-08): a request to move an appointment is an owner task and nothing
+ * else. It takes no arguments, reads no appointment or slot, proposes and commits nothing, and
+ * speaks SL-2 (or SL-4 when the team has no way to reach the caller). The registry reduces its
+ * result again (task 3b).
+ */
 export const rescheduleAppointmentTool = defineTool({
 	name: "reschedule_appointment",
 	scope: "public",
 	description: describe(
-		"Move one of the caller's own upcoming appointments (from get_my_appointments) to a new open slot.",
-		CONFIRM_RULE,
+		"Pass the caller's request to move an appointment to the team. It takes no arguments. It changes nothing and reads nothing. Never call get_my_appointments first.",
 	),
-	args,
+	args: z.strictObject({}),
 	tier: 3,
-	payload,
-	async execute(ctx, input) {
-		if (ctx.call.from_e164 === null)
-			return { status: "unavailable", code: "no_caller_id" };
-		const owned = await isOwnedUpcoming(
-			ctx.deps,
-			input.appointment_id,
-			ctx.call.from_e164,
-		);
-		if (owned === undefined) return NOT_YOURS;
-		const slot = await checkSlot(
-			ctx.deps,
-			new Date(input.new_starts_at),
-			owned.id,
-		);
-		if (!slot.ok) return slotProblem(ctx, slot.error.code);
-		const readBack = `I'll move your appointment on ${slotLabel(ctx, owned)} to ${slotLabel(ctx, slot.value)}.`;
-		return proposeAction(
-			ctx,
-			"reschedule_appointment",
-			{
-				appointment_id: owned.id,
-				new_starts_at: slot.value.starts_at.toISOString(),
-			},
-			readBack,
-		);
-	},
-	async commit(ctx, confirmed) {
-		const moved = await rescheduleAppointment(ctx.deps, {
+	async execute(ctx) {
+		const { task_id } = await recordChangeRequest(ctx.deps, {
 			call_id: ctx.call.call_id,
-			appointment_id: confirmed.appointment_id,
-			from_e164: ctx.call.from_e164,
-			new_starts_at: new Date(confirmed.new_starts_at),
+			change: "reschedule",
 		});
-		if (!moved.ok) {
-			return moved.error.code === "not_your_appointment"
-				? NOT_YOURS
-				: slotProblem(ctx, moved.error.code);
-		}
-		if (moved.value.status === "owner_will_handle") return OWNER_WILL_HANDLE;
-		const label = slotLabel(ctx, moved.value);
 		return {
 			status: "ok",
-			data: {
-				appointment_id: moved.value.appointment_id,
-				starts_at: moved.value.starts_at.toISOString(),
-				label,
-			},
-			speak: `Done. Your appointment is now ${label}.`,
+			code: "owner_task",
+			data: { task_id },
+			speak: await tier3Line(ctx, "reschedule_appointment", "change"),
 		};
 	},
 });

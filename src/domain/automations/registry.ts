@@ -2169,7 +2169,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1", "4a"],
 		status: "partly_built",
 		status_note:
-			"cancel_appointment and reschedule_appointment exist at tier 3. Observed: with the shipped default scheduling.self_service_changes = 'caller_id_match' a caller-ID match cancels or moves the appointment itself (fixture cancel.yaml ends with it cancelled); the design (5.2) makes tier 3 owner-task only in K1 and removes that value. The offer to move first, the recorded reason and the owner alert do not exist",
+			"cancel_appointment and reschedule_appointment exist at tier 3 and record an owner task only (K1 wave 3); nothing is changed or disclosed on the call. The offer to move first, the recorded reason and the owner alert do not exist",
 		code: [
 			"src/tools/public/cancel_appointment.ts",
 			"src/tools/public/reschedule_appointment.ts",

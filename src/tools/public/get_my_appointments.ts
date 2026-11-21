@@ -1,36 +1,33 @@
 import { z } from "zod";
-import { listUpcomingForCaller } from "../../services/appointment_changes.js";
+import { recordChangeRequest } from "../../services/appointment_changes.js";
 import { defineTool } from "../registry.js";
-import { describe, slotLabel } from "./common.js";
+import { tier3Line } from "../tier3_lines.js";
+import { describe } from "./common.js";
 
+/**
+ * Wave 3 task 3a (K-01, K-08; supersedes R-08 and T-05 for a call): a question about what is
+ * booked is an owner task. Nothing is listed, and nothing tells the caller whether an appointment
+ * or a record exists. It speaks SL-3 (or SL-4 when the team has no way to reach the caller). The
+ * registry reduces its result again (task 3b).
+ */
 export const getMyAppointmentsTool = defineTool({
 	name: "get_my_appointments",
 	scope: "public",
 	description: describe(
-		"List the upcoming appointments (times only) booked under the number the caller is calling from. It takes no arguments and can only ever show the caller's own appointments. Use it before rescheduling or cancelling.",
+		"Use only when the caller asks what is booked for them. It takes no arguments and returns no appointment; it asks the team to help the caller.",
 	),
 	args: z.strictObject({}),
 	tier: 3,
 	async execute(ctx) {
-		if (ctx.call.from_e164 === null)
-			return { status: "unavailable", code: "no_caller_id" };
-		const upcoming = await listUpcomingForCaller(ctx.deps, ctx.call.from_e164);
-		const appointments = upcoming.map((item) => ({
-			appointment_id: item.id,
-			starts_at: item.starts_at.toISOString(),
-			label: slotLabel(ctx, item),
-		}));
-		if (appointments.length === 0) {
-			return {
-				status: "ok",
-				data: { appointments },
-				speak: "I don't see any upcoming appointments under this number.",
-			};
-		}
+		const { task_id } = await recordChangeRequest(ctx.deps, {
+			call_id: ctx.call.call_id,
+			change: "list",
+		});
 		return {
 			status: "ok",
-			data: { appointments },
-			speak: `I see ${appointments.map((item) => item.label).join(", and ")}.`,
+			code: "owner_task",
+			data: { task_id },
+			speak: await tier3Line(ctx, "get_my_appointments", "list"),
 		};
 	},
 });

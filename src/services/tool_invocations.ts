@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, count, eq, sql } from "drizzle-orm";
 import { toolInvocations } from "../db/schema.js";
 import { redactCardNumbers } from "../domain/safety/index.js";
-import { type ServiceDeps, ServiceError } from "./deps.js";
+import { isUuid, type ServiceDeps, ServiceError } from "./deps.js";
 
 export type InvocationStatus = "ok" | "refused" | "error";
 
@@ -142,4 +142,29 @@ export async function completeInvocation(
 			result: redactDeep(outcome.result) as Record<string, unknown>,
 		})
 		.where(eq(toolInvocations.id, id));
+}
+
+/**
+ * Wave 3 (plan, "Spoken lines", Variants): how many invocations of `tool_name` on this call
+ * already hold a result, whatever its status. An invocation in flight still holds the
+ * `IN_PROGRESS` placeholder and is not counted, so the one the registry has just claimed is not.
+ * Reads this call's own rows only: no other call, and no stored record of a customer.
+ */
+export async function countCompletedInvocations(
+	deps: ServiceDeps,
+	call_id: string,
+	tool_name: string,
+): Promise<number> {
+	if (!isUuid(call_id)) return 0;
+	const [row] = await deps.db
+		.select({ n: count() })
+		.from(toolInvocations)
+		.where(
+			and(
+				eq(toolInvocations.callId, call_id),
+				eq(toolInvocations.toolName, tool_name),
+				sql`${toolInvocations.result}->>'status' is distinct from ${IN_PROGRESS.status}`,
+			),
+		);
+	return Number(row?.n ?? 0);
 }

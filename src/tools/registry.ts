@@ -29,7 +29,13 @@ import {
 	ToolRegistryError,
 	type ToolTier,
 } from "./registry_checks.js";
-import type { ConfirmRequest, ToolContext, ToolResult } from "./types.js";
+import { reduceTier3 } from "./registry_tier3.js";
+import type {
+	AnyToolDefinition,
+	ConfirmRequest,
+	ToolContext,
+	ToolResult,
+} from "./types.js";
 
 export {
 	COMMITTABLE_TIERS,
@@ -37,40 +43,17 @@ export {
 	ToolRegistryError,
 	type ToolTier,
 } from "./registry_checks.js";
-export type {
-	CallContext,
-	ConfirmRequest,
-	SessionEffect,
-	ToolContext,
-	ToolResult,
-	ToolStatus,
+export {
+	type AnyToolDefinition,
+	type CallContext,
+	type ConfirmRequest,
+	defineTool,
+	type SessionEffect,
+	type ToolContext,
+	type ToolDefinition,
+	type ToolResult,
+	type ToolStatus,
 } from "./types.js";
-
-/**
- * A typed tool. A committing tool proposes in `execute` and changes state only
- * in `commit`, which runs after a server-checked confirmation. `payload` is the
- * schema of what `execute` proposed; the registry re-validates the stored payload
- * with it before `commit`.
- */
-export interface ToolDefinition<Args, Payload = Args> {
-	name: string;
-	scope: "public" | "owner";
-	description: string;
-	args: z.ZodType<Args>;
-	tier: ToolTier;
-	payload?: z.ZodType<Payload>;
-	execute(ctx: ToolContext, args: Args): Promise<ToolResult>;
-	commit?(ctx: ToolContext, payload: Payload): Promise<ToolResult>;
-}
-
-/** Erased form held by a registry. */
-export type AnyToolDefinition = ToolDefinition<unknown, unknown>;
-
-export function defineTool<Args, Payload = Args>(
-	definition: ToolDefinition<Args, Payload>,
-): AnyToolDefinition {
-	return definition as unknown as AnyToolDefinition;
-}
 
 const TOOL_CALL_ID = z.string().min(1).max(200);
 
@@ -158,15 +141,17 @@ export class ToolRegistry {
 	}
 
 	/**
-	 * Task 15 round 2 (ER-4): the tool writes something: tier 1 (it writes in `execute`), a
-	 * `commit` (tier 2 and the committing tier-3 tools), or tier 4. Tier 0 and a tier-3 tool
-	 * without `commit` only read. False for a name that is not registered.
+	 * Task 15 round 2 (ER-4): the tool writes something: tier 1 (it writes in `execute`), tier 3
+	 * (it records an owner task in `execute`, and the registry writes one if it did not: wave 3
+	 * tasks 3a and 3b), a `commit` (tier 2), or tier 4. Only tier 0 reads alone. False for a name
+	 * that is not registered.
 	 */
 	writes(name: string): boolean {
 		const definition = this.#byName.get(name);
 		if (definition === undefined) return false;
 		return (
 			definition.tier === 1 ||
+			definition.tier === 3 ||
 			definition.tier === 4 ||
 			definition.commit !== undefined
 		);
@@ -261,6 +246,9 @@ export class ToolRegistry {
 				result = { status: "error", code: "internal" };
 			}
 		}
+		// K-01 (wave 3 task 3b): every tier-3 outcome, refused arguments and a throw included,
+		// becomes the owner-task outcome BEFORE it is stored, audited or returned.
+		if (definition.tier === 3) result = await reduceTier3(bound, name, result);
 		await completeInvocation(deps, claim.id, {
 			status: invocationStatus(result.status),
 			result: result as unknown as Record<string, unknown>,

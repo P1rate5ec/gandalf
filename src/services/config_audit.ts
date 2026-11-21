@@ -1,3 +1,4 @@
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Clock } from "../adapters/clock/port.js";
 import type { IdGenerator } from "../adapters/ids/port.js";
 import {
@@ -6,8 +7,9 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import type { Database } from "../db/client.js";
+import { auditEvents } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
-import { inTransaction, type ServiceDeps } from "./deps.js";
+import { inTransaction, type ServiceDeps, type Tx } from "./deps.js";
 
 /*
  * Wave 3, task 2a: what a command that runs calls does with the business configuration before
@@ -20,8 +22,9 @@ import { inTransaction, type ServiceDeps } from "./deps.js";
  *    local chat is warned and starts. This step touches no database, lock or directory, so a
  *    command runs it before it opens anything (review T2A-3).
  * 2. `prepareServices` writes the coercion audit (design 5.2) once the database is open: every
- *    value the loader replaced by a stricter one is recorded at each start, and named (its path
- *    only) in one warning. It accepts only a configuration that step 1 returned.
+ *    value the loader replaced by a stricter one is recorded when it is new or changed (T2A-7),
+ *    and named (its path only) in one warning at every start. It accepts only a configuration
+ *    that step 1 returned.
  *
  * The refusal is on the entrypoint, not on the brain app: the simulator, the evaluation harness
  * and the tests build their services themselves and keep running with scheduling enabled. Two
@@ -132,16 +135,65 @@ function coercionWarning(paths: readonly string[]): string {
 }
 
 /**
- * Writes one `config_value_coerced` audit row per note of `deps.config.coerced` (the system as
- * the actor, no call, the auditable note as the data) and returns the notes written. Every note
- * is checked before the first row, and the rows are one transaction: all of them or none.
+ * The one advisory lock every start takes before it reads the coercion rows ("NCOE"; key 1).
+ * Transaction-scoped: released at commit or rollback. Two starts on one database, in any two
+ * processes, serialize here, so the second reads the first one's committed rows (read committed:
+ * each statement takes a new snapshot) and writes nothing it already wrote (T2A-7, ruling 3).
  */
-async function auditNotes(deps: ServiceDeps): Promise<readonly CoercionNote[]> {
+const COERCION_LOCK_NAMESPACE = 0x4e43_4f45;
+const COERCION_LOCK_KEY = 1;
+
+/** The `data` of the newest `config_value_coerced` row of `path` (system, no call), if any. */
+async function newestRecorded(tx: Tx, path: string): Promise<unknown> {
+	const [row] = await tx
+		.select({ data: auditEvents.data })
+		.from(auditEvents)
+		.where(
+			and(
+				eq(auditEvents.action, COERCED_ACTION),
+				isNull(auditEvents.callId),
+				sql`${auditEvents.data}->>'path' = ${path}`,
+			),
+		)
+		.orderBy(desc(auditEvents.id))
+		.limit(1);
+	return row?.data;
+}
+
+/**
+ * T2A-7: a note is already on record when the newest row of its path holds the same `from` and
+ * `to`. A `from` recorded as `unreadable` is never "the same": what was typed is not kept, so
+ * nobody can tell that it did not change, and it is recorded at every start.
+ */
+function alreadyRecorded(note: CoercionNote, newest: unknown): boolean {
+	if (note.from === UNREADABLE) return false;
+	if (newest === null || typeof newest !== "object") return false;
+	const { from, to } = newest as { from?: unknown; to?: unknown };
+	return from === note.from && to === note.to;
+}
+
+/**
+ * Writes a `config_value_coerced` audit row (the system as the actor, no call, the auditable note
+ * as the data) for each note of `deps.config.coerced` that is not already on record (see
+ * `alreadyRecorded`). Every note is checked before the first row is read or written. The reads
+ * and the rows are one transaction, after the advisory lock: all of the rows or none.
+ * Returns every auditable note (what the warning names) and those written.
+ */
+async function auditNotes(deps: ServiceDeps): Promise<{
+	notes: readonly CoercionNote[];
+	written: readonly CoercionNote[];
+}> {
 	const notes = deps.config.coerced.map(auditableNote);
-	if (notes.length === 0) return notes;
+	if (notes.length === 0) return { notes, written: [] };
 	const at = deps.clock.now();
-	await inTransaction(deps, async (tx) => {
+	const written = await inTransaction(deps, async (tx) => {
+		// Taken BEFORE the first read: a read made before it would let two starts both see no row.
+		await tx.execute(
+			sql`select pg_advisory_xact_lock(${COERCION_LOCK_NAMESPACE}::int4, ${COERCION_LOCK_KEY}::int4)`,
+		);
+		const rows: CoercionNote[] = [];
 		for (const note of notes) {
+			if (alreadyRecorded(note, await newestRecorded(tx, note.path))) continue;
 			await recordAudit(tx, {
 				actor_type: "system",
 				action: COERCED_ACTION,
@@ -149,14 +201,16 @@ async function auditNotes(deps: ServiceDeps): Promise<readonly CoercionNote[]> {
 				data: { ...note },
 				at,
 			});
+			rows.push(note);
 		}
+		return rows;
 	});
-	return notes;
+	return { notes, written };
 }
 
 /** Audits the coerced values of `deps.config` (see `auditNotes`); returns how many rows it wrote. */
 export async function auditConfigCoercions(deps: ServiceDeps): Promise<number> {
-	return (await auditNotes(deps)).length;
+	return (await auditNotes(deps)).written.length;
 }
 
 export interface PrepareServicesInput {
@@ -187,7 +241,8 @@ export async function prepareServices(
 		ids: input.ids,
 		config: input.config,
 	};
-	const notes = await auditNotes(services);
+	// The warning names every coerced setting at every start, whether or not a row was written.
+	const { notes } = await auditNotes(services);
 	if (notes.length > 0)
 		input.warn(coercionWarning(notes.map((note) => note.path)));
 	return services;
