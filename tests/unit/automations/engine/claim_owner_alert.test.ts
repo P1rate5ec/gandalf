@@ -58,8 +58,9 @@ import {
  *     recorded under the caller's contact, or an attempt sent to the second owner number,
  *     must reach the engine;
  *   - an events or history list that is absent, null or not a list is never passed on
- *     and never replaced by an empty list: the alert is skipped as `facts_incomplete`
- *     and the urgent owner task is raised (the owner is still told, by the task);
+ *     and never replaced by an empty list: it is the fault `facts_incomplete` (ruling 4
+ *     of review round 2, contract C12: a `failed` disposition, retried) and the urgent
+ *     owner task is raised (the owner is still told, by the task);
  *   - "every skip" is literal: whatever the reason, the planner's own refusals and a
  *     dead letter included, exactly one urgent owner task is in the plan. Tasks for one
  *     emergency carry one dedupe_key, so the port keeps one task however often the
@@ -175,17 +176,41 @@ describe("E-22: the owner alert is decided on the full events and history", () =
 				audit: { unbounded: true },
 			});
 
+			/*
+			 * Rewritten for ruling 4 of review round 2 (C12): this was a skip
+			 * (facts_incomplete, or invalid_input for the junk values) with the task
+			 * owner_alert_skipped. It is now the fault facts_incomplete, retried, and the
+			 * urgent task owner_alert_failed with the fault code.
+			 */
 			const absent = alertClaim() as unknown as {
 				facts: Record<string, unknown>;
 			};
 			delete absent.facts[name];
-			expectSkippedWithTask(absent, "facts_incomplete");
+			const claims: unknown[] = [absent];
 			for (const bad of [null, undefined, "none", 0, {}, { length: 0 }]) {
 				const claim = alertClaim() as unknown as {
 					facts: Record<string, unknown>;
 				};
 				claim.facts[name] = bad;
-				expectSkippedWithTask(claim, ["facts_incomplete", "invalid_input"]);
+				claims.push(claim);
+			}
+			for (const claim of claims) {
+				const result = planClaim(structuredClone(claim), PLAN_DEPS);
+				expect(sendsOf(result)).toEqual([]);
+				expect(dispositions(result)).toEqual([
+					{ kind: "failed", fault: "facts_incomplete" },
+				]);
+				const tasks = ownerTasksOf(result);
+				expect(tasks).toHaveLength(1);
+				expect(tasks[0]).toMatchObject({
+					urgency: "urgent",
+					reason: "owner_alert_failed",
+					detail: "facts_incomplete",
+					trigger_id: OWNER_ALERT,
+				});
+				for (const effect of result.effects)
+					expect(claimEffectSchema.safeParse(effect).success).toBe(true);
+				expect(JSON.stringify(tasks)).not.toContain(OWNER_PHONE);
 			}
 		},
 	);

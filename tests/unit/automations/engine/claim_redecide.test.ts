@@ -154,8 +154,9 @@ describe("E-21: the candidate's own rows are left out of history", () => {
 		expect(sends[0]?.approval_id).toBe("approval-1");
 	});
 
-	/* Kills M3. */
-	it.each(["sent", "dead", "cancelled", "skipped"])(
+	/* Kills M3. Superseded in part by ruling 6 of review round 2 (C5 amended): a
+	 * `cancelled` own-key row no longer blocks (claim_review_bounds.test.ts pins it). */
+	it.each(["sent", "dead", "skipped"])(
 		"a row with the claimed key in the finished state %s stays: already_sent",
 		(status) => {
 			const claim = claimFor(TRIGGER);

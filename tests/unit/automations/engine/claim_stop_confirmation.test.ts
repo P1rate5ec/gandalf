@@ -96,6 +96,8 @@ function confirmation(): ClaimObj {
 			address: PHONE_A,
 			due_at: STOP_AT,
 			attempts: 0,
+			/* Ruling 5 of review round 2 (C7): a claimed row has been leased once. */
+			claims: 1,
 		},
 		facts: {
 			candidate: {
@@ -143,6 +145,8 @@ function confirmation(): ClaimObj {
 				timezone: TZ,
 				quiet_hours: { ...QUIET },
 				owner_alert_addresses: [],
+				/* Ruling 3 of review round 2 (C11): the one template configured for it. */
+				stop_confirmation_template_id: "tpl_stop_confirmation",
 			},
 			settings: null,
 			switches: {},
@@ -234,7 +238,8 @@ describe("E-26: one confirmation is sent for a STOP", () => {
 		},
 	);
 
-	it.each(["sent", "dead", "cancelled", "skipped"])(
+	/* Ruling 6 of review round 2 (C5 amended): a `cancelled` own-key row no longer blocks. */
+	it.each(["sent", "dead", "skipped"])(
 		"exactly one: a row with its key already %s is not confirmed again",
 		(status) => {
 			const claim = confirmation();
@@ -416,25 +421,30 @@ describe("E-26: nothing is confirmed that was not a STOP from that address", () 
 				delete c.facts.candidate.message;
 			},
 		],
-		[
-			"the events cannot be read",
-			["invalid_input", "facts_incomplete", "stop_not_found"],
-			(c: ClaimObj) => {
-				(c.facts as unknown as Record<string, unknown>).events = null;
-			},
-		],
-		[
-			"the history cannot be read",
-			["invalid_input", "facts_incomplete"],
-			(c: ClaimObj) => {
-				(c.facts as unknown as Record<string, unknown>).history = null;
-			},
-		],
 	] as const)("no confirmation when %s", (_, reasons, change) => {
 		const claim = confirmation();
 		change(claim);
 		expectNoSend(claim, reasons);
 	});
+
+	/*
+	 * Rewritten for ruling 4 of review round 2 (C12): an unreadable list is a fault, not a
+	 * skip. It was: skip with a reason among invalid_input, facts_incomplete (and
+	 * stop_not_found for the events).
+	 */
+	it.each(["events", "history"] as const)(
+		"no confirmation when the %s cannot be read: the fault facts_incomplete, no task",
+		(name) => {
+			const claim = confirmation();
+			(claim.facts as unknown as Record<string, unknown>)[name] = null;
+			const result = plan(claim);
+			expect(sendsOf(result)).toEqual([]);
+			expect(dispositions(result)).toEqual([
+				{ kind: "failed", fault: "facts_incomplete" },
+			]);
+			expect(ownerTasksOf(result)).toEqual([]);
+		},
+	);
 
 	it("at its retry limit the confirmation is dead and the owner is told", () => {
 		const claim = confirmation();

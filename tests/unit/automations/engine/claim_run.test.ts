@@ -938,17 +938,24 @@ describe("E-27, ruling B: the runner hashes with ports.hasher, and with nothing 
 		["answers junk", (): string => "not a hash"],
 		["answers nothing", (): string => undefined as unknown as string],
 	] as const)(
-		"a hasher that %s: nothing is transmitted, the row is closed, runClaim does not reject",
+		/*
+		 * Rewritten for ruling 4 of review round 2 (C12): the row was closed as skipped
+		 * (hash_unavailable); a hasher fault is now one more failed attempt, retried.
+		 */
+		"a hasher that %s: nothing is transmitted, the row is failed and retried, runClaim does not reject",
 		async (_, hasher) => {
 			for (const id of [TRIGGER, OWNER_ALERT]) {
 				const world = worldFor(claimFor(id));
 				const ports = { ...world.ports, hasher };
 				const result = await runClaim(world.claim(), ports, OPTIONS);
 				expect(world.sender.calls).toEqual([]);
-				expect(result.status).toBe("skipped");
+				expect(result.status).toBe("failed");
+				expect(result.error_code).toBe("hash_unavailable");
 				expect(world.queue.get("row-1")).toMatchObject({
-					state: "skipped",
-					closed_reason: "hash_unavailable",
+					state: "queued",
+					attempts: 1,
+					last_error_code: "hash_unavailable",
+					closed_reason: null,
 				});
 				/* The owner alert that could not be sent is still the owner's urgent task. */
 				expect(world.ownerTasks.raised).toHaveLength(
@@ -965,8 +972,13 @@ describe("E-27, ruling B: the runner hashes with ports.hasher, and with nothing 
 				{ ...world.ports, hasher },
 			);
 			expect(world.sender.calls).toEqual([]);
-			expect(result.status).toBe("skipped");
+			expect(result.status).toBe("failed");
 			expect(world.journal).not.toContain("queue.markSent");
+			expect(world.queue.get("row-1")).toMatchObject({
+				state: "queued",
+				attempts: 1,
+				last_error_code: "hash_unavailable",
+			});
 		},
 	);
 });

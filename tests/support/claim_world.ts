@@ -22,6 +22,7 @@ import type {
 	ClaimSkipReason,
 	ClaimTransmission,
 	DeadReason,
+	FailedEffect,
 	OwnerTaskEffect,
 	SendEffect,
 } from "../../src/domain/automations/engine/claim_contract.js";
@@ -78,6 +79,8 @@ export interface RowObj {
 	address: string;
 	due_at: string;
 	attempts: number;
+	/** Times leased, this lease included (contract C7; ruling 5 of review round 2). */
+	claims: number;
 }
 
 export interface FactsObj {
@@ -178,6 +181,8 @@ export function claimFor(
 		address: String(contact.address),
 		due_at: String(candidate.due_at),
 		attempts: 0,
+		/* A claimed row: the lease statement has counted this lease. */
+		claims: 1,
 	};
 	const claim: ClaimObj = {
 		now: String(engine.now),
@@ -217,11 +222,17 @@ export function atInstant(claim: ClaimObj, now: string): ClaimObj {
 	return claim;
 }
 
+/*
+ * C5 as amended by ruling 6 (review round 2): the claimed key's in-flight rows and its
+ * rows that delivered nothing (failed, cancelled) are left out; sent, skipped and dead stay.
+ */
 const IN_FLIGHT: ReadonlySet<Json | undefined> = new Set([
 	"queued",
 	"leased",
 	"pending_approval",
 	"approved",
+	"failed",
+	"cancelled",
 ]);
 
 /**
@@ -479,6 +490,8 @@ export class MemoryQueue implements ClaimQueuePort {
 	enqueue(row: RowObj, subjectId: string): void {
 		this.rows.push({
 			...row,
+			/* Never leased yet: the lease statement counts each lease (claim()). */
+			claims: 0,
 			subject_id: subjectId,
 			state: "queued",
 			last_error_code: null,
@@ -503,6 +516,8 @@ export class MemoryQueue implements ClaimQueuePort {
 		);
 		if (row === undefined) return null;
 		row.state = "leased";
+		/* The lease statement increments claims in the same write (ruling 5). */
+		row.claims += 1;
 		this.journal.push(`queue.claim:${row.id}`);
 		return this.snapshot(row.id);
 	}
@@ -518,6 +533,7 @@ export class MemoryQueue implements ClaimQueuePort {
 			address: row.address,
 			due_at: row.due_at,
 			attempts: row.attempts,
+			claims: row.claims,
 		});
 	}
 
@@ -762,5 +778,181 @@ export class ClaimWorld {
 
 	index(entry: string): number {
 		return this.journal.indexOf(entry);
+	}
+}
+
+/* ---------------------------------------------------------------------------------
+ * Added for review round 2 (rulings 1 to 9 of 2026-11-21; contract C3, C5, C7, C8, C11
+ * to C13). Used by the claim_review_*.test.ts files only.
+ * ------------------------------------------------------------------------------- */
+
+/** read.ts safeId's shape: what an id in an owner task may look like (C8). */
+export const SAFE_ID_SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The plan's faults (C12): its `failed` dispositions. */
+export function faultsOf(plan: ClaimPlan): FailedEffect[] {
+	return plan.effects.filter((e): e is FailedEffect => e.kind === "failed");
+}
+
+/**
+ * A hasher that answers as `inner` except on the calls named in `throwOn` (counted from
+ * 1, over the hasher's whole life), where it throws; and, from call `switchAt` on,
+ * answers as `after`. It records how often it was called.
+ */
+export function scriptedHasher(
+	options: {
+		throwOn?: readonly number[];
+		switchAt?: number;
+		after?: ClaimHasher;
+		inner?: ClaimHasher;
+	} = {},
+): { hash: ClaimHasher; readonly calls: () => number } {
+	let n = 0;
+	const inner = options.inner ?? refHasher;
+	const hash: ClaimHasher = (canonical) => {
+		n += 1;
+		if (options.throwOn?.includes(n) === true)
+			throw new Error(`the hasher failed on call ${n}`);
+		if (
+			options.switchAt !== undefined &&
+			options.after !== undefined &&
+			n >= options.switchAt
+		)
+			return options.after(canonical);
+		return inner(canonical);
+	};
+	return { hash, calls: () => n };
+}
+
+/**
+ * A sender that answers exactly what it is given (any shape, typed or not), writing the
+ * shared journal as RecordingSender does. For answers RecordingSender cannot give.
+ */
+export class AnsweringSender implements ClaimSenderPort {
+	readonly calls: ClaimTransmission[] = [];
+
+	constructor(
+		private readonly journal: string[],
+		private readonly answer: () => unknown,
+	) {}
+
+	async transmit(transmission: ClaimTransmission): Promise<ClaimSendResult> {
+		this.journal.push("sender.transmit:start");
+		this.calls.push(structuredClone(transmission));
+		await null;
+		const answer = this.answer();
+		this.journal.push("sender.transmit:end");
+		return answer as ClaimSendResult;
+	}
+}
+
+/** The STOP event a confirmation claim answers, and when it was recorded. */
+export const CONFIRMED_STOP_ID = "stop-event-1";
+export const CONFIRMATION_TEMPLATE_ID = "tpl_stop_confirmation";
+
+/**
+ * A STOP confirmation claim that must send (C11): the builder of
+ * claim_stop_confirmation.test.ts, with the template configured (ruling 3) and the row
+ * leased once (ruling 5). `occurrence` changes the candidate's occurrence and the row's
+ * key with it, so the row still agrees with the candidate (C6).
+ */
+export function confirmationClaim(
+	options: { occurrence?: string; now?: string; stopAt?: string } = {},
+): ClaimObj {
+	const now = options.now ?? "2026-11-16T17:00:00.000Z";
+	const stopAt =
+		options.stopAt ?? new Date(Date.parse(now) - 60_000).toISOString();
+	const occurrence = options.occurrence ?? "stop_confirmation";
+	const contactId = "0b6f3c2e-1a4d-4e8f-9c2b-5d7e8f9a0b1c";
+	const claim: ClaimObj = {
+		now,
+		row: {
+			id: "row-1",
+			trigger_id: "keyword_answer",
+			idempotency_key: expectedKey({
+				trigger_id: "keyword_answer",
+				contact_id: contactId,
+				subject_id: CONFIRMED_STOP_ID,
+				occurrence,
+			}),
+			contact_id: contactId,
+			address: PHONE_A,
+			due_at: stopAt,
+			attempts: 0,
+			claims: 1,
+		},
+		facts: {
+			candidate: {
+				contact: {
+					id: contactId,
+					address: PHONE_A,
+					channel: "sms",
+					timezone: "America/Toronto",
+					erased_at: null,
+				},
+				subject: {
+					entity: "inbound message",
+					id: CONFIRMED_STOP_ID,
+					contact_id: contactId,
+				},
+				occurrence,
+				started_at: stopAt,
+				due_at: stopAt,
+				latest_at: null,
+				message: {
+					template_id: CONFIRMATION_TEMPLATE_ID,
+					template_approved: true,
+					required_facts: [],
+					facts: {},
+				},
+				offer_policy: null,
+				run_approval: null,
+			},
+			contact_addresses: [
+				{ address: PHONE_A, channel: "sms" },
+				{ address: PHONE_B, channel: "sms" },
+			],
+			events: [
+				{
+					kind: "inbound_message",
+					at: stopAt,
+					id: CONFIRMED_STOP_ID,
+					address: PHONE_A,
+					text: "STOP",
+				},
+			],
+			history: [],
+			consents: [],
+			approval: null,
+			business: {
+				name: "Example Renovations",
+				timezone: "America/Toronto",
+				quiet_hours: { start: "21:00", end: "08:00" },
+				owner_alert_addresses: [],
+				stop_confirmation_template_id: CONFIRMATION_TEMPLATE_ID,
+			},
+			settings: null,
+			switches: {},
+		},
+		retry: { max_attempts: MAX_ATTEMPTS },
+	};
+	claim.facts.history.push(ownHistoryRow(claim));
+	return claim;
+}
+
+/** Runs claims of the world's row until none is due, expiring leases a rejected run left. */
+export async function drain(
+	world: ClaimWorld,
+	runOne: (row: ClaimQueueRow) => Promise<unknown>,
+	bound = 20,
+): Promise<number> {
+	let rounds = 0;
+	for (;;) {
+		world.queue.expireLeases();
+		const row = world.queue.claim();
+		if (row === null) return rounds;
+		rounds += 1;
+		if (rounds > bound) throw new Error("the row was claimed without bound");
+		await runOne(row).catch(() => undefined);
 	}
 }

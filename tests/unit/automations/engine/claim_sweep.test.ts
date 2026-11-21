@@ -318,6 +318,8 @@ describe("hostile sweep: claims in normal form", () => {
 			await_approval: 0,
 			skip: 0,
 			dead: 0,
+			/* Ruling 4 of review round 2 (C12): a fault is a disposition of its own. */
+			failed: 0,
 		};
 		let tasks = 0;
 		let heldCount = 0;

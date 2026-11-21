@@ -356,7 +356,11 @@ describe("E-24: the contact's address list must be readable", () => {
 		["an object", { 0: { address: PHONE_B, channel: "sms" }, length: 1 }],
 		["a number", 3],
 	] as const)(
-		"a contact_addresses that is %s is not read as an empty list: nothing is sent",
+		/*
+		 * Rewritten for ruling 4 of review round 2 (C12): this was any skip; an unreadable
+		 * list the trigger needs is now the fault facts_incomplete, retried.
+		 */
+		"a contact_addresses that is %s is not read as an empty list: nothing is sent, the fault facts_incomplete",
 		(_, value) => {
 			const claim = claimFor(TRIGGER) as unknown as {
 				facts: Record<string, unknown>;
@@ -365,8 +369,9 @@ describe("E-24: the contact's address list must be readable", () => {
 			else claim.facts.contact_addresses = value;
 			const result = planClaim(claim, PLAN_DEPS);
 			expect(sendsOf(result)).toEqual([]);
-			expect(dispositions(result)).toHaveLength(1);
-			expect(dispositions(result)[0]?.kind).toBe("skip");
+			expect(dispositions(result)).toEqual([
+				{ kind: "failed", fault: "facts_incomplete" },
+			]);
 		},
 	);
 

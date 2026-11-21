@@ -791,8 +791,13 @@ describe("E-27, ruling B: the planner hashes with the hasher it is handed, and o
 		["answers a promise", (c) => Promise.resolve(refHasher(c)) as never],
 	];
 
+	/*
+	 * Rewritten for ruling 4 of review round 2 (C12): a broken hasher was the terminal
+	 * skip hash_unavailable (with owner_alert_skipped for the alert); it is now the fault
+	 * hash_unavailable, retried, with the urgent task owner_alert_failed for the alert.
+	 */
 	it.each(BROKEN)(
-		"a hasher that %s sends nothing: hash_unavailable, and planClaim does not throw",
+		"a hasher that %s sends nothing: the fault hash_unavailable, and planClaim does not throw",
 		(_, hash) => {
 			for (const id of [PLAIN, "owner_alert", TIER4]) {
 				const claim = claimFor(id);
@@ -804,21 +809,21 @@ describe("E-27, ruling B: the planner hashes with the hasher it is handed, and o
 				if (result === undefined) throw new Error("no plan");
 				expect(sendsOf(result)).toEqual([]);
 				expect(dispositions(result)).toEqual([
-					{ kind: "skip", reason: "hash_unavailable" },
+					{ kind: "failed", fault: "hash_unavailable" },
 				]);
-				/* The owner alert that is not sent is the owner's urgent task, as for any skip. */
+				/* The owner alert that is not sent is the owner's urgent task, on the first fault. */
 				expect(ownerTasksOf(result)).toHaveLength(id === "owner_alert" ? 1 : 0);
 				if (id === "owner_alert")
 					expect(ownerTasksOf(result)[0]).toMatchObject({
 						urgency: "urgent",
-						reason: "owner_alert_skipped",
+						reason: "owner_alert_failed",
 						detail: "hash_unavailable",
 					});
 			}
 			/* No approval can be asked for without the hash it must record. */
 			const asking = planOf(planClaim, claimFor(TIER4), { hash });
 			expect(dispositions(asking)).toEqual([
-				{ kind: "skip", reason: "hash_unavailable" },
+				{ kind: "failed", fault: "hash_unavailable" },
 			]);
 		},
 	);
@@ -838,7 +843,8 @@ describe("E-27, ruling B: the planner hashes with the hasher it is handed, and o
 			}),
 		],
 	] as const)(
-		"dependencies that are %s send nothing, and planClaim does not throw",
+		/* Rewritten for ruling 4 of review round 2 (C12): the skip became the fault. */
+		"dependencies that are %s send nothing (the fault hash_unavailable), and planClaim does not throw",
 		(_, deps) => {
 			for (const id of [PLAIN, "owner_alert"]) {
 				let result: ClaimPlan | undefined;
@@ -848,7 +854,7 @@ describe("E-27, ruling B: the planner hashes with the hasher it is handed, and o
 				if (result === undefined) throw new Error("no plan");
 				expect(sendsOf(result)).toEqual([]);
 				expect(dispositions(result)).toEqual([
-					{ kind: "skip", reason: "hash_unavailable" },
+					{ kind: "failed", fault: "hash_unavailable" },
 				]);
 			}
 		},
