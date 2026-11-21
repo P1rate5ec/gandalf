@@ -731,3 +731,79 @@ For a developer. `pnpm boundaries` is the third step of `pnpm check`. Derived fr
 Deploying, telephony changes, rotating provider keys at a vendor, monitoring and alerting,
 and the owner endpoint do not exist in this repository. The staging plan is
 `docs/runbooks/staging_call.md`.
+
+## 11. The pre-call check (`pnpm preflight`)
+
+Written 2026-11-21 from `src/cli/preflight.ts`, `src/cli/preflight_probes.ts`,
+`src/cli/preflight_git.ts` and `src/services/preflight/`. The command was first named after a word
+pnpm keeps for its own command, so the documented invocation never ran the script; it is `preflight`
+now, and a test keeps the name off pnpm's list.
+**Tested in simulation, and against one local PostgreSQL 17 test cluster on this computer** (the role,
+schema, clock and reachable lines, as the granted runtime role, a role that lost grants, a role with
+none, one that lost its sequence privileges, the owner, a superuser and a member of the owner, and with
+a foreign-owned table in `public`: `tests/postgres/preflight_role.pgtest.ts`). It
+has never run against a remote, TLS or password-authenticated server, a deployed system, or beside a
+running brain.
+
+Run it from the repository root, in the same environment the brain will start in, before a supervised
+call:
+
+- `pnpm preflight` prints one line per check and a summary.
+- `pnpm preflight --for live` is the same run for "about to take a real call": the embedded database, a
+  gating business fact still unknown, a line skipped by design, and a lock state in which a brain's
+  start would be refused are all failures. One state is not: a brain already running on this host,
+  which is the usual state minutes before a call. That stays a warning unless you say which moment
+  it is.
+- `--expect-brain stopped` (you are about to start the brain): a brain already running on the spool
+  directory is a failure. `--expect-brain running` (you are checking a running system): anything but
+  a brain running there is a failure. Any other value is a usage error.
+- `--json` prints the same results as one JSON document (`version: 2`; the schema is
+  `preflightReportSchema` in `src/services/preflight/report.ts`). When the command itself cannot run
+  it prints `{"version":2,"error":"could_not_run","class":"..."}` instead (`preflightCrashSchema`).
+
+A line is `pass`, `warn`, `fail`, `skipped` or `unknown`. `skipped` means not applicable by design, with
+a fixed reason (the embedded database is not opened). `unknown` means it applied and could not be
+determined (it timed out, threw, or cannot be proven from here).
+
+Exit codes: `0` no line failed or is unknown (warnings are allowed; skipped lines are allowed without
+`--for live`); `1` a line failed or is unknown, or with `--for live` a line was skipped; `2` a usage
+error; `3` the command itself could not run. The summary never says a bare "ok" while a line was not
+checked: it says how many and why. If the output is piped to a program that closes the pipe before
+reading it (`| true`), the command ends quietly with exit code 3 and prints nothing more.
+
+What it does not do. It writes nothing: no row, no file, no directory, and it takes no lock, so it is
+safe while a brain is serving calls. Every database read runs in a `READ ONLY` transaction on one
+connection. It reads `process.env` as every command does and no `.env` file. It prints names of
+variables, tables and privileges, counts and fixed codes, never a value, a model id, a connection
+string, a host, a role name, a token, a file path from git or a caller's data; the spool path is
+printed only when it is the default (`var/spool`). Each check is cut after 10 seconds and then
+reported, never passed. It builds no model client and calls no provider. It checks what can be read;
+it proves nothing about a call working end to end.
+
+It does **not open the embedded database**. That database belongs to one process at a time, and opening
+its directory writes to it (and creates it when missing). With `DATABASE_URL` unset the four database
+lines are therefore `skipped` (`fail` with `--for live`), and nothing is learned about the schema or
+the clock.
+
+| Line | What it means | What to do |
+|---|---|---|
+| `env.brain` | The brain's own environment loader accepts the environment (`BRAIN_API_TOKEN` and every rule of `src/config/env.ts`). `fail` names each variable and prints the loader's problem lines. The loader reports a rule that spans two variables only once every single variable is valid, so a second run can show a new problem | Set or correct the named variables (README, environment section), then run it again |
+| `env.model` | A real model provider, its key and a model are set (the same rule the brain starts by, with no client built). `fail` names what is missing. `warn` `model_not_in_capability_table` names the variable whose model id the code does not know (a typo, or a model newer than the table); the id is not printed | Set `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `LLM_MODEL`; check the id's spelling |
+| `database.target` | `pass`: `DATABASE_URL` is set and `DATABASE_MIGRATE=off`. `warn` `migrations_run_at_start`: the brain would migrate at start, which the runtime role cannot do. `warn` `embedded_database` (`fail` with `--for live`): `DATABASE_URL` is unset, so every command uses the embedded on-disk database (SEC-9). `fail` `database_migrate_invalid` | `docs/database_roles.md`, "Using the runtime role" |
+| `database.reachable` | One read answered within the limit. `fail` `database_refused_connection`: the server answered and refused (the login or the database name; SQLSTATE class 28 or 3D). `fail` `database_unavailable` or `timed_out`: no answer. Both carry the error's class and plain code, never its message | Section 7; check the database is up and the variable points at it |
+| `database.schema` | The schema gate's comparison (tables, columns, enum labels; not constraints, indexes or triggers). `fail` `schema_behind` lists up to ten missing names and the total. `fail` `schema_not_visible`: tables exist and this role sees none of them | `schema_behind`: section 1, `pnpm db:migrate` as the owner role, then `pnpm db:grant-runtime`. `schema_not_visible`: `pnpm db:grant-runtime` as the owner role |
+| `database.role` | `pass`: the session is not the owner or a superuser, the runtime-role check (`docs/database_roles.md`, "What the check refuses") finds no problem with the tables' one owner taken as the owner role, and the session holds every grant the grant statements give: `SELECT`, `INSERT`, `UPDATE` on every table `src/db/schema.ts` declares (except `UPDATE` on the append-only tables), `USAGE` and `SELECT` on the sequence behind each declared identity column (`audit_events.id`, `negotiation_events.id`), and `USAGE` on the schema. A table in `public` that the code does not declare is neither judged nor named. `fail` `session_is_owner_role`, `session_is_superuser`, `session_is_member_of_owner`: connect as the runtime role. `fail` `runtime_role_has_no_grants`, `runtime_role_missing_privileges` (up to ten `table.PRIVILEGE` or, for a sequence, `table.column.PRIVILEGE` names and the total): no call could be stored. `fail` `runtime_role_unsafe` lists the check's problem codes. `unknown`: no table in the catalog, several table owners, or role names the check cannot take. `skipped`: the embedded database | Connect as the runtime role; re-run `pnpm db:grant-runtime` as the owner |
+| `database.clock` | `fail` `stored_call_in_future`: the newest `calls.started_at` of a call that is not simulated is more than 5 seconds after now (CR2-2; the caps do not count simulated calls). `warn` `database_clock_differs`: the server's clock and this computer's differ by more than 5 seconds. It cannot see a clock jump that came and went without a call | Section 6b. Editing stored rows needs Bobby's word |
+| `spool.directory` | The spool directory (`SPOOL_DIR`, else `var/spool`) exists and its permission bits allow this user to read, write and enter it. Nothing is written to prove it, so a read-only file system, a full disk, or a file system without hard links (which the brain checks at start by writing a probe file) is not seen. `warn` `spool_directory_missing`: it does not exist yet and can be created (the brain creates it). `fail` `spool_directory_not_creatable`: it does not exist and the permissions above it do not allow creating it | Fix the path or its permissions |
+| `spool.lock` | What a brain started on this directory would be told now, from the lock module's own read-only inspection (nothing is taken). `pass`: no lock. `warn` `lock_left_by_unclean_stop`: the next start on this host takes it over. `lock_held_by_live_process`: a brain is running there (or the pid was reused); the line gives the pid. It is `warn` in both modes: expected if you are checking a running system, a failure if you are about to start one. `--expect-brain stopped` makes it `fail`, `--expect-brain running` makes it `pass`. `fail` `no_brain_running`: `--expect-brain running` and no brain there. `warn` `another_brain_is_starting`. `unknown` `lock_holder_unprovable`: another host or pid namespace. `fail` `lock_takeover_blocked_by_breaker_files`, `lock_unreadable`, `lock_is_symbolic_link`: a start is refused until a person acts. With `--for live` every other state in which a start would be refused is `fail` (starting, unprovable, breaker files, unreadable, a link) | Section 5a, before removing anything |
+| `spool.breakers` | The count of files named `brain.lock.*.break*`. `warn`: they stand there and do not block a start. `fail` `breaker_files_block_start`: they are what refuses it | Section 5a, step 3 |
+| `spool.pending` | Records replay would import now, and unreadable lines, counted with the spool's own read. `fail` `check_threw`: a sidecar file is damaged | Section 5: `pnpm spool:replay` |
+| `config.business` | `config/business/business.yaml` loads and validates | `config/business/README.md`. The line gives the error's class only (the loader's message can quote the file); the failing paths are in the `ConfigError` message, which no command prints. The failing path will be printed here once `ConfigError` carries its paths (wave 3, in work 2026-11-21) |
+| `config.facts` | Which facts are still unknown. `gating` (Q-01, Q-04, Q-12): business name, timezone, hours, transfer number; these fail with `--for live`. `on_safe_default` (Q-02, Q-03, Q-06): services, service area, emergency policy, the built-in emergency script. Which questions gate is decided in `src/services/preflight/checks_business.ts`; a test ties the cited ids to the register | Answer the question in `docs/decisions/open_questions.md`, then fill `business.yaml` |
+| `config.appointments` | Whether self-service booking is on (`scheduling.enabled`). The configuration has no appointment types | Q-08 |
+| `gate.last_run` | The last line of `docs/status/gate_runs.jsonl` against this working tree. `pass`: it passed on HEAD, or only records changed since (the gate record, `docs/sessions/`, `knowledge/`, `stages/*/output/`; the list is `GATE_DOCUMENT_PATHS` in `src/services/preflight/checks_gate.ts`, and `GATE_READ_PATHS` beside it names what a test reads and is therefore never a record), and no tracked file other than a record has uncommitted changes. Every other path counts as not gated, the rest of `docs/` included, because tests read documents there. `warn` `head_differs_from_gated_commit` (how many other paths changed), `working_tree_has_changes`, `gated_commit_not_an_ancestor`. `warn` `working_tree_not_compared`: more than 200 tracked files have changed times (a copied tree), so contents were not compared; run `git status` once, which refreshes the index, and run this again. `fail`: the last run did not pass completely. `unknown`: no readable record, no git, or this directory is not the top of its own git working tree | Run `pnpm ci:local --record` on a clean tree and commit the record |
+
+Known limits. The gate line reads git with plumbing commands that write neither the index nor an object; it does not
+see a change of a file's executable bit alone, and it does not look at untracked files. The role line
+trusts the catalog of the database it is connected to. A `free` or `takeover` answer on the lock line is
+the state at that moment, not a promise about a later start.
