@@ -46,3 +46,146 @@ writes no code).
   the lane and recommends, task by task, build now or defer (it writes only the plan file, no
   code, no git change); a read-only survey of steps 8 to 10, E-21 to E-27, the evaluation
   harness's first-run command and the registered sweep list.
+- **The survey came back** (read-only, `fable`). What it established: no voice code exists; the
+  seam is the brain's HTTP API and nothing in the repository drives it as a transport would;
+  operations has no doctor command, kill switch, traces, housekeeping or backups; the owner
+  specification has task 1 built and tasks 2 to 9 open (task 3 onward needs a migration and
+  roles that only Bobby creates); E-21 to E-27 are all unbuilt but a claim-time planner behind a
+  queue port needs no migration; the first real-model run is one command
+  (`pnpm eval:callers --live --repeats 1 --max-usd 30`, after `--dry-run` and `--calibrate`)
+  and waits only for a key; migration number `0006` is taken, so wave 3's migration is `0007`.
+  It also listed limits that would hurt a first live call and are in no plan: a database error
+  that is not an outage after the greeting leaves the caller in silence; L-17 ("Goodbye." sent
+  with `end_call` is dropped); SEC-9; CR2-2; `hours.weekly` validated and never read (CORE-11).
+- **Ruling: three side lanes beside wave 3, in files wave 3 does not touch** (two roles each: the
+  implementer writes the tests first, one independent reviewer; all `fable` this session):
+  `lane/sweep-c` in `var/wt/sweep-c` (SBD-1, SBD-2, SBD-3, SAC-3, H1C-4, and N1 only if it can be
+  made linear with identical output or fail closed); `lane/voice` in `var/wt/voice` (a text-level
+  robot caller and latency harness over the brain's HTTP seam on loopback, `pnpm voice:loop`,
+  council step 8's harness code); `lane/doctor` in `var/wt/doctor` (`pnpm doctor`, a read-only
+  pre-call check, the first piece of council step 9). Held back: the kill switch (it sits in
+  `src/receptionist/` beside wave 3's changes); the claim-time planner (three roles; after the
+  first wave 3 tasks are moving); owner-spec task 3 onward (migration order, Bobby's roles).
+- Dependencies installed in the four lanes from the lockfile (`--frozen-lockfile`; the offline
+  store lacked three tarballs, so they were fetched from the registry: same versions as locked).
+- Implementers told not to run the whole suite: the coordinator runs each gate alone (D-063).
+- **The wave 3 plan re-anchored** (in the lane, 1,615 lines, uncommitted until reviewed). The
+  planner's proposal: Part A now (tasks 1, 2a, 4, 3a, 3b, 5a, 5b with migration `0007`, 5c, 9,
+  10); 2b, 6, 7 and 8 deferred with conditions; 4b and a new 5d (the durable verified marks)
+  held for Bobby. Two real contradictions named: K-08 (no number move, no overwrite) against the
+  merged line-owner move of D-064; K-08's "no durable mark" against D-060's marks. An
+  independent plan reviewer (`fable`, wrote none of it) is attacking the plan, the cut and the
+  K-08 resolution before any test author starts; no ruling is final before its report.
+- **Bobby, in chat (2026-11-21):** "i need the voice agent to be able to talk like real and do
+  all the things we talked about but also we need an owner voice agent to be able to control the
+  computer/vps/vm and do everything that an ai is capable of doing for a business, this needs to
+  be an all rounded tool, run research agents again to see what we might be missing". Four
+  research agents dispatched (`fable`, generic search terms only, nothing about the client or
+  the repository sent out), each writing one report under `docs/research/` in the lane
+  `var/wt/research`: a voice that sounds real; an owner agent that operates a computer, a server
+  or a virtual machine safely; everything an AI can do for a construction and resale business
+  against the 30 functions and the phases; what the products on the market for trades do.
+- **Sweep C implemented and committed in its lane** (`d380789`): SBD-1 (one line), H1C-4, N1
+  (card redaction made linear with identical output, proven against the old implementation kept
+  only in a test), pins for SBD-3 and SAC-3. SBD-2's sentence needed one existing pinned constant
+  changed; **ruling:** the constant pins the very line the item changes, so it is changed with
+  it (the implementer stopped and asked, as told; the coordinator applied its prepared patch).
+  The implementer's account only: focused files green, lint, typecheck, boundaries 0. Under
+  independent review now (the card change as a security review, with the reviewer's own
+  differential fuzzer).
+- **`pnpm doctor` implemented and committed in its lane** (`3e118a3`): fifteen lines, a pure core
+  under `src/services/doctor/`, read-only transactions, no value printed. Tested on the embedded
+  database only; never against a PostgreSQL server. Under independent review now, including
+  runs against the local test cluster in a scratch database of the reviewer's own.
+- **Three of four research reports are in** (`var/wt/research/docs/research/2026-11-21-*.md`,
+  uncommitted): a voice that sounds real; the market's products; the all-round capability map.
+  None measured anything; most sources are second-hand. The findings that change the plan:
+  the transport must be told what the brain just asked (digits are lost at turn ends); a
+  backchannel would void a read-back; tool turns are silent; code-spoken lines are in written
+  form and phone-menu register; emails and exact addresses should not be taken by voice; text
+  acceptance does not predict voice; the owner's alert cannot wait for phase 3; draft-only
+  booking reads as an answering machine; no onboarding path exists; the text channel in the
+  Caribbean is probably WhatsApp, not SMS; the 30 functions miss estimates, change orders,
+  deposits and supplier pricing. The capability map also proposes cutting and merging functions:
+  NOT acted on (D-045 item 5: none is dropped without Bobby); it goes to him as a batch.
+- **The wave 3 plan's independent review: READY WITH CORRECTIONS** (in the lane,
+  `stages/07_review/output/2026-11-21-w3-plan-review.md`; about 170 anchors checked, 3 wrong).
+  Five High: a spoken-line oracle on a customer's stored details (W3P-1); the owner never sees
+  the details given on the call (W3P-2); no linking or de-duplication across calls, so an
+  ordinary repeat caller makes up to five contacts and nine tasks in five calls (W3P-3); the
+  card-digit withdrawal still writes a linked contact (W3P-4); deferring booking types rests on
+  one configuration flag (W3P-5).
+- **Rulings (each FOR BOBBY TO CHECK), sent to the planner to fold in with every finding:**
+  1. The cut is reversed: the whole wave is built (Part A, then 2b, 7, 8, 6). Reason: the
+     market research (draft-only booking; one type must really book at go-live) and Bobby's
+     word today that the receptionist does everything discussed. 4b and 5d stay held for him.
+  2. Until task 7 lands the call server refuses to start with scheduling enabled; task 7
+     replaces that with "no scheduling without a configured type".
+  3. K-08 stands over D-064 (the approved design is the authority): a call writes only a
+     contact it created, no number move, a contact with no creating call refuses. Added: link by
+     line, one open review task per contact across calls, no double task. Q-W3-17 goes to Bobby
+     with this as the default.
+  4. One spoken line and one identical result whatever the record holds; the owner's pages
+     show what was given on this call (a new task 5e); the withdrawal guarded; a lead is not
+     "verified" when the call did not create its contact.
+  5. Every code-spoken line this wave writes is in a receptionist's register, in one table,
+     with variants, for Bobby to check.
+- **The fourth research report is in** (the owner's operator agent). Its recommendation: do not
+  put authority in Hermes Agent (its own security policy says the only boundary against an
+  adversarial model is the operating system); build an owner desk of our own over the tool
+  server, with approvals on a code-rendered page behind a passkey; give "control the computer"
+  a throwaway virtual machine per job with no secret inside it and default-deny egress, where
+  Hermes Agent and an agent SDK compete in a bake-off (closes Q-44); voice is conversation,
+  never identity or approval.
+- **The coordinator's synthesis written and merged with the four reports** (`28d39c6`, documents
+  only): `docs/research/2026-11-21-synthesis-what-we-are-missing.md`. It names ten gaps, the
+  owner agent's working design, six proposed changes to things Bobby decided (none acted on,
+  each with a default) and the order it adds to the council's.
+- **Two more lanes from the synthesis, both needing no account:** `lane/speech` in
+  `var/wt/speech` (a pure speech-rendering layer in new files under `src/domain/speech/`: money,
+  numbers, times, dates, phone numbers spoken as a receptionist would, with an exact mapping
+  back to the source text so a heard prefix can be reported; two roles); `lane/claim` in
+  `var/wt/claim` (the follow-up engine's claim-time planner behind ports, E-21 to E-27, channel
+  neutral; three roles; the test author is writing the frozen tests and a types-only contract
+  first, and lists every silence of the specification it resolved for the coordinator to
+  confirm before the tests are frozen).
+- Held until the voice harness lane and wave 3 have landed (same files): the `expect` hint on
+  `turn_end`, the `say` flags and barge-in ruling, the tool-turn acknowledgement line, the
+  rewrite of the existing fixed lines.
+- **Sweep C's review: APPROVED WITH FIXES** (`3f77352` in the lane). The card redaction: no
+  difference from the old function over 4,704,498 span-level runs and 550,000 texts, no
+  Luhn-valid window left outside a span. One Medium (SCR-1): the sentence the coordinator had
+  ruled into the `starting` refusal told an operator to remove breaker files when "this refusal
+  repeats"; the reviewer reproduced two brains on one spool directory from following it. Fix
+  round 1 sent (the wording, the stale runbook steps, three test gaps, one more inherited
+  property read in `number_words.ts`). **Registered, not fixed (SCR-6, existed before the lane):** a
+  digit word glued to digits (`four111 1111 1111 1111`) is not redacted; it changes what counts
+  as a card and gets its own three-role task.
+- **The voice harness built and committed in its lane** (`7462a42`; the implementer's account:
+  17 files and 784 tests green three times, lint, typecheck, boundaries 0; run in process only,
+  never against a separate brain process). It reported, about the brain: a streaming turn whose
+  client drops the connection stays locked (the model is not aborted, the next input gets 409,
+  the spoken report does not answer), from a reconstructed snippet that was not re-run. Under
+  independent review, which is asked to reproduce that and find the cause: it decides whether
+  an interruption can work on a real call. The implementer edited two existing security tests
+  additively to register its boundary rule; the reviewer judges it.
+- **The doctor command's review: NOT APPROVED** (`51103c9`). Three High: `pnpm doctor` runs
+  pnpm's own built-in command and never the check (DR2-1); an unknown model id's value is
+  printed (DR2-2); every database line passes for a role that cannot write a call (DR2-3). What
+  held on the local PostgreSQL server: nothing written (the write-ahead log position unchanged
+  over five runs, one connection, read-only blocks only), always bounded. **Rulings:** renamed
+  `preflight`; `skipped` separated from `unknown`, and `unknown` fails in both modes; the grants
+  read from their one source; the lock lines agree with what a start would be told; the gate
+  line passes when only records and documents changed since the gated commit. Fix round 1 sent.
+- **The wave 3 plan revised and committed in the lane** (`e1ac067`, 2,422 lines): every review
+  finding applied (two with a planner's note), one serial lane of sixteen tasks, a spoken-lines
+  table of eleven lines and an acceptance table of seven repeat-caller cases. **Rulings on what
+  it left open:** D-060 is kept (a task body never carries captured digits; in an outage the
+  callback task points at the transcript in fixed words, Q-W3-27); Q-W3-19's default stands (an
+  `act` booking on a call that did not create its contact is allowed on details confirmed on
+  that call). Registered, not closed: the timing difference between "a record exists" and "no
+  record" (the reads are equal, one write differs).
+- **Wave 3 started:** task 1 (the decisions D-071 onward, the supersession block, the
+  inventory, the baseline from the gate record) with one writer; task 2a (coercion notes, their
+  start-up audit, the start-up refusal while scheduling is enabled) with an implementer who
+  writes the tests first. Both `fable`, same lane, disjoint folders.
