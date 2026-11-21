@@ -450,6 +450,21 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    names nothing about the connection. Run `pnpm db:migrate` as the owner role (or `pnpm
    db:grant-runtime` when the role lacks privileges on a table: section 1, step 3), then start again.
    (This step is about the schema, not the lock; it is here because it is also a refusal at start.)
+8. **A start refused because scheduling is enabled.** Written 2026-11-21 from
+   `src/services/config_audit.ts` and `src/cli/brain_server.ts` (wave 3, task 2a). **Tested in
+   simulation only: no test starts the real `pnpm brain` process (SBR-7).** While
+   `scheduling.enabled` is `true` in `config/business/business.yaml`, `pnpm brain` stops with one line
+   on stderr and exits 1: "brain: refusing to start. The business configuration sets
+   scheduling.enabled to true, but the call server cannot take bookings yet: appointment types are not
+   built, so a real call would book any appointment without the owner's rule for it. Set
+   scheduling.enabled to false in config/business/business.yaml." It is checked after the spool lock is
+   taken and the database is opened, and before anything is written or the brain listens; the database
+   is closed and the lock released before the line is printed. Set `scheduling.enabled` to `false` in
+   that file (or remove the line: unset means `false`), then start again. `pnpm chat` is not refused: it
+   prints the same sentences once on stderr after "chat: warning:" and starts. The simulator and the
+   evaluation harness are not checked. The refusal holds until appointment types are built (wave 3,
+   task 7), which replaces it with a rule about appointment types.
+   (This step is about the configuration, not the lock; it is here because it is also a refusal at start.)
 
 ## 6. The model provider fails mid-call
 

@@ -6,7 +6,7 @@ import {
 } from "../db/describe_failure.js";
 
 /** Flushes stdout and stderr, then ends the process (fix round 2, DR2-1; as run_pg_tests.ts does). */
-async function flushAndExit(code: number): Promise<never> {
+export async function flushAndExit(code: number): Promise<never> {
 	process.exitCode = code;
 	await new Promise<void>((resolve) =>
 		process.stdout.write("", () => process.stderr.write("", () => resolve())),

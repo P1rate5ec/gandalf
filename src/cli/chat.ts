@@ -23,10 +23,7 @@ import type { LlmClient } from "../adapters/llm/port.js";
 import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
-import {
-	DEFAULT_BUSINESS_CONFIG_PATH,
-	loadBusinessConfig,
-} from "../config/business.js";
+import { DEFAULT_BUSINESS_CONFIG_PATH } from "../config/business.js";
 import { createDatabase, migrate } from "../db/client.js";
 import type { EmergencyLexicon } from "../domain/safety/index.js";
 import { createCallSession } from "../receptionist/call_session.js";
@@ -36,6 +33,7 @@ import type {
 	OutputEvent,
 	TurnMetrics,
 } from "../receptionist/types.js";
+import { prepareServices } from "../services/config_audit.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { loadEmergencyLexicon } from "./brain_server.js";
@@ -280,13 +278,17 @@ export async function runChatCli(ctx: ChatCliContext): Promise<number> {
 	});
 	try {
 		await migrate(handle.db);
+		// W3 2a: a local chat is warned about scheduling being enabled, never refused.
+		const services = await prepareServices({
+			db: handle.db,
+			clock: new SystemClock(),
+			ids: new RandomIdGenerator(),
+			config_path: DEFAULT_BUSINESS_CONFIG_PATH,
+			serves_real_calls: false,
+			warn: (line) => ctx.stderr(`chat: warning: ${line}\n`),
+		});
 		return await runChat({
-			services: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-			},
+			services,
 			llm: model.client,
 			reply_judge: model.reply_judge,
 			reply_judge_timeout_ms: model.reply_judge_timeout_ms,

@@ -5,10 +5,7 @@ import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { SpoolStartLock } from "../adapters/spool/start_lock.js";
-import {
-	DEFAULT_BUSINESS_CONFIG_PATH,
-	loadBusinessConfig,
-} from "../config/business.js";
+import { DEFAULT_BUSINESS_CONFIG_PATH } from "../config/business.js";
 import { type Env, type EnvWith, loadEnv } from "../config/env.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
@@ -16,6 +13,10 @@ import {
 	CaptureWork,
 	releaseAfterLastWrite,
 } from "../http/brain/spool_lock_release.js";
+import {
+	prepareServices,
+	SchedulingNotReady,
+} from "../services/config_audit.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { takeBrainSpoolLock } from "./brain_spool_lock.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
@@ -24,7 +25,7 @@ import {
 	openDatabase,
 	refuseSchemaBehind,
 } from "./open_database.js";
-import { runCli } from "./run_cli.js";
+import { flushAndExit, runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -44,6 +45,28 @@ export function brainStartupProblem(env: Env): string | undefined {
 	const live = resolveLiveModel(env as unknown as Record<string, string>);
 	if (live.ok) return undefined;
 	return `brain: refusing to start. A live brain needs a real model provider (the scripted model is only for tests and the simulator). Missing: ${live.missing.join("; ")}.`;
+}
+
+/**
+ * W3 2a (W3P-5): a start refused because scheduling is enabled prints its one fixed line and
+ * exits 1 at once. `runCli` alone would print the error's class and never its message. By the
+ * time the error is here, `serve` has closed the database and `main` has released the spool
+ * lock. Any other failure is passed on.
+ */
+export function refuseSchedulingNotReady(
+	main: () => Promise<void>,
+	stderr: (text: string) => void = (text) => process.stderr.write(text),
+	exit: (code: number) => Promise<void> = flushAndExit,
+): () => Promise<void> {
+	return async () => {
+		try {
+			await main();
+		} catch (error) {
+			if (!(error instanceof SchedulingNotReady)) throw error;
+			stderr(`brain: refusing to start. ${error.message}\n`);
+			await exit(1);
+		}
+	};
 }
 
 /** `pnpm brain`: the public brain HTTP API. Binds to BRAIN_HOST (default 127.0.0.1) on BRAIN_PORT (default 4300). */
@@ -106,13 +129,17 @@ async function serve(
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildBrainApp> | undefined;
 	try {
+		// W3 2a: refuses (SchedulingNotReady) while scheduling is enabled, before anything is written.
+		const services = await prepareServices({
+			db: handle.db,
+			clock: new SystemClock(),
+			ids: new RandomIdGenerator(),
+			config_path: DEFAULT_BUSINESS_CONFIG_PATH,
+			serves_real_calls: true,
+			warn: (line) => logger.warn({ event: "business_config_warning" }, line),
+		});
 		const started = buildBrainApp({
-			services: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-			},
+			services,
 			llm: live.client,
 			registry: createPublicToolRegistry(),
 			lexicon: loadEmergencyLexicon(),
@@ -153,4 +180,7 @@ async function serve(
 }
 
 if (isDirectRun(import.meta.url))
-	await runCli("brain", refuseSchemaBehind("brain", main));
+	await runCli(
+		"brain",
+		refuseSchemaBehind("brain", refuseSchedulingNotReady(main)),
+	);

@@ -22,6 +22,7 @@ import type {
 	OutputEvent,
 	TurnMetrics,
 } from "../receptionist/types.js";
+import { auditConfigCoercions } from "../services/config_audit.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { evaluateExpectations } from "./expectations.js";
 import { makeSwitchableDatabase } from "./failing_db.js";
@@ -210,6 +211,7 @@ export async function runFixture(
 		const ids = new SequentialIdGenerator();
 		const config = parseBusinessConfig(fixture.setup.business ?? {});
 		const seeded = await seedFixture(handle.db, clock, ids, fixture.setup);
+		await auditConfigCoercions({ db: handle.db, clock, ids, config });
 		const model =
 			options.model ??
 			buildFixtureModel(fixture.model, {

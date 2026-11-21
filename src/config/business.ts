@@ -259,7 +259,30 @@ export const businessConfigSchema = z
 		}
 	});
 
-export type BusinessConfig = z.output<typeof businessConfigSchema>;
+/**
+ * One value the loader replaced by a stricter one (design 5.2: an unset or unreadable setting
+ * behaves as the stricter option). `path` is the setting's dotted path; `from` and `to` are the
+ * setting's own keywords (an enum member, "true", "false"), never free text and never a business
+ * fact: a note is written to the audit trail as it is.
+ */
+export interface CoercionNote {
+	readonly path: string;
+	readonly from: string;
+	readonly to: string;
+}
+
+/**
+ * What a loaded configuration is: the document's values, then `coerced`, the list of what the
+ * loader replaced. The list is the loader's alone: `coerced` is not a key of the document
+ * schema, so a file that writes it is refused as an unknown key, and so is a configuration that
+ * was already parsed. Nothing is coerced yet; the list is always empty.
+ */
+const loadedConfigSchema = businessConfigSchema.transform((config) => {
+	const coerced: readonly CoercionNote[] = [];
+	return { ...config, coerced };
+});
+
+export type BusinessConfig = z.output<typeof loadedConfigSchema>;
 
 export const DEFAULT_BUSINESS_CONFIG_PATH = fileURLToPath(
 	new URL("../../config/business/business.yaml", import.meta.url),
@@ -269,9 +292,9 @@ function describePath(path: ReadonlyArray<PropertyKey>): string {
 	return path.length === 0 ? "(root)" : path.map(String).join(".");
 }
 
-/** Validate an already-parsed document. Throws ConfigError naming each failing path. */
+/** Validate a YAML document already read into an object. Throws ConfigError naming each failing path. */
 export function parseBusinessConfig(raw: unknown): BusinessConfig {
-	const result = businessConfigSchema.safeParse(raw);
+	const result = loadedConfigSchema.safeParse(raw);
 	if (result.success) return result.data;
 	const lines = result.error.issues.map((issue) => {
 		// Unrecognized keys are reported at the parent; name the keys themselves.
