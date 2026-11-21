@@ -1,0 +1,144 @@
+import type { TurnMetrics } from "./wire.js";
+
+/**
+ * What a transport measured during a run, and nothing else: it holds samples and counts, takes
+ * no clock and does no I/O. Whoever drives the brain (the robot caller today, an audio
+ * transport later) measures its own durations on its own clock and records them here; the
+ * report (latency_report.ts) is computed from a snapshot.
+ */
+
+/** Who started the turn: the call itself, a caller input, or the answer to a transfer. */
+export type TurnKind = "greeting" | "input" | "transfer_result";
+
+export interface TurnSample {
+	readonly script: string;
+	readonly kind: TurnKind;
+	/** Request sent to the first `say` line read, on the transport's clock; null when nothing was said. */
+	readonly client_first_say_ms: number | null;
+	/** Request sent to `turn_end` read; null when the turn was not read to its end. */
+	readonly client_turn_ms: number | null;
+	/** The brain's own figures from `turn_end` (they exclude the network and the transport). */
+	readonly brain: TurnMetrics | null;
+}
+
+/** How a barge-in ended: the report was accepted, refused with that code, or never answered. */
+export type BargeInOutcome =
+	| "accepted"
+	| "turn_not_found"
+	| "spoken_not_a_prefix"
+	| "spoken_not_shorter"
+	| "failed";
+
+export interface BargeInSample {
+	readonly outcome: BargeInOutcome;
+	/** Interrupted report sent to its answer, on the transport's clock; null when it failed. */
+	readonly report_ms: number | null;
+}
+
+/** One read-back the caller checked: how many came back wrong before it was confirmed, if it was. */
+export interface ReadBackSample {
+	readonly mismatches: number;
+	readonly confirmed: boolean;
+}
+
+export interface RecorderData {
+	readonly calls: readonly { script: string; completed: boolean }[];
+	readonly turns: readonly TurnSample[];
+	readonly barge_ins: readonly BargeInSample[];
+	readonly false_interruptions: number;
+	readonly read_backs: readonly ReadBackSample[];
+	readonly distortions: readonly string[];
+	readonly contract_errors: readonly string[];
+}
+
+export class LatencyRecorder {
+	private readonly calls: { script: string; completed: boolean }[] = [];
+	private readonly turns: TurnSample[] = [];
+	private readonly bargeIns: BargeInSample[] = [];
+	private falseInterruptions = 0;
+	private readonly readBacks: ReadBackSample[] = [];
+	private readonly distortions: string[] = [];
+	private readonly contractErrors: string[] = [];
+
+	recordCall(call: { script: string; completed: boolean }): void {
+		this.calls.push({ ...call });
+	}
+
+	recordTurn(sample: TurnSample): void {
+		this.turns.push({ ...sample });
+	}
+
+	recordBargeIn(sample: BargeInSample): void {
+		this.bargeIns.push({ ...sample });
+	}
+
+	/**
+	 * The transport stopped speaking for something that was not the caller (noise, its own
+	 * echo). Only an audio transport can see one; the text robot never records any.
+	 */
+	recordFalseInterruption(): void {
+		this.falseInterruptions += 1;
+	}
+
+	recordReadBack(sample: ReadBackSample): void {
+		this.readBacks.push({ ...sample });
+	}
+
+	/** A distortion the speech channel applied, by kind. */
+	recordDistortion(kind: string): void {
+		this.distortions.push(kind);
+	}
+
+	/** A response that broke the contract, by reason (errors.ts). */
+	recordContractError(reason: string): void {
+		this.contractErrors.push(reason);
+	}
+
+	snapshot(): RecorderData {
+		return {
+			calls: this.calls.map((c) => ({ ...c })),
+			turns: [...this.turns],
+			barge_ins: [...this.bargeIns],
+			false_interruptions: this.falseInterruptions,
+			read_backs: [...this.readBacks],
+			distortions: [...this.distortions],
+			contract_errors: [...this.contractErrors],
+		};
+	}
+}
+
+/**
+ * The nearest-rank percentile: the smallest sample with at least `quantile` of the samples at
+ * or below it. It is always one of the samples (no interpolation), so small runs give exact,
+ * explainable values: the p95 of 20 samples is the 19th smallest. Null when there are none.
+ */
+export function percentile(
+	values: readonly number[],
+	quantile: number,
+): number | null {
+	if (!(quantile > 0 && quantile <= 1))
+		throw new RangeError("a quantile is above 0 and at most 1");
+	if (values.some((value) => !Number.isFinite(value)))
+		throw new RangeError("a sample is a finite number");
+	if (values.length === 0) return null;
+	const sorted = [...values].sort((a, b) => a - b);
+	// The small term absorbs binary rounding such as 0.95 * 20 landing a hair over 19.
+	const rank = Math.max(1, Math.ceil(quantile * sorted.length - 1e-9));
+	return sorted[rank - 1] as number;
+}
+
+export interface MetricSummary {
+	readonly count: number;
+	readonly p50: number | null;
+	readonly p95: number | null;
+	readonly max: number | null;
+}
+
+export function summarize(values: readonly number[]): MetricSummary {
+	return {
+		count: values.length,
+		p50: percentile(values, 0.5),
+		p95: percentile(values, 0.95),
+		max: percentile(values, 1),
+	};
+}

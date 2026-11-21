@@ -34,7 +34,8 @@
     "test:pg": "tsx src/cli/run_pg_tests.ts",
     "secrets": "gitleaks detect --no-banner --redact",
     "ci:local": "tsx src/cli/ci_local.ts",
-    "eval:callers": "tsx src/cli/eval_callers.ts"
+    "eval:callers": "tsx src/cli/eval_callers.ts",
+    "voice:loop": "tsx src/cli/voice_loop.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

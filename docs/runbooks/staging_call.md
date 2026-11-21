@@ -96,6 +96,11 @@ order:
    `transfer` action. A failure moves the session to callback capture.
 5. `POST /v1/calls/:id/end` with an end reason: finalizes the call. Safe to repeat.
 
+A text-level robot caller already drives these routes in this order, with a scripted model
+and no audio: `pnpm voice:loop` (`docs/runbooks/voice_loop.md`, which also says what that proves
+and what it does not, and lists what it found about this seam). Its client and its latency
+recorder are meant to be reused by the transport adapter when one is written.
+
 Rules the transport must respect: one brain process only (sessions are in memory); a
 brain restart loses live sessions; input for a call the brain no longer holds returns 404;
 if the brain is unreachable the transport itself must fail over (section 7). The speech

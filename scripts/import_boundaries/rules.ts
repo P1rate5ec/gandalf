@@ -153,6 +153,14 @@ export const RULES: readonly Rule[] = [
 		remedy: "read evaluation data only from the harness",
 	},
 	{
+		id: "voice-loop-isolated",
+		invariant: "1, 5; the voice lane (2026-11-21)",
+		summary:
+			"src/voice_loop (the transport client, robot caller and latency harness) imports no project file outside src/voice_loop, and only src/voice_loop itself and src/cli/voice_loop.ts import it: the harness reaches the brain over HTTP as a transport does, and no product code depends on a measuring tool",
+		remedy:
+			"keep the harness on the wire contract (its own copy in src/voice_loop/wire.ts); product code that needs something from it should own that code instead",
+	},
+	{
 		id: "non-literal-load",
 		invariant: "1; D-030 BC-2",
 		summary:
@@ -251,6 +259,7 @@ export const LAYOUT = {
 		"services",
 		"simulator",
 		"tools",
+		"voice_loop",
 	],
 	topFiles: ["index.ts"],
 	/** Folders whose sub-folders are fixed (their direct files are free). */
@@ -291,6 +300,13 @@ export const ENTRY_FOLDER = "cli";
 export const OWNER_FOLDERS = ["owner", "tools/owner", "services/owner"];
 export const EVALS_FOLDER = "evals";
 export const EVALS_CLI = "cli/eval_callers.ts";
+/**
+ * The voice harness (voice-loop-isolated): a client of the brain API, so it is neither a
+ * public folder nor an owner folder, and it shares no code with either.
+ */
+export const VOICE_LOOP_FOLDER = "voice_loop";
+/** The one file outside src/voice_loop that may import it: `pnpm voice:loop`. */
+export const VOICE_LOOP_CLI = "cli/voice_loop.ts";
 /** The project-level data folder of the evaluation harness. */
 export const EVALS_DATA = "evals";
 /** Named, listed exceptions to evals-only-from-eval-cli (each reported in the review record). */
@@ -362,6 +378,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	services: ["drizzle-orm", "libphonenumber-js", "zod"],
 	simulator: ["yaml", "zod"],
 	tools: ["zod"],
+	// Added 2026-11-21 with the folder (the voice lane): zod checks every line the brain sends.
+	voice_loop: ["zod"],
 };
 export const DOMAIN_ALLOWED_PACKAGES = new Set(PACKAGE_ALLOW_LIST.domain);
 export const VENDOR_PATTERNS: readonly RegExp[] = [
