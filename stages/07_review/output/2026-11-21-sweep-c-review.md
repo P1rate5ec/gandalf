@@ -371,3 +371,127 @@ settles, or one `setImmediate` turn. The linearity test counts reads.
 `zz_review_sbd1_http.test.ts`, `zz_review_sbd1_edges.test.ts`, `zz_review_sbd2_race.test.ts`.
 The scratchpad is cleared by a reboot; copy them into `stages/07_review/output/poc/` if they
 should be kept.
+
+---
+
+## Re-check of fix round 1 (2026-11-21)
+
+Commit `998f922` on top of the review commit `3f77352`. Checked in a fresh real copy of the lane
+(`.git` left out). The lane was not changed apart from this section. Layer: tested in simulation.
+
+### Verdict for the lane: APPROVED for the gate
+
+Every finding ruled into this round is closed. Nothing new of substance was introduced. One
+record is still stale (`docs/limitations.md`, see SCR-2) and must be brought up to date when the
+gate record is written.
+
+### Status per finding
+
+| Finding | Status | Evidence |
+|---|---|---|
+| SCR-1 (Medium) | **closed** | New sentence has no unconditional branch. Source, pinned constant and runbook quote are word for word the same (script below). Mutations SCR1-a ("or this refusal repeats" put back) and SCR1-b (host dropped) are killed: 6 and 4 tests. |
+| SCR-2 (Low) | **closed for the runbook; `docs/limitations.md` still open** | Runbook steps 4 and 5 now state the fixes with date, layer and proving command. `docs/limitations.md` is unchanged in this commit and still lists N1, SBD-1, SBD-2, SBD-3, SAC-3 and H1C-4 as not fixed. |
+| SCR-3 (Low) | **closed** | Three multi-digit shapes added. Mutation N1-g now fails 9 tests in the linear test, by count. |
+| SCR-4 (Low) | **closed** | `greeting_events.ts` with try/catch/finally; `live_calls.ts` is 393 lines. Former survivors SBD1-b and SBD1-d are killed (3 and 2 tests). |
+| SCR-5 (Low) | **closed** | `Object.hasOwn` before the read. Mutation SCR5-a (check removed) is killed. No result changes (below). |
+| SCR-6 (Low) | **not in this lane, by ruling** | Stays registered for its own task. |
+| SCR-7 (Info) | **unchanged** | The `findCardSpans` comment still says "without scanning any group more than once per length". Wording only. |
+| SCR-8 (Info) | **closed** | Three cases with table words in capitals. Mutation H1C4-d is killed (3 tests). |
+| SCR-9 (Info) | **unchanged** | A note for the merge: keep the 23 session-log lines of `d288e6c`. |
+
+### SCR-1: the new sentence
+
+> If pid N on this host [or: on host H] is not a brain, check that no brain is starting on this
+> spool directory, then remove the files named brain.lock.*.break* from the spool directory.
+
+- **Safe.** Removal is advised once, behind two conditions: the named pid is not a brain, and no
+  brain is starting. In the operator scenario of my reproduction (brain A stalled inside its
+  take-over, brain B refused `starting`) pid N is a brain, so the sentence gives no licence to
+  remove anything. The runbook now says so in words ("A refusal that repeats is no reason by
+  itself to remove anything").
+- **Unambiguous.** It names where the pid lives, so on another host the operator knows where to
+  look. It ends exactly as the `breaker_files` line does.
+- **The protocol itself is unchanged.** `poc/zz_review_sbd2_race.test.ts` still shows that
+  removing a live breaker's file gives two holders. That is now against the printed advice, not
+  following it. The safety rests on the operator doing the check; no code enforces it.
+- **Three places.** `poc/three_places.ts` builds the line from the source and compares:
+  `source === pinned constant: true`, `runbook (this host) === source: true`,
+  `runbook (other host) === source: true`.
+
+### SCR-4: the extraction changed no behaviour of `start()` beyond what is stated
+
+- **Socket reproduction** (`poc/zz_review_sbd1_http.test.ts`): passes on the new code. With the
+  close taken out of `greeting_events.ts` it fails as before (`busy: true`).
+- **Double close, close after a full read, `throw` into the events, close before the first
+  `next()`** (`poc/zz_review_sbd1_edges.test.ts`): same results as on the first commit; no
+  unhandled rejection.
+- **Order and callback.** `onClosed` does `release()` then stamps `lastActivityMs`, as the old
+  `finally` did. Mutation LC-a (`release()` removed from the callback) fails 5 tests in
+  `brain_calls`.
+- **The admitted widening.** A `return` that throws at once (not a rejected promise) is now
+  swallowed and `onClosed` still runs. Before, it would have skipped `release()` and left the turn
+  lock held. The new behaviour is the safer one, and it is pinned. The real greeting is an async
+  generator, whose `return` never throws at once.
+- **`onClosed` that throws** replaces the outcome, as a throwing `release()` did before. Same as
+  the old code.
+
+### SCR-5: no redaction or claims-guard result can change
+
+- The only change is that an inherited name is no longer taken for a table entry. For an own key
+  the read is the same.
+- Old tree against new tree, `findSpelledNumbers` on 209,712 word sequences (number words mixed
+  with "constructor", "Constructor", "toString", "valueOf", "hasownproperty"; three separators):
+  0 differences.
+- The first-round comparison ("constructor" against a nonsense word of the same length), on the
+  new tree: 188,594 sequences, 0 differences.
+- `number_words.ts` is not used by the card redaction. `tests/unit/safety/` has 0 changed lines
+  against `fba2d3c` and is green.
+
+### Mutations re-run
+
+| Id | Mutation | Result |
+|---|---|---|
+| N1-g | `windowEnd` keeps scanning past the length | killed (9), was a survivor |
+| SBD1-a | the greeting's close removed | killed (6) |
+| SBD1-b | `onClosed` before the close | killed (3), was a survivor |
+| SBD1-c | close not awaited | killed (5) |
+| SBD1-d | a failed close skips `onClosed` | killed (2), was a survivor |
+| SBD1-e | `onClosed` called twice | killed (7) |
+| SBD1-f | `greeting.return!(...)` in place of `?.` | **survived**: equivalent (the TypeError is caught and `onClosed` still runs; the "no way to close it" test passes either way) |
+| LC-a | the callback does not release the lock | killed (5) |
+| H1C4-d | lower-casing dropped | killed (3), was a survivor |
+| SCR5-a | `Object.hasOwn` removed | killed (1) |
+| SCR1-a | "or this refusal repeats" put back | killed (6) |
+| SCR1-b | host dropped from the sentence | killed (4) |
+
+12 mutations: 11 killed, 1 equivalent survivor. All four survivors of the first round are killed.
+
+### Gates in the copy
+
+- `pnpm lint`: 1,004 files checked, no fixes. `pnpm typecheck`: clean. `pnpm boundaries`: ok.
+- Focused tests: 56 files, 2,021 tests, all pass (the first round's list, plus
+  `tests/unit/number_words`, less `sweep_a_r1_reason_closed_set.test.ts`, which this round does
+  not touch).
+- No new test reads a clock or sleeps for an amount of time.
+
+### Anything new
+
+- Nothing that blocks. `greetingEvents` is imported only by `live_calls.ts`.
+- SBD1-f above is an equivalent mutant, not a gap.
+
+### What remains registered
+
+1. **`docs/limitations.md`** still lists N1, SBD-1, SBD-2, SBD-3, SAC-3 and H1C-4 as open (lines
+   822 to 841, 1092, 1107, 1144, 1206 to 1212, 1253, 1269 to 1271), and line 841 still says the
+   number-word classifier "is not affected". Update at the gate, dated, layer "tested in
+   simulation", with the proving commands.
+2. **SCR-6:** a digit word glued to digits is not read as a digit (`card four111 1111 1111 1111`
+   stays). Pre-existing, same in old and new; ruled to its own three-role task.
+3. **SCR-1's residue:** removing a live breaker's file still gives two holders; only the operator's
+   check prevents it. No code enforces it.
+4. **SCR-7:** the `findCardSpans` comment wording; the constant-factor cost on runs with no card
+   (about 112 reads per group against 20); quadratic only for empty-digit groups, which the public
+   function never builds; no check stops `src/` importing the reference copy under `tests/`.
+5. **SCR-9:** the merge must keep the session-log lines of `d288e6c`.
+6. **Not checked in either round:** the whole suite, `pnpm check`, the PostgreSQL proofs, e2e,
+   Linux, containers, a networked Postgres, a two-process run of the lock.
