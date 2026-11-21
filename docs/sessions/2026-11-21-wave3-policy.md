@@ -372,3 +372,27 @@ All agents below ran on opus. Claims are each agent's own until its reviewer rep
   Verification of that round only is running; nothing further is authorised: what remains is a
   blocker or a registered limit.
 - Private models of test authors are kept in `var/handover/` (git-ignored), for reviewers only.
+
+## Later the same afternoon: two more merges
+
+- **Voice harness MERGED** (`3ab2a39`): the check of the third round APPROVED it for the gate (VLR-21
+  closed; VLR-26, VLR-27 Low open). Merge conflicts in `README.md` and `package.json` (both sides
+  added a command): both kept. The recorded gate FAILED once at `3ab2a39` on two timing tests with
+  the load near 100 (reviewers' mutation runs), then PASSED at `da0cbbc`: 521 files, 8,849 tests.
+- **Claim planner MERGED, not wired** (`5d80d05`): second security review APPROVED WITH FIXES (CLM-15,
+  CLM-16 High, both in the coordinator's own amended rule C3). Last round under the coordinator's
+  twelve rulings (one class "cannot be attributed": holds as uncertain, one owner task per event,
+  never voids a consent): RED `1a53312` (222 of 1,342 red), implementation `316f240`, final check
+  APPROVED for the gate as an un-wired module and NOT SAFE TO WIRE AS BUILT: CLM-24 (the hold closes
+  every claimed row for good; it must defer), CLM-25 to CLM-27 Medium, limits L1 to L10 and binding
+  requirements BR-1 to BR-10 in `stages/07_review/output/2026-11-21-claim-planner-final-check.md`.
+  Recorded gate PASSED at `5d80d05`: 542 files, 9,866 tests, 65 fixtures, 27 files and 121 proofs.
+  FOR BOBBY TO CHECK: merging before CLM-24 is fixed (queued as the first task before any wiring);
+  hold or only tell the owner (counsel); the rules set on writers, lease and sender.
+- **Wave 3, 3a and 3b:** security review APPROVED WITH FIXES; T4-1 closed on the call in the lane;
+  T3-1 and T3-2 Medium carried in the plan to tasks 5c, 5e and 7; Lows fixed in `13fc66d` (both
+  coercion proofs on PostgreSQL: 4 of 4 by the coordinator); a check of that round is running.
+  FOR BOBBY TO CHECK: the failure line "Someone from the team will follow up" when the callback
+  task's write also fails; the three questions at the end of the 3a/3b review.
+- A fifth made-up key-shaped string (in a review report) was added to `.gitleaksignore` (`cbe8c36`).
+- Documents pass by a sonnet agent (`f8b6c75`): limitations, README counts, CONTEXT, resume prompt.
