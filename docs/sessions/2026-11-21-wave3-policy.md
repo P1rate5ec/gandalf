@@ -340,3 +340,35 @@ writes no code).
   real call; and the three unpinned properties (a lower-case hyphenated key, a topic id before
   an unknown key inside a topic, admin's login-before-configuration order) go to the test author
   as pins.
+
+## After the restart: second rounds on opus (afternoon)
+
+All agents below ran on opus. Claims are each agent's own until its reviewer reports.
+
+- **Claim planner (`lane/claim`).** Round-2 tests RED and frozen at `a289502` (182 of 834 red; contract
+  C2 to C13 amended). The coordinator accepted the author's readings: a broken hasher is a fault (the
+  owner is told, then `markFailed`); own-key rows `skipped` and `dead` still block, only `failed` and
+  `cancelled` are retried; `claims` 0 is `row_invalid`; the retry limit is checked before the claim
+  limit; `MAX_CLAIMS` is 5; a facts reader that rejects is `facts_incomplete`. Carried concern: a
+  retried `cancelled` attempt is safe only if cancelling also closes the queue row. Round-2
+  implementation `ef9c5af` (implementer: 1,159 of 1,159 under `tests/unit/automations`). Security
+  re-review running. The STOP confirmation rules (C11) are FOR BOBBY AND COUNSEL TO CHECK.
+- **Wave 3, tasks 3a and 3b (`w3/policy`).** Tests RED and frozen at `81e1214` (127 of 299 red; 32 of
+  33 of the author's mutants killed). The coordinator confirmed the author's nine readings, including
+  two service files outside the plan's list (`countCompletedInvocations`, `isTaskOfCall`) so that
+  `src/tools/` reads no table directly. A formatting-only commit of three frozen fixtures by the
+  coordinator (biome; no value changed). Implementation `6d9be75`, which also carries T2A-16 (the
+  YAML library's warnings kept off stderr, one child-process test) and the four evaluation scenarios.
+  The coordinator ran the PostgreSQL race proof on the local server: 3 of 3. Security review running;
+  T4-1 is NOT called closed until it reports. FOR BOBBY TO CHECK with T4-2: a change request from a
+  call that confirmed nothing is filed under no contact.
+- **Speech (`lane/speech`).** Fix round 1 `f6dd459` (implementer: 1,060 tests; 349 of 6,084 golden rows
+  changed, each by a finding). Re-check running; asked to rule on bare 24-hour times ("14:00" is now
+  left as written) and on emergency numbers always digit by digit ("110 volts").
+- **Voice harness (`lane/voice`).** Final re-check `93e850e` NOT APPROVED: VLR-21 High (a call cut
+  short before the script's point counted as completed). The coordinator authorised a THIRD, narrow
+  round beyond the usual two (FOR BOBBY TO CHECK): `57e91d8` (`scripts_cut_short`, totals expected
+  from the plan, caller ids confined to the fictional block, per-day and per-number limits).
+  Verification of that round only is running; nothing further is authorised: what remains is a
+  blocker or a registered limit.
+- Private models of test authors are kept in `var/handover/` (git-ignored), for reviewers only.
