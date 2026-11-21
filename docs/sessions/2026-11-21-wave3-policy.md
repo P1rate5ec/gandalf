@@ -189,3 +189,131 @@ writes no code).
   inventory, the baseline from the gate record) with one writer; task 2a (coercion notes, their
   start-up audit, the start-up refusal while scheduling is enabled) with an implementer who
   writes the tests first. Both `fable`, same lane, disjoint folders.
+- **Sweep C re-checked after fix round 1: APPROVED for the gate** (`998f922`, re-check
+  `c3c4734`, brought up to date with `k1/kernel` as `ba6326a`). Its whole gate is NOT run yet:
+  the machine's load was 9 to 12 with six or more agents at work, and a gate beside them proves
+  nothing (D-063). It runs alone when the machine is quiet, then the merge.
+- **Wave 3 task 1 committed in the lane** (`b5e0b2d`): decisions D-071 to D-079 (the
+  coordinator's, each FOR BOBBY TO CHECK except the baseline rule), the supersession block, the
+  index line, an inventory of 184 files. The inventory corrects the plan's lists in sixteen
+  places (task 4's forced rewrites are 10 of the 18 named, plus one the plan called safe; tests
+  the plan called example swaps run the real tier-3 tools). The baseline is taken from the gate
+  record at `333c1c6`, not from a new run: a run of the lane's gate is owed.
+- **Wave 3 task 2a committed in the lane** (`be0ddc0`; the implementer's account: 21 new tests,
+  90 files and 2,123 neighbouring tests green, twelve mutations killed). Deviations it stated:
+  `runCli` never prints an error's message, so the refusal goes through a new wrapper with a
+  forced exit; the transform sits on a private schema because an existing test walks the
+  exported one. Under independent review. The task 4 test author is at work with the
+  inventory's corrections.
+- **A process incident.** Two agents (the 2a implementer and the claim test author) each synced
+  their tree into one generically named folder in the shared scratchpad that neither had made.
+  Both noticed, restored it and moved to folders of their own; neither worktree was touched and
+  neither lost work by its own account. **Rule added to every brief from here:** a scratch copy
+  goes in a folder the agent creates itself with a unique name.
+- **The voice harness's review: APPROVED WITH FIXES** (`b41e7e3`). The boundary change and the
+  two additive security-test edits judged clean (128 planted imports refused both ways). VLR-1
+  (High): the harness passes a brain whose every turn stream is cut before `turn_end`. Fix
+  round 1 sent (thirteen findings). **About the brain, reproduced with its cause (BR-1, High for
+  a live call):** a streaming turn whose client closes the connection stays locked until the
+  model finishes or times out, because a running generator queues its `return()` until the next
+  `yield` and nothing connects the HTTP close to the model's abort; the next input gets 409 and
+  the sentence the caller heard is never stored. What a transport can do today (reproduced):
+  stop audio locally, report the prefix, keep reading to `turn_end`. BR-3 (a report that
+  arrives just after `/end` is refused) and BR-5 (a turn nobody reported is stored as heard in
+  full) go with BR-1 into their own lane, after sweep C merges (same file).
+- **The claim planner's tests written, red** (516 tests in 8 files, a types-only contract; a
+  throwaway model outside the repository passes all of them and 33 wrong implementations die).
+  Of the author's fifteen readings of the specification, thirteen confirmed and two changed:
+  over-long inbound text is a hold, never cut and treated as ordinary; no hand-written SHA-256
+  (the hasher is injected into the pure planner; the built-in one lives outside `src/domain`).
+  The tests are frozen after that adjustment. Found in the existing engine, not fixed here: it
+  would send the owner alert unbounded on an absent history list; `already_sent` ignores
+  status; the channel set is hard-coded in three places.
+- **The speech-rendering layer built and committed in its lane** (`9fb71dc`; the implementer's
+  account: 703 tests, lint, typecheck, boundaries 0). With default options a bare `$` is left as
+  written (never guessed). Its note moved by the coordinator to
+  `docs/reference/speech_rendering.md` (the boundary check refuses a non-source file under
+  `src/`). It listed eleven oddities in today's formatting helpers (a seven-digit number grouped
+  3-3-1; a 16-digit run spaced out by the address helper; two decimals forced for every
+  currency). Under independent review with the reviewer's own exhaustive oracles.
+- **The pre-call check's fix round 1 committed** (`ad75d60`): renamed `pnpm preflight`; the
+  twelve rulings applied by the implementer's account, with proofs on the local PostgreSQL
+  server for six kinds of session. Back with the same reviewer.
+- **Bobby, in chat: "make sure to keep pushing and merging at periodic intervals, so work is not
+  lost".** Done at once: `k1/kernel` (documents only since the last recorded gate) and the six
+  lane branches (`lane/sweep-c`, `lane/doctor`, `lane/voice`, `lane/speech`, `lane/claim`,
+  `w3/policy`) pushed to origin as backups, after a secrets scan of all of them. From here a lane
+  branch is pushed whenever it gains commits, and each lane is merged as soon as its gate passes.
+  Read as not covering a merge to `main`. The scan flagged two made-up strings in test fixtures
+  (a fixed UUID as a lock token in the pre-call check's tests; a secret-looking hostile value in
+  task 2a's audit test); neither is a credential; each lane's `.gitleaksignore` got a dated
+  entry (FOR BOBBY TO CHECK) and the second fixture is to be rewritten so it no longer matches.
+- **Machine load 110** at 11:49 with ten agents and their mutation runs: no gate can run; sweep
+  C still waits.
+- Since the last entry: task 4 implemented (`7e38934`), security-reviewed (approved with fixes;
+  T4-1 High stays open until 3a: a spoofed caller ID can still list, move and cancel an
+  appointment, unreachable on a real call only because 2a refuses to start with scheduling on),
+  pins and T4-6 fixed (`eee6dab`, `1be1aae`); task 2a fix round 1 (`fd8692a`) in re-check; task
+  3a's test author at work; the claim planner implemented (`edcb2b5`, nine files) and under
+  security review; the voice harness in its last fix round (VLR-14: the prescribed run exhausts
+  the withheld-caller limit); the pre-call check's round 2 (`bcea627`) in final re-check.
+
+## Pause and restart on other models (2026-11-21, about 12:05)
+
+- **Bobby, in chat:** stop all agents safely, save their work, and continue with sonnet and opus
+  agents by need ("as were close to the fable limit now"; then "i mean restart all the work").
+  The one-session instruction to run every agent on fable is OVER: from here global rule 4 and
+  D-028 apply again (opus for code, tests, reviews of authority, money, personal data and
+  security; sonnet for mechanical work, gate runs and documents).
+- The model limit was reached while the agents were stopping: two stopped with a hand-over (the
+  voice implementer; the task 3a test author), three ended on the limit (the claim test author,
+  the task 2a final reviewer, the speech implementer) without one.
+- **Saved and pushed, per lane:**
+  - `lane/voice` `32270ff` WIP: fix round 2 written, not verified; hand-over
+    `stages/05_implement/output/2026-11-21-voice-fix2-handover.md` (mutants 11 to 34, three full
+    test runs, proofreading, the final re-check remain; the `docs/limitations.md` row text is in it).
+  - `w3/policy` `cca611f` WIP: tasks 3a and 3b test drafts, about half done, NOT a RED commit;
+    hand-over with the coordinator's ten rulings:
+    `stages/04_failing_proof/output/2026-11-21-w3-task3a-test-author-handover.md`. Task 2a fix
+    round 2 is committed (`ded4ae9`); its final check was not completed. Task 4 is complete
+    (`1be1aae`) with T4-1 open until 3a.
+  - `lane/claim` `760efcd`: implementation and security review committed; the new frozen tests
+    for CLM-1 to CLM-9 were NOT written (nothing in the lane from that attempt). The rulings are
+    in this log's entry above ("Claim planner") and repeated in the resume prompt.
+  - `lane/speech` `eb92bab`: implementation and review (NOT APPROVED) committed; fix round 1 not
+    started in the lane.
+  - `lane/doctor` `e1634a5`: APPROVED for the gate; waits for its gate and merge. Limits L1 to L6
+    are worded in its review file for `docs/limitations.md`.
+  - `lane/sweep-c` `ba6326a`: APPROVED; its whole gate started alone at 12:08.
+  - Scratch material copied to the git-ignored `var/handover/` (the voice mutation runner and
+    reference sources; the 3a author's reference implementation; the claim author's model and
+    `mutate.py`, for a security reviewer only, never an implementer; the 2a re-check directory).
+- **Rulings made today that a continuing agent needs (claim planner, after its security review):**
+  CLM-1 an inbound event naming no contact whose address has no normal form is kept and counts
+  against this contact (C3 amended; an un-normalisable opt-out naming ANOTHER contact still does
+  not hold this one); CLM-2 the owner task is raised before the runner closes an owner alert on
+  its own re-check's refusal; CLM-3 (FOR BOBBY AND COUNSEL) the STOP confirmation at most once
+  per opt-out event, fixed occurrence constant keyed on the STOP event's id, one configured
+  template id, facts required, within 24 hours and never after `latest_at`; CLM-4 possibly
+  transient faults (hasher threw or malformed; facts reader failed or a required list absent)
+  are `failed` attempts retried then dead-lettered with an owner task, the owner alert raising
+  its urgent task on the first fault; refusals on the merits stay terminal skips; this
+  supersedes the frozen cases pinning `hash_unavailable` and `facts_incomplete` as skips; CLM-5
+  the row carries `claims`, past `max_claims` (default 5) the planner answers dead with an owner
+  task; the idempotency key is passed on every transmission; CLM-6 an own-key history row in
+  `failed` or `cancelled` does not make a claim `already_sent`; CLM-7 a pin per non-equivalent
+  surviving mutant; CLM-8 the reason joins the dedupe key for customer triggers, the port
+  de-duplicates among open tasks only; CLM-9 the sender comment reworded.
+- **Speech rendering, rulings for its fix round 1:** every High and Medium of the review fixed
+  as it specifies; the governing rule is "rendered only on positive evidence, otherwise left as
+  written with a note"; SPR-1 magnitude words rendered properly ("grand", "k" left); SPR-2
+  `ddd-dddd` a phone number only on positive evidence; SPR-3 the protected-run pass rebuilt on
+  the redactor's group-and-gap grammar without the Luhn test, with a property test tying the two
+  (do not edit the redactor); SPR-4 is NOT fixed here (the pricing helper must name the currency:
+  its own three-role task; a wiring precondition in the document); SPR-5 and SPR-6 three new
+  heard-prefix functions (by segment index, by word count, by heard text compared as keyed
+  words) returning `{ prefix, segmentsHeard, complete }`, a segment heard when its last letter
+  or digit is; SPR-9 identifiers and emergency numbers digit by digit; SPR-12, 14, 15 as the
+  review; no default tuned to a region: day-part boundaries and bare years made configurable, a
+  "Decide per business" list in the document; all Low findings fixed unless a fix would guess;
+  the 20 surviving mutants pinned; a golden diff of the old tables (only finding rows may change).
