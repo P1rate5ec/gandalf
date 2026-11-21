@@ -56,7 +56,7 @@ export function spoolStartLockRefusal(
 			const { pid, host } = result.holder;
 			const where =
 				host === thisHost ? "on this host" : `on host ${printable(host)}`;
-			return `${head} Another brain is starting on this spool directory right now (pid ${pid} ${where} is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped.\n`;
+			return `${head} Another brain is starting on this spool directory right now (pid ${pid} ${where} is taking over the spool directory's start-up lock). Two brains must never share one spool directory: give a second brain a spool directory of its own (SPOOL_DIR), or start this one again once that brain has started or stopped. If pid ${pid} ${where} is not a brain, check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n`;
 		}
 		case "breaker_files":
 			return `${head} Breaker files beside the spool directory's start-up lock block start-up, not brain.lock itself: files named brain.lock.*.break* in the spool directory, left by a brain that stopped while it took the lock over, which cannot be judged or are too many in a row. Check that no brain is starting on this spool directory, then remove the files named brain.lock.*.break* from the spool directory.\n`;
