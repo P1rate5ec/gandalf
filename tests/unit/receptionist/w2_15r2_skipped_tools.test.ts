@@ -1,16 +1,17 @@
 // Task 15 round 2 (security re-review ER-4), EC-11: the "did not run ..." owner task, raised when
 // a model round returns after the end of the call, names only skipped tools that WRITE something.
-// A skipped `end_call`, a skipped read-only lookup (`get_business_info`, tier 0) and a skipped
-// read-only tier-3 lookup (`get_my_appointments`) raise none; a skipped details tool, booking tool
-// or lead tool still raises exactly one, which names it and not the read-only ones beside it.
+// A skipped `end_call` and a skipped read-only lookup (`get_business_info`, tier 0) raise none; a
+// skipped details tool, booking tool, lead tool or tier-3 request (`get_my_appointments`, which
+// records an owner task in `execute` since wave 3 task 3a) still raises exactly one, which names
+// it and not the read-only ones beside it.
 //
 // The property pinned ("writes something"), decided from the tool definitions the registry
 // already records: a tool writes when its tier is 1 (it writes in `execute`: a lead, a callback,
-// an urgent report, a transfer request, a confirmation message), when it defines `commit` (tier 2
-// and the committing tier-3 tools: details, booking, hold, cancel, reschedule), or when its tier
-// is 4. Tier 0 and a tier-3 tool without `commit` are read-only. `get_my_appointments` is the case
-// that tells this apart from "tier >= 1". Today every registered tool counts, so the read-only
-// cases fail.
+// an urgent report, a transfer request, a confirmation message), when it defines `commit` (tier 2:
+// details, booking, hold), when its tier is 3 (W3 3a, K-01: every tier-3 tool records an owner
+// task in `execute`; cancel and reschedule commit nothing any more), or when its tier is 4. Tier 0
+// is read-only. Before wave 3 `get_my_appointments` was the read-only tier-3 case; under K-01 it
+// writes (plan task 3a, contradiction C-6).
 //
 // EC-16 (surviving mutation): in spool mode the task is never attempted. The call ends with the
 // database down (end() spools it); the database is back before the late model round returns; no
@@ -51,11 +52,7 @@ const CALLS = {
 	},
 } as const;
 type Name = keyof typeof CALLS;
-const READ_ONLY: Name[] = [
-	"end_call",
-	"get_business_info",
-	"get_my_appointments",
-];
+const READ_ONLY: Name[] = ["end_call", "get_business_info"];
 
 let h: Harness | undefined;
 let model: HeldModel | undefined;
@@ -123,6 +120,7 @@ describe("EC-11 (ER-4): the did-not-run task counts only tools that write", () =
 		"save_caller_details",
 		"book_appointment",
 		"create_lead",
+		"get_my_appointments",
 	] as const)(
 		"EC-11b (regression pin): a skipped %s (writes) still raises exactly one task naming it",
 		async (name) => {
@@ -131,7 +129,7 @@ describe("EC-11 (ER-4): the did-not-run task counts only tools that write", () =
 		},
 	);
 
-	test("EC-11c: read-only tools skipped beside a writing one: one task, naming only the writing tool", async () => {
+	test("EC-11c: read-only tools skipped beside writing ones: one task, naming only the writing tools", async () => {
 		const harness = await skipped([
 			"get_business_info",
 			"end_call",
@@ -140,6 +138,11 @@ describe("EC-11 (ER-4): the did-not-run task counts only tools that write", () =
 		]);
 		const texts = await taskTexts(harness);
 		expect(naming(texts, "create_lead")).toHaveLength(1);
+		// W3 3a: get_my_appointments writes (an owner task); it is named in the same one task.
+		expect(naming(texts, "get_my_appointments")).toEqual(
+			naming(texts, "create_lead"),
+		);
+		expect(texts.filter((t) => /did not run/i.test(t))).toHaveLength(1);
 		for (const name of READ_ONLY)
 			expect(naming(texts, name), `no task names ${name}`).toEqual([]);
 	});

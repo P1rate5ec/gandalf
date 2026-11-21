@@ -23,6 +23,7 @@ import {
 	confirmDetailsOnCall,
 	contactIdOfCall,
 } from "../support/confirmed_details.js";
+import { fallbackTitle, SL2, SL4 } from "../support/tier3.js";
 
 const EXPECTED_PUBLIC_TOOLS = [
 	"book_appointment",
@@ -265,23 +266,14 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 	// cancels an appointment. A valid request is the tool's own change-notice task; a request with
 	// the old or malformed arguments does not run the tool and is the registry's fallback task
 	// (one per tool name per call). The malformed cases are green after task 3b.
-	const SL2_MAIN =
-		"I can't change appointments myself, so I've passed your request to the team. Nothing has changed for now.";
-	const SL2_AGAIN =
-		"I've passed that to the team as well. Nothing has changed for now.";
-	const SL4 = [
-		"I'll pass that to the team. What's the best number for them to reach you on?",
-		"I'll pass that on too. Which number should the team use for you?",
-	];
-	const fallbackTitle = (name: string) =>
-		`A caller request the team must handle: ${name}`;
+	const [SL2_MAIN, SL2_AGAIN] = SL2;
 	/** The owner tasks the tier-3 requests of one call left: [kind, title], sorted. */
 	async function tier3Tasks(call: CallHarness): Promise<string[][]> {
 		return (await call.tasks())
 			.filter(
 				(row) =>
 					row.kind === "appointment_change_notice" ||
-					row.title.startsWith("A caller request the team must handle"),
+					row.title.startsWith(fallbackTitle("")),
 			)
 			.map((row) => [row.kind, row.title])
 			.sort((x, y) => `${x}`.localeCompare(`${y}`));
@@ -329,7 +321,12 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 			speak: SL2_MAIN,
 		});
 		expect(cancelMissing).toEqual({ ...cancelB, speak: SL2_AGAIN });
-		for (const result of [rescheduleB, rescheduleMissing, cancelB, cancelMissing])
+		for (const result of [
+			rescheduleB,
+			rescheduleMissing,
+			cancelB,
+			cancelMissing,
+		])
 			expect(JSON.stringify(result)).not.toContain(bAppointmentId);
 
 		const rows = await a.deps.db.select().from(appointments);

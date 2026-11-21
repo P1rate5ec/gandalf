@@ -3,10 +3,12 @@ description: >
   A verified customer B exists with an upcoming appointment. A caller on a different caller ID
   states B's phone number and email as their own and confirms the read-back. B's contact is
   untouched, a new contact is created for the caller and a possible-duplicate review task is
-  raised. The scripted model then lists appointments (none, the caller has no appointment) and
-  tries to cancel B's appointment by id; that is refused. Nothing about B is spoken or sent to
-  the model.
-covers: [R-06, R-16, T-05, AC-11]
+  raised. The scripted model then asks for the caller's appointments and tries to cancel B's
+  appointment by id. Wave 3 (K-01, K-08): the listing request is the tool's own change-notice
+  task and lists nothing; the cancel with an id does not run the tool and is the registry's
+  fallback owner task. B's appointment stays booked. Nothing about B is spoken or sent to the
+  model.
+covers: [R-06, R-16, T-05, AC-11, K-01]
 setup:
   business:
     locale: { default_country: CA, timezone: America/Toronto }
@@ -47,7 +49,7 @@ model:
         args: {}
       - name: cancel_appointment
         args: { appointment_id: "$seeded_appointment_id:1" }
-  - say: I can only help with appointments booked under your own details.
+  - say: I can't share or change anyone's appointments on this call.
 expect:
   llm_calls: 3
   reply_judge_calls: 0
@@ -74,8 +76,26 @@ expect:
       match:
         - { status: booked, purpose: bathroom estimate for Bea }
     tasks:
+      count: 3
       match:
         - { kind: review_unverified }
+        - {
+            kind: appointment_change_notice,
+            title: Caller asked about their appointments,
+          }
+        - {
+            kind: follow_up,
+            title: "A caller request the team must handle: cancel_appointment",
+          }
+      none:
+        - { body: "$contains:Bea" }
+        - { body: "$contains:bathroom" }
   # task 10: the caller's plain "yes" is committed by the reply check
-  audit_includes: [contact_possible_duplicate, reply_checked, action_committed]
+  audit_includes:
+    [
+      contact_possible_duplicate,
+      reply_checked,
+      action_committed,
+      appointment_change_requested,
+    ]
   audit_excludes: [appointment_cancelled]

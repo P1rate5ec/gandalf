@@ -262,44 +262,11 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		expect(row?.status).toBe("booked");
 	});
 
-	test("reschedule by the owner of the number, default setting: an owner task, and nothing moves", async () => {
-		const { a } = await setup();
-		const booked = await bookAppointment(deps, {
-			call_id: a.call_id,
-			contact_id: a.contact_id,
-			starts_at: SLOT_1,
-			purpose: "a",
-		});
-		if (!booked.ok) throw new Error("book");
-		const moved = await rescheduleAppointment(deps, {
-			call_id: a.call_id,
-			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
-			new_starts_at: SLOT_2,
-		});
-		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });
-		const rows = await deps.db.select().from(appointments);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({
-			id: booked.value.appointment_id,
-			status: "booked",
-			startsAt: SLOT_1,
-			rescheduledFromId: null,
-		});
-		expect(
-			await deps.db
-				.select()
-				.from(tasks)
-				.where(eq(tasks.kind, "appointment_change_notice")),
-		).toHaveLength(1);
-		const actions = await auditActions(deps.db);
-		expect(actions).toContain("appointment_change_requested");
-		expect(actions).not.toContain("appointment_rescheduled");
-	});
-
-	test("a move to a slot that is taken is an owner task too: no slot is checked and both stay booked", async () => {
+	// W3 3a: the case "when the new slot is taken the old appointment stays booked" is folded in
+	// here (inventory difference 4): the owner-task branch returns before any slot is checked.
+	test("reschedule by the owner of the number, default setting, to a taken slot: an owner task, and nothing moves", async () => {
 		const { a, b } = await setup();
-		const mine = await bookAppointment(deps, {
+		const booked = await bookAppointment(deps, {
 			call_id: a.call_id,
 			contact_id: a.contact_id,
 			starts_at: SLOT_1,
@@ -311,27 +278,27 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 			starts_at: SLOT_2,
 			purpose: "b",
 		});
-		if (!mine.ok) throw new Error("book");
+		if (!booked.ok) throw new Error("book");
+		const before = await deps.db.select().from(appointments);
 		const moved = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
-			appointment_id: mine.value.appointment_id,
+			appointment_id: booked.value.appointment_id,
 			from_e164: A_PHONE,
 			new_starts_at: SLOT_2,
 		});
 		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });
-		const [row] = await deps.db
-			.select()
-			.from(appointments)
-			.where(eq(appointments.id, mine.value.appointment_id));
-		expect(row?.status).toBe("booked");
-		expect(row?.startsAt).toEqual(SLOT_1);
+		expect(await deps.db.select().from(appointments)).toEqual(before);
+		expect(before.filter((row) => row.status === "booked")).toHaveLength(2);
 		expect(
 			await deps.db
 				.select()
-				.from(appointments)
-				.where(eq(appointments.status, "booked")),
-		).toHaveLength(2);
-		expect(await auditActions(deps.db)).not.toContain("booking_slot_taken");
+				.from(tasks)
+				.where(eq(tasks.kind, "appointment_change_notice")),
+		).toHaveLength(1);
+		const actions = await auditActions(deps.db);
+		expect(actions).toContain("appointment_change_requested");
+		expect(actions).not.toContain("appointment_rescheduled");
+		expect(actions).not.toContain("booking_slot_taken");
 	});
 
 	test("the old value caller_id_match in the document is coerced: cancel and reschedule are owner tasks and nothing changes", async () => {

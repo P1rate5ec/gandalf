@@ -42,151 +42,156 @@ async function open(from: string | null = LINE): Promise<CallHarness> {
 
 const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
-describe.each(TIER3)("W3 3a: $name is an owner task and nothing else", (tool) => {
-	// Kills: a tool that still lists, proposes or returns appointment data; a wrong or missing code.
-	test("the result is exactly the owner-task outcome with the fixed line", async () => {
-		const call = await open();
-		const result = await call.tool(tool.name, {});
-		const [task] = await tasksOfCall(call.deps, call.callId);
-		expect(result).toEqual({
-			status: "ok",
-			code: "owner_task",
-			data: { task_id: task?.id },
-			speak: tool.lines[0],
+describe.each(TIER3)(
+	"W3 3a: $name is an owner task and nothing else",
+	(tool) => {
+		// Kills: a tool that still lists, proposes or returns appointment data; a wrong or missing code.
+		test("the result is exactly the owner-task outcome with the fixed line", async () => {
+			const call = await open();
+			const result = await call.tool(tool.name, {});
+			const [task] = await tasksOfCall(call.deps, call.callId);
+			expect(result).toEqual({
+				status: "ok",
+				code: "owner_task",
+				data: { task_id: task?.id },
+				speak: tool.lines[0],
+			});
 		});
-	});
 
-	// Kills: a tool that still proposes a pending action, cancels, moves or touches the contact.
-	test("no pending action exists and the appointment and the contact are unchanged", async () => {
-		const call = await open();
-		const before = await untouchable(call.deps);
-		await call.tool(tool.name, {});
-		const after = await untouchable(call.deps);
-		expect(after).toEqual(before);
-		expect(after.pending_actions).toEqual([]);
-		expect(await call.actionCount()).toBe(0);
-		expect(after.appointments).toHaveLength(1);
-		expect(after.appointments[0]?.status).toBe("booked");
-	});
-
-	// Kills: no task; a task of another kind or title; a body that leaves out the matched contact
-	// or the call; a body that carries a time.
-	test("exactly one change-notice task with the fixed title; its body names the matched contact and the call, and no time", async () => {
-		const call = await open();
-		await call.tool(tool.name, {});
-		const rows = await tasksOfCall(call.deps, call.callId);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.kind).toBe("appointment_change_notice");
-		expect(rows[0]?.title).toBe(tool.title);
-		expect(rows[0]?.status).toBe("open");
-		expect(rows[0]?.body).toBe(
-			`Caller ID matches contact ${CONTACT_ID}. ${BODY_TAIL(call.callId)}`,
-		);
-		expect(rows[0]?.body).not.toMatch(ISO_TIME);
-		for (const secret of appointmentSecrets(call.deps))
-			expect(`${rows[0]?.title} ${rows[0]?.body}`).not.toContain(secret);
-	});
-
-	// Kills: a result, a stored invocation or an audit row that carries the appointment's id,
-	// time, spoken label or purpose (a disclosure through any of the three places).
-	test("neither the result, nor the stored invocation, nor the call's audit rows carry anything of the appointment", async () => {
-		const call = await open();
-		const result = await call.tool(tool.name, {});
-		const invocations = await invocationsOfCall(call.deps, call.callId);
-		const audit = await auditOfCall(call.deps, call.callId);
-		expect(invocations).toHaveLength(1);
-		expect(invocations[0]?.result).toEqual(result);
-		const everything = JSON.stringify({ result, invocations, audit });
-		for (const secret of appointmentSecrets(call.deps))
-			expect(everything).not.toContain(secret);
-	});
-
-	// Kills: a missing audit row; a row that names an appointment as its entity; extra data.
-	test("the audit trail holds appointment_change_requested with the change kind only", async () => {
-		const call = await open();
-		await call.tool(tool.name, {});
-		const rows = (await auditOfCall(call.deps, call.callId)).filter(
-			(row) => row.action === "appointment_change_requested",
-		);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.data).toEqual({ change: tool.change });
-		expect(rows[0]?.actorType).toBe("receptionist");
-		expect(rows[0]?.entityType).not.toBe("appointment");
-		expect(await call.auditActions()).not.toContain("appointment_cancelled");
-		expect(await call.auditActions()).not.toContain("appointment_rescheduled");
-	});
-
-	// Kills: a tool that keeps `commit`, `payload` or an argument (Q-W3-4: z.strictObject({})).
-	test("the definition is tier 3 with no commit, no payload and no argument", () => {
-		const definition = PUBLIC_TOOL_DEFINITIONS.find(
-			(item) => item.name === tool.name,
-		);
-		expect(definition?.tier).toBe(3);
-		expect(definition?.commit).toBeUndefined();
-		expect(definition?.payload).toBeUndefined();
-		expect(definition?.args.safeParse({}).success).toBe(true);
-		expect(
-			definition?.args.safeParse({ appointment_id: "x" }).success,
-		).toBe(false);
-		expect(
-			definition?.args.safeParse({ new_starts_at: "2030-01-08T15:00:00Z" })
-				.success,
-		).toBe(false);
-	});
-
-	// Kills: a second task for the same request (W3P-7); a repeat that speaks the main line again;
-	// a variant that runs past the end of its list.
-	test("a second and a third identical request update the same task and speak the variant, staying on the last", async () => {
-		const call = await open();
-		const first = await call.tool(tool.name, {});
-		const second = await call.tool(tool.name, {});
-		const third = await call.tool(tool.name, {});
-		expect(first.speak).toBe(tool.lines[0]);
-		expect(second.speak).toBe(tool.lines[1]);
-		expect(third.speak).toBe(tool.lines[1]);
-		expect(second.data).toEqual(first.data);
-		expect(third.data).toEqual(first.data);
-		expect(await tasksOfCall(call.deps, call.callId)).toHaveLength(1);
-	});
-
-	// Kills: a call with no caller ID that is refused (`unavailable`) and leaves the owner nothing.
-	test("a withheld caller ID still yields a task, and its body says so", async () => {
-		const call = await open(null);
-		const result = await call.tool(tool.name, {});
-		const rows = await tasksOfCall(call.deps, call.callId);
-		expect(result).toMatchObject({ status: "ok", code: "owner_task" });
-		expect(rows).toHaveLength(1);
-		expect(rows[0]?.title).toBe(tool.title);
-		expect(rows[0]?.body).toBe(`No caller ID. ${BODY_TAIL(call.callId)}`);
-	});
-
-	// Kills: the usual line on a call the team cannot reach (it would promise help with no number).
-	test("with no caller ID and nothing confirmed on the call, the line promises nothing and asks for a number (SL-4)", async () => {
-		const call = await open(null);
-		expect((await call.tool(tool.name, {})).speak).toBe(SL4[0]);
-		expect((await call.tool(tool.name, {})).speak).toBe(SL4[1]);
-	});
-
-	// Kills: SL-4 decided by caller ID alone, ignoring what this call confirmed (task 4's read).
-	test("with no caller ID but details confirmed on the call, the usual line is spoken", async () => {
-		const call = await open(null);
-		await confirmDetailsOnCall(call.deps, call.callId, {
-			full_name: "Bo Reyes",
-			phone_e164: "+14165550144",
+		// Kills: a tool that still proposes a pending action, cancels, moves or touches the contact.
+		test("no pending action exists and the appointment and the contact are unchanged", async () => {
+			const call = await open();
+			const before = await untouchable(call.deps);
+			await call.tool(tool.name, {});
+			const after = await untouchable(call.deps);
+			expect(after).toEqual(before);
+			expect(after.pending_actions).toEqual([]);
+			expect(await call.actionCount()).toBe(0);
+			expect(after.appointments).toHaveLength(1);
+			expect(after.appointments[0]?.status).toBe("booked");
 		});
-		const result = await call.tool(tool.name, {});
-		expect(result.speak).toBe(tool.lines[0]);
-		expect(result).toMatchObject({ status: "ok", code: "owner_task" });
-	});
 
-	// Kills: a raw transport placeholder ("anonymous") treated as a caller ID the team could use.
-	test("a caller ID that is not a real number counts as none (SL-4)", async () => {
-		const call = await open("anonymous");
-		expect((await call.tool(tool.name, {})).speak).toBe(SL4[0]);
-		const [task] = await tasksOfCall(call.deps, call.callId);
-		expect(task?.body).toBe(`No caller ID. ${BODY_TAIL(call.callId)}`);
-	});
-});
+		// Kills: no task; a task of another kind or title; a body that leaves out the matched contact
+		// or the call; a body that carries a time.
+		test("exactly one change-notice task with the fixed title; its body names the matched contact and the call, and no time", async () => {
+			const call = await open();
+			await call.tool(tool.name, {});
+			const rows = await tasksOfCall(call.deps, call.callId);
+			expect(rows).toHaveLength(1);
+			expect(rows[0]?.kind).toBe("appointment_change_notice");
+			expect(rows[0]?.title).toBe(tool.title);
+			expect(rows[0]?.status).toBe("open");
+			expect(rows[0]?.body).toBe(
+				`Caller ID matches contact ${CONTACT_ID}. ${BODY_TAIL(call.callId)}`,
+			);
+			expect(rows[0]?.body).not.toMatch(ISO_TIME);
+			for (const secret of appointmentSecrets(call.deps))
+				expect(`${rows[0]?.title} ${rows[0]?.body}`).not.toContain(secret);
+		});
+
+		// Kills: a result, a stored invocation or an audit row that carries the appointment's id,
+		// time, spoken label or purpose (a disclosure through any of the three places).
+		test("neither the result, nor the stored invocation, nor the call's audit rows carry anything of the appointment", async () => {
+			const call = await open();
+			const result = await call.tool(tool.name, {});
+			const invocations = await invocationsOfCall(call.deps, call.callId);
+			const audit = await auditOfCall(call.deps, call.callId);
+			expect(invocations).toHaveLength(1);
+			expect(invocations[0]?.result).toEqual(result);
+			const everything = JSON.stringify({ result, invocations, audit });
+			for (const secret of appointmentSecrets(call.deps))
+				expect(everything).not.toContain(secret);
+		});
+
+		// Kills: a missing audit row; a row that names an appointment as its entity; extra data.
+		test("the audit trail holds appointment_change_requested with the change kind only", async () => {
+			const call = await open();
+			await call.tool(tool.name, {});
+			const rows = (await auditOfCall(call.deps, call.callId)).filter(
+				(row) => row.action === "appointment_change_requested",
+			);
+			expect(rows).toHaveLength(1);
+			expect(rows[0]?.data).toEqual({ change: tool.change });
+			expect(rows[0]?.actorType).toBe("receptionist");
+			expect(rows[0]?.entityType).not.toBe("appointment");
+			expect(await call.auditActions()).not.toContain("appointment_cancelled");
+			expect(await call.auditActions()).not.toContain(
+				"appointment_rescheduled",
+			);
+		});
+
+		// Kills: a tool that keeps `commit`, `payload` or an argument (Q-W3-4: z.strictObject({})).
+		test("the definition is tier 3 with no commit, no payload and no argument", () => {
+			const definition = PUBLIC_TOOL_DEFINITIONS.find(
+				(item) => item.name === tool.name,
+			);
+			expect(definition?.tier).toBe(3);
+			expect(definition?.commit).toBeUndefined();
+			expect(definition?.payload).toBeUndefined();
+			expect(definition?.args.safeParse({}).success).toBe(true);
+			expect(definition?.args.safeParse({ appointment_id: "x" }).success).toBe(
+				false,
+			);
+			expect(
+				definition?.args.safeParse({ new_starts_at: "2030-01-08T15:00:00Z" })
+					.success,
+			).toBe(false);
+		});
+
+		// Kills: a second task for the same request (W3P-7); a repeat that speaks the main line again;
+		// a variant that runs past the end of its list.
+		test("a second and a third identical request update the same task and speak the variant, staying on the last", async () => {
+			const call = await open();
+			const first = await call.tool(tool.name, {});
+			const second = await call.tool(tool.name, {});
+			const third = await call.tool(tool.name, {});
+			expect(first.speak).toBe(tool.lines[0]);
+			expect(second.speak).toBe(tool.lines[1]);
+			expect(third.speak).toBe(tool.lines[1]);
+			expect(second.data).toEqual(first.data);
+			expect(third.data).toEqual(first.data);
+			expect(await tasksOfCall(call.deps, call.callId)).toHaveLength(1);
+		});
+
+		// Kills: a call with no caller ID that is refused (`unavailable`) and leaves the owner nothing.
+		test("a withheld caller ID still yields a task, and its body says so", async () => {
+			const call = await open(null);
+			const result = await call.tool(tool.name, {});
+			const rows = await tasksOfCall(call.deps, call.callId);
+			expect(result).toMatchObject({ status: "ok", code: "owner_task" });
+			expect(rows).toHaveLength(1);
+			expect(rows[0]?.title).toBe(tool.title);
+			expect(rows[0]?.body).toBe(`No caller ID. ${BODY_TAIL(call.callId)}`);
+		});
+
+		// Kills: the usual line on a call the team cannot reach (it would promise help with no number).
+		test("with no caller ID and nothing confirmed on the call, the line promises nothing and asks for a number (SL-4)", async () => {
+			const call = await open(null);
+			expect((await call.tool(tool.name, {})).speak).toBe(SL4[0]);
+			expect((await call.tool(tool.name, {})).speak).toBe(SL4[1]);
+		});
+
+		// Kills: SL-4 decided by caller ID alone, ignoring what this call confirmed (task 4's read).
+		test("with no caller ID but details confirmed on the call, the usual line is spoken", async () => {
+			const call = await open(null);
+			await confirmDetailsOnCall(call.deps, call.callId, {
+				full_name: "Bo Reyes",
+				phone_e164: "+14165550144",
+			});
+			const result = await call.tool(tool.name, {});
+			expect(result.speak).toBe(tool.lines[0]);
+			expect(result).toMatchObject({ status: "ok", code: "owner_task" });
+		});
+
+		// Kills: a raw transport placeholder ("anonymous") treated as a caller ID the team could use.
+		test("a caller ID that is not a real number counts as none (SL-4)", async () => {
+			const call = await open("anonymous");
+			expect((await call.tool(tool.name, {})).speak).toBe(SL4[0]);
+			const [task] = await tasksOfCall(call.deps, call.callId);
+			expect(task?.body).toBe(`No caller ID. ${BODY_TAIL(call.callId)}`);
+		});
+	},
+);
 
 describe("W3 3a: tier-3 requests on one call", () => {
 	// Kills: the old flow in which a cancel needs a listing first, leaving two tasks and two lines
@@ -284,7 +289,10 @@ describe("W3 3a: the kept change services are out of a call's reach (T4-1)", () 
 	// Kills: any public tool or receptionist file that still reaches cancelAppointment,
 	// rescheduleAppointment or the deleted caller-ID reads (the path `callerOwnsContact` guards).
 	test("no public or receptionist file imports the kept change services", () => {
-		const files = [...filesUnder("tools/public"), ...filesUnder("receptionist")];
+		const files = [
+			...filesUnder("tools/public"),
+			...filesUnder("receptionist"),
+		];
 		expect(files.length).toBeGreaterThan(20);
 		for (const file of files) {
 			const text = readFileSync(file, "utf8");

@@ -35,7 +35,8 @@ describe("defaults: everything unknown", () => {
 	test("conservative behavioural defaults", () => {
 		expect(config.scheduling.enabled).toBe(false);
 		expect(config.scheduling.resource_id).toBe("primary");
-		expect(config.scheduling.self_service_changes).toBe("caller_id_match");
+		// W3 3a (K-01; design 5.2): tier 3 is an owner task only; the unset setting is the strict one.
+		expect(config.scheduling.self_service_changes).toBe("owner_task_only");
 		expect(config.messaging.enabled).toBe(false);
 		expect(config.disclosure.recording_enabled).toBe(false);
 		expect(config.disclosure.wording_version).toBe("v1");
@@ -69,6 +70,22 @@ describe("defaults: everything unknown", () => {
 			audio_days: 30,
 			record_days: 730,
 		});
+	});
+
+	// W3 3a (K-01, S4): the old value is still readable, replaced by the strict one and noted.
+	test("caller_id_match is coerced to owner_task_only and noted", () => {
+		const old = parseBusinessConfig({
+			scheduling: { self_service_changes: "caller_id_match" },
+		});
+		expect(old.scheduling.self_service_changes).toBe("owner_task_only");
+		expect(old.coerced).toEqual([
+			{
+				path: "scheduling.self_service_changes",
+				from: "caller_id_match",
+				to: "owner_task_only",
+			},
+		]);
+		expect(config.coerced).toEqual([]);
 	});
 
 	test("the quote confirmation line has a default wording (K-02)", () => {

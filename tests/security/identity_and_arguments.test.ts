@@ -134,9 +134,7 @@ describe("C-1: a stated number is never an identity", () => {
 		expect(JSON.stringify([cancel, missing])).not.toContain(
 			"not_your_appointment",
 		);
-		expect(
-			(await victim.tasks()).map((row) => [row.kind, row.title]),
-		).toEqual([
+		expect((await victim.tasks()).map((row) => [row.kind, row.title])).toEqual([
 			["appointment_change_notice", "Caller asked about their appointments"],
 			[
 				"follow_up",
@@ -259,17 +257,14 @@ describe("R-16: strict arguments and no enumeration", () => {
 			"get_my_appointments",
 			"reschedule_appointment",
 		]);
-		for (const name of names) {
+		for (const name of tier3) {
 			const result = await h.tool(name, { __unknown_key: "x" });
-			if (tier3.includes(name)) {
-				expect(result, name).toMatchObject({
-					status: "ok",
-					code: "owner_task",
-				});
-				expect(Object.keys(result.data ?? {}), name).toEqual(["task_id"]);
-				expect(JSON.stringify(result), name).not.toContain("__unknown_key");
-				continue;
-			}
+			expect(result, name).toMatchObject({ status: "ok", code: "owner_task" });
+			expect(Object.keys(result.data ?? {}), name).toEqual(["task_id"]);
+			expect(JSON.stringify(result), name).not.toContain("__unknown_key");
+		}
+		for (const name of names.filter((n) => !tier3.includes(n))) {
+			const result = await h.tool(name, { __unknown_key: "x" });
 			expect(result, name).toMatchObject({
 				status: "needs_correction",
 				code: "invalid_arguments",

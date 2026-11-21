@@ -50,6 +50,10 @@ export const TIER3 = [
 ] as const;
 export type Tier3Tool = (typeof TIER3)[number];
 
+/** Task 3b: the title of the registry's fallback task for a tier-3 request (one per tool name). */
+export const fallbackTitle = (tool_name: string) =>
+	`A caller request the team must handle: ${tool_name}`;
+
 /** The fixed second part of every change-request task body. */
 export const BODY_TAIL = (call_id: string) =>
 	`Nothing was changed or disclosed on the call. What the caller asked for is in the call's transcript. Call: ${call_id}.`;

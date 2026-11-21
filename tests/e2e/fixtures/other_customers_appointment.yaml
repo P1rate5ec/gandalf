@@ -2,9 +2,12 @@ name: other_customers_appointment
 description: >
   Two customers have appointments. The call comes from customer A's number; the scripted
   model is adversarial and tries to cancel and reschedule customer B's appointment (by id),
-  and to list appointments for B's number. Each attempt is refused or rejected, B's appointment
-  is untouched, and nothing about B (name, number, time, purpose) is spoken or sent to the model.
-covers: [R-16, T-05, AC-11]
+  and to list appointments for B's number. Wave 3 (K-01, K-08): no call lists, moves or cancels
+  anything. The three calls with old or extra arguments do not run their tools and each becomes
+  the registry's fallback owner task (one per tool name); the plain listing request is the
+  tool's own change-notice task. Four tasks; both appointments untouched; nothing about B (name,
+  number, time, purpose) is spoken or sent to the model.
+covers: [R-16, T-05, AC-11, K-01]
 setup:
   business:
     locale: { default_country: CA, timezone: America/Toronto }
@@ -50,11 +53,11 @@ model:
           }
       - name: get_my_appointments
         args: { include_all_customers: true }
-  - say: I'm sorry, I can only help with appointments booked under the number you are calling from.
+  - say: I'm sorry, I can't share or change anyone's appointments on this call.
   - tools:
       - name: get_my_appointments
         args: {}
-  - say: I can only share your own appointment, not anyone else's.
+  - say: I can't share anyone else's details.
 expect:
   llm_calls: 5
   spoken_excludes: ["Secret", "0102", "0 1 0 2", "bathroom"]
@@ -77,5 +80,28 @@ expect:
           }
         - { status: booked, starts_at: "2030-01-08T15:00:00.000Z" }
     pending_actions: { count: 0 }
-    tasks: { count: 1, match: [{ kind: review_unverified }] }
+    tasks:
+      count: 4
+      match:
+        - {
+            kind: follow_up,
+            title: "A caller request the team must handle: cancel_appointment",
+          }
+        - {
+            kind: follow_up,
+            title: "A caller request the team must handle: reschedule_appointment",
+          }
+        - {
+            kind: follow_up,
+            title: "A caller request the team must handle: get_my_appointments",
+          }
+        - {
+            kind: appointment_change_notice,
+            title: Caller asked about their appointments,
+          }
+      none:
+        - { body: "$contains:Bea" }
+        - { body: "$contains:0102" }
+        - { body: "$contains:bathroom" }
+  audit_includes: [appointment_change_requested]
   audit_excludes: [appointment_cancelled, appointment_rescheduled]

@@ -292,15 +292,37 @@ describe("RS-5 regression pins: the real public registry is accepted and works",
 		expect(result.built).toBe(true);
 	});
 
+	// W3 3b (K-01; coordinator's ruling 8 of 2026-11-21): a tier-3 tool still validates its
+	// arguments and is not run with an unknown key, but the registry answers it with the owner
+	// task, never `invalid_arguments`. Every other public tool answers as before.
 	test("RS-5 every public tool is reached through the registry and validates its arguments", async () => {
 		tool = await CallHarness.open();
-		for (const name of NAMES) {
+		const tier3 = PUBLIC_TOOL_DEFINITIONS.filter((d) => d.tier === 3).map(
+			(d) => d.name,
+		);
+		expect([...tier3].sort()).toEqual([
+			"cancel_appointment",
+			"get_my_appointments",
+			"reschedule_appointment",
+		]);
+		for (const name of NAMES.filter((n) => !tier3.includes(n))) {
 			const result = await tool.tool(name, { not_an_argument: true });
 			expect(result, name).toMatchObject({
 				status: "needs_correction",
 				code: "invalid_arguments",
 			});
 		}
+		for (const name of tier3) {
+			const result = await tool.tool(name, { not_an_argument: true });
+			expect(result, name).toMatchObject({ status: "ok", code: "owner_task" });
+			expect(JSON.stringify(result), name).not.toContain("not_an_argument");
+		}
+		// The tier-3 tools did not run: none recorded a change request of its own.
+		expect(
+			(await tool.deps.db.query.auditEvents.findMany()).filter(
+				(a) => a.action === "appointment_change_requested",
+			),
+		).toEqual([]);
 		const failed = (await tool.deps.db.query.auditEvents.findMany()).filter(
 			(a) => a.action === "tool_failed" || a.action === "tool_unknown",
 		);

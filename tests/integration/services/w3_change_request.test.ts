@@ -38,22 +38,22 @@ async function call(from: string | null, provider_call_id = "call-1") {
 
 describe("W3 3a: recordChangeRequest", () => {
 	// Kills: a wrong kind or title; a task not linked to the call; a returned id of another row.
-	test.each(TIER3)("$change: one open change-notice task of this call with the fixed title", async ({
-		change,
-		title,
-	}) => {
-		const call_id = await call(LINE);
-		const { task_id } = await recordChangeRequest(deps, { call_id, change });
-		const rows = await tasksOfCall(deps, call_id);
-		expect(rows).toHaveLength(1);
-		expect(rows[0]).toMatchObject({
-			id: task_id,
-			kind: "appointment_change_notice",
-			title,
-			status: "open",
-			callId: call_id,
-		});
-	});
+	test.each(TIER3)(
+		"$change: one open change-notice task of this call with the fixed title",
+		async ({ change, title }) => {
+			const call_id = await call(LINE);
+			const { task_id } = await recordChangeRequest(deps, { call_id, change });
+			const rows = await tasksOfCall(deps, call_id);
+			expect(rows).toHaveLength(1);
+			expect(rows[0]).toMatchObject({
+				id: task_id,
+				kind: "appointment_change_notice",
+				title,
+				status: "open",
+				callId: call_id,
+			});
+		},
+	);
 
 	// Kills: each of the three first sentences swapped or missing; the fixed tail reworded.
 	test("the body says what the caller ID matches, then the fixed sentences and the call", async () => {
@@ -77,8 +77,14 @@ describe("W3 3a: recordChangeRequest", () => {
 	// Kills: `match: "none"` (a task per request) and `match: "kind"` (one task for all three).
 	test("the same request twice is one task; another kind of request is another task", async () => {
 		const call_id = await call(LINE);
-		const first = await recordChangeRequest(deps, { call_id, change: "cancel" });
-		const again = await recordChangeRequest(deps, { call_id, change: "cancel" });
+		const first = await recordChangeRequest(deps, {
+			call_id,
+			change: "cancel",
+		});
+		const again = await recordChangeRequest(deps, {
+			call_id,
+			change: "cancel",
+		});
 		const other = await recordChangeRequest(deps, {
 			call_id,
 			change: "reschedule",

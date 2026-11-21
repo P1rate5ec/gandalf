@@ -8,11 +8,11 @@
 // is written but the owner's tasks. Then the same requests by a caller who DID confirm details on
 // the call, and by a caller with no caller ID.
 import { describe, expect, test } from "vitest";
+import { buildFixtureModel } from "../../src/simulator/fixture_model.js";
 import {
 	type Fixture,
 	parseFixture,
 } from "../../src/simulator/fixture_schema.js";
-import { buildFixtureModel } from "../../src/simulator/fixture_model.js";
 import { runFixture } from "../../src/simulator/runner.js";
 import { SL2, SL3, SL4, withoutIds } from "../support/tier3.js";
 
@@ -84,7 +84,9 @@ function fixtureFor(
 		setup: {
 			business: BUSINESS,
 			caller: { from_e164: options.from === undefined ? LINE : options.from },
-			contacts: customer ? [{ full_name: "Hal Example", phone_e164: LINE }] : [],
+			contacts: customer
+				? [{ full_name: "Hal Example", phone_e164: LINE }]
+				: [],
 			appointments:
 				world === "customer_with_appointment"
 					? [

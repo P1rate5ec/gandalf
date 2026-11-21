@@ -4,15 +4,16 @@
 // that path differs in `from` or `to`, or when there is none. A restart loop writes nothing new;
 // a changed value writes one row. The warning is still given at every start.
 //
-// T2A-4 (the closed keyword list): the first real coercion (task 3a's self-service setting) is
-// recorded with its own keywords, exactly; a coercion whose keyword is not on the audit's list
-// stops the start before any row, never silently.
+// T2A-4 and T2A-13 (the closed keyword list): the first real coercion (task 3a's self-service
+// setting) is recorded with its own keywords, exactly, for every member of the setting's enum.
 //
-// Two starts at once: on this test database (PGlite, one connection) the pin is ONE row. See the
-// note at that test for what holds on PostgreSQL.
+// Two starts at once: on this test database (PGlite, one connection) the pin is ONE row; the
+// PostgreSQL proof is tests/postgres/w3_coercion_race.pgtest.ts (coordinator's ruling 3).
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { z } from "zod";
 import {
 	type BusinessConfig,
+	businessConfigSchema,
 	type CoercionNote,
 	parseBusinessConfig,
 } from "../../../src/config/business.js";
@@ -45,6 +46,27 @@ const withNotes = (...coerced: CoercionNote[]): BusinessConfig => ({
 	...parseBusinessConfig({}),
 	coerced,
 });
+
+/** The values a document may hold for the setting, as the schema's input side declares them. */
+function inputEnum(): string[] {
+	const json = z.toJSONSchema(businessConfigSchema, {
+		io: "input",
+		unrepresentable: "any",
+	}) as {
+		properties?: {
+			scheduling?: {
+				properties?: Record<
+					string,
+					{ enum?: unknown[]; anyOf?: { const?: unknown }[] }
+				>;
+			};
+		};
+	};
+	const setting = json.properties?.scheduling?.properties?.self_service_changes;
+	const values =
+		setting?.enum ?? setting?.anyOf?.map((item) => item.const) ?? [];
+	return values.filter((value): value is string => typeof value === "string");
+}
 
 let deps: TestDeps;
 let warnings: string[];
@@ -104,24 +126,40 @@ describe("W3 3a (T2A-4): the first real coercion in the audit trail", () => {
 		expect(warnings[0]).not.toContain("owner_task_only");
 	});
 
-	// Kills: an unlisted keyword recorded silently, or written before the refusal. The list is
-	// closed: with the 3a keyword taken off it, the same start stops before any row.
-	test.each(["owner_task_only"])("with %s off the keyword list the start stops loudly, before any row and any warning", async (keyword) => {
-		const list = COERCION_KEYWORDS as Set<string>;
-		expect(list.has(keyword)).toBe(true);
-		list.delete(keyword);
-		try {
-			await expect(start(parseBusinessConfig(OLD_FILE))).rejects.toBeInstanceOf(
-				CoercionNoteRefused,
+	// T2A-13 (coordinator's ruling 4: no test changes the shared keyword list): every member of
+	// the setting's input enum, read from the schema itself, is put in a document, loaded and
+	// audited, and the row is asserted exactly. A member missing from COERCION_KEYWORDS would be
+	// recorded as `unreadable`, which the exact row refuses; a member added to the enum later is
+	// walked here without editing this test.
+	// Kills: a new enum member coerced with no keyword (a silent `unreadable`); a member coerced to
+	// another word; the strict value itself noted.
+	test("every member of the setting's input enum loads to owner_task_only with the exact row, or none", async () => {
+		const members = inputEnum();
+		expect(members).toContain("caller_id_match");
+		expect(members).toContain("owner_task_only");
+		for (const member of members) {
+			const config = parseBusinessConfig({
+				scheduling: { self_service_changes: member },
+			});
+			expect(config.scheduling.self_service_changes, member).toBe(
+				"owner_task_only",
 			);
-			await expect(audit(withNotes(OTHER, NOTE))).rejects.toBeInstanceOf(
-				CoercionNoteRefused,
-			);
-		} finally {
-			list.add(keyword);
+			const expected =
+				member === "owner_task_only"
+					? []
+					: [{ path: PATH, from: member, to: "owner_task_only" }];
+			expect(config.coerced, member).toEqual(expected);
+			expect(COERCION_KEYWORDS.has(member), member).toBe(true);
 		}
-		expect(await allRows()).toHaveLength(0);
-		expect(warnings).toEqual([]);
+		for (const member of members)
+			await audit(
+				parseBusinessConfig({ scheduling: { self_service_changes: member } }),
+			);
+		expect(await rows()).toEqual(
+			members
+				.filter((member) => member !== "owner_task_only")
+				.map((member) => ({ path: PATH, from: member, to: "owner_task_only" })),
+		);
 	});
 });
 
@@ -153,7 +191,9 @@ describe("W3 3a (T2A-7): a coercion is recorded when it changes, not at every st
 		await audit(withNotes(NOTE));
 		expect(await audit(withNotes({ ...NOTE, from: "unset" }))).toBe(1);
 		expect(await audit(withNotes({ ...NOTE, from: "unset" }))).toBe(0);
-		expect(await audit(withNotes({ ...NOTE, from: "unset", to: "false" }))).toBe(1);
+		expect(
+			await audit(withNotes({ ...NOTE, from: "unset", to: "false" })),
+		).toBe(1);
 		expect(await rows()).toEqual([
 			NOTE,
 			{ ...NOTE, from: "unset" },
@@ -192,8 +232,12 @@ describe("W3 3a (T2A-7): a coercion is recorded when it changes, not at every st
 	// Kills: two different unreadable values treated as one unchanged value (the second, which
 	// may be a different mistake in the file, would leave no trace).
 	test("a raw value recorded as unreadable is recorded at every start, since it cannot be known unchanged", async () => {
-		expect(await audit(withNotes({ ...NOTE, from: "call 416 555 0199" }))).toBe(1);
-		expect(await audit(withNotes({ ...NOTE, from: "another typed text" }))).toBe(1);
+		expect(await audit(withNotes({ ...NOTE, from: "call 416 555 0199" }))).toBe(
+			1,
+		);
+		expect(
+			await audit(withNotes({ ...NOTE, from: "another typed text" })),
+		).toBe(1);
 		expect(await audit(withNotes({ ...NOTE, from: "unreadable" }))).toBe(1);
 		expect(await rows()).toEqual([
 			{ ...NOTE, from: "unreadable" },
@@ -219,10 +263,8 @@ describe("W3 3a (T2A-7): a coercion is recorded when it changes, not at every st
 
 	// Kills: the check made outside the transaction that writes (two starts both read "no row" and
 	// both write). On PGlite, one connection, a check inside the writing transaction gives one row.
-	// On PostgreSQL two transactions can still both read "no row" under read committed: without
-	// a lock that is at most two rows per change; a transaction-scoped advisory lock taken before
-	// the read (as `lockPhone` does) makes it one, with no migration. That proof needs a
-	// PostgreSQL test and is not written here.
+	// On PostgreSQL two transactions can still both read "no row" under read committed; the lock
+	// that makes it one row there is pinned in tests/postgres/w3_coercion_race.pgtest.ts.
 	test("two starts at once write one row between them", async () => {
 		const written = await Promise.all([
 			audit(parseBusinessConfig(OLD_FILE)),

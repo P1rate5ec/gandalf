@@ -41,10 +41,13 @@ const sentences = (line: string) =>
 
 describe("W3: the spoken-lines table", () => {
 	// Kills: a reworded line (the words are Bobby's to approve: D-075); a missing or extra variant.
-	test.each(TABLE)("$id holds exactly the words of the table, main line first", (row) => {
-		expect([...row.lines]).toEqual([...row.words]);
-		expect(row.lines.length).toBeGreaterThanOrEqual(1);
-	});
+	test.each(TABLE)(
+		"$id holds exactly the words of the table, main line first",
+		(row) => {
+			expect([...row.lines]).toEqual([...row.words]);
+			expect(row.lines.length).toBeGreaterThanOrEqual(1);
+		},
+	);
 
 	// Kills: a variant list that a caller could change at run time.
 	test.each(TABLE)("$id is a frozen list of strings", (row) => {
@@ -59,20 +62,22 @@ describe("W3: the spoken-lines table", () => {
 
 	// Kills: a line that can be heard as "it is done" (W3P-8): the earlier wording said
 	// "they'll confirm the change with you".
-	test.each(strings)("$id says nothing was saved, booked, cancelled, confirmed, rescheduled or moved", ({
-		line,
-	}) => {
-		expect(line).not.toMatch(OUTCOME_WORDS);
-	});
+	test.each(strings)(
+		"$id says nothing was saved, booked, cancelled, confirmed, rescheduled or moved",
+		({ line }) => {
+			expect(line).not.toMatch(OUTCOME_WORDS);
+		},
+	);
 
 	// Kills: a promise of contact the business has not configured (invariant 2).
-	test.each(strings)("$id promises no call, no contact and no confirmation", ({
-		line,
-	}) => {
-		expect(line).not.toMatch(PROMISES_CONTACT);
-		expect(line).not.toMatch(/\bsomeone\b/i);
-		expect(line).not.toMatch(/call(ed)? (you )?back/i);
-	});
+	test.each(strings)(
+		"$id promises no call, no contact and no confirmation",
+		({ line }) => {
+			expect(line).not.toMatch(PROMISES_CONTACT);
+			expect(line).not.toMatch(/\bsomeone\b/i);
+			expect(line).not.toMatch(/call(ed)? (you )?back/i);
+		},
+	);
 
 	// Kills: a fixed line that holds a digit or a currency sign (times and money are never fixed text).
 	test.each(strings)("$id holds no digit and no currency sign", ({ line }) => {
@@ -85,14 +90,15 @@ describe("W3: the spoken-lines table", () => {
 	});
 
 	// Kills: a line too long to be one short thing a receptionist says.
-	test.each(strings)("$id is at most three sentences and 140 characters", ({
-		line,
-	}) => {
-		expect(sentences(line).length).toBeLessThanOrEqual(3);
-		expect(line.length).toBeLessThanOrEqual(140);
-		expect(line).toBe(line.trim());
-		expect(line).toMatch(/[.?!]$/);
-	});
+	test.each(strings)(
+		"$id is at most three sentences and 140 characters",
+		({ line }) => {
+			expect(sentences(line).length).toBeLessThanOrEqual(3);
+			expect(line.length).toBeLessThanOrEqual(140);
+			expect(line).toBe(line.trim());
+			expect(line).toMatch(/[.?!]$/);
+		},
+	);
 
 	// Kills: an exception added for a line of this table.
 	test("the only exception to the outcome-word rule is SL-8, and it is not a row of this table", () => {

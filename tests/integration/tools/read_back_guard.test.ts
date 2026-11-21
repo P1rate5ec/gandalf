@@ -366,30 +366,30 @@ describe("guarded read-back fragments (K-02)", () => {
 			speak:
 				"I've sent your hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
 		});
-		const mine = await h.tool("get_my_appointments", {});
-		const [appt] = (mine.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (appt === undefined) throw new Error("no appointment");
-		const moved = await h.proposeAndConfirm("reschedule_appointment", {
-			appointment_id: appt.appointment_id,
-			new_starts_at: "2030-01-08T16:00:00.000Z",
-		});
-		expect(moved).toMatchObject({
-			status: "ok",
-			speak: "Done. Your appointment is now Tuesday, January 8th at 11:00 AM.",
-		});
-		const after = await h.tool("get_my_appointments", {});
-		const [movedAppt] = (after.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (movedAppt === undefined) throw new Error("no moved appointment");
-		const cancelled = await h.proposeAndConfirm("cancel_appointment", {
-			appointment_id: movedAppt.appointment_id,
-		});
-		expect(cancelled).toMatchObject({
-			status: "ok",
-			speak: "Your appointment is cancelled.",
-		});
+		// W3 3a (K-01): the listing, the move and the cancel are no longer committable tools; each is
+		// an owner task with its fixed line and no read-back (nothing to confirm, nothing spoken of
+		// the appointment).
+		for (const [name, line] of [
+			[
+				"get_my_appointments",
+				"I can't go through appointments on this call, so I've asked the team to help you with that.",
+			],
+			[
+				"reschedule_appointment",
+				"I can't change appointments myself, so I've passed your request to the team. Nothing has changed for now.",
+			],
+			[
+				"cancel_appointment",
+				"I can't change appointments myself, so I've passed your request to the team. Nothing has changed for now.",
+			],
+		] as const) {
+			const result = await h.proposeAndConfirm(name, {});
+			expect(result, name).toMatchObject({
+				status: "ok",
+				code: "owner_task",
+				speak: line,
+			});
+		}
+		expect(await h.auditActions()).not.toContain("appointment_cancelled");
 	});
 });

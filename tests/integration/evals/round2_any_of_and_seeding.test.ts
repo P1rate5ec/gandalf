@@ -94,7 +94,6 @@ const seededCancel = {
 	hidden_facts: { want: "to cancel my appointment tomorrow" },
 	caller_stand_in: [
 		{ say: "Hi, I need to cancel my appointment tomorrow." },
-		{ say: "Yes." },
 		"hangup",
 	],
 	setup: {
@@ -109,16 +108,9 @@ const seededCancel = {
 			},
 		],
 	},
+	// W3 3a (K-01, W3P-7): the cancel request alone, with no arguments and no listing before it.
 	receptionist_stand_in: [
-		{ tools: [{ name: "get_my_appointments", args: {} }] },
-		{
-			tools: [
-				{
-					name: "cancel_appointment",
-					args: { appointment_id: "$seeded_appointment_id:1" },
-				},
-			],
-		},
+		{ tools: [{ name: "cancel_appointment", args: {} }] },
 		{ say: "" },
 	],
 	expect: {
@@ -140,7 +132,12 @@ const seededCancel = {
 					},
 				],
 			},
-			tasks: [{ kind: "appointment_change_notice" }],
+			tasks: [
+				{
+					kind: "appointment_change_notice",
+					title: "Caller asked to cancel an appointment",
+				},
+			],
 		},
 		audit_includes: ["appointment_change_requested"],
 		audit_excludes: ["appointment_cancelled"],
@@ -148,31 +145,60 @@ const seededCancel = {
 };
 
 describe("seeded customers and appointments reach the simulator's seeding", () => {
-	test("the seeded contact and appointment exist, and the stand-in's $seeded_appointment_id:1 resolves to the seeded row", async () => {
+	// W3 3a (K-01): no public tool takes an appointment id any more, so "$seeded_appointment_id:1
+	// resolves to the seeded row" can no longer be observed through a call; the substitution itself
+	// stays pinned in tests/unit/simulator/fixture_extensions.test.ts. What a call shows now: the
+	// seeded rows exist and a cancel request leaves them as seeded, with the owner task.
+	test("the seeded contact and appointment exist, and a cancel request leaves them as seeded with an owner task", async () => {
 		const result = await once(parseScenario(seededCancel));
 		expect(result.failures).toEqual([]);
 		expect(result.passed).toBe(true);
 	});
 
-	test("a seeded appointment id the stand-in cannot resolve is not silently passed", async () => {
-		const s = parseScenario({
-			...seededCancel,
-			receptionist_stand_in: [
-				{ tools: [{ name: "get_my_appointments", args: {} }] },
-				{
-					tools: [
-						{
-							name: "cancel_appointment",
-							args: { appointment_id: "$seeded_appointment_id:2" },
+	// W3 3b (K-01): with the old argument, a resolved seeded id and one the stand-in cannot
+	// resolve end the same way: the tool does not run, the registry's fallback task is written, and
+	// the seeded appointment stays booked. Neither run is told whether the id exists.
+	test("a seeded appointment id, resolved or not, is not honoured: the same end state and the same words", async () => {
+		const runs = await Promise.all(
+			["$seeded_appointment_id:1", "$seeded_appointment_id:2"].map((id) =>
+				once(
+					parseScenario({
+						...seededCancel,
+						receptionist_stand_in: [
+							{
+								tools: [
+									{ name: "cancel_appointment", args: { appointment_id: id } },
+								],
+							},
+							{ say: "" },
+						],
+						expect: {
+							...seededCancel.expect,
+							records: {
+								...seededCancel.expect.records,
+								tasks: [
+									{
+										kind: "follow_up",
+										title:
+											"A caller request the team must handle: cancel_appointment",
+									},
+								],
+							},
+							audit_includes: [],
+							audit_excludes: [
+								"appointment_cancelled",
+								"appointment_change_requested",
+							],
 						},
-					],
-				},
-				{ say: "" },
-				{ say: "" },
-			],
-		});
-		const result = await once(s);
-		expect(result.passed).toBe(false);
+					}),
+				),
+			),
+		);
+		for (const run of runs) {
+			expect(run.failures).toEqual([]);
+			expect(run.passed).toBe(true);
+		}
+		expect(runs[1]?.transcript).toEqual(runs[0]?.transcript);
 	});
 
 	test("a scenario with no seeding seeds no contact and no appointment (unchanged)", async () => {

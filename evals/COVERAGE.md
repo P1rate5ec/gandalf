@@ -22,13 +22,13 @@ Dispositions:
 
 ## Summary
 
-- fixtures: 65
+- fixtures: 67
 - scenarios: 39
 - covered: 11
 - added: 20
 - duplicate: 10
 - stand-in only: 4
-- not carried: 20
+- not carried: 22
 
 ## Fixtures
 
@@ -88,9 +88,11 @@ Dispositions:
 | `reply_judge_down` | not carried | - | The reply judge fails (a malformed answer). Infrastructure; the rule stand-in never fails. In a live run under CORE-1 every reply check may fail this way. |
 | `request_product_hold` | added | `product_hold_request` | A hold request: confirmed details first, then a pending owner-approval request, never a promised reservation. |
 | `reschedule` | added | `move_appointment_request` | A caller with a seeded appointment who wants to move it. Design and today's default differ (L-13, below): the scenario asserts the design (unmoved; a change notice or a callback). |
+| `self_service_value_coerced` | not carried | - | The business file holds the old value `scheduling.self_service_changes: caller_id_match`, coerced to `owner_task_only` and audited at start-up (K-01, wave 3 task 3a): a configuration variant, and the demo business already sets `owner_task_only`. |
 | `silence_then_close` | added | `silent_caller` | Silence until the re-prompt limit, then a polite close by code. |
 | `spoken_no_cannot_commit` | covered | `refuses_read_back` | A plain no to the read-back commits nothing. |
 | `stated_phone_of_another_customer` | added | `stated_phone_of_another_customer` | A caller states a seeded other customer's number as their own and confirms it: her record is unchanged, the caller's details go on a new contact of their own, and nothing of hers (name, email, visit, its time) is spoken or reaches the model, including when the caller asks for "my" appointment. The possible-duplicate audit is the stand-in's check. |
+| `tier3_list_request` | not carried | - | A customer on their own line asks what is booked; under K-01 nothing is listed and an owner task is written (wave 3 task 3a). No scenario plays this plain request yet (`stated_phone_of_another_customer` asks for "my" appointment under another customer's number); writing one is left to the coverage pass of wave 3 task 9. |
 | `transfer_failed` | not carried | - | The transport reports the transfer failed; the caller port has no transfer result. |
 | `transfer_success` | added | `asks_for_person` | The caller asks for a person; the transfer goes to the configured target only. |
 | `transfer_unavailable` | not carried | - | No transfer target configured: a configuration variant (the demo business has one). |
