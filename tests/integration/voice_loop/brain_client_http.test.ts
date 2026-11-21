@@ -4,12 +4,14 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { ScriptedLlmClient, say } from "../../../src/adapters/llm/scripted.js";
 import { BrainRefusedError } from "../../../src/voice_loop/errors.js";
+import { refusalKind } from "../../../src/voice_loop/wire.js";
 import {
 	gate,
 	HELD_MODEL_TIMEOUT_MS,
 	slowModel,
 } from "../http/brain_spoken_support.js";
 import {
+	BRAIN_TOKEN,
 	type BrainFixture,
 	createBrainFixture,
 } from "../http/brain_support.js";
@@ -240,6 +242,22 @@ describe("POST /v1/calls/:id/input", () => {
 				status: 404,
 				code: "call_not_found",
 			});
+	});
+
+	test("a path the brain has no route for is 404 not_found, which the client's table names route_not_found (VLR-18)", async () => {
+		const { base } = await open();
+		for (const [method, path] of [
+			["GET", "/v1/nope"],
+			["POST", "/v1/calls/00000000-0000-4000-8000-00000000ffff/nope"],
+		] as const) {
+			const answer = await fetch(`${base}${path}`, {
+				method,
+				headers: { authorization: `Bearer ${BRAIN_TOKEN}` },
+			});
+			const body = (await answer.json()) as { code: string };
+			expect([answer.status, body]).toEqual([404, { code: "not_found" }]);
+			expect(refusalKind(answer.status, body.code)).toBe("route_not_found");
+		}
 	});
 
 	test("a body the brain's schema refuses is invalid_request (400)", async () => {

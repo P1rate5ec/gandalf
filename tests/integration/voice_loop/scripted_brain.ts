@@ -14,6 +14,9 @@ import { toolCall } from "./support.js";
 export const LONG_ANSWER =
 	"We build decks and fences for homeowners. Our zebra striped quartz specialists also handle patios. Please ask me anything else you like.";
 
+export const AREAS_ANSWER =
+	"We cover the whole city and the towns around it. Someone could usually come out within the week. Shall I take your details?";
+
 /** The newest phone number the caller stated, as the model would pass it to the tool. */
 function statedPhone(request: LlmRequest): string {
 	const said = request.messages.flatMap((m) =>
@@ -43,9 +46,11 @@ const MODELS: Readonly<Record<string, () => ScriptedStep[]>> = {
 	barge_in_long_answer: () => [
 		{ events: say(LONG_ANSWER) },
 		{ events: say("Of course, I can ask the team to call you.") },
+		{ events: say("We cover the whole city and the towns around it.") },
 	],
 	barge_in_mid_stream: () => [
 		{ events: say(LONG_ANSWER) },
+		{ events: say(AREAS_ANSWER) },
 		{ events: say("Of course, I can ask the team to call you.") },
 	],
 	// The proposal ends its turn with the server's read-back; the judge says "changed" to the

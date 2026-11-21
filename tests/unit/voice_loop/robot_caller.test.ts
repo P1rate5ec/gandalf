@@ -199,7 +199,7 @@ describe("reports", () => {
 			via: "spoken",
 		});
 		expect(data.barge_ins).toEqual([
-			{ outcome: "spoken_not_a_prefix", report_ms: 10 },
+			{ outcome: "spoken_not_a_prefix", report_ms: 10, when: "idle" },
 		]);
 		expect(data.contract_errors).toEqual(["report_refused"]);
 		expect(s.inputs).toEqual([{ input: { kind: "speech", text: "Wait." } }]);
@@ -218,7 +218,9 @@ describe("reports", () => {
 			step: 0,
 			error: "BrainTransportError",
 		});
-		expect(data.barge_ins).toEqual([{ outcome: "failed", report_ms: null }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "failed", report_ms: null, when: "idle" },
+		]);
 	});
 
 	test("carried inside the input: the report rides with it, and a refusal line settles it", async () => {
@@ -242,7 +244,7 @@ describe("reports", () => {
 			result: "spoken_not_a_prefix",
 		});
 		expect(data.barge_ins).toEqual([
-			{ outcome: "spoken_not_a_prefix", report_ms: null },
+			{ outcome: "spoken_not_a_prefix", report_ms: null, when: "idle" },
 		]);
 		expect(data.contract_errors).toEqual(["report_refused"]);
 		// The last turn has no input to ride in: it goes to /spoken before the end.

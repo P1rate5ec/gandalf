@@ -14,6 +14,7 @@ import {
 	CALL_END_REASONS,
 	type CallSummary,
 	callSummary,
+	namedCode,
 	parseBody,
 	parseEvent,
 	REPORT_REFUSAL_CODES,
@@ -272,6 +273,10 @@ describe("the summary and the refusal table", () => {
 		expect(refusalKind(500, "internal_error")).toBe("server_error");
 		expect(refusalKind(503, "database_unavailable")).toBe("server_error");
 		expect(refusalKind(503, "llm_not_configured")).toBe("not_ready");
+		// VLR-18: a path the brain has no route for (a transport built against another version).
+		expect(refusalKind(404, "not_found")).toBe("route_not_found");
+		expect(namedCode("not_found")).toBe("not_found");
+		expect(refusalKind(400, "not_found")).toBeUndefined();
 		expect(refusalKind(404, "call_ended")).toBeUndefined();
 		expect(refusalKind(418, "teapot")).toBeUndefined();
 		expect(refusalKind(200, "constructor")).toBeUndefined();

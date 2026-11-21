@@ -62,6 +62,13 @@ export interface CallerScript {
 	readonly name: string;
 	readonly description: string;
 	readonly steps: readonly CallerStep[];
+	/**
+	 * `withheld`: the call sends no caller id, as a caller who withholds the number. Every other
+	 * script's call carries a fictional number of its own (run_plan.ts). One harness script
+	 * withholds, so that path is driven once per pass and no more: such calls count against the
+	 * brain's small withheld-caller allowance.
+	 */
+	readonly caller_id?: "withheld";
 	/** What the transport reports when the brain asks for a transfer (default: failed). */
 	readonly transfer_result?: "connected" | "failed";
 }

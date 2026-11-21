@@ -93,7 +93,7 @@ describe("what the recorder refuses", () => {
 			expect(() => r.recordTurn(turnWith(bad, 5))).toThrow(RangeError);
 			expect(() => r.recordTurn(turnWith(5, bad))).toThrow(RangeError);
 			expect(() =>
-				r.recordBargeIn({ outcome: "accepted", report_ms: bad }),
+				r.recordBargeIn({ outcome: "accepted", report_ms: bad, when: "idle" }),
 			).toThrow(RangeError);
 			expect(r.snapshot().turns).toEqual([]);
 			expect(r.snapshot().barge_ins).toEqual([]);
@@ -102,7 +102,7 @@ describe("what the recorder refuses", () => {
 	test("zero and null are durations", () => {
 		const r = new LatencyRecorder();
 		r.recordTurn(turnWith(0, null));
-		r.recordBargeIn({ outcome: "failed", report_ms: null });
+		r.recordBargeIn({ outcome: "failed", report_ms: null, when: "idle" });
 		expect(r.snapshot().turns).toHaveLength(1);
 		expect(r.snapshot().barge_ins).toHaveLength(1);
 	});
@@ -147,9 +147,13 @@ function recorded(): LatencyRecorder {
 		client_turn_ms: 20,
 		brain: brain(null, 15),
 	});
-	r.recordBargeIn({ outcome: "accepted", report_ms: 12 });
-	r.recordBargeIn({ outcome: "accepted", report_ms: 30 });
-	r.recordBargeIn({ outcome: "spoken_not_a_prefix", report_ms: 8 });
+	r.recordBargeIn({ outcome: "accepted", report_ms: 12, when: "idle" });
+	r.recordBargeIn({ outcome: "accepted", report_ms: 30, when: "idle" });
+	r.recordBargeIn({
+		outcome: "spoken_not_a_prefix",
+		report_ms: 8,
+		when: "idle",
+	});
 	return r;
 }
 
@@ -162,7 +166,12 @@ describe("the report", () => {
 		});
 		expect(report.schema_version).toBe(REPORT_SCHEMA_VERSION);
 		expect(report.generated_at).toBe("2026-11-21T10:00:00.000Z");
-		expect(report.calls).toEqual({ total: 1, completed: 1, failed: 0 });
+		expect(report.calls).toEqual({
+			total: 1,
+			completed: 1,
+			failed: 0,
+			call_limited: 0,
+		});
 		expect(report.turns).toEqual({
 			total: 5,
 			greeting: 1,
@@ -205,22 +214,24 @@ describe("the report", () => {
 			p95: 1,
 			max: 1,
 		});
-		expect(report.metrics.barge_in_report_ms).toEqual({
+		expect(report.metrics.barge_in_report_idle_ms).toEqual({
 			count: 3,
 			p50: 12,
 			p95: 30,
 			max: 30,
 		});
+		expect(report.metrics.barge_in_mid_stream_wait_ms.count).toBe(0);
 		expect(report.barge_ins).toEqual({
 			total: 3,
 			outcomes: { accepted: 2, spoken_not_a_prefix: 1 },
 		});
 	});
 
-	test("the default bars: p95 under 1.5 s to the first sentence (the staging runbook's), and under 0.5 s for the barge-in report", () => {
+	test("the default bars: p95 under 1.5 s to the first sentence (the staging runbook's), and under 0.5 s for each barge-in measure", () => {
 		expect(DEFAULT_BARS).toEqual({
 			first_say_p95_ms: 1500,
-			barge_in_report_p95_ms: 500,
+			barge_in_report_idle_p95_ms: 500,
+			barge_in_mid_stream_wait_p95_ms: 500,
 		});
 	});
 
@@ -234,7 +245,7 @@ describe("the report", () => {
 			client_turn_ms: 150,
 			brain: brain(80),
 		});
-		r.recordBargeIn({ outcome: "accepted", report_ms: 12 });
+		r.recordBargeIn({ outcome: "accepted", report_ms: 12, when: "idle" });
 		const report = buildReport(r.snapshot(), {
 			model_kind: "live",
 			generated_at: AT,
@@ -244,9 +255,11 @@ describe("the report", () => {
 		expect(report.verdict.checks.map((c) => [c.name, c.result])).toEqual([
 			["model_undeclared", "pass"],
 			["first_say_p95_ms", "pass"],
-			["barge_in_report_p95_ms", "pass"],
+			["barge_in_report_idle_p95_ms", "pass"],
+			["barge_in_mid_stream_wait_p95_ms", "not_judged"],
 			["contract_errors", "pass"],
 			["failed_calls", "pass"],
+			["brain_call_limit_reached", "pass"],
 			["read_backs_unrecovered", "pass"],
 			["distortions_skipped", "pass"],
 			["barge_ins_not_interrupted", "pass"],
@@ -264,12 +277,12 @@ describe("the report", () => {
 				client_turn_ms: ms,
 				brain: null,
 			});
-			r.recordBargeIn({ outcome: "accepted", report_ms: 1 });
+			r.recordBargeIn({ outcome: "accepted", report_ms: 1, when: "idle" });
 			return buildReport(r.snapshot(), {
 				model_kind: "live",
 				generated_at: AT,
 				min_samples: 1,
-				bars: { first_say_p95_ms: 250, barge_in_report_p95_ms: 500 },
+				bars: { ...DEFAULT_BARS, first_say_p95_ms: 250 },
 			}).verdict;
 		};
 		expect(at(249.5).pass).toBe(true);
@@ -299,7 +312,7 @@ describe("the report", () => {
 			min_samples: 1,
 		});
 		expect(report.verdict.checks[2]).toEqual({
-			name: "barge_in_report_p95_ms",
+			name: "barge_in_report_idle_p95_ms",
 			limit: 500,
 			limit_is: "under",
 			observed: null,
@@ -320,7 +333,7 @@ describe("the report", () => {
 					client_turn_ms: 10,
 					brain: null,
 				});
-				r.recordBargeIn({ outcome: "accepted", report_ms: 5 });
+				r.recordBargeIn({ outcome: "accepted", report_ms: 5, when: "idle" });
 			}
 			return buildReport(r.snapshot(), {
 				model_kind: "live",
@@ -341,7 +354,7 @@ describe("the report", () => {
 			result: "no_data",
 		});
 		expect(short.verdict.checks[2]).toMatchObject({
-			name: "barge_in_report_p95_ms",
+			name: "barge_in_report_idle_p95_ms",
 			count: 19,
 			result: "no_data",
 		});
@@ -402,7 +415,11 @@ describe("the report", () => {
 
 	test("a barge-in that heard the whole turn is reported as not interrupted, is no latency sample, and fails its check", () => {
 		const r = recorded();
-		r.recordBargeIn({ outcome: "not_interrupted", report_ms: null });
+		r.recordBargeIn({
+			outcome: "not_interrupted",
+			report_ms: null,
+			when: "idle",
+		});
 		const report = buildReport(r.snapshot(), {
 			model_kind: "live",
 			generated_at: AT,
@@ -412,7 +429,7 @@ describe("the report", () => {
 			total: 4,
 			outcomes: { accepted: 2, spoken_not_a_prefix: 1, not_interrupted: 1 },
 		});
-		expect(report.metrics.barge_in_report_ms.count).toBe(3);
+		expect(report.metrics.barge_in_report_idle_ms.count).toBe(3);
 		expect(
 			report.verdict.checks.find((c) => c.name === "barge_ins_not_interrupted"),
 		).toMatchObject({ observed: 1, limit: 0, result: "fail" });
@@ -454,10 +471,10 @@ describe("the report", () => {
 			model_kind: "scripted",
 		});
 		expect(renderTable(of("scripted"))).toMatch(
-			/\nverdict: PASS \(scripted model\)\n$/,
+			/\nverdict: PASS \(scripted model; latency not judged: scripted model\)\n$/,
 		);
 		expect(renderTable(of("live"))).toMatch(
-			/\nverdict: PASS \(live model, as declared\)\n$/,
+			/\nverdict: PASS \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n$/,
 		);
 		const undeclared = of("undeclared");
 		expect(undeclared.verdict.pass).toBe(false);
@@ -470,7 +487,7 @@ describe("the report", () => {
 			result: "fail",
 		});
 		expect(renderTable(undeclared)).toMatch(
-			/\nverdict: FAIL \(model not declared\)\n$/,
+			/\nverdict: FAIL \(model not declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n$/,
 		);
 		expect(JSON.parse(JSON.stringify(undeclared)).verdict.model_kind).toBe(
 			"undeclared",
@@ -491,17 +508,18 @@ describe("the report", () => {
 		).toEqual([
 			["first_say_p95_ms", 3],
 			["first_say_p50_ms", 3],
-			["barge_in_report_p95_ms", 3],
+			["barge_in_report_idle_p95_ms", 3],
+			["barge_in_mid_stream_wait_p95_ms", 0],
 		]);
 		const table = renderTable(report);
 		expect(table).toContain(
 			"PASS    first_say_p95_ms: observed 300.0 over 3 sample(s), limit under 1500",
 		);
 		expect(table).toContain(
-			"PASS    barge_in_report_p95_ms: observed 30.0 over 3 sample(s), limit under 500",
+			"PASS    barge_in_report_idle_p95_ms: observed 30.0 over 3 sample(s), limit under 500",
 		);
 		expect(report.notices.join(" ")).toMatch(
-			/barge_in_report_ms .* not the time for audio to stop/,
+			/barge_in_report_idle_ms .* barge_in_mid_stream_wait_ms .* not the time for audio to stop/,
 		);
 	});
 
@@ -539,7 +557,12 @@ describe("the report", () => {
 			total: 3,
 			by_reason: { unknown_event: 2, unexpected_status: 1 },
 		});
-		expect(report.calls).toEqual({ total: 2, completed: 1, failed: 1 });
+		expect(report.calls).toEqual({
+			total: 2,
+			completed: 1,
+			failed: 1,
+			call_limited: 0,
+		});
 		expect(report.verdict.pass).toBe(false);
 		expect(
 			report.verdict.checks
@@ -620,7 +643,8 @@ describe("the report", () => {
 		for (const word of [
 			"client_first_say_ms",
 			"brain_first_sentence_ms",
-			"barge_in_report_ms",
+			"barge_in_report_idle_ms",
+			"barge_in_mid_stream_wait_ms",
 			"p50",
 			"p95",
 			"max",
@@ -638,5 +662,317 @@ describe("the report", () => {
 			min_samples: 1,
 		});
 		expect(JSON.parse(JSON.stringify(report))).toEqual(report);
+	});
+});
+
+/** `turns` first-sentence samples, `idle` idle reports and `mid` mid-stream waits, each of `ms`. */
+function samples(
+	n: { turns: number; idle: number; mid: number },
+	ms = 10,
+): LatencyRecorder {
+	const r = new LatencyRecorder();
+	r.recordCall({ script: "a", completed: true });
+	for (let i = 0; i < n.turns; i++)
+		r.recordTurn({
+			script: "a",
+			kind: "input",
+			client_first_say_ms: ms,
+			client_turn_ms: ms,
+			brain: null,
+		});
+	for (let i = 0; i < n.idle; i++)
+		r.recordBargeIn({ outcome: "accepted", report_ms: ms, when: "idle" });
+	for (let i = 0; i < n.mid; i++)
+		r.recordBargeIn({
+			outcome: "accepted",
+			report_ms: ms,
+			when: "mid_stream",
+		});
+	return r;
+}
+const check = (report: ReturnType<typeof buildReport>, name: string): unknown =>
+	report.verdict.checks.find((c) => c.name === name);
+
+describe("what is judged (VLR-16, VLR-17, VLR-15)", () => {
+	test("the schema version is 3", () => {
+		expect(REPORT_SCHEMA_VERSION).toBe(3);
+	});
+
+	test("the two barge-in measures are kept apart: the idle round trip, and the wait for a turn cut mid-stream", () => {
+		const r = samples({ turns: 1, idle: 2, mid: 3 });
+		r.recordBargeIn({
+			outcome: "accepted",
+			report_ms: 400,
+			when: "mid_stream",
+		});
+		r.recordBargeIn({ outcome: "accepted", report_ms: 90, when: "idle" });
+		const report = buildReport(r.snapshot(), {
+			model_kind: "live",
+			generated_at: AT,
+			min_samples: 1,
+		});
+		expect(report.metrics.barge_in_report_idle_ms).toEqual({
+			count: 3,
+			p50: 10,
+			p95: 90,
+			max: 90,
+		});
+		expect(report.metrics.barge_in_mid_stream_wait_ms).toEqual({
+			count: 4,
+			p50: 10,
+			p95: 400,
+			max: 400,
+		});
+	});
+
+	test("with a scripted model every latency bar is reported with its numbers and not judged: a slow machine cannot fail the verdict, a fast one cannot pass it", () => {
+		// Every figure is far over its limit, and one bar has no samples at all.
+		const slow = buildReport(
+			samples({ turns: 3, idle: 0, mid: 2 }, 9000).snapshot(),
+			{
+				model_kind: "scripted",
+				generated_at: AT,
+				bars: { ...DEFAULT_BARS, first_say_p50_ms: 800 },
+				judge: { mid_stream_wait: true },
+			},
+		);
+		expect(slow.verdict.pass).toBe(true);
+		expect(check(slow, "first_say_p95_ms")).toEqual({
+			name: "first_say_p95_ms",
+			limit: 1500,
+			limit_is: "under",
+			observed: 9000,
+			count: 3,
+			result: "not_judged",
+			not_judged_because: "scripted model",
+		});
+		for (const name of [
+			"first_say_p50_ms",
+			"barge_in_report_idle_p95_ms",
+			"barge_in_mid_stream_wait_p95_ms",
+		])
+			expect(check(slow, name)).toMatchObject({
+				result: "not_judged",
+				not_judged_because: "scripted model",
+			});
+		const table = renderTable(slow);
+		expect(table).toContain(
+			"NOT_JUDGED first_say_p95_ms: observed 9000.0 over 3 sample(s) (fewer than the 20 required), limit under 1500 (not judged: scripted model)",
+		);
+		expect(table).toContain(
+			"NOT_JUDGED barge_in_report_idle_p95_ms: observed nothing, limit under 500 (not judged: scripted model)",
+		);
+		expect(table).toMatch(
+			/\nverdict: PASS \(scripted model; latency not judged: scripted model\)\n$/,
+		);
+	});
+
+	test("a scripted run still fails on a count check: the verdict rests on those alone", () => {
+		const r = samples({ turns: 30, idle: 30, mid: 30 });
+		r.recordReadBack({ mismatches: 3, confirmed: false });
+		const report = buildReport(r.snapshot(), {
+			model_kind: "scripted",
+			generated_at: AT,
+		});
+		expect(report.verdict.pass).toBe(false);
+		expect(
+			report.verdict.checks
+				.filter((c) => c.result === "fail")
+				.map((c) => c.name),
+		).toEqual(["read_backs_unrecovered"]);
+		expect(renderTable(report)).toMatch(
+			/\nverdict: FAIL \(scripted model; latency not judged: scripted model\)\n$/,
+		);
+	});
+
+	test("with a live model the first-sentence and idle bars are judged: over the limit fails, too few samples is no_data", () => {
+		const over = buildReport(
+			samples({ turns: 20, idle: 20, mid: 0 }, 2000).snapshot(),
+			{ model_kind: "live", generated_at: AT },
+		);
+		expect(over.verdict.pass).toBe(false);
+		expect(check(over, "first_say_p95_ms")).toMatchObject({ result: "fail" });
+		expect(check(over, "barge_in_report_idle_p95_ms")).toEqual({
+			name: "barge_in_report_idle_p95_ms",
+			limit: 500,
+			limit_is: "under",
+			observed: 2000,
+			count: 20,
+			result: "fail",
+		});
+		const few = buildReport(
+			samples({ turns: 20, idle: 19, mid: 0 }).snapshot(),
+			{
+				model_kind: "live",
+				generated_at: AT,
+			},
+		);
+		expect(check(few, "barge_in_report_idle_p95_ms")).toMatchObject({
+			count: 19,
+			result: "no_data",
+		});
+		expect(few.verdict.pass).toBe(false);
+	});
+
+	test("the mid-stream wait is reported and not judged by default, whatever it observed (it waits for the rest of the model's turn until BR-1 is fixed)", () => {
+		const report = buildReport(
+			samples({ turns: 20, idle: 20, mid: 20 }).snapshot(),
+			{ model_kind: "live", generated_at: AT },
+		);
+		const slowMid = samples({ turns: 20, idle: 20, mid: 0 });
+		for (let i = 0; i < 20; i++)
+			slowMid.recordBargeIn({
+				outcome: "accepted",
+				report_ms: 7000,
+				when: "mid_stream",
+			});
+		const slow = buildReport(slowMid.snapshot(), {
+			model_kind: "live",
+			generated_at: AT,
+		});
+		for (const r of [report, slow]) {
+			expect(r.verdict.pass).toBe(true);
+			expect(check(r, "barge_in_mid_stream_wait_p95_ms")).toMatchObject({
+				count: 20,
+				result: "not_judged",
+				not_judged_because:
+					"expected over its limit until the brain's interrupted-turn fix (BR-1); --judge-mid-stream-wait judges it",
+			});
+		}
+		expect(check(slow, "barge_in_mid_stream_wait_p95_ms")).toMatchObject({
+			observed: 7000,
+			limit: 500,
+		});
+		expect(renderTable(slow)).toMatch(
+			/\nverdict: PASS \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n$/,
+		);
+		expect(slow.notices.join(" ")).toMatch(
+			/barge_in_mid_stream_wait_ms .* expected to exceed its limit .*BR-1/,
+		);
+	});
+
+	test("asked to judge the mid-stream wait, a live run judges it: over fails, under passes, too few is no_data", () => {
+		const judged = (mid: number, ms: number) => {
+			const r = samples({ turns: 20, idle: 20, mid: 0 });
+			for (let i = 0; i < mid; i++)
+				r.recordBargeIn({
+					outcome: "accepted",
+					report_ms: ms,
+					when: "mid_stream",
+				});
+			return buildReport(r.snapshot(), {
+				model_kind: "live",
+				generated_at: AT,
+				judge: { mid_stream_wait: true },
+			});
+		};
+		expect(judged(20, 7000).verdict.pass).toBe(false);
+		expect(
+			check(judged(20, 7000), "barge_in_mid_stream_wait_p95_ms"),
+		).toMatchObject({ result: "fail", observed: 7000, count: 20 });
+		expect(judged(20, 499).verdict.pass).toBe(true);
+		expect(
+			check(judged(20, 499), "barge_in_mid_stream_wait_p95_ms"),
+		).toMatchObject({ result: "pass" });
+		expect(
+			check(judged(19, 499), "barge_in_mid_stream_wait_p95_ms"),
+		).toMatchObject({ result: "no_data" });
+		expect(renderTable(judged(20, 499))).toMatch(
+			/\nverdict: PASS \(live model, as declared\)\n$/,
+		);
+	});
+
+	test("the idle bar can be declared not judged (reports carried inside the next input make no round trip): no samples is then not no_data", () => {
+		const data = samples({ turns: 20, idle: 0, mid: 20 }).snapshot();
+		const carried = buildReport(data, {
+			model_kind: "live",
+			generated_at: AT,
+			judge: { idle_report: false, mid_stream_wait: true },
+		});
+		expect(check(carried, "barge_in_report_idle_p95_ms")).toEqual({
+			name: "barge_in_report_idle_p95_ms",
+			limit: 500,
+			limit_is: "under",
+			observed: null,
+			count: 0,
+			result: "not_judged",
+			not_judged_because:
+				"reports carried inside the next input have no round trip of their own (--report-via input)",
+		});
+		expect(carried.verdict.pass).toBe(true);
+		// Judged, the same data is no_data and does not pass.
+		const sent = buildReport(data, {
+			model_kind: "live",
+			generated_at: AT,
+			judge: { mid_stream_wait: true },
+		});
+		expect(check(sent, "barge_in_report_idle_p95_ms")).toMatchObject({
+			result: "no_data",
+		});
+		expect(sent.verdict.pass).toBe(false);
+	});
+
+	test("an undeclared model is judged as a live one would be, and still does not pass", () => {
+		const report = buildReport(
+			samples({ turns: 20, idle: 20, mid: 0 }, 2000).snapshot(),
+			{ model_kind: "undeclared", generated_at: AT },
+		);
+		expect(check(report, "first_say_p95_ms")).toMatchObject({ result: "fail" });
+	});
+});
+
+describe("a call the brain answered on its call-limit path (VLR-14)", () => {
+	test("is counted on its own, fails its own check, and is not a failed call", () => {
+		const r = samples({ turns: 20, idle: 20, mid: 0 });
+		r.recordCall({ script: "b", completed: false, call_limited: true });
+		r.recordCall({ script: "c", completed: false, call_limited: true });
+		const report = buildReport(r.snapshot(), {
+			model_kind: "live",
+			generated_at: AT,
+		});
+		expect(report.calls).toEqual({
+			total: 3,
+			completed: 1,
+			failed: 0,
+			call_limited: 2,
+		});
+		expect(check(report, "brain_call_limit_reached")).toEqual({
+			name: "brain_call_limit_reached",
+			limit: 0,
+			limit_is: "at_most",
+			observed: 2,
+			result: "fail",
+		});
+		expect(check(report, "failed_calls")).toMatchObject({
+			observed: 0,
+			result: "pass",
+		});
+		expect(report.verdict.pass).toBe(false);
+		const table = renderTable(report);
+		expect(table).toContain(
+			"calls 3 (completed 1, failed 0, not played: call limit reached 2)",
+		);
+		expect(table).toContain(
+			"FAIL    brain_call_limit_reached: observed 2, limit at most 0",
+		);
+		expect(report.notices.join(" ")).toMatch(
+			/brain_call_limit_reached: 2 call\(s\) were answered on the brain's call-limit path .*max_withheld_calls_per_day/,
+		);
+	});
+
+	test("with none there is no notice and the check holds", () => {
+		const report = buildReport(
+			samples({ turns: 1, idle: 1, mid: 0 }).snapshot(),
+			{
+				model_kind: "live",
+				generated_at: AT,
+				min_samples: 1,
+			},
+		);
+		expect(report.notices.join(" ")).not.toContain("brain_call_limit_reached");
+		expect(check(report, "brain_call_limit_reached")).toMatchObject({
+			observed: 0,
+			result: "pass",
+		});
 	});
 });

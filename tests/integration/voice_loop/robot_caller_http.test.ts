@@ -246,7 +246,12 @@ describe("a plain enquiry", () => {
 			max: 10,
 		});
 		expect(report.metrics.brain_first_sentence_ms.count).toBe(2);
-		expect(report.calls).toEqual({ total: 1, completed: 1, failed: 0 });
+		expect(report.calls).toEqual({
+			total: 1,
+			completed: 1,
+			failed: 0,
+			call_limited: 0,
+		});
 		expect(report.contract_errors.total).toBe(0);
 	});
 });
@@ -275,11 +280,27 @@ describe("a barge-in during a long answer", () => {
 		expect(JSON.stringify(requests[1])).toContain("We build decks and fences");
 		expect(JSON.stringify(requests[1])).not.toContain("zebra striped quartz");
 		expect(LONG_ANSWER).toContain("zebra striped quartz");
-		expect(report.barge_ins).toEqual({ total: 1, outcomes: { accepted: 1 } });
-		// Sent and answered one clock step apart.
+		// The second cut-in, on the next answer, after three words.
+		expect(reports(result.transcript)[2]).toEqual({
+			kind: "report",
+			via: "spoken",
+			turn_id: "turn-3",
+			text: "Of course, I",
+			was_interrupted: true,
+			result: "accepted",
+		});
+		expect(stored[2]).toMatchObject({
+			text: "Of course, I",
+			wasInterrupted: true,
+		});
+		expect(report.barge_ins).toEqual({ total: 2, outcomes: { accepted: 2 } });
+		// Each sent with nothing streaming, and answered one clock step later: idle reports.
 		expect(recorder.snapshot().barge_ins).toEqual([
-			{ outcome: "accepted", report_ms: 10 },
+			{ outcome: "accepted", report_ms: 10, when: "idle" },
+			{ outcome: "accepted", report_ms: 10, when: "idle" },
 		]);
+		expect(report.metrics.barge_in_report_idle_ms.count).toBe(2);
+		expect(report.metrics.barge_in_mid_stream_wait_ms.count).toBe(0);
 		expect(report.false_interruptions).toBe(0);
 	});
 
@@ -291,7 +312,14 @@ describe("a barge-in during a long answer", () => {
 			report,
 		} = await play(script, { report_via: "input" });
 		expect(result.outcome).toBe("completed");
-		expect(calls).toEqual(["startCall", "input", "input", "spoken", "end"]);
+		expect(calls).toEqual([
+			"startCall",
+			"input",
+			"input",
+			"input",
+			"spoken",
+			"end",
+		]);
 		expect(
 			reports(result.transcript).map((r) => [
 				r.via,
@@ -302,15 +330,18 @@ describe("a barge-in during a long answer", () => {
 		).toEqual([
 			["input", "turn-1", false, "accepted"],
 			["input", "turn-2", true, "accepted"],
-			["spoken", "turn-3", false, "accepted"],
+			["input", "turn-3", true, "accepted"],
+			["spoken", "turn-4", false, "accepted"],
 		]);
 		const stored = await turnsOf(f, result.call_id ?? "", "assistant");
 		expect(stored[1]).toMatchObject({
 			text: "We build decks and fences",
 			wasInterrupted: true,
 		});
-		expect(report.barge_ins).toEqual({ total: 1, outcomes: { accepted: 1 } });
-		expect(report.metrics.barge_in_report_ms.count).toBe(0);
+		expect(report.barge_ins).toEqual({ total: 2, outcomes: { accepted: 2 } });
+		// A carried report makes no round trip of its own: neither measure has a sample.
+		expect(report.metrics.barge_in_report_idle_ms.count).toBe(0);
+		expect(report.metrics.barge_in_mid_stream_wait_ms.count).toBe(0);
 	});
 });
 
@@ -459,9 +490,11 @@ describe("a cut-in while the brain is still producing the turn", () => {
 			recorder,
 		} = await play(scriptNamed("barge_in_mid_stream"));
 		expect(result.outcome).toBe("completed");
-		// The cut turn is reported once, mid-stream: no second report before the next input.
+		// Each cut turn is reported once, mid-stream: no second report before the next input.
 		expect(calls).toEqual([
 			"startCall",
+			"spoken",
+			"input",
 			"spoken",
 			"input",
 			"spoken",
@@ -493,13 +526,27 @@ describe("a cut-in while the brain is still producing the turn", () => {
 			text: "We build decks and",
 			wasInterrupted: true,
 		});
-		expect(stored[2]).toMatchObject({ wasInterrupted: false });
-		// Report sent, turn_end read, both settled: two clock steps.
+		// The second cut-in, on the next answer: again its first sentence, three words heard.
+		expect(reports(result.transcript)[2]).toMatchObject({
+			turn_id: "turn-3",
+			text: "We cover the",
+			was_interrupted: true,
+			result: "accepted",
+		});
+		expect(stored[2]).toMatchObject({
+			text: "We cover the",
+			wasInterrupted: true,
+		});
+		expect(stored[3]).toMatchObject({ wasInterrupted: false });
+		// Report sent, turn_end read, both settled: two clock steps, and the mid-stream measure.
 		expect(recorder.snapshot().barge_ins).toEqual([
-			{ outcome: "accepted", report_ms: 20 },
+			{ outcome: "accepted", report_ms: 20, when: "mid_stream" },
+			{ outcome: "accepted", report_ms: 20, when: "mid_stream" },
 		]);
 		expect(recorder.snapshot().turns[1]).toMatchObject({ client_turn_ms: 30 });
-		expect(report.barge_ins).toEqual({ total: 1, outcomes: { accepted: 1 } });
+		expect(report.barge_ins).toEqual({ total: 2, outcomes: { accepted: 2 } });
+		expect(report.metrics.barge_in_report_idle_ms.count).toBe(0);
+		expect(report.metrics.barge_in_mid_stream_wait_ms.count).toBe(2);
 		expect(report.contract_errors.total).toBe(0);
 	});
 
@@ -566,7 +613,7 @@ describe("a cut-in while the brain is still producing the turn", () => {
 				"Hello again?",
 			]);
 			expect(recorder.snapshot().barge_ins).toEqual([
-				{ outcome: "accepted", report_ms: 20 },
+				{ outcome: "accepted", report_ms: 20, when: "mid_stream" },
 			]);
 			expect(recorder.snapshot().contract_errors).toEqual([]);
 		} finally {

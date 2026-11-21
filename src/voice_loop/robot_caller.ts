@@ -1,3 +1,4 @@
+import { isCallLimitGreeting } from "./call_limit.js";
 import {
 	BrainContractError,
 	BrainRefusedError,
@@ -52,6 +53,8 @@ class RobotCall {
 	private callId: string | null = null;
 	/** Set when the call is over before the script is: the brain hung up, or the caller did. */
 	private endReason: CallEndReason | undefined;
+	/** The greeting was the brain's call-limit path: the script is not played. */
+	private callLimited = false;
 	private stepsPlayed = 0;
 	private step: number | null = null;
 
@@ -76,7 +79,7 @@ class RobotCall {
 		try {
 			await this.start();
 			for (const [index, step] of this.script.steps.entries()) {
-				if (this.endReason !== undefined) break;
+				if (this.endReason !== undefined || this.callLimited) break;
 				this.step = index;
 				await this.playStep(step, index);
 				this.stepsPlayed += 1;
@@ -104,16 +107,24 @@ class RobotCall {
 					.then(() => this.deps.transport.end(id, "provider_failure"))
 					.catch(() => null);
 		}
+		// A failure wins: a capped call that then broke the contract is a failed call.
+		const limited = this.callLimited && failure === undefined;
 		this.deps.recorder.recordCall({
 			script: this.script.name,
-			completed: failure === undefined,
+			completed: failure === undefined && !limited,
+			...(limited ? { call_limited: true } : {}),
 		});
 		return {
 			script: this.script.name,
 			seed: this.options.seed,
 			provider_call_id: this.options.provider_call_id,
 			call_id: this.callId,
-			outcome: failure === undefined ? "completed" : "failed",
+			outcome:
+				failure !== undefined
+					? "failed"
+					: limited
+						? "call_limited"
+						: "completed",
 			...(failure === undefined ? {} : { failure }),
 			summary,
 			steps_played: this.stepsPlayed,
@@ -127,11 +138,12 @@ class RobotCall {
 	}
 
 	private async start(): Promise<void> {
-		const { provider, provider_call_id } = this.options;
+		const { provider, provider_call_id, from_e164 } = this.options;
 		await this.turn("greeting", async () => {
 			const started = await this.deps.transport.startCall({
 				provider,
 				provider_call_id,
+				...(from_e164 == null ? {} : { from_e164 }),
 			});
 			this.transcript.push({
 				kind: "brain",
@@ -149,6 +161,11 @@ class RobotCall {
 			this.callId = started.call_id;
 			return started.events;
 		});
+		// A capped call is answered by code, with no model: the script would only measure that.
+		if (isCallLimitGreeting(this.pending?.says ?? [])) {
+			this.callLimited = true;
+			this.transcript.push({ kind: "call_limited" });
+		}
 	}
 
 	private async playStep(step: CallerStep, index: number): Promise<void> {

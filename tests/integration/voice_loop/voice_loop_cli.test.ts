@@ -204,13 +204,23 @@ describe("a run against a real brain app with the scripted model", () => {
 			"voice:loop: silence: completed (end: assistant_hangup",
 		);
 		expect(result.out).toContain(`NOTE ${SCRIPTED_NOTICE}`);
-		expect(result.out).toMatch(/\nverdict: PASS \(scripted model\)\n/);
-		expect(result.out).toContain(
-			"barge-ins 2: accepted 2; hang-ups mid-turn 1 of 1;",
-		);
-		// The report of a barge-in is timed to the end of the turn it cut, and is not audio.
 		expect(result.out).toMatch(
-			/PASS {4}barge_in_report_p95_ms: observed 20\.0 over 2 sample\(s\), limit under 500/,
+			/\nverdict: PASS \(scripted model; latency not judged: scripted model\)\n/,
+		);
+		expect(result.out).toContain(
+			"voice:loop: plan: 7 call(s) in 1 pass(es): 1 with no caller id, 6 each with a fictional caller id of its own; --withheld-limit 50 (must match the brain's max_withheld_calls_per_day)\n",
+		);
+		expect(result.out).toContain(
+			"barge-ins 4: accepted 4; hang-ups mid-turn 1 of 1;",
+		);
+		// Two measures, kept apart: an idle report is one round trip (one step of the clock); a
+		// report sent mid-stream waits for the end of the turn it cut (two). Neither is audio, and
+		// with a scripted model neither is judged.
+		expect(result.out).toContain(
+			"NOT_JUDGED barge_in_report_idle_p95_ms: observed 10.0 over 2 sample(s), limit under 500 (not judged: scripted model)\n",
+		);
+		expect(result.out).toContain(
+			"NOT_JUDGED barge_in_mid_stream_wait_p95_ms: observed 20.0 over 2 sample(s), limit under 500 (not judged: scripted model)\n",
 		);
 		expect(result.out).toMatch(/not the time for audio to stop/);
 		expect(result.out).toContain(
@@ -223,11 +233,11 @@ describe("a run against a real brain app with the scripted model", () => {
 		expect(text).not.toContain(BRAIN_TOKEN);
 		const file = JSON.parse(text);
 		expect(file).toMatchObject({
-			schema_version: 2,
+			schema_version: 3,
 			generated_at: "2026-11-21T10:00:00.000Z",
 			model_kind: "scripted",
 			calls: { total: 7, completed: 7, failed: 0 },
-			barge_ins: { total: 2, outcomes: { accepted: 2 } },
+			barge_ins: { total: 4, outcomes: { accepted: 4 } },
 			hangups: { total: 1, mid_turn: 1, not_mid_turn: 0 },
 			min_samples: 1,
 			read_backs: { checked: 1, digit_errors: 1, recovered: 1 },
@@ -289,28 +299,36 @@ describe("a run against a real brain app with the scripted model", () => {
 		);
 		// Nothing else failed: the declaration alone decides this run.
 		expect(out.match(/^(FAIL|NO_DATA)/gm)).toEqual(["FAIL"]);
-		expect(out).toMatch(/\nverdict: FAIL \(model not declared\)\n/);
+		expect(out).toMatch(
+			/\nverdict: FAIL \(model not declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+		);
 	});
 
-	test("with the default minimum of 20 samples one pass over the scripts is no_data and exits 1", async () => {
+	test("live, with the default minimum of 20 samples: one pass over the scripts is no_data and exits 1", async () => {
 		const { base } = await brain();
 		const { code, out } = await run([
 			"--base-url",
 			base,
 			"--brain-model",
-			"scripted",
+			"live",
 		]);
 		expect(code).toBe(1);
-		expect(out).toMatch(
-			/NO_DATA first_say_p95_ms: observed 10\.0 over \d+ sample\(s\) \(fewer than the 20 required\), limit under 1500/,
+		// One pass gives exactly twenty first-sentence samples, and two of each barge-in measure.
+		expect(out).toContain(
+			"PASS    first_say_p95_ms: observed 10.0 over 20 sample(s), limit under 1500\n",
 		);
 		expect(out).toMatch(
-			/NO_DATA barge_in_report_p95_ms: observed 20\.0 over 2 sample\(s\) \(fewer than the 20 required\)/,
+			/NO_DATA barge_in_report_idle_p95_ms: observed 10\.0 over 2 sample\(s\) \(fewer than the 20 required\)/,
 		);
-		expect(out).toMatch(/\nverdict: FAIL \(scripted model\)\n/);
+		expect(out.match(/^(FAIL|NO_DATA) +\w+/gm)).toEqual([
+			"NO_DATA barge_in_report_idle_p95_ms",
+		]);
+		expect(out).toMatch(
+			/\nverdict: FAIL \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+		);
 	});
 
-	test("--repeat plays the scripts again as new calls, with a new seed each round", async () => {
+	test("--repeat plays the scripts again as new calls, with a new seed each round (VLR-20)", async () => {
 		const { base } = await brain();
 		dir = await mkdtemp(join(tmpdir(), "nick-voice-loop-"));
 		const out = join(dir, "report.json");
@@ -331,8 +349,21 @@ describe("a run against a real brain app with the scripted model", () => {
 		expect(result.out).toContain("1 script(s) x 3 against");
 		expect(result.code).toBe(0);
 		const file = JSON.parse(await readFile(out, "utf8"));
-		expect(file.calls).toEqual({ total: 3, completed: 3, failed: 0 });
-		expect(file.barge_ins).toEqual({ total: 3, outcomes: { accepted: 3 } });
+		expect(file.calls).toEqual({
+			total: 3,
+			completed: 3,
+			failed: 0,
+			call_limited: 0,
+		});
+		expect(file.barge_ins).toEqual({ total: 6, outcomes: { accepted: 6 } });
+		// The seed each call was played with: the run's seed (1 by default) plus the pass, less one.
+		expect(file.run.seed).toBe(1);
+		expect(file.run.scripts.map((s: { seed: number }) => s.seed)).toEqual([
+			1, 2, 3,
+		]);
+		expect(
+			file.run.scripts.map((s: { caller_id: string }) => s.caller_id),
+		).toEqual(["numbered", "numbered", "numbered"]);
 		expect(
 			file.run.scripts.map((s: { round: number; call_id: string }) => s.round),
 		).toEqual([1, 2, 3]);
@@ -348,7 +379,7 @@ describe("a run against a real brain app with the scripted model", () => {
 				"--base-url",
 				base,
 				"--brain-model",
-				"scripted",
+				"live",
 				"--min-samples",
 				"1",
 				"--script",
@@ -359,9 +390,11 @@ describe("a run against a real brain app with the scripted model", () => {
 		const equal = await at("10");
 		expect(equal.code).toBe(1);
 		expect(equal.out).toMatch(
-			/FAIL {4}first_say_p95_ms: observed 10\.0 over 2 sample\(s\), limit under 10/,
+			/FAIL {4}first_say_p95_ms: observed 10\.0 over 3 sample\(s\), limit under 10/,
 		);
-		expect(equal.out).toMatch(/\nverdict: FAIL \(scripted model\)\n/);
+		expect(equal.out).toMatch(
+			/\nverdict: FAIL \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+		);
 	});
 
 	test("a bar with nothing measured exits 1: a subset with no barge-in proves nothing about barge-ins", async () => {
@@ -370,7 +403,7 @@ describe("a run against a real brain app with the scripted model", () => {
 			"--base-url",
 			base,
 			"--brain-model",
-			"scripted",
+			"live",
 			"--min-samples",
 			"1",
 			"--script",
@@ -378,7 +411,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		]);
 		expect(code).toBe(1);
 		expect(out).toMatch(
-			/NO_DATA barge_in_report_p95_ms: observed nothing, limit under 500/,
+			/NO_DATA barge_in_report_idle_p95_ms: observed nothing, limit under 500/,
 		);
 		expect(out.match(/^(FAIL|NO_DATA)/gm)).toEqual(["NO_DATA"]);
 	});
@@ -389,7 +422,7 @@ describe("a run against a real brain app with the scripted model", () => {
 			"--base-url",
 			base,
 			"--brain-model",
-			"scripted",
+			"live",
 			"--min-samples",
 			"1",
 			"--max-first-say-p50-ms",
@@ -399,7 +432,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		]);
 		expect(code).toBe(1);
 		expect(out).toMatch(
-			/FAIL {4}first_say_p50_ms: observed 10\.0 over 2 sample\(s\), limit under 5/,
+			/FAIL {4}first_say_p50_ms: observed 10\.0 over 3 sample\(s\), limit under 5/,
 		);
 	});
 
@@ -438,13 +471,20 @@ describe("a run against a real brain app with the scripted model", () => {
 			"input",
 			"--script",
 			"barge_in_long_answer",
-			"--max-barge-in-report-p95-ms",
-			"500",
+			"--brain-model",
+			"live",
+			"--min-samples",
+			"1",
 		]);
-		expect(out).toContain("barge-ins 1: accepted 1");
-		// Carried reports have no separate round trip to time, so the barge-in bar has no data.
-		expect(out).toMatch(/NO_DATA barge_in_report_p95_ms/);
-		expect(code).toBe(1);
+		expect(out).toContain("reports by the next input");
+		expect(out).toContain("barge-ins 2: accepted 2");
+		// Carried reports have no round trip of their own to time: the idle bar is not judged in
+		// this mode, and the script makes no mid-stream cut-in, so nothing here fails the run.
+		expect(out).toContain(
+			"NOT_JUDGED barge_in_report_idle_p95_ms: observed nothing, limit under 500 (not judged: reports carried inside the next input have no round trip of their own (--report-via input))\n",
+		);
+		expect(out.match(/^(FAIL|NO_DATA)/gm)).toBeNull();
+		expect(code).toBe(0);
 	});
 });
 
@@ -494,8 +534,15 @@ describe("a brain that breaks the contract (a hostile server on loopback)", () =
 		expect(run1.out).toMatch(
 			/FAIL {4}contract_errors: observed 7, limit at most 0/,
 		);
-		expect(run1.out).toMatch(/\nverdict: FAIL \(live model, as declared\)\n/);
-		expect(run1.json.calls).toEqual({ total: 7, completed: 0, failed: 7 });
+		expect(run1.out).toMatch(
+			/\nverdict: FAIL \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+		);
+		expect(run1.json.calls).toEqual({
+			total: 7,
+			completed: 0,
+			failed: 7,
+			call_limited: 0,
+		});
 		// Each failed call was still ended.
 		expect(run1.seen.filter((r) => r.endsWith("/end"))).toHaveLength(7);
 	});

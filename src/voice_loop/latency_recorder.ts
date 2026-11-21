@@ -33,14 +33,33 @@ export type BargeInOutcome =
 	| "failed"
 	| "not_interrupted";
 
+/**
+ * When the interrupted report was sent: `idle`, after the turn had streamed to its end (nothing
+ * holds the call, so the report is one round trip); or `mid_stream`, while the turn was still
+ * coming (the brain answers it only when the turn is over, so it waits for the rest of it).
+ */
+export type BargeInWhen = "idle" | "mid_stream";
+
 export interface BargeInSample {
 	readonly outcome: BargeInOutcome;
 	/**
 	 * From sending the interrupted report until the transport may send the caller's words: the
 	 * report answered AND the interrupted turn's stream read to its end, on the transport's
-	 * clock. Null when it failed or nothing was interrupted.
+	 * clock. Null when it failed or nothing was interrupted. The two kinds of `when` are two
+	 * different quantities and are never pooled.
 	 */
 	readonly report_ms: number | null;
+	readonly when: BargeInWhen;
+}
+
+/**
+ * One call. `call_limited`: the brain answered it on its call-limit path, so the script was not
+ * played; such a call is not completed and is not a failed call either.
+ */
+export interface CallRecord {
+	readonly script: string;
+	readonly completed: boolean;
+	readonly call_limited?: boolean;
 }
 
 /** One read-back the caller checked: how many came back wrong before it was confirmed, if it was. */
@@ -50,7 +69,7 @@ export interface ReadBackSample {
 }
 
 export interface RecorderData {
-	readonly calls: readonly { script: string; completed: boolean }[];
+	readonly calls: readonly CallRecord[];
 	readonly turns: readonly TurnSample[];
 	readonly barge_ins: readonly BargeInSample[];
 	readonly false_interruptions: number;
@@ -70,7 +89,7 @@ function duration(value: number | null, name: string): void {
 }
 
 export class LatencyRecorder {
-	private readonly calls: { script: string; completed: boolean }[] = [];
+	private readonly calls: CallRecord[] = [];
 	private readonly turns: TurnSample[] = [];
 	private readonly bargeIns: BargeInSample[] = [];
 	private falseInterruptions = 0;
@@ -80,7 +99,7 @@ export class LatencyRecorder {
 	private readonly hangups: { mid_turn: boolean }[] = [];
 	private readonly contractErrors: string[] = [];
 
-	recordCall(call: { script: string; completed: boolean }): void {
+	recordCall(call: CallRecord): void {
 		this.calls.push({ ...call });
 	}
 

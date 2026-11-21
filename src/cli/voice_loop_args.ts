@@ -6,7 +6,7 @@
 import { parseArgs } from "node:util";
 
 export const USAGE =
-	"usage: tsx src/cli/voice_loop.ts --base-url URL --brain-model scripted|live [--script NAME]... [--repeat N] [--seed S] [--report-via spoken|input] [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-report-p95-ms N] [--min-samples N] [--timeout-ms N] [--out FILE] | --list\n";
+	"usage: tsx src/cli/voice_loop.ts --base-url URL --brain-model scripted|live [--script NAME]... [--repeat N] [--seed S] [--report-via spoken|input] [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-report-idle-p95-ms N] [--max-barge-in-mid-stream-wait-p95-ms N] [--judge-mid-stream-wait] [--min-samples N] [--withheld-limit N] [--allow-over-limit] [--caller-id-base E164] [--timeout-ms N] [--out FILE] | --list\n";
 
 export class UsageError extends Error {}
 
@@ -23,7 +23,16 @@ export interface VoiceLoopArgs {
 	letter_z: "zee" | "zed" | undefined;
 	max_first_say_p95_ms: number | undefined;
 	max_first_say_p50_ms: number | undefined;
-	max_barge_in_report_p95_ms: number | undefined;
+	max_barge_in_report_idle_p95_ms: number | undefined;
+	max_barge_in_mid_stream_wait_p95_ms: number | undefined;
+	/** Judge the mid-stream wait bar (it is reported either way). */
+	judge_mid_stream_wait: boolean;
+	/** What the brain under test allows in calls with no caller id per rolling 24 hours. */
+	withheld_limit: number;
+	/** Start although the plan is over `withheld_limit`. */
+	allow_over_limit: boolean;
+	/** E.164 in form; the calls with a number count up from it. Undefined: the fictional pool. */
+	caller_id_base: string | undefined;
 	min_samples: number | undefined;
 	timeout_ms: number | undefined;
 	out: string | undefined;
@@ -88,6 +97,20 @@ function baseUrl(value: string): string {
 	return url.origin;
 }
 
+/**
+ * The brain's default `limits.max_withheld_calls_per_day` (src/config/business.ts). The command
+ * cannot read the brain's configuration: `--withheld-limit` must be set to what the brain under
+ * test really allows.
+ */
+export const DEFAULT_WITHHELD_LIMIT = 50;
+
+/** E.164 in form: "+", no leading zero, 8 to 15 digits. The value is never echoed. */
+function callerIdBase(value: string | undefined): string | undefined {
+	if (value !== undefined && !/^\+[1-9]\d{7,14}$/.test(value))
+		throw new UsageError("--caller-id-base has an invalid value");
+	return value;
+}
+
 const FLAGS = [
 	"base-url",
 	"seed",
@@ -97,7 +120,10 @@ const FLAGS = [
 	"letter-z",
 	"max-first-say-p95-ms",
 	"max-first-say-p50-ms",
-	"max-barge-in-report-p95-ms",
+	"max-barge-in-report-idle-p95-ms",
+	"max-barge-in-mid-stream-wait-p95-ms",
+	"withheld-limit",
+	"caller-id-base",
 	"min-samples",
 	"timeout-ms",
 	"out",
@@ -117,6 +143,8 @@ export function parseVoiceLoopArgs(argv: readonly string[]): VoiceLoopArgs {
 				),
 				script: { type: "string", multiple: true },
 				list: { type: "boolean", default: false },
+				"judge-mid-stream-wait": { type: "boolean", default: false },
+				"allow-over-limit": { type: "boolean", default: false },
 				help: { type: "boolean", default: false },
 			},
 		}));
@@ -154,7 +182,14 @@ export function parseVoiceLoopArgs(argv: readonly string[]): VoiceLoopArgs {
 		letter_z: oneOf(text("letter-z"), "letter-z", ["zee", "zed"] as const),
 		max_first_say_p95_ms: limit("max-first-say-p95-ms"),
 		max_first_say_p50_ms: limit("max-first-say-p50-ms"),
-		max_barge_in_report_p95_ms: limit("max-barge-in-report-p95-ms"),
+		max_barge_in_report_idle_p95_ms: limit("max-barge-in-report-idle-p95-ms"),
+		max_barge_in_mid_stream_wait_p95_ms: limit(
+			"max-barge-in-mid-stream-wait-p95-ms",
+		),
+		judge_mid_stream_wait: values["judge-mid-stream-wait"] === true,
+		withheld_limit: whole("withheld-limit") ?? DEFAULT_WITHHELD_LIMIT,
+		allow_over_limit: values["allow-over-limit"] === true,
+		caller_id_base: callerIdBase(text("caller-id-base")),
 		min_samples: whole("min-samples"),
 		timeout_ms: whole("timeout-ms"),
 		out: text("out"),

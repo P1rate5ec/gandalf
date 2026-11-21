@@ -1,4 +1,5 @@
 import { BrainRefusedError } from "./errors.js";
+import type { BargeInSample, BargeInWhen } from "./latency_recorder.js";
 import type {
 	ReportResult,
 	RobotDeps,
@@ -27,11 +28,16 @@ const refusalOf = (error: unknown): ReportResult | undefined =>
 		? (error.kind as ReportResult)
 		: undefined;
 
-const NOT_INTERRUPTED = {
+const notInterrupted = (when: BargeInWhen): BargeInSample => ({
 	outcome: "not_interrupted",
 	report_ms: null,
-} as const;
-const FAILED = { outcome: "failed", report_ms: null } as const;
+	when,
+});
+const failed = (when: BargeInWhen): BargeInSample => ({
+	outcome: "failed",
+	report_ms: null,
+	when,
+});
 const wordsIn = (text: string): number => wordPrefix(text, 0).total;
 
 /** Whether a report belongs to a barge-in step, and whether anything was in fact cut. */
@@ -54,9 +60,9 @@ export class Reporter {
 		private readonly via: "spoken" | "input",
 	) {}
 
-	/** A barge-in the script asked for that cut nothing. */
+	/** A cut-in the script asked for mid-stream that found the turn already over: it cut nothing. */
 	notInterrupted(): void {
-		this.deps.recorder.recordBargeIn(NOT_INTERRUPTED);
+		this.deps.recorder.recordBargeIn(notInterrupted("mid_stream"));
 	}
 
 	/**
@@ -74,7 +80,7 @@ export class Reporter {
 		if (turn === null) {
 			// A cut-in on a turn that said nothing cut nothing.
 			if (heardWords !== undefined)
-				this.deps.recorder.recordBargeIn(NOT_INTERRUPTED);
+				this.deps.recorder.recordBargeIn(notInterrupted("idle"));
 			return undefined;
 		}
 		const whole = emittedText(turn.says);
@@ -120,7 +126,7 @@ export class Reporter {
 		} catch (error) {
 			const refusal = refusalOf(error);
 			if (refusal === undefined) {
-				if (mark !== "none") this.deps.recorder.recordBargeIn(FAILED);
+				if (mark !== "none") this.deps.recorder.recordBargeIn(failed("idle"));
 				throw error;
 			}
 			result = refusal;
@@ -144,10 +150,12 @@ export class Reporter {
 		if (REPORT_REFUSALS.has(result))
 			recorder.recordContractError("report_refused");
 		if (mark === "none") return;
-		if (result === "failed") recorder.recordBargeIn(FAILED);
+		// Every report that comes this way was sent, or carried, with nothing streaming: idle.
+		if (result === "failed") recorder.recordBargeIn(failed("idle"));
 		else if (result === "accepted" && mark === "whole")
-			recorder.recordBargeIn(NOT_INTERRUPTED);
-		else recorder.recordBargeIn({ outcome: result, report_ms: ms });
+			recorder.recordBargeIn(notInterrupted("idle"));
+		else
+			recorder.recordBargeIn({ outcome: result, report_ms: ms, when: "idle" });
 	}
 
 	/**
@@ -200,7 +208,7 @@ export class Reporter {
 		cut.entry.result = result;
 		if (refusal !== undefined) recorder.recordContractError("report_refused");
 		if (whole === null || result === "failed") {
-			if (bargeIn) recorder.recordBargeIn(FAILED);
+			if (bargeIn) recorder.recordBargeIn(failed("mid_stream"));
 			if (whole !== null && !answer.ok) throw answer.error;
 			return false;
 		}
@@ -208,8 +216,12 @@ export class Reporter {
 		if (bargeIn)
 			recorder.recordBargeIn(
 				heardAll && result === "accepted"
-					? NOT_INTERRUPTED
-					: { outcome: result, report_ms: now() - cut.sent },
+					? notInterrupted("mid_stream")
+					: {
+							outcome: result,
+							report_ms: now() - cut.sent,
+							when: "mid_stream",
+						},
 			);
 		return !heardAll;
 	}

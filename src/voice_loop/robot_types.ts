@@ -18,6 +18,11 @@ export interface PlayOptions {
 	readonly provider: string;
 	/** Must be new for every call: the brain resumes a call it already knows. */
 	readonly provider_call_id: string;
+	/**
+	 * The caller id the call carries (`from_e164`). Absent or null: the number is withheld, and
+	 * the call counts in the brain's withheld-caller bucket (run_plan.ts).
+	 */
+	readonly from_e164?: string | null;
 	/** How reports are sent: their own `/spoken` request (default), or inside the next input. */
 	readonly report_via?: "spoken" | "input";
 	/** How the caller says Z, for the speech channel's spelled letters (default "zee"). */
@@ -55,6 +60,8 @@ export type TranscriptEntry =
 			mid_turn: boolean;
 			after_says: number;
 	  }
+	/** The greeting was the brain's call-limit path: no step of the script was played. */
+	| { kind: "call_limited" }
 	| { kind: "end"; reason: CallEndReason };
 
 export interface CallResult {
@@ -62,7 +69,11 @@ export interface CallResult {
 	readonly seed: number;
 	readonly provider_call_id: string;
 	readonly call_id: string | null;
-	readonly outcome: "completed" | "failed";
+	/**
+	 * `call_limited`: the brain answered on its call-limit path (call_limit.ts); the greeting was
+	 * reported, the call was ended, and no step was played. Not a failure of the call.
+	 */
+	readonly outcome: "completed" | "failed" | "call_limited";
 	/** Why the call failed: the error's name and its message (typed errors carry no caller text). */
 	readonly failure?: { step: number | null; error: string; message: string };
 	readonly summary: CallSummary | null;

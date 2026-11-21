@@ -4,6 +4,7 @@ import type {
 	BrainTransport,
 	CallerInput,
 	SpokenReport,
+	StartCallParams,
 	TurnStream,
 } from "../../../src/voice_loop/brain_client.js";
 import { LatencyRecorder } from "../../../src/voice_loop/latency_recorder.js";
@@ -61,6 +62,8 @@ export function streamOf(
 export interface Stub {
 	transport: BrainTransport;
 	calls: string[];
+	/** What each call was started with. */
+	starts: StartCallParams[];
 	inputs: { input: CallerInput; spoken?: SpokenReport }[];
 	reports: SpokenReport[];
 	ends: string[];
@@ -79,6 +82,7 @@ export function stub(options: {
 	const queue = [...options.turns];
 	const out: Stub = {
 		calls: [],
+		starts: [],
 		inputs: [],
 		reports: [],
 		ends: [],
@@ -109,8 +113,9 @@ export function stub(options: {
 		metrics: [],
 	});
 	out.transport = {
-		async startCall() {
+		async startCall(params) {
 			out.calls.push("startCall");
+			out.starts.push({ ...params });
 			return {
 				call_id: ID,
 				resumed: options.resumed === true,

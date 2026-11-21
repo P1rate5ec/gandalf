@@ -43,7 +43,7 @@ describe("a cut-in after the turn (barge_in)", () => {
 				was_interrupted: false,
 			});
 			expect(data.barge_ins).toEqual([
-				{ outcome: "not_interrupted", report_ms: null },
+				{ outcome: "not_interrupted", report_ms: null, when: "idle" },
 			]);
 			expect(data.contract_errors).toEqual([]);
 		},
@@ -60,7 +60,7 @@ describe("a cut-in after the turn (barge_in)", () => {
 			was_interrupted: false,
 		});
 		expect(data.barge_ins).toEqual([
-			{ outcome: "not_interrupted", report_ms: null },
+			{ outcome: "not_interrupted", report_ms: null, when: "idle" },
 		]);
 	});
 
@@ -73,7 +73,9 @@ describe("a cut-in after the turn (barge_in)", () => {
 			text: "One two three",
 			was_interrupted: true,
 		});
-		expect(data.barge_ins).toEqual([{ outcome: "accepted", report_ms: 10 }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "accepted", report_ms: 10, when: "idle" },
+		]);
 	});
 
 	test("a turn that said nothing cannot be cut in on: not interrupted", async () => {
@@ -83,7 +85,7 @@ describe("a cut-in after the turn (barge_in)", () => {
 		const { data } = await play(s, script(BARGE(2)));
 		expect(s.reports.map((r) => r.turn_id)).toEqual(["turn-2"]);
 		expect(data.barge_ins).toEqual([
-			{ outcome: "not_interrupted", report_ms: null },
+			{ outcome: "not_interrupted", report_ms: null, when: "idle" },
 		]);
 	});
 
@@ -96,7 +98,9 @@ describe("a cut-in after the turn (barge_in)", () => {
 		});
 		const { result, data } = await play(s, script(BARGE(2)), "input");
 		expect(result.failure).toMatchObject({ error: "BrainTransportError" });
-		expect(data.barge_ins).toEqual([{ outcome: "failed", report_ms: null }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "failed", report_ms: null, when: "idle" },
+		]);
 		expect(data.contract_errors).toEqual([]);
 	});
 });
@@ -136,7 +140,9 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 			{ kind: "speech", text: "Wait." },
 		]);
 		// From sending the report to both its answer and the end of the turn it cut.
-		expect(data.barge_ins).toEqual([{ outcome: "accepted", report_ms: 20 }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "accepted", report_ms: 20, when: "mid_stream" },
+		]);
 		// The interrupted turn was still read to its end, so it has a turn time.
 		expect(data.turns[1]).toMatchObject({ kind: "input", client_turn_ms: 30 });
 		// The transcript keeps the order in which things happened.
@@ -167,7 +173,9 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 		});
 		const { result, data } = await play(s, script(CUT, WAIT));
 		expect(result.outcome).toBe("completed");
-		expect(data.barge_ins).toEqual([{ outcome: "accepted", report_ms: 20 }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "accepted", report_ms: 20, when: "mid_stream" },
+		]);
 	});
 
 	test("a refused report is recorded with its code and counted as a contract error; the script goes on", async () => {
@@ -181,7 +189,7 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 		const { result, data } = await play(s, script(CUT, WAIT));
 		expect(result.outcome).toBe("completed");
 		expect(data.barge_ins).toEqual([
-			{ outcome: "turn_not_found", report_ms: 20 },
+			{ outcome: "turn_not_found", report_ms: 20, when: "mid_stream" },
 		]);
 		expect(data.contract_errors).toEqual(["report_refused"]);
 		expect(
@@ -203,7 +211,9 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 			error: "BrainTransportError",
 		});
 		expect(s.calls.slice(-3)).toEqual(["say", "turn_end", "end"]);
-		expect(data.barge_ins).toEqual([{ outcome: "failed", report_ms: null }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "failed", report_ms: null, when: "mid_stream" },
+		]);
 		expect(data.contract_errors).toEqual([]);
 		expect(s.ends).toEqual(["provider_failure"]);
 	});
@@ -220,7 +230,9 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 		});
 		const { result, data } = await play(s, script(CUT, WAIT));
 		expect(result.failure).toMatchObject({ error: "BrainContractError" });
-		expect(data.barge_ins).toEqual([{ outcome: "failed", report_ms: null }]);
+		expect(data.barge_ins).toEqual([
+			{ outcome: "failed", report_ms: null, when: "mid_stream" },
+		]);
 		expect(data.contract_errors).toEqual(["truncated_line"]);
 	});
 
@@ -237,7 +249,7 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 			was_interrupted: false,
 		});
 		expect(data.barge_ins).toEqual([
-			{ outcome: "not_interrupted", report_ms: null },
+			{ outcome: "not_interrupted", report_ms: null, when: "mid_stream" },
 		]);
 	});
 
@@ -252,7 +264,7 @@ describe("a cut-in while the turn is still streaming (barge_in_mid_stream)", () 
 		};
 		const { data } = await play(s, script(all, WAIT));
 		expect(data.barge_ins).toEqual([
-			{ outcome: "not_interrupted", report_ms: null },
+			{ outcome: "not_interrupted", report_ms: null, when: "mid_stream" },
 		]);
 	});
 

@@ -180,6 +180,7 @@ const REFUSALS: Readonly<Record<string, RefusalKind>> = {
 	"400 invalid_json": "invalid_request",
 	"401 unauthorized": "unauthorized",
 	"404 call_not_found": "call_not_found",
+	"404 not_found": "route_not_found",
 	"404 turn_not_found": "turn_not_found",
 	"409 turn_in_progress": "turn_in_progress",
 	"410 call_ended": "call_ended",

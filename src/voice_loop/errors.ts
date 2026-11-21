@@ -49,6 +49,8 @@ export type RefusalKind =
 	| "rate_limited"
 	| "too_many_calls"
 	| "call_not_found"
+	/** 404 `not_found`: the brain has no such route (a transport built against another version). */
+	| "route_not_found"
 	| "turn_not_found"
 	| "turn_in_progress"
 	| "spoken_not_a_prefix"

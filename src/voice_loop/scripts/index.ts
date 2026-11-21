@@ -11,7 +11,8 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 	{
 		name: "plain_enquiry",
 		description:
-			"A caller asks what the business does, thanks the assistant and hangs up.",
+			"A caller who withholds the number asks what the business does, thanks the assistant and hangs up.",
+		caller_id: "withheld",
 		steps: [
 			{ kind: "speech", text: "What kind of work do you do?" },
 			{ kind: "speech", text: "Thanks, that's all." },
@@ -20,7 +21,7 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 	{
 		name: "barge_in_long_answer",
 		description:
-			"The caller asks an open question and, once the answer has streamed to its end, cuts in having heard only its first five words.",
+			"The caller asks an open question and, once the answer has streamed to its end, cuts in having heard only its first five words; then cuts in on the next answer the same way, after three words.",
 		steps: [
 			{ kind: "speech", text: "Tell me about what you do." },
 			{
@@ -28,12 +29,17 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 				heard_words: 5,
 				text: "Sorry to cut in, I only need someone to call me.",
 			},
+			{
+				kind: "barge_in",
+				heard_words: 3,
+				text: "Sorry, one more thing: which areas do you cover?",
+			},
 		],
 	},
 	{
 		name: "barge_in_mid_stream",
 		description:
-			"The caller asks an open question and cuts in while the answer is still streaming, after its first sentence: the transport reports the words heard at once and keeps reading the turn to its end before it sends the caller's words.",
+			"The caller asks an open question and cuts in while the answer is still streaming, after its first sentence: the transport reports the words heard at once and keeps reading the turn to its end before it sends the caller's words. The caller's next question is cut in on the same way.",
 		steps: [
 			{
 				kind: "barge_in_mid_stream",
@@ -41,7 +47,13 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 				after_says: 1,
 				heard_words: 4,
 			},
-			{ kind: "speech", text: "Sorry to cut in, can someone call me back?" },
+			{
+				kind: "barge_in_mid_stream",
+				text: "Sorry to cut in, which areas do you cover and how soon could someone come out?",
+				after_says: 1,
+				heard_words: 3,
+			},
+			{ kind: "speech", text: "Thanks, can someone call me back?" },
 		],
 	},
 	{
