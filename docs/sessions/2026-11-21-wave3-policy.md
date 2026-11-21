@@ -46,3 +46,26 @@ writes no code).
   the lane and recommends, task by task, build now or defer (it writes only the plan file, no
   code, no git change); a read-only survey of steps 8 to 10, E-21 to E-27, the evaluation
   harness's first-run command and the registered sweep list.
+- **The survey came back** (read-only, `fable`). What it established: no voice code exists; the
+  seam is the brain's HTTP API and nothing in the repository drives it as a transport would;
+  operations has no doctor command, kill switch, traces, housekeeping or backups; the owner
+  specification has task 1 built and tasks 2 to 9 open (task 3 onward needs a migration and
+  roles that only Bobby creates); E-21 to E-27 are all unbuilt but a claim-time planner behind a
+  queue port needs no migration; the first real-model run is one command
+  (`pnpm eval:callers --live --repeats 1 --max-usd 30`, after `--dry-run` and `--calibrate`)
+  and waits only for a key; migration number `0006` is taken, so wave 3's migration is `0007`.
+  It also listed limits that would hurt a first live call and are in no plan: a database error
+  that is not an outage after the greeting leaves the caller in silence; L-17 ("Goodbye." sent
+  with `end_call` is dropped); SEC-9; CR2-2; `hours.weekly` validated and never read (CORE-11).
+- **Ruling: three side lanes beside wave 3, in files wave 3 does not touch** (two roles each: the
+  implementer writes the tests first, one independent reviewer; all `fable` this session):
+  `lane/sweep-c` in `var/wt/sweep-c` (SBD-1, SBD-2, SBD-3, SAC-3, H1C-4, and N1 only if it can be
+  made linear with identical output or fail closed); `lane/voice` in `var/wt/voice` (a text-level
+  robot caller and latency harness over the brain's HTTP seam on loopback, `pnpm voice:loop`,
+  council step 8's harness code); `lane/doctor` in `var/wt/doctor` (`pnpm doctor`, a read-only
+  pre-call check, the first piece of council step 9). Held back: the kill switch (it sits in
+  `src/receptionist/` beside wave 3's changes); the claim-time planner (three roles; after the
+  first wave 3 tasks are moving); owner-spec task 3 onward (migration order, Bobby's roles).
+- Dependencies installed in the four lanes from the lockfile (`--frozen-lockfile`; the offline
+  store lacked three tarballs, so they were fetched from the registry: same versions as locked).
+- Implementers told not to run the whole suite: the coordinator runs each gate alone (D-063).
