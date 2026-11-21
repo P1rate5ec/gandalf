@@ -69,3 +69,19 @@ writes no code).
 - Dependencies installed in the four lanes from the lockfile (`--frozen-lockfile`; the offline
   store lacked three tarballs, so they were fetched from the registry: same versions as locked).
 - Implementers told not to run the whole suite: the coordinator runs each gate alone (D-063).
+- **The wave 3 plan re-anchored** (in the lane, 1,615 lines, uncommitted until reviewed). The
+  planner's proposal: Part A now (tasks 1, 2a, 4, 3a, 3b, 5a, 5b with migration `0007`, 5c, 9,
+  10); 2b, 6, 7 and 8 deferred with conditions; 4b and a new 5d (the durable verified marks)
+  held for Bobby. Two real contradictions named: K-08 (no number move, no overwrite) against the
+  merged line-owner move of D-064; K-08's "no durable mark" against D-060's marks. An
+  independent plan reviewer (`fable`, wrote none of it) is attacking the plan, the cut and the
+  K-08 resolution before any test author starts; no ruling is final before its report.
+- **Bobby, in chat (2026-11-21):** "i need the voice agent to be able to talk like real and do
+  all the things we talked about but also we need an owner voice agent to be able to control the
+  computer/vps/vm and do everything that an ai is capable of doing for a business, this needs to
+  be an all rounded tool, run research agents again to see what we might be missing". Four
+  research agents dispatched (`fable`, generic search terms only, nothing about the client or
+  the repository sent out), each writing one report under `docs/research/` in the lane
+  `var/wt/research`: a voice that sounds real; an owner agent that operates a computer, a server
+  or a virtual machine safely; everything an AI can do for a construction and resale business
+  against the 30 functions and the phases; what the products on the market for trades do.
