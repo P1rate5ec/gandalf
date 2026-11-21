@@ -256,6 +256,21 @@ const FIXTURES: Record<
 			},
 		},
 	},
+	"brain-app-only-from-brain-cli": {
+		// Wave 3 task 2a (review T2A-1): a second command that builds the brain app, by any name.
+		violation: {
+			files: {
+				"src/http/brain/app.ts": "export const buildBrainApp = 1;\n",
+				"src/cli/brain_two.ts": `import { buildBrainApp as makeApp } from "../http/brain/app.js";\nexport const a = makeApp;\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/http/brain/app.ts": "export const buildBrainApp = 1;\n",
+				"src/cli/brain_server.ts": `import { buildBrainApp } from "../http/brain/app.js";\nexport const a = buildBrainApp;\n`,
+			},
+		},
+	},
 	"evals-data-only-in-evals": {
 		violation: one(
 			"src/services/s.ts",

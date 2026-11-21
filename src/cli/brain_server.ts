@@ -5,7 +5,10 @@ import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { SpoolStartLock } from "../adapters/spool/start_lock.js";
-import { DEFAULT_BUSINESS_CONFIG_PATH } from "../config/business.js";
+import {
+	type BusinessConfig,
+	DEFAULT_BUSINESS_CONFIG_PATH,
+} from "../config/business.js";
 import { type Env, type EnvWith, loadEnv } from "../config/env.js";
 import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
@@ -14,6 +17,7 @@ import {
 	releaseAfterLastWrite,
 } from "../http/brain/spool_lock_release.js";
 import {
+	loadCallConfig,
 	prepareServices,
 	SchedulingNotReady,
 } from "../services/config_audit.js";
@@ -49,9 +53,9 @@ export function brainStartupProblem(env: Env): string | undefined {
 
 /**
  * W3 2a (W3P-5): a start refused because scheduling is enabled prints its one fixed line and
- * exits 1 at once. `runCli` alone would print the error's class and never its message. By the
- * time the error is here, `serve` has closed the database and `main` has released the spool
- * lock. Any other failure is passed on.
+ * exits 1 at once. `runCli` alone would print the error's class and never its message. `main`
+ * decides the refusal before it takes the spool lock or opens the database (review T2A-3), so
+ * there is nothing to close or release here. Any other failure is passed on.
  */
 export function refuseSchedulingNotReady(
 	main: () => Promise<void>,
@@ -84,6 +88,16 @@ async function main(): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
+	const logger = createLogger({ level: env.LOG_LEVEL });
+	// W3 2a (T2A-3): the business configuration is loaded and the scheduling refusal decided here,
+	// before the spool directory is made or checked, the lock taken or the database opened. A refusal
+	// (SchedulingNotReady) or a configuration that cannot be loaded (ConfigError) leaves nothing
+	// behind; each prints its one line (refuseSchedulingNotReady, runCli) and exits 1.
+	const config = loadCallConfig({
+		config_path: DEFAULT_BUSINESS_CONFIG_PATH,
+		serves_real_calls: true,
+		warn: (line) => logger.warn({ event: "business_config_warning" }, line),
+	});
 	const spool = new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR);
 	const spoolProblem = await spool.startupProblem();
 	if (spoolProblem !== undefined) {
@@ -91,7 +105,6 @@ async function main(): Promise<void> {
 		process.exitCode = 1;
 		return;
 	}
-	const logger = createLogger({ level: env.LOG_LEVEL });
 	// SB-1: one brain per spool directory; a second is refused here, before it listens.
 	const spoolLock = await takeBrainSpoolLock(spool, {
 		stderr: (text) => process.stderr.write(text),
@@ -104,7 +117,7 @@ async function main(): Promise<void> {
 	// SB-1 r2 C1: the app's capture work, so a failed start's release follows the close's rule.
 	const work = new CaptureWork();
 	try {
-		await serve(env, live, spool, spoolLock, work, logger);
+		await serve(env, live, spool, spoolLock, work, logger, config);
 	} catch (error) {
 		// A start that failed releases the lock once nothing of this process can still write to
 		// the spool (SBR-2, C1; bounded, else kept). After the app's close released it, nothing.
@@ -123,19 +136,19 @@ async function serve(
 	spoolLock: SpoolStartLock,
 	work: CaptureWork,
 	logger: ReturnType<typeof createLogger>,
+	checkedConfig: BusinessConfig,
 ): Promise<void> {
 	const handle = await openDatabase(process.env, { logger });
 	// DR2-1: a start-up failure after the database opened (a taken port, say) closes the app
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildBrainApp> | undefined;
 	try {
-		// W3 2a: refuses (SchedulingNotReady) while scheduling is enabled, before anything is written.
+		// W3 2a: the coercion audit, before the brain listens; it takes only the checked configuration.
 		const services = await prepareServices({
 			db: handle.db,
 			clock: new SystemClock(),
 			ids: new RandomIdGenerator(),
-			config_path: DEFAULT_BUSINESS_CONFIG_PATH,
-			serves_real_calls: true,
+			config: checkedConfig,
 			warn: (line) => logger.warn({ event: "business_config_warning" }, line),
 		});
 		const started = buildBrainApp({

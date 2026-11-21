@@ -3,19 +3,15 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
+import { ConfigError } from "./config_error.js";
+
+export { ConfigError };
 
 /**
  * What the receptionist may say about the business (Layer 3).
  * Every business fact is optional and absent by default; an absent fact is
  * "unknown" and the receptionist says someone will follow up (invariant 2).
  */
-
-export class ConfigError extends Error {
-	constructor(message: string, options?: ErrorOptions) {
-		super(message, options);
-		this.name = "ConfigError";
-	}
-}
 
 const timeOfDay = z
 	.string()
@@ -278,7 +274,8 @@ export interface CoercionNote {
  * was already parsed. Nothing is coerced yet; the list is always empty.
  */
 const loadedConfigSchema = businessConfigSchema.transform((config) => {
-	const coerced: readonly CoercionNote[] = [];
+	// Frozen, and a list of its own for every load: no caller can add a note to it.
+	const coerced: readonly CoercionNote[] = Object.freeze([]);
 	return { ...config, coerced };
 });
 
@@ -294,17 +291,28 @@ function describePath(path: ReadonlyArray<PropertyKey>): string {
 
 /** Validate a YAML document already read into an object. Throws ConfigError naming each failing path. */
 export function parseBusinessConfig(raw: unknown): BusinessConfig {
+	return parseDocument(raw, undefined);
+}
+
+function parseDocument(raw: unknown, file: string | undefined): BusinessConfig {
 	const result = loadedConfigSchema.safeParse(raw);
 	if (result.success) return result.data;
+	const paths: PropertyKey[][] = [];
 	const lines = result.error.issues.map((issue) => {
 		// Unrecognized keys are reported at the parent; name the keys themselves.
 		if (issue.code === "unrecognized_keys") {
+			for (const key of issue.keys) paths.push([...issue.path, key]);
 			const parent = describePath(issue.path);
 			return `${parent}: unknown key(s) ${issue.keys.join(", ")}`;
 		}
+		paths.push([...issue.path]);
 		return `${describePath(issue.path)}: ${issue.message}`;
 	});
-	throw new ConfigError(`Invalid business config:\n- ${lines.join("\n- ")}`);
+	throw new ConfigError(`Invalid business config:\n- ${lines.join("\n- ")}`, {
+		code: "invalid",
+		paths,
+		...(file === undefined ? {} : { file }),
+	});
 }
 
 /** Read and validate a business YAML file. An empty document means "nothing configured". */
@@ -316,6 +324,8 @@ export function loadBusinessConfig(
 		text = readFileSync(path, "utf8");
 	} catch (cause) {
 		throw new ConfigError(`Cannot read business config file ${path}`, {
+			code: "unreadable",
+			file: path,
 			cause,
 		});
 	}
@@ -324,11 +334,16 @@ export function loadBusinessConfig(
 		document = parseYaml(text);
 	} catch (cause) {
 		// The parser's message can quote file content; keep it as the cause only.
+		const at = cause as { linePos?: { line?: unknown }[] } | undefined;
+		const line = at?.linePos?.[0]?.line;
 		throw new ConfigError(`Business config file ${path} is not valid YAML`, {
+			code: "not_yaml",
+			file: path,
+			...(typeof line === "number" ? { line } : {}),
 			cause,
 		});
 	}
-	return parseBusinessConfig(document ?? {});
+	return parseDocument(document ?? {}, path);
 }
 
 export type BusinessInfo =

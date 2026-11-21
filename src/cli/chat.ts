@@ -23,7 +23,12 @@ import type { LlmClient } from "../adapters/llm/port.js";
 import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
-import { DEFAULT_BUSINESS_CONFIG_PATH } from "../config/business.js";
+import {
+	type BusinessConfig,
+	ConfigError,
+	DEFAULT_BUSINESS_CONFIG_PATH,
+} from "../config/business.js";
+import { describeConfigError } from "../config/config_error.js";
 import { createDatabase, migrate } from "../db/client.js";
 import type { EmergencyLexicon } from "../domain/safety/index.js";
 import { createCallSession } from "../receptionist/call_session.js";
@@ -33,7 +38,7 @@ import type {
 	OutputEvent,
 	TurnMetrics,
 } from "../receptionist/types.js";
-import { prepareServices } from "../services/config_audit.js";
+import { loadCallConfig, prepareServices } from "../services/config_audit.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { loadEmergencyLexicon } from "./brain_server.js";
@@ -273,19 +278,33 @@ export async function runChatCli(ctx: ChatCliContext): Promise<number> {
 		ctx.stderr(`chat: ${describeMissing(model.missing)}\n`);
 		return 1;
 	}
+	const warn = (line: string) => ctx.stderr(`chat: warning: ${line}\n`);
+	// W3 2a: the configuration is loaded before the database is opened. A local chat is warned
+	// about scheduling being enabled, never refused; a configuration that cannot be loaded prints
+	// its one line (the file and the failing paths, never a value) and the chat does not start.
+	let checkedConfig: BusinessConfig;
+	try {
+		checkedConfig = loadCallConfig({
+			config_path: DEFAULT_BUSINESS_CONFIG_PATH,
+			serves_real_calls: false,
+			warn,
+		});
+	} catch (error) {
+		if (!(error instanceof ConfigError)) throw error;
+		ctx.stderr(`chat: ${describeConfigError(error)}\n`);
+		return 1;
+	}
 	const handle = await createDatabase({
 		dataDir: resolveDataDir(ctx.env),
 	});
 	try {
 		await migrate(handle.db);
-		// W3 2a: a local chat is warned about scheduling being enabled, never refused.
 		const services = await prepareServices({
 			db: handle.db,
 			clock: new SystemClock(),
 			ids: new RandomIdGenerator(),
-			config_path: DEFAULT_BUSINESS_CONFIG_PATH,
-			serves_real_calls: false,
-			warn: (line) => ctx.stderr(`chat: warning: ${line}\n`),
+			config: checkedConfig,
+			warn,
 		});
 		return await runChat({
 			services,

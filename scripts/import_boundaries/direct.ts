@@ -13,6 +13,15 @@ import {
 	VENDOR_PATTERNS,
 } from "./rules.js";
 
+/**
+ * brain-app-only-from-brain-cli (wave 3 task 2a, review T2A-1): the file that builds the brain
+ * app, and the one file under src/ that may import it, the command that refuses to serve real
+ * calls on a business configuration it must not serve. Src-relative, lower case. The data lives
+ * here, not in rules.ts, to keep that file within the size limit.
+ */
+export const BRAIN_APP_FILE = "http/brain/app.ts";
+export const BRAIN_APP_ENTRY = "cli/brain_server.ts";
+
 /** What an import edge points at, as the direct rules see it. Paths are src-relative, lower case. */
 export type EdgeTarget =
 	| { readonly kind: "src"; readonly path: string }
@@ -91,6 +100,12 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		)
 	)
 		broken.push("evals-only-from-eval-cli");
+	if (
+		target.kind === "src" &&
+		target.path === BRAIN_APP_FILE &&
+		from !== BRAIN_APP_ENTRY
+	)
+		broken.push("brain-app-only-from-brain-cli");
 	if (target.kind === "outside") broken.push("import-leaves-src");
 	if (target.kind === "package") {
 		if (

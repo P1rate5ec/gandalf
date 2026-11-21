@@ -1,10 +1,4 @@
-import {
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +12,8 @@ import {
 } from "../../../src/config/business.js";
 import { auditEvents } from "../../../src/db/schema.js";
 import {
-	auditConfigCoercions,
+	CoercionNoteRefused,
+	loadCallConfig,
 	prepareServices,
 	SCHEDULING_NOT_READY_LINE,
 	SchedulingNotReady,
@@ -27,14 +22,16 @@ import {
 	auditRows,
 	createTestDeps,
 	SCHEDULING_CONFIG,
-	START,
 	type TestDeps,
 } from "./support.js";
 
 /*
- * Wave 3, task 2a: the start-up audit of coerced configuration values, and the scheduling
- * start-up refusal (W3P-5). No value is coerced by this task, so a configuration that carries a
- * note is built here by hand.
+ * Wave 3, task 2a: the configuration check of a command that runs calls (the scheduling
+ * start-up refusal, W3P-5), and the start-up audit of coerced values. No value is coerced by
+ * this task, so a configuration that carries a note is built here by hand.
+ * What a note may put in the audit trail is in w3_config_coercion_rows.test.ts.
+ * The real entrypoints are driven in tests/integration/cli/w3_brain_start.test.ts and
+ * w3_chat_start.test.ts.
  */
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -68,51 +65,40 @@ afterEach(async () => {
 	await deps.close();
 });
 
-/** The input of a start, with a `load` that hands back `config` and records the path it was asked for. */
-function start(config: BusinessConfig, serves_real_calls: boolean) {
-	return {
-		db: deps.db,
-		clock: deps.clock,
-		ids: deps.ids,
+const warn = (line: string) => {
+	warnings.push(line);
+};
+
+/** Checks `config` as the configuration of a start (a `load` that hands it back). */
+function check(config: BusinessConfig, serves_real_calls: boolean) {
+	return loadCallConfig({
 		config_path: "/nowhere/business.yaml",
 		serves_real_calls,
-		warn: (line: string) => {
-			warnings.push(line);
-		},
-		load: (path: string) => {
+		warn,
+		load: (path) => {
 			loaded.push(path);
 			return config;
 		},
-	};
+	});
+}
+
+/** The two steps of a start in a row, as the chat runs them. */
+function start(config: BusinessConfig, serves_real_calls: boolean) {
+	return prepareServices({
+		db: deps.db,
+		clock: deps.clock,
+		ids: deps.ids,
+		config: check(config, serves_real_calls),
+		warn,
+	});
 }
 
 const allAuditRows = () => deps.db.select().from(auditEvents);
 
-describe("W3 2a: auditConfigCoercions", () => {
-	test("auditConfigCoercions writes one row per note", async () => {
-		const config = withNotes({}, NOTE_A, NOTE_B);
-		expect(await auditConfigCoercions({ ...deps, config })).toBe(2);
-		const rows = await auditRows(deps.db, ACTION);
-		expect(rows.map((row) => row.data)).toEqual([NOTE_A, NOTE_B]);
-		for (const row of rows) {
-			expect(row.actorType).toBe("system");
-			expect(row.actorId).toBeNull();
-			expect(row.callId).toBeNull();
-			expect(row.at).toEqual(START);
-		}
-		expect(await allAuditRows()).toHaveLength(2);
-	});
-
-	test("no note, no row", async () => {
-		expect(await auditConfigCoercions(deps)).toBe(0);
-		expect(await allAuditRows()).toHaveLength(0);
-	});
-});
-
 describe("W3 2a: prepareServices", () => {
 	test("prepareServices audits and warns once, naming paths and no value", async () => {
 		const config = withNotes({}, NOTE_A, NOTE_B);
-		const services = await prepareServices(start(config, true));
+		const services = await start(config, true);
 		expect(services.config).toBe(config);
 		expect(services.db).toBe(deps.db);
 		expect(services.clock).toBe(deps.clock);
@@ -134,46 +120,76 @@ describe("W3 2a: prepareServices", () => {
 
 	test("prepareServices writes no row and no warning for a clean file", async () => {
 		const config = parseBusinessConfig({ business: { name: "Test Builders" } });
-		const services = await prepareServices(start(config, true));
+		const services = await start(config, true);
 		expect(services.config).toBe(config);
 		expect(await allAuditRows()).toHaveLength(0);
 		expect(warnings).toEqual([]);
 	});
 
-	test("without `load`, the file at config_path is read; a file that cannot be read stops the start", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "nick-w3-2a-"));
-		try {
-			const path = join(dir, "business.yaml");
-			writeFileSync(path, "business:\n  name: From The File\n");
-			const { load: _load, ...input } = start(parseBusinessConfig({}), true);
-			const services = await prepareServices({ ...input, config_path: path });
-			expect(services.config.business.name).toBe("From The File");
-			expect(services.config.coerced).toEqual([]);
+	test("a start whose note is refused gets no services and no warning", async () => {
+		const config = withNotes({}, { ...NOTE_A, to: "4165550199" });
+		await expect(start(config, true)).rejects.toBeInstanceOf(
+			CoercionNoteRefused,
+		);
+		expect(warnings).toEqual([]);
+		expect(await allAuditRows()).toHaveLength(0);
+	});
+
+	test("prepareServices refuses a configuration that loadCallConfig did not check, whatever it holds", async () => {
+		for (const config of [
+			parseBusinessConfig({}),
+			parseBusinessConfig(SCHEDULING_CONFIG),
+			withNotes({}, NOTE_A),
+			// A copy of a checked configuration is not the checked one.
+			{ ...check(parseBusinessConfig({}), true) },
+		]) {
 			await expect(
-				prepareServices({ ...input, config_path: join(dir, "absent.yaml") }),
-			).rejects.toBeInstanceOf(ConfigError);
-			expect(await allAuditRows()).toHaveLength(0);
-			expect(warnings).toEqual([]);
-		} finally {
-			rmSync(dir, { recursive: true, force: true });
+				prepareServices({
+					db: deps.db,
+					clock: deps.clock,
+					ids: deps.ids,
+					config,
+					warn,
+				}),
+			).rejects.toThrow(
+				"prepareServices: the configuration was not checked by loadCallConfig",
+			);
 		}
+		expect(await allAuditRows()).toHaveLength(0);
+		expect(warnings).toEqual([]);
 	});
 });
 
-describe("W3 2a: the scheduling start-up refusal (W3P-5)", () => {
-	test("the call server refuses to start with scheduling enabled", async () => {
-		// The configuration also carries a note: the refusal comes before any audit row.
+describe("W3 2a: loadCallConfig, the scheduling start-up refusal (W3P-5)", () => {
+	test("the call server refuses to start with scheduling enabled", () => {
+		// It needs no database: it is decided before a lock is taken or a database opened.
 		const config = withNotes(SCHEDULING_CONFIG, NOTE_A);
-		const refused = await prepareServices(start(config, true)).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
+		let refused: unknown;
+		try {
+			check(config, true);
+		} catch (error) {
+			refused = error;
+		}
 		expect(refused).toBeInstanceOf(SchedulingNotReady);
 		expect(refused).toBeInstanceOf(Error);
 		expect((refused as Error).message).toBe(SCHEDULING_NOT_READY_LINE);
 		expect((refused as Error).name).toBe("SchedulingNotReady");
-		expect(await allAuditRows()).toHaveLength(0);
 		expect(warnings).toEqual([]);
+	});
+
+	test("a refused configuration cannot be given to prepareServices afterwards", async () => {
+		const config = withNotes(SCHEDULING_CONFIG, NOTE_A);
+		expect(() => check(config, true)).toThrow(SchedulingNotReady);
+		await expect(
+			prepareServices({
+				db: deps.db,
+				clock: deps.clock,
+				ids: deps.ids,
+				config,
+				warn,
+			}),
+		).rejects.toThrow(/was not checked by loadCallConfig/);
+		expect(await allAuditRows()).toHaveLength(0);
 	});
 
 	test("the call server starts with scheduling disabled", async () => {
@@ -182,14 +198,14 @@ describe("W3 2a: the scheduling start-up refusal (W3P-5)", () => {
 			scheduling: { ...SCHEDULING_CONFIG.scheduling, enabled: false },
 		};
 		const config = parseBusinessConfig(raw);
-		const services = await prepareServices(start(config, true));
-		expect(services.config).toBe(config);
+		expect(check(config, true)).toBe(config);
+		expect((await start(config, true)).config).toBe(config);
 		expect(warnings).toEqual([]);
 	});
 
 	test("the chat starts with scheduling enabled and warns once with the line", async () => {
 		const config = parseBusinessConfig(SCHEDULING_CONFIG);
-		const services = await prepareServices(start(config, false));
+		const services = await start(config, false);
 		expect(services.config).toBe(config);
 		expect(services.config.scheduling.enabled).toBe(true);
 		expect(warnings).toEqual([SCHEDULING_NOT_READY_LINE]);
@@ -198,18 +214,34 @@ describe("W3 2a: the scheduling start-up refusal (W3P-5)", () => {
 
 	test("the chat with scheduling enabled still audits a coerced value, after the scheduling warning", async () => {
 		const config = withNotes(SCHEDULING_CONFIG, NOTE_A);
-		await prepareServices(start(config, false));
+		await start(config, false);
 		expect(warnings).toHaveLength(2);
 		expect(warnings[0]).toBe(SCHEDULING_NOT_READY_LINE);
 		expect(warnings[1]).toContain(NOTE_A.path);
 		expect(await auditRows(deps.db, ACTION)).toHaveLength(1);
 	});
 
-	test("the line is one line that names the setting, the file and the change to make", () => {
-		expect(SCHEDULING_NOT_READY_LINE).not.toMatch(/[\r\n]/);
-		expect(SCHEDULING_NOT_READY_LINE).toContain("scheduling.enabled to true");
-		expect(SCHEDULING_NOT_READY_LINE).toContain(
-			"Set scheduling.enabled to false in config/business/business.yaml",
+	test("without `load`, the file at config_path is read; a file that cannot be read stops the start", () => {
+		const dir = mkdtempSync(join(tmpdir(), "nick-w3-2a-"));
+		try {
+			const path = join(dir, "business.yaml");
+			writeFileSync(path, "business:\n  name: From The File\n");
+			const input = { serves_real_calls: true, warn };
+			const config = loadCallConfig({ ...input, config_path: path });
+			expect(config.business.name).toBe("From The File");
+			expect(config.coerced).toEqual([]);
+			expect(() =>
+				loadCallConfig({ ...input, config_path: join(dir, "absent.yaml") }),
+			).toThrow(ConfigError);
+			expect(warnings).toEqual([]);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	test("the line is two sentences on one line: what is wrong and why, then the change to make", () => {
+		expect(SCHEDULING_NOT_READY_LINE).toBe(
+			"The business configuration sets scheduling.enabled to true, but the call server must not take bookings yet: appointment types are not built, so a real call would book any appointment without the owner's rule for it. Set scheduling.enabled to false in config/business/business.yaml.",
 		);
 	});
 
@@ -281,33 +313,33 @@ function onlyCallOf(source: string, name: string): string {
 	throw new Error(`the call of ${name}( is never closed`);
 }
 
-function sourceFilesUnder(dir: string): string[] {
-	return readdirSync(join(ROOT, dir), { recursive: true, encoding: "utf8" })
-		.filter((file) => file.endsWith(".ts"))
-		.map((file) => join(dir, file));
-}
-
-describe("W3 2a: the guard is on the real entrypoints (by reading source; SBR-7)", () => {
+/*
+ * The second line of defence, by reading source. It can be fooled by text (review T2A-1); what
+ * holds the guard is the real-entrypoint tests (tests/integration/cli/w3_brain_start.test.ts,
+ * w3_chat_start.test.ts) and the import-boundary rule brain-app-only-from-brain-cli.
+ */
+describe("W3 2a: the guard is on the real entrypoints (by reading source)", () => {
 	const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 
-	test("brain and chat start through prepareServices, and only the brain serves real calls", () => {
+	test("brain and chat check the configuration with loadCallConfig, and only the brain serves real calls", () => {
 		const brain = read("src/cli/brain_server.ts");
 		const chat = read("src/cli/chat.ts");
 		for (const source of [brain, chat]) {
 			// Neither reads the configuration by itself: no way around the refusal and the audit.
 			expect(source).not.toMatch(/loadBusinessConfig|parseBusinessConfig/);
-			expect(source).not.toMatch(/\bconfig\s*:/);
+			expect(onlyCallOf(source, "loadCallConfig")).toMatch(
+				/\bconfig_path: DEFAULT_BUSINESS_CONFIG_PATH,/,
+			);
+			expect(source).toMatch(/const services = await prepareServices\(/);
 		}
-		expect(onlyCallOf(brain, "prepareServices")).toMatch(
+		expect(onlyCallOf(brain, "loadCallConfig")).toMatch(
 			/\bserves_real_calls: true,/,
 		);
-		expect(onlyCallOf(chat, "prepareServices")).toMatch(
+		expect(onlyCallOf(chat, "loadCallConfig")).toMatch(
 			/\bserves_real_calls: false,/,
 		);
 		// What the brain app and the chat are given is what prepareServices returned.
-		expect(brain).toMatch(/const services = await prepareServices\(/);
 		expect(onlyCallOf(brain, "buildBrainApp")).toMatch(/^\s*\{\s*services,/);
-		expect(chat).toMatch(/const services = await prepareServices\(/);
 		expect(onlyCallOf(chat, "return await runChat")).toMatch(
 			/^\s*\{\s*services,/,
 		);
@@ -315,12 +347,5 @@ describe("W3 2a: the guard is on the real entrypoints (by reading source; SBR-7)
 		expect(brain).toMatch(
 			/await runCli\(\s*"brain",\s*refuseSchemaBehind\("brain", refuseSchedulingNotReady\(main\)\),?\s*\)/,
 		);
-	});
-
-	test("no other file under src/ builds the brain app", () => {
-		const builders = sourceFilesUnder("src").filter((path) =>
-			/(?<!function )\bbuildBrainApp\(/.test(read(path)),
-		);
-		expect(builders).toEqual(["src/cli/brain_server.ts"]);
 	});
 });

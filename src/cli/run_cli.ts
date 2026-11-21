@@ -1,3 +1,4 @@
+import { ConfigError, describeConfigError } from "../config/config_error.js";
 import { EnvError } from "../config/env.js";
 import {
 	describeFailure,
@@ -16,7 +17,9 @@ export async function flushAndExit(code: number): Promise<never> {
 
 /**
  * Runs a command's `main`. A bad environment prints one line per problem
- * (variable names only, never values). Any other error prints one line,
+ * (variable names only, never values). A business configuration that cannot be
+ * loaded prints one line (`describeConfigError`: the file and the failing
+ * settings' paths, never a value). Any other error prints one line,
  * `<name>: failed: <class> (<code or reason>)` (DR-1, D-031): never the error
  * object, its message, SQL parameters or a host. A programming error (not a
  * database or typed dependency error) is followed by its stack frames, file
@@ -34,6 +37,8 @@ export async function runCli(
 	} catch (error) {
 		if (error instanceof EnvError)
 			for (const problem of error.problems) stderr(`${name}: ${problem}\n`);
+		else if (error instanceof ConfigError)
+			stderr(`${name}: ${describeConfigError(error)}\n`);
 		else {
 			stderr(`${name}: failed: ${describeFailure(error)}\n`);
 			if (!isDependencyFailure(error))

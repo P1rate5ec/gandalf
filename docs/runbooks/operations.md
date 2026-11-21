@@ -451,20 +451,43 @@ the database or listens; a refusal exits 1 with one line on stderr, and nothing 
    db:grant-runtime` when the role lacks privileges on a table: section 1, step 3), then start again.
    (This step is about the schema, not the lock; it is here because it is also a refusal at start.)
 8. **A start refused because scheduling is enabled.** Written 2026-11-21 from
-   `src/services/config_audit.ts` and `src/cli/brain_server.ts` (wave 3, task 2a). **Tested in
-   simulation only: no test starts the real `pnpm brain` process (SBR-7).** While
-   `scheduling.enabled` is `true` in `config/business/business.yaml`, `pnpm brain` stops with one line
-   on stderr and exits 1: "brain: refusing to start. The business configuration sets
-   scheduling.enabled to true, but the call server cannot take bookings yet: appointment types are not
-   built, so a real call would book any appointment without the owner's rule for it. Set
-   scheduling.enabled to false in config/business/business.yaml." It is checked after the spool lock is
-   taken and the database is opened, and before anything is written or the brain listens; the database
-   is closed and the lock released before the line is printed. Set `scheduling.enabled` to `false` in
-   that file (or remove the line: unset means `false`), then start again. `pnpm chat` is not refused: it
-   prints the same sentences once on stderr after "chat: warning:" and starts. The simulator and the
-   evaluation harness are not checked. The refusal holds until appointment types are built (wave 3,
-   task 7), which replaces it with a rule about appointment types.
+   `src/services/config_audit.ts` and `src/cli/brain_server.ts` (wave 3, task 2a and its fix round 1).
+   **Tested in simulation only:** a test runs the brain command's own top level in the test process
+   with the model, the app and `process.exit` replaced (`tests/integration/cli/w3_brain_start.test.ts`);
+   no test starts a real `pnpm brain` process (SBR-7). While `scheduling.enabled` is `true` in
+   `config/business/business.yaml`, `pnpm brain` stops with one line on stderr and exits 1: "brain:
+   refusing to start. The business configuration sets scheduling.enabled to true, but the call server
+   must not take bookings yet: appointment types are not built, so a real call would book any
+   appointment without the owner's rule for it. Set scheduling.enabled to false in
+   config/business/business.yaml." The configuration is read and the refusal decided after the
+   model-provider check and before anything else: the spool directory is not made or checked, the lock
+   is not taken, the database is not opened or migrated, nothing is written and the brain never
+   listens. Set `scheduling.enabled` to `false` in that file (or remove the line: unset means `false`),
+   then start again. `pnpm chat` is not refused: it prints the same sentences once on stderr after
+   "chat: warning:" and starts. The simulator and the evaluation harness are not checked. The refusal
+   holds until appointment types are built (wave 3, task 7), which replaces it with a rule about
+   appointment types.
    (This step is about the configuration, not the lock; it is here because it is also a refusal at start.)
+9. **A start stopped by a business configuration that cannot be loaded.** Written 2026-11-21 from
+   `src/config/config_error.ts` and `src/cli/run_cli.ts` (wave 3, task 2a, fix round 1). **Tested in
+   simulation only**, as step 8. `pnpm brain` and `pnpm chat` read
+   `config/business/business.yaml` before they open anything; when it cannot be loaded they print one
+   line on stderr and exit 1, with the spool directory, the lock and the database untouched. The line
+   starts with the command's name (`brain:`, `chat:`) and is one of three:
+   - not valid: "the business configuration file config/business/business.yaml is not valid, so the
+     command did not start. Correct these settings in it: <path>, <path> and N more." Each path is a
+     setting's dotted path (`scheduling.weekly.0.close`, or an unknown key such as
+     `scheduling.bogus_key`), sorted, at most 10, then "and N more". A key that is not a plain name
+     (letters, digits, `_`, `-`, at most 40) is shown as `(key)`.
+   - cannot be read: "the business configuration file config/business/business.yaml cannot be read,
+     so the command did not start. Check that the file exists and that this user may read it."
+   - not YAML: "the business configuration file config/business/business.yaml is not valid YAML
+     (line N), so the command did not start. Correct its syntax."
+   The line never holds a value from the file, the reason a setting is wrong, or a stack trace: the
+   reason can quote what was typed. To see the reason, check the named settings against
+   `config/business/README.md`. Every other command that loads the configuration inside `runCli` prints
+   the same line; those commands were not each tested for it, and they may have opened their database
+   first.
 
 ## 6. The model provider fails mid-call
 

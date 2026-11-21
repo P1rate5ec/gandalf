@@ -33,6 +33,19 @@ describe("W3 2a: coercion notes in the business configuration", () => {
 		expect(parseBusinessConfig(SCHEDULING_ON).coerced).toEqual([]);
 	});
 
+	test("coerced is frozen: a note added through a cast is refused and reaches no later load (T2A-5)", () => {
+		const first = parseBusinessConfig({});
+		expect(Object.isFrozen(first.coerced)).toBe(true);
+		const note: CoercionNote = { path: "x", from: "true", to: "false" };
+		expect(() => (first.coerced as CoercionNote[]).push(note)).toThrow(
+			TypeError,
+		);
+		expect(first.coerced).toEqual([]);
+		expect(parseBusinessConfig({}).coerced).toEqual([]);
+		expect(loadBusinessConfig().coerced).toEqual([]);
+		expect(Object.isFrozen(loadBusinessConfig().coerced)).toBe(true);
+	});
+
 	test("coerced cannot be written in the file", () => {
 		for (const written of [
 			[],
