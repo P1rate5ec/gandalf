@@ -441,3 +441,287 @@ slow, not load-sensitive.
   set and cleared, and unhandled rejections, were counted).
 - Whether my 42 mutants overlap the implementer's 13 (theirs are not listed in the lane).
 - The README's Brain API section line by line against `wire.ts`.
+
+---
+
+# Re-check of fix round 1 (2026-11-21)
+
+Commit `8dbcc19` on `lane/voice`, diffed against its parent `b41e7e3` (40 files, +3586/-864).
+Same reviewer, who wrote none of the code. Everything below was run on real copies of the lane
+in a private `mktemp -d` directory under the scratchpad (no `.git`, no `.env*`); the lane itself
+was only read, and this section is the only change to it. No real brain process was started
+(invariant 12): "real brain" below means `buildBrainApp` inside the test process on
+`127.0.0.1` port 0 with the scripted model. No wall-clock conclusion is drawn; where a
+millisecond figure appears it is to show a margin, not a result.
+
+## Verdict
+
+**APPROVED WITH FIXES (one last round).** All thirteen findings of the first review are closed
+except one part of VLR-13. The fix round is careful work: no server-chosen text reached any
+output in 38 hostile runs, every malformed stream fails the run under the right name, and
+29 of 32 new mutants are killed (the 3 survivors are 2 equivalents and 1 Low). One new finding
+is High and blocks the gate as it stands: **the run the runbook prescribes (`--repeat 10`)
+cannot pass against a brain with default limits, and fails under the wrong names** (VLR-14).
+
+## Gates on the copy
+
+| Command | Result |
+|---|---|
+| `pnpm lint` | 0 (1033 files) |
+| `pnpm typecheck` | 0 |
+| `pnpm boundaries` | `import boundaries: ok` |
+| `vitest run tests/unit/voice_loop tests/integration/voice_loop`, three times | 252 passed in 14 files, each time |
+| `vitest run tests/security/import_boundaries` | 622 passed in 7 files |
+
+252 + 622 = 874 tests in 21 files, as the implementer states.
+
+## Status of VLR-1 to VLR-13
+
+| Id | Status | Evidence |
+|---|---|---|
+| VLR-1 | **Closed** | Through the CLI against a hostile server: stream with no `turn_end`, empty stream, `turn_end` for another turn, a line after `turn_end`, a second `turn_end`, a second turn id, a stray `spoken_report_refused`: each exit 1 with `missing_turn_end` or `unexpected_event` counted 7 of 7 and `failed_calls` failing. Mutants on each of the six order checks killed (M3, M3b, N1 to N5). Residue, not a finding: a `turn_end` whose turn said nothing is accepted under any turn id (there is no sentence to compare it with) |
+| VLR-2 | **Closed** | The bearer token was a sentinel in 38 hostile runs (18 stream shapes, 20 refusals and bodies), and in 27 of them the server sent it back as text of its own choosing (401 body code at `/calls`, `/input`, `/spoken`, `/end`, `/readyz`; 503 and 200 readiness bodies and an extra readiness key; health body; error-line code; action kind; refused-line code; unknown event type; unknown key; metrics key; duplicated key name and value; summary reason, ids and an extra key; `call` line id; content type; `retry-after`; an HTML 500 body): absent from stdout, stderr and the `--out` file every time. Unlisted codes print `unknown_code`; `duplicate_key` and `malformed_json` carry a byte count only. Mutants N9 (`namedCode`) and N10 (error-line code) killed |
+| VLR-3 | **Closed** | Wrong brains are caught under the right names (table below) |
+| VLR-4 | **Closed** | Renamed `barge_in_report_p95_ms`; strict `under`; `no_data` below `--min-samples`; the runbook says what it is not. See VLR-17 for what the one bar now pools |
+| VLR-5 | **Closed** | An optional field added to the brain's `say`, to `hangup`, to the summary, and a new action kind: each fails `pnpm typecheck` in `wire.test.ts` and nowhere else (4 of 4). `error`, `voicemail` and `session_lost` go through the client from a real brain app (deviation 1 below) |
+| VLR-6 | **Closed** | A carried report that got no answer is a failed barge-in, not `report_refused` (N14 killed; N12 equivalent) |
+| VLR-7 | **Closed** | Negative and non-finite durations are refused at the recorder (N22 killed) |
+| VLR-8 | **Closed** as ruled | The exit code is still 0 for scripted and for live; the verdict line and `verdict.model_kind` carry the kind, and an undeclared model exits 1 |
+| VLR-9 | **Closed** | `Promise.resolve().then(() => transport.end(...)).catch(...)` |
+| VLR-10 | **Closed** | CRLF, BOM, duplicate keys and invalid UTF-8 refused for lines and bodies alike (N15 to N20 killed). Judged in "The strict reader" below |
+| VLR-11 | **Closed** | Against the real brain app the hang-up script now sends the interrupted prefix (accepted) before `/end`, in all 10 rounds |
+| VLR-12 | **Closed** | The `1e-9` is gone; `stepSeed` is pinned (M26, M26b killed); the read-back (deviation 2); `--letter-z` |
+| VLR-13 | **Part open** | `rules.ts` is 361 lines; the largest harness file is 377. `docs/limitations.md` is not in the commit: line 1412 still reads "The only timings are brain-only with a scripted model" and there is no dated row for `pnpm voice:loop` (what it is, the layer it claims, its proving command). Fix: add the row (Low; carried on as VLR-19) |
+
+Round-0 survivors: M3 killed (two tests in `turn_listener.test.ts`); M19 killed in both
+expressible forms (M19 the empty read-back, M19b the correction limit); M26 killed. M9 and M27
+were equivalent and remain so.
+
+## Can the verdict pass falsely?
+
+Wrong brains, through `runVoiceLoopCli --brain-model live --min-samples 1` with a step clock:
+
+| Brain | Exit | Checks that failed |
+|---|---|---|
+| Plausible fake (baseline) | 0 | none |
+| One short unrelated sentence to every input (fake, and the real app with such a model) | 1 | `read_backs_unrecovered`, `barge_ins_not_interrupted`, `hangups_not_mid_turn`, `barge_in_report_p95_ms` no_data |
+| Never reads the number back (fake, and real app whose model never proposes the details) | 1 | `read_backs_unrecovered` |
+| Always reads back the first, wrong number (fake, and real app with the judge always "changed") | 1 | `read_backs_unrecovered` |
+| 409 `turn_in_progress` to the input after a mid-stream barge-in (BR-1 with no workaround in the brain's favour) | 1 | `failed_calls`, with "FAILED at step 2: brain refused: turn_in_progress (409 turn_in_progress)" |
+| 404 `turn_not_found` to the mid-stream report | 1 | `contract_errors` (outcome `turn_not_found`) |
+| 409 or 422 to the mid-stream report | 1 | `failed_calls` (and `contract_errors` for the 422) |
+| A turn of one sentence only at the hang-up | 1 | `hangups_not_mid_turn` |
+
+Not detectable, and the runbook should not be read as covering it: **a brain that accepts the
+interrupted report and stores the whole sentence anyway.** Nothing on the wire differs (the
+baseline fake does exactly this and passes). That property is the brain's own tests' to hold
+(K-07); the harness proves the report was accepted, not what was stored.
+
+## Can the verdict fail falsely?
+
+Real brain app, scripted model, the **real** clock, `--repeat 10`, default bars, default
+`--min-samples 20`:
+
+- Default limits: 6 runs of 6 exit **1**, identically: `read_backs_unrecovered` 3,
+  `hangups_not_mid_turn` 3. Not a flake: VLR-14.
+- With `limits.max_withheld_calls_per_day` raised: `--report-via spoken` 5 runs of 5 exit 0 with
+  identical counts (180 first-sentence samples, 20 barge-ins accepted, 10 read-backs recovered,
+  10 hang-ups mid-turn); `--report-via input` 5 of 5 exit 1 on `barge_in_report_p95_ms` no_data
+  with 10 samples (VLR-15).
+
+What in the verdict depends on wall-clock time: only `first_say_p95_ms`, `first_say_p50_ms`
+and `barge_in_report_p95_ms`, plus the 30-second request timeout, which turns a stall into a
+failed call. Every count check was identical from run to run within each configuration (16 real-clock runs, 1,120 calls).
+Whether a barge-in was cut and whether a hang-up was mid-turn are decided by sentence counts,
+not by timing. The latency bars cannot today be `no_data` because the model is scripted: they
+are judged, and observed p95 ranged 17 to 102 ms against 1500 and 5 to 60 ms against 500 on a
+loaded machine. The margin is wide, but by the repository's rule it is a verdict that machine
+load alone can fail (VLR-16).
+
+## The strict reader
+
+- **CRLF and BOM refused: right.** `src/http/brain/ndjson.ts` writes
+  `JSON.stringify(value)` with U+2028/2029 escaped, then one `\n`; it can emit neither a
+  carriage return nor a byte-order mark. A transport that sees one is reading something that
+  was rewritten in between, and for a contract reader failing closed is the correct answer. A
+  JSON body (not a line) with trailing whitespace including `\r` is still accepted, which is
+  plain JSON and fine.
+- **Duplicate-key scan: linear.** Counted on a copy of the function with counters, at 256 KiB,
+  512 KiB and 1 MiB, nine hostile shapes (200,000 distinct keys, one 1 MiB key, a key of
+  backslashes, unicode-escaped keys, a megabyte of spaces after a string, 524,288 nested arrays,
+  5,000 nested objects, a duplicate at the very end): character reads plus bytes sliced are
+  between 1.0 and 2.0 per input character at every size, and the ratio does not move with size.
+  One `Set` lookup and insert per key. Lines are capped at 64 KiB before the scan runs, bodies
+  at 1 MiB.
+- Edge cases read correctly: `"a"` against `"a"` is a duplicate; an escaped surrogate
+  pair against the literal character is a duplicate; `__proto__` twice and the empty key twice
+  are duplicates; the same key in sibling or nested objects is not; a string value that ends in
+  `\":` is not taken for a key. Keys that differ only in Unicode normalisation are different
+  keys, as in JSON.
+
+## The boundary change
+
+- The five tables moved to `rules_packages.ts` are byte-for-byte what `b41e7e3` had in
+  `rules.ts` (compared after whitespace folding) and are defined nowhere else. Every checker
+  module and four boundary test files still import them from `rules.js`; `tests/security/` is
+  unchanged in the commit; 622 tests pass.
+- Planted in the copy and removed again: `src/receptionist`, `src/tools/public`,
+  `src/http/brain` (dynamic import) and a new `src/cli` file importing the harness; the harness
+  importing `src/http/brain/ndjson.js`, a type from `src/receptionist/types.js`,
+  `src/cli/voice_loop_args.js`, `src/domain/pricing` by `export *`, and `fastify`. All ten are
+  refused (`voice-loop-isolated`, and `package-not-allowed` for fastify).
+- `src/cli/voice_loop_args.ts` imports `node:util` only; an import of the harness planted in
+  it is refused.
+
+## The runbook section "What a transport must do today"
+
+Confirmed against the brain's code at this commit (`src/http/` and `src/receptionist/` are
+untouched by the round, so the round-0 reproductions of BR-1 to BR-5 stand): rules 1 to 5; the
+8-second model timeout; the 60-second grace (`DEFAULT_LATE_INPUT_GRACE_MS`); twenty live calls
+and the idle sweep (`DEFAULT_MAX_ACTIVE_CALLS`, `DEFAULT_IDLE_SESSION_MS`); ten bad tokens,
+five minutes, `retry-after: 300`; the 202, 400, 401, 404, 409, 410, 413, 415, 422, 500 and
+503 `database_unavailable` rows; the two stream lines. Rule 2 was also seen on the real app: a
+`/spoken` sent mid-stream is accepted and the stream is read to `turn_end` in every round.
+
+Sentences I could not confirm as written (VLR-18):
+
+1. Row 503 `llm_not_configured`, "Where: `POST /v1/calls`". Every call route goes through the
+   same `calls()` guard (`app.ts` lines 275, 327, 342, 355, 364), so `/input`, `/spoken`,
+   `/transfer-result` and `/end` answer it too.
+2. Row 429 `rate_limited`, "Where: any". `/healthz` is a public route and returns before the
+   limiter (`app.ts` hook, `config.public`); the 401 row already says "any but `/healthz`".
+3. "No other document lists them all in one place" followed by a table that omits 404
+   `not_found` (an unknown route, `app.ts:248`). It is also absent from `REFUSALS`, so the
+   harness prints it as `unknown_code`.
+4. "ten passes give twenty barge-in samples" (in "Run it"): true only for `--report-via
+   spoken` (VLR-15), and unreachable with default limits (VLR-14).
+
+## The three deviations
+
+1. **`voicemail` substituted in the brain's own NDJSON writer: accepted.** No brain code emits
+   the action, so no honest test could provoke it. The routes, the writer and the client are
+   real; the test's title and comment say the kind is substituted and that this does not prove
+   the brain sends it. The type-level check is what guards drift here, and it does (a new
+   action kind fails the typecheck).
+2. **M19 replaced by "after a correction the newest read-back is checked": accepted.** With a
+   single pending turn the old mutant has no place to live. The nearest mutant
+   (`this.pending ??= heard.turn`) survives only because it is equivalent: `pending` is always
+   null there. The new test pins the heard digits of both checks in order.
+3. **Strict bars (`<`): accepted.** It matches "under 1.5 seconds" in `staging_call.md`, is
+   stated there and in the runbook, and is pinned at unit and CLI level (the `<=` mutant fails
+   two tests).
+
+The additions not asked for (`--repeat`, `schema_version` 2, `--letter-z`, `--min-samples`,
+the seventh script, `strict_json.ts`, the three file splits) are each tested and documented; I
+have no objection to any. `--repeat` is what exposed VLR-14.
+
+## New findings
+
+### VLR-14 (High) The prescribed run cannot pass against a brain with default limits, and fails under the wrong names
+
+The harness sends no caller id, so every call counts in the brain's withheld-caller bucket:
+`limits.max_withheld_calls_per_day`, default 50 in the 24 hours before a call
+(`src/config/business.ts:206`). The runbook's command is `--repeat 10`: 7 scripts x 10 = 70
+calls. From round 8 the brain answers on its capped path ("Could I have your name, please?",
+then the callback-number prompt), and the report says `read_backs_unrecovered` 3 and
+`hangups_not_mid_turn` 3, which names the brain's conversation as the fault. Reproduced 6 runs
+of 6 with the real app and default limits; with the limit raised, 5 of 5 pass. No test in the
+lane plays more than 3 rounds, so the suite cannot see it. A second run within 24 hours fails
+from its first call.
+
+On a staging brain it is worse than a false FAIL: the run uses up the withheld bucket for real
+callers who withhold their number for the next 24 hours, and crossing the cap raises the
+owner's spend-cap alert (D-030).
+
+Fix, all three parts:
+1. Runbook "Run it" and `staging_call.md`: state that a run makes scripts x repeat calls with
+   no caller id, that they count against `max_withheld_calls_per_day` (50 by default, rolling
+   24 hours), what the capped path looks like in the report, that the cap raises an owner
+   alert, and that the brain under test needs that limit set above the planned calls (staging
+   business configuration, never production).
+2. CLI: print the number of calls the run will make in its first line, and when it is above
+   50 print one more line naming the limit. The harness cannot see the brain's configuration,
+   so this is a warning, not a refusal.
+3. A test: the real brain app with default limits and the runbook's exact command (step
+   clock) pinned to what it does today, and the same with the limit raised pinned to exit 0,
+   so the prescribed run is exercised by the suite from now on.
+For the coordinator's ruling, an alternative to raising the limit: give each barge-in script a
+second cut-in so that `--repeat 5` (35 calls) yields 20 samples. It fits one run under the
+default cap but not two in a day, so part 1 is needed either way.
+
+### VLR-15 (Low) `--report-via input` cannot reach twenty barge-in samples in ten passes
+
+A carried report has no round trip of its own (`noteReport(result, mark, null)`), so only the
+mid-stream script yields a sample: 10 at `--repeat 10`, `no_data`, exit 1 (5 runs of 5).
+Fix: say so in the option's row and in "Run it" (twenty passes, or the bar is not judged in
+this mode), and pin it in a CLI test.
+
+### VLR-16 (Low) With a scripted model and the real clock, the latency bars are judged
+
+They then measure Fastify and the embedded database on loopback, as the runbook says, yet a
+loaded machine can fail the verdict on them and a quiet one passes them, and neither says
+anything. Fix: when `--brain-model scripted`, report both figures with result `not_judged`
+(printed, counted in neither direction), so a scripted verdict rests on the count checks
+alone, which are deterministic; keep the first line's notice. If the coordinator prefers to
+keep them judged, the runbook must say that a scripted FAIL on a latency bar is a statement
+about the machine.
+
+### VLR-17 (Low) One bar over two different quantities
+
+`barge_in_report_ms` pools the after-stream report (one idle round trip) with the mid-stream
+report (the wait for the rest of the model's turn). The runbook says so honestly, but a p95
+over a half-and-half mix is the p90 of the slower half and nothing in particular; and against
+a live model the mid-stream half will be the rest of a model turn, so the default 500 ms bar
+will fail until BR-1 is fixed, without the report saying which half failed it. Fix: record
+the two kinds apart and report `barge_in_report_idle_p95_ms` and
+`barge_in_report_mid_stream_p95_ms` (each with its own count and `--min-samples`), and say in
+the runbook that the second is expected to fail against a live model while BR-1 stands.
+
+### VLR-18 (Low) Four runbook sentences are not true as written
+
+Listed above under the runbook section. Fix: 503 `llm_not_configured` "any call route"; 429
+`rate_limited` "any but `/healthz`"; add the 404 `not_found` row (and the key
+`"404 not_found"` to `REFUSALS` with its wire test); correct the "ten passes" sentence with
+VLR-14 and VLR-15.
+
+### VLR-19 (Low) `docs/limitations.md` has no row for the harness (the open part of VLR-13)
+
+Fix: a dated row: `pnpm voice:loop` implemented and tested in simulation (text over HTTP
+against the in-process brain app with a scripted model); never run against a brain process,
+a live model or audio; the proving commands; and amend line 1412, which now understates what
+exists.
+
+### VLR-20 (Low) "a new seed each round" is not pinned
+
+Mutant N21 (`seed: args.seed` for every round) survives the 252 tests: the `--repeat` test
+checks rounds and call ids, not seeds. Fix: assert in that test that the per-script seed
+written to `--out` differs by round (write it there if it is not), or that two rounds of a
+script with a seeded distortion differ.
+
+## Mutations this round
+
+32 mutants in a second copy (voice unit and integration tests, `tests/unit/cli`, and
+`tsc --noEmit` after each): 29 killed, 3 survived.
+
+| Mutant | Result |
+|---|---|
+| M3 refused line not first; M3b refused line with no report carried | killed |
+| N1 line after `turn_end`; N2 second turn; N3 `turn_end` for another turn; N4 missing `turn_end`; N5 `call` inside a turn; N6 interrupt one sentence late | killed |
+| M19 empty read-back not a stop; M19b correction limit off by one | killed |
+| M19c `pending ??=` | survived, equivalent (always null there) |
+| M26 step seed without the step; M26b without the seed | killed |
+| N7 minimum samples off by one; N8 `<=` for `under` | killed |
+| N9 `namedCode` returns the code; N10 error-line code kept | killed |
+| N11 heard-all counted as cut; N13 whole turn counted as accepted; N14 refusal not a contract error | killed |
+| N12 failed carried report through the general branch | survived, equivalent (same value: `report_ms` is null there) |
+| N15 duplicate keys allowed; N16 non-fatal UTF-8; N17 BOM skipped; N18 CR allowed; N19 keys compared undecoded; N20 nested objects not scanned | killed |
+| N21 same seed every round | **survived** (VLR-20) |
+| N22 negative duration allowed; N23 hang-up always mid-turn; N24 skipped-distortion check renamed | killed |
+| N25 `in` for `Object.hasOwn` | survived, equivalent for keys of the form "status code" |
+
+## Not checked
+
+- Any brain process, any live model, any audio; any figure from a quiet machine.
+- BR-1 to BR-5 were not reproduced again: the brain's code is unchanged by this commit.
+- The implementer's own 34 mutants (not listed in the lane), and whether mine overlap them.
+- `README.md` and `operations.md` beyond reading their diffs.
