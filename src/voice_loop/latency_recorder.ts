@@ -21,17 +21,25 @@ export interface TurnSample {
 	readonly brain: TurnMetrics | null;
 }
 
-/** How a barge-in ended: the report was accepted, refused with that code, or never answered. */
+/**
+ * How a barge-in ended: the report was accepted, refused with that code, or never answered; or
+ * `not_interrupted`, when the caller had in fact heard the whole turn, so nothing was cut.
+ */
 export type BargeInOutcome =
 	| "accepted"
 	| "turn_not_found"
 	| "spoken_not_a_prefix"
 	| "spoken_not_shorter"
-	| "failed";
+	| "failed"
+	| "not_interrupted";
 
 export interface BargeInSample {
 	readonly outcome: BargeInOutcome;
-	/** Interrupted report sent to its answer, on the transport's clock; null when it failed. */
+	/**
+	 * From sending the interrupted report until the transport may send the caller's words: the
+	 * report answered AND the interrupted turn's stream read to its end, on the transport's
+	 * clock. Null when it failed or nothing was interrupted.
+	 */
 	readonly report_ms: number | null;
 }
 
@@ -48,7 +56,17 @@ export interface RecorderData {
 	readonly false_interruptions: number;
 	readonly read_backs: readonly ReadBackSample[];
 	readonly distortions: readonly string[];
+	/** Distortions a script asked for that found nowhere to apply, by kind. */
+	readonly distortions_skipped: readonly string[];
+	/** Each hang-up a script asked for mid-turn, and whether the turn was in fact cut. */
+	readonly hangups: readonly { mid_turn: boolean }[];
 	readonly contract_errors: readonly string[];
+}
+
+/** A duration is a finite number of milliseconds, zero or more: anything else is a broken clock. */
+function duration(value: number | null, name: string): void {
+	if (value !== null && !(Number.isFinite(value) && value >= 0))
+		throw new RangeError(`${name} is a finite duration, zero or more`);
 }
 
 export class LatencyRecorder {
@@ -58,17 +76,24 @@ export class LatencyRecorder {
 	private falseInterruptions = 0;
 	private readonly readBacks: ReadBackSample[] = [];
 	private readonly distortions: string[] = [];
+	private readonly distortionsSkipped: string[] = [];
+	private readonly hangups: { mid_turn: boolean }[] = [];
 	private readonly contractErrors: string[] = [];
 
 	recordCall(call: { script: string; completed: boolean }): void {
 		this.calls.push({ ...call });
 	}
 
+	/** Throws a RangeError for a duration that is negative or not finite; nothing is recorded. */
 	recordTurn(sample: TurnSample): void {
+		duration(sample.client_first_say_ms, "client_first_say_ms");
+		duration(sample.client_turn_ms, "client_turn_ms");
 		this.turns.push({ ...sample });
 	}
 
+	/** Throws a RangeError for a duration that is negative or not finite; nothing is recorded. */
 	recordBargeIn(sample: BargeInSample): void {
+		duration(sample.report_ms, "report_ms");
 		this.bargeIns.push({ ...sample });
 	}
 
@@ -89,6 +114,16 @@ export class LatencyRecorder {
 		this.distortions.push(kind);
 	}
 
+	/** A distortion a script asked for that found nowhere to apply, by kind. */
+	recordSkippedDistortion(kind: string): void {
+		this.distortionsSkipped.push(kind);
+	}
+
+	/** A hang-up a script asked for mid-turn; `mid_turn` false when the turn had already ended. */
+	recordHangup(hangup: { mid_turn: boolean }): void {
+		this.hangups.push({ ...hangup });
+	}
+
 	/** A response that broke the contract, by reason (errors.ts). */
 	recordContractError(reason: string): void {
 		this.contractErrors.push(reason);
@@ -102,6 +137,8 @@ export class LatencyRecorder {
 			false_interruptions: this.falseInterruptions,
 			read_backs: [...this.readBacks],
 			distortions: [...this.distortions],
+			distortions_skipped: [...this.distortionsSkipped],
+			hangups: this.hangups.map((h) => ({ ...h })),
 			contract_errors: [...this.contractErrors],
 		};
 	}
@@ -122,8 +159,7 @@ export function percentile(
 		throw new RangeError("a sample is a finite number");
 	if (values.length === 0) return null;
 	const sorted = [...values].sort((a, b) => a - b);
-	// The small term absorbs binary rounding such as 0.95 * 20 landing a hair over 19.
-	const rank = Math.max(1, Math.ceil(quantile * sorted.length - 1e-9));
+	const rank = Math.max(1, Math.ceil(quantile * sorted.length));
 	return sorted[rank - 1] as number;
 }
 

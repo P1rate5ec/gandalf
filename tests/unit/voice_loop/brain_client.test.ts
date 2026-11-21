@@ -14,6 +14,8 @@ import {
 } from "../../../src/voice_loop/errors.js";
 
 const TOKEN = "unit-test-token-never-printed-0123";
+/** A value shaped like both a bearer token and a refusal code. */
+const TOKEN_LIKE_CODE = "s3ntineltokenabcdef0123456789";
 const ID = "00000000-0000-4000-8000-000000000001";
 const NDJSON = { "content-type": "application/x-ndjson; charset=utf-8" };
 const JSON_TYPE = { "content-type": "application/json; charset=utf-8" };
@@ -452,7 +454,7 @@ describe("size bounds and answers outside the contract", () => {
 		expect(a).toBeInstanceOf(BrainContractError);
 		expect(a).toMatchObject({
 			reason: "unexpected_status",
-			detail: "418 teapot",
+			detail: "418 unknown_code",
 		});
 		const b = await answering(
 			() => new Response("Bad Gateway", { status: 502 }),
@@ -469,17 +471,115 @@ describe("size bounds and answers outside the contract", () => {
 		expect(c).toMatchObject({ reason: "unexpected_status" });
 	});
 
-	test("a code is never echoed unless it is a short plain word", async () => {
-		const error = await answering(
-			() =>
-				new Response(JSON.stringify({ code: "caller said 416 555 0123" }), {
-					status: 400,
-					headers: JSON_TYPE,
-				}),
-		)
-			.end(ID, "caller_hangup")
-			.catch((e: unknown) => e);
-		expect(error).toMatchObject({ reason: "unexpected_status", detail: "400" });
+	test("a code the server chose is never echoed: only a code the contract lists is named, anything else is unknown_code", async () => {
+		const refused = (status: number, code: unknown) =>
+			answering(
+				() =>
+					new Response(JSON.stringify({ code }), {
+						status,
+						headers: JSON_TYPE,
+					}),
+			)
+				.end(ID, "caller_hangup")
+				.catch((e: unknown) => e);
+		// The token itself has the shape of a code (lower case, digits): it must not come back.
+		const leaked = (await refused(401, TOKEN_LIKE_CODE)) as BrainContractError;
+		expect(leaked).toBeInstanceOf(BrainContractError);
+		expect(leaked).toMatchObject({
+			reason: "unexpected_status",
+			detail: "401 unknown_code",
+		});
+		expect(leaked.message).toBe(
+			"brain contract: unexpected_status (401 unknown_code)",
+		);
+		expect(JSON.stringify(leaked)).not.toContain(TOKEN_LIKE_CODE);
+		expect(await refused(400, "caller said 416 555 0123")).toMatchObject({
+			detail: "400 unknown_code",
+		});
+		// A listed code under a status the contract does not pair it with is named: it is ours.
+		expect(await refused(500, "turn_not_found")).toMatchObject({
+			reason: "unexpected_status",
+			detail: "500 turn_not_found",
+		});
+		// Names every object has are not codes.
+		expect(await refused(500, "constructor")).toMatchObject({
+			detail: "500 unknown_code",
+		});
+		expect(await refused(500, 7)).toMatchObject({ detail: "500" });
+	});
+
+	test("an error line's code is the one the contract lists or unknown_code, never the server's text", async () => {
+		const stream = (code: string) =>
+			answering(
+				() =>
+					new Response(
+						lines(
+							{ type: "say", turn_id: "t", text: "Hi" },
+							{ type: "error", code },
+						),
+						{ headers: NDJSON },
+					),
+			).input(ID, { kind: "silence" });
+		expect((await drain(await stream("internal_error"))).at(-1)).toEqual({
+			type: "error",
+			code: "internal_error",
+		});
+		const events = await drain(await stream(TOKEN_LIKE_CODE));
+		expect(events.at(-1)).toEqual({ type: "error", code: "unknown_code" });
+		expect(JSON.stringify(events)).not.toContain(TOKEN_LIKE_CODE);
+	});
+
+	test("the line that refuses a carried report is in order only as the first line of an input", async () => {
+		const refusedLine = { type: "spoken_report_refused", code: "not_a_prefix" };
+		const say = { type: "say", turn_id: "t", text: "Hi" };
+		const first = answering(
+			() => new Response(lines(refusedLine, say), { headers: NDJSON }),
+		);
+		expect(await drain(await first.input(ID, { kind: "silence" }))).toEqual([
+			refusedLine,
+			say,
+		]);
+		const second = answering(
+			() => new Response(lines(say, refusedLine), { headers: NDJSON }),
+		);
+		const seen: unknown[] = [];
+		const read = async () => {
+			for await (const e of await second.input(ID, { kind: "silence" }))
+				seen.push(e);
+		};
+		await expect(read()).rejects.toMatchObject({ reason: "unexpected_event" });
+		expect(seen).toEqual([say]);
+	});
+
+	test("a JSON body is read as strictly as a line: invalid UTF-8, a byte-order mark or a key named twice is not the documented body", async () => {
+		const summary = JSON.stringify({
+			call_id: ID,
+			end_reason: "caller_hangup",
+			contact_id: null,
+			lead_ids: [],
+			appointment_ids: [],
+			task_ids: [],
+			product_request_ids: [],
+			is_urgent: false,
+			turn_count: 0,
+			metrics: [],
+		});
+		const ending = (body: Uint8Array | string, status = 200) =>
+			answering(() => new Response(body, { status, headers: JSON_TYPE }))
+				.end(ID, "caller_hangup")
+				.catch((e: unknown) => e);
+		expect(await ending(summary)).toMatchObject({ call_id: ID });
+		const encoded = new TextEncoder().encode(summary);
+		const badUtf8 = new Uint8Array([...encoded.slice(0, -1), 0xff, 0x7d]);
+		expect(await ending(badUtf8)).toMatchObject({ reason: "invalid_body" });
+		const withMark = new Uint8Array([0xef, 0xbb, 0xbf, ...encoded]);
+		expect(await ending(withMark)).toMatchObject({ reason: "invalid_body" });
+		const twice = `${summary.slice(0, -1)},"end_reason":"voicemail"}`;
+		expect(await ending(twice)).toMatchObject({ reason: "invalid_body" });
+		// A refusal whose code is named twice names no code.
+		expect(
+			await ending('{"code":"unauthorized","code":"call_not_found"}', 404),
+		).toMatchObject({ reason: "unexpected_status", detail: "404" });
 	});
 
 	test("a documented refusal is a BrainRefusedError with its kind, status, code and retry-after", async () => {

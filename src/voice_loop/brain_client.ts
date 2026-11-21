@@ -31,6 +31,7 @@ import {
 	type CallSummary,
 	callSummary,
 	health,
+	namedCode,
 	parseBody,
 	parseEvent,
 	type Readiness,
@@ -53,8 +54,12 @@ export type * from "./transport.js"; // the port's types, for callers that build
  *   BrainTransportError. Nothing is skipped and nothing is retried here.
  * - Every request has one deadline, from sending it to reading its last byte, kept by an
  *   injected timer (exchange.ts); bodies are bounded in size.
- * - A stream must be read to its end or given up with `return()` (a `for await` that breaks
- *   does this): giving it up releases the connection, which is how a hang-up mid-turn looks.
+ * - A stream is read to its end. `return()` (a `for await` that breaks does this) gives it up
+ *   and releases the connection, but the brain keeps the call locked until the turn is over
+ *   and loses what was said of it (docs/runbooks/voice_loop.md, "What a transport must do
+ *   today"): give a stream up only when the call is being abandoned, and then call `end`.
+ * - The client checks each line and where a `call` or `spoken_report_refused` line may stand;
+ *   the order of a whole turn (one turn, one `turn_end`, nothing after) is turn_listener.ts.
  */
 
 const realTimer: Timer = {
@@ -95,9 +100,6 @@ const inputLines: Allow = (type, index) =>
 	type === "spoken_report_refused" && index === 0
 		? undefined
 		: turnOnly(type, index);
-
-/** A code the brain could have sent: short, lower case, no caller text. */
-const PLAIN_CODE = /^[a-z][a-z0-9_]{0,63}$/;
 
 function originOf(base_url: string): string {
 	let url: URL;
@@ -288,19 +290,21 @@ export class BrainClient implements BrainTransport {
 		return this.#refusal(exchange.response, await this.#body(exchange));
 	}
 
-	/** The typed error for an answer that is not the success the route documents. */
+	/**
+	 * The typed error for an answer that is not the success the route documents. A code is put
+	 * in a message only when the contract lists it; whatever else the server sent is not echoed.
+	 */
 	#refusal(response: Response, value: unknown): Error {
 		const { status } = response;
 		const body = refusalBody.safeParse(value);
-		const code =
-			body.success && PLAIN_CODE.test(body.data.code)
-				? body.data.code
-				: undefined;
-		const kind = code === undefined ? undefined : refusalKind(status, code);
-		if (code === undefined || kind === undefined)
+		if (!body.success)
+			return new BrainContractError("unexpected_status", `${status}`);
+		const { code } = body.data;
+		const kind = refusalKind(status, code);
+		if (kind === undefined)
 			return new BrainContractError(
 				"unexpected_status",
-				code === undefined ? `${status}` : `${status} ${code}`,
+				`${status} ${namedCode(code)}`,
 			);
 		const retry = Number(response.headers.get("retry-after") ?? "");
 		return new BrainRefusedError(
@@ -339,7 +343,7 @@ export class BrainClient implements BrainTransport {
 					throw exchange.fail(error);
 				}
 			},
-			// Given up before its end (a hang-up mid-turn): the connection is released at once.
+			// Given up before its end (the call is being abandoned): the connection is released at once.
 			async return() {
 				exchange.close();
 				// Not awaited: a read still pending settles on its own once the connection is gone.

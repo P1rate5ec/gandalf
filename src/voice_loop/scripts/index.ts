@@ -20,7 +20,7 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 	{
 		name: "barge_in_long_answer",
 		description:
-			"The caller asks an open question and cuts in on the answer after its first five words.",
+			"The caller asks an open question and, once the answer has streamed to its end, cuts in having heard only its first five words.",
 		steps: [
 			{ kind: "speech", text: "Tell me about what you do." },
 			{
@@ -28,6 +28,20 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 				heard_words: 5,
 				text: "Sorry to cut in, I only need someone to call me.",
 			},
+		],
+	},
+	{
+		name: "barge_in_mid_stream",
+		description:
+			"The caller asks an open question and cuts in while the answer is still streaming, after its first sentence: the transport reports the words heard at once and keeps reading the turn to its end before it sends the caller's words.",
+		steps: [
+			{
+				kind: "barge_in_mid_stream",
+				text: "What kind of work do you take on?",
+				after_says: 1,
+				heard_words: 4,
+			},
+			{ kind: "speech", text: "Sorry to cut in, can someone call me back?" },
 		],
 	},
 	{
@@ -75,7 +89,7 @@ export const HARNESS_SCRIPTS: readonly CallerScript[] = [
 	{
 		name: "hangup_mid_turn",
 		description:
-			"The caller asks a follow-up question and hangs up after the first sentence of the answer.",
+			"The caller asks a follow-up question and hangs up after the first sentence of the answer: that sentence is reported as interrupted, then the call is ended.",
 		steps: [
 			{ kind: "speech", text: "I need a quote for a new fence." },
 			{

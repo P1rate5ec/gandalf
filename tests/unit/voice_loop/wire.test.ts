@@ -3,11 +3,13 @@
 import { describe, expect, test } from "vitest";
 import { CALL_END_REASONS as DOMAIN_END_REASONS } from "../../../src/domain/shared/enums.js";
 import type {
+	CallerInput as BrainInput,
 	CallSummary as BrainSummary,
 	DroppedReportCode,
 	OutputEvent,
 } from "../../../src/receptionist/types.js";
 import { BrainContractError } from "../../../src/voice_loop/errors.js";
+import type { CallerInput } from "../../../src/voice_loop/transport.js";
 import {
 	CALL_END_REASONS,
 	type CallSummary,
@@ -16,6 +18,7 @@ import {
 	parseEvent,
 	REPORT_REFUSAL_CODES,
 	refusalKind,
+	type TurnMetrics,
 	type WireEvent,
 } from "../../../src/voice_loop/wire.js";
 
@@ -60,6 +63,20 @@ describe("parseEvent", () => {
 			{ type: "error", code: "internal_error" },
 		];
 		for (const line of lines) expect(parseEvent(line)).toEqual(line);
+	});
+
+	test("an error line's code is kept only when the contract lists it; anything else becomes unknown_code", () => {
+		expect(parseEvent({ type: "error", code: "internal_error" })).toEqual({
+			type: "error",
+			code: "internal_error",
+		});
+		for (const code of ["s3ntineltokenabcdef0123456789", "boom", "a b"])
+			expect(parseEvent({ type: "error", code })).toEqual({
+				type: "error",
+				code: "unknown_code",
+			});
+		expect(reasonOf({ type: "error", code: "" })).toBe("invalid_event");
+		expect(reasonOf({ type: "error", code: 5 })).toBe("invalid_event");
 	});
 
 	test("an unknown type is unknown_event", () => {
@@ -130,8 +147,72 @@ describe("the copy matches the brain", () => {
 		expect([...REPORT_REFUSAL_CODES].sort()).toEqual(Object.keys(all).sort());
 	});
 
-	test("the brain's event and summary types are assignable to the wire types, and back", () => {
-		// Compile-time: `pnpm typecheck` fails if either side gains or loses a field.
+	test("every wire shape has exactly the brain's keys: a field added on either side, optional ones included, fails the typecheck", () => {
+		// Compile-time (`pnpm typecheck`). Assignability alone lets an optional field through in
+		// both directions (review VLR-5), so each shape's KEYS are compared exactly, and then the
+		// values by assignability both ways.
+		type Keys<T> = T extends unknown ? keyof T : never;
+		type Same<A, B> = [A] extends [B]
+			? [B] extends [A]
+				? true
+				: false
+			: false;
+		type SameKeys<A, B> = Same<Keys<A>, Keys<B>>;
+		type Kind<T, K> = Extract<T, { type: K }>;
+		type Act<T, K> = Extract<T, { kind: K }>;
+		type BrainAction = Kind<OutputEvent, "action">["action"];
+		type WireAction = Kind<WireEvent, "action">["action"];
+		type BrainMetrics = Kind<OutputEvent, "turn_end">["metrics"];
+		const exact: [
+			SameKeys<Kind<OutputEvent, "say">, Kind<WireEvent, "say">>,
+			SameKeys<Kind<OutputEvent, "action">, Kind<WireEvent, "action">>,
+			SameKeys<Kind<OutputEvent, "turn_end">, Kind<WireEvent, "turn_end">>,
+			SameKeys<BrainMetrics, TurnMetrics>,
+			SameKeys<Act<BrainAction, "transfer">, Act<WireAction, "transfer">>,
+			SameKeys<Act<BrainAction, "hangup">, Act<WireAction, "hangup">>,
+			SameKeys<Act<BrainAction, "voicemail">, Act<WireAction, "voicemail">>,
+			SameKeys<
+				Act<BrainAction, "collect_dtmf">,
+				Act<WireAction, "collect_dtmf">
+			>,
+			SameKeys<BrainSummary, Omit<CallSummary, "session_lost">>,
+			// The kinds themselves: a new event type or action kind on either side.
+			Same<
+				OutputEvent["type"],
+				Exclude<WireEvent["type"], "call" | "spoken_report_refused" | "error">
+			>,
+			Same<BrainAction["kind"], WireAction["kind"]>,
+			Same<BrainInput["kind"], CallerInput["kind"]>,
+			SameKeys<
+				Extract<BrainInput, { kind: "speech" }>,
+				Extract<CallerInput, { kind: "speech" }>
+			>,
+			SameKeys<
+				Extract<BrainInput, { kind: "dtmf" }>,
+				Extract<CallerInput, { kind: "dtmf" }>
+			>,
+		] = [
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+			true,
+		];
+		// The check itself can fail: an optional field more on one side is seen.
+		const sees: [
+			SameKeys<{ a: 1 }, { a: 1; b?: 2 }>,
+			SameKeys<{ a: 1; b?: 2 }, { a: 1 }>,
+			SameKeys<{ a: 1 }, { a: 1 }>,
+		] = [false, false, true];
 		const fromBrain = (event: OutputEvent): WireEvent => event;
 		const toBrain = (
 			event: Exclude<
@@ -141,6 +222,8 @@ describe("the copy matches the brain", () => {
 		): OutputEvent => event;
 		const summaryFromBrain = (summary: BrainSummary): CallSummary => summary;
 		const summaryToBrain = (summary: CallSummary): BrainSummary => summary;
+		expect(exact.every(Boolean)).toBe(true);
+		expect(sees).toEqual([false, false, true]);
 		expect([fromBrain, toBrain, summaryFromBrain, summaryToBrain]).toHaveLength(
 			4,
 		);

@@ -1,12 +1,18 @@
 /**
  * The typed failures of the brain transport client. None of them carries a request or response
- * body, a header or the bearer token: a message holds a reason, a status and a code, nothing a
- * caller said and nothing secret, so any of them is safe to print.
+ * body, a header or the bearer token, and none carries text the server chose: a message holds a
+ * reason, a status, and a code only when that code is one the contract lists (wire.ts); anything
+ * else is named `unknown_code`. So any of them is safe to print.
  */
+
+/** What stands in a message where the server sent a code the contract does not list. */
+export const UNKNOWN_CODE = "unknown_code";
 
 /** Why a response broke the documented contract (src/http/brain/app.ts, the route comment). */
 export type ContractReason =
 	| "malformed_json"
+	/** An object that names the same key twice: which value was meant cannot be known. */
+	| "duplicate_key"
 	| "invalid_utf8"
 	| "truncated_line"
 	| "line_too_long"
@@ -14,6 +20,8 @@ export type ContractReason =
 	| "unknown_event"
 	| "invalid_event"
 	| "unexpected_event"
+	/** A turn's stream ended without `turn_end` (and without the brain's `error` line): it was cut. */
+	| "missing_turn_end"
 	| "missing_call_line"
 	| "unexpected_content_type"
 	| "invalid_body"

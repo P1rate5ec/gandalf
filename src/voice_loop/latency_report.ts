@@ -10,45 +10,62 @@ import {
  * written into the output itself: every report names the layer it measured, and a run against
  * a scripted model says its latency figures are no evidence about a real one.
  */
-export const REPORT_SCHEMA_VERSION = 1;
+export const REPORT_SCHEMA_VERSION = 2;
 
 export const SCRIPTED_NOTICE =
 	"scripted model: latency figures are not evidence about a real model";
 const UNDECLARED_NOTICE =
-	"the brain's model was not declared (--brain-model): the latency figures are evidence about no particular model";
+	"the brain's model was not declared (--brain-model): the latency figures are evidence about no particular model, and the run does not pass";
 const LAYER_NOTICE =
 	"layer observed: text over HTTP to the brain API; no audio, no speech recognition or synthesis, no telephony and no carrier network is in any figure";
 const BARGE_IN_NOTICE =
-	"barge_in_report_ms is the brain's share of a barge-in (the interrupted report sent to its answer); the time for audio to stop is the transport's and is not measured here";
+	"barge_in_report_ms runs from sending the interrupted report until the caller's words may be sent (the report answered and the interrupted turn read to its end); it is not the time for audio to stop, which is the transport's and is not measured here";
+const SAMPLES_NOTICE =
+	"percentiles are nearest rank: below 20 samples a p95 is the largest sample, so a bar with fewer samples than the minimum is no_data, not a pass";
 
 /** What kind of model the brain under test ran, as declared by whoever started the run. */
 export type ModelKind = "scripted" | "live" | "undeclared";
 
-/** Upper limits in milliseconds. A value equal to its limit passes. */
+/** Upper limits in milliseconds. A latency bar is "under": a value equal to its limit fails. */
 export interface PassBars {
 	/** Caller input sent to the first sentence received, 95th percentile. */
 	readonly first_say_p95_ms: number;
-	/** The interrupted report sent to its answer, 95th percentile. */
-	readonly barge_in_p95_ms: number;
+	/**
+	 * The interrupted report sent until the caller's words may be sent, 95th percentile. This is
+	 * the brain's share of a barge-in, NOT the time for audio to stop.
+	 */
+	readonly barge_in_report_p95_ms: number;
 	/** Optional: the same measure as the first, at the median. */
 	readonly first_say_p50_ms?: number;
 }
 
 /**
- * docs/runbooks/staging_call.md section 6 (proposed, from ADR 0001): 95% of responses within
- * 1.5 seconds, and assistant audio stops within 0.5 seconds of a barge-in. Here they are applied
- * to the text layer only, which is necessary for the spoken bar and far from sufficient.
+ * docs/runbooks/staging_call.md section 6 (proposed, from ADR 0001): p95 response under 1.5
+ * seconds; and assistant audio stops within 0.5 seconds of a barge-in. The first is applied here
+ * to the text layer, which is necessary for the spoken bar and far from sufficient. The second
+ * is about audio and cannot be measured here: 0.5 seconds is borrowed as the limit for the
+ * report round trip, a different and smaller quantity, under its own name.
  */
 export const DEFAULT_BARS: PassBars = {
 	first_say_p95_ms: 1500,
-	barge_in_p95_ms: 500,
+	barge_in_report_p95_ms: 500,
 };
+
+/** The fewest samples a latency bar is judged on: with 20, a p95 is no longer just the maximum. */
+export const DEFAULT_MIN_SAMPLES = 20;
 
 export interface Check {
 	readonly name: string;
 	readonly limit: number;
+	/** `under`: observed < limit (latency bars). `at_most`: observed <= limit (counts). */
+	readonly limit_is: "under" | "at_most";
 	readonly observed: number | null;
-	/** `no_data`: nothing was measured, so the bar is not shown to hold. */
+	/** Latency bars only: how many samples the observed percentile stands on. */
+	readonly count?: number;
+	/**
+	 * `no_data`: nothing was measured, or too little (fewer samples than the minimum; a
+	 * distortion that could not be applied), so the check is not shown to hold. Never a pass.
+	 */
 	readonly result: "pass" | "fail" | "no_data";
 }
 
@@ -78,7 +95,10 @@ export interface VoiceLoopReport {
 		transfer_result: number;
 	};
 	readonly metrics: Readonly<Record<MetricName, MetricSummary>>;
+	/** `not_interrupted`: the caller had heard the whole turn, so nothing was cut (no sample). */
 	readonly barge_ins: { total: number; outcomes: Record<string, number> };
+	/** Hang-ups a script asked for mid-turn, and how many found the turn already over. */
+	readonly hangups: { total: number; mid_turn: number; not_mid_turn: number };
 	readonly false_interruptions: number;
 	readonly read_backs: {
 		checked: number;
@@ -89,13 +109,26 @@ export interface VoiceLoopReport {
 		recovered: number;
 		unrecovered: number;
 	};
-	readonly distortions: { total: number; by_kind: Record<string, number> };
+	readonly distortions: {
+		/** Applied. */
+		total: number;
+		by_kind: Record<string, number>;
+		/** Asked for by a script and not applicable to its text. */
+		skipped: number;
+		skipped_by_kind: Record<string, number>;
+	};
 	readonly contract_errors: {
 		total: number;
 		by_reason: Record<string, number>;
 	};
 	readonly bars: PassBars;
-	readonly verdict: { pass: boolean; checks: readonly Check[] };
+	readonly min_samples: number;
+	readonly verdict: {
+		pass: boolean;
+		/** Repeated here so that a verdict is never read without it. */
+		model_kind: ModelKind;
+		checks: readonly Check[];
+	};
 }
 
 function tally(values: readonly string[]): Record<string, number> {
@@ -107,10 +140,32 @@ function tally(values: readonly string[]): Record<string, number> {
 const present = (values: readonly (number | null)[]): number[] =>
 	values.filter((value): value is number => value !== null);
 
-function upTo(name: string, limit: number, observed: number | null): Check {
+/** A count that must not exceed its limit. */
+function atMost(name: string, limit: number, observed: number): Check {
+	return {
+		name,
+		limit,
+		limit_is: "at_most",
+		observed,
+		result: observed <= limit ? "pass" : "fail",
+	};
+}
+
+/** A latency bar: the percentile must be under its limit, on at least `min` samples. */
+function under(
+	name: string,
+	limit: number,
+	observed: number | null,
+	count: number,
+	min: number,
+): Check {
 	const result =
-		observed === null ? "no_data" : observed <= limit ? "pass" : "fail";
-	return { name, limit, observed, result };
+		observed === null || count < min
+			? "no_data"
+			: observed < limit
+				? "pass"
+				: "fail";
+	return { name, limit, limit_is: "under", observed, count, result };
 }
 
 export function buildReport(
@@ -119,9 +174,14 @@ export function buildReport(
 		readonly model_kind: ModelKind;
 		readonly generated_at: Date;
 		readonly bars?: PassBars;
+		/** The fewest samples a latency bar is judged on (default 20). */
+		readonly min_samples?: number;
 	},
 ): VoiceLoopReport {
 	const bars = options.bars ?? DEFAULT_BARS;
+	const min = options.min_samples ?? DEFAULT_MIN_SAMPLES;
+	if (!(Number.isInteger(min) && min >= 1))
+		throw new RangeError("min_samples is a whole number, one or more");
 	const inputs = data.turns.filter((turn) => turn.kind === "input");
 	const brain = inputs.flatMap((turn) =>
 		turn.brain === null ? [] : [turn.brain],
@@ -142,32 +202,57 @@ export function buildReport(
 		),
 	};
 	const failedCalls = data.calls.filter((call) => !call.completed).length;
+	const confirmed = data.read_backs.filter((r) => r.confirmed);
+	const unrecovered = data.read_backs.length - confirmed.length;
+	const skipped = data.distortions_skipped.length;
+	const notInterrupted = data.barge_ins.filter(
+		(b) => b.outcome === "not_interrupted",
+	).length;
+	const notMidTurn = data.hangups.filter((h) => !h.mid_turn).length;
+	const first = metrics.client_first_say_ms;
+	const barge = metrics.barge_in_report_ms;
 	const checks: Check[] = [
-		upTo(
+		atMost("model_undeclared", 0, options.model_kind === "undeclared" ? 1 : 0),
+		under(
 			"first_say_p95_ms",
 			bars.first_say_p95_ms,
-			metrics.client_first_say_ms.p95,
+			first.p95,
+			first.count,
+			min,
 		),
 		...(bars.first_say_p50_ms === undefined
 			? []
 			: [
-					upTo(
+					under(
 						"first_say_p50_ms",
 						bars.first_say_p50_ms,
-						metrics.client_first_say_ms.p50,
+						first.p50,
+						first.count,
+						min,
 					),
 				]),
-		upTo(
-			"barge_in_p95_ms",
-			bars.barge_in_p95_ms,
-			metrics.barge_in_report_ms.p95,
+		under(
+			"barge_in_report_p95_ms",
+			bars.barge_in_report_p95_ms,
+			barge.p95,
+			barge.count,
+			min,
 		),
-		upTo("contract_errors", 0, data.contract_errors.length),
-		upTo("failed_calls", 0, failedCalls),
+		atMost("contract_errors", 0, data.contract_errors.length),
+		atMost("failed_calls", 0, failedCalls),
+		// The point of a script: a value dictated through a distortion is read back right in the end.
+		atMost("read_backs_unrecovered", 0, unrecovered),
+		// A distortion that could not be applied measured nothing: no data, never a pass.
+		{
+			...atMost("distortions_skipped", 0, skipped),
+			result: skipped === 0 ? "pass" : "no_data",
+		},
+		// An interruption a script asked for that cut nothing did not test an interruption.
+		atMost("barge_ins_not_interrupted", 0, notInterrupted),
+		atMost("hangups_not_mid_turn", 0, notMidTurn),
 	];
 	const count = (kind: string): number =>
 		data.turns.filter((turn) => turn.kind === kind).length;
-	const confirmed = data.read_backs.filter((r) => r.confirmed);
 	return {
 		schema_version: REPORT_SCHEMA_VERSION,
 		generated_at: options.generated_at.toISOString(),
@@ -177,6 +262,7 @@ export function buildReport(
 			...(options.model_kind === "undeclared" ? [UNDECLARED_NOTICE] : []),
 			LAYER_NOTICE,
 			BARGE_IN_NOTICE,
+			SAMPLES_NOTICE,
 		],
 		calls: {
 			total: data.calls.length,
@@ -194,25 +280,34 @@ export function buildReport(
 			total: data.barge_ins.length,
 			outcomes: tally(data.barge_ins.map((b) => b.outcome)),
 		},
+		hangups: {
+			total: data.hangups.length,
+			mid_turn: data.hangups.length - notMidTurn,
+			not_mid_turn: notMidTurn,
+		},
 		false_interruptions: data.false_interruptions,
 		read_backs: {
 			checked: data.read_backs.length,
 			digit_errors: data.read_backs.reduce((sum, r) => sum + r.mismatches, 0),
 			right_first_time: confirmed.filter((r) => r.mismatches === 0).length,
 			recovered: confirmed.filter((r) => r.mismatches > 0).length,
-			unrecovered: data.read_backs.length - confirmed.length,
+			unrecovered,
 		},
 		distortions: {
 			total: data.distortions.length,
 			by_kind: tally(data.distortions),
+			skipped,
+			skipped_by_kind: tally(data.distortions_skipped),
 		},
 		contract_errors: {
 			total: data.contract_errors.length,
 			by_reason: tally(data.contract_errors),
 		},
 		bars,
+		min_samples: min,
 		verdict: {
 			pass: checks.every((check) => check.result === "pass"),
+			model_kind: options.model_kind,
 			checks,
 		},
 	};
@@ -242,19 +337,41 @@ export function renderTable(report: VoiceLoopReport): string {
 		);
 	}
 	lines.push(
-		`barge-ins ${report.barge_ins.total}: ${counts(report.barge_ins.outcomes)}; false interruptions ${report.false_interruptions}`,
+		`barge-ins ${report.barge_ins.total}: ${counts(report.barge_ins.outcomes)}; hang-ups mid-turn ${report.hangups.mid_turn} of ${report.hangups.total}; false interruptions ${report.false_interruptions}`,
 	);
 	const r = report.read_backs;
+	const d = report.distortions;
 	lines.push(
-		`read-backs checked ${r.checked}: digit errors ${r.digit_errors}, right first time ${r.right_first_time}, recovered ${r.recovered}, unrecovered ${r.unrecovered}; distortions applied ${report.distortions.total}: ${counts(report.distortions.by_kind)}`,
+		`read-backs checked ${r.checked}: digit errors ${r.digit_errors}, right first time ${r.right_first_time}, recovered ${r.recovered}, unrecovered ${r.unrecovered}; distortions applied ${d.total}: ${counts(d.by_kind)}; skipped ${d.skipped}: ${counts(d.skipped_by_kind)}`,
 	);
 	lines.push(
 		`contract errors ${report.contract_errors.total}: ${counts(report.contract_errors.by_reason)}`,
 	);
 	for (const check of report.verdict.checks)
-		lines.push(
-			`${check.result.toUpperCase().padEnd(8)}${check.name}: observed ${check.observed === null ? "nothing" : check.name.endsWith("_ms") ? ms(check.observed) : check.observed}, limit ${check.limit}`,
-		);
-	lines.push(`verdict: ${report.verdict.pass ? "PASS" : "FAIL"}`);
+		lines.push(checkLine(check, report));
+	lines.push(
+		`verdict: ${report.verdict.pass ? "PASS" : "FAIL"} (${MODEL_WORDS[report.verdict.model_kind]})`,
+	);
 	return `${lines.join("\n")}\n`;
+}
+
+const MODEL_WORDS: Readonly<Record<ModelKind, string>> = {
+	scripted: "scripted model",
+	live: "live model, as declared",
+	undeclared: "model not declared",
+};
+
+function checkLine(check: Check, report: VoiceLoopReport): string {
+	const head = `${check.result.toUpperCase().padEnd(8)}${check.name}: observed `;
+	if (check.count === undefined)
+		return `${head}${check.observed}, limit at most ${check.limit}`;
+	const few =
+		check.count > 0 && check.count < report.min_samples
+			? ` (fewer than the ${report.min_samples} required)`
+			: "";
+	const observed =
+		check.observed === null
+			? "nothing"
+			: `${ms(check.observed)} over ${check.count} sample(s)${few}`;
+	return `${head}${observed}, limit under ${check.limit}`;
 }

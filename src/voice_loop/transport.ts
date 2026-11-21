@@ -34,7 +34,10 @@ export interface RequestOptions {
 	signal?: AbortSignal;
 }
 
-/** The events of one streamed turn. Read it to its end, or call `return()`. */
+/**
+ * The events of one streamed turn. Read it to its end, an interrupted turn included; `return()`
+ * gives it up, which is only for a call that is being abandoned (brain_client.ts).
+ */
 export type TurnStream = AsyncIterableIterator<WireEvent>;
 
 export interface StartedCall {

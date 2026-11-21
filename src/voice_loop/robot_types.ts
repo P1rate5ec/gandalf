@@ -1,5 +1,5 @@
 import type { BargeInOutcome, LatencyRecorder } from "./latency_recorder.js";
-import type { ChannelResult } from "./speech_channel.js";
+import type { ChannelResult, LetterZ } from "./speech_channel.js";
 import type { BrainTransport, CallerInput, SpokenReport } from "./transport.js";
 import type { CallEndReason, CallSummary, WireEvent } from "./wire.js";
 
@@ -20,9 +20,12 @@ export interface PlayOptions {
 	readonly provider_call_id: string;
 	/** How reports are sent: their own `/spoken` request (default), or inside the next input. */
 	readonly report_via?: "spoken" | "input";
+	/** How the caller says Z, for the speech channel's spelled letters (default "zee"). */
+	readonly letter_z?: LetterZ;
 }
 
-export type ReportResult = "accepted" | Exclude<BargeInOutcome, "accepted">;
+/** What became of one report: accepted, refused with that code, or never answered. */
+export type ReportResult = Exclude<BargeInOutcome, "not_interrupted">;
 
 export type TranscriptEntry =
 	| {
@@ -47,7 +50,8 @@ export type TranscriptEntry =
 	  }
 	| { kind: "transfer_result"; result: "connected" | "failed" }
 	| {
-			kind: "hangup" /** False when the turn ended before the caller could leave it. */;
+			kind: "hangup";
+			/** False when the caller had heard the whole turn by the time it ended. */
 			mid_turn: boolean;
 			after_says: number;
 	  }

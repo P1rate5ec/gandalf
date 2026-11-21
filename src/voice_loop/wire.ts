@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { BrainContractError, type RefusalKind } from "./errors.js";
+import {
+	BrainContractError,
+	type RefusalKind,
+	UNKNOWN_CODE,
+} from "./errors.js";
 
 /**
  * The brain API as a transport sees it on the wire: every line and body the contract documents
@@ -40,6 +44,10 @@ export const REPORT_REFUSAL_CODES = [
 	"error",
 ] as const;
 
+/** The codes an `error` line may carry (src/http/brain/ndjson.ts writes this one). */
+export const ERROR_LINE_CODES = ["internal_error"] as const;
+type ErrorLineCode = (typeof ERROR_LINE_CODES)[number];
+
 const turnId = z.string().min(1);
 
 export const wireEvent = z.discriminatedUnion("type", [
@@ -61,8 +69,22 @@ export const wireEvent = z.discriminatedUnion("type", [
 		type: z.literal("spoken_report_refused"),
 		code: z.enum(REPORT_REFUSAL_CODES),
 	}),
-	/** The last line of a stream that failed after it had begun. */
-	z.strictObject({ type: z.literal("error"), code: z.string().min(1) }),
+	/**
+	 * The last line of a stream that failed after it had begun. Its code is kept only when it is
+	 * one the brain documents; any other text becomes `unknown_code`, so nothing the server
+	 * chose travels on into a message, a transcript or a report.
+	 */
+	z.strictObject({
+		type: z.literal("error"),
+		code: z
+			.string()
+			.min(1)
+			.transform((code): ErrorLineCode | typeof UNKNOWN_CODE =>
+				(ERROR_LINE_CODES as readonly string[]).includes(code)
+					? (code as ErrorLineCode)
+					: UNKNOWN_CODE,
+			),
+	}),
 ]);
 export type WireEvent = z.infer<typeof wireEvent>;
 export type WireEventType = WireEvent["type"];
@@ -148,6 +170,10 @@ export function parseBody<T>(schema: z.ZodType<T>, value: unknown): T {
 	return parsed.data;
 }
 
+/**
+ * Every refusal the brain documents, by status and code, and what kind it is for a transport.
+ * It is also the list of codes that may be named in an error message (`namedCode`).
+ */
 const REFUSALS: Readonly<Record<string, RefusalKind>> = {
 	"202 call_ended": "late_input_kept",
 	"400 invalid_request": "invalid_request",
@@ -173,5 +199,15 @@ export function refusalKind(
 	status: number,
 	code: string,
 ): RefusalKind | undefined {
-	return REFUSALS[`${status} ${code}`];
+	const key = `${status} ${code}`;
+	return Object.hasOwn(REFUSALS, key) ? REFUSALS[key] : undefined;
+}
+
+const LISTED_CODES: ReadonlySet<string> = new Set(
+	Object.keys(REFUSALS).map((key) => key.slice(key.indexOf(" ") + 1)),
+);
+
+/** `code` when the contract lists it under any status, otherwise `unknown_code`: safe to print. */
+export function namedCode(code: string): string {
+	return LISTED_CODES.has(code) ? code : UNKNOWN_CODE;
 }

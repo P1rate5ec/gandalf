@@ -2,164 +2,14 @@
 // error, a refused report, an error line, a transport failure: what the robot records, that it
 // still tells the brain the call is over, and that it never throws or echoes unknown errors.
 import { describe, expect, test } from "vitest";
-import type {
-	BrainTransport,
-	CallerInput,
-	SpokenReport,
-	TurnStream,
-} from "../../../src/voice_loop/brain_client.js";
+import type { SpokenReport } from "../../../src/voice_loop/brain_client.js";
 import {
 	BrainContractError,
 	BrainRefusedError,
 	BrainTransportError,
 } from "../../../src/voice_loop/errors.js";
-import { LatencyRecorder } from "../../../src/voice_loop/latency_recorder.js";
-import { playScript } from "../../../src/voice_loop/robot_caller.js";
-import type {
-	CallerScript,
-	CallerStep,
-} from "../../../src/voice_loop/script.js";
-import type { CallSummary, WireEvent } from "../../../src/voice_loop/wire.js";
-
-const ID = "00000000-0000-4000-8000-000000000001";
-const METRICS = {
-	llm_ttft_ms: 1,
-	first_sentence_ms: 2,
-	tool_ms: 0,
-	llm_calls: 1,
-	total_ms: 3,
-};
-const say = (turn: number, text: string): WireEvent => ({
-	type: "say",
-	turn_id: `turn-${turn}`,
-	text,
-});
-const end = (turn: number): WireEvent => ({
-	type: "turn_end",
-	turn_id: `turn-${turn}`,
-	metrics: METRICS,
-});
-const turn = (n: number, ...texts: string[]): WireEvent[] => [
-	...texts.map((t) => say(n, t)),
-	end(n),
-];
-
-/** A stream of the given events; a thrown value in the list fails the stream at that point. */
-function streamOf(items: readonly (WireEvent | Error)[]): TurnStream {
-	async function* run(): AsyncGenerator<WireEvent> {
-		for (const item of items) {
-			if (item instanceof Error) throw item;
-			yield item;
-		}
-	}
-	return run();
-}
-
-interface Stub {
-	transport: BrainTransport;
-	calls: string[];
-	inputs: { input: CallerInput; spoken?: SpokenReport }[];
-	reports: SpokenReport[];
-	ends: string[];
-}
-
-function stub(options: {
-	resumed?: boolean;
-	turns: readonly (readonly (WireEvent | Error)[] | Error)[];
-	spoken?: (report: SpokenReport) => void;
-	end?: () => CallSummary;
-}): Stub {
-	const queue = [...options.turns];
-	const out: Stub = {
-		calls: [],
-		inputs: [],
-		reports: [],
-		ends: [],
-		transport: undefined as never,
-	};
-	const next = (): TurnStream => {
-		const item = queue.shift();
-		if (item === undefined) throw new Error("the stub has no more turns");
-		if (item instanceof Error) throw item;
-		return streamOf(item);
-	};
-	const summary = (reason: string): CallSummary => ({
-		call_id: ID,
-		end_reason: reason as CallSummary["end_reason"],
-		contact_id: null,
-		lead_ids: [],
-		appointment_ids: [],
-		task_ids: [],
-		product_request_ids: [],
-		is_urgent: false,
-		turn_count: 0,
-		metrics: [],
-	});
-	out.transport = {
-		async startCall() {
-			out.calls.push("startCall");
-			return {
-				call_id: ID,
-				resumed: options.resumed === true,
-				events: options.resumed === true ? streamOf([]) : next(),
-			};
-		},
-		async input(_id, input, opts) {
-			out.calls.push("input");
-			out.inputs.push({
-				input,
-				...(opts?.spoken === undefined ? {} : { spoken: opts.spoken }),
-			});
-			return next();
-		},
-		async spoken(_id, report) {
-			out.calls.push("spoken");
-			out.reports.push(report);
-			options.spoken?.(report);
-		},
-		async transferResult() {
-			out.calls.push("transferResult");
-			return next();
-		},
-		async end(_id, reason) {
-			out.calls.push("end");
-			out.ends.push(reason);
-			return options.end?.() ?? summary(reason);
-		},
-		async healthz() {},
-		async readyz() {
-			return { status: "ready", database: "ok", llm_configured: true };
-		},
-	};
-	return out;
-}
-
-const script = (...steps: CallerStep[]): CallerScript => ({
-	name: "unit",
-	description: "unit",
-	steps,
-});
-const HELLO: CallerStep = { kind: "speech", text: "Hello." };
-
-async function play(
-	s: Stub,
-	sc: CallerScript,
-	report_via?: "spoken" | "input",
-) {
-	const recorder = new LatencyRecorder();
-	let now = 0;
-	const result = await playScript(
-		{ transport: s.transport, recorder, now: () => (now += 10) },
-		sc,
-		{
-			seed: 3,
-			provider: "p",
-			provider_call_id: "c",
-			...(report_via === undefined ? {} : { report_via }),
-		},
-	);
-	return { result, data: recorder.snapshot() };
-}
+import type { CallerStep } from "../../../src/voice_loop/script.js";
+import { end, HELLO, ID, play, say, script, stub, turn } from "./robot_stub.js";
 
 describe("failures the robot survives and records", () => {
 	test("a contract error in a turn: the call fails at that step, the error is counted, and the brain is told the call is over", async () => {
@@ -239,6 +89,51 @@ describe("failures the robot survives and records", () => {
 		expect(result.summary).toBeNull();
 		expect(JSON.stringify(result)).not.toContain("416 555 0123");
 	});
+
+	test("an end that throws where it stands (not a rejected promise) still does not make the robot throw", async () => {
+		const s = stub({
+			turns: [turn(1, "Hi."), new BrainTransportError("network")],
+		});
+		s.transport.end = () => {
+			throw new Error("sync end");
+		};
+		const { result } = await play(s, script(HELLO));
+		expect(result.outcome).toBe("failed");
+		expect(result.failure).toMatchObject({ error: "BrainTransportError" });
+		expect(result.summary).toBeNull();
+	});
+
+	test.each([
+		["cut before turn_end", [say(2, "One.")], "missing_turn_end"],
+		[
+			"carrying on after turn_end",
+			[...turn(2, "One."), say(2, "More.")],
+			"unexpected_event",
+		],
+		["ending another turn", [say(2, "One."), end(7)], "unexpected_event"],
+		[
+			"refusing a report that was never carried",
+			[
+				{ type: "spoken_report_refused", code: "unknown_turn" } as const,
+				...turn(2, "One."),
+			],
+			"unexpected_event",
+		],
+	])(
+		"a turn stream %s fails the call and is counted as a contract error",
+		async (_name, events, reason) => {
+			const s = stub({ turns: [turn(1, "Hi."), events] });
+			const { result, data } = await play(s, script(HELLO, HELLO));
+			expect(result.outcome).toBe("failed");
+			expect(result.failure).toMatchObject({
+				step: 0,
+				error: "BrainContractError",
+			});
+			expect(data.contract_errors).toEqual([reason]);
+			expect(data.calls).toEqual([{ script: "unit", completed: false }]);
+			expect(s.ends).toEqual(["provider_failure"]);
+		},
+	);
 
 	test("a failure before the call exists ends nothing", async () => {
 		const s = stub({ turns: [] });
@@ -354,20 +249,6 @@ describe("reports", () => {
 		expect(s.calls).toEqual(["startCall", "input", "spoken", "end"]);
 	});
 
-	test("a stream holding two turns: each is reported, the earlier in full, the barge-in on the last", async () => {
-		const s = stub({
-			turns: [
-				[...turn(1, "First turn."), ...turn(2, "Second turn here.")],
-				turn(3, "Yes?"),
-			],
-		});
-		await play(s, script(BARGE));
-		expect(s.reports.slice(0, 2)).toEqual([
-			{ turn_id: "turn-1", text: "First turn.", was_interrupted: false },
-			{ turn_id: "turn-2", text: "Second turn", was_interrupted: true },
-		]);
-	});
-
 	test("a turn that said nothing is not reported", async () => {
 		const s = stub({ turns: [[end(1)], turn(2, "Yes?")] });
 		await play(s, script(HELLO));
@@ -384,8 +265,9 @@ describe("what the brain asks for", () => {
 			turns: [
 				turn(1, "Hi."),
 				[
-					...turn(2, "Leave a message."),
+					say(2, "Leave a message."),
 					{ type: "action", action: { kind: "voicemail" } },
+					end(2),
 				],
 			],
 		});
@@ -419,45 +301,6 @@ describe("what the brain asks for", () => {
 			{ kind: "speech", text: "Hello." },
 			{ kind: "dtmf", digits: "1" },
 		]);
-	});
-});
-
-describe("hanging up", () => {
-	const LEAVE: CallerStep = {
-		kind: "hangup_mid_turn",
-		text: "Tell me everything.",
-		after_says: 2,
-	};
-
-	test("mid-turn: the caller leaves after the given sentences, reports nothing for that turn, and ends the call", async () => {
-		const s = stub({
-			turns: [turn(1, "Hi."), turn(2, "One.", "Two.", "Three.")],
-		});
-		const { result } = await play(s, script(LEAVE));
-		expect(result.outcome).toBe("completed");
-		expect(result.transcript.find((e) => e.kind === "hangup")).toEqual({
-			kind: "hangup",
-			mid_turn: true,
-			after_says: 2,
-		});
-		expect(s.reports.map((r) => r.turn_id)).toEqual(["turn-1"]);
-		expect(s.ends).toEqual(["caller_hangup"]);
-	});
-
-	test("a turn shorter than the script expected was heard to its end: it says so and reports the turn in full", async () => {
-		const s = stub({ turns: [turn(1, "Hi."), turn(2, "One.")] });
-		const { result } = await play(s, script(LEAVE));
-		expect(result.outcome).toBe("completed");
-		expect(result.transcript.find((e) => e.kind === "hangup")).toEqual({
-			kind: "hangup",
-			mid_turn: false,
-			after_says: 2,
-		});
-		expect(s.reports).toEqual([
-			{ turn_id: "turn-1", text: "Hi.", was_interrupted: false },
-			{ turn_id: "turn-2", text: "One.", was_interrupted: false },
-		]);
-		expect(s.ends).toEqual(["caller_hangup"]);
 	});
 });
 
@@ -495,6 +338,27 @@ describe("answering a read-back", () => {
 		expect(result.outcome).toBe("completed");
 	});
 
+	test("after a correction it is the new read-back that is checked, not the one before", async () => {
+		const s = stub({
+			turns: [
+				turn(1, "Your number is 5 5 5, 0 1 1 5."),
+				turn(2, "Your number is 5 5 5, 0 1 5 0."),
+				turn(3, "Saved."),
+			],
+		});
+		const { result, data } = await play(s, script(CONFIRM));
+		expect(s.inputs.map((i) => i.input)).toEqual([
+			{ kind: "speech", text: "No, 555 0150." },
+			{ kind: "speech", text: "Yes." },
+		]);
+		expect(data.read_backs).toEqual([{ mismatches: 1, confirmed: true }]);
+		expect(
+			result.transcript.flatMap((e) =>
+				e.kind === "read_back_check" ? [e.heard_digits] : [],
+			),
+		).toEqual(["5550115", "5550150"]);
+	});
+
 	test("no digits heard: there is no read-back to answer, so nothing is said and nothing is confirmed", async () => {
 		const s = stub({ turns: [turn(1, "How can I help?")] });
 		const { data } = await play(s, script(CONFIRM));
@@ -519,5 +383,32 @@ describe("the speech channel in a script", () => {
 			},
 		});
 		expect(data.distortions).toEqual([]);
+		expect(data.distortions_skipped).toEqual(["drop_digit"]);
+	});
+
+	test("a distortion that applied is counted as applied and not as skipped", async () => {
+		const s = stub({ turns: [turn(1, "Hi."), turn(2, "Yes?")] });
+		const { data } = await play(
+			s,
+			script({ kind: "speech", text: "It is 555.", distort: ["drop_digit"] }),
+		);
+		expect(data.distortions).toEqual(["drop_digit"]);
+		expect(data.distortions_skipped).toEqual([]);
+	});
+
+	test("the letter Z follows the run's option: as 'zed' it is never confused with B, C or D", async () => {
+		const run = async (letter_z: "zee" | "zed") => {
+			const s = stub({ turns: [turn(1, "Hi."), turn(2, "Yes?")] });
+			const { data } = await play(
+				s,
+				script({ kind: "speech", text: "Z", distort: ["homophone_letter"] }),
+				undefined,
+				{ letter_z },
+			);
+			return { said: s.inputs[0]?.input, skipped: data.distortions_skipped };
+		};
+		expect((await run("zed")).said).toEqual({ kind: "speech", text: "Z" });
+		expect((await run("zed")).skipped).toEqual(["homophone_letter"]);
+		expect((await run("zee")).said).not.toEqual({ kind: "speech", text: "Z" });
 	});
 });

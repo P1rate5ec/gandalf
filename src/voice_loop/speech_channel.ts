@@ -68,8 +68,19 @@ const TENS = [
 	"eighty",
 	"ninety",
 ];
-/** Letters that are mistaken for each other when a name is spelled aloud. */
+/**
+ * How the caller's region says the last letter: "zee" rhymes with B, C and D and is mistaken
+ * for them; "zed" (Canada, Britain and others) is not.
+ */
+export type LetterZ = "zee" | "zed";
+export const DEFAULT_LETTER_Z: LetterZ = "zee";
+
+/** Letters that are mistaken for each other when a name is spelled aloud ("zee" for Z). */
 const LETTER_GROUPS = ["BCDEGPTVZ", "MN", "FSX", "AJK", "IY", "QU"];
+const groupsFor = (letter_z: LetterZ): readonly string[] =>
+	letter_z === "zee"
+		? LETTER_GROUPS
+		: LETTER_GROUPS.map((group) => group.replace("Z", ""));
 
 /** Whitespace-separated tokens: the leading letters and digits, then any trailing punctuation. */
 function* tokens(text: string): Generator<{ index: number; core: string }> {
@@ -151,7 +162,8 @@ function teenTySites(text: string): Site[] {
 	return sites;
 }
 
-function letterSites(text: string): Site[] {
+function letterSites(text: string, letter_z: LetterZ): Site[] {
+	const groups = groupsFor(letter_z);
 	const all = [...tokens(text)];
 	const isLetter = (i: number): boolean =>
 		/^[A-Za-z]$/.test(all[i]?.core ?? "");
@@ -159,7 +171,7 @@ function letterSites(text: string): Site[] {
 	all.forEach(({ index, core }, i) => {
 		if (!isLetter(i)) return;
 		const upper = core.toUpperCase();
-		const group = LETTER_GROUPS.find((g) => g.includes(upper));
+		const group = groups.find((g) => g.includes(upper));
 		if (group === undefined) return;
 		// "a" and "I" on their own are words; beside another single letter they are spelling.
 		const isWord =
@@ -175,7 +187,11 @@ function letterSites(text: string): Site[] {
 	return sites;
 }
 
-function sitesOf(text: string, kind: DistortionKind): Site[] {
+function sitesOf(
+	text: string,
+	kind: DistortionKind,
+	letter_z: LetterZ,
+): Site[] {
 	switch (kind) {
 		case "drop_digit":
 		case "double_digit":
@@ -185,7 +201,7 @@ function sitesOf(text: string, kind: DistortionKind): Site[] {
 		case "teen_ty":
 			return teenTySites(text);
 		case "homophone_letter":
-			return letterSites(text);
+			return letterSites(text, letter_z);
 	}
 }
 
@@ -203,14 +219,20 @@ function applySite(text: string, site: Site, to: string): string {
 /** Applies each kind once, in the order given, at a place chosen by the seed. */
 export function distort(
 	text: string,
-	options: { readonly seed: number; readonly kinds: readonly DistortionKind[] },
+	options: {
+		readonly seed: number;
+		readonly kinds: readonly DistortionKind[];
+		/** How the caller says Z (default "zee"). */
+		readonly letter_z?: LetterZ;
+	},
 ): ChannelResult {
+	const letter_z = options.letter_z ?? DEFAULT_LETTER_Z;
 	const random = createSeededRandom(options.seed);
 	const applied: AppliedDistortion[] = [];
 	const skipped: DistortionKind[] = [];
 	let current = text;
 	for (const kind of options.kinds) {
-		const sites = sitesOf(current, kind);
+		const sites = sitesOf(current, kind, letter_z);
 		if (sites.length === 0) {
 			skipped.push(kind);
 			continue;

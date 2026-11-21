@@ -1,5 +1,5 @@
 import type { CallerStep } from "./script.js";
-import { type ChannelResult, distort } from "./speech_channel.js";
+import { type ChannelResult, distort, type LetterZ } from "./speech_channel.js";
 import type { CallerInput } from "./transport.js";
 
 /**
@@ -11,10 +11,20 @@ export interface Utterance {
 	readonly input: CallerInput;
 	/** Present when the speech channel was applied: the words before it, and what it did. */
 	readonly channel?: ChannelResult & { original: string };
-	/** A barge-in: only this many words of the assistant's last turn were heard. */
+	/** A cut-in after the turn: only this many words of the assistant's last turn were heard. */
 	readonly heard_words?: number;
-	/** A hang-up mid-turn: stop listening after this many sentences. */
-	readonly stop_after_says?: number;
+	/** What the caller does while the answer to this input is still coming. */
+	readonly interrupt?: Interruption;
+}
+
+/**
+ * After `after_says` sentences of the answer the caller cuts in or hangs up, having heard the
+ * first `heard_words` words of them (all of them when absent).
+ */
+export interface Interruption {
+	readonly after_says: number;
+	readonly heard_words?: number;
+	readonly as: "barge_in" | "hangup";
 }
 
 /** A different, fixed seed for each step, so adding a step does not change the others. */
@@ -31,6 +41,7 @@ export function utteranceOf(
 	step: Exclude<CallerStep, { kind: "confirm_read_back" }>,
 	seed: number,
 	index: number,
+	letter_z?: LetterZ,
 ): Utterance {
 	switch (step.kind) {
 		case "speech": {
@@ -39,6 +50,7 @@ export function utteranceOf(
 			const channel = distort(step.text, {
 				seed: stepSeed(seed, index),
 				kinds: step.distort,
+				...(letter_z === undefined ? {} : { letter_z }),
 			});
 			return {
 				input: speech(channel.text, step.confidence),
@@ -54,10 +66,21 @@ export function utteranceOf(
 				input: speech(step.text, step.confidence),
 				heard_words: step.heard_words,
 			};
+		case "barge_in_mid_stream":
+			return {
+				input: speech(step.text, undefined),
+				interrupt: {
+					after_says: step.after_says,
+					...(step.heard_words === undefined
+						? {}
+						: { heard_words: step.heard_words }),
+					as: "barge_in",
+				},
+			};
 		case "hangup_mid_turn":
 			return {
 				input: speech(step.text, undefined),
-				stop_after_says: step.after_says,
+				interrupt: { after_says: step.after_says, as: "hangup" },
 			};
 	}
 }

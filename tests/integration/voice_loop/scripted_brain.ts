@@ -44,6 +44,10 @@ const MODELS: Readonly<Record<string, () => ScriptedStep[]>> = {
 		{ events: say(LONG_ANSWER) },
 		{ events: say("Of course, I can ask the team to call you.") },
 	],
+	barge_in_mid_stream: () => [
+		{ events: say(LONG_ANSWER) },
+		{ events: say("Of course, I can ask the team to call you.") },
+	],
 	// The proposal ends its turn with the server's read-back; the judge says "changed" to the
 	// correction and the model proposes again; "agreed" commits and the model only answers.
 	phone_number_corrected: () => [

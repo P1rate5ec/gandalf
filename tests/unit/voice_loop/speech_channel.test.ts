@@ -165,3 +165,34 @@ describe("distort", () => {
 		expect(digits(r.text)).toHaveLength(9);
 	});
 });
+
+describe("how the caller's region says Z", () => {
+	const spell = (text: string, seed: number, letter_z?: "zee" | "zed") =>
+		distort(text, {
+			seed,
+			kinds: ["homophone_letter"],
+			...(letter_z === undefined ? {} : { letter_z }),
+		});
+	const seeds = Array.from({ length: 200 }, (_, i) => i);
+
+	test("as 'zee' (the default) Z is one of the letters that rhyme with B, C and D", () => {
+		const fromB = new Set(seeds.map((seed) => spell("B", seed).text));
+		expect(fromB.has("Z")).toBe(true);
+		expect(spell("Z", 1).applied).toHaveLength(1);
+		expect(spell("Z", 1, "zee")).toEqual(spell("Z", 1));
+	});
+
+	test("as 'zed' Z is confused with nothing and nothing is confused with it", () => {
+		for (const seed of seeds) {
+			expect(spell("B", seed, "zed").text).not.toBe("Z");
+			expect(spell("B", seed, "zed").applied).toHaveLength(1);
+		}
+		expect(spell("Z", 1, "zed")).toMatchObject({
+			text: "Z",
+			applied: [],
+			skipped: ["homophone_letter"],
+		});
+		// The other groups are untouched.
+		expect(spell("M", 1, "zed").text).toBe("N");
+	});
+});

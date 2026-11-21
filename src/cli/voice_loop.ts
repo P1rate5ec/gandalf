@@ -4,27 +4,28 @@
  * transport would with text where the audio would be, and reports per-turn latency, barge-ins,
  * digit errors caught at read-back and contract errors, with a verdict against pass bars.
  *
- * Usage: tsx src/cli/voice_loop.ts --base-url URL [--script NAME]... [--seed S]
- *          [--brain-model scripted|live] [--report-via spoken|input]
- *          [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-p95-ms N]
- *          [--timeout-ms N] [--out FILE]
+ * Usage: tsx src/cli/voice_loop.ts --base-url URL --brain-model scripted|live
+ *          [--script NAME]... [--repeat N] [--seed S] [--report-via spoken|input]
+ *          [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N]
+ *          [--max-barge-in-report-p95-ms N] [--min-samples N] [--timeout-ms N] [--out FILE]
  *        tsx src/cli/voice_loop.ts --list
  *
  * The bearer token is read from the environment variable BRAIN_API_TOKEN, here and nowhere
  * else in the harness, and is never printed. --base-url is an https origin, or plain http to
  * this machine only (the token travels with every request). --brain-model declares what model
- * the brain under test runs: the command cannot see it, and a report says so when it is not
- * declared. What a run proves and does not prove: docs/runbooks/voice_loop.md.
+ * the brain under test runs: the command cannot see it, and a run that does not declare it
+ * does not pass. A latency bar is judged on at least --min-samples samples (default 20; fewer
+ * is no_data, which does not pass): --repeat plays the scripts that many times to collect
+ * them. What a run proves and does not prove: docs/runbooks/voice_loop.md.
  *
- * Exit: 0 every bar holds; 1 a bar failed, had no data, or a call failed; 2 usage;
- * 3 BLOCKED (no URL, no token, or the brain did not answer, refused the token or is not ready:
- * nothing was measured).
+ * Exit: 0 every check holds; 1 a check failed or had no data, a call failed, or the model was
+ * not declared; 2 usage; 3 BLOCKED (no URL, no token, or the brain did not answer, refused the
+ * token or is not ready: nothing was measured).
  */
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { performance } from "node:perf_hooks";
-import { parseArgs } from "node:util";
 import { BrainClient } from "../voice_loop/brain_client.js";
 import {
 	BrainRefusedError,
@@ -34,7 +35,6 @@ import { LatencyRecorder } from "../voice_loop/latency_recorder.js";
 import {
 	buildReport,
 	DEFAULT_BARS,
-	type ModelKind,
 	type PassBars,
 	renderTable,
 	type VoiceLoopReport,
@@ -42,7 +42,14 @@ import {
 import { type CallResult, playScript } from "../voice_loop/robot_caller.js";
 import type { CallerScript } from "../voice_loop/script.js";
 import { HARNESS_SCRIPTS, scriptNamed } from "../voice_loop/scripts/index.js";
+import { DEFAULT_LETTER_Z } from "../voice_loop/speech_channel.js";
 import { isDirectRun } from "./open_database.js";
+import {
+	parseVoiceLoopArgs,
+	USAGE,
+	UsageError,
+	type VoiceLoopArgs,
+} from "./voice_loop_args.js";
 
 /** The variable the bearer token is read from: the same secret `pnpm brain` is started with. */
 export const TOKEN_VARIABLE = "BRAIN_API_TOKEN";
@@ -50,9 +57,6 @@ export const TOKEN_VARIABLE = "BRAIN_API_TOKEN";
 const BLOCKED_EXIT = 3;
 const DEFAULT_TIMEOUT_MS = 30_000;
 const PROVIDER = "voice-loop";
-
-const USAGE =
-	"usage: tsx src/cli/voice_loop.ts --base-url URL [--script NAME]... [--seed S] [--brain-model scripted|live] [--report-via spoken|input] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-p95-ms N] [--timeout-ms N] [--out FILE] | --list\n";
 
 export interface VoiceLoopContext {
 	argv: readonly string[];
@@ -74,8 +78,12 @@ export type VoiceLoopRunFile = VoiceLoopReport & {
 		base_url: string;
 		seed: number;
 		report_via: "spoken" | "input";
+		letter_z: "zee" | "zed";
+		repeat: number;
 		scripts: {
 			name: string;
+			/** Which pass over the scripts this call belongs to, from 1. */
+			round: number;
 			outcome: CallResult["outcome"];
 			call_id: string | null;
 			end_reason: string | null;
@@ -84,155 +92,6 @@ export type VoiceLoopRunFile = VoiceLoopReport & {
 		}[];
 	};
 };
-
-class UsageError extends Error {}
-
-/** A plain decimal: digits, optionally a point and more digits. No sign, exponent or spaces. */
-const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
-
-function number(
-	value: string | undefined,
-	name: string,
-	check: (n: number) => boolean,
-): number | undefined {
-	if (value === undefined) return undefined;
-	const n = Number(value);
-	if (!PLAIN_DECIMAL.test(value) || !Number.isFinite(n) || !check(n))
-		throw new UsageError(`--${name} has an invalid value`);
-	return n;
-}
-
-function oneOf<T extends string>(
-	value: string | undefined,
-	name: string,
-	allowed: readonly T[],
-): T | undefined {
-	if (value === undefined) return undefined;
-	if (!(allowed as readonly string[]).includes(value))
-		throw new UsageError(`--${name} must be one of: ${allowed.join(", ")}`);
-	return value as T;
-}
-
-/** The only hosts plain http may go to: the token would otherwise travel unencrypted. */
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set([
-	"127.0.0.1",
-	"[::1]",
-	"localhost",
-]);
-
-/** An https origin, or http to this machine, with nothing else. The value is never echoed. */
-function baseUrl(value: string): string {
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		throw new UsageError("--base-url has an invalid value");
-	}
-	if (url.protocol === "http:" && !LOOPBACK_HOSTS.has(url.hostname))
-		throw new UsageError(
-			"--base-url has an invalid value (plain http only to 127.0.0.1, [::1] or localhost; any other host must be https)",
-		);
-	if (
-		(url.protocol !== "https:" && url.protocol !== "http:") ||
-		url.username !== "" ||
-		url.password !== "" ||
-		url.search !== "" ||
-		url.hash !== "" ||
-		(url.pathname !== "/" && url.pathname !== "")
-	)
-		throw new UsageError(
-			"--base-url has an invalid value (an https origin, or http to this machine only: no credentials, path or query)",
-		);
-	return url.origin;
-}
-
-function parse(argv: readonly string[]) {
-	let values: Record<string, string | boolean | string[] | undefined>;
-	try {
-		({ values } = parseArgs({
-			args: [...argv],
-			strict: true,
-			allowPositionals: false,
-			options: {
-				"base-url": { type: "string" },
-				script: { type: "string", multiple: true },
-				seed: { type: "string" },
-				"brain-model": { type: "string" },
-				"report-via": { type: "string" },
-				"max-first-say-p95-ms": { type: "string" },
-				"max-first-say-p50-ms": { type: "string" },
-				"max-barge-in-p95-ms": { type: "string" },
-				"timeout-ms": { type: "string" },
-				out: { type: "string" },
-				list: { type: "boolean", default: false },
-				help: { type: "boolean", default: false },
-			},
-		}));
-	} catch {
-		// parseArgs names the argument in its message; an argument may hold a URL with a credential.
-		throw new UsageError("an argument is not recognised or has no value");
-	}
-	const text = (name: string): string | undefined =>
-		values[name] as string | undefined;
-	const names = (values.script as string[] | undefined) ?? [];
-	let scripts: CallerScript[];
-	try {
-		scripts =
-			names.length === 0 ? [...HARNESS_SCRIPTS] : names.map(scriptNamed);
-	} catch (error) {
-		throw new UsageError(
-			error instanceof Error ? error.message : "unknown script",
-		);
-	}
-	const p50 = number(
-		text("max-first-say-p50-ms"),
-		"max-first-say-p50-ms",
-		(n) => n >= 0,
-	);
-	const bars: PassBars = {
-		first_say_p95_ms:
-			number(
-				text("max-first-say-p95-ms"),
-				"max-first-say-p95-ms",
-				(n) => n >= 0,
-			) ?? DEFAULT_BARS.first_say_p95_ms,
-		barge_in_p95_ms:
-			number(
-				text("max-barge-in-p95-ms"),
-				"max-barge-in-p95-ms",
-				(n) => n >= 0,
-			) ?? DEFAULT_BARS.barge_in_p95_ms,
-		...(p50 === undefined ? {} : { first_say_p50_ms: p50 }),
-	};
-	const model_kind: ModelKind =
-		oneOf(text("brain-model"), "brain-model", ["scripted", "live"] as const) ??
-		"undeclared";
-	const url = text("base-url");
-	return {
-		help: values.help === true,
-		list: values.list === true,
-		base_url: url === undefined ? undefined : baseUrl(url),
-		scripts,
-		seed:
-			number(
-				text("seed"),
-				"seed",
-				(n) => Number.isInteger(n) && n <= 0xffffffff,
-			) ?? 1,
-		model_kind,
-		report_via:
-			oneOf(text("report-via"), "report-via", ["spoken", "input"] as const) ??
-			"spoken",
-		bars,
-		timeout_ms:
-			number(
-				text("timeout-ms"),
-				"timeout-ms",
-				(n) => Number.isInteger(n) && n > 0,
-			) ?? DEFAULT_TIMEOUT_MS,
-		out: text("out"),
-	};
-}
 
 /** Why the brain cannot be measured right now, or undefined when it is ready. */
 async function notReady(client: BrainClient): Promise<string | undefined> {
@@ -268,14 +127,36 @@ function scriptLine(result: CallResult): string {
 }
 
 export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
-	let args: ReturnType<typeof parse>;
+	let args: VoiceLoopArgs;
+	let scripts: CallerScript[];
 	try {
-		args = parse(ctx.argv);
+		args = parseVoiceLoopArgs(ctx.argv);
+		try {
+			scripts =
+				args.scripts.length === 0
+					? [...HARNESS_SCRIPTS]
+					: args.scripts.map(scriptNamed);
+		} catch {
+			// The name given is not echoed; the known names are.
+			throw new UsageError(
+				`--script must be one of: ${HARNESS_SCRIPTS.map((s) => s.name).join(", ")}`,
+			);
+		}
 	} catch (error) {
 		if (!(error instanceof UsageError)) throw error;
 		ctx.stderr(`voice:loop: ${error.message}\n${USAGE}`);
 		return 2;
 	}
+	const bars: PassBars = {
+		first_say_p95_ms:
+			args.max_first_say_p95_ms ?? DEFAULT_BARS.first_say_p95_ms,
+		barge_in_report_p95_ms:
+			args.max_barge_in_report_p95_ms ?? DEFAULT_BARS.barge_in_report_p95_ms,
+		...(args.max_first_say_p50_ms === undefined
+			? {}
+			: { first_say_p50_ms: args.max_first_say_p50_ms }),
+	};
+	const letter_z = args.letter_z ?? DEFAULT_LETTER_Z;
 	if (args.help) {
 		ctx.stdout(USAGE);
 		return 0;
@@ -307,7 +188,7 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 	const client = new BrainClient({
 		base_url: args.base_url,
 		token,
-		request_timeout_ms: args.timeout_ms,
+		request_timeout_ms: args.timeout_ms ?? DEFAULT_TIMEOUT_MS,
 	});
 	const blocked = await notReady(client);
 	if (blocked !== undefined) {
@@ -319,27 +200,33 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 	const recorder = new LatencyRecorder();
 	const now = ctx.monotonic_ms ?? (() => performance.now());
 	ctx.stdout(
-		`voice:loop: ${args.scripts.length} script(s) against ${args.base_url}, seed ${args.seed}, reports by ${args.report_via === "spoken" ? "/spoken" : "the next input"}\n`,
+		`voice:loop: ${scripts.length} script(s)${args.repeat === 1 ? "" : ` x ${args.repeat}`} against ${args.base_url}, seed ${args.seed}, reports by ${args.report_via === "spoken" ? "/spoken" : "the next input"}\n`,
 	);
-	const results: CallResult[] = [];
-	for (const script of args.scripts) {
-		const result = await playScript(
-			{ transport: client, recorder, now },
-			script,
-			{
-				seed: args.seed,
-				provider: PROVIDER,
-				provider_call_id: `${script.name}:${run_id}`,
-				report_via: args.report_via,
-			},
-		);
-		results.push(result);
-		ctx.stdout(scriptLine(result));
-	}
+	const results: { round: number; result: CallResult }[] = [];
+	for (let round = 1; round <= args.repeat; round++)
+		for (const script of scripts) {
+			const result = await playScript(
+				{ transport: client, recorder, now },
+				script,
+				{
+					// A different seed each round, so a repeated script is not distorted the same way.
+					seed: (args.seed + round - 1) >>> 0,
+					provider: PROVIDER,
+					provider_call_id: `${script.name}:${run_id}:${round}`,
+					report_via: args.report_via,
+					letter_z,
+				},
+			);
+			results.push({ round, result });
+			ctx.stdout(scriptLine(result));
+		}
 	const report = buildReport(recorder.snapshot(), {
 		model_kind: args.model_kind,
 		generated_at: (ctx.now ?? (() => new Date()))(),
-		bars: args.bars,
+		bars,
+		...(args.min_samples === undefined
+			? {}
+			: { min_samples: args.min_samples }),
 	});
 	ctx.stdout(renderTable(report));
 	if (args.out !== undefined) {
@@ -350,8 +237,11 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 				base_url: args.base_url,
 				seed: args.seed,
 				report_via: args.report_via,
-				scripts: results.map((r) => ({
+				letter_z,
+				repeat: args.repeat,
+				scripts: results.map(({ round, result: r }) => ({
 					name: r.script,
+					round,
 					outcome: r.outcome,
 					call_id: r.call_id,
 					end_reason: r.summary?.end_reason ?? null,

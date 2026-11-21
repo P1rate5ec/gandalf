@@ -343,65 +343,15 @@ export const PRINTED_SCAN_EXCEPTIONS: readonly PrintedScanException[] = [
 	},
 ];
 
-export const CODE_LOADING_BUILTINS = new Set([
-	"vm",
-	"worker_threads",
-	"child_process",
-	"module",
-	"cluster",
-	"inspector",
-	"repl",
-	"wasi",
-	// node:test's mock.module() replaces a module by name (reviewer fixture C6).
-	"test",
-]);
-/**
- * The packages each folder under src/ may import (review BR-3). Derived on 2026-11-16 from what
- * the real tree imported (type-only imports included); a folder may import a package when the
- * row of the folder or of one of its parents names it. A new package needs a deliberate edit
- * of this table. Vendor SDKs appear only under adapters/; the database driver and ORM only
- * where they are used today. A type-only import of an @types package needs no row.
- */
-export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
-	"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
-	"adapters/llm": ["@anthropic-ai/sdk"],
-	"adapters/logging": ["pino"],
-	"adapters/reply_judge": ["@anthropic-ai/sdk"],
-	"adapters/spool": ["zod"],
-	cli: ["yaml"],
-	config: ["yaml", "zod"],
-	db: ["@electric-sql/pglite", "drizzle-orm", "pg"],
-	domain: ["libphonenumber-js", "yaml", "zod"],
-	evals: ["yaml", "zod"],
-	"http/admin": ["fastify", "pino", "zod"],
-	"http/brain": ["fastify", "pino", "zod"],
-	services: ["drizzle-orm", "libphonenumber-js", "zod"],
-	simulator: ["yaml", "zod"],
-	tools: ["zod"],
-	// Added 2026-11-21 with the folder (the voice lane): zod checks every line the brain sends.
-	voice_loop: ["zod"],
-};
-export const DOMAIN_ALLOWED_PACKAGES = new Set(PACKAGE_ALLOW_LIST.domain);
-export const VENDOR_PATTERNS: readonly RegExp[] = [
-	/^@anthropic-ai\//,
-	/^openai(\/|$)/,
-	/^twilio(\/|$)/,
-	/^telnyx(\/|$)/,
-	/^livekit[^/]*(\/|$)/,
-	/^@livekit\//,
-	/^@deepgram\//,
-	/^elevenlabs(\/|$)/,
-	/^@elevenlabs\//,
-	/^@cartesia\//,
-	/^stripe(\/|$)/,
-	/^@google\//,
-	/^googleapis(\/|$)/,
-];
-export const DB_PACKAGE_PATTERNS: readonly RegExp[] = [
-	/^pg(\/|$)/,
-	/^@electric-sql\/pglite(\/|$)/,
-	/^drizzle-orm[^/]*(\/|$)/,
-];
+// The package tables are in rules_packages.ts (split out 2026-11-21, no change of behaviour) and
+// re-exported here so that importers are unaffected.
+export {
+	CODE_LOADING_BUILTINS,
+	DB_PACKAGE_PATTERNS,
+	DOMAIN_ALLOWED_PACKAGES,
+	PACKAGE_ALLOW_LIST,
+	VENDOR_PATTERNS,
+} from "./rules_packages.js";
 
 export const isUnder = (path: string, prefix: string): boolean =>
 	path === prefix || path.startsWith(`${prefix}/`);

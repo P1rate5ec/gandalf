@@ -146,4 +146,46 @@ describe("readNdjson", () => {
 			expect(String((error as Error).message)).toContain("malformed_json");
 		}
 	});
+
+	test("a line ending in a carriage return is refused: the brain ends a line with a line feed alone", async () => {
+		const { seen, reason } = await failure([bytes('{"a":1}\n{"b":2}\r\n')]);
+		expect(seen).toEqual([{ a: 1 }]);
+		expect(reason).toBe("malformed_json");
+	});
+
+	test("a leading byte-order mark is refused, not skipped", async () => {
+		const marked = new Uint8Array([0xef, 0xbb, 0xbf, ...bytes('{"a":1}\n')]);
+		expect((await failure([marked])).reason).toBe("malformed_json");
+		// Not on a later line either.
+		const later = [bytes('{"a":1}\n'), marked];
+		expect(await failure(later)).toEqual({
+			seen: [{ a: 1 }],
+			reason: "malformed_json",
+		});
+	});
+
+	test.each([
+		['{"a":1,"a":2}', "at the top"],
+		['{"x":{"b":1,"c":2,"b":3}}', "in a nested object"],
+		['{"x":[{"k":1,"k":1}]}', "inside an array"],
+		['{"a":1,"\\u0061":2}', "written with an escape"],
+		['{"":1,"":2}', "an empty key"],
+	])("a key named twice is duplicate_key: %s (%s)", async (line) => {
+		expect((await failure([bytes(`${line}\n`)])).reason).toBe("duplicate_key");
+	});
+
+	test("the same key in different objects, and key-like text inside a string, are not duplicates", async () => {
+		const lines = [
+			'{"a":{"k":1},"b":{"k":2},"c":[{"k":3},{"k":4}]}',
+			'{"text":"\\"a\\":1,\\"a\\":2","a":"{\\"a\\":1}"}',
+			'{"a":"a","b":["a","a"]}',
+			"[1,2]",
+			'"a"',
+		];
+		const read = await collect([bytes(`${lines.join("\n")}\n`)], {
+			max_line_bytes: 128,
+			max_response_bytes: 1024,
+		});
+		expect(read).toEqual(lines.map((line) => JSON.parse(line)));
+	});
 });

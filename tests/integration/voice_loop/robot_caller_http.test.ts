@@ -19,6 +19,7 @@ import {
 	HARNESS_SCRIPTS,
 	scriptNamed,
 } from "../../../src/voice_loop/scripts/index.js";
+import { until } from "../../support/until.js";
 import {
 	gate,
 	HELD_MODEL_TIMEOUT_MS,
@@ -88,6 +89,8 @@ async function play(
 		report_via?: "spoken" | "input";
 		llm_timeout_ms?: number;
 		seed?: number;
+		/** Runs beside the call, with the transport calls made so far (to open a gate at a known point). */
+		during?: (calls: readonly string[]) => Promise<void>;
 	} = {},
 ) {
 	const llm = options.llm ?? modelFor(script.name);
@@ -104,21 +107,21 @@ async function play(
 			: fx.app;
 	const { transport, calls } = watched(clientAt(await listenOn(app)));
 	const recorder = new LatencyRecorder();
-	const result = await playScript(
-		{ transport, recorder, now: stepClock() },
-		script,
-		{
+	const [result] = await Promise.all([
+		playScript({ transport, recorder, now: stepClock() }, script, {
 			seed: options.seed ?? 1,
 			provider: "robot",
 			provider_call_id: `${script.name}:test`,
 			...(options.report_via === undefined
 				? {}
 				: { report_via: options.report_via }),
-		},
-	);
+		}),
+		options.during?.(calls),
+	]);
 	const report = buildReport(recorder.snapshot(), {
 		model_kind: "scripted",
 		generated_at: new Date(0),
+		min_samples: 1,
 	});
 	return { fx, llm, result, calls, recorder, report };
 }
@@ -140,10 +143,11 @@ const kinds = (transcript: readonly TranscriptEntry[]) =>
 	transcript.map((e) => (e.kind === "brain" ? e.event.type : e.kind));
 
 describe("the harness scripts", () => {
-	test("there are six, each named and described, covering the cases the bake-off needs", () => {
+	test("there are seven, each named and described, covering the cases the bake-off needs", () => {
 		expect(HARNESS_SCRIPTS.map((s) => s.name)).toEqual([
 			"plain_enquiry",
 			"barge_in_long_answer",
+			"barge_in_mid_stream",
 			"phone_number_corrected",
 			"silence",
 			"dtmf_answer",
@@ -374,7 +378,11 @@ describe("a phone number dictated with a distortion", () => {
 			recovered: 1,
 			unrecovered: 0,
 		});
-		expect(report.distortions).toEqual({ total: 1, by_kind: { teen_ty: 1 } });
+		expect(report.distortions).toMatchObject({
+			total: 1,
+			by_kind: { teen_ty: 1 },
+			skipped: 0,
+		});
 	});
 
 	test("the same seed plays the same call", async () => {
@@ -438,33 +446,97 @@ describe("a keypad answer", () => {
 	});
 });
 
-describe("a hang-up mid-turn", () => {
-	test("the stream is given up after the first sentence while the model is still held, nothing is reported for that turn, and the call is ended", async () => {
+const spokenSoFar = (calls: readonly string[]): number =>
+	calls.filter((c) => c === "spoken").length;
+
+describe("a cut-in while the brain is still producing the turn", () => {
+	test("the harness script: the words heard are reported as interrupted mid-stream, the brain stores that prefix, and the caller's next words are answered", async () => {
+		const {
+			result,
+			fx: f,
+			calls,
+			report,
+			recorder,
+		} = await play(scriptNamed("barge_in_mid_stream"));
+		expect(result.outcome).toBe("completed");
+		// The cut turn is reported once, mid-stream: no second report before the next input.
+		expect(calls).toEqual([
+			"startCall",
+			"spoken",
+			"input",
+			"spoken",
+			"input",
+			"spoken",
+			"end",
+		]);
+		expect(reports(result.transcript)[1]).toEqual({
+			kind: "report",
+			via: "spoken",
+			turn_id: "turn-2",
+			text: "We build decks and",
+			was_interrupted: true,
+			result: "accepted",
+		});
+		// In the transcript the report stands where it was sent: after the first sentence.
+		const order = kinds(result.transcript);
+		const at = order.indexOf("caller");
+		expect(order.slice(at, at + 6)).toEqual([
+			"caller",
+			"say",
+			"report",
+			"say",
+			"say",
+			"turn_end",
+		]);
+		const stored = await turnsOf(f, result.call_id ?? "", "assistant");
+		expect(stored[1]).toMatchObject({
+			text: "We build decks and",
+			wasInterrupted: true,
+		});
+		expect(stored[2]).toMatchObject({ wasInterrupted: false });
+		// Report sent, turn_end read, both settled: two clock steps.
+		expect(recorder.snapshot().barge_ins).toEqual([
+			{ outcome: "accepted", report_ms: 20 },
+		]);
+		expect(recorder.snapshot().turns[1]).toMatchObject({ client_turn_ms: 30 });
+		expect(report.barge_ins).toEqual({ total: 1, outcomes: { accepted: 1 } });
+		expect(report.contract_errors.total).toBe(0);
+	});
+
+	test("with the model held after its first sentence: the report is on its way while the turn is still open, the stream is read on, and nothing else is sent until the turn ends", async () => {
 		const held = gate();
-		let answered = 0;
-		const first = slowModel(held.wait);
-		try {
-			const { result, calls, recorder } = await play(
-				scriptNamed("hangup_mid_turn"),
+		let atRelease: string[] = [];
+		const script: CallerScript = {
+			name: "cut_in_held",
+			description: "test only",
+			steps: [
 				{
-					// The first caller turn is answered at once; the second is held after "Sure thing."
-					llm: {
-						stream(request, signal) {
-							answered += 1;
-							return answered === 1
-								? new ScriptedLlmClient([
-										{
-											events: say(
-												"Happy to help with a fence. Where is the job?",
-											),
-										},
-									]).stream(request, signal)
-								: first.stream(request, signal);
-						},
-					},
-					llm_timeout_ms: HELD_MODEL_TIMEOUT_MS,
+					kind: "barge_in_mid_stream",
+					text: "I need a quote.",
+					after_says: 1,
+					heard_words: 1,
 				},
-			);
+				{ kind: "speech", text: "Hello again?" },
+			],
+		};
+		try {
+			const {
+				result,
+				fx: f,
+				calls,
+				recorder,
+			} = await play(script, {
+				// "Sure thing." at once, the rest of the turn only when the gate opens.
+				llm: slowModel(held.wait, "Okay then."),
+				llm_timeout_ms: HELD_MODEL_TIMEOUT_MS,
+				during: async (seen) => {
+					// The greeting's report, then the cut-in's: the second is sent mid-stream.
+					await until(() => spokenSoFar(seen) === 2);
+					atRelease = [...seen];
+					held.open();
+				},
+			});
+			expect(atRelease).toEqual(["startCall", "spoken", "input", "spoken"]);
 			expect(result.outcome).toBe("completed");
 			expect(calls).toEqual([
 				"startCall",
@@ -472,31 +544,156 @@ describe("a hang-up mid-turn", () => {
 				"input",
 				"spoken",
 				"input",
+				"spoken",
 				"end",
 			]);
-			expect(kinds(result.transcript).slice(-4)).toEqual([
-				"caller",
-				"say",
-				"hangup",
-				"end",
+			expect(reports(result.transcript)[1]).toMatchObject({
+				turn_id: "turn-2",
+				text: "Sure",
+				was_interrupted: true,
+				result: "accepted",
+			});
+			const stored = await turnsOf(f, result.call_id ?? "", "assistant");
+			expect(stored.map((t) => [t.text, t.wasInterrupted])).toEqual([
+				[expect.any(String), false],
+				["Sure", true],
+				["Okay then.", false],
 			]);
-			expect(result.transcript.at(-3)).toMatchObject({
-				kind: "brain",
-				event: { type: "say", text: "Sure thing." },
+			// The caller's words after the cut-in were taken (no 409) and answered.
+			const caller = await turnsOf(f, result.call_id ?? "", "caller");
+			expect(caller.map((t) => t.text)).toEqual([
+				"I need a quote.",
+				"Hello again?",
+			]);
+			expect(recorder.snapshot().barge_ins).toEqual([
+				{ outcome: "accepted", report_ms: 20 },
+			]);
+			expect(recorder.snapshot().contract_errors).toEqual([]);
+		} finally {
+			held.open();
+		}
+	});
+});
+
+describe("a hang-up mid-turn: report, then end", () => {
+	test("the harness script: the sentence heard is reported as interrupted, the brain stores that and not the whole turn, and the call is ended", async () => {
+		const {
+			result,
+			fx: f,
+			calls,
+			recorder,
+		} = await play(scriptNamed("hangup_mid_turn"));
+		expect(result.outcome).toBe("completed");
+		expect(calls).toEqual([
+			"startCall",
+			"spoken",
+			"input",
+			"spoken",
+			"input",
+			"spoken",
+			"end",
+		]);
+		expect(reports(result.transcript).at(-1)).toEqual({
+			kind: "report",
+			via: "spoken",
+			turn_id: "turn-3",
+			text: "It depends on the length.",
+			was_interrupted: true,
+			result: "accepted",
+		});
+		expect(kinds(result.transcript).slice(-6)).toEqual([
+			"report",
+			"say",
+			"say",
+			"turn_end",
+			"hangup",
+			"end",
+		]);
+		expect(result.transcript.at(-2)).toEqual({
+			kind: "hangup",
+			mid_turn: true,
+			after_says: 1,
+		});
+		const stored = await turnsOf(f, result.call_id ?? "", "assistant");
+		// The brain's record of the turn the caller left is what the caller heard of it.
+		expect(stored.at(-1)).toMatchObject({
+			text: "It depends on the length.",
+			wasInterrupted: true,
+		});
+		expect(recorder.snapshot().hangups).toEqual([{ mid_turn: true }]);
+		expect(recorder.snapshot().barge_ins).toEqual([]);
+		expect(result.summary).toMatchObject({ end_reason: "caller_hangup" });
+	});
+
+	test("with the model held after its first sentence: the report goes out while the turn is open, the turn is read to its end, and only then is the call ended", async () => {
+		const held = gate();
+		let answered = 0;
+		let atRelease: string[] = [];
+		const first = slowModel(held.wait);
+		try {
+			const {
+				result,
+				fx: f,
+				calls,
+				recorder,
+			} = await play(scriptNamed("hangup_mid_turn"), {
+				// The first caller turn is answered at once; the second is held after "Sure thing."
+				llm: {
+					stream(request, signal) {
+						answered += 1;
+						return answered === 1
+							? new ScriptedLlmClient([
+									{
+										events: say(
+											"Happy to help with a fence. Where is the job?",
+										),
+									},
+								]).stream(request, signal)
+							: first.stream(request, signal);
+					},
+				},
+				llm_timeout_ms: HELD_MODEL_TIMEOUT_MS,
+				during: async (seen) => {
+					await until(() => spokenSoFar(seen) === 3);
+					atRelease = [...seen];
+					held.open();
+				},
+			});
+			// The third report (the hang-up's) was sent with the turn still open, and no /end yet.
+			expect(atRelease).toEqual([
+				"startCall",
+				"spoken",
+				"input",
+				"spoken",
+				"input",
+				"spoken",
+			]);
+			expect(result.outcome).toBe("completed");
+			expect(calls).toEqual([...atRelease, "end"]);
+			expect(reports(result.transcript).at(-1)).toMatchObject({
+				turn_id: "turn-3",
+				text: "Sure thing.",
+				was_interrupted: true,
+				result: "accepted",
 			});
 			expect(result.transcript.at(-2)).toEqual({
 				kind: "hangup",
 				mid_turn: true,
 				after_says: 1,
 			});
+			const stored = await turnsOf(f, result.call_id ?? "", "assistant");
+			expect(stored.at(-1)).toMatchObject({
+				text: "Sure thing.",
+				wasInterrupted: true,
+			});
 			expect(result.summary).toMatchObject({ end_reason: "caller_hangup" });
-			// The abandoned turn has a first sentence and no end.
+			// The turn was read to its end, so it has an end time and the brain's figures.
 			expect(recorder.snapshot().turns.at(-1)).toMatchObject({
 				kind: "input",
 				client_first_say_ms: 10,
-				client_turn_ms: null,
-				brain: null,
+				client_turn_ms: 30,
 			});
+			expect(recorder.snapshot().turns.at(-1)?.brain).not.toBeNull();
 		} finally {
 			held.open();
 		}

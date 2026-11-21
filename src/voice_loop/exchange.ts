@@ -3,6 +3,7 @@ import {
 	BrainRefusedError,
 	BrainTransportError,
 } from "./errors.js";
+import { parseStrictJson } from "./strict_json.js";
 import type { FetchLike, Timer } from "./transport.js";
 
 /**
@@ -82,7 +83,7 @@ export async function* bodyOf(response: Response): AsyncGenerator<Uint8Array> {
 	yield* response.body as unknown as AsyncIterable<Uint8Array>;
 }
 
-/** Reads the whole body, bounded, and closes the exchange: its JSON, or undefined when it is not JSON. */
+/** Reads the whole body, bounded, and closes the exchange: its JSON, or undefined when it is not strict JSON. */
 export async function readJsonBody(
 	exchange: Exchange,
 	max_bytes: number,
@@ -104,7 +105,9 @@ export async function readJsonBody(
 	}
 	exchange.close();
 	try {
-		return JSON.parse(Buffer.concat(parts).toString("utf8")) as unknown;
+		// Read as strictly as a stream's line: invalid UTF-8, a byte-order mark or a key named
+		// twice is "not JSON" here, so it can never pass for a documented body.
+		return parseStrictJson(Buffer.concat(parts));
 	} catch {
 		return undefined;
 	}

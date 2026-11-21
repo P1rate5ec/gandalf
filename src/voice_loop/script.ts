@@ -19,8 +19,9 @@ export type CallerStep =
 	/** The caller says nothing until the transport's silence timer fires. */
 	| { kind: "silence" }
 	/**
-	 * The caller cuts in on the assistant's last turn after hearing only its first
-	 * `heard_words` words, and says `text`. The turn is reported as interrupted at that point.
+	 * The caller cuts in on the assistant's last turn, already streamed to its end, after hearing
+	 * only its first `heard_words` words, and says `text`. The turn is reported as interrupted at
+	 * that point; when that is the whole turn it is reported in full and was no barge-in.
 	 */
 	| { kind: "barge_in"; heard_words: number; text: string; confidence?: number }
 	/**
@@ -37,8 +38,22 @@ export type CallerStep =
 			max_corrections?: number;
 	  }
 	/**
-	 * The caller says `text` and hangs up while the answer is still coming: the robot stops
-	 * reading the turn after `after_says` sentences, drops the connection and ends the call.
+	 * The caller says `text` and cuts in on the answer WHILE it is still coming: when `after_says`
+	 * sentences have arrived, having heard only their first `heard_words` words (all of them when
+	 * absent). The robot does what a transport can do today: it reports that prefix as
+	 * interrupted at once, by `/spoken`, and keeps reading the turn to its end. What the caller
+	 * says on cutting in is the next step.
+	 */
+	| {
+			kind: "barge_in_mid_stream";
+			text: string;
+			after_says: number;
+			heard_words?: number;
+	  }
+	/**
+	 * The caller says `text` and hangs up while the answer is still coming, after `after_says`
+	 * sentences. Report, then end: the robot reports those sentences as interrupted at once,
+	 * reads the turn to its end (the brain answers the report only then), and ends the call.
 	 */
 	| { kind: "hangup_mid_turn"; text: string; after_says: number };
 

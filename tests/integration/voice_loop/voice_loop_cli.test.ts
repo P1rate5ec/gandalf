@@ -20,6 +20,7 @@ import {
 	createBrainFixture,
 } from "../http/brain_support.js";
 import { createTestDeps } from "../services/support.js";
+import { endLine, type Hostile, hostile, sayLine } from "./hostile_server.js";
 import { JUDGE_STEPS, modelSource } from "./scripted_brain.js";
 import { CA, listenOn } from "./support.js";
 
@@ -73,7 +74,20 @@ describe("usage (exit 2)", () => {
 		[["--base-url", "http://127.0.0.1:1", "--brain-model", "magic"]],
 		[["--base-url", "http://127.0.0.1:1", "--report-via", "pigeon"]],
 		[["--base-url", "http://127.0.0.1:1", "--max-first-say-p95-ms", "fast"]],
-		[["--base-url", "http://127.0.0.1:1", "--max-barge-in-p95-ms", "-5"]],
+		[
+			[
+				"--base-url",
+				"http://127.0.0.1:1",
+				"--max-barge-in-report-p95-ms",
+				"-5",
+			],
+		],
+		// The old name of that flag is gone with the old name of the metric.
+		[["--base-url", "http://127.0.0.1:1", "--max-barge-in-p95-ms", "500"]],
+		[["--base-url", "http://127.0.0.1:1", "--min-samples", "0"]],
+		[["--base-url", "http://127.0.0.1:1", "--min-samples", "1.5"]],
+		[["--base-url", "http://127.0.0.1:1", "--repeat", "0"]],
+		[["--base-url", "http://127.0.0.1:1", "--letter-z", "zet"]],
 		[["--base-url", "http://127.0.0.1:1", "--timeout-ms", "0"]],
 		[["--base-url", "http://example.com"]],
 		[["--base-url", "https://user:pw@example.com"]],
@@ -167,6 +181,8 @@ describe("a run against a real brain app with the scripted model", () => {
 			"scripted",
 			"--seed",
 			"4",
+			"--min-samples",
+			"1",
 			"--out",
 			out,
 		]);
@@ -175,6 +191,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		for (const name of [
 			"plain_enquiry",
 			"barge_in_long_answer",
+			"barge_in_mid_stream",
 			"phone_number_corrected",
 			"silence",
 			"dtmf_answer",
@@ -187,28 +204,44 @@ describe("a run against a real brain app with the scripted model", () => {
 			"voice:loop: silence: completed (end: assistant_hangup",
 		);
 		expect(result.out).toContain(`NOTE ${SCRIPTED_NOTICE}`);
-		expect(result.out).toContain("verdict: PASS");
-		expect(result.out).toContain("barge-ins 1: accepted 1");
+		expect(result.out).toMatch(/\nverdict: PASS \(scripted model\)\n/);
+		expect(result.out).toContain(
+			"barge-ins 2: accepted 2; hang-ups mid-turn 1 of 1;",
+		);
+		// The report of a barge-in is timed to the end of the turn it cut, and is not audio.
+		expect(result.out).toMatch(
+			/PASS {4}barge_in_report_p95_ms: observed 20\.0 over 2 sample\(s\), limit under 500/,
+		);
+		expect(result.out).toMatch(/not the time for audio to stop/);
 		expect(result.out).toContain(
 			"digit errors 1, right first time 0, recovered 1, unrecovered 0",
 		);
 		expect(result.out).not.toContain(BRAIN_TOKEN);
-		expect([...models.keys()]).toHaveLength(6);
+		expect([...models.keys()]).toHaveLength(7);
 
 		const text = await readFile(out, "utf8");
 		expect(text).not.toContain(BRAIN_TOKEN);
 		const file = JSON.parse(text);
 		expect(file).toMatchObject({
-			schema_version: 1,
+			schema_version: 2,
 			generated_at: "2026-11-21T10:00:00.000Z",
 			model_kind: "scripted",
-			calls: { total: 6, completed: 6, failed: 0 },
-			barge_ins: { total: 1, outcomes: { accepted: 1 } },
+			calls: { total: 7, completed: 7, failed: 0 },
+			barge_ins: { total: 2, outcomes: { accepted: 2 } },
+			hangups: { total: 1, mid_turn: 1, not_mid_turn: 0 },
+			min_samples: 1,
 			read_backs: { checked: 1, digit_errors: 1, recovered: 1 },
-			distortions: { total: 1, by_kind: { teen_ty: 1 } },
+			distortions: { total: 1, by_kind: { teen_ty: 1 }, skipped: 0 },
 			contract_errors: { total: 0, by_reason: {} },
-			verdict: { pass: true },
-			run: { seed: 4, report_via: "spoken", run_id: "t1", base_url: base },
+			verdict: { pass: true, model_kind: "scripted" },
+			run: {
+				seed: 4,
+				report_via: "spoken",
+				run_id: "t1",
+				base_url: base,
+				letter_z: "zee",
+				repeat: 1,
+			},
 		});
 		expect(file.notices).toContain(SCRIPTED_NOTICE);
 		// The stepping clock: request to first sentence is one step on every turn.
@@ -226,6 +259,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		).toEqual([
 			["plain_enquiry", "completed"],
 			["barge_in_long_answer", "completed"],
+			["barge_in_mid_stream", "completed"],
 			["phone_number_corrected", "completed"],
 			["silence", "completed"],
 			["dtmf_answer", "completed"],
@@ -235,34 +269,99 @@ describe("a run against a real brain app with the scripted model", () => {
 		expect(text).not.toContain("Ana Lima");
 	});
 
-	test("without --brain-model the report says the model was not declared", async () => {
+	test("without --brain-model the run does not pass: exit 1, and the verdict line says the model was not declared", async () => {
 		const { base } = await brain();
 		const { code, out } = await run([
 			"--base-url",
 			base,
+			"--min-samples",
+			"1",
 			"--script",
 			"plain_enquiry",
 			"--script",
 			"barge_in_long_answer",
 		]);
-		expect(code).toBe(0);
+		expect(code).toBe(1);
 		expect(out).toMatch(/NOTE the brain's model was not declared/);
 		expect(out).not.toContain(SCRIPTED_NOTICE);
+		expect(out).toMatch(
+			/FAIL {4}model_undeclared: observed 1, limit at most 0/,
+		);
+		// Nothing else failed: the declaration alone decides this run.
+		expect(out.match(/^(FAIL|NO_DATA)/gm)).toEqual(["FAIL"]);
+		expect(out).toMatch(/\nverdict: FAIL \(model not declared\)\n/);
 	});
 
-	test("a bar that does not hold exits 1 and names the check", async () => {
+	test("with the default minimum of 20 samples one pass over the scripts is no_data and exits 1", async () => {
 		const { base } = await brain();
 		const { code, out } = await run([
 			"--base-url",
 			base,
 			"--brain-model",
 			"scripted",
-			"--max-first-say-p95-ms",
-			"9",
 		]);
 		expect(code).toBe(1);
-		expect(out).toMatch(/FAIL {4}first_say_p95_ms: observed 10\.0, limit 9/);
-		expect(out).toContain("verdict: FAIL");
+		expect(out).toMatch(
+			/NO_DATA first_say_p95_ms: observed 10\.0 over \d+ sample\(s\) \(fewer than the 20 required\), limit under 1500/,
+		);
+		expect(out).toMatch(
+			/NO_DATA barge_in_report_p95_ms: observed 20\.0 over 2 sample\(s\) \(fewer than the 20 required\)/,
+		);
+		expect(out).toMatch(/\nverdict: FAIL \(scripted model\)\n/);
+	});
+
+	test("--repeat plays the scripts again as new calls, with a new seed each round", async () => {
+		const { base } = await brain();
+		dir = await mkdtemp(join(tmpdir(), "nick-voice-loop-"));
+		const out = join(dir, "report.json");
+		const result = await run([
+			"--base-url",
+			base,
+			"--brain-model",
+			"scripted",
+			"--script",
+			"barge_in_mid_stream",
+			"--repeat",
+			"3",
+			"--min-samples",
+			"3",
+			"--out",
+			out,
+		]);
+		expect(result.out).toContain("1 script(s) x 3 against");
+		expect(result.code).toBe(0);
+		const file = JSON.parse(await readFile(out, "utf8"));
+		expect(file.calls).toEqual({ total: 3, completed: 3, failed: 0 });
+		expect(file.barge_ins).toEqual({ total: 3, outcomes: { accepted: 3 } });
+		expect(
+			file.run.scripts.map((s: { round: number; call_id: string }) => s.round),
+		).toEqual([1, 2, 3]);
+		expect(
+			new Set(file.run.scripts.map((s: { call_id: string }) => s.call_id)).size,
+		).toBe(3);
+	});
+
+	test("a bar that does not hold exits 1 and names the check; a value equal to its limit does not hold", async () => {
+		const { base } = await brain();
+		const at = (limit: string) =>
+			run([
+				"--base-url",
+				base,
+				"--brain-model",
+				"scripted",
+				"--min-samples",
+				"1",
+				"--script",
+				"barge_in_long_answer",
+				"--max-first-say-p95-ms",
+				limit,
+			]);
+		const equal = await at("10");
+		expect(equal.code).toBe(1);
+		expect(equal.out).toMatch(
+			/FAIL {4}first_say_p95_ms: observed 10\.0 over 2 sample\(s\), limit under 10/,
+		);
+		expect(equal.out).toMatch(/\nverdict: FAIL \(scripted model\)\n/);
 	});
 
 	test("a bar with nothing measured exits 1: a subset with no barge-in proves nothing about barge-ins", async () => {
@@ -270,11 +369,18 @@ describe("a run against a real brain app with the scripted model", () => {
 		const { code, out } = await run([
 			"--base-url",
 			base,
+			"--brain-model",
+			"scripted",
+			"--min-samples",
+			"1",
 			"--script",
 			"plain_enquiry",
 		]);
 		expect(code).toBe(1);
-		expect(out).toMatch(/NO_DATA barge_in_p95_ms: observed nothing/);
+		expect(out).toMatch(
+			/NO_DATA barge_in_report_p95_ms: observed nothing, limit under 500/,
+		);
+		expect(out.match(/^(FAIL|NO_DATA)/gm)).toEqual(["NO_DATA"]);
 	});
 
 	test("a median bar is applied when asked for", async () => {
@@ -282,13 +388,19 @@ describe("a run against a real brain app with the scripted model", () => {
 		const { code, out } = await run([
 			"--base-url",
 			base,
+			"--brain-model",
+			"scripted",
+			"--min-samples",
+			"1",
 			"--max-first-say-p50-ms",
 			"5",
 			"--script",
 			"barge_in_long_answer",
 		]);
 		expect(code).toBe(1);
-		expect(out).toMatch(/FAIL {4}first_say_p50_ms: observed 10\.0, limit 5/);
+		expect(out).toMatch(
+			/FAIL {4}first_say_p50_ms: observed 10\.0 over 2 sample\(s\), limit under 5/,
+		);
 	});
 
 	test("a script that fails is reported with where and why, the rest still run, and the exit is 1", async () => {
@@ -309,8 +421,12 @@ describe("a run against a real brain app with the scripted model", () => {
 			/voice:loop: plain_enquiry: FAILED before the first step: CallResumed: the brain already knew this provider call id/,
 		);
 		expect(again.out).toContain("barge_in_long_answer: completed");
-		expect(again.out).toMatch(/PASS {4}contract_errors: observed 0, limit 0/);
-		expect(again.out).toMatch(/FAIL {4}failed_calls: observed 1, limit 0/);
+		expect(again.out).toMatch(
+			/PASS {4}contract_errors: observed 0, limit at most 0/,
+		);
+		expect(again.out).toMatch(
+			/FAIL {4}failed_calls: observed 1, limit at most 0/,
+		);
 	});
 
 	test("--report-via input carries each report inside the next input", async () => {
@@ -322,12 +438,167 @@ describe("a run against a real brain app with the scripted model", () => {
 			"input",
 			"--script",
 			"barge_in_long_answer",
-			"--max-barge-in-p95-ms",
+			"--max-barge-in-report-p95-ms",
 			"500",
 		]);
 		expect(out).toContain("barge-ins 1: accepted 1");
 		// Carried reports have no separate round trip to time, so the barge-in bar has no data.
-		expect(out).toMatch(/NO_DATA barge_in_p95_ms/);
+		expect(out).toMatch(/NO_DATA barge_in_report_p95_ms/);
 		expect(code).toBe(1);
+	});
+});
+
+describe("a brain that breaks the contract (a hostile server on loopback)", () => {
+	// Shaped like a bearer token AND like a refusal code: if anything echoes it, it shows.
+	const SENTINEL = "s3ntineltokenabcdef0123456789";
+	let server: Hostile | undefined;
+	afterEach(async () => {
+		await server?.close();
+		server = undefined;
+	});
+
+	async function against(
+		override: Parameters<typeof hostile>[0],
+		argv: string[] = [],
+	) {
+		server = await hostile(override);
+		dir = await mkdtemp(join(tmpdir(), "nick-voice-loop-"));
+		const out = join(dir, "report.json");
+		const result = await run(
+			[
+				"--base-url",
+				server.base,
+				"--brain-model",
+				"live",
+				"--min-samples",
+				"1",
+				"--out",
+				out,
+				...argv,
+			],
+			{ [TOKEN_VARIABLE]: SENTINEL },
+		);
+		const file = await readFile(out, "utf8");
+		return { ...result, file, json: JSON.parse(file), seen: server.seen };
+	}
+
+	test("every turn stream is cut before turn_end: no script passes, each is a contract error, exit 1", async () => {
+		const run1 = await against((route, turn) =>
+			route === "input" ? { lines: [sayLine(turn, "One.")] } : undefined,
+		);
+		expect(run1.code).toBe(1);
+		expect(run1.out).toContain(
+			"plain_enquiry: FAILED at step 1: BrainContractError: brain contract: missing_turn_end",
+		);
+		expect(run1.out).toMatch(/contract errors 7: missing_turn_end 7/);
+		expect(run1.out).toMatch(
+			/FAIL {4}contract_errors: observed 7, limit at most 0/,
+		);
+		expect(run1.out).toMatch(/\nverdict: FAIL \(live model, as declared\)\n/);
+		expect(run1.json.calls).toEqual({ total: 7, completed: 0, failed: 7 });
+		// Each failed call was still ended.
+		expect(run1.seen.filter((r) => r.endsWith("/end"))).toHaveLength(7);
+	});
+
+	test.each([
+		[
+			"a turn_end for another turn, then more",
+			(turn: number) => [
+				sayLine(turn, "One."),
+				endLine(turn + 40),
+				sayLine(turn, "Two."),
+			],
+		],
+		[
+			"a refusal of a report that was never carried",
+			(turn: number) => [
+				{ type: "spoken_report_refused", code: "unknown_turn" },
+				sayLine(turn, "One."),
+				endLine(turn),
+			],
+		],
+	])(
+		"every turn stream holds %s: unexpected_event, exit 1",
+		async (_name, lines) => {
+			const result = await against(
+				(route, turn) =>
+					route === "input" ? { lines: lines(turn) } : undefined,
+				["--script", "plain_enquiry"],
+			);
+			expect(result.code).toBe(1);
+			expect(result.out).toMatch(/contract errors 1: unexpected_event 1/);
+			expect(result.out).toContain("verdict: FAIL");
+		},
+	);
+
+	test("a 401 whose body carries the token as its code: the token is in no output, and the code is named unknown_code", async () => {
+		const result = await against(
+			(route) =>
+				route === "calls"
+					? { status: 401, json: { code: SENTINEL } }
+					: undefined,
+			["--script", "plain_enquiry"],
+		);
+		expect(result.code).toBe(1);
+		expect(result.out).toContain(
+			"plain_enquiry: FAILED before the first step: BrainContractError: brain contract: unexpected_status (401 unknown_code)",
+		);
+		expect(result.json.run.scripts[0].failure.message).toBe(
+			"brain contract: unexpected_status (401 unknown_code)",
+		);
+		for (const text of [result.out, result.err, result.file])
+			expect(text).not.toContain(SENTINEL);
+	});
+
+	test("an error line that carries the token as its code: the token is in no output, and the code is named unknown_code", async () => {
+		const result = await against(
+			(route, turn) =>
+				route === "input"
+					? {
+							lines: [sayLine(turn, "One."), { type: "error", code: SENTINEL }],
+						}
+					: undefined,
+			["--script", "plain_enquiry"],
+		);
+		expect(result.code).toBe(1);
+		expect(result.out).toContain(
+			"plain_enquiry: FAILED at step 1: BrainStreamFailed: the brain ended the turn with an error line (unknown_code)",
+		);
+		expect(result.json.run.scripts[0].failure.message).toBe(
+			"the brain ended the turn with an error line (unknown_code)",
+		);
+		for (const text of [result.out, result.err, result.file])
+			expect(text).not.toContain(SENTINEL);
+	});
+
+	test("the token echoed in a refusal at the readiness check (BLOCKED) is not printed either", async () => {
+		server = await hostile((route) =>
+			route === "readyz"
+				? { status: 401, json: { code: SENTINEL } }
+				: undefined,
+		);
+		const result = await run(["--base-url", server.base], {
+			[TOKEN_VARIABLE]: SENTINEL,
+		});
+		expect(result.code).toBe(3);
+		expect(result.err).toMatch(/^voice:loop BLOCKED: /);
+		expect(`${result.out}${result.err}`).not.toContain(SENTINEL);
+	});
+
+	test("a brain that answers every input with one unrelated sentence: the dictated number is never read back, so the run does not pass", async () => {
+		const result = await against(
+			() => undefined,
+			[
+				"--script",
+				"phone_number_corrected",
+				"--script",
+				"barge_in_long_answer",
+			],
+		);
+		expect(result.out).toContain("phone_number_corrected: completed");
+		expect(result.out).toMatch(
+			/FAIL {4}read_backs_unrecovered: observed 1, limit at most 0/,
+		);
+		expect(result.code).toBe(1);
 	});
 });

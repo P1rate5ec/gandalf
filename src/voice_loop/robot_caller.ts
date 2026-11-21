@@ -4,6 +4,7 @@ import {
 	BrainTransportError,
 } from "./errors.js";
 import type { TurnKind } from "./latency_recorder.js";
+import { type MidStreamReport, Reporter } from "./robot_reports.js";
 import {
 	type CallResult,
 	CallResumed,
@@ -13,55 +14,61 @@ import {
 	type TranscriptEntry,
 } from "./robot_types.js";
 import type { CallerScript, CallerStep } from "./script.js";
-import type { SpokenReport, TurnStream } from "./transport.js";
+import type { TurnStream } from "./transport.js";
 import {
 	BrainStreamFailed,
 	type HeardTurn,
 	listen,
 	newHeard,
 } from "./turn_listener.js";
-import { type Utterance, utteranceOf } from "./utterance.js";
+import { type Interruption, type Utterance, utteranceOf } from "./utterance.js";
 import type { CallEndReason, CallSummary } from "./wire.js";
-import { emittedText, wordPrefix } from "./word_prefix.js";
+import { emittedText } from "./word_prefix.js";
 
 export type * from "./robot_types.js";
 export { CallResumed } from "./robot_types.js";
 export { BrainStreamFailed } from "./turn_listener.js";
-
-const REPORT_REFUSALS: ReadonlySet<string> = new Set([
-	"turn_not_found",
-	"spoken_not_a_prefix",
-	"spoken_not_shorter",
-]);
 
 /**
  * Who plays the caller: a robot that plays a CallerScript against a BrainTransport the way a
  * voice transport would, with text where the audio would be. It hears `say` lines, reports what
  * was heard, sends the next input, and ends the call.
  *
- * The order it keeps is the contract's (src/http/brain/app.ts): a turn's stream is read to its
- * end; the report of what was heard of that turn is sent BEFORE the next input (or rides inside
- * it, `report_via: "input"`); a turn the caller cut in on is reported as its first words with
- * `was_interrupted: true`. A read-back can only be confirmed after it was reported as heard in
- * full, so a robot that got this order wrong would commit nothing.
+ * The order it keeps is the contract's (src/http/brain/app.ts) and what the brain allows today
+ * (docs/runbooks/voice_loop.md, "What a transport must do today"):
+ * - a turn's stream is always read to its end, an interrupted one included;
+ * - the report of what was heard of a turn is sent BEFORE the next input (or rides inside it,
+ *   `report_via: "input"`); a read-back can only be confirmed after it was reported as heard;
+ * - a caller who cuts in or hangs up mid-turn is reported at once, as the words heard with
+ *   `was_interrupted: true`, while the stream is read on; a hang-up ends the call after that;
+ * - a cut-in or hang-up that in fact heard the whole turn is recorded as not interrupted.
  *
  * Time is read only from the injected clock, and only around what is measured.
  */
 class RobotCall {
 	private readonly transcript: TranscriptEntry[] = [];
-	/** Turns heard and not yet reported, oldest first. */
-	private pending: HeardTurn[] = [];
+	/** The turn heard and not yet reported (every turn is reported before the next begins). */
+	private pending: HeardTurn | null = null;
 	private callId: string | null = null;
 	/** Set when the call is over before the script is: the brain hung up, or the caller did. */
 	private endReason: CallEndReason | undefined;
 	private stepsPlayed = 0;
 	private step: number | null = null;
 
+	private readonly reports: Reporter;
+
 	constructor(
 		private readonly deps: RobotDeps,
 		private readonly script: CallerScript,
 		private readonly options: PlayOptions,
-	) {}
+	) {
+		this.reports = new Reporter(
+			deps,
+			this.transcript,
+			() => this.id,
+			options.report_via ?? "spoken",
+		);
+	}
 
 	async play(): Promise<CallResult> {
 		let summary: CallSummary | null = null;
@@ -91,9 +98,10 @@ class RobotCall {
 				message: typed ? error.message : "an unexpected error (see its name)",
 			};
 			// The transport's duty when it gives up on a call: tell the brain, whatever it answers.
-			if (this.callId !== null)
-				summary = await this.deps.transport
-					.end(this.callId, "provider_failure")
+			const id = this.callId;
+			if (id !== null)
+				summary = await Promise.resolve()
+					.then(() => this.deps.transport.end(id, "provider_failure"))
 					.catch(() => null);
 		}
 		this.deps.recorder.recordCall({
@@ -144,21 +152,24 @@ class RobotCall {
 	}
 
 	private async playStep(step: CallerStep, index: number): Promise<void> {
+		const { recorder } = this.deps;
 		if (step.kind === "confirm_read_back")
 			return this.confirmReadBack(step, index);
-		const utterance = utteranceOf(step, this.options.seed, index);
+		const { seed, letter_z } = this.options;
+		const utterance = utteranceOf(step, seed, index, letter_z);
 		for (const applied of utterance.channel?.applied ?? [])
-			this.deps.recorder.recordDistortion(applied.kind);
-		const ended = await this.say(index, utterance);
+			recorder.recordDistortion(applied.kind);
+		for (const kind of utterance.channel?.skipped ?? [])
+			recorder.recordSkippedDistortion(kind);
+		const cut = await this.say(index, utterance);
 		if (step.kind !== "hangup_mid_turn") return;
-		// A turn shorter than `after_says` was heard to its end: an ordinary hang-up, reported in full.
+		// Report, then end: what was heard went to the brain while the turn was still coming.
 		this.transcript.push({
 			kind: "hangup",
-			mid_turn: !ended,
+			mid_turn: cut,
 			after_says: step.after_says,
 		});
-		// Nothing is reported for a turn the caller left: the call is over.
-		if (!ended) this.pending = [];
+		recorder.recordHangup({ mid_turn: cut });
 		this.endReason ??= "caller_hangup";
 	}
 
@@ -170,10 +181,7 @@ class RobotCall {
 		let mismatches = 0;
 		for (;;) {
 			if (this.endReason !== undefined) break;
-			const heard = emittedText(this.pending.at(-1)?.says ?? []).replace(
-				/\D/g,
-				"",
-			);
+			const heard = emittedText(this.pending?.says ?? []).replace(/\D/g, "");
 			const matched = heard.includes(step.expect_digits);
 			this.transcript.push({
 				kind: "read_back_check",
@@ -198,9 +206,12 @@ class RobotCall {
 		this.deps.recorder.recordReadBack({ mismatches, confirmed: false });
 	}
 
-	/** Reports what was heard of the turns so far, then sends one caller input and hears its turn. */
+	/**
+	 * Reports what was heard of the last turn, then sends one caller input and hears its turn.
+	 * True when the caller cut that turn short while it was streaming.
+	 */
 	private async say(step: number, utterance: Utterance): Promise<boolean> {
-		const { input, channel, heard_words, stop_after_says } = utterance;
+		const { input, channel, heard_words, interrupt } = utterance;
 		const carried = await this.reportPending(heard_words, true);
 		this.transcript.push({
 			kind: "caller",
@@ -217,112 +228,37 @@ class RobotCall {
 					carried === undefined ? {} : { spoken: carried.report },
 				),
 			{
-				...(stop_after_says === undefined ? {} : { stop_after_says }),
+				...(interrupt === undefined ? {} : { interrupt }),
 				...(carried === undefined ? {} : { carried: carried.settle }),
 			},
 		);
 	}
 
+	/** Reports the turn heard and not yet reported (robot_reports.ts), leaving none pending. */
+	private reportPending(heardWords: number | undefined, mayCarry: boolean) {
+		const turn = this.pending;
+		this.pending = null;
+		return this.reports.afterTurn(turn, heardWords, mayCarry);
+	}
+
 	/**
-	 * Sends the report of every turn heard and not yet reported. With `mayCarry` and
-	 * `report_via: "input"` the last one is not sent but returned, to ride inside the next input.
+	 * Opens one streamed turn, hears it to its end, measures it, and acts on what the brain asked
+	 * for. True when the caller cut it short while it was streaming.
 	 */
-	private async reportPending(
-		heardWords: number | undefined,
-		mayCarry: boolean,
-	): Promise<
-		{ report: SpokenReport; settle: (result: ReportResult) => void } | undefined
-	> {
-		const turns = this.pending;
-		this.pending = [];
-		const last = turns.pop();
-		for (const turn of turns)
-			await this.sendReport(
-				{
-					turn_id: turn.turn_id,
-					text: emittedText(turn.says),
-					was_interrupted: false,
-				},
-				false,
-			);
-		if (last === undefined) return undefined;
-		const whole = emittedText(last.says);
-		const bargeIn = heardWords !== undefined;
-		const report: SpokenReport = {
-			turn_id: last.turn_id,
-			text: bargeIn ? wordPrefix(whole, heardWords).text : whole,
-			was_interrupted: bargeIn,
-		};
-		if (!mayCarry || this.options.report_via !== "input") {
-			await this.sendReport(report, bargeIn);
-			return undefined;
-		}
-		const entry: TranscriptEntry = {
-			kind: "report",
-			via: "input",
-			...report,
-			result: "accepted",
-		};
-		this.transcript.push(entry);
-		return {
-			report,
-			settle: (result) => {
-				entry.result = result;
-				this.noteReport(result, bargeIn, null);
-			},
-		};
-	}
-
-	private async sendReport(
-		report: SpokenReport,
-		bargeIn: boolean,
-	): Promise<void> {
-		const sent = bargeIn ? this.deps.now() : 0;
-		let result: ReportResult = "accepted";
-		try {
-			await this.deps.transport.spoken(this.id, report);
-		} catch (error) {
-			if (
-				!(error instanceof BrainRefusedError && REPORT_REFUSALS.has(error.kind))
-			) {
-				if (bargeIn)
-					this.deps.recorder.recordBargeIn({
-						outcome: "failed",
-						report_ms: null,
-					});
-				throw error;
-			}
-			result = error.kind as ReportResult;
-		}
-		this.transcript.push({ kind: "report", via: "spoken", ...report, result });
-		this.noteReport(result, bargeIn, bargeIn ? this.deps.now() - sent : null);
-	}
-
-	private noteReport(
-		result: ReportResult,
-		bargeIn: boolean,
-		ms: number | null,
-	): void {
-		// The robot only ever reports a prefix of what it heard: a refusal means the two sides
-		// disagree about the contract.
-		if (result !== "accepted")
-			this.deps.recorder.recordContractError("report_refused");
-		if (bargeIn)
-			this.deps.recorder.recordBargeIn({ outcome: result, report_ms: ms });
-	}
-
-	/** Opens one streamed turn, hears it, measures it, and acts on what the brain asked for. True when it was heard to its end. */
 	private async turn(
 		kind: TurnKind,
 		open: () => Promise<TurnStream>,
 		extra: {
-			stop_after_says?: number;
+			interrupt?: Interruption;
 			carried?: (result: ReportResult) => void;
 		} = {},
 	): Promise<boolean> {
 		const { now, recorder } = this.deps;
+		const { interrupt } = extra;
+		const bargeIn = interrupt?.as === "barge_in";
 		const sent = now();
 		const heard = newHeard();
+		const mid: { report?: MidStreamReport } = {};
 		try {
 			const stream = await open().catch((error: unknown) => {
 				heard.carried = "failed";
@@ -331,11 +267,26 @@ class RobotCall {
 			await listen(stream, heard, {
 				now,
 				sent,
-				...(extra.stop_after_says === undefined
+				carried_report: extra.carried !== undefined,
+				...(interrupt === undefined
 					? {}
-					: { stop_after_says: extra.stop_after_says }),
+					: {
+							interrupt: {
+								after_says: interrupt.after_says,
+								run: (turn) => {
+									mid.report = this.reports.midStream(
+										turn,
+										interrupt.heard_words,
+									);
+								},
+							},
+						}),
 				onEvent: (event) => this.transcript.push({ kind: "brain", event }),
 			});
+		} catch (error) {
+			if (mid.report !== undefined)
+				await this.reports.settle(mid.report, null, bargeIn);
+			throw error;
 		} finally {
 			extra.carried?.(heard.carried);
 			recorder.recordTurn({
@@ -346,13 +297,24 @@ class RobotCall {
 				brain: heard.metrics,
 			});
 		}
-		this.pending.push(...heard.turns);
+		let cut = false;
+		if (mid.report !== undefined)
+			cut = await this.reports.settle(
+				mid.report,
+				emittedText(heard.turn?.says ?? []),
+				bargeIn,
+			);
+		else {
+			// Nothing was reported mid-stream: the turn is reported, in full, before the next input.
+			this.pending = heard.turn;
+			if (bargeIn) this.reports.notInterrupted();
+		}
 		for (const action of heard.actions) {
 			if (action.kind === "hangup") this.endReason = "assistant_hangup";
 			else if (action.kind === "voicemail") this.endReason = "voicemail";
 			else if (action.kind === "transfer") await this.transfer();
 		}
-		return heard.turn_ms !== null;
+		return cut;
 	}
 
 	/** The brain asked for a transfer: the transport reports how it went, as the script says. */

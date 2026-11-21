@@ -1,4 +1,5 @@
 import { BrainContractError } from "./errors.js";
+import { parseStrictJson } from "./strict_json.js";
 
 /**
  * Reads a byte stream as NDJSON: one parsed JSON value per line feed-terminated line, as the
@@ -6,6 +7,11 @@ import { BrainContractError } from "./errors.js";
  * halves, and it fails closed with a BrainContractError instead of skipping anything:
  *
  * - a line that is not JSON (an empty line included): `malformed_json`;
+ * - a line that ends in a carriage return (CRLF): `malformed_json`. Decided 2026-11-21: the
+ *   brain ends every line with a line feed alone (src/http/brain/ndjson.ts), so a carriage
+ *   return means something between the brain and the transport rewrote the stream;
+ * - a byte-order mark, anywhere: `malformed_json` (it is not skipped);
+ * - an object that names a key twice: `duplicate_key` (strict_json.ts);
  * - bytes that are not UTF-8: `invalid_utf8`;
  * - a body that ends inside a line: `truncated_line` (the brain ends every line with a line
  *   feed, so a missing one means the stream was cut);
@@ -30,19 +36,16 @@ export const DEFAULT_NDJSON_LIMITS: NdjsonLimits = {
 };
 
 const LINE_FEED = 0x0a;
+const CARRIAGE_RETURN = 0x0d;
 
+/** One line as a JSON value; a line that ends in a carriage return is not one the brain wrote. */
 function parseLine(line: Uint8Array): unknown {
-	let text: string;
-	try {
-		text = new TextDecoder("utf-8", { fatal: true }).decode(line);
-	} catch {
-		throw new BrainContractError("invalid_utf8", `${line.length} bytes`);
-	}
-	try {
-		return JSON.parse(text) as unknown;
-	} catch {
-		throw new BrainContractError("malformed_json", `${line.length} bytes`);
-	}
+	if (line.at(-1) === CARRIAGE_RETURN)
+		throw new BrainContractError(
+			"malformed_json",
+			`${line.length} bytes, ending in a carriage return`,
+		);
+	return parseStrictJson(line);
 }
 
 function joined(parts: readonly Uint8Array[], length: number): Uint8Array {

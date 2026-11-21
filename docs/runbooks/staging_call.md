@@ -98,8 +98,11 @@ order:
 
 A text-level robot caller already drives these routes in this order, with a scripted model
 and no audio: `pnpm voice:loop` (`docs/runbooks/voice_loop.md`, which also says what that proves
-and what it does not, and lists what it found about this seam). Its client and its latency
-recorder are meant to be reused by the transport adapter when one is written.
+and what it does not). Its client and its latency recorder are meant to be reused by the
+transport adapter when one is written. Before writing that adapter read the section "What a
+transport must do today" there: never abandon a turn's stream except to abandon the call; on a
+barge-in stop the audio locally, report the prefix heard and keep reading to `turn_end`; report
+every turn before the next input and before `/end`; and the table of every refusal code.
 
 Rules the transport must respect: one brain process only (sessions are in memory); a
 brain restart loses live sessions; input for a call the brain no longer holds returns 404;
@@ -139,6 +142,13 @@ tool time, total), which exclude speech and network.
 Proposed pass bar for AC-2 (from the ADR, to be confirmed against the first measurements,
 not yet a requirement): p95 response under 1.5 seconds, and assistant audio stops within
 0.5 seconds of barge-in.
+
+How `pnpm voice:loop` reads these at the text layer (decided 2026-11-21): "under" is strict, so
+a p95 equal to the limit does not pass; a bar is judged on at least 20 samples (below that a
+nearest-rank p95 is only the largest sample); and the 0.5 seconds for audio to stop is not
+measured there at all. Its `barge_in_report_p95_ms` is a different quantity (the report of an
+interruption, sent until the caller's words may be sent) that borrows the same number as a
+default limit.
 
 Also required to pass Phase 1 (spec, "1b" column): a customer completes a staging call
 through the intended telephony path (AC-1); the construction and product flows repeat by
