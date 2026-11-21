@@ -690,3 +690,246 @@ another agent's run, I cannot tell which) and I left them alone.
 - git filters, CRLF conversion, submodules and tracked symlinks in the gate line's content comparison
   (the repository has none).
 - The whole suite and `pnpm check`; hosted CI. No `.env*` file was opened.
+
+# Re-check of fix round 2 (final) (2026-11-21)
+
+Commit under review: `bcea627` on top of my re-check commit `dc6425f`. Same reviewer, who wrote none
+of the code. Everything below was run in my own copy
+(`mktemp -d` under the scratchpad, no `.git`), in a scratch git repository built from that copy, and
+against one scratch database on the PostgreSQL 17.11 test cluster. The lane was only read.
+
+## Verdict: APPROVED for the gate
+
+DR2-15 to DR2-21 are closed. Nothing found this round says `pass` for a broken thing, prints a
+value, or writes. Six items remain; none is a blocker, and each is registered below as a limit with
+its wording for `docs/limitations.md`. One of them (DR2-22) is my own mistake in the previous round
+and is said as such.
+
+## Status of DR2-15 to DR2-21
+
+| # | Status | My evidence |
+|---|---|---|
+| DR2-15 | **Closed** | A superuser-owned table `public."SENTINEL_backup_jane_doe_5551234"` created in the scratch database: the five database lines are byte-identical before and after (`diff` empty), `database.role` stays `pass` for the runtime role, and the name is on no line in text, `--json`, `--for live` or the owner's session (0 matches for `sentinel`, `jane`, `5551234` in five outputs). On the wire the table and sequence questions go out as parsed statements with bound parameters built from `src/db/schema.ts`; the owner query has `tablename in (...)` of the same names. Mutation P1 (owner query asks about every table again) is killed by `tests/postgres/preflight_role.pgtest.ts` only (see "New") |
+| DR2-16 | **Closed as specified; see DR2-22** | `revoke usage on sequence audit_events_id_seq`: `fail database.role ... [missing=audit_events.id.USAGE missing_total=1]`. All sequence privileges revoked: `[missing=audit_events.id.SELECT,audit_events.id.USAGE,negotiation_events.id.SELECT,negotiation_events.id.USAGE ...]`. No output contains `_seq` (0 matches): table, column and privilege only. Mutations P2, P3, P4 die in both the embedded and the real-server tests |
+| DR2-17 | **Closed** | All 1,264 tracked files touched in the scratch repository: `warn gate.last_run working_tree_not_compared ... run git status once ... [more_than=200]`, the same under `--for live`; no list, no count of a thousand. 150 touched: `pass` (contents compared). 150 touched and one edited: `warn [non_document_paths_uncommitted=1]`. 201 touched: `not_compared`. P8, P9, P10 die |
+| DR2-18 | **Closed, with two limits (L1, L2)** | Committed after the gated commit: `docs/decisions/open_questions.md`, `docs/architecture.md`, `docs/superpowers/specs/x.md`, `docs/runbooks/operations.md`, `docs/limitations.md`, `docs/status/other.jsonl`, `stages/07_review/CONTEXT.md`, `README.md` each give `warn` (not gated). `docs/sessions/x.md`, `knowledge/decisions.md`, `stages/07_review/output/x.md` give `pass gate_passed_only_records_since`. The same for uncommitted edits. P5, P6, P7 die. The scan test can be defeated; see below |
+| DR2-19 | **Closed for the command; the documented pipe still shows pnpm's own trace (L4)** | `tsx src/cli/preflight.ts \| true`, three runs: exit 3, 0 bytes on stderr. `--json \| true`: the same. `\| head -1`: exit 3, no trace. P16 (handler removed) dies. But the real `pnpm preflight \| true`, five runs of five: exit 1 and a 13-frame `Error: write EPIPE` trace. The trace is pnpm 9.15.1's (`pnpm.cjs:21819`, its own `console.log`), not this command's: `pnpm preflight --bogus \| true`, where the command writes nothing to stdout, gives the same trace |
+| DR2-20 | **Closed** | Table below: a live brain is `warn` in both modes, `fail` with `--expect-brain stopped`, `pass` with `running`. Warnings do not change the exit code. P12 to P15 die |
+| DR2-21 | **Closed** | P20 (`hash-object -w`) now dies in `preflight_git.test.ts`, which compares the list of `.git/objects`. In my scratch repository a snapshot of every file under `.git` (name, size, both times, sha256) was identical before and after each of 21 gate runs, the stale-index ones included; the object count stayed 59 |
+
+Of the earlier findings: DR2-13's remainder is ruled in the runbook row (the failing path waits for
+`ConfigError` to carry its paths, wave 3); Q-18 is still not reported (L5).
+
+## `--expect-brain`, every lock state, the real command
+
+Nine spool directories of my construction, six runs each (`--json`, child process, `SPOOL_DIR` set);
+`spool.lock` as answered. No directory changed (name, mode, size, times, sha256 before and after).
+
+| Lock state | default | default, stopped | default, running | `--for live` | live, stopped | live, running |
+|---|---|---|---|---|---|---|
+| directory missing | pass | pass | fail `no_brain_running` | pass | pass | fail |
+| no lock | pass | pass | fail `no_brain_running` | pass | pass | fail |
+| dead holder (takeover) | warn | warn | fail `no_brain_running` | warn | warn | fail |
+| live holder | warn | **fail** | **pass** | warn | **fail** | **pass** |
+| other host (unprovable) | unknown | unknown | fail | fail | fail | fail |
+| dead holder, live breaker (starting) | warn | warn | fail | fail | fail | fail |
+| three dead breakers | fail | fail | fail | fail | fail | fail |
+| empty lock (unreadable) | fail | fail | fail | fail | fail | fail |
+| lock is a symbolic link | fail | fail | fail | fail | fail | fail |
+
+This is what I asked for in DR2-20 and it is consistent: nothing passes that a start (or, for
+`running`, a running system) contradicts. Usage errors, all exit 2 with the usage line on stderr and
+nothing on stdout, no value echoed (`--expect-brain SENTINELvalue`: 0 sentinel lines): no value;
+`maybe`; empty (`--expect-brain=`); `RUNNING`; `"running "`; given twice with different values; given
+twice with the same value; `--expect_brain`; a positional `running`. `--expect-brain=stopped` is
+accepted. P17, P18 die.
+
+**The pid in the output: acceptable.** It is printed only for state `live`, that is after the lock
+module proved a process with that number alive on this host; it is a validated positive integer
+(P22 dies), never text from the file; the pid seen was the live holder's. A process number is not a
+secret, a host or personal data, and it is what the operator needs to act. `takeSpoolStartLock` is
+byte-identical: lines 1 to 195 of `start_lock.ts` (which hold it) compare equal with `cmp` against
+`dc6425f`, the diff is two hunks at lines 203 and 243 (the type and `inspectStartLock`), and no other
+file under `src/adapters/` differs. My 36 lock states again: inspect and take agree on 36 of 36, 0
+directories changed, three hand-staged races as before.
+
+## The scan test, and what reads an allow-listed path today
+
+Defeating it (a probe test added in the copy, then removed):
+
+| The probe test reads the file through | Scan test |
+|---|---|
+| `"knowledge/decisions.md"` literal | fails (caught) |
+| `new URL("../../knowledge/decisions.md", import.meta.url)` | fails (caught) |
+| `join(ROOT, "knowledge", "decisions.md")` | **passes (not seen)** |
+| `join(ROOT, "docs", "sessions", "x.md")` | **passes (not seen)** |
+| a template literal with the slash interpolated | **passes (not seen)** |
+| a directory literal: `"docs/sessions"`, `"knowledge"`, `"stages/07_review/output"` (a test that lists it) | **passes (not seen)** |
+
+So the test catches the ordinary way of writing a path and no other. Today:
+
+- **No test, source file, script, eval or simulator step reads a path under `docs/sessions/`,
+  `knowledge/` or `stages/*/output/` in any of those ways.** I searched `tests`, `src`, `scripts`,
+  `evals`, `.github` and the root configuration for the segments as quoted strings, for
+  `join`/`resolve`/`new URL` with them, and for directory walks; the walks are over `src/`,
+  `evals/scenarios`, `tests/e2e/fixtures`, `.github` and scratch directories. The only `join`-built
+  document path is `join("/repo", "docs", "status", "gate_runs.jsonl")` in `ci_local.test.ts`, an
+  invented path. `biome check` covers `src/**`, `tests/**`, `scripts/**`, `*.ts` only.
+- **One gate step does read them: the secret scan.** `gitleaks detect` (CI job `secrets`, run by
+  `pnpm ci:local`) scans the whole history, session logs and stage outputs included. A secret
+  committed in such a file after the gated commit would fail the gate while this line says `pass`.
+  That is a different question from "was this code tested", so it is a limit (L2), not a blocker.
+
+## Read-only and values, again
+
+- Wire capture of two runs (`--for live`, `--json`) as the runtime role: 2 connections, 8
+  `begin read only`, 8 `commit`, 18 simple selects and 12 parsed statements (10 `select`, 2 `with ... select`), nothing else; no `insert`,
+  `update`, `delete`, DDL, `nextval`, advisory lock or `for update`. `pg_stat_database` for the
+  scratch database: tuples inserted, updated, deleted identical before and after (3536, 456, 36);
+  table counters and the `pg_class` row count identical.
+- Sentinel sweep: all 34 environment variables the code reads set to `SENTINEL_<name>_value`, then
+  with a sentinel `DATABASE_URL` (user, password, host, database) and a `SPOOL_DIR` with spaces, in
+  text, `--json` and `--for live --expect-brain running`: 0 sentinel lines, stderr empty, every
+  `--json` output parses, `version` 2, 15 checks. Model ids: `fail env.model ... [variables=LLM_PROVIDER]`,
+  no id.
+- Role sessions on the real server, unchanged from round 1: runtime `pass`; owner
+  `session_is_owner_role`; member `session_is_member_of_owner`; a role with nothing
+  `schema_not_visible` and `runtime_role_has_no_grants [missing_total=50]` (46 before, plus the four
+  sequence privileges); an upper-case role name the same; superuser `session_is_superuser`; an
+  unknown role `database_refused_connection (28000)` with the three lines after it `unknown`.
+  `calls.INSERT, calls.UPDATE` revoked: named. `UPDATE` granted on `audit_events`:
+  `runtime_role_unsafe [problems=excess_table_privileges]`. A listener that never answers:
+  `connect_timeout`, the rest `unknown`, the run ends.
+- The report keeps `version: 2` with new codes (`working_tree_not_compared`, `no_brain_running`) and
+  new details (`pid`, `more_than`). Additive; a reader of version 2 that ignores unknown codes is
+  unaffected. Acceptable.
+
+## New this round
+
+### DR2-22 (Low, registered as limit L3) The sequence check fails a role that can still store a call: my premise in DR2-16 was wrong
+
+I wrote in DR2-16 that without USAGE on the sequence an insert into `audit_events` fails. It does
+not. Both columns are `generated always as identity`, and PostgreSQL does not check sequence
+privileges for an identity column's own default:
+
+```
+revoke all on all sequences in schema public from doctor_review_runtime;
+-- as doctor_review_runtime:
+insert into audit_events (actor_type, action) values ('receptionist', '...') returning id;   -- returns 2
+select nextval('audit_events_id_seq');            -- ERROR: permission denied for sequence
+```
+
+Nothing in `src/` calls `nextval`, `currval` or `setval`. So the line now says "lacks grants the brain
+needs to store a call" for a role that can store one. It is a false `fail` in the safe direction: the
+database is not as `pnpm db:grant-runtime` leaves it, the remedy named is the right one, and nothing
+broken is passed. The implementer built what I asked for; the error is mine. Not a blocker. The
+sentence in `grant_reads.ts` ("Without USAGE an insert into such a table fails") repeats my mistake
+and should be corrected when the file is next touched.
+
+### Low, no number: the foreign-table rule is pinned only on a real server
+
+P1 survives the tests `pnpm check` runs (341 passed) and dies in
+`tests/postgres/preflight_role.pgtest.ts`, which `pnpm test:pg` and the CI job run. Covered, but only
+where a server is given. No action needed for the merge.
+
+### Outside this change, for the coordinator
+
+With a table or sequence in `public` that the owner role does not own, `pnpm db:grant-runtime` itself
+fails (`db:grant-runtime: failed (42501)`), because its statements say `ON ALL TABLES` / `ON ALL
+SEQUENCES`. The role line then advises a command that cannot succeed until the foreign object is
+gone. That is `runtime_role.ts`'s behaviour from before this lane; I only met it because of my
+sentinel table. Worth a line in `docs/database_roles.md`.
+
+## Mutations, round 2 (22; in a separate copy)
+
+Run against the preflight unit and integration tests and `preflight_inspect_start_lock.test.ts`; the
+four database mutations also against `tests/postgres/preflight_role.pgtest.ts` on the real server
+(baseline 10 of 10 before and after).
+
+| # | Mutation | Result |
+|---|---|---|
+| P1 | owner query asks about every table again | survives `pnpm check`'s tests; **killed** on the real server |
+| P2 | missing sequence privileges never collected | killed (both) |
+| P3 | no column counts as a sequence column | killed (both) |
+| P4 | a sequence named by its own name | killed (both) |
+| P5 | `open_questions.md` taken off the read list | killed |
+| P6 | `docs/` as a whole a document again | killed |
+| P7 | read list ignored | killed |
+| P8 | over the limit: listed as changed again | killed |
+| P9 | over the limit: records only, no flag (would pass) | killed |
+| P10 | not-compared branch never taken (would pass) | killed |
+| P11 | `filter(isDocumentPath)` with the index as second parameter | killed |
+| P12 | `--expect-brain stopped` does not fail on a live brain | killed |
+| P13 | `--expect-brain running` accepts no brain | killed |
+| P14 | `--expect-brain running` does not fail other refusals | killed |
+| P15 | live brain fails `--for live` again without the option | killed |
+| P16 | closed-pipe handler removed | killed |
+| P17 | `--expect-brain` given twice accepted | killed |
+| P18 | any `--expect-brain` value accepted | killed |
+| P19 | holder pid off by one | killed |
+| P20 | `hash-object -w` (round 1's survivor) | killed |
+| P21 | `git diff` instead of `diff-index` | killed |
+| P22 | a pid printed that is not a positive integer | killed |
+
+## Commands
+
+| Command | Where | Result |
+|---|---|---|
+| `pnpm lint` | copy | exit 0 (1,028 files) |
+| `pnpm typecheck` | copy | exit 0 |
+| `pnpm boundaries` | lane (it only reads; in a copy with a linked `node_modules` it reports every package as untrusted, an artifact of the copy) | `import boundaries: ok`; `git status` clean after |
+| preflight tests, all of `tests/unit/adapters/spool/`, `sb1_brain_spool_lock`, `tests/integration/cli/sb1*`, `tests/integration/http/sb1*`, `readiness_error_class` | copy | 45 files, 474 passed, 1 skipped |
+| `tests/postgres/preflight_role.pgtest.ts` | copy, real server | 10 of 10 |
+
+## Registered limits (wording for `docs/limitations.md`, dated 2026-11-21)
+
+None of these stops the merge: in each the command either says less than `pass` or says `pass` about
+a question it never claimed to answer.
+
+- **L1.** "`pnpm preflight`, gate line: which paths count as records is a hand-kept list
+  (`GATE_DOCUMENT_PATHS`, `GATE_READ_PATHS`). The test that guards it
+  (`gate_document_paths.test.ts`) finds only paths written out as one string; a test that reads a
+  file under `docs/sessions/`, `knowledge/` or `stages/*/output/` through `join(...)`, a template, or
+  by listing the directory is not seen, and the line would then say `pass` after a change the gate
+  never ran against. No test or gate step reads those directories that way as of 2026-11-21
+  (searched by the reviewer). Rule: a test must not read them; if one must, add the path to
+  `GATE_READ_PATHS` in the same commit."
+- **L2.** "`pnpm preflight`, gate line: `pass` with 'only records changed since' means the code and
+  what tests read are as gated. It does not mean the whole gate would pass again: the secret scan
+  (`gitleaks detect`) reads every committed file, records included, and is not re-run by this
+  command."
+- **L3.** "`pnpm preflight`, role line: missing `USAGE` or `SELECT` on the sequences behind
+  `audit_events.id` and `negotiation_events.id` is reported as `fail runtime_role_missing_privileges`,
+  although PostgreSQL does not need those privileges for an identity column and the brain can still
+  store a call (shown on PostgreSQL 17.11). The line checks that the grants are as
+  `pnpm db:grant-runtime` leaves them, which is stricter than what a call needs."
+- **L4.** "`pnpm preflight | true` (a reader that closes the pipe without reading): the command
+  itself ends quietly with exit code 3, but pnpm 9.15.1 then fails writing its own lines to the
+  closed pipe and prints a Node `EPIPE` stack trace with exit code 1. The trace is pnpm's. Not tried
+  with the pinned pnpm 10.33.4. The runbook's sentence (section 11, 'ends quietly with exit code 3')
+  is true of the command and not of `pnpm` around it."
+- **L5.** "`pnpm preflight`: `config.business` gives the error's class and no failing path (waits for
+  `ConfigError` to carry its paths, wave 3); open question Q-18 is not among the business facts
+  reported as unknown."
+- **L6.** "`pnpm preflight --expect-brain running`: `pass` on the lock line means `brain.lock` names
+  a process that is alive on this host. It does not prove that process is the brain or that it
+  answers; a reused pid passes too (runbook section 5a)."
+
+Already in the runbook's "Known limits" and unchanged: a change of a file's executable bit alone and
+untracked files are not seen; the role line trusts the catalog it is connected to; the lock line is
+the state at that moment.
+
+## Real server and clean-up
+
+Scratch database `doctor_review_r3_6f710ad3`, roles `doctor_review_owner`, `doctor_review_runtime`,
+`doctor_review_member`, `doctor_review_bare`, `"doctor_review_Upper"`: all dropped; a query for
+`doctor_review%` databases and roles afterwards returned no row. The four `w1_owner_*` /
+`w1_runtime_*` roles of the proof harness are as I found them. No other database was touched.
+
+## Not checked this round
+
+- pnpm 10.33.4 (the pinned version); 9.15.1 ran everything.
+- The clock line on the real server (its code did not change in this commit; its tests passed).
+- The whole suite and the other 26 real-PostgreSQL proof files: focused files only, as instructed.
+- Linux pid namespaces; another host's lock was staged by hand, not made by a second machine.
+- No wall-clock conclusion is drawn anywhere above.
