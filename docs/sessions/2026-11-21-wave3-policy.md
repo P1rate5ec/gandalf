@@ -257,3 +257,63 @@ writes no code).
   3a's test author at work; the claim planner implemented (`edcb2b5`, nine files) and under
   security review; the voice harness in its last fix round (VLR-14: the prescribed run exhausts
   the withheld-caller limit); the pre-call check's round 2 (`bcea627`) in final re-check.
+
+## Pause and restart on other models (2026-11-21, about 12:05)
+
+- **Bobby, in chat:** stop all agents safely, save their work, and continue with sonnet and opus
+  agents by need ("as were close to the fable limit now"; then "i mean restart all the work").
+  The one-session instruction to run every agent on fable is OVER: from here global rule 4 and
+  D-028 apply again (opus for code, tests, reviews of authority, money, personal data and
+  security; sonnet for mechanical work, gate runs and documents).
+- The model limit was reached while the agents were stopping: two stopped with a hand-over (the
+  voice implementer; the task 3a test author), three ended on the limit (the claim test author,
+  the task 2a final reviewer, the speech implementer) without one.
+- **Saved and pushed, per lane:**
+  - `lane/voice` `32270ff` WIP: fix round 2 written, not verified; hand-over
+    `stages/05_implement/output/2026-11-21-voice-fix2-handover.md` (mutants 11 to 34, three full
+    test runs, proofreading, the final re-check remain; the `docs/limitations.md` row text is in it).
+  - `w3/policy` `cca611f` WIP: tasks 3a and 3b test drafts, about half done, NOT a RED commit;
+    hand-over with the coordinator's ten rulings:
+    `stages/04_failing_proof/output/2026-11-21-w3-task3a-test-author-handover.md`. Task 2a fix
+    round 2 is committed (`ded4ae9`); its final check was not completed. Task 4 is complete
+    (`1be1aae`) with T4-1 open until 3a.
+  - `lane/claim` `760efcd`: implementation and security review committed; the new frozen tests
+    for CLM-1 to CLM-9 were NOT written (nothing in the lane from that attempt). The rulings are
+    in this log's entry above ("Claim planner") and repeated in the resume prompt.
+  - `lane/speech` `eb92bab`: implementation and review (NOT APPROVED) committed; fix round 1 not
+    started in the lane.
+  - `lane/doctor` `e1634a5`: APPROVED for the gate; waits for its gate and merge. Limits L1 to L6
+    are worded in its review file for `docs/limitations.md`.
+  - `lane/sweep-c` `ba6326a`: APPROVED; its whole gate started alone at 12:08.
+  - Scratch material copied to the git-ignored `var/handover/` (the voice mutation runner and
+    reference sources; the 3a author's reference implementation; the claim author's model and
+    `mutate.py`, for a security reviewer only, never an implementer; the 2a re-check directory).
+- **Rulings made today that a continuing agent needs (claim planner, after its security review):**
+  CLM-1 an inbound event naming no contact whose address has no normal form is kept and counts
+  against this contact (C3 amended; an un-normalisable opt-out naming ANOTHER contact still does
+  not hold this one); CLM-2 the owner task is raised before the runner closes an owner alert on
+  its own re-check's refusal; CLM-3 (FOR BOBBY AND COUNSEL) the STOP confirmation at most once
+  per opt-out event, fixed occurrence constant keyed on the STOP event's id, one configured
+  template id, facts required, within 24 hours and never after `latest_at`; CLM-4 possibly
+  transient faults (hasher threw or malformed; facts reader failed or a required list absent)
+  are `failed` attempts retried then dead-lettered with an owner task, the owner alert raising
+  its urgent task on the first fault; refusals on the merits stay terminal skips; this
+  supersedes the frozen cases pinning `hash_unavailable` and `facts_incomplete` as skips; CLM-5
+  the row carries `claims`, past `max_claims` (default 5) the planner answers dead with an owner
+  task; the idempotency key is passed on every transmission; CLM-6 an own-key history row in
+  `failed` or `cancelled` does not make a claim `already_sent`; CLM-7 a pin per non-equivalent
+  surviving mutant; CLM-8 the reason joins the dedupe key for customer triggers, the port
+  de-duplicates among open tasks only; CLM-9 the sender comment reworded.
+- **Speech rendering, rulings for its fix round 1:** every High and Medium of the review fixed
+  as it specifies; the governing rule is "rendered only on positive evidence, otherwise left as
+  written with a note"; SPR-1 magnitude words rendered properly ("grand", "k" left); SPR-2
+  `ddd-dddd` a phone number only on positive evidence; SPR-3 the protected-run pass rebuilt on
+  the redactor's group-and-gap grammar without the Luhn test, with a property test tying the two
+  (do not edit the redactor); SPR-4 is NOT fixed here (the pricing helper must name the currency:
+  its own three-role task; a wiring precondition in the document); SPR-5 and SPR-6 three new
+  heard-prefix functions (by segment index, by word count, by heard text compared as keyed
+  words) returning `{ prefix, segmentsHeard, complete }`, a segment heard when its last letter
+  or digit is; SPR-9 identifiers and emergency numbers digit by digit; SPR-12, 14, 15 as the
+  review; no default tuned to a region: day-part boundaries and bare years made configurable, a
+  "Decide per business" list in the document; all Low findings fixed unless a fix would guess;
+  the 20 surviving mutants pinned; a golden diff of the old tables (only finding rows may change).
