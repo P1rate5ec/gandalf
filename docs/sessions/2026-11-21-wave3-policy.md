@@ -85,3 +85,48 @@ writes no code).
   `var/wt/research`: a voice that sounds real; an owner agent that operates a computer, a server
   or a virtual machine safely; everything an AI can do for a construction and resale business
   against the 30 functions and the phases; what the products on the market for trades do.
+- **Sweep C implemented and committed in its lane** (`d380789`): SBD-1 (one line), H1C-4, N1
+  (card redaction made linear with identical output, proven against the old implementation kept
+  only in a test), pins for SBD-3 and SAC-3. SBD-2's sentence needed one existing pinned constant
+  changed; **ruling:** the constant pins the very line the item changes, so it is changed with
+  it (the implementer stopped and asked, as told; the coordinator applied its prepared patch).
+  The implementer's account only: focused files green, lint, typecheck, boundaries 0. Under
+  independent review now (the card change as a security review, with the reviewer's own
+  differential fuzzer).
+- **`pnpm doctor` implemented and committed in its lane** (`3e118a3`): fifteen lines, a pure core
+  under `src/services/doctor/`, read-only transactions, no value printed. Tested on the embedded
+  database only; never against a PostgreSQL server. Under independent review now, including
+  runs against the local test cluster in a scratch database of the reviewer's own.
+- **Three of four research reports are in** (`var/wt/research/docs/research/2026-11-21-*.md`,
+  uncommitted): a voice that sounds real; the market's products; the all-round capability map.
+  None measured anything; most sources are second-hand. The findings that change the plan:
+  the transport must be told what the brain just asked (digits are lost at turn ends); a
+  backchannel would void a read-back; tool turns are silent; code-spoken lines are in written
+  form and phone-menu register; emails and exact addresses should not be taken by voice; text
+  acceptance does not predict voice; the owner's alert cannot wait for phase 3; draft-only
+  booking reads as an answering machine; no onboarding path exists; the text channel in the
+  Caribbean is probably WhatsApp, not SMS; the 30 functions miss estimates, change orders,
+  deposits and supplier pricing. The capability map also proposes cutting and merging functions:
+  NOT acted on (D-045 item 5: none is dropped without Bobby); it goes to him as a batch.
+- **The wave 3 plan's independent review: READY WITH CORRECTIONS** (in the lane,
+  `stages/07_review/output/2026-11-21-w3-plan-review.md`; about 170 anchors checked, 3 wrong).
+  Five High: a spoken-line oracle on a customer's stored details (W3P-1); the owner never sees
+  the details given on the call (W3P-2); no linking or de-duplication across calls, so an
+  ordinary repeat caller makes up to five contacts and nine tasks in five calls (W3P-3); the
+  card-digit withdrawal still writes a linked contact (W3P-4); deferring booking types rests on
+  one configuration flag (W3P-5).
+- **Rulings (each FOR BOBBY TO CHECK), sent to the planner to fold in with every finding:**
+  1. The cut is reversed: the whole wave is built (Part A, then 2b, 7, 8, 6). Reason: the
+     market research (draft-only booking; one type must really book at go-live) and Bobby's
+     word today that the receptionist does everything discussed. 4b and 5d stay held for him.
+  2. Until task 7 lands the call server refuses to start with scheduling enabled; task 7
+     replaces that with "no scheduling without a configured type".
+  3. K-08 stands over D-064 (the approved design is the authority): a call writes only a
+     contact it created, no number move, a contact with no creating call refuses. Added: link by
+     line, one open review task per contact across calls, no double task. Q-W3-17 goes to Bobby
+     with this as the default.
+  4. One spoken line and one identical result whatever the record holds; the owner's pages
+     show what was given on this call (a new task 5e); the withdrawal guarded; a lead is not
+     "verified" when the call did not create its contact.
+  5. Every code-spoken line this wave writes is in a receptionist's register, in one table,
+     with variants, for Bobby to check.
