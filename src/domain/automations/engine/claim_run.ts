@@ -6,33 +6,45 @@ import {
 	type ClaimQueueRow,
 	type ClaimRunOptions,
 	type ClaimRunResult,
-	type ClaimSkipReason,
+	type FailedEffect,
 	type OwnerTaskEffect,
 	SEND_ERROR_CODES,
 	SENDER_THREW_CODE,
 	type SendEffect,
+	type SkipEffect,
 } from "./claim_contract.js";
+import type { Refusal } from "./claim_effects.js";
 import { hashClaimPayload } from "./claim_payload_hash.js";
 
 /*
  * One claimed queue row, carried out through ports (spec E-20, E-21, E-26, E-27). The
  * runner decides nothing: planClaim says what is to be done and this file does it.
  *
- *   - The facts are read fresh, once, and the instant comes from the clock port.
+ *   - The facts are read fresh, once, and the instant comes from the clock port. A facts
+ *     reader that rejects is planned as facts that are absent: the fault facts_incomplete
+ *     (C12), carried out by markFailed (or, at a limit, the dead letter); the reader's
+ *     error is dropped, never recorded.
  *   - Owner tasks are raised first, before any other effect, wherever they stand in the
  *     list: the owner is told even if the sender or the queue then fails.
- *   - A send is transmitted only under the row's own key and only when ports.hasher
- *     (the same hasher the planner was handed) gives the effect's hash for its payload;
- *     what is transmitted is that payload read back from the text that was hashed.
+ *   - A fault (`failed`) is one more failed attempt: markFailed with its fault code.
+ *   - A send is checked once more (C13), in this order: the key is the row's (else the
+ *     skip row_mismatch); the payload is of the contract's shape (else the skip
+ *     invalid_input, the hasher not asked); ports.hasher (the same hasher the planner
+ *     was handed) answers a well-formed hash (else the fault hash_unavailable); it is the
+ *     effect's hash (else the skip payload_hash_mismatch). For the owner alert (a send
+ *     with on_failure) every one of these refusals raises its urgent task before the row
+ *     is written. What is transmitted is the payload read back from the text hashed, and
+ *     always under the row's own key.
  *   - The row is marked sent only after the sender has answered ok. A refusal or a throw
- *     of the sender is one more failed attempt under the sender's error code (or
- *     SENDER_THREW_CODE; never the thrown text) and never makes this reject.
+ *     of the sender is one more failed attempt under the sender's error code (one of
+ *     SEND_ERROR_CODES, else SENDER_THREW_CODE; never the thrown text, never a code the
+ *     sender made up) and never makes this reject.
  *
- * What does make it reject: a port other than the sender failing (the facts reader, the
- * queue, the owner-task port, the clock). The row then keeps its lease and is claimed
- * again when the lease expires; nothing is marked sent that was not, and a message
- * already transmitted goes again under the same key, which the sender must treat as the
- * same message.
+ * What does make it reject: the queue, the owner-task port or the clock failing. The
+ * row then keeps its lease and is claimed again when the lease expires (at most
+ * MAX_CLAIMS times, C7); nothing is marked sent that was not, and a message already
+ * transmitted goes again under the same key, which the sender must treat as the same
+ * message.
  */
 
 function result(
@@ -46,12 +58,73 @@ function result(
 
 async function skip(
 	row: ClaimQueueRow,
-	reason: ClaimSkipReason,
+	effect: SkipEffect,
 	done: readonly ClaimEffect[],
 	ports: ClaimPorts,
 ): Promise<ClaimRunResult> {
-	await ports.queue.markSkipped(row.id, reason);
-	return result("skipped", [...done, { kind: "skip", reason }]);
+	await ports.queue.markSkipped(row.id, effect.reason);
+	return result("skipped", [...done, effect]);
+}
+
+async function fail(
+	row: ClaimQueueRow,
+	effect: FailedEffect,
+	done: readonly ClaimEffect[],
+	ports: ClaimPorts,
+): Promise<ClaimRunResult> {
+	await ports.queue.markFailed(row.id, effect.fault);
+	return result("failed", [...done, effect], effect.fault);
+}
+
+/** A refusal carried out: a skip closes the row, a fault is one more failed attempt. */
+function carryOut(
+	row: ClaimQueueRow,
+	refusal: Refusal,
+	done: readonly ClaimEffect[],
+	ports: ClaimPorts,
+): Promise<ClaimRunResult> {
+	switch (refusal.kind) {
+		case "skip":
+			return skip(row, refusal, done, ports);
+		case "failed":
+			return fail(row, refusal, done, ports);
+		default: {
+			const unreachable: never = refusal;
+			return unreachable;
+		}
+	}
+}
+
+/**
+ * C13: the runner's own refusal of a send. For the owner alert the urgent task is raised
+ * first, before the row is written: owner_alert_skipped for a skip, owner_alert_failed
+ * for the fault, `detail` the code.
+ */
+async function refuseSend(
+	row: ClaimQueueRow,
+	effect: SendEffect,
+	refusal: Refusal,
+	done: readonly ClaimEffect[],
+	ports: ClaimPorts,
+): Promise<ClaimRunResult> {
+	const carried: ClaimEffect[] = [...done];
+	if (effect.on_failure !== null) {
+		const task: OwnerTaskEffect =
+			refusal.kind === "skip"
+				? {
+						...effect.on_failure,
+						reason: "owner_alert_skipped",
+						detail: refusal.reason,
+					}
+				: {
+						...effect.on_failure,
+						reason: "owner_alert_failed",
+						detail: refusal.fault,
+					};
+		await ports.owner_tasks.raise(task);
+		carried.push(task);
+	}
+	return carryOut(row, refusal, carried, ports);
 }
 
 /** The sender's answer as a code: null for ok with a message id, else the error code. */
@@ -60,15 +133,17 @@ type Transmitted =
 	| { ok: false; code: string };
 
 async function transmit(
+	row: ClaimQueueRow,
 	effect: SendEffect,
 	payload: SendEffect["payload"],
 	ports: ClaimPorts,
 ): Promise<Transmitted> {
 	try {
+		/* The row's own key on every transmission (send() checked the effect carries it). */
 		const answer = await ports.sender.transmit({
 			payload,
 			payload_hash: effect.payload_hash,
-			idempotency_key: effect.idempotency_key,
+			idempotency_key: row.idempotency_key,
 		});
 		if (answer.ok === true) {
 			const id = answer.value.provider_message_id;
@@ -90,13 +165,25 @@ async function send(
 	ports: ClaimPorts,
 ): Promise<ClaimRunResult> {
 	if (effect.idempotency_key !== row.idempotency_key)
-		return skip(row, "row_mismatch", done, ports);
+		return refuseSend(
+			row,
+			effect,
+			{ kind: "skip", reason: "row_mismatch" },
+			done,
+			ports,
+		);
 	const checked = hashClaimPayload(effect.payload, ports.hasher);
-	if (!checked.ok) return skip(row, checked.reason, done, ports);
+	if (!checked.ok) return refuseSend(row, effect, checked.refusal, done, ports);
 	if (checked.payload_hash !== effect.payload_hash)
-		return skip(row, "payload_hash_mismatch", done, ports);
+		return refuseSend(
+			row,
+			effect,
+			{ kind: "skip", reason: "payload_hash_mismatch" },
+			done,
+			ports,
+		);
 
-	const sent = await transmit(effect, checked.payload, ports);
+	const sent = await transmit(row, effect, checked.payload, ports);
 	if (sent.ok) {
 		await ports.queue.markSent(row.id, {
 			idempotency_key: effect.idempotency_key,
@@ -118,7 +205,9 @@ async function send(
 
 /**
  * Carries out a plan's effects for the row: every owner task first, then the one
- * disposition. A list without exactly one disposition is carried out as a skip.
+ * disposition. A list without exactly one disposition is carried out as the skip
+ * invalid_input, nothing transmitted. Only runClaim is meant to call it: it trusts the
+ * plan's decisions (an approval, a tier) and re-checks only what C13 names.
  */
 export async function applyClaimEffects(
 	row: ClaimQueueRow,
@@ -135,7 +224,7 @@ export async function applyClaimEffects(
 
 	const [only] = dispositions;
 	if (only === undefined || dispositions.length !== 1)
-		return skip(row, "invalid_input", done, ports);
+		return skip(row, { kind: "skip", reason: "invalid_input" }, done, ports);
 	switch (only.kind) {
 		case "send":
 			return send(row, only, done, ports);
@@ -150,8 +239,9 @@ export async function applyClaimEffects(
 			});
 			return result("awaiting_approval", [...done, only]);
 		case "skip":
-			await ports.queue.markSkipped(row.id, only.reason);
-			return result("skipped", [...done, only]);
+			return skip(row, only, done, ports);
+		case "failed":
+			return fail(row, only, done, ports);
 		case "dead":
 			await ports.queue.markDead(row.id, only.reason);
 			return result("dead", [...done, only]);
@@ -163,10 +253,10 @@ export async function applyClaimEffects(
 }
 
 /**
- * Reads the facts fresh, plans and applies. When the facts cannot be read nothing is
- * transmitted: a row at its retry limit is still closed as dead (that needs no facts);
- * otherwise the owner tasks of the refusal are raised (the owner alert's urgent task)
- * and the reader's error is thrown on, so the row keeps its lease and is tried again.
+ * Reads the facts fresh, plans and applies. When the facts reader rejects, the claim is
+ * planned with `facts: undefined` (C12): nothing is transmitted, a row at a limit is
+ * still closed as dead (that needs no facts), and otherwise the fault facts_incomplete
+ * is one more failed attempt, the owner alert's urgent task raised before it.
  */
 export async function runClaim(
 	row: ClaimQueueRow,
@@ -176,16 +266,12 @@ export async function runClaim(
 	const now = ports.clock.now().toISOString();
 	const retry = { max_attempts: options.max_attempts };
 	const deps = { hash: ports.hasher };
-	let facts: ClaimFacts;
+	let facts: ClaimFacts | undefined;
 	try {
 		facts = await ports.facts.read(row);
-	} catch (error) {
-		const plan = planClaim({ now, row, facts: undefined, retry }, deps);
-		if (plan.effects.some((effect) => effect.kind === "dead"))
-			return applyClaimEffects(row, plan.effects, ports);
-		for (const effect of plan.effects)
-			if (effect.kind === "owner_task") await ports.owner_tasks.raise(effect);
-		throw error;
+	} catch {
+		/* The reader's error may name what it read: it is never recorded or thrown on. */
+		facts = undefined;
 	}
 	const plan = planClaim({ now, row, facts, retry }, deps);
 	return applyClaimEffects(row, plan.effects, ports);

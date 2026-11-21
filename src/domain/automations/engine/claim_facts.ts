@@ -1,8 +1,13 @@
 import {
 	MAX_INBOUND_TEXT_CHARS,
 	OWN_ROW_IN_FLIGHT_STATUSES,
+	OWN_ROW_RETRY_STATUSES,
 } from "./claim_contract.js";
-import { boundInboundText, normaliseListAddress } from "./claim_normalise.js";
+import {
+	boundInboundText,
+	listAddressForm,
+	normaliseListAddress,
+} from "./claim_normalise.js";
 import { field, isRecord, parseInstant, readList } from "./read.js";
 import { parseEvents, uncertainIn } from "./stops.js";
 
@@ -22,12 +27,16 @@ import { parseEvents, uncertainIn } from "./stops.js";
 export type Snapshot = Record<string, unknown>;
 
 /** Kinds whose text is the contact's own words (stops.ts reads the same three). */
-const INBOUND_TEXT_KINDS: ReadonlySet<string> = new Set([
+export const INBOUND_TEXT_KINDS: ReadonlySet<string> = new Set([
 	"inbound_message",
 	"reply",
 	"inbound_contact",
 ]);
-const IN_FLIGHT: ReadonlySet<string> = new Set(OWN_ROW_IN_FLIGHT_STATUSES);
+/** C5: the claimed key's own rows that are left out of history (in flight, or retried). */
+const OWN_ROWS_LEFT_OUT: ReadonlySet<string> = new Set([
+	...OWN_ROW_IN_FLIGHT_STATUSES,
+	...OWN_ROW_RETRY_STATUSES,
+]);
 
 /** The own data value at `key`; undefined when absent or unreadable. For required parts only. */
 export function lenientField(record: object, key: string): unknown {
@@ -68,15 +77,30 @@ interface ReadEvent {
 	/** What the engine is handed: the normalised copy, or the item itself when it is no readable record. */
 	readonly item: unknown;
 	readonly fields: Snapshot | undefined;
+	/** A plain object that could not be copied (an accessor or a trap): never judged raw (CLM-12). */
+	readonly unreadable: boolean;
+	/** Whether the event's address is text with a normal form (C2's rule). */
+	readonly normal_address: boolean;
 	/** An inbound kind whose text was longer than the bound before the cut (C2). */
 	readonly over_long: boolean;
 }
 
 function readEvent(item: unknown): ReadEvent {
 	const fields = snapshot(item);
-	if (fields === undefined) return { item, fields, over_long: false };
-	if (typeof fields.address === "string")
-		fields.address = normaliseListAddress(fields.address);
+	if (fields === undefined)
+		return {
+			item,
+			fields,
+			unreadable: isRecord(item),
+			normal_address: false,
+			over_long: false,
+		};
+	let normal_address = false;
+	if (typeof fields.address === "string") {
+		const form = listAddressForm(fields.address);
+		fields.address = form.address;
+		normal_address = form.normal;
+	}
 	let over_long = false;
 	const text = fields.text;
 	if (typeof text === "string" && text.length > MAX_INBOUND_TEXT_CHARS) {
@@ -85,16 +109,27 @@ function readEvent(item: unknown): ReadEvent {
 			typeof fields.kind === "string" && INBOUND_TEXT_KINDS.has(fields.kind);
 		fields.text = boundInboundText(text);
 	}
-	return { item: fields, fields, over_long };
+	return {
+		item: fields,
+		fields,
+		unreadable: false,
+		normal_address,
+		over_long,
+	};
 }
 
-const names = (value: unknown): boolean =>
+/** An event "names a contact" when its contact_id is non-empty text (C3). */
+const namesContact = (value: unknown): boolean =>
 	typeof value === "string" && value !== "";
 
 /**
- * C3: the event is the contact's when it names the contact, or one of the contact's
- * addresses, or nobody at all (a contact_id or address that is not text names nobody).
- * An item that is no readable record is kept: the engine refuses what it cannot read.
+ * C3 (amended 2026-11-21): the event reaches the engine UNLESS it is shown to be another
+ * contact's. Kept: (a) it names this contact; (b) its address, in normal form, is one of
+ * the contact's; (c) it names no contact and its address is absent, not text, empty or
+ * has no normal form (an opt-out that cannot be attributed holds everyone it could
+ * belong to); (d) it is no readable record (the engine refuses what it cannot read).
+ * Left out: it names another contact and (b) does not hold, or it names no contact and
+ * its address has a normal form that is none of the contact's.
  */
 function isContacts(
 	event: ReadEvent,
@@ -104,9 +139,10 @@ function isContacts(
 	const fields = event.fields;
 	if (fields === undefined) return true;
 	if (fields.contact_id === contactId) return true;
-	if (typeof fields.address === "string" && addresses.has(fields.address))
-		return true;
-	return !names(fields.contact_id) && !names(fields.address);
+	const address = fields.address;
+	if (typeof address === "string" && addresses.has(address)) return true;
+	if (namesContact(fields.contact_id)) return false;
+	return !event.normal_address;
 }
 
 /**
@@ -124,15 +160,17 @@ function contactAddresses(
 	for (const item of items) {
 		const address = snapshot(item)?.address;
 		if (typeof address !== "string" || address === "") return undefined;
+		/* One with no normal form stays as given: it matches only that very text (C3). */
 		addresses.add(normaliseListAddress(address));
 	}
 	return addresses;
 }
 
 /**
- * C5: history with addresses in normal form and without the claimed row's own rows, the
- * ones carrying its key in a state still in flight. A row with that key in any other
- * state stays. undefined when the list is absent or not a list.
+ * C5: history with addresses in normal form and without the claimed row's own rows that
+ * are in flight or delivered nothing (failed, cancelled: retried). A row with that key in
+ * any other state (sent, skipped, dead) stays and blocks. undefined when the list is
+ * absent or not a list.
  */
 function readHistory(value: unknown, rowKey: string): unknown[] | undefined {
 	const items = listOf(value);
@@ -147,7 +185,7 @@ function readHistory(value: unknown, rowKey: string): unknown[] | undefined {
 		if (
 			fields.idempotency_key === rowKey &&
 			typeof fields.status === "string" &&
-			IN_FLIGHT.has(fields.status)
+			OWN_ROWS_LEFT_OUT.has(fields.status)
 		)
 			continue;
 		if (typeof fields.address === "string")
@@ -187,6 +225,8 @@ export interface EngineLists {
 	readonly history: unknown[];
 	/** Per event of `events`: an over-long inbound text (always false for the owner alert). */
 	readonly over_long: readonly boolean[];
+	/** A customer's event that is a plain object but could not be copied (CLM-12). */
+	readonly unreadable: boolean;
 }
 
 /**
@@ -205,13 +245,15 @@ export function customerLists(
 	const history = readHistory(facts.history, rowKey);
 	if (addresses === undefined || items === undefined || history === undefined)
 		return undefined;
-	const scoped = items
-		.map(readEvent)
-		.filter((event) => isContacts(event, contactId, addresses));
+	const read = items.map(readEvent);
+	const scoped = read.filter((event) =>
+		isContacts(event, contactId, addresses),
+	);
 	return {
 		events: scoped.map((event) => event.item),
 		history,
 		over_long: scoped.map((event) => event.over_long),
+		unreadable: read.some((event) => event.unreadable),
 	};
 }
 
@@ -231,6 +273,8 @@ export function ownerAlertLists(
 		events: items.map((item) => readEvent(item).item),
 		history,
 		over_long: items.map(() => false),
+		/* The engine passes over what it cannot read for the alert (ruling N3). */
+		unreadable: false,
 	};
 }
 

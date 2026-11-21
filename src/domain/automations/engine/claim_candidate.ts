@@ -1,10 +1,15 @@
-import type { ClaimChannel, ClaimSkipReason } from "./claim_contract.js";
-import type { About } from "./claim_effects.js";
-import { type Snapshot, snapshot } from "./claim_facts.js";
+import {
+	type ClaimChannel,
+	type ClaimSkipReason,
+	STOP_CONFIRMATION_OCCURRENCE,
+	STOP_CONFIRMATION_TRIGGER_ID,
+} from "./claim_contract.js";
+import { type About, faultOf, type Refusal, skipOf } from "./claim_effects.js";
+import { lenientField, type Snapshot, snapshot } from "./claim_facts.js";
 import { normaliseAddress, normaliseInstant } from "./claim_normalise.js";
 import { canonicalPayload } from "./claim_payload_hash.js";
-import { keyOf } from "./idempotency.js";
-import { safeId, text } from "./read.js";
+import { IDEMPOTENCY_KEY_PREFIX, keyOf } from "./idempotency.js";
+import { isRecord, positiveInteger, safeId, text } from "./read.js";
 import { isOwnerAlert } from "./switches.js";
 
 /*
@@ -20,10 +25,14 @@ export interface Row {
 	readonly contact_id: string;
 	readonly address: string;
 	readonly attempts: number;
+	/** Times leased, this lease included: a positive safe integer (C7). */
+	readonly claims: number;
 }
 
 /** The copies of the claim's parts; undefined where a part is no readable plain object. */
 export interface ClaimShell {
+	/** The row as given: read field by field for an owner task when it cannot be copied. */
+	readonly row_given: unknown;
 	readonly row: Snapshot | undefined;
 	readonly facts: Snapshot | undefined;
 	readonly candidate: Snapshot | undefined;
@@ -40,6 +49,9 @@ export interface Fresh {
 	readonly occurrence: string;
 	readonly address: string;
 	readonly channel: ClaimChannel;
+	/** The candidate's due_at and latest_at, normalised (latest_at null when not given). */
+	readonly due_at: string;
+	readonly latest_at: string | null;
 	/** The contact's erased_at as read. */
 	readonly erased_at: unknown;
 	/** The engine's candidate: the copies read here, never the input's own objects. */
@@ -48,21 +60,17 @@ export interface Fresh {
 	readonly message: unknown;
 }
 
-export type Read<T> =
-	| { ok: true; value: T }
-	| { ok: false; reason: ClaimSkipReason };
+export type Read<T> = { ok: true; value: T } | { ok: false; refusal: Refusal };
 
-function refuse(reason: ClaimSkipReason): {
-	ok: false;
-	reason: ClaimSkipReason;
-} {
-	return { ok: false, reason };
+function refuse(reason: ClaimSkipReason): { ok: false; refusal: Refusal } {
+	return { ok: false, refusal: skipOf(reason) };
 }
 
 export function readShell(rowValue: unknown, factsValue: unknown): ClaimShell {
 	const facts = snapshot(factsValue);
 	const candidate = snapshot(facts?.candidate);
 	return {
+		row_given: rowValue,
 		row: snapshot(rowValue),
 		facts,
 		candidate,
@@ -71,15 +79,34 @@ export function readShell(rowValue: unknown, factsValue: unknown): ClaimShell {
 	};
 }
 
-/** What an owner task may name: read leniently, so that a refusal can still tell the owner. */
+/** The safe id part of an idempotency key ("fu1:" and a safe id), or null. */
+function keyIdOf(key: unknown): string | null {
+	if (typeof key !== "string" || !key.startsWith(IDEMPOTENCY_KEY_PREFIX))
+		return null;
+	return safeId(key.slice(IDEMPOTENCY_KEY_PREFIX.length)) ?? null;
+}
+
+/**
+ * What an owner task may name: read leniently, so that a refusal can still tell the
+ * owner. A row that cannot be copied whole is read field by field (an unreadable field is
+ * absent), so an owner alert behind one accessor still names itself (CLM-12).
+ */
 export function aboutOf(shell: ClaimShell): About {
-	const trigger = shell.row?.trigger_id;
+	const { row, row_given } = shell;
+	const rowField = (key: string): unknown =>
+		row !== undefined
+			? row[key]
+			: isRecord(row_given)
+				? lenientField(row_given, key)
+				: undefined;
+	const trigger = rowField("trigger_id");
 	return {
 		owner_alert: isOwnerAlert(trigger),
 		trigger_id: safeId(trigger) ?? null,
-		contact_id: safeId(shell.row?.contact_id) ?? null,
+		contact_id: safeId(rowField("contact_id")) ?? null,
 		subject_id: safeId(shell.subject?.id) ?? null,
-		row_id: safeId(shell.row?.id) ?? null,
+		row_id: safeId(rowField("id")) ?? null,
+		key_id: keyIdOf(rowField("idempotency_key")),
 	};
 }
 
@@ -91,6 +118,7 @@ export function readRow(row: Snapshot | undefined): Row | undefined {
 	const contact_id = text(row.contact_id);
 	const address = text(row.address);
 	const attempts = row.attempts;
+	const claims = positiveInteger(row.claims);
 	if (
 		text(row.id) === undefined ||
 		trigger_id === undefined ||
@@ -98,12 +126,20 @@ export function readRow(row: Snapshot | undefined): Row | undefined {
 		contact_id === undefined ||
 		address === undefined ||
 		normaliseInstant(row.due_at) === undefined ||
+		claims === undefined ||
 		typeof attempts !== "number" ||
 		!Number.isSafeInteger(attempts) ||
 		attempts < 0
 	)
 		return undefined;
-	return { trigger_id, idempotency_key, contact_id, address, attempts };
+	return {
+		trigger_id,
+		idempotency_key,
+		contact_id,
+		address,
+		attempts,
+		claims,
+	};
 }
 
 /**
@@ -118,12 +154,16 @@ function plainCopy(value: unknown): { copy: unknown } | undefined {
 	}
 }
 
-/** C1: the claim instant and the candidate in normal form, or the typed refusal. */
+/**
+ * C1: the claim instant and the candidate in normal form, or the typed refusal. Facts
+ * that are absent or no readable record are the fault facts_incomplete (C12).
+ */
 export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
 	const now = normaliseInstant(nowValue);
 	if (now === undefined) return refuse("instant_not_normalisable");
 	const { facts, candidate, contact, subject } = shell;
-	if (facts === undefined) return refuse("facts_incomplete");
+	if (facts === undefined)
+		return { ok: false, refusal: faultOf("facts_incomplete") };
 	if (candidate === undefined || contact === undefined || subject === undefined)
 		return refuse("invalid_input");
 	const contact_id = text(contact.id);
@@ -163,6 +203,8 @@ export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
 			occurrence,
 			address: address.address,
 			channel: address.channel,
+			due_at,
+			latest_at,
 			erased_at: contact.erased_at,
 			candidate: {
 				...candidate,
@@ -182,8 +224,15 @@ export function readFresh(nowValue: unknown, shell: ClaimShell): Read<Fresh> {
  * C6: null when the claimed row is the fresh candidate's (same contact, the key keyOf
  * gives the fresh candidate under the row's trigger, same normalised address); else the
  * typed refusal. Nothing goes to the address the row was queued for, nor to the new one.
+ * C11: a STOP confirmation's occurrence is the one constant, compared exactly, so nothing
+ * the row supplies makes a second key for one STOP.
  */
 export function rowMismatch(row: Row, fresh: Fresh): ClaimSkipReason | null {
+	if (
+		row.trigger_id === STOP_CONFIRMATION_TRIGGER_ID &&
+		fresh.occurrence !== STOP_CONFIRMATION_OCCURRENCE
+	)
+		return "row_mismatch";
 	const key = keyOf({
 		trigger_id: row.trigger_id,
 		contact_id: fresh.contact_id,

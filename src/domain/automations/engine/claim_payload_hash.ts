@@ -2,6 +2,8 @@ import {
 	type ClaimHasher,
 	type ClaimSendPayload,
 	claimSendPayloadSchema,
+	type FailedEffect,
+	type SkipEffect,
 } from "./claim_contract.js";
 import { field, isRecord, readList } from "./read.js";
 
@@ -14,7 +16,8 @@ import { field, isRecord, readList } from "./read.js";
  *   claimPayloadHash   hash(canonicalPayload(payload)), whatever the hasher answers.
  *   hashClaimPayload   the checked form the planner and the runner use: the payload is
  *                      read back from the very text that was hashed, so the object that
- *                      is transmitted cannot differ from it, and the hasher's answer is
+ *                      is transmitted cannot differ from it; the hasher is asked only
+ *                      for a text of the send payload's shape (C9), and its answer is
  *                      taken only when it is 64 lower-case hex characters.
  *
  * Plain data only: text, finite numbers, booleans, null, lists and plain objects of
@@ -28,7 +31,7 @@ const MAX_NODES = 100_000;
 const HASH_SHAPE = /^[0-9a-f]{64}$/;
 
 /** Thrown by canonicalPayload; the message is fixed and names nothing of the payload. */
-export class NotPlainData extends TypeError {
+class NotPlainData extends TypeError {
 	constructor() {
 		super("claim payload is not plain data");
 	}
@@ -92,15 +95,30 @@ export function claimPayloadHash(payload: unknown, hash: ClaimHasher): string {
 	return hash(canonicalPayload(payload));
 }
 
+/** Why a payload was not hashed: the skip invalid_input, or the fault hash_unavailable (C12). */
+export type HashRefusal =
+	| (SkipEffect & { reason: "invalid_input" })
+	| (FailedEffect & { fault: "hash_unavailable" });
+
 export type HashedPayload =
 	| { ok: true; payload: ClaimSendPayload; payload_hash: string }
-	| { ok: false; reason: "invalid_input" | "hash_unavailable" };
+	| { ok: false; refusal: HashRefusal };
+
+const NOT_A_PAYLOAD: HashedPayload = Object.freeze({
+	ok: false,
+	refusal: Object.freeze({ kind: "skip", reason: "invalid_input" }),
+});
+const NO_HASH: HashedPayload = Object.freeze({
+	ok: false,
+	refusal: Object.freeze({ kind: "failed", fault: "hash_unavailable" }),
+});
 
 /**
- * The payload as it is to be transmitted, and its hash. Never throws. `invalid_input`:
- * the payload is not plain data of the contract's shape (the hasher is then not called).
- * `hash_unavailable`: the hasher is no function, throws, or answers anything but 64
- * lower-case hex characters. The hasher is called once, on the canonical text only.
+ * The payload as it is to be transmitted, and its hash. Never throws. The skip
+ * `invalid_input`: the payload is not plain data of the contract's shape (the hasher is
+ * then not called). The fault `hash_unavailable`: the hasher is no function, throws, or
+ * answers anything but 64 lower-case hex characters. The hasher is called at most once,
+ * on the canonical text only.
  */
 export function hashClaimPayload(
 	payload: unknown,
@@ -111,20 +129,18 @@ export function hashClaimPayload(
 	try {
 		canonical = canonicalPayload(payload);
 		const read = claimSendPayloadSchema.safeParse(JSON.parse(canonical));
-		if (!read.success) return { ok: false, reason: "invalid_input" };
+		if (!read.success) return NOT_A_PAYLOAD;
 		parsed = read.data;
 	} catch {
-		return { ok: false, reason: "invalid_input" };
+		return NOT_A_PAYLOAD;
 	}
-	if (typeof hash !== "function")
-		return { ok: false, reason: "hash_unavailable" };
+	if (typeof hash !== "function") return NO_HASH;
 	let answer: unknown;
 	try {
 		answer = hash(canonical);
 	} catch {
-		return { ok: false, reason: "hash_unavailable" };
+		return NO_HASH;
 	}
-	if (typeof answer !== "string" || !HASH_SHAPE.test(answer))
-		return { ok: false, reason: "hash_unavailable" };
+	if (typeof answer !== "string" || !HASH_SHAPE.test(answer)) return NO_HASH;
 	return { ok: true, payload: parsed, payload_hash: answer };
 }

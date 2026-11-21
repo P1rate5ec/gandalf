@@ -11,13 +11,16 @@ import {
 import {
 	type ClaimPlan,
 	type ClaimPlannerDeps,
+	MAX_CLAIMS,
 	STOP_CONFIRMATION_TRIGGER_ID,
 } from "./claim_contract.js";
 import {
 	ABOUT_NOTHING,
 	type About,
 	dead,
+	failed,
 	ownerTask,
+	refused,
 	skipped,
 } from "./claim_effects.js";
 import {
@@ -36,27 +39,32 @@ import { type Decision, decide, SKIP_REASONS } from "./decide.js";
 import { fieldOf, isRecord, positiveInteger } from "./read.js";
 
 /*
- * The claim-time planner of the follow-up engine (spec E-21 to E-27; the rules C1 to C11
+ * The claim-time planner of the follow-up engine (spec E-21 to E-27; the rules C1 to C13
  * are stated in claim_contract.ts). Given one claimed queue row and everything read
  * fresh for it, it says what is to be done: exactly one disposition (send, reschedule,
- * await approval, skip or dead) and the owner tasks that go with it. Pure and total: no
- * I/O, no clock, the input is not changed, and no input makes it throw.
+ * await approval, skip, failed or dead) and the owner tasks that go with it. Pure and
+ * total: no I/O, no clock, the input is not changed, and no input makes it throw.
  *
  * The order of the checks; the first that applies decides:
- *   1 the row and the retry limit are readable (row_invalid);
- *   2 the row is below its retry limit (C7: dead, retry_limit);
- *   3 the claim instant, the candidate's core, channel, address and instants have a
- *     normal form (C1), and the candidate's message is plain data;
- *   4 the row is the fresh candidate's: contact, key, address (C6);
- *   5 the lists the trigger needs were read (C3, C4: facts_incomplete);
+ *   1 the row and the retry limit are readable: id, trigger, key, contact, address,
+ *     due_at an instant, attempts, claims a positive safe integer (row_invalid);
+ *   2 the row is below its retry limit (C7: dead, retry_limit), then within its claim
+ *     limit (C7: dead, claim_limit); neither needs the facts;
+ *   3 the claim instant has a normal form; the facts are a readable record (else the
+ *     fault facts_incomplete, C12); the candidate's core, channel, address and instants
+ *     have a normal form (C1), and the candidate's message is plain data;
+ *   4 the row is the fresh candidate's: contact, key, address, and for the STOP
+ *     confirmation its one occurrence (C6, C11);
+ *   5 the lists the trigger needs were read (C3, C4: the fault facts_incomplete);
  *   6 the engine's decide(), on the input built here (C2 to C5), or for the STOP
  *     confirmation its own checks (C11, claim_stop_confirmation.ts);
  *   7 an over-long inbound text holds what the engine would let pass (C2);
- *   8 only then, for a send or a request for approval, the payload and its hash (C9).
+ *   8 only then, for a send or a request for approval, the payload and its hash (C9; a
+ *     hasher that fails is the fault hash_unavailable, C12).
  *
  * The parts, each in its own file: claim_candidate.ts (steps 1, 3, 4), claim_facts.ts
  * (5, 7 and the lists of 6), claim_stop_confirmation.ts (C11), claim_payload_hash.ts
- * (8) and claim_effects.ts (skips, dead letters and owner tasks, C7 and C8).
+ * (8) and claim_effects.ts (skips, faults, dead letters and owner tasks, C7, C8, C12).
  */
 
 interface Planning {
@@ -97,12 +105,16 @@ function planStopConfirmation(p: Planning): ClaimPlan {
 		fresh.address,
 		row.idempotency_key,
 	);
-	if (lists === undefined) return skipped(about, "facts_incomplete", null);
+	if (lists === undefined) return failed(about, "facts_incomplete", null);
+	/* An event the planner could not copy is never judged raw (CLM-12). */
+	if (lists.unreadable) return skipped(about, "invalid_input", null);
 	const business = readBusiness(fresh.facts.business);
 	const verdict = checkStopConfirmation({
 		now: fresh.now,
 		address: fresh.address,
 		subject_id: fresh.subject_id,
+		due_at: fresh.due_at,
+		latest_at: fresh.latest_at,
 		erased_at: fresh.erased_at,
 		row_key: row.idempotency_key,
 		events: lists.events,
@@ -110,9 +122,29 @@ function planStopConfirmation(p: Planning): ClaimPlan {
 		message: fresh.message,
 		business,
 	});
-	if (!verdict.ok) return skipped(about, verdict.reason, null);
+	switch (verdict.kind) {
+		case "skip":
+			return skipped(about, verdict.reason, null);
+		case "wait":
+			return {
+				effects: [
+					{
+						kind: "reschedule",
+						not_before: verdict.not_before,
+						reason: "not_due",
+					},
+				],
+				decision: null,
+			};
+		case "send":
+			break;
+		default: {
+			const unreachable: never = verdict;
+			return unreachable;
+		}
+	}
 	const hashed = hashClaimPayload(payloadParts(fresh, business), p.hasher);
-	if (!hashed.ok) return skipped(about, hashed.reason, null);
+	if (!hashed.ok) return refused(about, hashed.refusal, null);
 	return {
 		effects: [
 			{
@@ -140,7 +172,9 @@ function planEngine(p: Planning): ClaimPlan {
 				fresh.address,
 				row.idempotency_key,
 			);
-	if (lists === undefined) return skipped(about, "facts_incomplete", null);
+	if (lists === undefined) return failed(about, "facts_incomplete", null);
+	/* An event the planner could not copy is never judged raw (CLM-12). */
+	if (lists.unreadable) return skipped(about, "invalid_input", null);
 	const business = readBusiness(facts.business);
 	const approval = snapshot(facts.approval);
 	/* The owner alert is handed only what the engine reads for it (ruling A1). */
@@ -184,7 +218,7 @@ function planEngine(p: Planning): ClaimPlan {
 			};
 		case "needs_approval": {
 			const hashed = hashClaimPayload(payloadParts(fresh, business), p.hasher);
-			if (!hashed.ok) return skipped(about, hashed.reason, decision);
+			if (!hashed.ok) return refused(about, hashed.refusal, decision);
 			return {
 				effects: [
 					{
@@ -202,7 +236,7 @@ function planEngine(p: Planning): ClaimPlan {
 			if (decision.idempotency_key !== row.idempotency_key)
 				return skipped(about, "row_mismatch", decision);
 			const hashed = hashClaimPayload(payloadParts(fresh, business), p.hasher);
-			if (!hashed.ok) return skipped(about, hashed.reason, decision);
+			if (!hashed.ok) return refused(about, hashed.refusal, decision);
 			/*
 			 * The engine names an approval only where the trigger needs one per send (E-06:
 			 * decide.ts sets audit.approval_id nowhere else). That approval must also record
@@ -250,10 +284,12 @@ function planRow(
 	const maxAttempts = positiveInteger(snapshot(retry)?.max_attempts);
 	if (row === undefined || maxAttempts === undefined)
 		return skipped(about, "row_invalid", null);
+	/* C7: read before the facts, so a row dies at its limits even when they cannot be read. */
 	if (row.attempts >= maxAttempts) return dead(about, "retry_limit");
+	if (row.claims > MAX_CLAIMS) return dead(about, "claim_limit");
 
 	const fresh = readFresh(now, shell);
-	if (!fresh.ok) return skipped(about, fresh.reason, null);
+	if (!fresh.ok) return refused(about, fresh.refusal, null);
 	const mismatch = rowMismatch(row, fresh.value);
 	if (mismatch !== null) return skipped(about, mismatch, null);
 

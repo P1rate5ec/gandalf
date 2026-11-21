@@ -15,9 +15,13 @@ import { iso, parseInstant } from "./read.js";
  *
  *   phone   E.164. It must start with "+" (no country is ever assumed), hold only digits
  *           and the separators space ( ) . - after it, be a valid number and carry no
- *           extension.
- *   email   trimmed and lower-cased whole; one "@", an ASCII local part and a domain of
- *           at least two labels. Addresses outside ASCII are refused, not transliterated.
+ *           extension. The library must give back exactly those digits: a number it
+ *           rewrites (a doubled country code, a trunk zero) is refused.
+ *   email   lower-cased whole; one "@", an ASCII local part and a domain of at least two
+ *           labels. Addresses holding a character outside printable ASCII are refused
+ *           before anything else, never transliterated (no Kelvin sign read as "k").
+ *   both    only ASCII spaces and tabs are trimmed from either end; input longer than
+ *           MAX_ADDRESS_INPUT_CHARS is not read.
  *   instant ISO 8601 with a zone (the engine's parseInstant), as Date#toISOString text.
  *   text    at most MAX_INBOUND_TEXT_CHARS UTF-16 code units; the cut alone is done here,
  *           what an over-long text means is the planner's (claim_facts.ts).
@@ -51,8 +55,20 @@ function channelOf(value: unknown): ClaimChannel | undefined {
 	return CLAIM_CHANNELS.find((channel) => channel === value);
 }
 
+/** Printable ASCII and the tab only: anything else is refused before it is read. */
+const ASCII_INPUT = /^[\t\x20-\x7e]*$/;
+const EDGE_BLANKS = /^[ \t]+|[ \t]+$/g;
+
+/** The input with ASCII spaces and tabs trimmed; undefined when it holds anything else. */
+function asciiTrimmed(value: string): string | undefined {
+	if (value.length > MAX_ADDRESS_INPUT_CHARS || !ASCII_INPUT.test(value))
+		return undefined;
+	return value.replace(EDGE_BLANKS, "");
+}
+
 function phoneE164(value: string): string | undefined {
-	const trimmed = value.trim();
+	const trimmed = asciiTrimmed(value);
+	if (trimmed === undefined) return undefined;
 	if (!PHONE_SHAPE.test(trimmed)) return undefined;
 	const digits = trimmed.replace(PHONE_SEPARATORS, "");
 	if (!E164.test(digits)) return undefined;
@@ -78,7 +94,8 @@ function emailLabelOk(label: string): boolean {
 }
 
 function emailLower(value: string): string | undefined {
-	const email = value.trim().toLowerCase();
+	const email = asciiTrimmed(value)?.toLowerCase();
+	if (email === undefined) return undefined;
 	if (email.length > MAX_EMAIL_CHARS) return undefined;
 	const at = email.indexOf("@");
 	if (at < 1 || at !== email.lastIndexOf("@")) return undefined;
@@ -107,8 +124,7 @@ export function normaliseAddress(
 ): NormalisedAddress {
 	const known = channelOf(channel);
 	if (known === undefined) return CHANNEL_UNKNOWN;
-	if (typeof address !== "string" || address.length > MAX_ADDRESS_INPUT_CHARS)
-		return NOT_NORMALISABLE;
+	if (typeof address !== "string") return NOT_NORMALISABLE;
 	const kind = CHANNEL_ADDRESS_KIND[known];
 	let normal: string | undefined;
 	switch (kind) {
@@ -128,17 +144,30 @@ export function normaliseAddress(
 		: { ok: true, address: normal, channel: known, kind };
 }
 
+/** An address met in a list: its normal form, or the text as given when it has none. */
+export interface ListAddress {
+	readonly address: string;
+	/** Whether the address has a normal form (C2's rule, whatever any channel says). */
+	readonly normal: boolean;
+}
+
 /**
  * An address met in a list, where no channel says what it is (C2): read as an email when
- * it holds "@", else as a phone. One that does not normalise is returned as it is, for
- * the engine to judge.
+ * it holds "@", else as a phone, and only by that rule (the other is never tried). One
+ * that does not normalise is returned as it is, for the engine to judge, and says so.
  */
-export function normaliseListAddress(address: string): string {
-	if (address.length > MAX_ADDRESS_INPUT_CHARS) return address;
+export function listAddressForm(address: string): ListAddress {
 	const normal = address.includes("@")
 		? emailLower(address)
 		: phoneE164(address);
-	return normal ?? address;
+	return normal === undefined
+		? { address, normal: false }
+		: { address: normal, normal: true };
+}
+
+/** listAddressForm's address alone. */
+export function normaliseListAddress(address: string): string {
+	return listAddressForm(address).address;
 }
 
 /** An ISO 8601 instant with a zone, as Date#toISOString text; undefined for anything else. */
