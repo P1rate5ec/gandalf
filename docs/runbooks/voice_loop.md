@@ -22,7 +22,7 @@ transport can reuse the first two unchanged:
 |---|---|---|
 | What a transport does over HTTP | `transport.ts` (the port), `brain_client.ts`, `exchange.ts`, `ndjson_reader.ts`, `strict_json.ts`, `wire.ts`, `errors.ts` | The five POST routes and two health routes; every documented line, body and refusal; time and size bounds. Nothing about callers |
 | What was measured | `latency_recorder.ts`, `latency_report.ts`, `report_table.ts` | Samples and counts in, percentiles and a verdict out. No clock and no I/O of its own |
-| Who plays the caller | `robot_caller.ts`, `robot_reports.ts`, `turn_listener.ts`, `utterance.ts`, `script.ts`, `scripts/`, `run_plan.ts`, `call_limit.ts`, `word_prefix.ts`, `speech_channel.ts`, `seeded_random.ts` | A script of caller steps, played in the order the contract demands. `turn_listener.ts` (the order of one streamed turn) is the piece an audio transport would also want |
+| Who plays the caller | `robot_caller.ts`, `robot_reports.ts`, `robot_types.ts`, `turn_listener.ts`, `utterance.ts`, `script.ts`, `scripts/`, `run_plan.ts`, `call_limit.ts`, `word_prefix.ts`, `speech_channel.ts`, `seeded_random.ts` | A script of caller steps, played in the order the contract demands. `turn_listener.ts` (the order of one streamed turn) is the piece an audio transport would also want |
 
 The folder imports nothing else of the project and only `src/cli/voice_loop.ts` imports it
 (import rule `voice-loop-isolated`). `wire.ts` is the harness's own copy of the contract, as a
@@ -341,6 +341,6 @@ An audio transport implements nothing new on the brain side: it builds a `BrainC
 its own measurements (first audio out, audio stopped, false interruptions) to a
 `LatencyRecorder` on its own clock, and `buildReport` gives the same report with the same
 checks. It should add its own named bar for the audio stop time rather than reuse
-`barge_in_report_idle_p95_ms` or `barge_in_mid_stream_wait_p95_ms`. The robot caller's scripts become the text of the ten scripted calls
-in `staging_call.md` section 5 only where they overlap; the remaining scenarios (emergency
+`barge_in_report_idle_p95_ms` or `barge_in_mid_stream_wait_p95_ms`. The robot caller's scripts
+become the text of the ten scripted calls in `staging_call.md` section 5 only where they overlap; the remaining scenarios (emergency
 phrase, transfer, product price, address correction) are not written as harness scripts.
