@@ -848,3 +848,173 @@ still his to check.
   recorded), 26
   PostgreSQL files and 111 proofs. What is next is the council's order (D-050), unchanged. FOR
   BOBBY TO CHECK.
+- **D-071 K-08 supersedes D-064's cases 1 to 4 and D-039's move clause: a call writes only a contact
+  it created, and no number moves (coordinator, 2026-11-21; wave 3 task 1; FOR BOBBY TO CHECK; it is
+  the default of Q-W3-17 and stands unless he strikes it).** Record: the wave 3 plan
+  (`docs/superpowers/plans/2026-11-15-k1-w3-policy.md`, contradiction C-1, tasks 5b and 5c), its
+  review (`stages/07_review/output/2026-11-21-w3-plan-review.md`, W3P-3, W3P-12), the inventory
+  (`stages/04_failing_proof/output/2026-11-21-w3-inventory.md`). Nothing below is built yet; it is
+  the ruling the tests of tasks 5b and 5c are written under.
+  1. **What an honest returning customer loses, first.**
+     - Under D-064 a line owner whose number another contact held as "stated" got that number moved
+       to their own contact (cases 1 to 4, shown to Bobby on 2026-11-18). Under K-08 nothing moves:
+       the other contact keeps the number as its `phone_e164`, and the line owner's own contact holds
+       it as a raw number only (never over a confirmed raw number of its own).
+     - A contact that a call did not create is never changed by a call. A returning customer's new
+       email, new number, corrected name or new address is not written to their contact, and an
+       empty field is not filled (Q-W3-8). Until phase 3 no one, the owner included, has a path that
+       changes a contact that exists.
+     - A returning customer's lead on a later call is shown "unverified" (rule 7 of task 5c: fail
+       closed when the call did not create its contact).
+     - Details from an earlier call count for nothing: before a booking, a hold with a contact or a
+       confirmation message, the caller's details are read back and agreed again on every call
+       (task 4; this part is K-08's "confirmed on this call", not the move).
+     - Every existing contact carries no creating call after migration `0007`, so all of them are
+       read-only to calls (fail closed). No deployment exists, so no real record is affected.
+  2. **What R1, R2 and R3 give back (review, W3P-3), and task 5e.**
+     - R1, link by line: when no contact holds the caller ID as its own line, a later call from that
+       line is linked, read-only, to the newest live contact an earlier call from the same line
+       created. No further contact is made. A withheld or invalid caller ID never links.
+     - R2, one open task per contact: "Caller details differ from the contact on record" and
+       "Possible duplicate contact" are one open task per contact across calls, growing by call id
+       and field name only (never a value). A closed task is not reopened.
+     - R3: at the end of a call on a read-only contact only the "differ" task is raised, not also
+       "Review unconfirmed caller details", because nothing was stored.
+     - Task 5e: the owner's call page, lead rows and task rows show what was given on this call
+       beside what is stored (D-074).
+     - Over five calls, the plan's acceptance table "Repeat callers" (task 5c, rows RC-1 to RC-7,
+       each a named test) is the statement of what happens. Against the review's table without the
+       rules: the same details each time, 1 contact and 0 tasks (unchanged); one new or missing
+       field, 1 contact never updated and 1 open task naming five calls (was 5 tasks, or 10 when
+       each call ended before agreeing); a new number with a known email, 2 contacts and 1 duplicate
+       task (unchanged); a number another contact holds as stated, 2 contacts and 1 duplicate task
+       (was 5 new contacts and 9 tasks); five spoofed calls, the victim unchanged, 1 open task, and
+       each call told exactly what any caller is told.
+  3. **The ruling.** K-08 (design 5.5, approved as written by D-015) supersedes D-064's cases 1 to 4
+     and their lock proofs, and the "would move from another contact" clause of D-039. Every case is
+     case 5. The reason, quoted from design 5.5
+     (`docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md:223-226`): "A call whose caller
+     ID matches an existing contact is linked to it, but never changes that contact's stored values,
+     never moves a number between contacts, and never cancels, reschedules or discloses an
+     appointment's time. Where the call's confirmed details differ from the contact's, the call
+     keeps its own details and an owner review task is raised." A call writes only a contact it
+     created (`contacts.created_by_call_id`, migration `0007`); a NULL value refuses (fail closed).
+     D-064 does not claim to supersede K-08 and K-08 was never withdrawn; D-064 made the wave 2
+     behaviour safe until this wave. Kept from D-064 and D-060 for a contact the call created: an
+     unverified save never replaces a confirmed value, a confirmed number is never withdrawn, an
+     unverified number made of card digits always is. The lock order that remains: the call row,
+     the number's advisory lock, the call's own contact row (the other holder's row is read, not
+     locked, so the crossing-saves deadlock H1R-6 cannot form; Q-W3-23).
+  4. **Superseded tests and lock proofs, as the plan lists them (rewritten or deleted in task 5c's
+     failing-proof step by the test author, never by an implementer).**
+     `tests/integration/services/w2_hr1_line_owner_move.test.ts` (replaced by
+     `w3_no_number_move.test.ts`; the starting states of `w2_hr1_support.ts` are kept, its expected
+     outcomes become case 5's); `tests/postgres/w2_hr1_line_owner_move.pgtest.ts`,
+     `w2_hr1r1_aborted_save.pgtest.ts` (the H1R-6 pins), `w2_hr1r1_pins_erase_race.pgtest.ts` ("the
+     move locks the other holder's row"), `w2_hr1r1_racing_unverified_save.pgtest.ts`,
+     `w2_hr1r2_pins_races.pgtest.ts` (each case restated without the move, or deleted);
+     `tests/integration/services/w2_13r6_raw_marker.test.ts` (the four pins "the line-owner move
+     carries the moved number's own confirmation", deleted);
+     `w2_13r5_confirmed_phone.test.ts` (the earlier-call cases, restated);
+     `close_unfinished_returning.test.ts`; `contacts_intake.test.ts` (the overwrite case and the
+     line-owner case); `tests/regression/b_contact_takeover.test.ts`;
+     `tests/security/identity_and_arguments.test.ts` (C-1). The file-by-file list, with the cases
+     the plan did not name, is the inventory.
+  5. **Q-W3-17 goes to Bobby with this as the default.** The alternative he may choose: keep the
+     move (D-064) and amend the design's sentence. No code of this wave depends on his answer.
+  Layer: a ruling on documents; nothing implemented, nothing run. FOR BOBBY TO CHECK.
+- **D-072 The whole of wave 3 is built; the planner's cut is reversed (coordinator, 2026-11-21; FOR
+  BOBBY TO CHECK; closes Q-W3-22).** The re-anchored plan proposed building Part A now and deferring
+  tasks 2b (appointment types), 7 (`draft` and `act`), 8 (offer grounding) and 6 (a hold at tier 1).
+  Ruled: all of it is built, in one serial lane, in the order tasks 1, 2a, 4, 3a, 3b, 5a, 5a2, 5b,
+  5c, 5e, then 2b, 7, 8, 6, then 9 and 10. The coordinator's two reasons: the market research of
+  2026-11-21 (draft-only booking reads as an answering machine; at least one appointment type must
+  really book at go-live), and Bobby's words in chat that day ("i need the voice agent to be able
+  to talk like real and do all the things we talked about"). The research measured nothing and most
+  of its sources are second-hand. **Held for Bobby, not started:** task 4b (what "verified" means on
+  a lead, Q-W3-14) and task 5d (K-08's clause "no public call sets a durable verified mark",
+  Q-W3-21). Invariant 2 holds: the shipped `config/business/business.yaml` gains no appointment
+  type; only the fictional demo and evaluation business does. FOR BOBBY TO CHECK.
+- **D-073 Scheduling at start-up: refused on the call server until task 7, then never without a
+  configured type (coordinator, 2026-11-21; review W3P-5; FOR BOBBY TO CHECK; closes Q-W3-26).**
+  Today `scheduling.enabled: true` makes every slot bookable on agreement with a free-text purpose,
+  the opposite of design 5.2 ("an unset or unreadable setting behaves as the stricter option").
+  Until task 7 lands, the call server (`pnpm brain`) refuses to start when `scheduling.enabled` is
+  true; the local chat starts and warns once; the simulator, the evaluation harness and the tests
+  build their services directly and run as today (task 2a). **The permanent rule, from task 7:** no
+  process that starts through the shared start-up function starts with scheduling enabled and no
+  appointment type configured, and with no type the booking tools offer and book nothing. Stated
+  limit: the refusal guards the shipped entrypoints, not `buildBrainApp` itself; a wiring test by
+  reading source holds it. FOR BOBBY TO CHECK.
+- **D-074 Nothing about the record is told to a caller, and the owner sees what was given on the
+  call (coordinator, 2026-11-21; review W3P-1, W3P-2, W3P-4, W3P-11; FOR BOBBY TO CHECK; Q-W3-27).**
+  1. After a caller agrees to the read-back of their details, code speaks ONE line and returns ONE
+     result, the same for a new contact, the call's own contact and a read-only contact, for equal
+     and for differing details. Whether anything was stored and which fields differ stay inside the
+     service: they go to the owner's task (field names only) and the audit trail, never to the
+     model, the transcript, the stored tool result or the stored action. The reads are the same
+     whatever the record holds; the writes differ and whether that can be timed through a call was
+     not measured.
+  2. The owner's pages show what was given on this call beside what is stored (task 5e): in full on
+     the call's page, masked in list rows, "not confirmed" where it was read back and not agreed,
+     and "differs from the contact on record" where it differs. Derived at render time from the
+     call's own `save_caller_details` actions; no schema change.
+  3. **D-060 is kept: no task title, body or audit payload holds captured digits.** The callback
+     task gains a fixed sentence saying the call's details differ and where to find them. In an
+     outage on a contact the call did not create, the number the fallback script took is in the
+     transcript turn only, and the task says so in fixed words. Q-W3-27 puts the alternative to
+     Bobby (amend D-060 to allow a call-scoped record of the captured number).
+  4. The card-digit withdrawal acts only on a contact the call created, and a lead is "verified"
+     only when the call created its contact (both fail closed on a NULL creating call).
+  FOR BOBBY TO CHECK.
+- **D-075 The spoken-lines table is proposed wording (coordinator, 2026-11-21; review W3P-7, W3P-8;
+  FOR BOBBY TO CHECK; Q-W3-28).** Every line that code speaks and that wave 3 adds or changes is in
+  one table, "Spoken lines" (SL-1 to SL-11), in the plan. The rules the table is held to, pinned by
+  one test: no line says "saved", "booked", "cancelled", "confirmed", "rescheduled" or "moved"
+  unless the server did exactly that (SL-8 only); no line promises contact the business has not
+  configured (invariant 2); no line says or implies anything about what is on record; a repeat
+  within a call speaks a variant chosen from this call's own history. The words are the planner's
+  and the coordinator's, not Bobby's: they are a proposal until he reads them. They are fixed in
+  code and pinned by a test, so a change of words is a change to both. FOR BOBBY TO CHECK.
+- **D-076 An `act` booking on a call that did not create its contact is allowed (the coordinator's
+  default for Q-W3-19, 2026-11-21; class (c), only Bobby decides; FOR BOBBY TO CHECK).** The design's
+  accepted risk names "a new appointment request" under a spoofed number (design 5.5). With a type
+  set to `act`, such a call adds an appointment, not a request, under the linked contact. Default
+  built in task 7: allowed, on details confirmed on that call; the appointment carries the source
+  call, and the owner sees the call's own details beside the contact's. The alternative he may
+  choose: every booking by a call that did not create its contact is `draft`. FOR BOBBY TO CHECK.
+- **D-077 Two process facts of the session of 2026-11-21 (coordinator; FOR BOBBY TO CHECK).**
+  1. Every agent of that session ran on `fable`, in place of the deep and standard tiers, at Bobby's
+     word in chat for that session only ("only for this run dont make it a hard rule"). D-028 and
+     his global model rule stand again afterwards. Not saved as a memory.
+  2. The four research reports of 2026-11-21 and the coordinator's synthesis
+     (`docs/research/2026-11-21-synthesis-what-we-are-missing.md`, commit `28d39c6` on the kernel
+     branch) are adopted as input to the order of work only. The synthesis proposes six changes to
+     things Bobby decided; none is acted on, and each goes to him with its default (D-045 item 5: no
+     function is dropped or merged without him). None of the research measured anything.
+- **D-078 The smaller rulings the wave 3 plan depends on (coordinator, 2026-11-21; FOR BOBBY TO
+  CHECK).** (1) K-08's clause "no public call sets a durable verified mark" is NOT delivered by
+  wave 3: it contradicts D-060's marks (C-2) and is held as task 5d for Bobby (Q-W3-21); after tasks
+  3a, 4 and 5c no mark gives a call authority, and the wave's record must lead with this gap.
+  (2) "The tier check lives in the registry and nowhere else" is read as the registry module,
+  `src/tools/registry.ts` and its `registry_*.ts` files (C-4, Q-W3-24). (3) The type of a booking is
+  a column, `appointments.appointment_type`, migration `0008` (Q-W3-10). (4) With no move, a save no
+  longer locks the other holder's row (Q-W3-23). (5) The enums move out of `src/db/schema.ts` only
+  if `drizzle-kit generate` then reports no change, as its own task 5a2 (Q-W3-25). (6) All source
+  changes of the wave run in one serial lane; tasks 3a and 3b share one RED commit and are one green
+  unit. (7) The contact's provenance column, migration `0007`, is new to the index (Q-W3-13).
+  FOR BOBBY TO CHECK.
+- **D-079 The wave 3 baseline and the test-count rule (coordinator, 2026-11-21; wave 3 task 1).**
+  The baseline is the last recorded gate line in `docs/status/gate_runs.jsonl`, for commit
+  `333c1c6`, passed and complete: 469 test files, 7,937 tests passed and 1 skipped (7,938 in all),
+  65 fixtures, 26 PostgreSQL files and 111 proofs. **It is taken from the record, not from a new
+  run** (another task was editing the lane's source when task 1 was done). No file under `src/`,
+  `tests/`, `evals/`, `config/` or `scripts/` changed between `333c1c6` and the lane's base
+  `e1ac067` (`git diff --stat` is empty for them; the three files that changed are the gate
+  record, the plan and its review). **The rule:** the vitest count and the PostgreSQL proof count
+  may fall only by cases named in the inventory
+  (`stages/04_failing_proof/output/2026-11-21-w3-inventory.md`), each under a supersession recorded
+  here (D-071, D-072) or in the specification's wave 3 block; any other fall, and any test, fixture
+  or scenario not in the inventory that turns red, is a stop routed to the test author. Scenarios:
+  65 at the baseline; 67 after task 3a; 71 after task 7; 72 after task 8; none deleted. The gate is
+  run alone (D-069) before each count is claimed.

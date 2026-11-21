@@ -376,3 +376,49 @@ exists yet, so no `## Loop` section is added.
     - **Wave 1's T-10 bound (R2-W2-E1).** Reply-check requests now count toward
       `max_model_calls_per_call`, so the bound still holds with the judge included. Wave 6 restates
       T-10 to name both request kinds.
+  - **Wave 3 supersession (opened 2026-11-21, before any wave 3 test is written or rewritten;
+    design section 8; decisions D-071 to D-079, each the coordinator's and FOR BOBBY TO CHECK;
+    nothing here is built yet). Task 9 of the wave 3 plan completes this block at the wave's close
+    with every rewritten file and every deleted case.** The plan is
+    `docs/superpowers/plans/2026-11-15-k1-w3-policy.md`; the file-by-file inventory, with the task
+    that rewrites each file, is `stages/04_failing_proof/output/2026-11-21-w3-inventory.md`.
+    - **R-08 and T-05 (cancel, reschedule and listing by caller ID) are superseded by K-01 and
+      K-08.** `cancel_appointment`, `reschedule_appointment` and `get_my_appointments` take no
+      arguments, commit nothing, disclose nothing and record an owner task; the registry commits
+      tier 2 only and reduces every tier-3 result to the owner-task outcome.
+      `scheduling.self_service_changes` accepts only `owner_task_only`; the old value
+      `caller_id_match` is coerced and audited. Tests and scenarios built on a caller cancelling,
+      moving or listing an appointment are rewritten in tasks 3a and 3b.
+    - **R-06/R-16 identity binding (C-1, H-1; R2-M1) and D-064's line-owner move are superseded by
+      K-08 (D-071).** A call writes only a contact it created; a contact reached by caller ID, or
+      by an earlier call from the same line, is linked and never changed; no number moves between
+      contacts (every one of D-064's cases is case 5); D-039's "would move from another contact"
+      clause goes with the move. Differing details raise one open owner review task per contact,
+      with field names only. Superseded: the five-case proofs and the lock proofs of the move
+      (`tests/integration/services/w2_hr1_line_owner_move.test.ts`,
+      `tests/postgres/w2_hr1_line_owner_move.pgtest.ts`, `w2_hr1r1_aborted_save.pgtest.ts`,
+      `w2_hr1r1_pins_erase_race.pgtest.ts`, `w2_hr1r1_racing_unverified_save.pgtest.ts`,
+      `w2_hr1r2_pins_races.pgtest.ts`), the four move pins of
+      `tests/integration/services/w2_13r6_raw_marker.test.ts`, and every test in which a call
+      writes a contact it did not create. Rewritten or deleted in task 5c.
+    - **"Verified" as what lets a call act is superseded by "confirmed on this call" (K-08; task
+      4).** A booking, a hold's contact, a confirmation message and `contact_details_confirmed`
+      read the call's own confirmed `save_caller_details` actions, never marks set on an earlier
+      call. Tests that made a contact "confirmed" by a direct confirmed save or by seeded marks
+      before booking, holding or sending are rewritten in task 4 (setup only).
+    - **K-08's clause "no public call sets a durable verified mark" is NOT superseded and NOT
+      delivered by this wave.** It contradicts D-060 (the per-field marks and migration `0006`);
+      it is held for Bobby as task 5d (Q-W3-21). The marks are still stamped on a contact the call
+      itself created. No test that asserts a mark on such a contact is rewritten by this wave.
+    - **The outcome line after a details save (R-05's spoken outcome) changes** from "saved your
+      details" to one line that is true whether or not anything was stored, with one identical
+      result in every case (D-074). The eleven files that assert the old words are rewritten in
+      task 5c.
+    - **`request_product_hold` moves from tier 2 to tier 1 (K-01; task 6)** and **`evaluate_offer`
+      refuses an amount the caller did not state (K-12; task 8)**; **`book_appointment` takes an
+      appointment type that books as `draft` or `act` (K-01; tasks 2b and 7).** Tests and scenarios
+      built on a read-back before a hold, on an offer the caller never stated with a currency
+      word, and on booking with a free-text purpose only are rewritten in those tasks.
+    - **`tests/regression/b_contact_takeover.test.ts` is rewritten** (tasks 3a and 5c): its intent,
+      that one caller cannot reach another customer's record, is kept and strengthened (also not
+      by spoofing the customer's number).

@@ -160,7 +160,7 @@ because their file-level steps depend on code that wave 2 rewrites.
 | 0 | this file, task 0 | Spec supersession block; `docs/agentic_recipe.md`; branch | — |
 | 1 | `2026-11-13-k1-w1-uncontested-fixes.md` | K-13 | 0 |
 | 2 | `2026-11-13-k1-w2-protocol.md` | K-01 (tier field and registry rules), K-02, K-03, K-04, K-05, K-06, K-07, K-11; review focus 1 to 4 | 1 |
-| 3 | `2026-11-15-k1-w3-policy.md` (a DRAFT written before wave 2 closed; not approved; to be re-anchored and reviewed again after the fix branches are merged) | Rest of K-01 (appointment types, `draft` and `act`), K-08, K-12, product holds to tier 1, tier 3 as owner task only; review focus 5 | 2 |
+| 3 | `2026-11-15-k1-w3-policy.md` (re-anchored at `1f89b89` on 2026-11-21, reviewed by an independent reader, `stages/07_review/output/2026-11-21-w3-plan-review.md`, and revised under the coordinator's rulings D-071 to D-079; the whole wave is built; tasks 4b and 5d are held for Bobby; STILL NOT APPROVED BY BOBBY) | Rest of K-01 (appointment types, `draft` and `act`), K-08, K-12, product holds to tier 1, tier 3 as owner task only; review focus 5 | 2 |
 | 4 | written when wave 3 is committed | K-09, K-10 | 3 |
 | 5 | written when wave 4 is committed | K-14 (simulated-caller harness; `pnpm eval:live`) | 4 |
 | 6 | this file, tasks 6a to 6d | K-15, whole-branch verification, security review, the truth pass | 5 |
