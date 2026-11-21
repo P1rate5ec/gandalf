@@ -396,3 +396,27 @@ All agents below ran on opus. Claims are each agent's own until its reviewer rep
   task's write also fails; the three questions at the end of the 3a/3b review.
 - A fifth made-up key-shaped string (in a review report) was added to `.gitleaksignore` (`cbe8c36`).
 - Documents pass by a sonnet agent (`f8b6c75`): limitations, README counts, CONTEXT, resume prompt.
+
+## Pause at Bobby's word (about 16:30): "pause safely and then push and merge"
+
+No agent is running. Every branch is pushed and every worktree is clean. Read as not covering a
+merge to `main` (296 commits behind `k1/kernel`); Bobby was asked.
+
+- `k1/kernel` holds today's four merges (sweep C, the pre-call check, the voice harness, the claim
+  planner un-wired), the last recorded gate PASSED at `5d80d05`.
+- `w3/policy` (not merged): the check of the Low fixes was stopped INCOMPLETE (`3d3571f`,
+  `stages/07_review/output/2026-11-21-w3-task3ab-lows-check.md`): 11 of 18 mutants run; T3-5 partly
+  closed (`follow_up` in the kept kinds); N1 to N5 Low; N1 FOR BOBBY TO CHECK (the follow-up promise
+  with nothing behind it). NEXT: a verifier finishes the list "What remains" (opus), a small fix for
+  T3-5/N1/N3/N4, then task 5a and 5a2 (one implementer, no behaviour change; T4-8 carried), 5b ...
+- `lane/speech` (not merged): the re-check was stopped INCOMPLETE
+  (`stages/07_review/output/2026-11-21-speech-rendering-recheck.md`); already found SPR-31 High (one
+  leading-zero time turns every other bare time in the text into 24-hour: "until five in the
+  morning"), SPR-32 High (a labelled security code beside a card-like run is spoken), SPR-33 to
+  SPR-37 Medium. NEXT: this is fix round 2, the LAST: first let a reviewer finish the list "What
+  remains" so the round gets every finding at once, then the fix (opus), then a final check.
+  Reviewer's recommendation on bare "14:00": hours 13 to 23 with two-digit minutes are a time,
+  except by ratio, score and verse words; never feeding a whole-text rule.
+- Queued, unchanged: CLM-24 before any wiring of the claim planner; the brain's interrupted turn
+  (BR-1, BR-3, BR-5); SCR-6; SPR-4; the voice seam's contract; the owner side; onboarding;
+  functions 31 onward; the forty research questions.

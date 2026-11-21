@@ -5,6 +5,10 @@ dispatch, rule and commit; you write no code yourself. Agents: opus for code, te
 authority, money, personal data and security; sonnet for mechanical work, gate runs and documents
 (global rule 4, D-028). The fable-only instruction of 2026-11-21 was for that session only.
 
+**State at the pause of 2026-11-21 16:30: read the LAST section of
+`docs/sessions/2026-11-21-wave3-policy.md` ("Pause at Bobby's word") before the table below; it is
+newer than the table (claim planner MERGED un-wired; w3 Low-fix check and speech re-check INCOMPLETE).**
+
 Read first, in order:
 1. `~/Documents/wiki/agent_os/handoff.md`.
 2. `docs/sessions/2026-11-21-wave3-policy.md`, the section "Pause and restart on other models" and
