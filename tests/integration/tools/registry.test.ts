@@ -81,8 +81,9 @@ describe("ToolRegistry construction", () => {
 });
 
 describe("ToolRegistry tiers (K-01)", () => {
-	test("COMMITTABLE_TIERS is exactly tiers 2 and 3", () => {
-		expect([...COMMITTABLE_TIERS]).toEqual([2, 3]);
+	// W3 3b (K-01): tier 3 is an owner task only; only tier 2 may commit.
+	test("COMMITTABLE_TIERS is exactly tier 2", () => {
+		expect([...COMMITTABLE_TIERS]).toEqual([2]);
 	});
 
 	test("refuses a tool without a tier", () => {
@@ -110,7 +111,7 @@ describe("ToolRegistry tiers (K-01)", () => {
 		).toThrow(/tier 2 tool .* needs commit and payload/);
 	});
 
-	test.each([0, 1, 4] as const)(
+	test.each([0, 1, 3, 4] as const)(
 		"refuses commit or payload on a tier-%i tool",
 		(tier) => {
 			expect(
@@ -120,7 +121,7 @@ describe("ToolRegistry tiers (K-01)", () => {
 		},
 	);
 
-	test.each([0, 1, 4] as const)(
+	test.each([0, 1, 3, 4] as const)(
 		"refuses commit without payload on a tier-%i tool",
 		(tier) => {
 			const { payload: _payload, ...commitOnly } = committable;
@@ -130,7 +131,7 @@ describe("ToolRegistry tiers (K-01)", () => {
 		},
 	);
 
-	test.each([0, 1, 4] as const)(
+	test.each([0, 1, 3, 4] as const)(
 		"refuses payload without commit on a tier-%i tool",
 		(tier) => {
 			const { commit: _commit, ...payloadOnly } = committable;
@@ -141,31 +142,26 @@ describe("ToolRegistry tiers (K-01)", () => {
 		},
 	);
 
-	test("accepts a tier-3 tool with commit and payload, and one with neither", () => {
+	test("accepts a tier-3 tool with neither commit nor payload", () => {
 		expect(
 			() =>
 				new ToolRegistry("public", [
-					defineTool({ ...committable, name: "t3_both", tier: 3 }),
 					defineTool({ ...readOnly, name: "t3_neither", tier: 3 }),
 				]),
 		).not.toThrow();
 	});
 
-	test("refuses a tier-3 tool with only one of commit and payload", () => {
-		const { payload: _payload, ...commitOnly } = committable;
-		const { commit: _commit, ...payloadOnly } = committable;
-		expect(
-			() =>
-				new ToolRegistry("public", [
-					defineTool({ ...commitOnly, name: "t3_commit_only", tier: 3 }),
-				]),
-		).toThrow(/tier 3 tool .* needs both commit and payload or neither/);
-		expect(
-			() =>
-				new ToolRegistry("public", [
-					defineTool({ ...payloadOnly, name: "t3_payload_only", tier: 3 }),
-				]),
-		).toThrow(/tier 3 tool .* needs both commit and payload or neither/);
+	// W3 3a: a tier-3 tool records an owner task in `execute`, so it writes.
+	test("writes() is true for a tier-3 tool, and still false for a tier-0 tool and an unknown name", () => {
+		const r = new ToolRegistry("public", [
+			defineTool({ ...readOnly, name: "t0", tier: 0 }),
+			defineTool({ ...readOnly, name: "t3", tier: 3 }),
+			defineTool({ ...committable, name: "t2", tier: 2 }),
+		]);
+		expect(r.writes("t3")).toBe(true);
+		expect(r.writes("t2")).toBe(true);
+		expect(r.writes("t0")).toBe(false);
+		expect(r.writes("missing")).toBe(false);
 	});
 
 	test("H2: COMMITTABLE_TIERS is frozen; in strict mode a change throws and nothing changes", () => {
@@ -175,7 +171,7 @@ describe("ToolRegistry tiers (K-01)", () => {
 		expect(() => {
 			tiers[0] = 0;
 		}).toThrow(TypeError);
-		expect([...COMMITTABLE_TIERS]).toEqual([2, 3]);
+		expect([...COMMITTABLE_TIERS]).toEqual([2]);
 	});
 
 	test.each([
@@ -188,16 +184,6 @@ describe("ToolRegistry tiers (K-01)", () => {
 			shape: "tier 2, payload without safeParse",
 			tool: { tier: 2, payload: { parse: () => ({}) } },
 			error: /tier 2 tool .* needs commit and payload/,
-		},
-		{
-			shape: "tier 3, commit not a function",
-			tool: { tier: 3, commit: 7 },
-			error: /tier 3 tool .* needs both commit and payload or neither/,
-		},
-		{
-			shape: "tier 3, payload without safeParse",
-			tool: { tier: 3, payload: {} },
-			error: /tier 3 tool .* needs both commit and payload or neither/,
 		},
 	])(
 		"H2: refuses a committable tool at construction: $shape",
@@ -212,28 +198,8 @@ describe("ToolRegistry tiers (K-01)", () => {
 		},
 	);
 
-	test("H2 ruling: a tier-3 tool with commit and payload both present but invalid is refused", () => {
-		const broken = {
-			...readOnly,
-			name: "t3_both_invalid",
-			tier: 3,
-			commit: "x" as never,
-			payload: {},
-		} as unknown as ToolDefinition<NoArgs, NoArgs>;
-		let thrown: unknown;
-		try {
-			new ToolRegistry("public", [defineTool(broken)]);
-		} catch (error) {
-			thrown = error;
-		}
-		expect(thrown).toBeInstanceOf(ToolRegistryError);
-		const message = (thrown as Error).message;
-		expect(message).toContain("t3_both_invalid");
-		expect(message).toMatch(/commit|payload/);
-	});
-
 	test.each(
-		[0, 1, 4].flatMap((tier) => [
+		[0, 1, 3, 4].flatMap((tier) => [
 			{ tier, field: "commit", tool: { commit: "x" } },
 			{ tier, field: "payload", tool: { payload: {} } },
 		]),

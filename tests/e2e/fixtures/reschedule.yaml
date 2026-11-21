@@ -1,9 +1,11 @@
 name: reschedule
 description: >
-  The caller ID matches a seeded contact with a booked appointment. The model lists the
-  caller's own appointments, finds slots, proposes a move and the caller confirms. The
-  old appointment ends cancelled, a new one is booked, and the owner gets a change-notice task.
-covers: [R-08, T-05]
+  K-01 tier 3: the caller ID matches a seeded contact with a booked appointment and the caller
+  asks to move it. The model calls reschedule_appointment alone, with no arguments, no listing
+  and no slot search. Nothing is proposed and nothing is moved: the owner gets one change-notice
+  task, the caller hears that the request was passed on and that nothing has changed, and no
+  time or purpose of the appointment reaches the model.
+covers: [K-01, K-08]
 setup:
   business:
     locale: { default_country: CA, timezone: America/Toronto }
@@ -28,36 +30,44 @@ setup:
   now: "2030-01-07T15:00:00Z"
 script:
   - caller: I need to move my appointment to another time.
-  - caller: Yes, the first of those works.
   - caller: Okay, go ahead.
   - hangup: true
 model:
   - tools:
-      - name: get_my_appointments
-        args: {}
-      - name: find_appointment_slots
-        args: {}
-  - say: ""
-  - tools:
       - name: reschedule_appointment
-        args:
-          {
-            appointment_id: "$seeded_appointment_id:1",
-            new_starts_at: "$slot:1",
-          }
-  # (task 9: the proposal ends the turn)
-  # task 10: "Okay, go ahead." is judged agreed; code commits and speaks the outcome
+        args: {}
   - say: ""
-reply_judge: [agreed]
+  # the caller's "go ahead" has nothing to agree to: no read-back is pending
+  - say: The team has your request.
+reply_judge: []
 expect:
-  llm_calls: 4
-  reply_judge_calls: 1
+  llm_calls: 3
+  reply_judge_calls: 0
+  spoken_includes:
+    - "I can't change appointments myself, so I've passed your request to the team. Nothing has changed for now."
+  spoken_excludes: ["cancelled", "is moved", "rescheduled", "January", "10:00"]
   records:
     appointments:
-      count: 2
+      count: 1
       match:
-        - { status: cancelled, starts_at: "2030-01-08T15:00:00.000Z" }
-        - { status: booked, starts_at: "2030-01-07T16:00:00.000Z" }
+        - {
+            status: booked,
+            starts_at: "2030-01-08T15:00:00.000Z",
+            purpose: kitchen estimate,
+          }
+    pending_actions: { count: 0 }
     tasks:
-      - { kind: appointment_change_notice }
-  audit_includes: [appointment_rescheduled, action_committed]
+      count: 1
+      match:
+        - {
+            kind: appointment_change_notice,
+            title: Caller asked to reschedule an appointment,
+            status: open,
+          }
+  llm_requests_exclude:
+    - "2030-01-08T15"
+    - "Tuesday, January 8th at 10:00 AM"
+    - "January 8"
+    - kitchen estimate
+  audit_includes: [appointment_change_requested]
+  audit_excludes: [appointment_cancelled, appointment_rescheduled, action_committed]

@@ -1,0 +1,34 @@
+name: self_service_value_coerced
+description: >
+  K-01, design 5.2: the business configuration still holds the old self-service value,
+  caller_id_match. The loader replaces it by owner_task_only and notes it; the simulator audits
+  the note before the call, as every start does. The call itself is one plain exchange.
+covers: [K-01]
+setup:
+  business:
+    scheduling:
+      self_service_changes: caller_id_match
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: Hello, is anyone there?
+  - hangup: true
+model:
+  - say: Hello, how can I help you today?
+expect:
+  llm_calls: 1
+  records:
+    audit_events:
+      match:
+        - {
+            action: config_value_coerced,
+            actor_type: system,
+            call_id: $null,
+            # jsonb key order (shorter keys first): to, from, path
+            data:
+              {
+                to: owner_task_only,
+                from: caller_id_match,
+                path: scheduling.self_service_changes,
+              },
+          }
+  audit_includes: [config_value_coerced]

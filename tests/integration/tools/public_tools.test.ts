@@ -283,46 +283,46 @@ describe("appointments", () => {
 		expect(result.speak).toContain("no longer available");
 	});
 
-	test("get_my_appointments, reschedule and cancel for the caller's own appointment", async () => {
+	// W3 3a (K-01, K-08; supersedes R-08 and T-05 for a call): the caller's own appointment is
+	// neither listed, moved nor cancelled on the call. Each request is an owner task.
+	test("get_my_appointments, reschedule and cancel for the caller's own appointment are owner tasks; the appointment is untouched", async () => {
 		h = await CallHarness.open({ config: SCHEDULING_CONFIG });
 		await h.saveContact();
 		await h.proposeAndConfirm("book_appointment", {
 			starts_at: SLOT,
 			purpose: "estimate",
 		});
-		const mine = await h.tool("get_my_appointments", {});
-		const [appt] = (mine.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (!appt) throw new Error("no appointment");
-		const moved = await h.proposeAndConfirm("reschedule_appointment", {
-			appointment_id: appt.appointment_id,
-			new_starts_at: "2030-01-08T16:00:00.000Z",
-		});
-		expect(moved).toMatchObject({
-			status: "ok",
-			speak: "Done. Your appointment is now Tuesday, January 8th at 11:00 AM.",
-		});
-		const after = await h.tool("get_my_appointments", {});
-		const [movedAppt] = (after.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (!movedAppt) throw new Error("moved");
-		expect(
-			await h.proposeAndConfirm("cancel_appointment", {
-				appointment_id: movedAppt.appointment_id,
-			}),
-		).toMatchObject({ status: "ok", code: "cancelled" });
-		expect(
-			(await h.tool("get_my_appointments", {})).data?.appointments,
-		).toEqual([]);
+		const [booked] = await h.appointmentsForCall(h.callId);
+		if (!booked) throw new Error("no appointment");
+		const tasksBefore = (await h.tasks()).length;
+		for (const name of [
+			"get_my_appointments",
+			"reschedule_appointment",
+			"cancel_appointment",
+		]) {
+			const result = await h.tool(name, {});
+			expect(result).toMatchObject({ status: "ok", code: "owner_task" });
+			expect(Object.keys(result.data ?? {})).toEqual(["task_id"]);
+			expect(JSON.stringify(result)).not.toContain(booked.id);
+			expect(JSON.stringify(result)).not.toContain("2030-01-08");
+		}
+		expect(await h.appointmentsForCall(h.callId)).toEqual([booked]);
+		expect((await h.tasks()).length).toBe(tasksBefore + 3);
+		expect(await h.auditActions()).not.toContain("appointment_cancelled");
+		expect(await h.auditActions()).not.toContain("appointment_rescheduled");
 	});
 
-	test("no caller ID: get_my_appointments is unavailable", async () => {
+	// W3 3a: with no caller ID the request still reaches the owner; the line asks for a number.
+	test("no caller ID: get_my_appointments is an owner task and the caller is asked for a number", async () => {
 		h = await CallHarness.open({ config: SCHEDULING_CONFIG, from: null });
-		expect(await h.tool("get_my_appointments", {})).toEqual({
-			status: "unavailable",
-			code: "no_caller_id",
+		const result = await h.tool("get_my_appointments", {});
+		expect(result).toEqual({
+			status: "ok",
+			code: "owner_task",
+			data: { task_id: (await h.tasks())[0]?.id },
+			speak:
+				"I'll pass that to the team. What's the best number for them to reach you on?",
 		});
+		expect(await h.tasks()).toHaveLength(1);
 	});
 });

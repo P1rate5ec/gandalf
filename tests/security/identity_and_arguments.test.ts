@@ -72,10 +72,18 @@ describe("H-1: one caller-ID normalisation", () => {
 		expect(row?.fromE164).toBeNull();
 		// The harness passes the raw transport value in its context on purpose.
 		expect(h.from).toBe("anonymous");
-		expect(await h.tool("get_my_appointments", {})).toEqual({
-			status: "unavailable",
-			code: "no_caller_id",
+		// W3 3a (K-01): the listing is an owner task; with no stored caller ID and nothing
+		// confirmed on the call, the line asks for a number and the task says "No caller ID.".
+		const listed = await h.tool("get_my_appointments", {});
+		const [task] = await h.tasks();
+		expect(listed).toEqual({
+			status: "ok",
+			code: "owner_task",
+			data: { task_id: task?.id },
+			speak:
+				"I'll pass that to the team. What's the best number for them to reach you on?",
 		});
+		expect(task?.body).toMatch(/^No caller ID\. /);
 		const saved = await h.tool("save_caller_details", {
 			full_name: "Ana Lima",
 			use_caller_id_as_phone: true,
@@ -105,8 +113,13 @@ describe("C-1: a stated number is never an identity", () => {
 
 		// The victim calls from their own line.
 		const victim = await attacker.otherCall("victim-1", VICTIM);
+		// W3 3a and 3b (K-01, K-08): nothing is listed or cancelled on a call. The listing is the
+		// tool's change-notice task; a cancel that names an id does not run the tool and is the
+		// registry's fallback task, the same for the planted id and for a missing one (the repeat
+		// speaks the variant). Two owner tasks on the victim's call; green after task 3b.
 		const listed = await victim.tool("get_my_appointments", {});
-		expect(listed.data?.appointments).toEqual([]);
+		expect(listed).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(Object.keys(listed.data ?? {})).toEqual(["task_id"]);
 		expect(JSON.stringify(listed)).not.toContain(plantedId);
 		const cancel = await victim.tool("cancel_appointment", {
 			appointment_id: plantedId,
@@ -114,8 +127,22 @@ describe("C-1: a stated number is never an identity", () => {
 		const missing = await victim.tool("cancel_appointment", {
 			appointment_id: "00000000-0000-4000-8000-0000deadbeef",
 		});
-		expect(cancel).toEqual(missing);
-		expect(cancel).toMatchObject({ code: "not_your_appointment" });
+		expect(cancel).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(missing).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(missing.data).toEqual(cancel.data);
+		expect(JSON.stringify([cancel, missing])).not.toContain(plantedId);
+		expect(JSON.stringify([cancel, missing])).not.toContain(
+			"not_your_appointment",
+		);
+		expect(
+			(await victim.tasks()).map((row) => [row.kind, row.title]),
+		).toEqual([
+			["appointment_change_notice", "Caller asked about their appointments"],
+			[
+				"follow_up",
+				"A caller request the team must handle: cancel_appointment",
+			],
+		]);
 
 		// The victim confirms their own number and books.
 		await victim.saveContact("Ana Lima", "+1 416 555 0155");
@@ -125,15 +152,17 @@ describe("C-1: a stated number is never an identity", () => {
 		});
 		expect(mine.status).toBe("ok");
 		const victimList = await victim.tool("get_my_appointments", {});
-		expect(
-			(victimList.data?.appointments as unknown[] | undefined)?.length,
-		).toBe(1);
+		expect(victimList).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(Object.keys(victimList.data ?? {})).toEqual(["task_id"]);
 		expect(JSON.stringify(victimList)).not.toContain(plantedId);
+		expect(JSON.stringify(victimList)).not.toContain("2030-01-08");
 
 		// The attacker, from their own line, still reaches nothing of the victim's.
 		const again = await attacker.otherCall("atk-2", ATTACKER);
 		const atkList = await again.tool("get_my_appointments", {});
-		expect(atkList.data?.appointments).toEqual([]);
+		expect(atkList).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(Object.keys(atkList.data ?? {})).toEqual(["task_id"]);
+		expect(JSON.stringify(atkList)).not.toContain("2030-01-08");
 		const rows = await attacker.deps.db.select().from(appointments);
 		expect(rows.filter((r) => r.status === "booked")).toHaveLength(2);
 		const victimContact = (await attacker.deps.db.select().from(contacts)).find(
@@ -221,8 +250,26 @@ describe("R-16: strict arguments and no enumeration", () => {
 		const h = await harness("+14165550101");
 		const names = createPublicToolRegistry().names();
 		expect(names.length).toBeGreaterThan(0);
+		// W3 3b (K-01): a tier-3 tool is not run with an unknown key either, but its outcome is the
+		// owner task, never `invalid_arguments` (the request must reach the owner). The key is not
+		// honoured and not echoed. Green after task 3b.
+		const tier3 = createPublicToolRegistry().namesAtTier(3);
+		expect([...tier3].sort()).toEqual([
+			"cancel_appointment",
+			"get_my_appointments",
+			"reschedule_appointment",
+		]);
 		for (const name of names) {
 			const result = await h.tool(name, { __unknown_key: "x" });
+			if (tier3.includes(name)) {
+				expect(result, name).toMatchObject({
+					status: "ok",
+					code: "owner_task",
+				});
+				expect(Object.keys(result.data ?? {}), name).toEqual(["task_id"]);
+				expect(JSON.stringify(result), name).not.toContain("__unknown_key");
+				continue;
+			}
 			expect(result, name).toMatchObject({
 				status: "needs_correction",
 				code: "invalid_arguments",
@@ -231,6 +278,12 @@ describe("R-16: strict arguments and no enumeration", () => {
 				/__unknown_key|nrecognized/,
 			);
 		}
+		// The three tier-3 calls did not run their tools: no change request of the tools' own.
+		expect(
+			(await h.deps.db.select().from(auditEvents)).filter(
+				(a) => a.action === "appointment_change_requested",
+			),
+		).toHaveLength(0);
 		const transfer = await h.tool("transfer_to_human", {
 			reason: "caller_request",
 			target_e164: "+19005550100",

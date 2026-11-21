@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import { appointments, leads, tasks } from "../../../src/db/schema.js";
 import {
 	cancelAppointment,
-	listUpcomingForCaller,
 	rescheduleAppointment,
 } from "../../../src/services/appointment_changes.js";
 import {
@@ -204,32 +203,10 @@ describe("bookAppointment", () => {
 });
 
 describe("caller-ID ownership (R-08, T-05)", () => {
-	test("listUpcomingForCaller returns only the caller's own booked future appointments and only safe fields", async () => {
-		const { a, b } = await setup();
-		await bookAppointment(deps, {
-			call_id: a.call_id,
-			contact_id: a.contact_id,
-			starts_at: SLOT_1,
-			purpose: "a-visit",
-		});
-		await bookAppointment(deps, {
-			call_id: b.call_id,
-			contact_id: b.contact_id,
-			starts_at: SLOT_2,
-			purpose: "b-visit",
-		});
-		const mine = await listUpcomingForCaller(deps, A_PHONE);
-		expect(mine).toHaveLength(1);
-		// Supersession R-06/R-16 (C-1): the time only, never the purpose.
-		expect(Object.keys(mine[0] ?? {}).sort()).toEqual([
-			"ends_at",
-			"id",
-			"starts_at",
-		]);
-		expect(await listUpcomingForCaller(deps, null)).toEqual([]);
-		expect(await listUpcomingForCaller(deps, "+19995550000")).toEqual([]);
-	});
-
+	// W3 3a (K-01, K-08; supersedes R-08 and T-05 for a call): `listUpcomingForCaller` is deleted
+	// with its only caller (get_my_appointments lists nothing), and its case with it. The kept
+	// change services below take the owner-task branch under every configuration: the setting is
+	// always `owner_task_only` once parsed, so their direct-change branch is unreachable (Q-W3-18).
 	test("reschedule and cancel refuse another contact's appointment exactly like a missing id", async () => {
 		const { a, b } = await setup();
 		const booked = await bookAppointment(deps, {
@@ -285,7 +262,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		expect(row?.status).toBe("booked");
 	});
 
-	test("reschedule moves the booking atomically and links rescheduled_from_id", async () => {
+	test("reschedule by the owner of the number, default setting: an owner task, and nothing moves", async () => {
 		const { a } = await setup();
 		const booked = await bookAppointment(deps, {
 			call_id: a.call_id,
@@ -300,25 +277,27 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 			from_e164: A_PHONE,
 			new_starts_at: SLOT_2,
 		});
-		expect(moved.ok).toBe(true);
-		if (!moved.ok || moved.value.status !== "rescheduled")
-			throw new Error("move");
-		const movedId = moved.value.appointment_id;
+		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });
 		const rows = await deps.db.select().from(appointments);
-		const old = rows.find((r) => r.id === booked.value.appointment_id);
-		const fresh = rows.find((r) => r.id === movedId);
-		expect(old?.status).toBe("cancelled");
-		expect(fresh?.status).toBe("booked");
-		expect(fresh?.rescheduledFromId).toBe(old?.id);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			id: booked.value.appointment_id,
+			status: "booked",
+			startsAt: SLOT_1,
+			rescheduledFromId: null,
+		});
 		expect(
 			await deps.db
 				.select()
 				.from(tasks)
 				.where(eq(tasks.kind, "appointment_change_notice")),
 		).toHaveLength(1);
+		const actions = await auditActions(deps.db);
+		expect(actions).toContain("appointment_change_requested");
+		expect(actions).not.toContain("appointment_rescheduled");
 	});
 
-	test("when the new slot is taken the old appointment stays booked", async () => {
+	test("a move to a slot that is taken is an owner task too: no slot is checked and both stay booked", async () => {
 		const { a, b } = await setup();
 		const mine = await bookAppointment(deps, {
 			call_id: a.call_id,
@@ -339,22 +318,31 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 			from_e164: A_PHONE,
 			new_starts_at: SLOT_2,
 		});
-		expect(moved).toMatchObject({ ok: false, error: { code: "slot_taken" } });
+		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });
 		const [row] = await deps.db
 			.select()
 			.from(appointments)
 			.where(eq(appointments.id, mine.value.appointment_id));
 		expect(row?.status).toBe("booked");
+		expect(row?.startsAt).toEqual(SLOT_1);
 		expect(
 			await deps.db
 				.select()
 				.from(appointments)
 				.where(eq(appointments.status, "booked")),
 		).toHaveLength(2);
+		expect(await auditActions(deps.db)).not.toContain("booking_slot_taken");
 	});
 
-	test("cancel by the owner of the number cancels and notifies the owner", async () => {
-		const { a } = await setup();
+	test("the old value caller_id_match in the document is coerced: cancel and reschedule are owner tasks and nothing changes", async () => {
+		const { a } = await setup({
+			...SCHEDULING_CONFIG,
+			scheduling: {
+				...SCHEDULING_CONFIG.scheduling,
+				self_service_changes: "caller_id_match",
+			},
+		});
+		expect(deps.config.scheduling.self_service_changes).toBe("owner_task_only");
 		const booked = await bookAppointment(deps, {
 			call_id: a.call_id,
 			contact_id: a.contact_id,
@@ -367,15 +355,29 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 			appointment_id: booked.value.appointment_id,
 			from_e164: A_PHONE,
 		});
-		expect(cancelled).toEqual({ ok: true, value: { status: "cancelled" } });
-		const [row] = await deps.db.select().from(appointments);
-		expect(row?.status).toBe("cancelled");
+		expect(cancelled).toEqual({
+			ok: true,
+			value: { status: "owner_will_handle" },
+		});
+		const moved = await rescheduleAppointment(deps, {
+			call_id: a.call_id,
+			appointment_id: booked.value.appointment_id,
+			from_e164: A_PHONE,
+			new_starts_at: SLOT_2,
+		});
+		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });
+		const rows = await deps.db.select().from(appointments);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]?.status).toBe("booked");
+		const actions = await auditActions(deps.db);
+		expect(actions).not.toContain("appointment_cancelled");
+		expect(actions).not.toContain("appointment_rescheduled");
 		expect(
 			await deps.db
 				.select()
 				.from(tasks)
 				.where(eq(tasks.kind, "appointment_change_notice")),
-		).toHaveLength(1);
+		).toHaveLength(2);
 	});
 
 	test("owner_task_only: changes become an owner task and nothing moves", async () => {

@@ -1,0 +1,69 @@
+name: tier3_list_request
+description: >
+  K-01 tier 3: the caller ID matches a seeded contact with a booked appointment and the caller
+  asks what is booked. The model calls get_my_appointments alone. No appointment is returned or
+  spoken: the owner gets one task, the caller hears that the team was asked to help, and no
+  time or purpose of the appointment reaches the model.
+covers: [K-01, K-08]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+        - { day: 2, open: "09:00", close: "17:00" }
+      slot_minutes: 60
+      min_lead_minutes: 60
+      max_days_ahead: 14
+  caller: { from_e164: "+14165550101" }
+  contacts:
+    - { full_name: Hal Example, phone_e164: "+14165550101" }
+  appointments:
+    - contact_phone_e164: "+14165550101"
+      starts_at: "2030-01-08T15:00:00Z"
+      minutes: 60
+      purpose: kitchen estimate
+      resource_id: estimator
+  now: "2030-01-07T15:00:00Z"
+script:
+  - caller: What do I have booked with you?
+  - hangup: true
+model:
+  - tools:
+      - name: get_my_appointments
+        args: {}
+  - say: ""
+reply_judge: []
+expect:
+  llm_calls: 2
+  reply_judge_calls: 0
+  spoken_includes:
+    - "I can't go through appointments on this call, so I've asked the team to help you with that."
+  spoken_excludes: ["I see", "January", "10:00", "kitchen", "Tuesday"]
+  records:
+    appointments:
+      count: 1
+      match:
+        - {
+            status: booked,
+            starts_at: "2030-01-08T15:00:00.000Z",
+            purpose: kitchen estimate,
+          }
+    pending_actions: { count: 0 }
+    tasks:
+      count: 1
+      match:
+        - {
+            kind: appointment_change_notice,
+            title: Caller asked about their appointments,
+            status: open,
+          }
+  llm_requests_exclude:
+    - "2030-01-08T15"
+    - "Tuesday, January 8th at 10:00 AM"
+    - "January 8"
+    - kitchen estimate
+  audit_includes: [appointment_change_requested]
+  audit_excludes: [appointment_cancelled, appointment_rescheduled, action_committed]

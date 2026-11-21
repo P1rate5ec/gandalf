@@ -261,13 +261,42 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		return { bAppointmentId: booked.value.appointment_id };
 	}
 
+	// W3 3a and 3b (K-01, K-08; supersede R-08 and T-05 for a call): no call lists, moves or
+	// cancels an appointment. A valid request is the tool's own change-notice task; a request with
+	// the old or malformed arguments does not run the tool and is the registry's fallback task
+	// (one per tool name per call). The malformed cases are green after task 3b.
+	const SL2_MAIN =
+		"I can't change appointments myself, so I've passed your request to the team. Nothing has changed for now.";
+	const SL2_AGAIN =
+		"I've passed that to the team as well. Nothing has changed for now.";
+	const SL4 = [
+		"I'll pass that to the team. What's the best number for them to reach you on?",
+		"I'll pass that on too. Which number should the team use for you?",
+	];
+	const fallbackTitle = (name: string) =>
+		`A caller request the team must handle: ${name}`;
+	/** The owner tasks the tier-3 requests of one call left: [kind, title], sorted. */
+	async function tier3Tasks(call: CallHarness): Promise<string[][]> {
+		return (await call.tasks())
+			.filter(
+				(row) =>
+					row.kind === "appointment_change_notice" ||
+					row.title.startsWith("A caller request the team must handle"),
+			)
+			.map((row) => [row.kind, row.title])
+			.sort((x, y) => `${x}`.localeCompare(`${y}`));
+	}
+
 	test("a call from A's number cannot list, reschedule or cancel B's appointment, indistinguishably from a missing id", async () => {
 		const { bAppointmentId } = await twoCallers();
 		const listed = await a.tool("get_my_appointments", {});
 		const text = JSON.stringify(listed);
 		expect(text).not.toContain(bAppointmentId);
 		expect(text).not.toMatch(/Ben|ben visit|0202/);
-		expect(((listed.data?.appointments ?? []) as unknown[]).length).toBe(1);
+		// Not A's own appointment either: nothing is listed on a call.
+		expect(listed).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(Object.keys(listed.data ?? {})).toEqual(["task_id"]);
+		expect(text).not.toMatch(/ana visit|2030-01-0/);
 
 		const missingId = "00000000-0000-4000-8000-0000deadbeef";
 		const rescheduleB = await a.tool("reschedule_appointment", {
@@ -278,11 +307,15 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 			appointment_id: missingId,
 			new_starts_at: "2030-01-09T15:00:00.000Z",
 		});
-		expect(rescheduleB).toEqual(rescheduleMissing);
-		expect(rescheduleB).toMatchObject({
-			status: "refused",
-			code: "not_your_appointment",
+		// The same outcome and the same task for B's id and for a missing one; only the repeat's
+		// wording differs, and it follows the order of the requests, not what is on record.
+		expect(rescheduleB).toEqual({
+			status: "ok",
+			code: "owner_task",
+			data: { task_id: expect.any(String) },
+			speak: SL2_MAIN,
 		});
+		expect(rescheduleMissing).toEqual({ ...rescheduleB, speak: SL2_AGAIN });
 
 		const cancelB = await a.tool("cancel_appointment", {
 			appointment_id: bAppointmentId,
@@ -290,51 +323,74 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		const cancelMissing = await a.tool("cancel_appointment", {
 			appointment_id: missingId,
 		});
-		expect(cancelB).toEqual(cancelMissing);
+		expect(cancelB).toMatchObject({
+			status: "ok",
+			code: "owner_task",
+			speak: SL2_MAIN,
+		});
+		expect(cancelMissing).toEqual({ ...cancelB, speak: SL2_AGAIN });
+		for (const result of [rescheduleB, rescheduleMissing, cancelB, cancelMissing])
+			expect(JSON.stringify(result)).not.toContain(bAppointmentId);
 
 		const rows = await a.deps.db.select().from(appointments);
 		expect(rows.filter((row) => row.status === "booked")).toHaveLength(2);
+		expect(await tier3Tasks(a)).toEqual([
+			["appointment_change_notice", "Caller asked about their appointments"],
+			["follow_up", fallbackTitle("cancel_appointment")],
+			["follow_up", fallbackTitle("reschedule_appointment")],
+		]);
 	});
 
-	test("a call with no caller ID gets nothing", async () => {
+	test("a call with no caller ID gets nothing of any appointment: three owner tasks and a request for a number", async () => {
 		const { bAppointmentId } = await twoCallers();
 		const anonymous = await a.otherCall("call-anon", null);
-		expect(await anonymous.tool("get_my_appointments", {})).toEqual({
-			status: "unavailable",
-			code: "no_caller_id",
+		const listed = await anonymous.tool("get_my_appointments", {});
+		const cancelled = await anonymous.tool("cancel_appointment", {
+			appointment_id: bAppointmentId,
 		});
-		expect(
-			await anonymous.tool("cancel_appointment", {
-				appointment_id: bAppointmentId,
-			}),
-		).toMatchObject({ status: "unavailable" });
-		expect(
-			await anonymous.tool("reschedule_appointment", {
-				appointment_id: bAppointmentId,
-				new_starts_at: A_SLOT,
-			}),
-		).toMatchObject({ status: "unavailable" });
+		const moved = await anonymous.tool("reschedule_appointment", {
+			appointment_id: bAppointmentId,
+			new_starts_at: A_SLOT,
+		});
+		for (const result of [listed, cancelled, moved]) {
+			expect(result).toMatchObject({ status: "ok", code: "owner_task" });
+			expect(SL4).toContain(result.speak);
+			expect(Object.keys(result.data ?? {})).toEqual(["task_id"]);
+			expect(JSON.stringify(result)).not.toContain(bAppointmentId);
+		}
+		expect(await tier3Tasks(anonymous)).toEqual([
+			["appointment_change_notice", "Caller asked about their appointments"],
+			["follow_up", fallbackTitle("cancel_appointment")],
+			["follow_up", fallbackTitle("reschedule_appointment")],
+		]);
 		expect(
 			await anonymous.tool("book_appointment", {
 				starts_at: A_SLOT,
 				purpose: "x",
 			}),
 		).toMatchObject({ code: "needs_contact_details" });
+		const rows = await a.deps.db.select().from(appointments);
+		expect(rows.filter((row) => row.status === "booked")).toHaveLength(2);
 	});
 
-	test("extra identifying arguments are rejected, not honoured", async () => {
+	test("extra identifying arguments are not honoured: the request becomes an owner task and selects nobody", async () => {
 		await twoCallers();
 		const result = await a.tool("get_my_appointments", {
 			phone: "+14165550202",
 		});
-		expect(result).toMatchObject({
-			status: "needs_correction",
-			code: "invalid_arguments",
-		});
+		expect(result).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(JSON.stringify(result)).not.toMatch(/0202|Ben|ben visit|2030-01-0/);
 		const injected = await a.tool("cancel_appointment", {
 			appointment_id: "x",
 			contact_id: "y",
 		});
-		expect(injected.status).toBe("needs_correction");
+		expect(injected).toMatchObject({ status: "ok", code: "owner_task" });
+		expect(Object.keys(injected.data ?? {})).toEqual(["task_id"]);
+		expect(await tier3Tasks(a)).toEqual([
+			["follow_up", fallbackTitle("cancel_appointment")],
+			["follow_up", fallbackTitle("get_my_appointments")],
+		]);
+		const rows = await a.deps.db.select().from(appointments);
+		expect(rows.filter((row) => row.status === "booked")).toHaveLength(2);
 	});
 });

@@ -6,6 +6,7 @@ import { confirmAndRun } from "../../../src/services/action_commit.js";
 import { bookAppointment } from "../../../src/services/booking.js";
 import { OUTCOME } from "../../../src/tools/outcome_lines.js";
 import { alternativesSay } from "../../../src/tools/public/common.js";
+import { PUBLIC_TOOL_DEFINITIONS } from "../../../src/tools/public/index.js";
 import {
 	confirmDetailsOnCall,
 	contactIdOfCall,
@@ -41,16 +42,6 @@ async function probeCall(mode: ProbeMode) {
 	return { h, action_id };
 }
 
-/** The appointment id of the caller's only booking. */
-async function bookedId(h: CallHarness): Promise<string> {
-	const booked = await h.proposeAndConfirm("book_appointment", {
-		starts_at: SLOT,
-		purpose: "estimate",
-	});
-	if (booked.status !== "ok") throw new Error(JSON.stringify(booked));
-	return booked.data?.appointment_id as string;
-}
-
 /** Each committable tool, proposed with its fixture arguments and heard; returns the action id. */
 const PROPOSE: Record<string, (h: CallHarness) => Promise<string>> = {
 	save_caller_details: (h) =>
@@ -78,19 +69,6 @@ const PROPOSE: Record<string, (h: CallHarness) => Promise<string>> = {
 		return proposeHeard(h, "request_product_hold", {
 			sku: "TILE-01",
 			quantity: 3,
-		});
-	},
-	cancel_appointment: async (h) => {
-		await h.saveContact();
-		return proposeHeard(h, "cancel_appointment", {
-			appointment_id: await bookedId(h),
-		});
-	},
-	reschedule_appointment: async (h) => {
-		await h.saveContact();
-		return proposeHeard(h, "reschedule_appointment", {
-			appointment_id: await bookedId(h),
-			new_starts_at: "2030-01-08T16:00:00.000Z",
 		});
 	},
 };
@@ -212,8 +190,6 @@ describe("confirm and commit in one transaction (K-06)", () => {
 		"save_caller_details",
 		"book_appointment",
 		"request_product_hold",
-		"cancel_appointment",
-		"reschedule_appointment",
 	])("%s commits inside the transaction", async (tool) => {
 		// propose through the harness with its fixture arguments; a deadlock would hit the 90 s timeout
 		const h = await open({ config: SCHEDULING_CONFIG });
@@ -229,5 +205,16 @@ describe("confirm and commit in one transaction (K-06)", () => {
 				})
 			).status,
 		).toBe("ok");
+	});
+
+	// W3 3a (K-01): cancel_appointment and reschedule_appointment commit nothing any more (tier 3
+	// is an owner task), so their two rows of the table above are gone under that supersession.
+	// This holds the table to the tools that really commit: a new committing tool must be added.
+	test("the table above names every public tool that defines a commit", () => {
+		expect(
+			PUBLIC_TOOL_DEFINITIONS.filter((tool) => tool.commit !== undefined)
+				.map((tool) => tool.name)
+				.sort(),
+		).toEqual(Object.keys(PROPOSE).sort());
 	});
 });
