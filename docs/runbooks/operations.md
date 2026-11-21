@@ -721,3 +721,55 @@ For a developer. `pnpm boundaries` is the third step of `pnpm check`. Derived fr
 Deploying, telephony changes, rotating provider keys at a vendor, monitoring and alerting,
 and the owner endpoint do not exist in this repository. The staging plan is
 `docs/runbooks/staging_call.md`.
+
+## 11. The pre-call check (`pnpm doctor`)
+
+Written 2026-11-21 from `src/cli/doctor.ts`, `src/cli/doctor_probes.ts` and `src/services/doctor/`.
+**Tested in simulation on this computer only** (the embedded database and temporary directories). It has
+never run against a PostgreSQL server, a deployed system or a running brain; the role and clock lines
+have only ever read PGlite's catalog.
+
+Run it from the repository root, in the same environment the brain will start in, before a supervised
+call:
+
+- `pnpm doctor` prints one line per check and a summary.
+- `pnpm doctor --for live` is the same run for "about to take a real call": the embedded database and a
+  gating business fact still unknown are failures, and any `unknown` line makes the run fail.
+- `--json` prints the same results as one JSON document (`version: 1`; the schema is
+  `doctorReportSchema` in `src/services/doctor/report.ts`).
+
+Exit codes: `0` no line failed (warnings are allowed and printed); `1` a line failed, or with
+`--for live` a line is `unknown`; `2` a usage error; `3` the command itself could not run.
+
+What it does not do. It writes nothing: no row, no file, no directory, and it takes no lock, so it is
+safe while a brain is serving calls. Every database read runs in a `READ ONLY` transaction. It reads
+`process.env` as every command does and no `.env` file. It prints names of variables, counts and fixed
+codes, never a value, a connection string, a host, a token or a caller's data; a path is printed only
+when it is the default (`var/spool`). Each check is cut after 10 seconds and then reported, never
+passed. It checks what can be read; it proves nothing about a call working end to end.
+
+It does **not open the embedded database**. That database belongs to one process at a time, and opening
+its directory writes to it (and creates it when missing). With `DATABASE_URL` unset the four database
+lines are therefore `unknown` ("not checked"), and nothing is learned about the schema or the clock.
+
+| Line | What it means | What to do |
+|---|---|---|
+| `env.brain` | The brain's own environment loader accepts the environment (`BRAIN_API_TOKEN` and every rule of `src/config/env.ts`). `fail` names each variable | Set or correct the named variables (README, environment section) |
+| `env.model` | A real model provider, its key and a model are set. `fail` names what is missing | Set `LLM_PROVIDER`, `ANTHROPIC_API_KEY`, `LLM_MODEL` |
+| `database.target` | `pass`: `DATABASE_URL` is set and `DATABASE_MIGRATE=off`. `warn` `migrations_run_at_start`: the brain would migrate at start, which the runtime role cannot do. `warn` `embedded_database` (`fail` with `--for live`): `DATABASE_URL` is unset, so every command uses the embedded on-disk database (SEC-9). `fail` `database_migrate_invalid` | `docs/database_roles.md`, "Using the runtime role" |
+| `database.reachable` | One read answered within the limit. `fail` carries an error class or `timed_out` | Section 7; check the database is up and the variable points at it |
+| `database.schema` | The schema gate's comparison (tables, columns, enum labels; not constraints, indexes or triggers). `fail` lists up to ten missing names and the total | Section 1: `pnpm db:migrate` as the owner role, then `pnpm db:grant-runtime`. A runtime role lacking privileges on a table sees it as missing: the cure is then `pnpm db:grant-runtime` |
+| `database.role` | `pass`: the connected session owns no table and the runtime-role check (`docs/database_roles.md`, "What the check refuses") finds no problem, with the tables' one owner taken as the owner role. `fail` `session_is_owner_role`: the session owns tables. `fail` `runtime_role_unsafe` lists the check's problem codes. `unknown`: the embedded database, no visible table, several table owners, or role names the check cannot take | Connect as the runtime role; re-run `pnpm db:grant-runtime` as the owner |
+| `database.clock` | `fail` `stored_call_in_future`: the newest `calls.started_at` is more than 5 seconds after now (CR2-2). `warn` `database_clock_differs`: the server's clock and this computer's differ by more than 5 seconds. It cannot see a clock jump that came and went without a call | Section 6b. Editing stored rows needs Bobby's word |
+| `spool.directory` | The spool directory (`SPOOL_DIR`, else `var/spool`) exists and its permission bits allow this user to read, write and enter it. Nothing is written to prove it, so a read-only file system or a full disk is not seen. `warn`: it does not exist yet (the brain creates it) | Fix the path or its permissions |
+| `spool.lock` | `brain.lock`, read and not taken. `pass`: none. `warn` `lock_held_by_live_process`: a brain is running there (or the pid was reused). `warn` `lock_left_by_unclean_stop`: the next start on this host takes it over. `unknown` `lock_holder_unprovable`: another host or pid namespace. `fail` `lock_unreadable`: unreadable, a link or not a regular file | Section 5a, before removing anything |
+| `spool.breakers` | The count of files named `brain.lock.*.break*` | Section 5a, step 3 |
+| `spool.pending` | Records replay would import now, and unreadable lines, counted with the spool's own read. `fail` `check_threw`: a sidecar file is damaged | Section 5: `pnpm spool:replay` |
+| `config.business` | `config/business/business.yaml` loads and validates | `config/business/README.md`. The line gives the error's class only (the loader's message can quote the file); the failing paths are in the `ConfigError` message, which no command prints |
+| `config.facts` | Which facts are still unknown. `gating` (Q-01, Q-04, Q-12): business name, timezone, hours, transfer number; these fail with `--for live`. `on_safe_default` (Q-02, Q-03, Q-06): services, service area, emergency policy, the built-in emergency script | Answer the question in `docs/decisions/open_questions.md`, then fill `business.yaml` |
+| `config.appointments` | Whether self-service booking is on (`scheduling.enabled`). The configuration has no appointment types | Q-08 |
+| `gate.last_run` | The last line of `docs/status/gate_runs.jsonl`: commit, verdict, date. `fail`: it did not pass completely. `warn`: it passed on another commit than HEAD. `unknown`: no git, or no readable record | Run `pnpm ci:local --record` on a clean tree. Committing the record moves HEAD, so after a recorded gate this line is normally `warn`; compare the two commits yourself |
+
+Known limits: the default exit code does not fail on `unknown`; use `--for live` before a real call. The
+gate line compares commits only and does not look for uncommitted changes. The role line trusts the
+catalog of the database it is connected to.
