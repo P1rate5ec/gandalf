@@ -54,12 +54,14 @@ export interface BargeInSample {
 
 /**
  * One call. `call_limited`: the brain answered it on its call-limit path, so the script was not
- * played; such a call is not completed and is not a failed call either.
+ * played; `cut_short`: it ended before every step of its script was played. Neither is completed,
+ * and neither is a failed call.
  */
 export interface CallRecord {
 	readonly script: string;
 	readonly completed: boolean;
 	readonly call_limited?: boolean;
+	readonly cut_short?: boolean;
 }
 
 /** One read-back the caller checked: how many came back wrong before it was confirmed, if it was. */

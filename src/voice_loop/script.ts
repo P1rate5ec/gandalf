@@ -72,3 +72,31 @@ export interface CallerScript {
 	/** What the transport reports when the brain asks for a transfer (default: failed). */
 	readonly transfer_result?: "connected" | "failed";
 }
+
+/**
+ * What a script exists to exercise, declared by its steps: its point is reached only when every
+ * step has been played. Each step sends at least one caller input; a `confirm_read_back` checks
+ * one read-back; a `barge_in` or `barge_in_mid_stream` makes one barge-in; a `hangup_mid_turn`
+ * makes one mid-turn hang-up. A call that ends before its last step (the brain hung up, a limit
+ * closed it, a transfer connected, the script's own hang-up came first) is cut short.
+ */
+export interface ScriptPoint {
+	readonly steps: number;
+	/** The fewest caller inputs the steps send (a corrected read-back sends more). */
+	readonly caller_turns: number;
+	readonly read_backs: number;
+	readonly barge_ins: number;
+	readonly hangups: number;
+}
+
+export function pointOf(script: Pick<CallerScript, "steps">): ScriptPoint {
+	const count = (...kinds: CallerStep["kind"][]): number =>
+		script.steps.filter((step) => kinds.includes(step.kind)).length;
+	return {
+		steps: script.steps.length,
+		caller_turns: script.steps.length,
+		read_backs: count("confirm_read_back"),
+		barge_ins: count("barge_in", "barge_in_mid_stream"),
+		hangups: count("hangup_mid_turn"),
+	};
+}

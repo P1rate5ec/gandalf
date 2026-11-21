@@ -23,8 +23,10 @@ export function renderTable(report: VoiceLoopReport): string {
 		report.calls.call_limited === 0
 			? ""
 			: `, not played: call limit reached ${report.calls.call_limited}`;
+	const cut =
+		report.calls.cut_short === 0 ? "" : `, cut short ${report.calls.cut_short}`;
 	lines.push(
-		`calls ${report.calls.total} (completed ${report.calls.completed}, failed ${report.calls.failed}${limited}); turns ${report.turns.total} (caller input ${report.turns.input}, greeting ${report.turns.greeting}, transfer result ${report.turns.transfer_result})`,
+		`calls ${report.calls.total} (completed ${report.calls.completed}, failed ${report.calls.failed}${limited}${cut}); turns ${report.turns.total} (caller input ${report.turns.input}, greeting ${report.turns.greeting}, transfer result ${report.turns.transfer_result})`,
 	);
 	lines.push(
 		`${"metric (caller-input turns)".padEnd(28)}${["count", "p50", "p95", "max"].map((h) => h.padStart(10)).join("")}`,
@@ -63,16 +65,35 @@ const MODEL_WORDS: Readonly<Record<ModelKind, string>> = {
 /** What the verdict did not judge, so that a PASS is never read as covering it. */
 function notJudgedWords(report: VoiceLoopReport): string {
 	const left = report.verdict.checks.filter((c) => c.result === "not_judged");
-	if (left.length === 0) return "";
-	if (left.every((c) => c.not_judged_because === NOT_JUDGED.scripted))
-		return `; latency not judged: ${NOT_JUDGED.scripted}`;
-	return `; not judged: ${left.map((c) => c.name).join(", ")}`;
+	// A total the plan asked nothing of: "0 of 0", which is not judged and never a pass.
+	const totals = left.filter((c) => c.limit_is === "at_least");
+	const bars = left.filter((c) => c.limit_is !== "at_least");
+	const unplanned =
+		totals.length === 0
+			? ""
+			: `; not in the plan: ${totals.map((c) => c.name).join(", ")}`;
+	if (bars.length === 0) return unplanned;
+	if (bars.every((c) => c.not_judged_because === NOT_JUDGED.scripted))
+		return `; latency not judged: ${NOT_JUDGED.scripted}${unplanned}`;
+	return `; not judged: ${bars.map((c) => c.name).join(", ")}${unplanned}`;
 }
 
 function checkLine(check: Check, report: VoiceLoopReport): string {
 	const head = `${check.result.toUpperCase().padEnd(7)} ${check.name}: observed `;
+	if (check.limit_is === "at_least")
+		return `${head}${check.observed}, limit at least ${check.limit}${
+			check.not_judged_because === undefined
+				? ""
+				: ` (not judged: ${check.not_judged_because})`
+		}`;
 	if (check.count === undefined)
-		return `${head}${check.observed}, limit at most ${check.limit}`;
+		return `${head}${check.observed}, limit at most ${check.limit}${
+			check.scripts === undefined
+				? ""
+				: ` (${Object.entries(check.scripts)
+						.map(([name, n]) => `${name} ${n}`)
+						.join(", ")})`
+		}`;
 	const few =
 		check.count > 0 && check.count < report.min_samples
 			? ` (fewer than the ${report.min_samples} required)`

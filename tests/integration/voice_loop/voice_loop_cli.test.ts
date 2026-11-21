@@ -208,7 +208,7 @@ describe("a run against a real brain app with the scripted model", () => {
 			/\nverdict: PASS \(scripted model; latency not judged: scripted model\)\n/,
 		);
 		expect(result.out).toContain(
-			"voice:loop: plan: 7 call(s) in 1 pass(es): 1 with no caller id, 6 each with a fictional caller id of its own; --withheld-limit 50 (must match the brain's max_withheld_calls_per_day)\n",
+			"voice:loop: plan: 7 call(s) in 1 pass(es): 1 with no caller id, 6 each with a fictional caller id of its own; --withheld-limit 50, --calls-per-day-limit 500, --calls-per-number-limit 20 (each must match the brain's configuration)\n",
 		);
 		expect(result.out).toContain(
 			"barge-ins 4: accepted 4; hang-ups mid-turn 1 of 1;",
@@ -233,7 +233,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		expect(text).not.toContain(BRAIN_TOKEN);
 		const file = JSON.parse(text);
 		expect(file).toMatchObject({
-			schema_version: 3,
+			schema_version: 4,
 			generated_at: "2026-11-21T10:00:00.000Z",
 			model_kind: "scripted",
 			calls: { total: 7, completed: 7, failed: 0 },
@@ -262,18 +262,21 @@ describe("a run against a real brain app with the scripted model", () => {
 		});
 		expect(file.metrics.brain_first_sentence_ms.count).toBeGreaterThan(5);
 		expect(
-			file.run.scripts.map((s: { name: string; outcome: string }) => [
-				s.name,
-				s.outcome,
-			]),
+			file.run.scripts.map(
+				(s: { name: string; outcome: string; caller_id: string }) => [
+					s.name,
+					s.outcome,
+					s.caller_id,
+				],
+			),
 		).toEqual([
-			["plain_enquiry", "completed"],
-			["barge_in_long_answer", "completed"],
-			["barge_in_mid_stream", "completed"],
-			["phone_number_corrected", "completed"],
-			["silence", "completed"],
-			["dtmf_answer", "completed"],
-			["hangup_mid_turn", "completed"],
+			["plain_enquiry", "completed", "withheld"],
+			["barge_in_long_answer", "completed", "numbered"],
+			["barge_in_mid_stream", "completed", "numbered"],
+			["phone_number_corrected", "completed", "numbered"],
+			["silence", "completed", "numbered"],
+			["dtmf_answer", "completed", "numbered"],
+			["hangup_mid_turn", "completed", "numbered"],
 		]);
 		// No transcript in the file: a run against a real brain would hold what was said.
 		expect(text).not.toContain("Ana Lima");
@@ -300,7 +303,7 @@ describe("a run against a real brain app with the scripted model", () => {
 		// Nothing else failed: the declaration alone decides this run.
 		expect(out.match(/^(FAIL|NO_DATA)/gm)).toEqual(["FAIL"]);
 		expect(out).toMatch(
-			/\nverdict: FAIL \(model not declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+			/\nverdict: FAIL \(model not declared; not judged: barge_in_mid_stream_wait_p95_ms; not in the plan: read_backs_checked, hangups_made\)\n/,
 		);
 	});
 
@@ -354,6 +357,7 @@ describe("a run against a real brain app with the scripted model", () => {
 			completed: 3,
 			failed: 0,
 			call_limited: 0,
+			cut_short: 0,
 		});
 		expect(file.barge_ins).toEqual({ total: 6, outcomes: { accepted: 6 } });
 		// The seed each call was played with: the run's seed (1 by default) plus the pass, less one.
@@ -392,8 +396,9 @@ describe("a run against a real brain app with the scripted model", () => {
 		expect(equal.out).toMatch(
 			/FAIL {4}first_say_p95_ms: observed 10\.0 over 3 sample\(s\), limit under 10/,
 		);
+		// A subset with no read-back or hang-up: those totals are "0 of 0", named as not in the plan.
 		expect(equal.out).toMatch(
-			/\nverdict: FAIL \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
+			/\nverdict: FAIL \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms; not in the plan: read_backs_checked, hangups_made\)\n/,
 		);
 	});
 
@@ -542,6 +547,7 @@ describe("a brain that breaks the contract (a hostile server on loopback)", () =
 			completed: 0,
 			failed: 7,
 			call_limited: 0,
+			cut_short: 0,
 		});
 		// Each failed call was still ended.
 		expect(run1.seen.filter((r) => r.endsWith("/end"))).toHaveLength(7);

@@ -73,9 +73,23 @@ export interface CallResult {
 	 * `call_limited`: the brain answered on its call-limit path (call_limit.ts); the greeting was
 	 * reported, the call was ended, and no step was played. Not a failure of the call.
 	 */
-	readonly outcome: "completed" | "failed" | "call_limited";
+	/**
+	 * `cut_short`: the call ended before every step of the script was played, so the script did
+	 * not reach its point (script.ts, ScriptPoint). Not completed, and not a failure of the call.
+	 */
+	readonly outcome: "completed" | "failed" | "call_limited" | "cut_short";
 	/** Why the call failed: the error's name and its message (typed errors carry no caller text). */
 	readonly failure?: { step: number | null; error: string; message: string };
+	/**
+	 * Present when the outcome is `cut_short`: the steps played of the script's steps, and the
+	 * reason the robot ended the call with (a closed code: the brain's action, or the script's
+	 * own hang-up; the brain's own end reason is in `summary`).
+	 */
+	readonly cut_short?: {
+		readonly steps_played: number;
+		readonly steps: number;
+		readonly end_reason: CallEndReason;
+	};
 	readonly summary: CallSummary | null;
 	readonly steps_played: number;
 	readonly transcript: readonly TranscriptEntry[];

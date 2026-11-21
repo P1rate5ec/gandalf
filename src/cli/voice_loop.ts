@@ -9,7 +9,8 @@
  *          [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N]
  *          [--max-barge-in-report-idle-p95-ms N] [--max-barge-in-mid-stream-wait-p95-ms N]
  *          [--judge-mid-stream-wait] [--min-samples N] [--withheld-limit N]
- *          [--allow-over-limit] [--caller-id-base E164] [--timeout-ms N] [--out FILE]
+ *          [--calls-per-day-limit N] [--calls-per-number-limit N] [--allow-over-limit]
+ *          [--caller-id-base E164] [--timeout-ms N] [--out FILE]
  *        tsx src/cli/voice_loop.ts --list
  *
  * The bearer token is read from the environment variable BRAIN_API_TOKEN, here and nowhere
@@ -23,13 +24,17 @@
  *
  * Every call is a real call to the brain and counts against its daily call limits. One script
  * per pass withholds its number; every other call carries a fictional caller id of its own
- * (src/voice_loop/run_plan.ts). The plan is printed before the first call, and a plan with more
- * withheld calls than --withheld-limit (default 50: it must match the brain's
- * max_withheld_calls_per_day) is refused unless --allow-over-limit is given.
+ * (src/voice_loop/run_plan.ts). The plan is printed before the first call, and a plan over
+ * --withheld-limit (default 50), --calls-per-day-limit (default 500) or
+ * --calls-per-number-limit (default 20) is refused unless --allow-over-limit is given: each must
+ * match the brain's configuration (max_withheld_calls_per_day, max_calls_per_day,
+ * max_calls_per_number_per_day). A pass means every script reached its point: a call ended
+ * before its script's last step fails the run (scripts_cut_short), and so do totals short of
+ * what the plan asks for.
  *
- * Exit: 0 every check holds; 1 a check failed or had no data, a call failed, a call was answered
- * on the brain's call-limit path, or the model was not declared; 2 usage, a plan over the
- * withheld limit included; 3 BLOCKED (no URL, no token, or the brain did not answer, refused the
+ * Exit: 0 every check holds; 1 a check failed or had no data, a call failed or was cut short, a
+ * call was answered on the brain's call-limit path, or the model was not declared; 2 usage, a
+ * plan over a limit included; 3 BLOCKED (no URL, no token, or the brain did not answer, refused the
  * token or is not ready: nothing was measured).
  */
 import { randomUUID } from "node:crypto";
@@ -49,12 +54,12 @@ import {
 	renderTable,
 	type VoiceLoopReport,
 } from "../voice_loop/latency_report.js";
+import { checkPlan, PlanRefused } from "../voice_loop/plan_check.js";
 import { type CallResult, playScript } from "../voice_loop/robot_caller.js";
-import {
-	CALLER_ID_POOL,
-	callerIdsFor,
-	planRun,
-	type RunPlan,
+import type {
+	BrainLimits,
+	PlanTotals,
+	RunPlan,
 } from "../voice_loop/run_plan.js";
 import type { CallerScript } from "../voice_loop/script.js";
 import { HARNESS_SCRIPTS, scriptNamed } from "../voice_loop/scripts/index.js";
@@ -96,9 +101,9 @@ export type VoiceLoopRunFile = VoiceLoopReport & {
 		report_via: "spoken" | "input";
 		letter_z: "zee" | "zed";
 		repeat: number;
-		/** The calls the run set out to make, and the withheld limit it was checked against. */
+		/** The calls the run set out to make, and the brain's limits it was checked against. */
 		plan: RunPlan;
-		withheld_limit: number;
+		limits: BrainLimits;
 		scripts: {
 			name: string;
 			/** Which pass over the scripts this call belongs to, from 1. */
@@ -111,7 +116,10 @@ export type VoiceLoopRunFile = VoiceLoopReport & {
 			call_id: string | null;
 			end_reason: string | null;
 			steps_played: number;
+			/** The steps of the script: all of them must be played for it to reach its point. */
+			steps_required: number;
 			failure?: CallResult["failure"];
+			cut_short?: CallResult["cut_short"];
 		}[];
 	};
 };
@@ -136,34 +144,19 @@ async function notReady(client: BrainClient): Promise<string | undefined> {
 	}
 }
 
-/**
- * The plan in one line, or a UsageError when it must not start: more withheld calls than the
- * limit the brain is said to have (unless overridden), or more calls with a number than there
- * are distinct numbers. The caller id base is never echoed.
- */
-function checkPlan(plan: RunPlan, args: VoiceLoopArgs): string {
-	if (plan.numbered > CALLER_ID_POOL)
-		throw new UsageError(
-			`the plan makes ${plan.numbered} call(s) with a caller id; one run has ${CALLER_ID_POOL} distinct numbers`,
-		);
-	if (plan.withheld > args.withheld_limit && !args.allow_over_limit)
-		throw new UsageError(
-			`the plan makes ${plan.calls} call(s), ${plan.withheld} of them with no caller id: over --withheld-limit ${args.withheld_limit} (the brain's max_withheld_calls_per_day). Nothing was run. Lower --repeat, or pass --allow-over-limit knowingly`,
-		);
-	const numbers =
-		args.caller_id_base === undefined
-			? "a fictional caller id of its own"
-			: "a caller id of its own counting up from --caller-id-base";
-	return `voice:loop: plan: ${plan.calls} call(s) in ${args.repeat} pass(es): ${plan.withheld} with no caller id, ${plan.numbered} each with ${numbers}; --withheld-limit ${args.withheld_limit} (must match the brain's max_withheld_calls_per_day)\n${
-		plan.withheld > args.withheld_limit
-			? "voice:loop: NOTE the plan is over --withheld-limit: a call past the brain's limit is answered on its call-limit path, is not played, and is reported as brain_call_limit_reached\n"
-			: ""
-	}`;
-}
+const limitsOf = (args: VoiceLoopArgs): BrainLimits => ({
+	withheld: args.withheld_limit,
+	calls_per_day: args.calls_per_day_limit,
+	calls_per_number: args.calls_per_number_limit,
+});
 
 function scriptLine(result: CallResult): string {
 	if (result.outcome === "call_limited")
 		return `voice:loop: ${result.script}: NOT PLAYED: the brain answered on its call-limit path (brain_call_limit_reached)\n`;
+	if (result.cut_short !== undefined) {
+		const { steps_played, steps, end_reason } = result.cut_short;
+		return `voice:loop: ${result.script}: CUT SHORT after ${steps_played} of ${steps} step(s): the call ended (${end_reason}; the brain's end reason: ${result.summary?.end_reason ?? "unknown"}) before the script reached its point (scripts_cut_short)\n`;
+	}
 	if (result.failure === undefined)
 		return `voice:loop: ${result.script}: completed (end: ${result.summary?.end_reason ?? "unknown"}, ${result.steps_played} step(s) played)\n`;
 	const { step, error, message } = result.failure;
@@ -180,6 +173,7 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 	let args: VoiceLoopArgs;
 	let scripts: CallerScript[];
 	let plan: RunPlan | undefined;
+	let totals: PlanTotals | undefined;
 	let planLine = "";
 	let callerIds: (string | null)[] = [];
 	try {
@@ -196,12 +190,23 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 			);
 		}
 		if (!args.help && !args.list) {
-			plan = planRun(scripts, args.repeat);
-			planLine = checkPlan(plan, args);
 			try {
-				callerIds = callerIdsFor(scripts, args.repeat, args.caller_id_base);
-			} catch {
-				throw new UsageError("--caller-id-base has an invalid value");
+				({
+					plan,
+					ids: callerIds,
+					totals,
+					lines: planLine,
+				} = checkPlan(scripts, {
+					repeat: args.repeat,
+					limits: limitsOf(args),
+					allow_over_limit: args.allow_over_limit,
+					...(args.caller_id_base === undefined
+						? {}
+						: { caller_id_base: args.caller_id_base }),
+				}));
+			} catch (error) {
+				if (error instanceof PlanRefused) throw new UsageError(error.message);
+				throw error;
 			}
 		}
 	} catch (error) {
@@ -245,6 +250,7 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 		args.base_url === undefined ||
 		token === undefined ||
 		plan === undefined ||
+		totals === undefined ||
 		missing.length > 0
 	) {
 		ctx.stderr(
@@ -273,6 +279,7 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 	const results: {
 		round: number;
 		withheld: boolean;
+		steps: number;
 		result: CallResult;
 	}[] = [];
 	for (let round = 1; round <= args.repeat; round++)
@@ -292,7 +299,12 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 					letter_z,
 				},
 			);
-			results.push({ round, withheld: from_e164 === null, result });
+			results.push({
+				round,
+				withheld: from_e164 === null,
+				steps: script.steps.length,
+				result,
+			});
 			ctx.stdout(scriptLine(result));
 		}
 	const report = buildReport(recorder.snapshot(), {
@@ -307,6 +319,7 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 			idle_report: args.report_via === "spoken",
 			mid_stream_wait: args.judge_mid_stream_wait,
 		},
+		plan: totals,
 	});
 	ctx.stdout(renderTable(report));
 	if (args.out !== undefined) {
@@ -320,8 +333,8 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 				letter_z,
 				repeat: args.repeat,
 				plan,
-				withheld_limit: args.withheld_limit,
-				scripts: results.map(({ round, withheld, result: r }) => ({
+				limits: limitsOf(args),
+				scripts: results.map(({ round, withheld, steps, result: r }) => ({
 					name: r.script,
 					round,
 					seed: r.seed,
@@ -330,7 +343,9 @@ export async function runVoiceLoopCli(ctx: VoiceLoopContext): Promise<number> {
 					call_id: r.call_id,
 					end_reason: r.summary?.end_reason ?? null,
 					steps_played: r.steps_played,
+					steps_required: steps,
 					...(r.failure === undefined ? {} : { failure: r.failure }),
+					...(r.cut_short === undefined ? {} : { cut_short: r.cut_short }),
 				})),
 			},
 		};

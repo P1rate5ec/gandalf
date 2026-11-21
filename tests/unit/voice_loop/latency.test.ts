@@ -171,6 +171,7 @@ describe("the report", () => {
 			completed: 1,
 			failed: 0,
 			call_limited: 0,
+			cut_short: 0,
 		});
 		expect(report.turns).toEqual({
 			total: 5,
@@ -259,6 +260,7 @@ describe("the report", () => {
 			["barge_in_mid_stream_wait_p95_ms", "not_judged"],
 			["contract_errors", "pass"],
 			["failed_calls", "pass"],
+			["scripts_cut_short", "pass"],
 			["brain_call_limit_reached", "pass"],
 			["read_backs_unrecovered", "pass"],
 			["distortions_skipped", "pass"],
@@ -562,6 +564,7 @@ describe("the report", () => {
 			completed: 1,
 			failed: 1,
 			call_limited: 0,
+			cut_short: 0,
 		});
 		expect(report.verdict.pass).toBe(false);
 		expect(
@@ -695,7 +698,7 @@ const check = (report: ReturnType<typeof buildReport>, name: string): unknown =>
 
 describe("what is judged (VLR-16, VLR-17, VLR-15)", () => {
 	test("the schema version is 3", () => {
-		expect(REPORT_SCHEMA_VERSION).toBe(3);
+		expect(REPORT_SCHEMA_VERSION).toBe(4);
 	});
 
 	test("the two barge-in measures are kept apart: the idle round trip, and the wait for a turn cut mid-stream", () => {
@@ -935,6 +938,7 @@ describe("a call the brain answered on its call-limit path (VLR-14)", () => {
 			completed: 1,
 			failed: 0,
 			call_limited: 2,
+			cut_short: 0,
 		});
 		expect(check(report, "brain_call_limit_reached")).toEqual({
 			name: "brain_call_limit_reached",

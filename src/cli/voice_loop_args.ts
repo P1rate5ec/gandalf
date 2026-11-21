@@ -6,7 +6,7 @@
 import { parseArgs } from "node:util";
 
 export const USAGE =
-	"usage: tsx src/cli/voice_loop.ts --base-url URL --brain-model scripted|live [--script NAME]... [--repeat N] [--seed S] [--report-via spoken|input] [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-report-idle-p95-ms N] [--max-barge-in-mid-stream-wait-p95-ms N] [--judge-mid-stream-wait] [--min-samples N] [--withheld-limit N] [--allow-over-limit] [--caller-id-base E164] [--timeout-ms N] [--out FILE] | --list\n";
+	"usage: tsx src/cli/voice_loop.ts --base-url URL --brain-model scripted|live [--script NAME]... [--repeat N] [--seed S] [--report-via spoken|input] [--letter-z zee|zed] [--max-first-say-p95-ms N] [--max-first-say-p50-ms N] [--max-barge-in-report-idle-p95-ms N] [--max-barge-in-mid-stream-wait-p95-ms N] [--judge-mid-stream-wait] [--min-samples N] [--withheld-limit N] [--calls-per-day-limit N] [--calls-per-number-limit N] [--allow-over-limit] [--caller-id-base E164] [--timeout-ms N] [--out FILE] | --list\n";
 
 export class UsageError extends Error {}
 
@@ -29,9 +29,16 @@ export interface VoiceLoopArgs {
 	judge_mid_stream_wait: boolean;
 	/** What the brain under test allows in calls with no caller id per rolling 24 hours. */
 	withheld_limit: number;
-	/** Start although the plan is over `withheld_limit`. */
+	/** What it allows in calls with a caller id, all numbers together, per rolling 24 hours. */
+	calls_per_day_limit: number;
+	/** What it allows from one number per rolling 24 hours. */
+	calls_per_number_limit: number;
+	/** Start although the plan is over one of the three limits. */
 	allow_over_limit: boolean;
-	/** E.164 in form; the calls with a number count up from it. Undefined: the fictional pool. */
+	/**
+	 * E.164 in form; the calls with a number count up from it through the fictional pool, which
+	 * the command checks it belongs to. Undefined: the pool from its start.
+	 */
 	caller_id_base: string | undefined;
 	min_samples: number | undefined;
 	timeout_ms: number | undefined;
@@ -103,6 +110,10 @@ function baseUrl(value: string): string {
  * test really allows.
  */
 export const DEFAULT_WITHHELD_LIMIT = 50;
+/** The brain's default `limits.max_calls_per_day`; `--calls-per-day-limit` must match the brain's. */
+export const DEFAULT_CALLS_PER_DAY_LIMIT = 500;
+/** The brain's default `limits.max_calls_per_number_per_day`; the same goes for it. */
+export const DEFAULT_CALLS_PER_NUMBER_LIMIT = 20;
 
 /** E.164 in form: "+", no leading zero, 8 to 15 digits. The value is never echoed. */
 function callerIdBase(value: string | undefined): string | undefined {
@@ -123,6 +134,8 @@ const FLAGS = [
 	"max-barge-in-report-idle-p95-ms",
 	"max-barge-in-mid-stream-wait-p95-ms",
 	"withheld-limit",
+	"calls-per-day-limit",
+	"calls-per-number-limit",
 	"caller-id-base",
 	"min-samples",
 	"timeout-ms",
@@ -188,6 +201,10 @@ export function parseVoiceLoopArgs(argv: readonly string[]): VoiceLoopArgs {
 		),
 		judge_mid_stream_wait: values["judge-mid-stream-wait"] === true,
 		withheld_limit: whole("withheld-limit") ?? DEFAULT_WITHHELD_LIMIT,
+		calls_per_day_limit:
+			whole("calls-per-day-limit") ?? DEFAULT_CALLS_PER_DAY_LIMIT,
+		calls_per_number_limit:
+			whole("calls-per-number-limit") ?? DEFAULT_CALLS_PER_NUMBER_LIMIT,
 		allow_over_limit: values["allow-over-limit"] === true,
 		caller_id_base: callerIdBase(text("caller-id-base")),
 		min_samples: whole("min-samples"),

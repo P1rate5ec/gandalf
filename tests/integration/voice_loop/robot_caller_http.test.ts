@@ -251,6 +251,7 @@ describe("a plain enquiry", () => {
 			completed: 1,
 			failed: 0,
 			call_limited: 0,
+			cut_short: 0,
 		});
 		expect(report.contract_errors.total).toBe(0);
 	});
@@ -809,7 +810,13 @@ describe("a transfer", () => {
 				toolCall("transfer_to_human", { reason: "caller_request" }),
 			]),
 		});
-		expect(result.outcome).toBe("completed");
+		// "never said" was not played: the script did not reach its point (VLR-21).
+		expect(result.outcome).toBe("cut_short");
+		expect(result.cut_short).toEqual({
+			steps_played: 1,
+			steps: 2,
+			end_reason: "transferred",
+		});
 		expect(calls.slice(-3)).toEqual(["spoken", "transferResult", "end"]);
 		expect(result.summary?.end_reason).toBe("transferred");
 		expect(result.steps_played).toBe(1);

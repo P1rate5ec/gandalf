@@ -292,7 +292,8 @@ describe("hanging up mid-turn: report, then end", () => {
 			turns: [turn(1, "Hi."), turn(2, "One.", "Two.", "Three.")],
 		});
 		const { result, data } = await play(s, script(LEAVE, HELLO));
-		expect(result.outcome).toBe("completed");
+		// The step after the hang-up is never played: the script is cut short (VLR-21).
+		expect(result.outcome).toBe("cut_short");
 		expect(s.calls.slice(4)).toEqual([
 			"input",
 			"say",

@@ -40,10 +40,10 @@ export interface Hostile {
 /**
  * Health and readiness answer as a ready brain does; a started call greets and ends its turn;
  * `/spoken` is 204 and `/end` a summary. `override` replaces the answer of any route (by its
- * last path segment: "calls", "input", "spoken", "end").
+ * last path segment: "calls", "input", "spoken", "end"); it is given the request's body too.
  */
 export async function hostile(
-	override: (route: string, turn: number) => Answer | undefined,
+	override: (route: string, turn: number, body: string) => Answer | undefined,
 ): Promise<Hostile> {
 	const seen: string[] = [];
 	let turn = 1;
@@ -80,12 +80,14 @@ export async function hostile(
 		return { lines: [sayLine(turn, "Yes."), endLine(turn)] };
 	};
 	const server: Server = createServer((request, response) => {
-		request.resume();
+		const chunks: Buffer[] = [];
+		request.on("data", (chunk: Buffer) => chunks.push(chunk));
 		request.on("end", () => {
+			const body = Buffer.concat(chunks).toString("utf8");
 			const route = (request.url ?? "").split("/").at(-1) ?? "";
 			seen.push(`${request.method} ${request.url}`);
 			if (route === "input") turn += 1;
-			const answer = override(route, turn) ?? defaults(route);
+			const answer = override(route, turn, body) ?? defaults(route);
 			if (answer.lines !== undefined) {
 				response.writeHead(answer.status ?? 200, {
 					"content-type": "application/x-ndjson; charset=utf-8",

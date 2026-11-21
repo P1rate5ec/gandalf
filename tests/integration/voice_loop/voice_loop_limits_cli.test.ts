@@ -11,12 +11,17 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, test } from "vitest";
 import { LINES } from "../../../src/receptionist/lines.js";
 import { CALL_LIMIT_INTRO } from "../../../src/voice_loop/call_limit.js";
 import { fictionalCallerId } from "../../../src/voice_loop/run_plan.js";
-import { notHolding, type RunBrain, runBrain, runCli } from "./cli_run.js";
+import {
+	notHolding,
+	type RunBrain,
+	runBrain,
+	runbookCommand,
+	runCli,
+} from "./cli_run.js";
 
 /** A hang guard only: seventy calls against the embedded database take a while. */
 const LONG = 240_000;
@@ -29,24 +34,6 @@ afterEach(async () => {
 	if (dir !== undefined) await rm(dir, { recursive: true, force: true });
 	dir = undefined;
 });
-
-/** The arguments of the first `pnpm voice:loop` command in the runbook's "Run it" section. */
-async function runbookCommand(base: string): Promise<string[]> {
-	const runbook = await readFile(
-		fileURLToPath(
-			new URL("../../../docs/runbooks/voice_loop.md", import.meta.url),
-		),
-		"utf8",
-	);
-	const section = runbook.slice(runbook.indexOf("\n## Run it\n"));
-	const line = /^BRAIN_API_TOKEN=\.\.\. pnpm voice:loop (.+)$/m.exec(section);
-	if (line === null) throw new Error("the runbook's command was not found");
-	const argv = (line[1] as string).split(" ");
-	const at = argv.indexOf("--base-url");
-	if (at < 0) throw new Error("the runbook's command has no --base-url");
-	argv[at + 1] = base;
-	return argv;
-}
 
 async function outFile(): Promise<string> {
 	dir = await mkdtemp(join(tmpdir(), "nick-voice-loop-"));
@@ -79,7 +66,18 @@ describe("the runbook's command against a brain at DEFAULT limits", () => {
 			expect(notHolding(first.out)).toEqual([]);
 			expect(first.code).toBe(0);
 			expect(first.out).toContain(
-				"voice:loop: plan: 70 call(s) in 10 pass(es): 10 with no caller id, 60 each with a fictional caller id of its own; --withheld-limit 50 (must match the brain's max_withheld_calls_per_day)\n",
+				"voice:loop: plan: 70 call(s) in 10 pass(es): 10 with no caller id, 60 each with a fictional caller id of its own; --withheld-limit 50, --calls-per-day-limit 500, --calls-per-number-limit 20 (each must match the brain's configuration)\nvoice:loop: plan: to reach their point the scripts must send at least 190 caller turn(s), check 10 read-back(s), make 40 barge-in(s) and 10 mid-turn hang-up(s)\n",
+			);
+			// VLR-21: every script reached its point, and the totals the plan asks for were reached.
+			for (const line of [
+				"PASS    scripts_cut_short: observed 0, limit at most 0\n",
+				"PASS    read_backs_checked: observed 10, limit at least 10\n",
+				"PASS    barge_ins_made: observed 40, limit at least 40\n",
+				"PASS    hangups_made: observed 10, limit at least 10\n",
+			])
+				expect(first.out).toContain(line);
+			expect(first.out).toMatch(
+				/\nPASS {4}caller_turns_sent: observed \d+, limit at least 190\n/,
 			);
 			expect(first.out).toMatch(
 				/\nverdict: PASS \(live model, as declared; not judged: barge_in_mid_stream_wait_p95_ms\)\n/,
@@ -90,6 +88,7 @@ describe("the runbook's command against a brain at DEFAULT limits", () => {
 				completed: 70,
 				failed: 0,
 				call_limited: 0,
+				cut_short: 0,
 			});
 			expect(file.run.plan).toEqual({ calls: 70, withheld: 10, numbered: 60 });
 			// VLR-15: ten passes reach the minimum of twenty samples for every bar.
@@ -222,6 +221,7 @@ describe("a limit exhausted on purpose", () => {
 				completed: 11,
 				failed: 0,
 				call_limited: 1,
+				cut_short: 0,
 			});
 			expect(
 				file.run.scripts
@@ -329,9 +329,19 @@ describe("the plan is checked before anything is sent (exit 2)", () => {
 				"voice:loop: the plan makes 2001 call(s) with a caller id; one run has 2000 distinct numbers\n",
 			);
 		}
+		// 2000 calls with a number is also over --calls-per-day-limit 500: raised to let it through.
 		expect(
-			(await runCli([...NOWHERE, "--script", "silence", "--repeat", "2000"]))
-				.code,
+			(
+				await runCli([
+					...NOWHERE,
+					"--script",
+					"silence",
+					"--repeat",
+					"2000",
+					"--calls-per-day-limit",
+					"2000",
+				])
+			).code,
 		).toBe(3);
 	});
 
@@ -361,7 +371,7 @@ describe("the plan is checked before anything is sent (exit 2)", () => {
 
 describe("caller ids on the wire", () => {
 	test(
-		"--caller-id-base: the calls with a number count up from it, in play order; the withheld script still sends none",
+		"--caller-id-base: the calls with a number count up from it through the fictional pool, in play order; the withheld script still sends none",
 		async () => {
 			brain = await runBrain({ passes: 2 });
 			const { code, out } = await runCli([
@@ -382,7 +392,7 @@ describe("caller ids on the wire", () => {
 			]);
 			expect(code).toBe(0);
 			expect(out).toContain(
-				"voice:loop: plan: 6 call(s) in 2 pass(es): 2 with no caller id, 4 each with a caller id of its own counting up from --caller-id-base; --withheld-limit 50 (must match the brain's max_withheld_calls_per_day)\n",
+				"voice:loop: plan: 6 call(s) in 2 pass(es): 2 with no caller id, 4 each with a caller id of its own counting up from --caller-id-base; --withheld-limit 50, --calls-per-day-limit 500, --calls-per-number-limit 20 (each must match the brain's configuration)\n",
 			);
 			const stored = await brain.stored();
 			expect(
@@ -391,9 +401,10 @@ describe("caller ids on the wire", () => {
 				"silence:t1:1": "+12125550198",
 				"plain_enquiry:t1:1": null,
 				"hangup_mid_turn:t1:1": "+12125550199",
-				"silence:t1:2": "+12125550200",
+				// The block ends at 0199: counting wraps to the next allowed area code (VLR-23).
+				"silence:t1:2": "+12135550100",
 				"plain_enquiry:t1:2": null,
-				"hangup_mid_turn:t1:2": "+12125550201",
+				"hangup_mid_turn:t1:2": "+12135550101",
 			});
 		},
 		LONG,

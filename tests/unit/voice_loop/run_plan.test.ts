@@ -7,8 +7,10 @@ import { callerIdOrNull } from "../../../src/services/caller_id.js";
 import {
 	CALLER_ID_AREA_CODES,
 	CALLER_ID_POOL,
+	callerIdOrdinal,
 	callerIdsFor,
 	fictionalCallerId,
+	limitsExceeded,
 	planRun,
 } from "../../../src/voice_loop/run_plan.js";
 import { HARNESS_SCRIPTS } from "../../../src/voice_loop/scripts/index.js";
@@ -112,30 +114,60 @@ describe("the caller id of each call, in play order (pass by pass)", () => {
 		expect(new Set(given).size).toBe(60);
 	});
 
-	test("a base overrides the pool: the ids count up from it", () => {
+	test("a base is a place in the pool: the ids count up from it and wrap to the next allowed area code (VLR-23)", () => {
 		expect(
 			callerIdsFor([numbered, withheld, numbered], 2, "+12025550198"),
 		).toEqual([
 			"+12025550198",
 			null,
 			"+12025550199",
-			"+12025550200",
+			"+12035550100",
 			null,
-			"+12025550201",
+			"+12035550101",
 		]);
+		expect(callerIdOrdinal("+12025550198")).toBe(198);
+		expect(callerIdOrdinal(fictionalCallerId(1999))).toBe(1999);
 	});
 
-	test("a base that is not E.164 in form, or whose ids would grow a digit, is refused", () => {
+	test("a base outside the fictional block (555, 0100 to 0199, an allowed area code) is refused", () => {
 		for (const base of [
 			"2025550100",
 			"+0125550100",
 			"+1202555",
 			"+1 202 555 0100",
 			"",
-		])
+			"+12025550200",
+			"+12025550099",
+			"+12025560100",
+			"+14165550100",
+			"+12045550100",
+			"+99999999",
+			"+442025550100",
+		]) {
+			expect(callerIdOrdinal(base)).toBeUndefined();
 			expect(() => callerIdsFor([numbered], 1, base)).toThrow(RangeError);
-		expect(() => callerIdsFor([numbered], 2, "+99999999")).toThrow(RangeError);
-		expect(callerIdsFor([numbered], 1, "+99999999")).toEqual(["+99999999"]);
+		}
+	});
+
+	test("a base whose ids would run past the end of the pool is refused, never let out of the block", () => {
+		const last = fictionalCallerId(CALLER_ID_POOL - 1);
+		expect(callerIdsFor([numbered], 1, last)).toEqual([last]);
+		expect(() => callerIdsFor([numbered], 2, last)).toThrow(
+			new RangeError(
+				"a run may make at most 1 calls with a caller id from this base",
+			),
+		);
+		expect(
+			callerIdsFor([numbered], 2, fictionalCallerId(CALLER_ID_POOL - 2)),
+		).toEqual([
+			fictionalCallerId(CALLER_ID_POOL - 2),
+			fictionalCallerId(CALLER_ID_POOL - 1),
+		]);
+		// Every id a base can give is in the block.
+		for (const id of callerIdsFor([numbered], 300, "+12195550150")) {
+			expect(id).toMatch(/^\+1\d{3}55501\d{2}$/);
+			expect(CALLER_ID_AREA_CODES).toContain(id?.slice(2, 5));
+		}
 	});
 
 	test("more numbered calls than the pool holds is refused, with or without a base", () => {
@@ -146,5 +178,39 @@ describe("the caller id of each call, in play order (pass by pass)", () => {
 		);
 		// Withheld calls take no id, so they do not count against the pool.
 		expect(callerIdsFor([withheld], 2001)).toHaveLength(2001);
+	});
+});
+
+describe("the brain's shared limits the plan is checked against (VLR-22)", () => {
+	const LIMITS = { withheld: 50, calls_per_day: 500, calls_per_number: 20 };
+	test("a plan within every limit, exactly at them included, exceeds none", () => {
+		const plan = planRun(HARNESS_SCRIPTS, 10);
+		expect(
+			limitsExceeded(plan, callerIdsFor(HARNESS_SCRIPTS, 10), LIMITS),
+		).toEqual([]);
+		const at = { calls: 550, withheld: 50, numbered: 500 };
+		expect(limitsExceeded(at, ["+12015550100"], LIMITS)).toEqual([]);
+	});
+
+	test("each limit is named when the plan is over it", () => {
+		const over = { calls: 552, withheld: 51, numbered: 501 };
+		expect(limitsExceeded(over, [], LIMITS)).toEqual([
+			"withheld",
+			"calls_per_day",
+		]);
+		// The pool never gives a number twice; the check counts what the ids hold all the same.
+		const twice = ["+12015550100", null, "+12015550100", "+12015550101"];
+		expect(
+			limitsExceeded({ calls: 4, withheld: 1, numbered: 3 }, twice, {
+				...LIMITS,
+				calls_per_number: 1,
+			}),
+		).toEqual(["calls_per_number"]);
+		expect(
+			limitsExceeded({ calls: 4, withheld: 1, numbered: 3 }, twice, {
+				...LIMITS,
+				calls_per_number: 2,
+			}),
+		).toEqual([]);
 	});
 });

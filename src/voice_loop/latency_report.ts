@@ -4,6 +4,18 @@ import {
 	type RecorderData,
 	summarize,
 } from "./latency_recorder.js";
+import {
+	atMost,
+	type Check,
+	cutShortCheck,
+	type Expected,
+	expectedOf,
+	tally,
+	totalsChecks,
+} from "./report_checks.js";
+import type { PlanTotals } from "./run_plan.js";
+
+export type { Check, Expected } from "./report_checks.js";
 
 /**
  * The run report: per-metric p50, p95 and max, the counts, and a verdict against pass bars.
@@ -11,7 +23,7 @@ import {
  * written into the output itself: every report names the layer it measured, and a run against
  * a scripted model says its latency figures are no evidence about a real one.
  */
-export const REPORT_SCHEMA_VERSION = 3;
+export const REPORT_SCHEMA_VERSION = 4;
 
 export const SCRIPTED_NOTICE =
 	"scripted model: latency figures are not evidence about a real model";
@@ -82,24 +94,6 @@ export interface Judged {
 /** The fewest samples a latency bar is judged on: with 20, a p95 is no longer just the maximum. */
 export const DEFAULT_MIN_SAMPLES = 20;
 
-export interface Check {
-	readonly name: string;
-	readonly limit: number;
-	/** `under`: observed < limit (latency bars). `at_most`: observed <= limit (counts). */
-	readonly limit_is: "under" | "at_most";
-	readonly observed: number | null;
-	/** Latency bars only: how many samples the observed percentile stands on. */
-	readonly count?: number;
-	/**
-	 * `no_data`: nothing was measured, or too little (fewer samples than the minimum; a
-	 * distortion that could not be applied), so the check is not shown to hold. Never a pass.
-	 * `not_judged`: a latency bar reported with its numbers that counts neither for nor against
-	 * the verdict (`not_judged_because` says why).
-	 */
-	readonly result: "pass" | "fail" | "no_data" | "not_judged";
-	readonly not_judged_because?: string;
-}
-
 export const METRIC_NAMES = [
 	"client_first_say_ms",
 	"client_turn_ms",
@@ -118,12 +112,16 @@ export interface VoiceLoopReport {
 	readonly generated_at: string;
 	readonly model_kind: ModelKind;
 	readonly notices: readonly string[];
-	/** `call_limited`: answered on the brain's call-limit path, so not played (not `failed`). */
+	/**
+	 * `call_limited`: answered on the brain's call-limit path, so not played (not `failed`).
+	 * `cut_short`: ended before every step of its script was played (not `failed` either).
+	 */
 	readonly calls: {
 		total: number;
 		completed: number;
 		failed: number;
 		call_limited: number;
+		cut_short: number;
 	};
 	/** Every turn read; the latency metrics below are over `input` turns (a caller spoke). */
 	readonly turns: {
@@ -159,6 +157,8 @@ export interface VoiceLoopReport {
 		total: number;
 		by_reason: Record<string, number>;
 	};
+	/** What the plan asked the scripts to reach (null when no plan was given, so none is judged). */
+	readonly expected: Expected | null;
 	readonly bars: PassBars;
 	readonly min_samples: number;
 	readonly verdict: {
@@ -169,12 +169,6 @@ export interface VoiceLoopReport {
 	};
 }
 
-function tally(values: readonly string[]): Record<string, number> {
-	const counts: Record<string, number> = {};
-	for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
-	return counts;
-}
-
 const present = (values: readonly (number | null)[]): number[] =>
 	values.filter((value): value is number => value !== null);
 
@@ -182,17 +176,6 @@ const reportMs = (data: RecorderData, when: BargeInWhen): number[] =>
 	present(
 		data.barge_ins.filter((b) => b.when === when).map((b) => b.report_ms),
 	);
-
-/** A count that must not exceed its limit. */
-function atMost(name: string, limit: number, observed: number): Check {
-	return {
-		name,
-		limit,
-		limit_is: "at_most",
-		observed,
-		result: observed <= limit ? "pass" : "fail",
-	};
-}
 
 /**
  * A latency bar: the percentile must be under its limit, on at least `min` samples. With
@@ -228,6 +211,12 @@ export function buildReport(
 		/** The fewest samples a latency bar is judged on (default 20). */
 		readonly min_samples?: number;
 		readonly judge?: Judged;
+		/**
+		 * What the run's plan asks the scripts to reach (run_plan.ts, expectedTotals). Without it
+		 * no total is judged and `expected` is null; `pnpm voice:loop` always gives it, and a
+		 * transport that builds its own report should too.
+		 */
+		readonly plan?: PlanTotals;
 	},
 ): VoiceLoopReport {
 	const bars = options.bars ?? DEFAULT_BARS;
@@ -254,8 +243,13 @@ export function buildReport(
 	};
 	const limited = data.calls.filter((call) => call.call_limited === true);
 	const callLimited = limited.length;
+	const cutShort = data.calls.filter((call) => call.cut_short === true).length;
 	const failedCalls =
-		data.calls.filter((call) => !call.completed).length - callLimited;
+		data.calls.filter((call) => !call.completed).length -
+		callLimited -
+		cutShort;
+	const expected =
+		options.plan === undefined ? null : expectedOf(data, options.plan);
 	// A scripted model's timings are Fastify and the database on this machine: load alone could
 	// fail them and a quiet machine pass them, so they are reported and never judged.
 	const scripted =
@@ -302,6 +296,8 @@ export function buildReport(
 		),
 		atMost("contract_errors", 0, data.contract_errors.length),
 		atMost("failed_calls", 0, failedCalls),
+		// A call ended before its script's last step did not exercise what the script is for.
+		cutShortCheck(data),
 		// Its own name: a capped call is the run's allowance used up, not a conversation gone wrong.
 		atMost("brain_call_limit_reached", 0, callLimited),
 		// The point of a script: a value dictated through a distortion is read back right in the end.
@@ -314,6 +310,8 @@ export function buildReport(
 		// An interruption a script asked for that cut nothing did not test an interruption.
 		atMost("barge_ins_not_interrupted", 0, notInterrupted),
 		atMost("hangups_not_mid_turn", 0, notMidTurn),
+		// The second line of defence: the totals the plan asks for, never "0 of 0" as a pass.
+		...(expected === null ? [] : totalsChecks(data, expected)),
 	];
 	const count = (kind: string): number =>
 		data.turns.filter((turn) => turn.kind === kind).length;
@@ -332,9 +330,10 @@ export function buildReport(
 		],
 		calls: {
 			total: data.calls.length,
-			completed: data.calls.length - failedCalls - callLimited,
+			completed: data.calls.length - failedCalls - callLimited - cutShort,
 			failed: failedCalls,
 			call_limited: callLimited,
+			cut_short: cutShort,
 		},
 		turns: {
 			total: data.turns.length,
@@ -370,6 +369,7 @@ export function buildReport(
 			total: data.contract_errors.length,
 			by_reason: tally(data.contract_errors),
 		},
+		expected,
 		bars,
 		min_samples: min,
 		verdict: {

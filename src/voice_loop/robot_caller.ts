@@ -109,10 +109,21 @@ class RobotCall {
 		}
 		// A failure wins: a capped call that then broke the contract is a failed call.
 		const limited = this.callLimited && failure === undefined;
+		// The script's point is every step played: a call ended before its last one did not reach it.
+		const steps = this.script.steps.length;
+		const cut =
+			failure === undefined && !limited && this.stepsPlayed < steps
+				? {
+						steps_played: this.stepsPlayed,
+						steps,
+						end_reason: this.endReason ?? "caller_hangup",
+					}
+				: undefined;
 		this.deps.recorder.recordCall({
 			script: this.script.name,
-			completed: failure === undefined && !limited,
+			completed: failure === undefined && !limited && cut === undefined,
 			...(limited ? { call_limited: true } : {}),
+			...(cut === undefined ? {} : { cut_short: true }),
 		});
 		return {
 			script: this.script.name,
@@ -124,8 +135,11 @@ class RobotCall {
 					? "failed"
 					: limited
 						? "call_limited"
-						: "completed",
+						: cut !== undefined
+							? "cut_short"
+							: "completed",
 			...(failure === undefined ? {} : { failure }),
+			...(cut === undefined ? {} : { cut_short: cut }),
 			summary,
 			steps_played: this.stepsPlayed,
 			transcript: this.transcript,

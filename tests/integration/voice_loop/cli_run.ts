@@ -1,6 +1,8 @@
 // `pnpm voice:loop` in process against a REAL brain app (buildBrainApp, scripted model, embedded
 // database, loopback port 0) for the tests of a whole run: the brain's limits are whatever the
 // business configuration given says (none given: the defaults), and time is a stepping clock.
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
 import {
 	runVoiceLoopCli,
@@ -90,4 +92,22 @@ export function notHolding(out: string): [string, string][] {
 		m[1] as string,
 		m[2] as string,
 	]);
+}
+
+/** The arguments of the first `pnpm voice:loop` command in the runbook's "Run it" section. */
+export async function runbookCommand(base: string): Promise<string[]> {
+	const runbook = await readFile(
+		fileURLToPath(
+			new URL("../../../docs/runbooks/voice_loop.md", import.meta.url),
+		),
+		"utf8",
+	);
+	const section = runbook.slice(runbook.indexOf("\n## Run it\n"));
+	const line = /^BRAIN_API_TOKEN=\.\.\. pnpm voice:loop (.+)$/m.exec(section);
+	if (line === null) throw new Error("the runbook's command was not found");
+	const argv = (line[1] as string).split(" ");
+	const at = argv.indexOf("--base-url");
+	if (at < 0) throw new Error("the runbook's command has no --base-url");
+	argv[at + 1] = base;
+	return argv;
 }

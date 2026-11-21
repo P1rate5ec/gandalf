@@ -21,8 +21,8 @@ transport can reuse the first two unchanged:
 | Part | Files | What it knows |
 |---|---|---|
 | What a transport does over HTTP | `transport.ts` (the port), `brain_client.ts`, `exchange.ts`, `ndjson_reader.ts`, `strict_json.ts`, `wire.ts`, `errors.ts` | The five POST routes and two health routes; every documented line, body and refusal; time and size bounds. Nothing about callers |
-| What was measured | `latency_recorder.ts`, `latency_report.ts`, `report_table.ts` | Samples and counts in, percentiles and a verdict out. No clock and no I/O of its own |
-| Who plays the caller | `robot_caller.ts`, `robot_reports.ts`, `robot_types.ts`, `turn_listener.ts`, `utterance.ts`, `script.ts`, `scripts/`, `run_plan.ts`, `call_limit.ts`, `word_prefix.ts`, `speech_channel.ts`, `seeded_random.ts` | A script of caller steps, played in the order the contract demands. `turn_listener.ts` (the order of one streamed turn) is the piece an audio transport would also want |
+| What was measured | `latency_recorder.ts`, `latency_report.ts`, `report_checks.ts`, `report_table.ts` | Samples and counts in, percentiles and a verdict out. No clock and no I/O of its own |
+| Who plays the caller | `robot_caller.ts`, `robot_reports.ts`, `robot_types.ts`, `turn_listener.ts`, `utterance.ts`, `script.ts`, `scripts/`, `run_plan.ts`, `plan_check.ts`, `call_limit.ts`, `word_prefix.ts`, `speech_channel.ts`, `seeded_random.ts` | A script of caller steps, played in the order the contract demands. `turn_listener.ts` (the order of one streamed turn) is the piece an audio transport would also want |
 
 The folder imports nothing else of the project and only `src/cli/voice_loop.ts` imports it
 (import rule `voice-loop-isolated`). `wire.ts` is the harness's own copy of the contract, as a
@@ -54,18 +54,20 @@ pnpm voice:loop --list
 | `--max-first-say-p50-ms N` | Optional median bar (the direction council asks for 800) | none |
 | `--min-samples N` | The fewest samples a judged latency bar stands on. With fewer the bar is `no_data` and the run does not pass | 20 |
 | `--withheld-limit N` | **Must match the brain's `limits.max_withheld_calls_per_day`.** A plan with more calls with no caller id than this is refused before anything is sent (exit 2). The command cannot read the brain's configuration | 50 (the brain's default) |
-| `--allow-over-limit` | Start although the plan is over `--withheld-limit`. The calls past the brain's limit are then not played and fail the run as `brain_call_limit_reached` | off |
-| `--caller-id-base E164` | The calls with a number count up from this number instead of using the fictional pool. The numbers must be ones the brain keeps as a caller id (valid, in E.164 form); one it discards counts as withheld. Never echoed | the fictional pool |
+| `--calls-per-day-limit N` | **Must match the brain's `limits.max_calls_per_day`** (calls with a caller id, every number together). A plan with more calls with a number than this is refused (exit 2) | 500 (the brain's default) |
+| `--calls-per-number-limit N` | **Must match the brain's `limits.max_calls_per_number_per_day`.** A plan that calls one number more often than this is refused (exit 2); the fictional pool gives each number once per run, so only earlier runs can bring a number to its limit | 20 (the brain's default) |
+| `--allow-over-limit` | Start although the plan is over one of the three limits; a NOTE under the plan names which. The calls past the brain's limit are then not played and fail the run as `brain_call_limit_reached` | off |
+| `--caller-id-base E164` | Start the calls with a number at this id of the fictional pool instead of its first (for example to keep a second run of the day on other numbers). It must be one of the pool's ids (`+1`, one of its area codes, `555`, `0100` to `0199`), or the command exits 2; counting past `0199` goes on at `0100` of the pool's next area code, and a plan that would run past the pool's last id is refused, so no number outside the block reserved for fiction is ever used. Never echoed | the pool's first id |
 | `--timeout-ms N` | One request, from sending it to its last byte | 30000 |
-| `--out FILE` | Also write the report as JSON (`schema_version` 3), with the plan and, per call, its pass, seed and whether it carried a caller id. No transcript and no caller id is written | none |
+| `--out FILE` | Also write the report as JSON (`schema_version` 4), with the plan, the three limits it was checked against, what the scripts had to reach (`expected`) and, per call, its pass, seed, whether it carried a caller id (`caller_id`: `withheld` or `numbered`), its outcome, the steps played and required, and for a call cut short the reason the robot ended it. No transcript and no caller id is written | none |
 
 The bearer token is read from `BRAIN_API_TOKEN`, in the command only, and is never printed.
 After ten wrong tokens from one address the brain answers 429 to that address for five minutes,
 with the right token too; on one machine the harness shares `127.0.0.1` with everything else.
 
-Exit codes: 0 every check holds; 1 a check failed or had no data, a call failed, a call was
-answered on the brain's call-limit path, or the model was not declared; 2 usage, a plan over
-`--withheld-limit` included; 3 BLOCKED (no URL, no token, the brain did not answer, refused the
+Exit codes: 0 every check holds; 1 a check failed or had no data, a call failed or was cut
+short, a call was answered on the brain's call-limit path, or the model was not declared; 2
+usage, a plan over one of the three limits included; 3 BLOCKED (no URL, no token, the brain did not answer, refused the
 token or is not ready: nothing was measured).
 
 The seven scripts (`src/voice_loop/scripts/index.ts`; every name and number is fictional):
@@ -110,7 +112,7 @@ the same in every run, in play order. Against the brain's defaults, the document
 | `max_withheld_calls_per_day` (50) | Calls with no usable caller id | 10 | 5; the sixth run's first withheld call is capped |
 | `max_calls_per_day` (500) | Calls with a caller id | 60 | 8; the ninth is capped from its 21st call with a number |
 | `max_calls_per_number_per_day` (20) | Calls from one number | 1 per number, 60 numbers | 20 |
-| `max_call_minutes` (15), `max_turns` (80), `max_model_calls_per_call` (120), `max_tool_calls_per_call` (200) | One call | The longest script is four steps, a handful of turns | never |
+| `max_call_minutes` (15), `max_turns` (80), `max_model_calls_per_call` (120), `max_tool_calls_per_call` (200) | One call | The longest script is four steps, a handful of turns | never; a brain whose per-call limit closes a call before its script's last step fails the run as `scripts_cut_short` |
 | 20 live calls at once (`DEFAULT_MAX_ACTIVE_CALLS`, the brain process) | Calls not yet ended | 1: one call at a time, each ended | never |
 
 `tests/integration/voice_loop/voice_loop_limits_cli.test.ts` runs the command above, read from
@@ -118,10 +120,15 @@ this file, against the in-process brain at its default limits, twice over, and c
 the brain stored.
 
 The command prints the plan before its first call ("plan: 70 call(s) in 10 pass(es): 10 with no
-caller id, 60 each with a fictional caller id of its own; ...") and refuses to start, exit 2,
-when the plan has more calls with no caller id than `--withheld-limit`. That option is all it
-knows of the brain's limits: it cannot see the brain's configuration, and it cannot see calls
-made earlier in the same 24 hours, by an earlier run or by anyone else.
+caller id, 60 each with a fictional caller id of its own; --withheld-limit 50,
+--calls-per-day-limit 500, --calls-per-number-limit 20 (each must match the brain's
+configuration)", then what the scripts must reach) and refuses to start, exit 2, when the plan
+alone is over one of the three: more calls with no caller id than `--withheld-limit`, more calls
+with a number than `--calls-per-day-limit`, or more calls from one number than
+`--calls-per-number-limit`. A plan exactly at a limit is within it (the brain caps a call when as
+many are already counted as its limit). Those three options are all it knows of the brain's
+limits: it cannot see the brain's configuration, and it cannot see calls made earlier in the same
+24 hours, by an earlier run or by anyone else.
 
 **On a shared staging brain a run spends that day's allowance.** Ten of the fifty calls a day
 allowed to callers who withhold their number, and sixty of the five hundred allowed to everyone
@@ -154,16 +161,39 @@ Every check is named in the table and in the JSON (`verdict.checks`); the verdic
 | `barge_in_report_idle_p95_ms` | the same, for an interrupted report sent when nothing is streaming | See "What a run does not prove". `not_judged` with `--report-via input` |
 | `barge_in_mid_stream_wait_p95_ms` | the same, for a report sent mid-stream until the cut turn's `turn_end`; **`not_judged` unless `--judge-mid-stream-wait`** | Expected over its limit against a live model until BR-1 is fixed; a bar that is known to fail would hide every other result |
 | `contract_errors` | none | Any answer outside the documented contract |
-| `failed_calls` | none | A call that did not play to its end |
+| `failed_calls` | none | A call that broke: a contract error, a request that got no usable answer, a resumed call |
+| `scripts_cut_short` | no call ended before every step of its script was played; when it fails, the scripts are named with their counts | A call the brain, a limit, a transfer or the transport ended early did not exercise what its script is for (below) |
 | `brain_call_limit_reached` | no call was answered on the brain's call-limit path | The run, or an earlier one, used up a daily call limit of the brain under test: the scripts of those calls were not played |
 | `read_backs_unrecovered` | none | A value dictated through a distortion and never read back right means the script's point did not happen |
 | `distortions_skipped` | none; otherwise `no_data` | A distortion that found nowhere to apply measured nothing |
 | `barge_ins_not_interrupted` | none | A "barge-in" that had heard the whole turn is reported as not interrupted and tested no interruption |
 | `hangups_not_mid_turn` | none | A hang-up that found the turn already over was not mid-turn |
+| `caller_turns_sent` | at least the plan's number of steps, less those of capped calls | The floor of caller inputs the scripts send. Only a floor: a corrected read-back sends more, so it can hide a missing step; `scripts_cut_short` does not |
+| `read_backs_checked` | at least one per `confirm_read_back` step planned, less those of capped calls | A PASS never stands on zero read-backs the plan asked for |
+| `barge_ins_made` | at least one per cut-in step planned (`barge_in`, `barge_in_mid_stream`), the same | Likewise for barge-ins |
+| `hangups_made` | at least one per `hangup_mid_turn` step planned, the same | Likewise for mid-turn hang-ups |
 
 A check is `pass`, `fail`, `no_data` (too little was measured: never a pass) or `not_judged`.
 A `not_judged` bar is printed with its numbers and its reason and counts neither for nor against
 the verdict; the verdict line names what was not judged, so a PASS is never read as covering it.
+A total the plan asks nothing of (a run of `--script plain_enquiry` checks no read-back) is
+`not_judged`, never "0 of 0" read as a pass, and the verdict line names it ("not in the plan:
+read_backs_checked, ...").
+
+**A pass means every script reached its point.** A script's point is all of its steps: each
+sends a caller input, and the read-back, the cut-ins and the mid-turn hang-up it holds are what
+it exists to exercise (`pointOf` in `src/voice_loop/script.ts`). A call that ends before its
+script's last step was played, whoever ended it (the brain's hang-up or voicemail, a connected
+transfer, a per-call limit, a hang-up step that comes before the end), is recorded as
+`cut_short`, printed as `CUT SHORT after N of M step(s)` with the reason the robot ended it and
+the brain's own end reason (closed codes, never server text), and fails `scripts_cut_short`. A
+hang-up by the brain on the last step is not cut short: every step was played. Behind it, as a
+second line of defence, the plan's totals (`expectedTotals` in `src/voice_loop/run_plan.ts`, a
+function of the scripts and passes alone, printed under the plan line) must be reached: caller
+turns sent, read-backs checked, barge-ins made and mid-turn hang-ups made, each less what the
+calls answered on the call-limit path would have made (those keep their own check,
+`brain_call_limit_reached`, and are not counted twice). A failed call is not excused: it fails
+`failed_calls` and the totals it left short as well.
 
 **With `--brain-model scripted` no latency bar is judged** ("latency not judged: scripted
 model" on the verdict line). The figures then measure Fastify, the session code and the
@@ -233,8 +263,9 @@ At the layer "text over HTTP to the brain API", for the brain it was pointed at:
   against the in-process brain, `tests/integration/voice_loop/robot_caller_http.test.ts`, which
   reads the stored turns and the model's next request. None of them runs against a deployed
   brain: on staging, check a stored transcript by hand.
-- **Not a brain's limits.** `--withheld-limit` is a number you give; the command checks its own
-  plan against it and nothing else.
+- **Not a brain's limits.** `--withheld-limit`, `--calls-per-day-limit` and
+  `--calls-per-number-limit` are numbers you give; the command checks its own plan against them
+  and nothing else.
 - **No false interruptions.** The recorder has a counter (`recordFalseInterruption`) for an
   audio transport to use; the text robot has no noise to mistake for speech, so it reports 0.
 - **No real recogniser's errors.** The speech-channel stub applies five known confusions (a
@@ -340,7 +371,8 @@ Decisions, each pinned by a test in `tests/unit/voice_loop/`:
 An audio transport implements nothing new on the brain side: it builds a `BrainClient`, feeds
 its own measurements (first audio out, audio stopped, false interruptions) to a
 `LatencyRecorder` on its own clock, and `buildReport` gives the same report with the same
-checks. It should add its own named bar for the audio stop time rather than reuse
+checks, provided it is given the run's `plan` (`expectedTotals`): without one no total is judged
+and the report's `expected` is null. It should add its own named bar for the audio stop time rather than reuse
 `barge_in_report_idle_p95_ms` or `barge_in_mid_stream_wait_p95_ms`. The robot caller's scripts
 become the text of the ten scripted calls in `staging_call.md` section 5 only where they overlap; the remaining scenarios (emergency
 phrase, transfer, product price, address correction) are not written as harness scripts.
