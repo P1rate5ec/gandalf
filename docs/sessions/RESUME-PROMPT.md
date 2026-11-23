@@ -1,13 +1,19 @@
-# Resume prompt (rewritten 2026-11-21, mid wave 3; paste this to start the next session)
+# Resume prompt (rewritten 2026-11-23; paste this to start the next session)
 
 Continue the Nick AI OS build (repo `gandalf`, branch `k1/kernel`) as coordinator: you plan,
 dispatch, rule and commit; you write no code yourself. Agents: opus for code, tests and reviews of
 authority, money, personal data and security; sonnet for mechanical work, gate runs and documents
-(global rule 4, D-028). The fable-only instruction of 2026-11-21 was for that session only.
+(global rule 4, D-028). The worker pool on this Mac: `hc` terminal t12 `kimi-gandalf`
+(`kimi --auto`, Never Ask) — drive it headless (`kimi -p`, chain with `-S`); never scrape the TUI.
+t9 `grok-gandalf` is idle since 2026-11-13 (retire when Bobby agrees).
 
-**State at the pause of 2026-11-21 16:30: read the LAST section of
-`docs/sessions/2026-11-21-wave3-policy.md` ("Pause at Bobby's word") before the table below; it is
-newer than the table (claim planner MERGED un-wired; w3 Low-fix check and speech re-check INCOMPLETE).**
+**State at the pause of 2026-11-23: `main` = `k1/kernel` (the production round `bb9afd1` plus the
+2026-11-23 sync commits, all pushed and gated green on this Mac at `bb9afd1`: 544 files, 9,877
+tests, 65 fixtures, 433 commits scanned, 27 files and 121 PostgreSQL proofs). Read
+`docs/sessions/2026-11-23-main-synced-and-gated.md` first — it is the current truth. The sections
+below are from 2026-11-21 and remain useful except where the session log supersedes them (the
+lanes' table: the production round landed D-081/D-082, which overlap T4-1 and SCR-6 — reconcile
+before building on the lanes).**
 
 Read first, in order:
 1. `~/Documents/wiki/agent_os/handoff.md`.
@@ -22,7 +28,13 @@ Read first, in order:
 Merged into `k1/kernel` on 2026-11-21, simulation layer only: sweep C (`7639d24`), the pre-call
 check `pnpm preflight` (`933c01b`) and the voice harness `pnpm voice:loop` (`3ab2a39`, after a third
 fix round beyond the usual two). Their limits are in `docs/limitations.md`, section "2026-11-21: sweep
-C ...". Their worktrees can be removed when Bobby agrees.
+C ...". Their worktrees can be removed when Bobby agrees. On 2026-11-22/23 the production round
+(`4017ed5`, now on k1/kernel and main) added: caller ID not authority (D-081), cross-call card
+redaction (D-082), production start hardening (D-083), local models and ElevenLabs (D-084), the
+owner desk (D-080, FOR BOBBY TO CHECK), the inspection dashboard, Dockerfile and production
+runbook. FIRST TASK on resuming: the reconciliation pass — diff the round against `w3/policy` and
+`lane/speech` (D-081/D-082 overlap T4-1/SCR-6), rule what each lane keeps, then each lane merges
+k1/kernel.
 
 | Lane (branch) | State | Next |
 |---|---|---|
@@ -48,8 +60,9 @@ research questions merged into `docs/decisions/open_questions.md`.
 
 `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`, ALONE
 (no agent running tests) and with the main tree clean; in a lane the same without `--record`. Read
-`docs/status/gate_runs.jsonl` first. Latest recorded pass: `da0cbbc` (2026-11-21): 521 files, 8,849 tests (1 skipped), 65 fixtures, 420
-commits scanned, 27 PostgreSQL files and 121 proofs. The run at `3ab2a39` FAILED on two timing tests
+`docs/status/gate_runs.jsonl` first. Latest recorded pass: `bb9afd1` (2026-11-23, this Mac):
+544 files, 9,877 tests, 65 fixtures, 433 commits scanned, 27 files and 121 PostgreSQL proofs —
+the production round's first green record. The run at `3ab2a39` FAILED on two timing tests
 (`ci_local.test.ts` F6, `client_crash.test.ts` DB-1) with the machine's load near 100 and passed on
 re-run: two tests are sensitive to load, so the gate must run alone; run gates before dispatching, or
 pause dispatching for them. The PostgreSQL 17 test cluster under `var/pg17` (port 54329) is RUNNING.
@@ -72,7 +85,8 @@ gate (D-047). Read as not covering a merge to `main`.
 
 ## Still open with Bobby (do not assume answers)
 
-1. Every decision marked FOR BOBBY TO CHECK, now including D-071 to D-079, the spoken lines
+1. Every decision marked FOR BOBBY TO CHECK, now including D-071 to D-080 (D-080: Hermes
+   Agent not installed as the owner agent, ruled from the production round), the spoken lines
    (Q-W3-28), the claim planner's CLM-3, the four `.gitleaksignore` entries of 2026-11-21, and
    whether a message from a possibly spoofed line is filed under no contact (T4-2).
 2. The third voice fix round (beyond the usual two, authorised by the coordinator), and the claim
