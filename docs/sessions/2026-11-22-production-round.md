@@ -24,3 +24,18 @@ is `cursor/production-round-a32f`.
 A real call, a live model run, a proven restore, and merging `w3/policy` or
 `lane/speech`. Those lanes were inspected. Speech still has open High findings.
 The policy lane is a larger identity change than the call-path rule landed here.
+
+## 2026-11-23: committed, merged to main, gated
+
+The round sat uncommitted until this session. Reviewed and verified
+(typecheck, lint, import boundaries, the full suite: 544 files, 9,877 tests),
+committed as `4017ed5` on `cursor/production-round-a32f`, and merged into
+`main` on Bobby's word ("push and merge to main"). The recorded gate first ran
+BLOCKED, not failed: the machine had been rebooted and neither gitleaks nor a
+PostgreSQL server existed on it. gitleaks 8.16.0 was installed from Ubuntu
+noble, and PostgreSQL 17.12 from apt.postgresql.org, with the throwaway
+cluster re-created per the 2026-11-15 recipe (`initdb -D var/pg17
+--auth=trust`, on `127.0.0.1:54329`, test data only). The re-run is recorded
+in `docs/status/gate_runs.jsonl`. Push to GitHub is still waiting on a fresh
+token: the one in the remote URL expired 2026-11-22 23:59 UTC and the `gh`
+token is invalid; agents do not touch credentials, so Bobby refreshes it.
