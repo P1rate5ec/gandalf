@@ -7,6 +7,7 @@ import {
 	MODEL_EFFORTS,
 } from "../adapters/llm/port.js";
 import {
+	DEFAULT_REPLY_JUDGE_MODEL,
 	isReplyJudgeEffort,
 	REPLY_JUDGE_EFFORTS,
 } from "../adapters/reply_judge/port.js";
@@ -35,6 +36,8 @@ const SECRET_KEYS = [
 	"DATABASE_URL",
 	"BRAIN_API_TOKEN",
 	"ANTHROPIC_API_KEY",
+	"LOCAL_MODEL_API_KEY",
+	"ELEVENLABS_API_KEY",
 ] as const;
 
 /**
@@ -243,8 +246,24 @@ const envSchema = z
 		ADMIN_PORT: z.coerce.number().int().min(1).max(65535).default(4301),
 		BRAIN_HOST: z.string().min(1).default("127.0.0.1"),
 		BRAIN_PORT: z.coerce.number().int().min(1).max(65535).default(4300),
-		LLM_PROVIDER: z.enum(["scripted", "anthropic"]).default("scripted"),
+		LLM_PROVIDER: z
+			.enum(["scripted", "anthropic", "openai_compatible"])
+			.default("scripted"),
 		ANTHROPIC_API_KEY: z.string().min(1).optional(),
+		/** OpenAI-compatible base, for example http://127.0.0.1:11434/v1. No secret in the URL. */
+		LOCAL_MODEL_BASE_URL: z
+			.string()
+			.url()
+			.refine(
+				(value) => value.startsWith("http://") || value.startsWith("https://"),
+				{
+					message: "must be an http(s) URL",
+				},
+			)
+			.optional(),
+		LOCAL_MODEL_API_KEY: z.string().min(1).optional(),
+		ELEVENLABS_API_KEY: z.string().min(1).optional(),
+		ELEVENLABS_VOICE_ID: z.string().min(1).optional(),
 		LLM_MODEL: modelId.optional(),
 		// The receptionist's per-request timeout and SDK retries 0 (the dialogue loop retries once).
 		LLM_TIMEOUT_MS: strictMs(MODEL_TIMEOUT_RANGES.LLM_TIMEOUT_MS),
@@ -289,6 +308,27 @@ const envSchema = z
 				message: "is required when LLM_PROVIDER is anthropic",
 			});
 		}
+		if (
+			env.LLM_PROVIDER === "openai_compatible" &&
+			env.LOCAL_MODEL_BASE_URL === undefined
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["LOCAL_MODEL_BASE_URL"],
+				message: "is required when LLM_PROVIDER is openai_compatible",
+			});
+		}
+		if (
+			env.LOCAL_MODEL_BASE_URL !== undefined &&
+			env.LOCAL_MODEL_API_KEY !== undefined &&
+			env.LOCAL_MODEL_BASE_URL.includes(env.LOCAL_MODEL_API_KEY)
+		) {
+			ctx.addIssue({
+				code: "custom",
+				path: ["LOCAL_MODEL_BASE_URL"],
+				message: "must not contain LOCAL_MODEL_API_KEY",
+			});
+		}
 		// Item 7: an effort the configured model's request cannot carry is refused here, by name.
 		if (!isReplyJudgeEffort(env.REPLY_JUDGE_EFFORT))
 			ctx.addIssue({
@@ -296,14 +336,20 @@ const envSchema = z
 				path: ["REPLY_JUDGE_EFFORT"],
 				message: `must be one of ${REPLY_JUDGE_EFFORTS.join(", ")} (the reply check is not streamed)`,
 			});
-		const judgeModel = env.REPLY_JUDGE_MODEL ?? env.LLM_MODEL;
+		const judgeModel =
+			env.REPLY_JUDGE_MODEL ??
+			(env.LLM_PROVIDER === "anthropic"
+				? DEFAULT_REPLY_JUDGE_MODEL
+				: env.LLM_MODEL);
 		for (const [variable, effort, model, modelVariable] of [
 			["LLM_EFFORT", env.LLM_EFFORT, env.LLM_MODEL, "LLM_MODEL"],
 			[
 				"REPLY_JUDGE_EFFORT",
 				env.REPLY_JUDGE_EFFORT,
 				judgeModel,
-				env.REPLY_JUDGE_MODEL === undefined ? "LLM_MODEL" : "REPLY_JUDGE_MODEL",
+				env.REPLY_JUDGE_MODEL === undefined && env.LLM_PROVIDER !== "anthropic"
+					? "LLM_MODEL"
+					: "REPLY_JUDGE_MODEL",
 			],
 		] as const)
 			if (model !== undefined && !effortsOf(model).includes(effort))

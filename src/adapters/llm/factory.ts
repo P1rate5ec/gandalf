@@ -6,6 +6,7 @@ import {
 } from "../reply_judge/port.js";
 import { AnthropicLlmClient } from "./anthropic.js";
 import { type AdapterLogger, effortsOf } from "./anthropic_models.js";
+import { OpenAICompatibleLlmClient } from "./openai_compatible.js";
 import {
 	isLongEffort,
 	type LlmClient,
@@ -112,6 +113,26 @@ export function createLlmClient(
 				effort,
 				refusalFallbacks,
 				logger: adapterLogger(env, options),
+			});
+		}
+		case "openai_compatible": {
+			if (env.LOCAL_MODEL_BASE_URL === undefined) {
+				throw new Error(
+					"LOCAL_MODEL_BASE_URL is required when LLM_PROVIDER is openai_compatible",
+				);
+			}
+			if (env.LLM_MODEL === undefined) {
+				throw new Error(
+					"LLM_MODEL is required when LLM_PROVIDER is openai_compatible",
+				);
+			}
+			return new OpenAICompatibleLlmClient({
+				baseUrl: env.LOCAL_MODEL_BASE_URL,
+				model: checkedModel(env.LLM_MODEL, "LLM_MODEL"),
+				timeoutMs: env.LLM_TIMEOUT_MS,
+				...(env.LOCAL_MODEL_API_KEY === undefined
+					? {}
+					: { apiKey: env.LOCAL_MODEL_API_KEY }),
 			});
 		}
 	}

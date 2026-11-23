@@ -261,7 +261,8 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		const text = JSON.stringify(listed);
 		expect(text).not.toContain(bAppointmentId);
 		expect(text).not.toMatch(/Ben|ben visit|0202/);
-		expect(((listed.data?.appointments ?? []) as unknown[]).length).toBe(1);
+		expect(listed.data?.appointments).toBeUndefined();
+		expect(listed).toMatchObject({ code: "passed_to_team" });
 
 		const missingId = "00000000-0000-4000-8000-0000deadbeef";
 		const rescheduleB = await a.tool("reschedule_appointment", {
@@ -274,8 +275,8 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		});
 		expect(rescheduleB).toEqual(rescheduleMissing);
 		expect(rescheduleB).toMatchObject({
-			status: "refused",
-			code: "not_your_appointment",
+			status: "ok",
+			code: "passed_to_team",
 		});
 
 		const cancelB = await a.tool("cancel_appointment", {
@@ -293,21 +294,20 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 	test("a call with no caller ID gets nothing", async () => {
 		const { bAppointmentId } = await twoCallers();
 		const anonymous = await a.otherCall("call-anon", null);
-		expect(await anonymous.tool("get_my_appointments", {})).toEqual({
-			status: "unavailable",
-			code: "no_caller_id",
+		expect(await anonymous.tool("get_my_appointments", {})).toMatchObject({
+			code: "passed_to_team",
 		});
 		expect(
 			await anonymous.tool("cancel_appointment", {
 				appointment_id: bAppointmentId,
 			}),
-		).toMatchObject({ status: "unavailable" });
+		).toMatchObject({ code: "passed_to_team" });
 		expect(
 			await anonymous.tool("reschedule_appointment", {
 				appointment_id: bAppointmentId,
 				new_starts_at: A_SLOT,
 			}),
-		).toMatchObject({ status: "unavailable" });
+		).toMatchObject({ code: "passed_to_team" });
 		expect(
 			await anonymous.tool("book_appointment", {
 				starts_at: A_SLOT,

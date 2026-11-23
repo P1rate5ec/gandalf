@@ -1656,3 +1656,17 @@ only Bobby's: hosted CI (the GitHub account's Actions
 billing refused every job on 2026-11-15); a spend-capped model key that no agent reads; voice and
 messaging accounts; a stale `.env.example`; the weekly review for 2026-W46. What is next is the
 council's order (D-050), unchanged.
+
+## 2026-11-22: this round, simulation only
+
+Caller ID is not authority on the public list, move, and cancel tools (D-081). A card split
+across the call, including a glued digit word, is redacted before a model request (D-082).
+The reply judge defaults to Haiku on the Anthropic path. A local OpenAI-compatible client
+and an ElevenLabs adapter exist and are tested with a fake network. The inspection UI has
+a desk for computer-use approvals. Production startup refuses to migrate. `.env.example`
+lists the current variables. Hermes Agent is not installed (D-080).
+
+Not proven: a real phone call, a live model evaluation, a restore onto a deployed
+database, and the container image actually starting. Hosted CI has still not completed a
+job on this account. The unmerged `w3/policy` lane and `lane/speech` were not merged.
+`wip/round2-remediation` was not merged.

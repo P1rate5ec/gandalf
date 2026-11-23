@@ -304,3 +304,18 @@ above is designed to survive that expansion unchanged.
 | Local | Simulated transport, scripted or live LLM | PGlite or local Postgres, seeded records flagged `is_seeded` | built in this slice |
 | Staging | A new test number, never the client's | Separate database | blocked on accounts |
 | Production | Client's number via forwarding or port | Managed Postgres with backups | not started |
+
+## 2026-11-22: agents, and what is on main
+
+The product is a model-led receptionist plus owner-side agents. Code owns facts, prices,
+and authority. The roster is `src/domain/agents/roster.ts`: the receptionist, follow-up,
+scheduling, and the owner assistant (the Hermes role). The owner assistant is the custom
+computer-use desk in `src/services/computer_use/`, not Nous Research's Hermes Agent
+(D-080). A session has an allow-list. Tier 2 actions wait for a person on the inspection
+desk. The kill switch drops every session. The companion does not get a database handle.
+
+Caller ID is not authority for listing, moving, or cancelling an appointment (D-081).
+Card digits are joined across the call before they can reach a model (D-082). A local
+OpenAI-compatible model and an ElevenLabs voice adapter sit behind the existing ports
+(D-084). Production startup does not migrate (D-083). The container is `Dockerfile`.
+Nothing here has taken a real call.

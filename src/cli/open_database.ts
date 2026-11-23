@@ -61,6 +61,14 @@ function shouldMigrate(
 	}
 	if (mode === "always") return true;
 	if (mode !== "env") throw new Error("openDatabase: unknown migrate option");
+	// Production never migrates on startup. The runtime role has no CREATE, and a
+	// start must not be the moment the schema changes. `pnpm db:migrate` uses
+	// mode "always" and still applies migrations as the owner.
+	if (env.NODE_ENV === "production" && !off) {
+		throw new EnvError([
+			"DATABASE_MIGRATE must be off when NODE_ENV is production; run pnpm db:migrate as the owner role before start",
+		]);
+	}
 	return !off;
 }
 

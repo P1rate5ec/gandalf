@@ -28,6 +28,7 @@ import {
 	toolMessage,
 } from "./model_tool_call.js";
 import { buildSystemPrompt } from "./prompt.js";
+import { guardCallerCardTexts } from "./provider_card_guard.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
 
@@ -181,7 +182,7 @@ async function* streamOnce(
 		system: buildSystemPrompt(deps.services.config, {
 			has_caller_id: core.callerId !== null,
 		}),
-		messages: core.history.snapshot(),
+		messages: guardCallerCardTexts(core.history.snapshot()),
 		tools: deps.registry.specs(),
 		max_output_tokens: MAX_OUTPUT_TOKENS,
 	};

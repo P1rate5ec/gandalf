@@ -152,7 +152,7 @@ describe("OP-4: card numbers split across inputs", () => {
 		expect(await cardDigitsInDatabase(h.db)).toEqual([]);
 	});
 
-	test("OP-4c KNOWN LIMIT O-1 (wave 4): a card split over three inputs is not redacted today (pins today's behaviour)", async () => {
+	test("OP-4c a card split over three inputs is redacted in every caller turn", async () => {
 		h = await openSession({
 			is_simulated: false,
 			steps: [
@@ -169,11 +169,7 @@ describe("OP-4: card numbers split across inputs", () => {
 		const callerTexts = (await turnsOf(h.db, h.session.callId))
 			.filter((t) => t.role === "caller")
 			.map((t) => t.text);
-		// Today: the first part is kept as said. When wave 4 closes O-1, this pin must be replaced.
-		expect(callerTexts[0]).toBe(CARD_FIRST_HALF);
-		expect(callerTexts.slice(1)).toEqual([
-			CARD_LAST_GROUP,
-			`${CARD_LAST_GROUP} thanks`,
-		]);
+		expect(callerTexts.join(" ")).not.toMatch(/\d/);
+		expect(callerTexts.join(" ")).toContain("[card number removed]");
 	});
 });

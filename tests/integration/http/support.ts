@@ -280,6 +280,7 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/tasks",
 		"/products",
 		"/offers",
+		"/desk",
 		"/healthz",
 		"/readyz",
 	];

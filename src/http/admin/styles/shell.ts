@@ -19,7 +19,7 @@ export const SHELL_CSS = `
   gap: var(--s-6);
   padding: var(--s-5) var(--s-3) var(--s-4);
   border-right: 1px solid rgba(255, 255, 255, 0.05);
-  background: linear-gradient(180deg, rgba(11, 11, 17, 0.86), rgba(10, 10, 15, 0.72));
+  background: linear-gradient(180deg, rgba(11, 11, 17, 0.86), rgba(7, 7, 11, 0.72));
   -webkit-backdrop-filter: blur(22px) saturate(150%);
   backdrop-filter: blur(22px) saturate(150%);
   overflow-y: auto;
@@ -37,7 +37,7 @@ export const SHELL_CSS = `
   height: 10px;
   border-radius: 50%;
   background: var(--pulse);
-  box-shadow: 0 0 0 3px rgba(110, 231, 183, 0.12), var(--glow-pulse);
+  box-shadow: 0 0 0 3px rgba(228, 245, 122, 0.12), var(--glow-pulse);
 }
 .brand-text { display: grid; gap: 3px; min-width: 0; }
 .brand-word {
@@ -100,11 +100,12 @@ export const SHELL_CSS = `
 .nav-item:hover .ico { color: var(--mist); transform: translateX(2px); }
 .nav-item:hover::before { height: 12px; }
 .nav-item[aria-current] {
-  color: var(--bone);
-  background: rgba(110, 231, 183, 0.06);
-  box-shadow: inset 0 0 0 1px rgba(110, 231, 183, 0.18);
+  color: var(--obsidian);
+  background: var(--bone);
+  border-radius: 999px;
+  box-shadow: none;
 }
-.nav-item[aria-current] .ico { color: var(--pulse); }
+.nav-item[aria-current] .ico { color: var(--obsidian); }
 .nav-item[aria-current]::before {
   height: 18px;
   background: var(--pulse);
@@ -145,15 +146,15 @@ export const SHELL_CSS = `
   right: -280px;
   width: 680px;
   height: 680px;
-  border: 1px solid rgba(110, 231, 183, 0.08);
-  background: radial-gradient(closest-side, transparent 92%, rgba(110, 231, 183, 0.035) 99%, transparent);
+  border: 1px solid rgba(228, 245, 122, 0.08);
+  background: radial-gradient(closest-side, transparent 92%, rgba(228, 245, 122, 0.035) 99%, transparent);
 }
 .column::after {
   top: -130px;
   right: -170px;
   width: 400px;
   height: 400px;
-  border: 1px solid rgba(241, 236, 226, 0.05);
+  border: 1px solid rgba(245, 245, 247, 0.05);
 }
 
 .topbar {
@@ -166,7 +167,7 @@ export const SHELL_CSS = `
   gap: var(--s-4);
   min-height: var(--topbar-h);
   padding: var(--s-2) var(--gutter);
-  background: linear-gradient(180deg, rgba(10, 10, 15, 0.8), rgba(10, 10, 15, 0.62));
+  background: linear-gradient(180deg, rgba(7, 7, 11, 0.8), rgba(7, 7, 11, 0.62));
   -webkit-backdrop-filter: blur(22px) saturate(150%);
   backdrop-filter: blur(22px) saturate(150%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.055);

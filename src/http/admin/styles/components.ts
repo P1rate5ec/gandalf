@@ -18,8 +18,8 @@ export const COMPONENTS_CSS = `
   /* Two layers: a short bright band that rests past the right end (the entry sweep
      moves it across once, motion.ts), over the rule itself. */
   background:
-    linear-gradient(90deg, transparent, rgba(241, 236, 226, 0.85), transparent) 260% 0 / 28% 100% no-repeat,
-    linear-gradient(90deg, rgba(110, 231, 183, 0.42), rgba(255, 255, 255, 0.09) 32%, rgba(255, 255, 255, 0.03) 70%, transparent);
+    linear-gradient(90deg, transparent, rgba(245, 245, 247, 0.85), transparent) 260% 0 / 28% 100% no-repeat,
+    linear-gradient(90deg, rgba(228, 245, 122, 0.42), rgba(255, 255, 255, 0.09) 32%, rgba(255, 255, 255, 0.03) 70%, transparent);
 }
 .pagehead-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); }
 .pagehead-tags { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -116,8 +116,8 @@ export const COMPONENTS_CSS = `
   background: currentColor;
   opacity: 0.85;
 }
-.pill-mint { color: var(--pulse); background: var(--pulse-tint); border-color: rgba(110, 231, 183, 0.2); }
-.pill-mint::before { opacity: 1; box-shadow: 0 0 8px rgba(110, 231, 183, 0.8); }
+.pill-mint { color: var(--pulse); background: var(--pulse-tint); border-color: rgba(228, 245, 122, 0.2); }
+.pill-mint::before { opacity: 1; box-shadow: 0 0 8px rgba(228, 245, 122, 0.8); }
 .pill-copper { color: var(--ember); background: var(--ember-tint); border-color: rgba(251, 146, 60, 0.24); }
 .pill-copper::before { opacity: 1; box-shadow: 0 0 8px rgba(251, 146, 60, 0.6); }
 .pill-danger { color: var(--danger); background: var(--danger-tint); border-color: var(--line-danger); }
@@ -135,7 +135,7 @@ export const COMPONENTS_CSS = `
   transform: rotate(-45deg);
   box-shadow: none;
 }
-.pill-tomb { text-decoration: line-through; text-decoration-color: rgba(148, 163, 184, 0.5); }
+.pill-tomb { text-decoration: line-through; text-decoration-color: rgba(161, 161, 176, 0.5); }
 
 /* ── Stat tiles ── */
 .stats {
@@ -194,9 +194,9 @@ export const COMPONENTS_CSS = `
   text-transform: uppercase;
 }
 .stat small { order: 2; color: var(--mist); font-size: 12px; line-height: 1.4; }
-.stat-mint { border-color: rgba(110, 231, 183, 0.2); }
+.stat-mint { border-color: rgba(228, 245, 122, 0.2); }
 .stat-mint::before { background: var(--pulse); box-shadow: var(--glow-pulse); }
-.stat-mint::after { background: linear-gradient(90deg, transparent, rgba(110, 231, 183, 0.55), transparent); }
+.stat-mint::after { background: linear-gradient(90deg, transparent, rgba(228, 245, 122, 0.55), transparent); }
 .stat-copper { border-color: rgba(251, 146, 60, 0.22); }
 .stat-copper::before { background: var(--ember); box-shadow: 0 0 12px rgba(251, 146, 60, 0.6); }
 .stat-copper::after { background: linear-gradient(90deg, transparent, rgba(251, 146, 60, 0.5), transparent); }
@@ -207,7 +207,7 @@ export const COMPONENTS_CSS = `
 
 /* ── HUD corner ticks: two hairline brackets on the tiles and the record cards ── */
 .stat, .hud {
-  --tick: rgba(110, 231, 183, 0.5);
+  --tick: rgba(228, 245, 122, 0.5);
   background:
     linear-gradient(var(--tick), var(--tick)) left 10px top 10px / 9px 1px no-repeat,
     linear-gradient(var(--tick), var(--tick)) left 10px top 10px / 1px 9px no-repeat,
@@ -215,7 +215,7 @@ export const COMPONENTS_CSS = `
     linear-gradient(var(--tick), var(--tick)) right 10px bottom 10px / 1px 9px no-repeat,
     var(--glass);
 }
-.stat-neutral { --tick: rgba(110, 231, 183, 0.32); }
+.stat-neutral { --tick: rgba(228, 245, 122, 0.32); }
 .stat-copper { --tick: rgba(251, 146, 60, 0.5); }
 .stat-danger { --tick: rgba(248, 113, 113, 0.55); }
 .stats-hero .stat { padding: var(--s-5) var(--s-5) var(--s-5) var(--s-6); border-radius: var(--r-lg); }
@@ -242,7 +242,7 @@ export const COMPONENTS_CSS = `
   margin-bottom: var(--s-2);
   border-radius: 50%;
   border: 1px solid var(--line-2);
-  background: radial-gradient(circle at 50% 35%, rgba(110, 231, 183, 0.1), transparent 70%);
+  background: radial-gradient(circle at 50% 35%, rgba(228, 245, 122, 0.1), transparent 70%);
   box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.015), 0 0 0 7px rgba(255, 255, 255, 0.04);
   color: var(--mist);
 }
@@ -279,9 +279,9 @@ export const COMPONENTS_CSS = `
   text-decoration: none;
   transition: transform 0.2s var(--ease), box-shadow 0.25s ease, background 0.25s ease;
 }
-.btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px -10px rgba(241, 236, 226, 0.45); }
+.btn:hover { transform: translateY(-1px); box-shadow: 0 8px 24px -10px rgba(245, 245, 247, 0.45); }
 .btn-ghost { background: transparent; color: var(--bone); border: 1px solid var(--line-2); }
-.btn-ghost:hover { border-color: rgba(110, 231, 183, 0.4); box-shadow: 0 0 0 4px rgba(110, 231, 183, 0.08); }
+.btn-ghost:hover { border-color: rgba(228, 245, 122, 0.4); box-shadow: 0 0 0 4px rgba(228, 245, 122, 0.08); }
 .btn .chev { color: inherit; }
 .pager { display: flex; justify-content: flex-end; margin-top: var(--s-4); }
 `;

@@ -1,8 +1,8 @@
 name: cancel
 description: >
-  The caller ID matches a seeded contact with a booked appointment. The model lists it,
-  proposes the cancellation and the caller confirms. The appointment ends cancelled and the
-  owner gets a change-notice task.
+  The caller asks to cancel. Caller ID is not authority, so the appointment stays
+  booked and the owner gets a change-notice task. The caller is not told whether
+  the appointment exists.
 covers: [R-08, T-05]
 setup:
   business:
@@ -28,28 +28,22 @@ setup:
   now: "2030-01-07T15:00:00Z"
 script:
   - caller: I need to cancel my appointment.
-  - caller: Yes, please do it.
   - hangup: true
 model:
   - tools:
-      - name: get_my_appointments
-        args: {}
-  - tools:
       - name: cancel_appointment
-        args: { appointment_id: "$seeded_appointment_id:1" }
-  # (task 9: the proposal ends the turn)
-  # task 10: "Yes, please do it." is judged agreed; code commits and speaks the outcome
-  - say: ""
-reply_judge: [agreed]
+        args: { appointment_id: "not-an-authority" }
+  - say: All right.
 expect:
-  llm_calls: 3
-  reply_judge_calls: 1
-  spoken_includes: ["Your appointment is cancelled."]
+  llm_calls: 2
+  reply_judge_calls: 0
+  spoken_includes:
+    ["I'll ask the team to take care of that and follow up with you."]
   records:
     appointments:
       count: 1
       match:
-        - { status: cancelled, starts_at: "2030-01-08T15:00:00.000Z" }
+        - { status: booked, starts_at: "2030-01-08T15:00:00.000Z" }
     tasks:
       - { kind: appointment_change_notice }
-  audit_includes: [appointment_cancelled, action_committed]
+  audit_excludes: [appointment_cancelled, action_committed]

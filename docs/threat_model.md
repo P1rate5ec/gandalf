@@ -64,3 +64,15 @@ the owner side (phase 3 since D-016, called Phase 2 when this was written) sketc
 - Voice provider data handling: decided with the vendor choice (retention off, no training use).
 - Deepfake voice of the owner: mitigated by T-16's secret, not by voice recognition.
 - Legal compliance: Q-18 to Q-23 go to the client's counsel. Architecture is not compliance.
+
+## 2026-11-22 additions
+
+These rows describe the code added on this date. Proof is a test with a scripted model
+or a simulated desktop unless the row says otherwise. No real call and no live model.
+
+| ID | Threat | Control | Proof |
+|---|---|---|---|
+| T-22 | A spoofed caller ID lists, moves, or cancels someone else's appointment | The public list, move, and cancel tools file an owner task and reveal no id and no time. They do not write an appointment | `tests/security/public_scope.test.ts`, `tests/security/identity_and_arguments.test.ts` |
+| T-23 | A card number is split across turns, glued to a digit word, or entered on the keypad, and reaches the model | A call-length digit buffer redacts a Luhn-valid 13 to 19 digit window before storage and again on the messages sent to the model | `tests/unit/card_stream/card_stream.test.ts` |
+| T-24 | The owner assistant is told, by text on the screen, to type a secret or open a credential file | Screen text is fenced as untrusted data. Tier 2 actions need a one-time approval. Paths that look like secrets, and typed card digits, are denied. A kill switch stops every session. The desk holds no database handle | `tests/unit/computer_use/policy.test.ts` |
+| T-25 | Hermes Agent, if installed as the owner runtime, would treat its own process as trusted and could read whatever that user can read | It is not installed. D-080 records why | this document |

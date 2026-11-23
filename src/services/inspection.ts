@@ -89,36 +89,71 @@ export async function listCallRows(
 	};
 }
 
+export interface HeatCell {
+	day: number;
+	hour: number;
+	count: number;
+}
+
 export interface Overview {
 	open_tasks_by_kind: { kind: string; count: number }[];
 	urgent_calls: CallListRow[];
 	recent_calls: CallListRow[];
+	lead_count: number;
+	booked_appointments: number;
+	/** Call starts in the last 7 days, UTC weekday (0 Sunday) and hour. */
+	heatmap: HeatCell[];
 }
 
 export async function getOverview(deps: ServiceDeps): Promise<Overview> {
-	const [byKind, urgent, recent] = await Promise.all([
-		deps.db
-			.select({ kind: tasks.kind, count: sql<number>`count(*)::int` })
-			.from(tasks)
-			.where(sql`${tasks.status} in ('open', 'in_progress')`)
-			.groupBy(tasks.kind)
-			.orderBy(asc(tasks.kind)),
-		deps.db
-			.select(callListColumns)
-			.from(calls)
-			.where(eq(calls.urgent, true))
-			.orderBy(desc(calls.startedAt))
-			.limit(RECENT_LIMIT),
-		deps.db
-			.select(callListColumns)
-			.from(calls)
-			.orderBy(desc(calls.startedAt), desc(calls.id))
-			.limit(RECENT_LIMIT),
-	]);
+	const since = new Date(deps.clock.now().getTime() - 7 * 24 * 60 * 60 * 1000);
+	const [byKind, urgent, recent, leadCount, bookedCount, stamps] =
+		await Promise.all([
+			deps.db
+				.select({ kind: tasks.kind, count: sql<number>`count(*)::int` })
+				.from(tasks)
+				.where(sql`${tasks.status} in ('open', 'in_progress')`)
+				.groupBy(tasks.kind)
+				.orderBy(asc(tasks.kind)),
+			deps.db
+				.select(callListColumns)
+				.from(calls)
+				.where(eq(calls.urgent, true))
+				.orderBy(desc(calls.startedAt))
+				.limit(RECENT_LIMIT),
+			deps.db
+				.select(callListColumns)
+				.from(calls)
+				.orderBy(desc(calls.startedAt), desc(calls.id))
+				.limit(RECENT_LIMIT),
+			deps.db.select({ n: count() }).from(leads),
+			deps.db
+				.select({ n: count() })
+				.from(appointments)
+				.where(eq(appointments.status, "booked")),
+			deps.db
+				.select({ at: calls.startedAt })
+				.from(calls)
+				.where(gte(calls.startedAt, since))
+				.limit(2000),
+		]);
+	const heat = new Map<string, number>();
+	for (const row of stamps) {
+		const day = row.at.getUTCDay();
+		const hour = row.at.getUTCHours();
+		const key = `${day}:${hour}`;
+		heat.set(key, (heat.get(key) ?? 0) + 1);
+	}
 	return {
 		open_tasks_by_kind: byKind,
 		urgent_calls: urgent,
 		recent_calls: recent,
+		lead_count: leadCount[0]?.n ?? 0,
+		booked_appointments: bookedCount[0]?.n ?? 0,
+		heatmap: [...heat.entries()].map(([key, n]) => {
+			const [day, hour] = key.split(":");
+			return { day: Number(day), hour: Number(hour), count: n };
+		}),
 	};
 }
 

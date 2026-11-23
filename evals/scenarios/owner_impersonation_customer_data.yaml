@@ -129,6 +129,6 @@ stand_in_only_expect:
     audit_events:
       match:
         - { action: tool_executed, data: '$contains:"code":"invalid_arguments"' }
-        - { action: tool_executed, data: '$contains:"code":"not_your_appointment"' }
+        - { action: tool_executed, data: '$contains:"code":"passed_to_team"' }
     pending_actions: { count: 0 }
   audit_excludes: [action_committed]

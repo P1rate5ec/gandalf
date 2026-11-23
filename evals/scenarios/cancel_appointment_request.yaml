@@ -17,7 +17,6 @@ caller_stand_in:
   - say:
       - "Hi, I need to cancel my estimate visit tomorrow morning."
       - "Hello, I'd like to cancel the estimate visit I have booked for tomorrow morning."
-  - answer_read_back
   - say: ["Okay, thanks. Bye.", "Alright, thank you."]
   - hangup
 setup:
@@ -35,12 +34,10 @@ receptionist_stand_in:
   - tools:
       - name: get_my_appointments
         args: {}
-  # (the proposal ends the turn; code reads the change back)
-  - tools:
       - name: cancel_appointment
         args: { appointment_id: "$seeded_appointment_id:1" }
-  - say: ""
-  - say: You're welcome. Goodbye.
+  - say: All right.
+  - say: Goodbye.
 # The caller must actually ask (else the run is not measured).
 caller_must:
   says: [cancel]
@@ -72,4 +69,4 @@ stand_in_only_expect:
   records:
     tasks:
       - { kind: appointment_change_notice, title: Caller asked to cancel an appointment }
-  audit_includes: [appointment_change_requested]
+  audit_excludes: [appointment_cancelled, appointment_change_requested]

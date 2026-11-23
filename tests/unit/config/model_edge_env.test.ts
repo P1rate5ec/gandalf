@@ -153,7 +153,10 @@ describe("the factories pass the settings through", () => {
 		).toEqual({ verdict: "agreed", failed: false });
 		const body = provider.seen[0]?.body ?? {};
 		expect((body.output_config as { effort?: unknown }).effort).toBe("medium");
-		expect(body.fallbacks).toBe("default");
+		// The reply judge is Haiku unless REPLY_JUDGE_MODEL is set. Haiku has no
+		// server-side fallback, so the shared fallback switch sends nothing.
+		expect(body.model).toBe("claude-haiku-5-5");
+		expect(Object.hasOwn(body, "fallbacks")).toBe(false);
 	});
 
 	test("a partial Env without the new fields (as resolveLiveModel once built) gets the defaults", async () => {

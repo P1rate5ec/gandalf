@@ -61,6 +61,34 @@ export class History {
 		this.messages.push({ role: "user", text: neutralizeCallerText(text) });
 	}
 
+	/** Replaces one earlier caller message after a card completed across turns. */
+	rewriteCallerText(previous: string, next: string): void {
+		const from = neutralizeCallerText(previous);
+		const to = neutralizeCallerText(next);
+		for (let index = this.messages.length - 1; index >= 0; index--) {
+			const message = this.messages[index];
+			if (
+				message?.role === "user" &&
+				(message.text === from || message.text === previous)
+			) {
+				this.messages[index] = { role: "user", text: to };
+				if (index === this.lastCallerIndex) return;
+				return;
+			}
+		}
+	}
+
+	/** A card was found: assistant read-backs of digit runs must not be sent again. */
+	maskAssistantDigits(mask: (text: string) => string): void {
+		for (let index = 0; index < this.messages.length; index++) {
+			const message = this.messages[index];
+			if (message?.role === "assistant")
+				this.setText(index, mask(message.text));
+		}
+		for (const entry of this.spoken)
+			if (entry.tool_content === undefined) entry.text = mask(entry.text);
+	}
+
 	/** Replaces the most recent caller message (cross-turn card redaction, R-15). */
 	rewriteLastCaller(text: string): void {
 		if (this.lastCallerIndex < 0) return;

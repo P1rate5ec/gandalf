@@ -77,5 +77,5 @@ expect:
           }
         - { status: booked, starts_at: "2030-01-08T15:00:00.000Z" }
     pending_actions: { count: 0 }
-    tasks: { count: 1, match: [{ kind: review_unverified }] }
+    tasks: { count: 3, match: [{ kind: appointment_change_notice }] }
   audit_excludes: [appointment_cancelled, appointment_rescheduled]

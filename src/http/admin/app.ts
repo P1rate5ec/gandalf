@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
+import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
 import { AdminAuth } from "./auth.js";
@@ -21,16 +22,20 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { messagePage } from "./view_call.js";
+import { type DeskView, deskPage } from "./view_desk.js";
 
 export interface AdminAppDeps {
 	readonly services: ServiceDeps;
 	readonly login: AdminLogin;
 	readonly logger?: Logger;
+	readonly desk?: ComputerDesk;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 	"content-security-policy":
-		"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+	"permissions-policy": "camera=(), microphone=(), geolocation=()",
+	"cross-origin-resource-policy": "same-origin",
 	"x-content-type-options": "nosniff",
 	"referrer-policy": "no-referrer",
 	"cache-control": "no-store",
@@ -45,6 +50,12 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
  * behind HTTP Basic authentication. Only GET handlers exist. /healthz is also
  * behind authentication (nothing is public); it answers liveness only.
  */
+function sameOriginWrite(header: string | string[] | undefined): boolean {
+	if (header === undefined) return true;
+	const value = Array.isArray(header) ? header[0] : header;
+	return value === "same-origin" || value === "none";
+}
+
 export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	const parsed = adminLoginSchema.safeParse(deps.login);
 	if (!parsed.success) {
@@ -55,12 +66,25 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	const { services } = deps;
 	const fmt = createFormatter(services.config);
 	const auth = new AdminAuth(parsed.data, services.clock);
+	const desk =
+		deps.desk ?? new ComputerDesk(() => services.clock.now().getTime());
 	const app = Fastify({
 		exposeHeadRoutes: false,
 		...(deps.logger === undefined
 			? { logger: false }
 			: { loggerInstance: deps.logger }),
 	});
+
+	app.addContentTypeParser(
+		"application/x-www-form-urlencoded",
+		{ parseAs: "string" },
+		(_request, body, done) => {
+			const params = new URLSearchParams(String(body));
+			const fields: Record<string, string> = {};
+			for (const [key, value] of params) fields[key] = value;
+			done(null, fields);
+		},
+	);
 
 	app.addHook("onRequest", async (request, reply) => {
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
@@ -178,6 +202,30 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	);
 	app.get("/offers", async (_request, reply) =>
 		send(reply, await renderOffers(ctx)),
+	);
+	const deskView = (): DeskView => desk.view();
+	app.get("/desk", async (_request, reply) =>
+		send(reply, deskPage(deskView(), fmt)),
+	);
+	app.post("/desk/kill", async (request, reply) => {
+		if (!sameOriginWrite(request.headers["sec-fetch-site"])) {
+			return reply.code(403).send("");
+		}
+		desk.kill();
+		return reply.redirect("/desk", 303);
+	});
+	app.post<{ Params: { id: string } }>(
+		"/desk/approvals/:id",
+		async (request, reply) => {
+			if (!sameOriginWrite(request.headers["sec-fetch-site"])) {
+				return reply.code(403).send("");
+			}
+			const decision = (request.body as { decision?: string } | undefined)
+				?.decision;
+			if (decision === "approve") desk.approve(request.params.id);
+			else desk.deny(request.params.id);
+			return reply.redirect("/desk", 303);
+		},
 	);
 	app.get("/healthz", async (_request, reply) =>
 		reply.type("application/json; charset=utf-8").send({ status: "ok" }),

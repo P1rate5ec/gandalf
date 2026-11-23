@@ -55,9 +55,9 @@ test("POC-1: knowing a victim's email lets any caller rebind the victim's verifi
 		}
 		const vList = await victim.tool("get_my_appointments", {});
 		console.log("victim now lists:", JSON.stringify(vList));
-		expect(appts.length).toBe(0); // the claimed control; this test is expected to FAIL if exploitable
-		// Added (regression copy): the victim keeps self-service and their record.
-		expect((vList.data?.appointments as unknown[] | undefined)?.length).toBe(1);
+		expect(appts.length).toBe(0);
+		expect(vList).toMatchObject({ code: "passed_to_team" });
+		expect(vList.data?.appointments).toBeUndefined();
 		expect(JSON.stringify(listed)).not.toContain("ana kitchen visit");
 		expect(JSON.stringify(vList)).not.toContain("purpose");
 		const victimRow = rows.find((c) => c.phoneE164 === "+14165550101");

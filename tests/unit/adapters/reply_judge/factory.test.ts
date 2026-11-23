@@ -73,19 +73,33 @@ describe("createReplyJudge", () => {
 		expect(message).not.toContain("model-VALUE-xyz");
 	});
 
-	test("anthropic with no model at all is refused, naming a model variable and echoing no value", () => {
+	test("the reply judge has its own default and does not need LLM_MODEL", () => {
 		const env = loadEnv({
 			...base,
 			LLM_PROVIDER: "anthropic",
 			ANTHROPIC_API_KEY: KEY,
 		});
-		const message = thrown(() => createReplyJudge(env));
-		expect(message).toMatch(/MODEL/);
-		expect(message).not.toContain(KEY);
+		const judge = createReplyJudge(env);
+		expect(judge).toBeInstanceOf(AnthropicReplyJudge);
+		expect(JSON.stringify(judge)).not.toContain(KEY);
 	});
 
-	test("the model falls back to LLM_MODEL", async () => {
-		answerAgreed();
+	test("the default judge is Haiku, not the dialogue model", async () => {
+		provider.on((_req, res) => {
+			res.writeHead(200, { "content-type": "application/json" });
+			res.end(
+				JSON.stringify({
+					id: "msg_f",
+					type: "message",
+					role: "assistant",
+					model: "claude-haiku-5-5",
+					content: [{ type: "text", text: '{"verdict":"agreed"}' }],
+					stop_reason: "end_turn",
+					stop_sequence: null,
+					usage: { input_tokens: 3, output_tokens: 1 },
+				}),
+			);
+		});
 		const env = loadEnv({
 			...base,
 			LLM_PROVIDER: "anthropic",
@@ -100,7 +114,7 @@ describe("createReplyJudge", () => {
 			verdict: "agreed",
 			failed: false,
 		});
-		expect(provider.seen[0]?.body.model).toBe("main-model");
+		expect(provider.seen[0]?.body.model).toBe("claude-haiku-5-5");
 	});
 
 	test("REPLY_JUDGE_MODEL wins over LLM_MODEL when set", async () => {

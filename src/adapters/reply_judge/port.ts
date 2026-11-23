@@ -62,6 +62,15 @@ export interface ReplyJudge {
 export const REPLY_JUDGE_MAX_TOKENS = 1024;
 
 /**
+ * The reply judge is a different, faster model than the dialogue model (Haiku for
+ * the hosted path). Used when REPLY_JUDGE_MODEL is unset and the provider is Anthropic.
+ */
+export const DEFAULT_REPLY_JUDGE_MODEL = "claude-haiku-5-5";
+
+/** Local OpenAI-compatible judge when REPLY_JUDGE_MODEL is unset. */
+export const DEFAULT_LOCAL_JUDGE_MODEL = "local-judge";
+
+/**
  * The reply check's efforts (MR-9). It is one non-streamed request, and the reference says a
  * request above about 16,000 output tokens must stream (shared/model-migration.md); xhigh and max
  * want 64,000, so they are refused for the reply check at configuration load.

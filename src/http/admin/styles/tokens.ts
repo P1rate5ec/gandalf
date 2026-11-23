@@ -6,17 +6,19 @@
  * The solid colours live here once; `contrast.ts` checks the text pairs built from them.
  */
 export const PALETTE = {
-	obsidian: "#0A0A0F",
-	ink: "#11111A",
-	steel: "#1B1B26",
-	slate: "#262633",
-	haze: "#4A4A57",
-	mist: "#94A3B8",
-	bone: "#F1ECE2",
-	bone2: "#E6E0D3",
-	body: "#CFCAC0",
-	pulse: "#6EE7B7",
-	pulseDeep: "#10B981",
+	obsidian: "#07070B",
+	ink: "#121218",
+	steel: "#1C1C24",
+	slate: "#2A2A36",
+	haze: "#6B6B78",
+	mist: "#A1A1B0",
+	bone: "#F5F5F7",
+	bone2: "#E7E7EE",
+	body: "#D0D0D8",
+	pulse: "#E4F57A",
+	pulseDeep: "#C6D94A",
+	violet: "#8B7CFF",
+	violetDeep: "#6D4AFF",
 	ember: "#FB923C",
 	emberDeep: "#EA580C",
 	danger: "#F87171",
@@ -27,7 +29,7 @@ export const LAYERS = {
 	glassBase: "rgba(16, 16, 25, 0.82)",
 	glassSheen: "rgba(255, 255, 255, 0.05)",
 	rowHover: "rgba(255, 255, 255, 0.025)",
-	pulseTint: "rgba(110, 231, 183, 0.08)",
+	pulseTint: "rgba(228, 245, 122, 0.12)",
 	emberTint: "rgba(251, 146, 60, 0.08)",
 	dangerTint: "rgba(248, 113, 113, 0.1)",
 	headBar: "rgba(15, 15, 23, 0.97)",
@@ -52,13 +54,15 @@ export const TOKENS_CSS = `
   --body: ${PALETTE.body};
   --pulse: ${PALETTE.pulse};
   --pulse-deep: ${PALETTE.pulseDeep};
+  --violet: ${PALETTE.violet};
+  --violet-deep: ${PALETTE.violetDeep};
   --ember: ${PALETTE.ember};
   --ember-deep: ${PALETTE.emberDeep};
   --danger: ${PALETTE.danger};
   --line-1: rgba(255, 255, 255, 0.07);
   --line-2: rgba(255, 255, 255, 0.12);
   --line-soft: rgba(255, 255, 255, 0.05);
-  --line-pulse: rgba(110, 231, 183, 0.24);
+  --line-pulse: rgba(228, 245, 122, 0.24);
   --line-ember: rgba(251, 146, 60, 0.26);
   --line-danger: rgba(248, 113, 113, 0.32);
   --pulse-tint: ${LAYERS.pulseTint};
@@ -67,11 +71,11 @@ export const TOKENS_CSS = `
   --row-hover: ${LAYERS.rowHover};
   --head-bar: ${LAYERS.headBar};
   --glass: linear-gradient(168deg, ${LAYERS.glassSheen} 0%, rgba(255, 255, 255, 0.014) 34%, rgba(255, 255, 255, 0) 70%), ${LAYERS.glassBase};
-  --glass-mint: linear-gradient(168deg, rgba(110, 231, 183, 0.075) 0%, rgba(255, 255, 255, 0.014) 38%, rgba(255, 255, 255, 0) 70%), rgba(16, 16, 25, 0.9);
+  --glass-mint: linear-gradient(168deg, rgba(228, 245, 122, 0.075) 0%, rgba(255, 255, 255, 0.014) 38%, rgba(255, 255, 255, 0) 70%), rgba(16, 16, 25, 0.9);
   --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.5), 0 16px 40px -12px rgba(0, 0, 0, 0.55), 0 48px 120px -32px rgba(0, 0, 0, 0.7);
   --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 6px rgba(0, 0, 0, 0.45), 0 28px 80px -16px rgba(0, 0, 0, 0.78), 0 80px 200px -40px rgba(0, 0, 0, 0.62);
   --elev-1: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.4);
-  --glow-pulse: 0 0 12px rgba(110, 231, 183, 0.75);
+  --glow-pulse: 0 0 12px rgba(228, 245, 122, 0.75);
   --font-sans: ${FONT_SANS};
   --font-mono: ${FONT_MONO};
   --ease: ${EASE};

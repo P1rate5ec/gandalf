@@ -1,6 +1,7 @@
 import type {
 	CallListRow,
 	CallPage,
+	HeatCell,
 	Overview,
 } from "../../services/inspection.js";
 import {
@@ -42,6 +43,28 @@ export function callRows(rows: readonly CallListRow[], fmt: Formatter): Row[] {
 			c.turn_count,
 		],
 	}));
+}
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+function heatmap(cells: readonly HeatCell[]): SafeHtml {
+	const max = cells.reduce((n, cell) => Math.max(n, cell.count), 0);
+	const level = (day: number, hour: number): number => {
+		const found = cells.find((cell) => cell.day === day && cell.hour === hour);
+		if (found === undefined || max === 0) return 0;
+		return Math.min(3, Math.ceil((found.count / max) * 3));
+	};
+	const hours = [8, 10, 12, 14, 16, 18];
+	const cell = (day: string, dayIndex: number, hour: number): SafeHtml => {
+		const cls = `heat-cell heat-${level(dayIndex, hour)}`;
+		return html`<span class="${cls}" title="${day} ${hour}:00 UTC"></span>`;
+	};
+	return html`<div class="heat" role="img" aria-label="Call volume by day and hour, UTC">${DAYS.map(
+		(day, dayIndex) =>
+			html`<div class="heat-row"><span class="heat-day">${day}</span>${hours.map(
+				(hour) => cell(day, dayIndex, hour),
+			)}</div>`,
+	)}<p class="heat-scale"><span>Less</span><span class="heat-cell heat-1"></span><span class="heat-cell heat-2"></span><span class="heat-cell heat-3"></span><span>More</span></p></div>`;
 }
 
 const CALL_COLUMNS: readonly Column[] = [
@@ -89,7 +112,12 @@ ${stat(recent, "recent calls", recent > 0 ? "mint" : "neutral", "latest, up to 1
 ${stat(turns, "turns", "neutral", "across recent calls")}
 ${stat(urgent, "urgent calls", urgent > 0 ? "danger" : "neutral", "latest, up to 10")}
 ${stat(openTasks, "open tasks", openTasks > 0 ? "copper" : "neutral", "waiting for a person")}
+${stat(data.lead_count, "leads", "neutral", "on file")}
+${stat(data.booked_appointments, "bookings", "mint", "still booked")}
 </ul>
+<section class="block"><div class="block-head"><h2>Activity by time</h2><p class="hint">calls by UTC hour, last 7 days</p></div>
+${heatmap(data.heatmap)}
+</section>
 <section class="block"><div class="block-head"><h2>Open tasks by kind</h2><p class="hint">open and in progress</p></div>
 ${kinds.length === 0 ? emptyState("Open tasks", "No open tasks.", "tasks") : html`<ul class="stats">${kinds}</ul>`}
 </section>

@@ -80,11 +80,11 @@ const SURFACES = {
 	mintPill: over(LAYERS.pulseTint, glassTop),
 	copperPill: over(LAYERS.emberTint, glassTop),
 	dangerPill: over(LAYERS.dangerTint, glassTop),
-	mintBubble: over("rgba(110, 231, 183, 0.075)", glassTop),
+	mintBubble: over("rgba(228, 245, 122, 0.075)", glassTop),
 	/** A metric chip (white at 2%) on the lightest bubble it sits in. */
 	chipOnMint: over(
 		"rgba(255, 255, 255, 0.02)",
-		over("rgba(110, 231, 183, 0.075)", glassTop),
+		over("rgba(228, 245, 122, 0.075)", glassTop),
 	),
 	chipOnSteel: over("rgba(255, 255, 255, 0.02)", PALETTE.steel),
 } as const;

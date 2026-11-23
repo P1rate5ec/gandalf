@@ -5,6 +5,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
 import {
+	appointments,
 	auditEvents,
 	pendingActions,
 	products,
@@ -366,30 +367,20 @@ describe("guarded read-back fragments (K-02)", () => {
 			speak:
 				"I've sent your hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
 		});
-		const mine = await h.tool("get_my_appointments", {});
-		const [appt] = (mine.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (appt === undefined) throw new Error("no appointment");
-		const moved = await h.proposeAndConfirm("reschedule_appointment", {
-			appointment_id: appt.appointment_id,
+		const moved = await h.tool("reschedule_appointment", {
+			appointment_id: "not-an-authority",
 			new_starts_at: "2030-01-08T16:00:00.000Z",
 		});
 		expect(moved).toMatchObject({
 			status: "ok",
-			speak: "Done. Your appointment is now Tuesday, January 8th at 11:00 AM.",
+			code: "passed_to_team",
+			speak: "I'll ask the team to take care of that and follow up with you.",
 		});
-		const after = await h.tool("get_my_appointments", {});
-		const [movedAppt] = (after.data?.appointments ?? []) as {
-			appointment_id: string;
-		}[];
-		if (movedAppt === undefined) throw new Error("no moved appointment");
-		const cancelled = await h.proposeAndConfirm("cancel_appointment", {
-			appointment_id: movedAppt.appointment_id,
+		const cancelled = await h.tool("cancel_appointment", {
+			appointment_id: "not-an-authority",
 		});
-		expect(cancelled).toMatchObject({
-			status: "ok",
-			speak: "Your appointment is cancelled.",
-		});
+		expect(cancelled).toMatchObject({ code: "passed_to_team" });
+		const rows = await h.deps.db.select().from(appointments);
+		expect(rows.filter((row) => row.status === "booked")).toHaveLength(1);
 	});
 });

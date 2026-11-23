@@ -204,7 +204,7 @@ describe("security headers", () => {
 	test("present on 200, 401, 404 and 429-free error paths", async () => {
 		const expected: Record<string, string> = {
 			"content-security-policy":
-				"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+				"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 			"x-content-type-options": "nosniff",
 			"referrer-policy": "no-referrer",
 			"cache-control": "no-store",
@@ -271,8 +271,11 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("only GET routes are registered", () => {
+	test("the only writes are the desk approval and the kill switch", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
-		expect(printed).not.toMatch(/POST|PUT|PATCH|DELETE/);
+		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
+		expect(printed.match(/POST/g)).toHaveLength(2);
+		expect(printed).toContain("kill (POST)");
+		expect(printed).toContain("approvals/:id (POST)");
 	});
 });

@@ -206,8 +206,6 @@ describe("confirm and commit in one transaction (K-06)", () => {
 		"save_caller_details",
 		"book_appointment",
 		"request_product_hold",
-		"cancel_appointment",
-		"reschedule_appointment",
 	])("%s commits inside the transaction", async (tool) => {
 		// propose through the harness with its fixture arguments; a deadlock would hit the 90 s timeout
 		const h = await open({ config: SCHEDULING_CONFIG });

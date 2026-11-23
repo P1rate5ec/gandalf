@@ -58,6 +58,7 @@ const LIST_PAGES = [
 	"/tasks",
 	"/products",
 	"/offers",
+	"/desk",
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -65,6 +66,19 @@ const MESSAGE_PAGES = [
 	"/contacts/00000000-0000-4000-8000-000000000000",
 	"/calls?before=yesterday",
 ];
+
+/** The desk is the one page with a form. Everything else stays free of controls. */
+function pageProblems(url: string, body: string): string[] {
+	const problems = activeContentProblems(body);
+	if (url !== "/desk") return problems;
+	return problems.filter(
+		(problem) =>
+			problem !== "contains <form" &&
+			problem !== "contains <button" &&
+			problem !== "unexpected element <form>" &&
+			problem !== "unexpected element <button>",
+	);
+}
 
 function richPages(): string[] {
 	return [
@@ -81,14 +95,14 @@ describe("no active content, no external request, one stylesheet", () => {
 		for (const url of richPages()) {
 			const res = await get(rich.app, url);
 			expect(res.headers["content-type"], url).toMatch(/^text\/html/);
-			expect(activeContentProblems(res.body), url).toEqual([]);
+			expect(pageProblems(url, res.body), url).toEqual([]);
 		}
 	});
 
 	test("every page with an empty database", async () => {
 		for (const url of [...LIST_PAGES, ...MESSAGE_PAGES]) {
 			const res = await get(empty, url);
-			expect(activeContentProblems(res.body), url).toEqual([]);
+			expect(pageProblems(url, res.body), url).toEqual([]);
 		}
 	});
 
@@ -203,7 +217,9 @@ describe("security headers", () => {
 		expect(JSON.stringify(SECURITY_HEADERS)).toBe(
 			JSON.stringify({
 				"content-security-policy":
-					"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+					"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+				"permissions-policy": "camera=(), microphone=(), geolocation=()",
+				"cross-origin-resource-policy": "same-origin",
 				"x-content-type-options": "nosniff",
 				"referrer-policy": "no-referrer",
 				"cache-control": "no-store",

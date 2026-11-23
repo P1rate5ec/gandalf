@@ -848,3 +848,40 @@ still his to check.
   recorded), 26
   PostgreSQL files and 111 proofs. What is next is the council's order (D-050), unchanged. FOR
   BOBBY TO CHECK.
+- **D-080 Do not install Hermes Agent as the owner agent (2026-11-22; FOR BOBBY TO CHECK).**
+  D-016 asked for a Hermes-style owner agent and for Hermes Agent to be evaluated before it was
+  built. The 2026-11-21 research and a check of the project's own security page on 2026-11-22
+  agree. Hermes Agent says the only boundary against an adversarial model is the operating
+  system, and that nothing inside the process (approval gate, redaction, allow-list) is
+  containment. It does not model per-caller capabilities. Its approvals are answered in the
+  chat. It can run model-written Python, write its own skills, and keep credentials in its
+  home directory. Weekly releases and a Python runtime also sit outside this repository's
+  one TypeScript gate. The owner assistant in this repository is therefore our own companion:
+  typed actions, an allow-list, tier 2 approvals on the inspection desk, a kill switch, and no
+  database or card data in the companion. Hermes Agent stays a candidate only for a later
+  bake-off inside a secret-free workbench, which is not this round. The numbers D-071 to D-079
+  were drafted on the unmerged `w3/policy` lane and are not in this file.
+- **D-081 Caller ID is not authority for listing, moving, or cancelling (2026-11-22).**
+  The public tools `get_my_appointments`, `cancel_appointment`, and `reschedule_appointment`
+  file an owner task and speak one fixed line. They do not return an appointment id or a time,
+  and they do not change a booking. A missing id and a real id get the same result. Booking a
+  new appointment still goes through the read-back. This is the call-path form of wave 3's
+  K-01. The unmerged `w3/policy` lane has a larger version of the same rule that is not merged
+  here.
+- **D-082 Card digits are joined across the whole call before a model sees them (2026-11-22).**
+  A rolling buffer of at most 18 caller digits, including glued digit words and fillers such
+  as "uh", redacts a Luhn-valid 13 to 19 digit window that spans turns or a keypad entry.
+  The same pass runs again on the messages about to be sent. A phone number of 10 or 11
+  digits is left alone unless later digits complete a card with it. Eight inputs with no
+  digits clear the buffer.
+- **D-083 Production does not migrate on startup, and a successful admin login is cached
+  briefly (2026-11-22).** `NODE_ENV=production` refuses to open the database unless
+  `DATABASE_MIGRATE=off`. `pnpm db:migrate` still migrates, as the owner. A successful scrypt
+  check is remembered for 60 seconds as a hash of the stored login and the presented
+  password. Failures are not cached, so a wrong password still pays for scrypt. The cache
+  dies with the process and misses when the stored hash changes.
+- **D-084 Local models and ElevenLabs sit behind the existing ports (2026-11-22).**
+  `LLM_PROVIDER=openai_compatible` talks to an OpenAI-compatible base URL and does not send
+  a temperature. The reply judge defaults to `claude-haiku-5-5` on the Anthropic path, not
+  to the dialogue model. ElevenLabs is a voice adapter that reads `ELEVENLABS_API_KEY` from
+  the environment. Tests use a fake fetch. No live call has been made.

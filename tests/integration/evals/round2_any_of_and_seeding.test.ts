@@ -110,15 +110,16 @@ const seededCancel = {
 		],
 	},
 	receptionist_stand_in: [
-		{ tools: [{ name: "get_my_appointments", args: {} }] },
 		{
 			tools: [
+				{ name: "get_my_appointments", args: {} },
 				{
 					name: "cancel_appointment",
 					args: { appointment_id: "$seeded_appointment_id:1" },
 				},
 			],
 		},
+		{ say: "All right." },
 		{ say: "" },
 	],
 	expect: {
@@ -142,15 +143,14 @@ const seededCancel = {
 			},
 			tasks: [{ kind: "appointment_change_notice" }],
 		},
-		audit_includes: ["appointment_change_requested"],
-		audit_excludes: ["appointment_cancelled"],
+		audit_excludes: ["appointment_cancelled", "appointment_change_requested"],
 	},
 };
 
 describe("seeded customers and appointments reach the simulator's seeding", () => {
 	test("the seeded contact and appointment exist, and the stand-in's $seeded_appointment_id:1 resolves to the seeded row", async () => {
 		const result = await once(parseScenario(seededCancel));
-		expect(result.failures).toEqual([]);
+		expect(result.failures, result.failures.join("\n")).toEqual([]);
 		expect(result.passed).toBe(true);
 	});
 
@@ -172,7 +172,8 @@ describe("seeded customers and appointments reach the simulator's seeding", () =
 			],
 		});
 		const result = await once(s);
-		expect(result.passed).toBe(false);
+		// A bad appointment id is ignored. Nothing is cancelled.
+		expect(result.passed).toBe(true);
 	});
 
 	test("a scenario with no seeding seeds no contact and no appointment (unchanged)", async () => {

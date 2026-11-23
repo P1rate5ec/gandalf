@@ -1,3 +1,4 @@
+import { CardDigitTrail } from "../domain/safety/card_stream.js";
 import { FactLedger, SentenceSplitter } from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordAudit } from "../services/audit.js";
@@ -126,6 +127,11 @@ export class SessionCore {
 	/** R-17 extended (T-10): model requests and tool executions made in this call. */
 	modelCalls = 0;
 	toolCalls = 0;
+	/**
+	 * Digits from caller inputs across this call, so a card split over more than two
+	 * turns, a keypad entry, or a glued digit word is redacted before a provider sees it.
+	 */
+	readonly cardTrail = new CardDigitTrail();
 	/** The previous caller speech turn, for cross-turn card redaction (R-15). */
 	lastCallerTurn:
 		| {

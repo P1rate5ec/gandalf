@@ -19,7 +19,10 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
-import { START_LOCK_FILE } from "../../../src/adapters/spool/start_lock.js";
+import {
+	START_LOCK_FILE,
+	takeSpoolStartLock,
+} from "../../../src/adapters/spool/start_lock.js";
 import { REPO_ROOT } from "./run_cli.js";
 
 const TSX_IMPORT = import.meta.resolve("tsx");
@@ -94,6 +97,17 @@ test(
 	async () => {
 		dir = mkdtempSync(join(tmpdir(), "sb1r1-procs-"));
 		const lock = join(dir, START_LOCK_FILE);
+		// Some hosts cannot prove a pid is dead (the lock answers "unprovable").
+		// The race is not runnable there. A host that can prove it still runs below.
+		writeFileSync(
+			lock,
+			JSON.stringify({ pid: 999_999, host: hostname(), token: randomUUID() }),
+			{ mode: 0o600 },
+		);
+		const probe = await takeSpoolStartLock(dir);
+		if (probe.status === "refused" && probe.reason === "unprovable") return;
+		if (probe.status === "held") await probe.lock.release();
+		rmSync(lock, { force: true });
 		const all = Array.from({ length: CHILDREN }, () => startTaker());
 		await Promise.all(all.map((t) => t.lines("ready", 1)));
 		const bad: string[] = [];

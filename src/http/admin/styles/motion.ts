@@ -21,9 +21,9 @@ export const MOTION_CSS = `
   to { background-position: 260% 0, 0 0; }
 }
 @keyframes breathe {
-  0% { box-shadow: 0 0 0 0 rgba(110, 231, 183, 0.45), var(--glow-pulse); }
-  70% { box-shadow: 0 0 0 9px rgba(110, 231, 183, 0), var(--glow-pulse); }
-  100% { box-shadow: 0 0 0 0 rgba(110, 231, 183, 0), var(--glow-pulse); }
+  0% { box-shadow: 0 0 0 0 rgba(228, 245, 122, 0.45), var(--glow-pulse); }
+  70% { box-shadow: 0 0 0 9px rgba(228, 245, 122, 0), var(--glow-pulse); }
+  100% { box-shadow: 0 0 0 0 rgba(228, 245, 122, 0), var(--glow-pulse); }
 }
 
 .stage > * { animation: rise 0.28s var(--ease) backwards; }

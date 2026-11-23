@@ -1,3 +1,5 @@
+import { maskDigitRuns } from "../domain/safety/card_redaction_of.js";
+import type { TrailPush } from "../domain/safety/card_stream.js";
 import {
 	redactCardNumbers,
 	SentenceSplitter,
@@ -43,6 +45,8 @@ export interface NotedInput {
 	masked_rows?: string[];
 	/** Task 13c round 2 (OR-1): digits of a saved callback number that was part of the card. */
 	withdrawn_phone?: string[];
+	/** Earlier caller inputs a card completed across the call. */
+	burned_inputs?: TrailPush["burned"];
 	transcript_index: number;
 }
 
@@ -76,13 +80,20 @@ function prepare(
 			text = found.current;
 			redactions += found.redactions;
 			previous = found.previous;
+			core.cardTrail.noteRewrite(last.transcript_index, found.previous);
 		}
+	}
+	const streamed = core.cardTrail.push(core.transcript.length, text);
+	if (streamed.redactions > 0) {
+		text = streamed.text;
+		redactions += streamed.redactions;
 	}
 	return {
 		text,
 		redactions,
 		card_removed: redactions > 0,
 		...(previous !== undefined ? { previous } : {}),
+		...(streamed.burned.length > 0 ? { burned_inputs: streamed.burned } : {}),
 	};
 }
 
@@ -102,6 +113,16 @@ export function noteCallerInput(
 	let previous_row_id: string | undefined;
 	let masked_rows: string[] = [];
 	let withdrawn_phone: string[] = [];
+	for (const burned of prepared.burned_inputs ?? []) {
+		const entry = core.transcript[burned.seq];
+		const previous = entry?.text;
+		if (entry !== undefined && entry.role === "caller")
+			entry.text = burned.text;
+		if (previous !== undefined)
+			core.history.rewriteCallerText(previous, burned.text);
+	}
+	if ((prepared.burned_inputs?.length ?? 0) > 0)
+		core.history.maskAssistantDigits((value) => maskDigitRuns(value).text);
 	if (prepared.previous !== undefined && last !== undefined) {
 		const entry = core.transcript[last.transcript_index];
 		if (entry !== undefined) entry.text = prepared.previous;
@@ -164,6 +185,18 @@ export async function persistCallerInput(
 			noted.previous_row_id,
 			noted.previous,
 		);
+	if (core.mode !== "spool") {
+		for (const burned of noted.burned_inputs ?? []) {
+			const entry = core.transcript[burned.seq];
+			if (entry?.row_id === undefined) continue;
+			await rewriteCallerTurn(
+				core.services,
+				core.callId,
+				entry.row_id,
+				burned.text,
+			);
+		}
+	}
 	if (core.mode !== "spool") {
 		for (const row of noted.masked_rows ?? [])
 			await maskStoredTurnDigits(core.services, core.callId, row);

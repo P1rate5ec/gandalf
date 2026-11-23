@@ -43,6 +43,7 @@ import {
 	renderProducts,
 	renderTasks,
 } from "../http/admin/pages.js";
+import { deskPage } from "../http/admin/view_desk.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { listCallRows, listContactRows } from "../services/inspection.js";
 import { runCli } from "./run_cli.js";
@@ -67,10 +68,11 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/tasks": "tasks.html",
 	"/products": "products.html",
 	"/offers": "offers.html",
+	"/desk": "desk.html",
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -175,6 +177,31 @@ async function renderPreviewPages(
 		["tasks.html", await renderTasks(ctx)],
 		["products.html", await renderProducts(ctx)],
 		["offers.html", await renderOffers(ctx)],
+		[
+			"desk.html",
+			deskPage(
+				{
+					killed: false,
+					sessions: [
+						{
+							id: "preview",
+							label: "Owner desk",
+							allow: ["screenshot", "click"],
+							expires_at_ms: Date.parse("2030-01-08T15:00:00Z"),
+							actions: 1,
+							pending: [
+								{
+									id: "preview-approval",
+									action_key: "click",
+									summary: "click 120,80",
+								},
+							],
+						},
+					],
+				},
+				ctx.fmt,
+			),
+		],
 		[
 			NOT_FOUND,
 			renderMessage(ctx, "Not found", "There is nothing at this address."),

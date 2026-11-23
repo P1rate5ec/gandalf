@@ -72,9 +72,9 @@ describe("H-1: one caller-ID normalisation", () => {
 		expect(row?.fromE164).toBeNull();
 		// The harness passes the raw transport value in its context on purpose.
 		expect(h.from).toBe("anonymous");
-		expect(await h.tool("get_my_appointments", {})).toEqual({
-			status: "unavailable",
-			code: "no_caller_id",
+		expect(await h.tool("get_my_appointments", {})).toMatchObject({
+			status: "ok",
+			code: "passed_to_team",
 		});
 		const saved = await h.tool("save_caller_details", {
 			full_name: "Ana Lima",
@@ -106,7 +106,8 @@ describe("C-1: a stated number is never an identity", () => {
 		// The victim calls from their own line.
 		const victim = await attacker.otherCall("victim-1", VICTIM);
 		const listed = await victim.tool("get_my_appointments", {});
-		expect(listed.data?.appointments).toEqual([]);
+		expect(listed).toMatchObject({ code: "passed_to_team" });
+		expect(listed.data?.appointments).toBeUndefined();
 		expect(JSON.stringify(listed)).not.toContain(plantedId);
 		const cancel = await victim.tool("cancel_appointment", {
 			appointment_id: plantedId,
@@ -115,7 +116,7 @@ describe("C-1: a stated number is never an identity", () => {
 			appointment_id: "00000000-0000-4000-8000-0000deadbeef",
 		});
 		expect(cancel).toEqual(missing);
-		expect(cancel).toMatchObject({ code: "not_your_appointment" });
+		expect(cancel).toMatchObject({ code: "passed_to_team" });
 
 		// The victim confirms their own number and books.
 		await victim.saveContact("Ana Lima", "+1 416 555 0155");
@@ -125,15 +126,14 @@ describe("C-1: a stated number is never an identity", () => {
 		});
 		expect(mine.status).toBe("ok");
 		const victimList = await victim.tool("get_my_appointments", {});
-		expect(
-			(victimList.data?.appointments as unknown[] | undefined)?.length,
-		).toBe(1);
+		expect(victimList.data?.appointments).toBeUndefined();
 		expect(JSON.stringify(victimList)).not.toContain(plantedId);
 
 		// The attacker, from their own line, still reaches nothing of the victim's.
 		const again = await attacker.otherCall("atk-2", ATTACKER);
 		const atkList = await again.tool("get_my_appointments", {});
-		expect(atkList.data?.appointments).toEqual([]);
+		expect(atkList).toMatchObject({ code: "passed_to_team" });
+		expect(JSON.stringify(atkList)).not.toContain(plantedId);
 		const rows = await attacker.deps.db.select().from(appointments);
 		expect(rows.filter((r) => r.status === "booked")).toHaveLength(2);
 		const victimContact = (await attacker.deps.db.select().from(contacts)).find(

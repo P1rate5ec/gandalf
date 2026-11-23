@@ -42,9 +42,9 @@ body::after {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(closest-side at 82% -6%, rgba(110, 231, 183, 0.1), transparent 70%),
+    radial-gradient(closest-side at 82% -6%, rgba(228, 245, 122, 0.1), transparent 70%),
     radial-gradient(closest-side at 6% 108%, rgba(251, 146, 60, 0.065), transparent 66%),
-    radial-gradient(closest-side at 50% 120%, rgba(110, 231, 183, 0.025), transparent 70%);
+    radial-gradient(closest-side at 50% 120%, rgba(228, 245, 122, 0.025), transparent 70%);
 }
 
 h1, h2, h3 { color: var(--bone); font-family: var(--font-sans); margin: 0; }
@@ -64,7 +64,7 @@ small { font-size: inherit; }
 a {
   color: var(--bone);
   text-decoration: underline;
-  text-decoration-color: rgba(110, 231, 183, 0.34);
+  text-decoration-color: rgba(228, 245, 122, 0.34);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.24em;
   transition: color 0.2s ease, text-decoration-color 0.2s ease;
@@ -78,7 +78,7 @@ a:hover { text-decoration-color: var(--pulse); }
 }
 /* Inside a clipped panel the ring is drawn inward so it is never cut off. */
 .scroll:focus-visible { outline-offset: -2px; border-radius: var(--r-lg); }
-::selection { background: rgba(110, 231, 183, 0.28); color: var(--bone); }
+::selection { background: rgba(228, 245, 122, 0.28); color: var(--bone); }
 
 * { scrollbar-width: thin; scrollbar-color: var(--slate) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }

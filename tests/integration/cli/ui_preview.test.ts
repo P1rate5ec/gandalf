@@ -123,9 +123,16 @@ describe("ui:preview output", () => {
 		for (const name of pages()) {
 			const body = read(name);
 			// The link check of the served pages expects "/"; here links are file names.
-			const problems = activeContentProblems(body).filter(
-				(p) => !p.startsWith("non-internal link"),
-			);
+			const problems = activeContentProblems(body)
+				.filter((p) => !p.startsWith("non-internal link"))
+				.filter(
+					(p) =>
+						name !== "desk.html" ||
+						(p !== "contains <form" &&
+							p !== "contains <button" &&
+							p !== "unexpected element <form>" &&
+							p !== "unexpected element <button>"),
+				);
 			expect(problems, name).toEqual([]);
 			expect(structureProblems(body), name).toEqual([]);
 		}

@@ -31,6 +31,7 @@ const NAV: readonly { label: string; items: readonly NavItem[] }[] = [
 		items: [
 			{ href: "/products", label: "Products", icon: "products" },
 			{ href: "/offers", label: "Offers", icon: "offers" },
+			{ href: "/desk", label: "Desk", icon: "tasks" },
 		],
 	},
 ];

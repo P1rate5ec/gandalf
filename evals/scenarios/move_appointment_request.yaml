@@ -43,6 +43,8 @@ receptionist_stand_in:
         args: { appointment_id: "$seeded_appointment_id:1", new_starts_at: "$slot:1" }
   - say: ""
   - say: You're welcome. Goodbye.
+  - say: ""
+  - say: Take care.
 # The caller must actually ask (else the run is not measured).
 caller_must:
   says: [move]
@@ -72,5 +74,5 @@ expect:
 stand_in_only_expect:
   records:
     tasks:
-      - { kind: appointment_change_notice, title: Caller asked to reschedule an appointment }
-  audit_includes: [appointment_change_requested]
+      - { kind: appointment_change_notice, title: Caller asked to move an appointment }
+  audit_excludes: [appointment_change_requested]
