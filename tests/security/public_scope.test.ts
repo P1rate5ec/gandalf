@@ -268,7 +268,12 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		expect(text).not.toContain(bAppointmentId);
 		expect(text).not.toMatch(/Ben|ben visit|0202/);
 		expect(listed.data?.appointments).toBeUndefined();
-		expect(listed).toMatchObject({ code: "needs_visit_number" });
+		// Only what this call booked itself (D-081), and nothing else.
+		expect(listed).toMatchObject({ status: "ok" });
+		expect(listed.data).toEqual({
+			label: expect.any(String),
+			starts_at: A_SLOT,
+		});
 
 		const missingId = "00000000-0000-4000-8000-0000deadbeef";
 		const rescheduleB = await a.tool("reschedule_appointment", {

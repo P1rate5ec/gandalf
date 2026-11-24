@@ -17,7 +17,10 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { macStatus } from "../adapters/computer/mac_driver.js";
+import { trustHelp } from "../domain/computer_use/mac_policy.js";
 import { isDirectRun } from "./open_database.js";
 import { loadTestdriveBusiness } from "./testdrive_business.js";
 
@@ -25,6 +28,7 @@ const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
 const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
 const VENV = "var/voice/.venv/bin/python";
+const MAC_HELPER = "var/bin/mac_computer";
 const PORTS = {
 	brain: 4300,
 	admin: 4301,
@@ -132,7 +136,7 @@ export function planEnvironments(
 				source.OWNER_AGENT_CHEAP_MODEL || "claude-haiku-5-5",
 			OWNER_AGENT_SHELL: source.OWNER_AGENT_SHELL ?? "sandbox",
 			OWNER_AGENT_BROWSER: source.OWNER_AGENT_BROWSER ?? "chrome",
-			// The owner sets this himself: "mac" is his real Mac.
+			// The owner's ruling (2026-11-24): his real Mac, once he allowed it (readyMac).
 			OWNER_AGENT_COMPUTER: source.OWNER_AGENT_COMPUTER ?? "",
 			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
 			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
@@ -221,6 +225,23 @@ function stop(code: number): void {
 	).then(() => process.exit(code));
 }
 
+/** "mac" once macOS allows it; until then the owner keeps the browser. Grants nothing itself. */
+function readyMac(): string {
+	if (process.platform !== "darwin") return "";
+	const built =
+		existsSync(MAC_HELPER) ||
+		spawnSync("pnpm", ["--silent", "mac:build"], { stdio: "ignore" }).status ===
+			0;
+	if (!built) {
+		out("testdrive: the Mac helper could not be built; using the browser.");
+		return "";
+	}
+	const seen = macStatus({ file: resolve(MAC_HELPER) });
+	if (seen.trusted) return "mac";
+	out(`testdrive: using the browser for now. ${trustHelp(seen.responsible)}`);
+	return "";
+}
+
 async function until(url: string, seconds: number): Promise<boolean> {
 	for (let i = 0; i < seconds * 2 && !stopping; i++) {
 		try {
@@ -298,7 +319,11 @@ async function main(): Promise<void> {
 	);
 	const ownerToken = randomBytes(32).toString("hex");
 	const plan = planEnvironments(
-		{ ...process.env, ANTHROPIC_API_KEY: key },
+		{
+			...process.env,
+			ANTHROPIC_API_KEY: key,
+			OWNER_AGENT_COMPUTER: process.env.OWNER_AGENT_COMPUTER ?? readyMac(),
+		},
 		{
 			token: randomBytes(32).toString("hex"),
 			owner_token: ownerToken,

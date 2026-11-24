@@ -94,6 +94,20 @@ const FIXTURES: Record<
 			},
 		},
 	},
+	"http-phone-layer": {
+		violation: {
+			files: {
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/http/phone/a.ts": `import "../../receptionist/r.js";\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/services/s.ts": "export const s = 1;\n",
+				"src/http/phone/a.ts": `import "../../services/s.js";\n`,
+			},
+		},
+	},
 	"http-shared-layer": {
 		violation: {
 			files: {
