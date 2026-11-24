@@ -10,9 +10,9 @@ import {
 	markCallUrgent,
 	rewriteCallerTurn,
 } from "../services/calls.js";
-import { PRIORITY_HIGH, upsertTaskForCall } from "../services/intake.js";
 import { withdrawCallPhone } from "../services/phone_withdrawal.js";
 import { maskStoredTurnDigits } from "../services/turn_redaction.js";
+import { raiseUrgent } from "../services/urgent.js";
 import { detectCrossTurnCard } from "./cross_turn_card.js";
 import {
 	DependencyUnavailableError,
@@ -291,15 +291,11 @@ export async function recordEmergency(
 	if (core.mode === "spool") return;
 	const { config } = core.services;
 	if (config.emergency.notify_task) {
-		await upsertTaskForCall(core.services, core.callId, {
-			kind: "urgent",
-			title: "Urgent situation reported",
+		await raiseUrgent(core.services, core.callId, {
 			body: `Emergency language detected: ${matched.join(", ")}.`,
-			priority: PRIORITY_HIGH,
 			actor: "system",
 		});
-	}
-	await markCallUrgent(core.services, core.callId);
+	} else await markCallUrgent(core.services, core.callId);
 	await core.audit("emergency_triggered", { matched_phrases: matched });
 }
 

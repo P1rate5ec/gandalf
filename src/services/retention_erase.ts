@@ -16,6 +16,7 @@ import {
 import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import type { Tx } from "./deps.js";
+import { eraseFollowUps } from "./retention_follow_ups.js";
 import {
 	DELETED,
 	INVOCATION_DELETED,
@@ -105,6 +106,7 @@ export async function eraseLocked(
 		);
 	};
 
+	await eraseFollowUps(tx, contact, now, before);
 	await tx
 		.update(contacts)
 		.set({

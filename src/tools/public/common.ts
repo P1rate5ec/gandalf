@@ -9,6 +9,7 @@ import {
 } from "../../domain/contact/index.js";
 import { FactLedger, guardSpokenClaims } from "../../domain/safety/index.js";
 import {
+	type AppointmentType,
 	formatSlotForSpeech,
 	type Interval,
 } from "../../domain/scheduling/index.js";
@@ -288,8 +289,12 @@ export function slotLabel(ctx: ToolContext, interval: Interval): string {
 /** A few fresh openings to offer after a refusal. */
 export async function alternatives(
 	ctx: ToolContext,
+	type?: AppointmentType,
 ): Promise<{ starts_at: string; label: string }[]> {
-	const found = await findSlots(ctx.deps, { limit: 3 });
+	const found = await findSlots(ctx.deps, {
+		limit: 3,
+		...(type === undefined ? {} : { type }),
+	});
 	if (found.status !== "ok") return [];
 	return found.slots.map((slot) => ({
 		starts_at: slot.starts_at.toISOString(),

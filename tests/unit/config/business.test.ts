@@ -35,7 +35,7 @@ describe("defaults: everything unknown", () => {
 	test("conservative behavioural defaults", () => {
 		expect(config.scheduling.enabled).toBe(false);
 		expect(config.scheduling.resource_id).toBe("primary");
-		expect(config.scheduling.self_service_changes).toBe("caller_id_match");
+		expect(config.scheduling.self_service_changes).toBe("visit_number");
 		expect(config.messaging.enabled).toBe(false);
 		expect(config.disclosure.recording_enabled).toBe(false);
 		expect(config.disclosure.wording_version).toBe("v1");

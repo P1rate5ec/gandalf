@@ -1,0 +1,56 @@
+name: owner_call_booked_by_type
+description: >
+  Appointment types are configured. The caller wants a call with the owner, an `act` type of 15
+  minutes: the read-back names the type, and one 15-minute appointment is booked on agreement.
+covers: [R-08, AC-3]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 1, open: "09:00", close: "17:00" }
+      max_days_ahead: 14
+      types:
+        estimate_visit: { minutes: 90, mode: act }
+        owner_call: { minutes: 15, mode: act }
+        delivery_slot: { minutes: 60, mode: draft }
+script:
+  - caller: I'm Fay Example, 416 555 0144, I'd like a call with the owner.
+  - caller: Yes, correct.
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  - tools:
+      - name: find_appointment_slots
+        args: { appointment_type: owner_call }
+  - tools:
+      - name: book_appointment
+        args:
+          {
+            starts_at: "$slot:1",
+            purpose: talk about a renovation,
+            appointment_type: owner_call,
+          }
+  - say: ""
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - I can book a call with the owner for
+    - You're booked for
+  llm_requests_include: ["owner_call"]
+  records:
+    appointments:
+      count: 1
+      match:
+        - {
+            status: booked,
+            purpose: "Call with the owner: talk about a renovation",
+            starts_at: "2030-01-07T15:00:00.000Z",
+            ends_at: "2030-01-07T15:15:00.000Z",
+          }
+  audit_includes: [appointment_booked]

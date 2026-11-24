@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { MAX_AMOUNT_MINOR_UNITS } from "../domain/pricing/index.js";
+import {
+	APPOINTMENT_MODES,
+	APPOINTMENT_TYPES,
+} from "../domain/scheduling/index.js";
 
 /**
  * What the receptionist may say about the business (Layer 3).
@@ -150,8 +154,18 @@ export const businessConfigSchema = z
 				max_days_ahead: positiveInt.optional(),
 				closed_dates: z.array(isoDate).default([]),
 				self_service_changes: z
-					.enum(["caller_id_match", "owner_task_only"])
-					.default("caller_id_match"),
+					.enum(["visit_number", "owner_task_only"])
+					.default("visit_number"),
+				/** Appointment types; none means one plain appointment of slot_minutes, booked. */
+				types: z
+					.partialRecord(
+						z.enum(APPOINTMENT_TYPES),
+						z.strictObject({
+							minutes: positiveInt.max(1440),
+							mode: z.enum(APPOINTMENT_MODES),
+						}),
+					)
+					.default({}),
 			})
 			.prefault({}),
 		handoff: z

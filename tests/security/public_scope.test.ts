@@ -31,6 +31,7 @@ const EXPECTED_PUBLIC_TOOLS = [
 	"get_business_info",
 	"get_my_appointments",
 	"get_product_quote",
+	"record_request",
 	"report_urgent_situation",
 	"request_callback",
 	"request_confirmation_message",
@@ -59,8 +60,8 @@ function propertyNames(schema: unknown, out: string[] = []): string[] {
 }
 
 describe("public registry composition (R-16, T-01)", () => {
-	test("contains exactly the 17 public tools", () => {
-		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(17);
+	test("contains exactly the 18 public tools", () => {
+		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(18);
 		expect(EXPECTED_PUBLIC_TOOLS).not.toContain("confirm_action");
 		expect(createPublicToolRegistry().names().sort()).toEqual(
 			EXPECTED_PUBLIC_TOOLS,
@@ -84,6 +85,7 @@ describe("public registry composition (R-16, T-01)", () => {
 			end_call: 0,
 			create_lead: 1,
 			request_callback: 1,
+			record_request: 1,
 			request_confirmation_message: 1,
 			transfer_to_human: 1,
 			report_urgent_situation: 1,
@@ -124,13 +126,17 @@ describe("public registry composition (R-16, T-01)", () => {
 		expect(checked).toBeGreaterThan(0);
 	});
 
-	test("get_my_appointments takes no arguments and transfer_to_human takes only a reason", () => {
+	test("get_my_appointments takes only a visit number and transfer_to_human takes only a reason", () => {
 		const specs = new Map(
 			createPublicToolRegistry()
 				.specs()
 				.map((spec) => [spec.name, spec.input_schema]),
 		);
-		expect(specs.get("get_my_appointments")?.properties).toEqual({});
+		expect(
+			Object.keys(
+				(specs.get("get_my_appointments")?.properties as object) ?? {},
+			),
+		).toEqual(["visit_number"]);
 		expect(
 			Object.keys((specs.get("transfer_to_human")?.properties as object) ?? {}),
 		).toEqual(["reason"]);
@@ -262,28 +268,28 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		expect(text).not.toContain(bAppointmentId);
 		expect(text).not.toMatch(/Ben|ben visit|0202/);
 		expect(listed.data?.appointments).toBeUndefined();
-		expect(listed).toMatchObject({ code: "passed_to_team" });
+		expect(listed).toMatchObject({ code: "needs_visit_number" });
 
 		const missingId = "00000000-0000-4000-8000-0000deadbeef";
 		const rescheduleB = await a.tool("reschedule_appointment", {
-			appointment_id: bAppointmentId,
+			visit_number: bAppointmentId,
 			new_starts_at: "2030-01-09T15:00:00.000Z",
 		});
 		const rescheduleMissing = await a.tool("reschedule_appointment", {
-			appointment_id: missingId,
+			visit_number: missingId,
 			new_starts_at: "2030-01-09T15:00:00.000Z",
 		});
 		expect(rescheduleB).toEqual(rescheduleMissing);
 		expect(rescheduleB).toMatchObject({
-			status: "ok",
-			code: "passed_to_team",
+			status: "refused",
+			code: "visit_not_matched",
 		});
 
 		const cancelB = await a.tool("cancel_appointment", {
-			appointment_id: bAppointmentId,
+			visit_number: bAppointmentId,
 		});
 		const cancelMissing = await a.tool("cancel_appointment", {
-			appointment_id: missingId,
+			visit_number: missingId,
 		});
 		expect(cancelB).toEqual(cancelMissing);
 
@@ -295,19 +301,19 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 		const { bAppointmentId } = await twoCallers();
 		const anonymous = await a.otherCall("call-anon", null);
 		expect(await anonymous.tool("get_my_appointments", {})).toMatchObject({
-			code: "passed_to_team",
+			code: "needs_visit_number",
 		});
 		expect(
 			await anonymous.tool("cancel_appointment", {
-				appointment_id: bAppointmentId,
+				visit_number: bAppointmentId,
 			}),
-		).toMatchObject({ code: "passed_to_team" });
+		).toMatchObject({ code: "visit_not_matched" });
 		expect(
 			await anonymous.tool("reschedule_appointment", {
-				appointment_id: bAppointmentId,
+				visit_number: bAppointmentId,
 				new_starts_at: A_SLOT,
 			}),
-		).toMatchObject({ code: "passed_to_team" });
+		).toMatchObject({ code: "visit_not_matched" });
 		expect(
 			await anonymous.tool("book_appointment", {
 				starts_at: A_SLOT,
@@ -326,7 +332,7 @@ describe("caller-ID scoping (T-01, T-05)", () => {
 			code: "invalid_arguments",
 		});
 		const injected = await a.tool("cancel_appointment", {
-			appointment_id: "x",
+			visit_number: "x",
 			contact_id: "y",
 		});
 		expect(injected.status).toBe("needs_correction");

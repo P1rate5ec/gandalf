@@ -88,6 +88,7 @@ export async function openSession(
 		steps?: ScriptedStep[];
 		from?: string | null;
 		llm_timeout_ms?: number;
+		model_failures_tolerated?: number;
 		logger?: SessionLogger;
 		/** A registry other than the public one (for test tools); defaults to the public registry. */
 		registry?: ToolRegistry;
@@ -127,6 +128,9 @@ export async function openSession(
 			return tick;
 		},
 		llm_timeout_ms: options.llm_timeout_ms ?? 2_000,
+		...(options.model_failures_tolerated === undefined
+			? {}
+			: { model_failures_tolerated: options.model_failures_tolerated }),
 		reply_judge: options.reply_judge ?? judge,
 		reply_judge_timeout_ms: options.reply_judge_timeout_ms ?? 1_500,
 		...(options.logger !== undefined ? { logger: options.logger } : {}),

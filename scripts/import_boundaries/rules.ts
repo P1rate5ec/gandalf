@@ -51,6 +51,14 @@ export const RULES: readonly Rule[] = [
 		remedy: "wire the dependency in the entrypoint (src/cli) and pass it in",
 	},
 	{
+		id: "http-phone-layer",
+		invariant: "1; the test phone (2026-11-24)",
+		summary:
+			"src/http/phone (the test phone of pnpm testdrive) reaches only services, domain, config, adapter ports and itself: it is a client of the brain over HTTP and imports no public or owner code",
+		remedy:
+			"call the brain's HTTP API, or wire the dependency in src/cli/phone_server.ts and pass it in",
+	},
+	{
 		id: "http-shared-layer",
 		invariant: "architecture Modules",
 		summary: "src/http/shared imports only itself and adapter ports",
@@ -264,7 +272,7 @@ export const LAYOUT = {
 	topFiles: ["index.ts"],
 	/** Folders whose sub-folders are fixed (their direct files are free). */
 	subFolders: {
-		http: ["admin", "brain", "shared"],
+		http: ["admin", "brain", "phone", "shared"],
 		tools: ["public", "owner"],
 	} as Readonly<Record<string, readonly string[]>>,
 	/** Never under src/: they change how the code around them is resolved or compiled. */

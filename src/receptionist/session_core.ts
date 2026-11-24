@@ -126,6 +126,8 @@ export class SessionCore {
 	callerId: string | null;
 	/** R-17 extended (T-10): model requests and tool executions made in this call. */
 	modelCalls = 0;
+	/** Failed model turns in a row (model_failures_tolerated). */
+	modelFailures = 0;
 	toolCalls = 0;
 	/**
 	 * Digits from caller inputs across this call, so a card split over more than two

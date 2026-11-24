@@ -2,6 +2,11 @@ import { z } from "zod";
 import { describeAvailability } from "../../domain/scheduling/index.js";
 import { findSlots, schedulingRules } from "../../services/booking.js";
 import { defineTool } from "../registry.js";
+import {
+	appointmentTypeArg,
+	resolveType,
+	TEAM_CONFIRMS,
+} from "./appointment_type.js";
 import { describe } from "./common.js";
 
 const MAX_SLOTS = 5;
@@ -12,6 +17,7 @@ const args = z.strictObject({
 		.optional()
 		.describe("First local date (YYYY-MM-DD) the caller is interested in."),
 	to_date: date.optional().describe("Last local date (YYYY-MM-DD), inclusive."),
+	appointment_type: appointmentTypeArg,
 });
 
 function startOfLocalDay(day: string, timezone: string): Date {
@@ -38,7 +44,10 @@ export const findAppointmentSlotsTool = defineTool({
 	args,
 	tier: 0,
 	async execute(ctx, input) {
-		const rules = schedulingRules(ctx.deps.config);
+		const resolved = resolveType(ctx.deps.config, input.appointment_type);
+		if (!resolved.ok) return resolved.result;
+		const { type, mode } = resolved;
+		const rules = schedulingRules(ctx.deps.config, type);
 		if (!rules.ok)
 			return { status: "unavailable", code: "scheduling_not_configured" };
 		const timezone = rules.value.timezone;
@@ -61,18 +70,28 @@ export const findAppointmentSlotsTool = defineTool({
 				? { to: nextLocalDay(input.to_date, timezone) }
 				: {}),
 			limit: MAX_SLOTS,
+			...(type === undefined ? {} : { type }),
 		});
 		if (found.status !== "ok")
 			return { status: "unavailable", code: "scheduling_not_configured" };
+		const spoken = describeAvailability(
+			found.slots,
+			timezone,
+			ctx.deps.clock.now(),
+		);
+		const teamConfirms = mode === "draft" && found.slots.length > 0;
 		return {
 			status: "ok",
 			data: {
+				...(type === undefined
+					? {}
+					: { appointment_type: type, team_confirms: mode === "draft" }),
 				slots: found.slots.map((slot) => ({
 					starts_at: slot.starts_at.toISOString(),
 					label: slot.local_label,
 				})),
 			},
-			speak: describeAvailability(found.slots, timezone, ctx.deps.clock.now()),
+			speak: teamConfirms ? `${spoken} ${TEAM_CONFIRMS}` : spoken,
 		};
 	},
 });

@@ -22,6 +22,7 @@ import {
 	OPEN_TASK,
 	planRecords,
 } from "./retention_age_plan.js";
+import { expireContactlessFollowUps } from "./retention_follow_ups.js";
 import {
 	DELETED,
 	EXPIRED,
@@ -132,6 +133,7 @@ export async function purgeExpiredPersonalData(
 		const snapshot = await loadSnapshot(tx);
 		const kept = new Set(snapshot.contacts.map((c) => c.id));
 		const plan = planRecords(snapshot, kept, record_cutoff);
+		await expireContactlessFollowUps(tx, record_cutoff);
 		const result: AgePurgeResult = {
 			counts: {
 				...callData,
