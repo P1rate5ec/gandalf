@@ -1,0 +1,63 @@
+# FICTIONAL business for `pnpm testdrive`. It is not the client's business and must never be
+# copied into config/business/, which holds the real client's facts (still unknown). Names,
+# numbers, prices and policies are invented; phone numbers are in the fictional 555-01xx block.
+business:
+  name: "FICTIONAL - Birchline Builders (test drive only)"
+  spoken_name: Birchline Builders
+locale:
+  default_country: CA
+  timezone: America/Toronto
+  currency: CAD
+topics:
+  services:
+    answer: >-
+      Birchline Builders builds decks, fences, porches and pergolas, and sells cedar deck boards,
+      fence panels, post anchors and deck stain.
+  service_area:
+    answer: Birchline Builders works in Toronto, Etobicoke and Mississauga.
+  hours:
+    answer: The office is open Monday to Friday, 8 AM to 5 PM.
+  estimates:
+    answer: Estimate visits are free. An estimator comes to the property and measures.
+  warranty:
+    answer: Workmanship is covered for two years. Materials carry the manufacturer's own warranty.
+  payment_methods:
+    answer: We take e-transfer, cheque and credit card. The team arranges payment in writing.
+  permits:
+    answer: When a deck needs a permit, our team prepares the drawings and the application.
+  materials:
+    answer: We build in western red cedar, pressure treated pine and composite.
+  delivery:
+    answer: We deliver materials inside our service area. There is a delivery fee per order.
+  pickup:
+    answer: Orders can be picked up from the yard during office hours once the team confirms them.
+hours:
+  weekly:
+    - { day: 1, open: "08:00", close: "17:00" }
+    - { day: 2, open: "08:00", close: "17:00" }
+    - { day: 3, open: "08:00", close: "17:00" }
+    - { day: 4, open: "08:00", close: "17:00" }
+    - { day: 5, open: "08:00", close: "17:00" }
+scheduling:
+  enabled: true
+  resource_id: estimator
+  weekly:
+    - { day: 1, open: "09:00", close: "16:00" }
+    - { day: 2, open: "09:00", close: "16:00" }
+    - { day: 3, open: "09:00", close: "16:00" }
+    - { day: 4, open: "09:00", close: "16:00" }
+    - { day: 5, open: "09:00", close: "16:00" }
+  slot_minutes: 60
+  buffer_minutes: 0
+  min_lead_minutes: 60
+  max_days_ahead: 14
+  self_service_changes: visit_number
+handoff:
+  transfer_target_e164: "+12025550123"
+pricing:
+  tax: { mode: added, rate_bps: 1300 }
+  fees:
+    - { id: delivery, label: Delivery fee, amount_cents: 4500, applies_to: order, currency: CAD }
+limits:
+  # One person testing all day from one number; the shipped default (20) would lock them out.
+  max_calls_per_number_per_day: 300

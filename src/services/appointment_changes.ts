@@ -1,10 +1,9 @@
-import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
-import { appointments, contacts } from "../db/schema.js";
+import { and, eq, gt } from "drizzle-orm";
+import { appointments } from "../db/schema.js";
 import { canTransitionAppointment } from "../domain/lead/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
 import { checkSlot, isSlotTakenError, type SlotError } from "./booking.js";
-import { callerIdOrNull } from "./caller_id.js";
 import {
 	type DbOrTx,
 	inTransaction,
@@ -13,113 +12,61 @@ import {
 	ServiceError,
 } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
+import { normalizeVisitNumber } from "./visit_number.js";
 
 /*
- * Caller-ID-scoped reads and changes of existing appointments (R-08, T-05).
- * A foreign id, a missing id and a malformed id all look the same.
+ * Moving and cancelling an appointment on a call (Bobby's ruling, 2026-11-24). Ownership is
+ * the call that booked the visit, or the visit number given at booking; a caller ID proves
+ * nothing (D-081). A foreign id, a missing id and a malformed id all look the same.
  */
 
-export interface UpcomingAppointment {
-	id: string;
-	starts_at: Date;
-	ends_at: Date;
-}
+/** How the caller owns the visit. Checked again under the lock when the change is made. */
+export type VisitProof =
+	| { kind: "this_call" }
+	| { kind: "visit_number"; visit_number: string };
 
-/**
- * Self-service matching rule (R-06/R-16 identity binding, C-1): an appointment is the
- * caller's own only when it belongs to a live contact whose phone_e164 equals the
- * call's stored, valid E.164 caller ID, whose phone_ownership is 'caller_id' (the
- * number was confirmed on a call FROM that line) and whose phone was confirmed. A
- * number a caller merely stated ('stated', or NULL for rows of unknown provenance)
- * never grants self-service, so pre-registering someone else's number achieves nothing.
- */
-function callerOwnsContact(from_e164: string) {
-	return and(
-		eq(contacts.phoneE164, from_e164),
-		eq(contacts.phoneOwnership, "caller_id"),
-		isNotNull(contacts.phoneVerifiedAt),
-		isNull(contacts.deletedAt),
-	);
-}
-
-function ownedCondition(appointment_id: string, from_e164: string, now: Date) {
+function ownedCondition(
+	appointment_id: string,
+	call_id: string,
+	proof: VisitProof,
+	now: Date,
+) {
+	const number =
+		proof.kind === "visit_number"
+			? normalizeVisitNumber(proof.visit_number)
+			: undefined;
+	if (proof.kind === "visit_number" && number === undefined) return undefined;
 	return and(
 		eq(appointments.id, appointment_id),
 		eq(appointments.status, "booked"),
 		gt(appointments.startsAt, now),
-		callerOwnsContact(from_e164),
+		number === undefined
+			? eq(appointments.createdByCallId, call_id)
+			: eq(appointments.visitNumber, number),
 	);
-}
-
-/** Only id and times of the caller's own upcoming appointments, never the purpose (R-08, T-05). */
-export async function listUpcomingForCaller(
-	deps: ServiceDeps,
-	raw_from_e164: string | null,
-): Promise<UpcomingAppointment[]> {
-	const from_e164 = callerIdOrNull(raw_from_e164);
-	if (from_e164 === null) return [];
-	const now = deps.clock.now();
-	return deps.db
-		.select({
-			id: appointments.id,
-			starts_at: appointments.startsAt,
-			ends_at: appointments.endsAt,
-		})
-		.from(appointments)
-		.innerJoin(contacts, eq(contacts.id, appointments.contactId))
-		.where(
-			and(
-				eq(appointments.status, "booked"),
-				gt(appointments.startsAt, now),
-				callerOwnsContact(from_e164),
-			),
-		)
-		.orderBy(appointments.startsAt)
-		.limit(10);
 }
 
 type OwnedRow = typeof appointments.$inferSelect;
 
 async function loadOwned(
-	db: DbOrTx,
-	appointment_id: string,
-	from_e164: string | null,
+	tx: DbOrTx,
+	input: { appointment_id: string; call_id: string; proof: VisitProof },
 	now: Date,
-	lock: boolean,
 ): Promise<OwnedRow | undefined> {
-	const callerId = callerIdOrNull(from_e164);
-	if (callerId === null || !isUuid(appointment_id)) return undefined;
-	const query = db
-		.select({ appointment: appointments })
-		.from(appointments)
-		.innerJoin(contacts, eq(contacts.id, appointments.contactId))
-		.where(ownedCondition(appointment_id, callerId, now));
-	const [row] = lock
-		? await query.for("update", { of: appointments })
-		: await query;
-	return row?.appointment;
-}
-
-/** True when the caller ID owns this upcoming appointment. Missing and foreign ids look the same. */
-export async function isOwnedUpcoming(
-	deps: ServiceDeps,
-	appointment_id: string,
-	from_e164: string | null,
-): Promise<UpcomingAppointment | undefined> {
-	const row = await loadOwned(
-		deps.db,
-		appointment_id,
-		from_e164,
-		deps.clock.now(),
-		false,
+	if (!isUuid(input.appointment_id)) return undefined;
+	const condition = ownedCondition(
+		input.appointment_id,
+		input.call_id,
+		input.proof,
+		now,
 	);
-	return row === undefined
-		? undefined
-		: {
-				id: row.id,
-				starts_at: row.startsAt,
-				ends_at: row.endsAt,
-			};
+	if (condition === undefined) return undefined;
+	const [row] = await tx
+		.select()
+		.from(appointments)
+		.where(condition)
+		.for("update");
+	return row;
 }
 
 const NOT_YOURS = { code: "not_your_appointment" } as const;
@@ -144,7 +91,7 @@ export async function rescheduleAppointment(
 	input: {
 		call_id: string;
 		appointment_id: string;
-		from_e164: string | null;
+		proof: VisitProof;
 		new_starts_at: Date;
 	},
 ): Promise<
@@ -162,13 +109,7 @@ export async function rescheduleAppointment(
 	const now = deps.clock.now();
 	try {
 		return await inTransaction(deps, async (tx, txDeps) => {
-			const old = await loadOwned(
-				tx,
-				input.appointment_id,
-				input.from_e164,
-				now,
-				true,
-			);
+			const old = await loadOwned(tx, input, now);
 			if (old === undefined) return err(NOT_YOURS);
 			if (deps.config.scheduling.self_service_changes === "owner_task_only") {
 				await changeNotice(
@@ -213,6 +154,7 @@ export async function rescheduleAppointment(
 				endsAt: slot.value.ends_at,
 				status: "booked",
 				purpose: old.purpose,
+				visitNumber: old.visitNumber,
 				rescheduledFromId: old.id,
 				createdByCallId: input.call_id,
 				createdAt: now,
@@ -249,19 +191,13 @@ export async function rescheduleAppointment(
 
 export async function cancelAppointment(
 	deps: ServiceDeps,
-	input: { call_id: string; appointment_id: string; from_e164: string | null },
+	input: { call_id: string; appointment_id: string; proof: VisitProof },
 ): Promise<
 	Result<{ status: "cancelled" | "owner_will_handle" }, typeof NOT_YOURS>
 > {
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
-		const old = await loadOwned(
-			tx,
-			input.appointment_id,
-			input.from_e164,
-			now,
-			true,
-		);
+		const old = await loadOwned(tx, input, now);
 		if (old === undefined) return err(NOT_YOURS);
 		if (deps.config.scheduling.self_service_changes === "owner_task_only") {
 			await changeNotice(

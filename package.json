@@ -36,7 +36,8 @@
     "ci:local": "tsx src/cli/ci_local.ts",
     "eval:callers": "tsx src/cli/eval_callers.ts",
     "voice:loop": "tsx src/cli/voice_loop.ts",
-    "preflight": "tsx src/cli/preflight.ts"
+    "preflight": "tsx src/cli/preflight.ts",
+    "testdrive": "tsx src/cli/testdrive.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

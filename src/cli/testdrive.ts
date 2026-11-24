@@ -1,0 +1,269 @@
+/**
+ * `pnpm testdrive [--fresh] [--no-voice] [--no-open]`: everything needed to try the receptionist
+ * on this machine, in one command. Run it in the shell that holds ANTHROPIC_API_KEY.
+ *
+ * It starts, as separate processes (the two worlds stay apart, CLAUDE.md invariant 1):
+ *   the voice box   local speech, when var/voice/.venv exists          127.0.0.1:4399
+ *   the brain       fictional business, real model                     127.0.0.1:4300
+ *   the test phone  the page to talk on                                127.0.0.1:4310
+ *   the inspection  the CRM, when Bobby has created its login          127.0.0.1:4301
+ * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
+ * The model key is handed to the brain process only. The brain's token is made here, at random,
+ * for this run, and is never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
+ * the test drive's own database first.
+ */
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { isDirectRun } from "./open_database.js";
+import { loadTestdriveBusiness } from "./testdrive_business.js";
+
+const DATABASE = "gandalf_testdrive";
+const PG_PORT = "54329";
+const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
+const VENV = "var/voice/.venv/bin/python";
+const PORTS = { brain: 4300, admin: 4301, phone: 4310, voice: 4399 } as const;
+/** Every secret a child other than the brain has no use for. */
+const SECRETS = [
+	"ANTHROPIC_API_KEY",
+	"LOCAL_MODEL_API_KEY",
+	"ELEVENLABS_API_KEY",
+	"OPENAI_API_KEY",
+] as const;
+
+type Env = Record<string, string | undefined>;
+
+export interface TestdrivePlan {
+	readonly brain: Env;
+	readonly phone: Env;
+	readonly admin: Env;
+	readonly voice: Env;
+}
+
+/** The environment of each process. Only the brain's holds the model key. Pure. */
+export function planEnvironments(
+	source: Env,
+	options: { token: string; user: string; voice: boolean; admin: boolean },
+): TestdrivePlan {
+	const bare: Env = { ...source };
+	for (const name of [...SECRETS, "BRAIN_API_TOKEN", "DATABASE_URL"])
+		delete bare[name];
+	const model = source.LLM_MODEL || "claude-opus-5-5";
+	const base: Env = {
+		...bare,
+		TESTDRIVE: "1",
+		NODE_ENV: "development",
+		DATABASE_URL: `postgres://${options.user}@127.0.0.1:${PG_PORT}/${DATABASE}`,
+		DATABASE_MIGRATE: "auto",
+		LOG_LEVEL: source.LOG_LEVEL || "warn",
+		LLM_MODEL: model,
+		BRAIN_PORT: String(PORTS.brain),
+		BRAIN_HOST: "127.0.0.1",
+		ADMIN_PORT: String(PORTS.admin),
+		ADMIN_HOST: "127.0.0.1",
+		...(options.voice ? { VOICEBOX_PORT: String(PORTS.voice) } : {}),
+	};
+	return {
+		brain: {
+			...base,
+			BRAIN_API_TOKEN: options.token,
+			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
+			LLM_PROVIDER: "anthropic",
+			LLM_EFFORT: source.LLM_EFFORT || "low",
+			LLM_TIMEOUT_MS: source.LLM_TIMEOUT_MS || "15000",
+			REPLY_JUDGE_TIMEOUT_MS: source.REPLY_JUDGE_TIMEOUT_MS || "4000",
+			SPOOL_DIR: "var/testdrive/spool",
+		},
+		phone: {
+			...base,
+			BRAIN_API_TOKEN: options.token,
+			PHONE_PORT: String(PORTS.phone),
+			...(options.admin
+				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
+				: {}),
+		},
+		admin: { ...base, DATABASE_MIGRATE: "off" },
+		voice: { ...base, DATABASE_URL: undefined },
+	};
+}
+
+const out = (text: string): void => void process.stdout.write(`${text}\n`);
+
+function postgres(tool: string, ...args: string[]): boolean {
+	return (
+		spawnSync(
+			`${PG_BIN}/${tool}`,
+			["-h", "127.0.0.1", "-p", PG_PORT, ...args],
+			{ stdio: "ignore" },
+		).status === 0
+	);
+}
+
+function prepareDatabase(fresh: boolean): string | undefined {
+	if (!postgres("pg_isready")) {
+		if (!existsSync("var/pg17/PG_VERSION"))
+			return "no test PostgreSQL under var/pg17 (see README, Real PostgreSQL proofs).";
+		spawnSync(
+			`${PG_BIN}/pg_ctl`,
+			[
+				"-D",
+				"var/pg17",
+				"-w",
+				"-l",
+				"var/pg17/server.log",
+				"-o",
+				`-p ${PG_PORT} -c listen_addresses=127.0.0.1 -c unix_socket_directories=`,
+				"start",
+			],
+			{ stdio: "ignore" },
+		);
+		if (!postgres("pg_isready")) return "the test PostgreSQL did not start.";
+	}
+	if (fresh && !postgres("dropdb", "--if-exists", "--force", DATABASE))
+		return "the test drive's database could not be dropped.";
+	if (!postgres("psql", "-d", DATABASE, "-c", "select 1"))
+		if (!postgres("createdb", DATABASE))
+			return "the test drive's database could not be created.";
+	return undefined;
+}
+
+const children: { name: string; child: ChildProcess }[] = [];
+let stopping = false;
+
+function start(
+	name: string,
+	command: string,
+	args: string[],
+	env: Env,
+	needed: boolean,
+): ChildProcess {
+	const child = spawn(command, args, {
+		env: env as NodeJS.ProcessEnv,
+		stdio: ["ignore", "inherit", "inherit"],
+	});
+	children.push({ name, child });
+	child.on("exit", (code) => {
+		if (stopping) return;
+		out(`testdrive: ${name} stopped (exit ${code ?? "signal"}).`);
+		if (needed) stop(1);
+	});
+	return child;
+}
+
+function stop(code: number): void {
+	if (stopping) return;
+	stopping = true;
+	for (const { child } of children) child.kill("SIGTERM");
+	setTimeout(() => {
+		for (const { child } of children)
+			if (child.exitCode === null) child.kill("SIGKILL");
+		process.exit(code);
+	}, 4_000).unref();
+	void Promise.all(
+		children.map(({ child }) =>
+			child.exitCode !== null || child.signalCode !== null
+				? undefined
+				: new Promise((resolve) => child.once("exit", resolve)),
+		),
+	).then(() => process.exit(code));
+}
+
+async function until(url: string, seconds: number): Promise<boolean> {
+	for (let i = 0; i < seconds * 2 && !stopping; i++) {
+		try {
+			const r = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+			if (r.status < 500) return true;
+		} catch {
+			// not up yet
+		}
+		await new Promise((resolve) => setTimeout(resolve, 500));
+	}
+	return false;
+}
+
+async function main(): Promise<void> {
+	const { values } = parseArgs({
+		options: {
+			fresh: { type: "boolean", default: false },
+			"no-voice": { type: "boolean", default: false },
+			"no-open": { type: "boolean", default: false },
+		},
+		strict: true,
+	});
+	const fail = (text: string): void => {
+		process.stderr.write(`testdrive: ${text}\n`);
+		process.exitCode = 1;
+	};
+	if (process.env.NODE_ENV === "production")
+		return fail("refusing to start with NODE_ENV=production.");
+	if (!process.env.ANTHROPIC_API_KEY)
+		return fail(
+			"ANTHROPIC_API_KEY is not set in this shell. Export it here, then run this again.",
+		);
+	const business = loadTestdriveBusiness();
+	const problem = prepareDatabase(values.fresh);
+	if (problem !== undefined) return fail(problem);
+	mkdirSync("var/testdrive/spool", { recursive: true, mode: 0o700 });
+
+	const voice = !values["no-voice"] && existsSync(VENV);
+	const admin = existsSync(
+		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
+	);
+	const plan = planEnvironments(process.env, {
+		token: randomBytes(32).toString("hex"),
+		user: process.env.USER ?? "postgres",
+		voice,
+		admin,
+	});
+	for (const signal of ["SIGINT", "SIGTERM"] as const)
+		process.on(signal, () => stop(0));
+
+	const tsx = "node_modules/.bin/tsx";
+	out(
+		`testdrive: ${business.business.spoken_name} (fictional) on ${plan.brain.LLM_MODEL}. Starting.`,
+	);
+	if (voice)
+		start(
+			"the voice box",
+			VENV,
+			["scripts/voicebox/voicebox.py"],
+			{
+				...plan.voice,
+				VOICEBOX_HINT:
+					"A phone call to Birchline Builders about a cedar deck, fence, porch or pergola in Etobicoke, Toronto or Mississauga.",
+			},
+			false,
+		);
+	else out("testdrive: no voice box (var/voice/.venv); you can type instead.");
+	start("the brain", tsx, ["src/cli/testdrive_brain.ts"], plan.brain, true);
+	if (!(await until(`http://127.0.0.1:${PORTS.brain}/healthz`, 200))) {
+		if (!stopping) {
+			process.stderr.write("testdrive: the brain did not come up.\n");
+			stop(1);
+		}
+		return;
+	}
+	if (admin)
+		start(
+			"the inspection",
+			tsx,
+			["src/cli/admin_server.ts"],
+			plan.admin,
+			false,
+		);
+	else
+		out(
+			"testdrive: the CRM is off: run `pnpm admin:set-login` once (you choose the login), then start this again.",
+		);
+	start("the test phone", tsx, ["src/cli/phone_server.ts"], plan.phone, true);
+	const url = `http://127.0.0.1:${PORTS.phone}/`;
+	if (!(await until(url, 30))) return;
+	if (voice && !(await until(`http://127.0.0.1:${PORTS.voice}/healthz`, 120)))
+		out("testdrive: the voice box is not ready yet; type until it is.");
+	out(`\n  Ready. Talk to it at ${url}\n  Ctrl-C stops everything.\n`);
+	if (!values["no-open"])
+		spawn("open", ["-a", "Google Chrome", url], { stdio: "ignore" });
+}
+
+if (isDirectRun(import.meta.url)) await main();

@@ -1,0 +1,1963 @@
+{
+	"id": "47644810-85e1-4e67-bcb3-27af1021c458",
+	"prevId": "262d825e-3fba-4c44-a43f-a71ef6d2fccb",
+	"version": "7",
+	"dialect": "postgresql",
+	"tables": {
+		"public.appointments": {
+			"name": "appointments",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"lead_id": {
+					"name": "lead_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"resource_id": {
+					"name": "resource_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"starts_at": {
+					"name": "starts_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"ends_at": {
+					"name": "ends_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "appointment_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'booked'"
+				},
+				"purpose": {
+					"name": "purpose",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"visit_number": {
+					"name": "visit_number",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"rescheduled_from_id": {
+					"name": "rescheduled_from_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_by_call_id": {
+					"name": "created_by_call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"appointments_contact_idx": {
+					"name": "appointments_contact_idx",
+					"columns": [
+						{
+							"expression": "contact_id",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"appointments_visit_number_live_key": {
+					"name": "appointments_visit_number_live_key",
+					"columns": [
+						{
+							"expression": "visit_number",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"appointments\".\"status\" = 'booked'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"appointments_contact_id_contacts_id_fk": {
+					"name": "appointments_contact_id_contacts_id_fk",
+					"tableFrom": "appointments",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"appointments_lead_id_leads_id_fk": {
+					"name": "appointments_lead_id_leads_id_fk",
+					"tableFrom": "appointments",
+					"tableTo": "leads",
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"appointments_rescheduled_from_id_appointments_id_fk": {
+					"name": "appointments_rescheduled_from_id_appointments_id_fk",
+					"tableFrom": "appointments",
+					"tableTo": "appointments",
+					"columnsFrom": ["rescheduled_from_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"appointments_created_by_call_id_calls_id_fk": {
+					"name": "appointments_created_by_call_id_calls_id_fk",
+					"tableFrom": "appointments",
+					"tableTo": "calls",
+					"columnsFrom": ["created_by_call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"appointments_time_order_check": {
+					"name": "appointments_time_order_check",
+					"value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
+				},
+				"appointments_visit_number_check": {
+					"name": "appointments_visit_number_check",
+					"value": "\"appointments\".\"visit_number\" ~ '^[1-9][0-9]{7}$'"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.audit_events": {
+			"name": "audit_events",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "bigint",
+					"primaryKey": true,
+					"notNull": true,
+					"identity": {
+						"type": "always",
+						"name": "audit_events_id_seq",
+						"schema": "public",
+						"increment": "1",
+						"startWith": "1",
+						"minValue": "1",
+						"maxValue": "9223372036854775807",
+						"cache": "1",
+						"cycle": false
+					}
+				},
+				"at": {
+					"name": "at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"actor_type": {
+					"name": "actor_type",
+					"type": "actor_type",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"actor_id": {
+					"name": "actor_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"action": {
+					"name": "action",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"entity_type": {
+					"name": "entity_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"entity_id": {
+					"name": "entity_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"data": {
+					"name": "data",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.call_turns": {
+			"name": "call_turns",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"seq": {
+					"name": "seq",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"role": {
+					"name": "role",
+					"type": "turn_role",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"kind": {
+					"name": "kind",
+					"type": "turn_kind",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"text": {
+					"name": "text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"was_interrupted": {
+					"name": "was_interrupted",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"stt_confidence": {
+					"name": "stt_confidence",
+					"type": "real",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"metrics": {
+					"name": "metrics",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"call_turns_call_id_calls_id_fk": {
+					"name": "call_turns_call_id_calls_id_fk",
+					"tableFrom": "call_turns",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"call_turns_call_id_seq_key": {
+					"name": "call_turns_call_id_seq_key",
+					"nullsNotDistinct": false,
+					"columns": ["call_id", "seq"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.calls": {
+			"name": "calls",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"direction": {
+					"name": "direction",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"provider": {
+					"name": "provider",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"provider_call_id": {
+					"name": "provider_call_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"from_e164": {
+					"name": "from_e164",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"to_e164": {
+					"name": "to_e164",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"started_at": {
+					"name": "started_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"ended_at": {
+					"name": "ended_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"end_reason": {
+					"name": "end_reason",
+					"type": "call_end_reason",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"ai_disclosed_at": {
+					"name": "ai_disclosed_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"recording_enabled": {
+					"name": "recording_enabled",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"recording_consent": {
+					"name": "recording_consent",
+					"type": "recording_consent",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'not_applicable'"
+				},
+				"summary": {
+					"name": "summary",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"urgent": {
+					"name": "urgent",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"is_simulated": {
+					"name": "is_simulated",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"calls_started_at_idx": {
+					"name": "calls_started_at_idx",
+					"columns": [
+						{
+							"expression": "started_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"calls_from_e164_started_at_idx": {
+					"name": "calls_from_e164_started_at_idx",
+					"columns": [
+						{
+							"expression": "from_e164",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						},
+						{
+							"expression": "started_at",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {
+				"calls_contact_id_contacts_id_fk": {
+					"name": "calls_contact_id_contacts_id_fk",
+					"tableFrom": "calls",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"calls_provider_call_id_key": {
+					"name": "calls_provider_call_id_key",
+					"nullsNotDistinct": false,
+					"columns": ["provider", "provider_call_id"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"calls_direction_check": {
+					"name": "calls_direction_check",
+					"value": "\"calls\".\"direction\" in ('inbound', 'outbound')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.consent_records": {
+			"name": "consent_records",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"kind": {
+					"name": "kind",
+					"type": "consent_kind",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"wording_version": {
+					"name": "wording_version",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"consent_records_call_id_calls_id_fk": {
+					"name": "consent_records_call_id_calls_id_fk",
+					"tableFrom": "consent_records",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"consent_records_contact_id_contacts_id_fk": {
+					"name": "consent_records_contact_id_contacts_id_fk",
+					"tableFrom": "consent_records",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"consent_records_status_check": {
+					"name": "consent_records_status_check",
+					"value": "\"consent_records\".\"status\" in ('given', 'declined', 'disclosed')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.contacts": {
+			"name": "contacts",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"full_name": {
+					"name": "full_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"phone_e164": {
+					"name": "phone_e164",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"phone_raw": {
+					"name": "phone_raw",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"phone_ownership": {
+					"name": "phone_ownership",
+					"type": "phone_ownership",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"email": {
+					"name": "email",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"preferred_contact_method": {
+					"name": "preferred_contact_method",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"name_verified_at": {
+					"name": "name_verified_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"phone_verified_at": {
+					"name": "phone_verified_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"phone_raw_verified_at": {
+					"name": "phone_raw_verified_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"email_verified_at": {
+					"name": "email_verified_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"notes": {
+					"name": "notes",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"deleted_at": {
+					"name": "deleted_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"contacts_phone_e164_key": {
+					"name": "contacts_phone_e164_key",
+					"nullsNotDistinct": false,
+					"columns": ["phone_e164"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"contacts_preferred_contact_method_check": {
+					"name": "contacts_preferred_contact_method_check",
+					"value": "\"contacts\".\"preferred_contact_method\" in ('phone', 'sms', 'email')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.job_sites": {
+			"name": "job_sites",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"address_text": {
+					"name": "address_text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"address_verified_at": {
+					"name": "address_verified_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"notes": {
+					"name": "notes",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"job_sites_contact_id_contacts_id_fk": {
+					"name": "job_sites_contact_id_contacts_id_fk",
+					"tableFrom": "job_sites",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.leads": {
+			"name": "leads",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"kind": {
+					"name": "kind",
+					"type": "lead_kind",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "lead_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'new'"
+				},
+				"job_type": {
+					"name": "job_type",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"job_site_id": {
+					"name": "job_site_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"location_text": {
+					"name": "location_text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"timing_text": {
+					"name": "timing_text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"budget_text": {
+					"name": "budget_text",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"details": {
+					"name": "details",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_verified": {
+					"name": "is_verified",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"leads_contact_id_contacts_id_fk": {
+					"name": "leads_contact_id_contacts_id_fk",
+					"tableFrom": "leads",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"leads_call_id_calls_id_fk": {
+					"name": "leads_call_id_calls_id_fk",
+					"tableFrom": "leads",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"leads_job_site_id_job_sites_id_fk": {
+					"name": "leads_job_site_id_job_sites_id_fk",
+					"tableFrom": "leads",
+					"tableTo": "job_sites",
+					"columnsFrom": ["job_site_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.negotiation_events": {
+			"name": "negotiation_events",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "bigint",
+					"primaryKey": true,
+					"notNull": true,
+					"identity": {
+						"type": "always",
+						"name": "negotiation_events_id_seq",
+						"schema": "public",
+						"increment": "1",
+						"startWith": "1",
+						"minValue": "1",
+						"maxValue": "9223372036854775807",
+						"cache": "1",
+						"cycle": false
+					}
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"product_id": {
+					"name": "product_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"policy_version": {
+					"name": "policy_version",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"quantity": {
+					"name": "quantity",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"offered_unit_price_cents": {
+					"name": "offered_unit_price_cents",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"decision": {
+					"name": "decision",
+					"type": "negotiation_decision",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"result": {
+					"name": "result",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"negotiation_events_product_id_products_id_fk": {
+					"name": "negotiation_events_product_id_products_id_fk",
+					"tableFrom": "negotiation_events",
+					"tableTo": "products",
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.negotiation_policies": {
+			"name": "negotiation_policies",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"version": {
+					"name": "version",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "negotiation_policy_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'draft'"
+				},
+				"rules": {
+					"name": "rules",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"approved_by": {
+					"name": "approved_by",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"approved_at": {
+					"name": "approved_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {
+				"negotiation_policies_one_active_idx": {
+					"name": "negotiation_policies_one_active_idx",
+					"columns": [
+						{
+							"expression": "status",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"negotiation_policies\".\"status\" = 'active'",
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				}
+			},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"negotiation_policies_version_key": {
+					"name": "negotiation_policies_version_key",
+					"nullsNotDistinct": false,
+					"columns": ["version"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.outbound_messages": {
+			"name": "outbound_messages",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"channel": {
+					"name": "channel",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"to_address": {
+					"name": "to_address",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"template": {
+					"name": "template",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"body": {
+					"name": "body",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "outbound_message_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'pending_approval'"
+				},
+				"idempotency_key": {
+					"name": "idempotency_key",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"sent_at": {
+					"name": "sent_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"error": {
+					"name": "error",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"outbound_messages_call_id_calls_id_fk": {
+					"name": "outbound_messages_call_id_calls_id_fk",
+					"tableFrom": "outbound_messages",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"outbound_messages_contact_id_contacts_id_fk": {
+					"name": "outbound_messages_contact_id_contacts_id_fk",
+					"tableFrom": "outbound_messages",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"outbound_messages_idempotency_key_key": {
+					"name": "outbound_messages_idempotency_key_key",
+					"nullsNotDistinct": false,
+					"columns": ["idempotency_key"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"outbound_messages_channel_check": {
+					"name": "outbound_messages_channel_check",
+					"value": "\"outbound_messages\".\"channel\" in ('sms', 'email')"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.pending_actions": {
+			"name": "pending_actions",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"tool_name": {
+					"name": "tool_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"payload": {
+					"name": "payload",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"payload_hash": {
+					"name": "payload_hash",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"read_back": {
+					"name": "read_back",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "pending_action_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'proposed'"
+				},
+				"issued_after_caller_seq": {
+					"name": "issued_after_caller_seq",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"requires_dtmf": {
+					"name": "requires_dtmf",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"expires_at": {
+					"name": "expires_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"read_back_spoken_at": {
+					"name": "read_back_spoken_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"read_back_turn_id": {
+					"name": "read_back_turn_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"resolved_at": {
+					"name": "resolved_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"result": {
+					"name": "result",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"pending_actions_call_id_calls_id_fk": {
+					"name": "pending_actions_call_id_calls_id_fk",
+					"tableFrom": "pending_actions",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.product_requests": {
+			"name": "product_requests",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"product_id": {
+					"name": "product_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"quantity": {
+					"name": "quantity",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"kind": {
+					"name": "kind",
+					"type": "product_request_kind",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "product_request_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'pending_owner_approval'"
+				},
+				"unit_price_cents": {
+					"name": "unit_price_cents",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"currency": {
+					"name": "currency",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"terms": {
+					"name": "terms",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"policy_version": {
+					"name": "policy_version",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"product_requests_contact_id_contacts_id_fk": {
+					"name": "product_requests_contact_id_contacts_id_fk",
+					"tableFrom": "product_requests",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"product_requests_call_id_calls_id_fk": {
+					"name": "product_requests_call_id_calls_id_fk",
+					"tableFrom": "product_requests",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"product_requests_product_id_products_id_fk": {
+					"name": "product_requests_product_id_products_id_fk",
+					"tableFrom": "product_requests",
+					"tableTo": "products",
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {
+				"product_requests_quantity_check": {
+					"name": "product_requests_quantity_check",
+					"value": "\"product_requests\".\"quantity\" > 0"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.products": {
+			"name": "products",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"sku": {
+					"name": "sku",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"name": {
+					"name": "name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"description": {
+					"name": "description",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"category": {
+					"name": "category",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"list_price_cents": {
+					"name": "list_price_cents",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"currency": {
+					"name": "currency",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"quantity_on_hand": {
+					"name": "quantity_on_hand",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_active": {
+					"name": "is_active",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": true
+				},
+				"source": {
+					"name": "source",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"products_sku_key": {
+					"name": "products_sku_key",
+					"nullsNotDistinct": false,
+					"columns": ["sku"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"products_price_check": {
+					"name": "products_price_check",
+					"value": "\"products\".\"list_price_cents\" is null or (\"products\".\"list_price_cents\" >= 0 and \"products\".\"currency\" is not null)"
+				}
+			},
+			"isRLSEnabled": false
+		},
+		"public.tasks": {
+			"name": "tasks",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"kind": {
+					"name": "kind",
+					"type": "task_kind",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "task_status",
+					"typeSchema": "public",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "'open'"
+				},
+				"priority": {
+					"name": "priority",
+					"type": "integer",
+					"primaryKey": false,
+					"notNull": true,
+					"default": 0
+				},
+				"due_at": {
+					"name": "due_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"title": {
+					"name": "title",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"body": {
+					"name": "body",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"contact_id": {
+					"name": "contact_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"lead_id": {
+					"name": "lead_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": false
+				},
+				"is_seeded": {
+					"name": "is_seeded",
+					"type": "boolean",
+					"primaryKey": false,
+					"notNull": true,
+					"default": false
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				},
+				"updated_at": {
+					"name": "updated_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"tasks_contact_id_contacts_id_fk": {
+					"name": "tasks_contact_id_contacts_id_fk",
+					"tableFrom": "tasks",
+					"tableTo": "contacts",
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"tasks_call_id_calls_id_fk": {
+					"name": "tasks_call_id_calls_id_fk",
+					"tableFrom": "tasks",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				},
+				"tasks_lead_id_leads_id_fk": {
+					"name": "tasks_lead_id_leads_id_fk",
+					"tableFrom": "tasks",
+					"tableTo": "leads",
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {},
+			"policies": {},
+			"checkConstraints": {},
+			"isRLSEnabled": false
+		},
+		"public.tool_invocations": {
+			"name": "tool_invocations",
+			"schema": "",
+			"columns": {
+				"id": {
+					"name": "id",
+					"type": "uuid",
+					"primaryKey": true,
+					"notNull": true,
+					"default": "gen_random_uuid()"
+				},
+				"call_id": {
+					"name": "call_id",
+					"type": "uuid",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"tool_call_id": {
+					"name": "tool_call_id",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"tool_name": {
+					"name": "tool_name",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"args": {
+					"name": "args",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"result": {
+					"name": "result",
+					"type": "jsonb",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"status": {
+					"name": "status",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": true
+				},
+				"created_at": {
+					"name": "created_at",
+					"type": "timestamp with time zone",
+					"primaryKey": false,
+					"notNull": true,
+					"default": "now()"
+				}
+			},
+			"indexes": {},
+			"foreignKeys": {
+				"tool_invocations_call_id_calls_id_fk": {
+					"name": "tool_invocations_call_id_calls_id_fk",
+					"tableFrom": "tool_invocations",
+					"tableTo": "calls",
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
+					"onDelete": "no action",
+					"onUpdate": "no action"
+				}
+			},
+			"compositePrimaryKeys": {},
+			"uniqueConstraints": {
+				"tool_invocations_call_id_tool_call_id_key": {
+					"name": "tool_invocations_call_id_tool_call_id_key",
+					"nullsNotDistinct": false,
+					"columns": ["call_id", "tool_call_id"]
+				}
+			},
+			"policies": {},
+			"checkConstraints": {
+				"tool_invocations_status_check": {
+					"name": "tool_invocations_status_check",
+					"value": "\"tool_invocations\".\"status\" in ('ok', 'refused', 'error')"
+				}
+			},
+			"isRLSEnabled": false
+		}
+	},
+	"enums": {
+		"public.actor_type": {
+			"name": "actor_type",
+			"schema": "public",
+			"values": ["receptionist", "owner", "admin", "system"]
+		},
+		"public.appointment_status": {
+			"name": "appointment_status",
+			"schema": "public",
+			"values": ["booked", "cancelled", "completed", "no_show"]
+		},
+		"public.call_end_reason": {
+			"name": "call_end_reason",
+			"schema": "public",
+			"values": [
+				"caller_hangup",
+				"assistant_hangup",
+				"transferred",
+				"voicemail",
+				"limit_reached",
+				"provider_failure",
+				"internal_failure"
+			]
+		},
+		"public.consent_kind": {
+			"name": "consent_kind",
+			"schema": "public",
+			"values": ["ai_disclosure", "recording", "sms", "email"]
+		},
+		"public.lead_kind": {
+			"name": "lead_kind",
+			"schema": "public",
+			"values": ["construction", "product", "general"]
+		},
+		"public.lead_status": {
+			"name": "lead_status",
+			"schema": "public",
+			"values": [
+				"new",
+				"contacted",
+				"qualified",
+				"estimate_scheduled",
+				"quoted",
+				"won",
+				"lost"
+			]
+		},
+		"public.negotiation_decision": {
+			"name": "negotiation_decision",
+			"schema": "public",
+			"values": [
+				"disabled",
+				"accept",
+				"counter",
+				"reject",
+				"escalate",
+				"stopped"
+			]
+		},
+		"public.negotiation_policy_status": {
+			"name": "negotiation_policy_status",
+			"schema": "public",
+			"values": ["draft", "active", "retired"]
+		},
+		"public.outbound_message_status": {
+			"name": "outbound_message_status",
+			"schema": "public",
+			"values": ["pending_approval", "approved", "sent", "failed", "cancelled"]
+		},
+		"public.pending_action_status": {
+			"name": "pending_action_status",
+			"schema": "public",
+			"values": [
+				"proposed",
+				"confirmed",
+				"superseded",
+				"expired",
+				"declined",
+				"failed"
+			]
+		},
+		"public.phone_ownership": {
+			"name": "phone_ownership",
+			"schema": "public",
+			"values": ["caller_id", "stated"]
+		},
+		"public.product_request_kind": {
+			"name": "product_request_kind",
+			"schema": "public",
+			"values": ["hold", "quote", "order_inquiry", "proposed_agreement"]
+		},
+		"public.product_request_status": {
+			"name": "product_request_status",
+			"schema": "public",
+			"values": [
+				"pending_owner_approval",
+				"approved",
+				"rejected",
+				"cancelled",
+				"fulfilled"
+			]
+		},
+		"public.recording_consent": {
+			"name": "recording_consent",
+			"schema": "public",
+			"values": ["not_applicable", "not_asked", "granted", "declined"]
+		},
+		"public.task_kind": {
+			"name": "task_kind",
+			"schema": "public",
+			"values": [
+				"callback",
+				"estimate_request",
+				"follow_up",
+				"urgent",
+				"review_unverified",
+				"product_inquiry",
+				"message_approval",
+				"offer_review",
+				"appointment_change_notice"
+			]
+		},
+		"public.task_status": {
+			"name": "task_status",
+			"schema": "public",
+			"values": ["open", "in_progress", "done", "cancelled"]
+		},
+		"public.turn_kind": {
+			"name": "turn_kind",
+			"schema": "public",
+			"values": ["speech", "dtmf", "silence", "event"]
+		},
+		"public.turn_role": {
+			"name": "turn_role",
+			"schema": "public",
+			"values": ["caller", "assistant", "system"]
+		}
+	},
+	"schemas": {},
+	"sequences": {},
+	"roles": {},
+	"policies": {},
+	"views": {},
+	"_meta": {
+		"columns": {},
+		"schemas": {},
+		"tables": {}
+	}
+}

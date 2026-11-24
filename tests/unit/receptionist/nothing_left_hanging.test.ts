@@ -115,7 +115,7 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 						{ name: "get_my_appointments", args: {} },
 						{
 							name: "cancel_appointment",
-							args: { appointment_id: "$seeded_appointment_id:1" },
+							args: { visit_number: "none" },
 						},
 					],
 				},
@@ -152,7 +152,7 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 						{
 							name: "reschedule_appointment",
 							args: {
-								appointment_id: "$seeded_appointment_id:1",
+								visit_number: "none",
 								new_starts_at: "$slot:1",
 							},
 						},
@@ -252,7 +252,7 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 						{ name: "get_my_appointments", args: {} },
 						{
 							name: "cancel_appointment",
-							args: { appointment_id: "$seeded_appointment_id:1" },
+							args: { visit_number: "none" },
 						},
 					],
 				},

@@ -50,6 +50,13 @@
 			"when": 1794923537031,
 			"tag": "0006_contact_phone_raw_verified_at",
 			"breakpoints": true
+		},
+		{
+			"idx": 7,
+			"version": "7",
+			"when": 1795517179568,
+			"tag": "0007_visit_number",
+			"breakpoints": true
 		}
 	]
 }

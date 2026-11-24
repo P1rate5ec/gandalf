@@ -14,6 +14,7 @@ import {
 	shortText,
 	slotLabel,
 } from "./common.js";
+import { visitNumberLine } from "./visit.js";
 
 const args = z.strictObject({
 	starts_at: isoInstant.describe(
@@ -90,7 +91,7 @@ export const bookAppointmentTool = defineTool({
 				starts_at: booked.value.starts_at.toISOString(),
 				label,
 			},
-			speak: `You're booked for ${label}.`,
+			speak: `You're booked for ${label}.${visitNumberLine(booked.value.visit_number)}`,
 		};
 	},
 });

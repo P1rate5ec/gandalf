@@ -205,6 +205,8 @@ export const appointments = pgTable(
 		endsAt: ts("ends_at").notNull(),
 		status: appointmentStatus("status").notNull().default("booked"),
 		purpose: text("purpose"),
+		/** What the caller proves a visit with on a later call; kept when the visit moves. */
+		visitNumber: text("visit_number"),
 		rescheduledFromId: uuid("rescheduled_from_id").references(
 			(): AnyPgColumn => appointments.id,
 		),
@@ -216,6 +218,13 @@ export const appointments = pgTable(
 	(t) => [
 		check("appointments_time_order_check", sql`${t.endsAt} > ${t.startsAt}`),
 		index("appointments_contact_idx").on(t.contactId),
+		check(
+			"appointments_visit_number_check",
+			sql`${t.visitNumber} ~ '^[1-9][0-9]{7}$'`,
+		),
+		uniqueIndex("appointments_visit_number_live_key")
+			.on(t.visitNumber)
+			.where(sql`${t.status} = 'booked'`),
 	],
 );
 
