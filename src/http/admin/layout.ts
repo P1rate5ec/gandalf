@@ -34,6 +34,13 @@ const NAV: readonly { label: string; items: readonly NavItem[] }[] = [
 			{ href: "/desk", label: "Desk", icon: "tasks" },
 		],
 	},
+	{
+		label: "Follow-ups",
+		items: [
+			{ href: "/functions", label: "Functions", icon: "overview" },
+			{ href: "/follow-ups", label: "Follow-ups", icon: "calls" },
+		],
+	},
 ];
 
 const ALL_ITEMS = NAV.flatMap((group) => group.items);
@@ -68,9 +75,12 @@ export function page(options: {
 	body: SafeHtml;
 	/** A record page inside the `active` section (not the section's own list). */
 	detail?: boolean;
+	/** The page has owner actions on it, so it does not call itself read-only. */
+	writes?: boolean;
 }): SafeHtml {
 	const { title, active, fmt, body } = options;
 	const detail = options.detail === true;
+	const writes = options.writes === true;
 	return html`<!doctype html>
 <html lang="en">
 <head>
@@ -85,17 +95,17 @@ export function page(options: {
 <a href="#main" class="skip">Skip to content</a>
 <div class="shell">
 <header class="rail">
-<p class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text"><span class="brand-word">Nick AI OS</span><span class="brand-sub">Inspection · read-only</span></span></p>
+<p class="brand"><span class="brand-mark" aria-hidden="true"></span><span class="brand-text"><span class="brand-word">Nick AI OS</span><span class="brand-sub">Inspection${writes ? "" : " · read-only"}</span></span></p>
 <nav class="nav" aria-label="Main navigation">${NAV.map(
 		(group) =>
 			html`<div class="nav-group"><p class="nav-label">${group.label}</p><ul>${group.items.map((item) => navItem(item, active, detail))}</ul></div>`,
 	)}</nav>
-<p class="rail-foot">${icon("lock", 14)}<span>GET only · nothing here writes</span></p>
+<p class="rail-foot">${icon("lock", 14)}<span>${writes ? "Owner actions · nothing here is sent" : "GET only · nothing here writes"}</span></p>
 </header>
 <div class="column">
 <div class="topbar">
 ${crumbs(title, active, detail)}
-<p class="topbar-meta"><span class="pill pill-neutral">read-only</span><span class="tz">${icon("clock", 14)}<span>${fmt.timezone}</span></span></p>
+<p class="topbar-meta"><span class="pill pill-neutral">${writes ? "owner actions" : "read-only"}</span><span class="tz">${icon("clock", 14)}<span>${fmt.timezone}</span></span></p>
 </div>
 <main id="main" class="stage">
 ${body}

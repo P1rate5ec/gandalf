@@ -21,6 +21,7 @@ import {
 	renderProducts,
 	renderTasks,
 } from "./pages.js";
+import { registerFollowUpRoutes } from "./routes_follow_ups.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -46,9 +47,10 @@ const HTML_TYPE = "text/html; charset=utf-8";
 const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
- * Read-only inspection UI (R-20). Every route, including unknown paths, sits
- * behind HTTP Basic authentication. Only GET handlers exist. /healthz is also
- * behind authentication (nothing is public); it answers liveness only.
+ * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
+ * Basic authentication. The desk and the follow-up pages are the only ones with
+ * POST handlers (same-origin, then a redirect); every other handler is a GET.
+ * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
 function sameOriginWrite(header: string | string[] | undefined): boolean {
 	if (header === undefined) return true;
@@ -202,6 +204,11 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	);
 	app.get("/offers", async (_request, reply) =>
 		send(reply, await renderOffers(ctx)),
+	);
+	registerFollowUpRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		sameOriginWrite,
 	);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>

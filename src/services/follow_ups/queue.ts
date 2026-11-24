@@ -97,16 +97,24 @@ export function auditData(
 export async function leaseNext(
 	ctx: FollowUpContext,
 	lease_owner: string,
+	only?: readonly string[],
 ): Promise<QueueRow | undefined> {
 	const now = ctx.now.toISOString();
+	const wanted =
+		only === undefined
+			? sql`true`
+			: only.length === 0
+				? sql`false`
+				: sql`trigger_id in ${[...only]}`;
 	const until = new Date(ctx.now_ms + LEASE_MS).toISOString();
 	const leased = await ctx.deps.db.execute(sql`
 		update follow_up_queue set state = 'leased', leased_until = ${until}::timestamptz,
 			lease_owner = ${lease_owner}, claims = claims + 1, updated_at = ${now}::timestamptz
 		where id = (
 			select id from follow_up_queue
-			where (state = 'queued' and due_at <= ${now}::timestamptz)
-				or (state = 'leased' and leased_until <= ${now}::timestamptz)
+			where ((state = 'queued' and due_at <= ${now}::timestamptz)
+				or (state = 'leased' and leased_until <= ${now}::timestamptz))
+				and ${wanted}
 			order by (trigger_id = 'owner_alert') desc, due_at, created_at, id
 			limit 1
 			for update skip locked)

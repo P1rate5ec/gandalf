@@ -55,6 +55,8 @@ export interface RunOptions {
 	readonly now: Date;
 	readonly max_enqueue?: number;
 	readonly max_claims?: number;
+	/** Only these triggers are queued and carried out (one function tried on its own). */
+	readonly only?: readonly RunnableTrigger[];
 }
 
 export interface RunTotals {
@@ -254,8 +256,11 @@ export async function runFollowUps(
 	/* Unreadable switches: every function is off and no queued row is judged by them. */
 	if (!ctx.switches_readable) return report([], [], false);
 
+	const { only } = options;
 	const on = RUNNABLE_TRIGGERS.filter(
-		(id) => triggerRuns(id, ctx.switches).runs,
+		(id) =>
+			(only === undefined || only.includes(id)) &&
+			triggerRuns(id, ctx.switches).runs,
 	);
 	const blocked = on
 		.map((id) => blockedBy(ctx, id))
@@ -267,13 +272,13 @@ export async function runFollowUps(
 		options.max_enqueue ?? DEFAULT_MAX_ENQUEUE,
 		totals,
 	);
-	await raiseSequenceTasks(ctx);
+	if (only === undefined) await raiseSequenceTasks(ctx);
 
 	const maxClaims = options.max_claims ?? DEFAULT_MAX_CLAIMS;
 	const lease_owner = deps.ids.uuid();
 	let claimed = 0;
 	for (; claimed < maxClaims; claimed++) {
-		const row = await leaseNext(ctx, lease_owner);
+		const row = await leaseNext(ctx, lease_owner, only);
 		if (row === undefined) break;
 		try {
 			totals[await carryOut(ctx, row, lease_owner)]++;

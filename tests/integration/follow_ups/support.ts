@@ -49,8 +49,9 @@ export interface World {
 /** The least the owner must set before anything can go: quiet hours and a daily cap. */
 export async function createWorld(
 	settings: Partial<Record<SettingKey, unknown>> = {},
+	config: Record<string, unknown> = CONFIG,
 ): Promise<World> {
-	const deps = await createTestDeps(CONFIG);
+	const deps = await createTestDeps(config);
 	const world: World = {
 		deps,
 		now: () => deps.clock.now(),
