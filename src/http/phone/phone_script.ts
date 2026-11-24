@@ -382,7 +382,7 @@ export const PHONE_JS = `"use strict";
     create_lead: "Opened a lead", find_appointment_slots: "Checked the calendar",
     book_appointment: "Booked a visit", get_my_appointments: "Asked about appointments",
     reschedule_appointment: "Move request", cancel_appointment: "Cancel request",
-    search_products: "Searched the catalogue", get_product_quote: "Quoted a price",
+    search_products: "Searched the catalogue", get_product_quote: "Quoted a price", record_request: "Took a message for the team",
     request_product_hold: "Asked to hold products", request_confirmation_message: "Confirmation message", evaluate_offer: "Considered an offer", request_callback: "Took a callback",
     transfer_to_human: "Started a transfer", report_urgent_situation: "Raised an emergency", end_call: "Ended the call"
   };

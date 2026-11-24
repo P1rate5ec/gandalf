@@ -49,7 +49,10 @@ export function planEnvironments(
 	const bare: Env = { ...source };
 	for (const name of [...SECRETS, "BRAIN_API_TOKEN", "DATABASE_URL"])
 		delete bare[name];
-	const model = source.LLM_MODEL || "claude-sonnet-5-5";
+	// Only the real provider answers, unless a test says out loud that a stand-in does.
+	const standIn = source.TESTDRIVE_STAND_IN === "1";
+	if (!standIn) delete bare.ANTHROPIC_BASE_URL;
+	const model = source.TESTDRIVE_MODEL || "claude-sonnet-5-5";
 	const base: Env = {
 		...bare,
 		TESTDRIVE: "1",
@@ -79,6 +82,7 @@ export function planEnvironments(
 			...base,
 			BRAIN_API_TOKEN: options.token,
 			PHONE_PORT: String(PORTS.phone),
+			PHONE_MODEL_LABEL: standIn ? "STAND-IN, not Claude" : model,
 			...(options.admin
 				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
 				: {}),

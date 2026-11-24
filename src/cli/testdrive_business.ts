@@ -31,6 +31,18 @@ export function loadTestdriveProducts(): unknown {
 	return parseYaml(readFileSync(PRODUCTS, "utf8"));
 }
 
+/** The fictional owner policy, so price talk can be tried; validated where it is used. */
+export function loadTestdriveNegotiation(): unknown {
+	return parseYaml(
+		readFileSync(
+			fileURLToPath(
+				new URL("../../testdrive/negotiation.yaml", import.meta.url),
+			),
+			"utf8",
+		),
+	);
+}
+
 /** Why a test-drive process must not start here, or undefined. Names only, never values. */
 export function testdriveRefusal(
 	env: Readonly<Record<string, string | undefined>>,

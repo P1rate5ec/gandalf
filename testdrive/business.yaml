@@ -52,6 +52,11 @@ scheduling:
   min_lead_minutes: 60
   max_days_ahead: 14
   self_service_changes: visit_number
+  types:
+    estimate_visit: { minutes: 60, mode: act }
+    owner_call: { minutes: 30, mode: act }
+    pickup_slot: { minutes: 30, mode: act }
+    delivery_slot: { minutes: 60, mode: draft }
 handoff:
   transfer_target_e164: "+12025550123"
 pricing:

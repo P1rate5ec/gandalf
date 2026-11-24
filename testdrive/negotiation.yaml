@@ -1,0 +1,16 @@
+# FICTIONAL negotiation policy for `pnpm testdrive` only. The real client's policy is the owner's to write.
+version: 1
+rules:
+  version: 1
+  currency: CAD
+  default_rule:
+    target_discount_bps: 500
+    max_discount_bps: 1200
+    quantity_breaks: [{ min_quantity: 20, extra_discount_bps: 200 }]
+    conditions:
+      - { id: pickup, extra_discount_bps: 200 }
+      - { id: pay_in_full, extra_discount_bps: 100 }
+  required_terms: { validity_days: 7 }
+  approval: owner_required
+  max_counter_rounds: 3
+approved_by: fictional owner (test drive)

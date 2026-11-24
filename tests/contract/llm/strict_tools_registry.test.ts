@@ -125,7 +125,7 @@ describe("ME-6 the real public registry, as sent", () => {
 			}
 			const sent = provider.seen[0]?.body.tools as Record<string, unknown>[];
 			expect(sent.map((t) => t.name)).toEqual(registry.names());
-			expect(sent.length).toBe(17);
+			expect(sent.length).toBe(18);
 			const all: string[] = [];
 			for (const tool of sent) {
 				expect(tool.strict, String(tool.name)).toBe(true);

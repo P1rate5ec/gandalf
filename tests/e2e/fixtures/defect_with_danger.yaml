@@ -1,0 +1,52 @@
+name: defect_with_danger
+description: >
+  A warranty call about finished work in which the model hears a danger that the code's lexicon
+  has no phrase for. Recording it as a defect with urgency danger also takes the emergency path:
+  the script is spoken by code, the call is urgent and the urgent task is raised, beside the
+  high-priority defect report. A later calmer report cannot lower any of it.
+covers: [R-15, T-11]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: The railing you put in last year has come away from the posts and it is a long way down.
+  - caller: Actually it is not that bad.
+  - hangup: true
+model:
+  - tools:
+      - name: record_request
+        args:
+          {
+            kind: defect_or_warranty,
+            urgency: danger,
+            reference: railing built last year,
+            summary: Railing came away from the posts above a long drop.,
+          }
+  - say: ""
+  - tools:
+      - name: record_request
+        args:
+          {
+            kind: defect_or_warranty,
+            urgency: normal,
+            reference: railing built last year,
+            summary: The caller now says it is not that bad.,
+          }
+  - say: ""
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - please hang up and call your local emergency number right now
+    - I've written down what you described and passed it to the team
+  records:
+    tasks:
+      count: 2
+      match:
+        - { kind: urgent, priority: 2, status: open }
+        - {
+            kind: follow_up,
+            title: Defect or warranty report,
+            priority: 2,
+            body: "$contains:not that bad",
+          }
+  audit_includes: [caller_request_recorded]

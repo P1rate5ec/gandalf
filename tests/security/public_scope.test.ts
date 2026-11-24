@@ -31,6 +31,7 @@ const EXPECTED_PUBLIC_TOOLS = [
 	"get_business_info",
 	"get_my_appointments",
 	"get_product_quote",
+	"record_request",
 	"report_urgent_situation",
 	"request_callback",
 	"request_confirmation_message",
@@ -59,8 +60,8 @@ function propertyNames(schema: unknown, out: string[] = []): string[] {
 }
 
 describe("public registry composition (R-16, T-01)", () => {
-	test("contains exactly the 17 public tools", () => {
-		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(17);
+	test("contains exactly the 18 public tools", () => {
+		expect(EXPECTED_PUBLIC_TOOLS).toHaveLength(18);
 		expect(EXPECTED_PUBLIC_TOOLS).not.toContain("confirm_action");
 		expect(createPublicToolRegistry().names().sort()).toEqual(
 			EXPECTED_PUBLIC_TOOLS,
@@ -84,6 +85,7 @@ describe("public registry composition (R-16, T-01)", () => {
 			end_call: 0,
 			create_lead: 1,
 			request_callback: 1,
+			record_request: 1,
 			request_confirmation_message: 1,
 			transfer_to_human: 1,
 			report_urgent_situation: 1,

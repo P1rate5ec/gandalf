@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { markCallUrgent } from "../../services/calls.js";
-import { PRIORITY_HIGH, upsertTaskForCall } from "../../services/intake.js";
+import { raiseUrgent } from "../../services/urgent.js";
 import { defineTool } from "../registry.js";
 import { describe, shortText } from "./common.js";
 
@@ -15,13 +14,7 @@ export const reportUrgentSituationTool = defineTool({
 	}),
 	tier: 1,
 	async execute(ctx, input) {
-		await upsertTaskForCall(ctx.deps, ctx.call.call_id, {
-			kind: "urgent",
-			title: "Urgent situation reported",
-			body: input.summary,
-			priority: PRIORITY_HIGH,
-		});
-		await markCallUrgent(ctx.deps, ctx.call.call_id);
+		await raiseUrgent(ctx.deps, ctx.call.call_id, { body: input.summary });
 		return {
 			status: "ok",
 			code: "urgent_flagged",

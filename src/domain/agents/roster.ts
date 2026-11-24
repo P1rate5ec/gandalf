@@ -39,6 +39,7 @@ export const AGENT_ROSTER: readonly AgentRole[] = [
 			"get_product_quote",
 			"request_product_hold",
 			"request_callback",
+			"record_request",
 			"request_confirmation_message",
 			"transfer_to_human",
 			"end_call",

@@ -28,12 +28,20 @@ import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
 import {
 	loadTestdriveBusiness,
+	loadTestdriveNegotiation,
 	loadTestdriveProducts,
 	testdriveRefusal,
 } from "./testdrive_business.js";
 
 /** The provider's own compile limit for a tool schema. */
 export const WARM_UP_TIMEOUT_MS = 180_000;
+
+const FINAL_REASONS: ReadonlySet<string> = new Set([
+	"authentication",
+	"permission",
+	"bad_request",
+	"not_found",
+]);
 
 export type WarmUp =
 	| { ok: true; ms: number; judge_ms: number; judge_failed: boolean }
@@ -104,7 +112,16 @@ async function main(): Promise<void> {
 		REPLY_JUDGE_TIMEOUT_MS: "60000",
 	});
 	if (!slow.ok) throw new Error("live model");
-	const warmed = await warmUp(config, registry, slow.client, slow.reply_judge);
+	let warmed = await warmUp(config, registry, slow.client, slow.reply_judge);
+	// A busy provider gets two more tries; a refused key or request does not.
+	for (
+		let i = 0;
+		i < 2 && !warmed.ok && !FINAL_REASONS.has(warmed.reason);
+		i++
+	) {
+		await new Promise((resolve) => setTimeout(resolve, 3_000));
+		warmed = await warmUp(config, registry, slow.client, slow.reply_judge);
+	}
 	if (!warmed.ok) {
 		process.stderr.write(
 			`testdrive brain: the model did not answer the warm-up (${warmed.reason}); not taking calls.\n`,
@@ -130,7 +147,10 @@ async function main(): Promise<void> {
 				handle.db,
 				services.clock,
 				services.ids,
-				fixtureSchema.shape.setup.parse({ products: loadTestdriveProducts() }),
+				fixtureSchema.shape.setup.parse({
+					products: loadTestdriveProducts(),
+					negotiation_policy: loadTestdriveNegotiation(),
+				}),
 			);
 		const started = buildBrainApp({
 			services,
@@ -142,6 +162,7 @@ async function main(): Promise<void> {
 			logger,
 			monotonic_ms: () => performance.now(),
 			llm_timeout_ms: env.LLM_TIMEOUT_MS,
+			model_failures_tolerated: 3,
 			reply_judge: live.reply_judge,
 			reply_judge_timeout_ms: env.REPLY_JUDGE_TIMEOUT_MS,
 		});

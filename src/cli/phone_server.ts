@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 		caller_id: TEST_CALLER_ID,
 		business_name: config.business.spoken_name ?? "the business",
 		timezone: config.locale.timezone ?? "UTC",
-		model: process.env.LLM_MODEL ?? "unknown model",
+		model: process.env.PHONE_MODEL_LABEL ?? "unknown model",
 		inspection_url: process.env.PHONE_INSPECTION_URL || undefined,
 		...(process.env.VOICEBOX_PORT === undefined
 			? {}
