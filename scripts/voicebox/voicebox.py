@@ -1,4 +1,8 @@
-"""Local speech for the test phone: Whisper hears, Kokoro speaks. Nothing leaves this machine.
+"""Local speech for the test phone: Parakeet hears, Kokoro speaks. Nothing leaves this machine.
+
+Chosen by measurement on this Mac (docs/voice/2026-11-24-local-models.md). Hearing
+falls back to Whisper, with a printed line, when Parakeet is not downloaded or will not load.
+VOICEBOX_STT=whisper, VOICEBOX_TTS=phonon (falls back to Kokoro) choose others outright.
 
 Run by `pnpm testdrive` from var/voice/.venv. Listens on 127.0.0.1 only, answers only a caller
 that is not a browser (a request carrying an Origin header is refused, and the Host must be the
@@ -6,7 +10,7 @@ loopback address it listens on), keeps no audio and no text, and logs neither.
 
   GET  /healthz            {"status":"ok"} once both models are loaded
   POST /tts  {"text":..}   audio/wav, 24 kHz mono
-  POST /stt  audio/wav     {"text":.., "confidence":0..1, "no_speech":0..1}
+  POST /stt  audio/wav     {"text":.., "no_speech":0..1} (Whisper adds "confidence")
 """
 
 import io
@@ -21,10 +25,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 if os.environ.get("VOICEBOX_ONLINE") != "1":
     os.environ["HF_HUB_OFFLINE"] = "1"
 
-import mlx_whisper  # noqa: E402
+import mlx.core as mx  # noqa: E402
 import numpy as np  # noqa: E402
 import soundfile as sf  # noqa: E402
-from mlx_audio.tts.utils import load_model  # noqa: E402
 
 PORT = int(os.environ.get("VOICEBOX_PORT", "4399"))
 KOKORO = os.environ.get("VOICEBOX_KOKORO", "mlx-community/Kokoro-82M-bf16")
@@ -37,19 +40,119 @@ MAX_AUDIO = 8 * 1024 * 1024
 MAX_TEXT = 2000
 RATE = 24000
 
-kokoro = load_model(KOKORO)
-# One GPU: one job at a time, whichever it is.
+# Pinned: the exact files that were measured.
+PARAKEET = ("mlx-community/parakeet-tdt-0.6b-v2", "8ae155301e23d820d82aa60d24817c900e69e487")
+PHONON = ("gradium/phonon-31m-en", "8f7a37c94a4c58b04c8287300c53f11d2e208eae")
+PHONON_VOICES = ("gradium/phonon-voices", "0ee17205f254b5abc43b266c8a0f215565c352f7")
+# An American female voice, "Harper"; any file name under voices/ of that repository.
+PHONON_VOICE = os.environ.get("VOICEBOX_PHONON_VOICE", "4SZHfMpw-p46Ywgs")
+
+# One GPU: one job at a time. Phonon runs on the CPU and has its own lock.
 gpu = threading.Lock()
+cpu = threading.Lock()
+
+
+def local(pinned: tuple, *files: str) -> str:
+    """The downloaded folder at the pinned revision; only these files are needed from it."""
+    from huggingface_hub import snapshot_download
+
+    return snapshot_download(
+        pinned[0], revision=pinned[1], allow_patterns=list(files), local_files_only=True
+    )
+
+
+def phonon_speaker():
+    import ptts
+
+    ptts.set_num_threads(4)
+    model = ptts.TTS(local(PHONON, "*.json", "*.gguf", "*.model"), lang="en", quant="q8")
+    voice = f"voices/{os.path.basename(PHONON_VOICE)}.safetensors"
+    model.add_voice("voice", f"{local(PHONON_VOICES, voice)}/{voice}")
+
+    def run(text: str):
+        with cpu:
+            return np.asarray(model.synth(text, voice="voice")), model.sample_rate
+
+    return run
+
+
+def kokoro_speaker():
+    from mlx_audio.tts.utils import load_model
+
+    model = load_model(KOKORO)
+
+    def run(text: str):
+        with gpu:
+            parts = [
+                np.array(part.audio)
+                for part in model.generate(text, voice=VOICE, speed=SPEED, lang_code="a")
+            ]
+        return np.concatenate(parts), RATE
+
+    return run
+
+
+def parakeet_listener():
+    from mlx_audio.stt import load
+
+    model = load(PARAKEET[0], revision=PARAKEET[1])
+
+    def run(audio):
+        with gpu:
+            text = model.generate(mx.array(audio)).text.strip()
+        # It answers nothing to silence, so no words is the no-speech signal.
+        return {"text": text, "no_speech": 0.0 if text else 1.0}
+
+    return run
+
+
+def whisper_listener():
+    import mlx_whisper
+
+    def run(audio):
+        with gpu:
+            result = mlx_whisper.transcribe(
+                audio,
+                path_or_hf_repo=WHISPER,
+                language="en",
+                condition_on_previous_text=False,
+                temperature=0.0,
+                initial_prompt=HINT or None,
+            )
+        segments = result.get("segments", [])
+        if not segments:
+            return {"text": "", "confidence": 0.0, "no_speech": 1.0}
+        confidence = sum(math.exp(x["avg_logprob"]) for x in segments) / len(segments)
+        return {
+            "text": result["text"].strip(),
+            "confidence": max(0.0, min(1.0, confidence)),
+            "no_speech": max(x["no_speech_prob"] for x in segments),
+        }
+
+    return run
+
+
+def first(choice: str, makers: dict, warm):
+    """The chosen one, or the next in order that loads and runs."""
+    names = list(makers)
+    for name in names[names.index(choice) :]:
+        try:
+            made = makers[name]()
+            warm(made)
+            print(f"voicebox: {name}", flush=True)
+            return made
+        except Exception as error:
+            print(f"voicebox: {name} unavailable ({type(error).__name__})", flush=True)
+    raise SystemExit("voicebox: no model could be loaded")
+
+
+speaker = listener = None
 
 
 def speak(text: str) -> bytes:
-    with gpu:
-        parts = [
-            np.array(part.audio)
-            for part in kokoro.generate(text, voice=VOICE, speed=SPEED, lang_code="a")
-        ]
+    audio, rate = speaker(text)
     out = io.BytesIO()
-    sf.write(out, np.concatenate(parts), RATE, format="WAV", subtype="PCM_16")
+    sf.write(out, audio, rate, format="WAV", subtype="PCM_16")
     return out.getvalue()
 
 
@@ -57,25 +160,7 @@ def hear(wav: bytes) -> dict:
     audio, rate = sf.read(io.BytesIO(wav), dtype="float32")
     if rate != 16000 or audio.ndim != 1:
         raise ValueError("expected 16 kHz mono")
-    with gpu:
-        result = mlx_whisper.transcribe(
-            audio,
-            path_or_hf_repo=WHISPER,
-            language="en",
-            condition_on_previous_text=False,
-            temperature=0.0,
-            initial_prompt=HINT or None,
-        )
-    segments = result.get("segments", [])
-    if not segments:
-        return {"text": "", "confidence": 0.0, "no_speech": 1.0}
-    confidence = sum(math.exp(s["avg_logprob"]) for s in segments) / len(segments)
-    no_speech = max(s["no_speech_prob"] for s in segments)
-    return {
-        "text": result["text"].strip(),
-        "confidence": max(0.0, min(1.0, confidence)),
-        "no_speech": no_speech,
-    }
+    return listener(audio)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -135,11 +220,15 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     # Both models are loaded and run once here, so the first caller does not wait for them.
-    speak("Ready.")
-    hear(
-        (
-            lambda b: (sf.write(b, np.zeros(16000, dtype="float32"), 16000, format="WAV"), b.getvalue())[1]
-        )(io.BytesIO())
+    speaker = first(
+        os.environ.get("VOICEBOX_TTS", "kokoro"),
+        {"phonon": phonon_speaker, "kokoro": kokoro_speaker},
+        lambda run: run("Ready."),
+    )
+    listener = first(
+        os.environ.get("VOICEBOX_STT", "parakeet"),
+        {"parakeet": parakeet_listener, "whisper": whisper_listener},
+        lambda run: run(np.zeros(16000, dtype="float32")),
     )
     print("voicebox: ready", flush=True)
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
