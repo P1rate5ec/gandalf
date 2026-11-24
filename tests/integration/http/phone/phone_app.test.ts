@@ -149,6 +149,23 @@ describe("the test phone's own door", () => {
 		expect(res.statusCode).toBe(403);
 	});
 
+	it("opens from a link on another page, as a whole document only", async () => {
+		const { app } = await phone();
+		const get = (dest: string, url = "/") =>
+			app.inject({
+				url,
+				headers: {
+					...GET,
+					"sec-fetch-site": "cross-site",
+					"sec-fetch-mode": "navigate",
+					"sec-fetch-dest": dest,
+				},
+			});
+		expect((await get("document")).statusCode).toBe(200);
+		expect((await get("iframe")).statusCode).toBe(403);
+		expect((await get("document", "/api/config")).statusCode).toBe(403);
+	});
+
 	it("refuses to be built for a host that is not loopback", async () => {
 		expect(() =>
 			buildPhoneApp({ host: "0.0.0.0:4310" } as unknown as PhoneAppDeps),

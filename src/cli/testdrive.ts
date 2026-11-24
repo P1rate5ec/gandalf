@@ -49,7 +49,7 @@ export function planEnvironments(
 	const bare: Env = { ...source };
 	for (const name of [...SECRETS, "BRAIN_API_TOKEN", "DATABASE_URL"])
 		delete bare[name];
-	const model = source.LLM_MODEL || "claude-opus-5-5";
+	const model = source.LLM_MODEL || "claude-sonnet-5-5";
 	const base: Env = {
 		...bare,
 		TESTDRIVE: "1",
@@ -182,6 +182,35 @@ async function until(url: string, seconds: number): Promise<boolean> {
 	return false;
 }
 
+/** Reads one line without echoing it; undefined when there is no terminal to ask in. */
+async function askHidden(): Promise<string | undefined> {
+	const { stdin } = process;
+	if (!stdin.isTTY) return undefined;
+	process.stdout.write("Anthropic API key (hidden): ");
+	stdin.setRawMode(true);
+	stdin.resume();
+	stdin.setEncoding("utf8");
+	return new Promise((resolve) => {
+		let typed = "";
+		const done = (value: string | undefined): void => {
+			stdin.off("data", take);
+			stdin.setRawMode(false);
+			stdin.pause();
+			out("");
+			resolve(value);
+		};
+		const take = (chunk: string): void => {
+			for (const ch of chunk) {
+				if (ch === "\r" || ch === "\n") return done(typed.trim());
+				if (ch === "\u0003" || ch === "\u0004") return done(undefined);
+				if (ch === "\u007f") typed = typed.slice(0, -1);
+				else if (ch >= " ") typed += ch;
+			}
+		};
+		stdin.on("data", take);
+	});
+}
+
 async function main(): Promise<void> {
 	const { values } = parseArgs({
 		options: {
@@ -197,9 +226,11 @@ async function main(): Promise<void> {
 	};
 	if (process.env.NODE_ENV === "production")
 		return fail("refusing to start with NODE_ENV=production.");
-	if (!process.env.ANTHROPIC_API_KEY)
+	// Held in this process's memory for the brain only: never written, printed or logged.
+	const key = process.env.ANTHROPIC_API_KEY || (await askHidden());
+	if (!key)
 		return fail(
-			"ANTHROPIC_API_KEY is not set in this shell. Export it here, then run this again.",
+			"ANTHROPIC_API_KEY is not set. Run this in your own terminal and paste it when asked.",
 		);
 	const business = loadTestdriveBusiness();
 	const problem = prepareDatabase(values.fresh);
@@ -210,12 +241,15 @@ async function main(): Promise<void> {
 	const admin = existsSync(
 		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
 	);
-	const plan = planEnvironments(process.env, {
-		token: randomBytes(32).toString("hex"),
-		user: process.env.USER ?? "postgres",
-		voice,
-		admin,
-	});
+	const plan = planEnvironments(
+		{ ...process.env, ANTHROPIC_API_KEY: key },
+		{
+			token: randomBytes(32).toString("hex"),
+			user: process.env.USER ?? "postgres",
+			voice,
+			admin,
+		},
+	);
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.on(signal, () => stop(0));
 
