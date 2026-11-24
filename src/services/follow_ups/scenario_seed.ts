@@ -206,7 +206,7 @@ export async function addVisit(
 	await deps.db.insert(appointments).values({
 		id,
 		contactId,
-		resourceId: "fictional",
+		resourceId: `fictional-${id}`,
 		startsAt,
 		endsAt: new Date(startsAt.getTime() + 3_600_000),
 		isSeeded: true,

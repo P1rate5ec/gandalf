@@ -48,6 +48,7 @@ export interface OutboxRow {
 	readonly channel: string;
 	readonly to: string;
 	readonly at: Date;
+	readonly body: string;
 }
 
 export async function listOutbox(deps: ServiceDeps): Promise<OutboxRow[]> {
@@ -64,6 +65,7 @@ export async function listOutbox(deps: ServiceDeps): Promise<OutboxRow[]> {
 		channel: box.channel,
 		to: masked(box.channel, box.toAddress),
 		at: box.deliveredAt,
+		body: box.body,
 	}));
 }
 
@@ -71,9 +73,7 @@ export async function listOutbox(deps: ServiceDeps): Promise<OutboxRow[]> {
 export async function getOutboxMessage(
 	deps: ServiceDeps,
 	id: string,
-): Promise<
-	(OutboxRow & { body: string; contact_id: string | null }) | undefined
-> {
+): Promise<(OutboxRow & { contact_id: string | null }) | undefined> {
 	if (!isUuid(id)) return undefined;
 	const [row] = await deps.db
 		.select({ box: followUpOutbox, number: followUpQueue.functionNumber })
