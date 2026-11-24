@@ -3,7 +3,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import { appointments, leads, tasks } from "../../../src/db/schema.js";
 import {
 	cancelAppointment,
-	listUpcomingForCaller,
 	rescheduleAppointment,
 } from "../../../src/services/appointment_changes.js";
 import {
@@ -197,33 +196,7 @@ describe("bookAppointment", () => {
 	});
 });
 
-describe("caller-ID ownership (R-08, T-05)", () => {
-	test("listUpcomingForCaller returns only the caller's own booked future appointments and only safe fields", async () => {
-		const { a, b } = await setup();
-		await bookAppointment(deps, {
-			call_id: a.call_id,
-			contact_id: a.contact_id,
-			starts_at: SLOT_1,
-			purpose: "a-visit",
-		});
-		await bookAppointment(deps, {
-			call_id: b.call_id,
-			contact_id: b.contact_id,
-			starts_at: SLOT_2,
-			purpose: "b-visit",
-		});
-		const mine = await listUpcomingForCaller(deps, A_PHONE);
-		expect(mine).toHaveLength(1);
-		// Supersession R-06/R-16 (C-1): the time only, never the purpose.
-		expect(Object.keys(mine[0] ?? {}).sort()).toEqual([
-			"ends_at",
-			"id",
-			"starts_at",
-		]);
-		expect(await listUpcomingForCaller(deps, null)).toEqual([]);
-		expect(await listUpcomingForCaller(deps, "+19995550000")).toEqual([]);
-	});
-
+describe("ownership by the booking call or the visit number (R-08, T-05, D-085)", () => {
 	test("reschedule and cancel refuse another contact's appointment exactly like a missing id", async () => {
 		const { a, b } = await setup();
 		const booked = await bookAppointment(deps, {
@@ -236,19 +209,19 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const theirs = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		const missing = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: "00000000-0000-4000-8000-00000000ffff",
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		const garbage = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: "1 OR 1=1",
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		expect(theirs).toEqual(missing);
@@ -260,7 +233,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const cancelTheirs = await cancelAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 		});
 		expect(cancelTheirs).toEqual({
 			ok: false,
@@ -269,7 +242,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const noCallerId = await cancelAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: null,
+			proof: { kind: "visit_number", visit_number: "11111111" },
 		});
 		expect(noCallerId).toEqual({
 			ok: false,
@@ -291,7 +264,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const moved = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		expect(moved.ok).toBe(true);
@@ -330,7 +303,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const moved = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: mine.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		expect(moved).toMatchObject({ ok: false, error: { code: "slot_taken" } });
@@ -359,7 +332,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const cancelled = await cancelAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 		});
 		expect(cancelled).toEqual({ ok: true, value: { status: "cancelled" } });
 		const [row] = await deps.db.select().from(appointments);
@@ -390,7 +363,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const cancelled = await cancelAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 		});
 		expect(cancelled).toEqual({
 			ok: true,
@@ -399,7 +372,7 @@ describe("caller-ID ownership (R-08, T-05)", () => {
 		const moved = await rescheduleAppointment(deps, {
 			call_id: a.call_id,
 			appointment_id: booked.value.appointment_id,
-			from_e164: A_PHONE,
+			proof: { kind: "this_call" },
 			new_starts_at: SLOT_2,
 		});
 		expect(moved).toEqual({ ok: true, value: { status: "owner_will_handle" } });

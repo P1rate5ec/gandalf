@@ -1,0 +1,40 @@
+name: after_hours_callback
+description: >
+  The caller rings at ten on a Monday night and asks for a person. Code tells the model the
+  business is closed, refuses the transfer the model asks for anyway, and a callback is taken.
+  No transfer action reaches the transport though a target is configured.
+covers: [R-12]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    hours:
+      weekly:
+        - { day: 1, open: "08:00", close: "17:00" }
+    handoff: { transfer_target_e164: "+14165550177" }
+  now: "2030-01-08T03:00:00Z"
+script:
+  - caller: Can I talk to a person please?
+  - caller: Yes, about my deck.
+  - hangup: true
+model:
+  - tools:
+      - name: transfer_to_human
+        args: { reason: caller_request }
+  - say: ""
+  - tools:
+      - name: request_callback
+        args: { reason: Wants to talk to a person about their deck. }
+  - say: ""
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - We're closed right now, so I can't connect you with anyone
+    - I've asked the team to call you back.
+  llm_requests_include: ["the business is closed right now"]
+  llm_requests_exclude: ["+14165550177", "17:00"]
+  actions_exclude: [transfer]
+  records:
+    tasks:
+      match:
+        - { kind: callback, title: Callback requested }
+  audit_includes: [transfer_requested]

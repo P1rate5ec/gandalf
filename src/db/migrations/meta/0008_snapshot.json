@@ -1,6 +1,6 @@
 {
 	"id": "656ce3fc-8077-4c82-a2bd-a1894fbe4566",
-	"prevId": "262d825e-3fba-4c44-a43f-a71ef6d2fccb",
+	"prevId": "47644810-85e1-4e67-bcb3-27af1021c458",
 	"version": "7",
 	"dialect": "postgresql",
 	"tables": {
@@ -91,6 +91,12 @@
 					"primaryKey": false,
 					"notNull": true,
 					"default": "now()"
+				},
+				"visit_number": {
+					"name": "visit_number",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
 				}
 			},
 			"indexes": {
@@ -105,6 +111,22 @@
 						}
 					],
 					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"appointments_visit_number_live_key": {
+					"name": "appointments_visit_number_live_key",
+					"columns": [
+						{
+							"expression": "visit_number",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"appointments\".\"status\" = 'booked'",
 					"concurrently": false,
 					"method": "btree",
 					"with": {}
@@ -155,6 +177,10 @@
 				"appointments_time_order_check": {
 					"name": "appointments_time_order_check",
 					"value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
+				},
+				"appointments_visit_number_check": {
+					"name": "appointments_visit_number_check",
+					"value": "\"appointments\".\"visit_number\" ~ '^[1-9][0-9]{7}$'"
 				}
 			},
 			"isRLSEnabled": false

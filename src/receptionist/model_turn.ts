@@ -91,8 +91,24 @@ export async function* modelTurn(
 	const outcome = yield* runModelTurn(core, turn);
 	// EC-2: after the end no fallback and no limit close: the caller is gone.
 	if (core.ended) return;
-	if (outcome.kind === "llm_failed")
-		yield* enterLlmFallback(core, turn, outcome);
-	else if (outcome.kind === "limit_reached")
+	if (outcome.kind === "llm_failed") {
+		core.modelFailures++;
+		if (core.modelFailures > (core.deps.model_failures_tolerated ?? 0)) {
+			yield* enterLlmFallback(core, turn, outcome);
+			return;
+		}
+		core.deps.logger?.warn(
+			{
+				call_id: core.callId,
+				event: "model_turn_lost",
+				error_kind: outcome.error_kind,
+			},
+			"model failed one turn; the call stays with the model",
+		);
+		yield* core.speakCode(turn, [LINES.model_turn_lost]);
+		return;
+	}
+	core.modelFailures = 0;
+	if (outcome.kind === "limit_reached")
 		yield* closeForLimit(core, turn, outcome.limit);
 }

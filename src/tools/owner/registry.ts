@@ -1,0 +1,234 @@
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import type { LlmToolSpec } from "../../adapters/llm/port.js";
+import { canonicalJson } from "../../domain/owner_agent/canonical.js";
+import { decideGate } from "../../domain/owner_agent/effects.js";
+import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
+import { recordAudit } from "../../services/audit.js";
+import { claimApproved } from "../../services/owner/agent_approvals.js";
+import { scrub } from "../../services/owner/agent_redact.js";
+import type {
+	AnyOwnerTool,
+	OwnerToolContext,
+	OwnerToolResult,
+} from "./types.js";
+
+/**
+ * The owner registry, apart from the public ToolRegistry (a public registry cannot hold an
+ * owner tool, and requirePublicRegistry refuses this class). It is the one place a tool runs
+ * and the one place the gate is applied: a call whose effects are not all free starts only
+ * after it claims an approved row for exactly its bytes, whoever calls `execute` and whatever
+ * the model says.
+ */
+export class OwnerRegistryError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "OwnerRegistryError";
+	}
+}
+
+export interface PreparedCall {
+	readonly name: string;
+	readonly gate: "run" | "approve";
+	/** The exact bytes an approval is for. */
+	readonly payload_text: string;
+	readonly summary: string;
+	/** Safe to run again after a restart cut it off. */
+	readonly repeatable: boolean;
+}
+
+export type Prepared =
+	| { readonly ok: true; readonly call: PreparedCall }
+	| { readonly ok: false; readonly result: OwnerToolResult };
+
+interface Held {
+	readonly definition: AnyOwnerTool;
+	readonly args: unknown;
+}
+
+const refused = (code: string, data?: Record<string, unknown>) => ({
+	ok: false as const,
+	result: {
+		status: "refused" as const,
+		code,
+		...(data === undefined ? {} : { data }),
+	},
+});
+
+const REPEATABLE: ReadonlySet<string> = new Set(["read", "orchestrate"]);
+const MAX_RESULT = 40_000;
+
+export class OwnerToolRegistry {
+	readonly #tools = new Map<string, AnyOwnerTool>();
+	readonly #specs = new Map<string, LlmToolSpec>();
+	/** Only calls this registry prepared can run: a hand-made object is refused. */
+	readonly #prepared = new WeakMap<PreparedCall, Held>();
+
+	constructor(definitions: readonly AnyOwnerTool[]) {
+		for (const original of definitions) {
+			const definition = Object.freeze({ ...original });
+			const { name } = definition;
+			if (definition.scope !== "owner")
+				throw new OwnerRegistryError(`tool ${name} is not an owner tool`);
+			if (!/^[a-z][a-z0-9_]{2,40}$/.test(name) || this.#tools.has(name))
+				throw new OwnerRegistryError(`bad or duplicate tool name ${name}`);
+			for (const part of ["effects", "summary", "execute"] as const)
+				if (typeof definition[part] !== "function")
+					throw new OwnerRegistryError(`tool ${name} has no ${part}`);
+			const { $schema: _ignored, ...schema } = z.toJSONSchema(definition.args, {
+				io: "input",
+			}) as Record<string, unknown>;
+			if (schema.type !== "object" || schema.additionalProperties !== false)
+				throw new OwnerRegistryError(
+					`tool ${name} arguments must be a strict object`,
+				);
+			this.#tools.set(name, definition);
+			this.#specs.set(
+				name,
+				Object.freeze({
+					name,
+					description: definition.description,
+					input_schema: schema,
+				}),
+			);
+		}
+	}
+
+	names(): string[] {
+		return [...this.#tools.keys()];
+	}
+
+	/** Specs of the allowed tools that exist; a name that is not here is dropped. */
+	specs(allowed: readonly string[]): LlmToolSpec[] {
+		return allowed.flatMap((name) => {
+			const spec = this.#specs.get(name);
+			return spec === undefined
+				? []
+				: [{ ...spec, input_schema: structuredClone(spec.input_schema) }];
+		});
+	}
+
+	/** Validates one model call and decides its gate. Runs nothing. */
+	prepare(
+		allowed: readonly string[],
+		name: unknown,
+		rawArgs: unknown,
+	): Prepared {
+		if (typeof name !== "string" || !allowed.includes(name))
+			return refused("unknown_tool");
+		const definition = this.#tools.get(name);
+		if (definition === undefined) return refused("unknown_tool");
+		// Card numbers and token shapes go before anything else sees the arguments.
+		const parsed = definition.args.safeParse(scrub(rawArgs ?? {}));
+		if (!parsed.success)
+			return refused("invalid_arguments", {
+				issues: parsed.error.issues.slice(0, 10).map((issue) => ({
+					path: issue.path.map(String).join("."),
+					message: issue.message,
+				})),
+			});
+		const no = definition.refuse?.(parsed.data);
+		if (no !== undefined) return refused(no);
+		const effects = definition.effects(parsed.data);
+		const call: PreparedCall = Object.freeze({
+			name,
+			gate: decideGate(effects),
+			payload_text: canonicalJson(parsed.data),
+			summary: definition.summary(parsed.data),
+			repeatable: effects.every((effect) => REPEATABLE.has(effect)),
+		});
+		this.#prepared.set(call, { definition, args: parsed.data });
+		return { ok: true, call };
+	}
+
+	/** Runs a prepared call. A gated one must claim its approval first, or it is refused. */
+	async execute(
+		ctx: OwnerToolContext,
+		call: PreparedCall,
+		approval_id?: string,
+	): Promise<OwnerToolResult> {
+		const held = this.#prepared.get(call);
+		if (held === undefined) return { status: "refused", code: "not_prepared" };
+		const { definition, args } = held;
+		// Decided again here, from the arguments that will run.
+		if (decideGate(definition.effects(args)) !== "run") {
+			if (approval_id === undefined)
+				return { status: "refused", code: "needs_approval" };
+			const claimed = await claimApproved(ctx.deps, {
+				approval_id,
+				run_id: ctx.run_id,
+				action: definition.name,
+				payload_text: canonicalJson(args),
+			});
+			if (!claimed.ok) return { status: "refused", code: claimed.code };
+		}
+		let result: OwnerToolResult;
+		try {
+			result = await definition.execute(ctx, args);
+		} catch (error) {
+			// The task was stopped or the runner is closing: the runner decides, not the model.
+			if (ctx.signal.aborted) throw error;
+			const code = (error as { code?: unknown } | null)?.code;
+			result = {
+				status: "error",
+				code:
+					error instanceof Error &&
+					error.name === "WorkspaceError" &&
+					typeof code === "string"
+						? code
+						: "internal",
+			};
+		}
+		await recordAudit(ctx.deps.db, {
+			actor_type: "owner",
+			actor_id: `agent:${ctx.run_id}`,
+			action: "owner_tool_executed",
+			entity_type: "owner_agent_task",
+			entity_id: ctx.task_id,
+			data: {
+				tool: definition.name,
+				status: result.status,
+				code: result.code ?? null,
+				approval_id: approval_id ?? null,
+			},
+			at: ctx.deps.clock.now(),
+		});
+		return result;
+	}
+}
+
+/**
+ * The result as the model reads it: code's own fields, then every piece of outside text inside
+ * a fence with a fresh random nonce, and one line saying the fence is data.
+ */
+export function renderResult(result: OwnerToolResult): string {
+	const { status, code, data, untrusted } = scrub(result);
+	const head = JSON.stringify({
+		status,
+		...(code === undefined ? {} : { code }),
+		...(data === undefined ? {} : { data }),
+	});
+	const blocks = (untrusted ?? []).map((item) =>
+		fenceUntrusted({ ...item, nonce: randomBytes(12).toString("hex") }),
+	);
+	const text =
+		blocks.length === 0 ? head : [head, FENCE_NOTE, ...blocks].join("\n");
+	return text.length <= MAX_RESULT ? text : cutResult(head, blocks);
+}
+
+/** Over the cap: whole fences only, so none is left open. */
+function cutResult(head: string, blocks: readonly string[]): string {
+	const kept: string[] = [];
+	let size = head.length + FENCE_NOTE.length;
+	for (const block of blocks) {
+		size += block.length + 1;
+		if (size > MAX_RESULT) break;
+		kept.push(block);
+	}
+	return [
+		head.slice(0, MAX_RESULT),
+		FENCE_NOTE,
+		...kept,
+		`[${blocks.length - kept.length} more not shown]`,
+	].join("\n");
+}

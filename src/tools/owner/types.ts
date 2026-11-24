@@ -1,0 +1,84 @@
+import type { z } from "zod";
+import type {
+	ComputerDriver,
+	Shell,
+	Workspace,
+} from "../../adapters/computer/port.js";
+import type { SkillStore } from "../../adapters/skills/port.js";
+import type { OwnerEffect } from "../../domain/owner_agent/effects.js";
+import type { ServiceDeps } from "../../services/deps.js";
+
+/** The durable identity of a tool call: its run and its place in it. */
+export interface OwnerCallRef {
+	readonly run_id: string;
+	readonly call_key: string;
+}
+
+/** What an orchestrating tool asks of the runner. Only the runner implements it. */
+export interface OwnerControl {
+	dispatch(
+		call: OwnerCallRef,
+		assignments: readonly { specialist: string; brief: string }[],
+	): Promise<OwnerToolResult>;
+	ask(
+		ctx: OwnerToolContext,
+		question: string,
+		wait: boolean,
+		action?: { tool: string; args: unknown },
+	): Promise<OwnerToolResult>;
+	/** Every tool name a specialist may be given. */
+	grantableTools(): readonly string[];
+}
+
+export interface OwnerToolContext {
+	readonly deps: ServiceDeps;
+	readonly task_id: string;
+	readonly run_id: string;
+	/** The durable identity of this call in its run. */
+	readonly call_key: string;
+	readonly signal: AbortSignal;
+	readonly control: OwnerControl;
+	readonly workspace?: Workspace;
+	readonly shell?: Shell;
+	readonly computer?: ComputerDriver;
+	readonly computerKilled?: () => boolean;
+	readonly skills?: SkillStore;
+}
+
+/** Text someone other than the owner wrote; the registry fences it before a model sees it. */
+export interface UntrustedText {
+	readonly source: string;
+	readonly id: string;
+	readonly text: string;
+	readonly max_chars?: number;
+}
+
+export interface OwnerToolResult {
+	readonly status: "ok" | "refused" | "error";
+	readonly code?: string;
+	/** Ids, codes, counts, dates and words code wrote. Never untrusted text. */
+	readonly data?: Record<string, unknown>;
+	readonly untrusted?: readonly UntrustedText[];
+}
+
+export interface OwnerToolDefinition<Args> {
+	readonly name: string;
+	readonly scope: "owner";
+	readonly description: string;
+	readonly args: z.ZodType<Args>;
+	/** Everything the call does, read from its validated arguments. */
+	effects(args: Args): readonly OwnerEffect[];
+	/** One line for the owner, written by code. */
+	summary(args: Args): string;
+	/** Refused outright (before any approval is asked), with a code. */
+	refuse?(args: Args): string | undefined;
+	execute(ctx: OwnerToolContext, args: Args): Promise<OwnerToolResult>;
+}
+
+export type AnyOwnerTool = OwnerToolDefinition<unknown>;
+
+export function defineOwnerTool<Args>(
+	definition: OwnerToolDefinition<Args>,
+): AnyOwnerTool {
+	return definition as unknown as AnyOwnerTool;
+}

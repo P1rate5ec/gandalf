@@ -1,28 +1,62 @@
 import { z } from "zod";
+import { cancelAppointment } from "../../services/appointment_changes.js";
 import { defineTool } from "../registry.js";
-import { CONFIRM_RULE, describe } from "./common.js";
-import { passAppointmentToTeam } from "./pass_to_team.js";
+import { CONFIRM_RULE, describe, proposeAction, slotLabel } from "./common.js";
+import {
+	OWNER_WILL_HANDLE,
+	proofSchema,
+	provenVisit,
+	VISIT_GONE,
+	visitNumberArg,
+} from "./visit.js";
 
-const args = z.strictObject({
-	appointment_id: z
-		.string()
-		.min(1)
-		.max(64)
-		.describe(
-			"Ignored. Caller ID is not authority, so no appointment id is acted on.",
-		),
+const args = z.strictObject({ visit_number: visitNumberArg });
+const payload = z.strictObject({
+	appointment_id: z.string(),
+	proof: proofSchema,
 });
 
 export const cancelAppointmentTool = defineTool({
 	name: "cancel_appointment",
 	scope: "public",
 	description: describe(
-		"Ask the team to cancel an appointment. Nothing is cancelled on this call: the number they are calling from can be spoofed, so the team confirms it.",
+		"Cancel the caller's upcoming visit: one booked on this call, or the one whose visit number they give. First ask once whether they would rather move it, and why they are cancelling. Never offer a discount to keep it. The number they are calling from is not proof.",
 		CONFIRM_RULE,
 	),
 	args,
 	tier: 3,
-	async execute(ctx) {
-		return passAppointmentToTeam(ctx, "Caller asked to cancel an appointment");
+	payload,
+	async execute(ctx, input) {
+		const owned = await provenVisit(
+			ctx,
+			input.visit_number,
+			"Caller asked to cancel an appointment",
+		);
+		if (!owned.ok) return owned.result;
+		const proposed = await proposeAction(
+			ctx,
+			"cancel_appointment",
+			{ appointment_id: owned.visit.id, proof: owned.proof },
+			`I'll cancel your appointment on ${slotLabel(ctx, owned.visit)}.`,
+		);
+		return {
+			...proposed,
+			data: {
+				...proposed.data,
+				guidance:
+					"If they would rather move it, use find_appointment_slots and reschedule_appointment instead.",
+			},
+		};
+	},
+	async commit(ctx, confirmed) {
+		const cancelled = await cancelAppointment(ctx.deps, {
+			call_id: ctx.call.call_id,
+			appointment_id: confirmed.appointment_id,
+			proof: confirmed.proof,
+		});
+		if (!cancelled.ok) return VISIT_GONE;
+		if (cancelled.value.status === "owner_will_handle")
+			return OWNER_WILL_HANDLE;
+		return { status: "ok", speak: "Done. Your appointment is cancelled." };
 	},
 });

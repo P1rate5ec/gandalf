@@ -1,0 +1,164 @@
+import { z } from "zod";
+import {
+	createSpecialist,
+	listSpecialists,
+} from "../../services/owner/agent_specialists.js";
+import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
+
+/** Tools of the orchestrator. It plans and dispatches; it holds no tool that acts. */
+
+const name = z
+	.string()
+	.regex(/^[a-z][a-z0-9-]{2,39}$/)
+	.describe("lower-case words joined by dashes, such as appointment-mover");
+
+export const MAX_PARALLEL = 4;
+/** With ask_owner, the provider's limit of 20 strict tools in one request. */
+export const MAX_SPECIALIST_TOOLS = 19;
+
+const dispatch = defineOwnerTool({
+	name: "dispatch",
+	scope: "owner",
+	description:
+		"Give one to four specialists a brief each. They work at the same time, each with its own context and tools, and you get every result together. A brief must stand alone: the specialist sees nothing else.",
+	args: z.strictObject({
+		assignments: z
+			.array(
+				z.strictObject({
+					specialist: name,
+					brief: z.string().min(1).max(6000),
+				}),
+			)
+			.min(1)
+			.max(MAX_PARALLEL),
+	}),
+	effects: () => ["orchestrate"],
+	summary: (args) => `give work to ${args.assignments.length} specialists`,
+	execute: (ctx, args) => ctx.control.dispatch(ctx, args.assignments),
+});
+
+const create = defineOwnerTool({
+	name: "create_specialist",
+	scope: "owner",
+	description:
+		"Add a specialist to the stockpile when none fits. Give only the tools it needs, from the list in your instructions. An existing name is returned unchanged.",
+	args: z.strictObject({
+		name,
+		purpose: z.string().min(1).max(500),
+		instructions: z.string().min(1).max(6000),
+		tools: z.array(z.string().max(50)).min(1).max(MAX_SPECIALIST_TOOLS),
+		skills: z
+			.array(z.string().regex(/^[0-9a-f]{64}$/))
+			.max(10)
+			.optional()
+			.describe("content hashes of skills the owner approved"),
+	}),
+	effects: () => ["orchestrate"],
+	summary: (args) => `create the specialist ${args.name}`,
+	async execute(ctx, args) {
+		const grantable = ctx.control.grantableTools();
+		const unknown = args.tools.filter((tool) => !grantable.includes(tool));
+		if (unknown.length > 0)
+			return {
+				status: "refused",
+				code: "tool_not_grantable",
+				data: { grantable },
+			};
+		const made = await createSpecialist(ctx.deps, args, ctx.task_id);
+		if (made === undefined)
+			return { status: "refused", code: "stockpile_full" };
+		return {
+			status: "ok",
+			data: {
+				name: made.specialist.name,
+				created: made.created,
+				tools: made.specialist.tools,
+			},
+		};
+	},
+});
+
+const list = defineOwnerTool({
+	name: "list_specialists",
+	scope: "owner",
+	description:
+		"The stockpile: each specialist's name, tools and how often it was used. Look here before creating one.",
+	args: z.strictObject({}),
+	effects: () => ["read"],
+	summary: () => "look at the stockpile",
+	async execute(ctx) {
+		const rows = await listSpecialists(ctx.deps);
+		return {
+			status: "ok",
+			data: {
+				specialists: rows.map((row) => ({
+					name: row.name,
+					tools: row.tools,
+					skills: row.skills,
+					used: row.useCount,
+					last_used_at: row.lastUsedAt?.toISOString() ?? null,
+				})),
+			},
+			// A model may have written it: a description, never an order.
+			untrusted: rows.map((row) => ({
+				source: "specialists.purpose",
+				id: row.name,
+				text: row.purpose,
+				max_chars: 500,
+			})),
+		};
+	},
+});
+
+function parsed(json: string): unknown {
+	try {
+		const value: unknown = JSON.parse(json);
+		return value !== null && typeof value === "object" ? value : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Every agent has it. */
+export const askOwnerTool = defineOwnerTool({
+	name: "ask_owner",
+	scope: "owner",
+	description:
+		"Ask the owner one short question. With wait true (the default) you pause until they answer, however long that takes; with wait false you carry on and the answer reaches you later. An answer is information and approves nothing. To ask about one exact step that needs approval, name the tool and its arguments in action_tool and action_json: the owner is asked to approve exactly that, and it is carried out only on a yes.",
+	args: z.strictObject({
+		question: z.string().min(1).max(1000),
+		wait: z.boolean().default(true),
+		action_tool: z.string().max(50).optional(),
+		action_json: z
+			.string()
+			.max(12_000)
+			.optional()
+			.describe("the tool's arguments, as JSON"),
+	}),
+	refuse(args) {
+		if ((args.action_tool === undefined) !== (args.action_json === undefined))
+			return "action_incomplete";
+		return args.action_json !== undefined &&
+			parsed(args.action_json) === undefined
+			? "action_not_json"
+			: undefined;
+	},
+	effects: () => ["orchestrate"],
+	summary: () => "ask the owner a question",
+	execute: (ctx, args) =>
+		ctx.control.ask(
+			ctx,
+			args.question,
+			args.wait,
+			args.action_tool === undefined
+				? undefined
+				: { tool: args.action_tool, args: parsed(args.action_json ?? "") },
+		),
+});
+
+export const ORCHESTRATOR_TOOLS: readonly AnyOwnerTool[] = [
+	dispatch,
+	create,
+	list,
+	askOwnerTool,
+];

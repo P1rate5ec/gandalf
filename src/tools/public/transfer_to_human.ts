@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { businessOpenState } from "../../config/open_hours.js";
 import { recordAudit } from "../../services/audit.js";
+import { getCall } from "../../services/calls.js";
 import { defineTool, type SessionEffect } from "../registry.js";
 import { describe } from "./common.js";
 
@@ -38,6 +40,20 @@ export const transferToHumanTool = defineTool({
 				effects,
 				speak:
 					"I'm not able to transfer you right now, but I can have someone call you back.",
+			};
+		}
+		// After hours code refuses the transfer, whatever the model asked; only a call marked
+		// urgent (the lexicon or the emergency path) still goes through. Unknown hours: allowed.
+		if (
+			businessOpenState(ctx.deps.config, ctx.deps.clock.now()) === "closed" &&
+			(await getCall(ctx.deps, ctx.call.call_id))?.urgent !== true
+		) {
+			return {
+				status: "unavailable",
+				code: "after_hours",
+				effects,
+				speak:
+					"We're closed right now, so I can't connect you with anyone, but I can have someone call you back.",
 			};
 		}
 		effects.push({

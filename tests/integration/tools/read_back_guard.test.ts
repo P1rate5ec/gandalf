@@ -355,7 +355,9 @@ describe("guarded read-back fragments (K-02)", () => {
 		});
 		expect(booked).toMatchObject({
 			status: "ok",
-			speak: `You're booked for ${label}.`,
+			speak: expect.stringMatching(
+				/^You're booked for .*\. Your visit number is /,
+			),
 		});
 		// The hold line, from request_product_hold's commit today.
 		const held = await h.proposeAndConfirm("request_product_hold", {
@@ -367,20 +369,18 @@ describe("guarded read-back fragments (K-02)", () => {
 			speak:
 				"I've sent your hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
 		});
-		const moved = await h.tool("reschedule_appointment", {
-			appointment_id: "not-an-authority",
+		const moved = await h.proposeAndConfirm("reschedule_appointment", {
 			new_starts_at: "2030-01-08T16:00:00.000Z",
 		});
 		expect(moved).toMatchObject({
 			status: "ok",
-			code: "passed_to_team",
-			speak: "I'll ask the team to take care of that and follow up with you.",
+			speak: expect.stringMatching(/^Done\. Your appointment is now /),
 		});
-		const cancelled = await h.tool("cancel_appointment", {
-			appointment_id: "not-an-authority",
+		expect(await h.proposeAndConfirm("cancel_appointment", {})).toMatchObject({
+			status: "ok",
+			speak: "Done. Your appointment is cancelled.",
 		});
-		expect(cancelled).toMatchObject({ code: "passed_to_team" });
 		const rows = await h.deps.db.select().from(appointments);
-		expect(rows.filter((row) => row.status === "booked")).toHaveLength(1);
+		expect(rows.filter((row) => row.status === "booked")).toHaveLength(0);
 	});
 });

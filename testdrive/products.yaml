@@ -1,0 +1,7 @@
+# FICTIONAL catalog for `pnpm testdrive`, in the conversation-fixture product format.
+- { sku: BB-CEDAR-BOARD, name: Cedar Deck Board, category: decking, list_price_cents: 1895, currency: CAD, quantity_on_hand: 300 }
+- { sku: BB-COMPOSITE-BOARD, name: Composite Deck Board, category: decking, list_price_cents: 4250, currency: CAD, quantity_on_hand: 120 }
+- { sku: BB-FENCE-PANEL, name: Cedar Fence Panel, category: fencing, list_price_cents: 8900, currency: CAD, quantity_on_hand: 40 }
+- { sku: BB-POST-ANCHOR, name: Post Anchor, category: hardware, list_price_cents: 1250, currency: CAD, quantity_on_hand: 150 }
+- { sku: BB-DECK-SCREWS, name: Deck Screws Box, category: hardware, list_price_cents: 3499, currency: CAD, quantity_on_hand: 0 }
+- { sku: BB-DECK-STAIN, name: Deck Stain, category: finishes, list_price_cents: null, currency: CAD, quantity_on_hand: 12 }

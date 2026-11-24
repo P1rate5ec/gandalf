@@ -1,0 +1,55 @@
+name: job_status_and_complaint
+description: >
+  An existing customer asks when the crew is coming and then complains about a mess. Each is
+  its own owner task (the complaint high priority); nothing about a job is disclosed, though
+  another customer's appointment is on file, and no fault is admitted.
+covers: [R-03, R-16]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+  contacts:
+    - { full_name: Other Person, phone_e164: "+14165550199" }
+  appointments:
+    - {
+        contact_phone_e164: "+14165550199",
+        starts_at: "2030-01-08T15:00:00Z",
+        purpose: secret purpose,
+      }
+script:
+  - caller: When is your crew coming to the house on Elm?
+  - caller: And they left a real mess last time, I want to complain.
+  - hangup: true
+model:
+  - tools:
+      - name: record_request
+        args:
+          {
+            kind: job_status_question,
+            urgency: normal,
+            reference: house on Elm,
+            summary: Asks when the crew is coming.,
+          }
+  - say: ""
+  - tools:
+      - name: record_request
+        args:
+          {
+            kind: complaint,
+            urgency: normal,
+            reference: house on Elm,
+            summary: The crew left a mess last time.,
+          }
+  - say: ""
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - I've passed your question to the team, and someone will follow up with you.
+    - I've written down your complaint and passed it to the team
+  spoken_excludes: [January, secret purpose]
+  llm_requests_exclude: [secret purpose, Other Person]
+  records:
+    tasks:
+      count: 2
+      match:
+        - { title: Customer asking about their job, priority: 0 }
+        - { title: Complaint, priority: 2 }

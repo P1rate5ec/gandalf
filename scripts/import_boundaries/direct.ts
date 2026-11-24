@@ -74,6 +74,12 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		)
 	)
 		broken.push("http-brain-layer");
+	if (
+		isUnder(from, "http/phone") &&
+		local &&
+		!(to("services", "domain", "config", "http/phone") || port)
+	)
+		broken.push("http-phone-layer");
 	if (isUnder(from, "http/shared") && local && !(to("http/shared") || port))
 		broken.push("http-shared-layer");
 	if (
