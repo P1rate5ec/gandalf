@@ -35,6 +35,8 @@ export interface FollowUpTask {
 	readonly kind?: TaskKind;
 	readonly contact_id?: string | null;
 	readonly lead_id?: string | null;
+	/** Raised once ever under its key, even when the owner has closed it. */
+	readonly once?: boolean;
 }
 
 /** Opens the task, or updates the detail of the one already open under its key. */
@@ -44,6 +46,13 @@ export function raiseFollowUpTask(
 ): Promise<{ opened: boolean }> {
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
+		if (input.once === true) {
+			const [ever] = await tx
+				.select({ key: followUpTaskKeys.dedupeKey })
+				.from(followUpTaskKeys)
+				.where(eq(followUpTaskKeys.dedupeKey, input.dedupe_key));
+			if (ever !== undefined) return { opened: false };
+		}
 		const [known] = await tx
 			.select({ task_id: followUpTaskKeys.taskId })
 			.from(followUpTaskKeys)

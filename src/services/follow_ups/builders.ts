@@ -1,5 +1,23 @@
 import type { RunnableTrigger } from "../../domain/automations/run/runnable.js";
+import {
+	firstReplyWritten,
+	jobEventSendable,
+	missedCall,
+	ownerAlert,
+} from "./builders_calls.js";
+import {
+	estimateDays,
+	holdAboutToLapse,
+	holdNotGoneAhead,
+	productQuoteDays,
+} from "./builders_quotes.js";
 import { reviewAfterCompletion } from "./builders_reviews.js";
+import {
+	newLeadNotReached,
+	noShowRebook,
+	reminderBeforeVisit,
+	reminderOtherTypes,
+} from "./builders_visits.js";
 import type { Builder } from "./drafts.js";
 
 /** Not built in this slice: no candidates, so nothing is queued for it. */
@@ -8,18 +26,18 @@ const none: Builder = { needs: [], drafts: async () => [] };
 /** One candidate builder per runnable trigger (runnable.ts; the compiler checks the set). */
 export const BUILDERS: Readonly<Record<RunnableTrigger, Builder>> =
 	Object.freeze({
-		owner_alert: none,
-		first_reply_written: none,
-		missed_call: none,
-		job_event_sendable: none,
-		reminder_before_visit: none,
-		reminder_other_appointment_types: none,
-		no_show_rebook: none,
-		new_lead_not_reached: none,
-		estimate_day_2_5_10: none,
-		product_quote_day_2_5_10: none,
-		hold_about_to_lapse: none,
-		hold_not_gone_ahead: none,
+		owner_alert: ownerAlert,
+		first_reply_written: firstReplyWritten,
+		missed_call: missedCall,
+		job_event_sendable: jobEventSendable,
+		reminder_before_visit: reminderBeforeVisit,
+		reminder_other_appointment_types: reminderOtherTypes,
+		no_show_rebook: noShowRebook,
+		new_lead_not_reached: newLeadNotReached,
+		estimate_day_2_5_10: estimateDays,
+		product_quote_day_2_5_10: productQuoteDays,
+		hold_about_to_lapse: holdAboutToLapse,
+		hold_not_gone_ahead: holdNotGoneAhead,
 		review_after_completion: reviewAfterCompletion,
 		check_in_after_completion: none,
 		warranty_check: none,
