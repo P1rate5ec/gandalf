@@ -22,6 +22,7 @@ import {
 	INVOCATION_DELETED,
 	TASK_DELETED,
 } from "./retention_markers.js";
+import { eraseOwnerAgentRecord } from "./retention_owner_agent.js";
 
 /*
  * R-21: the contact erase, shared by `deleteContactData` (`pnpm contact:delete`) and
@@ -197,7 +198,7 @@ export async function eraseLocked(
 
 	const appointmentRows = await tx
 		.update(appointments)
-		.set({ purpose: null, updatedAt: now })
+		.set({ purpose: null, visitNumber: null, updatedAt: now })
 		.where(
 			limited(
 				eq(appointments.contactId, contact_id),
@@ -285,6 +286,16 @@ export async function eraseLocked(
 		tool_invocations: invocations.length,
 		product_requests: requestRows.length,
 	};
+	const agentTasks = await eraseOwnerAgentRecord(tx, contact_id, now, before);
+	if (agentTasks > 0)
+		await recordAudit(tx, {
+			actor_type: actor,
+			action: "owner_agent_record_erased",
+			entity_type: "contact",
+			entity_id: contact_id,
+			data: { tasks: agentTasks },
+			at: now,
+		});
 	await recordAudit(tx, {
 		actor_type: actor,
 		action: "contact_deleted",

@@ -5,6 +5,7 @@ import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { recordEvent } from "./agent_events.js";
+import { requireLiveTask } from "./agent_live.js";
 import { scrubText } from "./agent_redact.js";
 import { saveSession, setRunState } from "./agent_runs.js";
 
@@ -45,6 +46,7 @@ export async function askOwner(
 				),
 			);
 		if (existing !== undefined) return existing;
+		await requireLiveTask(tx, input.task_id);
 		const [run] = await tx
 			.select({ title: ownerAgentRuns.title })
 			.from(ownerAgentRuns)

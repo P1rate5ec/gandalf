@@ -30,6 +30,7 @@ import {
 	INVOCATION_EXPIRED,
 	TASK_EXPIRED,
 } from "./retention_markers.js";
+import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
 
 /*
  * O-6 part 1: age-based purge. Call data expires `retention.transcript_days` after the
@@ -105,6 +106,14 @@ export async function purgeExpiredPersonalData(
 			})
 			.where(actionWhere(tx, call_cutoff))
 			.returning({ id: pendingActions.id });
+		const agentTasks = await expireOwnerAgentRecord(tx, call_cutoff);
+		if (agentTasks > 0)
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "owner_agent_record_expired",
+				data: { tasks: agentTasks, call_cutoff: call_cutoff.toISOString() },
+				at: deps.clock.now(),
+			});
 		const counts = {
 			calls: summaries.length,
 			tool_invocations: invocations.length,
@@ -293,7 +302,7 @@ async function blankRecords(db: DbOrTx, ids: BlankIds, cutoff: Date) {
 	const appointmentCount = await inChunks(ids.appointments, (chunk) =>
 		db
 			.update(appointments)
-			.set({ purpose: null })
+			.set({ purpose: null, visitNumber: null })
 			.where(
 				and(inArray(appointments.id, chunk), lt(appointments.endsAt, cutoff)),
 			)

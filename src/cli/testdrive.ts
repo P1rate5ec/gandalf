@@ -8,9 +8,10 @@
  *   the test phone  the page to talk on                                127.0.0.1:4310
  *   the inspection  the CRM, when Bobby has created its login          127.0.0.1:4301
  *   the follow-ups  the engine's clock and SIMULATED outbox            127.0.0.1:4311
+ *   the owner       the owner's assistant, by voice, real model        127.0.0.1:4320
  * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
- * The model key is handed to the brain process only. The brain's token is made here, at random,
- * for this run, and is never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
+ * The model key is handed to the brain and the owner process only. Each has its own token, made
+ * here, at random, for this run, and never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
  * the test drive's own database first.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
@@ -30,8 +31,9 @@ const PORTS = {
 	phone: 4310,
 	due: 4311,
 	voice: 4399,
+	owner: 4320,
 } as const;
-/** Every secret a child other than the brain has no use for. */
+/** Every secret a child other than the brain and the owner has no use for. */
 const SECRETS = [
 	"ANTHROPIC_API_KEY",
 	"LOCAL_MODEL_API_KEY",
@@ -47,15 +49,28 @@ export interface TestdrivePlan {
 	readonly admin: Env;
 	readonly due: Env;
 	readonly voice: Env;
+	readonly owner: Env;
 }
 
-/** The environment of each process. Only the brain's holds the model key. Pure. */
+/** The environment of each process. Only the brain's and the owner's hold the model key. Pure. */
 export function planEnvironments(
 	source: Env,
-	options: { token: string; user: string; voice: boolean; admin: boolean },
+	options: {
+		token: string;
+		owner_token: string;
+		user: string;
+		voice: boolean;
+		admin: boolean;
+	},
 ): TestdrivePlan {
 	const bare: Env = { ...source };
-	for (const name of [...SECRETS, "BRAIN_API_TOKEN", "DATABASE_URL"])
+	for (const name of [
+		...SECRETS,
+		"BRAIN_API_TOKEN",
+		"OWNER_API_TOKEN",
+		"OWNER_DATABASE_URL",
+		"DATABASE_URL",
+	])
 		delete bare[name];
 	// Only the real provider answers, unless a test says out loud that a stand-in does.
 	const standIn = source.TESTDRIVE_STAND_IN === "1";
@@ -102,6 +117,24 @@ export function planEnvironments(
 			FOLLOW_UPS_PORT: String(PORTS.due),
 		},
 		voice: { ...base, DATABASE_URL: undefined },
+		// Its own token, its own connection setting; nothing of the brain's. Real drivers are on
+		// because each gated act still waits for the owner's yes.
+		owner: {
+			...base,
+			DATABASE_URL: undefined,
+			LLM_MODEL: undefined,
+			OWNER_DATABASE_URL: base.DATABASE_URL,
+			OWNER_API_TOKEN: options.owner_token,
+			OWNER_PORT: String(PORTS.owner),
+			OWNER_BUSINESS_CONFIG: "testdrive/business.yaml",
+			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
+			OWNER_AGENT_CHEAP_MODEL:
+				source.OWNER_AGENT_CHEAP_MODEL || "claude-haiku-5-5",
+			OWNER_AGENT_SHELL: source.OWNER_AGENT_SHELL ?? "sandbox",
+			OWNER_AGENT_BROWSER: source.OWNER_AGENT_BROWSER ?? "chrome",
+			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
+			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
+		},
 	};
 }
 
@@ -246,7 +279,7 @@ async function main(): Promise<void> {
 	};
 	if (process.env.NODE_ENV === "production")
 		return fail("refusing to start with NODE_ENV=production.");
-	// Held in this process's memory for the brain only: never written, printed or logged.
+	// Held in this process's memory for the brain and the owner: never written, printed or logged.
 	const key = process.env.ANTHROPIC_API_KEY || (await askHidden());
 	if (!key)
 		return fail(
@@ -261,10 +294,12 @@ async function main(): Promise<void> {
 	const admin = existsSync(
 		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
 	);
+	const ownerToken = randomBytes(32).toString("hex");
 	const plan = planEnvironments(
 		{ ...process.env, ANTHROPIC_API_KEY: key },
 		{
 			token: randomBytes(32).toString("hex"),
+			owner_token: ownerToken,
 			user: process.env.USER ?? "postgres",
 			voice,
 			admin,
@@ -317,6 +352,7 @@ async function main(): Promise<void> {
 		plan.due,
 		false,
 	);
+	start("the owner", tsx, ["src/cli/owner_server.ts"], plan.owner, false);
 	start("the test phone", tsx, ["src/cli/phone_server.ts"], plan.phone, true);
 	const url = `http://127.0.0.1:${PORTS.phone}/`;
 	if (!(await until(url, 30))) return;
@@ -325,8 +361,20 @@ async function main(): Promise<void> {
 	out(
 		`\n  Ready. Talk to it at ${url}\n  What the follow-ups would say (SIMULATED, NOT SENT): http://127.0.0.1:${PORTS.due}/\n  Ctrl-C stops everything.\n`,
 	);
-	if (!values["no-open"])
-		spawn("open", ["-a", "Google Chrome", url], { stdio: "ignore" });
+	const owner = `http://127.0.0.1:${PORTS.owner}/`;
+	const ownerUp = await until(`${owner}healthz`, 30);
+	out(
+		ownerUp
+			? `  Your assistant: ${owner} (opens signed in)`
+			: "testdrive: your assistant did not come up; everything else runs.",
+	);
+	if (values["no-open"]) return;
+	spawn("open", ["-a", "Google Chrome", url], { stdio: "ignore" });
+	// The page takes the token from the fragment, keeps it for the tab and clears the address.
+	if (ownerUp)
+		spawn("open", ["-a", "Google Chrome", `${owner}#token=${ownerToken}`], {
+			stdio: "ignore",
+		});
 }
 
 if (isDirectRun(import.meta.url)) await main();

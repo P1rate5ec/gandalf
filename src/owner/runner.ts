@@ -23,7 +23,11 @@ import {
 	requestStop,
 	setTaskState,
 } from "../services/owner/agent_tasks.js";
-import { ASK_OWNER, ORCHESTRATOR_TOOL_NAMES } from "../tools/owner/index.js";
+import {
+	ASK_OWNER,
+	ORCHESTRATOR_TOOL_NAMES,
+	withheldTools,
+} from "../tools/owner/index.js";
 import type {
 	OwnerCallRef,
 	OwnerControl,
@@ -66,11 +70,13 @@ export class OwnerRunner {
 		string,
 		{ controller: AbortController; done: Promise<void> }
 	>();
+	readonly #withheld: readonly string[];
 	#closed = false;
 
 	constructor(options: RunnerOptions) {
 		this.#o = options;
 		this.#budgets = { ...DEFAULT_BUDGETS, ...options.budgets };
+		this.#withheld = withheldTools(options.devices ?? {});
 		this.id = options.deps.ids.uuid();
 	}
 
@@ -224,14 +230,14 @@ export class OwnerRunner {
 			.filter(
 				(name) =>
 					!ORCHESTRATOR_TOOL_NAMES.includes(name) &&
-					!(this.#o.withheld ?? []).includes(name),
+					!this.#withheld.includes(name),
 			);
 	}
 
 	async #allowed(run: RunRow): Promise<readonly string[]> {
 		if (run.parentRunId === null)
 			return ORCHESTRATOR_TOOL_NAMES.filter(
-				(name) => !(this.#o.withheld ?? []).includes(name),
+				(name) => !this.#withheld.includes(name),
 			);
 		const specialist = await getSpecialist(
 			this.#o.deps,

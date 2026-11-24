@@ -893,3 +893,13 @@ still his to check.
   and `policy:deactivate`. A text read-back can be agreed to only by a message naming the delivered
   reply (`in_reply_to`); a number that sent STOP gets no automated text, and its words (an emergency
   included) go to the team unanswered; texts take at most half the live-call slots.
+
+- **D-087 Owner agent (2026-11-24; FOR BOBBY TO CHECK).** The owner agent is
+  one orchestrator that makes and dispatches specialists over durable rows. A gated act runs only
+  after its exact payload bytes are approved, by click, typed yes or (his ruling, relayed) spoken
+  yes. A spoken answer reaches the server only as sound: it is transcribed and matched there to
+  the one request that was read out, once, within 60 seconds. The voice surface is its own server
+  on 127.0.0.1:4320 with its own per-run token, not a page of the inspection UI. Models are Sonnet
+  and, for cheap steps, Haiku. Skills are text only, quarantined, and admitted by hash; online
+  skills are fetched by GET at a pinned commit instead of git clone. The agent's record expires
+  after transcript_days and is erased with any contact whose id it holds.

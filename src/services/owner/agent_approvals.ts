@@ -11,6 +11,7 @@ import { LIVE_RUN_STATES } from "../../domain/owner_agent/vocabulary.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
+import { requireLiveTask } from "./agent_live.js";
 
 /*
  * The owner agent's approvals: propose, read, use once, close. NOTHING HERE APPROVES: that is
@@ -116,16 +117,19 @@ export async function proposeApproval(
 		createdAt,
 		expiresAt: approvalExpiresAt("owner_action", createdAt),
 	};
-	await deps.db
-		.insert(ownerAgentApprovals)
-		.values({ ...row, payloadHash: hashOf(row) });
-	await recordAudit(deps.db, {
-		actor_type: "owner",
-		action: "owner_approval_proposed",
-		entity_type: "owner_agent_approval",
-		entity_id: row.id,
-		data: { tool: input.action, task_id: input.task_id },
-		at: createdAt,
+	await inTransaction(deps, async (tx) => {
+		await requireLiveTask(tx, input.task_id);
+		await tx
+			.insert(ownerAgentApprovals)
+			.values({ ...row, payloadHash: hashOf(row) });
+		await recordAudit(tx, {
+			actor_type: "owner",
+			action: "owner_approval_proposed",
+			entity_type: "owner_agent_approval",
+			entity_id: row.id,
+			data: { tool: input.action, task_id: input.task_id },
+			at: createdAt,
+		});
 	});
 	return ok({
 		approval_id: row.id,

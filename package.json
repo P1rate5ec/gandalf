@@ -23,6 +23,8 @@
     "admin:set-login": "tsx src/cli/admin_set_login.ts",
     "ui:preview": "tsx src/cli/ui_preview_data.ts && tsx src/cli/ui_preview.ts",
     "brain": "tsx src/cli/brain_server.ts",
+    "owner": "tsx src/cli/owner_chat.ts",
+    "owner:server": "tsx src/cli/owner_server.ts",
     "chat": "tsx src/cli/chat.ts",
     "eval:live": "tsx src/cli/eval_live.ts",
     "contact:delete": "tsx src/cli/contact_delete.ts",

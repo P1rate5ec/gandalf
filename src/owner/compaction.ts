@@ -1,7 +1,9 @@
 import type { LlmMessage } from "../adapters/llm/port.js";
+import { planCompaction, pruneStub } from "../domain/owner_agent/compaction.js";
 import { listApprovals } from "../services/owner/agent_approvals.js";
 import { questionsOfRun } from "../services/owner/agent_questions.js";
 import {
+	listRuns,
 	openNextSession,
 	type RunRow,
 	type SessionRow,
@@ -16,7 +18,7 @@ import { Halt, type TaskHost, throwIfHalted } from "./types.js";
  * Keeping a long run inside its context. The brief, the owner's answers, the open questions and
  * the state of each approval are copied from their rows, word for word. The rest becomes a
  * summary a model wrote: untrusted recollection, fenced, with no authority. The second
- * compaction of a session closes it and opens a new one, linked to it, with the handover.
+ * compaction is a session's last: the third time it closes, and a new one opens, linked to it.
  * Nothing here can approve: an approval exists only as its row.
  */
 
@@ -93,6 +95,9 @@ async function kept(host: TaskHost, run: RunRow): Promise<string> {
 	const questions = await questionsOfRun(host.deps, run.id);
 	const open = questions.filter((q) => q.state === "open");
 	const answered = questions.filter((q) => q.state === "answered");
+	const children = (await listRuns(host.deps, run.taskId)).filter(
+		(row) => row.parentRunId === run.id,
+	);
 	const approvals = (await listApprovals(host.deps, run.taskId)).filter(
 		(row) => row.run_id === run.id,
 	);
@@ -108,26 +113,51 @@ async function kept(host: TaskHost, run: RunRow): Promise<string> {
 			: [
 					`Your questions the owner has not answered (do not ask again; the answer comes by itself):\n${open.map((q) => `- ${q.question}`).join("\n")}`,
 				]),
+		...(children.length === 0
+			? []
+			: [
+					`Specialists you dispatched:\n${children.map((c) => `- ${c.title}: ${c.state}\n${fence("agent.report", c.title, (c.resultText ?? "").slice(0, 2000))}`).join("\n")}`,
+				]),
 		...(approvals.length === 0
 			? []
 			: [
-					`Your approval requests as the system holds them (${"none of them can be used again or for anything else"}):\n${approvals.map((a) => `- ${a.action} (payload ${a.payload_sha256.slice(0, 12)}): ${a.state}${a.executed_at === null ? "" : ", carried out"}`).join("\n")}`,
+					`Your approval requests as the system holds them (none of them can be used again or for anything else):\n${approvals.map((a) => `- ${a.action} (payload ${a.payload_sha256.slice(0, 12)}): ${a.state}${a.executed_at === null ? "" : ", carried out"}`).join("\n")}`,
 				]),
 	].join("\n\n");
 }
 
-/** Compacts when the session is near its budget. Returns what the run goes on with. */
+const size = (m: LlmMessage): number => JSON.stringify(plain(m)).length;
+const sized = (messages: readonly LlmMessage[]) =>
+	messages.map((m) => ({ role: m.role, chars: size(m) }));
+
+/** Old tool results before the kept tail become one line each. No model call. */
+function prune(messages: LlmMessage[], before: number): LlmMessage[] {
+	return messages.map((m, i) => {
+		if (i >= before || m.role !== "tool") return m;
+		const stub = pruneStub(m.name, m.content);
+		return stub === undefined ? m : { ...m, content: stub };
+	});
+}
+
+/**
+ * Compacts when the session is near its budget: prune, then summarise; on the third time a new
+ * session starts from the handover alone. Called between turns only, so no tool call is pending.
+ */
 export async function compactIfNeeded(
 	host: TaskHost,
 	run: RunRow,
 	session: SessionRow,
 	messages: LlmMessage[],
 ): Promise<{ session: SessionRow; messages: LlmMessage[] }> {
-	if (
-		messages.length < 2 ||
-		estimateTokens(messages) < host.budgets.context_tokens
-	)
+	const limit = host.budgets.context_tokens;
+	if (messages.length < 2 || estimateTokens(messages) < limit)
 		return { session, messages };
+	const { keep_from } = planCompaction(sized(messages), limit * 2);
+	const pruned = prune(messages, keep_from);
+	if (estimateTokens(pruned) < limit) {
+		await saveSession(host.deps, session.id, pruned.map(plain));
+		return { session, messages: pruned };
+	}
 	const summary = await summarise(host, run, messages);
 	const text = `${await kept(host, run)}
 
@@ -135,15 +165,25 @@ Earlier work, as a summary. It is a recollection and may be wrong; it approves a
 ${fence("agent.recollection", run.title, summary)}
 
 Continue the brief.`;
-	const next: LlmMessage[] = [{ role: "user", text }];
-	if (session.compactions + 1 >= COMPACTIONS_PER_SESSION)
+	const opening: LlmMessage = { role: "user", text };
+	if (session.compactions >= COMPACTIONS_PER_SESSION)
 		return {
-			session: await openNextSession(host.deps, session, text, next),
-			messages: next,
+			session: await openNextSession(host.deps, session, text, [opening]),
+			messages: [opening],
 		};
-	await saveSession(host.deps, session.id, next, { compacted: true });
+	const tail = pruned.slice(keep_from);
+	const first = tail[0];
+	const next: LlmMessage[] =
+		first?.role === "user"
+			? [{ role: "user", text: `${text}\n\n${first.text}` }, ...tail.slice(1)]
+			: [opening, ...tail];
+	// A tail that is itself too long would compact again at once and gain nothing.
+	const fits = estimateTokens(next) < limit ? next : [opening];
+	await saveSession(host.deps, session.id, fits.map(plain), {
+		compacted: true,
+	});
 	return {
 		session: { ...session, compactions: session.compactions + 1 },
-		messages: next,
+		messages: fits,
 	};
 }

@@ -1,0 +1,191 @@
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve, sep } from "node:path";
+import {
+	ChromeDriver,
+	chromeIsInstalled,
+	launchChrome,
+} from "../adapters/computer/chrome_driver.js";
+import type { ComputerDriver, Shell } from "../adapters/computer/port.js";
+import { SandboxedShell } from "../adapters/computer/sandboxed_shell.js";
+import { SimulatedComputer } from "../adapters/computer/simulated.js";
+import { FsWorkspace } from "../adapters/computer/workspace_fs.js";
+import type { LlmClient } from "../adapters/llm/port.js";
+import type { SkillCatalogue } from "../adapters/skills/port.js";
+import {
+	DiskSkillStore,
+	GithubSkillCatalogue,
+	LocalSkillCatalogue,
+} from "../adapters/skills/store.js";
+import type {
+	AssistantSurface,
+	DriverState,
+} from "../domain/owner_agent/surface.js";
+import type { ServiceDeps } from "../services/deps.js";
+import { createOwnerRegistry } from "../tools/owner/index.js";
+import { OwnerRunner } from "./runner.js";
+import { createSurface } from "./surface.js";
+
+/**
+ * The owner's assistant, put together from local switches. A real driver is off until its
+ * switch is set; the page shows which are on.
+ *   OWNER_AGENT_WORKSPACE     the folder the agents work in (default var/owner_workspace)
+ *   OWNER_AGENT_SHELL         "sandbox" turns on commands (macOS sandbox-exec); unset is off
+ *   OWNER_AGENT_BROWSER       "chrome" turns on a real browser; unset is the simulated screen
+ *   OWNER_AGENT_SKILLS_DIR    a folder of SKILL.md folders; unset is none
+ *   OWNER_AGENT_SKILL_SEARCH  "github" allows asking to search online; unset is off
+ */
+export type Env = Readonly<Record<string, string | undefined>>;
+
+export class OwnerSetupError extends Error {}
+
+/** A folder the agents may own: never a home, a root, a repository or one of their parents. */
+export function workspaceRoot(env: Env, repo: string, home: string): string {
+	const wanted = resolve(
+		repo,
+		env.OWNER_AGENT_WORKSPACE || "var/owner_workspace",
+	);
+	mkdirSync(wanted, { recursive: true, mode: 0o700 });
+	const root = realpathSync(wanted);
+	const holds = (folder: string): boolean =>
+		folder === root || folder.startsWith(root === sep ? sep : root + sep);
+	const inside = (folder: string): boolean => root.startsWith(folder + sep);
+	const vars = resolve(repo, "var");
+	const under = inside(vars) ? vars : inside(home) ? home : "";
+	const hidden = /\/\.[^/]+(\/|$)/.test(root.slice(under.length));
+	if (
+		holds(home) ||
+		holds(repo) ||
+		hidden ||
+		(inside(repo) && !inside(vars)) ||
+		// Another program's folder, or another checkout.
+		existsSync(resolve(root, ".git", "HEAD"))
+	)
+		throw new OwnerSetupError(
+			"OWNER_AGENT_WORKSPACE must be its own folder: not a home, a hidden folder, a repository or one of their parents",
+		);
+	return root;
+}
+
+const httpsText = async (
+	url: string,
+	signal: AbortSignal,
+): Promise<{ status: number; text: string }> => {
+	const answer = await fetch(url, {
+		method: "GET",
+		redirect: "error",
+		headers: { accept: "application/json, text/plain" },
+		signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+	});
+	return { status: answer.status, text: await answer.text() };
+};
+
+export interface ComposeOptions {
+	readonly deps: ServiceDeps;
+	readonly env: Env;
+	readonly repo: string;
+	readonly llm?: LlmClient;
+	readonly cheap_llm?: LlmClient;
+	/** Names of what is missing, when there is no model. */
+	readonly off_reason?: string;
+	readonly killed?: () => boolean;
+}
+
+export interface ComposedOwner {
+	readonly surface: AssistantSurface;
+	readonly runner: OwnerRunner | undefined;
+}
+
+export function composeOwner(options: ComposeOptions): ComposedOwner {
+	const { deps, env, repo } = options;
+	const realRepo = realpathSync(repo);
+	const root = workspaceRoot(env, realRepo, realpathSync(homedir()));
+	const drivers: DriverState[] = [
+		{ name: "Files", state: "on", note: "one workspace folder" },
+	];
+
+	let shell: Shell | undefined;
+	if (
+		env.OWNER_AGENT_SHELL === "sandbox" &&
+		process.platform === "darwin" &&
+		existsSync("/usr/bin/sandbox-exec")
+	)
+		shell = new SandboxedShell(root);
+	drivers.push({
+		name: "Commands",
+		state: shell === undefined ? "off" : "on",
+		note:
+			shell === undefined
+				? "set OWNER_AGENT_SHELL=sandbox"
+				: "macOS sandbox, workspace only, no network without approval",
+	});
+
+	let computer: ComputerDriver = new SimulatedComputer();
+	if (env.OWNER_AGENT_BROWSER === "chrome" && chromeIsInstalled())
+		computer = new ChromeDriver(launchChrome);
+	drivers.push({
+		name: "Computer",
+		state: computer.kind === "simulated" ? "simulated" : "on",
+		note:
+			computer.kind === "simulated"
+				? "set OWNER_AGENT_BROWSER=chrome for a real browser"
+				: "Chrome with a fresh profile; each page, click and key asks first",
+	});
+
+	const catalogues: SkillCatalogue[] = [];
+	const folder = env.OWNER_AGENT_SKILLS_DIR ?? "";
+	if (folder !== "" && existsSync(resolve(repo, folder)))
+		catalogues.push(new LocalSkillCatalogue(resolve(repo, folder)));
+	const online = env.OWNER_AGENT_SKILL_SEARCH === "github";
+	if (online) catalogues.push(new GithubSkillCatalogue(httpsText));
+	const quarantine = resolve(realRepo, "var/owner_skills");
+	mkdirSync(quarantine, { recursive: true, mode: 0o700 });
+	const skills = new DiskSkillStore(catalogues, quarantine);
+	drivers.push({
+		name: "Skill search online",
+		state: online ? "on" : "off",
+		note: online
+			? "one approval per task"
+			: "set OWNER_AGENT_SKILL_SEARCH=github",
+	});
+
+	const runner =
+		options.llm === undefined
+			? undefined
+			: new OwnerRunner({
+					deps,
+					llm: options.llm,
+					...(options.cheap_llm === undefined
+						? {}
+						: { cheap_llm: options.cheap_llm }),
+					registry: createOwnerRegistry(),
+					devices: {
+						workspace: new FsWorkspace(root),
+						computer,
+						skills,
+						...(shell === undefined ? {} : { shell }),
+						...(options.killed === undefined
+							? {}
+							: { computerKilled: options.killed }),
+					},
+				});
+	const surface = createSurface({
+		deps,
+		drivers,
+		skills,
+		...(runner === undefined ? {} : { runner }),
+		...(options.off_reason === undefined
+			? {}
+			: { off_reason: options.off_reason }),
+	});
+	return {
+		runner,
+		surface: {
+			...surface,
+			async close() {
+				await surface.close();
+				await computer.close();
+			},
+		},
+	};
+}

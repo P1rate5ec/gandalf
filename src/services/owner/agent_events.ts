@@ -10,7 +10,7 @@ import { scrubText } from "./agent_redact.js";
  * client read it by id, so a dropped connection loses nothing. `speak` is plain words.
  */
 
-const MAX_SPEAK = 600;
+const MAX_SPEAK = 1500;
 
 export interface OwnerEvent {
 	id: number;

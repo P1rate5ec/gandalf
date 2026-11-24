@@ -1,5 +1,6 @@
 import { LlmError, type LlmMessage } from "../adapters/llm/port.js";
 import { isApprovalExpired } from "../domain/approvals/states.js";
+import { speakRequest } from "../domain/owner_agent/spoken.js";
 import {
 	getApproval,
 	proposeApproval,
@@ -303,7 +304,7 @@ async function approval(
 			run_id: run.id,
 			kind: "approval_requested",
 			ref_id: approval_id,
-			speak: `${run.title} wants to ${call.summary}. Do you approve?`,
+			speak: speakRequest(run.title, call.summary, call.payload_text),
 		});
 	}
 	const began = performance.now();

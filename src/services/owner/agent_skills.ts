@@ -50,7 +50,8 @@ export async function recordQuarantined(
 			.insert(ownerAgentSkills)
 			.values({
 				id: txDeps.ids.uuid(),
-				name: input.name.slice(0, 100),
+				// It is read by a model as a name: plain characters only.
+				name: input.name.replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 60),
 				source: scrubText(input.source).slice(0, 300),
 				description: scrubText(input.description).slice(0, 1000),
 				contentSha256: input.content_sha256,
@@ -105,23 +106,20 @@ export async function attachedSkills(
 	deps: ServiceDeps,
 	store: SkillStore | undefined,
 	hashes: readonly string[],
-): Promise<{ name: string; text: string; folder?: string }[]> {
+): Promise<{ name: string; text: string }[]> {
 	if (store === undefined || hashes.length === 0) return [];
 	const rows = await deps.db
 		.select()
 		.from(ownerAgentSkills)
 		.where(inArray(ownerAgentSkills.contentSha256, [...hashes]));
-	const out: { name: string; text: string; folder?: string }[] = [];
+	const out: { name: string; text: string }[] = [];
 	for (const row of rows) {
 		if (row.state !== "approved") continue;
-		const files = await store.readQuarantined(row.contentSha256);
-		const text = files?.find((file) => file.path === "SKILL.md")?.text;
-		if (text === undefined) continue;
-		const folder = await store.install(row.contentSha256);
+		const files = await store.read(row.contentSha256);
+		if (files === undefined) continue;
 		out.push({
 			name: row.name,
-			text,
-			...(folder === undefined ? {} : { folder }),
+			text: files.map((f) => `# ${f.path}\n${f.text}`).join("\n\n"),
 		});
 	}
 	return out;

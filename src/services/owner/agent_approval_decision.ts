@@ -96,7 +96,12 @@ export function decideOwnerApproval(
 			action: `owner_approval_${answered.value.result}`,
 			entity_type: "owner_agent_approval",
 			entity_id: row.id,
-			data: { tool: row.action, task_id: row.taskId, via: input.via },
+			data: {
+				tool: row.action,
+				task_id: row.taskId,
+				via: input.via,
+				payload_sha256: row.payloadSha256,
+			},
 			at: now,
 		});
 		return ok({ state: answered.value.to });
