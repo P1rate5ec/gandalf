@@ -52,6 +52,16 @@ describe("computer-use policy", () => {
 		});
 	});
 
+	test("two long texts that differ after 500 characters are two approvals", () => {
+		const long = "a".repeat(500);
+		const one = { name: "type" as const, text: `${long} safe` };
+		const two = { name: "type" as const, text: `${long} and delete it all` };
+		expect(actionKey(one)).not.toBe(actionKey(two));
+		expect(
+			decide(base({ action: two, approvedKeys: [actionKey(one)] })).effect,
+		).toBe("needs_approval");
+	});
+
 	test("secrets, cards, the kill switch and a foreign action are denied", () => {
 		expect(
 			decide(base({ action: { name: "open_file", path: "/home/a/.env" } })),

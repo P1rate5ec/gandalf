@@ -74,12 +74,12 @@ export function tierOf(name: ComputerActionName): 0 | 1 | 2 {
 
 /** Stable identity of one action. The approval is for this string and no other. */
 export function actionKey(action: ComputerAction): string {
-	const text = (action.text ?? "").slice(0, 500);
 	return JSON.stringify({
 		name: action.name,
 		x: action.x ?? null,
 		y: action.y ?? null,
-		text,
+		// The whole text: a cut one would let an approval cover a different, longer text.
+		text: action.text ?? "",
 		key: action.key ?? null,
 		app: action.app ?? null,
 		path: action.path ?? null,

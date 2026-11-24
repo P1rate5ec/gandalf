@@ -70,5 +70,7 @@ export const OWNER_APPROVAL_STATES = APPROVAL_STATES;
 export const DECIDED_VIA = Object.freeze([
 	"inspection_ui",
 	"owner_terminal",
+	/** The signed-in owner's spoken yes or no (the owner's ruling of 2026-11-24). */
+	"owner_voice",
 ] as const);
 export type DecidedVia = (typeof DECIDED_VIA)[number];

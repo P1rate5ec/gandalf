@@ -173,7 +173,7 @@ export class OwnerToolRegistry {
 				status: "error",
 				code:
 					error instanceof Error &&
-					error.name === "WorkspaceError" &&
+					["WorkspaceError", "SkillError"].includes(error.name) &&
 					typeof code === "string"
 						? code
 						: "internal",

@@ -186,10 +186,7 @@ export async function openNextSession(
 		const now = deps.clock.now();
 		await tx
 			.update(ownerAgentSessions)
-			.set({
-				closedAt: now,
-				compactions: sql`${ownerAgentSessions.compactions} + 1`,
-			})
+			.set({ closedAt: now })
 			.where(eq(ownerAgentSessions.id, prior.id));
 		const [next] = await tx
 			.insert(ownerAgentSessions)

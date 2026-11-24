@@ -46,8 +46,6 @@ export interface RunnerOptions {
 	readonly cheap_llm?: LlmClient;
 	readonly registry: OwnerToolRegistry;
 	readonly devices?: Devices;
-	/** Tool names not offered, because nothing is behind them. */
-	readonly withheld?: readonly string[];
 	readonly budgets?: Partial<OwnerBudgets>;
 	readonly poll_ms?: number;
 	readonly heartbeat_ms?: number;
