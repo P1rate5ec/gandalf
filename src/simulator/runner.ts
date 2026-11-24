@@ -22,6 +22,7 @@ import type {
 	OutputEvent,
 	TurnMetrics,
 } from "../receptionist/types.js";
+import type { ServiceDeps } from "../services/deps.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { evaluateExpectations } from "./expectations.js";
 import { makeSwitchableDatabase } from "./failing_db.js";
@@ -140,6 +141,11 @@ export interface RunFixtureOptions {
 	/** At most this many steps from `caller` (default 60); more fails the run. */
 	caller_max_steps?: number;
 	/**
+	 * Called once after the fixture's setup rows were seeded and before the call starts, with the
+	 * run's own services (a test that sets the world up through a real command).
+	 */
+	prepare?: (view: { deps: ServiceDeps }) => Promise<void>;
+	/**
 	 * Called once after the expectations were checked and before the database is closed, so a
 	 * grader can read the end state (the simulated-caller harness's hard rules).
 	 */
@@ -210,6 +216,9 @@ export async function runFixture(
 		const ids = new SequentialIdGenerator();
 		const config = parseBusinessConfig(fixture.setup.business ?? {});
 		const seeded = await seedFixture(handle.db, clock, ids, fixture.setup);
+		await options.prepare?.({
+			deps: { db: handle.db, clock, ids, config },
+		});
 		const model =
 			options.model ??
 			buildFixtureModel(fixture.model, {
