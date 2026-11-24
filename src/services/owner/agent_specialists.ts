@@ -1,7 +1,8 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { ownerAgentSpecialists } from "../../db/schema.js";
 import { recordAudit } from "../audit.js";
-import { isUuid, type ServiceDeps } from "../deps.js";
+import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
+import { requireLiveTask } from "./agent_live.js";
 import { scrubText } from "./agent_redact.js";
 
 /*
@@ -35,20 +36,23 @@ export async function createSpecialist(
 		.from(ownerAgentSpecialists);
 	if ((n?.n ?? 0) >= MAX_SPECIALISTS) return undefined;
 	const now = deps.clock.now();
-	const [row] = await deps.db
-		.insert(ownerAgentSpecialists)
-		.values({
-			id: deps.ids.uuid(),
-			name: input.name,
-			purpose: scrubText(input.purpose).slice(0, 500),
-			instructions: scrubText(input.instructions).slice(0, 8000),
-			tools: [...new Set(input.tools)],
-			skills: [...new Set(input.skills ?? [])],
-			createdByTaskId: task_id ?? null,
-			createdAt: now,
-		})
-		.onConflictDoNothing()
-		.returning();
+	const [row] = await inTransaction(deps, async (tx) => {
+		if (task_id !== undefined) await requireLiveTask(tx, task_id);
+		return tx
+			.insert(ownerAgentSpecialists)
+			.values({
+				id: deps.ids.uuid(),
+				name: input.name,
+				purpose: scrubText(input.purpose).slice(0, 500),
+				instructions: scrubText(input.instructions).slice(0, 8000),
+				tools: [...new Set(input.tools)],
+				skills: [...new Set(input.skills ?? [])],
+				createdByTaskId: task_id ?? null,
+				createdAt: now,
+			})
+			.onConflictDoNothing()
+			.returning();
+	});
 	if (row === undefined) {
 		const raced = await findSpecialist(deps, input.name);
 		return raced && { specialist: raced, created: false };

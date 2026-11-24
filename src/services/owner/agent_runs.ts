@@ -12,6 +12,12 @@ import {
 } from "../../domain/owner_agent/vocabulary.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { recordEvent } from "./agent_events.js";
+import {
+	lockLiveTask,
+	lockLiveTaskOfRun,
+	requireLiveTask,
+	TaskEndedError,
+} from "./agent_live.js";
 import { scrub, scrubText } from "./agent_redact.js";
 
 /*
@@ -40,6 +46,7 @@ export async function createRun(
 	},
 ): Promise<{ run: RunRow; created: boolean }> {
 	return inTransaction(deps, async (tx, txDeps) => {
+		await requireLiveTask(tx, input.task_id);
 		const now = deps.clock.now();
 		const inserted = await tx
 			.insert(ownerAgentRuns)
@@ -155,6 +162,12 @@ export async function saveSession(
 	options: { turn?: { run_id: string; tokens: number }; compacted?: true } = {},
 ): Promise<void> {
 	await inTransaction(deps, async (tx) => {
+		const [session] = await tx
+			.select({ run_id: ownerAgentSessions.runId })
+			.from(ownerAgentSessions)
+			.where(eq(ownerAgentSessions.id, session_id));
+		if (session === undefined || !(await lockLiveTaskOfRun(tx, session.run_id)))
+			return;
 		await tx
 			.update(ownerAgentSessions)
 			.set({
@@ -183,6 +196,7 @@ export async function openNextSession(
 	messages: unknown,
 ): Promise<SessionRow> {
 	return inTransaction(deps, async (tx, txDeps) => {
+		if (!(await lockLiveTaskOfRun(tx, prior.runId))) throw new TaskEndedError();
 		const now = deps.clock.now();
 		await tx
 			.update(ownerAgentSessions)
@@ -225,13 +239,14 @@ export async function setRunState(
 ): Promise<boolean> {
 	const finished = !LIVE_RUN_STATES.includes(state);
 	return inTransaction(deps, async (tx) => {
+		const live = await lockLiveTaskOfRun(tx, run_id);
 		const now = deps.clock.now();
 		const [run] = await tx
 			.update(ownerAgentRuns)
 			.set({
 				state,
 				...(finished ? { finishedAt: now } : {}),
-				...(end.result_text === undefined
+				...(end.result_text === undefined || !live
 					? {}
 					: { resultText: scrubText(end.result_text).slice(0, MAX_TEXT) }),
 				...(end.error_code === undefined
@@ -250,7 +265,7 @@ export async function setRunState(
 			});
 		if (!(finished && run.parentRunId === null)) {
 			// The task waits only when every run at work waits (a dispatching run is not at work).
-			const live = await tx
+			const atWork = await tx
 				.select({
 					id: ownerAgentRuns.id,
 					parent: ownerAgentRuns.parentRunId,
@@ -258,8 +273,10 @@ export async function setRunState(
 				})
 				.from(ownerAgentRuns)
 				.where(and(eq(ownerAgentRuns.taskId, run.taskId), isLive));
-			const parents = new Set(live.map((r) => r.parent));
-			const states = live.filter((r) => !parents.has(r.id)).map((r) => r.state);
+			const parents = new Set(atWork.map((r) => r.parent));
+			const states = atWork
+				.filter((r) => !parents.has(r.id))
+				.map((r) => r.state);
 			const next: OwnerRunState = states.every((s) => s.startsWith("waiting"))
 				? states.includes("waiting_approval")
 					? "waiting_approval"
@@ -314,6 +331,7 @@ export async function appendStep(
 	step: StepInput,
 ): Promise<void> {
 	await inTransaction(deps, async (tx, txDeps) => {
+		if (!(await lockLiveTask(tx, run.taskId))) return;
 		const [row] = await tx
 			.update(ownerAgentRuns)
 			.set({ stepCount: sql`${ownerAgentRuns.stepCount} + 1` })

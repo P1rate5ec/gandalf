@@ -6,7 +6,7 @@ import {
 	type OwnerTaskSource,
 } from "../../domain/owner_agent/vocabulary.js";
 import { recordAudit } from "../audit.js";
-import { isUuid, type ServiceDeps } from "../deps.js";
+import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { recordEvent } from "./agent_events.js";
 import { scrubText } from "./agent_redact.js";
 
@@ -203,42 +203,44 @@ export async function setTaskState(
 ): Promise<boolean> {
 	const now = deps.clock.now();
 	const finished = !LIVE_RUN_STATES.includes(state);
-	const rows = await deps.db
-		.update(ownerAgentTasks)
-		.set({
-			state,
-			heartbeatAt: now,
-			...(finished ? { finishedAt: now } : {}),
-			...(end.final_text === undefined
-				? {}
-				: { finalText: scrubText(end.final_text).slice(0, MAX_ANSWER) }),
-			...(end.error_code === undefined
-				? {}
-				: { errorCode: end.error_code.slice(0, 64) }),
-		})
-		.where(and(eq(ownerAgentTasks.id, task_id), isLive))
-		.returning({ id: ownerAgentTasks.id });
-	if (rows.length === 0) return false;
-	if (finished) {
-		await recordEvent(deps.db, deps, {
-			task_id,
-			kind: "task_finished",
-			// The answer itself, so that a voice client can say it.
-			speak:
-				state === "done" && end.final_text !== undefined
-					? end.final_text
-					: (FINISHED[state] ?? "The task ended."),
-		});
-		await recordAudit(deps.db, {
-			actor_type: "owner",
-			action: "owner_agent_task_finished",
-			entity_type: "owner_agent_task",
-			entity_id: task_id,
-			data: { state, error_code: end.error_code?.slice(0, 64) ?? null },
-			at: now,
-		});
-	}
-	return true;
+	return inTransaction(deps, async (tx) => {
+		const rows = await tx
+			.update(ownerAgentTasks)
+			.set({
+				state,
+				heartbeatAt: now,
+				...(finished ? { finishedAt: now } : {}),
+				...(end.final_text === undefined
+					? {}
+					: { finalText: scrubText(end.final_text).slice(0, MAX_ANSWER) }),
+				...(end.error_code === undefined
+					? {}
+					: { errorCode: end.error_code.slice(0, 64) }),
+			})
+			.where(and(eq(ownerAgentTasks.id, task_id), isLive))
+			.returning({ id: ownerAgentTasks.id });
+		if (rows.length === 0) return false;
+		if (finished) {
+			await recordEvent(tx, deps, {
+				task_id,
+				kind: "task_finished",
+				// The answer itself, so that a voice client can say it.
+				speak:
+					state === "done" && end.final_text !== undefined
+						? end.final_text
+						: (FINISHED[state] ?? "The task ended."),
+			});
+			await recordAudit(tx, {
+				actor_type: "owner",
+				action: "owner_agent_task_finished",
+				entity_type: "owner_agent_task",
+				entity_id: task_id,
+				data: { state, error_code: end.error_code?.slice(0, 64) ?? null },
+				at: now,
+			});
+		}
+		return true;
+	});
 }
 
 /** The stop button. False when the task is not live. */
