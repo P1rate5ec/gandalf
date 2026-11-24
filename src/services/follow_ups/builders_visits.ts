@@ -12,6 +12,11 @@ import {
 	type AppointmentType,
 	SITE_VISIT,
 } from "../../domain/automations/run/settings.js";
+import {
+	OWNER_APPOINTMENT,
+	APPOINTMENT_TYPES as SCHEDULED_TYPES,
+	type AppointmentType as ScheduledType,
+} from "../../domain/scheduling/appointment_types.js";
 import type { FollowUpContext } from "./context.js";
 import {
 	type Builder,
@@ -33,6 +38,31 @@ const TYPE_WORDS: Readonly<Record<AppointmentType, string>> = {
 	delivery: "delivery",
 	owner_call: "call",
 };
+
+const SCHEDULED: Readonly<Record<ScheduledType, AppointmentType>> = {
+	estimate_visit: "estimate_visit",
+	owner_call: "owner_call",
+	pickup_slot: "pickup",
+	delivery_slot: "delivery",
+};
+
+/**
+ * The kind of a visit: what the owner recorded, else what the booking wrote in front of its
+ * purpose (booking.ts writes it, from a configured type), else a site visit.
+ */
+function typeOf(
+	ctx: FollowUpContext,
+	recorded: string | null,
+	purpose: string | null,
+): AppointmentType {
+	if (recorded !== null) return recorded as AppointmentType;
+	const booked = SCHEDULED_TYPES.find(
+		(type) =>
+			ctx.deps.config.scheduling.types[type] !== undefined &&
+			purpose?.startsWith(`${OWNER_APPOINTMENT[type]}: `),
+	);
+	return booked === undefined ? SITE_VISIT : SCHEDULED[booked];
+}
 
 /** The longest offset that can be set is a year (settings.ts). */
 const LONGEST_OFFSET_MS = 525_600 * MINUTE_MS;
@@ -87,7 +117,7 @@ function reminders(
 			);
 			const out: Draft[] = [];
 			for (const { visit, type: recorded } of rows) {
-				const type = (recorded ?? SITE_VISIT) as AppointmentType;
+				const type = typeOf(ctx, recorded, visit.purpose);
 				if ((type === SITE_VISIT) !== site) continue;
 				const recipient = people.get(visit.contactId);
 				if (recipient === undefined) continue;

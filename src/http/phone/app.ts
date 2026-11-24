@@ -6,6 +6,7 @@ import type { VoiceAdapter } from "../../adapters/voice/port.js";
 import type { Result } from "../../domain/shared/result.js";
 import type { CallRecord } from "../../services/call_record.js";
 import { CAPTURE_JS } from "./capture_script.js";
+import { guardLoopback } from "./door.js";
 import { phonePage } from "./page.js";
 import { PHONE_JS } from "./phone_script.js";
 import { PHONE_CSS } from "./styles.js";
@@ -45,7 +46,6 @@ export interface PhoneAppDeps {
 	readonly fetch_impl?: typeof fetch;
 }
 
-const HOST = /^127\.0\.0\.1:\d{1,5}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FORWARDED = new Set(["input", "spoken", "transfer-result", "end"]);
 const MAX_JSON = 64 * 1024;
@@ -68,9 +68,6 @@ const startBody = z.strictObject({ withheld: z.boolean().optional() });
 const speakBody = z.strictObject({ text: z.string().trim().min(1).max(2000) });
 
 export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
-	if (!HOST.test(deps.host))
-		throw new Error("the test phone only serves a loopback address");
-	const origin = `http://${deps.host}`;
 	const request = deps.fetch_impl ?? fetch;
 	const app = Fastify({
 		logger: false,
@@ -85,28 +82,7 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 		(_request, body, done) => done(null, body),
 	);
 
-	app.addHook("onRequest", async (req, reply) => {
-		for (const [name, value] of Object.entries(HEADERS))
-			reply.header(name, value);
-		if (req.headers.host !== deps.host)
-			return reply.code(421).send({ code: "wrong_host" });
-		const site = req.headers["sec-fetch-site"];
-		// The page itself may be opened from a link: it carries no data and cannot be framed.
-		const opened =
-			req.method === "GET" &&
-			req.url === "/" &&
-			req.headers["sec-fetch-mode"] === "navigate" &&
-			req.headers["sec-fetch-dest"] === "document";
-		if (
-			site !== undefined &&
-			site !== "same-origin" &&
-			site !== "none" &&
-			!opened
-		)
-			return reply.code(403).send({ code: "refused" });
-		if (req.method !== "GET" && req.headers.origin !== origin)
-			return reply.code(403).send({ code: "refused" });
-	});
+	guardLoopback(app, deps.host, HEADERS);
 	app.setNotFoundHandler((_req, reply) =>
 		reply.code(404).send({ code: "not_found" }),
 	);

@@ -5,6 +5,14 @@ import {
 	missedCall,
 	ownerAlert,
 } from "./builders_calls.js";
+import { campaign } from "./builders_campaigns.js";
+import {
+	checkIn,
+	secondPhase,
+	warrantyCheck,
+	yearlyMaintenance,
+} from "./builders_jobs.js";
+import { referralAfterJob, repeatCustomerOffer } from "./builders_offers.js";
 import {
 	estimateDays,
 	holdAboutToLapse,
@@ -19,9 +27,6 @@ import {
 	reminderOtherTypes,
 } from "./builders_visits.js";
 import type { Builder } from "./drafts.js";
-
-/** Not built in this slice: no candidates, so nothing is queued for it. */
-const none: Builder = { needs: [], drafts: async () => [] };
 
 /** One candidate builder per runnable trigger (runnable.ts; the compiler checks the set). */
 export const BUILDERS: Readonly<Record<RunnableTrigger, Builder>> =
@@ -39,16 +44,16 @@ export const BUILDERS: Readonly<Record<RunnableTrigger, Builder>> =
 		hold_about_to_lapse: holdAboutToLapse,
 		hold_not_gone_ahead: holdNotGoneAhead,
 		review_after_completion: reviewAfterCompletion,
-		check_in_after_completion: none,
-		warranty_check: none,
-		second_phase_mentioned: none,
-		yearly_maintenance: none,
-		referral_after_job: none,
-		announcement_run: none,
-		pre_season: none,
-		past_customer_inactive: none,
-		cold_lead_30_60_90: none,
-		lapsed_buyer: none,
-		job_anniversary: none,
-		repeat_customer_offer: none,
+		check_in_after_completion: checkIn,
+		warranty_check: warrantyCheck,
+		second_phase_mentioned: secondPhase,
+		yearly_maintenance: yearlyMaintenance,
+		referral_after_job: referralAfterJob,
+		announcement_run: campaign("announcement_run"),
+		pre_season: campaign("pre_season"),
+		past_customer_inactive: campaign("past_customer_inactive"),
+		cold_lead_30_60_90: campaign("cold_lead_30_60_90"),
+		lapsed_buyer: campaign("lapsed_buyer"),
+		job_anniversary: campaign("job_anniversary"),
+		repeat_customer_offer: repeatCustomerOffer,
 	});

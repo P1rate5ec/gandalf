@@ -7,6 +7,7 @@
  *   the brain       fictional business, real model                     127.0.0.1:4300
  *   the test phone  the page to talk on                                127.0.0.1:4310
  *   the inspection  the CRM, when Bobby has created its login          127.0.0.1:4301
+ *   the follow-ups  the engine's clock and SIMULATED outbox            127.0.0.1:4311
  * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
  * The model key is handed to the brain process only. The brain's token is made here, at random,
  * for this run, and is never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
@@ -23,7 +24,13 @@ const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
 const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
 const VENV = "var/voice/.venv/bin/python";
-const PORTS = { brain: 4300, admin: 4301, phone: 4310, voice: 4399 } as const;
+const PORTS = {
+	brain: 4300,
+	admin: 4301,
+	phone: 4310,
+	due: 4311,
+	voice: 4399,
+} as const;
 /** Every secret a child other than the brain has no use for. */
 const SECRETS = [
 	"ANTHROPIC_API_KEY",
@@ -38,6 +45,7 @@ export interface TestdrivePlan {
 	readonly brain: Env;
 	readonly phone: Env;
 	readonly admin: Env;
+	readonly due: Env;
 	readonly voice: Env;
 }
 
@@ -88,6 +96,11 @@ export function planEnvironments(
 				: {}),
 		},
 		admin: { ...base, DATABASE_MIGRATE: "off" },
+		due: {
+			...base,
+			DATABASE_MIGRATE: "off",
+			FOLLOW_UPS_PORT: String(PORTS.due),
+		},
 		voice: { ...base, DATABASE_URL: undefined },
 	};
 }
@@ -297,12 +310,21 @@ async function main(): Promise<void> {
 		out(
 			"testdrive: the CRM is off: run `pnpm admin:set-login` once (you choose the login), then start this again.",
 		);
+	start(
+		"the follow-ups",
+		tsx,
+		["src/cli/testdrive_follow_ups.ts"],
+		plan.due,
+		false,
+	);
 	start("the test phone", tsx, ["src/cli/phone_server.ts"], plan.phone, true);
 	const url = `http://127.0.0.1:${PORTS.phone}/`;
 	if (!(await until(url, 30))) return;
 	if (voice && !(await until(`http://127.0.0.1:${PORTS.voice}/healthz`, 120)))
 		out("testdrive: the voice box is not ready yet; type until it is.");
-	out(`\n  Ready. Talk to it at ${url}\n  Ctrl-C stops everything.\n`);
+	out(
+		`\n  Ready. Talk to it at ${url}\n  What the follow-ups would say (SIMULATED, NOT SENT): http://127.0.0.1:${PORTS.due}/\n  Ctrl-C stops everything.\n`,
+	);
 	if (!values["no-open"])
 		spawn("open", ["-a", "Google Chrome", url], { stdio: "ignore" });
 }
