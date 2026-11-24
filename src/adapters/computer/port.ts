@@ -66,14 +66,27 @@ export interface Workspace {
 	): Promise<{ path: string; line: number; text: string }[]>;
 }
 
+/** A step the computer refused or could not do. `help` is plain words code wrote. */
+export class ComputerError extends Error {
+	constructor(
+		readonly code: string,
+		readonly help: string,
+	) {
+		super(`computer: ${code}`);
+		this.name = "ComputerError";
+	}
+}
+
 export interface ScreenView {
+	/** Names exactly this screen; an act is approved for it and for no other. */
+	readonly screen?: string;
 	readonly title: string;
 	readonly url: string | null;
 	readonly text: string;
 }
 
 export interface ComputerDriver {
-	readonly kind: "simulated" | "browser";
+	readonly kind: "simulated" | "browser" | "mac";
 	open(url: string, signal: AbortSignal): Promise<void>;
 	read(signal: AbortSignal): Promise<ScreenView>;
 	act(action: ComputerAction, signal: AbortSignal): Promise<string>;

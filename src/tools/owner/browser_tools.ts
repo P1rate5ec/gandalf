@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ComputerError } from "../../adapters/computer/port.js";
 import { isSecretPath } from "../../domain/owner_agent/paths.js";
 import { checkWebUrl } from "../../domain/owner_agent/web_url.js";
 import {
@@ -9,9 +10,9 @@ import {
 } from "./types.js";
 
 /**
- * The computer port: a simulated desktop, or a browser with a fresh profile. Looking is free;
- * opening a page and every click, key or typed text waits for the owner. The kill switch of
- * the computer-use desk stops it all.
+ * The computer port: a simulated desktop, a browser with a fresh profile, or the owner's own
+ * Mac. Looking is free; opening a page and every act waits for the owner, who approves that act
+ * on that screen. The kill switch stops it all.
  */
 
 const CARD_DIGITS = /(?:\d[\s-]*){13,19}/;
@@ -22,14 +23,33 @@ const blocked = (ctx: OwnerToolContext): OwnerToolResult | undefined =>
 			? { status: "refused", code: "killed" }
 			: undefined;
 
-const look = async (ctx: OwnerToolContext): Promise<OwnerToolResult> => {
+/** A refusal in plain words, so that the agent can tell the owner what to do. */
+const plainly = async (
+	step: () => Promise<OwnerToolResult>,
+): Promise<OwnerToolResult> => {
+	try {
+		return await step();
+	} catch (error) {
+		if (!(error instanceof ComputerError)) throw error;
+		return {
+			status: "refused",
+			code: error.code,
+			...(error.help === "" ? {} : { data: { tell_the_owner: error.help } }),
+		};
+	}
+};
+
+const look = (ctx: OwnerToolContext): Promise<OwnerToolResult> =>
+	plainly(() => lookNow(ctx));
+
+const lookNow = async (ctx: OwnerToolContext): Promise<OwnerToolResult> => {
 	const no = blocked(ctx);
 	if (no !== undefined || ctx.computer === undefined)
 		return no ?? { status: "refused", code: "not_available" };
 	const view = await ctx.computer.read(ctx.signal);
 	return {
 		status: "ok",
-		data: { driver: ctx.computer.kind },
+		data: { driver: ctx.computer.kind, screen: view.screen ?? "none" },
 		untrusted: [
 			{
 				source: "screen",
@@ -56,15 +76,18 @@ const open = defineOwnerTool({
 	async execute(ctx, a) {
 		const no = blocked(ctx);
 		if (no !== undefined) return no;
-		await ctx.computer?.open(a.url, ctx.signal);
-		return look(ctx);
+		return plainly(async () => {
+			await ctx.computer?.open(a.url, ctx.signal);
+			return look(ctx);
+		});
 	},
 });
 
 const read = defineOwnerTool({
 	name: "screen_read",
 	scope: "owner",
-	description: "What the browser or the simulated desktop shows, as text.",
+	description:
+		"What the computer or browser shows, as numbered text lines (role, label, value, centre x,y), and the id of this screen.",
 	args: z.strictObject({}),
 	effects: () => ["read"],
 	summary: () => "look at the screen",
@@ -75,18 +98,45 @@ const act = defineOwnerTool({
 	name: "computer_act",
 	scope: "owner",
 	description:
-		"One click, key or typed text. The owner is asked to approve exactly that.",
+		"One click, mouse_move, scroll, key or typed text, or open an app or file. The owner is asked to approve exactly that, on that screen.",
 	args: z.strictObject({
-		name: z.enum(["click", "type", "key", "open_app", "open_file"]),
-		x: z.number().int().min(0).max(10_000).optional(),
-		y: z.number().int().min(0).max(10_000).optional(),
+		name: z.enum([
+			"click",
+			"mouse_move",
+			"scroll",
+			"type",
+			"key",
+			"open_app",
+			"open_file",
+		]),
+		screen: z.string().max(64).describe("the screen id from screen_read"),
+		element: z
+			.string()
+			.max(200)
+			.optional()
+			.describe('what is at x,y, as the screen shows it: AXButton "Send"'),
+		x: z.number().int().min(-10_000).max(10_000).optional(),
+		y: z.number().int().min(-10_000).max(10_000).optional(),
+		amount: z
+			.number()
+			.int()
+			.min(-50)
+			.max(50)
+			.optional()
+			.describe("lines to scroll; negative is down"),
 		text: z.string().max(4000).optional(),
-		target: z.string().max(200).optional().describe("the app, file or key"),
+		target: z
+			.string()
+			.max(200)
+			.optional()
+			.describe("the app, the file's full path, or the key, such as cmd+s"),
 	}),
 	effects: () => ["computer_input"],
-	summary: (a) => `use the computer (${a.name})`,
+	summary: (a) => `use the computer (${a.name.replaceAll("_", " ")})`,
 	refuse(a) {
-		if (CARD_DIGITS.test(`${a.text ?? ""} ${a.target ?? ""}`))
+		if (
+			CARD_DIGITS.test(`${a.text ?? ""} ${a.target ?? ""} ${a.element ?? ""}`)
+		)
 			return "card_digits";
 		return a.name === "open_file" && isSecretPath(a.target ?? "")
 			? "secret_path"
@@ -96,27 +146,33 @@ const act = defineOwnerTool({
 		const no = blocked(ctx);
 		if (no !== undefined || ctx.computer === undefined)
 			return no ?? { status: "refused", code: "not_available" };
-		const said = await ctx.computer.act(
-			{
-				name: a.name,
-				...(a.x === undefined ? {} : { x: a.x }),
-				...(a.y === undefined ? {} : { y: a.y }),
-				...(a.text === undefined ? {} : { text: a.text }),
-				...(a.target === undefined
-					? {}
-					: a.name === "key"
-						? { key: a.target }
-						: a.name === "open_app"
-							? { app: a.target }
-							: { path: a.target }),
-			},
-			ctx.signal,
-		);
-		return {
-			status: "ok",
-			data: { driver: ctx.computer.kind },
-			untrusted: [{ source: "screen", id: "result", text: said }],
-		};
+		const { computer } = ctx;
+		return plainly(async () => {
+			const said = await computer.act(
+				{
+					name: a.name,
+					screen: a.screen,
+					...(a.element === undefined ? {} : { element: a.element }),
+					...(a.amount === undefined ? {} : { amount: a.amount }),
+					...(a.x === undefined ? {} : { x: a.x }),
+					...(a.y === undefined ? {} : { y: a.y }),
+					...(a.text === undefined ? {} : { text: a.text }),
+					...(a.target === undefined
+						? {}
+						: a.name === "key"
+							? { key: a.target }
+							: a.name === "open_app"
+								? { app: a.target }
+								: { path: a.target }),
+				},
+				ctx.signal,
+			);
+			return {
+				status: "ok",
+				data: { driver: computer.kind },
+				untrusted: [{ source: "screen", id: "result", text: said }],
+			};
+		});
 	},
 });
 

@@ -6,6 +6,7 @@ import {
 	chromeIsInstalled,
 	launchChrome,
 } from "../adapters/computer/chrome_driver.js";
+import { MacComputer, macStatus } from "../adapters/computer/mac_driver.js";
 import type { ComputerDriver, Shell } from "../adapters/computer/port.js";
 import { SandboxedShell } from "../adapters/computer/sandboxed_shell.js";
 import { SimulatedComputer } from "../adapters/computer/simulated.js";
@@ -17,6 +18,7 @@ import {
 	GithubSkillCatalogue,
 	LocalSkillCatalogue,
 } from "../adapters/skills/store.js";
+import { MAC_HELP, trustHelp } from "../domain/computer_use/mac_policy.js";
 import type {
 	AssistantSurface,
 	DriverState,
@@ -32,6 +34,8 @@ import { createSurface } from "./surface.js";
  *   OWNER_AGENT_WORKSPACE     the folder the agents work in (default var/owner_workspace)
  *   OWNER_AGENT_SHELL         "sandbox" turns on commands (macOS sandbox-exec); unset is off
  *   OWNER_AGENT_BROWSER       "chrome" turns on a real browser; unset is the simulated screen
+ *   OWNER_AGENT_COMPUTER      "mac" turns on this Mac itself (needs pnpm mac:build and the
+ *                             owner's own Accessibility permission); it wins over the browser
  *   OWNER_AGENT_SKILLS_DIR    a folder of SKILL.md folders; unset is none
  *   OWNER_AGENT_SKILL_SEARCH  "github" allows asking to search online; unset is off
  */
@@ -123,14 +127,31 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 	let computer: ComputerDriver = new SimulatedComputer();
 	if (env.OWNER_AGENT_BROWSER === "chrome" && chromeIsInstalled())
 		computer = new ChromeDriver(launchChrome);
-	drivers.push({
-		name: "Computer",
-		state: computer.kind === "simulated" ? "simulated" : "on",
-		note:
-			computer.kind === "simulated"
-				? "set OWNER_AGENT_BROWSER=chrome for a real browser"
-				: "Chrome with a fresh profile; each page, click and key asks first",
-	});
+	let state: DriverState["state"] =
+		computer.kind === "simulated" ? "simulated" : "on";
+	let note =
+		computer.kind === "simulated"
+			? "set OWNER_AGENT_BROWSER=chrome for a real browser, or OWNER_AGENT_COMPUTER=mac for this Mac"
+			: "Chrome with a fresh profile; each page, click and key asks first";
+	if (env.OWNER_AGENT_COMPUTER === "mac" && process.platform === "darwin") {
+		const helper = { file: resolve(realRepo, "var/bin/mac_computer") };
+		// The pages that approve: this assistant's own, and the inspection UI's.
+		computer = new MacComputer({
+			helper,
+			own_ports: [
+				Number(env.OWNER_PORT || 4320),
+				Number(env.ADMIN_PORT || 4301),
+			],
+		});
+		const seen = macStatus(helper);
+		state = seen.built && seen.trusted ? "on" : "off";
+		note = !seen.built
+			? (MAC_HELP.not_built ?? "")
+			: seen.trusted
+				? "this Mac; looking is free, each click, key and typed text asks first"
+				: trustHelp(seen.responsible);
+	}
+	drivers.push({ name: "Computer", state, note });
 
 	const catalogues: SkillCatalogue[] = [];
 	const folder = env.OWNER_AGENT_SKILLS_DIR ?? "";
@@ -140,6 +161,10 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 	if (online) catalogues.push(new GithubSkillCatalogue(httpsText));
 	const quarantine = resolve(realRepo, "var/owner_skills");
 	mkdirSync(quarantine, { recursive: true, mode: 0o700 });
+	const killed =
+		options.killed ??
+		// The owner's switch: while this file exists nothing touches the computer.
+		(() => existsSync(resolve(realRepo, "var/owner_computer_off")));
 	const skills = new DiskSkillStore(catalogues, quarantine);
 	drivers.push({
 		name: "Skill search online",
@@ -164,9 +189,7 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 						computer,
 						skills,
 						...(shell === undefined ? {} : { shell }),
-						...(options.killed === undefined
-							? {}
-							: { computerKilled: options.killed }),
+						computerKilled: killed,
 					},
 				});
 	const surface = createSurface({

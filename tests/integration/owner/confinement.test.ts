@@ -168,6 +168,17 @@ describe.skipIf(!here)("the sandboxed shell", () => {
 		expect(r.stdout).toBe("end\n");
 	});
 
+	test.skipIf(!existsSync("var/bin/mac_computer"))(
+		"cannot run the Mac helper, which may hold the owner's Accessibility permission",
+		async () => {
+			const helper = join(process.cwd(), "var/bin/mac_computer");
+			const r = await run(
+				`echo '{"verb":"status"}' | ${JSON.stringify(helper)}; echo end`,
+			);
+			expect(r.stdout).toBe("end\n");
+		},
+	);
+
 	test("a timeout kills the whole group, grandchildren included", async () => {
 		const began = Date.now();
 		const r = await run("(sleep 4; echo late > late.txt) & sleep 60", {

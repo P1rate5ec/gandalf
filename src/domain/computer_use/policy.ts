@@ -43,6 +43,11 @@ export interface ComputerAction {
 	readonly key?: string;
 	readonly app?: string;
 	readonly path?: string;
+	/** The screen that was read, and the element under the point (the real Mac only). */
+	readonly screen?: string;
+	readonly element?: string;
+	/** Lines to scroll; negative is down. */
+	readonly amount?: number;
 }
 
 export type PolicyDecision =
@@ -83,6 +88,9 @@ export function actionKey(action: ComputerAction): string {
 		key: action.key ?? null,
 		app: action.app ?? null,
 		path: action.path ?? null,
+		screen: action.screen ?? null,
+		element: action.element ?? null,
+		amount: action.amount ?? null,
 	});
 }
 
