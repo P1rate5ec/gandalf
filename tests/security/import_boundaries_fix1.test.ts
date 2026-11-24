@@ -269,6 +269,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			evals: ["yaml", "zod"],
 			"http/admin": ["fastify", "pino", "zod"],
 			"http/brain": ["fastify", "pino", "zod"],
+			// 2026-11-24: the owner's own server (src/owner/http).
+			"owner/http": ["fastify", "zod"],
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],
 			simulator: ["yaml", "zod"],
 			tools: ["zod"],
