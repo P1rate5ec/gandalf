@@ -33,4 +33,4 @@ expect:
       match:
         - { kind: urgent, priority: 2 }
         - { kind: callback }
-  audit_includes: [emergency_triggered]
+  audit_includes: [emergency_triggered, owner_alert_queued]
