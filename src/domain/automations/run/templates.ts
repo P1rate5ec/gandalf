@@ -57,6 +57,11 @@ const PLACEHOLDER = /\{\{([a-z_]{1,40})\}\}/g;
 const MONEY =
 	/[$€£¥%]|\b(?:discounts?|rewards?|rebates?|coupons?|free|dollars?|cents|bucks|cad|usd|eur|gbp|percent|off\b)/i;
 
+/** Text that states a price, a discount or an offer (E-06). */
+export function statesMoney(text: string): boolean {
+	return MONEY.test(text);
+}
+
 export function isTemplateTrigger(value: unknown): value is TemplateTrigger {
 	return typeof value === "string" && Object.hasOwn(FACTS, value);
 }

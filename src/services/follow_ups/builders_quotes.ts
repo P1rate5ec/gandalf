@@ -60,7 +60,10 @@ export function dayMarks(
 const longest = (days: readonly number[]) => Math.max(...days) + 2;
 
 /** The owner's words for a date: never a time, never an amount. */
-function dateWords(ctx: FollowUpContext, ms: number): string | undefined {
+export function dateWords(
+	ctx: FollowUpContext,
+	ms: number,
+): string | undefined {
 	return wordsForInstant(ms, ctx.timezone)?.replace(/\s+at\s.*$/, "");
 }
 
