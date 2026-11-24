@@ -123,4 +123,6 @@ export interface CallSessionParams {
 	from_e164: string | null;
 	to_e164: string | null;
 	is_simulated: boolean;
+	/** "text": typed messages (sms, web chat), the same kernel; absent is a phone call. */
+	channel?: "text";
 }

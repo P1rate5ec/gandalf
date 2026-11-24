@@ -33,6 +33,15 @@ export const transferToHumanTool = defineTool({
 			data: { reason: input.reason, target_configured: target !== undefined },
 			at: ctx.deps.clock.now(),
 		});
+		if (ctx.call.channel === "text") {
+			return {
+				status: "unavailable",
+				code: "text_channel",
+				effects,
+				speak:
+					"I can't connect you with anyone by text, but I can have someone call you back.",
+			};
+		}
 		if (target === undefined) {
 			return {
 				status: "unavailable",

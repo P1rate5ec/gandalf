@@ -37,6 +37,7 @@ import {
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
 import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
+import { registerTextRoutes } from "./text_routes.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -82,6 +83,7 @@ import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
  *                                        spoken_report_refused line (the audit row still exists).
  *   POST /v1/calls/:id/transfer-result   connected | failed -> OutputEvent lines
  *   POST /v1/calls/:id/end               CallSummary JSON (idempotent)
+ *   POST /v1/text/messages               one typed message -> JSON replies (text_routes.ts)
  *   GET  /healthz                        liveness, no data, no auth
  *   GET  /readyz                         database readiness and LLM configured
  *
@@ -365,6 +367,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		logger?.info({ call_id: id, event: "call_ended" }, "call");
 		return reply.header("content-type", JSON_TYPE).send(summary);
 	});
+
+	const { lexicon } = deps;
+	registerTextRoutes(app, { services, calls, lexicon, logger });
 
 	app.get("/healthz", { config: { public: true } }, async (_request, reply) =>
 		reply.header("content-type", JSON_TYPE).send({ status: "ok" }),

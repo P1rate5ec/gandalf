@@ -181,6 +181,7 @@ async function* streamOnce(
 	const request = {
 		system: buildSystemPrompt(deps.services.config, {
 			has_caller_id: core.callerId !== null,
+			text: core.isText,
 		}),
 		messages: guardCallerCardTexts(core.history.snapshot()),
 		tools: deps.registry.specs(),

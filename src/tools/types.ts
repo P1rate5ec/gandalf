@@ -38,6 +38,8 @@ export interface CallContext {
 	call_id: string;
 	from_e164: string | null;
 	latest_caller_seq: number;
+	/** "text": typed messages, which nobody can transfer; absent is a phone call. */
+	channel?: "text";
 }
 
 export interface ConfirmRequest {

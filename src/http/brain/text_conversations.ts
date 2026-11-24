@@ -1,0 +1,369 @@
+import type { Logger } from "pino";
+import { classifyInbound } from "../../domain/automations/engine/stops.js";
+import {
+	type EmergencyLexicon,
+	screenForEmergency,
+} from "../../domain/safety/index.js";
+import type { CallAction, OutputEvent } from "../../receptionist/types.js";
+import { appendTurn, endCall, startCall } from "../../services/calls.js";
+import type { ServiceDeps } from "../../services/deps.js";
+import { upsertTaskForCall } from "../../services/intake.js";
+import {
+	hasTextOptOut,
+	recordTextConsent,
+} from "../../services/text_opt_out.js";
+import { raiseUrgent } from "../../services/urgent.js";
+import { BrainHttpError } from "./errors.js";
+import type { LiveCalls } from "./live_calls.js";
+
+/**
+ * Text conversations (sms, web chat) over the live sessions of the brain: each is one session of
+ * the same kernel, tools, tiers and read-backs as a call. SINGLE-PROCESS STATE, as live_calls.ts.
+ *
+ * - One message at a time per conversation, in order; a repeated message_id gets its first answer.
+ * - A read-back can be agreed to only by a message whose `in_reply_to` is the last reply's
+ *   turn_id: that is the transport's word that the reply was delivered before it was answered.
+ * - STOP, START and HELP are decided here by code, before any model (stops.ts).
+ * - A session that went idle is gone, read-back included; the next message starts a new one.
+ */
+export interface TextMessage {
+	channel: "sms" | "web_chat";
+	conversation_id: string;
+	message_id: string;
+	/** A valid E.164 number for sms; always null for web chat. */
+	from_e164: string | null;
+	text: string;
+	in_reply_to: string | null;
+}
+
+export interface TextReply {
+	call_id: string | null;
+	/** The reply to name in `in_reply_to`; null when nothing is to be sent. */
+	turn_id: string | null;
+	replies: string[];
+	ended: boolean;
+	stopped: boolean;
+}
+
+interface TextSession {
+	call_id: string;
+	/** Turns sent but not yet reported as delivered, oldest first. */
+	sent: { turn_id: string; text: string }[];
+	last_turn: string | null;
+	awaits_digits: boolean;
+}
+
+interface Conversation {
+	from_e164: string | null;
+	tail: Promise<unknown>;
+	seen: Map<string, Promise<TextReply>>;
+	session: TextSession | undefined;
+}
+
+export interface TextConversationsDeps {
+	readonly services: ServiceDeps;
+	readonly calls: () => LiveCalls;
+	readonly lexicon: EmergencyLexicon;
+	readonly logger?: Logger | undefined;
+}
+
+export const TEXT_LINES = {
+	stopped:
+		"You won't get any more automated texts from us. Reply START to turn them back on.",
+	chat_closed: "This chat is closed.",
+	started: "Automated replies are back on. How can we help?",
+	help: "This is an automated assistant. Tell us what you need and the team will get your message. Reply STOP to stop these texts.",
+	how_to_stop: "Reply STOP to stop these texts.",
+} as const;
+
+const START_WORD = /^\s*(?:start|unstop)\s*[.!]?\s*$/iu;
+const DIGITS = /^[\d\s().-]{1,40}#?$/u;
+const MAX_CONVERSATIONS = 1000;
+const MAX_SEEN = 50;
+const MAX_STOPPED_TASK_CHARS = 1000;
+
+export class TextConversations {
+	private readonly byKey = new Map<string, Conversation>();
+
+	constructor(private readonly deps: TextConversationsDeps) {}
+
+	handle(message: TextMessage): Promise<TextReply> {
+		const conversation = this.conversationOf(message);
+		const before = conversation.seen.get(message.message_id);
+		if (before !== undefined) return before;
+		const run = conversation.tail.then(() =>
+			this.process(conversation, message),
+		);
+		conversation.seen.set(message.message_id, run);
+		// A failed message may be sent again; an answered one is answered once.
+		conversation.tail = run.catch(() => {
+			conversation.seen.delete(message.message_id);
+		});
+		if (conversation.seen.size > MAX_SEEN) {
+			const [oldest] = conversation.seen.keys();
+			if (oldest !== undefined) conversation.seen.delete(oldest);
+		}
+		return run;
+	}
+
+	private conversationOf(message: TextMessage): Conversation {
+		const key = `${message.channel}\u0000${message.conversation_id}`;
+		const known = this.byKey.get(key);
+		if (known !== undefined) {
+			// A conversation's identity never changes under it.
+			if (known.from_e164 !== message.from_e164)
+				throw new BrainHttpError(409, "conversation_number_mismatch");
+			return known;
+		}
+		const created: Conversation = {
+			from_e164: message.from_e164,
+			tail: Promise.resolve(),
+			seen: new Map(),
+			session: undefined,
+		};
+		this.byKey.set(key, created);
+		if (this.byKey.size > MAX_CONVERSATIONS)
+			for (const [old, conversation] of this.byKey)
+				if (old !== key && !this.isLive(conversation)) {
+					this.byKey.delete(old);
+					break;
+				}
+		return created;
+	}
+
+	private isLive(conversation: Conversation): boolean {
+		const id = conversation.session?.call_id;
+		return id !== undefined && this.deps.calls().isLive(id);
+	}
+
+	private async process(
+		conversation: Conversation,
+		message: TextMessage,
+	): Promise<TextReply> {
+		const kind = classifyInbound(message.text);
+		if (kind === "stop") return this.stop(conversation, message);
+		const opted_out = await this.optedOut(message);
+		if (opted_out === true)
+			return START_WORD.test(message.text)
+				? this.restart(message)
+				: this.keepQuietly(message);
+		if (kind === "help")
+			return {
+				...fixed(conversation.session?.call_id ?? null, TEXT_LINES.help),
+				turn_id: conversation.session?.last_turn ?? null,
+			};
+		const reply = await this.talk(conversation, message);
+		// Unreadable opt-outs: nothing automated is sent but the safety script; the words are kept.
+		if (opted_out === "unknown" && !this.isDangerous(message.text))
+			return { ...reply, replies: [], turn_id: null };
+		if (kind === "stop_uncertain" && message.channel === "sms")
+			reply.replies.push(TEXT_LINES.how_to_stop);
+		return reply;
+	}
+
+	private isDangerous(text: string): boolean {
+		return screenForEmergency(text, this.deps.lexicon).is_emergency;
+	}
+
+	private async optedOut(message: TextMessage): Promise<boolean | "unknown"> {
+		if (message.from_e164 === null) return false;
+		try {
+			return await hasTextOptOut(this.deps.services, message.from_e164);
+		} catch {
+			this.deps.logger?.warn(
+				{ event: "text_opt_out_unreadable" },
+				"text opt-out could not be read; automated reply withheld",
+			);
+			return "unknown";
+		}
+	}
+
+	/** A row of its own for a message no session takes; closed by the caller of this. */
+	private async bareRow(message: TextMessage): Promise<string> {
+		const { services } = this.deps;
+		const { call } = await startCall(services, {
+			...this.identity(message),
+			is_simulated: false,
+		});
+		return call.id;
+	}
+
+	private identity(message: TextMessage) {
+		return {
+			provider: `text_${message.channel}`,
+			provider_call_id: `${message.conversation_id}#${this.deps.services.ids.uuid()}`,
+			from_e164: message.from_e164,
+			to_e164: null,
+		};
+	}
+
+	private async stop(
+		conversation: Conversation,
+		message: TextMessage,
+	): Promise<TextReply> {
+		const { services } = this.deps;
+		const live = this.isLive(conversation)
+			? conversation.session?.call_id
+			: undefined;
+		const sms = message.channel === "sms";
+		// The opt-out first: a later failure here never leaves it unrecorded.
+		let call_id = live ?? null;
+		if (sms) {
+			call_id = live ?? (await this.bareRow(message));
+			await appendTurn(services, call_id, {
+				role: "caller",
+				kind: "speech",
+				text: message.text,
+			});
+			await recordTextConsent(services, call_id, "declined");
+		}
+		conversation.session = undefined;
+		if (live !== undefined) await this.deps.calls().end(live, "caller_hangup");
+		else if (call_id !== null)
+			await endCall(services, call_id, "caller_hangup");
+		return {
+			...fixed(call_id, sms ? TEXT_LINES.stopped : TEXT_LINES.chat_closed),
+			ended: true,
+			stopped: true,
+		};
+	}
+
+	private async restart(message: TextMessage): Promise<TextReply> {
+		const { services } = this.deps;
+		const call_id = await this.bareRow(message);
+		await recordTextConsent(services, call_id, "given");
+		await endCall(services, call_id, "assistant_hangup");
+		return fixed(call_id, TEXT_LINES.started);
+	}
+
+	/** After a STOP: nothing is sent, the words reach the team, an emergency is urgent. */
+	private async keepQuietly(message: TextMessage): Promise<TextReply> {
+		const { services } = this.deps;
+		const call_id = await this.bareRow(message);
+		const turn = await appendTurn(services, call_id, {
+			role: "caller",
+			kind: "speech",
+			text: message.text,
+		});
+		if (this.isDangerous(message.text))
+			await raiseUrgent(services, call_id, {
+				body: "A text from a number that opted out of automated texts mentions danger. It was not answered.",
+			});
+		await upsertTaskForCall(services, call_id, {
+			kind: "follow_up",
+			title: "Text from a number that opted out",
+			body: `No automated reply was sent. They wrote: ${turn.text.slice(0, MAX_STOPPED_TASK_CHARS)}`,
+		});
+		await endCall(services, call_id, "assistant_hangup");
+		return { ...silent(call_id), stopped: true };
+	}
+
+	private async talk(
+		conversation: Conversation,
+		message: TextMessage,
+	): Promise<TextReply> {
+		if (!this.isLive(conversation)) conversation.session = undefined;
+		const replies: string[] = [];
+		const actions: CallAction[] = [];
+		let session = conversation.session;
+		if (session === undefined) {
+			session = await this.start(message);
+			conversation.session = session;
+			for (const turn of session.sent) replies.push(turn.text);
+		} else if (
+			session.last_turn !== null &&
+			message.in_reply_to === session.last_turn
+		)
+			await this.reportDelivered(session);
+		const calls = this.deps.calls();
+		const digits = message.text.replace(/\D/gu, "");
+		const typed =
+			session.awaits_digits && DIGITS.test(message.text) && digits.length > 0;
+		const begun = calls.beginInput(
+			session.call_id,
+			typed
+				? { kind: "dtmf", digits: digits.slice(0, 32) }
+				: { kind: "speech", text: message.text },
+		);
+		replies.push(...(await this.collect(session, begun.events, actions)));
+		if (actions.some((a) => a.kind === "transfer")) {
+			const events = calls.transferResult(session.call_id, "failed");
+			replies.push(...(await this.collect(session, events, actions)));
+		}
+		session.awaits_digits = actions.some((a) => a.kind === "collect_dtmf");
+		const ended = actions.some(
+			(a) => a.kind === "hangup" || a.kind === "voicemail",
+		);
+		if (ended) {
+			conversation.session = undefined;
+			await calls.end(session.call_id, "assistant_hangup");
+		}
+		return {
+			call_id: session.call_id,
+			turn_id: session.last_turn,
+			replies,
+			ended,
+			stopped: false,
+		};
+	}
+
+	/** A new session; texts take at most half of the live-call slots, so phones stay answered. */
+	private async start(message: TextMessage): Promise<TextSession> {
+		const calls = this.deps.calls();
+		let active = 0;
+		for (const conversation of this.byKey.values())
+			if (this.isLive(conversation)) active++;
+		if (active >= Math.max(1, Math.floor(calls.maxActiveCalls / 2)))
+			throw new BrainHttpError(429, "too_many_calls");
+		const started = await calls.start({
+			...this.identity(message),
+			channel: "text",
+		});
+		const session: TextSession = {
+			call_id: started.call_id,
+			sent: [],
+			last_turn: null,
+			awaits_digits: false,
+		};
+		if (!started.resumed) await this.collect(session, started.events, []);
+		return session;
+	}
+
+	private async reportDelivered(session: TextSession): Promise<void> {
+		for (const turn of session.sent)
+			await this.deps.calls().noteSpoken(session.call_id, turn.turn_id, {
+				text: turn.text,
+				was_interrupted: false,
+			});
+		session.sent = [];
+	}
+
+	private async collect(
+		session: TextSession,
+		events: AsyncIterable<OutputEvent>,
+		actions: CallAction[],
+	): Promise<string[]> {
+		const said: string[] = [];
+		for await (const event of events) {
+			if (event.type === "say") said.push(event.text);
+			else if (event.type === "action") actions.push(event.action);
+			else if (said.length > 0) {
+				session.sent.push({ turn_id: event.turn_id, text: said.join(" ") });
+				session.last_turn = event.turn_id;
+			}
+		}
+		return said.length === 0 ? [] : [said.join(" ")];
+	}
+}
+
+const silent = (call_id: string | null): TextReply => ({
+	call_id,
+	turn_id: null,
+	replies: [],
+	ended: false,
+	stopped: false,
+});
+const fixed = (call_id: string | null, line: string): TextReply => ({
+	...silent(call_id),
+	replies: [line],
+});

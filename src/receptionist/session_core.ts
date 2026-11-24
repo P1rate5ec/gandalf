@@ -191,6 +191,10 @@ export class SessionCore {
 		});
 	}
 
+	get isText(): boolean {
+		return this.params.channel === "text";
+	}
+
 	get services(): ServiceDeps {
 		return this.deps.services;
 	}
@@ -293,6 +297,7 @@ export class SessionCore {
 			call_id: this.callId,
 			from_e164: this.callerId,
 			latest_caller_seq: this.latestCallerSeq,
+			...(this.isText ? { channel: "text" as const } : {}),
 		};
 		return {
 			deps: this.services,

@@ -13,7 +13,8 @@ export function limitReached(core: SessionCore): boolean {
 	const { limits } = core.services.config;
 	return (
 		core.callerInputs >= limits.max_turns ||
-		core.elapsedCallMs() >= limits.max_call_minutes * 60_000
+		// A text conversation has no line to hold; the turn and model-call limits still bound it.
+		(!core.isText && core.elapsedCallMs() >= limits.max_call_minutes * 60_000)
 	);
 }
 

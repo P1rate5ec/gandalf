@@ -88,6 +88,16 @@ export class LiveCalls {
 		return this.idleMs;
 	}
 
+	get maxActiveCalls(): number {
+		return this.maxActive;
+	}
+
+	/** Whether the call has a session here that has not begun to end. */
+	isLive(id: string): boolean {
+		const live = this.byId.get(id);
+		return live !== undefined && live.ending === undefined;
+	}
+
 	activeCount(): number {
 		return this.byProvider.size;
 	}

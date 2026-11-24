@@ -6,9 +6,13 @@ export const LINES = {
 	open_question: "How can I help you today?",
 	thanks_named: (name: string) => `Thanks for calling ${name}.`,
 	thanks_unnamed: "Thanks for calling.",
+	thanks_text_named: (name: string) => `Thanks for contacting ${name}.`,
+	thanks_text_unnamed: "Thanks for getting in touch.",
 	default_recording_notice: "This call is recorded.",
 	emergency_follow_up:
 		"I can try to connect you with a person now, or take your details so the team can call you back. Which would you prefer?",
+	emergency_follow_up_text:
+		"Please send your name and the address so the team can call you back.",
 	silence_reprompts: [
 		"Sorry, I didn't catch that. How can I help?",
 		"Are you still there?",
