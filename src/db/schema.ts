@@ -435,3 +435,7 @@ export const auditEvents = pgTable("audit_events", {
 	callId: uuid("call_id"),
 	data: jsonb("data"),
 });
+
+/* The follow-up engine and the job record (migration 0008). */
+export * from "./schema_follow_ups.js";
+export * from "./schema_jobs.js";

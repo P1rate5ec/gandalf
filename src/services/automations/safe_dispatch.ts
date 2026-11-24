@@ -12,8 +12,9 @@ import { applyClaimEffects } from "../../domain/automations/engine/claim_run.js"
  * An unattributed opt-out hold (CLM-24) must not close the row. The planner
  * returns a skip; this dispatcher reschedules instead, so the row stays open
  * and can be claimed again. A send is not transmitted unless the caller passes
- * allowTransmit. Nothing in this repository passes true: there is no sender
- * configured, and a message does not leave the machine.
+ * allowTransmit. One caller passes true: src/services/follow_ups/run.ts, whose
+ * sender is the local outbox it constructs itself (a row marked simulated). There
+ * is no real sender in this repository, and a message does not leave the machine.
  */
 
 const HOLD_MS = 60 * 60_000;
