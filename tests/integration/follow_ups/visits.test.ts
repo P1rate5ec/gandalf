@@ -9,6 +9,7 @@ import { setSetting } from "../../../src/services/follow_ups/owner_switches.js";
 import { addCall, addLead, addVisit } from "./records.js";
 import {
 	approved,
+	CONFIG,
 	contactWith,
 	createWorld,
 	DAY,
@@ -186,6 +187,27 @@ describe("2 and 13: reminders", () => {
 		await w.run();
 		const [message] = await sentFor(w, "reminder_other_appointment_types");
 		expect(message?.body).toContain("pickup");
+	});
+
+	test("13 reads the kind the booking wrote in front of the purpose, for a configured kind only", async () => {
+		const types = { pickup_slot: { minutes: 30, mode: "act" } };
+		w = await createWorld(
+			{ reminder_offsets_minutes: { pickup: [4 * 60] } },
+			{ ...CONFIG, scheduling: { types } },
+		);
+		await approved(w, "reminder_other_appointment_types");
+		const contact = await contactWith(w);
+		await addVisit(w, contact.id, at(3 * HOUR), {
+			purpose: "Pickup slot: deck boards",
+		});
+		const other = await contactWith(w);
+		await addVisit(w, other.id, at(HOUR), {
+			purpose: "Delivery slot: not a configured kind",
+		});
+		await on(w, 13);
+		await w.run();
+		const messages = await sentFor(w, "reminder_other_appointment_types");
+		expect(messages.map((m) => m.toAddress)).toEqual([contact.phone]);
 	});
 
 	test("13 says nothing for a kind with no offset set", async () => {

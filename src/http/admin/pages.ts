@@ -1,4 +1,9 @@
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
+import { functionsBoard } from "../../services/follow_ups/board.js";
+import {
+	followUpsView,
+	getOutboxMessage,
+} from "../../services/follow_ups/console.js";
 import {
 	getCallView,
 	getContactView,
@@ -15,6 +20,8 @@ import type { Formatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { callPage, messagePage } from "./view_call.js";
 import { contactPage, contactsPage } from "./view_contacts.js";
+import { followUpsPage, outboxMessagePage } from "./view_follow_ups.js";
+import { functionsPage } from "./view_functions.js";
 import {
 	appointmentsPage,
 	callsPage,
@@ -96,6 +103,27 @@ export async function renderProducts(ctx: PageContext): Promise<SafeHtml> {
 
 export async function renderOffers(ctx: PageContext): Promise<SafeHtml> {
 	return offersPage(await listOffers(ctx.services), ctx.fmt);
+}
+
+export async function renderFunctions(ctx: PageContext): Promise<SafeHtml> {
+	const now = ctx.services.clock.now();
+	return functionsPage(await functionsBoard(ctx.services, { now }), ctx.fmt);
+}
+
+export async function renderFollowUps(ctx: PageContext): Promise<SafeHtml> {
+	const now = ctx.services.clock.now();
+	return followUpsPage(await followUpsView(ctx.services, { now }), ctx.fmt);
+}
+
+/** undefined when there is no simulated message of that id (the route answers 404). */
+export async function renderOutboxMessage(
+	ctx: PageContext,
+	id: string,
+): Promise<SafeHtml | undefined> {
+	const message = await getOutboxMessage(ctx.services, id);
+	return message === undefined
+		? undefined
+		: outboxMessagePage(message, ctx.fmt);
 }
 
 export function renderMessage(

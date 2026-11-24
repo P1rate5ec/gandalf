@@ -59,6 +59,8 @@ const LIST_PAGES = [
 	"/products",
 	"/offers",
 	"/desk",
+	"/functions",
+	"/follow-ups",
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -67,14 +69,17 @@ const MESSAGE_PAGES = [
 	"/calls?before=yesterday",
 ];
 
-/** The desk is the one page with a form. Everything else stays free of controls. */
+/** The pages with owner actions. Everything else stays free of controls. */
+const FORM_PAGES = ["/desk", "/functions", "/follow-ups"];
 function pageProblems(url: string, body: string): string[] {
 	const problems = activeContentProblems(body);
-	if (url !== "/desk") return problems;
+	if (!FORM_PAGES.includes(url)) return problems;
 	return problems.filter(
 		(problem) =>
 			problem !== "contains <form" &&
 			problem !== "contains <button" &&
+			(url === "/desk" || problem !== "contains <input") &&
+			(url === "/desk" || problem !== "unexpected element <input>") &&
 			problem !== "unexpected element <form>" &&
 			problem !== "unexpected element <button>",
 	);

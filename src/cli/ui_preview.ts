@@ -36,6 +36,8 @@ import {
 	renderCalls,
 	renderContact,
 	renderContacts,
+	renderFollowUps,
+	renderFunctions,
 	renderLeads,
 	renderMessage,
 	renderOffers,
@@ -69,10 +71,12 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/products": "products.html",
 	"/offers": "offers.html",
 	"/desk": "desk.html",
+	"/functions": "functions.html",
+	"/follow-ups": "follow-ups.html",
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -177,6 +181,8 @@ async function renderPreviewPages(
 		["tasks.html", await renderTasks(ctx)],
 		["products.html", await renderProducts(ctx)],
 		["offers.html", await renderOffers(ctx)],
+		["functions.html", await renderFunctions(ctx)],
+		["follow-ups.html", await renderFollowUps(ctx)],
 		[
 			"desk.html",
 			deskPage(

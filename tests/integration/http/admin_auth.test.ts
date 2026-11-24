@@ -271,11 +271,14 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk approval and the kill switch", () => {
+	test("the only writes are the desk's two and the follow-up pages' three", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(2);
+		expect(printed.match(/POST/g)).toHaveLength(5);
 		expect(printed).toContain("kill (POST)");
 		expect(printed).toContain("approvals/:id (POST)");
+		expect(printed).toContain("switch (POST)");
+		expect(printed).toContain("simulate (POST)");
+		expect(printed).toContain(":action (POST)");
 	});
 });
