@@ -50,6 +50,13 @@
 			"when": 1794923537031,
 			"tag": "0006_contact_phone_raw_verified_at",
 			"breakpoints": true
+		},
+		{
+			"idx": 10,
+			"version": "7",
+			"when": 1795517942360,
+			"tag": "0010_owner_agent",
+			"breakpoints": true
 		}
 	]
 }

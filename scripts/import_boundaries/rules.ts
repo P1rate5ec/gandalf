@@ -297,7 +297,14 @@ export const PUBLIC_FOLDERS = [
 ];
 /** A file here that imports a public folder directly is a public entrypoint (the brain server). */
 export const ENTRY_FOLDER = "cli";
-export const OWNER_FOLDERS = ["owner", "tools/owner", "services/owner"];
+export const OWNER_FOLDERS = [
+	"owner",
+	"tools/owner",
+	"services/owner",
+	// The owner agent's drivers: files, commands, browser, skills.
+	"adapters/computer",
+	"adapters/skills",
+];
 export const EVALS_FOLDER = "evals";
 export const EVALS_CLI = "cli/eval_callers.ts";
 /**

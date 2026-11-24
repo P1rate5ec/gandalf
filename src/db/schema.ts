@@ -426,3 +426,6 @@ export const auditEvents = pgTable("audit_events", {
 	callId: uuid("call_id"),
 	data: jsonb("data"),
 });
+
+/** The owner agent (migration 0010). */
+export * from "./schema_owner_agent.js";
