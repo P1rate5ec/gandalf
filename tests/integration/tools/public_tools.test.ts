@@ -245,7 +245,9 @@ describe("appointments", () => {
 		await h.callerSays("yes please");
 		expect(await h.confirm(proposed.data?.confirmation_id)).toMatchObject({
 			status: "ok",
-			speak: "You're booked for Tuesday, January 8th at 10:00 AM.",
+			speak: expect.stringMatching(
+				/^You're booked for Tuesday, January 8th at 10:00 AM\. Your visit number is /,
+			),
 		});
 		expect(await h.deps.db.select().from(appointments)).toHaveLength(1);
 	});
@@ -277,36 +279,11 @@ describe("appointments", () => {
 		expect(result.speak).toContain("no longer available");
 	});
 
-	test("listing, moving and cancelling pass the request to the team and change nothing", async () => {
-		h = await CallHarness.open({ config: SCHEDULING_CONFIG });
-		await h.saveContact();
-		await h.proposeAndConfirm("book_appointment", {
-			starts_at: SLOT,
-			purpose: "estimate",
-		});
-		const mine = await h.tool("get_my_appointments", {});
-		expect(mine).toMatchObject({ code: "passed_to_team" });
-		expect(JSON.stringify(mine)).not.toContain(SLOT);
-		const moved = await h.tool("reschedule_appointment", {
-			appointment_id: "not-an-authority",
-			new_starts_at: "2030-01-08T16:00:00.000Z",
-		});
-		expect(moved).toMatchObject({ code: "passed_to_team" });
-		expect(
-			await h.tool("cancel_appointment", {
-				appointment_id: "not-an-authority",
-			}),
-		).toMatchObject({ code: "passed_to_team" });
-		const rows = await h.deps.db.select().from(appointments);
-		expect(rows.filter((row) => row.status === "booked")).toHaveLength(1);
-		expect(rows[0]?.startsAt.toISOString()).toBe(SLOT);
-	});
-
 	test("no caller ID is not a special authority either", async () => {
 		h = await CallHarness.open({ config: SCHEDULING_CONFIG, from: null });
 		expect(await h.tool("get_my_appointments", {})).toMatchObject({
-			status: "ok",
-			code: "passed_to_team",
+			status: "refused",
+			code: "needs_visit_number",
 		});
 	});
 });

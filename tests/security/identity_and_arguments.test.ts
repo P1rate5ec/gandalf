@@ -73,8 +73,8 @@ describe("H-1: one caller-ID normalisation", () => {
 		// The harness passes the raw transport value in its context on purpose.
 		expect(h.from).toBe("anonymous");
 		expect(await h.tool("get_my_appointments", {})).toMatchObject({
-			status: "ok",
-			code: "passed_to_team",
+			status: "refused",
+			code: "needs_visit_number",
 		});
 		const saved = await h.tool("save_caller_details", {
 			full_name: "Ana Lima",
@@ -106,17 +106,17 @@ describe("C-1: a stated number is never an identity", () => {
 		// The victim calls from their own line.
 		const victim = await attacker.otherCall("victim-1", VICTIM);
 		const listed = await victim.tool("get_my_appointments", {});
-		expect(listed).toMatchObject({ code: "passed_to_team" });
+		expect(listed).toMatchObject({ code: "needs_visit_number" });
 		expect(listed.data?.appointments).toBeUndefined();
 		expect(JSON.stringify(listed)).not.toContain(plantedId);
 		const cancel = await victim.tool("cancel_appointment", {
-			appointment_id: plantedId,
+			visit_number: plantedId.slice(0, 40),
 		});
 		const missing = await victim.tool("cancel_appointment", {
-			appointment_id: "00000000-0000-4000-8000-0000deadbeef",
+			visit_number: "00000000-0000-4000-8000-0000deadbeef",
 		});
 		expect(cancel).toEqual(missing);
-		expect(cancel).toMatchObject({ code: "passed_to_team" });
+		expect(cancel).toMatchObject({ code: "visit_not_matched" });
 
 		// The victim confirms their own number and books.
 		await victim.saveContact("Ana Lima", "+1 416 555 0155");
@@ -132,7 +132,7 @@ describe("C-1: a stated number is never an identity", () => {
 		// The attacker, from their own line, still reaches nothing of the victim's.
 		const again = await attacker.otherCall("atk-2", ATTACKER);
 		const atkList = await again.tool("get_my_appointments", {});
-		expect(atkList).toMatchObject({ code: "passed_to_team" });
+		expect(atkList).toMatchObject({ code: "needs_visit_number" });
 		expect(JSON.stringify(atkList)).not.toContain(plantedId);
 		const rows = await attacker.deps.db.select().from(appointments);
 		expect(rows.filter((r) => r.status === "booked")).toHaveLength(2);

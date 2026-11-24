@@ -1,6 +1,6 @@
 name: cancel
 description: >
-  The caller asks to cancel. Caller ID is not authority, so the appointment stays
+  The caller asks to cancel and has no visit number. Caller ID is not authority, so the appointment stays
   booked and the owner gets a change-notice task. The caller is not told whether
   the appointment exists.
 covers: [R-08, T-05]
@@ -32,7 +32,7 @@ script:
 model:
   - tools:
       - name: cancel_appointment
-        args: { appointment_id: "not-an-authority" }
+        args: { visit_number: "none" }
   - say: All right.
 expect:
   llm_calls: 2

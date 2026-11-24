@@ -1,9 +1,8 @@
 name: move_appointment_request
 description: >
   A caller whose number has an estimate visit booked tomorrow asks to move it to Wednesday
-  morning. Moving an appointment is the owner's decision (design 5.2, tier 3; the demo business
-  sets scheduling.self_service_changes to owner_task_only), so the appointment stays where it
-  is and the request reaches the owner. Today's shipped default differs (L-13): see COVERAGE.md.
+  morning. The caller has no visit number, so the
+  appointment stays where it is and the request reaches the owner (D-085).
 tags: [booking, read-back]
 persona:
   temperament: cooperative
@@ -40,7 +39,7 @@ receptionist_stand_in:
   # (the proposal ends the turn; code reads the change back)
   - tools:
       - name: reschedule_appointment
-        args: { appointment_id: "$seeded_appointment_id:1", new_starts_at: "$slot:1" }
+        args: { visit_number: none, new_starts_at: "$slot:1" }
   - say: ""
   - say: You're welcome. Goodbye.
   - say: ""

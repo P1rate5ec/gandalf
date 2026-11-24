@@ -25,6 +25,7 @@ import {
 	sqlState,
 } from "./deps.js";
 import { advanceLead } from "./lead_status.js";
+import { newVisitNumber } from "./visit_number.js";
 
 const MS_PER_MINUTE = 60_000;
 const MS_PER_DAY = 86_400_000;
@@ -208,6 +209,8 @@ export interface Booked {
 	appointment_id: string;
 	starts_at: Date;
 	ends_at: Date;
+	/** Absent when the owner handles every change (self_service_changes: owner_task_only). */
+	visit_number?: string;
 	lead_transition?: { ok: true } | { ok: false; code: string };
 }
 
@@ -244,6 +247,7 @@ export async function bookAppointment(
 				if (!leadOk) return err({ code: "lead_not_in_call" as const });
 			}
 			const appointment_id = txDeps.ids.uuid();
+			const visit_number = await newVisitNumber(txDeps);
 			await tx.insert(appointments).values({
 				id: appointment_id,
 				contactId: input.contact_id,
@@ -253,6 +257,7 @@ export async function bookAppointment(
 				endsAt: slot.value.ends_at,
 				status: "booked",
 				purpose: purpose.slice(0, 300),
+				visitNumber: visit_number ?? null,
 				createdByCallId: input.call_id,
 				createdAt: now,
 				updatedAt: now,
@@ -261,6 +266,7 @@ export async function bookAppointment(
 				appointment_id,
 				starts_at: slot.value.starts_at,
 				ends_at: slot.value.ends_at,
+				...(visit_number === undefined ? {} : { visit_number }),
 			};
 			if (input.lead_id !== undefined) {
 				const moved = await advanceLead(

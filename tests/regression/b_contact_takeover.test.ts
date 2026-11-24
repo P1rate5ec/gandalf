@@ -49,14 +49,16 @@ test("POC-1: knowing a victim's email lets any caller rebind the victim's verifi
 		}[];
 		if (appts[0]) {
 			const c = await atk.proposeAndConfirm("cancel_appointment", {
-				appointment_id: appts[0].appointment_id,
+				visit_number: appts[0].appointment_id,
 			});
 			console.log("attacker cancel:", JSON.stringify(c));
 		}
 		const vList = await victim.tool("get_my_appointments", {});
 		console.log("victim now lists:", JSON.stringify(vList));
 		expect(appts.length).toBe(0);
-		expect(vList).toMatchObject({ code: "passed_to_team" });
+		// The victim booked on this same call, so it is theirs to hear; the attacker's call is not.
+		expect(listed).toMatchObject({ code: "needs_visit_number" });
+		expect(vList.status).toBe("ok");
 		expect(vList.data?.appointments).toBeUndefined();
 		expect(JSON.stringify(listed)).not.toContain("ana kitchen visit");
 		expect(JSON.stringify(vList)).not.toContain("purpose");

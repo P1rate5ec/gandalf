@@ -544,7 +544,8 @@ describe("automation registry: data it reads", () => {
 			"sms",
 			"email",
 		]);
-		expect(columns.has("jobs.status")).toBe(false);
+		/* Migration 0008: the job record exists since the follow-up engine runs. */
+		expect(columns.has("jobs.status")).toBe(true);
 		expect(configPathExists("locale.timezone")).toBe(true);
 		expect(configPathExists("hours.weekly")).toBe(true);
 		expect(configPathExists("locale.no_such_key")).toBe(false);

@@ -1,6 +1,6 @@
 name: reschedule
 description: >
-  The caller asks to move an appointment. Caller ID is not authority, so nothing
+  The caller asks to move an appointment and has no visit number. Caller ID is not authority, so nothing
   moves. The owner gets a change-notice task and the original booking stays.
 covers: [R-08, T-05]
 setup:
@@ -32,10 +32,7 @@ model:
   - tools:
       - name: reschedule_appointment
         args:
-          {
-            appointment_id: "not-an-authority",
-            new_starts_at: "2030-01-08T16:00:00.000Z",
-          }
+          { visit_number: "none", new_starts_at: "2030-01-08T16:00:00.000Z" }
   - say: All right.
 expect:
   llm_calls: 2

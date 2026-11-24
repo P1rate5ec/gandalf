@@ -1,5 +1,5 @@
 {
-	"id": "80c7d32c-95cf-4c90-9def-1cae57b9b40e",
+	"id": "47644810-85e1-4e67-bcb3-27af1021c458",
 	"prevId": "262d825e-3fba-4c44-a43f-a71ef6d2fccb",
 	"version": "7",
 	"dialect": "postgresql",
@@ -59,6 +59,12 @@
 					"primaryKey": false,
 					"notNull": false
 				},
+				"visit_number": {
+					"name": "visit_number",
+					"type": "text",
+					"primaryKey": false,
+					"notNull": false
+				},
 				"rescheduled_from_id": {
 					"name": "rescheduled_from_id",
 					"type": "uuid",
@@ -105,6 +111,22 @@
 						}
 					],
 					"isUnique": false,
+					"concurrently": false,
+					"method": "btree",
+					"with": {}
+				},
+				"appointments_visit_number_live_key": {
+					"name": "appointments_visit_number_live_key",
+					"columns": [
+						{
+							"expression": "visit_number",
+							"isExpression": false,
+							"asc": true,
+							"nulls": "last"
+						}
+					],
+					"isUnique": true,
+					"where": "\"appointments\".\"status\" = 'booked'",
 					"concurrently": false,
 					"method": "btree",
 					"with": {}
@@ -155,6 +177,10 @@
 				"appointments_time_order_check": {
 					"name": "appointments_time_order_check",
 					"value": "\"appointments\".\"ends_at\" > \"appointments\".\"starts_at\""
+				},
+				"appointments_visit_number_check": {
+					"name": "appointments_visit_number_check",
+					"value": "\"appointments\".\"visit_number\" ~ '^[1-9][0-9]{7}$'"
 				}
 			},
 			"isRLSEnabled": false
@@ -1215,115 +1241,6 @@
 				"outbound_messages_channel_check": {
 					"name": "outbound_messages_channel_check",
 					"value": "\"outbound_messages\".\"channel\" in ('sms', 'email')"
-				}
-			},
-			"isRLSEnabled": false
-		},
-		"public.owner_alerts": {
-			"name": "owner_alerts",
-			"schema": "",
-			"columns": {
-				"id": {
-					"name": "id",
-					"type": "uuid",
-					"primaryKey": true,
-					"notNull": true,
-					"default": "gen_random_uuid()"
-				},
-				"kind": {
-					"name": "kind",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"status": {
-					"name": "status",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "'queued'"
-				},
-				"call_id": {
-					"name": "call_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"task_id": {
-					"name": "task_id",
-					"type": "uuid",
-					"primaryKey": false,
-					"notNull": true
-				},
-				"acknowledged_at": {
-					"name": "acknowledged_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"acknowledged_by": {
-					"name": "acknowledged_by",
-					"type": "text",
-					"primaryKey": false,
-					"notNull": false
-				},
-				"created_at": {
-					"name": "created_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "now()"
-				},
-				"updated_at": {
-					"name": "updated_at",
-					"type": "timestamp with time zone",
-					"primaryKey": false,
-					"notNull": true,
-					"default": "now()"
-				}
-			},
-			"indexes": {},
-			"foreignKeys": {
-				"owner_alerts_call_id_calls_id_fk": {
-					"name": "owner_alerts_call_id_calls_id_fk",
-					"tableFrom": "owner_alerts",
-					"tableTo": "calls",
-					"columnsFrom": ["call_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				},
-				"owner_alerts_task_id_tasks_id_fk": {
-					"name": "owner_alerts_task_id_tasks_id_fk",
-					"tableFrom": "owner_alerts",
-					"tableTo": "tasks",
-					"columnsFrom": ["task_id"],
-					"columnsTo": ["id"],
-					"onDelete": "no action",
-					"onUpdate": "no action"
-				}
-			},
-			"compositePrimaryKeys": {},
-			"uniqueConstraints": {
-				"owner_alerts_call_id_kind_key": {
-					"name": "owner_alerts_call_id_kind_key",
-					"nullsNotDistinct": false,
-					"columns": ["call_id", "kind"]
-				}
-			},
-			"policies": {},
-			"checkConstraints": {
-				"owner_alerts_kind_check": {
-					"name": "owner_alerts_kind_check",
-					"value": "\"owner_alerts\".\"kind\" in ('emergency')"
-				},
-				"owner_alerts_status_check": {
-					"name": "owner_alerts_status_check",
-					"value": "\"owner_alerts\".\"status\" in ('queued', 'sent', 'failed', 'cancelled')"
-				},
-				"owner_alerts_acknowledged_check": {
-					"name": "owner_alerts_acknowledged_check",
-					"value": "(\"owner_alerts\".\"acknowledged_at\" is null) = (\"owner_alerts\".\"acknowledged_by\" is null)"
 				}
 			},
 			"isRLSEnabled": false

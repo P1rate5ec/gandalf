@@ -105,6 +105,8 @@ export interface CallSessionDeps {
 	logger?: SessionLogger;
 	monotonic_ms: () => number;
 	llm_timeout_ms: number;
+	/** Failed model turns in a row answered by code before the call falls back. Default 0 (R-13). */
+	model_failures_tolerated?: number;
 	/** K-04: decides a reply to a read-back that is not a plain answer. */
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;

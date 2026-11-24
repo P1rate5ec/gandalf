@@ -154,8 +154,8 @@ export const businessConfigSchema = z
 				max_days_ahead: positiveInt.optional(),
 				closed_dates: z.array(isoDate).default([]),
 				self_service_changes: z
-					.enum(["caller_id_match", "owner_task_only"])
-					.default("caller_id_match"),
+					.enum(["visit_number", "owner_task_only"])
+					.default("visit_number"),
 				/** Appointment types; none means one plain appointment of slot_minutes, booked. */
 				types: z
 					.partialRecord(

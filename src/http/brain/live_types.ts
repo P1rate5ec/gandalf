@@ -37,6 +37,7 @@ export interface LiveCallsDeps {
 	logger?: BrainLogger;
 	monotonic_ms: () => number;
 	llm_timeout_ms: number;
+	model_failures_tolerated?: number;
 	reply_judge: ReplyJudge;
 	reply_judge_timeout_ms: number;
 	limits?: BrainLimits;

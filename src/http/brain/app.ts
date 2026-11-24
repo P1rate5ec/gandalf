@@ -128,6 +128,8 @@ export interface BrainAppDeps {
 	readonly logger?: Logger;
 	readonly monotonic_ms: () => number;
 	readonly llm_timeout_ms: number;
+	/** See CallSessionDeps. */
+	readonly model_failures_tolerated?: number;
 	/** Absent means "no reply judge configured": as with `llm`, calls cannot start (K-04). */
 	readonly reply_judge?: ReplyJudge | undefined;
 	readonly reply_judge_timeout_ms: number;
@@ -207,6 +209,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 					spool: deps.spool,
 					monotonic_ms: deps.monotonic_ms,
 					llm_timeout_ms: deps.llm_timeout_ms,
+					...(deps.model_failures_tolerated === undefined
+						? {}
+						: { model_failures_tolerated: deps.model_failures_tolerated }),
 					reply_judge: deps.reply_judge,
 					reply_judge_timeout_ms: deps.reply_judge_timeout_ms,
 					...(logger === undefined ? {} : { logger }),

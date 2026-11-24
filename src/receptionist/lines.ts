@@ -23,6 +23,7 @@ export const LINES = {
 	transfer_failed: "I'm sorry, I couldn't reach anyone right now.",
 	tool_round_cap:
 		"Let me have someone from the team follow up with you on that.",
+	model_turn_lost: "Sorry, I missed that. Could you say it again?",
 	llm_fallback_apology:
 		"I'm sorry, I'm having some trouble on my end, but I can still take a message.",
 	spend_cap_intro: "I can take a message so the team can call you back.",

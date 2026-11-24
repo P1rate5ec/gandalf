@@ -135,6 +135,9 @@ export class LiveCalls {
 				spool: this.deps.spool,
 				monotonic_ms: this.deps.monotonic_ms,
 				llm_timeout_ms: this.deps.llm_timeout_ms,
+				...(this.deps.model_failures_tolerated === undefined
+					? {}
+					: { model_failures_tolerated: this.deps.model_failures_tolerated }),
 				reply_judge: this.deps.reply_judge,
 				reply_judge_timeout_ms: this.deps.reply_judge_timeout_ms,
 				...(this.deps.logger === undefined ? {} : { logger: this.deps.logger }),
