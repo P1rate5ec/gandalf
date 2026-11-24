@@ -1,5 +1,11 @@
 # Status and limitations
 
+**2026-11-24, receptionist coverage (tested in simulation only).** The text channel has no provider
+and forgets a STOP when the number is erased; owner alerts are queued, not sent. Proof:
+`npx vitest run tests/integration/http/text_channel_http.test.ts
+tests/integration/services/emergency_owner_alert.test.ts
+tests/integration/cli/negotiation_policy_cli.test.ts`. See `docs/sessions/2026-11-24-receptionist-coverage.md`.
+
 Dated 2026-11-12, end of the first build session; the section "Wave 1 of the K1 kernel
 (2026-11-13)", the section "2026-11-13, wave 2 (the confirmation protocol)" and the amended
 open-findings table were added on 2026-11-13 and describe branch `k1/kernel`. `main` was

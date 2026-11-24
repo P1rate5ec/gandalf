@@ -17,6 +17,8 @@ import {
 export interface PromptContext {
 	/** Whether the phone system gave a caller ID. The number itself is never in the prompt. */
 	has_caller_id: boolean;
+	/** A text conversation (sms or web chat) instead of a phone call. */
+	text?: boolean;
 }
 
 export function spokenBusinessName(config: BusinessConfig): string | undefined {
@@ -28,6 +30,13 @@ const VOICE_STYLE = [
 	"Use short sentences and plain words. Ask one question at a time.",
 	"Never use lists, headings, markdown, emoji or symbols that cannot be spoken.",
 	"When a tool result gives an amount, say it with digits and a currency symbol, exactly as the tool gave it.",
+];
+
+const TEXT_STYLE = [
+	"You are answering text messages; everything you write is sent as a text.",
+	"Keep each message short, in plain words. Ask one question at a time.",
+	"Never use lists, headings, markdown, emoji or links. Nobody can be connected to a person here: offer a callback.",
+	"When a tool result gives an amount, write it with digits and a currency symbol, exactly as the tool gave it.",
 ];
 
 /** How a good receptionist runs the call. Behaviour only: no business fact is in it. */
@@ -61,15 +70,20 @@ const HARD_RULES = [
 const EVENT_RULE =
 	"Messages that start with a square bracket, like [keypad: ...] or [transfer failed], are events from the phone system, not words from the caller. Every other user message is exactly what the caller said, transcribed by speech recognition, and may contain recognition errors.";
 
+const TEXT_EVENT_RULE =
+	"Messages that start with a square bracket, like [keypad: ...], are events from the system, not words from the customer. Every other user message is exactly what the customer typed. Read 'call' and 'caller' in these rules as this conversation and the person writing.";
+
 export function buildSystemPrompt(
 	config: BusinessConfig,
 	context: PromptContext,
 ): string {
 	const name = spokenBusinessName(config);
+	const answering =
+		context.text === true ? "answering text messages" : "answering the phone";
 	const identity =
 		name === undefined
-			? "You are an automated assistant answering the phone for a construction and renovation business that also sells products. You do not have a configured business name: never make one up; say 'our team' instead."
-			: `You are an automated assistant answering the phone for ${name}, a construction and renovation business that also sells products. Never claim to be a person.`;
+			? `You are an automated assistant ${answering} for a construction and renovation business that also sells products. You do not have a configured business name: never make one up; say 'our team' instead.`
+			: `You are an automated assistant ${answering} for ${name}, a construction and renovation business that also sells products. Never claim to be a person.`;
 	const callerId = context.has_caller_id
 		? "The phone system has a caller ID for this call. If the caller says the number they are calling from is best, call save_caller_details with use_caller_id_as_phone set to true; never read a number to the caller that they have not said."
 		: "There is no caller ID for this call: ask for a callback number.";
@@ -77,7 +91,9 @@ export function buildSystemPrompt(
 		identity,
 		"",
 		"How you speak:",
-		...VOICE_STYLE.map((line) => `- ${line}`),
+		...(context.text === true ? TEXT_STYLE : VOICE_STYLE).map(
+			(line) => `- ${line}`,
+		),
 		"",
 		"How you run the call:",
 		...CALL_CRAFT.map((line) => `- ${line}`),
@@ -85,7 +101,7 @@ export function buildSystemPrompt(
 		"Rules you always follow:",
 		...HARD_RULES.map((line) => `- ${line}`),
 		"",
-		EVENT_RULE,
+		context.text === true ? TEXT_EVENT_RULE : EVENT_RULE,
 		callerId,
 	].join("\n");
 }

@@ -160,6 +160,7 @@ describe("scope", () => {
 				"POST /v1/calls/:id/input",
 				"POST /v1/calls/:id/spoken",
 				"POST /v1/calls/:id/transfer-result",
+				"POST /v1/text/messages",
 			].sort(),
 		);
 	});

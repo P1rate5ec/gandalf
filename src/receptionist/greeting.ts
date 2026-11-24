@@ -9,18 +9,27 @@ import { spokenBusinessName } from "./prompt.js";
  */
 export function buildGreeting(
 	config: BusinessConfig,
-	options?: { openQuestion?: boolean },
+	options?: { openQuestion?: boolean; text?: boolean },
 ): string[] {
 	const name = spokenBusinessName(config);
 	const sentences = [
 		config.disclosure.ai_disclosure_text,
-		name === undefined ? LINES.thanks_unnamed : LINES.thanks_named(name),
+		thanks(name, options?.text ?? false),
 	];
-	if (config.disclosure.recording_enabled) {
+	// A typed conversation has no recording: its words are the messages themselves.
+	if (config.disclosure.recording_enabled && options?.text !== true) {
 		sentences.push(
 			config.disclosure.recording_notice_text ?? LINES.default_recording_notice,
 		);
 	}
 	if (options?.openQuestion ?? true) sentences.push(LINES.open_question);
 	return sentences;
+}
+
+function thanks(name: string | undefined, text: boolean): string {
+	if (text)
+		return name === undefined
+			? LINES.thanks_text_unnamed
+			: LINES.thanks_text_named(name);
+	return name === undefined ? LINES.thanks_unnamed : LINES.thanks_named(name);
 }

@@ -314,7 +314,10 @@ class ReceptionistSession implements CallSession {
 		startSpendCapAlerts(core, call, entry); // D-030: never awaited here (CR-3)
 		yield* core.speakCode(
 			turn,
-			buildGreeting(services.config, { openQuestion: entry === undefined }),
+			buildGreeting(services.config, {
+				openQuestion: entry === undefined && !core.isText,
+				text: core.isText,
+			}),
 		);
 		core.disclosureSpoken = true;
 		await recordDisclosure(

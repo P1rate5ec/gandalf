@@ -423,6 +423,44 @@ export const outboundMessages = pgTable(
 	],
 );
 
+/**
+ * An alert for the owner, beside the task it is about. Queued here and nowhere sent by this
+ * code; it holds no caller words (the task does). Acknowledging it closes nothing else.
+ */
+export const ownerAlerts = pgTable(
+	"owner_alerts",
+	{
+		id: id(),
+		kind: text("kind").$type<e.OwnerAlertKind>().notNull(),
+		status: text("status")
+			.$type<e.OwnerAlertStatus>()
+			.notNull()
+			.default("queued"),
+		callId: uuid("call_id")
+			.notNull()
+			.references(() => calls.id),
+		taskId: uuid("task_id")
+			.notNull()
+			.references(() => tasks.id),
+		acknowledgedAt: ts("acknowledged_at"),
+		acknowledgedBy: text("acknowledged_by"),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		unique("owner_alerts_call_id_kind_key").on(t.callId, t.kind),
+		check("owner_alerts_kind_check", sql`${t.kind} in ('emergency')`),
+		check(
+			"owner_alerts_status_check",
+			sql`${t.status} in ('queued', 'sent', 'failed', 'cancelled')`,
+		),
+		check(
+			"owner_alerts_acknowledged_check",
+			sql`(${t.acknowledgedAt} is null) = (${t.acknowledgedBy} is null)`,
+		),
+	],
+);
+
 /** Append-only (trigger). call_id has no FK: audit rows outlive everything else. */
 export const auditEvents = pgTable("audit_events", {
 	id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),

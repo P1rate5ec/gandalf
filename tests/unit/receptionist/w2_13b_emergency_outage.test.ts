@@ -121,6 +121,7 @@ describe("an emergency is screened before the database is touched (Task 13b Part
 		expect(added.map((a) => a.action)).toEqual([
 			"card_redacted",
 			"task_created",
+			"owner_alert_queued",
 			"emergency_triggered",
 		]);
 		const callId = h.session.callId;

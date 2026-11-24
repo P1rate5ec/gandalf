@@ -147,3 +147,15 @@ export type ConsentKind = (typeof CONSENT_KINDS)[number];
  */
 export const PHONE_OWNERSHIPS = ["caller_id", "stated"] as const;
 export type PhoneOwnership = (typeof PHONE_OWNERSHIPS)[number];
+
+/** Text columns with a check constraint (migration 0011), not database enums. */
+export const OWNER_ALERT_KINDS = ["emergency"] as const;
+export type OwnerAlertKind = (typeof OWNER_ALERT_KINDS)[number];
+
+export const OWNER_ALERT_STATUSES = [
+	"queued",
+	"sent",
+	"failed",
+	"cancelled",
+] as const;
+export type OwnerAlertStatus = (typeof OWNER_ALERT_STATUSES)[number];

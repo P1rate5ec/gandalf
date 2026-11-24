@@ -49,4 +49,4 @@ expect:
             priority: 2,
             body: "$contains:not that bad",
           }
-  audit_includes: [caller_request_recorded]
+  audit_includes: [caller_request_recorded, owner_alert_queued]

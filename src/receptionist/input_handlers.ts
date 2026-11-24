@@ -71,7 +71,7 @@ async function* speech(
 		core.history.addCaller(text);
 		scriptInHistory(core, turn);
 		await recordEmergency(core, matched);
-		yield* core.speakCode(turn, [LINES.emergency_follow_up]);
+		yield* core.speakCode(turn, [emergencyFollowUp(core)]);
 		core.history.addEvent(EVENTS.emergency_delivered);
 		return;
 	}
@@ -167,9 +167,15 @@ async function* keyedEmergency(
 	core.history.addEvent(EVENTS.keypad(recorded.text, ""));
 	scriptInHistory(core, turn);
 	await recordEmergency(core, matched);
-	yield* core.speakCode(turn, [LINES.emergency_follow_up]);
+	yield* core.speakCode(turn, [emergencyFollowUp(core)]);
 	core.history.addEvent(EVENTS.emergency_delivered);
 	yield* repeatPendingReadBack(core, turn);
+}
+
+function emergencyFollowUp(core: SessionCore): string {
+	return core.isText
+		? LINES.emergency_follow_up_text
+		: LINES.emergency_follow_up;
 }
 
 async function* silence(

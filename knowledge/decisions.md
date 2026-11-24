@@ -885,3 +885,11 @@ still his to check.
   a temperature. The reply judge defaults to `claude-haiku-5-5` on the Anthropic path, not
   to the dialogue model. ElevenLabs is a voice adapter that reads `ELEVENLABS_API_KEY` from
   the environment. Tests use a fake fetch. No live call has been made.
+- **D-086 Receptionist coverage (2026-11-24, implementer's rulings, for Bobby to confirm).**
+  One capture tool, `record_request`, with a required closed `kind`; no new task kind. Appointment
+  types come from `scheduling.types`; `draft` books nothing. After hours code refuses a transfer
+  unless the call is marked urgent; unknown hours change nothing. An emergency queues one
+  `owner_alerts` row (0011), never sent. Negotiation is switched only by `pnpm policy:activate`
+  and `policy:deactivate`. A text read-back can be agreed to only by a message naming the delivered
+  reply (`in_reply_to`); a number that sent STOP gets no automated text, and its words (an emergency
+  included) go to the team unanswered; texts take at most half the live-call slots.

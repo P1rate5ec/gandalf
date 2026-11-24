@@ -54,6 +54,8 @@ export interface StartParams {
 	provider_call_id: string;
 	from_e164: string | null;
 	to_e164: string | null;
+	/** Absent is a phone call. */
+	channel?: "text";
 }
 
 export type StartResult =
