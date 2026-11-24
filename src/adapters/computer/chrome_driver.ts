@@ -3,9 +3,20 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	type ActScene,
+	type SceneElement,
+	showsCaptcha,
+} from "../../domain/computer_use/act_judge.js";
+import { MAC_HELP } from "../../domain/computer_use/mac_policy.js";
 import type { ComputerAction } from "../../domain/computer_use/policy.js";
 import { checkWebUrl } from "../../domain/owner_agent/web_url.js";
-import type { ComputerDriver, ScreenView } from "./port.js";
+import {
+	type ActGuard,
+	type ComputerDriver,
+	ComputerError,
+	type ScreenView,
+} from "./port.js";
 
 /**
  * A real browser over the Chrome DevTools Protocol, with Node's own WebSocket and a fresh
@@ -30,6 +41,27 @@ const READ = `(() => {
     if (seen.length >= 120) break;
   }
   return JSON.stringify({ title: document.title, url: location.href, password: document.activeElement && document.activeElement.type === 'password', text: (document.body ? document.body.innerText : '').slice(0, 15000) + '\\n--- controls\\n' + seen.join('\\n') });
+})()`;
+
+/** What is under a point and what has the focus, in the same words the Mac helper uses. */
+const sceneScript = (x: number, y: number): string => `(() => {
+  const role = (e) => { const t = e.tagName, r = e.getAttribute('role');
+    if (t === 'INPUT') return /^(button|submit|reset|image)$/.test(e.type) ? 'AXButton' : /^(checkbox|radio)$/.test(e.type) ? 'AXCheckBox' : /^(range|color|file|date|time|number)/.test(e.type) ? 'AXSlider' : 'AXTextField';
+    if (t === 'TEXTAREA' || e.isContentEditable || r === 'textbox') return 'AXTextArea';
+    if (t === 'BUTTON' || t === 'SUMMARY' || r === 'button' || r === 'menuitem' || r === 'option' || r === 'tab' || r === 'switch' || r === 'checkbox') return 'AXButton';
+    if (t === 'SELECT') return 'AXPopUpButton'; if (t === 'A' || r === 'link') return 'AXLink';
+    if (t === 'IFRAME' || t === 'CANVAS' || t === 'VIDEO' || t === 'OBJECT' || t === 'EMBED') return 'AXCanvas';
+    if (t === 'DIALOG' || r === 'dialog' || r === 'alertdialog') return 'AXDialog'; return 'AXGroup'; };
+  const chain = (e) => { const out = [];
+    for (; e && e !== document.body && out.length < 12; e = e.parentElement || (e.getRootNode() && e.getRootNode().host)) {
+      const r = role(e), control = r !== 'AXGroup' && r !== 'AXCanvas';
+      const texts = [control && r !== 'AXTextField' && r !== 'AXTextArea' ? (e.innerText || e.textContent || '') : '', e.type === 'submit' || e.type === 'button' ? e.value : '', e.getAttribute('aria-label'), e.labels && e.labels[0] ? e.labels[0].innerText : '', e.title, e.placeholder, e.alt, e.id, e.name, e.getAttribute('data-testid')]
+        .filter((t) => typeof t === 'string' && t.trim() !== '').map((t) => t.trim().replace(/\\s+/g, ' ').slice(0, 300));
+      if (r === 'AXButton' && e.form && (e.type === 'submit' || e.type === 'image') && !/search/i.test(e.form.getAttribute('role') || e.form.action || '')) texts.push('submit');
+      out.push(e.href ? { role: r, texts, url: String(e.href) } : { role: r, texts }); }
+    return out; };
+  const a = document.activeElement;
+  return JSON.stringify({ point: chain(document.elementFromPoint(${x}, ${y})), focus: a && a !== document.body ? chain(a) : [] });
 })()`;
 
 const KEYS: ReadonlySet<string> = new Set([
@@ -93,9 +125,11 @@ export class ChromeDriver implements ComputerDriver {
 		};
 	}
 
-	async open(url: string): Promise<void> {
+	async open(url: string, _s: AbortSignal, guard: ActGuard): Promise<void> {
 		const checked = checkWebUrl(url);
 		if (!checked.ok) throw new Error("refused address");
+		const no = guard({ name: "open_app" }, EMPTY, checked.url);
+		if (no !== undefined) throw refused(no);
 		const cdp = await this.#cdp();
 		await cdp.send("Page.navigate", { url: checked.url });
 		await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -106,9 +140,49 @@ export class ChromeDriver implements ComputerDriver {
 		return { title: page.title, url: page.url, text: page.text };
 	}
 
-	async act(action: ComputerAction): Promise<string> {
+	async #scene(action: ComputerAction): Promise<ActScene> {
+		const { title, url } = await this.#page();
 		const cdp = await this.#cdp();
-		if (action.name === "click") {
+		const answer = (await cdp.send("Runtime.evaluate", {
+			expression: sceneScript(action.x ?? -1, action.y ?? -1),
+			returnByValue: true,
+		})) as { result?: { value?: string } };
+		const seen = JSON.parse(answer.result?.value ?? "{}") as {
+			point?: SceneElement[];
+			focus?: SceneElement[];
+		};
+		return {
+			front: { bundle: "browser", app: "Browser", title, url },
+			point: Array.isArray(seen.point) ? seen.point : [],
+			focus: Array.isArray(seen.focus) ? seen.focus : [],
+		};
+	}
+
+	async act(
+		action: ComputerAction,
+		signal: AbortSignal,
+		guard: ActGuard,
+	): Promise<string> {
+		const cdp = await this.#cdp();
+		const scene = await this.#scene(action);
+		if (showsCaptcha(scene)) throw refused("captcha");
+		const no = guard(action, scene);
+		if (no !== undefined) throw refused(no);
+		signal.throwIfAborted();
+		const move = { x: action.x ?? 0, y: action.y ?? 0 };
+		if (action.name === "mouse_move")
+			await cdp.send("Input.dispatchMouseEvent", {
+				type: "mouseMoved",
+				...move,
+			});
+		else if (action.name === "scroll")
+			await cdp.send("Input.dispatchMouseEvent", {
+				type: "mouseWheel",
+				deltaX: 0,
+				deltaY: (action.amount ?? -5) * -40,
+				...move,
+			});
+		else if (action.name === "click") {
 			const at = { x: action.x ?? 0, y: action.y ?? 0, button: "left" };
 			for (const type of ["mousePressed", "mouseReleased"])
 				await cdp.send("Input.dispatchMouseEvent", {
@@ -141,6 +215,14 @@ export class ChromeDriver implements ComputerDriver {
 		if (open !== undefined) await (await open).close().catch(() => undefined);
 	}
 }
+
+const EMPTY: ActScene = {
+	front: { bundle: "browser", app: "Browser", title: "", url: "" },
+	point: [],
+	focus: [],
+};
+const refused = (code: string): ComputerError =>
+	new ComputerError(code, MAC_HELP[code] ?? "");
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const chromeIsInstalled = (): boolean => existsSync(CHROME);

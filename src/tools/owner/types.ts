@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type {
+	ActGuard,
 	ComputerDriver,
 	Shell,
 	Workspace,
@@ -42,6 +43,8 @@ export interface OwnerToolContext {
 	readonly shell?: Shell;
 	readonly computer?: ComputerDriver;
 	readonly computerKilled?: () => boolean;
+	/** Set by the registry for an act the task's one yes covers: it judges that act. */
+	readonly actGuard?: ActGuard;
 	readonly skills?: SkillStore;
 }
 

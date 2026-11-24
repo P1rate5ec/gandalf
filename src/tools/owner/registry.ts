@@ -1,12 +1,21 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { LlmToolSpec } from "../../adapters/llm/port.js";
+import { judgeAct, judgeUrl } from "../../domain/computer_use/act_judge.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
 import { recordAudit } from "../../services/audit.js";
+import type { ServiceDeps } from "../../services/deps.js";
 import { claimApproved } from "../../services/owner/agent_approvals.js";
 import { scrub } from "../../services/owner/agent_redact.js";
+import {
+	CONTROL_ACTION,
+	CONTROLLED,
+	ComputerGrants,
+	type GrantEnd,
+	type GrantView,
+} from "./computer_grants.js";
 import type {
 	AnyOwnerTool,
 	OwnerToolContext,
@@ -18,7 +27,8 @@ import type {
  * owner tool, and requirePublicRegistry refuses this class). It is the one place a tool runs
  * and the one place the gate is applied: a call whose effects are not all free starts only
  * after it claims an approved row for exactly its bytes, whoever calls `execute` and whatever
- * the model says.
+ * the model says. One exception, the owner's ruling of 2026-11-24: an act on the computer that
+ * the judge finds plain runs under the task's one approved `computer_task` (executeUnderGrant).
  */
 export class OwnerRegistryError extends Error {
 	constructor(message: string) {
@@ -63,6 +73,7 @@ export class OwnerToolRegistry {
 	readonly #specs = new Map<string, LlmToolSpec>();
 	/** Only calls this registry prepared can run: a hand-made object is refused. */
 	readonly #prepared = new WeakMap<PreparedCall, Held>();
+	readonly #grants = new ComputerGrants();
 
 	constructor(definitions: readonly AnyOwnerTool[]) {
 		for (const original of definitions) {
@@ -162,6 +173,157 @@ export class OwnerToolRegistry {
 			});
 			if (!claimed.ok) return { status: "refused", code: claimed.code };
 		}
+		return this.#run(ctx, held, { approval_id: approval_id ?? null });
+	}
+
+	/** Whether the task's one yes can cover this call at all. */
+	canControl(ctx: OwnerToolContext, call: PreparedCall): boolean {
+		const held = this.#prepared.get(call);
+		return (
+			held !== undefined &&
+			CONTROLLED.has(held.definition.name) &&
+			held.definition
+				.effects(held.args)
+				.every((effect) => ["computer_input", "network"].includes(effect)) &&
+			(ctx.computer?.kind === "mac" || ctx.computer?.kind === "browser")
+		);
+	}
+
+	/**
+	 * Runs a controlled call under the task's live grant, if the judge finds the act plain at
+	 * the moment the driver is about to do it. `no_grant`, or `ask_<class>`: nothing was done.
+	 */
+	async executeUnderGrant(
+		ctx: OwnerToolContext,
+		call: PreparedCall,
+	): Promise<OwnerToolResult> {
+		const held = this.#prepared.get(call);
+		if (held === undefined || !this.canControl(ctx, call))
+			return { status: "refused", code: "not_prepared" };
+		const now = () => ctx.deps.clock.now().getTime();
+		const { task_id } = ctx;
+		const refuse = (): string | undefined => {
+			if (ctx.computerKilled?.() === true) {
+				this.#grants.endAll("killed");
+				return "killed";
+			}
+			return ctx.signal.aborted
+				? "no_grant"
+				: this.#grants.refuse(task_id, now());
+		};
+		const no = refuse();
+		const grant = this.#grants.live(task_id, now());
+		if (no !== undefined || grant === undefined) {
+			await this.auditEndedControl(ctx.deps);
+			return { status: "refused", code: no ?? "no_grant" };
+		}
+		await recordAudit(ctx.deps.db, {
+			actor_type: "owner",
+			actor_id: `agent:${ctx.run_id}`,
+			action: "owner_computer_act",
+			entity_type: "owner_agent_task",
+			entity_id: task_id,
+			data: {
+				tool: held.definition.name,
+				grant_id: grant.id,
+				call: ctx.call_key,
+			},
+			at: ctx.deps.clock.now(),
+		});
+		const result = await this.#run(
+			{
+				...ctx,
+				actGuard: (action, scene, url) => {
+					// Everything again: time passed, and the owner may have stopped it.
+					const late = refuse();
+					if (late !== undefined) return late;
+					const verdict =
+						url === undefined ? judgeAct(action, scene) : judgeUrl(url);
+					if (verdict !== "routine") return `ask_${verdict}`;
+					this.#grants.count(task_id, now());
+					return undefined;
+				},
+			},
+			held,
+			{ approval_id: null, grant_id: grant.id },
+		);
+		await this.auditEndedControl(ctx.deps);
+		return result;
+	}
+
+	/** Opens the task's grant by claiming the owner's yes, once; or says why not. */
+	async openControl(
+		ctx: OwnerToolContext,
+		approval_id: string,
+		payload_text: string,
+	): Promise<OwnerToolResult | undefined> {
+		if (ctx.computerKilled?.() === true)
+			return { status: "refused", code: "killed" };
+		const claimed = await claimApproved(ctx.deps, {
+			approval_id,
+			run_id: ctx.run_id,
+			action: CONTROL_ACTION,
+			payload_text,
+		});
+		if (!claimed.ok) return { status: "refused", code: claimed.code };
+		await recordAudit(ctx.deps.db, {
+			actor_type: "owner",
+			action: "owner_computer_grant_opened",
+			entity_type: "owner_agent_task",
+			entity_id: ctx.task_id,
+			data: { grant_id: approval_id },
+			at: ctx.deps.clock.now(),
+		});
+		// Stopped while this was written: no grant.
+		if (ctx.signal.aborted || this.#grants.declined(ctx.task_id))
+			return { status: "refused", code: "no_grant" };
+		this.#grants.open(ctx.task_id, approval_id, ctx.deps.clock.now().getTime());
+		return undefined;
+	}
+
+	nextControlKey(): string {
+		return this.#grants.nextKey();
+	}
+	declineControl(task_id: string): void {
+		this.#grants.decline(task_id);
+	}
+	controlDeclined(task_id: string): boolean {
+		return this.#grants.declined(task_id);
+	}
+	/** The owner stopped the task: its grant ends now, and it gets no other. */
+	stopControl(task_id: string): void {
+		this.#grants.decline(task_id);
+		this.#grants.end(task_id, "stopped");
+	}
+	/** Ends one task's grant at once, or every one. */
+	endControl(task_id: string | undefined, why: GrantEnd): void {
+		if (task_id === undefined) this.#grants.endAll(why);
+		else this.#grants.end(task_id, why);
+	}
+	forgetControl(task_id: string): void {
+		this.#grants.end(task_id, "task_ended");
+		this.#grants.forget(task_id);
+	}
+	control(now: Date): GrantView[] {
+		return this.#grants.list(now.getTime());
+	}
+	async auditEndedControl(deps: ServiceDeps): Promise<void> {
+		for (const { task_id, grant_id, why } of this.#grants.takeEnded())
+			await recordAudit(deps.db, {
+				actor_type: "owner",
+				action: "owner_computer_grant_ended",
+				entity_type: "owner_agent_task",
+				entity_id: task_id,
+				data: { grant_id, why },
+				at: deps.clock.now(),
+			});
+	}
+
+	async #run(
+		ctx: OwnerToolContext,
+		{ definition, args }: Held,
+		under: Readonly<Record<string, string | null>>,
+	): Promise<OwnerToolResult> {
 		let result: OwnerToolResult;
 		try {
 			result = await definition.execute(ctx, args);
@@ -189,7 +351,7 @@ export class OwnerToolRegistry {
 				tool: definition.name,
 				status: result.status,
 				code: result.code ?? null,
-				approval_id: approval_id ?? null,
+				...under,
 			},
 			at: ctx.deps.clock.now(),
 		});

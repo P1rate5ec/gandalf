@@ -7,8 +7,6 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 
-typealias Object = [String: Any]
-
 func answer(_ object: Object) -> Never {
     let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
     FileHandle.standardOutput.write(data)
@@ -16,55 +14,6 @@ func answer(_ object: Object) -> Never {
 }
 func refuse(_ code: String, _ more: Object = [:]) -> Never {
     answer(more.merging(["ok": false, "code": code]) { _, new in new })
-}
-
-// MARK: the accessibility tree
-
-let messageTimeout: Float = 1.0
-func attribute(_ element: AXUIElement, _ name: String) -> AnyObject? {
-    var value: AnyObject?
-    return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
-}
-func text(_ element: AXUIElement, _ name: String) -> String {
-    (attribute(element, name) as? String) ?? ""
-}
-func child(_ element: AXUIElement, _ name: String) -> AXUIElement? {
-    guard let value = attribute(element, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-    return (value as! AXUIElement)
-}
-func children(_ element: AXUIElement) -> [AXUIElement] {
-    (attribute(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []
-}
-func pidOf(_ element: AXUIElement) -> pid_t {
-    var pid: pid_t = 0
-    return AXUIElementGetPid(element, &pid) == .success ? pid : -1
-}
-func frameOf(_ element: AXUIElement) -> CGRect? {
-    guard let position = attribute(element, kAXPositionAttribute), let size = attribute(element, kAXSizeAttribute),
-        CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID()
-    else { return nil }
-    var point = CGPoint.zero
-    var box = CGSize.zero
-    guard AXValueGetValue(position as! AXValue, .cgPoint, &point), AXValueGetValue(size as! AXValue, .cgSize, &box)
-    else { return nil }
-    return CGRect(origin: point, size: box)
-}
-func isSecure(_ element: AXUIElement) -> Bool {
-    text(element, kAXSubroleAttribute) == (kAXSecureTextFieldSubrole as String)
-        || text(element, kAXRoleAttribute) == "AXSecureTextField"
-}
-func oneLine(_ value: String, _ limit: Int) -> String {
-    let flat = value.split(whereSeparator: { $0.isNewline || $0 == "\"" }).joined(separator: " ")
-    return flat.count > limit ? String(flat.prefix(limit)) + "..." : flat
-}
-/// Role and label: how an element is shown to the owner and checked again when acting.
-func describe(_ element: AXUIElement) -> String {
-    let role = text(element, kAXRoleAttribute)
-    var label = text(element, kAXTitleAttribute)
-    if label.isEmpty { label = text(element, kAXDescriptionAttribute) }
-    if label.isEmpty { label = text(element, kAXPlaceholderValueAttribute) }
-    if label.isEmpty, role == (kAXStaticTextRole as String) { label = text(element, kAXValueAttribute) }
-    return "\(role) \"\(oneLine(label, 80))\""
 }
 
 // MARK: what is in front
@@ -138,9 +87,12 @@ func requireApprovedScreen(_ request: Object) -> Front {
     if !sameScreen(now.json, expected) { refuse("screen_changed") }
     return now
 }
-func requireFocus(_ now: Front) {
+func requireFocus(_ request: Object, _ now: Front) {
     guard let focus = now.focus else { refuse("no_focus") }
     if pidOf(focus) != now.app.processIdentifier { refuse("focus_elsewhere") }
+    // What was judged still has the keyboard. Its first entry only: typing changes titles around it.
+    let seen = (request["seen"] as? Object)?["focus"] as? [Object] ?? []
+    if !sameFacts([facts(focus)], Array(seen.prefix(1))) { refuse("element_changed") }
 }
 
 // MARK: looking
@@ -187,14 +139,12 @@ func number(_ request: Object, _ name: String) -> Double {
 /// The point lies on the approved element, in the approved window of the front app.
 func requireElement(_ request: Object, _ now: Front) -> CGPoint {
     let point = CGPoint(x: number(request, "x"), y: number(request, "y"))
-    guard let expected = request["element"] as? String, !expected.isEmpty else { refuse("bad_action") }
-    let system = AXUIElementCreateSystemWide()
-    AXUIElementSetMessagingTimeout(system, messageTimeout)
-    var found: AXUIElement?
-    guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found) == .success,
-        let hit = found, pidOf(hit) == now.app.processIdentifier
+    guard let expected = request["element"] as? String else { refuse("bad_action") }
+    guard let hit = elementAt(point), pidOf(hit) == now.app.processIdentifier
     else { refuse("element_changed") }
-    var matched = false
+    // What was judged (or approved) is what is there.
+    if !sameFacts(factsOutwards(hit), (request["seen"] as? Object)?["point"]) { refuse("element_changed") }
+    var matched = expected.isEmpty  // only an exactly approved act names no element
     var inMenu = false
     var inWindow = false
     var current: AXUIElement? = hit
@@ -253,14 +203,14 @@ func typeText(_ request: Object) {
     // The screen is checked again before every few characters: a window that appears takes none.
     func flush() {
         if piece.isEmpty { return }
-        requireFocus(requireApprovedWindow(request))
+        requireFocus(request, requireApprovedWindow(request))
         press(0, [], piece)
         piece = []
     }
     for character in words {
         if character == "\n" || character == "\t" {
             flush()
-            requireFocus(requireApprovedWindow(request))
+            requireFocus(request, requireApprovedWindow(request))
             press(character == "\n" ? kVK_Return : kVK_Tab, [])
             continue
         }
@@ -348,7 +298,14 @@ if verb == "status" { answer(["ok": true, "trusted": trusted, "responsible": res
 if !trusted { refuse("not_trusted", ["responsible": responsibleApp()]) }
 
 switch verb {
-case "front": answer(["ok": true, "front": front().json])
+case "front":
+    let now = front()
+    var out: Object = ["ok": true, "front": now.json, "focus": factsOutwards(now.focus)]
+    if let x = request["x"] as? NSNumber, let y = request["y"] as? NSNumber {
+        let hit = elementAt(CGPoint(x: x.doubleValue, y: y.doubleValue))
+        out["point"] = hit.map { pidOf($0) == now.app.processIdentifier ? factsOutwards($0) : [] } ?? []
+    }
+    answer(out)
 case "read": read()
 case "click":
     let point = requireElement(request, requireApprovedScreen(request))
@@ -370,10 +327,10 @@ case "scroll":
     event.post(tap: .cghidEventTap)
     usleep(50_000)
 case "type":
-    requireFocus(requireApprovedScreen(request))
+    requireFocus(request, requireApprovedScreen(request))
     typeText(request)
 case "key":
-    requireFocus(requireApprovedScreen(request))
+    requireFocus(request, requireApprovedScreen(request))
     guard let name = request["key"] as? String, let code = keyCodes[name],
         let names = request["modifiers"] as? [String], names.allSatisfy({ flags[$0] != nil })
     else { refuse("bad_action") }

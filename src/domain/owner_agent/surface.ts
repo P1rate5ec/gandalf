@@ -91,6 +91,13 @@ export interface OwnerVoice {
 	heard(request_id: string, utterance: string): Promise<HeardOutcome>;
 }
 
+/** The computer is under the assistant's control: for which task, and how long. */
+export interface ControlView {
+	readonly task_id: string;
+	readonly task: string;
+	readonly seconds_left: number;
+}
+
 export interface AssistantSurface {
 	readonly off_reason: string | undefined;
 	readonly drivers: readonly DriverState[];
@@ -101,6 +108,9 @@ export interface AssistantSurface {
 		conversation_id?: string,
 	): Promise<{ ok: true; task_id: string } | { ok: false; code: string }>;
 	stop(task_id: string): Promise<boolean>;
+	/** Ends control of the computer for every task, at once. */
+	endControl(): void;
+	control(): Promise<readonly ControlView[]>;
 	tasks(): Promise<readonly TaskSummary[]>;
 	task(id: string): Promise<TaskView | undefined>;
 	approvals(): Promise<readonly ApprovalView[]>;

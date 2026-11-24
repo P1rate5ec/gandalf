@@ -4,6 +4,11 @@ import { existsSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import {
+	type ActScene,
+	type SceneElement,
+	showsCaptcha,
+} from "../../domain/computer_use/act_judge.js";
+import {
 	isOpenableApp,
 	MAC_HELP,
 	type MacFront,
@@ -17,12 +22,17 @@ import {
 import type { ComputerAction } from "../../domain/computer_use/policy.js";
 import { isSecretPath } from "../../domain/owner_agent/paths.js";
 import { checkWebUrl } from "../../domain/owner_agent/web_url.js";
-import { type ComputerDriver, ComputerError, type ScreenView } from "./port.js";
+import {
+	type ActGuard,
+	type ComputerDriver,
+	ComputerError,
+	type ScreenView,
+} from "./port.js";
 
 /**
  * The owner's real Mac, through native/mac_computer (Accessibility). One helper process per
  * step, with an empty environment, JSON in and JSON out. Looking is free; an act comes here
- * only after the owner approved it, and is still refused by mac_policy.ts and by the helper
+ * only under his approval, is judged by `guard` on what is there, and is still refused by mac_policy.ts and by the helper
  * when the window in front is not the one the approved screen showed.
  */
 
@@ -94,10 +104,12 @@ export class MacComputer implements ComputerDriver {
 	readonly kind = "mac" as const;
 	constructor(private readonly options: MacOptions) {}
 
-	async open(url: string, signal: AbortSignal): Promise<void> {
+	async open(url: string, signal: AbortSignal, guard: ActGuard): Promise<void> {
 		const checked = checkWebUrl(url);
 		if (!checked.ok) throw refused(checked.code);
-		const front = await this.#readyFront(signal);
+		const { front, scene } = await this.#ready(signal, {});
+		const no = guard({ name: "open_app" }, scene, checked.url);
+		if (no !== undefined) throw refused(no);
 		await this.#ask(
 			{ verb: "open_url", url: checked.url, expect: front },
 			signal,
@@ -121,24 +133,50 @@ export class MacComputer implements ComputerDriver {
 		};
 	}
 
-	async act(action: ComputerAction, signal: AbortSignal): Promise<string> {
+	async act(
+		action: ComputerAction,
+		signal: AbortSignal,
+		guard: ActGuard,
+	): Promise<string> {
 		const request = await requestOf(action);
-		const front = await this.#readyFront(signal);
+		const { front, scene, raw } = await this.#ready(
+			signal,
+			"x" in request ? { x: request.x, y: request.y } : {},
+		);
 		if (action.screen !== screenId(front)) throw refused("screen_changed");
-		await this.#ask({ ...request, expect: front }, signal);
+		if (showsCaptcha(scene)) throw refused("captcha");
+		// Judged on what is there now; the helper acts only while that is still there.
+		const no = guard(action, scene);
+		if (no !== undefined) throw refused(no);
+		await this.#ask({ ...request, expect: front, seen: raw }, signal);
 		return "done; read the screen to see the result";
 	}
 
 	async close(): Promise<void> {}
 
 	/** What is in front, once it may be acted on; its own page is waited out, never used. */
-	async #readyFront(signal: AbortSignal): Promise<MacFront> {
+	async #ready(
+		signal: AbortSignal,
+		at: object,
+	): Promise<{
+		front: MacFront;
+		scene: ActScene;
+		raw: { point: unknown; focus: unknown };
+	}> {
 		const end = Date.now() + (this.options.return_ms ?? RETURN_MS);
 		for (;;) {
 			signal.throwIfAborted();
-			const front = frontOf(await this.#ask({ verb: "front" }, signal));
+			const answer = await this.#ask({ verb: "front", ...at }, signal);
+			const front = frontOf(answer);
 			const no = refuseFront(front, this.options.own_ports);
-			if (no === undefined) return front;
+			if (no === undefined) {
+				const { point = [], focus = [] } = answer;
+				return {
+					front,
+					scene: { front, point: chainOf(point), focus: chainOf(focus) },
+					raw: { point, focus },
+				};
+			}
 			if (no !== "own_page" || Date.now() >= end) throw refused(no);
 			await new Promise((resolve) => setTimeout(resolve, POLL_MS));
 		}
@@ -203,6 +241,21 @@ export class MacComputer implements ComputerDriver {
 const refused = (code: string): ComputerError =>
 	new ComputerError(code, MAC_HELP[code] ?? "");
 
+/** What the helper saw; a shape it should not have is nothing at all, which is never plain. */
+function chainOf(raw: unknown): SceneElement[] {
+	if (!Array.isArray(raw)) return [];
+	const chain: SceneElement[] = [];
+	for (const item of raw as Record<string, unknown>[]) {
+		if (typeof item?.role !== "string" || !Array.isArray(item.texts)) return [];
+		chain.push({
+			role: item.role,
+			texts: item.texts.filter((t): t is string => typeof t === "string"),
+			...(typeof item.url === "string" ? { url: item.url } : {}),
+		});
+	}
+	return chain;
+}
+
 /** Anything missing counts as the unsafe answer. */
 function frontOf(answer: Answer): MacFront {
 	const front = (answer.front ?? {}) as Partial<
@@ -228,8 +281,7 @@ async function requestOf(
 	const at = () => {
 		if (action.x === undefined || action.y === undefined)
 			throw refused("bad_action");
-		if ((action.element ?? "") === "") throw refused("bad_action");
-		return { x: action.x, y: action.y, element: action.element };
+		return { x: action.x, y: action.y, element: action.element ?? "" };
 	};
 	switch (action.name) {
 		case "click":

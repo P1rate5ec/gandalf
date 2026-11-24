@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ComputerError } from "../../adapters/computer/port.js";
+import { type ActGuard, ComputerError } from "../../adapters/computer/port.js";
 import { isSecretPath } from "../../domain/owner_agent/paths.js";
 import { checkWebUrl } from "../../domain/owner_agent/web_url.js";
 import {
@@ -11,8 +11,9 @@ import {
 
 /**
  * The computer port: a simulated desktop, a browser with a fresh profile, or the owner's own
- * Mac. Looking is free; opening a page and every act waits for the owner, who approves that act
- * on that screen. The kill switch stops it all.
+ * Mac. Looking is free. Acts wait for the owner: one yes for the task covers the plain ones, and
+ * what sends, spends, deletes, permits or cannot be told is asked exactly (registry.ts). The
+ * kill switch stops it all.
  */
 
 const CARD_DIGITS = /(?:\d[\s-]*){13,19}/;
@@ -22,6 +23,10 @@ const blocked = (ctx: OwnerToolContext): OwnerToolResult | undefined =>
 		: ctx.computerKilled?.() === true
 			? { status: "refused", code: "killed" }
 			: undefined;
+
+const guardOf = (ctx: OwnerToolContext): ActGuard =>
+	ctx.actGuard ??
+	(() => (ctx.computerKilled?.() === true ? "killed" : undefined));
 
 /** A refusal in plain words, so that the agent can tell the owner what to do. */
 const plainly = async (
@@ -65,7 +70,7 @@ const open = defineOwnerTool({
 	name: "browser_open",
 	scope: "owner",
 	description:
-		"Open a public web page. The owner is asked to approve the exact address.",
+		"Open a public web page. Needs the owner's yes to control the computer.",
 	args: z.strictObject({ url: z.string().max(2048) }),
 	effects: () => ["network"],
 	summary: () => "open a web page",
@@ -77,7 +82,7 @@ const open = defineOwnerTool({
 		const no = blocked(ctx);
 		if (no !== undefined) return no;
 		return plainly(async () => {
-			await ctx.computer?.open(a.url, ctx.signal);
+			await ctx.computer?.open(a.url, ctx.signal, guardOf(ctx));
 			return look(ctx);
 		});
 	},
@@ -98,7 +103,7 @@ const act = defineOwnerTool({
 	name: "computer_act",
 	scope: "owner",
 	description:
-		"One click, mouse_move, scroll, key or typed text, or open an app or file. The owner is asked to approve exactly that, on that screen.",
+		"One click, mouse_move, scroll, key or typed text, or open an app or file. Needs the owner's yes for the task; risky or unclear acts are asked exactly. Read the screen first.",
 	args: z.strictObject({
 		name: z.enum([
 			"click",
@@ -166,6 +171,7 @@ const act = defineOwnerTool({
 								: { path: a.target }),
 				},
 				ctx.signal,
+				guardOf(ctx),
 			);
 			return {
 				status: "ok",

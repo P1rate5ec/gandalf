@@ -32,6 +32,7 @@ const NOTES: MacFront = {
 	auth_prompt: false,
 };
 const never = new AbortController().signal;
+const allow = () => undefined;
 let dir: string;
 beforeEach(() => {
 	dir = realpathSync(mkdtempSync(join(tmpdir(), "owner-mac-")));
@@ -100,7 +101,7 @@ describe("the owner's Mac", () => {
 		const view = await computer.read(never);
 		expect(view).toMatchObject({ screen: SCREEN, title: "Notes: List" });
 		expect(view.text).toContain("Send");
-		expect(await code(computer.act(CLICK, never))).toBe("done");
+		expect(await code(computer.act(CLICK, never, allow))).toBe("done");
 		expect(acted()).toHaveLength(1);
 		expect(acted()[0]?.request).toEqual({
 			verb: "click",
@@ -108,6 +109,7 @@ describe("the owner's Mac", () => {
 			y: 6,
 			element: 'AXButton "Send"',
 			expect: NOTES,
+			seen: { point: [], focus: [] },
 		});
 		for (const { env } of log())
 			expect(
@@ -148,17 +150,17 @@ describe("the owner's Mac", () => {
 				{ name: "key" as const, key: "enter", screen },
 				{ name: "open_app" as const, app: "Notes", screen },
 			])
-				expect(await code(computer.act(action, never))).toBe(why);
-			expect(await code(computer.open("https://example.com/", never))).toBe(
-				why,
-			);
+				expect(await code(computer.act(action, never, allow))).toBe(why);
+			expect(
+				await code(computer.open("https://example.com/", never, allow)),
+			).toBe(why);
 			expect(acted()).toEqual([]);
 		},
 	);
 
 	test("a front the helper did not describe counts as unsafe", async () => {
 		const computer = mac({}, { front: { ok: true, front: { pid: 7 } } });
-		expect(await code(computer.act(CLICK, never))).toBe("auth_prompt");
+		expect(await code(computer.act(CLICK, never, allow))).toBe("auth_prompt");
 		expect(acted()).toEqual([]);
 	});
 
@@ -172,7 +174,9 @@ describe("the owner's Mac", () => {
 		"screen_changed since it was approved: %j",
 		async (front) => {
 			const computer = mac(front);
-			expect(await code(computer.act(CLICK, never))).toBe("screen_changed");
+			expect(await code(computer.act(CLICK, never, allow))).toBe(
+				"screen_changed",
+			);
 			expect(acted()).toEqual([]);
 		},
 	);
@@ -181,9 +185,42 @@ describe("the owner's Mac", () => {
 		for (const why of ["screen_changed", "element_changed", "focus_elsewhere"])
 			expect(
 				await code(
-					mac({}, { click: { ok: false, code: why } }).act(CLICK, never),
+					mac({}, { click: { ok: false, code: why } }).act(CLICK, never, allow),
 				),
 			).toBe(why);
+	});
+
+	test("the judge sees what is there now, and its no stops the act; a captcha is refused whoever approved", async () => {
+		const point = [{ role: "AXButton", texts: ["Send"] }];
+		const front = { ok: true, front: NOTES, point, focus: [] };
+		const seen: unknown[] = [];
+		const judge = (_a: unknown, scene: { point: unknown }) => {
+			seen.push(scene.point);
+			return "ask_send";
+		};
+		expect(await code(mac({}, { front }).act(CLICK, never, judge))).toBe(
+			"ask_send",
+		);
+		expect(seen).toEqual([point]);
+		expect(acted()).toEqual([]);
+		const robot = [{ role: "AXCheckBox", texts: ["I'm not a robot"] }];
+		expect(
+			await code(
+				mac({}, { front: { ...front, point: robot } }).act(CLICK, never, allow),
+			),
+		).toBe("captcha");
+		expect(acted()).toEqual([]);
+		await mac({}, { front }).act(CLICK, never, allow);
+		expect(acted()[0]?.request.seen).toEqual({ point, focus: [] });
+		const address: unknown[] = [];
+		await code(
+			mac({}).open("https://example.com/a", never, (_a, _s, url) => {
+				address.push(url);
+				return "ask_send";
+			}),
+		);
+		expect(address).toEqual(["https://example.com/a"]);
+		expect(acted()).toHaveLength(1);
 	});
 
 	test("its own page is waited out for a moment, never used", async () => {
@@ -194,17 +231,16 @@ describe("the owner's Mac", () => {
 			own_ports: [4320],
 			return_ms: 20_000,
 		});
-		const doing = code(patient.act(CLICK, never));
+		const doing = code(patient.act(CLICK, never, allow));
 		setTimeout(() => void mac({}), 700);
 		expect(await doing).toBe("done");
 		expect(acted()).toHaveLength(1);
 	});
 
-	test("a click needs the element; typed text is printable; keys and apps are plain names", async () => {
+	test("a click needs a place; typed text is printable; keys and apps are plain names", async () => {
 		const computer = mac({});
-		const { element: _e, ...blind } = CLICK;
 		const bad: ComputerAction[] = [
-			blind,
+			{ name: "click", element: "x", screen: SCREEN },
 			{ name: "type", text: "a\u001b[A", screen: SCREEN },
 			{ name: "type", text: "", screen: SCREEN },
 			{ name: "key", key: "cmd+hyper+q", screen: SCREEN },
@@ -212,7 +248,7 @@ describe("the owner's Mac", () => {
 			{ name: "screenshot", screen: SCREEN },
 		];
 		for (const action of bad)
-			expect(await code(computer.act(action, never))).toBe("bad_action");
+			expect(await code(computer.act(action, never, allow))).toBe("bad_action");
 		for (const app of [
 			"Keychain Access",
 			"System Settings.app",
@@ -222,13 +258,14 @@ describe("the owner's Mac", () => {
 		])
 			expect(
 				await code(
-					computer.act({ name: "open_app", app, screen: SCREEN }, never),
+					computer.act({ name: "open_app", app, screen: SCREEN }, never, allow),
 				),
 			).toBe("protected_app");
 		expect(acted()).toEqual([]);
 		await computer.act(
 			{ name: "key", key: "cmd+shift+t", screen: SCREEN },
 			never,
+			allow,
 		);
 		expect(acted()[0]?.request).toMatchObject({
 			key: "t",
@@ -239,7 +276,9 @@ describe("the owner's Mac", () => {
 	test("a file is opened only when opening it runs nothing and it is no secret", async () => {
 		const computer = mac({});
 		const open = (path: string) =>
-			code(computer.act({ name: "open_file", path, screen: SCREEN }, never));
+			code(
+				computer.act({ name: "open_file", path, screen: SCREEN }, never, allow),
+			);
 		const file = (name: string, mode = 0o600) => {
 			writeFileSync(join(dir, name), "x");
 			chmodSync(join(dir, name), mode);
@@ -271,7 +310,9 @@ describe("the owner's Mac", () => {
 		expect(
 			macStatus({ file: process.execPath, args: [join(dir, "helper.mjs")] }),
 		).toEqual({ built: true, trusted: false, responsible: "Terminal" });
-		const source = readFileSync("native/mac_computer/main.swift", "utf8");
+		const source = ["main", "tree"]
+			.map((name) => readFileSync(`native/mac_computer/${name}.swift`, "utf8"))
+			.join("\n");
 		expect(source).not.toMatch(
 			/AXIsProcessTrustedWithOptions|kAXTrustedCheckOptionPrompt|tccutil|URLSession|import Network|\.write\(to|createFile|NSAppleScript|Process\(\)/,
 		);
@@ -289,11 +330,11 @@ describe("the owner's Mac", () => {
 			helper: { file: process.execPath, args: [join(dir, "helper.mjs")] },
 			own_ports: [],
 		});
-		expect(await code(broken.act(CLICK, never))).toBe("helper_failed");
+		expect(await code(broken.act(CLICK, never, allow))).toBe("helper_failed");
 		writeFileSync(join(dir, "helper.mjs"), "setTimeout(()=>{}, 60000)");
 		const stop = new AbortController();
 		setTimeout(() => stop.abort(), 100);
-		await expect(broken.act(CLICK, stop.signal)).rejects.toThrow();
+		await expect(broken.act(CLICK, stop.signal, allow)).rejects.toThrow();
 		expect(existsSync(join(dir, "helper.mjs"))).toBe(true);
 	});
 });

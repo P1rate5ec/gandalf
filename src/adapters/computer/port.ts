@@ -1,3 +1,4 @@
+import type { ActScene } from "../../domain/computer_use/act_judge.js";
 import type { ComputerAction } from "../../domain/computer_use/policy.js";
 
 /**
@@ -85,10 +86,21 @@ export interface ScreenView {
 	readonly text: string;
 }
 
+/** Asked by a driver right before it acts, with what is there now. A code refuses the act. */
+export type ActGuard = (
+	action: ComputerAction,
+	scene: ActScene,
+	url?: string,
+) => string | undefined;
+
 export interface ComputerDriver {
 	readonly kind: "simulated" | "browser" | "mac";
-	open(url: string, signal: AbortSignal): Promise<void>;
+	open(url: string, signal: AbortSignal, guard: ActGuard): Promise<void>;
 	read(signal: AbortSignal): Promise<ScreenView>;
-	act(action: ComputerAction, signal: AbortSignal): Promise<string>;
+	act(
+		action: ComputerAction,
+		signal: AbortSignal,
+		guard: ActGuard,
+	): Promise<string>;
 	close(): Promise<void>;
 }

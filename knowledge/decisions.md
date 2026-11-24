@@ -903,3 +903,13 @@ still his to check.
   and, for cheap steps, Haiku. Skills are text only, quarantined, and admitted by hash; online
   skills are fetched by GET at a pinned commit instead of git clone. The agent's record expires
   after transcript_days and is erased with any contact whose id it holds.
+
+- **D-088 One yes per task for the computer (2026-11-24; the owner's words: "one spoken yes per task
+  sending spending and deleting needs asking").** A `computer_task` approval lets plain acts on the
+  computer run for that task, at most 15 minutes, in memory only. Code judges every act from the
+  element and window at that moment; sending, spending, deleting, permissions, terminals and
+  anything unclear are asked exactly. FOR BOBBY TO CHECK: opening an app, and opening a short web
+  address or an ordinary document, count as plain; looking is free and sends the screen's text to
+  the model provider; a no to control holds for the rest of that task; signing in is asked, and
+  password fields are never touched; the word lists cover English, French, Spanish, Portuguese,
+  German, Italian and Dutch. The judge reads labels and can be fooled by a wrong one.

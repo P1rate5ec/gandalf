@@ -189,9 +189,25 @@ export const OWNER_JS = `"use strict";
     f.onsubmit = function (e) { e.preventDefault(); if (i.value.trim()) call("/api/questions/" + q.id, { answer: i.value.trim() }).then(refresh); }; c.appendChild(f); return c;
   }
   var shown = "", timer = null;
+  // control of the computer: on for what, how long is left, and off again; said aloud
+  var held = {}, ticking = null;
+  function control(list) {
+    list = list || []; var now = {}, parts = [];
+    list.forEach(function (c) {
+      var m = Math.max(1, Math.ceil(c.seconds_left / 60)); now[c.task_id] = true;
+      var left = m + (m === 1 ? " minute" : " minutes") + " left";
+      parts.push("Controlling your computer for: " + c.task + ". " + left + ".");
+      if (!held[c.task_id]) { held[c.task_id] = { warned: false }; say("I have control of the computer for: " + c.task.slice(0, 200) + ". " + left + ". Say stop to end it."); }
+      if (c.seconds_left <= 120 && !held[c.task_id].warned) { held[c.task_id].warned = true; if (c.seconds_left > 0) say("Control of the computer ends in two minutes."); }
+    });
+    Object.keys(held).forEach(function (id) { if (!now[id]) { delete held[id]; say("I no longer control the computer."); } });
+    $("control").textContent = parts.join(" ");
+    clearTimeout(ticking); ticking = list.length ? setTimeout(function () { refresh(); }, 2000) : null;
+  }
   function refresh() {
     clearTimeout(timer); timer = setTimeout(function () {
       json("/api/state").then(function (s) {
+        control(s.control);
         var key = JSON.stringify([s.approvals, s.questions]); var box = $("waiting"); var typing = box.contains(document.activeElement) && document.activeElement.value;
         if (key !== shown && !typing) { shown = key; box.replaceChildren.apply(box, s.approvals.map(card).concat(s.questions.map(ask))); if (!box.firstChild) box.appendChild(el("p", "empty", "Nothing is waiting.")); }
         if (!current && s.tasks[0]) current = s.tasks[0].id;

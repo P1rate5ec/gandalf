@@ -156,6 +156,7 @@ export function buildOwnerApp(deps: OwnerAppDeps): FastifyInstance {
 		tasks: await surface.tasks(),
 		approvals: await surface.approvals(),
 		questions: await surface.questions(),
+		control: await surface.control(),
 	}));
 	app.get<{ Params: { id: string } }>("/api/tasks/:id", async (req, reply) => {
 		const task = await surface.task(req.params.id);
@@ -163,6 +164,7 @@ export function buildOwnerApp(deps: OwnerAppDeps): FastifyInstance {
 	});
 
 	const stopAll = async (): Promise<number> => {
+		surface.endControl();
 		let stopped = 0;
 		for (const task of await surface.tasks())
 			if (LIVE.has(task.state) && (await surface.stop(task.id))) stopped++;

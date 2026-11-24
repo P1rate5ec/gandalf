@@ -63,6 +63,8 @@ export interface TaskHost {
 	readonly task_id: string;
 	readonly signal: AbortSignal;
 	readonly control: OwnerControl;
+	/** The question for control of the computer, while one is open. */
+	readonly asking_control: Map<string, Promise<unknown>>;
 	/** The last saved session of each run, stored again with a question it asks. */
 	readonly checkpoints: Map<string, { session_id: string; messages: unknown }>;
 	/** The tools this run may call, cut to what exists now. */

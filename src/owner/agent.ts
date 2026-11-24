@@ -1,11 +1,4 @@
 import { LlmError, type LlmMessage } from "../adapters/llm/port.js";
-import { isApprovalExpired } from "../domain/approvals/states.js";
-import { speakRequest } from "../domain/owner_agent/spoken.js";
-import {
-	getApproval,
-	proposeApproval,
-} from "../services/owner/agent_approvals.js";
-import { recordEvent } from "../services/owner/agent_events.js";
 import {
 	askOwner,
 	getQuestion,
@@ -25,12 +18,12 @@ import {
 	setRunState,
 } from "../services/owner/agent_runs.js";
 import { addTaskUse, getTask } from "../services/owner/agent_tasks.js";
-import type { PreparedCall } from "../tools/owner/registry.js";
 import { renderResult } from "../tools/owner/registry.js";
 import type {
 	OwnerToolContext,
 	OwnerToolResult,
 } from "../tools/owner/types.js";
+import { controlCall, gatedCall, INTERRUPTED } from "./approvals.js";
 import { compactIfNeeded, plain } from "./compaction.js";
 import { modelTurn } from "./model_turn.js";
 import { pause, type RunEnd, type TaskHost, throwIfHalted } from "./types.js";
@@ -206,11 +199,6 @@ function pendingCalls(messages: readonly LlmMessage[]): Pending[] {
 		.slice(answered);
 }
 
-const INTERRUPTED: OwnerToolResult = {
-	status: "error",
-	code: "interrupted_may_have_run",
-};
-
 async function callTool(
 	host: TaskHost,
 	run: RunRow,
@@ -246,11 +234,11 @@ async function callTool(
 	let result: OwnerToolResult;
 	if (!prepared.ok) result = prepared.result;
 	else if (prepared.call.gate === "approve") {
-		const answer = await approval(host, run, call_key, prepared.call);
-		waited = answer.waited_ms;
-		result =
-			answer.result ??
-			(await host.registry.execute(ctx, prepared.call, answer.approval_id));
+		const done = host.registry.canControl(ctx, prepared.call)
+			? await controlCall(host, run, ctx, prepared.call, cutOff)
+			: await gatedCall(host, run, ctx, prepared.call);
+		waited = done.waited_ms;
+		result = done.result;
 	} else if (cutOff && !prepared.call.repeatable) result = INTERRUPTED;
 	else result = await host.registry.execute(ctx, prepared.call);
 	throwIfHalted(host.signal);
@@ -264,77 +252,6 @@ async function callTool(
 		result,
 	});
 	return { text: renderResult(result), is_error: result.status !== "ok" };
-}
-
-/** Waits for the owner's approval of exactly these bytes. No answer is never a yes. */
-async function approval(
-	host: TaskHost,
-	run: RunRow,
-	call_key: string,
-	call: PreparedCall,
-): Promise<{
-	approval_id?: string;
-	result?: OwnerToolResult;
-	waited_ms: number;
-}> {
-	const { deps } = host;
-	const proposed = await proposeApproval(deps, {
-		task_id: host.task_id,
-		run_id: run.id,
-		tool_call_id: call_key,
-		action: call.name,
-		payload_text: call.payload_text,
-		summary: call.summary,
-	});
-	if (!proposed.ok)
-		return {
-			result: { status: "refused", code: proposed.error.code },
-			waited_ms: 0,
-		};
-	const { approval_id } = proposed.value;
-	if (proposed.value.created) {
-		await appendStep(deps, run, {
-			kind: "approval",
-			tool_name: call.name,
-			tool_call_id: call_key,
-			text: call.summary,
-		});
-		await recordEvent(deps.db, deps, {
-			task_id: host.task_id,
-			run_id: run.id,
-			kind: "approval_requested",
-			ref_id: approval_id,
-			speak: speakRequest(run.title, call.summary, call.payload_text),
-		});
-	}
-	const began = performance.now();
-	const waited = () => performance.now() - began;
-	await setRunState(deps, run.id, "waiting_approval");
-	for (;;) {
-		throwIfHalted(host.signal);
-		const row = await getApproval(deps, approval_id);
-		const expired =
-			row === undefined ||
-			row.state === "expired" ||
-			isApprovalExpired(row.expires_at, deps.clock.now());
-		if (row !== undefined && row.executed_at !== null) {
-			await setRunState(deps, run.id, "running");
-			return { result: INTERRUPTED, waited_ms: waited() };
-		}
-		if (expired || row.state !== "open") {
-			await setRunState(deps, run.id, "running");
-			if (!expired && row.state === "approved")
-				return { approval_id, waited_ms: waited() };
-			return {
-				result: {
-					status: "refused",
-					code: expired ? "approval_expired" : "owner_refused",
-				},
-				waited_ms: waited(),
-			};
-		}
-		await pause(host.poll_ms, host.signal);
-	}
 }
 
 /** `ask_owner`: waits as long as it takes; the answer is text and approves nothing. */
@@ -389,11 +306,7 @@ async function askAction(
 	if (!prepared.ok) return prepared.result;
 	if (prepared.call.gate !== "approve")
 		return { status: "refused", code: "needs_no_approval" };
-	const answer = await approval(host, run, ctx.call_key, prepared.call);
-	return (
-		answer.result ??
-		host.registry.execute(ctx, prepared.call, answer.approval_id)
-	);
+	return (await gatedCall(host, run, ctx, prepared.call)).result;
 }
 
 async function waitForAnyAnswer(host: TaskHost, run: RunRow): Promise<void> {

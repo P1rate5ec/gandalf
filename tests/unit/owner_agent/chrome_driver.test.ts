@@ -3,6 +3,9 @@ import { expect, test } from "vitest";
 import { ChromeDriver } from "../../../src/adapters/computer/chrome_driver.js";
 import { SimulatedComputer } from "../../../src/adapters/computer/simulated.js";
 
+const none = new AbortController().signal;
+const allow = () => undefined;
+
 function driver(page: Record<string, unknown>) {
 	const sent: { method: string; params: unknown }[] = [];
 	const chrome = new ChromeDriver(async () => ({
@@ -22,7 +25,7 @@ test("a private address is never opened, and a redirect to one is left unread", 
 		"file:///etc/passwd",
 	]) {
 		const { chrome, sent } = driver({});
-		await expect(chrome.open(url)).rejects.toThrow();
+		await expect(chrome.open(url, none, allow)).rejects.toThrow();
 		expect(sent).toEqual([]);
 	}
 	const moved = driver({ url: "http://127.0.0.1:4320/", text: "owner data" });
@@ -36,19 +39,19 @@ test("a private address is never opened, and a redirect to one is left unread", 
 test("it types into no password field, presses only named keys and opens no app", async () => {
 	const at = { url: "https://example.com/", title: "t" };
 	const locked = driver({ ...at, password: true });
-	expect(await locked.chrome.act({ name: "type", text: "x" })).toContain(
-		"refused",
-	);
+	expect(
+		await locked.chrome.act({ name: "type", text: "x" }, none, allow),
+	).toContain("refused");
 	expect(locked.did("Input.insertText")).toBe(false);
 	const open = driver({ ...at, password: false });
-	await open.chrome.act({ name: "type", text: "hello" });
+	await open.chrome.act({ name: "type", text: "hello" }, none, allow);
 	expect(open.did("Input.insertText")).toBe(true);
-	expect(await open.chrome.act({ name: "key", key: "Meta+Q" })).toContain(
-		"refused",
-	);
-	expect(await open.chrome.act({ name: "open_app", app: "x" })).toContain(
-		"refused",
-	);
+	expect(
+		await open.chrome.act({ name: "key", key: "Meta+Q" }, none, allow),
+	).toContain("refused");
+	expect(
+		await open.chrome.act({ name: "open_app", app: "x" }, none, allow),
+	).toContain("refused");
 });
 
 test("the simulated screen says it is simulated", async () => {
@@ -58,4 +61,30 @@ test("the simulated screen says it is simulated", async () => {
 	expect(await screen.act({ name: "click", x: 1, y: 2 })).toContain(
 		"SIMULATED",
 	);
+});
+
+test("the judge is asked before a page opens or anything is done in it", async () => {
+	const seen: unknown[] = [];
+	const no = (_a: unknown, scene: { front: { url: string } }, url?: string) => {
+		seen.push(url ?? scene.front.url);
+		return "ask_send";
+	};
+	const page = driver({ url: "https://example.com/", title: "t" });
+	for (const step of [
+		() => page.chrome.open("https://example.com/a", none, no),
+		() => page.chrome.act({ name: "click", x: 1, y: 2 }, none, no),
+		() => page.chrome.act({ name: "key", key: "Enter" }, none, no),
+		() => page.chrome.act({ name: "type", text: "x" }, none, no),
+		() => page.chrome.act({ name: "scroll" }, none, no),
+	])
+		await expect(step()).rejects.toMatchObject({ code: "ask_send" });
+	expect(seen).toEqual([
+		"https://example.com/a",
+		...Array(4).fill("https://example.com/"),
+	]);
+	expect(page.sent.every((s) => s.method === "Runtime.evaluate")).toBe(true);
+	const robot = driver({ url: "https://example.com/", title: "reCAPTCHA" });
+	await expect(
+		robot.chrome.act({ name: "click", x: 1, y: 2 }, none, allow),
+	).rejects.toMatchObject({ code: "captcha" });
 });

@@ -152,6 +152,8 @@ export const MAC_HELP: Readonly<Record<string, string>> = {
 	protected_app: "That app holds settings or passwords. I never act there.",
 	own_page:
 		"My own page is in front, and I never act on it. Bring the window you mean to the front and keep talking.",
+	captcha:
+		"The page asks whether a person is there. I never answer that; please do it yourself.",
 	screen_changed:
 		"The window in front is not the one you approved, so I did nothing.",
 	element_changed:

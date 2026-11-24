@@ -132,6 +132,8 @@ export function planEnvironments(
 				source.OWNER_AGENT_CHEAP_MODEL || "claude-haiku-5-5",
 			OWNER_AGENT_SHELL: source.OWNER_AGENT_SHELL ?? "sandbox",
 			OWNER_AGENT_BROWSER: source.OWNER_AGENT_BROWSER ?? "chrome",
+			// The owner sets this himself: "mac" is his real Mac.
+			OWNER_AGENT_COMPUTER: source.OWNER_AGENT_COMPUTER ?? "",
 			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
 			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 		},

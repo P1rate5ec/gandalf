@@ -23,6 +23,7 @@ import {
 	requestStop,
 	setTaskState,
 } from "../services/owner/agent_tasks.js";
+import { CONTROL_ACTION } from "../tools/owner/computer_grants.js";
 import {
 	ASK_OWNER,
 	ORCHESTRATOR_TOOL_NAMES,
@@ -109,9 +110,20 @@ export class OwnerRunner {
 	}
 
 	async stop(task_id: string): Promise<boolean> {
+		// Control of the computer ends at once, before anything else.
+		this.#o.registry.stopControl(task_id);
 		const stopping = await requestStop(this.#o.deps, task_id);
 		this.#live.get(task_id)?.controller.abort(new Halt("stop"));
 		return stopping;
+	}
+
+	endControl(): void {
+		for (const task_id of this.#live.keys())
+			this.#o.registry.stopControl(task_id);
+		this.#o.registry.endControl(undefined, "stopped");
+	}
+	control() {
+		return this.#o.registry.control(this.#o.deps.clock.now());
 	}
 
 	/** Stops work without ending it: the next start resumes the tasks. */
@@ -133,11 +145,13 @@ export class OwnerRunner {
 	}
 
 	async #run(task_id: string, controller: AbortController): Promise<void> {
-		const { deps } = this.#o;
+		const { deps, registry } = this.#o;
 		let beating = false;
 		const timer = setInterval(() => {
 			if (beating) return;
 			beating = true;
+			if (this.#o.devices?.computerKilled?.() === true)
+				this.#o.registry.endControl(undefined, "killed");
 			heartbeat(deps, task_id, this.id)
 				.then((beat) => {
 					if (beat !== "ok") controller.abort(new Halt(beat));
@@ -148,6 +162,8 @@ export class OwnerRunner {
 				});
 		}, this.#o.heartbeat_ms ?? 2000);
 		try {
+			// A question for control from before a restart: a yes to it would grant nothing.
+			await closeOpenApprovals(deps, task_id, "restarted", CONTROL_ACTION);
 			const host = this.#host(task_id, controller.signal);
 			const root = await this.#root(host);
 			const end = await runAgent(host, root);
@@ -170,6 +186,8 @@ export class OwnerRunner {
 			}
 		} finally {
 			clearInterval(timer);
+			registry.forgetControl(task_id);
+			await registry.auditEndedControl(deps).catch(() => undefined);
 		}
 	}
 
@@ -216,6 +234,7 @@ export class OwnerRunner {
 			task_id,
 			signal,
 			control,
+			asking_control: new Map(),
 			checkpoints: new Map(),
 			allowed: (run) => this.#allowed(run),
 			system: (run) => this.#system(run),

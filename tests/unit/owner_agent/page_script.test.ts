@@ -211,3 +211,41 @@ test("the final answer is said aloud", async () => {
 	await wait(30);
 	expect(page.did("/api/speak")[0]?.body).toContain("Two leads.");
 });
+
+test("control of the computer is shown and said: for what, how long, and when it ends", async () => {
+	const page = browser();
+	await wait(20);
+	page.$("orb").onclick();
+	const at = (seconds_left: number) => ({
+		tasks: [],
+		approvals: [],
+		questions: [],
+		control:
+			seconds_left > 0
+				? [{ task_id: "t1", task: "tidy my notes", seconds_left }]
+				: [],
+	});
+	page.answers["/api/state"] = at(900);
+	page.event({ id: 8, kind: "approval_answered", ref_id: "a1", speak: "" });
+	await wait(900);
+	expect(page.$("control").textContent).toContain("tidy my notes. 15 minutes");
+	const spoken = () =>
+		page
+			.did("/api/speak")
+			.map((c) => c.body)
+			.join(" ");
+	expect(spoken()).toContain("control of the computer for: tidy my notes");
+	page.endSpeech();
+	page.answers["/api/state"] = at(0);
+	await wait(3200);
+	expect(page.$("control").textContent).toBe("");
+	page.$("stop").onclick();
+	await wait(20);
+	expect(page.did("/api/say")[0]?.body).toContain('"stop"');
+	// Each sentence is spoken in turn; the fake voice needs telling that one ended.
+	for (let i = 0; i < 4 && !spoken().includes("no longer control"); i++) {
+		page.endSpeech();
+		await wait(400);
+	}
+	expect(spoken()).toContain("I no longer control the computer.");
+});

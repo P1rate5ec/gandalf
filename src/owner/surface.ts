@@ -95,6 +95,18 @@ export function createSurface(options: SurfaceOptions): AssistantSurface {
 		async stop(task_id) {
 			return (await runner?.stop(task_id)) ?? false;
 		},
+		endControl() {
+			runner?.endControl();
+		},
+		async control() {
+			return Promise.all(
+				(runner?.control() ?? []).map(async ({ task_id, seconds_left }) => ({
+					task_id,
+					task: (await getTask(deps, task_id))?.request ?? "",
+					seconds_left,
+				})),
+			);
+		},
 		async tasks() {
 			return (await listTasks(deps, 30)).map((row) => ({
 				id: row.id,

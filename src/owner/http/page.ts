@@ -19,6 +19,7 @@ export function ownerPage(): string {
 <button id="orb" type="button" disabled>Talk</button>
 <p id="live" aria-live="polite"></p>
 <form id="say"><input id="words" autocomplete="off" maxlength="8000" placeholder="Or type a task" aria-label="Task" disabled><button id="send" disabled>Send</button></form>
+<p id="control" role="status"></p>
 <button id="stop" type="button" disabled>STOP</button>
 <div class="row"><button id="fresh" type="button" class="quiet" disabled>New conversation</button></div>
 <ul id="drivers" aria-label="What is on"></ul>
@@ -56,6 +57,7 @@ input { flex: 1; min-width: 0; background: var(--bg); color: var(--bone); border
 button { font: inherit; border-radius: 999px; border: 1px solid transparent; padding: 10px 18px; cursor: pointer; background: var(--violet-deep); color: var(--bone); }
 button.quiet { background: transparent; border-color: var(--line); color: var(--body); }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+#control { color: var(--pulse); min-height: 24px; overflow-wrap: anywhere; }
 #stop { width: 100%; margin-top: 16px; padding: 18px; font-size: 22px; font-weight: 700; letter-spacing: .08em; background: rgba(248,113,113,.14); border-color: var(--danger); color: var(--danger); }
 .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
 #drivers { list-style: none; padding: 0; margin: 20px 0 0; font-size: 13px; color: var(--mist); text-align: left; }

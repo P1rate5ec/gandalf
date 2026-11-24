@@ -249,6 +249,7 @@ export async function closeOpenApprovals(
 	deps: ServiceDeps,
 	task_id: string,
 	result_code: string,
+	action?: string,
 ): Promise<number> {
 	const rows = await deps.db
 		.update(ownerAgentApprovals)
@@ -262,6 +263,9 @@ export async function closeOpenApprovals(
 			and(
 				eq(ownerAgentApprovals.taskId, task_id),
 				eq(ownerAgentApprovals.state, "open"),
+				action === undefined
+					? undefined
+					: eq(ownerAgentApprovals.action, action),
 			),
 		)
 		.returning({ id: ownerAgentApprovals.id });
