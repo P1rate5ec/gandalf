@@ -201,8 +201,11 @@ async function askHidden(): Promise<string | undefined> {
 		};
 		const take = (chunk: string): void => {
 			for (const ch of chunk) {
-				if (ch === "\r" || ch === "\n") return done(typed.trim());
-				if (ch === "\u0003" || ch === "\u0004") return done(undefined);
+				const enter = ch === "\r" || ch === "\n";
+				if (enter || ch === "\u0003" || ch === "\u0004") {
+					done(enter ? typed.trim() : undefined);
+					return;
+				}
 				if (ch === "\u007f") typed = typed.slice(0, -1);
 				else if (ch >= " ") typed += ch;
 			}
