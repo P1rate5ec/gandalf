@@ -63,7 +63,7 @@ export const OWNER_JS = `"use strict";
   }
   function say(text, after) { if (!text) { if (after) after(); return; } queue.push({ text: text, after: after }); pump(); }
   function pump() {
-    if (speaking || !queue.length) return;
+    if (speaking || talking || !queue.length) return; // the owner finishes first
     var item = queue.shift(); speaking = true; reset(); setState("speaking"); $("live").textContent = item.text;
     pieces(item.text).reduce(function (p, t) { return p.then(function () { return playOne(t); }); }, Promise.resolve()).then(function () {
       // a moment for the room to go quiet before the microphone counts
@@ -81,7 +81,7 @@ export const OWNER_JS = `"use strict";
       if (!r.asked) { rest(); return; }
       asked = r.asked; line("Assistant", asked.speak);
       var id = asked.request_id;
-      say(asked.speak, function () { json("/api/voice/spoken", { request_id: id }).catch(function () {}).then(rest); });
+      say(asked.speak, function () { json("/api/voice/spoken", { request_id: id }).then(function () { if (asked && asked.request_id === id) asked.open = true; }).catch(function () {}).then(rest); });
     }).catch(function () { asking = false; });
   }
   function heard(r) {
@@ -121,9 +121,9 @@ export const OWNER_JS = `"use strict";
       });
     }).catch(function () { $("live").textContent = "No microphone: type instead."; mic.close(); });
   };
-  mic.close = function () { mic.on = false; if (mic.stream) mic.stream.getTracks().forEach(function (t) { t.stop(); }); if (mic.ctx) mic.ctx.close(); mic.stream = null; mic.ctx = null; };
+  mic.close = function () { mic.on = false; reset(); if (mic.stream) mic.stream.getTracks().forEach(function (t) { t.stop(); }); if (mic.ctx) mic.ctx.close(); mic.stream = null; mic.ctx = null; };
   function frame(data) {
-    if (!mic.on || speaking || queue.length) return; // it never hears itself
+    if (!mic.on || speaking || (queue.length && !talking)) return; // it never hears itself
     var sum = 0; for (var i = 0; i < data.length; i++) sum += data[i] * data[i];
     var rms = Math.sqrt(sum / data.length), loud = rms > Math.max(0.012, g.noise * 3.2);
     if (!talking) {
@@ -134,7 +134,7 @@ export const OWNER_JS = `"use strict";
       return;
     }
     g.clip.push(data); if (loud) { g.quiet = 0; g.voiced++; } else g.quiet++;
-    if (g.quiet * FRAME >= 0.8 || g.clip.length * FRAME > 28) { var clip = g.clip, voiced = g.voiced; reset(); if (voiced * FRAME < 0.16) { rest(); return; } hear(clip); }
+    if (g.quiet * FRAME >= 0.8 || g.clip.length * FRAME > 28) { var clip = g.clip, voiced = g.voiced; reset(); if (voiced * FRAME < 0.16) rest(); else hear(clip); pump(); }
   }
   function wav(frames) {
     var n = frames.reduce(function (a, f) { return a + f.length; }, 0), b = new ArrayBuffer(44 + n * 2), v = new DataView(b);
@@ -145,7 +145,7 @@ export const OWNER_JS = `"use strict";
   }
   function hear(frames) {
     setState("thinking");
-    call("/api/hear", wav(frames), "audio/wav", asked ? asked.request_id : "").then(function (r) { return r.ok ? r.json() : { text: "" }; }).catch(function () { return { text: "" }; }).then(function (r) {
+    call("/api/hear", wav(frames), "audio/wav", asked && asked.open ? asked.request_id : "").then(function (r) { return r.ok ? r.json() : { text: "" }; }).catch(function () { return { text: "" }; }).then(function (r) {
       if (!r.text) { rest(); return; } heard(r);
     });
   }
