@@ -37,6 +37,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	evals: ["yaml", "zod"],
 	"http/admin": ["fastify", "pino", "zod"],
 	"http/brain": ["fastify", "pino", "zod"],
+	// Added 2026-11-24: the owner's own server (src/owner/http).
+	"owner/http": ["fastify", "zod"],
 	services: ["drizzle-orm", "libphonenumber-js", "zod"],
 	simulator: ["yaml", "zod"],
 	tools: ["zod"],

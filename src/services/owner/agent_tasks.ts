@@ -53,7 +53,7 @@ const taskColumns = {
 	stop_requested_at: ownerAgentTasks.stopRequestedAt,
 };
 
-/** Said at once; the answer itself is on the page (and is read out by the voice client). */
+/** Said when there is no answer to say. */
 const FINISHED: Readonly<Partial<Record<OwnerRunState, string>>> = {
 	done: "Done.",
 	failed: "I could not finish that task.",
@@ -223,7 +223,11 @@ export async function setTaskState(
 		await recordEvent(deps.db, deps, {
 			task_id,
 			kind: "task_finished",
-			speak: FINISHED[state] ?? "The task ended.",
+			// The answer itself, so that a voice client can say it.
+			speak:
+				state === "done" && end.final_text !== undefined
+					? end.final_text
+					: (FINISHED[state] ?? "The task ended."),
 		});
 		await recordAudit(deps.db, {
 			actor_type: "owner",
