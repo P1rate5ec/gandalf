@@ -1,4 +1,9 @@
 import type { BusinessConfig } from "../config/business.js";
+import { businessOpenState, type OpenState } from "../config/open_hours.js";
+import {
+	configuredTypes,
+	SPOKEN_APPOINTMENT,
+} from "../domain/scheduling/index.js";
 
 /**
  * The system prompt is built only from configuration and fixed policy text, and is
@@ -70,11 +75,34 @@ export function buildSystemPrompt(
 	].join("\n");
 }
 
-/** Volatile context for the first model request: the local date and time, or that the timezone is unknown. */
+const OPEN_WORDS: Readonly<Record<OpenState, string>> = {
+	open: "the business is open right now",
+	closed:
+		"the business is closed right now (after hours): do not offer a transfer unless this is an emergency; offer to book a visit, or take a callback or a message",
+	unknown:
+		"it is not known whether the business is open right now: if asked, say you don't have that information",
+};
+
+/** The configured appointment types and whether each is booked or only requested. */
+function typesWords(config: BusinessConfig): string[] {
+	const rules = config.scheduling.types;
+	const names = configuredTypes(rules).map(
+		(type) =>
+			`${type} (${SPOKEN_APPOINTMENT[type]}, ${rules[type]?.mode === "act" ? "you book it" : "a request the team confirms"})`,
+	);
+	return names.length === 0 ? [] : [`appointment types: ${names.join(", ")}`];
+}
+
+/**
+ * Volatile context for the first model request: the local date and time (or that the timezone is
+ * unknown), whether the business is open (computed by code from the configured hours), and the
+ * configured appointment types.
+ */
 export function buildTurnContext(config: BusinessConfig, now: Date): string {
 	const timezone = config.locale.timezone;
+	const open = OPEN_WORDS[businessOpenState(config, now)];
 	if (timezone === undefined) {
-		return "[context: the business timezone is not configured, so do not state today's date or the time; scheduling questions go to the team]";
+		return `[context: ${["the business timezone is not configured, so do not state today's date or the time; scheduling questions go to the team", open, ...typesWords(config)].join("; ")}]`;
 	}
 	const local = new Intl.DateTimeFormat("en-US", {
 		timeZone: timezone,
@@ -86,5 +114,5 @@ export function buildTurnContext(config: BusinessConfig, now: Date): string {
 		minute: "2-digit",
 		hourCycle: "h23",
 	}).format(now);
-	return `[context: it is now ${local} in the business timezone (${timezone})]`;
+	return `[context: ${[`it is now ${local} in the business timezone (${timezone})`, open, ...typesWords(config)].join("; ")}]`;
 }

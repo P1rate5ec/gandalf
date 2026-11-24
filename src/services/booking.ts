@@ -2,11 +2,14 @@ import { and, eq, gt, lt, ne } from "drizzle-orm";
 import type { BusinessConfig } from "../config/business.js";
 import { appointments, leads } from "../db/schema.js";
 import {
+	type AppointmentType,
 	type AvailabilityRules,
 	type BookableError,
+	configuredTypes,
 	generateSlots,
 	type Interval,
 	isBookableSlot,
+	OWNER_APPOINTMENT,
 	type Slot,
 	validateRules,
 } from "../domain/scheduling/index.js";
@@ -30,30 +33,43 @@ const MAX_SLOT_LIMIT = 20;
 
 export type SchedulingRules = AvailabilityRules & { resource_id: string };
 
-/** Availability rules from config, or why self-service booking is off (fail closed, R-08). */
+/** Minutes after midnight of a validated HH:MM time. */
+const minutesOf = (time: string): number =>
+	Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+
+/**
+ * Availability rules from config, or why self-service booking is off (fail closed, R-08). With
+ * a `type`, its own length replaces `slot_minutes` and windows too short for it are left out.
+ */
 export function schedulingRules(
 	config: BusinessConfig,
+	type?: AppointmentType,
 ): Result<SchedulingRules, { reason: string }> {
 	const scheduling = config.scheduling;
 	if (!scheduling.enabled) return err({ reason: "disabled" });
 	const timezone = config.locale.timezone;
 	if (timezone === undefined) return err({ reason: "no_timezone" });
-	if (
-		scheduling.slot_minutes === undefined ||
-		scheduling.max_days_ahead === undefined
-	) {
+	const typed = type === undefined ? undefined : scheduling.types[type];
+	if (type !== undefined && typed === undefined)
+		return err({ reason: "type_not_offered" });
+	const slot_minutes = typed?.minutes ?? scheduling.slot_minutes;
+	if (slot_minutes === undefined || scheduling.max_days_ahead === undefined) {
 		return err({ reason: "incomplete_rules" });
 	}
-	if (scheduling.weekly.length === 0)
-		return err({ reason: "no_weekly_windows" });
+	const weekly = scheduling.weekly.filter(
+		(window) =>
+			typed === undefined ||
+			minutesOf(window.close) - minutesOf(window.open) >= slot_minutes,
+	);
+	if (weekly.length === 0) return err({ reason: "no_weekly_windows" });
 	const rules: AvailabilityRules = {
 		timezone,
-		weekly: scheduling.weekly.map((window) => ({
+		weekly: weekly.map((window) => ({
 			day: window.day,
 			start: window.open,
 			end: window.close,
 		})),
-		slot_minutes: scheduling.slot_minutes,
+		slot_minutes,
 		buffer_minutes: scheduling.buffer_minutes,
 		min_lead_minutes: scheduling.min_lead_minutes,
 		max_days_ahead: scheduling.max_days_ahead,
@@ -99,9 +115,9 @@ export type FindSlotsResult =
 
 export async function findSlots(
 	deps: ServiceDeps,
-	options: { from?: Date; to?: Date; limit?: number },
+	options: { from?: Date; to?: Date; limit?: number; type?: AppointmentType },
 ): Promise<FindSlotsResult> {
-	const rules = schedulingRules(deps.config);
+	const rules = schedulingRules(deps.config, options.type);
 	if (!rules.ok) return { status: "disabled", reason: rules.error.reason };
 	const now = deps.clock.now();
 	const from = options.from ?? now;
@@ -136,8 +152,9 @@ export async function checkSlot(
 	deps: ServiceDeps,
 	starts_at: Date,
 	excludeAppointmentId?: string,
+	type?: AppointmentType,
 ): Promise<Result<Interval, SlotError>> {
-	const rules = schedulingRules(deps.config);
+	const rules = schedulingRules(deps.config, type);
 	if (!rules.ok)
 		return err({ code: "scheduling_disabled", reason: rules.error.reason });
 	const interval = {
@@ -172,6 +189,19 @@ export interface BookInput {
 	starts_at: Date;
 	purpose: string;
 	lead_id?: string;
+	/** Required, and an `act` type, when appointment types are configured. */
+	type?: AppointmentType;
+}
+
+/** Why the configured types do not let this booking be made, whatever a tool decided. */
+function typeProblem(
+	config: BusinessConfig,
+	type: AppointmentType | undefined,
+): string | undefined {
+	const { types } = config.scheduling;
+	if (configuredTypes(types).length === 0) return undefined;
+	if (type === undefined) return "type_required";
+	return types[type]?.mode === "draft" ? "type_is_draft" : undefined;
 }
 
 export interface Booked {
@@ -185,9 +215,17 @@ export async function bookAppointment(
 	deps: ServiceDeps,
 	input: BookInput,
 ): Promise<Result<Booked, BookError>> {
-	const rules = schedulingRules(deps.config);
+	const { type } = input;
+	const refused = typeProblem(deps.config, type);
+	if (refused !== undefined)
+		return err({ code: "scheduling_disabled", reason: refused });
+	const rules = schedulingRules(deps.config, type);
 	if (!rules.ok)
 		return err({ code: "scheduling_disabled", reason: rules.error.reason });
+	const purpose =
+		type === undefined
+			? input.purpose
+			: `${OWNER_APPOINTMENT[type]}: ${input.purpose}`;
 	const confirmed = await getConfirmedContactForCall(deps, input.call_id);
 	if (confirmed === undefined || confirmed.contact_id !== input.contact_id) {
 		return err({ code: "contact_not_confirmed" });
@@ -195,7 +233,7 @@ export async function bookAppointment(
 	const now = deps.clock.now();
 	try {
 		return await inTransaction(deps, async (tx, txDeps) => {
-			const slot = await checkSlot(txDeps, input.starts_at);
+			const slot = await checkSlot(txDeps, input.starts_at, undefined, type);
 			if (!slot.ok) return slot;
 			if (input.lead_id !== undefined) {
 				const leadOk = await leadBelongsToCall(
@@ -214,7 +252,7 @@ export async function bookAppointment(
 				startsAt: slot.value.starts_at,
 				endsAt: slot.value.ends_at,
 				status: "booked",
-				purpose: input.purpose.slice(0, 300),
+				purpose: purpose.slice(0, 300),
 				createdByCallId: input.call_id,
 				createdAt: now,
 				updatedAt: now,
@@ -244,6 +282,7 @@ export async function bookAppointment(
 				data: {
 					resource_id: rules.value.resource_id,
 					lead_linked: input.lead_id !== undefined,
+					...(type === undefined ? {} : { type }),
 				},
 				at: now,
 			});

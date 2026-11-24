@@ -1,0 +1,50 @@
+name: delivery_slot_drafted
+description: >
+  A delivery slot is a `draft` type: after the caller agrees to the read-back, the chosen time
+  becomes a request for the team. Nothing is booked and the caller is told it is a request.
+covers: [R-08, AC-3]
+setup:
+  business:
+    locale: { default_country: CA, timezone: America/Toronto }
+    scheduling:
+      enabled: true
+      resource_id: estimator
+      weekly:
+        - { day: 2, open: "09:00", close: "17:00" }
+      max_days_ahead: 14
+      types:
+        delivery_slot: { minutes: 60, mode: draft }
+script:
+  - caller: I'm Fay Example, 416 555 0144, when can you deliver the boards?
+  - caller: Yes, correct.
+  - caller: Yes.
+  - hangup: true
+model:
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Fay Example, phone: "416 555 0144" }
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: deliver the deck boards }
+  - say: ""
+expect:
+  llm_calls: 4
+  spoken_includes:
+    - The team confirms the time before it is set.
+    - I can ask the team for a delivery slot for
+    - It's a request until they confirm it.
+  spoken_excludes: [You're booked]
+  records:
+    appointments: { count: 0 }
+    tasks:
+      match:
+        - {
+            kind: follow_up,
+            status: open,
+            body: "$contains:deliver the deck boards",
+          }
+  audit_includes: [appointment_requested, action_committed]
+  audit_excludes: [appointment_booked]
