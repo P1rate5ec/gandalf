@@ -593,15 +593,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("appointment", "start", "appointments.starts_at"),
 			inDb("appointment", "contact", "appointments.contact_id"),
 			inDb("appointment", "moved from", "appointments.rescheduled_from_id"),
-			missing(
-				"db",
-				"appointment",
-				"appointment type",
-				"appointments.appointment_type",
-				{
-					note: "appointments has a free-text purpose only; types arrive in K1 wave 3",
-				},
-			),
+			inDb("appointment", "appointment type", "appointment_types.type"),
 			missing(
 				"config",
 				"reminder",
@@ -706,12 +698,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		needs: [
 			inDb("appointment", "status", "appointments.status", "booked"),
 			inDb("appointment", "start", "appointments.starts_at"),
-			missing(
-				"db",
-				"appointment",
-				"appointment type",
-				"appointments.appointment_type",
-			),
+			inDb("appointment", "appointment type", "appointment_types.type"),
 			missing(
 				"config",
 				"scheduling",
@@ -943,8 +930,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"check-in interval, maintenance interval and warranty period per service (Q-41)",
 				"services_maintenance",
 			),
-			missing(
-				"db",
+			inDb(
 				"job",
 				"a follow-up date for a further phase, set by the owner",
 				"jobs.next_phase_follow_up_at",
@@ -1267,11 +1253,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("product request", "kind", "product_requests.kind", "quote"),
 			inDb("product request", "status", "product_requests.status", "approved"),
 			inDb("product request", "contact", "product_requests.contact_id"),
-			missing(
-				"db",
+			inDb(
 				"product request",
 				"when the quote was sent",
-				"product_requests.quote_sent_at",
+				"quote_sent_events.sent_at",
 			),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
@@ -1369,12 +1354,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("product request", "status", "product_requests.status", "approved"),
 			inDb("product request", "contact", "product_requests.contact_id"),
 			inDb("product request", "last change", "product_requests.updated_at"),
-			missing(
-				"db",
-				"product request",
-				"when the hold ends",
-				"product_requests.hold_expires_at",
-			),
+			inDb("product request", "when the hold ends", "product_holds.expires_at"),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			switchNeed("automations.f12_hold_not_gone_ahead.enabled"),
@@ -1496,14 +1476,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		needs: [
 			...JOB_RECORD,
 			COMPLAINT_OPEN,
-			missing(
-				"db",
+			inDb(
 				"offer policy",
 				"an owner-approved reward policy version",
 				"offer_policies.version",
-				{
-					note: "negotiation_policies exists for product prices only",
-				},
 			),
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
@@ -1592,8 +1568,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			...JOB_RECORD,
 			inDb("call", "contact", "calls.contact_id"),
 			inDb("call", "start", "calls.started_at"),
-			missing(
-				"db",
+			inDb(
 				"campaign",
 				"an owner-approved run with its audience count",
 				"campaign_runs.approved_at",
@@ -1699,8 +1674,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			inDb("call", "start", "calls.started_at"),
 			inDb("product request", "status", "product_requests.status", "fulfilled"),
 			inDb("product request", "last change", "product_requests.updated_at"),
-			missing(
-				"db",
+			inDb(
 				"campaign",
 				"an owner-approved run with its audience count",
 				"campaign_runs.approved_at",
@@ -1787,12 +1761,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"seasons, their dates and services (Q-02)",
 				"campaigns.seasons",
 			),
-			missing(
-				"db",
-				"campaign",
-				"an owner-approved run",
-				"campaign_runs.approved_at",
-			),
+			inDb("campaign", "an owner-approved run", "campaign_runs.approved_at"),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			...MARKETING_CONSENT,
@@ -1923,8 +1892,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 			...JOB_RECORD,
 			inDb("product request", "status", "product_requests.status", "fulfilled"),
 			inDb("product", "name", "products.name"),
-			missing(
-				"db",
+			inDb(
 				"campaign",
 				"the announcement, its text and approval",
 				"campaign_runs.approved_at",
@@ -2016,8 +1984,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		],
 		needs: [
 			...JOB_RECORD,
-			missing(
-				"db",
+			inDb(
 				"offer policy",
 				"an owner-approved offer policy version (only if he wants offers)",
 				"offer_policies.version",
@@ -2108,8 +2075,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		],
 		needs: [
 			...JOB_RECORD,
-			missing(
-				"db",
+			inDb(
 				"job event",
 				"arrival, milestone or delay, and who recorded it",
 				"job_events.kind",
@@ -2544,8 +2510,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		needs: [
 			inDb("lead", "kind", "leads.kind"),
 			inDb("call", "start", "calls.started_at"),
-			missing(
-				"db",
+			inDb(
 				"inbound message",
 				"a written inquiry and its arrival time",
 				"inbound_messages.received_at",
@@ -2894,11 +2859,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"the owner's alert number and escalation list (Q-29)",
 				"handoff.owner_alert_e164",
 			),
-			missing(
-				"db",
+			inDb(
 				"alert",
 				"when an alert was acknowledged",
-				"owner_alerts.acknowledged_at",
+				"follow_up_owner_events.at",
 			),
 			switchNeed("automations.f10_owner_alert.enabled"),
 		],
