@@ -1,0 +1,33 @@
+name: supplier_backorder
+description: >
+  A supplier calls about a backorder and a substitution. The message becomes one typed owner
+  task with the order reference; code says it cannot confirm any change and nothing is agreed.
+covers: [R-03, R-16]
+setup:
+  business:
+    locale: { default_country: CA }
+script:
+  - caller: Hi, it's Example Lumber about your order, the trusses are on backorder and we would substitute another brand.
+  - hangup: true
+model:
+  - tools:
+      - name: record_request
+        args:
+          {
+            kind: supplier,
+            urgency: soon,
+            reference: "Example Lumber, truss order",
+            summary: Trusses are on backorder; they want to substitute another brand.,
+          }
+  - say: Can I take your name and number for the team?
+expect:
+  llm_calls: 2
+  spoken_includes:
+    - I've passed your message to the team. I can't confirm any change to an order, a price or terms on this call.
+  records:
+    tasks:
+      count: 1
+      match:
+        - { kind: follow_up, title: Supplier call, priority: 2, status: open }
+    leads: { count: 0 }
+  audit_includes: [caller_request_recorded]

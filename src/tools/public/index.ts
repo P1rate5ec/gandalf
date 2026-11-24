@@ -8,6 +8,7 @@ import { findAppointmentSlotsTool } from "./find_appointment_slots.js";
 import { getBusinessInfoTool } from "./get_business_info.js";
 import { getMyAppointmentsTool } from "./get_my_appointments.js";
 import { getProductQuoteTool } from "./get_product_quote.js";
+import { recordRequestTool } from "./record_request.js";
 import { reportUrgentSituationTool } from "./report_urgent_situation.js";
 import { requestCallbackTool } from "./request_callback.js";
 import { requestConfirmationMessageTool } from "./request_confirmation_message.js";
@@ -37,6 +38,7 @@ export const PUBLIC_TOOL_DEFINITIONS: readonly AnyToolDefinition[] =
 			requestProductHoldTool,
 			evaluateOfferTool,
 			requestCallbackTool,
+			recordRequestTool,
 			requestConfirmationMessageTool,
 			transferToHumanTool,
 			reportUrgentSituationTool,

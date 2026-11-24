@@ -8,7 +8,7 @@ import { endCall, markCallUrgent, startCall } from "./calls.js";
 import { saveUnverifiedCallerDetails } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { isErasedCall } from "./erased_call.js";
-import { PRIORITY_HIGH, upsertTaskForCall } from "./intake.js";
+import { upsertTaskForCall } from "./intake.js";
 import { withdrawAfterReplay } from "./phone_withdrawal.js";
 import {
 	appliedAttempt,
@@ -17,6 +17,7 @@ import {
 	redactedCapture,
 } from "./spool_capture.js";
 import { mergeRecordTurns } from "./spool_turns.js";
+import { raiseUrgent } from "./urgent.js";
 
 /*
  * Task 13c (D-024): one spool record applied in ONE transaction. Everything that decides
@@ -79,15 +80,12 @@ async function markUrgentFromSpool(
 	deps: ServiceDeps,
 	call_id: string,
 ): Promise<void> {
-	await markCallUrgent(deps, call_id);
 	if (deps.config.emergency.notify_task)
-		await upsertTaskForCall(deps, call_id, {
-			kind: "urgent",
-			title: "Urgent situation reported",
+		await raiseUrgent(deps, call_id, {
 			body: "An emergency was reported on this call while it was captured by the fallback spool. Read the transcript.",
-			priority: PRIORITY_HIGH,
 			actor: "system",
 		});
+	else await markCallUrgent(deps, call_id);
 }
 
 /** The import's own audit row for `spool_id`: `call_id` is the imported call. */
