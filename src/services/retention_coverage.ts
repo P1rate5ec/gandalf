@@ -66,6 +66,10 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"negotiation_policies.approved_by",
 	// Append-only; structured ids and counts only (R-21, mutation N24).
 	"negotiation_events.result",
+	// Kinds, states and the owner's own name; the caller's words are in the task.
+	"owner_alerts.kind",
+	"owner_alerts.status",
+	"owner_alerts.acknowledged_by",
 	"consent_records.status",
 	"consent_records.wording_version",
 	// Append-only; ids and counts only (audit_no_personal_values.test.ts).

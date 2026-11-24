@@ -20,6 +20,7 @@ const EXPECTED_TABLES = [
 	"tool_invocations",
 	"consent_records",
 	"outbound_messages",
+	"owner_alerts",
 	"audit_events",
 ];
 
