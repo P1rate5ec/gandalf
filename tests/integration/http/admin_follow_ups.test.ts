@@ -754,6 +754,22 @@ describe("whether the clock runs and whether anything is sent", () => {
 				).exec(await row(3))?.[1];
 				expect(made).toContain(`>${label}<`);
 				expect(made).not.toContain(`>${LABEL}<`);
+				// "Prepared" stays in the decision and in the queue only where no record says more.
+				const cells = (page: string, name: string) =>
+					(page.match(/<td [^>]*>.*?<\/td>/gs) ?? []).filter((one) =>
+						one.includes(`data-label="${name}"`),
+					);
+				const decision = cells(await row(3), "Last decision").join("");
+				expect(decision).toContain(label);
+				expect(decision).not.toContain(LABEL);
+				const { body } = await get("/follow-ups");
+				const at = body.indexOf("Waiting to go</h2>");
+				expect(at).toBeGreaterThan(0);
+				const states = cells(
+					body.slice(at, body.indexOf("</table>", at)),
+					"State",
+				).map((one) => one.replace(/<[^>]*>/g, ""));
+				expect(states.sort()).toEqual([label, LABEL].sort());
 				const line = {
 					off: TEST_MODE,
 					on: "Sending: on",
