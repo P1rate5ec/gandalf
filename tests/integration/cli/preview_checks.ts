@@ -4,7 +4,7 @@ import {
 	BANNED_WORDS,
 	SNAKE_CASE,
 } from "../../../src/domain/design/owner_words.js";
-import { claimsAboutSending } from "../http/page_claims.js";
+import { claimsAboutSending, withoutTestMode } from "../http/page_claims.js";
 
 /*
  * Checks on every page `pnpm ui:preview` wrote (UI-02). Called from ui_preview.test.ts, which
@@ -136,6 +136,9 @@ const RECORD =
 /** A form opened from a record's page. */
 const RECORD_FORM = /^[a-z-]+-\d+-[a-z-]+\.html$/;
 
+const CLOCK_STATE =
+	/^(?:functions|follow-ups)-(?:test-mode|sending-on|late)\.html$/;
+
 /** How many taps each page is from `start`, following the links of each page's text. */
 export function tapsFrom(
 	start: string,
@@ -168,7 +171,11 @@ export function definePreviewChecks(
 
 		test("no page claims that something was sent, or that nothing is", () => {
 			const hits = files().flatMap((file) =>
-				claimsAboutSending(read(file)).map((hit) => `${file}: ${hit}`),
+				claimsAboutSending(
+					file.endsWith("-test-mode.html")
+						? withoutTestMode(read(file))
+						: read(file),
+				).map((hit) => `${file}: ${hit}`),
 			);
 			expect(hits).toEqual([]);
 			for (const claim of [
@@ -185,6 +192,33 @@ export function definePreviewChecks(
 				"Accepted by the customer",
 			])
 				expect(claimsAboutSending(`<p>${fine}</p>`), fine).toEqual([]);
+		});
+
+		test("the two pages of the clock are shown in each state it can be in", () => {
+			const all = [
+				"The clock is not running",
+				"Last ran 2 minutes ago",
+				"Warning: last ran 11 minutes ago. The database did not answer.",
+				"Test mode: nothing is sent",
+				"Sending: on",
+				"Sending: not known",
+			];
+			for (const page of ["functions", "follow-ups"])
+				for (const [state, said] of [
+					["", [0, 5]],
+					["-test-mode", [1, 3]],
+					["-sending-on", [1, 4]],
+					["-late", [2, 5]],
+				] as const) {
+					const file = `${page}${state}.html`;
+					expect(files()).toContain(file);
+					const text = read(file);
+					const shown = all.flatMap((line, i) =>
+						text.includes(line) ? [i] : [],
+					);
+					expect(shown, file).toEqual([...said]);
+					expect(text, file).toContain(">Prepared</span>");
+				}
 		});
 
 		test("the check can fail", () => {
@@ -338,7 +372,10 @@ export function definePreviewChecks(
 			// More is the phone's list of places; a desk has every place in the rail.
 			const off =
 				name === "desk" ? ["not-found.html", "more.html"] : ["not-found.html"];
-			for (const file of files().filter((f) => !off.includes(f)))
+			// The clock's pages in another state: the same addresses at another time.
+			for (const file of files().filter(
+				(f) => !off.includes(f) && !CLOCK_STATE.test(f),
+			))
 				expect(depth.get(file) ?? 99, file).toBeLessThanOrEqual(
 					RECORD_FORM.test(file) ? 4 : RECORD.test(file) ? 3 : 2,
 				);

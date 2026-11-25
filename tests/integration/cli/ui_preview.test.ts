@@ -70,7 +70,7 @@ const pages = () => readdirSync(out).filter((f) => f.endsWith(".html"));
 
 /** The office's and the shop's records and forms, which hold plain forms as their lists do. */
 const FORM_PAGE =
-	/^(?:(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z-]+)?|(?:estimates|invoices|suppliers)-new|price-book-import)\.html$/;
+	/^(?:(?:functions|follow-ups)-(?:test-mode|sending-on|late)|(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z-]+)?|(?:estimates|invoices|suppliers)-new|price-book-import)\.html$/;
 
 describe("ui:preview output", () => {
 	test("both steps succeed and say the data is seeded and simulated", () => {
