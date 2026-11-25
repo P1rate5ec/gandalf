@@ -32,6 +32,8 @@ export interface ClockContext {
 	pass?: () => Promise<RunReport>;
 	wait(ms: number): Promise<boolean>;
 	stopped(): boolean;
+	/** What to do after a lost lock. Default: start `pnpm clock` again. */
+	again?: string;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -61,7 +63,7 @@ async function underLock(
 	});
 	if (ended === "stopped") return 0;
 	ctx.stderr(
-		"clock: the lock session was lost; stopping. Start it again with pnpm clock\n",
+		`clock: the lock session was lost; stopping. ${ctx.again ?? "Start it again with pnpm clock"}\n`,
 	);
 	return 1;
 }

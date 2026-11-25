@@ -136,7 +136,7 @@ export function buildDueApp(deps: DueAppDeps): FastifyInstance {
 		if (!body.success) return reply.code(400).send(bad);
 		deps.advance(body.data.minutes);
 		said =
-			"The clock moved. What is due goes to the outbox within a minute (SIMULATED, NOT SENT), or at once if you run it.";
+			"The clock moved. What is due goes to the outbox (SIMULATED, NOT SENT) when its clock next runs, or at once if you run it.";
 		return reply.redirect("/", 303);
 	});
 	app.post("/run", async (_req, reply) => {

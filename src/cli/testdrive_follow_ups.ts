@@ -56,6 +56,7 @@ async function main(): Promise<void> {
 			),
 		wait,
 		stopped,
+		again: "Run what is due on the page, or start the test drive again",
 		stdout: (text) => process.stdout.write(text),
 		stderr: (text) => process.stderr.write(text),
 	}).catch((error: unknown) => {
