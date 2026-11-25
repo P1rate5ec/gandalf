@@ -205,6 +205,19 @@ export function redactCardNumbers(input: string): {
 	return { text: codes.text, redactions: spans.length + codes.count };
 }
 
+/** The digits of each Luhn-valid card number `redactCardNumbers` removes from `input`. */
+export function cardNumbersIn(input: string): string[] {
+	const text = normalizeSpokenText(input);
+	return splitIntoRuns(text, findGroups(text)).flatMap((run) =>
+		findCardSpans(run).map((span) =>
+			run
+				.filter((g) => g.start >= span.start && g.end <= span.end)
+				.map((g) => g.digits)
+				.join(""),
+		),
+	);
+}
+
 /** Text before the first group / after the last group that may only be separators. */
 const EDGE_FILLER = new RegExp(
 	String.raw`^(?:[\s.,/!?;:-]|\b(?:${SEPARATOR_WORDS}|um|uh|so|the rest is|rest is|it's|its|is)\b)*$`,
@@ -223,18 +236,28 @@ export function detectCrossTurnCard(
 	previous: string,
 	current: string,
 ): { previous: string; current: string; redactions: number } {
-	const unchanged = { previous, current, redactions: 0 };
+	const found = splitCardAcross(previous, current);
+	return found === undefined
+		? { previous, current, redactions: 0 }
+		: { previous: found.previous, current: found.current, redactions: 1 };
+}
+
+/** `detectCrossTurnCard`'s split card with its digits; undefined when there is none. */
+export function splitCardAcross(
+	previous: string,
+	current: string,
+): { previous: string; current: string; digits: string } | undefined {
 	const before = normalizeSpokenText(previous);
 	const after = normalizeSpokenText(current);
 	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
 	const head = splitIntoRuns(after, findGroups(after))[0];
-	if (!tail || !head) return unchanged;
+	if (!tail || !head) return undefined;
 	const tailEnd = tail[tail.length - 1];
 	const headStart = head[0];
-	if (!tailEnd || !headStart) return unchanged;
-	if (!EDGE_FILLER.test(before.slice(tailEnd.end))) return unchanged;
-	if (!EDGE_FILLER.test(after.slice(0, headStart.start))) return unchanged;
-	let best: { from: number; to: number; count: number } | undefined;
+	if (!tailEnd || !headStart) return undefined;
+	if (!EDGE_FILLER.test(before.slice(tailEnd.end))) return undefined;
+	if (!EDGE_FILLER.test(after.slice(0, headStart.start))) return undefined;
+	let best: { from: number; to: number; digits: string } | undefined;
 	for (let from = 0; from < tail.length; from++) {
 		const tailDigits = tail
 			.slice(from)
@@ -247,18 +270,18 @@ export function detectCrossTurnCard(
 			if (
 				digits.length >= MIN_CARD_DIGITS &&
 				passesLuhn(digits) &&
-				(!best || digits.length > best.count)
+				(!best || digits.length > best.digits.length)
 			)
-				best = { from, to, count: digits.length };
+				best = { from, to, digits };
 		}
 	}
-	if (!best) return unchanged;
+	if (!best) return undefined;
 	const cutFrom = tail[best.from];
 	const cutTo = head[best.to];
-	if (!cutFrom || !cutTo) return unchanged;
+	if (!cutFrom || !cutTo) return undefined;
 	return {
 		previous: `${before.slice(0, cutFrom.start)}${CARD_REDACTION_MARK}${before.slice(tailEnd.end)}`,
 		current: `${after.slice(0, headStart.start)}${CARD_REDACTION_MARK}${after.slice(cutTo.end)}`,
-		redactions: 1,
+		digits: best.digits,
 	};
 }

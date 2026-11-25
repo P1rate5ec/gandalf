@@ -3,11 +3,17 @@ export {
 	findBareNumberClaims,
 } from "./bare_numbers.js";
 export {
+	isMadeOfCard,
+	maskCardDigits,
+	maskCardDigitsDeep,
+} from "./card_digits.js";
+export {
 	digitRunsOf,
 	isCardRedactionOf,
 	MIN_MASKED_DIGITS,
 	maskDigitRuns,
 } from "./card_redaction_of.js";
+export { CardScreen, type Screened } from "./card_screen.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {
 	findCommercialTerms,
