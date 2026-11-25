@@ -49,3 +49,5 @@ package, no push in this round.
   Wider than reported: hanging up alone stores 12 card digits, no "yes" needed; the reply judge also receives them.
   Coordinator's ruling: all tests stay, N-16 tens included unless it damages ordinary speech. A different opus agent
   implements; N-2 asked of Bobby as D9 (recommended: hold digits back until code knows they are not a card).
+- **Bobby: "approve all"** (plan, the coordinator's two changes, D1 to D9 as recommended): D-100, D-101. Next: the UI-01
+  trial outside the repository (opus), then the wave 1 design for his approval. Wave 1 code waits for the gate (D1).

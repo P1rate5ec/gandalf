@@ -1,8 +1,9 @@
 # Plan for approval: competitor gaps, the new interface, iPhone or browser
 
 For Bobby, 2026-11-25. Written by the independent reviewer (Fable), who wrote none of the research
-and none of the code. Evidence: `2026-11-25-research-review.md`, beside this file. Nothing here is
-started. Strike any line by its id.
+and none of the code. Evidence: `2026-11-25-research-review.md`, beside this file. **Approved by Bobby on
+2026-11-25 (D-100, D-101) with two changes: F-13 moves into wave 2; F-18, a job photo update for the
+customer, joins wave 2. Nothing here is built yet.**
 
 ## One-page summary
 

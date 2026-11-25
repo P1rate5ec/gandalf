@@ -1035,3 +1035,20 @@ still his to check.
   touched. Reminder consent by a spoken yes is not decided, so nothing asks for it; the test drive alone can
   record a labelled fictional one. Site form limits are business configuration. An unknown value of a switch
   stops the start and says what is accepted. Details in `docs/sessions/2026-11-24-fix-c.md`.
+
+- **D-100 Competitor and interface plan approved (Bobby, 2026-11-25, in chat: "approve all").** Approves
+  `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md` with the coordinator's two changes shown to him just
+  before: F-13 (up to three options on an estimate) moves into wave 2 beside F-05; new F-18 (a job photo update the owner
+  can send the customer) joins wave 2. F-18's acceptance check is still to be written. It accepts the recommended answers:
+  D1 the recorded gate before wave 1 merges and his real-model test drive before wave 2 starts; D2 interface hybrid (record
+  pages server-made, no script, Astryx values and layout rules in our own CSS; the Assistant page alone with real Astryx
+  parts), subject to the trial; D3 an agent may install Astryx and React into a throwaway folder outside the repository for
+  UI-01 only; D4 the note to the owner after a call may carry the caller's name, number and what they wanted, to the owner's
+  own allow-listed number only (answers Q-51); D5 a typed name, a tick and a recorded time are enough to accept an estimate
+  for now, counsel before the first real customer; D6 a private network first (his account, his enrolment); D7 no iPhone app
+  now, looked at again after two weeks on his phone; D8 payment links wait for the client's country and processor.
+- **D-101 Digits held back until code knows they are not a card (Bobby, 2026-11-25, D9 of the same approval).** The model
+  gets a placeholder after a few digits; code handles the number and reads it back. Closes the old D-082/L-14 gap once
+  built. To be specified and built after lane `f-card` merges, with three roles. Not built.
+- **Unchanged by D-100:** a spoken yes from the owner approves (his ruling of 2026-11-24); the plan's narrower idea for
+  phone calls is not adopted. Approval of the plan is not approval to push, merge to `main`, deploy, call, message or pay.
