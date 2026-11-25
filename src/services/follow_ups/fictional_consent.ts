@@ -17,10 +17,6 @@ interface Consent {
  * A real consent is about anything. A made-up one is about its visit and nothing else; one with
  * no visit on it (written before the visit was kept) is about nothing.
  */
-export const isAbout = (
-	consent: Consent,
-	source_id: string | undefined,
-): boolean =>
+export const isAbout = (consent: Consent, source_id: string | null): boolean =>
 	consent.wordingVersion !== FICTIONAL_WORDING ||
-	(source_id !== undefined &&
-		consent.recordedBy === recordedForVisit(source_id));
+	(source_id !== null && consent.recordedBy === recordedForVisit(source_id));

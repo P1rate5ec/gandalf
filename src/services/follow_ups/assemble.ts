@@ -163,11 +163,15 @@ export function businessOf(ctx: FollowUpContext): Record<string, unknown> {
 	};
 }
 
-/** Everything the planner is handed for this draft, read now. */
+/**
+ * Everything the planner is handed for this draft, read now. Only the engine's own outbox, which
+ * is simulated, may go by the test drive's made-up consent; the delivery worker says false.
+ */
 export async function claimFactsFor(
 	ctx: FollowUpContext,
 	d: Draft,
 	to: Addressed,
+	simulated = true,
 ): Promise<ClaimFacts> {
 	const key = draftKey(d);
 	return {
@@ -180,7 +184,11 @@ export async function claimFactsFor(
 			idempotency_key: key,
 			recipient: d.recipient,
 		}),
-		consents: await readConsents(ctx, d.recipient, d.source_id),
+		consents: await readConsents(
+			ctx,
+			d.recipient,
+			simulated ? d.source_id : null,
+		),
 		approval: await readApproval(ctx, key),
 		business: businessOf(ctx),
 		settings: engineSettings(ctx.settings),

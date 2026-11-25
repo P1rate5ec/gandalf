@@ -188,24 +188,19 @@ export async function readEvents(
 
 /**
  * What they agreed to. A made-up consent of the test drive is read only for the record it is
- * about; taken back or declined it is read always, as before: it can only hold a message.
+ * about, and by what really sends not at all (null): it is nobody's yes, and nobody's no.
  */
 export async function readConsents(
 	ctx: FollowUpContext,
 	recipient: Recipient,
-	source_id?: string,
+	about: string | null,
 ): Promise<Row[]> {
 	if (recipient.id === null) return [];
 	const rows = await ctx.deps.db
 		.select()
 		.from(messageConsents)
 		.where(eq(messageConsents.contactId, recipient.id));
-	const read = rows.filter(
-		(row) =>
-			row.status !== "given" ||
-			row.revokedAt !== null ||
-			isAbout(row, source_id),
-	);
+	const read = rows.filter((row) => isAbout(row, about));
 	return read.map((row) => ({
 		id: row.id,
 		contact_id: row.contactId,

@@ -72,7 +72,7 @@ async function askEngine(
 	if (now === undefined)
 		return { wanted: { block: "no_longer_due" }, person: undefined };
 	const person = now.draft.recipient;
-	const facts = await claimFactsFor(ctx, now.draft, now.to);
+	const facts = await claimFactsFor(ctx, now.draft, now.to, false);
 	const planned = plan(
 		ctx,
 		{ ...claimRowOf(queued), attempts: 0, claims: 1 },

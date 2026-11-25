@@ -97,7 +97,7 @@ export async function consentOf(
 		.orderBy(desc(consentRecords.createdAt), consentRecords.status)
 		.limit(1);
 	if (latest?.status === "declined") return false;
-	const recorded = await readConsents(ctx, person);
+	const recorded = await readConsents(ctx, person, null);
 	if (latest?.status === "given") {
 		const since = latest.created_at.getTime();
 		// What the owner wrote down afterwards is newer than what was said on the call.
@@ -222,7 +222,7 @@ async function declinedHere(
 		)
 		.orderBy(desc(consentRecords.createdAt), consentRecords.status)
 		.limit(1);
-	const [written] = (await readConsents(ctx, person))
+	const [written] = (await readConsents(ctx, person, null))
 		.filter((row) => row.address === address && row.channel === kind)
 		.sort((a, b) => String(b.recorded_at).localeCompare(String(a.recorded_at)));
 	return (
