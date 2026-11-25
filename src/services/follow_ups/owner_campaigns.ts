@@ -11,6 +11,7 @@ import { statesMoney } from "../../domain/automations/run/templates.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { audienceOf, CAMPAIGN_NEEDS } from "./audiences.js";
 import { RUN_LIFE_MS } from "./builders_campaigns.js";
+import { campaignSha } from "./campaign_shown.js";
 import { channelsOf, loadContext, templateFor } from "./context.js";
 import { MAX_SOURCES } from "./drafts.js";
 import {
@@ -19,11 +20,14 @@ import {
 	OWNER,
 	type OwnerResult,
 	refuse,
+	SEEN_CHANGED,
 } from "./owner_common.js";
 
 /*
  * Campaign runs (E-05): the owner prepares an audience, sees its size and wording, and
- * approves that run or cancels it. An approval covers the templates it showed, for 7 days.
+ * approves that run or cancels it. An approval covers the templates it showed, for 7 days. An
+ * answer that carries a hash (campaign_shown.ts) covers exactly what was shown, and only a run that
+ * still waits for one.
  */
 
 const MAX_SUBJECT = 120;
@@ -152,7 +156,7 @@ export async function prepareCampaignRun(
 
 async function moveRun(
 	deps: ServiceDeps,
-	run_id: string,
+	{ run_id, content_sha256 }: { run_id: string; content_sha256?: string },
 	to: "approved" | "cancelled",
 ): Promise<OwnerResult<{ run_id: string }>> {
 	if (!isUuid(run_id)) return refuse("not_found", "There is no such run.");
@@ -166,7 +170,8 @@ async function moveRun(
 		if (run === undefined) return refuse("not_found", "There is no such run.");
 		if (
 			run.status === "cancelled" ||
-			(to === "approved" && run.status !== "prepared")
+			((to === "approved" || content_sha256 !== undefined) &&
+				run.status !== "prepared")
 		)
 			return refuse("invalid_transition", `The run is already ${run.status}.`);
 		if (
@@ -174,6 +179,11 @@ async function moveRun(
 			run.createdAt.getTime() + RUN_LIFE_MS <= now.getTime()
 		)
 			return refuse("not_allowed", "The run is too old: prepare it again.");
+		if (
+			content_sha256 !== undefined &&
+			content_sha256 !== (await campaignSha(tx, run_id))
+		)
+			return refuse("not_allowed", SEEN_CHANGED.campaign);
 		await tx
 			.update(campaignRuns)
 			.set(
@@ -197,10 +207,10 @@ async function moveRun(
 
 export const approveCampaignRun = (
 	deps: ServiceDeps,
-	input: { run_id: string },
-) => moveRun(deps, input.run_id, "approved");
+	input: { run_id: string; content_sha256?: string },
+) => moveRun(deps, input, "approved");
 
 export const cancelCampaignRun = (
 	deps: ServiceDeps,
-	input: { run_id: string },
-) => moveRun(deps, input.run_id, "cancelled");
+	input: { run_id: string; content_sha256?: string },
+) => moveRun(deps, input, "cancelled");
