@@ -54,3 +54,4 @@ package, no push in this round.
 - Lane fixe finished (`635038a`): items 1 to 3 stale tests or scenario, item 4 load only (101 s alone, guard 90 s), item 5 a
   code fix (`said_again.ts`). Its own runs: 2,399 of 2,399 in 147 files; not the full suite; not independently reviewed.
   Lane `f-rest` opened on top of it: failing tests for N-6 to N-9 and splitting the timing-out test (FL-84).
+- UI-01 done, hybrid holds (trial note committed). Wave 1 design drafted; builder check (opus) next.
