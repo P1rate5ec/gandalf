@@ -59,6 +59,14 @@ export const RULES: readonly Rule[] = [
 			"call the brain's HTTP API, or wire the dependency in src/cli/phone_server.ts and pass it in",
 	},
 	{
+		id: "http-carrier-layer",
+		invariant: "1, 5; the carrier server (2026-11-24)",
+		summary:
+			"src/http/carrier (the phone line and text transport of pnpm carrier) reaches only services, domain, config, http/shared, adapter ports and itself: it is a client of the brain over HTTP and imports no public or owner code, and no vendor adapter",
+		remedy:
+			"call the brain's HTTP API, or wire the dependency in src/cli/carrier_server.ts and pass it in",
+	},
+	{
 		id: "http-shared-layer",
 		invariant: "architecture Modules",
 		summary: "src/http/shared imports only itself and adapter ports",
@@ -272,7 +280,7 @@ export const LAYOUT = {
 	topFiles: ["index.ts"],
 	/** Folders whose sub-folders are fixed (their direct files are free). */
 	subFolders: {
-		http: ["admin", "brain", "phone", "shared"],
+		http: ["admin", "brain", "carrier", "phone", "shared"],
 		tools: ["public", "owner"],
 	} as Readonly<Record<string, readonly string[]>>,
 	/** Never under src/: they change how the code around them is resolved or compiled. */

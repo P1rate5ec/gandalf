@@ -25,6 +25,8 @@ export const CODE_LOADING_BUILTINS = new Set([
  * where they are used today. A type-only import of an @types package needs no row.
  */
 export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
+	// Added 2026-11-24 (lane carrier): the carrier's socket messages are checked with zod.
+	"adapters/carrier": ["zod"],
 	"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
 	"adapters/llm": ["@anthropic-ai/sdk"],
 	"adapters/logging": ["pino"],
@@ -42,6 +44,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	// Added 2026-11-24: the owner's own server (src/owner/http).
 	"owner/http": ["fastify", "zod"],
 	"http/phone": ["fastify", "zod"],
+	// Added 2026-11-24 (lane carrier): the carrier server.
+	"http/carrier": ["fastify", "pino", "zod"],
 	services: ["drizzle-orm", "libphonenumber-js", "zod"],
 	simulator: ["yaml", "zod"],
 	tools: ["zod"],

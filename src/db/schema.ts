@@ -474,10 +474,11 @@ export const auditEvents = pgTable("audit_events", {
 	data: jsonb("data"),
 });
 
+/** What really left this system (src/db/schema_carrier.ts). */
+export * from "./schema_carrier.js";
 /* The follow-up engine and the job record (migration 0008). */
 export * from "./schema_follow_ups.js";
 export * from "./schema_jobs.js";
-
 /** The owner agent (migration 0010). */
 export * from "./schema_owner_agent.js";
 /** The owner's day: schedules, proposed facts, unanswered questions (lane ownerside). */

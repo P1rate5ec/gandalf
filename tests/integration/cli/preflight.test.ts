@@ -72,7 +72,7 @@ describe("a clean setup", () => {
 		expect(report.version).toBe(2);
 		expect(statusOf(report, "database.role")).toBe("skipped");
 		expect(report.summary).toEqual({
-			pass: 14,
+			pass: 16,
 			warn: 0,
 			fail: 0,
 			skipped: 1,
@@ -113,7 +113,7 @@ describe("a clean setup", () => {
 		expect(lines).toHaveLength(CHECK_IDS.length + 2);
 		expect(lines[0]).toBe("preflight: pre-call check, mode default");
 		expect(lines.at(-1)).toBe(
-			"preflight: 14 pass, 0 warn, 0 fail, 1 skipped, 0 unknown: ok, but 1 not checked (embedded_database_has_one_role); use --for live before a real call (exit 0)",
+			"preflight: 16 pass, 0 warn, 0 fail, 1 skipped, 0 unknown: ok, but 1 not checked (embedded_database_has_one_role); use --for live before a real call (exit 0)",
 		);
 		for (const [index, id] of CHECK_IDS.entries())
 			expect(lines[index + 1]).toMatch(
