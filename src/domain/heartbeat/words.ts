@@ -68,7 +68,7 @@ export type Sending = "off" | "on" | "not_known";
 
 /**
  * What the delivery worker last recorded of itself. `off` does not expire: a worker that sends
- * records `on` first or refuses to start. An `on` that has gone silent is not known.
+ * records `on` first or refuses to start, and `off` never goes over `on`. An `on` that has gone silent is not known.
  */
 export function sendingOf(beat: ReadBeat, now: Date): Sending {
 	if (beat === null || beat === "unreadable") return "not_known";
@@ -91,13 +91,30 @@ export interface Running {
 	readonly sending: Sending;
 }
 
-/** Both, for a page. */
+/** When a real send was last attempted; null: never. */
+export type LastAttempt = Date | null | "unreadable";
+
+/** Within the heartbeat's window; a time ahead, or one that cannot be read, counts. */
+function attemptedLately(last: LastAttempt, now: Date): boolean {
+	if (last === null) return false;
+	return (
+		last === "unreadable" || !(now.getTime() - last.getTime() > WARN_AFTER_MS)
+	);
+}
+
+/**
+ * Both, for a page (`readRunning` in services/heartbeats.ts reads them). The worker's `off` is one
+ * process's word about its own settings: it is not repeated beside an attempted send.
+ */
 export function runningOf(
 	beats: { readonly clock: ReadBeat; readonly worker: ReadBeat },
 	now: Date,
+	last: LastAttempt = null,
 ): Running {
+	const sending = sendingOf(beats.worker, now);
 	return {
 		clock: clockWords(beats.clock, now),
-		sending: sendingOf(beats.worker, now),
+		sending:
+			sending === "off" && attemptedLately(last, now) ? "not_known" : sending,
 	};
 }

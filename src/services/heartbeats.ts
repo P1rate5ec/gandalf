@@ -1,4 +1,5 @@
-import { lt, ne, or } from "drizzle-orm";
+import { gt, max, ne } from "drizzle-orm";
+import { carrierDeliveries } from "../db/schema_carrier.js";
 import {
 	type BeatErrorKind,
 	processHeartbeats,
@@ -6,8 +7,10 @@ import {
 } from "../db/schema_heartbeats.js";
 import {
 	type Beat,
+	type LastAttempt,
 	type ReadBeat,
-	WARN_AFTER_MS,
+	type Running,
+	runningOf,
 } from "../domain/heartbeat/words.js";
 import type { ServiceDeps } from "./deps.js";
 
@@ -54,9 +57,9 @@ export function recordClock(
 }
 
 /**
- * The delivery worker's word about itself; no result: it is starting. `off` goes over an `on`
- * only once that has been silent for longer than a page believes it: an off worker never speaks
- * for a sending one.
+ * The delivery worker's word about itself; no result: it is starting. `off` never goes over
+ * `on`, however old: a silent sender is not a stopped one. The way back is the owner role's, who
+ * deletes the row with every sending program stopped (docs/runbooks/operations.md, section 12).
  */
 export async function recordWorker(
 	deps: ServiceDeps,
@@ -65,19 +68,14 @@ export async function recordWorker(
 ): Promise<void> {
 	const now = deps.clock.now();
 	const set = { ...ranAt(now, result), state, updatedAt: now };
-	const silent = new Date(now.getTime() - WARN_AFTER_MS);
-	const mayWrite = or(
-		ne(processHeartbeats.state, "on"),
-		lt(processHeartbeats.updatedAt, silent),
-	);
 	await deps.db
 		.insert(processHeartbeats)
 		.values({ name: "delivery_worker", ...set })
 		.onConflictDoUpdate({
 			target: processHeartbeats.name,
 			set,
-			...(state === "off" && mayWrite !== undefined
-				? { setWhere: mayWrite }
+			...(state === "off"
+				? { setWhere: ne(processHeartbeats.state, "on") }
 				: {}),
 		});
 }
@@ -103,4 +101,27 @@ export async function readBeats(
 	} catch {
 		return { clock: "unreadable", worker: "unreadable" };
 	}
+}
+
+/** When a real send was last attempted, the worker's or `pnpm carrier`'s; never throws. */
+async function lastAttempt(deps: ServiceDeps): Promise<LastAttempt> {
+	try {
+		// Written before the provider is asked (services/delivery/ledger.ts).
+		const [row] = await deps.db
+			.select({ at: max(carrierDeliveries.updatedAt) })
+			.from(carrierDeliveries)
+			.where(gt(carrierDeliveries.attempts, 0));
+		return row?.at ?? null;
+	} catch {
+		return "unreadable";
+	}
+}
+
+/** What a page says of both. The attempts are read after the word: a sender records `on` first. */
+export async function readRunning(
+	deps: ServiceDeps,
+	now: Date,
+): Promise<Running> {
+	const beats = await readBeats(deps);
+	return runningOf(beats, now, await lastAttempt(deps));
 }
