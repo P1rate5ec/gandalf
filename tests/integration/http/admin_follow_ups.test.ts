@@ -27,7 +27,7 @@ import {
 	listPages,
 	withoutTestMode,
 } from "./page_claims.js";
-import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { buildFixtureLogin, GOOD_AUTH, OWN_ORIGIN } from "./support.js";
 import { watchWords } from "./words_watch.js";
 
 const watch = watchWords(30);
@@ -62,7 +62,7 @@ const get = async (url: string) =>
 const post = (
 	url: string,
 	fields: Record<string, string> = {},
-	headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+	headers: Record<string, string> = OWN_ORIGIN,
 ) =>
 	app.inject({
 		method: "POST",
@@ -180,9 +180,15 @@ describe("the pages as they ship", () => {
 			const other = await post(
 				url,
 				{ enabled: "on" },
-				{ "sec-fetch-site": "cross-site" },
+				{
+					host: OWN_ORIGIN.host,
+					origin: "http://evil.example",
+					"sec-fetch-site": "cross-site",
+				},
 			);
 			expect(other.statusCode).toBe(403);
+			// FL-74: a browser that says nothing of where the form came from.
+			expect((await post(url, { enabled: "on" }, {})).statusCode).toBe(403);
 		}
 		expect(await deps.db.select().from(followUpSwitches)).toEqual([]);
 	});

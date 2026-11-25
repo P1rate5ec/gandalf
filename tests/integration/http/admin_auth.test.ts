@@ -11,6 +11,7 @@ import {
 	FIXTURE_USER,
 	GOOD_AUTH,
 	listRoutes,
+	OWN_ORIGIN,
 } from "./support.js";
 
 let fx: AdminFixture;
@@ -206,7 +207,7 @@ describe("security headers", () => {
 			"content-security-policy":
 				"default-src 'none'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 			"x-content-type-options": "nosniff",
-			"referrer-policy": "no-referrer",
+			"referrer-policy": "same-origin",
 			"cache-control": "no-store",
 			"x-frame-options": "DENY",
 		};
@@ -249,7 +250,7 @@ describe("read-only", () => {
 				const res = await fx.app.inject({
 					method,
 					url,
-					headers: { authorization: GOOD_AUTH },
+					headers: { authorization: GOOD_AUTH, ...OWN_ORIGIN },
 					payload: { x: 1 },
 				});
 				expect([404, 405], `${method} ${url}`).toContain(res.statusCode);
@@ -318,14 +319,23 @@ describe("read-only", () => {
 					},
 					payload: "x=1",
 				});
-			const open = await post({ "sec-fetch-site": "same-origin" });
-			expect(open.statusCode, url).toBe(401);
-			for (const from of ["cross-site", "same-site"]) {
-				const res = await post({
-					authorization: GOOD_AUTH,
-					"sec-fetch-site": from,
-				});
-				expect(res.statusCode, `${url} ${from}`).toBe(403);
+			// The login first, whatever the form's origin.
+			for (const headers of [OWN_ORIGIN, {}])
+				expect((await post(headers)).statusCode, url).toBe(401);
+			const { host, origin } = OWN_ORIGIN;
+			for (const headers of [
+				{ ...OWN_ORIGIN, "sec-fetch-site": "cross-site" },
+				{ ...OWN_ORIGIN, "sec-fetch-site": "same-site" },
+				{ ...OWN_ORIGIN, "sec-fetch-site": "none" },
+				// FL-74: nothing said is not "from here".
+				{ host },
+				{ host, "sec-fetch-site": "same-origin" },
+				{ host, origin: "null", "sec-fetch-site": "same-origin" },
+				{ host, origin: "http://evil.example" },
+				{ host, origin: origin.replace("4301", "4302") },
+			]) {
+				const res = await post({ authorization: GOOD_AUTH, ...headers });
+				expect(res.statusCode, `${url} ${JSON.stringify(headers)}`).toBe(403);
 			}
 		}
 		expect(await checksumAllTables(fx.deps)).toEqual(before);
