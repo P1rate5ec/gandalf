@@ -5,6 +5,7 @@ import {
 	MAX_EXCERPT,
 	statesAmount,
 	statesPercent,
+	statesTaxClass,
 } from "../../domain/office/owner_words.js";
 import { textProblem } from "../../domain/office/price_book_csv.js";
 import type { PriceSource, TaxClass } from "../../domain/office/vocabulary.js";
@@ -36,7 +37,7 @@ export const lineInput = z.strictObject({
 	unit: z.string().max(20),
 	/** The price of one unit, as the owner stated it; "" for a price book line. */
 	amount: z.string().max(20),
-	/** Only for an amount the owner stated. */
+	/** Only for an amount the owner stated; an agent's is standard unless the words say exempt. */
 	tax_class: z.enum(["standard", "exempt"]),
 	/** "" for none; "15" is 15 percent. */
 	markup_percent: z.string().max(10),
@@ -147,6 +148,15 @@ async function priceOne(
 			return refuse(
 				"not_allowed",
 				"The amount is not in the price book and not in the owner's own words. Ask the owner for it.",
+			);
+		if (
+			!onPage &&
+			(input.tax_class === "exempt") !==
+				words.some((w) => statesTaxClass(w, "exempt"))
+		)
+			return refuse(
+				"not_allowed",
+				"Whether a line is taxed is the owner's to say: standard, unless their own words say it is exempt.",
 			);
 		const unit = textProblem("unit", input.unit, 20);
 		if (unit !== undefined) return bad(`${unit}.`);

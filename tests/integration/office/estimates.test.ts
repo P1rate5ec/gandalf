@@ -150,6 +150,32 @@ describe("prices", () => {
 		expect(line?.ownerWords).toBe("labour is 85 an hour");
 	});
 
+	/* Review M4. */
+	test("the model never sets a tax class", async () => {
+		const task = await taskSaying(
+			deps,
+			"Labour is 85 an hour for ten hours. Delivery is 40, no tax on delivery.",
+		);
+		const attempt = (line: LineInput) =>
+			draftEstimate(deps, input([line]), { kind: "agent", task_id: task });
+		const labour = { owner_words: "Labour is 85 an hour" };
+		expect(
+			await attempt(ownerLine({ ...labour, tax_class: "exempt" })),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		const delivery = {
+			quantity: "1",
+			amount: "40",
+			owner_words: "Delivery is 40, no tax on delivery",
+		};
+		expect(
+			await attempt(ownerLine({ ...delivery, tax_class: "standard" })),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		expect(
+			await attempt(ownerLine({ ...delivery, tax_class: "exempt" })),
+		).toMatchObject({ ok: true });
+		expect(await attempt(ownerLine(labour))).toMatchObject({ ok: true });
+	});
+
 	test("an item out of use, a bad quantity, no lines, no such contact: refused", async () => {
 		await must(setPriceBookItemActive(deps, { code: "DECK", active: false }));
 		for (const bad of [

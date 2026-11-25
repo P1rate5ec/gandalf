@@ -3,6 +3,7 @@ import {
 	quotedFrom,
 	statesAmount,
 	statesPercent,
+	statesTaxClass,
 } from "../../../src/domain/office/owner_words.js";
 
 describe("the excerpt is the owner's own, word for word", () => {
@@ -65,4 +66,40 @@ describe("the excerpt holds the markup", () => {
 		expect(statesPercent("15%", 1600)).toBe(false);
 		expect(statesPercent("mark it up 15", 1500)).toBe(false);
 	});
+});
+
+/* Review M4: the model does not choose a line's tax class. */
+describe("the excerpt names the tax class", () => {
+	test.each([
+		"delivery is 40, tax exempt",
+		"delivery is 40 and tax exempt",
+		"40 for delivery, no tax on it",
+		"delivery 40 and it is not taxable",
+		"delivery 40, tax free",
+		"40 without tax for delivery",
+		"don't charge tax on delivery, 40",
+		"delivery is 40 zero-rated",
+	])("exempt: %s", (words) => {
+		expect(statesTaxClass(words, "exempt")).toBe(true);
+		expect(statesTaxClass(words, "standard")).toBe(false);
+	});
+	test.each([
+		"delivery is 40",
+		"delivery is 40 plus tax",
+		"delivery 40, it is not exempt",
+		"delivery 40, not tax free",
+		"40 for delivery, isn't exempt",
+		"40 for delivery, the exempt form is missing? no, charge tax",
+	])("not exempt: %s", (words) =>
+		expect(statesTaxClass(words, "exempt")).toBe(false),
+	);
+	test.each([
+		"delivery 40 plus tax",
+		"delivery is taxable",
+		"40 and charge tax",
+	])("standard: %s", (words) =>
+		expect(statesTaxClass(words, "standard")).toBe(true),
+	);
+	test("no word on tax names no class", () =>
+		expect(statesTaxClass("labour is 85 an hour", "standard")).toBe(false));
 });

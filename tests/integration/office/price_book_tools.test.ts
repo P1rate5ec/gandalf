@@ -69,6 +69,45 @@ test("a price the model made up, or words the owner never said, store nothing", 
 	expect(await listPriceBook(deps)).toEqual([]);
 });
 
+/* Review M4. */
+test("an item's tax class is the owner's: standard unless they say otherwise, kept as it was", async () => {
+	const task = await taskSaying(
+		deps,
+		"labour is 85 an hour, permits are 60 and tax exempt. Now permits are 65. Make permits taxable at 65.",
+	);
+	const save = (over: Partial<typeof ITEM>) =>
+		callTool(deps, task, "price_book_set_item", { ...ITEM, ...over });
+	const permit = { code: "PERMIT", description: "Permit", unit: "each" };
+	expect(await save({ tax_class: "exempt" })).toMatchObject({
+		status: "refused",
+		code: "not_allowed",
+	});
+	expect(
+		await save({
+			...permit,
+			price: "60",
+			tax_class: "exempt",
+			owner_words: "permits are 60 and tax exempt",
+		}),
+	).toMatchObject({ status: "ok" });
+	const now = { ...permit, price: "65", owner_words: "Now permits are 65" };
+	expect(await save({ ...now, tax_class: "standard" })).toMatchObject({
+		status: "refused",
+		code: "not_allowed",
+	});
+	expect(await save({ ...now, tax_class: "exempt" })).toMatchObject({
+		status: "ok",
+	});
+	expect(
+		await save({
+			...permit,
+			price: "65",
+			tax_class: "standard",
+			owner_words: "Make permits taxable at 65",
+		}),
+	).toMatchObject({ status: "ok" });
+});
+
 test("a file is checked, then imported only as it was checked", async () => {
 	const task = await taskSaying(deps, "import prices.csv");
 	const files: Record<string, string> = {

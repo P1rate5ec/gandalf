@@ -1,7 +1,10 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { priceBookItems } from "../../db/schema.js";
-import { statesAmount } from "../../domain/office/owner_words.js";
+import {
+	statesAmount,
+	statesTaxClass,
+} from "../../domain/office/owner_words.js";
 import {
 	type PriceBookRow,
 	parsePriceBookCsv,
@@ -248,12 +251,22 @@ export async function savePriceBookItem(
 	return inTransaction(deps, async (tx) => {
 		const at = deps.clock.now();
 		const [old] = await tx
-			.select({ id: priceBookItems.id })
+			.select({ id: priceBookItems.id, taxClass: priceBookItems.taxClass })
 			.from(priceBookItems)
 			.where(
 				sql`lower(${priceBookItems.code}) = ${row.value.code.toLowerCase()}`,
 			)
 			.for("update");
+		/* An agent keeps the tax class there is (a new item's is standard) or quotes the owner. */
+		if (
+			stated.origin.kind !== "owner_page" &&
+			row.value.tax_class !== (old?.taxClass ?? "standard") &&
+			!statesTaxClass(stated.words, row.value.tax_class)
+		)
+			return refuse(
+				"not_allowed",
+				"The tax class is not in the owner's own words. Ask the owner whether it is taxed.",
+			);
 		const id = old?.id ?? deps.ids.uuid();
 		if (old === undefined)
 			await tx.insert(priceBookItems).values({
