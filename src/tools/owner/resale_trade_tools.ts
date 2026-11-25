@@ -26,7 +26,6 @@ import {
 	recordSale,
 	type SaleOutcome,
 } from "../../services/resale/sales.js";
-import { outside } from "./crm_tools.js";
 import {
 	amount,
 	answer,
@@ -43,6 +42,7 @@ import {
 	textFact,
 	textOrNone,
 } from "./resale_common.js";
+import { outside } from "./results.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 const instant = z.iso.datetime({ offset: true });

@@ -27,6 +27,12 @@ describe("the owner agent's walls", () => {
 			"owner/agent.ts",
 			"services/owner/agent_approval_decision.ts",
 			"adapters/computer/sandboxed_shell.ts",
+			"adapters/practice/child.ts",
+			"services/owner_day/unanswered.ts",
+			"services/owner_day/facts.ts",
+			"services/owner/facts_apply.ts",
+			"services/owner/agent_schedules.ts",
+			"config/business_file.ts",
 		]) {
 			const importers = transitiveImporters("src", `src/${file}`);
 			expect(
@@ -44,6 +50,8 @@ describe("the owner agent's walls", () => {
 			"adapters/photo_store",
 			"adapters/stock_describer",
 			"services/resale",
+			"adapters/practice",
+			"services/owner_day",
 		])
 			expect(OWNER_FOLDERS).toContain(folder);
 	}, 240_000);
@@ -66,6 +74,16 @@ describe("the owner agent's walls", () => {
 		])
 			expect(importers).not.toContain(`src/owner/${file}`);
 	});
+
+	test("no page and no service but the owner's can write the business file", () => {
+		const importers = transitiveImporters(
+			"src",
+			"src/services/owner/facts_apply.ts",
+		);
+		expect(
+			importers.filter((f) => /^src\/(http|services|receptionist)\//.test(f)),
+		).toEqual([]);
+	}, 240_000);
 
 	test("the public registry refuses an owner tool, and an owner registry is not a public one", () => {
 		const owner = createOwnerRegistry();

@@ -271,11 +271,13 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three and the resale pages' two", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two and the unanswered page's two", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(7);
+		expect(printed.match(/POST/g)).toHaveLength(9);
 		expect(printed).toContain("photo (POST)");
+		expect(printed).toContain("look (POST)");
+		expect(printed).toContain("propose (POST)");
 		expect(printed).toContain("kill (POST)");
 		expect(printed).toContain("approvals/:id (POST)");
 		expect(printed).toContain("switch (POST)");

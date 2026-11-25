@@ -31,6 +31,7 @@ import {
 	TASK_EXPIRED,
 } from "./retention_markers.js";
 import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
+import { expireOwnerDay } from "./retention_owner_day.js";
 import { expireContactlessResale } from "./retention_resale.js";
 
 /*
@@ -107,6 +108,14 @@ export async function purgeExpiredPersonalData(
 			})
 			.where(actionWhere(tx, call_cutoff))
 			.returning({ id: pendingActions.id });
+		const ownerDay = await expireOwnerDay(tx, call_cutoff);
+		if (ownerDay > 0)
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "owner_day_expired",
+				data: { rows: ownerDay, call_cutoff: call_cutoff.toISOString() },
+				at: deps.clock.now(),
+			});
 		const agentTasks = await expireOwnerAgentRecord(tx, call_cutoff);
 		if (agentTasks > 0)
 			await recordAudit(tx, {

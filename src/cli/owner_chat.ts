@@ -13,6 +13,7 @@ import {
 import { EnvError } from "../config/env.js";
 import type { AssistantSurface } from "../domain/owner_agent/surface.js";
 import { composeOwner } from "../owner/compose.js";
+import { seedReadyMade } from "../owner/ready_made.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
@@ -121,17 +122,20 @@ async function main(): Promise<void> {
 		DATABASE_URL: url,
 		DATABASE_MIGRATE: "off",
 	});
+	const business_file =
+		process.env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH;
+	const deps = {
+		db: handle.db,
+		clock: new SystemClock(),
+		ids: new RandomIdGenerator(),
+		config: loadBusinessConfig(business_file),
+	};
+	await seedReadyMade(deps);
 	const { surface, runner } = composeOwner({
-		deps: {
-			db: handle.db,
-			clock: new SystemClock(),
-			ids: new RandomIdGenerator(),
-			config: loadBusinessConfig(
-				process.env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
-			),
-		},
+		deps,
 		env: process.env,
 		repo: process.cwd(),
+		business_file,
 		llm: models.llm,
 		...(models.cheap_llm === undefined ? {} : { cheap_llm: models.cheap_llm }),
 	});

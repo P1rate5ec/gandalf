@@ -59,6 +59,12 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"owner_agent_approvals.payload_hash",
 	"owner_agent_approvals.payload_sha256",
 	"owner_agent_approvals.summary",
+	// The owner's day (retention_owner_day.ts).
+	"owner_agent_schedules.text",
+	"fact_proposals.value_json",
+	"fact_proposals.words",
+	"unanswered_questions.dedupe_key",
+	"unanswered_questions.label",
 	// The follow-up engine (retention_follow_ups.ts).
 	"follow_up_queue.address",
 	"follow_up_outbox.to_address",
@@ -148,6 +154,21 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_approvals.decided_by",
 	"owner_agent_approvals.decided_via",
 	"owner_agent_approvals.result_code",
+	// The owner's day: states, codes, paths, days and times, hashes.
+	"owner_agent_schedules.kind",
+	"owner_agent_schedules.state",
+	"owner_agent_schedules.timezone",
+	"owner_agent_schedules.repeat",
+	"owner_agent_schedule_fires.schedule_key",
+	"owner_agent_schedule_fires.due_key",
+	"fact_proposals.path",
+	"fact_proposals.source",
+	"fact_proposals.open_question",
+	"fact_proposals.state",
+	"fact_proposals.file_sha256",
+	"unanswered_questions.kind",
+	"unanswered_questions.state",
+	"unanswered_hits.source_kind",
 	// The suppression list: an address that said STOP is kept for good, so it is never
 	// messaged again (spec E-04, E-18; for the owner and counsel to check).
 	"message_opt_outs.address",

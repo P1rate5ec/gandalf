@@ -136,6 +136,7 @@ describe("ui:preview output", () => {
 							"resale-inquiries.html",
 							"resale-buying.html",
 							"resale-sales.html",
+							"unanswered.html",
 						].includes(name) ||
 						(p !== "contains <input" &&
 							p !== "unexpected element <input>" &&

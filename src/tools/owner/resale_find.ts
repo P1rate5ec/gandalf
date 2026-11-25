@@ -11,8 +11,8 @@ import {
 import { openRequests } from "../../services/resale/requests.js";
 import { listSales } from "../../services/resale/sales.js";
 import { listStock, stockRecord } from "../../services/resale/stock.js";
-import { outside } from "./crm_tools.js";
 import { deskOf, idOrNone } from "./resale_common.js";
+import { outside } from "./results.js";
 import {
 	defineOwnerTool,
 	type OwnerToolResult,

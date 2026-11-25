@@ -71,6 +71,9 @@ async function main(): Promise<void> {
 			login: resolved.login,
 			logger,
 			resale: resaleDevices(process.env, process.cwd()).devices,
+			...(/^[1-9]\d{1,4}$/.test(process.env.OWNER_PORT ?? "")
+				? { owner_port: Number(process.env.OWNER_PORT) }
+				: {}),
 		});
 		app = started;
 		let stopping = false;

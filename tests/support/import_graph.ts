@@ -25,14 +25,7 @@ function relativeImports(file: string): string[] {
  * `root` (the transitive importers), sorted. `target` is a path like "src/a/b.ts".
  */
 export function transitiveImporters(root: string, target: string): string[] {
-	const importersOf = new Map<string, string[]>();
-	for (const file of tsFiles(root)) {
-		for (const imported of relativeImports(file)) {
-			const list = importersOf.get(imported);
-			if (list === undefined) importersOf.set(imported, [file]);
-			else list.push(file);
-		}
-	}
+	const importersOf = importers(root);
 	const found = new Set<string>();
 	const queue = [target];
 	for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
@@ -43,4 +36,22 @@ export function transitiveImporters(root: string, target: string): string[] {
 		}
 	}
 	return [...found].sort();
+}
+
+/** The project's own files do not change during a test file: their graph is read once. */
+const graphs = new Map<string, ReadonlyMap<string, readonly string[]>>();
+
+function importers(root: string): ReadonlyMap<string, readonly string[]> {
+	const known = graphs.get(root);
+	if (known !== undefined) return known;
+	const importersOf = new Map<string, string[]>();
+	for (const file of tsFiles(root)) {
+		for (const imported of relativeImports(file)) {
+			const list = importersOf.get(imported);
+			if (list === undefined) importersOf.set(imported, [file]);
+			else list.push(file);
+		}
+	}
+	if (root === "src") graphs.set(root, importersOf);
+	return importersOf;
 }

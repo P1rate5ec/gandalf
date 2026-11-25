@@ -5,7 +5,7 @@
 import {
 	DB_PACKAGE_PATTERNS,
 	DOMAIN_ALLOWED_PACKAGES,
-	EVALS_CLI,
+	EVALS_CLIS,
 	EVALS_FOLDER,
 	EVALS_IMPORT_EXCEPTIONS,
 	isUnder,
@@ -92,7 +92,7 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 	if (
 		to(EVALS_FOLDER) &&
 		!isUnder(from, EVALS_FOLDER) &&
-		from !== EVALS_CLI &&
+		!EVALS_CLIS.includes(from) &&
 		!EVALS_IMPORT_EXCEPTIONS.some(
 			(e) =>
 				isUnder(from, e.from) && target.kind === "src" && target.path === e.to,

@@ -159,7 +159,7 @@ describe("readRoleFacts", () => {
 				},
 				roles,
 			);
-			expect(outcome).toEqual({ ok: true, statements: 7 });
+			expect(outcome).toEqual({ ok: true, statements: 8 });
 		});
 		afterEach(async () => {
 			await raw(t).query("reset role");
@@ -214,8 +214,12 @@ describe("readRoleFacts", () => {
 			).toEqual(await identityColumns());
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
-			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables.
-			expect(facts.grants_held).toBe(declared.length * 3 - 2);
+			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables, and less
+			// INSERT and UPDATE on the owner agent's.
+			const owners = declared.filter((name) => name.startsWith("owner_agent_"));
+			expect(facts.grants_held).toBe(
+				declared.length * 3 - 2 - owners.length * 2,
+			);
 		});
 
 		test("sequence privileges taken away are named as table.column.PRIVILEGE (DR2-16)", async () => {

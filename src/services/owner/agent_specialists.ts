@@ -1,5 +1,6 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { ownerAgentSpecialists } from "../../db/schema.js";
+import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { requireLiveTask } from "./agent_live.js";
@@ -66,6 +67,40 @@ export async function createSpecialist(
 		at: now,
 	});
 	return { specialist: row, created: true };
+}
+
+/** Adds tools to one specialist, up to the provider's limit. The caller holds the owner's yes. */
+export async function extendSpecialist(
+	deps: ServiceDeps,
+	input: { specialist: string; add_tools: readonly string[] },
+	max_tools: number,
+	task_id?: string,
+): Promise<Result<SpecialistRow, { code: "not_found" | "too_many_tools" }>> {
+	return inTransaction(deps, async (tx) => {
+		if (task_id !== undefined) await requireLiveTask(tx, task_id);
+		const [row] = await tx
+			.select()
+			.from(ownerAgentSpecialists)
+			.where(eq(ownerAgentSpecialists.name, input.specialist))
+			.for("update");
+		if (row === undefined) return err({ code: "not_found" as const });
+		const tools = [...new Set([...row.tools, ...input.add_tools])];
+		if (tools.length > max_tools)
+			return err({ code: "too_many_tools" as const });
+		await tx
+			.update(ownerAgentSpecialists)
+			.set({ tools })
+			.where(eq(ownerAgentSpecialists.id, row.id));
+		await recordAudit(tx, {
+			actor_type: "owner",
+			action: "owner_specialist_extended",
+			entity_type: "owner_agent_specialist",
+			entity_id: row.id,
+			data: { added: [...input.add_tools] },
+			at: deps.clock.now(),
+		});
+		return ok({ ...row, tools });
+	});
 }
 
 export async function findSpecialist(

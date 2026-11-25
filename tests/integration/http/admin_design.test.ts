@@ -66,6 +66,8 @@ const LIST_PAGES = [
 	"/resale/inquiries",
 	"/resale/buying",
 	"/resale/sales",
+	"/assistant",
+	"/unanswered",
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -84,6 +86,7 @@ const FORM_PAGES = [
 	"/resale/inquiries",
 	"/resale/buying",
 	"/resale/sales",
+	"/unanswered",
 ];
 function pageProblems(url: string, body: string): string[] {
 	const problems = activeContentProblems(body);

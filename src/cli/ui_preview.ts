@@ -32,6 +32,7 @@ import type { SafeHtml } from "../http/admin/html.js";
 import {
 	type PageContext,
 	renderAppointments,
+	renderAssistant,
 	renderCall,
 	renderCalls,
 	renderContact,
@@ -44,6 +45,7 @@ import {
 	renderOverview,
 	renderProducts,
 	renderTasks,
+	renderUnanswered,
 } from "../http/admin/pages.js";
 import {
 	renderBuying,
@@ -85,10 +87,12 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/resale/inquiries": "resale-inquiries.html",
 	"/resale/buying": "resale-buying.html",
 	"/resale/sales": "resale-sales.html",
+	"/assistant": "assistant.html",
+	"/unanswered": "unanswered.html",
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -200,6 +204,8 @@ async function renderPreviewPages(
 		["resale-inquiries.html", await renderInquiries(ctx)],
 		["resale-buying.html", await renderBuying(ctx)],
 		["resale-sales.html", await renderSales(ctx)],
+		["assistant.html", await renderAssistant(ctx)],
+		["unanswered.html", await renderUnanswered(ctx)],
 		[
 			"desk.html",
 			deskPage(

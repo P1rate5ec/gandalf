@@ -14,7 +14,7 @@ const MAX_SPEAK = 1500;
 
 export interface OwnerEvent {
 	id: number;
-	task_id: string;
+	task_id: string | null;
 	run_id: string | null;
 	kind: string;
 	ref_id: string | null;
@@ -26,7 +26,8 @@ export async function recordEvent(
 	db: DbOrTx,
 	deps: ServiceDeps,
 	event: {
-		task_id: string;
+		/** Absent: it belongs to no task (a reminder, a briefing). */
+		task_id?: string;
 		run_id?: string;
 		kind: OwnerEventKind;
 		ref_id?: string;
@@ -34,7 +35,7 @@ export async function recordEvent(
 	},
 ): Promise<void> {
 	await db.insert(ownerAgentEvents).values({
-		taskId: event.task_id,
+		taskId: event.task_id ?? null,
 		runId: event.run_id ?? null,
 		kind: event.kind,
 		refId: event.ref_id ?? null,

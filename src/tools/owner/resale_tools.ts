@@ -16,7 +16,6 @@ import {
 } from "../../services/resale/listings.js";
 import { releaseLapsed } from "../../services/resale/requests.js";
 import { changeStock, confirmItem } from "../../services/resale/stock.js";
-import { outside } from "./crm_tools.js";
 import {
 	answer,
 	currency,
@@ -32,6 +31,7 @@ import {
 } from "./resale_common.js";
 import { resaleFind } from "./resale_find.js";
 import { RESALE_TRADE_TOOLS } from "./resale_trade_tools.js";
+import { outside } from "./results.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /**

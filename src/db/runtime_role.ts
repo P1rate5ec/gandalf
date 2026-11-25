@@ -1,3 +1,5 @@
+import { is } from "drizzle-orm";
+import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import { loadDatabaseLimits } from "../config/env.js";
 import { openSession } from "./client.js";
 import {
@@ -6,6 +8,7 @@ import {
 	type RuntimeRoles,
 	validateRoles,
 } from "./runtime_role_check.js";
+import * as schema from "./schema.js";
 
 /**
  * The non-owner runtime role (migration 0003, T-14, security M-4). The append-only
@@ -32,7 +35,7 @@ export const FIXED_BY_GRANTS: readonly RoleProblem[] = Object.freeze([
 ] as const);
 
 export type GrantOutcome =
-	| { ok: true; statements: 7 }
+	| { ok: true; statements: 8 }
 	| { ok: false; stage: "before" | "after"; problems: RoleProblem[] };
 
 export interface GrantQueryClient {
@@ -54,7 +57,22 @@ export const APPEND_ONLY_TABLES = [
 	"negotiation_events",
 ] as const;
 
-/** The seven grant statements, copy fixed by the plan. Re-run them after every migration. */
+/**
+ * The owner agent's record (what he asked, every approval, every schedule). The public brain
+ * runs as the runtime role, so that role reads these tables and never writes them (statement 8,
+ * a limit registered on 2026-11-24). The owner's own server connects as the owner role.
+ */
+export const OWNER_AGENT_PREFIX = "owner_agent_";
+export const OWNER_AGENT_TABLES: readonly string[] = Object.freeze(
+	Object.values(schema)
+		.flatMap((table) =>
+			is(table, PgTable) ? [getTableConfig(table).name] : [],
+		)
+		.filter((name) => name.startsWith(OWNER_AGENT_PREFIX))
+		.sort(),
+);
+
+/** The eight grant statements; the first seven are copy fixed by the plan. Re-run them after every migration. */
 export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 	validateRoles(roles);
 	const runtime = `"${roles.runtime_role}"`;
@@ -62,6 +80,7 @@ export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 	const tables = RUNTIME_TABLE_PRIVILEGES.join(", ");
 	const sequences = RUNTIME_SEQUENCE_PRIVILEGES.join(", ");
 	const appendOnly = APPEND_ONLY_TABLES.map((t) => `public."${t}"`).join(", ");
+	const ownerAgent = OWNER_AGENT_TABLES.map((t) => `public."${t}"`).join(", ");
 	return [
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
@@ -70,6 +89,7 @@ export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 		`GRANT ${sequences} ON ALL SEQUENCES IN SCHEMA public TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${tables} ON TABLES TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${sequences} ON SEQUENCES TO ${runtime};`,
+		`REVOKE INSERT, UPDATE ON TABLE ${ownerAgent} FROM ${runtime};`,
 	];
 }
 
@@ -84,8 +104,8 @@ export async function applyRuntimeGrants(
 ): Promise<GrantOutcome> {
 	// Validates both names before anything is sent.
 	const statements = runtimeRoleStatements(roles);
-	if (statements.length !== 7) {
-		throw new Error("applyRuntimeGrants: expected exactly seven statements");
+	if (statements.length !== 8) {
+		throw new Error("applyRuntimeGrants: expected exactly eight statements");
 	}
 	const query = async (sql: string, params: unknown[]) =>
 		(await client.query(sql, params)).rows;
@@ -106,7 +126,7 @@ export async function applyRuntimeGrants(
 			return { ok: false, stage: "after", problems: after };
 		}
 		await client.query("COMMIT");
-		return { ok: true, statements: 7 };
+		return { ok: true, statements: 8 };
 	} catch (error) {
 		// Outside a transaction ROLLBACK is only a warning, so it is always safe to send.
 		await client.query("ROLLBACK").catch(() => undefined);

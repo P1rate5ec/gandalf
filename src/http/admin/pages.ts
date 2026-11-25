@@ -1,3 +1,4 @@
+import { getBusinessInfo } from "../../config/business.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
 import {
@@ -16,12 +17,17 @@ import {
 	listProductRows,
 	listTaskRows,
 } from "../../services/inspection.js";
+import { getAssistantView } from "../../services/owner_day/assistant_view.js";
+import { listProposals } from "../../services/owner_day/facts.js";
+import { listUnanswered } from "../../services/owner_day/unanswered.js";
 import type { Formatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
+import { assistantPage } from "./view_assistant.js";
 import { callPage, messagePage } from "./view_call.js";
 import { contactPage, contactsPage } from "./view_contacts.js";
 import { followUpsPage, outboxMessagePage } from "./view_follow_ups.js";
 import { functionsPage } from "./view_functions.js";
+import { unansweredPage } from "./view_unanswered.js";
 import {
 	appointmentsPage,
 	callsPage,
@@ -132,4 +138,23 @@ export function renderMessage(
 	message: string,
 ): SafeHtml {
 	return messagePage(ctx.fmt, title, message);
+}
+
+export async function renderAssistant(ctx: PageContext): Promise<SafeHtml> {
+	return assistantPage(await getAssistantView(ctx.services), ctx.fmt);
+}
+
+export async function renderUnanswered(ctx: PageContext): Promise<SafeHtml> {
+	const { services } = ctx;
+	return unansweredPage(
+		{
+			rows: await listUnanswered(services),
+			proposals: await listProposals(services),
+			current: (topic) => {
+				const info = getBusinessInfo(services.config, topic);
+				return info.status === "known" ? info.answer : undefined;
+			},
+		},
+		ctx.fmt,
+	);
 }

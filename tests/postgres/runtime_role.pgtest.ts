@@ -37,7 +37,7 @@ let owner: Conn;
 const q = (statement: string, params: unknown[]) =>
 	scratch.admin(statement, params);
 
-/** The seven statements, run by the owner on one session. */
+/** The eight statements, run by the owner on one session. */
 async function applyStatementsAsOwner(): Promise<void> {
 	const c = await scratch.client("owner");
 	try {
@@ -345,7 +345,7 @@ test("the grant command fixes CREATE granted to PUBLIC on public", async () => {
 		try {
 			expect(await applyRuntimeGrants(c, roles)).toEqual({
 				ok: true,
-				statements: 7,
+				statements: 8,
 			});
 		} finally {
 			await c.end();

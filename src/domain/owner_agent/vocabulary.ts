@@ -25,6 +25,8 @@ export const OWNER_TASK_SOURCES = Object.freeze([
 	"assistant_page",
 	"terminal",
 	"voice",
+	/** A standing task the owner approved; the owner server starts it. */
+	"schedule",
 ] as const);
 export type OwnerTaskSource = (typeof OWNER_TASK_SOURCES)[number];
 
@@ -49,6 +51,9 @@ export const OWNER_EVENT_KINDS = Object.freeze([
 	"session_handover",
 	"skill_quarantined",
 	"task_finished",
+	"reminder",
+	"briefing",
+	"debrief",
 ] as const);
 export type OwnerEventKind = (typeof OWNER_EVENT_KINDS)[number];
 

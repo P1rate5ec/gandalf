@@ -85,6 +85,13 @@
 			"when": 1795568136971,
 			"tag": "0012_resale",
 			"breakpoints": true
+		},
+		{
+			"idx": 13,
+			"version": "7",
+			"when": 1795573725417,
+			"tag": "0013_ownerside",
+			"breakpoints": true
 		}
 	]
 }

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
 	createSpecialist,
+	extendSpecialist,
 	listSpecialists,
 } from "../../services/owner/agent_specialists.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
@@ -75,6 +76,37 @@ const create = defineOwnerTool({
 				tools: made.specialist.tools,
 			},
 		};
+	},
+});
+
+const extend = defineOwnerTool({
+	name: "extend_specialist",
+	scope: "owner",
+	description:
+		"Give a specialist in the stockpile more tools. The owner is asked to approve it.",
+	args: z.strictObject({
+		specialist: name,
+		add_tools: z.array(z.string().max(50)).min(1).max(MAX_SPECIALIST_TOOLS),
+	}),
+	effects: () => ["permission"],
+	summary: (a) => `give ${a.specialist} the tools ${a.add_tools.join(", ")}`,
+	async execute(ctx, a) {
+		const grantable = ctx.control.grantableTools();
+		if (a.add_tools.some((tool) => !grantable.includes(tool)))
+			return {
+				status: "refused",
+				code: "tool_not_grantable",
+				data: { grantable },
+			};
+		const made = await extendSpecialist(
+			ctx.deps,
+			a,
+			MAX_SPECIALIST_TOOLS,
+			ctx.task_id,
+		);
+		return made.ok
+			? { status: "ok", data: { name: a.specialist, tools: made.value.tools } }
+			: { status: "refused", code: made.error.code };
 	},
 });
 
@@ -159,6 +191,7 @@ export const askOwnerTool = defineOwnerTool({
 export const ORCHESTRATOR_TOOLS: readonly AnyOwnerTool[] = [
 	dispatch,
 	create,
+	extend,
 	list,
 	askOwnerTool,
 ];

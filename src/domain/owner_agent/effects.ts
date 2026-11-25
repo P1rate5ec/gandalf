@@ -33,6 +33,8 @@ export const GATED_EFFECTS = Object.freeze([
 	"computer_input",
 	/** Changes a customer's record: an appointment, an urgent task. */
 	"crm_record",
+	/** Changes what the business says, sends, charges or may do: a switch, a wording, a policy. */
+	"owner_rule",
 ] as const);
 
 export const OWNER_EFFECTS = Object.freeze([

@@ -286,6 +286,8 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/resale/inquiries",
 		"/resale/buying",
 		"/resale/sales",
+		"/assistant",
+		"/unanswered",
 		"/healthz",
 		"/readyz",
 	];

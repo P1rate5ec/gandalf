@@ -480,6 +480,7 @@ export * from "./schema_jobs.js";
 
 /** The owner agent (migration 0010). */
 export * from "./schema_owner_agent.js";
-
+/** The owner's day: schedules, proposed facts, unanswered questions (lane ownerside). */
+export * from "./schema_ownerside.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";

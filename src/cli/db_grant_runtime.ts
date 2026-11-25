@@ -70,7 +70,7 @@ function describeError(error: unknown): string {
 }
 
 /**
- * `pnpm db:grant-runtime --runtime <role> --owner <role>`: applies the seven grant
+ * `pnpm db:grant-runtime --runtime <role> --owner <role>`: applies the eight grant
  * statements for the runtime role, as the owner (DATABASE_URL), in one transaction,
  * refusing a runtime role that is secretly privileged. Never prints DATABASE_URL and
  * never creates a role or a password. Returns the exit code.

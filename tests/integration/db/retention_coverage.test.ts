@@ -34,5 +34,5 @@ test("every text and JSON column is classified exactly once", async () => {
 test("the personal list is the table in the plan", () => {
 	expect(PERSONAL_DATA_COLUMNS).toContain("pending_actions.payload_hash");
 	expect(PERSONAL_DATA_COLUMNS).toContain("calls.from_e164");
-	expect(PERSONAL_DATA_COLUMNS).toHaveLength(64);
+	expect(PERSONAL_DATA_COLUMNS).toHaveLength(69);
 });

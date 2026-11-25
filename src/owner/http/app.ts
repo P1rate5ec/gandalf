@@ -23,6 +23,10 @@ export interface OwnerAppDeps {
 	readonly voice?: VoiceAdapter | undefined;
 	readonly ready: () => Promise<boolean>;
 	readonly poll_ms?: number;
+	/** Says the briefing on the pages, in code's words; needs no model. */
+	readonly brief?: (kind: "briefing" | "debrief") => Promise<string>;
+	/** Told how many pages are open whenever that changes. */
+	readonly on_pages?: (open: number) => void;
 }
 
 const HOST = /^127\.0\.0\.1:\d{1,5}$/;
@@ -31,6 +35,12 @@ const MAX_WAV = 8 * 1024 * 1024;
 const SPEECH_TIMEOUT_MS = 30_000;
 const MAX_STREAMS = 6;
 const STOP = /^(please )?(stop|stop it|stop everything|stop that)[.!]?$/i;
+
+/** Asked for by name, the briefing comes from code at once. */
+const BRIEFING =
+	/^(please )?((give me|read me|read|what is|what's) )?(the |my )?(morning |daily )?briefing( please)?[.!?]?$/i;
+const DEBRIEF =
+	/^(please )?((give me|read me|read|what is|what's) )?(the |my )?(evening |daily )?debrief( please)?[.!?]?$/i;
 
 const LIVE: ReadonlySet<string> = new Set([
 	"running",
@@ -176,6 +186,18 @@ export function buildOwnerApp(deps: OwnerAppDeps): FastifyInstance {
 		if (!body.success) return reply.code(400).send({ code: "bad_request" });
 		const { text, source, conversation_id } = body.data;
 		if (STOP.test(text)) return { stopped: await stopAll() };
+		if (deps.brief !== undefined) {
+			const kind = BRIEFING.test(text)
+				? "briefing"
+				: DEBRIEF.test(text)
+					? "debrief"
+					: undefined;
+			// The words reach the page as an event, like everything that is spoken.
+			if (kind !== undefined) {
+				await deps.brief(kind);
+				return { briefed: kind };
+			}
+		}
 		const made = await surface.submit(text, source, conversation_id);
 		return made.ok
 			? { task_id: made.task_id }
@@ -304,9 +326,11 @@ export function buildOwnerApp(deps: OwnerAppDeps): FastifyInstance {
 		const end = (): void => {
 			clearInterval(timer);
 			streams.delete(end);
+			deps.on_pages?.(streams.size);
 			raw.end();
 		};
 		streams.add(end);
+		deps.on_pages?.(streams.size);
 		raw.on("close", end);
 		await tick();
 	});

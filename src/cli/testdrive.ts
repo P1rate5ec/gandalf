@@ -22,13 +22,14 @@ import { parseArgs } from "node:util";
 import { macStatus } from "../adapters/computer/mac_driver.js";
 import { trustHelp } from "../domain/computer_use/mac_policy.js";
 import { isDirectRun } from "./open_database.js";
-import { loadTestdriveBusiness } from "./testdrive_business.js";
+import { loadTestdriveBusiness, testdriveCopy } from "./testdrive_business.js";
 
 const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
 const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
 const VENV = "var/voice/.venv/bin/python";
 const MAC_HELPER = "var/bin/mac_computer";
+const BUSINESS_FILE = "var/testdrive/business.yaml";
 const PORTS = {
 	brain: 4300,
 	admin: 4301,
@@ -92,6 +93,8 @@ export function planEnvironments(
 		BRAIN_HOST: "127.0.0.1",
 		ADMIN_PORT: String(PORTS.admin),
 		ADMIN_HOST: "127.0.0.1",
+		// The copy the owner's assistant may change (the shipped fiction is never written).
+		TESTDRIVE_BUSINESS_FILE: BUSINESS_FILE,
 		...(options.voice ? { VOICEBOX_PORT: String(PORTS.voice) } : {}),
 	};
 	return {
@@ -130,7 +133,7 @@ export function planEnvironments(
 			OWNER_DATABASE_URL: base.DATABASE_URL,
 			OWNER_API_TOKEN: options.owner_token,
 			OWNER_PORT: String(PORTS.owner),
-			OWNER_BUSINESS_CONFIG: "testdrive/business.yaml",
+			OWNER_BUSINESS_CONFIG: BUSINESS_FILE,
 			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
 			OWNER_AGENT_CHEAP_MODEL:
 				source.OWNER_AGENT_CHEAP_MODEL || "claude-haiku-5-5",
@@ -314,7 +317,7 @@ async function main(): Promise<void> {
 		return fail(
 			"ANTHROPIC_API_KEY is not set. Run this in your own terminal and paste it when asked.",
 		);
-	const business = loadTestdriveBusiness();
+	const business = loadTestdriveBusiness(testdriveCopy());
 	const problem = prepareDatabase(values.fresh);
 	if (problem !== undefined) return fail(problem);
 	mkdirSync("var/testdrive/spool", { recursive: true, mode: 0o700 });

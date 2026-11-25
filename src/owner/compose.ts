@@ -12,6 +12,7 @@ import { SandboxedShell } from "../adapters/computer/sandboxed_shell.js";
 import { SimulatedComputer } from "../adapters/computer/simulated.js";
 import { FsWorkspace } from "../adapters/computer/workspace_fs.js";
 import type { LlmClient } from "../adapters/llm/port.js";
+import { ChildPractice } from "../adapters/practice/child.js";
 import type { SkillCatalogue } from "../adapters/skills/port.js";
 import {
 	DiskSkillStore,
@@ -90,6 +91,8 @@ export interface ComposeOptions {
 	readonly deps: ServiceDeps;
 	readonly env: Env;
 	readonly repo: string;
+	/** Where a confirmed fact is written; absent, the facts tools are withheld. */
+	readonly business_file?: string;
 	readonly llm?: LlmClient;
 	readonly cheap_llm?: LlmClient;
 	/** Names of what is missing, when there is no model. */
@@ -196,6 +199,16 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 						resale: resale.devices,
 						...(shell === undefined ? {} : { shell }),
 						computerKilled: killed,
+						...(options.business_file === undefined
+							? {}
+							: {
+									business_file: resolve(repo, options.business_file),
+									practice: new ChildPractice({
+										repo: realRepo,
+										business_file: resolve(repo, options.business_file),
+										env,
+									}),
+								}),
 					},
 				});
 	const surface = createSurface({
