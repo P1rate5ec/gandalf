@@ -11,3 +11,16 @@ then we can do real testing".
 - No key in the agent's shell. PostgreSQL test cluster answers on 54329. Disk 183 GB free.
 
 ## Work (appended as it happens)
+- Baseline suite at e049ce2 stopped at load 151 (another session was compiling); nine failures re-run alone were all
+  real and were fixed in lane/f-int (124400e), with two product faults found: a visit request the caller could not prove
+  left no team task once anything else was recorded (invariant 7), and a lost move had no customer on its task.
+- Six opus builders (lanes turns, carrier, website, office, resale, ownerside) from e049ce2. Merged into lane/f-merge in
+  this order: resale, int, ownerside, carrier, turns, website, office; migrations 0012 resale, 0013 ownerside,
+  0014 carrier, 0015 website, 0016 office (SQL identical to the lanes', snapshots regenerated, `drizzle-kit check` and an
+  empty generate clean). Seams ruled by the coordinator: website's photo adapter is `adapters/lead_photos`; office's photo
+  route is `/job-photos/:id` and its setting `job_photos`. At b0b0509: tsc, biome, boundaries clean. Suite NOT run yet.
+- Coordinator's mistake: the push of lane/f-merge ran although the secrets scan before it reported 2 matches (joined with
+  `;`, not `&&`). Both are RFC 6455's sample key in a test, private repository, nothing secret. Invariant 8 asks for
+  Bobby's word in the session and none was given today: lane/f-resale and lane/f-merge were pushed on his earlier standing
+  word. No further push until he says so.
+- Independent verifier (end to end on a stand-in model) and independent reviewer started on b0b0509.
