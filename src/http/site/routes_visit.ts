@@ -42,6 +42,12 @@ const FORM = "visit";
 const NO_MATCH =
 	"We could not change a visit with that number here. Check the number, or send the team a message below.";
 
+const messageKey = (who: FormIdentity): string =>
+	visitorId(who.visitor, `change ${who.submission}`);
+/** The word that this visitor's number matched: it is of no use with any other number. */
+const provedField = (ctx: SiteContext, who: FormIdentity, number: string) =>
+	html`<input type="hidden" name="proved" value="${ctx.visitors.readBack(who.visitor, ["found", number])}">`;
+
 function numberForm(
 	ctx: SiteContext,
 	who: FormIdentity,
@@ -135,12 +141,12 @@ ${
 	slots === null || slots.slots.length === 0
 		? ""
 		: html`<section><div class="dimension"><h2>Move it</h2></div>
-<form method="post" action="/visit">${hiddenFields(ctx.visitors, FORM, who)}${carried(fields, ["visit_number"])}
+<form method="post" action="/visit">${hiddenFields(ctx.visitors, FORM, who)}${carried(fields, ["visit_number"])}${provedField(ctx, who, textOf(fields, "visit_number"))}
 ${slotChoices(slots, "", undefined, null)}
 <p class="actions"><button type="submit" name="step" value="check_move">Move to this time</button>${slots.next_from === null ? "" : html`<button type="submit" class="plain" name="step" value="find" formnovalidate>Show later times</button><input type="hidden" name="from" value="${String(slots.next_from)}">`}</p></form></section>`
 }
 <section><div class="dimension"><h2>Cancel it</h2></div>
-<form method="post" action="/visit">${hiddenFields(ctx.visitors, FORM, who)}${carried(fields, ["visit_number"])}
+<form method="post" action="/visit">${hiddenFields(ctx.visitors, FORM, who)}${carried(fields, ["visit_number"])}${provedField(ctx, who, textOf(fields, "visit_number"))}
 <input type="hidden" name="agreed" value="${agreed}">
 <div class="readback"><p>Cancel the visit on <b>${labelOf(visit)}</b>? The time is given to somebody else.</p></div>
 <p><button type="submit" name="step" value="cancel">Yes, cancel this visit</button></p></form></section>`,
@@ -177,7 +183,10 @@ ${slotChoices(slots, "", undefined, null)}
 			FORM,
 			fields,
 			step === "message" ? "submission" : "attempt",
-			{ quick: step !== "message" },
+			{
+				quick: step !== "message",
+				...(step === "message" ? { key: messageKey } : {}),
+			},
 		);
 		const { who } = admitted;
 		if (!admitted.ok)
@@ -199,10 +208,11 @@ ${slotChoices(slots, "", undefined, null)}
 				errors.message = "Keep it under 1000 characters.";
 			if (Object.keys(errors).length > 0)
 				return send(reply, startPage(ctx, shell, who, fields, { errors }), 422);
-			ctx.limiter.count("submission", request.ip);
+			const key = messageKey(who);
+			ctx.limiter.countOnce("submission", request.ip, key);
 			await askToChangeVisit(services, {
 				...contact.details,
-				submission_key: visitorId(who.visitor, `change ${who.submission}`),
+				submission_key: key,
 				message:
 					contact.extension === null
 						? message
@@ -220,8 +230,29 @@ ${slotChoices(slots, "", undefined, null)}
 
 		// A first lookup is counted before it is made, right or wrong. Every later step proves the
 		// number again, and there a wrong one is counted: no step is a way round the limit.
-		const isLookup = step === "find" && textOf(fields, "from") === "";
-		if (ctx.limiter.isOver("visit_number", request.ip))
+		// A page of a visit carries the word that its number already matched: choosing another time is
+		// not a new try, and the last allowed try can still be finished.
+		const number = textOf(fields, "visit_number");
+		const proved = ctx.visitors.agreesTo(
+			who.visitor,
+			["found", number],
+			fields.get("proved"),
+		);
+		const isLookup =
+			step === "find" && textOf(fields, "from") === "" && !proved;
+		// The same cancel pressed twice is done, not a wrong number.
+		const agreed = fields.get("agreed") ?? "";
+		const again = visitorId(who.visitor, `cancelled ${agreed}`);
+		if (step === "cancel" && ctx.limiter.isRepeat(again))
+			return send(
+				reply,
+				donePage(
+					shell,
+					"Your visit is cancelled",
+					"That visit is already cancelled. There is nothing more to do.",
+				),
+			);
+		if (!proved && ctx.limiter.isOver("visit_number", request.ip))
 			return send(
 				reply,
 				startPage(ctx, shell, who, new Map(), { words: TOO_MANY }),
@@ -230,7 +261,7 @@ ${slotChoices(slots, "", undefined, null)}
 		if (isLookup) ctx.limiter.count("visit_number", request.ip);
 		const change = {
 			visitor_key: visitorId(who.visitor, "visit"),
-			visit_number: textOf(fields, "visit_number"),
+			visit_number: number,
 		};
 		const noMatch = () => {
 			if (!isLookup) ctx.limiter.count("visit_number", request.ip);
@@ -250,6 +281,7 @@ ${slotChoices(slots, "", undefined, null)}
 				return send(reply, await foundPage(shell, who, fields, visit));
 			const done = await cancelVisit(services, change);
 			if (!done.ok) return noMatch();
+			ctx.limiter.remember(again);
 			return send(
 				reply,
 				donePage(
@@ -262,6 +294,16 @@ ${slotChoices(slots, "", undefined, null)}
 
 		if (step === "check_move" || step === "move") {
 			const given = new Date(textOf(fields, "starts_at"));
+			// The same move pressed twice, or the time it already has.
+			if (given.getTime() === visit.starts_at.getTime())
+				return send(
+					reply,
+					donePage(
+						shell,
+						step === "move" ? "Your visit is moved" : "Your visit",
+						`It is already on ${labelOf(visit)}. There is nothing more to do, and your visit number stays the same.`,
+					),
+				);
 			const slot = Number.isNaN(given.getTime())
 				? undefined
 				: await checkSlot(services, given, visit.id);
@@ -314,6 +356,7 @@ ${slotChoices(slots, "", undefined, null)}
 					body: html`<section><h1>Is this right?</h1><p>Nothing is changed yet.</p></section>
 <div class="readback"><dl><dt>From</dt><dd>${labelOf(visit)}</dd><dt>To</dt><dd>${labelOf(slot.value)}</dd></dl></div>
 <form method="post" action="/visit">${hiddenFields(ctx.visitors, FORM, who)}${carried(fields, ["visit_number", "starts_at"])}
+${provedField(ctx, who, number)}
 <input type="hidden" name="agreed" value="${ctx.visitors.readBack(who.visitor, said)}">
 <p class="actions"><button type="submit" name="step" value="move">Yes, move it</button><button type="submit" class="plain" name="step" value="find">Choose another time</button></p></form>`,
 				}),

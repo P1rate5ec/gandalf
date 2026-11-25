@@ -88,7 +88,11 @@ export function admit(
 	fields: Fields,
 	limit: SiteLimit,
 	/** A page that only asks for a yes may be answered at once. */
-	options: { quick?: boolean } = {},
+	options: {
+		quick?: boolean;
+		/** Names this one form of this visitor: sent again, it is not a new try. */
+		key?: (who: FormIdentity) => string;
+	} = {},
 ): Admission {
 	const known = deps.visitors.of(request);
 	const given = fields.get("submission") ?? "";
@@ -102,7 +106,10 @@ export function admit(
 		status,
 		words,
 	});
-	if (deps.limiter.isOver(limit, request.ip)) return no(429, TOO_MANY);
+	const isRepeat =
+		options.key !== undefined && deps.limiter.isRepeat(options.key(who));
+	if (!isRepeat && deps.limiter.isOver(limit, request.ip))
+		return no(429, TOO_MANY);
 	deps.limiter.count("attempt", request.ip);
 	if (limit !== "attempt" && deps.limiter.isOver("attempt", request.ip))
 		return no(429, TOO_MANY);

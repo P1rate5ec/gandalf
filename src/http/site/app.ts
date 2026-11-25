@@ -8,7 +8,7 @@ import { CHAT_JS } from "./chat_script.js";
 import { type SiteContext, send } from "./context.js";
 import { siteFacts } from "./facts.js";
 import type { Shell } from "./layout.js";
-import { SiteLimiter } from "./limits.js";
+import { SiteLimiter, siteLimits } from "./limits.js";
 import {
 	areaPage,
 	contactPage,
@@ -64,7 +64,7 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 	const app = Fastify({
 		logger: false,
 		trustProxy: deps.behind_proxy === true ? "127.0.0.1" : false,
-		exposeHeadRoutes: false,
+		exposeHeadRoutes: true,
 		bodyLimit: 64 * 1024,
 		routerOptions: { maxParamLength: 256 },
 	});
@@ -83,7 +83,7 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 		lexicon: deps.lexicon,
 		facts,
 		visitors: new Visitors(services.clock, https),
-		limiter: new SiteLimiter(services.clock),
+		limiter: new SiteLimiter(services.clock, siteLimits(config.website.limits)),
 		logger: deps.logger,
 		shell,
 	};

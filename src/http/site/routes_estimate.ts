@@ -90,6 +90,9 @@ ${replyChoice(fields, errors)}
 	});
 }
 
+const formKey = (who: FormIdentity): string =>
+	visitorId(who.visitor, `estimate ${who.submission}`);
+
 function readEstimate(ctx: SiteContext, fields: Fields) {
 	const contact = readContact(fields, ctx.services.config, {
 		phone: false,
@@ -222,6 +225,7 @@ export function registerEstimateRoutes(
 				FORM,
 				fields,
 				"submission",
+				{ key: formKey },
 			);
 			if (!admitted.ok)
 				return send(
@@ -236,14 +240,14 @@ export function registerEstimateRoutes(
 					estimatePage(ctx, shell, admitted.who, fields, errors),
 					422,
 				);
-			ctx.limiter.count("submission", request.ip);
-			const { visitor, submission } = admitted.who;
+			const key = formKey(admitted.who);
+			ctx.limiter.countOnce("submission", request.ip, key);
 			const out = await fileEstimate(
 				ctx.services,
 				{ photos: ctx.photos, lexicon: ctx.lexicon },
 				{
 					...value,
-					submission_key: visitorId(visitor, `estimate ${submission}`),
+					submission_key: key,
 					photos: files,
 				},
 			);

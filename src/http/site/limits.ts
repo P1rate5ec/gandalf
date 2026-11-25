@@ -1,4 +1,5 @@
 import type { Clock } from "../../adapters/clock/port.js";
+import type { BusinessConfig } from "../../config/business.js";
 import { FailureLimiter } from "../shared/failure_limiter.js";
 
 /*
@@ -9,6 +10,7 @@ import { FailureLimiter } from "../shared/failure_limiter.js";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
+/** As shipped; `website.limits` of the business configuration replaces the first three. */
 export const SITE_LIMITS = {
 	/** Estimate and booking forms sent. */
 	submission: { max: 6, window_ms: HOUR, total: 120 },
@@ -20,6 +22,32 @@ export const SITE_LIMITS = {
 	chat_open: { max: 12, window_ms: HOUR, total: 300 },
 } as const;
 export type SiteLimit = keyof typeof SITE_LIMITS;
+export type SiteLimits = Readonly<
+	Record<SiteLimit, { max: number; window_ms: number; total: number }>
+>;
+
+export function siteLimits(
+	own: BusinessConfig["website"]["limits"],
+): SiteLimits {
+	return {
+		...SITE_LIMITS,
+		submission: {
+			...SITE_LIMITS.submission,
+			max: own.forms_per_hour,
+			total: own.forms_per_hour_everybody,
+		},
+		attempt: {
+			...SITE_LIMITS.attempt,
+			max: own.form_pages_per_hour,
+			total: own.form_pages_per_hour_everybody,
+		},
+		visit_number: {
+			...SITE_LIMITS.visit_number,
+			max: own.visit_lookups_per_day,
+			total: own.visit_lookups_per_day_everybody,
+		},
+	};
+}
 
 const EVERYBODY = "*";
 
@@ -45,9 +73,12 @@ export class SiteLimiter {
 	private readonly each = new Map<SiteLimit, FailureLimiter>();
 	private readonly all = new Map<SiteLimit, FailureLimiter>();
 
-	constructor(clock: Clock) {
+	/** What was counted already: the same form sent again is not a new try. Oldest out first. */
+	private readonly done = new Set<string>();
+
+	constructor(clock: Clock, limits: SiteLimits = SITE_LIMITS) {
 		for (const name of Object.keys(SITE_LIMITS) as SiteLimit[]) {
-			const { max, window_ms, total } = SITE_LIMITS[name];
+			const { max, window_ms, total } = limits[name];
 			const options = { window_ms, max_tracked_addresses: 10_000 };
 			this.each.set(
 				name,
@@ -70,5 +101,23 @@ export class SiteLimiter {
 	count(name: SiteLimit, ip: string): void {
 		this.each.get(name)?.recordFailure(addressKey(ip));
 		this.all.get(name)?.recordFailure(EVERYBODY);
+	}
+
+	isRepeat(key: string): boolean {
+		return this.done.has(key);
+	}
+
+	remember(key: string): void {
+		const oldest = this.done.values().next().value;
+		if (this.done.size >= 10_000 && oldest !== undefined)
+			this.done.delete(oldest);
+		this.done.add(key);
+	}
+
+	/** Counts one form, named by a key only its own visitor can make, once however often it comes. */
+	countOnce(name: SiteLimit, ip: string, key: string): void {
+		if (this.isRepeat(key)) return;
+		this.remember(key);
+		this.count(name, ip);
 	}
 }

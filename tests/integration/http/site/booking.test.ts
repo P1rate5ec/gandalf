@@ -373,6 +373,76 @@ describe("moving and cancelling", () => {
 			expect(v.status).toBe(429);
 		}
 	});
+	test("the limit is the business's own setting; choosing another time is not a new try", async () => {
+		const s = await site({
+			...SITE_CONFIG,
+			website: { ...SITE_CONFIG.website, limits: { visit_lookups_per_day: 1 } },
+		});
+		const { number } = await booked(s);
+		const v = await found(s, number);
+		expect(v.status).toBe(200);
+		for (let i = 0; i < 3; i++) {
+			const starts_at = slotsOf(v)[i] ?? "";
+			await v.post("/visit", v.fields({ step: "check_move", starts_at }));
+			expect(v.body).toContain("Is this right?");
+			await v.post("/visit", v.fields({ step: "find" }));
+			expect(v.status).toBe(200);
+			expect(v.body).toContain("Move it");
+		}
+		const other = await found(s, number);
+		expect(other.status).toBe(429);
+		// Another number may not ride on the word of the first.
+		const w = await opened(s, "/visit", "198.51.100.77");
+		await w.post("/visit", w.fields({ step: "find", visit_number: number }));
+		const starts_at = slotsOf(w)[1] ?? "";
+		await w.post("/visit", w.fields({ step: "check_move", starts_at }));
+		await w.post(
+			"/visit",
+			w.fields({ step: "find", visit_number: "12345678" }),
+		);
+		expect(w.status).toBe(429);
+	});
+	test("the same move, or the same cancel, pressed twice is done, not wrong", async () => {
+		const s = await site();
+		const { number } = await booked(s);
+		const v = await found(s, number);
+		const starts_at = slotsOf(v)[4] ?? "";
+		await v.post("/visit", v.fields({ step: "check_move", starts_at }));
+		const move = v.fields({ step: "move" });
+		await v.post("/visit", move);
+		expect(v.body).toContain("It is now on");
+		await v.post("/visit", move);
+		expect(v.status).toBe(200);
+		expect(v.body).toContain("It is already on");
+		expect(v.body).not.toContain("Is this right?");
+		const w = await found(s, number);
+		const cancel = w.fields({ step: "cancel" });
+		await w.post("/visit", cancel);
+		expect(w.body).toContain("Your visit is cancelled");
+		await w.post("/visit", cancel);
+		expect(w.status).toBe(200);
+		expect(w.body).toContain("already cancelled");
+	});
+	test("a confirm sent again is the same one try", async () => {
+		const s = await site({
+			...SITE_CONFIG,
+			website: { ...SITE_CONFIG.website, limits: { forms_per_hour: 2 } },
+		});
+		const { v } = await readBack(s);
+		const yes = v.fields({ step: "confirm" });
+		for (let i = 0; i < 4; i++) {
+			await v.post("/book", yes);
+			expect(v.status).toBe(200);
+			expect(v.body).toContain("Your visit is booked");
+		}
+		expect((await rows(s)).visits).toHaveLength(1);
+		const second = await readBack(s, {}, await opened(s));
+		await confirm(second.v);
+		expect(second.v.status).toBe(200);
+		const third = await readBack(s, {}, await opened(s));
+		await confirm(third.v);
+		expect(third.v.status).toBe(429);
+	});
 	test("a business that handles changes itself, and anybody stuck, can write to the team", async () => {
 		const s = await site({
 			...SITE_CONFIG,

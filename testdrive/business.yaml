@@ -89,3 +89,11 @@ website:
   contact:
     phone_e164: "+14165550100"
     email: hello@birchline.example
+  # One person trying everything: far above what a real site allows one visitor.
+  limits:
+    forms_per_hour: 300
+    forms_per_hour_everybody: 1000
+    form_pages_per_hour: 2000
+    form_pages_per_hour_everybody: 5000
+    visit_lookups_per_day: 300
+    visit_lookups_per_day_everybody: 1000

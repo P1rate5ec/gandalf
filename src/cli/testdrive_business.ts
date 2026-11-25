@@ -37,12 +37,25 @@ export function testdriveCopy(
 export function loadTestdriveBusiness(
 	path: string = process.env.TESTDRIVE_BUSINESS_FILE || FILE,
 ): BusinessConfig {
-	const config = parseBusinessConfig(parseYaml(readFileSync(path, "utf8")));
+	const config = parseBusinessConfig(withTestLimits(read(path)));
 	if (!/FICTIONAL/.test(config.business.name ?? ""))
 		throw new Error(
 			"the test drive's business must be marked FICTIONAL in business.name",
 		);
 	return config;
+}
+
+const read = (path: string): unknown => parseYaml(readFileSync(path, "utf8"));
+
+/** A copy made before the site's limits were settings gets the test drive's raised ones. */
+function withTestLimits(own: unknown): unknown {
+	const site = (own as { website?: Record<string, unknown> } | null)?.website;
+	if (site === undefined || "limits" in site) return own;
+	const shipped = read(FILE) as { website: { limits: unknown } };
+	return {
+		...(own as object),
+		website: { ...site, limits: shipped.website.limits },
+	};
 }
 
 /** The raw catalogue; the brain's command validates it against the fixture schema. */

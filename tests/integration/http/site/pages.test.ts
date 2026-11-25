@@ -215,6 +215,29 @@ describe("accessible", () => {
 	});
 });
 
+describe("HEAD", () => {
+	test("answers as GET does, without a body; a foreign host is still refused", async () => {
+		const { app } = await site();
+		for (const url of ["/", "/contact", "/site.css", "/healthz", "/nothing"]) {
+			const get = await app.inject({ url, headers: GET });
+			const head = await app.inject({ method: "HEAD", url, headers: GET });
+			expect(head.statusCode).toBe(get.statusCode);
+			expect(head.headers["content-type"]).toBe(get.headers["content-type"]);
+			expect(head.headers["content-security-policy"]).toBe(
+				get.headers["content-security-policy"],
+			);
+			// The HTTP server itself drops the body of a HEAD; the injected one only for a route.
+			if (url !== "/nothing") expect(head.body).toBe("");
+		}
+		const foreign = await app.inject({
+			method: "HEAD",
+			url: "/",
+			headers: { host: "evil.example" },
+		});
+		expect(foreign.statusCode).toBe(421);
+	});
+});
+
 describe("limits", () => {
 	test("an IPv6 visitor is counted by /64, a mapped IPv4 as itself", () => {
 		expect(addressKey("2001:db8:0:1::9")).toBe(
