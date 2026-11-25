@@ -24,6 +24,7 @@ import type {
 	OwnerToolResult,
 } from "../../../src/tools/owner/types.js";
 import { JPEG } from "../../support/photos.js";
+import { taskSaying } from "../office/support.js";
 import { createResaleWorld, type ResaleWorld, stocked } from "./support.js";
 
 /*
@@ -39,7 +40,10 @@ beforeEach(async () => {
 	w = await createResaleWorld();
 	ctx = {
 		deps: w.deps,
-		task_id: w.deps.ids.uuid(),
+		task_id: await taskSaying(
+			w.deps as never,
+			"Tell the buyer he can have it for $100 and no less.",
+		),
 		run_id: w.deps.ids.uuid(),
 		call_key: "0",
 		signal: new AbortController().signal,
@@ -57,14 +61,26 @@ function prepared(name: string, args: unknown) {
 const run = (name: string, args: unknown): Promise<OwnerToolResult> =>
 	registry.execute(ctx, prepared(name, args));
 /** What the tool does once the owner has said yes; the gate itself is tested apart. */
-function yes(name: string, args: unknown): Promise<OwnerToolResult> {
+async function yes(name: string, args: unknown): Promise<OwnerToolResult> {
 	const call = prepared(name, args);
 	expect(call.gate, name).toBe("approve");
 	const tool = [...RESALE_TOOLS, ...RESALE_PHOTO_TOOLS].find(
 		(t) => t.name === name,
 	);
 	if (tool === undefined) throw new Error(name);
-	return tool.execute(ctx, JSON.parse(call.payload_text));
+	const given = JSON.parse(call.payload_text);
+	const read = await tool.record?.(ctx, given);
+	if (read?.ok === false) return read.result;
+	return tool.execute(ctx, given, read?.record);
+}
+/** What the owner is asked to approve. */
+async function asked(name: string, args: unknown) {
+	const bound = await registry.bind(ctx, prepared(name, args));
+	if (!bound.ok) return { refused: bound.result.code };
+	return {
+		summary: bound.call.summary,
+		payload: JSON.parse(bound.call.payload_text) as Record<string, unknown>,
+	};
 }
 
 const ID = "00000000-0000-4000-8000-000000000999";
@@ -151,6 +167,24 @@ describe("the gate", () => {
 		expect(prepared("request_step", GATED.request_step).summary).toContain(
 			"2030-01-09T10:00:00Z",
 		);
+	});
+
+	test("an act on a record that is not there is refused before he is asked", async () => {
+		for (const name of [
+			"stock_confirm",
+			"stock_change",
+			"stock_describe",
+			"listing_step",
+			"request_step",
+			"handover_book",
+			"buy_lead_step",
+			"buying_limits",
+			"sale_record",
+			"return_record",
+		])
+			expect(await asked(name, GATED[name]), name).toEqual({
+				refused: "not_found",
+			});
 	});
 
 	test("bad facts and a card number never get as far as a question", () => {
@@ -385,13 +419,61 @@ test("a buyer's offer through the tools: no minimum and no contact data reach th
 			bundle_skus: [],
 		}),
 	).toMatchObject({ code: "offer_not_in_text" });
-	const proposed = await run("agreement_propose", {
+	const agreement = {
 		conversation_id,
 		quantity: 1,
 		unit_price_minor: 10000,
 		currency: "CAD",
-	});
+		owner_words: "he can have it for $100",
+	};
+	/* Review H4: a price of the model's, or the buyer's, is no agreement. */
+	for (const bad of [
+		{ owner_words: "" },
+		{ unit_price_minor: 9000 },
+		{ unit_price_minor: 3000, owner_words: "$30" },
+		{ owner_words: "he can have it for $100 each" },
+	])
+		expect(
+			await run("agreement_propose", { ...agreement, ...bad }),
+		).toMatchObject({ status: "refused", code: "not_said" });
+	const proposed = await run("agreement_propose", agreement);
 	const product_request_id = String(proposed.data?.product_request_id);
+	const step = {
+		product_request_id,
+		step: "approve",
+		hold_until: "2030-01-09T10:00:00Z",
+	};
+	expect(await asked("request_step", step)).toMatchObject({
+		summary: expect.stringContaining("$100.00 CAD"),
+		payload: {
+			...step,
+			sku,
+			quantity: 1,
+			unit_price_minor: 10000,
+			currency: "CAD",
+			request_kind: "proposed_agreement",
+		},
+	});
+	/* Changed between the yes and the act. */
+	const shown = {
+		quantity: 1,
+		unit_price_minor: 9000,
+		currency: "CAD",
+	};
+	const { decideRequest, cancelRequest } = await import(
+		"../../../src/services/resale/requests.js"
+	);
+	expect(
+		await decideRequest(w.deps, {
+			product_request_id,
+			approve: true,
+			hold_until: new Date(step.hold_until),
+			seen: shown,
+		}),
+	).toMatchObject({ ok: false, error: { code: "changed" } });
+	expect(
+		await cancelRequest(w.deps, { product_request_id, seen: shown }),
+	).toMatchObject({ ok: false, error: { code: "changed" } });
 	expect(
 		await yes("request_step", {
 			product_request_id,
@@ -435,6 +517,38 @@ test("buying through the tools: limits drafted and, with a yes, active; the maxi
 		],
 	});
 	expect(drafted).toMatchObject({ status: "ok", data: { version: 1 } });
+	/* Review M6: what he says yes to is the stored version, not figures of the call's own. */
+	const activate = {
+		action: "activate",
+		version: 1,
+		currency: "CAD",
+		categories: [],
+	};
+	const stored = {
+		category: "furniture",
+		maximum_unit_minor: 5000,
+		opening_bps: 6000,
+		maximum_quantity: 4,
+	};
+	const question = await asked("buying_limits", activate);
+	expect(question).toMatchObject({
+		summary: expect.stringContaining("at most $50.00 CAD each"),
+		payload: { limits: [expect.stringContaining("furniture: at most $50.00")] },
+	});
+	expect(
+		await asked("buying_limits", { ...activate, categories: [stored] }),
+	).not.toHaveProperty("refused");
+	for (const other of [
+		{ categories: [{ ...stored, maximum_unit_minor: 100 }] },
+		{ categories: [stored, { ...stored, category: "tools" }] },
+		{ currency: "USD" },
+	])
+		expect(await asked("buying_limits", { ...activate, ...other })).toEqual({
+			refused: "changed",
+		});
+	expect((await w.deps.db.select().from(buyingLimits))[0]?.status).toBe(
+		"draft",
+	);
 	expect(
 		await yes("buying_limits", {
 			action: "activate",

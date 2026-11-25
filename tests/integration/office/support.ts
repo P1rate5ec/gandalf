@@ -4,6 +4,10 @@ import { decideGate } from "../../../src/domain/owner_agent/effects.js";
 import type { ServiceDeps } from "../../../src/services/deps.js";
 import type { LineInput } from "../../../src/services/office/lines.js";
 import { savePriceBookItem } from "../../../src/services/office/price_book.js";
+import {
+	approveOutboundMessage,
+	listWaitingMessages,
+} from "../../../src/services/owner/outbound_approval.js";
 import { OFFICE_TOOLS } from "../../../src/tools/owner/office_tools.js";
 import type {
 	OwnerToolContext,
@@ -64,18 +68,19 @@ export async function callTool(
 ): Promise<OwnerToolResult> {
 	const tool = toolNamed(name);
 	calls++;
-	return tool.execute(
-		{
-			deps,
-			task_id,
-			run_id: task_id,
-			call_key: `c${calls}`,
-			signal: new AbortController().signal,
-			control: {} as never,
-			...over,
-		},
-		tool.args.parse(args),
-	);
+	const ctx: OwnerToolContext = {
+		deps,
+		task_id,
+		run_id: task_id,
+		call_key: `c${calls}`,
+		signal: new AbortController().signal,
+		control: {} as never,
+		...over,
+	};
+	const given = tool.args.parse(args);
+	const read = await tool.record?.(ctx, given);
+	if (read?.ok === false) return read.result;
+	return tool.execute(ctx, given, read?.record);
 }
 
 /** A contact with a construction lead that has what an estimate needs. */
@@ -143,3 +148,15 @@ export const stockPriceBook = (deps: ServiceDeps) =>
 			tax_class: "standard",
 		}),
 	);
+
+/** The owner's yes to each waiting message, as it stands. */
+export async function releaseAll(deps: ServiceDeps): Promise<void> {
+	for (const m of await listWaitingMessages(deps)) {
+		const done = await approveOutboundMessage(deps, {
+			message_id: m.id,
+			by: "owner",
+			content_sha256: m.content_sha256,
+		});
+		if (!done.ok) throw new Error(done.error.code);
+	}
+}

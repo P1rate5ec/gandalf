@@ -16,7 +16,16 @@ export interface Bench {
 	readonly task_id: string;
 	gate(name: string, args: unknown): string;
 	/** Runs it; a gated call runs only after the owner's yes to its exact bytes. */
-	run(name: string, args?: unknown): Promise<OwnerToolResult>;
+	run(
+		name: string,
+		args?: unknown,
+		/** Happens after the yes and before the act. */
+		between?: () => Promise<unknown>,
+	): Promise<OwnerToolResult>;
+	/** What the owner was last asked to approve. */
+	asked(): Record<string, unknown>;
+	/** The one line of it that is read out. */
+	said(): string;
 	/** Tries it with no approval. */
 	bare(name: string, args?: unknown): Promise<OwnerToolResult>;
 	ctx: OwnerToolContext;
@@ -26,10 +35,12 @@ export interface Bench {
 export async function toolBench(
 	deps: TestDeps,
 	extra: Partial<OwnerToolContext> = {},
+	/** The owner's own words. */
+	request = "test",
 ): Promise<Bench> {
 	const registry = createOwnerRegistry();
 	const task_id = await createTask(deps, {
-		request: "test",
+		request,
 		source: "terminal",
 		runner_id: "r1",
 	});
@@ -40,6 +51,7 @@ export async function toolBench(
 		messages: [],
 	});
 	let n = 0;
+	const asked: string[] = [];
 	const ctx: OwnerToolContext = {
 		deps,
 		task_id,
@@ -68,18 +80,28 @@ export async function toolBench(
 			const call = prepare(name, args);
 			return "gate" in call ? registry.execute(ctx, call) : call;
 		},
-		async run(name, args = {}) {
+		said: () => asked[1] ?? "",
+		asked: () => JSON.parse(asked[0] ?? "null") as Record<string, unknown>,
+		async run(name, args = {}, between) {
 			const call = prepare(name, args);
 			if (!("gate" in call)) return call;
 			const here = { ...ctx, call_key: `c${++n}` };
 			if (call.gate === "run") return registry.execute(here, call);
+			const bound = await registry.bind(here, call);
+			if (!bound.ok) return bound.result;
+			asked.splice(
+				0,
+				asked.length,
+				bound.call.payload_text,
+				bound.call.summary,
+			);
 			const proposed = await proposeApproval(deps, {
 				task_id,
 				run_id: run.id,
 				tool_call_id: here.call_key,
 				action: call.name,
-				payload_text: call.payload_text,
-				summary: call.summary,
+				payload_text: bound.call.payload_text,
+				summary: bound.call.summary,
 			});
 			if (!proposed.ok) throw new Error(proposed.error.code);
 			const approval = await getApproval(deps, proposed.value.approval_id);
@@ -91,7 +113,8 @@ export async function toolBench(
 				via: "inspection_ui",
 			});
 			if (!decided.ok) throw new Error("not decided");
-			return registry.execute(here, call, approval.id);
+			await between?.();
+			return registry.execute(here, bound.call, approval.id);
 		},
 	};
 }

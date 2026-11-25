@@ -76,6 +76,19 @@ export interface OwnerToolResult {
 	readonly untrusted?: readonly UntrustedText[];
 }
 
+/** JSON only: it becomes part of the bytes the owner approves. */
+export type RecordValue =
+	| string
+	| number
+	| boolean
+	| null
+	| readonly RecordValue[]
+	| { readonly [name: string]: RecordValue };
+export type ApprovalRecord = Readonly<Record<string, RecordValue>>;
+export type Recorded =
+	| { readonly ok: true; readonly record: ApprovalRecord }
+	| { readonly ok: false; readonly result: OwnerToolResult };
+
 export interface OwnerToolDefinition<Args> {
 	readonly name: string;
 	readonly scope: "owner";
@@ -83,11 +96,24 @@ export interface OwnerToolDefinition<Args> {
 	readonly args: z.ZodType<Args>;
 	/** Everything the call does, read from its validated arguments. */
 	effects(args: Args): readonly OwnerEffect[];
-	/** One line for the owner, written by code. */
-	summary(args: Args): string;
+	/** One line for the owner, written by code. The record is there once it has been read. */
+	summary(args: Args, record?: ApprovalRecord): string;
+	/**
+	 * What the arguments only name, read from the records by code: the words, the amounts and
+	 * the people the owner says yes to. It joins the arguments in the approved bytes, and is read
+	 * again when the call runs: anything that changed refuses the old yes. A field that an
+	 * argument states too has to agree with it. Names no model wrote; nothing here is masked,
+	 * and nothing here goes to a model.
+	 */
+	record?(ctx: OwnerToolContext, args: NoInfer<Args>): Promise<Recorded>;
 	/** Refused outright (before any approval is asked), with a code. */
 	refuse?(args: Args): string | undefined;
-	execute(ctx: OwnerToolContext, args: Args): Promise<OwnerToolResult>;
+	/** `record` is what was read and approved, for a tool that has one. */
+	execute(
+		ctx: OwnerToolContext,
+		args: Args,
+		record?: ApprovalRecord,
+	): Promise<OwnerToolResult>;
 }
 
 export type AnyOwnerTool = OwnerToolDefinition<unknown>;

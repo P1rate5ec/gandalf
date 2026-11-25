@@ -65,7 +65,7 @@ test("a spoken yes approves exactly what was read out, once, and is audited with
 	const approval = await openApproval(deps);
 	const asked = await surface.voice.next();
 	expect(asked?.speak).toBe(
-		`booker wants to book an appointment at ${args.starts_at}. contact id: ${CONTACT}. purpose: visit. starts at: ${args.starts_at}. Do you approve?`,
+		`booker wants to book an appointment at ${args.starts_at}. contact id: ${CONTACT}. purpose: visit. recipient name: Pat Example. starts at: ${args.starts_at}. Do you approve?`,
 	);
 	const request = asked?.request_id ?? "";
 	// The assistant is still speaking: its own voice approves nothing.

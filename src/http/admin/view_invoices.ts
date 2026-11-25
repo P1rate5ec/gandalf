@@ -22,6 +22,8 @@ import {
 	officeButton,
 	officeForm,
 	officeTextForm,
+	RELEASE_NOTE,
+	SENT_HOW,
 } from "./view_office_common.js";
 import {
 	LINES_HELP,
@@ -174,6 +176,10 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 				)
 			: ""
 	}${
+		view.state === "awaiting_release"
+			? html`${RELEASE_NOTE}${officeForm("invoice-sent-myself", "I sent it myself", [["due_on", "due day, such as 2030-01-31", view.due_on ?? ""], ...SENT_HOW], seen)}`
+			: ""
+	}${
 		owed
 			? html`${officeForm(
 					"payment-record",
@@ -186,7 +192,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 					{ invoice_id: view.id },
 				)}${officeButton("invoice-dispute", view.disputed_at === null ? "The customer disputes it" : "No longer disputed", { invoice_id: view.id, disputed: view.disputed_at === null ? "yes" : "no" })}`
 			: ""
-	}${view.state === "draft" || view.state === "issued" ? officeButton("invoice-void", "Void it", seen) : ""}`;
+	}${["draft", "awaiting_release", "issued"].includes(view.state) ? officeButton("invoice-void", "Void it", seen) : ""}`;
 	return page({
 		title: `Invoice ${view.number}`,
 		active: "/invoices",
@@ -200,7 +206,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 			lede: html`For <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.${view.job_id === null ? "" : html` On <a href="/jobs/${view.job_id}">the job</a>.`} Still open: ${fmt.money(view.due_minor, view.currency)}.`,
 		})}
 ${linesTable(view.lines, view, fmt)}
-${view.credited_minor === 0 ? "" : html`<p class="note">Deposits already invoiced, taken off: ${fmt.money(view.credited_minor, view.currency)}.</p>`}
+${view.credited_minor === 0 ? "" : html`<p class="note">Already invoiced (deposits and progress), taken off: ${fmt.money(view.credited_minor, view.currency)}.</p>`}
 ${totalsList(view, fmt)}
 ${paymentsTable(view, fmt)}
 ${block("Next", html`${acts}<p class="note"><a href="/invoices/${view.id}/print">Print</a></p>`, "A payment is your record of money that came in some other way. No card number is ever taken or stored here.")}`,
@@ -218,7 +224,7 @@ export const invoicePrintPage = (
 		title: view.title,
 		customer: view.contact_name,
 		facts: [
-			...(view.state === "draft"
+			...(view.state === "draft" || view.state === "awaiting_release"
 				? [["State", "draft, not issued"] as const]
 				: view.state === "void"
 					? [["State", "void"] as const]

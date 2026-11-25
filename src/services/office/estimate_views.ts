@@ -39,7 +39,12 @@ export interface EstimateView extends EstimateRow {
 	readonly lines: readonly PricedLine[];
 }
 
-const OPEN: readonly string[] = ["draft", "approved", "sent"];
+const OPEN: readonly string[] = [
+	"draft",
+	"approved",
+	"awaiting_release",
+	"sent",
+];
 
 async function rows(
 	deps: ServiceDeps,

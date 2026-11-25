@@ -7,7 +7,7 @@ import {
 	expectedDeliveries,
 	planDelivery,
 } from "../../services/office/deliveries.js";
-import { CHANNELS } from "../../services/office/messages.js";
+import { WRITTEN_CHANNELS } from "../../services/office/messages.js";
 import {
 	draftPurchaseRequest,
 	type PurchaseRequestView,
@@ -35,6 +35,12 @@ import {
 	uuid,
 	uuidOrBlank,
 } from "./office_common.js";
+import {
+	deliveryRecord,
+	purchaseRequestRecord,
+	supplierWordsRecord,
+	withAddress,
+} from "./office_records.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /**
@@ -188,14 +194,17 @@ const requestSend = defineOwnerTool({
 	name: "purchase_request_send",
 	scope: "owner",
 	description:
-		"Put a drafted purchase request in the outbox, with the number it has. The owner is asked to approve it.",
+		"Put a drafted purchase request in the outbox, with the number it has, where it waits for the owner's release. The owner is asked to approve it.",
 	args: z.strictObject({
 		purchase_request_id: uuid,
 		number: z.number().int().min(1),
-		channel: z.enum(CHANNELS),
+		channel: z.enum(WRITTEN_CHANNELS),
 	}),
-	effects: () => ["send", "crm_record"],
-	summary: (a) => `send purchase request ${a.number} by ${a.channel}`,
+	effects: () => ["crm_record"],
+	summary: (a) =>
+		`put purchase request ${a.number} in the outbox by ${a.channel}, for your release`,
+	record: async (ctx, a) =>
+		withAddress(ctx, await purchaseRequestRecord(ctx, a), a.channel),
 	execute: (ctx, a) => settle(sendPurchaseRequest(ctx.deps, a)),
 });
 
@@ -212,6 +221,7 @@ const requestClose = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`mark purchase request ${a.number} ${a.to === "closed" ? "closed" : "cancelled"}`,
+	record: purchaseRequestRecord,
 	execute: (ctx, a) => settle(stepPurchaseRequest(ctx.deps, a)),
 });
 
@@ -241,8 +251,8 @@ const wordsSettle = defineOwnerTool({
 		"The owner agrees to, or refuses, what a supplier said. Only when the owner says so; it changes no price. The owner is asked to approve it.",
 	args: z.strictObject({ supplier_record_id: uuid, agree: z.boolean() }),
 	effects: () => ["crm_record"],
-	summary: (a) =>
-		`${a.agree ? "agree to" : "refuse"} what the supplier said (record ${a.supplier_record_id})`,
+	summary: (a) => `${a.agree ? "agree to" : "refuse"} what the supplier said `,
+	record: supplierWordsRecord,
 	execute: (ctx, a) => settle(decideSupplierRecord(ctx.deps, a)),
 });
 
@@ -282,6 +292,7 @@ const deliveryChange = defineOwnerTool({
 		a.change === "window"
 			? `move a delivery to ${a.day}, ${a.from} to ${a.to}`
 			: `mark a delivery ${a.change}`,
+	record: deliveryRecord,
 	execute: (ctx, { delivery_id, change, ...window }) =>
 		settle(
 			changeDelivery(

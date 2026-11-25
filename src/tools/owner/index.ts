@@ -8,6 +8,7 @@ import { JOB_TOOLS } from "./job_tools.js";
 import { MONEY_TOOLS } from "./money_tools.js";
 import { OFFICE_TOOLS } from "./office_tools.js";
 import { ORCHESTRATOR_TOOLS } from "./orchestration_tools.js";
+import { OUTBOX_TOOLS } from "./outbox_tools.js";
 import { PRACTICE_TOOLS } from "./practice_tools.js";
 import { OwnerToolRegistry } from "./registry.js";
 import { RESALE_PHOTO_TOOLS, RESALE_TOOLS } from "./resale_tools.js";
@@ -39,6 +40,7 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 		...DAY_TOOLS,
 		...PRACTICE_TOOLS,
 		...OFFICE_TOOLS,
+		...OUTBOX_TOOLS,
 		...WORKSPACE_TOOLS,
 		...SHELL_TOOLS,
 		...BROWSER_TOOLS,

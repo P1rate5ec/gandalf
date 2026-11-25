@@ -31,7 +31,7 @@ import {
 	type JobRow,
 	listJobs,
 } from "../../services/office/job_views.js";
-import { CHANNELS } from "../../services/office/messages.js";
+import { WRITTEN_CHANNELS } from "../../services/office/messages.js";
 import {
 	amount,
 	found,
@@ -42,7 +42,14 @@ import {
 	uuid,
 	uuidOrBlank,
 } from "./office_common.js";
-import { lineData, lines, spoken } from "./office_estimate_tools.js";
+import { lineData, lines } from "./office_estimate_tools.js";
+import {
+	changeOrderRecord,
+	invoiceRecord,
+	paymentRecord,
+	totalOf,
+	withAddress,
+} from "./office_records.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /**
@@ -176,8 +183,8 @@ const changeStep = defineOwnerTool({
 		to: z.enum(["approved", "accepted", "declined", "cancelled"]),
 	}),
 	effects: () => ["crm_record"],
-	summary: (a) =>
-		`mark change order ${a.number}, total ${spoken(a.total_minor)}, as ${a.to}`,
+	summary: (a, r) => `mark change order ${a.number}${totalOf(r)}, as ${a.to}`,
+	record: changeOrderRecord,
 	execute: (ctx, a) => settle(stepChangeOrder(ctx.deps, a)),
 });
 
@@ -185,11 +192,13 @@ const changeSend = defineOwnerTool({
 	name: "change_order_send",
 	scope: "owner",
 	description:
-		"Send an approved change order to the customer (the outbox), or record it as handed over. The owner is asked to approve it.",
-	args: z.strictObject({ ...seenOrder, channel: z.enum(CHANNELS) }),
-	effects: () => ["send", "crm_record"],
-	summary: (a) =>
-		`send change order ${a.number}, total ${spoken(a.total_minor)}, by ${a.channel.replace("_", " ")}`,
+		"Put an approved change order in the outbox, where it waits for the owner's release. The owner is asked to approve it.",
+	args: z.strictObject({ ...seenOrder, channel: z.enum(WRITTEN_CHANNELS) }),
+	effects: () => ["crm_record"],
+	summary: (a, r) =>
+		`put change order ${a.number}${totalOf(r)}, in the outbox by ${a.channel}, for your release`,
+	record: async (ctx, a) =>
+		withAddress(ctx, await changeOrderRecord(ctx, a), a.channel),
 	execute: (ctx, a) => settle(sendChangeOrder(ctx.deps, a)),
 });
 
@@ -288,7 +297,7 @@ const draftJobBill = defineOwnerTool({
 	name: "invoice_draft_job",
 	scope: "owner",
 	description:
-		"Draft a job's invoice from what was agreed: its accepted estimate, less deposits, and accepted change orders. Nothing is sent.",
+		"Draft a job's invoice from what was agreed: its accepted estimate, less the deposits and progress invoices already issued, and accepted change orders. Nothing is sent.",
 	args: z.strictObject({
 		job_id: uuid,
 		include_estimate: z.boolean(),
@@ -324,15 +333,17 @@ const issue = defineOwnerTool({
 	name: "invoice_issue",
 	scope: "owner",
 	description:
-		"Issue a draft invoice with its due day: sms or email puts it in the outbox; paper or in_person records that the owner handed it over. The owner is asked to approve it.",
+		"Put a draft invoice with its due day in the outbox, where it waits for the owner's release; it is issued from then. The owner is asked to approve it. One the owner handed over themselves goes through document_sent_myself.",
 	args: z.strictObject({
 		...seenInvoice,
 		due_on: z.iso.date(),
-		channel: z.enum(CHANNELS),
+		channel: z.enum(WRITTEN_CHANNELS),
 	}),
-	effects: () => ["send", "crm_record"],
-	summary: (a) =>
-		`issue invoice ${a.number}, total ${spoken(a.total_minor)}, due ${a.due_on}, by ${a.channel.replace("_", " ")}`,
+	effects: () => ["crm_record"],
+	summary: (a, r) =>
+		`put invoice ${a.number}${totalOf(r)}, due ${a.due_on}, in the outbox by ${a.channel}, for your release`,
+	record: async (ctx, a) =>
+		withAddress(ctx, await invoiceRecord(ctx, a), a.channel),
 	execute: (ctx, a) => settle(issueInvoice(ctx.deps, a)),
 });
 
@@ -343,7 +354,8 @@ const voidBill = defineOwnerTool({
 		"Void a draft or unpaid invoice. The owner is asked to approve it.",
 	args: z.strictObject(seenInvoice),
 	effects: () => ["crm_record"],
-	summary: (a) => `void invoice ${a.number}, total ${spoken(a.total_minor)}`,
+	summary: (a, r) => `void invoice ${a.number}${totalOf(r)}`,
+	record: invoiceRecord,
 	execute: (ctx, a) => settle(voidInvoice(ctx.deps, a)),
 });
 
@@ -358,6 +370,7 @@ const dispute = defineOwnerTool({
 		a.disputed
 			? "record that an invoice is disputed"
 			: "record that an invoice's dispute is settled",
+	record: invoiceRecord,
 	execute: (ctx, a) => settle(setInvoiceDisputed(ctx.deps, a)),
 });
 
@@ -377,6 +390,7 @@ const payment = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`record a payment of ${a.amount} on invoice ${a.number}, ${a.method.replace("_", " ")}, received ${a.received_on}`,
+	record: invoiceRecord,
 	execute: (ctx, { owner_words, ...a }) =>
 		settle(
 			recordPayment(ctx.deps, a, { origin: originOf(ctx), words: owner_words }),
@@ -391,6 +405,7 @@ const payBack = defineOwnerTool({
 	args: z.strictObject({ payment_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "take back a recorded payment",
+	record: paymentRecord,
 	execute: (ctx, a) => settle(reversePayment(ctx.deps, a)),
 });
 

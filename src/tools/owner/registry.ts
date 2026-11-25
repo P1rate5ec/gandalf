@@ -18,8 +18,10 @@ import {
 } from "./computer_grants.js";
 import type {
 	AnyOwnerTool,
+	ApprovalRecord,
 	OwnerToolContext,
 	OwnerToolResult,
+	Recorded,
 } from "./types.js";
 
 /**
@@ -93,6 +95,11 @@ export class OwnerToolRegistry {
 				throw new OwnerRegistryError(
 					`tool ${name} arguments must be a strict object`,
 				);
+			if (
+				definition.record !== undefined &&
+				typeof definition.record !== "function"
+			)
+				throw new OwnerRegistryError(`tool ${name} has a bad record`);
 			this.#tools.set(name, definition);
 			this.#specs.set(
 				name,
@@ -152,6 +159,70 @@ export class OwnerToolRegistry {
 		return { ok: true, call };
 	}
 
+	/**
+	 * The call with what it is about read into its bytes: what the owner is asked to approve. A
+	 * call whose record cannot be read, or says otherwise than its arguments, is refused unasked.
+	 */
+	async bind(ctx: OwnerToolContext, call: PreparedCall): Promise<Prepared> {
+		const held = this.#prepared.get(call);
+		if (held === undefined) return refused("not_prepared");
+		const read = await this.#read(ctx, held);
+		if (!read.ok) return read;
+		const { definition, args } = held;
+		const bound: PreparedCall = Object.freeze({
+			...call,
+			payload_text: read.payload_text,
+			summary: definition.summary(args, read.record),
+		});
+		this.#prepared.set(bound, held);
+		return { ok: true, call: bound };
+	}
+
+	async #read(
+		ctx: OwnerToolContext,
+		{ definition, args }: Held,
+	): Promise<
+		| { ok: true; payload_text: string; record: ApprovalRecord | undefined }
+		| { ok: false; result: OwnerToolResult }
+	> {
+		const gated = decideGate(definition.effects(args)) !== "run";
+		if (definition.record === undefined || !gated)
+			return { ok: true, payload_text: canonicalJson(args), record: undefined };
+		let read: Recorded;
+		try {
+			read = await definition.record(ctx, args);
+		} catch (error) {
+			if (ctx.signal.aborted) throw error;
+			const name = error instanceof Error ? error.name : "";
+			const code = (error as { code?: unknown } | null)?.code;
+			return {
+				ok: false,
+				result: {
+					status: "error",
+					code:
+						name === "WorkspaceError" && typeof code === "string"
+							? code
+							: "internal",
+				},
+			};
+		}
+		if (!read.ok) return read;
+		const stated = args as Record<string, unknown>;
+		for (const [name, value] of Object.entries(read.record))
+			if (
+				Object.hasOwn(stated, name) &&
+				canonicalJson(stated[name]) !== canonicalJson(value)
+			)
+				return refused("changed", {
+					message: `The record does not say that now (${name}). Read it again.`,
+				});
+		return {
+			ok: true,
+			payload_text: canonicalJson({ ...stated, ...read.record }),
+			record: read.record,
+		};
+	}
+
 	/** Runs a prepared call. A gated one must claim its approval first, or it is refused. */
 	async execute(
 		ctx: OwnerToolContext,
@@ -162,18 +233,30 @@ export class OwnerToolRegistry {
 		if (held === undefined) return { status: "refused", code: "not_prepared" };
 		const { definition, args } = held;
 		// Decided again here, from the arguments that will run.
+		let record: ApprovalRecord | undefined;
 		if (decideGate(definition.effects(args)) !== "run") {
 			if (approval_id === undefined)
 				return { status: "refused", code: "needs_approval" };
+			// Read again: a yes covers what was read out and nothing that came after it.
+			const read = await this.#read(ctx, held);
+			if (!read.ok) return read.result;
+			record = read.record;
 			const claimed = await claimApproved(ctx.deps, {
 				approval_id,
 				run_id: ctx.run_id,
 				action: definition.name,
-				payload_text: canonicalJson(args),
+				payload_text: read.payload_text,
 			});
-			if (!claimed.ok) return { status: "refused", code: claimed.code };
+			if (!claimed.ok)
+				return {
+					status: "refused",
+					code:
+						claimed.code === "mismatch" && record !== undefined
+							? "changed"
+							: claimed.code,
+				};
 		}
-		return this.#run(ctx, held, { approval_id: approval_id ?? null });
+		return this.#run(ctx, held, { approval_id: approval_id ?? null }, record);
 	}
 
 	/** Whether the task's one yes can cover this call at all. */
@@ -323,10 +406,11 @@ export class OwnerToolRegistry {
 		ctx: OwnerToolContext,
 		{ definition, args }: Held,
 		under: Readonly<Record<string, string | null>>,
+		record?: ApprovalRecord,
 	): Promise<OwnerToolResult> {
 		let result: OwnerToolResult;
 		try {
-			result = await definition.execute(ctx, args);
+			result = await definition.execute(ctx, args, record);
 		} catch (error) {
 			// The task was stopped or the runner is closing: the runner decides, not the model.
 			if (ctx.signal.aborted) throw error;

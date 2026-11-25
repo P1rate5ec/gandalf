@@ -16,7 +16,10 @@ export const OWNER_PAGE: Origin = { kind: "owner_page" };
 /** Kept as the line's words when the owner typed the amount into a form. */
 export const ENTERED = "entered by the owner";
 
-/** What the owner said in the task's conversation. */
+/**
+ * What the owner said in the task's conversation. A standing task's text was written by a model
+ * when it set the schedule, so it is not the owner speaking; their answers in that task are.
+ */
 export async function ownerMessages(
 	deps: ServiceDeps,
 	task_id: string,
@@ -28,7 +31,11 @@ export async function ownerMessages(
 		.where(eq(ownerAgentTasks.id, task_id));
 	if (task === undefined) return [];
 	const tasks = await deps.db
-		.select({ id: ownerAgentTasks.id, request: ownerAgentTasks.request })
+		.select({
+			id: ownerAgentTasks.id,
+			request: ownerAgentTasks.request,
+			source: ownerAgentTasks.source,
+		})
 		.from(ownerAgentTasks)
 		.where(eq(ownerAgentTasks.conversationId, task.conversation))
 		.limit(500);
@@ -46,7 +53,7 @@ export async function ownerMessages(
 		)
 		.limit(500);
 	return [
-		...tasks.map((t) => t.request),
+		...tasks.flatMap((t) => (t.source === "schedule" ? [] : [t.request])),
 		...answers.flatMap((a) => (a.answer === null ? [] : [a.answer])),
 	];
 }

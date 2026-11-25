@@ -116,6 +116,14 @@ const ESTIMATES: readonly (readonly [string, OfficeAction])[] = [
 		),
 	],
 	[
+		"estimate-sent-myself",
+		officeAction(
+			seenEstimate.extend({ channel: z.enum(CHANNELS) }),
+			(services, input) => sendEstimate(services, { ...input, by_owner: true }),
+			recordPage("estimates", "estimate_id"),
+		),
+	],
+	[
 		"estimate-job",
 		officeAction(
 			z.strictObject({ estimate_id: text }),

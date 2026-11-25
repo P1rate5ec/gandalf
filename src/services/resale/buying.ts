@@ -12,6 +12,7 @@ import {
 	evaluatePurchase,
 	formatMoneyForSpeech,
 	MAX_AMOUNT_MINOR_UNITS,
+	moneyWithCode,
 	overBuyingLimit,
 	type PurchaseJudgement,
 	parseBuyingLimits,
@@ -411,6 +412,53 @@ export function activateLimits(
 		return done({ version });
 	});
 }
+
+/** A version's limits as the owner reads them; null reads the one in force. */
+export async function limitsFacts(
+	deps: ResaleDeps,
+	version: number | null,
+): Promise<
+	{ version: number; currency: string; limits: string[] } | undefined
+> {
+	const [row] = await deps.db
+		.select()
+		.from(buyingLimits)
+		.where(
+			version === null
+				? eq(buyingLimits.status, "active")
+				: eq(buyingLimits.version, version),
+		);
+	const rules = row === undefined ? undefined : parseBuyingLimits(row.rules);
+	if (row === undefined || rules === undefined || !rules.ok) return undefined;
+	const { currency, categories } = rules.value;
+	return {
+		version: row.version,
+		currency,
+		limits: limitLines(
+			currency,
+			Object.entries(categories).map(([category, rule]) => ({
+				category,
+				...rule,
+			})),
+		),
+	};
+}
+
+export const limitLines = (
+	currency: string,
+	categories: readonly {
+		readonly category: string;
+		readonly maximum_unit_minor: number;
+		readonly opening_bps: number;
+		readonly maximum_quantity: number;
+	}[],
+): string[] =>
+	[...categories]
+		.sort((a, b) => (a.category < b.category ? -1 : 1))
+		.map(
+			(c) =>
+				`${c.category}: at most ${moneyWithCode(c.maximum_unit_minor, currency)} each, a counter opens at ${c.opening_bps / 100} percent of it, at most ${c.maximum_quantity}`,
+		);
 
 export const listLimits = (deps: ResaleDeps) =>
 	deps.db

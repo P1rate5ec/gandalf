@@ -35,8 +35,18 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
  * are the business's books. Reads the schema only; retention*.ts alone import this.
  */
 
-const OPEN_ESTIMATES = ["draft", "approved", "sent"] as const;
-const OPEN_INVOICES = ["draft", "issued", "part_paid"] as const;
+const OPEN_ESTIMATES = [
+	"draft",
+	"approved",
+	"awaiting_release",
+	"sent",
+] as const;
+const OPEN_INVOICES = [
+	"draft",
+	"awaiting_release",
+	"issued",
+	"part_paid",
+] as const;
 
 interface Contact {
 	readonly id: string;
@@ -108,6 +118,17 @@ export async function eraseOffice(
 			.set({ title: DELETED, notes: null })
 			.where(inArray(estimateVersions.estimateId, ids(own.estimates)));
 	}
+	/* Its waiting message is cancelled below, so it was never asked for. */
+	if (own.invoices.length > 0)
+		await tx
+			.update(invoices)
+			.set({ state: "draft", messageId: null, dueOn: null, dueAt: null })
+			.where(
+				and(
+					inArray(invoices.id, ids(own.invoices)),
+					eq(invoices.state, "awaiting_release"),
+				),
+			);
 	if (own.changeOrders.length > 0)
 		await tx
 			.update(changeOrders)
@@ -115,7 +136,12 @@ export async function eraseOffice(
 			.where(
 				and(
 					inArray(changeOrders.id, ids(own.changeOrders)),
-					inArray(changeOrders.state, ["draft", "approved", "sent"]),
+					inArray(changeOrders.state, [
+						"draft",
+						"approved",
+						"awaiting_release",
+						"sent",
+					]),
 				),
 			);
 	const lines = [
@@ -162,7 +188,23 @@ export async function eraseOffice(
 				older(purchaseRequests.updatedAt),
 			),
 		)
-		.returning({ messageId: purchaseRequests.messageId });
+		.returning({
+			id: purchaseRequests.id,
+			messageId: purchaseRequests.messageId,
+		});
+	if (requests.length > 0)
+		await tx
+			.update(purchaseRequests)
+			.set({ state: "cancelled" })
+			.where(
+				and(
+					inArray(
+						purchaseRequests.id,
+						requests.map((r) => r.id),
+					),
+					eq(purchaseRequests.state, "awaiting_release"),
+				),
+			);
 	/* A request's message is the supplier's, so no contact of this person leads to it. */
 	const sent = requests.flatMap((r) =>
 		r.messageId === null ? [] : [r.messageId],
@@ -172,7 +214,7 @@ export async function eraseOffice(
 			.update(outboundMessages)
 			.set({ toAddress: DELETED, body: DELETED })
 			.where(inArray(outboundMessages.id, sent));
-	/* Approved and never sent: there is nothing left to send. */
+	/* Waiting or approved and never sent: there is nothing left to send. */
 	await tx
 		.update(outboundMessages)
 		.set({ status: "cancelled" })
@@ -184,7 +226,7 @@ export async function eraseOffice(
 							eq(outboundMessages.contactId, contact.id),
 							inArray(outboundMessages.id, sent),
 						),
-				eq(outboundMessages.status, "approved"),
+				inArray(outboundMessages.status, ["pending_approval", "approved"]),
 				isNull(outboundMessages.sentAt),
 				older(outboundMessages.createdAt),
 			),

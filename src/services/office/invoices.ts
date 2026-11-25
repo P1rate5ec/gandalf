@@ -1,6 +1,13 @@
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { desc, eq, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { changeOrders, contacts, invoices, payments } from "../../db/schema.js";
+import {
+	changeOrders,
+	contacts,
+	estimates,
+	invoices,
+	jobs,
+	payments,
+} from "../../db/schema.js";
 import {
 	canMove,
 	INVOICE_EDGES,
@@ -24,12 +31,19 @@ import {
 	refuse,
 } from "../follow_ups/owner_common.js";
 import { endOfDay, wordsOf } from "./days.js";
+import { LIVE_FINAL, standsBefore, takenOffBy } from "./invoice_credits.js";
 import { type PricedLine, readLines } from "./lines.js";
-import { type Channel, messageToContact } from "./messages.js";
+import {
+	type Channel,
+	isWritten,
+	messageToContact,
+	withdrawMessage,
+} from "./messages.js";
 import { type Origin, OWNER_PAGE, ownerSaid } from "./owner_words.js";
+import { undoable } from "./undo.js";
 
 /*
- * The life of an invoice: issued, part paid, paid, void. Overdue is not a state: it is an open
+ * The life of an invoice: awaiting release, issued, part paid, paid, void. Overdue is not a state: it is an open
  * invoice whose due day is over. Payments are records the owner makes of money that came in
  * some other way; nothing here takes, moves or asks for money, and no card is ever recorded.
  */
@@ -180,68 +194,192 @@ const changed = (row: Row, seen: SeenInvoice) =>
 		? refuse("not_allowed", "That is not this invoice's total.")
 		: undefined;
 
-/** Issues it, due at the end of a day, and writes the message into the outbox. */
+/** The job and the estimate a final invoice is drafted under, so the two never pass each other. */
+async function lockBasis(tx: Tx, row: Row): Promise<void> {
+	if (row.jobId !== null)
+		await tx
+			.select({ id: jobs.id })
+			.from(jobs)
+			.where(eq(jobs.id, row.jobId))
+			.for("update");
+	if (row.estimateId !== null)
+		await tx
+			.select({ id: estimates.id })
+			.from(estimates)
+			.where(eq(estimates.id, row.estimateId))
+			.for("update");
+}
+
+const dueOver = (deps: ServiceDeps, due: Date) =>
+	due <= deps.clock.now()
+		? refuse("invalid_input", "That due day is already over.")
+		: undefined;
+
+/** No deposit or progress invoice after the final one; the basis is locked. */
+async function tooLate(tx: Tx, row: Row) {
+	await lockBasis(tx, row);
+	const final = await standsBefore(tx, row);
+	return final === undefined ? undefined : LIVE_FINAL(final);
+}
+
+/**
+ * It has really gone to the customer: released by the owner, or the owner handed it over.
+ * Only from here is it owed, counted and reminded of.
+ */
+export async function invoiceIssued(
+	tx: Tx,
+	deps: ServiceDeps,
+	row: Row,
+	how: {
+		channel: Channel;
+		message_id: string | null;
+		by_owner: boolean;
+		due: { on: string; at: Date } | undefined;
+	},
+): Promise<OwnerResult<{ invoice_id: string }>> {
+	if (!canMove(INVOICE_EDGES, row.state, "issued") || row.paidMinor !== 0)
+		return refuse(
+			"invalid_transition",
+			`An invoice that is ${row.state.replace("_", " ")} cannot be issued.`,
+		);
+	const dueOn = how.due?.on ?? row.dueOn;
+	const dueAt = how.due?.at ?? row.dueAt;
+	if (dueOn === null || dueAt === null)
+		return refuse("invalid_input", "The invoice has no due day.");
+	const problem = dueOver(deps, dueAt) ?? (await tooLate(tx, row));
+	if (problem !== undefined) return problem;
+	const at = deps.clock.now();
+	await tx
+		.update(invoices)
+		.set({
+			state: "issued",
+			issuedAt: at,
+			dueOn,
+			dueAt,
+			messageId: how.message_id,
+			updatedAt: at,
+		})
+		.where(eq(invoices.id, row.id));
+	await auditOwner(tx, deps, "invoice_issued", "invoice", row.id, {
+		total_minor: row.totalMinor,
+		channel: how.channel,
+		message_id: how.message_id,
+		by_owner: how.by_owner,
+	});
+	return done({ invoice_id: row.id });
+}
+
+/** The waiting message was dropped: a draft again, nothing asked for. */
+export const invoiceTakenBack = (tx: Tx, deps: ServiceDeps, row: Row) =>
+	tx
+		.update(invoices)
+		.set({
+			state: "draft",
+			messageId: null,
+			dueOn: null,
+			dueAt: null,
+			updatedAt: deps.clock.now(),
+		})
+		.where(eq(invoices.id, row.id));
+
+interface InvoiceSent {
+	readonly invoice_id: string;
+	readonly state: string;
+	readonly message_id: string | null;
+}
+
+/**
+ * Due at the end of a day. By sms or email the message goes into the outbox and the invoice
+ * waits for the owner's release; on paper, in person, or `by_owner`, the owner records that they
+ * handed it over and it is issued.
+ */
 export async function issueInvoice(
 	deps: ServiceDeps,
-	input: SeenInvoice & { due_on: string; channel: Channel },
-): Promise<OwnerResult<{ invoice_id: string; message_id: string | null }>> {
+	input: SeenInvoice & {
+		due_on: string;
+		channel: Channel;
+		by_owner?: boolean;
+	},
+): Promise<OwnerResult<InvoiceSent>> {
 	if (!z.iso.date().safeParse(input.due_on).success)
 		return refuse("invalid_input", "The due day is a date such as 2030-01-31.");
 	const dueAt = endOfDay(deps, input.due_on);
 	if (dueAt === undefined)
 		return refuse("not_allowed", "No business timezone is configured.");
-	if (dueAt <= deps.clock.now())
-		return refuse("invalid_input", "That due day is already over.");
-	return inTransaction(deps, async (tx, txDeps) => {
+	const over = dueOver(deps, dueAt);
+	if (over !== undefined) return over;
+	const { channel } = input;
+	const by_owner = input.by_owner === true || !isWritten(channel);
+	return undoable<InvoiceSent>(deps, async (tx, txDeps, must) => {
 		const row = await lock(tx, input.invoice_id);
 		if (row === undefined) return NONE();
 		const stale = changed(row, input);
 		if (stale !== undefined) return stale;
-		if (row.state !== "draft")
+		if (by_owner) {
+			await withdrawMessage(tx, row.messageId);
+			must(
+				await invoiceIssued(tx, txDeps, row, {
+					channel,
+					message_id: null,
+					by_owner,
+					due: { on: input.due_on, at: dueAt },
+				}),
+			);
+			return done({ invoice_id: row.id, state: "issued", message_id: null });
+		}
+		if (!canMove(INVOICE_EDGES, row.state, "awaiting_release"))
 			return refuse(
 				"invalid_transition",
-				`An invoice that is ${row.state.replace("_", " ")} cannot be issued.`,
+				row.state === "awaiting_release"
+					? "The invoice already waits for the owner's release."
+					: `An invoice that is ${row.state.replace("_", " ")} cannot be issued.`,
 			);
+		const late = await tooLate(tx, row);
+		if (late !== undefined) return late;
 		const lines = await readLines(tx, { invoice_id: row.id });
-		const message = await messageToContact(tx, txDeps, {
-			contact_id: row.contactId,
-			channel: input.channel,
-			template: "invoice",
-			key: `office:invoice:${row.id}`,
-			body: invoiceMessage({
-				business: deps.config.business.name,
-				number: row.number,
-				title: row.title,
-				amounts: {
-					currency: row.currency,
-					total_minor: row.totalMinor,
-					tax_status: row.taxStatus as TaxStatus,
-				},
-				due_on: wordsOf(input.due_on),
-				lines:
-					input.channel === "email"
-						? lines.map((l) => lineWords({ ...l, currency: row.currency }))
-						: [],
+		const message_id = must(
+			await messageToContact(tx, txDeps, {
+				contact_id: row.contactId,
+				channel,
+				template: "invoice",
+				key: `office:invoice:${row.id}`,
+				body: invoiceMessage({
+					business: deps.config.business.name,
+					number: row.number,
+					title: row.title,
+					amounts: {
+						currency: row.currency,
+						total_minor: row.totalMinor,
+						tax_status: row.taxStatus as TaxStatus,
+					},
+					due_on: wordsOf(input.due_on),
+					lines:
+						channel === "email"
+							? lines.map((l) => lineWords({ ...l, currency: row.currency }))
+							: [],
+				}),
 			}),
-		});
-		if (!message.ok) return message;
-		const at = deps.clock.now();
+		);
 		await tx
 			.update(invoices)
 			.set({
-				state: "issued",
-				issuedAt: at,
+				state: "awaiting_release",
 				dueOn: input.due_on,
 				dueAt,
-				updatedAt: at,
+				messageId: message_id,
+				updatedAt: deps.clock.now(),
 			})
 			.where(eq(invoices.id, row.id));
-		await auditOwner(tx, deps, "invoice_issued", "invoice", row.id, {
+		await auditOwner(tx, deps, "invoice_queued", "invoice", row.id, {
 			total_minor: row.totalMinor,
-			channel: input.channel,
-			message_id: message.value,
+			channel,
+			message_id,
 		});
-		return done({ invoice_id: row.id, message_id: message.value });
+		return done({
+			invoice_id: row.id,
+			state: "awaiting_release",
+			message_id,
+		});
 	});
 }
 
@@ -260,23 +398,15 @@ export async function voidInvoice(
 				"invalid_transition",
 				"An invoice with a payment on it cannot be void: take the payment back first.",
 			);
-		if (row.kind === "deposit" && row.estimateId !== null) {
-			const [credited] = await tx
-				.select({ number: invoices.number })
-				.from(invoices)
-				.where(
-					and(
-						eq(invoices.estimateId, row.estimateId),
-						eq(invoices.kind, "final"),
-						sql`${invoices.state} <> 'void'`,
-					),
-				);
-			if (credited !== undefined)
-				return refuse(
-					"not_allowed",
-					`Invoice ${credited.number} already takes this deposit off: void that one first.`,
-				);
-		}
+		await lockBasis(tx, row);
+		const credited = await takenOffBy(tx, row);
+		if (credited !== undefined)
+			return refuse(
+				"not_allowed",
+				`Invoice ${credited} already takes this one off: void that one first.`,
+			);
+		/* Not yet gone: it must not go now. */
+		await withdrawMessage(tx, row.messageId);
 		const at = deps.clock.now();
 		await tx
 			.update(invoices)

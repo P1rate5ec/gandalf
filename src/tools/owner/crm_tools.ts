@@ -6,8 +6,10 @@ import {
 import { TASK_KINDS } from "../../domain/shared/enums.js";
 import { findSlots } from "../../services/booking.js";
 import { getCallDetail } from "../../services/calls.js";
+import * as facts from "../../services/owner/approval_facts.js";
 import * as acts from "../../services/owner/crm_acts.js";
 import * as search from "../../services/owner/crm_search.js";
+import { about } from "./about.js";
 import { found, instant, outside, settle, uuid } from "./results.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
@@ -251,6 +253,7 @@ const completeUrgent = defineOwnerTool({
 	args: z.strictObject({ task_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "close an URGENT task",
+	record: about("task_id", facts.taskFacts),
 	execute: (ctx, a) =>
 		settle(acts.completeOwnerTask(ctx.deps, a.task_id, true)),
 });
@@ -266,6 +269,7 @@ const book = defineOwnerTool({
 	}),
 	effects: () => ["crm_record"],
 	summary: (a) => `book an appointment at ${a.starts_at}`,
+	record: about("contact_id", facts.contactFacts),
 	execute: (ctx, a) =>
 		settle(
 			acts.ownerBook(ctx.deps, { ...a, starts_at: new Date(a.starts_at) }),
@@ -279,6 +283,7 @@ const move = defineOwnerTool({
 	args: z.strictObject({ appointment_id: uuid, new_starts_at: instant }),
 	effects: () => ["crm_record"],
 	summary: (a) => `move an appointment to ${a.new_starts_at}`,
+	record: about("appointment_id", facts.visitFacts),
 	execute: (ctx, a) =>
 		settle(
 			acts.ownerMove(ctx.deps, {
@@ -295,6 +300,7 @@ const cancel = defineOwnerTool({
 	args: z.strictObject({ appointment_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "cancel an appointment",
+	record: about("appointment_id", facts.visitFacts),
 	execute: (ctx, a) => settle(acts.ownerCancel(ctx.deps, a.appointment_id)),
 });
 

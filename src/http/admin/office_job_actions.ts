@@ -67,6 +67,15 @@ export const JOB_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
 		),
 	],
 	[
+		"change-order-sent-myself",
+		officeAction(
+			seenOrder.extend({ channel: z.enum(CHANNELS) }),
+			(services, input) =>
+				sendChangeOrder(services, { ...input, by_owner: true }),
+			orderPage,
+		),
+	],
+	[
 		"invoice-draft",
 		officeAction(
 			z.strictObject({
@@ -131,6 +140,14 @@ export const JOB_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
 		officeAction(
 			seenInvoice.extend({ due_on: text, channel: z.enum(CHANNELS) }),
 			issueInvoice,
+			invoicePage,
+		),
+	],
+	[
+		"invoice-sent-myself",
+		officeAction(
+			seenInvoice.extend({ due_on: text, channel: z.enum(CHANNELS) }),
+			(services, input) => issueInvoice(services, { ...input, by_owner: true }),
 			invoicePage,
 		),
 	],

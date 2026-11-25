@@ -32,6 +32,7 @@ import {
 	CONFIG,
 	customer,
 	ownerLine,
+	releaseAll,
 	stockPriceBook,
 	TAXED,
 	taskSaying,
@@ -150,6 +151,32 @@ describe("prices", () => {
 		expect(line?.ownerWords).toBe("labour is 85 an hour");
 	});
 
+	/* Review M4. */
+	test("the model never sets a tax class", async () => {
+		const task = await taskSaying(
+			deps,
+			"Labour is 85 an hour for ten hours. Delivery is 40, no tax on delivery.",
+		);
+		const attempt = (line: LineInput) =>
+			draftEstimate(deps, input([line]), { kind: "agent", task_id: task });
+		const labour = { owner_words: "Labour is 85 an hour" };
+		expect(
+			await attempt(ownerLine({ ...labour, tax_class: "exempt" })),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		const delivery = {
+			quantity: "1",
+			amount: "40",
+			owner_words: "Delivery is 40, no tax on delivery",
+		};
+		expect(
+			await attempt(ownerLine({ ...delivery, tax_class: "standard" })),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		expect(
+			await attempt(ownerLine({ ...delivery, tax_class: "exempt" })),
+		).toMatchObject({ ok: true });
+		expect(await attempt(ownerLine(labour))).toMatchObject({ ok: true });
+	});
+
 	test("an item out of use, a bad quantity, no lines, no such contact: refused", async () => {
 		await must(setPriceBookItemActive(deps, { code: "DECK", active: false }));
 		for (const bad of [
@@ -178,7 +205,7 @@ describe("the owner's acts", () => {
 		const [message] = await deps.db.select().from(outboundMessages);
 		expect(message).toMatchObject({
 			id: sent.message_id,
-			status: "approved",
+			status: "pending_approval",
 			channel: "email",
 			toAddress: "pat@example.test",
 			template: "estimate",
@@ -188,6 +215,8 @@ describe("the owner's acts", () => {
 		expect(message?.body).toContain("Cedar decking: 2.5 sqft, $31.25");
 		expect(message?.body).toContain("January 31, 2030");
 		expect(message?.body).not.toContain("4.10");
+		expect(await deps.db.select().from(quoteSentEvents)).toEqual([]);
+		await releaseAll(deps);
 		expect(await deps.db.select().from(quoteSentEvents)).toMatchObject([
 			{ leadId: who.lead_id, amountMinor: made.total_minor, currency: "CAD" },
 		]);
@@ -302,6 +331,7 @@ describe("the owner's acts", () => {
 		const made = await draft();
 		await must(stepEstimate(deps, { ...seen(made), to: "approved" }));
 		await must(sendEstimate(deps, { ...seen(made), channel: "sms" }));
+		await releaseAll(deps);
 		deps.clock.advance(40 * 86_400_000);
 		expect(
 			await stepEstimate(deps, { ...seen(made), to: "accepted" }),

@@ -21,6 +21,8 @@ import {
 	officeButton,
 	officeForm,
 	officeTextForm,
+	RELEASE_NOTE,
+	SENT_HOW,
 } from "./view_office_common.js";
 import {
 	LINES_HELP,
@@ -149,13 +151,15 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 			? html`${step("approved", "Approve")}${step("expired", "Close it")}`
 			: view.state === "approved"
 				? html`${officeForm("estimate-send", "Send", [["channel", "sms, email, paper or in_person", "email"]], seen)}${step("expired", "Close it")}`
-				: view.state === "sent"
-					? html`${step("accepted", "Accepted by the customer")}${step("declined", "Declined")}${step("expired", "Expired")}`
-					: view.state === "accepted" && view.job_id === null
-						? officeButton("estimate-job", "Open the job", {
-								estimate_id: view.id,
-							})
-						: "";
+				: view.state === "awaiting_release"
+					? html`${RELEASE_NOTE}${officeForm("estimate-sent-myself", "I sent it myself", SENT_HOW, seen)}${step("approved", "Take the message back")}${step("expired", "Close it")}`
+					: view.state === "sent"
+						? html`${step("accepted", "Accepted by the customer")}${step("declined", "Declined")}${step("expired", "Expired")}`
+						: view.state === "accepted" && view.job_id === null
+							? officeButton("estimate-job", "Open the job", {
+									estimate_id: view.id,
+								})
+							: "";
 	return page({
 		title: `Estimate ${view.number}`,
 		active: "/estimates",

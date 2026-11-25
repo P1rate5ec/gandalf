@@ -4,6 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { OWNER_FOLDERS } from "../../scripts/import_boundaries/rules.js";
 import { PROVIDER_TOOL_LIMITS } from "../../src/domain/owner_agent/tool_budget.js";
+import { READY_MADE } from "../../src/owner/ready_made.js";
 import {
 	createOwnerRegistry,
 	ORCHESTRATOR_TOOL_NAMES,
@@ -158,6 +159,20 @@ describe("the provider's limits", () => {
 				.reduce((n, s) => n + unions(s.input_schema), 0),
 		).toBe(0);
 	});
+
+	test.each(READY_MADE.map((one) => [one.name, one.tools] as const))(
+		"the ready-made %s fits, beside its question to the owner",
+		(_, tools) => {
+			expect(tools.length).toBeLessThanOrEqual(MAX_SPECIALIST_TOOLS);
+			expect(new Set(tools).size).toBe(tools.length);
+			const w = weigh([...tools, "ask_owner"]);
+			expect(w.tools).toBe(tools.length + 1);
+			expect(w.tools).toBeLessThanOrEqual(PROVIDER_TOOL_LIMITS.strict_tools);
+			expect(w.optional).toBeLessThanOrEqual(
+				PROVIDER_TOOL_LIMITS.optional_parameters,
+			);
+		},
+	);
 
 	test("the worst specialist the stockpile accepts fits: most tools, most optional parameters", () => {
 		const grantable = createOwnerRegistry()

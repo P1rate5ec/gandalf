@@ -66,4 +66,5 @@ export {
 	describeQuoteForSpeech,
 	formatBpsForSpeech,
 	formatMoneyForSpeech,
+	moneyWithCode,
 } from "./speech.js";

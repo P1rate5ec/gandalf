@@ -42,14 +42,21 @@ import {
 	storeLines,
 	totalColumns,
 } from "./lines.js";
-import { type Channel, messageToContact } from "./messages.js";
+import {
+	type Channel,
+	isWritten,
+	messageToContact,
+	withdrawMessage,
+} from "./messages.js";
 import type { Origin } from "./owner_words.js";
+import { undoable, wouldRefuse } from "./undo.js";
 
 /*
  * Estimates: priced from the price book or the owner's words (lines.ts), in versions. The
  * owner approves, sends, and records the customer's answer; each act names the version and
  * the total it is about, and is refused if either has changed. Sending writes a message into
- * the outbox and records quote_sent, so functions 8 and 27 follow up.
+ * the outbox, where it waits for the owner's release; only then (or when the owner records that
+ * they sent it themselves) is quote_sent recorded, so that functions 8 and 27 follow up.
  */
 
 const NO_ESTIMATE = () => refuse("not_found", "There is no such estimate.");
@@ -273,8 +280,9 @@ export async function reviseEstimate(
 		if (row.state !== "draft" && !input.reopen)
 			return refuse(
 				"invalid_transition",
-				`The estimate is ${row.state}; changing it takes that back, which the owner decides.`,
+				`The estimate is ${row.state.replace("_", " ")}; changing it takes that back, which the owner decides.`,
 			);
+		await withdrawMessage(tx, row.messageId);
 		const version = row.version + 1;
 		await tx
 			.update(estimates)
@@ -286,6 +294,7 @@ export async function reviseEstimate(
 				approvedAt: null,
 				approvedBy: null,
 				sentAt: null,
+				messageId: null,
 				closedAt: null,
 				updatedAt: deps.clock.now(),
 			})
@@ -331,8 +340,10 @@ export async function stepEstimate(
 		if (!canMove(ESTIMATE_EDGES, row.state, to))
 			return refuse(
 				"invalid_transition",
-				`An estimate that is ${row.state} cannot be ${to}.`,
+				`An estimate that is ${row.state.replace("_", " ")} cannot be ${to}.`,
 			);
+		/* Closed before its message left: it must not go now. */
+		if (to !== "accepted") await withdrawMessage(tx, row.messageId);
 		const at = deps.clock.now();
 		if (to === "accepted" && row.validUntil !== null && row.validUntil < at)
 			return refuse(
@@ -342,6 +353,7 @@ export async function stepEstimate(
 		await move(tx, row, {
 			state: to,
 			updatedAt: at,
+			...(row.state === "awaiting_release" ? { messageId: null } : {}),
 			...(to === "approved"
 				? { approvedAt: at, approvedBy: OWNER }
 				: { closedAt: at }),
@@ -368,99 +380,180 @@ export async function stepEstimate(
 	});
 }
 
+/** The message's own words, for the outbox. */
+async function wordsFor(tx: Tx, deps: ServiceDeps, row: Row, channel: Channel) {
+	const lines = await readLines(tx, {
+		estimate_id: row.id,
+		version: row.version,
+	});
+	return estimateMessage({
+		business: deps.config.business.name,
+		number: row.number,
+		title: row.title,
+		amounts: {
+			currency: row.currency,
+			total_minor: row.totalMinor,
+			tax_status: row.taxStatus as TaxStatus,
+		},
+		valid_until:
+			row.validUntil === null ? null : dayWords(deps, row.validUntil),
+		lines:
+			channel === "email"
+				? lines.map((l) => lineWords({ ...l, currency: row.currency }))
+				: [],
+	});
+}
+
+/** quote_sent: functions 8 and 27 count their days from here. */
+function recordQuote(
+	deps: ServiceDeps,
+	row: Row,
+	channel: Channel,
+): Promise<OwnerResult<{ event_id: string }>> {
+	const sent = {
+		channel,
+		amount_minor: row.totalMinor,
+		currency: row.currency,
+	};
+	if (row.leadId !== null)
+		return recordEstimateSent(deps, { ...sent, lead_id: row.leadId });
+	if (row.productRequestId !== null)
+		return recordProductQuoteSent(deps, {
+			...sent,
+			product_request_id: row.productRequestId,
+		});
+	return Promise.resolve(
+		refuse(
+			"not_allowed",
+			"Link the estimate to a lead or a product request first, so that its follow-ups have a place.",
+		),
+	);
+}
+
+const lastDayOver = (deps: ServiceDeps, row: Row) =>
+	row.validUntil !== null && row.validUntil < deps.clock.now()
+		? refuse("not_allowed", "The estimate's last day is over.")
+		: undefined;
+
+/**
+ * It has really gone: released by the owner, or the owner sent it. Writes the quote event and
+ * the state; the caller undoes everything if it refuses.
+ */
+export async function estimateSent(
+	tx: Tx,
+	deps: ServiceDeps,
+	row: Row,
+	how: { channel: Channel; message_id: string | null; by_owner: boolean },
+): Promise<OwnerResult<{ quote_event_id: string }>> {
+	if (!canMove(ESTIMATE_EDGES, row.state, "sent"))
+		return refuse(
+			"invalid_transition",
+			`An estimate that is ${row.state.replace("_", " ")} cannot be sent; the owner approves it first.`,
+		);
+	const over = lastDayOver(deps, row);
+	if (over !== undefined) return over;
+	const event = await recordQuote(deps, row, how.channel);
+	if (!event.ok) return event;
+	const at = deps.clock.now();
+	await move(tx, row, {
+		state: "sent",
+		sentAt: at,
+		messageId: how.message_id,
+		updatedAt: at,
+	});
+	await auditOwner(tx, deps, "estimate_sent", "estimate", row.id, {
+		version: row.version,
+		channel: how.channel,
+		message_id: how.message_id,
+		by_owner: how.by_owner,
+		quote_event_id: event.value.event_id,
+	});
+	return done({ quote_event_id: event.value.event_id });
+}
+
+/** The waiting message was dropped: approved again, nothing sent. */
+export const estimateTakenBack = (tx: Tx, deps: ServiceDeps, row: Row) =>
+	move(tx, row, {
+		state: "approved",
+		messageId: null,
+		updatedAt: deps.clock.now(),
+	});
+
+interface EstimateSent {
+	readonly estimate_id: string;
+	readonly state: string;
+	readonly message_id: string | null;
+	readonly quote_event_id: string | null;
+}
+
+/**
+ * By sms or email it goes into the outbox and waits for the owner's release. On paper, in
+ * person, or `by_owner`, it is the owner's record that they sent it themselves.
+ */
 export async function sendEstimate(
 	deps: ServiceDeps,
-	input: Seen & { channel: Channel },
-): Promise<
-	OwnerResult<{
-		estimate_id: string;
-		message_id: string | null;
-		quote_event_id: string;
-	}>
-> {
-	class Undo extends Error {
-		constructor(readonly refusal: ReturnType<typeof refuse>) {
-			super("undo");
-		}
-	}
-	/* A refusal after the first write takes everything back. */
-	const must = <T>(result: OwnerResult<T>): T => {
-		if (!result.ok) throw new Undo(result);
-		return result.value;
-	};
-	try {
-		return await inTransaction(deps, async (tx, txDeps) => {
-			const row = await lockEstimate(tx, input.estimate_id);
-			if (row === undefined) return NO_ESTIMATE();
-			const stale = changed(row, input);
-			if (stale !== undefined) return stale;
-			if (!canMove(ESTIMATE_EDGES, row.state, "sent"))
-				return refuse(
-					"invalid_transition",
-					`An estimate that is ${row.state} cannot be sent; the owner approves it first.`,
-				);
-			if (row.validUntil !== null && row.validUntil < deps.clock.now())
-				return refuse("not_allowed", "The estimate's last day is over.");
-			const sent = {
-				channel: input.channel,
-				amount_minor: row.totalMinor,
-				currency: row.currency,
-			};
-			if (row.leadId === null && row.productRequestId === null)
-				return refuse(
-					"not_allowed",
-					"Link the estimate to a lead or a product request first, so that its follow-ups have a place.",
-				);
-			const event =
-				row.leadId !== null
-					? await recordEstimateSent(txDeps, { ...sent, lead_id: row.leadId })
-					: await recordProductQuoteSent(txDeps, {
-							...sent,
-							product_request_id: row.productRequestId ?? "",
-						});
-			const quote_event_id = must(event).event_id;
-			const lines = await readLines(tx, {
-				estimate_id: row.id,
-				version: row.version,
-			});
-			const message_id = must(
-				await messageToContact(tx, txDeps, {
-					contact_id: row.contactId,
-					channel: input.channel,
-					template: "estimate",
-					key: `office:estimate:${row.id}:v${row.version}`,
-					body: estimateMessage({
-						business: deps.config.business.name,
-						number: row.number,
-						title: row.title,
-						amounts: {
-							currency: row.currency,
-							total_minor: row.totalMinor,
-							tax_status: row.taxStatus as TaxStatus,
-						},
-						valid_until:
-							row.validUntil === null ? null : dayWords(deps, row.validUntil),
-						lines:
-							input.channel === "email"
-								? lines.map((l) => lineWords({ ...l, currency: row.currency }))
-								: [],
-					}),
+	input: Seen & { channel: Channel; by_owner?: boolean },
+): Promise<OwnerResult<EstimateSent>> {
+	const { channel } = input;
+	const by_owner = input.by_owner === true || !isWritten(channel);
+	return undoable<EstimateSent>(deps, async (tx, txDeps, must) => {
+		const row = await lockEstimate(tx, input.estimate_id);
+		if (row === undefined) return NO_ESTIMATE();
+		const stale = changed(row, input);
+		if (stale !== undefined) return stale;
+		if (by_owner) {
+			await withdrawMessage(tx, row.messageId);
+			const { quote_event_id } = must(
+				await estimateSent(tx, txDeps, row, {
+					channel,
+					message_id: null,
+					by_owner,
 				}),
 			);
-			const at = deps.clock.now();
-			await move(tx, row, { state: "sent", sentAt: at, updatedAt: at });
-			await auditOwner(tx, deps, "estimate_sent", "estimate", row.id, {
-				version: row.version,
-				channel: input.channel,
-				message_id,
+			return done({
+				estimate_id: row.id,
+				state: "sent",
+				message_id: null,
 				quote_event_id,
 			});
-			return done({ estimate_id: row.id, message_id, quote_event_id });
+		}
+		if (!canMove(ESTIMATE_EDGES, row.state, "awaiting_release"))
+			return refuse(
+				"invalid_transition",
+				row.state === "awaiting_release"
+					? "The estimate already waits for the owner's release."
+					: `An estimate that is ${row.state} cannot be sent; the owner approves it first.`,
+			);
+		const problem =
+			lastDayOver(deps, row) ??
+			(await wouldRefuse(txDeps, (d) => recordQuote(d, row, channel)));
+		if (problem !== undefined) return problem;
+		const message_id = must(
+			await messageToContact(tx, txDeps, {
+				contact_id: row.contactId,
+				channel,
+				template: "estimate",
+				key: `office:estimate:${row.id}:v${row.version}`,
+				body: await wordsFor(tx, deps, row, channel),
+			}),
+		);
+		await move(tx, row, {
+			state: "awaiting_release",
+			messageId: message_id,
+			updatedAt: deps.clock.now(),
 		});
-	} catch (error) {
-		if (error instanceof Undo) return error.refusal;
-		throw error;
-	}
+		await auditOwner(tx, deps, "estimate_queued", "estimate", row.id, {
+			version: row.version,
+			channel,
+			message_id,
+		});
+		return done({
+			estimate_id: row.id,
+			state: "awaiting_release",
+			message_id,
+			quote_event_id: null,
+		});
+	});
 }
 
 /** One job for an accepted estimate. */

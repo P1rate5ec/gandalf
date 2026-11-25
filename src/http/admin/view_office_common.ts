@@ -54,3 +54,9 @@ export const percent = (bps: number): string =>
 	bps === 0 ? "-" : `${(bps / 100).toString()}%`;
 
 export const BLANK: SafeHtml = raw("");
+
+/** A document whose message is in the outbox, unreleased. */
+export const RELEASE_NOTE = html`<p class="note">Its message waits for your release of exactly its words and address: ask your assistant for the messages that wait. Until then nothing counts as sent.</p>`;
+export const SENT_HOW: readonly Field[] = [
+	["channel", "how: sms, email, paper or in_person", "email"],
+];

@@ -23,8 +23,14 @@ import {
 	storeLines,
 	totalColumns,
 } from "./lines.js";
-import { type Channel, messageToContact } from "./messages.js";
+import {
+	type Channel,
+	isWritten,
+	messageToContact,
+	withdrawMessage,
+} from "./messages.js";
 import type { Origin } from "./owner_words.js";
+import { undoable } from "./undo.js";
 
 /*
  * Change orders on a job: priced by the same rules as an estimate, and accepted only by the
@@ -202,14 +208,18 @@ export async function stepChangeOrder(
 		if (!canMove(CHANGE_ORDER_EDGES, row.state, to))
 			return refuse(
 				"invalid_transition",
-				`A change order that is ${row.state} cannot be ${to}.`,
+				`A change order that is ${row.state.replace("_", " ")} cannot be ${to}.`,
 			);
+		/* Agreed or closed before its message left: it must not go now. */
+		if (to !== "accepted" || row.state === "awaiting_release")
+			await withdrawMessage(tx, row.messageId);
 		const at = deps.clock.now();
 		await tx
 			.update(changeOrders)
 			.set({
 				state: to,
 				updatedAt: at,
+				...(row.state === "awaiting_release" ? { messageId: null } : {}),
 				...(to === "approved" ? { approvedAt: at } : { closedAt: at }),
 				...(to === "accepted" ? { acceptedAt: at, acceptedBy: OWNER } : {}),
 			})
@@ -222,20 +232,81 @@ export async function stepChangeOrder(
 	});
 }
 
+/** It has really gone: released by the owner, or the owner sent it. */
+export async function changeOrderSent(
+	tx: Tx,
+	deps: ServiceDeps,
+	row: Row,
+	how: { channel: Channel; message_id: string | null; by_owner: boolean },
+): Promise<OwnerResult<{ change_order_id: string }>> {
+	if (!canMove(CHANGE_ORDER_EDGES, row.state, "sent"))
+		return refuse(
+			"invalid_transition",
+			`A change order that is ${row.state.replace("_", " ")} cannot be sent; the owner approves it first.`,
+		);
+	const at = deps.clock.now();
+	await tx
+		.update(changeOrders)
+		.set({
+			state: "sent",
+			sentAt: at,
+			messageId: how.message_id,
+			updatedAt: at,
+		})
+		.where(eq(changeOrders.id, row.id));
+	await auditOwner(tx, deps, "change_order_sent", "change_order", row.id, {
+		channel: how.channel,
+		message_id: how.message_id,
+		by_owner: how.by_owner,
+	});
+	return done({ change_order_id: row.id });
+}
+
+/** The waiting message was dropped: approved again, nothing sent. */
+export const changeOrderTakenBack = (tx: Tx, deps: ServiceDeps, row: Row) =>
+	tx
+		.update(changeOrders)
+		.set({ state: "approved", messageId: null, updatedAt: deps.clock.now() })
+		.where(eq(changeOrders.id, row.id));
+
+interface ChangeOrderSent {
+	readonly change_order_id: string;
+	readonly state: string;
+	readonly message_id: string | null;
+}
+
+/** Into the outbox, where it waits for the owner's release; or the owner's record that they sent it. */
 export async function sendChangeOrder(
 	deps: ServiceDeps,
-	input: SeenChangeOrder & { channel: Channel },
-): Promise<
-	OwnerResult<{ change_order_id: string; message_id: string | null }>
-> {
-	return inTransaction(deps, async (tx, txDeps) => {
+	input: SeenChangeOrder & { channel: Channel; by_owner?: boolean },
+): Promise<OwnerResult<ChangeOrderSent>> {
+	const { channel } = input;
+	const by_owner = input.by_owner === true || !isWritten(channel);
+	return undoable<ChangeOrderSent>(deps, async (tx, txDeps, must) => {
 		const locked = await lock(tx, input);
 		if (!locked.ok) return locked;
 		const row = locked.value;
-		if (!canMove(CHANGE_ORDER_EDGES, row.state, "sent"))
+		if (by_owner) {
+			await withdrawMessage(tx, row.messageId);
+			must(
+				await changeOrderSent(tx, txDeps, row, {
+					channel,
+					message_id: null,
+					by_owner,
+				}),
+			);
+			return done({
+				change_order_id: row.id,
+				state: "sent",
+				message_id: null,
+			});
+		}
+		if (!canMove(CHANGE_ORDER_EDGES, row.state, "awaiting_release"))
 			return refuse(
 				"invalid_transition",
-				`A change order that is ${row.state} cannot be sent; the owner approves it first.`,
+				row.state === "awaiting_release"
+					? "The change order already waits for the owner's release."
+					: `A change order that is ${row.state} cannot be sent; the owner approves it first.`,
 			);
 		const [job] = await tx
 			.select({ contactId: jobs.contactId })
@@ -243,37 +314,45 @@ export async function sendChangeOrder(
 			.where(eq(jobs.id, row.jobId));
 		if (job === undefined) return NONE();
 		const lines = await readLines(tx, { change_order_id: row.id });
-		const message = await messageToContact(tx, txDeps, {
-			contact_id: job.contactId,
-			channel: input.channel,
-			template: "change_order",
-			key: `office:change_order:${row.id}`,
-			body: changeOrderMessage({
-				business: deps.config.business.name,
-				number: row.number,
-				title: row.title,
-				amounts: {
-					currency: row.currency,
-					total_minor: row.totalMinor,
-					tax_status: row.taxStatus as TaxStatus,
-				},
-				lines:
-					input.channel === "email"
-						? lines.map((l) => lineWords({ ...l, currency: row.currency }))
-						: [],
+		const message_id = must(
+			await messageToContact(tx, txDeps, {
+				contact_id: job.contactId,
+				channel,
+				template: "change_order",
+				key: `office:change_order:${row.id}`,
+				body: changeOrderMessage({
+					business: deps.config.business.name,
+					number: row.number,
+					title: row.title,
+					amounts: {
+						currency: row.currency,
+						total_minor: row.totalMinor,
+						tax_status: row.taxStatus as TaxStatus,
+					},
+					lines:
+						channel === "email"
+							? lines.map((l) => lineWords({ ...l, currency: row.currency }))
+							: [],
+				}),
 			}),
-		});
-		if (!message.ok) return message;
-		const at = deps.clock.now();
+		);
 		await tx
 			.update(changeOrders)
-			.set({ state: "sent", sentAt: at, updatedAt: at })
+			.set({
+				state: "awaiting_release",
+				messageId: message_id,
+				updatedAt: deps.clock.now(),
+			})
 			.where(eq(changeOrders.id, row.id));
-		await auditOwner(tx, deps, "change_order_sent", "change_order", row.id, {
-			channel: input.channel,
-			message_id: message.value,
+		await auditOwner(tx, deps, "change_order_queued", "change_order", row.id, {
+			channel,
+			message_id,
 		});
-		return done({ change_order_id: row.id, message_id: message.value });
+		return done({
+			change_order_id: row.id,
+			state: "awaiting_release",
+			message_id,
+		});
 	});
 }
 

@@ -12,6 +12,7 @@ import {
 	stockItems,
 } from "../../db/schema.js";
 import { normalizePhone } from "../../domain/contact/index.js";
+import { statesAmount as ownerStates } from "../../domain/office/owner_words.js";
 import {
 	type Decision,
 	evaluateOffer,
@@ -28,6 +29,12 @@ import {
 import { composeReply } from "../../domain/resale/replies.js";
 import { inTransaction, isUuid, type Tx } from "../deps.js";
 import { loadActivePolicy, structuredResult } from "../negotiation.js";
+import {
+	ENTERED,
+	type Origin,
+	OWNER_PAGE,
+	ownerSaid,
+} from "../office/owner_words.js";
 import {
 	audit,
 	cleanText,
@@ -564,6 +571,10 @@ export async function proposeAgreement(
 		/** Null: the product's; another than the product's is refused. */
 		currency: string | null;
 	},
+	stated: { origin: Origin; words: string } = {
+		origin: OWNER_PAGE,
+		words: ENTERED,
+	},
 ): Promise<ResaleResult<{ product_request_id: string }>> {
 	if (!isUuid(input.conversation_id))
 		return no("not_found", "There is no such conversation.");
@@ -593,6 +604,18 @@ export async function proposeAgreement(
 			return no(
 				"other_currency",
 				`The product is priced in ${row.product.currency}.`,
+			);
+		/* The model writes no price: an agent quotes the owner. */
+		if (
+			stated.origin.kind !== "owner_page" &&
+			!(
+				(await ownerSaid({ ...deps, db: tx }, stated.origin, stated.words)) &&
+				ownerStates(stated.words, input.unit_price_minor, row.product.currency)
+			)
+		)
+			return no(
+				"not_said",
+				"The price of one is not in the owner's own words. Ask the owner for it.",
 			);
 		const product_request_id = deps.ids.uuid();
 		const now = deps.clock.now();

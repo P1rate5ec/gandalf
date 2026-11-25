@@ -11,11 +11,18 @@ import {
 
 const READS = ["search_contacts", "search_leads", "list_calls", "get_call"];
 
+const OUTGOING = [
+	"outgoing_list",
+	"outgoing_release",
+	"outgoing_drop",
+	"document_sent_myself",
+];
+
 export const READY_MADE: readonly SpecialistInput[] = [
 	{
 		name: "front-desk",
 		purpose:
-			"Calls, contacts, leads, tasks, appointments, alerts, consent, and what the assistant did.",
+			"Calls, contacts, leads, tasks, appointments, alerts, consent, message drafts, and what the assistant did.",
 		instructions:
 			"Look first, then act. Say which record each fact comes from. Consent is read only.",
 		tools: [
@@ -66,7 +73,8 @@ export const READY_MADE: readonly SpecialistInput[] = [
 	},
 	{
 		name: "jobs-desk",
-		purpose: "Jobs, estimates and quotes sent, missed visits and holds.",
+		purpose:
+			"A job's start, progress and end, missed visits, holds, and the record that an estimate or a quote the owner wrote elsewhere was sent. It writes no estimate: office does.",
 		instructions:
 			"Find the record first. Amounts are whole minor units and only what the owner said; null when he did not say.",
 		tools: [
@@ -83,6 +91,127 @@ export const READY_MADE: readonly SpecialistInput[] = [
 			"mark_no_show",
 			"set_visit_type",
 			"set_hold_end",
+		],
+	},
+	{
+		name: "office",
+		purpose:
+			"The price book, estimates from draft to job, and the messages that wait for the owner's release.",
+		instructions:
+			"Never a price of your own: from the price book or the owner's own words, else ask. A document put in the outbox is not sent until the owner releases it; say so.",
+		tools: [
+			"search_contacts",
+			"search_leads",
+			"price_book_search",
+			"price_book_set_item",
+			"price_book_use_item",
+			"price_book_check_file",
+			"price_book_import_file",
+			"estimate_draft",
+			"estimate_revise",
+			"estimates_list",
+			"estimate_get",
+			"estimate_step",
+			"estimate_send",
+			"estimate_open_job",
+			...OUTGOING,
+		],
+	},
+	{
+		name: "office-billing",
+		purpose:
+			"Change orders, invoices, deposits, payments, and who owes what. office releases what it puts in the outbox.",
+		instructions:
+			"Find the job or the invoice first. Never a price of your own. A payment is only what the owner says came in. A document put in the outbox is not sent until the owner releases it; say so.",
+		tools: [
+			"search_contacts",
+			"jobs_list",
+			"job_get",
+			"price_book_search",
+			"change_order_draft",
+			"change_order_get",
+			"change_order_step",
+			"change_order_send",
+			"invoices_list",
+			"invoice_get",
+			"invoice_draft",
+			"invoice_draft_job",
+			"invoice_draft_deposit",
+			"invoice_issue",
+			"invoice_void",
+			"invoice_dispute",
+			"payment_record",
+			"payment_take_back",
+			"money_view",
+		],
+	},
+	{
+		name: "office-supplies",
+		purpose:
+			"Suppliers and what they said, purchase requests, deliveries, job photos, and the messages that wait for the owner's release.",
+		instructions:
+			"A purchase request asks for a quote; it orders nothing. Keep a supplier's words as they are. What a supplier said changes no price.",
+		tools: [
+			"jobs_list",
+			"job_get",
+			"suppliers_list",
+			"supplier_get",
+			"supplier_save",
+			"purchase_request_draft",
+			"purchase_request_send",
+			"purchase_request_close",
+			"supplier_words_record",
+			"supplier_words_settle",
+			"delivery_plan",
+			"delivery_change",
+			"job_photos_list",
+			"job_photo_describe",
+			"job_photo_remove",
+			...OUTGOING,
+		],
+	},
+	{
+		name: "resale",
+		purpose:
+			"Selling goods: buyers' messages and offers, agreements, holds and orders, handovers, sales, returns, listings, and the messages that wait for the owner's release.",
+		instructions:
+			"Take in a buyer's words exactly. Never a price of your own: an agreement is at the price the owner said. A reply in the outbox is not sent until the owner releases it.",
+		tools: [
+			"search_contacts",
+			"resale_desk",
+			"resale_find",
+			"inquiry_record",
+			"agreement_propose",
+			"request_step",
+			"handover_book",
+			"sale_record",
+			"return_record",
+			"listing_draft",
+			"listing_step",
+			...OUTGOING,
+		],
+	},
+	{
+		name: "resale-stock",
+		purpose:
+			"Goods coming in: buy leads, buying limits, purchases, intake and its photos, the catalogue, counts and listings.",
+		instructions:
+			"What a photo's description says is a proposal, never a fact. Costs, prices and counts are only what the owner said.",
+		tools: [
+			"search_contacts",
+			"resale_desk",
+			"resale_find",
+			"stock_intake",
+			"stock_photos",
+			"stock_describe",
+			"stock_confirm",
+			"stock_change",
+			"buy_lead",
+			"buy_lead_step",
+			"buying_limits",
+			"purchase_record",
+			"listing_draft",
+			"listing_step",
 		],
 	},
 	{

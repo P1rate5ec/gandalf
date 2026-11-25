@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { MessageChannel } from "../../adapters/messaging/port.js";
 import {
 	calls,
@@ -17,7 +17,7 @@ import {
 } from "../../domain/automations/engine/stops.js";
 import type { ServiceDeps } from "../deps.js";
 import type { FollowUpContext } from "../follow_ups/context.js";
-import type { Recipient } from "../follow_ups/drafts.js";
+import { type Recipient, recipientsOf } from "../follow_ups/drafts.js";
 import { readConsents, readEvents } from "../follow_ups/facts.js";
 import { hasTextOptOut } from "../text_opt_out.js";
 
@@ -126,6 +126,130 @@ export async function consentOf(
 			? {}
 			: { recorded_after: new Date(voided).toISOString() }),
 	}).satisfied;
+}
+
+/** Whoever holds this address today, for a message that names no contact (a supplier's, say). */
+async function holdersOf(
+	ctx: FollowUpContext,
+	channel: MessageChannel,
+	address: string,
+): Promise<Recipient[]> {
+	const column = channel === "email" ? contacts.email : contacts.phoneE164;
+	const rows = await ctx.deps.db
+		.select({ id: contacts.id })
+		.from(contacts)
+		.where(and(isNull(contacts.deletedAt), eq(sql`lower(${column})`, address)))
+		.limit(50);
+	const held = await recipientsOf(
+		ctx,
+		rows.map((row) => row.id),
+	);
+	return [...held.values()];
+}
+
+export interface AddressFacts {
+	readonly opted_out: "no" | "yes" | "uncertain";
+	readonly consent: boolean;
+	readonly quiet: boolean | null;
+	/** One who holds it is made up (the demo data). */
+	readonly made_up: boolean;
+}
+
+/**
+ * What is known of a bare address: every opt-out of it or of anyone who holds it, and a "no" to
+ * this channel that was written down for it. A message made on a call still needs the yes that
+ * call recorded; any other needs none, for no person's agreement is on record to go by.
+ */
+export async function factsOfAddress(
+	ctx: FollowUpContext,
+	channel: MessageChannel,
+	address: string,
+	call_id: string | null,
+): Promise<AddressFacts> {
+	const bare: Recipient = {
+		ref: address,
+		id: null,
+		phone: channel === "email" ? null : address,
+		email: channel === "email" ? address : null,
+		timezone: null,
+		erased_at: null,
+	};
+	const holders = await holdersOf(ctx, channel, address);
+	const people = [bare, ...holders.map((p) => at(p, channel, address))];
+	const kind = channel === "email" ? "email" : "sms";
+	const answers: AddressFacts["opted_out"][] = [];
+	for (const person of people) {
+		answers.push(await optOutOf(ctx, person, channel, address));
+		if (await declinedHere(ctx, person, kind, address)) answers.push("yes");
+	}
+	const made_up = await Promise.all(
+		holders.map((p) => isMadeUp(ctx.deps, p.id)),
+	);
+	return {
+		opted_out: answers.includes("yes")
+			? "yes"
+			: answers.includes("uncertain")
+				? "uncertain"
+				: "no",
+		consent:
+			call_id === null ? true : await agreedOnCall(ctx.deps, call_id, kind),
+		quiet: quietFor(ctx, bare),
+		made_up: made_up.includes(true),
+	};
+}
+
+/** The newest word on this channel, on a call or written down for this address, is a no. */
+async function declinedHere(
+	ctx: FollowUpContext,
+	person: Recipient,
+	kind: "email" | "sms",
+	address: string,
+): Promise<boolean> {
+	if (person.id === null) return false;
+	const [said] = await ctx.deps.db
+		.select({ status: consentRecords.status })
+		.from(consentRecords)
+		.leftJoin(calls, eq(calls.id, consentRecords.callId))
+		.where(
+			and(
+				eq(consentRecords.kind, kind),
+				inArray(consentRecords.status, ["given", "declined"]),
+				or(
+					eq(consentRecords.contactId, person.id),
+					eq(calls.contactId, person.id),
+				),
+			),
+		)
+		.orderBy(desc(consentRecords.createdAt), consentRecords.status)
+		.limit(1);
+	const [written] = (await readConsents(ctx, person))
+		.filter((row) => row.address === address && row.channel === kind)
+		.sort((a, b) => String(b.recorded_at).localeCompare(String(a.recorded_at)));
+	return (
+		said?.status === "declined" ||
+		written?.status === "declined" ||
+		(written !== undefined && written.revoked_at !== null)
+	);
+}
+
+async function agreedOnCall(
+	deps: ServiceDeps,
+	call_id: string,
+	kind: "email" | "sms",
+): Promise<boolean> {
+	const [latest] = await deps.db
+		.select({ status: consentRecords.status })
+		.from(consentRecords)
+		.where(
+			and(
+				eq(consentRecords.kind, kind),
+				eq(consentRecords.callId, call_id),
+				inArray(consentRecords.status, ["given", "declined"]),
+			),
+		)
+		.orderBy(desc(consentRecords.createdAt), consentRecords.status)
+		.limit(1);
+	return latest?.status === "given";
 }
 
 /** In the person's own zone, else the business's. Null when the owner set no quiet hours. */

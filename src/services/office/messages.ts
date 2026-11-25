@@ -1,16 +1,18 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { contacts, outboundMessages } from "../../db/schema.js";
 import type { ServiceDeps, Tx } from "../deps.js";
 import { done, type OwnerResult, refuse } from "../follow_ups/owner_common.js";
 
 /*
- * The office's way out: a row in the local outbox, worded by code and marked approved because
- * the owner said yes to exactly this document. Nothing here sends; delivery is another part
- * of the system, off until it is configured.
+ * The office's way out: a row in the local outbox, worded by code, that waits for the owner's
+ * yes to its exact words and address (services/owner/outbound_approval.ts, the one release).
+ * Nothing here sends; delivery is another part of the system, off until it is configured.
  */
 
 export const CHANNELS = ["sms", "email", "paper", "in_person"] as const;
 export type Channel = (typeof CHANNELS)[number];
+/** Those that go through the outbox; the others are the owner's own act. */
+export const WRITTEN_CHANNELS = ["sms", "email"] as const;
 export const isWritten = (channel: Channel): channel is "sms" | "email" =>
 	channel === "sms" || channel === "email";
 
@@ -26,26 +28,38 @@ async function put(
 		key: string;
 	},
 ): Promise<string> {
+	/* One row each time: the document, locked by the caller, keeps it to one that waits. */
 	const id = deps.ids.uuid();
+	await tx.insert(outboundMessages).values({
+		id,
+		contactId: row.contact_id,
+		channel: row.channel,
+		toAddress: row.address,
+		template: row.template,
+		body: row.body.slice(0, 4000),
+		status: "pending_approval",
+		idempotencyKey: `${row.key}:${id}`,
+		createdAt: deps.clock.now(),
+	});
+	return id;
+}
+
+/** Takes back a message that has not left: it can no longer be released or delivered. */
+export async function withdrawMessage(
+	tx: Tx,
+	message_id: string | null,
+): Promise<void> {
+	if (message_id === null) return;
 	await tx
-		.insert(outboundMessages)
-		.values({
-			id,
-			contactId: row.contact_id,
-			channel: row.channel,
-			toAddress: row.address,
-			template: row.template,
-			body: row.body.slice(0, 4000),
-			status: "approved",
-			idempotencyKey: row.key,
-			createdAt: deps.clock.now(),
-		})
-		.onConflictDoNothing({ target: outboundMessages.idempotencyKey });
-	const [stored] = await tx
-		.select({ id: outboundMessages.id })
-		.from(outboundMessages)
-		.where(eq(outboundMessages.idempotencyKey, row.key));
-	return stored?.id ?? id;
+		.update(outboundMessages)
+		.set({ status: "cancelled" })
+		.where(
+			and(
+				eq(outboundMessages.id, message_id),
+				inArray(outboundMessages.status, ["pending_approval", "approved"]),
+				isNull(outboundMessages.sentAt),
+			),
+		);
 }
 
 /** null for paper or in person: the owner hands it over. */
