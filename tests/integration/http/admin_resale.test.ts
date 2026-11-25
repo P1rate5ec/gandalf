@@ -19,6 +19,7 @@ import {
 	type ResaleWorld,
 	stocked,
 } from "../resale/support.js";
+import { claimsAboutSending } from "./page_claims.js";
 import {
 	buildFixtureLogin,
 	GOOD_AUTH,
@@ -305,6 +306,15 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 	});
 	for (const message of await w.deps.db.select().from(outboundMessages))
 		expect(message.status).toBe("pending_approval");
+	/* A reply may go out once it is approved, so no page says that none is sent. */
+	const inquiry = (await get(`/resale/inquiries/${conversation_id}`)).body;
+	expect(inquiry).toMatch(/reply <span class="pill pill-flag">draft<\/span>/i);
+	for (const url of [
+		...PAGES,
+		`/resale/inquiries/${conversation_id}`,
+		`/resale/stock/${item_id}`,
+	])
+		expect(claimsAboutSending((await get(url)).body), url).toEqual([]);
 });
 
 test("buying: goods, limits, a judgement, a purchase", async () => {

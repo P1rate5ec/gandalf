@@ -17,7 +17,7 @@ import { page, SENDING_LINE } from "./layout.js";
  * The words every message that was made carries, on every page. It claims neither that the
  * message went out nor that it did not: the sending worker can send such a row (C3).
  */
-export const SIMULATED_LABEL = "In the outbox";
+export const SIMULATED_LABEL = "Prepared";
 
 export const simulatedPill = (): SafeHtml => pill(SIMULATED_LABEL, "flag");
 
@@ -93,7 +93,7 @@ function evidence(row: BoardRow): SafeHtml | string {
 	if (parts.length === 0)
 		return row.sent_under === null
 			? "none"
-			: `none of its own; sent together with number ${row.sent_under}`;
+			: `none of its own; made together with number ${row.sent_under}`;
 	return html`${parts.map((part, i) => html`${i === 0 ? "" : " "}${part}`)}`;
 }
 

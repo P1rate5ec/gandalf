@@ -4,7 +4,7 @@ import {
 	BANNED_WORDS,
 	SNAKE_CASE,
 } from "../../../src/domain/design/owner_words.js";
-import { SIMULATED_LABEL } from "../../../src/http/admin/view_functions.js";
+import { claimsAboutSending } from "../http/page_claims.js";
 
 /*
  * Checks on every page `pnpm ui:preview` wrote (UI-02). Called from ui_preview.test.ts, which
@@ -64,14 +64,10 @@ export function visibleText(page: string): Seen[] {
 	return out;
 }
 
-/**
- * The internal words a page shows. The ruled label of a message that was made ("In the
- * outbox", C3) is let through where it stands alone, and nowhere else.
- */
+/** The internal words a page shows. */
 export function internalWords(page: string): string[] {
 	const hits: string[] = [];
 	for (const seen of visibleText(page)) {
-		if (seen.text === SIMULATED_LABEL) continue;
 		for (const b of BANNED_WORDS)
 			if (b.pattern.test(seen.text))
 				hits.push(`${b.word}: ${seen.text.slice(0, 70)}`);
@@ -82,7 +78,16 @@ export function internalWords(page: string): string[] {
 }
 
 const GROUPS =
-	/<form[\s\S]*?<\/form>|<li class="desk-card[\s\S]*?<\/li>|<td[\s\S]*?<\/td>|<p class="message-actions[\s\S]*?<\/p>/g;
+	/<form[\s\S]*?<\/form>|<li class="desk-card[\s\S]*?<\/li>|<td[\s\S]*?<\/td>|<p class="(?:message-actions|page-links)[\s\S]*?<\/p>/g;
+
+/** The most filled buttons any one group of a page holds. */
+export const filledInAGroup = (page: string): number =>
+	Math.max(
+		0,
+		...(page.match(GROUPS) ?? []).map(
+			(group) => (group.match(/class="[^"]*btn-primary/g) ?? []).length,
+		),
+	);
 
 /** How many taps each page is from `start`, following the links of each page's text. */
 export function tapsFrom(
@@ -114,6 +119,27 @@ export function definePreviewChecks(
 			expect(hits).toEqual([]);
 		});
 
+		test("no page claims that something was sent, or that nothing is", () => {
+			const hits = files().flatMap((file) =>
+				claimsAboutSending(read(file)).map((hit) => `${file}: ${hit}`),
+			);
+			expect(hits).toEqual([]);
+			for (const claim of [
+				"Nothing here is sent.",
+				"Nothing on this page is posted, sent or charged.",
+				"draft, not sent",
+				"none of its own; sent together with number 3",
+			])
+				expect(claimsAboutSending(`<p>${claim}</p>`), claim).not.toEqual([]);
+			for (const fine of [
+				"Sending: not known",
+				"Nothing is waiting.",
+				"Until then nothing counts as sent.",
+				"Accepted by the customer",
+			])
+				expect(claimsAboutSending(`<p>${fine}</p>`), fine).toEqual([]);
+		});
+
 		test("the check can fail", () => {
 			expect(internalWords("<main><p>3 turns</p></main>")).not.toEqual([]);
 			expect(internalWords('<p>a <b class="x">job_site</b></p>')).not.toEqual(
@@ -121,7 +147,7 @@ export function definePreviewChecks(
 			);
 			expect(internalWords('<nav aria-label="Outbox"></nav>')).not.toEqual([]);
 			expect(internalWords('<input placeholder="audit">')).not.toEqual([]);
-			expect(internalWords("<p>Put in the outbox</p>")).not.toEqual([]);
+			expect(internalWords("<p>In the outbox</p>")).not.toEqual([]);
 			expect(
 				internalWords(
 					'<details class="more"><summary>x</summary><p>3 turns</p></details><p>turns</p>',
@@ -131,7 +157,7 @@ export function definePreviewChecks(
 				'<main><details class="more"><p>3 turns</p></details></main>',
 				'<p><span class="said">my queue <b>is</b> long</span></p>',
 				'<input placeholder="e_transfer">',
-				`<span class="pill pill-flag">${SIMULATED_LABEL}</span>`,
+				'<span class="pill pill-flag">Prepared</span>',
 			])
 				expect(internalWords(fine), fine).toEqual([]);
 		});
@@ -151,13 +177,15 @@ export function definePreviewChecks(
 		});
 	});
 
-	test("at most one filled button in a form, a card, a cell or a message", () => {
+	test("at most one filled button in a form, a card, a cell, a message or a row of links", () => {
 		for (const file of files())
-			for (const group of read(file).match(GROUPS) ?? [])
-				expect(
-					(group.match(/class="[^"]*btn-primary/g) ?? []).length,
-					file,
-				).toBeLessThanOrEqual(1);
+			expect(filledInAGroup(read(file)), file).toBeLessThanOrEqual(1);
+		const filled = '<a href="/x" class="btn btn-primary">x</a>';
+		expect(filledInAGroup(`<p class="page-links">${filled}${filled}</p>`)).toBe(
+			2,
+		);
+		expect(filledInAGroup(`<p class="page-links">${filled}</p>`)).toBe(1);
+		expect(files().some((file) => filledInAGroup(read(file)) === 1)).toBe(true);
 	});
 
 	test("a page is under 60 KB compressed", () => {

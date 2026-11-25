@@ -30,4 +30,4 @@ export const act = (
 export const MINOR = "in whole minor units, 2500 is 25.00";
 
 export const RESALE_LEDE =
-	"Nothing on this page is posted, sent or charged. A reply, a receipt and a listing are drafts; a sale and a published listing are records of what you did.";
+	"A reply, a receipt and a listing start as drafts; a sale and a published listing are records of what you did.";

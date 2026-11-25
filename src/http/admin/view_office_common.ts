@@ -55,7 +55,7 @@ export const percent = (bps: number): string =>
 
 export const BLANK: SafeHtml = raw("");
 
-/** A document whose message is in the outbox, unreleased. */
+/** A document whose message is made and not yet released. */
 export const RELEASE_NOTE = html`<p class="note note-neutral">Its message waits for your release of exactly its words and address: ask your assistant for the messages that wait. Until then nothing counts as sent.</p>`;
 export const SENT_HOW: readonly Field[] = [
 	["channel", "how: sms, email, paper or in_person", "email"],

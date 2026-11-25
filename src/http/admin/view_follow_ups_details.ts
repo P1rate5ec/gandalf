@@ -72,7 +72,7 @@ export function recordByHand(view: FollowUpsView): SafeHtml {
 				["trigger_id", "Trigger, such as missed_call"],
 				["channel", "sms or email", "sms"],
 				["body", "{{business_name}}: ... Reply STOP to opt out."],
-			])}${typed("announcement", "Prepare an announcement", [["subject", "What is new"]])}${typed(
+			])}${typed("announcement", "Draft an announcement", [["subject", "What is new"]])}${typed(
 				"offer-draft",
 				"Draft an offer",
 				[

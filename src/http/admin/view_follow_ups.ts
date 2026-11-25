@@ -102,9 +102,9 @@ function dryRun(view: FollowUpsView): SafeHtml {
 		],
 	}));
 	return block(
-		"What would go out now",
+		"What is due now, and what cannot be made",
 		table(
-			"What would go out now, and why not",
+			"What is due now, and what cannot be made",
 			[
 				col("Why", "label"),
 				col("To", "contact"),
@@ -280,9 +280,9 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 							: "-",
 				],
 			})),
-			"None prepared.",
+			"None drafted.",
 		)}<div class="desk-actions">${CAMPAIGNS.map((trigger_id) =>
-			act("run-prepare", `Prepare: ${words(trigger_id)}`, { trigger_id }),
+			act("run-prepare", `Draft: ${words(trigger_id)}`, { trigger_id }),
 		)}</div>`,
 		"a yes covers one of these, for seven days",
 	)}${block(
@@ -350,7 +350,7 @@ export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
 		body: html`${pagehead({
 			title: "Waiting and sent",
 			lede: "What waits for your yes, what is waiting to go, and what was made.",
-		})}${deliveryNote()}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Check now what is due")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
+		})}${deliveryNote()}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Run the follow-ups now")}<p class="hint">What is due is made now, and may be sent if sending is on. ${SENDING_LINE}.</p>${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
 	});
 }
 

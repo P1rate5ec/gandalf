@@ -31,6 +31,8 @@ const TONES: Readonly<Record<string, Tone>> = {
 	approved: "mint",
 	fulfilled: "mint",
 	sent: "mint",
+	// messages to many people
+	prepared: "copper",
 	// pending actions
 	proposed: "copper",
 	confirmed: "mint",

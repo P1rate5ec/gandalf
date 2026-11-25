@@ -360,7 +360,7 @@ function factsBlocks(
 						{ item_id: item.id },
 					)
 		}`,
-		"the text may state only what the record holds; nothing is posted",
+		"the text may state only what the record holds; you post it yourself",
 	)}${block(
 		"Movements",
 		table(

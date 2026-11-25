@@ -37,8 +37,18 @@ describe("the owner's words (UI-02)", () => {
 			"approved wording for missed call",
 		);
 		expect(ownerSentence("the next run of the engine, or its approval")).toBe(
-			"the next check, or its approval",
+			"the next run, or its approval",
 		);
+	});
+
+	test("a decision inside the rules is not an accepted offer, and what waits is never Prepared", () => {
+		// The stored decision is "within the rules"; the price still waits for a yes.
+		expect(ownerWords("accept")).toBe("within your rules");
+		expect(ownerWords("prepared")).toBe("waiting for your yes");
+		for (const shown of Object.values(OWNER_WORDS)) {
+			expect(shown).not.toMatch(/\baccepted\b/);
+			expect(shown).not.toMatch(/\bprepared\b/i);
+		}
 	});
 
 	test("no shown word is itself banned", () => {

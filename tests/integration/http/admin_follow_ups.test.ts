@@ -10,7 +10,13 @@ import {
 } from "../../../src/db/schema.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import { words } from "../../../src/http/admin/components.js";
+import { createFormatter } from "../../../src/http/admin/format.js";
+import { toneOf } from "../../../src/http/admin/tone.js";
+import { functionsPage } from "../../../src/http/admin/view_functions.js";
+import type { BoardRow } from "../../../src/services/follow_ups/board.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
+import { claimsAboutSending, listPages } from "./page_claims.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
 
 /*
@@ -19,14 +25,7 @@ import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
  */
 
 /* C3: a worker that is on can send such a row, so no page says it was not sent. */
-const LABEL = "In the outbox";
-const OLD_CLAIMS = [
-	"NOT SENT",
-	"No provider is connected",
-	"nothing can leave",
-	"nothing leaves",
-	"Nothing is sent",
-];
+const LABEL = "Prepared";
 const HOUR = 3_600_000;
 let deps: TestDeps;
 let app: FastifyInstance;
@@ -84,14 +83,61 @@ describe("the pages as they ship", () => {
 		expect(follow.statusCode).toBe(200);
 		expect(follow.body).toContain(LABEL);
 		expect((await get("/calls")).body).not.toContain("read-only");
-		for (const url of ["/functions", "/follow-ups", "/estimates", "/jobs"]) {
-			const page = (await get(url)).body;
-			for (const claim of OLD_CLAIMS) expect(page, url).not.toContain(claim);
+		for (const url of listPages()) {
+			const res = await get(url);
+			expect(res.statusCode, url).toBe(200);
+			expect(claimsAboutSending(res.body), url).toEqual([]);
 		}
 		for (const page of [body, follow.body])
 			expect(
 				page.slice(page.indexOf("<main"), page.indexOf("</main>")),
 			).toContain("Sending: not known");
+	});
+
+	test("the button that makes what is due says so, and says it may be sent", async () => {
+		const { body } = await get("/follow-ups");
+		const form =
+			/<form[^>]*action="\/follow-ups\/run"[\s\S]*?<\/form>\s*<p class="hint">([^<]*)<\/p>/.exec(
+				body,
+			);
+		expect(form?.[0]).toContain(">Run the follow-ups now</button>");
+		expect(form?.[1]).toBe(
+			"What is due is made now, and may be sent if sending is on. Sending: not known.",
+		);
+		// It writes messages, so nothing on the page may call it a look.
+		expect(body).not.toMatch(/\b(?:check|look|preview)\w*\b[^<]{0,20}\bdue\b/i);
+		expect(body).not.toMatch(/next check/i);
+	});
+
+	test("what was prepared for many people waits for a yes; only a message made is Prepared", async () => {
+		const body = (await get("/follow-ups")).body;
+		expect(body).toContain(">Draft: pre season</button>");
+		expect(body).toContain("None drafted.");
+		expect(body).not.toMatch(/>\s*prepare/);
+		expect(body).not.toMatch(/Prepare[: ]|None prepared/);
+		expect(words("prepared")).toBe("waiting for your yes");
+		expect(toneOf("prepared")).toBe("copper");
+	});
+
+	test("a message that shares another's row was made together with it, not sent", async () => {
+		const at = new Date("2030-01-08T15:00:00Z");
+		const row = {
+			number: 4,
+			name: "Referral",
+			state: "simulated",
+			switch_on: true,
+			note: null,
+			waiting_for: null,
+			last: { at, outcome: "simulated, not sent", reason: null },
+			outbox_id: null,
+			call_id: null,
+			task_id: null,
+			sent_under: 3,
+			can_simulate: true,
+		} as unknown as BoardRow;
+		const page = functionsPage([row], createFormatter(deps.config)).value;
+		expect(page).toContain("made together with number 3");
+		expect(page).not.toMatch(/sent together/);
 	});
 
 	test("no login, or another site: nothing is done", async () => {

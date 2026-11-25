@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { calls } from "../../../src/db/schema.js";
+import { calls, callTurns } from "../../../src/db/schema.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
 import {
 	type AdminFixture,
@@ -75,6 +75,23 @@ describe("calls", () => {
 		expect(res.body).toContain("urgent");
 	});
 
+	test("Home's call rows mask numbers too, urgent and recent", async () => {
+		const { body } = await get("/");
+		const rows = body.match(
+			/<a href="\/calls\/[^"]+" class="feed-row[\s\S]*?<\/a>/g,
+		);
+		expect(rows?.length).toBeGreaterThan(1);
+		for (const row of rows ?? []) {
+			expect(row).toMatch(
+				/<span class="feed-from">(?:\*{4}\d{4}|unknown)<\/span>/i,
+			);
+			expect(row.replace(/\shref="[^"]*"/, "")).not.toMatch(/\d{5}/);
+		}
+		expect(body).toContain("****0123");
+		expect(body).not.toContain("0100123");
+		expect(body).toMatch(/class="feed-row is-urgent"/);
+	});
+
 	test("detail shows full parties, disclosure, transcript in order with markers, and related records", async () => {
 		const res = await get(`/calls/${fx.callId}`);
 		expect(res.body).toContain("+15550100123");
@@ -111,8 +128,8 @@ describe("calls", () => {
 			body.indexOf('id="note"'),
 			body.indexOf('id="who"'),
 		);
-		expect(note).toMatch(
-			/There is no note for this call yet\. The words are below\.|This call has not ended\./,
+		expect(note).toContain(
+			"There is no note for this call yet. The words are below.",
 		);
 		const head = body.slice(
 			body.indexOf('id="note"'),
@@ -140,6 +157,40 @@ describe("calls", () => {
 		expect(body).toContain("nobody linked");
 		expect(body).toContain("No words on record.");
 		await fx.deps.db.delete(calls).where(eq(calls.id, open?.id ?? ""));
+	});
+
+	test("an ended call with no words on record does not point at any", async () => {
+		const at = fx.deps.clock.now();
+		const [silent] = await fx.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider: "simulator",
+				providerCallId: "ended-without-words",
+				startedAt: at,
+				endedAt: at,
+				endReason: "caller_hangup",
+			})
+			.returning({ id: calls.id });
+		await fx.deps.db.insert(callTurns).values({
+			callId: silent?.id ?? "",
+			seq: 1,
+			role: "caller",
+			kind: "dtmf",
+			text: "1",
+		});
+		const { body } = await get(`/calls/${silent?.id}`);
+		expect(body).toContain("<p>There is no note for this call yet.</p>");
+		expect(body).toContain("No words on record.");
+		expect(body).not.toContain("The words are below");
+		await fx.deps.db
+			.delete(callTurns)
+			.where(eq(callTurns.callId, silent?.id ?? ""));
+		await fx.deps.db.delete(calls).where(eq(calls.id, silent?.id ?? ""));
+		const spoken = (await get(`/calls/${fx.callId}`)).body;
+		expect(spoken).toContain(
+			"There is no note for this call yet. The words are below.",
+		);
 	});
 
 	test("the transcript is words; timings, steps and the record are in Details", async () => {

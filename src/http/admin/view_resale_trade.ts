@@ -154,7 +154,7 @@ export function inquiryPage(
 					fmt.time(m.at),
 					m.direction === "inbound"
 						? "buyer"
-						: html`reply ${pill("draft, not sent", "flag")}`,
+						: html`reply ${pill("draft", "flag")}`,
 					said(m.body),
 				],
 			})),

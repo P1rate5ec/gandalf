@@ -15,6 +15,7 @@ import { icon } from "./icons.js";
 import { page } from "./layout.js";
 import { callDetails, notConfirmedHeard } from "./view_call_details.js";
 import { callNote } from "./view_call_note.js";
+import { isWords, SPEAKERS, type Turn } from "./view_call_words.js";
 
 /** Who the call is with, as far as the record goes. Nothing here is called confirmed. */
 function who(view: CallView, fmt: Formatter): SafeHtml {
@@ -32,23 +33,12 @@ function who(view: CallView, fmt: Formatter): SafeHtml {
 </section>`;
 }
 
-type Turn = CallView["turns"][number];
-
-const SPEAKERS: Readonly<Record<string, readonly [cls: string, name: string]>> =
-	{
-		caller: ["turn-caller", "Caller"],
-		assistant: ["turn-assistant", "Receptionist"],
-	};
-
-const isWords = (t: Turn): boolean =>
-	t.kind === "speech" && Object.hasOwn(SPEAKERS, t.role);
-
 /** What was said: the caller on grey, the receptionist outlined. Everything else is in Details. */
 function bubble(t: Turn): SafeHtml {
 	const [cls, name] = SPEAKERS[t.role] ?? ["", ""];
 	return html`<li class="turn ${cls}">
 <div class="turn-head"><b>${name}</b>${t.wasInterrupted ? statusPill("interrupted") : ""}${notConfirmedHeard(t.metrics) ? pill("may not have been heard", "neutral") : ""}</div>
-<p><span class="said">${t.text}</span></p>
+<p>${said(t.text)}</p>
 </li>`;
 }
 

@@ -23,7 +23,7 @@ export const OWNER_WORDS: Readonly<Record<string, string>> = {
 	// prices discussed
 	superseded: "replaced",
 	escalate: "passed to you",
-	accept: "offer accepted",
+	accept: "within your rules",
 	counter: "counter-offer",
 	reject: "turned down",
 	disabled: "negotiation off",
@@ -35,6 +35,7 @@ export const OWNER_WORDS: Readonly<Record<string, string>> = {
 	seeded: "example data",
 	interrupted: "cut off",
 	// messages
+	prepared: "waiting for your yes",
 	queued: "waiting to go",
 	queued_already: "already waiting to go",
 	unknown_trigger: "not a kind of message we know",
@@ -75,7 +76,7 @@ export function ownerSentence(stored: string): string {
 				: ownerWords(name),
 		)
 		.replaceAll("setting.", "the setting for ")
-		.replaceAll("the next run of the engine", "the next check");
+		.replaceAll("the next run of the engine", "the next run");
 }
 
 export interface BannedWord {
