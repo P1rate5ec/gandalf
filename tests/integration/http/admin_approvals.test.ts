@@ -61,7 +61,20 @@ const watch = watchWords(8);
 const CHANGED = "This changed since you saw it. Look again.";
 const ANSWERED = "Already answered.";
 const INCOMPLETE = "The form was not complete. Look again.";
-const LATER = "It may go out later if sending is turned on.";
+const WITHDRAWN = "The estimate was changed, so this message was withdrawn.";
+const VISIT =
+	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
+const LINES = {
+	off: "Test mode: nothing is sent. It may go out later if sending is turned on.",
+	on: "Sending: on. This may go out.",
+	not_known: "Sending: not known",
+} as const;
+/** What a page says of sending, each once: its lines and its foot must say one thing. */
+const sendingSaid = (page: string) => [
+	...new Set(
+		page.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
+	),
+];
 
 let w: World;
 let app: FastifyInstance;
@@ -542,25 +555,34 @@ describe("an answer", () => {
 });
 
 describe("a form that is old", () => {
-	type Make = () => Promise<{ path: string; form: Form }>;
+	type Make = () => Promise<[string, Form][]>;
+	/** The yes and the no as they stood on the screen. */
+	const both = async (
+		kind: string,
+		no: string,
+		id: string,
+	): Promise<[string, Form][]> => [
+		[`${kind}/approve`, await formOf(`${kind}/approve`, id)],
+		[`${kind}/${no}`, await formOf(`${kind}/${no}`, id)],
+	];
 	const draftForm =
 		(set: Record<string, unknown>): Make =>
 		async () => {
 			const id = await plainDraft(w.deps, who.contact_id, "First words");
-			const form = await formOf("message/approve", id);
+			const forms = await both("message", "drop", id);
 			await w.deps.db
 				.update(outboundMessages)
 				.set(set)
 				.where(eq(outboundMessages.id, id));
-			return { path: "message/approve", form };
+			return forms;
 		};
 	const estimateForm =
 		(set: Record<string, unknown>): Make =>
 		async () => {
 			const made = await waitingDocument(w.deps, "estimate", who);
-			const form = await formOf("message/approve", made.message_id);
+			const forms = await both("message", "drop", made.message_id);
 			await touchDocument(w.deps, "estimate", made.document_id, set);
-			return { path: "message/approve", form };
+			return forms;
 		};
 	const OLD: Readonly<Record<string, Make>> = {
 		"other words": draftForm({ body: "Second words" }),
@@ -574,16 +596,16 @@ describe("a form that is old", () => {
 		"its estimate gone from it": estimateForm({ messageId: null }),
 		"an estimate put on a plain draft": async () => {
 			const id = await plainDraft(w.deps, who.contact_id, "First words");
-			const form = await formOf("message/approve", id);
+			const forms = await both("message", "drop", id);
 			const made = await waitingDocument(w.deps, "estimate", who);
 			await touchDocument(w.deps, "estimate", made.document_id, {
 				messageId: id,
 			});
-			return { path: "message/approve", form };
+			return forms;
 		},
 		"one person fewer in the audience": async () => {
 			const id = await waitingCampaign(w);
-			const form = await formOf("campaign/approve", id);
+			const forms = await both("campaign", "cancel", id);
 			const [member] = await w.deps.db.select().from(campaignRunMembers);
 			await w.deps.db
 				.delete(campaignRunMembers)
@@ -593,28 +615,28 @@ describe("a form that is old", () => {
 						eq(campaignRunMembers.contactId, member?.contactId ?? ""),
 					),
 				);
-			return { path: "campaign/approve", form };
+			return forms;
 		},
 		"another announcement": async () => {
 			const id = await waitingCampaign(w);
-			const form = await formOf("campaign/approve", id);
+			const forms = await both("campaign", "cancel", id);
 			await w.deps.db.execute(
 				sql`update announcements set subject = 'half price roofs'`,
 			);
-			return { path: "campaign/approve", form };
+			return forms;
 		},
 		"the automatic message to another number": async () => {
 			const { queue_id, phone } = await waitingReminder(w);
-			const form = await formOf("follow-up/approve", queue_id);
+			const forms = await both("follow-up", "decline", queue_id);
 			await w.deps.db
 				.update(contacts)
 				.set({ phoneE164: "+14165550177" })
 				.where(eq(contacts.phoneE164, phone));
-			return { path: "follow-up/approve", form };
+			return forms;
 		},
 		"the automatic message of another amount": async () => {
 			const { queue_id, invoice_id } = await waitingReminder(w);
-			const form = await formOf("follow-up/approve", queue_id);
+			const forms = await both("follow-up", "decline", queue_id);
 			await must(
 				recordPayment(w.deps, {
 					invoice_id,
@@ -623,27 +645,35 @@ describe("a form that is old", () => {
 					received_on: w.now().toISOString().slice(0, 10),
 				}),
 			);
-			return { path: "follow-up/approve", form };
+			return forms;
 		},
 	};
 
-	// Catches: an approval of words, a document, an audience or an address other than those shown.
+	// Catches: an approval, or a no, of words, a document, an audience or an address other than shown.
 	test.each(Object.entries(OLD))(
 		"%s: refused, the list is shown again, nothing is written",
 		async (_name, make) => {
-			const { path, form } = await make();
+			const forms = await make();
 			await nothingMoves(async () => {
-				const refused = await answer(path, form);
-				expect(refused.statusCode).toBe(409);
-				expect(refused.body).toContain(CHANGED);
-				expect(refused.body).toMatch(/<h1[^>]*>\s*Approvals/);
+				for (const [path, form] of forms) {
+					const refused = await answer(path, form);
+					expect(refused.statusCode, path).toBe(409);
+					expect(refused.body, path).toContain(CHANGED);
+					expect(refused.body, path).toMatch(/<h1[^>]*>\s*Approvals/);
+					// The item is there again, with a form of its own.
+					expect(
+						formsOf(refused.body).map((one) => one.fields.id),
+						path,
+					).toContain(form.id);
+				}
 			});
 		},
 	);
 
-	test("an estimate really revised meanwhile: refused, nothing approved", async () => {
+	// Catches: "Already answered." said of a message nobody answered.
+	test("an estimate really revised meanwhile: its message was withdrawn, and the page says so", async () => {
 		const made = await waitingDocument(w.deps, "estimate", who);
-		const form = await formOf("message/approve", made.message_id);
+		const forms = await both("message", "drop", made.message_id);
 		await must(
 			reviseEstimate(
 				w.deps,
@@ -659,10 +689,29 @@ describe("a form that is old", () => {
 			),
 		);
 		await nothingMoves(async () => {
-			const refused = await answer("message/approve", form);
-			expect(refused.statusCode).toBe(409);
-			expect(refused.body).toMatch(/<h1[^>]*>\s*Approvals/);
+			for (const [path, form] of forms) {
+				const refused = await answer(path, form);
+				expect(refused.statusCode, path).toBe(409);
+				expect(refused.body, path).toMatch(/<h1[^>]*>\s*Approvals/);
+				expect(refused.body, path).toContain(WITHDRAWN);
+				expect(mainOf(refused.body), path).toMatch(
+					new RegExp(`href="/[a-z/-]*${made.document_id}"`),
+				);
+				expect(refused.body, path).not.toContain(ANSWERED);
+			}
 		});
+	});
+
+	test("an estimate that was answered is Already answered, not withdrawn", async () => {
+		for (const path of ["message/approve", "message/drop"]) {
+			const made = await waitingDocument(w.deps, "estimate", who);
+			const form = await formOf(path, made.message_id);
+			expect((await answer(path, form)).statusCode).toBe(303);
+			const late = await answer(path, form);
+			expect(late.statusCode, path).toBe(409);
+			expect(late.body, path).toContain(ANSWERED);
+			expect(late.body, path).not.toContain(WITHDRAWN);
+		}
 	});
 
 	// C4: the automatic message's own words moved: No is all that is offered.
@@ -849,8 +898,6 @@ describe("a form that is cut short or made up", () => {
 				const name =
 					"payload_sha256" in fields ? "payload_sha256" : "content_sha256";
 				for (const wrong of [theirs.content_sha256 ?? "", "0".repeat(64)]) {
-					// The no to an automatic message moves nothing but that it will not go.
-					if (path === "follow-up/decline") continue;
 					expect(
 						(await answer(path, { ...fields, [name]: wrong })).statusCode,
 						path,
@@ -944,6 +991,29 @@ describe("Change", () => {
 			expect((await page(no)).statusCode, no).toBe(404);
 	});
 
+	// C9. The program makes such a message again when the visit moves, and the owner's words go.
+	test("beside Change on a message about a visit it says that a moved visit takes the words", async () => {
+		const plainId = await plainDraft(w.deps, who.contact_id, "First words");
+		expect(mainOf((await get("/approvals")).body)).not.toContain(VISIT);
+		for (const template of [
+			"web_first_reply",
+			"visit_moved",
+			"visit_cancelled",
+		])
+			await w.deps.db.insert(outboundMessages).values({
+				contactId: who.contact_id,
+				channel: "sms",
+				toAddress: "+14165550123",
+				template,
+				body: `About the visit: ${template}`,
+				idempotencyKey: randomUUID(),
+				createdAt: w.now(),
+			});
+		const main = mainOf((await get("/approvals")).body);
+		expect(main.split(VISIT).length - 1).toBe(3);
+		expect(main).toContain(`href="/approvals/message/${plainId}"`);
+	});
+
 	test("the form holds the words as they are, and its hash", async () => {
 		const id = await plainDraft(
 			w.deps,
@@ -1022,15 +1092,23 @@ describe("Change", () => {
 			approveOutboundMessage(w.deps, { message_id: gone, by: "owner" }),
 		);
 		await nothingMoves(async () => {
+			expect([400, 422]).toContain((await change(form, "")).statusCode);
+			// `bad_words` is 400, with words; what was typed is not given back.
 			for (const body of [
-				"",
 				"   ",
 				"x".repeat(4001),
 				`Pay with ${TEST_CARD}`,
+				"New\u0000words",
+				"New\u0007words",
+				"New\u001b[31mwords",
+				"New\u007fwords",
 			]) {
 				const refused = await change(form, body);
-				expect(refused.statusCode).toBe(422);
+				expect(refused.statusCode, JSON.stringify(body.slice(0, 20))).toBe(400);
+				expect(refused.headers["content-type"]).toMatch(/^text\/html/);
 				expect(refused.body).not.toContain(TEST_CARD);
+				for (const code of [0, 7, 27, 127])
+					expect(refused.body).not.toContain(String.fromCharCode(code));
 			}
 			expect((await change(carried, "Cheaper words")).statusCode).toBe(422);
 			const late = await change(goneForm, "Other words");
@@ -1040,40 +1118,56 @@ describe("Change", () => {
 	});
 });
 
-describe("what the buttons say (the Coordinator's ruling)", () => {
+describe("what the buttons say (the Coordinator's second ruling)", () => {
 	const state = async (sending: "off" | "on" | "not_known") => {
 		if (sending === "not_known") return;
 		await recordClock(w.deps, { ok: true });
 		await recordWorker(w.deps, sending);
 	};
 	/*
-	 * The worker records one word for all its switches (services/heartbeats.ts), so whether this
-	 * message's own switch is on is never known, and "Approve and send" is never said. Catches: a
-	 * promise to send that a held switch does not keep, and a yes in test mode that reads as if
-	 * nothing could ever come of it.
+	 * One button word; the line beside it says what is known of sending, and the foot says the same.
+	 * Catches: "Approve and send", which nothing can promise for one message; a yes in test mode that
+	 * reads as if nothing could ever come of it; and a line that says another thing than the foot.
 	 */
-	test.each([
-		["off", LATER, "Sending: not known"],
-		["on", "Sending: not known", LATER],
-		["not_known", "Sending: not known", LATER],
-	] as const)(
-		"sending %s: Approve, with its line",
-		async (sending, line, not) => {
-			const made = await three();
+	test.each(["off", "on", "not_known"] as const)(
+		"sending %s: Approve, with its line, and the foot agrees",
+		async (sending) => {
+			const { forms } = await three();
 			await state(sending);
 			const { body } = await get("/approvals");
-			const main = mainOf(body);
-			const yes = formsOf(main).filter((one) =>
-				one.action.endsWith("/approve"),
-			);
-			expect(yes).toHaveLength(3);
-			for (const one of yes) expect(one.buttons).toEqual(["Approve"]);
-			expect(main.split(line).length - 1).toBeGreaterThanOrEqual(3);
-			expect(main).not.toContain(not);
-			expect(body).not.toContain("Approve and send");
-			expect(made.forms).toHaveLength(6);
+			// The list that a refusal shows again says it too.
+			const again = await answer("message/approve", {
+				...(forms[0]?.[1] ?? {}),
+				content_sha256: "0".repeat(64),
+			});
+			expect(again.statusCode).toBe(409);
+			for (const page of [body, again.body]) {
+				const main = mainOf(page);
+				const yes = formsOf(main).filter((one) =>
+					one.action.endsWith("/approve"),
+				);
+				expect(yes).toHaveLength(3);
+				for (const one of yes) expect(one.buttons).toEqual(["Approve"]);
+				expect(main.split(LINES[sending]).length - 1).toBeGreaterThanOrEqual(3);
+				for (const other of ["off", "on", "not_known"] as const)
+					if (other !== sending) expect(page).not.toContain(LINES[other]);
+				expect(page).not.toContain("Approve and send");
+				const said = sendingSaid(page);
+				expect(said).toHaveLength(1);
+				expect(LINES[sending].startsWith(said[0] ?? "-")).toBe(true);
+				expect(
+					page.slice(page.indexOf('<footer class="site-footer"')),
+				).toContain(said[0]);
+			}
 		},
 	);
+
+	test("with nothing that waits the foot still says what is known, and one thing", async () => {
+		await state("on");
+		expect(sendingSaid((await get("/approvals")).body)).toEqual([
+			"Sending: on",
+		]);
+	});
 
 	test("the state cannot be read: not known, and the page stands", async () => {
 		await three();
@@ -1081,8 +1175,8 @@ describe("what the buttons say (the Coordinator's ruling)", () => {
 		await w.deps.db.execute(sql`alter table process_heartbeats rename to gone`);
 		const { statusCode, body } = await get("/approvals");
 		expect(statusCode).toBe(200);
+		expect(sendingSaid(body)).toEqual(["Sending: not known"]);
 		expect(mainOf(body)).toContain("Sending: not known");
-		expect(body).not.toContain(LATER);
 	});
 });
 
