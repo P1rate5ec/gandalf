@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "vitest";
+import { runClockCommand } from "../../../src/cli/clock.js";
 import {
 	appointments,
 	contacts,
@@ -6,6 +7,7 @@ import {
 } from "../../../src/db/schema.js";
 import { AUTOMATION_FUNCTIONS } from "../../../src/domain/automations/index.js";
 import { createDueControl } from "../../../src/services/follow_ups/due_control.js";
+import { readBeats } from "../../../src/services/heartbeats.js";
 import { createBookingLinks } from "../../../src/services/website/booking_links.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { addCall } from "./records.js";
@@ -53,6 +55,82 @@ describe("the test drive's clock", () => {
 		expect(view.outbox[0]?.body).toBe(sent?.body);
 		expect(view.outbox[0]?.to).not.toBe(contact.phone);
 		expect(view.functions).toHaveLength(30);
+	});
+
+	// F-02, Task 7: the test drive runs the clock's loop in this process, over the moved clock.
+	const runByItself = (control: ReturnType<typeof createDueControl>) =>
+		runClockCommand([], {
+			deps,
+			pass: control.pass,
+			lock: async () => ({
+				held: async () => true,
+				release: async () => undefined,
+			}),
+			wait: async () => false,
+			stopped: () => false,
+			stdout: () => undefined,
+			stderr: () => undefined,
+		});
+	async function missedCall() {
+		deps = await createTestDeps(CONFIG);
+		const control = createDueControl(deps);
+		await control.turn(1, true);
+		const contact = await contactWith(world(), "transactional");
+		await addCall(world(), {
+			fromE164: contact.phone,
+			endReason: "caller_hangup",
+		});
+		return control;
+	}
+
+	test.each([
+		[true, 1],
+		[false, 0],
+	])(
+		"no button: what the moved clock made due, with the function on = %s",
+		async (onNow, messages) => {
+			const control = await missedCall();
+			if (!onNow) await control.turn(1, false);
+			control.advance(10);
+			expect(await runByItself(control)).toBe(0);
+			expect(await box()).toHaveLength(messages);
+			for (const row of await box()) expect(row.simulated).toBe(true);
+			/* The heartbeat is in real time, not ten minutes ahead: the pages read it by theirs. */
+			expect((await readBeats(deps)).clock).toMatchObject({
+				updated_at: deps.clock.now(),
+				last_ok_at: deps.clock.now(),
+			});
+		},
+	);
+
+	test("before its time nothing goes, however often the loop passes", async () => {
+		const control = await missedCall();
+		for (let i = 0; i < 3; i++) expect(await runByItself(control)).toBe(0);
+		expect(await box()).toEqual([]);
+		control.advance(10);
+		for (let i = 0; i < 3; i++) expect(await runByItself(control)).toBe(0);
+		expect(await box()).toHaveLength(1);
+	});
+
+	/* Catches a pass outside the one-at-a-time queue: the button pressed while the loop passes. */
+	test("the loop's pass and the button never interleave", async () => {
+		const control = await missedCall();
+		control.advance(10);
+		const [pass, run] = await Promise.all([control.pass(), control.run()]);
+		expect([pass.totals.sent, run.sent]).toEqual([1, 0]);
+		expect(await box()).toHaveLength(1);
+	});
+
+	test("the loop's pass waits its turn behind what was asked first", async () => {
+		const control = await missedCall();
+		control.advance(10);
+		const [, pass] = await Promise.all([
+			control.turn(1, false),
+			control.pass(),
+		]);
+		expect(pass.totals.sent).toBe(0);
+		expect(pass.switches_readable).toBe(true);
+		expect(await box()).toEqual([]);
 	});
 
 	test("a function turned off says nothing however late it gets", async () => {

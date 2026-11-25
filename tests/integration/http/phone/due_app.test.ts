@@ -175,6 +175,18 @@ describe("the due page", () => {
 		expect(page.body).toContain("no_consent");
 	});
 
+	/* F-02, Task 7: the loop runs by itself, so the old words ("Nothing goes out until you run what
+	   is due") would be untrue. */
+	it("after the clock moved it says that what is due goes by itself", async () => {
+		const { app, post } = due();
+		expect((await post("/advance", "minutes=60")).statusCode).toBe(303);
+		const page = await app.inject({ url: "/", headers: { host: HOST } });
+		expect(page.body).toContain(
+			`The clock moved. What is due goes to the outbox within a minute (${LABEL}), or at once if you run it.`,
+		);
+		expect(page.body).not.toContain("Nothing goes out until");
+	});
+
 	it("refuses what is not a function, a time or a switch", async () => {
 		const { did, post } = due();
 		for (const [url, body] of [
