@@ -59,3 +59,6 @@ package, no push in this round.
 - Lane rest: tests committed (`97ecae3`): N-7 24 red (wider: a negation quoted in full is missed too), N-8 5 red, N-9 5 red, N-6 holds
   as D-099 documents (2 passed on a throwaway local PostgreSQL 17; the shared cluster on 54329 did not answer in 20 s), FL-84 split
   (48 statements before and after). Implementer (opus) dispatched. Wave 1 design waits for Bobby.
+- Card lane implemented (`0ca1e22`): the four files 90 of 90; implementer's own wider runs 95 files 1,738 passed and 231 files 2,790 passed;
+  tsc, biome, boundaries clean. Not the whole suite. Nine open limits CD-1 to CD-9; CD-2 (a true spoken phone can be withdrawn in 3 to 20% of
+  measured cases when keys follow) and CD-6, CD-8 given to the security reviewer (opus), with lane fixe.
