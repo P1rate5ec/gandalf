@@ -2,6 +2,11 @@ import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { appointments, contacts, messageConsents } from "../../db/schema.js";
 import type { ServiceDeps } from "../deps.js";
 import { DAY_MS } from "./drafts.js";
+import {
+	FICTIONAL_WORDING,
+	isAbout,
+	recordedForVisit,
+} from "./fictional_consent.js";
 import { recordConsent } from "./owner_consent.js";
 import { must } from "./scenario_seed.js";
 
@@ -12,7 +17,6 @@ import { must } from "./scenario_seed.js";
  * on a call, and the real record stays the owner's alone (E-23).
  */
 
-const WORDING = "test-drive-fictional-1";
 const SHOWN = 30;
 
 export interface ComingVisit {
@@ -63,6 +67,7 @@ export async function comingVisits(deps: ServiceDeps): Promise<ComingVisit[]> {
 				: given.some(
 							(c) =>
 								c.contactId === contact.id &&
+								isAbout(c, visit.id) &&
 								c.status === "given" &&
 								SERVICE.includes(c.purpose) &&
 								c.revokedAt === null &&
@@ -83,15 +88,19 @@ export async function recordFictionalConsent(
 	const { contact, visit } = row;
 	if (contact.phoneE164 === null && contact.email === null) return false;
 	await must(
-		recordConsent(deps, {
-			contact_id: contact.id,
-			channel: contact.phoneE164 === null ? "email" : "sms",
-			purpose: "service",
-			status: "given",
-			source: "call",
-			wording_version: WORDING,
-			expires_at: new Date(visit.endsAt.getTime() + DAY_MS),
-		}),
+		recordConsent(
+			deps,
+			{
+				contact_id: contact.id,
+				channel: contact.phoneE164 === null ? "email" : "sms",
+				purpose: "service",
+				status: "given",
+				source: "call",
+				wording_version: FICTIONAL_WORDING,
+				expires_at: new Date(visit.endsAt.getTime() + DAY_MS),
+			},
+			recordedForVisit(visit.id),
+		),
 	);
 	return true;
 }

@@ -14,6 +14,7 @@ import {
 import { normaliseListAddress } from "../../domain/automations/engine/claim_normalise.js";
 import type { FollowUpContext } from "./context.js";
 import { DAY_MS, type Recipient } from "./drafts.js";
+import { isAbout } from "./fictional_consent.js";
 
 /*
  * Everything the engine reads about one recipient, fresh (ClaimFacts in
@@ -185,16 +186,27 @@ export async function readEvents(
 	];
 }
 
+/**
+ * What they agreed to. A made-up consent of the test drive is read only for the record it is
+ * about; taken back or declined it is read always, as before: it can only hold a message.
+ */
 export async function readConsents(
 	ctx: FollowUpContext,
 	recipient: Recipient,
+	source_id?: string,
 ): Promise<Row[]> {
 	if (recipient.id === null) return [];
 	const rows = await ctx.deps.db
 		.select()
 		.from(messageConsents)
 		.where(eq(messageConsents.contactId, recipient.id));
-	return rows.map((row) => ({
+	const read = rows.filter(
+		(row) =>
+			row.status !== "given" ||
+			row.revokedAt !== null ||
+			isAbout(row, source_id),
+	);
+	return read.map((row) => ({
 		id: row.id,
 		contact_id: row.contactId,
 		address: row.address,

@@ -180,7 +180,7 @@ export async function claimFactsFor(
 			idempotency_key: key,
 			recipient: d.recipient,
 		}),
-		consents: await readConsents(ctx, d.recipient),
+		consents: await readConsents(ctx, d.recipient, d.source_id),
 		approval: await readApproval(ctx, key),
 		business: businessOf(ctx),
 		settings: engineSettings(ctx.settings),

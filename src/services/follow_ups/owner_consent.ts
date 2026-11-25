@@ -63,6 +63,8 @@ const consentInput = z.object({
 export async function recordConsent(
 	deps: ServiceDeps,
 	raw: z.input<typeof consentInput>,
+	/** Anything but the owner is the test drive only (test_drive_consent.ts). */
+	by: string = OWNER,
 ): Promise<OwnerResult<{ consent_id: string }>> {
 	const parsed = consentInput.safeParse(raw);
 	if (!parsed.success)
@@ -83,7 +85,7 @@ export async function recordConsent(
 			status: input.status,
 			source: input.source,
 			wordingVersion: input.wording_version,
-			recordedBy: OWNER,
+			recordedBy: by,
 			recordedAt: deps.clock.now(),
 			expiresAt: input.expires_at ?? null,
 		});
