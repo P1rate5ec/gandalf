@@ -1,8 +1,10 @@
 import type { DeliverySender } from "../../adapters/messaging/port.js";
-import type { ServiceDeps } from "../deps.js";
+import type { DeliverySource } from "../../db/schema.js";
+import { type ServiceDeps, ServiceError } from "../deps.js";
 import { begin, finish, type Load, look, sweepExpired } from "./ledger.js";
 import type { Candidate, DeliverySettings } from "./settings.js";
 import { alertCandidates, loadAlert } from "./source_alert.js";
+import { callNoteCandidates, loadCallNote } from "./source_call_note.js";
 import { followUpCandidates, loadFollowUp } from "./source_follow_up.js";
 import { loadOutbound, outboundCandidates } from "./source_outbound.js";
 
@@ -40,13 +42,19 @@ export interface DryRunLine {
 export async function candidates(
 	deps: ServiceDeps,
 	settings: DeliverySettings,
+	onSourceError?: (source: DeliverySource) => void,
 ): Promise<Candidate[]> {
 	const now = deps.clock.now();
-	// Emergencies first.
+	// Emergencies first, the notes of calls last.
 	return [
 		...(await alertCandidates(deps, settings, now)),
 		...(await outboundCandidates(deps, settings, now)),
 		...(await followUpCandidates(deps, settings, now)),
+		// Its failure is its own: nothing above waits for a note.
+		...(await callNoteCandidates(deps, settings, now).catch(() => {
+			onSourceError?.("call_note");
+			return [];
+		})),
 	];
 }
 
@@ -60,6 +68,8 @@ export const loader =
 				return loadOutbound(ctx, settings, candidate);
 			case "follow_up":
 				return loadFollowUp(ctx, settings, candidate);
+			case "call_note":
+				return loadCallNote(ctx, settings, candidate);
 			default:
 				return undefined;
 		}
@@ -89,7 +99,11 @@ export async function runPass(
 	};
 	if (!isOn(settings)) return report;
 	const load = loader(settings);
-	for (const candidate of await candidates(deps, settings)) {
+	const failed = (source: DeliverySource) => {
+		report.errors++;
+		ports.log?.("delivery_error", { source });
+	};
+	for (const candidate of await candidates(deps, settings, failed)) {
 		try {
 			const started = await begin(deps, candidate, load);
 			if (started.kind === "taken") continue;
@@ -116,8 +130,7 @@ export async function runPass(
 			}
 		} catch {
 			// The row, if it was written, keeps its lease and becomes unknown when that runs out.
-			report.errors++;
-			ports.log?.("delivery_error", { source: candidate.source });
+			failed(candidate.source);
 		}
 	}
 	return report;
@@ -130,7 +143,11 @@ export async function dryRun(
 ): Promise<DryRunLine[]> {
 	const load = loader(settings);
 	const lines: DryRunLine[] = [];
-	for (const candidate of await candidates(deps, settings)) {
+	// A list with a source missing would say that nothing of it waits.
+	const failed = (source: DeliverySource) => {
+		throw new ServiceError("dryRun", `the source ${source} cannot be read`);
+	};
+	for (const candidate of await candidates(deps, settings, failed)) {
 		const verdict = await look(deps, candidate, load);
 		if (verdict === "taken") continue;
 		lines.push({
