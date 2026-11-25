@@ -345,7 +345,11 @@ function decideParsed(
 		}
 	}
 
-	if (subject.entity !== trigger.entity) return no("subject_mismatch");
+	if (
+		subject.entity !== trigger.entity &&
+		trigger.also_entities?.includes(subject.entity) !== true
+	)
+		return no("subject_mismatch");
 
 	/* The owner's own alert answers only to events about the owner's own address. */
 	const own = ownerAlert

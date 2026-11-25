@@ -73,6 +73,7 @@ async function agreed(quantity = 1, contact = true): Promise<string> {
 			conversation_id,
 			quantity,
 			unit_price_minor: 11000,
+			currency: null,
 		}),
 	).product_request_id;
 }

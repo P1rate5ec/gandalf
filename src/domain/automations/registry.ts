@@ -247,14 +247,15 @@ const T_NO_SHOW_REBOOK = outbound(
 );
 
 const REVIEW_RULE =
-	"Sent to every customer whose job completed, never only to those expected to be pleased; nothing is offered in exchange (plan section 2, E). No request while a complaint is open";
+	"Sent to every customer whose job completed or who bought from the resale desk, never only to those expected to be pleased; nothing is offered in exchange (plan section 2, E). No request while a complaint is open";
 
 const T_REVIEW = outbound(
 	"review_after_completion",
 	"job",
-	"jobs.status = 'completed' AND jobs.completed_at <= now() - the configured wait AND no review request already queued or sent for this job",
+	"jobs.status = 'completed' AND jobs.completed_at <= now() - the configured wait AND no review request already queued or sent for this job; or the same for a recorded sale (stock_sales.sold_at) to a known buyer",
 	[
 		"an open complaint on the contact or job",
+		"any unit of the sale came back (stock_returns)",
 		"jobs.contact_id has no phone or email that can receive it",
 		"opt-out, erased contact",
 	],
@@ -266,8 +267,9 @@ const T_REVIEW = outbound(
 		...OUTBOUND_STOPS,
 	],
 	once(
-		`One request per job across 3, 9, 20 and 28 (one shared trigger). ${REVIEW_RULE}`,
+		`One request per job, and per sale, across 3, 9, 20 and 28 (one shared trigger). ${REVIEW_RULE}`,
 	),
+	{ also_entities: ["sale"] },
 );
 
 const T_SEASONAL = outbound(

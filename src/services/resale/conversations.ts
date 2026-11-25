@@ -561,6 +561,8 @@ export async function proposeAgreement(
 		conversation_id: string;
 		quantity: number;
 		unit_price_minor: number;
+		/** Null: the product's; another than the product's is refused. */
+		currency: string | null;
 	},
 ): Promise<ResaleResult<{ product_request_id: string }>> {
 	if (!isUuid(input.conversation_id))
@@ -587,6 +589,11 @@ export async function proposeAgreement(
 			return no("not_found", "There is no such conversation.");
 		if (row.product.currency === null)
 			return no("currency_unknown", "The product has no currency.");
+		if (input.currency !== null && input.currency !== row.product.currency)
+			return no(
+				"other_currency",
+				`The product is priced in ${row.product.currency}.`,
+			);
 		const product_request_id = deps.ids.uuid();
 		const now = deps.clock.now();
 		await tx.insert(productRequests).values({

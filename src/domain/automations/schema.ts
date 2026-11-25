@@ -184,6 +184,8 @@ const capsSchema = z.strictObject({
 const triggerSchema = z.strictObject({
 	id: z.string().regex(/^[a-z0-9_]+$/),
 	entity: text,
+	/** Other records the same trigger may be about. */
+	also_entities: z.array(text).optional(),
 	/** A condition on data and time, written against table.column names. */
 	condition: text,
 	exclusions: z.array(text),
