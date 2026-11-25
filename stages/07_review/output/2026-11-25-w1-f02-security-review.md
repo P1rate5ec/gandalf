@@ -168,3 +168,65 @@ default path, and the file being read once at start by a process meant to run fo
 | F1's and F2's fixes in the scratch copy | probes closed; `tests/integration/delivery` 100 of 100 (probe files included); one expected failure in `heartbeats.test.ts` |
 
 Not run: the whole suite, `pnpm check`, `pnpm test:pg` in full, a pooler, a deployed database.
+
+# Round 1 re-check (2026-11-25, same reviewer)
+
+Tests `b5f802e`, code `56633f4..add15a0`; read only, mutants and probes in a scratch copy, real server `127.0.0.1:54331`. The implementer
+changed no test (ran: `git diff --stat b5f802e..add15a0 -- tests` is empty).
+
+## Verdict: **merge**
+
+F1 to F8 are closed or rightly named. No new finding blocks. No second fix round is needed; the four corrections of words below are for
+the coordinator's documents commit. Two gates stand before any real start: FL-104 (before `CARRIER_TEXT_REPLIES`) and FL-119
+(before `DELIVERY_FOLLOW_UPS`).
+
+| | State | Checked |
+|---|---|---|
+| F1 | Closed | `setWhere` is `state <> 'on'` alone. Stuck on `off`: not by any program of this code. A sender's starting `on` always writes, or it refuses; after that nothing but the owner's delete takes `on` away. What is left: the row deleted beside a silent sender, and a worker older than 0018 (FL-108, FL-113), both named, and F3's evidence covers ten minutes after each of their sends. The other way, "not known" until the owner deletes the row, is the price and is in the runbook |
+| F2 | Closed | `>= since` on the queue row, in the SQL, so old rows do not fill `MAX_CANDIDATES`. It is what `source_outbound.ts:63` already does. See "Never delivered" |
+| F3 | Closed for ten minutes; FL-104 names the rest and is a gate | Ran as the office role on a real server, session time zones UTC, Toronto and Kolkata: 0 and 600,000 ms `not_known`, 600,001 `off`, an hour ahead `not_known`; `infinity` `not_known`. The public role may read it too. I had recommended 24 hours; a carrier that answers a text an hour reads "Test mode" for fifty minutes of it, so FL-104 must stay a gate |
+| F4 | Closed while "on"; see correction 4 | Both pages, row labels included |
+| F5 | Closed | Both sentences |
+| F6 | Closed | The real `main`, with the process's edges faked |
+| F7 | Closed | Runbook section 12 |
+| F8 | Closed | See "Back-off" |
+
+## Never delivered (F2)
+
+Only rows whose queue row was made before `DELIVERY_SINCE`; whether by the clock, "Run now" or by hand makes no difference, since
+`created_at` is set when the row is made and nothing rewrites it. There are two inserts in `src` (`queue.ts:40`, `stop_confirmation.ts:43`);
+a STOP's answer never went this way. A row made by hand in SQL without a date gets `now()`. "Make it now" does not exist in this code: one
+that makes a new row goes, one that acts on a row already queued before `since` does not. Two cases the owner may not expect (reasoned):
+a row that waited for his yes since before `since`, approved today, never goes; and `pnpm deliver --dry-run` does not list such rows at all.
+The cautious side of Q-63, and right until he answers. "Simulate" back-dates its rows, for made-up people, who are refused anyway.
+
+## Back-off (F8): can one bad row slow the clock for ever? No. Ran, real engine, a row whose closing write always throws
+
+| Such rows | Waits |
+|---|---|
+| 1, alone | 60 s, for ever: its lease is five minutes, so the passes between are empty and good |
+| 3, 6 or 12, due a minute apart | 60, 120, 240, 480, then 600 s for as long as they last |
+
+The clock never stops, the page warns, and any row that ends resets it; a good row waits at most ten minutes. An ordinary bad row (its facts
+throw) is closed as dead at its sixth claim, so this is bounded; only a row whose own closing write fails lasts. The cost is in what
+is due within minutes (the first reply to a missed call), in a fault that also says so on the page. Accepted. The log line holds totals only.
+
+## Tests: strong
+
+21 mutants of the fixes: **20 caught** (F1: an age of a day, no condition; F2: `>`, the moving floor, no birth; F3: attempts not asked,
+`created_at`, unreadable as none, evidence ignored, a time ahead as old, `on` unsaid; F4: label in the list, label in the queue, the note; F5: the line;
+F6: three of the six of round 0; F8: queued as ended, any error). **1 survived:** the evidence read before the worker's word
+(`heartbeats.ts`, `readRunning`). The order is right as built and a wrong one would last one page load; not blocking.
+
+## FL-113 to FL-119
+
+FL-113 to FL-117 are right. Corrections of words:
+
+1. **FL-118** (and the session log's cost line): one poisoned row alone does **not** make the waits grow; several whose leases overlap do.
+2. **FL-105**: add the row approved by the owner after `since` but queued before it, and that the dry run does not list it.
+3. **FL-104**: fine; keep "settle before `CARRIER_TEXT_REPLIES`" as a gate in the runbook's first-start list, not only here.
+4. **FL-119** understates: under "Sending: not known" the note still says "Every message here is SIMULATED, NOT SENT", and that is where F1's
+   three scenarios now land; under "Test mode" it is also said of rows sent before. Name it as a **gate before `DELIVERY_FOLLOW_UPS` is
+   on**; UI-02 should read the row's own `carrier_deliveries` row. The test drive, always "not known", is why it was not simply turned round.
+
+Ran besides: `rev_*` probes only. The whole suite, `pnpm check` and `pnpm test:pg` in full remain the coordinator's, on the merged tree.
