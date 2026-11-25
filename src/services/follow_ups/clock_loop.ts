@@ -35,12 +35,27 @@ type Passed =
 	| { readonly report: RunReport }
 	| { readonly kind: BeatErrorKind; readonly why: string };
 
+/** Rows were taken, every one threw, none ended: nobody's follow-up went, so it did not run well. */
+function everyRowThrew(totals: RunReport["totals"]): boolean {
+	const { errors, queued: _queued, ...ended } = totals;
+	return errors > 0 && Object.values(ended).every((n) => n === 0);
+}
+
+/** The totals that are not zero, in their order. */
+const said = (totals: RunReport["totals"]): string =>
+	Object.entries(totals)
+		.filter(([, n]) => n > 0)
+		.map(([name, n]) => `${name} ${n}`)
+		.join(", ");
+
 async function onePass(ports: ClockPorts): Promise<Passed> {
 	try {
 		const report = await ports.pass();
-		return report.switches_readable
-			? { report }
-			: { kind: "switches_unreadable", why: "" };
+		if (!report.switches_readable)
+			return { kind: "switches_unreadable", why: "" };
+		return everyRowThrew(report.totals)
+			? { kind: "unexpected", why: `: ${said(report.totals)}` }
+			: { report };
 	} catch (error) {
 		// The class and the code only: a message can hold a name, a number or a host.
 		return {
@@ -68,9 +83,8 @@ async function holdsLock(ports: ClockPorts): Promise<boolean> {
 }
 
 function logTotals(ports: ClockPorts, totals: RunReport["totals"]): void {
-	const did = Object.entries(totals).filter(([, n]) => n > 0);
-	if (did.length > 0)
-		ports.log(`clock: ${did.map(([name, n]) => `${name} ${n}`).join(", ")}`);
+	const did = said(totals);
+	if (did !== "") ports.log(`clock: ${did}`);
 }
 
 export async function runClock(
