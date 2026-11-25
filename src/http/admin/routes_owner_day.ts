@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { proposeFact } from "../../services/owner_day/facts.js";
 import { harvestUnanswered } from "../../services/owner_day/unanswered.js";
@@ -24,12 +24,9 @@ const proposal = z.strictObject({
 export function registerOwnerDayRoutes(
 	app: Pick<FastifyInstance, "get" | "post">,
 	ctx: PageContext,
-	sameOriginWrite: (header: string | string[] | undefined) => boolean,
 	/** The port of the owner's own server on this computer. */
 	owner_port: number,
 ): void {
-	const crossSite = (request: FastifyRequest) =>
-		!sameOriginWrite(request.headers["sec-fetch-site"]);
 	app.get("/assistant", async (_request, reply) =>
 		reply.type(HTML_TYPE).send((await renderAssistant(ctx)).value),
 	);
@@ -39,13 +36,11 @@ export function registerOwnerDayRoutes(
 	app.get("/unanswered", async (_request, reply) =>
 		reply.type(HTML_TYPE).send((await renderUnanswered(ctx)).value),
 	);
-	app.post("/unanswered/look", async (request, reply) => {
-		if (crossSite(request)) return reply.code(403).send("");
+	app.post("/unanswered/look", async (_request, reply) => {
 		await harvestUnanswered(ctx.services);
 		return reply.redirect("/unanswered", 303);
 	});
 	app.post("/unanswered/propose", async (request, reply) => {
-		if (crossSite(request)) return reply.code(403).send("");
 		const body = proposal.safeParse(request.body);
 		const made = body.success
 			? await proposeFact(ctx.services, {

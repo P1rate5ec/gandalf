@@ -28,7 +28,6 @@ type App = Pick<FastifyInstance, "get" | "post" | "addContentTypeParser">;
 export function registerResaleRoutes(
 	app: App,
 	ctx: ResalePageContext,
-	sameOriginWrite: (header: string | string[] | undefined) => boolean,
 	/** The site's policy, to which the item page adds its own photos. */
 	policy: string,
 ): void {
@@ -45,8 +44,6 @@ export function registerResaleRoutes(
 			.send(renderMessage(ctx, title, text).value);
 	const missing = (reply: FastifyReply) =>
 		message(reply, 404, "Not found", "There is nothing at this address.");
-	const crossSite = (request: FastifyRequest) =>
-		!sameOriginWrite(request.headers["sec-fetch-site"]);
 	const refused = (
 		reply: FastifyReply,
 		error: { code: string; message: string },
@@ -133,7 +130,6 @@ export function registerResaleRoutes(
 	);
 
 	app.post("/resale/photo", async (request, reply) => {
-		if (crossSite(request)) return reply.code(403).send("");
 		const fields = await uploadOf(request);
 		if (fields === undefined)
 			return message(reply, 422, "Refused", "Choose one photo to add.");
@@ -148,7 +144,6 @@ export function registerResaleRoutes(
 	app.post<{ Params: { action: string } }>(
 		"/resale/:action",
 		async (request, reply) => {
-			if (crossSite(request)) return reply.code(403).send("");
 			const action = RESALE_ACTIONS.get(request.params.action);
 			if (action === undefined) return missing(reply);
 			const done = await action.run(services, request.body);
