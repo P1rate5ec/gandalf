@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { queueMessage } from "../../services/outbox.js";
 import { defineTool } from "../registry.js";
-import { confirmedContact, describe, NEEDS_CONTACT } from "./common.js";
+import {
+	confirmedContact,
+	describe,
+	NEEDS_CONTACT,
+	reachableContact,
+} from "./common.js";
 
 export const requestConfirmationMessageTool = defineTool({
 	name: "request_confirmation_message",
@@ -16,8 +21,19 @@ export const requestConfirmationMessageTool = defineTool({
 			return { status: "unavailable", code: "messaging_not_enabled" };
 		const contact = await confirmedContact(ctx);
 		const to = input.channel === "sms" ? contact?.phone_e164 : contact?.email;
-		if (contact === undefined || to === null || to === undefined)
-			return NEEDS_CONTACT;
+		if (contact === undefined || to === null || to === undefined) {
+			if ((await reachableContact(ctx)) === undefined) return NEEDS_CONTACT;
+			return {
+				status: "unavailable",
+				code: "no_message_address",
+				data: {
+					guidance:
+						contact === undefined
+							? "Say that you cannot send a written message on this call. Do not ask for the number again; offer to leave the team a note with request_callback."
+							: "There is no confirmed address for that channel. Offer the other channel, or take the missing one once with save_caller_details.",
+				},
+			};
+		}
 		const business = ctx.deps.config.business.name ?? "our team";
 		await queueMessage(ctx.deps, {
 			call_id: ctx.call.call_id,

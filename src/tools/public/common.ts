@@ -18,6 +18,7 @@ import { CallEndedError } from "../../services/call_ended.js";
 import {
 	type ConfirmedContact,
 	getConfirmedContactForCall,
+	getReachableContactForCall,
 } from "../../services/contacts.js";
 import { propose } from "../../services/pending_actions.js";
 import type { ToolContext, ToolResult } from "../registry.js";
@@ -45,12 +46,16 @@ export async function confirmedContact(
 	return getConfirmedContactForCall(ctx.deps, ctx.call.call_id);
 }
 
+/** For a booking or a request of this call's own record (contacts.ts); never for a message. */
+export const reachableContact = (ctx: ToolContext) =>
+	getReachableContactForCall(ctx.deps, ctx.call.call_id);
+
 export const NEEDS_CONTACT: ToolResult = {
 	status: "refused",
 	code: "needs_contact_details",
 	data: {
 		guidance:
-			"First collect and confirm the caller's name and phone number or email with save_caller_details.",
+			"First collect and confirm the caller's name and phone number or email with save_caller_details. If they gave no number or email, or will not, say that the team needs a way to reach them, and file it with request_callback instead of asking again.",
 	},
 };
 

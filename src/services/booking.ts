@@ -15,7 +15,7 @@ import {
 } from "../domain/scheduling/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import { getConfirmedContactForCall } from "./contacts.js";
+import { getReachableContactForCall } from "./contacts.js";
 import {
 	type DbOrTx,
 	inTransaction,
@@ -229,7 +229,7 @@ export async function bookAppointment(
 		type === undefined
 			? input.purpose
 			: `${OWNER_APPOINTMENT[type]}: ${input.purpose}`;
-	const confirmed = await getConfirmedContactForCall(deps, input.call_id);
+	const confirmed = await getReachableContactForCall(deps, input.call_id);
 	if (confirmed === undefined || confirmed.contact_id !== input.contact_id) {
 		return err({ code: "contact_not_confirmed" });
 	}

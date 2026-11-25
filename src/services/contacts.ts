@@ -421,3 +421,42 @@ export async function getConfirmedContactForCall(
 		email,
 	};
 }
+
+/** An E.164 number kept as raw because another record holds it, with or without an extension. */
+const KEPT_AS_RAW = /^\+[1-9]\d{7,14}(?: ext \d{1,10})?$/;
+
+/**
+ * The contact this call may book or file a request for: the confirmed one, else the call's own
+ * record whose number the caller read back and confirmed while another record holds it (or its
+ * line is withheld). That record stays separate and unverified: nothing is attached to the other
+ * one or told about it, and its possible-duplicate task lets the team merge the two. It proves
+ * no identity, and no message goes to it.
+ */
+export async function getReachableContactForCall(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<(ConfirmedContact & { callback_phone: string | null }) | undefined> {
+	const confirmed = await getConfirmedContactForCall(deps, call_id);
+	if (confirmed !== undefined)
+		return { ...confirmed, callback_phone: confirmed.phone_e164 };
+	const [row] = await deps.db
+		.select({ contact: contacts })
+		.from(calls)
+		.innerJoin(contacts, eq(contacts.id, calls.contactId))
+		.where(and(eq(calls.id, call_id), isNull(contacts.deletedAt)));
+	const contact = row?.contact;
+	if (
+		contact === undefined ||
+		contact.phoneRaw === null ||
+		contact.phoneRawVerifiedAt === null ||
+		!KEPT_AS_RAW.test(contact.phoneRaw)
+	)
+		return undefined;
+	return {
+		contact_id: contact.id,
+		is_verified: false,
+		phone_e164: null,
+		email: null,
+		callback_phone: contact.phoneRaw,
+	};
+}

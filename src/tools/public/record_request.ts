@@ -6,7 +6,7 @@ import {
 	recordCallerRequest,
 } from "../../services/caller_requests.js";
 import { defineTool } from "../registry.js";
-import { confirmedContact, describe, shortText } from "./common.js";
+import { describe, reachableContact, shortText } from "./common.js";
 
 /**
  * The line code speaks for each kind. None promises an outcome, a time or a remedy, admits
@@ -66,7 +66,7 @@ export const recordRequestTool = defineTool({
 			call_id: ctx.call.call_id,
 			...input,
 		});
-		const known = (await confirmedContact(ctx)) !== undefined;
+		const known = (await reachableContact(ctx)) !== undefined;
 		// L-20: no follow-up is promised to a caller nobody can reach yet.
 		const line =
 			known || ctx.call.from_e164 !== null

@@ -3,10 +3,10 @@ import { findActiveProduct, requestHold } from "../../services/catalog.js";
 import { defineTool } from "../registry.js";
 import {
 	CONFIRM_RULE,
-	confirmedContact,
 	describe,
 	NEEDS_CONTACT,
 	proposeAction,
+	reachableContact,
 	shortText,
 } from "./common.js";
 
@@ -27,7 +27,7 @@ export const requestProductHoldTool = defineTool({
 	tier: 2,
 	payload,
 	async execute(ctx, input) {
-		if ((await confirmedContact(ctx)) === undefined) return NEEDS_CONTACT;
+		if ((await reachableContact(ctx)) === undefined) return NEEDS_CONTACT;
 		const product = await findActiveProduct(ctx.deps, input.sku);
 		if (product === undefined)
 			return { status: "unknown", code: "unknown_product" };
@@ -39,7 +39,7 @@ export const requestProductHoldTool = defineTool({
 		);
 	},
 	async commit(ctx, confirmed) {
-		const contact = await confirmedContact(ctx);
+		const contact = await reachableContact(ctx);
 		if (contact === undefined) return NEEDS_CONTACT;
 		const hold = await requestHold(ctx.deps, {
 			call_id: ctx.call.call_id,

@@ -13,11 +13,11 @@ import {
 	alternatives,
 	alternativesSay,
 	CONFIRM_RULE,
-	confirmedContact,
 	describe,
 	isoInstant,
 	NEEDS_CONTACT,
 	proposeAction,
+	reachableContact,
 	shortText,
 	slotLabel,
 } from "./common.js";
@@ -65,7 +65,7 @@ export const bookAppointmentTool = defineTool({
 	tier: 2,
 	payload,
 	async execute(ctx, input) {
-		if ((await confirmedContact(ctx)) === undefined) return NEEDS_CONTACT;
+		if ((await reachableContact(ctx)) === undefined) return NEEDS_CONTACT;
 		const resolved = resolveType(ctx.deps.config, input.appointment_type);
 		if (!resolved.ok) return resolved.result;
 		const { type } = resolved;
@@ -86,7 +86,7 @@ export const bookAppointmentTool = defineTool({
 		);
 	},
 	async commit(ctx, confirmed) {
-		const contact = await confirmedContact(ctx);
+		const contact = await reachableContact(ctx);
 		if (contact === undefined) return NEEDS_CONTACT;
 		const type = confirmed.appointment_type;
 		const draft = await commitDraft(ctx, contact, confirmed);
