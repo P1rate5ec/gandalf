@@ -98,7 +98,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			],
 			desk.months.map((row) => ({
 				cells: [
-					row.month,
+					fmt.month(row.month),
 					row.sales,
 					row.known === 0 ? "unknown" : fmt.money(row.margin_minor, currency),
 					`${row.known} of ${row.sales}`,

@@ -1,13 +1,16 @@
 import { describe, expect, test } from "vitest";
+import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
 import { html } from "../../../src/http/admin/html.js";
 import { page } from "../../../src/http/admin/layout.js";
 import { BAR, PLACES, placeOf } from "../../../src/http/admin/places.js";
 import { currentPageLinks } from "../../integration/http/page_checks.js";
 
-const fmt = createFormatter({
-	locale: { timezone: "America/Toronto" },
-} as never);
+const clock = new ManualClock(new Date("2030-01-07T15:00:00.000Z"));
+const fmt = createFormatter(
+	{ locale: { timezone: "America/Toronto" } } as never,
+	clock,
+);
 const at = (active: string, detail = false) =>
 	page({ title: "T", active, fmt, body: html`<h1>T</h1>`, detail }).value;
 const nav = (body: string, cls: string) =>
@@ -132,7 +135,7 @@ describe("the shell", () => {
 		const unset = page({
 			title: "T",
 			active: "/calls",
-			fmt: createFormatter({ locale: {} } as never),
+			fmt: createFormatter({ locale: {} } as never, clock),
 			body: html``,
 		}).value;
 		expect(unset).toContain("Time zone not set: times are in UTC.");

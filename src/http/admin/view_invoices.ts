@@ -67,7 +67,7 @@ export function invoicesTable(
 					row.tax_status === "unknown" ? "tax not included" : "-",
 				),
 				fmt.money(row.due_minor, row.currency),
-				row.due_on ?? "-",
+				fmt.day(row.due_on),
 				flags(row),
 			],
 		})),

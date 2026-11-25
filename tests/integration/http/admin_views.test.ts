@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { calls, callTurns } from "../../../src/db/schema.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
+import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import {
 	type AdminFixture,
 	createAdminFixture,
@@ -10,6 +12,7 @@ import {
 	XSS_SCRIPT,
 } from "./support.js";
 
+const bareClock = new ManualClock(new Date("2030-01-07T15:00:00.000Z"));
 let fx: AdminFixture;
 beforeAll(async () => {
 	fx = await createAdminFixture({
@@ -270,9 +273,44 @@ describe("labels, formats and ordering", () => {
 
 	test("appointments use the business timezone when configured", async () => {
 		const res = await get("/appointments");
-		// 2030-01-08T15:00Z is 10:00 in Toronto (EST).
-		expect(res.body).toMatch(/2030-01-08\s10:00\sEST/);
+		// 2030-01-08T15:00Z is 10:00 in Toronto, the day after the fixture's now.
+		expect(res.body).toContain(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 10:00</time>',
+		);
 		expect(res.body).not.toMatch(/time zone not set/i);
+	});
+
+	test("no page shows a machine's date outside Details; Details keeps the exact stamp and its zone", async () => {
+		for (const url of [
+			"/",
+			"/calls",
+			"/tasks",
+			"/leads",
+			"/appointments",
+			"/offers",
+			`/calls/${fx.callId}`,
+			`/contacts/${fx.contactId}`,
+		]) {
+			const main =
+				/<main[\s\S]*<\/main>/.exec((await get(url)).body)?.[0] ?? "";
+			const open = main.replace(
+				/<details class="more"[\s\S]*?<\/details>/g,
+				"",
+			);
+			const seen = open.replace(/<[^>]+>/g, " ");
+			expect(seen, url).not.toMatch(/\d{4}-\d{2}-\d{2}|\bE[SD]T\b/);
+			expect(
+				open.match(/<time datetime="[^"]+Z">/g)?.length,
+				url,
+			).toBeGreaterThan(0);
+		}
+		const call = (await get(`/calls/${fx.callId}`)).body;
+		const details =
+			/<details class="more"[\s\S]*<\/details>/.exec(call)?.[0] ?? "";
+		const stamps = details.match(/<time datetime="[^"]+">[^<]*<\/time>/g) ?? [];
+		expect(stamps.length).toBeGreaterThan(4);
+		for (const stamp of stamps)
+			expect(stamp).toMatch(/>\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}\sE[SD]T<\/time>$/);
 	});
 
 	test("products: price from cents with currency, unknown otherwise", async () => {
@@ -333,10 +371,11 @@ describe("unconfigured timezone", () => {
 				url,
 				headers: { authorization: GOOD_AUTH },
 			});
-			const times = body.match(/\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}\sUTC/g) ?? [];
+			const times = body.match(/<time datetime="[^"]+">[^<]*<\/time>/g) ?? [];
 			expect(times.length, url).toBeGreaterThan(0);
 			expect(
-				body.match(/\d{2}:\d{2}\sUTC \(time zone not set\)/g) ?? [],
+				body.match(/\d{2}:\d{2}(?:\sUTC)?<\/time> \(time zone not set\)/g) ??
+					[],
 				url,
 			).toHaveLength(times.length);
 			expect(body, url).toContain("Time zone not set: times are in UTC.");
@@ -346,21 +385,19 @@ describe("unconfigured timezone", () => {
 			url: "/appointments",
 			headers: { authorization: GOOD_AUTH },
 		});
-		expect(appointments.body).toMatch(/2030-01-08\s15:00\sUTC/);
+		expect(appointments.body).toContain(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 15:00</time> (time zone not set)',
+		);
 		await bare.close();
 	});
 
 	test("an instant never breaks; only the notice may", () => {
-		const at = new Date("2030-01-08T15:00:00.000Z");
-		const set = createFormatter({
-			locale: { timezone: "America/Toronto" },
-		} as never);
-		expect(set.time(at)).toBe("2030-01-08\u00a010:00\u00a0EST");
-		const unset = createFormatter({ locale: {} } as never);
-		expect(unset.time(at)).toBe(
-			"2030-01-08\u00a015:00\u00a0UTC (time zone not set)",
+		const unset = createFormatter({ locale: {} } as never, bareClock);
+		expect(unset.time(new Date("2030-01-08T15:00:00.000Z")).value).toBe(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 15:00</time> (time zone not set)',
 		);
-		expect(unset.time(null)).toBe("-");
+		expect(STYLESHEET).toMatch(/\ntime \{ white-space: nowrap; \}/);
+		expect(unset.time(null).value).toBe("-");
 	});
 });
 

@@ -97,7 +97,7 @@ ${details(
 				col("Tokens", "num"),
 			],
 			view.tasks.map((t) => ({
-				cells: [fmt.time(t.created_at), said(t.request), t.turns, t.tokens],
+				cells: [fmt.exact(t.created_at), said(t.request), t.turns, t.tokens],
 			})),
 		),
 	)}${block(
@@ -112,7 +112,7 @@ ${details(
 			],
 			view.runs.map((r) => ({
 				cells: [
-					fmt.time(r.created_at),
+					fmt.exact(r.created_at),
 					statusPill(r.state),
 					r.title,
 					said(titles.get(r.task_id)),
@@ -125,7 +125,7 @@ ${details(
 			"History",
 			[col("When", "time"), col("Tool", "label"), col("Outcome", "label")],
 			view.history.map((h) => ({
-				cells: [fmt.time(h.at), words(h.tool), words(h.outcome) || "-"],
+				cells: [fmt.exact(h.at), words(h.tool), words(h.outcome) || "-"],
 			})),
 		),
 		"the last 50 things it did",

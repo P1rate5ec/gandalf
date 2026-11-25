@@ -24,7 +24,7 @@ export const PAGES_CSS = `
 .timeline { list-style: none; margin: 0; padding: 0; }
 .tl-item { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0 var(--spacing-4); padding: var(--spacing-2) 0; }
 .tl-item + .tl-item { border-top: var(--border-width) solid var(--color-border); }
-.tl-item time { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
+.tl-when { color: var(--color-text-secondary); font-variant-numeric: tabular-nums; }
 .tl-body { min-width: 0; }
 .tl-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-1) var(--spacing-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .tl-meta .pill { margin: 0; }

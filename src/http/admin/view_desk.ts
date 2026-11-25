@@ -46,7 +46,7 @@ ${
 		? html`<p class="hint">Nothing is in use.</p>`
 		: html`<ul class="desk-list">${view.sessions.map(
 				(session) =>
-					html`<li class="desk-card"><p><b>${said(session.label)}</b></p><p class="hint">${session.actions} ${session.actions === 1 ? "action" : "actions"} · until ${fmt.time(new Date(session.expires_at_ms))}</p><p class="hint">${said(session.allow.join(", "))}</p></li>`,
+					html`<li class="desk-card"><p><b>${said(session.label)}</b></p><p class="hint">${session.actions} ${session.actions === 1 ? "action" : "actions"} · until ${fmt.timeInText(new Date(session.expires_at_ms))}</p><p class="hint">${said(session.allow.join(", "))}</p></li>`,
 			)}</ul>`
 }
 </section>

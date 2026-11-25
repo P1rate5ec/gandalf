@@ -122,7 +122,7 @@ export function contactPage(view: ContactView, fmt: Formatter): SafeHtml {
 			title,
 			tags: html`${flags({ is_seeded: contact.isSeeded })}${deleted ? deletedPill() : ""}`,
 		})}
-${deleted ? note(html`Personal data for this contact was deleted on ${fmt.time(contact.deletedAt)}. Only the id and counts remain.`, "neutral") : ""}
+${deleted ? note(html`Personal data for this contact was deleted ${fmt.timeInText(contact.deletedAt)}. Only the id and counts remain.`, "neutral") : ""}
 ${identity(view, fmt)}
 ${block(
 	"Job sites",

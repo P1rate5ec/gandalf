@@ -233,7 +233,7 @@ ${details(
 		],
 		data.events.map((e) => ({
 			cells: [
-				fmt.time(e.created_at),
+				fmt.exact(e.created_at),
 				statusPill(e.decision),
 				html`${e.product_name} <span class="mono chip">${e.sku}</span>`,
 				stack(e.quantity, fmt.money(e.offered_unit_price_cents, e.currency)),
@@ -249,7 +249,11 @@ ${details(
 			col("Rules version", "code"),
 		],
 		data.requests.map((r) => ({
-			cells: [fmt.time(r.created_at), r.product_name, policy(r.policy_version)],
+			cells: [
+				fmt.exact(r.created_at),
+				r.product_name,
+				policy(r.policy_version),
+			],
 		})),
 		"No product requests yet.",
 	)}`,

@@ -58,7 +58,7 @@ ${block(
 				const topic = topicFor(row);
 				const now = topic === "" ? undefined : view.current(topic);
 				return html`<li class="desk-card"><p><b>${row.kind === "fact" ? words(row.label) : said(row.label)}</b></p>
-<p class="hint">${ASKED[row.kind] ?? row.kind}, ${row.count} ${row.count === 1 ? "time" : "times"}, last ${fmt.time(row.last_at)}${row.example_call_id === null ? "" : html` · <a href="/calls/${row.example_call_id}">an example call</a>`}</p>
+<p class="hint">${ASKED[row.kind] ?? row.kind}, ${row.count} ${row.count === 1 ? "time" : "times"}, last ${fmt.timeInText(row.last_at)}${row.example_call_id === null ? "" : html` · <a href="/calls/${row.example_call_id}">an example call</a>`}</p>
 ${now === undefined ? "" : html`<p class="hint">Said now: ${said(now)}</p>`}
 ${row.proposal_id === null ? "" : html`<p class="hint">An answer is proposed.</p>`}
 <form class="desk-actions" method="post" action="/unanswered/propose"><input type="hidden" name="unanswered_id" value="${row.id}"><input name="topic" value="${topic}" aria-label="Topic" maxlength="40" required><input name="answer" value="${row.kind === "fact" ? "" : (now ?? "")}" aria-label="Answer, as the receptionist may say it" maxlength="600" required><button type="submit" class="btn-primary">Propose</button></form></li>`;

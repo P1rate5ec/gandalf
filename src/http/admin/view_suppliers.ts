@@ -193,7 +193,7 @@ export function requestsTable(
 				cells: [
 					html`<a href="/suppliers/${r.supplier_id}">${r.number}</a>`,
 					stack(said(r.items), r.supplier_name),
-					r.needed_by ?? "-",
+					fmt.day(r.needed_by),
 					html`${statusPill(r.state)}${flags(r)}`,
 					fmt.time(r.sent_at),
 					jobLink(r.job_id),

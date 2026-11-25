@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
 import { callPage } from "../../../src/http/admin/view_call.js";
 import { OWNER_CSS, ownerPage } from "../../../src/owner/http/page.js";
@@ -158,7 +159,10 @@ function hostileCall(): string {
 			},
 		],
 	} as unknown as CallView;
-	return callPage(view, createFormatter({ locale: {} } as never)).value;
+	return callPage(
+		view,
+		createFormatter({ locale: {} } as never, new ManualClock(at)),
+	).value;
 }
 
 /** The owner's page as it looks when it is working: its own markup, filled as the script fills it. */

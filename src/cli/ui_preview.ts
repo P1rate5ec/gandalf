@@ -186,7 +186,10 @@ export async function prepareOutDir(
 async function renderPreviewPages(
 	services: ServiceDeps,
 ): Promise<[string, string][]> {
-	const ctx: PageContext = { services, fmt: createFormatter(services.config) };
+	const ctx: PageContext = {
+		services,
+		fmt: createFormatter(services.config, services.clock),
+	};
 	const callRows = (await listCallRows(services, { limit: 200 })).rows;
 	const contactRows = await listContactRows(services);
 	const files = new Map(Object.entries(LIST_FILES));

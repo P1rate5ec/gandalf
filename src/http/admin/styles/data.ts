@@ -1,6 +1,7 @@
 /** Data layer: tables (cards on a phone), call rows, definition-list facts, plain lists. */
 export const DATA_CSS = `
 .table-panel { overflow: hidden; }
+time { white-space: nowrap; }
 .scroll { overflow-x: auto; }
 .scroll:focus-visible { outline-offset: -2px; border-radius: var(--radius-container); }
 table { width: 100%; min-width: 34rem; border-collapse: collapse; }

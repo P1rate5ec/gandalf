@@ -64,11 +64,11 @@ function facts(view: CallView, fmt: Formatter): SafeHtml {
 <dt>Direction</dt><dd>${call.direction}</dd>
 <dt>To</dt><dd class="mono">${text(call.toE164)}</dd>
 <dt>Provider</dt><dd>${call.provider}</dd>
-<dt>Started</dt><dd class="when">${fmt.time(call.startedAt)}</dd>
-<dt>Ended</dt><dd class="when">${fmt.time(call.endedAt)}</dd>
+<dt>Started</dt><dd class="when">${fmt.exact(call.startedAt)}</dd>
+<dt>Ended</dt><dd class="when">${fmt.exact(call.endedAt)}</dd>
 <dt>Length</dt><dd>${duration(call.startedAt, call.endedAt)}</dd>
 <dt>End reason</dt><dd>${call.endReason === null ? "-" : statusPill(call.endReason)}</dd>
-<dt>AI disclosed at</dt><dd class="when">${fmt.time(call.aiDisclosedAt)}</dd>
+<dt>AI disclosed at</dt><dd class="when">${fmt.exact(call.aiDisclosedAt)}</dd>
 <dt>Disclosure wording</dt><dd>${disclosure === undefined ? "none recorded" : disclosure.wordingVersion}</dd>
 <dt>Recording consent</dt><dd>${statusPill(call.recordingConsent)}${call.recordingEnabled ? " (recording on)" : ""}</dd>
 <dt>Summary</dt><dd>${text(call.summary)}</dd>
@@ -97,7 +97,7 @@ function changes(view: CallView, fmt: Formatter): SafeHtml {
 		return emptyState("Record of changes", "No change is on record.");
 	return html`<div class="panel timeline-panel"><ol class="timeline" aria-label="Record of changes">${view.audit_events.map(
 		(a) =>
-			html`<li class="tl-item ${actorClass(a.actorType)}"><time datetime="${a.at.toISOString()}">${fmt.time(a.at)}</time><div class="tl-body"><p class="tl-action">${a.action}</p><p class="tl-meta">${pill(a.actorType, "neutral")}${a.entityType === null ? html`<span class="mono">-</span>` : html`<span class="mono">${`${a.entityType} ${a.entityId ?? ""}`}</span>`}</p></div></li>`,
+			html`<li class="tl-item ${actorClass(a.actorType)}"><span class="tl-when">${fmt.exact(a.at)}</span><div class="tl-body"><p class="tl-action">${a.action}</p><p class="tl-meta">${pill(a.actorType, "neutral")}${a.entityType === null ? html`<span class="mono">-</span>` : html`<span class="mono">${`${a.entityType} ${a.entityId ?? ""}`}</span>`}</p></div></li>`,
 	)}</ol></div>`;
 }
 
@@ -123,7 +123,7 @@ ${block(
 		],
 		view.tool_invocations.map((i) => ({
 			cells: [
-				fmt.time(i.createdAt),
+				fmt.exact(i.createdAt),
 				html`<b>${i.toolName}</b>`,
 				statusPill(i.status),
 				i.toolCallId,
@@ -144,7 +144,7 @@ ${block(
 		],
 		view.consents.map((c) => ({
 			cells: [
-				fmt.time(c.createdAt),
+				fmt.exact(c.createdAt),
 				words(c.kind),
 				statusPill(c.status),
 				c.wordingVersion,

@@ -85,7 +85,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		);
 	}
 	const { services } = deps;
-	const fmt = createFormatter(services.config);
+	const fmt = createFormatter(services.config, services.clock);
 	const auth = new AdminAuth(parsed.data, services.clock);
 	const desk =
 		deps.desk ?? new ComputerDesk(() => services.clock.now().getTime());

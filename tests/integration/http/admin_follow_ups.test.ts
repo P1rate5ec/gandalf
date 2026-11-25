@@ -135,7 +135,10 @@ describe("the pages as they ship", () => {
 			sent_under: 3,
 			can_simulate: true,
 		} as unknown as BoardRow;
-		const page = functionsPage([row], createFormatter(deps.config)).value;
+		const page = functionsPage(
+			[row],
+			createFormatter(deps.config, deps.clock),
+		).value;
 		expect(page).toContain("made together with number 3");
 		expect(page).not.toMatch(/sent together/);
 	});
