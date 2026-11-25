@@ -203,12 +203,15 @@ export async function cardCall(
 }
 
 let toolCalls = 0;
+/** A number as letters: an id's own digits must not read as a card's in a request. */
+const letters = (n: number) =>
+	String(n).replace(/\d/g, (d) => "abcdefghij"[Number(d)] ?? "");
 /** The model saves caller details. */
 export function saves(args: Record<string, unknown>): LlmEvent {
 	toolCalls++;
 	return {
 		type: "tool_call",
-		id: `save-${toolCalls}`,
+		id: `save-${letters(toolCalls)}`,
 		name: "save_caller_details",
 		arguments: args,
 	};
