@@ -1,5 +1,5 @@
 import { and, asc, eq } from "drizzle-orm";
-import { calls, tasks } from "../db/schema.js";
+import { buyLeads, calls, tasks } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
 import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 import {
@@ -25,6 +25,7 @@ export const REQUEST_KINDS = [
 	"delivery_change",
 	"invoice_question",
 	"job_applicant",
+	"goods_offered",
 	"other_message",
 ] as const;
 export type RequestKind = (typeof REQUEST_KINDS)[number];
@@ -42,6 +43,7 @@ export const REQUEST_TITLES: Readonly<Record<RequestKind, string>> = {
 	delivery_change: "Delivery change",
 	invoice_question: "Invoice or account question",
 	job_applicant: "Job applicant",
+	goods_offered: "Goods offered to the business",
 	other_message: "Message for the team",
 };
 
@@ -107,7 +109,7 @@ export async function recordCallerRequest(
 				body: `${title}: ${input.summary}`,
 			});
 		const [call] = await tx
-			.select({ urgent: calls.urgent })
+			.select({ urgent: calls.urgent, contact_id: calls.contactId })
 			.from(calls)
 			.where(eq(calls.id, input.call_id));
 		const high =
@@ -157,6 +159,20 @@ export async function recordCallerRequest(
 				})
 				.where(eq(tasks.id, target.id));
 		}
+		/* A buy lead for the owner's desk: ids only. The words stay in the task. */
+		if (input.kind === "goods_offered")
+			await tx
+				.insert(buyLeads)
+				.values({
+					id: deps.ids.uuid(),
+					source: "call",
+					callId: input.call_id,
+					contactId: call?.contact_id ?? null,
+					taskId: task_id,
+					createdAt: now,
+					updatedAt: now,
+				})
+				.onConflictDoNothing({ target: buyLeads.taskId });
 		// Ids and closed words only: never what the caller said.
 		await recordAudit(tx, {
 			actor_type: "receptionist",

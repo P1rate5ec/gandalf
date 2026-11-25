@@ -1,4 +1,11 @@
 export { summarizeProposedAgreement } from "./agreement.js";
+export {
+	type BuyingRules,
+	evaluatePurchase,
+	overBuyingLimit,
+	type PurchaseJudgement,
+	parseBuyingLimits,
+} from "./buying.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
 	askForRound,
@@ -31,7 +38,14 @@ export {
 	type QuoteProductInput,
 	quoteProduct,
 } from "./quote.js";
-export { unitOfTotal } from "./resale_money.js";
+export {
+	computeSale,
+	type MonthMoney,
+	marginOf,
+	monthMoney,
+	type SaleMoney,
+	unitOfTotal,
+} from "./resale_money.js";
 export {
 	describeQuoteForSpeech,
 	formatBpsForSpeech,

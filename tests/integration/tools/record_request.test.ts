@@ -40,6 +40,7 @@ describe("record_request", () => {
 			"complaint",
 			"defect_or_warranty",
 			"delivery_change",
+			"goods_offered",
 			"invoice_question",
 			"job_applicant",
 			"job_status_question",
@@ -58,6 +59,7 @@ describe("record_request", () => {
 		["delivery_change", "Delivery change", 2],
 		["invoice_question", "Invoice or account question", 0],
 		["job_applicant", "Job applicant", 0],
+		["goods_offered", "Goods offered to the business", 0],
 		["other_message", "Message for the team", 0],
 	])("%s makes one open task titled %s", async (kind, title, priority) => {
 		h = await CallHarness.open();

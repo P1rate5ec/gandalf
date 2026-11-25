@@ -27,6 +27,8 @@ const LINES: Readonly<Record<RequestKind, string>> = {
 	invoice_question:
 		"I've passed your question to the team, and someone will follow up with you.",
 	job_applicant: "I've passed your message about work to the team.",
+	goods_offered:
+		"I've passed that to the team. I can't say on this call whether we would buy it or for how much.",
 	other_message: "I've passed your message to the team.",
 };
 
@@ -34,7 +36,7 @@ const args = z.strictObject({
 	kind: z
 		.enum(REQUEST_KINDS)
 		.describe(
-			"supplier: a supplier about an order, backorder, price, quote or delivery. subcontractor: a trade or site person about a job, access, delays or a problem on site. job_status_question: a customer asking when the crew comes or how their job is going. defect_or_warranty: something wrong with finished work or a product. complaint: an unhappy customer or neighbour. delivery_change: moving or changing a delivery or pickup. invoice_question: an invoice, receipt, statement or amount owed. job_applicant: someone looking for work. other_message: an inspector, architect, utility, insurer, neighbour, someone selling goods, the reason a customer gave for cancelling, or anything else for the team.",
+			"supplier: a supplier about an order, backorder, price, quote or delivery. subcontractor: a trade or site person about a job, access, delays or a problem on site. job_status_question: a customer asking when the crew comes or how their job is going. defect_or_warranty: something wrong with finished work or a product. complaint: an unhappy customer or neighbour. delivery_change: moving or changing a delivery or pickup. invoice_question: an invoice, receipt, statement or amount owed. job_applicant: someone looking for work. goods_offered: someone who wants to sell us goods or materials they have. other_message: an inspector, architect, utility, insurer, neighbour, the reason a customer gave for cancelling, or anything else for the team.",
 		),
 	urgency: z
 		.enum(REQUEST_URGENCIES)
