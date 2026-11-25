@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { cancelAppointment } from "../../services/appointment_changes.js";
+import { VISIT_REQUEST_TITLE } from "../../services/unproven_visit.js";
 import { defineTool } from "../registry.js";
 import { CONFIRM_RULE, describe, proposeAction, slotLabel } from "./common.js";
 import {
@@ -30,7 +31,7 @@ export const cancelAppointmentTool = defineTool({
 		const owned = await provenVisit(
 			ctx,
 			input.visit_number,
-			"Caller asked to cancel an appointment",
+			VISIT_REQUEST_TITLE.cancel_appointment,
 		);
 		if (!owned.ok) return owned.result;
 		const proposed = await proposeAction(

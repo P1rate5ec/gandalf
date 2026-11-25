@@ -1,6 +1,10 @@
 import { z } from "zod";
 import type { VisitProof } from "../../services/appointment_changes.js";
 import {
+	NEEDS_VISIT_NUMBER,
+	VISIT_NOT_MATCHED,
+} from "../../services/unproven_visit.js";
+import {
 	type FoundVisit,
 	findVisitByNumber,
 	spokenVisitNumber,
@@ -42,7 +46,7 @@ export function visitNumberLine(visit_number: string | undefined): string {
 
 const NEEDS_NUMBER: ToolResult = {
 	status: "refused",
-	code: "needs_visit_number",
+	code: NEEDS_VISIT_NUMBER,
 	data: {
 		guidance:
 			"No visit was booked on this call. Ask for the eight-digit visit number they were given at booking. If they do not have it, call this tool again with visit_number none and the team will handle it. Do not say whether a visit exists.",
@@ -51,7 +55,7 @@ const NEEDS_NUMBER: ToolResult = {
 
 const NOT_MATCHED: ToolResult = {
 	status: "refused",
-	code: "visit_not_matched",
+	code: VISIT_NOT_MATCHED,
 	data: {
 		guidance:
 			"That number did not match an upcoming visit. Ask them to repeat it or key it in. If they do not have it, call this tool again with visit_number none.",
@@ -61,7 +65,7 @@ const NOT_MATCHED: ToolResult = {
 /** The same for a visit that went away between the read-back and the yes. */
 export const VISIT_GONE: ToolResult = {
 	status: "refused",
-	code: "visit_not_matched",
+	code: VISIT_NOT_MATCHED,
 	speak: "I couldn't make that change, so nothing has changed.",
 };
 

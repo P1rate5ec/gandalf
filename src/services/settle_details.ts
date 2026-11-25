@@ -123,8 +123,14 @@ export async function raise(
 	call_id: string,
 	task: OwnerTask,
 	body: string,
+	contact_id?: string,
 ): Promise<true> {
-	const input = { ...task, body, match: "kind_and_title" } as const;
+	const input = {
+		...task,
+		body,
+		match: "kind_and_title",
+		...(contact_id === undefined ? {} : { contact_id }),
+	} as const;
 	await upsertTaskForCall(deps, call_id, { ...input, actor: "system" });
 	return true;
 }

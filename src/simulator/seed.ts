@@ -88,6 +88,7 @@ export async function seedFixture(
 			endsAt: new Date(startsAt.getTime() + a.minutes * 60_000),
 			status: "booked",
 			purpose: a.purpose ?? null,
+			visitNumber: a.visit_number ?? null,
 			isSeeded: true,
 			createdAt: now,
 			updatedAt: now,

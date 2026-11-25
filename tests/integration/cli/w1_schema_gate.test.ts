@@ -25,6 +25,7 @@ import {
 import * as schema from "../../../src/db/schema.js";
 import { missingSchemaColumns } from "../../../src/db/schema_check.js";
 import { createMigratedMemoryDatabase } from "../../../src/db/template.js";
+import { addedSince } from "../../support/schema_since.js";
 import { runCli } from "./run_cli.js";
 
 const MESSAGE =
@@ -55,11 +56,12 @@ async function outcomeOf(
 	);
 }
 
-/** Migrates the directory, then runs `statement` on it, then closes it. */
-async function migrateThen(statement?: string): Promise<void> {
+/** Migrates the directory, then runs `statements` (parted by ";") on it, then closes it. */
+async function migrateThen(statements?: string): Promise<void> {
 	const handle = await openDatabase({ PGLITE_DATA_DIR: dataDir });
 	try {
-		if (statement !== undefined) await handle.db.execute(sql.raw(statement));
+		for (const statement of statements?.split(";") ?? [])
+			await handle.db.execute(sql.raw(statement));
 	} finally {
 		await handle.close();
 	}
@@ -204,9 +206,23 @@ async function pendingActionLabels(
 describe("the schema gate compares enum labels (Task 3b Part A)", () => {
 	test("a directory migrated only through 0003 with off rejects and names the missing labels", async () => {
 		await migrateThrough(AT_0003);
-		// At 0003 every table of the code exists; absent are 0004's labels, `declined` (0004
-		// renames `cancelled` to it) and `failed` (0004 adds it), and 0006's column
-		// `contacts.phone_raw_verified_at` (outage path round 5: a confirmed raw phone).
+		// Absent at 0003: exactly what the later migrations add, derived from their snapshots
+		// (0004's labels `declined`, renamed from `cancelled`, and `failed`; 0006's column; and the
+		// tables and columns of 0007 onwards).
+		const since = addedSince(AT_0003);
+		for (const name of [
+			"contacts.phone_raw_verified_at",
+			"enum pending_action_status.declined",
+			"enum pending_action_status.failed",
+			"appointments.visit_number",
+		])
+			expect(since, "precondition").toContain(name);
+		const behind = await createDatabase({ dataDir });
+		try {
+			expect((await missingSchemaColumns(behind.db)).sort()).toEqual(since);
+		} finally {
+			await behind.close();
+		}
 		const outcome = await outcomeOf({
 			PGLITE_DATA_DIR: dataDir,
 			DATABASE_MIGRATE: "off",
@@ -214,8 +230,22 @@ describe("the schema gate compares enum labels (Task 3b Part A)", () => {
 		expect(outcome).toBeInstanceOf(SchemaBehindError);
 		const error = outcome as SchemaBehindError;
 		expect(error.message).toBe(MESSAGE);
-		expect(error.missing).toContain("enum pending_action_status.declined");
-		expect([...error.missing].sort()).toEqual([
+		expect(error.missing).toEqual(since.slice(0, 10));
+		expect(error.missing_total).toBe(since.length);
+	});
+
+	test("a migrated directory lacking exactly 0004's labels and 0006's column names those three", async () => {
+		await migrateThen(
+			`ALTER TABLE contacts DROP COLUMN phone_raw_verified_at;
+			ALTER TYPE "public"."pending_action_status" RENAME VALUE 'declined' TO 'cancelled';
+			ALTER TYPE "public"."pending_action_status" RENAME VALUE 'failed' TO 'w3b_not_failed'`,
+		);
+		const outcome = await outcomeOf({
+			PGLITE_DATA_DIR: dataDir,
+			DATABASE_MIGRATE: "off",
+		});
+		expect(outcome).toBeInstanceOf(SchemaBehindError);
+		expect((outcome as SchemaBehindError).missing).toEqual([
 			"contacts.phone_raw_verified_at",
 			"enum pending_action_status.declined",
 			"enum pending_action_status.failed",

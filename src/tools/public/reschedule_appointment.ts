@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { rescheduleAppointment } from "../../services/appointment_changes.js";
 import { checkSlot } from "../../services/booking.js";
+import { VISIT_REQUEST_TITLE } from "../../services/unproven_visit.js";
 import { defineTool } from "../registry.js";
 import {
 	CONFIRM_RULE,
@@ -44,7 +45,7 @@ export const rescheduleAppointmentTool = defineTool({
 		const owned = await provenVisit(
 			ctx,
 			input.visit_number,
-			"Caller asked to move an appointment",
+			VISIT_REQUEST_TITLE.reschedule_appointment,
 		);
 		if (!owned.ok) return owned.result;
 		const slot = await checkSlot(

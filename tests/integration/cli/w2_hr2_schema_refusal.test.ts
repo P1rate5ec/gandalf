@@ -21,6 +21,7 @@ import {
 } from "../../../src/cli/open_database.js";
 import { createDatabase, MIGRATIONS_FOLDER } from "../../../src/db/client.js";
 import { missingSchemaColumns } from "../../../src/db/schema_check.js";
+import { addedSince } from "../../support/schema_since.js";
 import { runCli } from "./run_cli.js";
 
 const ADVICE = "run pnpm db:migrate as the owner role";
@@ -68,6 +69,18 @@ async function migrateThrough(lastTag: string): Promise<void> {
 		await handle.close();
 	}
 }
+
+/** Migrates the directory fully, then runs `statements` on it (a database behind by those only). */
+async function migrateThen(...statements: string[]): Promise<void> {
+	const handle = await openDatabase({ PGLITE_DATA_DIR: dataDir });
+	try {
+		for (const statement of statements)
+			await handle.db.execute(sql.raw(statement));
+	} finally {
+		await handle.close();
+	}
+}
+const DROP_COLUMN = "ALTER TABLE contacts DROP COLUMN phone_raw_verified_at";
 
 /** Everything the code expects and the directory lacks (the check's own full list). */
 async function fullMissingList(): Promise<string[]> {
@@ -124,8 +137,8 @@ function expectNothingOfTheDirectory(lines: string[]): void {
 }
 
 describe("HR-2: the refusal names what is missing", () => {
-	test("HR-2a a database at migration 0005 (lacking contacts.phone_raw_verified_at): the one printed line names it and still says to run pnpm db:migrate as the owner role", async () => {
-		await migrateThrough(AT_0005);
+	test("HR-2a a database lacking only contacts.phone_raw_verified_at: the one printed line names it and still says to run pnpm db:migrate as the owner role", async () => {
+		await migrateThen(DROP_COLUMN);
 		expect(await fullMissingList(), "precondition").toEqual([
 			"contacts.phone_raw_verified_at",
 		]);
@@ -137,6 +150,26 @@ describe("HR-2: the refusal names what is missing", () => {
 		expect(namesOn(line)).toEqual({
 			names: ["contacts.phone_raw_verified_at"],
 			more: 0,
+		});
+		expectNothingOfTheDirectory(lines);
+	});
+
+	test("HR-2f a database really left at migration 0005: the line names the first ten of exactly what the later migrations add, and counts the rest", async () => {
+		await migrateThrough(AT_0005);
+		const since = addedSince(AT_0005);
+		for (const name of [
+			"contacts.phone_raw_verified_at",
+			"appointments.visit_number",
+		])
+			expect(since, "precondition").toContain(name);
+		expect((await fullMissingList()).sort()).toEqual(since);
+		const lines = refusal();
+		expect(lines, "one line").toHaveLength(1);
+		const [line = ""] = lines;
+		expect(line).toContain(ADVICE);
+		expect(namesOn(line)).toEqual({
+			names: since.slice(0, MAX_NAMES),
+			more: since.length - MAX_NAMES,
 		});
 		expectNothingOfTheDirectory(lines);
 	});
@@ -178,17 +211,10 @@ describe("HR-2: the refusal names what is missing", () => {
 	});
 
 	test("HR-2c a few names missing (one column and one enum label): all are listed, sorted, with no 'and N more'", async () => {
-		await migrateThrough(AT_0005);
-		const handle = await createDatabase({ dataDir });
-		try {
-			await handle.db.execute(
-				sql.raw(
-					`ALTER TYPE "public"."pending_action_status" RENAME VALUE 'declined' TO 'cancelled'`,
-				),
-			);
-		} finally {
-			await handle.close();
-		}
+		await migrateThen(
+			DROP_COLUMN,
+			`ALTER TYPE "public"."pending_action_status" RENAME VALUE 'declined' TO 'cancelled'`,
+		);
 		const full = [...(await fullMissingList())].sort();
 		expect(full, "precondition").toEqual([
 			"contacts.phone_raw_verified_at",
