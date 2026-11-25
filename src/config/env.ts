@@ -11,6 +11,7 @@ import {
 	isReplyJudgeEffort,
 	REPLY_JUDGE_EFFORTS,
 } from "../adapters/reply_judge/port.js";
+import { CARRIER_ENV, CARRIER_SECRETS } from "./carrier_env.js";
 
 /** Validated process environment. Errors name variables, never their values. */
 
@@ -38,6 +39,7 @@ const SECRET_KEYS = [
 	"ANTHROPIC_API_KEY",
 	"LOCAL_MODEL_API_KEY",
 	"ELEVENLABS_API_KEY",
+	...CARRIER_SECRETS,
 ] as const;
 
 /**
@@ -238,6 +240,8 @@ const databaseSettingsSchema = z
 const envSchema = z
 	.object({
 		...DATABASE_SETTINGS,
+		// The phone company, email and the delivery worker (carrier_env.ts): all off by default.
+		...CARRIER_ENV,
 		// Optional here; each command lists what it needs through `loadEnv(.., { required })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
 		// Where the inspection login (salted hash) lives; created only by `pnpm admin:set-login`.
