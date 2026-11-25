@@ -97,3 +97,6 @@ package, no push in this round.
 - F-02: tests (`2049116`), code (`abedd83`), security review: one fix round. Tests for it at `b5f802e` (41 red), implementer working. Coordinator's rulings (FOR
   BOBBY TO CHECK): an off worker never overwrites on; words queued before `DELIVERY_SINCE` are prepared and never delivered (cautious answer to Q-63); recent
   carrier attempts make it "Sending: not known"; a pass where every row fails is not a good pass.
+- Plans written with rulings: F-01 (`8b8117f`), F-04 and F-03a (`706801c`). Q-64 to Q-67 asked of Bobby.
+- F-02 re-check: merge (`f072a5b`). UI-02 round 2 done; both joined on `lane/w1-int` (`a1188c8`): 54 files 1,358 passed, preview 44, four pgtests 27. Third recorded
+  gate started on it alone at 15:22. Ruling: the foot of the other pages reads the sending state in UI-03 (FL-111); it claims nothing false until then.
