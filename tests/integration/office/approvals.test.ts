@@ -5,6 +5,7 @@ import {
 	contacts,
 	outboundMessages,
 	ownerAgentApprovals,
+	productRequests,
 } from "../../../src/db/schema.js";
 import { RUN_LIFE_MS } from "../../../src/services/follow_ups/builders_campaigns.js";
 import { listApprovals } from "../../../src/services/office/approvals.js";
@@ -83,15 +84,21 @@ async function oneOfEach() {
 
 describe("what is listed", () => {
 	test("nothing waits: an empty list, nothing failed", async () => {
-		expect(await list()).toEqual({ items: [], total: 0, failed: [] });
+		expect(await list()).toEqual({
+			items: [],
+			total: 0,
+			failed: [],
+			may_be_more: false,
+		});
 	});
 
 	// Catches: one order over everything; newest first; a follow-up or a buyer request taken for a
 	// plain message; the service's own order kept (proposals come newest first).
 	test("money first, then messages, then the assistant; oldest first in each", async () => {
 		const made = await oneOfEach();
-		const { items, total, failed } = await list();
+		const { items, total, failed, may_be_more } = await list();
 		expect(failed).toEqual([]);
+		expect(may_be_more).toBe(false);
 		expect(total).toBe(8);
 		expect(names(items)).toEqual([
 			["follow_up", 0],
@@ -218,6 +225,8 @@ describe("what is listed", () => {
 			made.campaign,
 		]);
 		expect(five.total).toBe(8);
+		// What a limit leaves out is in the total; this says that a source was not read to its end.
+		expect(five.may_be_more).toBe(false);
 		expect((await list(0)).items).toEqual([]);
 		expect((await list(100)).items).toHaveLength(8);
 	});
@@ -523,11 +532,33 @@ describe("odd records", () => {
 				body: `Words ${i}`,
 				createdAt: new Date(w.now().getTime() - i * 1000),
 			});
-		const { items, total } = await list();
+		const { items, total, may_be_more } = await list();
+		expect(may_be_more).toBe(true);
 		expect(items).toHaveLength(200);
 		expect(total).toBeGreaterThanOrEqual(200);
 		const at = items.map((one) => one.created_at.getTime());
 		expect(at).toEqual([...at].sort((a, b) => a - b));
 		expect((await list(5)).items).toHaveLength(5);
+	});
+
+	// Catches: the messages' own end looked at alone.
+	test("the assistant's lines and buyer requests past what is read: there may be more", async () => {
+		expect((await list()).may_be_more).toBe(false);
+		for (let i = 0; i < 51; i++) await assistantLine(w);
+		expect((await list()).may_be_more).toBe(true);
+		await w.deps.db.delete(ownerAgentApprovals);
+		expect((await list()).may_be_more).toBe(false);
+		const one = await buyerRequest(w);
+		const [row] = await w.deps.db
+			.select()
+			.from(productRequests)
+			.where(eq(productRequests.id, one));
+		if (row === undefined) throw new Error("no request");
+		await w.deps.db
+			.insert(productRequests)
+			.values(
+				Array.from({ length: 200 }, () => ({ ...row, id: randomUUID() })),
+			);
+		expect((await list()).may_be_more).toBe(true);
 	});
 });
