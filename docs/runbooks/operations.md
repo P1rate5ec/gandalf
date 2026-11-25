@@ -865,8 +865,9 @@ as the owner role `DELETE FROM process_heartbeats WHERE name = 'delivery_worker'
 switches off. Deleting the row while a sender still runs would let an `off` worker speak for it. A real send attempted
 in the last ten minutes, by the worker or the carrier, also keeps "Test mode" off the pages.
 
-The delivery worker records `on` before it sends anything, or `off` when all four of its switches are off
-(`DELIVERY_OUTBOUND_MESSAGES`, `DELIVERY_FOLLOW_UPS`, `DELIVERY_OWNER_ALERTS`, `CARRIER_TEXT_REPLIES`). When it cannot it
+The delivery worker records `on` before it sends anything, or `off` when all five of its switches are off
+(`DELIVERY_OUTBOUND_MESSAGES`, `DELIVERY_FOLLOW_UPS`, `DELIVERY_OWNER_ALERTS`, `DELIVERY_CALL_NOTES`,
+`CARRIER_TEXT_REPLIES`). When it cannot it
 says `deliver: refusing to send. Its state cannot be recorded; ...` and exits 1 without sending. **Give
 `pnpm carrier` and `pnpm deliver` the same settings**: text replies are sent by the carrier, and the worker can
 only speak for the settings it was started with.

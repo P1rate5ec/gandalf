@@ -1,4 +1,14 @@
-import { and, asc, eq, inArray, isNull, like, or, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	inArray,
+	isNull,
+	like,
+	or,
+	sql,
+} from "drizzle-orm";
 import {
 	appointments,
 	auditEvents,
@@ -89,7 +99,13 @@ async function detailsOf(
 				eq(pendingActions.toolName, DETAILS),
 			),
 		)
-		.orderBy(asc(pendingActions.createdAt), asc(pendingActions.id));
+		// Of two made at one moment, the one last written is taken as the later (`age(xmin)`
+		// survives a wrap of transaction ids). Only a tie of times is decided so.
+		.orderBy(
+			asc(pendingActions.createdAt),
+			desc(sql`age(${pendingActions}.xmin)`),
+			asc(pendingActions.id),
+		);
 	return rows.map((row) => {
 		const payload = asRow(row.payload);
 		const result = resultOf(row);

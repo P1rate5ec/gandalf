@@ -1086,3 +1086,16 @@ still his to check.
   new look. "Test mode: nothing is sent" is the one claim the pages' check lets through, whole, on the three pages that read
   `readRunning`, and only F-02's rule brings it up; their shell's foot and the line beside the button say the same thing. Every other
   page claims nothing ("Sending: not known").
+- **D-106 Lane w1-f01, the note of a call (2026-11-25; implementer's rulings; FOR BOBBY TO CHECK; log
+  `docs/sessions/2026-11-25-lane-w1-f01.md`).** The coordinator's: C1 to C14 of the plan as recommended; `rejectedByCaller`, `resultOf`
+  and `PHONE_NOT_KEPT` live in `src/services/details_marks.ts`, which imports and writes nothing; a retry's ledger row keeps its first
+  address (FL-138); beside a hidden number the line's own is still said, and no later unconfirmed or older number takes a hidden one's
+  place; a missed call keeps "Urgent." and its outcome. Where the plan is silent, mine: a name loses a word with a scheme ("tel:911") and
+  shows nothing when it says "confirmed" or when its digits together are a card's; the latest name or number decides, and one that
+  cannot be shown does not bring back an older one; a service is named beside "Construction inquiry" only, in the configuration's own
+  words; a product request with no product lead is "Product inquiry"; with no lead the task kinds are said as "Reported something
+  urgent.", "Asked for an estimate.", "Asked for a call back.", "Asked about a product.", "Made an offer.", "Needs a follow-up."; an alert
+  whose task is closed waits as "the urgent alert"; a task kind with no words is "another task"; a text that is too long loses its longest
+  middle lines first, so the number and "Urgent." stay; the line "More calls came in" is about nobody and has no person on its row, and
+  is not offered for a block older than the age limit or than `DELIVERY_SINCE`; `pnpm deliver --dry-run` fails and says so when the notes
+  cannot be listed, rather than listing without them.
