@@ -4,6 +4,7 @@ import {
 	buildAdminApp,
 	SECURITY_HEADERS,
 } from "../../../src/http/admin/app.js";
+import { OFFICE_LIST_PAGES } from "../../../src/http/admin/pages_office.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import {
@@ -61,6 +62,7 @@ const LIST_PAGES = [
 	"/desk",
 	"/functions",
 	"/follow-ups",
+	...OFFICE_LIST_PAGES.map((p) => p.path),
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -70,7 +72,12 @@ const MESSAGE_PAGES = [
 ];
 
 /** The pages with owner actions. Everything else stays free of controls. */
-const FORM_PAGES = ["/desk", "/functions", "/follow-ups"];
+const FORM_PAGES = [
+	"/desk",
+	"/functions",
+	"/follow-ups",
+	...OFFICE_LIST_PAGES.map((p) => p.path),
+];
 function pageProblems(url: string, body: string): string[] {
 	const problems = activeContentProblems(body);
 	if (!FORM_PAGES.includes(url)) return problems;

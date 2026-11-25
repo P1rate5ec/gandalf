@@ -312,6 +312,9 @@ export const OWNER_FOLDERS = [
 	// The owner agent's drivers: files, commands, browser, skills.
 	"adapters/computer",
 	"adapters/skills",
+	// Job photos are served only behind the inspection login.
+	"adapters/photos",
+	"services/office",
 ];
 export const EVALS_FOLDER = "evals";
 export const EVALS_CLI = "cli/eval_callers.ts";

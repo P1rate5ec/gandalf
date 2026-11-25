@@ -1,6 +1,16 @@
 export { summarizeProposedAgreement } from "./agreement.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
+	type DocumentTotals,
+	MAX_MARKUP_BPS,
+	type PricingProblem,
+	parseDecimalMoney,
+	parseQuantity,
+	priceDocument,
+	priceLine,
+	type TaxRule,
+} from "./estimate.js";
+export {
 	askForRound,
 	debugEffectiveFloor,
 	EVALUATION_CAP_EXTRA,

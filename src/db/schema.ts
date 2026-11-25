@@ -477,6 +477,7 @@ export const auditEvents = pgTable("audit_events", {
 /* The follow-up engine and the job record (migration 0008). */
 export * from "./schema_follow_ups.js";
 export * from "./schema_jobs.js";
-
+/* The back office: price book, estimates, invoices, suppliers, job photos. */
+export * from "./schema_office.js";
 /** The owner agent (migration 0010). */
 export * from "./schema_owner_agent.js";

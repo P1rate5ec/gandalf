@@ -22,6 +22,7 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
+import { registerOfficeRoutes } from "./routes_office.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -210,6 +211,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		ctx,
 		sameOriginWrite,
 	);
+	registerOfficeRoutes(app as unknown as FastifyInstance, ctx, sameOriginWrite);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>
 		send(reply, deskPage(deskView(), fmt)),

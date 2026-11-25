@@ -1,5 +1,6 @@
 import { BROWSER_TOOLS } from "./browser_tools.js";
 import { CRM_TOOLS } from "./crm_tools.js";
+import { OFFICE_TOOLS } from "./office_tools.js";
 import { ORCHESTRATOR_TOOLS } from "./orchestration_tools.js";
 import { OwnerToolRegistry } from "./registry.js";
 import { SKILL_TOOLS } from "./skill_tools.js";
@@ -22,6 +23,7 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 		...ORCHESTRATOR_TOOLS,
 		...SKILL_TOOLS,
 		...CRM_TOOLS,
+		...OFFICE_TOOLS,
 		...WORKSPACE_TOOLS,
 		...SHELL_TOOLS,
 		...BROWSER_TOOLS,

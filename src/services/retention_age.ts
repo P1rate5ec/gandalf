@@ -30,6 +30,7 @@ import {
 	INVOCATION_EXPIRED,
 	TASK_EXPIRED,
 } from "./retention_markers.js";
+import { expireContactlessOffice } from "./retention_office.js";
 import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
 
 /*
@@ -134,6 +135,7 @@ export async function purgeExpiredPersonalData(
 		const kept = new Set(snapshot.contacts.map((c) => c.id));
 		const plan = planRecords(snapshot, kept, record_cutoff);
 		await expireContactlessFollowUps(tx, record_cutoff);
+		await expireContactlessOffice(tx, record_cutoff);
 		const result: AgePurgeResult = {
 			counts: {
 				...callData,
