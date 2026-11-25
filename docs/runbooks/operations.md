@@ -832,7 +832,9 @@ queued earlier. The engine's only sender is the local outbox. "Run the engine no
    less than a minute ago").
 4. Read the outbox on the Follow-ups page. Only then decide whether `pnpm deliver` may start. What was
    queued before `DELIVERY_SINCE` is never sent, whatever date the outbox gives it (Q-63, the cautious answer, Bobby's
-   to change); what was queued after it may go.
+   to change); what was queued after it may go. The dry run does not list what is never sent.
+5. Keep `CARRIER_TEXT_REPLIES` off until FL-104 is settled (ten quiet minutes after its last reply, a carrier that
+   may still send reads as "Test mode"), and `DELIVERY_FOLLOW_UPS` off until FL-119 is.
 
 **What it says.** One clock per database: an advisory lock on a session of its own.
 
