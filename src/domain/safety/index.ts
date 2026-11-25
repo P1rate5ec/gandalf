@@ -2,6 +2,7 @@ export {
 	type BareNumberClaim,
 	findBareNumberClaims,
 } from "./bare_numbers.js";
+export { cardsWithin } from "./card_brands.js";
 export {
 	isMadeOfCard,
 	maskCardDigits,

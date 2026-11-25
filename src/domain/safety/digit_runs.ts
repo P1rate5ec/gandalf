@@ -10,7 +10,8 @@ export const DIGIT_WORD =
 	"zero|oh|one|two|three|four|five|six|seven|eight|nine";
 export const FILLER = "uh|um|er|ah|hmm";
 export const SEPARATOR = "dash|hyphen|slash|dot|and|then|space|comma";
-export const GAP = String.raw`(?:[\s.,/\-!?]+|\b(?:${SEPARATOR}|${FILLER})\b\s*)*`;
+/** One character or one word at a time: a repeat inside this repeat takes exponential time (S-2). */
+export const GAP = String.raw`(?:[\s.,/\-!?]|\b(?:${SEPARATOR}|${FILLER})\b)*`;
 
 const TOKEN = new RegExp(
 	String.raw`\b(?:double|triple)\s+(?:${DIGIT_WORD})\b|(?:${DIGIT_WORD})+\d+|\d+(?:${DIGIT_WORD})+|\b(?:${DIGIT_WORD})\b|\d+`,

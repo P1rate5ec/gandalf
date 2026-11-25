@@ -25,6 +25,11 @@ export interface Screened {
 	readonly burned: readonly { seq: number; text: string }[];
 	/** The digits of each payment card completed by this input, as the caller gave them. */
 	readonly cards: readonly string[];
+	/**
+	 * The digits of everything redacted here, card or chance: a phone read back but not yet
+	 * confirmed that holds seven of them in a row is asked for again (S-1). Never stored.
+	 */
+	readonly burned_digits: readonly string[];
 }
 
 export class CardScreen {
@@ -38,6 +43,7 @@ export class CardScreen {
 		let text = single.text.replace(/\s+/g, " ").trim();
 		let { redactions } = single;
 		const cards = new Set(redactions > 0 ? cardNumbersIn(raw) : []);
+		const burned_digits = new Set<string>();
 		const burned = new Map<number, string>();
 		const { last } = this;
 		if (kind === "speech") {
@@ -62,6 +68,8 @@ export class CardScreen {
 		text = streamed.text;
 		redactions += streamed.redactions;
 		for (const card of streamed.cards) cards.add(card);
+		if (streamed.digits !== "") burned_digits.add(streamed.digits);
+		for (const card of cards) burned_digits.add(card);
 		for (const item of streamed.burned) burned.set(item.seq, item.text);
 		// A Luhn-valid run of no card's shape is redacted, and names nothing to withdraw.
 		for (const card of cards) if (!isCardShaped(card)) cards.delete(card);
@@ -73,6 +81,7 @@ export class CardScreen {
 			redactions,
 			burned: [...burned].map(([s, t]) => ({ seq: s, text: t })),
 			cards: [...cards],
+			burned_digits: [...burned_digits],
 		};
 	}
 }

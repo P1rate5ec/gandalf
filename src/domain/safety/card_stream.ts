@@ -37,7 +37,13 @@ export { type DigitRun, digitRuns } from "./digit_runs.js";
  * `cards` says which of the joined digits ARE the card, so that a number saved from them can be
  * withdrawn: the whole inputs that make one exactly, else a window that begins where an input's
  * digits (or a group of four or more) begin; either way of a known card's shape (issuer prefix and
- * length). A window that only happens to pass Luhn redacts text, and withdraws no phone number.
+ * length). A window that only happens to pass Luhn redacts text and is no card; `digits` are
+ * those of every input it redacted, so that a number not yet confirmed can be asked for again.
+ *
+ * S-1: digits that are no part of the card may stand between its parts ("one moment please", a 2
+ * for no). The inputs are therefore joined twice: all of them, and without those of one or two
+ * digits. S-4: unless it is about a card, a card's window never joins digits of one input across
+ * ordinary words ("my number is ... and the address is ...").
  */
 
 const MIN_CARD_DIGITS = 13;
@@ -47,6 +53,8 @@ const MAX_CARD_DIGITS = 19;
 const MIN_SHAPED_WINDOW = 14;
 const TAIL_DIGITS = MAX_CARD_DIGITS - 1;
 const START_RUN_DIGITS = 4;
+/** An input of so few digits may be an answer ("one moment", 2 for no) and no part of a number. */
+const SHORT_DIGITS = 2;
 const QUIET_INPUTS_THAT_CLEAR = 8;
 /** The lengths of phone numbers: after a lead-in such digits are a new number, not a card's. */
 const PHONE_LENGTHS: ReadonlySet<number> = new Set([7, 10, 11]);
@@ -63,6 +71,8 @@ export interface TrailPush {
 	readonly card_parts: readonly string[];
 	/** The digits of the card (or cards) completed, as the caller gave them. */
 	readonly cards: readonly string[];
+	/** The digits of every input redacted (this one's too), in order; "" when none is. */
+	readonly digits: string;
 }
 
 interface Piece {
@@ -71,6 +81,8 @@ interface Piece {
 	digits: string;
 	/** Where in `digits` a card may begin: each run, and each group of four or more digits. */
 	starts: readonly number[];
+	/** Where in `digits` ordinary words stand between two of them. */
+	breaks: readonly number[];
 	/** Redacted by a window that was no card's: only a window of a card's shape may use it again. */
 	spent?: boolean;
 }
@@ -102,8 +114,10 @@ function isCount(text: string, run: DigitRun): boolean {
 
 function pieceOf(seq: number, text: string, runs: readonly DigitRun[]): Piece {
 	const starts: number[] = [];
+	const breaks: number[] = [];
 	let digits = "";
 	for (const run of runs) {
+		if (digits !== "") breaks.push(digits.length);
 		starts.push(digits.length);
 		for (const token of run.tokens) {
 			if (
@@ -114,8 +128,10 @@ function pieceOf(seq: number, text: string, runs: readonly DigitRun[]): Piece {
 			digits += token.digits;
 		}
 	}
-	return { seq, text, digits, starts };
+	return { seq, text, digits, starts, breaks };
 }
+
+const isShort = (piece: Piece): boolean => piece.digits.length <= SHORT_DIGITS;
 
 const joined = (pieces: readonly Piece[]): string =>
 	pieces.map((piece) => piece.digits).join("");
@@ -144,8 +160,26 @@ function exactFrom(pieces: readonly Piece[]): number {
 	return -1;
 }
 
-/** Windows of a known card's shape that begin where a card may begin and end after `prior`. */
-function shapedWindows(pieces: readonly Piece[], prior: number): Window[] {
+/** The window joins no digits of one input across ordinary words. */
+function unbroken(pieces: readonly Piece[], { start, end }: Window): boolean {
+	const at = offsets(pieces);
+	return pieces.every((piece, index) =>
+		piece.breaks.every((b) => {
+			const place = (at[index] ?? 0) + b;
+			return place <= start || place >= end;
+		}),
+	);
+}
+
+/**
+ * Windows of a known card's shape that begin where a card may begin and end after `prior`; unless
+ * `about` a card, none that joins digits across ordinary words.
+ */
+function shapedWindows(
+	pieces: readonly Piece[],
+	prior: number,
+	about: boolean,
+): Window[] {
 	const digits = joined(pieces);
 	const starts = new Set<number>();
 	offsets(pieces).forEach((from, index) => {
@@ -163,8 +197,60 @@ function shapedWindows(pieces: readonly Piece[], prior: number): Window[] {
 			end <= Math.min(digits.length, start + MAX_CARD_DIGITS);
 			end++
 		)
-			if (isCardShaped(digits.slice(start, end))) found.push({ start, end });
+			if (
+				isCardShaped(digits.slice(start, end)) &&
+				(about || unbroken(pieces, { start, end }))
+			)
+				found.push({ start, end });
 	return found;
+}
+
+/** The cards in the joined digits: whole inputs that make one, else windows of a card's shape. */
+function cardWindows(
+	pieces: readonly Piece[],
+	prior: number,
+	about: boolean,
+): Window[] {
+	const digits = joined(pieces);
+	const from = exactFrom(pieces);
+	const whole = { start: offsets(pieces)[from] ?? 0, end: digits.length };
+	return from >= 0 &&
+		isCardShaped(digits.slice(whole.start)) &&
+		(about || unbroken(pieces, whole))
+		? [whole]
+		: shapedWindows(pieces, prior, about);
+}
+
+interface Found {
+	burned: Set<Piece>;
+	windows: string[];
+	cards: string[];
+}
+
+/** What `fresh`, the last of `pieces`, completes. After a lead-in (`ledIn`) only a card counts. */
+function completed(
+	pieces: readonly Piece[],
+	about: boolean,
+	ledIn: boolean,
+): Found {
+	const digits = joined(pieces);
+	const prior = digits.length - (pieces.at(-1)?.digits.length ?? 0);
+	const cards = cardWindows(pieces, prior, about);
+	const spent = pieces
+		.slice(0, -1)
+		.findLastIndex((piece) => piece.spent === true);
+	const windows = ledIn
+		? cards
+		: [
+				...cards,
+				...luhnWindows(digits, offsets(pieces)[spent + 1] ?? 0, prior),
+			];
+	const under = piecesUnder(pieces, windows);
+	return {
+		burned: new Set(pieces.filter((_piece, index) => under.has(index))),
+		windows: windows.map((w) => digits.slice(w.start, w.end)),
+		cards: cards.map((w) => digits.slice(w.start, w.end)),
+	};
 }
 
 function luhnWindows(digits: string, first: number, prior: number): Window[] {
@@ -179,26 +265,26 @@ function luhnWindows(digits: string, first: number, prior: number): Window[] {
 	return found;
 }
 
+/** The last digits: as many of short inputs, and as many of the others, as a card has but one. */
 function tail(pieces: readonly Piece[]): Piece[] {
-	let count = joined(pieces).length;
 	const kept = [...pieces];
-	while (count > TAIL_DIGITS && kept.length > 0) {
+	const count = (short: boolean) =>
+		joined(kept.filter((piece) => isShort(piece) === short)).length;
+	for (;;) {
 		const first = kept[0];
-		if (first === undefined) break;
-		if (first.digits.length <= count - TAIL_DIGITS) {
-			count -= first.digits.length;
-			kept.shift();
+		const cut = count(false) - TAIL_DIGITS;
+		if (first === undefined || (cut <= 0 && count(true) <= TAIL_DIGITS))
+			return kept;
+		kept.shift();
+		if (isShort(first) || cut <= 0 || first.digits.length - cut <= SHORT_DIGITS)
 			continue;
-		}
-		const cut = count - TAIL_DIGITS;
-		kept[0] = {
+		kept.unshift({
 			...first,
 			digits: first.digits.slice(cut),
 			starts: first.starts.filter((s) => s >= cut).map((s) => s - cut),
-		};
-		count = TAIL_DIGITS;
+			breaks: first.breaks.filter((b) => b > cut).map((b) => b - cut),
+		});
 	}
-	return kept;
 }
 
 /** The pieces (by index) that hold a digit of one of `windows`. */
@@ -239,14 +325,10 @@ export class CardDigitTrail {
 			burned: [],
 			card_parts: [],
 			cards: [],
+			digits: "",
 		};
 		const first = kept[0];
-		if (first === undefined) {
-			this.quiet += 1;
-			if (this.quiet >= QUIET_INPUTS_THAT_CLEAR) this.pieces = [];
-			return untouched;
-		}
-		this.quiet = 0;
+		if (first === undefined) return this.noDigits(untouched);
 		const fresh = pieceOf(seq, text, kept);
 		// "No, it's 416..." is a new number. Only a digit-only input, or one
 		// whose digits start the text, continues a card split across turns.
@@ -257,53 +339,61 @@ export class CardDigitTrail {
 			(prefix.length <= MAX_GAP_CHARS &&
 				new RegExp(`^${GAP}$`, "i").test(prefix));
 		const ledIn = !continues && this.ledIn(fresh, kept);
-		if (!continues && !ledIn) this.pieces = [];
+		if (!continues && !ledIn) {
+			// "I have 2 decks" is no new number: what was begun may still go on (S-1).
+			const aside = isShort(fresh) && this.pieces.length > 0;
+			if (aside && !aboutACard(text)) return this.noDigits(untouched);
+			if (!aside || !this.aboutCard) this.pieces = [];
+		}
+		this.quiet = 0;
 		const all = [...this.pieces, fresh];
-		const prior = joined(this.pieces).length;
-		const digits = joined(all);
-		const from = exactFrom(all);
-		const shaped = shapedWindows(all, prior);
-		const whole = {
-			start: offsets(all)[from] ?? 0,
-			end: digits.length,
-		};
-		const exact = from >= 0 && isCardShaped(digits.slice(whole.start));
-		const cards = exact ? [whole] : shaped;
-		// After a lead-in only a card burns: the joined digits are the caller's word for it.
-		const spent = this.pieces.findLastIndex((piece) => piece.spent === true);
-		const windows = ledIn
-			? cards
-			: [...cards, ...luhnWindows(digits, offsets(all)[spent + 1] ?? 0, prior)];
-		if (windows.length === 0) {
+		const about = all.some((piece) => aboutACard(piece.text));
+		const found = completed(all, about, ledIn);
+		const long = all.filter((piece) => !isShort(piece));
+		if (long.length > 1 && long.length < all.length && !isShort(fresh)) {
+			const without = completed(long, about, ledIn);
+			for (const piece of without.burned) found.burned.add(piece);
+			found.windows.push(...without.windows);
+			found.cards.push(...without.cards);
+		}
+		const { burned } = found;
+		if (burned.size === 0) {
 			this.pieces = tail(all);
 			return untouched;
 		}
-		const burned = piecesUnder(all, windows);
-		const prior_texts = new Map<number, string>();
-		this.pieces.forEach((piece, index) => {
-			if (burned.has(index))
-				prior_texts.set(piece.seq, redactDigitRuns(piece.text));
-		});
-		const currentBurned = burned.has(all.length - 1);
 		// By chance ("416 555 0123", then the first half of a card): redacted, and kept in mind, so
 		// that the second half still completes the card.
 		this.pieces = tail(
-			cards.length > 0
-				? all.filter((_piece, index) => !burned.has(index))
-				: all.map((piece, index) =>
-						burned.has(index)
+			found.cards.length > 0
+				? all.filter((piece) => !burned.has(piece))
+				: all.map((piece) =>
+						burned.has(piece)
 							? { ...piece, text: redactDigitRuns(piece.text), spent: true }
 							: piece,
 					),
 		);
+		const from = exactFrom(all);
 		return {
-			text: currentBurned ? redactDigitRuns(text) : text,
-			redactions: new Set(windows.map((w) => `${w.start}-${w.end}`)).size,
-			burned: [...prior_texts].map(([s, t]) => ({ seq: s, text: t })),
+			text: burned.has(fresh) ? redactDigitRuns(text) : text,
+			redactions: new Set(found.windows).size,
+			burned: [...burned]
+				.filter((piece) => piece !== fresh)
+				.map((piece) => ({
+					seq: piece.seq,
+					text: redactDigitRuns(piece.text),
+				})),
 			card_parts:
 				from < 0 ? [] : all.slice(from, -1).map((piece) => piece.digits),
-			cards: [...new Set(cards.map((w) => digits.slice(w.start, w.end)))],
+			cards: [...new Set(found.cards)],
+			digits: joined(all.filter((piece) => burned.has(piece))),
 		};
+	}
+
+	/** An input that adds no digit; eight in a row and nothing is live any more. */
+	private noDigits(untouched: TrailPush): TrailPush {
+		this.quiet += 1;
+		if (this.quiet >= QUIET_INPUTS_THAT_CLEAR) this.pieces = [];
+		return untouched;
 	}
 
 	/**
@@ -356,7 +446,7 @@ export class CardDigitTrail {
 		if (PHONE_LENGTHS.has(fresh.digits.length)) return false;
 		const prior = digits.length - fresh.digits.length;
 		return (
-			shapedWindows(all, prior).length > 0 ||
+			shapedWindows(all, prior, true).length > 0 ||
 			(digits.length <= MAX_CARD_DIGITS && couldBeginCard(digits))
 		);
 	}

@@ -14,7 +14,12 @@ const BRANDS: readonly (readonly [RegExp, readonly number[]])[] = [
 	[/^3[47]/, [15]],
 	[/^3(?:0[0-5]|095|[689])/, [14, 16, 17, 18, 19]],
 	[/^35(?:2[89]|[3-8])/, [16, 17, 18, 19]],
-	[/^(?:50|5[6-8]|6)/, [13, 14, 15, 16, 17, 18, 19]],
+	// Maestro and Discover. Other lengths of 12 to 19 are possible and hardly issued: taking them
+	// all made one 604 number in four a card's after six more keys (S-4).
+	[/^(?:50|5[6-8]|6)/, [16, 19]],
+	// UATP (travel) and Voyager (fleet).
+	[/^1/, [15]],
+	[/^8699/, [15]],
 	[/^(?:8[12]|9792)/, [16]],
 ];
 
@@ -26,6 +31,16 @@ export function isCardShaped(digits: string): boolean {
 				prefix.test(digits) && lengths.includes(digits.length),
 		) && passesLuhn(digits)
 	);
+}
+
+/** Every run of a card's shape inside `digits`. */
+export function cardsWithin(digits: string): string[] {
+	const found: string[] = [];
+	for (let start = 0; start < digits.length; start++)
+		for (let end = start + 13; end <= start + 19 && end <= digits.length; end++)
+			if (isCardShaped(digits.slice(start, end)))
+				found.push(digits.slice(start, end));
+	return found;
 }
 
 /** Digits that a card of a known issuer could begin with. */
