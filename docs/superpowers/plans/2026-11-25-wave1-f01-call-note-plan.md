@@ -446,3 +446,8 @@ test("nothing to classify", () => expect(PERSONAL_DATA_COLUMNS).toHaveLength(88)
 - **Names.** Every existing name was read at the commits above. Where a test breaks a table to prove a fallback (Tasks 5, 7, 9), [T] checks that only the part under test reads it, and puts it back. New names are used with one spelling: `callNoteOf`, `noteText`, `buildCallNote`, `callNoteKey`, `moreKey`, `call_notes`, `DELIVERY_CALL_NOTES`.
 - **Order.** 1 to 5 stand alone and can ship without the text. 6 before 7; 7 before 8; 9 needs 4 only; 10 last.
 - **Gaps left on purpose.** Home's and the list's use of the note (UI-03); editing a note; a stored copy; any language but English.
+
+## Coordinator's rulings (2026-11-25; these govern)
+
+- C1 to C14 stand as recommended. C5's stricter rule (after a card event only a number confirmed later, or the line's own) fails towards "not shown": kept.
+- Website forms, web chats and texts do not text the owner. Each is Bobby's to change (Q-64, with the two below).
