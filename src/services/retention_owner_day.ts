@@ -56,9 +56,9 @@ function identifiers(contact: Person): string[] {
 	exact(contact.email);
 	for (const phone of [contact.phoneE164, contact.phoneRaw]) {
 		if (phone === null || phone.replace(/\D/g, "").length < 7) continue;
-		out.push(`(?<![0-9])${literal(phone.trim())}(?![0-9])`);
-		const spoken = numberPattern(phone);
-		if (spoken !== undefined) out.push(spoken);
+		out.push(
+			numberPattern(phone) ?? `(?<![0-9])${literal(phone.trim())}(?![0-9])`,
+		);
 	}
 	const words = (contact.fullName ?? "").trim().split(/\s+/);
 	if (words.length >= 2)

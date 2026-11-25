@@ -63,10 +63,15 @@ const spelled = (digits: string): string =>
 const NOT_AN_AMOUNT = String.raw`(?![0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?(?![0-9]|[,.][0-9]))(?![0-9]+\.[0-9]{1,2}(?![0-9]|[-./][0-9]))`;
 const NOT_A_DAY =
 	"(?![0-9]{4}[-./][0-9]{2}[-./][0-9]{2}(?![0-9]))(?![0-9]{2}[-./][0-9]{2}[-./][0-9]{4}(?![0-9]))";
-/* Not inside a longer number, not after another country's code, not after a money sign. */
-const START = `(?<![0-9])(?<![0-9][.,])(?<!\\+[0-9]{1,3}${GAP_CHARS}{1,3})(?<![$€£¥][[:space:]]?)(?:(?![[:alpha:]])|(?<![[:alpha:]]))`;
-const END =
-	"(?![0-9])(?![[:space:]]{0,2}(?:dollars?|bucks|cents|cad|usd|percent|%))";
+/*
+ * Not inside a longer number, not after a money sign, and not after another country's code: "+52",
+ * "0052" or "011 52", with the 1 that some countries have behind it. The contact's own code is
+ * part of the number, so it begins before the code.
+ */
+const CODE = `(?:\\+|(?<![0-9])(?:00|011))${GAP_CHARS}{0,3}[0-9]{1,3}${GAP_CHARS}{1,3}(?:1${GAP_CHARS}{1,3})?`;
+const START = `(?<![0-9])(?<![0-9][.,])(?<!${CODE})(?<![$€£¥][[:space:]]?)(?:(?![[:alpha:]])|(?<![[:alpha:]]))`;
+/* Whatever word follows: "416 555 0123 Bucks County" is the number. */
+const END = "(?![0-9])";
 
 function whole(country: string | undefined, national: string): string {
 	const prefix =
