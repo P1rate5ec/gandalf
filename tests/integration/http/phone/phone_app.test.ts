@@ -315,6 +315,15 @@ describe("speech", () => {
 		expect(spoken.statusCode).toBe(200);
 		expect(spoken.headers["content-type"]).toBe("audio/wav");
 		expect(spoken.body).toBe("RIFF:Hello there.");
+		const price = await app.inject({
+			method: "POST",
+			url: "/api/speak",
+			headers: POST,
+			payload: { text: "That comes to $1,249.50." },
+		});
+		expect(price.body).toBe(
+			"RIFF:That comes to one thousand two hundred forty-nine dollars and fifty cents.",
+		);
 		const heard = await app.inject({
 			method: "POST",
 			url: "/api/hear",

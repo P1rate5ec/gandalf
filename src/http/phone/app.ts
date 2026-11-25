@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
 import { BACKCHANNEL_WORDS } from "../../domain/confirmation/index.js";
 import type { Result } from "../../domain/shared/result.js";
+import { renderForSpeech } from "../../domain/speech/index.js";
 import type { CallRecord } from "../../services/call_record.js";
 import { CAPTURE_JS } from "./capture_script.js";
 import { guardLoopback } from "./door.js";
@@ -197,7 +198,8 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 		if (!body.success) return reply.code(400).send({ code: "bad_request" });
 		try {
 			const audio = await deps.voice.synthesize({
-				text: body.data.text,
+				// Said in words; the page keeps the written sentence for its spoken reports.
+				text: renderForSpeech(body.data.text),
 				signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
 			});
 			return reply.type("audio/wav").send(Buffer.from(audio));
