@@ -51,3 +51,6 @@ package, no push in this round.
   implements; N-2 asked of Bobby as D9 (recommended: hold digits back until code knows they are not a card).
 - **Bobby: "approve all"** (plan, the coordinator's two changes, D1 to D9 as recommended): D-100, D-101. Next: the UI-01
   trial outside the repository (opus), then the wave 1 design for his approval. Wave 1 code waits for the gate (D1).
+- Lane fixe finished (`635038a`): items 1 to 3 stale tests or scenario, item 4 load only (101 s alone, guard 90 s), item 5 a
+  code fix (`said_again.ts`). Its own runs: 2,399 of 2,399 in 147 files; not the full suite; not independently reviewed.
+  Lane `f-rest` opened on top of it: failing tests for N-6 to N-9 and splitting the timing-out test (FL-84).
