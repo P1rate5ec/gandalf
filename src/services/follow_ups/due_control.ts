@@ -4,7 +4,7 @@ import { type BoardRow, functionsBoard } from "./board.js";
 import { listOutbox, type OutboxRow } from "./console.js";
 import { DAY_MS, MINUTE_MS } from "./drafts.js";
 import { setSwitch } from "./owner_switches.js";
-import { runFollowUps } from "./run.js";
+import { type RunReport, runFollowUps } from "./run.js";
 import { must, prepareFunction } from "./scenario_seed.js";
 import {
 	playScenario,
@@ -18,10 +18,10 @@ import {
 } from "./test_drive_consent.js";
 
 /*
- * The test drive's hold on the engine: a clock that can be moved forward, a run of what is
- * due, and a try of one function on fictional people. Only src/cli/testdrive_follow_ups.ts
- * builds one, over the test drive's own database. Nothing is sent: the engine's one sender
- * is the local outbox.
+ * The test drive's hold on the engine: a clock that can be moved forward, the pass that the
+ * loop and the button both run at it, and a try of one function on fictional people. Only
+ * src/cli/testdrive_follow_ups.ts builds one, over the test drive's own database, and runs the
+ * loop there. Nothing is sent: the engine's one sender is the local outbox.
  */
 
 const MAX_ADVANCE_MINUTES = (400 * DAY_MS) / MINUTE_MS;
@@ -34,8 +34,11 @@ export interface DueControl {
 		outbox: readonly OutboxRow[];
 		visits: readonly ComingVisit[];
 	}>;
-	/** Forward only. The clock on its own sends nothing. */
+	/** Forward only. Moving it runs nothing; what it made due goes on the loop's next pass. */
 	advance(minutes: number): void;
+	/** One pass of the engine at this clock, one at a time with everything else here. */
+	pass(): Promise<RunReport>;
+	/** The same pass, for the page's button. */
 	run(): Promise<{ sent: number; awaiting: number }>;
 	/** One function on fictional records that end at this clock's now. */
 	try(functionNumber: number): Promise<ScenarioOutcome>;
@@ -60,6 +63,7 @@ export function createDueControl(base: ServiceDeps): DueControl {
 		last = next.catch(() => undefined);
 		return next;
 	};
+	const pass = () => alone(() => runFollowUps(deps, { now: deps.clock.now() }));
 	return {
 		async view() {
 			const now = deps.clock.now();
@@ -80,13 +84,11 @@ export function createDueControl(base: ServiceDeps): DueControl {
 				throw new RangeError("minutes");
 			ahead += minutes * MINUTE_MS;
 		},
-		run: () =>
-			alone(async () => {
-				const { totals } = await runFollowUps(deps, {
-					now: deps.clock.now(),
-				});
-				return { sent: totals.sent, awaiting: totals.awaiting_approval };
-			}),
+		pass,
+		run: async () => {
+			const { totals } = await pass();
+			return { sent: totals.sent, awaiting: totals.awaiting_approval };
+		},
 		try: (functionNumber) =>
 			alone(() => {
 				let clock = nowMs() - (scenarioTakesMs(functionNumber) ?? 0);
