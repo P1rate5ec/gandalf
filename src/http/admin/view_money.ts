@@ -9,6 +9,7 @@ import { AGES } from "../../services/office/money.js";
 import {
 	block,
 	col,
+	emptyState,
 	note,
 	pagehead,
 	pill,
@@ -35,20 +36,19 @@ export function moneyPage(view: MoneyView, fmt: Formatter): SafeHtml {
 		active: "/money",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Money",
 			lede: "Added up from the invoices, estimates, change orders and payments on record, one currency at a time.",
 		})}
-${view.has_seeded ? note("Some of this is fictional test data.") : ""}
-${view.month === null ? note("No business timezone is configured, so there is no month to add up.") : ""}
-${view.currencies.length === 0 ? html`<p class="note">Nothing on record yet.</p>` : ""}
+${view.has_seeded ? note("Some of this is example data.") : ""}
+${view.month === null ? note("Time zone not set, so there is no month to add up.") : ""}
+${view.currencies.length === 0 ? emptyState("Money", "Nothing on record yet.") : ""}
 ${view.currencies.map((c) => section(c, fmt))}`,
 	});
 }
 
 function section(c: CurrencyMoney, fmt: Formatter): SafeHtml {
 	const money = (minor: Sum) =>
-		minor === null ? "too large to add up" : fmt.money(minor, c.currency);
+		minor === null ? "Too large to add up" : fmt.money(minor, c.currency);
 	const amount = (t: Total) =>
 		stack(
 			money(t.minor),
@@ -69,7 +69,7 @@ ${table(
 	],
 	c.debtors.map((d) => ({
 		cells: [
-			html`<a href="/contacts/${d.contact_id}">${d.contact_name ?? "-"}</a> ${d.disputed ? pill("disputed", "copper") : ""} ${d.invoices.map((i) => html`<a href="/invoices/${i.id}">no. ${i.number}</a> `)}`,
+			html`<a href="/contacts/${d.contact_id}">${d.contact_name ?? "-"}</a> ${d.disputed ? pill("Disputed", "copper") : ""} ${d.invoices.map((i) => html`<a href="/invoices/${i.id}">No. ${i.number}</a> `)}`,
 			...AGES.map((age) => money(d.by_age[age])),
 			money(d.total),
 		],
@@ -81,7 +81,7 @@ ${table(
 	[col("Job · Customer", "text"), col("Amount", "num")],
 	c.unbilled.map((u) => ({
 		cells: [
-			html`<a href="/jobs/${u.job_id}">the job</a> ${u.contact_name ?? "-"}`,
+			html`<a href="/jobs/${u.job_id}">The job</a> ${u.contact_name ?? "-"}`,
 			amount(u.orders),
 		],
 	})),

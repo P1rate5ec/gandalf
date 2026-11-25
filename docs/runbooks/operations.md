@@ -817,7 +817,7 @@ Written 2026-11-25 from `src/cli/clock.ts`, `src/services/follow_ups/clock_loop.
 
 It runs the follow-up engine once a minute: at once again while a pass says there is more, at most ten times,
 then the minute. Every function ships off; with nothing on it queues nothing new, but it does carry out rows
-queued earlier. The engine's only sender is the local outbox. "Run the engine now" on the Follow-ups page stays.
+queued earlier. The engine's only sender is the local outbox. "Run the follow-ups now" on the Waiting and sent page stays.
 
 **Before the first start**
 

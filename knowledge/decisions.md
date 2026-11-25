@@ -1081,3 +1081,8 @@ still his to check.
   outbox", neither sent nor not sent; a pass that ended no row and threw on every one is a failed pass (`unexpected`); the test
   drive's page promises no minutes and its lost-lock line does not name `pnpm clock`. Pages must ask `readRunning`
   (`src/services/heartbeats.ts`), which reads the evidence, and not put `runningOf` together themselves.
+- **D-105 The join of w1-f02 and w1-ui02 (2026-11-25; coordinator's rulings).** One label for a row of the outbox, "Prepared", in every
+  state, so `outboxLabel` and `outboxNote` are gone; no page calls such a row sent or not sent. The clock's lines keep their words, in the
+  new look. "Test mode: nothing is sent" is the one claim the pages' check lets through, whole, on the three pages that read
+  `readRunning`, and only F-02's rule brings it up; their shell's foot and the line beside the button say the same thing. Every other
+  page claims nothing ("Sending: not known").

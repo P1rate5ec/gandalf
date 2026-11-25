@@ -13,18 +13,32 @@ import {
 import { processHeartbeats } from "../../../src/db/schema_heartbeats.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import { words } from "../../../src/http/admin/components.js";
+import { createFormatter } from "../../../src/http/admin/format.js";
+import { toneOf } from "../../../src/http/admin/tone.js";
+import { functionsPage } from "../../../src/http/admin/view_functions.js";
 import { sendReply } from "../../../src/services/delivery/replies.js";
+import type { BoardRow } from "../../../src/services/follow_ups/board.js";
 import { recordClock, recordWorker } from "../../../src/services/heartbeats.js";
 import { FakeSender, ON } from "../delivery/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
+import {
+	claimsAboutSending,
+	listPages,
+	withoutTestMode,
+} from "./page_claims.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(30);
 
 /*
  * The owner's follow-up pages: behind the login, same-origin POSTs only, every delivery
  * labelled, and no function shown as working without a row or a call behind it.
  */
 
-const LABEL = "SIMULATED, NOT SENT";
+/* C3: a worker that is on can send such a row, so no page says it was not sent. */
+const LABEL = "Prepared";
 const HOUR = 3_600_000;
 let deps: TestDeps;
 let app: FastifyInstance;
@@ -35,6 +49,7 @@ beforeAll(async () => {
 		locale: { timezone: "America/Toronto", currency: "CAD" },
 	});
 	app = buildAdminApp({ services: deps, login: await buildFixtureLogin() });
+	watch(app);
 	await app.ready();
 });
 afterAll(async () => {
@@ -75,13 +90,78 @@ describe("the pages as they ship", () => {
 		expect(body.match(/\/functions\/\d+\/switch/g)).toHaveLength(30);
 		expect(body.match(/value="on"/g)).toHaveLength(30);
 		expect(body).not.toContain("outbox row");
-		expect(body.match(/waiting for: /g)).toHaveLength(30);
+		expect(body.match(/Waiting for: /g)).toHaveLength(30);
 		expect(body).toContain(LABEL);
 		expect(body).not.toContain("read-only");
 		const follow = await get("/follow-ups");
 		expect(follow.statusCode).toBe(200);
 		expect(follow.body).toContain(LABEL);
-		expect((await get("/calls")).body).toContain("read-only");
+		expect((await get("/calls")).body).not.toContain("read-only");
+		for (const url of listPages()) {
+			const res = await get(url);
+			expect(res.statusCode, url).toBe(200);
+			expect(claimsAboutSending(res.body), url).toEqual([]);
+		}
+		for (const page of [body, follow.body])
+			expect(
+				page.slice(page.indexOf("<main"), page.indexOf("</main>")),
+			).toContain("Sending: not known");
+	});
+
+	test("the button that makes what is due says so, and says it may be sent", async () => {
+		const { body } = await get("/follow-ups");
+		const form =
+			/<form[^>]*action="\/follow-ups\/run"[\s\S]*?<\/form>\s*<p class="hint">([^<]*)<\/p>/.exec(
+				body,
+			);
+		expect(form?.[0]).toContain(">Run the follow-ups now</button>");
+		expect(form?.[1]).toBe(
+			"What is due is made now, and may be sent if sending is on. Sending: not known.",
+		);
+		// It writes messages, so nothing on the page may call it a look.
+		expect(body).not.toMatch(/\b(?:check|look|preview)\w*\b[^<]{0,20}\bdue\b/i);
+		expect(body).not.toMatch(/next check/i);
+	});
+
+	test("what was prepared for many people waits for a yes; only a message made is Prepared", async () => {
+		const body = (await get("/follow-ups")).body;
+		expect(body).toContain(">Draft: pre season</button>");
+		expect(body).toContain("None drafted.");
+		expect(body).not.toMatch(/Prepare[: ]|None prepared/);
+		expect(words("prepared")).toBe("waiting for your yes");
+		expect(toneOf("prepared")).toBe("copper");
+	});
+
+	test("a message that shares another's row was made together with it, not sent", async () => {
+		const at = new Date("2030-01-08T15:00:00Z");
+		const row = {
+			number: 4,
+			name: "Referral",
+			state: "simulated",
+			switch_on: true,
+			note: null,
+			waiting_for: null,
+			last: { at, outcome: "simulated, not sent", reason: null },
+			outbox_id: null,
+			call_id: null,
+			task_id: null,
+			sent_under: 3,
+			can_simulate: true,
+		} as unknown as BoardRow;
+		for (const sending of ["off", "on", "not_known"] as const) {
+			const page = functionsPage(
+				[row],
+				createFormatter(deps.config, deps.clock),
+				{ clock: { tone: "ok", text: "Last ran 1 minute ago" }, sending },
+			).value;
+			expect(page).toContain("made together with number 3");
+			expect(page).not.toMatch(/sent together|sent under/);
+			// The row's own words, whatever the worker does: "Prepared", neither sent nor not sent.
+			expect(page.match(/<td [^>]*>.*?<\/td>/gs)?.join("")).not.toMatch(
+				/\bsent\b/i,
+			);
+			expect(page).toContain(`>${LABEL}<`);
+		}
 	});
 
 	test("no login, or another site: nothing is done", async () => {
@@ -209,14 +289,20 @@ describe("one function from off to a simulated message, by the pages alone", () 
 		const three = await row(3);
 		expect(three).toContain(`/follow-ups/outbox/${sent?.id}`);
 		expect(three).toContain(LABEL);
-		expect(three).not.toContain("waiting for:");
+		expect(three).not.toContain("Waiting for:");
 		const nine = await row(9);
-		expect(nine).toContain("waiting for:");
+		expect(nine).toContain("Waiting for:");
 		expect(nine).not.toContain("/follow-ups/outbox/");
 
 		const message = await get(`/follow-ups/outbox/${sent?.id}`);
 		expect(message.statusCode).toBe(200);
 		expect(message.body).toContain(LABEL);
+		expect(
+			message.body.slice(
+				message.body.indexOf("<main"),
+				message.body.indexOf("</main>"),
+			),
+		).toContain("Sending: not known");
 		expect(message.body).toContain("https://review.example/us");
 		expect(message.body).not.toContain("+14165550123");
 		const list = await get("/follow-ups");
@@ -247,6 +333,18 @@ describe("whether the clock runs and whether anything is sent", () => {
 			// included.
 			if (body.includes("Sending: on"))
 				expect(body, url).not.toMatch(/not sent|nothing is sent/i);
+			// The join with UI-02: one label in every state, and nothing else claimed (the ruled line
+			// of test mode aside). The shell, the strip and the button say one thing of sending.
+			expect(body, url).toContain(`>${LABEL}</span>`);
+			expect(claimsAboutSending(withoutTestMode(body)), url).toEqual([]);
+			expect(body, url).not.toMatch(/SIMULATED|IN THE OUTBOX/);
+			const lines = new Set(
+				body.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
+			);
+			expect([...lines], url).toHaveLength(1);
+			expect(body.slice(body.indexOf('<footer class="site-footer"'))).toContain(
+				[...lines][0],
+			);
 		}
 	};
 	const TEST_MODE = "Test mode: nothing is sent";
@@ -268,8 +366,8 @@ describe("whether the clock runs and whether anything is sent", () => {
 			["The clock is not running", "Sending:"],
 		);
 		await recordWorker(deps, "on");
-		// Fix round 1, F4: this asserted the label beside "Sending: on".
-		await says(["Sending: on"], [TEST_MODE, LABEL]);
+		// Fix round 1, F4: no label that says "not sent" beside "Sending: on" (the join: "Prepared").
+		await says(["Sending: on", LABEL], [TEST_MODE, "NOT SENT"]);
 		// Review Focus 4: an off worker beside it.
 		deps.clock.advance(15_000);
 		await recordWorker(deps, "off");
@@ -324,7 +422,7 @@ describe("whether the clock runs and whether anything is sent", () => {
 		} finally {
 			await deps.db.execute(sql`alter table gone rename to process_heartbeats`);
 		}
-		expect((await get("/follow-ups")).body).toContain("Run the engine now");
+		expect((await get("/follow-ups")).body).toContain("Run the follow-ups now");
 	});
 
 	// Colour always with words: the warning is the copper note, a good run the neutral one.
@@ -379,19 +477,19 @@ describe("whether the clock runs and whether anything is sent", () => {
 		await offWorker();
 		expect(await row(3)).toContain(LABEL);
 		await recordWorker(deps, "on");
-		await says(["Sending: on"], [LABEL]);
+		await says(["Sending: on", LABEL], ["NOT SENT"]);
 		const three = await row(3);
 		expect(three).toContain(`/follow-ups/outbox/${box?.id}`);
 		expect(three).not.toMatch(/\bsent\b/i);
 		const { body } = await get("/follow-ups");
 		expect(body).toContain(`/follow-ups/outbox/${box?.id}`);
 		const rows = (body.match(/<tr role="row">.*?<\/tr>/gs) ?? []).filter((r) =>
-			r.includes("review after completion"),
+			/review after completion/i.test(r),
 		);
 		// The outbox's row and the queue's, at the least.
 		expect(rows.length).toBeGreaterThan(1);
 		for (const one of rows) expect(one).not.toMatch(/\bsent\b/i);
-		expect(body).toContain("Run the engine now");
+		expect(body).toContain("Run the follow-ups now");
 	});
 
 	/*

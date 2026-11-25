@@ -6,12 +6,16 @@ import { listPriceBook } from "../../../src/services/office/price_book.js";
 import { CONFIG, customer, stockPriceBook } from "../office/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(25);
 
 let deps: TestDeps;
 let app: FastifyInstance;
 beforeEach(async () => {
 	deps = await createTestDeps(CONFIG);
 	app = buildAdminApp({ services: deps, login: await buildFixtureLogin() });
+	watch(app);
 });
 afterEach(async () => {
 	await app.close();
@@ -57,7 +61,7 @@ test("the price book page: empty, an item saved, escaped, taken out of use", asy
 		(await post("/office/price-book-use", { code: "LAB", in_use: "no" }))
 			.statusCode,
 	).toBe(303);
-	expect((await get("/price-book")).body).toContain("out of use");
+	expect((await get("/price-book")).body).toContain("Out of use");
 });
 
 test("a bad file is refused with its rows named, and nothing is stored", async () => {
@@ -67,6 +71,11 @@ test("a bad file is refused with its rows named, and nothing is stored", async (
 	});
 	expect(bad.statusCode).toBe(422);
 	expect(bad.body).toContain("line 3");
+	const short = await post("/office/price-book-import", {
+		csv: "code,description,unit,cost,price,currency\r\nA,One,each,,2,CAD",
+	});
+	expect(short.statusCode).toBe(422);
+	expect(short.body).toContain("missing columns: tax_class");
 	expect(await listPriceBook(deps)).toEqual([]);
 });
 
@@ -111,7 +120,7 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 	const id = url.slice("/estimates/".length);
 	const seen = { estimate_id: id, version: "1", total_minor: "96625" };
 	expect((await get(url)).body).toContain("966.25 CAD, tax not included");
-	expect((await get(url)).body).toContain("entered by the owner");
+	expect((await get(url)).body).toMatch(/Labour.*>Typed by you</s);
 	expect(
 		(
 			await post("/office/estimate-step", {
@@ -123,6 +132,14 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 	).toBe(422);
 	const act = async (action: string, over: Record<string, string>) =>
 		(await post(`/office/${action}`, { ...seen, ...over })).headers.location;
+	const early = await post("/office/estimate-send", {
+		...seen,
+		channel: "email",
+	});
+	expect(early.statusCode).toBe(422);
+	expect(early.body).toContain(
+		"An estimate that is draft cannot be sent; you approve it first.",
+	);
 	expect(await act("estimate-step", { to: "approved" })).toBe(url);
 	expect(await act("estimate-send", { channel: "email" })).toBe(url);
 	expect((await get(url)).body).toContain("waits for your release");
@@ -191,7 +208,7 @@ test("a job from the pages: a change order, a deposit, the final invoice less it
 	await post("/office/change-order-send", { ...seenOrder, channel: "paper" });
 	await post("/office/change-order-step", { ...seenOrder, to: "accepted" });
 	expect((await get(`${orderUrl}/print`)).body).toContain("250.00");
-	expect((await get(job)).body).toContain("not invoiced");
+	expect((await get(job)).body).toContain("Not invoiced");
 
 	const deposit = await post("/office/invoice-deposit", {
 		estimate_id,
@@ -217,6 +234,10 @@ test("a job from the pages: a change order, a deposit, the final invoice less it
 		received_on: "2030-01-07",
 	});
 	expect((await get(depositUrl)).body).toContain("Still open: 200.00 CAD");
+	// R-5: a payment is recorded by its day; the stored midday is not said.
+	expect((await get(depositUrl)).body).toMatch(
+		/data-label="Received"[^>]*>(?:<span[^>]*>)*<time datetime="2030-01-07">Today<\/time></,
+	);
 	expect((await get(`${depositUrl}/print`)).body).toContain("Still open");
 	expect(
 		(
@@ -324,7 +345,7 @@ test("the supplier desk from the pages: a supplier, a request sent, their words 
 		to: "12:00",
 	});
 	const after = (await get(url)).body;
-	for (const shown of ["14.00 CAD", "refused", "expected", "Arrived"])
+	for (const shown of ["14.00 CAD", "Refused", "Expected", "Arrived"])
 		expect(after).toContain(shown);
 	expect((await get("/suppliers/nope")).statusCode).toBe(404);
 });

@@ -1,7 +1,6 @@
+import { type Field, field } from "./components.js";
 import { html, type SafeHtml } from "./html.js";
 import { buttonForm } from "./view_functions.js";
-
-export type Field = readonly [name: string, hint: string, value?: string];
 
 /** A form the owner types into. Every field is plain text; the server checks each one. */
 export function form(
@@ -15,10 +14,7 @@ export function form(
 	).map(
 		([key, value]) =>
 			html`<input type="hidden" name="${key}" value="${value}">`,
-	)}${fields.map(
-		([key, hint, value]) =>
-			html`<input type="text" name="${key}" placeholder="${hint}" aria-label="${hint}" autocomplete="off" value="${value ?? ""}">`,
-	)}<button type="submit">${label}</button></form>`;
+	)}${fields.map(field)}<button type="submit">${label}</button></form>`;
 }
 
 export const act = (
@@ -27,7 +23,13 @@ export const act = (
 	fields: Readonly<Record<string, string>> = {},
 ): SafeHtml => buttonForm(`/resale/${name}`, label, fields);
 
-export const MINOR = "in whole minor units, 2500 is 25.00";
+export const MINOR = "in cents: 2500 is 25.00";
+
+/** A date and time as the forms take it. */
+export const instantField = (name: string, called: string): Field => [
+	name,
+	`${called}, with its zone, such as 2026-11-24T10:00-05:00`,
+];
 
 export const RESALE_LEDE =
-	"Nothing on this page is posted, sent or charged. A reply, a receipt and a listing are drafts; a sale and a published listing are records of what you did.";
+	"A reply, a receipt and a listing start as drafts; a sale and a published listing are records of what you did.";

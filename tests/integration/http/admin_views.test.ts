@@ -1,5 +1,10 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { calls } from "../../../src/db/schema.js";
+import { ManualClock } from "../../../src/adapters/clock/manual.js";
+import { calls, callTurns, tasks } from "../../../src/db/schema.js";
+import { createFormatter } from "../../../src/http/admin/format.js";
+import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
+import { PRIORITY_HIGH } from "../../../src/services/tasks.js";
 import {
 	type AdminFixture,
 	createAdminFixture,
@@ -7,12 +12,16 @@ import {
 	XSS_IMG,
 	XSS_SCRIPT,
 } from "./support.js";
+import { watchWords } from "./words_watch.js";
 
+const watch = watchWords(15);
+const bareClock = new ManualClock(new Date("2030-01-07T15:00:00.000Z"));
 let fx: AdminFixture;
 beforeAll(async () => {
-	fx = await createAdminFixture({
-		locale: { timezone: "America/Toronto", currency: "CAD" },
-	});
+	fx = await createAdminFixture(
+		{ locale: { timezone: "America/Toronto", currency: "CAD" } },
+		watch,
+	);
 });
 afterAll(async () => {
 	await fx.close();
@@ -69,8 +78,25 @@ describe("calls", () => {
 		expect(res.body.indexOf("****0123")).toBeLessThan(
 			res.body.indexOf("****0777"),
 		);
-		expect(res.body).toContain("simulated");
-		expect(res.body).toContain("urgent");
+		expect(res.body).toContain("Simulated");
+		expect(res.body).toContain('<span class="pill pill-danger">Urgent</span>');
+	});
+
+	test("Home's call rows mask numbers too, urgent and recent", async () => {
+		const { body } = await get("/");
+		const rows = body.match(
+			/<a href="\/calls\/[^"]+" class="feed-row[\s\S]*?<\/a>/g,
+		);
+		expect(rows?.length).toBeGreaterThan(1);
+		for (const row of rows ?? []) {
+			expect(row).toMatch(
+				/<span class="feed-from">(?:\*{4}\d{4}|unknown)<\/span>/i,
+			);
+			expect(row.replace(/\shref="[^"]*"/, "")).not.toMatch(/\d{5}/);
+		}
+		expect(body).toContain("****0123");
+		expect(body).not.toContain("0100123");
+		expect(body).toMatch(/class="feed-row is-urgent"/);
 	});
 
 	test("detail shows full parties, disclosure, transcript in order with markers, and related records", async () => {
@@ -82,7 +108,7 @@ describe("calls", () => {
 		);
 		expect(res.body).toContain("turn-caller");
 		expect(res.body).toContain("turn-assistant");
-		expect(res.body).toContain("interrupted");
+		expect(res.body).toContain("Cut off");
 		expect(res.body).toContain("confidence 0.91");
 		expect(res.body).toContain("total_ms 120");
 		expect(res.body).toContain("search_products");
@@ -90,10 +116,119 @@ describe("calls", () => {
 		expect(res.body).toContain("disclosed");
 	});
 
+	test("the note's place first, then who, then the words, then Details", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const at = [
+			'id="note"',
+			'id="who"',
+			'id="transcript"',
+			'<details class="more"',
+		].map((s) => body.indexOf(s));
+		expect(at.every((n) => n > 0)).toBe(true);
+		expect([...at].sort((a, b) => a - b)).toEqual(at);
+		expect(body.match(/<details class="more"/g)).toHaveLength(1);
+	});
+
+	test("until F-01 the note says there is none, and nothing is called confirmed", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const note = body.slice(
+			body.indexOf('id="note"'),
+			body.indexOf('id="who"'),
+		);
+		expect(note).toContain(
+			"There is no note for this call yet. The words are below.",
+		);
+		const head = body.slice(
+			body.indexOf('id="note"'),
+			body.indexOf('id="transcript"'),
+		);
+		expect(head).not.toMatch(/confirmed|verified|booked|Left no request/i);
+		expect(head).toContain("It does not prove who called.");
+		expect(head).toContain("+15550100123");
+		expect(head).toContain(`href="/contacts/${fx.contactId}"`);
+	});
+
+	test("a call that has not ended says so, and one with nobody linked says that", async () => {
+		const [open] = await fx.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider: "simulator",
+				providerCallId: "still-open",
+				startedAt: fx.deps.clock.now(),
+			})
+			.returning({ id: calls.id });
+		const { body } = await get(`/calls/${open?.id}`);
+		expect(body).toContain("This call has not ended.");
+		expect(body).not.toContain("There is no note for this call yet.");
+		expect(body).toContain("Nobody linked");
+		expect(body).toContain("No words on record.");
+		await fx.deps.db.delete(calls).where(eq(calls.id, open?.id ?? ""));
+	});
+
+	test("an ended call with no words on record does not point at any", async () => {
+		const at = fx.deps.clock.now();
+		const [silent] = await fx.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider: "simulator",
+				providerCallId: "ended-without-words",
+				startedAt: at,
+				endedAt: at,
+				endReason: "caller_hangup",
+			})
+			.returning({ id: calls.id });
+		await fx.deps.db.insert(callTurns).values({
+			callId: silent?.id ?? "",
+			seq: 1,
+			role: "caller",
+			kind: "dtmf",
+			text: "1",
+		});
+		const { body } = await get(`/calls/${silent?.id}`);
+		expect(body).toContain("<p>There is no note for this call yet.</p>");
+		expect(body).toContain("No words on record.");
+		expect(body).not.toContain("The words are below");
+		await fx.deps.db
+			.delete(callTurns)
+			.where(eq(callTurns.callId, silent?.id ?? ""));
+		await fx.deps.db.delete(calls).where(eq(calls.id, silent?.id ?? ""));
+		const spoken = (await get(`/calls/${fx.callId}`)).body;
+		expect(spoken).toContain(
+			"There is no note for this call yet. The words are below.",
+		);
+	});
+
+	test("the transcript is words; timings, steps and the record are in Details", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const main = body.slice(body.indexOf("<main"));
+		const cut = main.indexOf('<details class="more"');
+		for (const inner of [
+			"confidence 0.91",
+			"total_ms 120",
+			"search_products",
+			"call_started",
+			"disclosed",
+			"v1",
+		]) {
+			expect(main.slice(0, cut), inner).not.toContain(inner);
+			expect(main.slice(cut), inner).toContain(inner);
+		}
+		const words = main.slice(main.indexOf('id="transcript"'), cut);
+		expect(words).toContain("<b>Caller</b>");
+		expect(words).toContain("<b>Receptionist</b>");
+		expect(words.indexOf("Hello")).toBeGreaterThan(0);
+		expect(words.indexOf("Hello")).toBeLessThan(
+			words.indexOf("How can I help?"),
+		);
+		expect(words).toContain("Cut off");
+	});
+
 	test("simulated call detail is labelled", async () => {
 		const res = await get(`/calls/${fx.simulatedCallId}`);
 		expect(res.statusCode).toBe(200);
-		expect(res.body).toContain("simulated");
+		expect(res.body).toContain("Simulated");
 	});
 
 	test("invalid or unknown ids are 404, not 500", async () => {
@@ -134,23 +269,58 @@ describe("calls", () => {
 });
 
 describe("labels, formats and ordering", () => {
-	test("seeded rows are labelled wherever shown", async () => {
+	test("example rows are labelled wherever shown", async () => {
 		for (const url of ["/leads", "/tasks", "/products"]) {
-			expect((await get(url)).body, url).toContain("seeded");
+			expect((await get(url)).body, url).toContain("Example data");
 		}
 	});
 
 	test("appointments use the business timezone when configured", async () => {
 		const res = await get("/appointments");
-		// 2030-01-08T15:00Z is 10:00 in Toronto (EST).
-		expect(res.body).toContain("2030-01-08 10:00 EST");
-		expect(res.body).not.toContain("timezone not configured");
+		// 2030-01-08T15:00Z is 10:00 in Toronto, the day after the fixture's now.
+		expect(res.body).toContain(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 10:00</time>',
+		);
+		expect(res.body).not.toMatch(/time zone not set/i);
+	});
+
+	test("no page shows a machine's date outside Details; Details keeps the exact stamp and its zone", async () => {
+		for (const url of [
+			"/",
+			"/calls",
+			"/tasks",
+			"/leads",
+			"/appointments",
+			"/offers",
+			`/calls/${fx.callId}`,
+			`/contacts/${fx.contactId}`,
+		]) {
+			const main =
+				/<main[\s\S]*<\/main>/.exec((await get(url)).body)?.[0] ?? "";
+			const open = main.replace(
+				/<details class="more"[\s\S]*?<\/details>/g,
+				"",
+			);
+			const seen = open.replace(/<[^>]+>/g, " ");
+			expect(seen, url).not.toMatch(/\d{4}-\d{2}-\d{2}|\bE[SD]T\b/);
+			expect(
+				open.match(/<time datetime="[^"]+Z">/g)?.length,
+				url,
+			).toBeGreaterThan(0);
+		}
+		const call = (await get(`/calls/${fx.callId}`)).body;
+		const details =
+			/<details class="more"[\s\S]*<\/details>/.exec(call)?.[0] ?? "";
+		const stamps = details.match(/<time datetime="[^"]+">[^<]*<\/time>/g) ?? [];
+		expect(stamps.length).toBeGreaterThan(4);
+		for (const stamp of stamps)
+			expect(stamp).toMatch(/>\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}\sE[SD]T<\/time>$/);
 	});
 
 	test("products: price from cents with currency, unknown otherwise", async () => {
 		const res = await get("/products");
 		expect(res.body).toContain("123.45 CAD");
-		expect(res.body).toContain("unknown");
+		expect(res.body).toContain("Unknown");
 	});
 
 	test("tasks: urgent first", async () => {
@@ -160,16 +330,32 @@ describe("labels, formats and ordering", () => {
 		);
 	});
 
-	test("offers show requests and negotiation events with policy version", async () => {
+	test("tasks: a high priority is a word, an ordinary one is nothing", async () => {
+		const [made] = await fx.deps.db
+			.insert(tasks)
+			.values([
+				{ kind: "callback", title: "Ring first", priority: PRIORITY_HIGH },
+			])
+			.returning({ id: tasks.id });
+		const rows =
+			(await get("/tasks")).body.match(/<tr role="row".*?<\/tr>/gs) ?? [];
+		const row = (title: string) => rows.find((r) => r.includes(title)) ?? "";
+		expect(row("Ring first")).toContain("High priority");
+		expect(row("Call back")).not.toContain("priority");
+		expect(row("Call back")).not.toMatch(/<td[^>]*>0<\/td>/);
+		await fx.deps.db.delete(tasks).where(eq(tasks.id, made?.id ?? ""));
+	});
+
+	test("offers show requests, and the prices discussed with their rules version in Details", async () => {
 		const res = await get("/offers");
 		expect(res.body).toContain("v3");
-		expect(res.body).toContain("counter");
+		expect(res.body).toContain("Counter-offer");
 		expect(res.body).toContain("100.00 CAD");
 	});
 
-	test("overview counts open tasks by kind and lists urgent calls", async () => {
+	test("Home counts open tasks by kind and lists urgent calls", async () => {
 		const res = await get("/");
-		expect(res.body).toContain("<b>1</b><span>urgent</span>");
+		expect(res.body).toMatch(/Urgent<\/a> <b>1<\/b>/);
 		expect(res.body).toContain("Urgent calls");
 	});
 
@@ -189,16 +375,49 @@ describe("labels, formats and ordering", () => {
 });
 
 describe("unconfigured timezone", () => {
-	test("appointments render in UTC with a visible note", async () => {
+	test("every time on every page says the zone is not set, beside the time", async () => {
 		const bare = await createAdminFixture();
-		const res = await bare.app.inject({
+		for (const url of [
+			"/appointments",
+			"/calls",
+			"/tasks",
+			"/",
+			"/leads",
+			`/calls/${bare.callId}`,
+			`/contacts/${bare.contactId}`,
+		]) {
+			const { body } = await bare.app.inject({
+				method: "GET",
+				url,
+				headers: { authorization: GOOD_AUTH },
+			});
+			const times = body.match(/<time datetime="[^"]+">[^<]*<\/time>/g) ?? [];
+			expect(times.length, url).toBeGreaterThan(0);
+			expect(
+				body.match(/\d{2}:\d{2}(?:\sUTC)?<\/time> \(time zone not set\)/g) ??
+					[],
+				url,
+			).toHaveLength(times.length);
+			expect(body, url).toContain("Time zone not set: times are in UTC.");
+		}
+		const appointments = await bare.app.inject({
 			method: "GET",
 			url: "/appointments",
 			headers: { authorization: GOOD_AUTH },
 		});
-		expect(res.body).toContain("timezone not configured");
-		expect(res.body).toContain("2030-01-08 15:00 UTC");
+		expect(appointments.body).toContain(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 15:00</time> (time zone not set)',
+		);
 		await bare.close();
+	});
+
+	test("an instant never breaks; only the notice may", () => {
+		const unset = createFormatter({ locale: {} } as never, bareClock);
+		expect(unset.time(new Date("2030-01-08T15:00:00.000Z")).value).toBe(
+			'<time datetime="2030-01-08T15:00:00.000Z">Tomorrow, 15:00</time> (time zone not set)',
+		);
+		expect(STYLESHEET).toMatch(/\ntime \{ white-space: nowrap; \}/);
+		expect(unset.time(null).value).toBe("-");
 	});
 });
 

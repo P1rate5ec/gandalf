@@ -27,6 +27,8 @@ export const ALLOWED_TAGS = new Set([
 	"span",
 	"b",
 	"small",
+	"details",
+	"summary",
 	"time",
 	"h1",
 	"h2",
@@ -127,7 +129,6 @@ export function structureProblems(body: string): string[] {
 	if (h1 !== 1) problems.push(`${h1} h1 elements`);
 	for (const needle of [
 		"<header",
-
 		'<main id="main"',
 		"<footer",
 		'lang="en"',
@@ -135,8 +136,12 @@ export function structureProblems(body: string): string[] {
 	]) {
 		if (!body.includes(needle)) problems.push(`missing ${needle}`);
 	}
-	if (!/<nav\b[^>]*\saria-label="[^"]+"/.test(body))
-		problems.push("missing a labelled nav");
+	const navs = body.match(/<nav\b[^>]*>/g) ?? [];
+	if (navs.length === 0) problems.push("no nav");
+	for (const nav of navs) {
+		if (!/\saria-label="[^"]+"/.test(nav)) problems.push(`unlabelled ${nav}`);
+	}
+	if (/<[^>]*\stabindex="[1-9]/.test(body)) problems.push("a tabindex above 0");
 	for (const m of body.matchAll(/<svg\b[^>]*>/g)) {
 		const tag = m[0];
 		if (

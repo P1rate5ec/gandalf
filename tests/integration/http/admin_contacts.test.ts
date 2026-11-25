@@ -52,12 +52,12 @@ describe("GET /contacts", () => {
 		expect(res.body).toContain("@example.test");
 		expect(res.body).toContain(`Pat ${ESCAPED_SCRIPT}`);
 		expect(res.body).not.toContain(XSS_SCRIPT);
-		expect(res.body).toContain("seeded");
+		expect(res.body).toContain("Example data");
 		expect(res.body).toContain(`<a href="/contacts/${fx.contactId}"`);
 	});
 
-	test("nav has a Contacts link", async () => {
-		const res = await get("/");
+	test("the Inbox has a Contacts tab", async () => {
+		const res = await get("/calls");
 		expect(res.body).toContain('<a href="/contacts"');
 	});
 });

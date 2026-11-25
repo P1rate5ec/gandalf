@@ -6,6 +6,9 @@ import { fileEstimate } from "../../../src/services/website/estimates.js";
 import { MemoryPhotos } from "../../support/memory_photos.js";
 import { createTestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(1);
 
 const PNG = Buffer.from(
 	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -32,6 +35,7 @@ test("the call page links each photo; the photo itself needs the login", async (
 		login: await buildFixtureLogin(),
 		photos,
 	});
+	watch(app);
 	const [call] = await services.db.select().from(calls);
 	const [photo] = await services.db.select().from(leadPhotos);
 	const page = await app.inject({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { metricValue } from "../../../src/http/admin/view_call.js";
+import { metricValue } from "../../../src/http/admin/view_call_details.js";
 
 /*
  * UR-4 as re-ruled by the coordinator (fix round 2, 2026-11-18): a whole number is shown

@@ -6,7 +6,9 @@ import {
 	block,
 	col,
 	flags,
+	links,
 	pagehead,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -38,8 +40,7 @@ export function jobsPage(rows: readonly JobRow[], fmt: Formatter): SafeHtml {
 		title: "Jobs",
 		active: "/jobs",
 		fmt,
-		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Jobs", lede: OFFICE_NOTE })}
+		body: html`${pagehead({ title: "Jobs", lede: OFFICE_NOTE })}
 ${table(
 	"Jobs",
 	[
@@ -51,7 +52,7 @@ ${table(
 	rows.map((row) => ({
 		cells: [
 			html`<a href="/jobs/${row.id}">${fmt.time(row.created_at)}</a>`,
-			stack(jobName(row), row.contact_name ?? "-"),
+			stack(jobTitle(row), row.contact_name ?? "-"),
 			statusPill(row.status),
 			row.estimate === null
 				? "-"
@@ -63,14 +64,19 @@ ${table(
 	});
 }
 
+/** The job's name as text: its estimate's title, else the service, else "Job". */
 export const jobName = (job: JobRow): string =>
 	job.estimate?.title ??
 	(job.service_id === null ? "Job" : words(job.service_id));
 
+/** The same on a page: only a title somebody wrote is set apart as theirs. */
+export const jobTitle = (job: JobRow): SafeHtml =>
+	job.estimate === null ? html`${jobName(job)}` : said(job.estimate.title);
+
 const orderAmount = (row: ChangeOrderView, fmt: Formatter) =>
 	stack(
 		fmt.money(row.total_minor, row.currency),
-		row.tax_status === "unknown" ? "tax not included" : "-",
+		row.tax_status === "unknown" ? "Tax not included" : "-",
 	);
 
 function ordersTable(
@@ -85,19 +91,19 @@ function ordersTable(
 			col("State", "status"),
 			col("Total", "num"),
 			col("Invoice", "label"),
-			col("Flags", "flags"),
+			col("Marked", "flags"),
 		],
 		rows.map((row) => ({
 			cells: [
 				html`<a href="/change-orders/${row.id}">${row.number}</a>`,
-				row.title,
+				said(row.title),
 				statusPill(row.state),
 				orderAmount(row, fmt),
 				row.invoice_id === null
 					? row.state === "accepted"
-						? "not invoiced"
+						? "Not invoiced"
 						: "-"
-					: html`<a href="/invoices/${row.invoice_id}">invoice</a>`,
+					: html`<a href="/invoices/${row.invoice_id}">Invoice</a>`,
 				flags(row),
 			],
 		})),
@@ -126,16 +132,13 @@ export function jobPage(data: JobPageData, fmt: Formatter): SafeHtml {
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Job",
-			title: jobName(job),
+			title: jobTitle(job),
 			tags: statusPill(job.status),
 			lede: html`For <a href="/contacts/${job.contact_id}">${job.contact_name ?? "the contact"}</a>.${job.estimate === null ? "" : html` Opened from <a href="/estimates/${job.estimate.id}">estimate ${job.estimate.number}</a>.`}`,
 		})}
 ${ordersTable(orders, fmt)}
-<p class="note"><a href="/jobs/${job.id}/photos">Photos</a></p>
-<p class="note"><a href="/jobs/${job.id}/change-order">New change order</a></p>
+${links([`/jobs/${job.id}/change-order`, "New change order", "primary"], [`/jobs/${job.id}/photos`, "Photos"])}
 ${invoicesTable("Invoices", data.invoices, fmt)}
 ${block(
 	"Invoice this job",
@@ -169,7 +172,7 @@ ${block(
 			`Draft an invoice for change order ${o.number}`,
 			{ job_id: job.id, change_order_id: o.id },
 		),
-	)}<p class="note"><a href="/jobs/${job.id}/invoice">Draft an invoice from lines</a></p>`,
+	)}${links([`/jobs/${job.id}/invoice`, "Draft an invoice from lines"])}`,
 	OFFICE_NOTE,
 )}
 ${data.more ?? ""}`,
@@ -182,10 +185,8 @@ export function changeOrderFormPage(job: JobRow, fmt: Formatter): SafeHtml {
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
-			title: `New change order: ${jobName(job)}`,
+			title: html`New change order: ${jobTitle(job)}`,
 			lede: LINES_HELP,
 		})}
 ${officeTextForm("change-order-draft", "Save the draft", { name: "lines", hint: "lines" }, [["title", "what changes"]], { job_id: job.id })}`,
@@ -200,13 +201,13 @@ export function changeOrderPage(
 		change_order_id: view.id,
 		total_minor: String(view.total_minor),
 	};
-	const step = (to: string, label: string) =>
-		officeButton("change-order-step", label, { ...seen, to });
+	const step = (to: string, label: string, look: "" | "primary" = "") =>
+		officeButton("change-order-step", label, { ...seen, to }, look);
 	const acts =
 		view.state === "draft"
-			? html`${step("approved", "Approve")}${step("cancelled", "Cancel it")}`
+			? html`${step("approved", "Approve", "primary")}${step("cancelled", "Cancel it")}`
 			: view.state === "approved"
-				? html`${officeForm("change-order-send", "Send", [["channel", "sms, email, paper or in_person", "email"]], seen)}${step("cancelled", "Cancel it")}`
+				? html`${officeForm("change-order-send", "Send", SENT_HOW, seen)}${step("cancelled", "Cancel it")}`
 				: view.state === "awaiting_release"
 					? html`${RELEASE_NOTE}${officeForm("change-order-sent-myself", "I sent it myself", SENT_HOW, seen)}${step("approved", "Take the message back")}${step("accepted", "Accepted: the customer agreed")}${step("cancelled", "Cancel it")}`
 					: view.state === "sent"
@@ -217,16 +218,14 @@ export function changeOrderPage(
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Change order",
-			title: `No. ${view.number}: ${view.title}`,
+			title: html`No. ${view.number}: ${said(view.title)}`,
 			tags: html`${statusPill(view.state)}${flags(view)}`,
 			lede: html`On <a href="/jobs/${view.job_id}">the job</a> for <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.`,
 		})}
 ${linesTable(view.lines, view, fmt)}
 ${totalsList(view, fmt)}
-${block("Next", html`${acts}<p class="note"><a href="/change-orders/${view.id}/print">Print</a></p>`, "Only your recorded act accepts a change order. What a caller or a supplier said never does.")}`,
+${block("Next", html`${acts}${links([`/change-orders/${view.id}/print`, "Print"])}`, "Only your recorded act accepts a change order. What a caller or a supplier said never does.")}`,
 	});
 }
 

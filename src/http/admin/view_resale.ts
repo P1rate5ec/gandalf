@@ -1,47 +1,50 @@
 import type { Desk } from "../../services/resale/desk.js";
 import type { itemListings } from "../../services/resale/listings.js";
+import { PAYMENT_METHODS } from "../../services/resale/sales.js";
 import type { listStock, stockRecord } from "../../services/resale/stock.js";
 import {
 	block,
 	col,
 	flags,
+	label,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
-	stat,
 	statusPill,
 	table,
 	text,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
-import { act, form, MINOR, RESALE_LEDE } from "./view_resale_common.js";
+import {
+	act,
+	form,
+	instantField,
+	MINOR,
+	RESALE_LEDE,
+} from "./view_resale_common.js";
 
-const itemLink = (id: string, label: string | null): SafeHtml =>
-	html`<a href="/resale/stock/${id}">${label ?? "not named yet"}</a>`;
+const itemLink = (id: string, title: string | null): SafeHtml =>
+	html`<a href="/resale/stock/${id}">${title === null ? "Not named yet" : said(title)}</a>`;
 
 export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	const { currency } = desk;
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Resale desk",
 		lede: RESALE_LEDE,
-	})}<ul class="stats">${[
-		stat(desk.items.available ?? 0, "Available", "mint"),
-		stat(
-			desk.items.proposed ?? 0,
-			"Proposed",
-			"neutral",
-			"not in the catalogue",
-		),
-		stat(desk.requests_waiting.length, "Requests waiting", "copper"),
-		stat(desk.offers_waiting.length, "Offers waiting", "copper"),
-		stat(desk.buy_leads_open, "Goods offered", "neutral"),
-		stat(desk.stale_listings, "Listings out of date", "neutral"),
-	]}</ul>${block(
+	})}<dl class="facts">${[
+		["Available", desk.items.available ?? 0],
+		["Proposed, not in the catalogue", desk.items.proposed ?? 0],
+		["Requests waiting", desk.requests_waiting.length],
+		["Offers waiting", desk.offers_waiting.length],
+		["Goods offered", desk.buy_leads_open],
+		["Listings out of date", desk.stale_listings],
+	].map(
+		([name, count]) => html`<dt>${name}</dt><dd>${count}</dd>`,
+	)}</dl>${block(
 		"Holds ending",
 		html`${table(
 			"Holds ending",
@@ -56,12 +59,12 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 					fmt.time(row.ends_at),
 					row.product,
 					row.quantity,
-					row.ended ? pill("ended", "flag") : pill("ends soon", "neutral"),
+					row.ended ? pill("Ended", "flag") : pill("Ends soon", "neutral"),
 				],
 			})),
 			"No hold ends in the next three days.",
 		)}${desk.holds.some((row) => row.ended) ? act("release-lapsed", "Give back what has ended") : ""}`,
-		"ended holds go back on sale when you say so, or at the next approval",
+		"Ended holds go back on sale when you say so, or at the next approval",
 	)}${block(
 		"Offers waiting for you",
 		table(
@@ -70,8 +73,8 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			desk.offers_waiting.map((row) => ({
 				cells: [
 					row.product,
-					words(row.decision),
-					html`<a href="/resale/inquiries/${row.conversation_id}">open</a>`,
+					label(row.decision),
+					html`<a href="/resale/inquiries/${row.conversation_id}">Open</a>`,
 				],
 			})),
 			"No offer is waiting.",
@@ -79,10 +82,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	)}${block(
 		"Aged stock",
 		desk.aged === null
-			? note(
-					"How old is too old is not configured (resale.aged_days).",
-					"neutral",
-				)
+			? note("How old is too old is not set.", "neutral")
 			: table(
 					"Aged stock",
 					[col("Item", "wide"), col("For sale", "num"), col("Days", "num")],
@@ -105,9 +105,9 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			],
 			desk.months.map((row) => ({
 				cells: [
-					row.month,
+					fmt.month(row.month),
 					row.sales,
-					row.known === 0 ? "unknown" : fmt.money(row.margin_minor, currency),
+					row.known === 0 ? "Unknown" : fmt.money(row.margin_minor, currency),
 					`${row.known} of ${row.sales}`,
 					row.returns,
 					fmt.money(row.refunded_minor, currency),
@@ -115,14 +115,13 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			})),
 			"No sale is recorded.",
 		)}${desk.currencies.length > 1 ? html`<p class="hint">Other currencies: ${desk.currencies.filter((c) => c !== currency).map((c) => html`<a href="/resale?currency=${c}">${c}</a> `)}</p>` : ""}`,
-		"for you only; one currency at a time, months in the business's own days",
+		"For you only; one currency at a time, months in the business's own days",
 	)}`;
 	return page({
 		title: "Resale desk",
 		active: "/resale",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -131,7 +130,6 @@ export function stockPage(
 	fmt: Formatter,
 ): SafeHtml {
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Stock",
 		lede: "An item is in the catalogue only after you confirm it. Cost, place and origin stay here.",
 	})}${block(
@@ -140,7 +138,7 @@ export function stockPage(
 			"adopt",
 			"Start a record for a product",
 			[
-				["sku", "sku in the catalogue"],
+				["sku", "product code in the catalogue"],
 				["quantity", "how many are here"],
 				["location", "where (optional)"],
 				["unit_cost_minor", `cost of one, ${MINOR} (optional)`],
@@ -168,7 +166,7 @@ export function stockPage(
 					stack(`${item.quantityOnHand}`, `${item.quantityHeld}`),
 					fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
 					fmt.money(item.unitCostMinor, item.currency),
-					text(item.location),
+					said(item.location),
 				],
 			})),
 		),
@@ -178,7 +176,6 @@ export function stockPage(
 		active: "/resale/stock",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -197,7 +194,7 @@ function proposalBlock(record: Record_): SafeHtml {
 		"Proposal",
 		proposal === null
 			? note(
-					"No proposal. Describing photos sends them to the model provider.",
+					"No proposal. Describing photos sends them to an outside service.",
 					"neutral",
 				)
 			: table(
@@ -211,9 +208,9 @@ function proposalBlock(record: Record_): SafeHtml {
 							["Visible sizes", (proposal.measurements ?? []).join("; ")],
 							["Questions for you", (proposal.questions ?? []).join(" ")],
 						] as const
-					).map(([name, value]) => ({ cells: [name, text(value || null)] })),
+					).map(([name, value]) => ({ cells: [name, said(value)] })),
 				),
-		"a machine's guess from the photos; nothing here is a fact until you confirm it",
+		"A machine's guess from the photos; nothing here is a fact until you confirm it",
 	);
 }
 
@@ -249,11 +246,11 @@ function confirmForm(record: Record_): SafeHtml {
 				["currency", "currency such as CAD (optional)"],
 				["location", "where it is (optional)"],
 				["provenance", "where it came from (optional)"],
-				["sku", "sku (optional)"],
+				["sku", "product code (optional)"],
 			],
 			{ item_id: item.id },
 		)}${act("discard", "Discard this proposal", { item_id: item.id })}`,
-		"read every field: what you send is what becomes true",
+		"Read every field: what you send is what becomes true",
 	);
 }
 
@@ -266,36 +263,36 @@ function factsBlocks(
 	const { item, product } = record;
 	return html`${block(
 		"Record",
-		table(
-			"Record",
-			[col("Fact", "label"), col("Value", "wide")],
+		html`<dl class="facts">${[
+			["State", label(item.state)],
+			["Product code", text(product?.sku)],
+			["Category", said(item.category)],
+			["Condition", said(item.condition)],
+			["Sizes", said(item.measurements)],
+			["On hand", `${item.quantityOnHand}, ${item.quantityHeld} of them held`],
+			["Returned, sold", `${item.quantityReturned}, ${item.quantitySold}`],
 			[
-				["State", words(item.state)],
-				["Sku", text(product?.sku)],
-				["Category", text(item.category)],
-				["Condition", text(item.condition)],
-				["Sizes", text(item.measurements)],
-				[
-					"On hand",
-					`${item.quantityOnHand}, ${item.quantityHeld} of them held`,
-				],
-				["Returned, sold", `${item.quantityReturned}, ${item.quantitySold}`],
-				[
-					"Price",
-					fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
-				],
-				["Cost of one", fmt.money(item.unitCostMinor, item.currency)],
-				["Place", text(item.location)],
-				["Origin", text(item.provenance)],
-			].map(([name, value]) => ({ cells: [name ?? "", value ?? ""] })),
-		),
+				"Price",
+				fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
+			],
+			["Cost of one", fmt.money(item.unitCostMinor, item.currency)],
+			["Place", said(item.location)],
+			["Origin", said(item.provenance)],
+		].map(
+			([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`,
+		)}</dl>`,
 	)}${block(
 		"Change",
 		html`${form(
 			"change",
 			"Change the count",
 			[
-				["change", "write_off, restock or count"],
+				[
+					"change",
+					"what changes",
+					undefined,
+					["write_off", "restock", "count"],
+				],
 				["quantity", "how many"],
 			],
 			{ item_id: item.id },
@@ -327,13 +324,10 @@ function factsBlocks(
 			[
 				["quantity", "how many"],
 				["unit_price_minor", `price of one, ${MINOR}`],
-				[
-					"payment_method",
-					"cash, e_transfer, card_terminal, cheque, bank_transfer, not_paid_yet or other",
-				],
+				["payment_method", "paid by", undefined, PAYMENT_METHODS],
 				["contact_id", "buyer's contact id (optional)"],
 				["product_request_id", "request id (optional)"],
-				["sold_at", "when, as 2026-11-24T15:00:00Z (optional: now)"],
+				instantField("sold_at", "when, or empty for now"),
 			],
 			{ item_id: item.id },
 		)}`,
@@ -349,31 +343,33 @@ function factsBlocks(
 			],
 			listings.map((row) => ({
 				cells: [
-					words(row.channel),
-					stack(row.title, row.body),
-					html`${statusPill(row.status)}${row.stale ? pill("out of date", "flag") : ""}`,
+					label(row.channel),
+					stack(said(row.title), said(row.body)),
+					html`${statusPill(row.status)}${row.stale ? pill("Out of date", "flag") : ""}`,
 					html`${row.status === "draft" ? act("listing-approve", "Approve", { listing_id: row.id, item_id: item.id }) : ""}${row.status === "approved" ? html`${act("listing-export", "Export", { listing_id: row.id, item_id: item.id })}${act("listing-published", "I published it", { listing_id: row.id, item_id: item.id })}` : ""}${row.status === "withdrawn" ? "" : act("listing-withdraw", "Withdraw", { listing_id: row.id, item_id: item.id })}`,
 				],
 			})),
 			"No listing yet.",
 		)}${
 			channels.length === 0
-				? note(
-						"No listing channel is configured (resale.listing_channels).",
-						"neutral",
-					)
+				? note("No place to list things is set.", "neutral")
 				: form(
 						"listing-draft",
 						"Draft a listing",
 						[
-							["channel", channels.join(", ")],
+							[
+								"channel",
+								"where",
+								undefined,
+								channels.map((c) => [c, label(c)] as const),
+							],
 							["title", "title (optional: written from the record)"],
 							["body", "text (optional: written from the record)"],
 						],
 						{ item_id: item.id },
 					)
 		}`,
-		"the text may state only what the record holds; nothing is posted",
+		"The text may state only what the record holds; you post it yourself",
 	)}${block(
 		"Movements",
 		table(
@@ -388,14 +384,14 @@ function factsBlocks(
 			record.movements.map((m) => ({
 				cells: [
 					fmt.time(m.at),
-					words(m.kind),
+					label(m.kind),
 					m.onHandDelta,
 					m.heldDelta,
-					m.recordedBy,
+					label(m.recordedBy),
 				],
 			})),
 		),
-		"kept as they happened; none is changed or removed",
+		"Kept as they happened; none is changed or removed",
 	)}`;
 }
 
@@ -413,16 +409,15 @@ export function stockItemPage(
 	const title = item.title ?? "Proposed item";
 	const open = item.state === "proposed" && item.confirmedAt === null;
 	const body = html`${pagehead({
-		eyebrow: "Stock item",
 		title,
 		tags: html`${statusPill(item.state)}${flags({ is_seeded: item.isSeeded })}`,
-		lede: item.ownerWords ?? RESALE_LEDE,
+		lede: item.ownerWords === null ? RESALE_LEDE : said(item.ownerWords),
 	})}${block(
 		"Photos",
 		html`${record.photos.map((photo, i) => html`<a href="/resale/photos/${photo.id}"><img src="/resale/photos/${photo.id}" alt="Photo ${i + 1}" width="180" loading="lazy"></a> `)}${
 			options.photos
 				? html`<form class="desk-card desk-actions" method="post" enctype="multipart/form-data" action="/resale/photo"><input type="hidden" name="item_id" value="${item.id}"><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label="Photo"><button type="submit">Add a photo</button></form>`
-				: note("There is no photo folder in this process.", "neutral")
+				: note("No photo folder is set up.", "neutral")
 		}${options.describer && record.photos.length > 0 ? act("describe", "Send the photos to be described", { item_id: item.id }) : ""}`,
 	)}${open ? html`${proposalBlock(record)}${confirmForm(record)}` : item.confirmedAt === null ? "" : factsBlocks(record, listings, options.channels, fmt)}`;
 	return page({
@@ -431,6 +426,5 @@ export function stockItemPage(
 		fmt,
 		body,
 		detail: true,
-		writes: true,
 	});
 }

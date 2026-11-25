@@ -19,12 +19,16 @@ import {
 	type ResaleWorld,
 	stocked,
 } from "../resale/support.js";
+import { claimsAboutSending } from "./page_claims.js";
 import {
 	buildFixtureLogin,
 	GOOD_AUTH,
 	XSS_IMG,
 	XSS_SCRIPT,
 } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(15);
 
 /* The resale pages: behind the login, same-origin writes, and nothing a record says can run. */
 
@@ -39,6 +43,7 @@ beforeEach(async () => {
 			? {}
 			: { resale: { photos: w.deps.photos } }),
 	});
+	watch(app);
 	await app.ready();
 });
 afterEach(async () => {
@@ -250,6 +255,12 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 	).toBe(303);
 	const [request] = await w.deps.db.select().from(productRequests);
 	const product_request_id = request?.id ?? "";
+	// R-4: the example stands in the box's name; an empty box looks empty.
+	const asked = (await get("/resale/inquiries")).body;
+	expect(asked).toContain(
+		"Held until, with its zone, such as 2026-11-24T10:00-05:00",
+	);
+	expect(asked).not.toMatch(/placeholder="[^"]*\dT\d/);
 	expect(
 		(
 			await post("request-approve", {
@@ -266,7 +277,7 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 			})
 		).statusCode,
 	).toBe(303);
-	expect((await get("/resale")).body).toContain("ends soon");
+	expect((await get("/resale")).body).toContain("Ends soon");
 	const sale = {
 		item_id,
 		quantity: "1",
@@ -305,6 +316,15 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 	});
 	for (const message of await w.deps.db.select().from(outboundMessages))
 		expect(message.status).toBe("pending_approval");
+	/* A reply may go out once it is approved, so no page says that none is sent. */
+	const inquiry = (await get(`/resale/inquiries/${conversation_id}`)).body;
+	expect(inquiry).toMatch(/Reply <span class="pill pill-flag">Draft<\/span>/);
+	for (const url of [
+		...PAGES,
+		`/resale/inquiries/${conversation_id}`,
+		`/resale/stock/${item_id}`,
+	])
+		expect(claimsAboutSending((await get(url)).body), url).toEqual([]);
 });
 
 test("buying: goods, limits, a judgement, a purchase", async () => {

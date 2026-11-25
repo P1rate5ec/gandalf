@@ -27,6 +27,8 @@ import {
 	activeContentProblems,
 	structureProblems,
 } from "../http/page_checks.js";
+import { definePreviewChecks } from "./preview_checks.js";
+import { defineLayoutChecks } from "./preview_layout_checks.js";
 
 /*
  * `pnpm ui:preview` (2026-11-17): two commands. The first builds a database from the demo
@@ -66,6 +68,10 @@ afterAll(async () => {
 const read = (name: string) => readFileSync(join(out, name), "utf8");
 const pages = () => readdirSync(out).filter((f) => f.endsWith(".html"));
 
+/** The office's and the shop's records and forms, which hold plain forms as their lists do. */
+const FORM_PAGE =
+	/^(?:(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z-]+)?|(?:estimates|invoices|suppliers)-new|price-book-import)\.html$/;
+
 describe("ui:preview output", () => {
 	test("both steps succeed and say the data is seeded and simulated", () => {
 		expect(stderr).toBe("");
@@ -87,6 +93,8 @@ describe("ui:preview output", () => {
 			"tasks.html",
 			"products.html",
 			"offers.html",
+			"more.html",
+			"settings.html",
 			"not-found.html",
 			"call-1.html",
 			"contact-1.html",
@@ -128,22 +136,30 @@ describe("ui:preview output", () => {
 				.filter((p) => !p.startsWith("non-internal link"))
 				.filter(
 					(p) =>
-						![
-							"desk.html",
-							"functions.html",
-							"follow-ups.html",
-							"resale.html",
-							"resale-stock.html",
-							"resale-inquiries.html",
-							"resale-buying.html",
-							"resale-sales.html",
-							"unanswered.html",
-							...OFFICE_LIST_PAGES.map((page) => page.file),
-						].includes(name) ||
+						!(
+							FORM_PAGE.test(name) ||
+							[
+								"desk.html",
+								"functions.html",
+								"follow-ups.html",
+								"resale.html",
+								"resale-stock.html",
+								"resale-inquiries.html",
+								"resale-buying.html",
+								"resale-sales.html",
+								"unanswered.html",
+								...OFFICE_LIST_PAGES.map((page) => page.file),
+							].includes(name)
+						) ||
 						(p !== "contains <input" &&
 							p !== "unexpected element <input>" &&
 							p !== "contains <form" &&
 							p !== "contains <button" &&
+							p !== "contains <textarea" &&
+							p !== "unexpected element <textarea>" &&
+							p !== "unexpected element <label>" &&
+							p !== "unexpected element <select>" &&
+							p !== "unexpected element <option>" &&
 							p !== "unexpected element <form>" &&
 							p !== "unexpected element <button>"),
 				);
@@ -158,9 +174,9 @@ describe("ui:preview output", () => {
 		expect(transcripts).toContain("turn-caller");
 		expect(transcripts).toContain("turn-assistant");
 		expect(read("tasks.html")).toContain("pill pill-danger");
-		expect(read("contacts.html")).toContain("deleted");
+		expect(read("contacts.html")).toContain("Deleted");
 		expect(read("offers.html")).not.toContain("No product requests yet.");
-		expect(read("index.html")).toContain("simulated");
+		expect(read("index.html")).toContain("Simulated");
 	});
 
 	test("a usage error is exit 2 and writes nothing", async () => {
@@ -171,6 +187,9 @@ describe("ui:preview output", () => {
 		expect(err).toMatch(/usage/);
 	});
 });
+
+definePreviewChecks(read, pages);
+defineLayoutChecks(() => out);
 
 /** Every project file reachable from `entry` through relative imports. */
 function closure(entry: string): Map<string, string> {

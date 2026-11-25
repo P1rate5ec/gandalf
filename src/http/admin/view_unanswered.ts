@@ -1,12 +1,17 @@
+import {
+	ownerSentence,
+	sentenceCase,
+} from "../../domain/design/owner_words.js";
 import type { ProposalRow } from "../../services/owner_day/facts.js";
 import type { UnansweredRow } from "../../services/owner_day/unanswered.js";
 import {
 	block,
 	col,
 	emptyState,
+	label,
 	pagehead,
+	said,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -21,15 +26,53 @@ function topicFor(row: UnansweredRow): string {
 }
 
 const ASKED: Readonly<Record<string, string>> = {
-	fact: "asked about",
-	service: "work asked for",
-	area: "place asked for",
-	product: "product asked for",
+	fact: "Asked about",
+	service: "Work asked for",
+	area: "Place asked for",
+	product: "Product asked for",
 };
+
+/** What was proposed, as stored: the answer itself where there is one, else each part by name. */
+function proposed(valueJson: string): SafeHtml | string {
+	let value: unknown;
+	try {
+		value = JSON.parse(valueJson);
+	} catch {
+		return "Cannot be read";
+	}
+	if (typeof value === "object" && value !== null) {
+		const { answer } = value as { answer?: unknown };
+		if (typeof answer === "string") return said(answer);
+		const parts = Object.entries(value)
+			.map(([name, part]) => `${name}: ${partWords(part)}`)
+			.join("; ");
+		return said(parts);
+	}
+	return typeof value === "string" ? said(value) : String(value);
+}
+
+/** The topic as it was named, or a place in the business file in our words for it. */
+function about(path: string): SafeHtml | string {
+	const topic = /^topics\.(.+)$/.exec(path)?.[1];
+	return topic === undefined
+		? sentenceCase(ownerSentence(path))
+		: html`Your answer about ${said(topic)}`;
+}
+
+/** Part of a proposed value, flat: "Monday: 08:00, 17:00". */
+function partWords(part: unknown): string {
+	if (part === null || part === undefined) return "-";
+	if (Array.isArray(part)) return part.map(partWords).join(", ");
+	if (typeof part === "object")
+		return Object.entries(part)
+			.map(([name, inner]) => `${name} ${partWords(inner)}`)
+			.join(", ");
+	return String(part);
+}
 
 /**
  * Questions nobody could answer, and a form that proposes an answer. A proposal changes
- * nothing: it is confirmed by voice or text on the owner's server, or with pnpm onboard.
+ * nothing: it is confirmed by voice or text on the owner's server, or with the onboard command.
  */
 export function unansweredPage(
 	view: {
@@ -41,13 +84,11 @@ export function unansweredPage(
 	fmt: Formatter,
 ): SafeHtml {
 	return page({
-		title: "Unanswered",
+		title: "Unanswered questions",
 		active: "/unanswered",
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Unanswered",
-			title: "Questions nobody could answer",
+			title: "Unanswered questions",
 			lede: "What callers asked that the receptionist has no answer to. An answer written here is a proposal: it is used only after you confirm it with your assistant and the receptionist has restarted.",
 		})}
 <form class="desk-actions" method="post" action="/unanswered/look"><button type="submit">Look for new ones</button></form>
@@ -58,13 +99,13 @@ ${block(
 		: html`<ul class="desk-list">${view.rows.map((row) => {
 				const topic = topicFor(row);
 				const now = topic === "" ? undefined : view.current(topic);
-				return html`<li class="desk-card"><p><b>${words(row.label)}</b></p>
-<p class="hint">${ASKED[row.kind] ?? row.kind}, ${row.count} ${row.count === 1 ? "time" : "times"}, last ${fmt.time(row.last_at)}${row.example_call_id === null ? "" : html` · <a href="/calls/${row.example_call_id}">an example call</a>`}</p>
-${now === undefined ? "" : html`<p class="hint">Said now: ${now}</p>`}
+				return html`<li class="desk-card"><p><b>${row.kind === "fact" ? label(row.label) : said(row.label)}</b></p>
+<p class="hint">${ASKED[row.kind] ?? label(row.kind)}, ${row.count} ${row.count === 1 ? "time" : "times"}, last ${fmt.timeInText(row.last_at)}${row.example_call_id === null ? "" : html` · <a href="/calls/${row.example_call_id}">an example call</a>`}</p>
+${now === undefined ? "" : html`<p class="hint">Said now: ${said(now)}</p>`}
 ${row.proposal_id === null ? "" : html`<p class="hint">An answer is proposed.</p>`}
-<form class="desk-actions" method="post" action="/unanswered/propose"><input type="hidden" name="unanswered_id" value="${row.id}"><input name="topic" value="${topic}" aria-label="Topic" maxlength="40" required><input name="answer" value="${row.kind === "fact" ? "" : (now ?? "")}" aria-label="Answer, as the receptionist may say it" maxlength="600" required><button type="submit">Propose</button></form></li>`;
+<form class="desk-actions" method="post" action="/unanswered/propose"><input type="hidden" name="unanswered_id" value="${row.id}"><label class="field"><span>Topic</span><input name="topic" value="${topic}" maxlength="40" required></label><label class="field"><span>Answer, as the receptionist may say it</span><input name="answer" value="${row.kind === "fact" ? "" : (now ?? "")}" maxlength="600" required></label><button type="submit" class="btn-primary">Propose</button></form></li>`;
 			})}</ul>`,
-	"most asked first",
+	"Most asked first",
 )}
 ${block(
 	"Proposed answers",
@@ -72,16 +113,21 @@ ${block(
 		"Proposed answers",
 		[
 			col("When", "time"),
-			col("Fact", "code"),
+			col("About", "label"),
 			col("Value", "wide"),
 			col("In whose words", "wide"),
 		],
 		view.proposals.map((p) => ({
-			cells: [fmt.time(p.createdAt), p.path, p.valueJson, p.words],
+			cells: [
+				fmt.time(p.createdAt),
+				about(p.path),
+				proposed(p.valueJson),
+				said(p.words),
+			],
 		})),
 		"None is waiting.",
 	),
-	"confirmed with the assistant, never here",
+	"Confirmed with the assistant, never here",
 )}`,
 	});
 }

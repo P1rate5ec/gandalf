@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "../../domain/office/vocabulary.js";
 import type {
 	InvoiceDetail,
 	InvoiceView,
@@ -7,12 +8,14 @@ import {
 	block,
 	col,
 	flags,
+	label,
+	links,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -35,7 +38,7 @@ import {
 /** Invoices and the payments recorded on them. No card is ever taken or recorded. */
 
 const state = (row: InvoiceView): SafeHtml =>
-	html`${statusPill(row.state)}${row.overdue ? pill("overdue", "danger") : ""}${row.disputed_at === null ? "" : pill("disputed", "copper")}`;
+	html`${statusPill(row.state)}${row.overdue ? pill("Overdue", "danger") : ""}${row.disputed_at === null ? "" : pill("Disputed", "copper")}`;
 
 export function invoicesTable(
 	caption: string,
@@ -52,20 +55,20 @@ export function invoicesTable(
 			col("Total", "num"),
 			col("Still open", "num"),
 			col("Due day", "label"),
-			col("Flags", "flags"),
+			col("Marked", "flags"),
 		],
 		rows.map((row) => ({
 			cells: [
 				html`<a href="/invoices/${row.id}">${row.number}</a>`,
-				stack(row.title, row.contact_name ?? "-"),
+				stack(said(row.title), row.contact_name ?? "-"),
 				state(row),
-				words(row.kind),
+				label(row.kind),
 				stack(
 					fmt.money(row.total_minor, row.currency),
-					row.tax_status === "unknown" ? "tax not included" : "-",
+					row.tax_status === "unknown" ? "Tax not included" : "-",
 				),
 				fmt.money(row.due_minor, row.currency),
-				row.due_on ?? "-",
+				fmt.day(row.due_on),
 				flags(row),
 			],
 		})),
@@ -82,13 +85,12 @@ export function invoicesPage(
 		title: "Invoices",
 		active: "/invoices",
 		fmt,
-		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Invoices", lede: OFFICE_NOTE })}
-<p class="note"><a href="/invoices/new">New invoice</a></p>
+		body: html`${pagehead({ title: "Invoices", lede: OFFICE_NOTE })}
+${links(["/invoices/new", "New invoice", "primary"])}
 ${invoicesTable("Invoices", rows, fmt)}
 ${block(
 	"Reminders",
-	html`<p>${reminders.on ? "On" : "Off"}. Each reminder waits for your yes on the follow-ups page.</p>${
+	html`<p>${reminders.on ? "On" : "Off"}. Each reminder waits for your yes under Waiting and sent.</p>${
 		reminders.gaps.length === 0
 			? ""
 			: html`<p class="note">Not set, so none is made: ${reminders.gaps.join(", ")}.</p>`
@@ -107,8 +109,7 @@ export function invoiceFormPage(fmt: Formatter, job?: JobRow): SafeHtml {
 		active: "/invoices",
 		detail: true,
 		fmt,
-		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "New invoice", lede: LINES_HELP })}
+		body: html`${pagehead({ title: "New invoice", lede: LINES_HELP })}
 ${
 	job === undefined
 		? officeTextForm(
@@ -143,11 +144,11 @@ function paymentsTable(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		],
 		view.payments.map((p) => ({
 			cells: [
-				fmt.time(p.received_at),
-				words(p.method),
+				fmt.dayOf(p.received_at),
+				label(p.method),
 				fmt.money(p.amount_minor, p.currency),
 				p.reverses_id !== null
-					? "taken back"
+					? "Taken back"
 					: p.reversed || view.state === "void"
 						? "-"
 						: officeButton("payment-take-back", "Take it back", {
@@ -168,10 +169,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 			? officeForm(
 					"invoice-issue",
 					"Issue it",
-					[
-						["due_on", "due day, such as 2030-01-31"],
-						["channel", "sms, email, paper or in_person", "email"],
-					],
+					[["due_on", "due day, such as 2030-01-31"], ...SENT_HOW],
 					seen,
 				)
 			: ""
@@ -186,7 +184,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 					"Record money received",
 					[
 						["amount", "amount"],
-						["method", "cash, cheque, e_transfer, bank_transfer or other"],
+						["method", "how it came", undefined, PAYMENT_METHODS],
 						["received_on", "day received, such as 2030-01-31"],
 					],
 					{ invoice_id: view.id },
@@ -198,10 +196,8 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		active: "/invoices",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Invoice",
-			title: `No. ${view.number}: ${view.title}`,
+			title: html`No. ${view.number}: ${said(view.title)}`,
 			tags: html`${state(view)}${flags(view)}`,
 			lede: html`For <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.${view.job_id === null ? "" : html` On <a href="/jobs/${view.job_id}">the job</a>.`} Still open: ${fmt.money(view.due_minor, view.currency)}.`,
 		})}
@@ -209,7 +205,7 @@ ${linesTable(view.lines, view, fmt)}
 ${view.credited_minor === 0 ? "" : html`<p class="note">Already invoiced (deposits and progress), taken off: ${fmt.money(view.credited_minor, view.currency)}.</p>`}
 ${totalsList(view, fmt)}
 ${paymentsTable(view, fmt)}
-${block("Next", html`${acts}<p class="note"><a href="/invoices/${view.id}/print">Print</a></p>`, "A payment is your record of money that came in some other way. No card number is ever taken or stored here.")}`,
+${block("Next", html`${acts}${links([`/invoices/${view.id}/print`, "Print"])}`, "A payment is your record of money that came in some other way. No card number is ever taken or stored here.")}`,
 	});
 }
 

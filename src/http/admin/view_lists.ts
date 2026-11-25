@@ -9,15 +9,17 @@ import type {
 import {
 	block,
 	col,
+	details,
 	flags,
+	label,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
 	text,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -34,15 +36,14 @@ export function leadsPage(rows: readonly LeadRow[], fmt: Formatter): SafeHtml {
 		active: "/leads",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Pipeline",
 			title: "Leads",
-			lede: "Work the receptionist captured, newest first. Copper means a person still has to act.",
+			lede: "Work people asked for, newest first.",
 		})}
 ${table(
 	"Leads",
 	[
 		col("Created", "time"),
-		col("Status · Flags", "status"),
+		col("Status · Marked", "status"),
 		col("Contact · Kind", "name"),
 		col("Job · Location", "label"),
 		col("Timing · Budget", "text"),
@@ -51,11 +52,11 @@ ${table(
 	rows.map((l) => ({
 		cells: [
 			fmt.time(l.created_at),
-			html`${statusPill(l.status)}${l.is_verified ? pill("verified", "mint", " pill-check") : pill("unverified")}${flags(l)}`,
-			stack(text(l.contact_name), l.kind),
-			stack(text(l.job_type), text(l.location_text)),
-			stack(text(l.timing_text), text(l.budget_text)),
-			text(l.details),
+			html`${statusPill(l.status)}${l.is_verified ? pill("Verified", "mint", " pill-check") : pill("Unverified")}${flags(l)}`,
+			stack(text(l.contact_name), label(l.kind)),
+			stack(said(l.job_type), said(l.location_text)),
+			stack(said(l.timing_text), said(l.budget_text)),
+			said(l.details),
 		],
 	})),
 	"No leads yet.",
@@ -69,13 +70,12 @@ export function appointmentsPage(
 ): SafeHtml {
 	const tz = fmt.timezoneConfigured
 		? html`<p class="lede">Times are in ${fmt.timezone}. Upcoming first.</p>`
-		: note("Business timezone not configured: times are shown in UTC.");
+		: note("Time zone not set: times are in UTC.");
 	return page({
 		title: "Appointments",
 		active: "/appointments",
 		fmt,
 		body: html`<div class="pagehead">
-<div class="pagehead-top"><p class="eyebrow">Pipeline</p></div>
 <h1>Appointments</h1>
 ${tz}
 </div>
@@ -84,9 +84,9 @@ ${table(
 	[
 		col("Starts · Ends", "time"),
 		col("Status", "status"),
-		col("Contact · Resource", "name"),
+		col("Contact · Calendar", "name"),
 		col("Purpose", "wide"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	rows.map((a) => ({
 		cells: [
@@ -96,7 +96,7 @@ ${table(
 				text(a.contact_name),
 				html`<span class="mono">${a.resource_id}</span>`,
 			),
-			text(a.purpose),
+			said(a.purpose),
 			flags(a),
 		],
 	})),
@@ -114,7 +114,6 @@ export function tasksPage(rows: readonly TaskRow[], fmt: Formatter): SafeHtml {
 		active: "/tasks",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Pipeline",
 			title: "Tasks",
 			lede: "Open work first, urgent on top.",
 		})}
@@ -123,19 +122,17 @@ ${table(
 	[
 		col("Created", "time"),
 		col("Status · Kind", "status"),
-		col("Priority", "num"),
-		col("Title · Body", "wide"),
-		col("Flags", "flags"),
+		col("What · More", "wide"),
+		col("Marked", "flags"),
 	],
 	rows.map((t) => ({
 		cls: isOpenUrgent(t) ? "is-urgent" : "",
 		cells: [
 			fmt.time(t.created_at),
-			html`${statusPill(t.status)}${t.kind === "urgent" ? pill("urgent", "danger") : html`<span class="cell-sub">${words(t.kind)}</span>`}`,
-			t.priority,
+			html`${statusPill(t.status)}${t.kind === "urgent" ? pill("Urgent", "danger") : html`${t.priority > 0 ? pill("High priority", "copper") : ""}<span class="cell-sub">${label(t.kind)}</span>`}`,
 			stack(
-				html`<b>${t.call_id === null ? t.title : html`<a href="/calls/${t.call_id}">${t.title}</a>`}</b>`,
-				text(t.body),
+				html`<b>${t.call_id === null ? said(t.title) : html`<a href="/calls/${t.call_id}">${said(t.title)}</a>`}</b>`,
+				said(t.body),
 			),
 			flags(t),
 		],
@@ -154,27 +151,26 @@ export function productsPage(
 		active: "/products",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Commerce",
 			title: "Products",
-			lede: "The catalogue the receptionist quotes from. A price or stock level that is not recorded reads unknown.",
+			lede: "The catalogue the receptionist quotes from. A price or stock level that is not recorded reads Unknown.",
 		})}
 ${table(
 	"Products",
 	[
-		col("SKU", "code"),
+		col("Product code", "code"),
 		col("Name", "name"),
 		col("List price", "num"),
 		col("On hand", "num"),
-		col("Active", "status"),
-		col("Flags", "flags"),
+		col("For sale", "status"),
+		col("Marked", "flags"),
 	],
 	rows.map((p) => ({
 		cells: [
 			p.sku,
 			p.name,
 			fmt.money(p.list_price_cents, p.currency),
-			p.quantity_on_hand === null ? "unknown" : p.quantity_on_hand,
-			p.is_active ? "yes" : pill("inactive"),
+			p.quantity_on_hand === null ? "Unknown" : p.quantity_on_hand,
+			p.is_active ? "Yes" : pill("Inactive"),
 			flags(p),
 		],
 	})),
@@ -190,15 +186,14 @@ export function offersPage(
 	},
 	fmt: Formatter,
 ): SafeHtml {
-	const policy = (v: number | null) => (v === null ? "none" : `v${v}`);
+	const policy = (v: number | null) => (v === null ? "None" : `v${v}`);
 	return page({
 		title: "Offers",
 		active: "/offers",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Commerce",
 			title: "Offers",
-			lede: "Product requests waiting on the owner, and every step of a price negotiation with the policy version it ran under.",
+			lede: "Products people asked for.",
 		})}
 ${block(
 	"Product requests",
@@ -208,45 +203,58 @@ ${block(
 			col("Created", "time"),
 			col("Status · Kind", "status"),
 			col("Product", "name"),
-			col("Qty · Unit price", "num"),
-			col("Policy", "code"),
-			col("Flags", "flags"),
+			col("Units · Price each", "num"),
+			col("Marked", "flags"),
 		],
 		data.requests.map((r) => ({
 			cells: [
 				fmt.time(r.created_at),
-				html`${statusPill(r.status)}<span class="cell-sub">${words(r.kind)}</span>`,
+				html`${statusPill(r.status)}<span class="cell-sub">${label(r.kind)}</span>`,
 				html`${r.product_name} <span class="mono chip">${r.sku}</span>`,
 				stack(r.quantity, fmt.money(r.unit_price_cents, r.currency)),
-				policy(r.policy_version),
 				flags(r),
 			],
 		})),
 		"No product requests yet.",
 	),
 )}
-${block(
-	"Negotiation events",
-	table(
-		"Negotiation events",
+${details(
+	"Details: prices discussed",
+	html`${table(
+		"Prices discussed",
 		[
 			col("At", "time"),
 			col("Decision", "status"),
 			col("Product", "name"),
-			col("Qty · Offered unit price", "num"),
-			col("Policy version", "code"),
+			col("Units · Offered for one", "num"),
+			col("Rules version", "code"),
 		],
 		data.events.map((e) => ({
 			cells: [
-				fmt.time(e.created_at),
+				fmt.exact(e.created_at),
 				statusPill(e.decision),
 				html`${e.product_name} <span class="mono chip">${e.sku}</span>`,
 				stack(e.quantity, fmt.money(e.offered_unit_price_cents, e.currency)),
 				policy(e.policy_version),
 			],
 		})),
-		"No negotiation events yet.",
-	),
+		"No price was discussed yet.",
+	)}${table(
+		"Rules each request was made under",
+		[
+			col("Created", "time"),
+			col("Product", "name"),
+			col("Rules version", "code"),
+		],
+		data.requests.map((r) => ({
+			cells: [
+				fmt.exact(r.created_at),
+				r.product_name,
+				policy(r.policy_version),
+			],
+		})),
+		"No product requests yet.",
+	)}`,
 )}`,
 	});
 }

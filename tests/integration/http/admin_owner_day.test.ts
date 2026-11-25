@@ -6,6 +6,7 @@ import {
 	calls,
 	factProposals,
 	toolInvocations,
+	unansweredQuestions,
 } from "../../../src/db/schema.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
 import {
@@ -16,6 +17,9 @@ import { createRun } from "../../../src/services/owner/agent_runs.js";
 import { createTask } from "../../../src/services/owner/agent_tasks.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(5);
 
 let deps: TestDeps;
 let app: FastifyInstance;
@@ -26,6 +30,7 @@ beforeEach(async () => {
 		login: await buildFixtureLogin(),
 		owner_port: 4567,
 	});
+	watch(app);
 	await app.ready();
 });
 afterEach(async () => {
@@ -94,6 +99,44 @@ test("the assistant page shows tasks, runs and what waits, and has no control an
 	).toBe(401);
 });
 
+test("a place or a job a caller named is shown as they named it (R-3)", async () => {
+	const at = deps.clock.now();
+	await deps.db.insert(unansweredQuestions).values(
+		(["area", "service", "product", "fact"] as const).map((kind) => ({
+			id: deps.ids.uuid(),
+			kind,
+			dedupeKey: `north_side ${kind}`,
+			label: "north_side",
+			firstAt: at,
+			lastAt: at,
+		})),
+	);
+	const page = (await get("/unanswered")).body;
+	expect(
+		page.match(/<b><span class="said">north_side<\/span><\/b>/g),
+	).toHaveLength(3);
+	expect(page).toContain("<b>North side</b>");
+});
+
+test("a proposed answer keeps the name and the parts it was proposed with (R-2)", async () => {
+	for (const [path, valueJson] of [
+		["topics.my_app", '{"answer":"Only my_app."}'],
+		["deposits", '{"my_app":{"new_york":["a_b"]}}'],
+	] as const)
+		await deps.db.insert(factProposals).values({
+			id: deps.ids.uuid(),
+			path,
+			valueJson,
+			words: "as said",
+			source: "assistant",
+			createdAt: deps.clock.now(),
+		} as typeof factProposals.$inferInsert);
+	const page = (await get("/unanswered")).body;
+	expect(page).toContain('Your answer about <span class="said">my_app</span>');
+	expect(page).toContain('<span class="said">Only my_app.</span>');
+	expect(page).toContain('<span class="said">my_app: new_york a_b</span>');
+});
+
 test("a question is found, linked to its call, and an answer is only proposed", async () => {
 	const [call] = await deps.db
 		.insert(calls)
@@ -144,6 +187,11 @@ test("a question is found, linked to its call, and an answer is only proposed", 
 			words: "We do not.",
 		},
 	]);
-	expect((await get("/unanswered")).body).toContain("topics.financing");
+	expect((await get("/unanswered")).body).toContain(
+		'Your answer about <span class="said">financing</span>',
+	);
+	const proposal = (await get("/unanswered")).body;
+	expect(proposal).toContain('<span class="said">We do not.</span>');
+	expect(proposal).not.toContain("approved_by");
 	expect(deps.config.topics.financing).toBeUndefined();
 });

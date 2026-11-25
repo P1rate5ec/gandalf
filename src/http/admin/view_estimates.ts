@@ -6,9 +6,11 @@ import {
 	block,
 	col,
 	flags,
+	links,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -32,7 +34,7 @@ import {
 } from "./view_office_documents.js";
 
 const state = (row: EstimateRow): SafeHtml =>
-	html`${statusPill(row.state)}${row.past_date ? pill("past its date", "copper") : ""}`;
+	html`${statusPill(row.state)}${row.past_date ? pill("Past its date", "copper") : ""}`;
 
 export function estimatesPage(
 	rows: readonly EstimateRow[],
@@ -42,13 +44,11 @@ export function estimatesPage(
 		title: "Estimates",
 		active: "/estimates",
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Estimates",
 			lede: OFFICE_NOTE,
 		})}
-<p class="note"><a href="/estimates/new">New estimate</a></p>
+${links(["/estimates/new", "New estimate", "primary"])}
 ${table(
 	"Estimates",
 	[
@@ -58,17 +58,17 @@ ${table(
 		col("Version", "num"),
 		col("Total", "num"),
 		col("Sent", "time"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	rows.map((row) => ({
 		cells: [
 			html`<a href="/estimates/${row.id}">${row.number}</a>`,
-			stack(row.title, row.contact_name ?? "-"),
+			stack(said(row.title), row.contact_name ?? "-"),
 			state(row),
 			row.version,
 			stack(
 				fmt.money(row.total_minor, row.currency),
-				row.tax_status === "unknown" ? "tax not included" : "-",
+				row.tax_status === "unknown" ? "Tax not included" : "-",
 			),
 			fmt.time(row.sent_at),
 			flags(row),
@@ -105,9 +105,7 @@ export function estimateFormPage(
 		active: "/estimates",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title:
 				current === undefined
 					? "New estimate"
@@ -144,13 +142,13 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 		version: String(view.version),
 		total_minor: String(view.total_minor),
 	};
-	const step = (to: string, label: string) =>
-		officeButton("estimate-step", label, { ...seen, to });
+	const step = (to: string, label: string, look: "" | "primary" = "") =>
+		officeButton("estimate-step", label, { ...seen, to }, look);
 	const acts =
 		view.state === "draft"
-			? html`${step("approved", "Approve")}${step("expired", "Close it")}`
+			? html`${step("approved", "Approve", "primary")}${step("expired", "Close it")}`
 			: view.state === "approved"
-				? html`${officeForm("estimate-send", "Send", [["channel", "sms, email, paper or in_person", "email"]], seen)}${step("expired", "Close it")}`
+				? html`${officeForm("estimate-send", "Send", SENT_HOW, seen)}${step("expired", "Close it")}`
 				: view.state === "awaiting_release"
 					? html`${RELEASE_NOTE}${officeForm("estimate-sent-myself", "I sent it myself", SENT_HOW, seen)}${step("approved", "Take the message back")}${step("expired", "Close it")}`
 					: view.state === "sent"
@@ -165,19 +163,25 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 		active: "/estimates",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Estimate",
-			title: `No. ${view.number}: ${view.title}`,
+			title: html`No. ${view.number}: ${said(view.title)}`,
 			tags: html`${state(view)}${flags(view)}`,
 			lede: html`Version ${view.version} for <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.`,
 		})}
-${view.tax_status === "unknown" ? note("No tax is configured: the total says tax is not included.") : ""}
+${view.tax_status === "unknown" ? note("No tax is set: the total says tax is not included.") : ""}
 ${linesTable(view.lines, view, fmt)}
 ${totalsList(view, fmt)}
 ${block(
 	"Next",
-	html`${acts}${view.state === "accepted" ? "" : html`<p class="note"><a href="/estimates/${view.id}/revise">Make a new version</a></p>`}<p class="note"><a href="/estimates/${view.id}/print">Print</a></p>${view.job_id === null ? "" : html`<p class="note"><a href="/jobs/${view.job_id}">The job</a></p>`}`,
+	html`${acts}${links(
+		...(view.state === "accepted"
+			? []
+			: [[`/estimates/${view.id}/revise`, "Make a new version"] as const]),
+		[`/estimates/${view.id}/print`, "Print"],
+		...(view.job_id === null
+			? []
+			: [[`/jobs/${view.job_id}`, "The job"] as const]),
+	)}`,
 	OFFICE_NOTE,
 )}`,
 	});

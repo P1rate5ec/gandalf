@@ -1,3 +1,4 @@
+import { SUPPLIER_RECORD_KINDS } from "../../domain/office/vocabulary.js";
 import type { DeliveryView } from "../../services/office/deliveries.js";
 import type { PurchaseRequestView } from "../../services/office/purchases.js";
 import type {
@@ -8,20 +9,22 @@ import type { Supplier } from "../../services/office/suppliers.js";
 import {
 	block,
 	col,
+	type Field,
 	flags,
+	label,
+	links,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
 import {
-	type Field,
 	OFFICE_NOTE,
 	officeButton,
 	officeForm,
@@ -43,14 +46,13 @@ export function suppliersPage(
 	fmt: Formatter,
 ): SafeHtml {
 	const nameOf = (id: string | null) =>
-		data.suppliers.find((s) => s.id === id)?.name ?? "not known";
+		data.suppliers.find((s) => s.id === id)?.name ?? "Not known";
 	return page({
 		title: "Suppliers",
 		active: "/suppliers",
 		fmt,
-		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Suppliers", lede: OFFICE_NOTE })}
-<p class="note"><a href="/suppliers/new">New supplier</a></p>
+		body: html`${pagehead({ title: "Suppliers", lede: OFFICE_NOTE })}
+${links(["/suppliers/new", "New supplier", "primary"])}
 ${table(
 	"Suppliers",
 	[
@@ -58,14 +60,14 @@ ${table(
 		col("State", "status"),
 		col("Telephone", "label"),
 		col("Email", "label"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	data.suppliers.map((s) => ({
 		cells: [
 			html`<a href="/suppliers/${s.id}">${s.name}</a>`,
-			s.active ? pill("in use", "mint") : pill("out of use", "neutral"),
+			s.active ? pill("In use", "mint") : pill("Out of use", "neutral"),
 			s.phone ?? "-",
-			s.email ?? "-",
+			said(s.email),
 			flags(s),
 		],
 	})),
@@ -82,9 +84,9 @@ ${table(
 	data.calls.map((c) => ({
 		cells: [
 			html`<a href="/calls/${c.call_id}">${fmt.time(c.created_at)}</a>`,
-			stack(c.title, c.body),
+			stack(said(c.title), said(c.body)),
 			c.supplier_id === null
-				? html`<a href="/suppliers">no supplier's</a>`
+				? html`<a href="/suppliers">No supplier's</a>`
 				: html`<a href="/suppliers/${c.supplier_id}">${nameOf(c.supplier_id)}'s</a>`,
 		],
 	})),
@@ -113,8 +115,8 @@ export function deliveriesTable(
 			cells: [
 				fmt.time(d.expected_from),
 				fmt.time(d.expected_to),
-				stack(d.items, d.supplier_name),
-				html`${statusPill(d.state)}${d.late ? pill("late", "danger") : ""}${flags(d)}`,
+				stack(said(d.items), d.supplier_name),
+				html`${statusPill(d.state)}${d.late ? pill("Late", "danger") : ""}${flags(d)}`,
 				jobLink(d.job_id),
 				...(acts
 					? [
@@ -130,7 +132,7 @@ export function deliveriesTable(
 }
 
 const jobLink = (id: string | null): SafeHtml | string =>
-	id === null ? "stock" : html`<a href="/jobs/${id}">the job</a>`;
+	id === null ? "Stock" : html`<a href="/jobs/${id}">The job</a>`;
 
 export function recordsTable(
 	rows: readonly SupplierRecordView[],
@@ -152,8 +154,8 @@ export function recordsTable(
 				r.call_id === null
 					? fmt.time(r.created_at)
 					: html`<a href="/calls/${r.call_id}">${fmt.time(r.created_at)}</a>`,
-				stack(words(r.kind), r.supplier_name),
-				r.said,
+				stack(label(r.kind), r.supplier_name),
+				said(r.said),
 				fmt.money(r.amount_minor, r.currency),
 				html`${statusPill(r.state)}${flags(r)}`,
 				jobLink(r.job_id),
@@ -191,20 +193,15 @@ export function requestsTable(
 			return {
 				cells: [
 					html`<a href="/suppliers/${r.supplier_id}">${r.number}</a>`,
-					stack(r.items, r.supplier_name),
-					r.needed_by ?? "-",
+					stack(said(r.items), r.supplier_name),
+					fmt.day(r.needed_by),
 					html`${statusPill(r.state)}${flags(r)}`,
 					fmt.time(r.sent_at),
 					jobLink(r.job_id),
 					...(acts
 						? [
 								r.state === "draft"
-									? officeForm(
-											"purchase-send",
-											"Send",
-											[["channel", "sms, email, paper or in_person", "email"]],
-											seen,
-										)
+									? officeForm("purchase-send", "Send", SENT_HOW, seen)
 									: r.state === "awaiting_release"
 										? html`${officeForm("purchase-sent-myself", "I sent it myself", SENT_HOW, seen)}${officeButton("purchase-close", "Cancel it", { ...seen, to: "cancelled" })}`
 										: r.state === "sent" || r.state === "answered"
@@ -236,8 +233,7 @@ export function supplierFormPage(fmt: Formatter): SafeHtml {
 		active: "/suppliers",
 		detail: true,
 		fmt,
-		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "New supplier" })}
+		body: html`${pagehead({ title: "New supplier" })}
 ${officeForm("supplier-save", "Save", supplierFields(), { supplier_id: "", active: "yes" })}`,
 	});
 }
@@ -260,18 +256,16 @@ export function supplierPage(
 		active: "/suppliers",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Supplier",
 			title: supplier.name,
-			tags: html`${supplier.active ? pill("in use", "mint") : pill("out of use", "neutral")}${flags(supplier)}`,
+			tags: html`${supplier.active ? pill("In use", "mint") : pill("Out of use", "neutral")}${flags(supplier)}`,
 			lede: OFFICE_NOTE,
 		})}
 ${note(WORDS_NOTE)}
 ${requestsTable(data.requests, fmt, true)}
-<p class="note"><a href="/suppliers/${supplier.id}/request">New purchase request</a></p>
+${links([`/suppliers/${supplier.id}/request`, "New purchase request", "primary"])}
 ${recordsTable(data.records, fmt)}
-<p class="note"><a href="/suppliers/${supplier.id}/words">Record what they said</a></p>
+${links([`/suppliers/${supplier.id}/words`, "Record what they said"])}
 ${deliveriesTable("Deliveries", data.deliveries, fmt, true)}
 ${block(
 	"A delivery they said to expect",
@@ -295,7 +289,7 @@ ${
 				"Calls from their number, not yet on a record",
 				html`${data.calls.map(
 					(c) =>
-						html`<p><a href="/calls/${c.call_id}">${c.title}</a> · <code>${c.task_id}</code></p><p class="note">${c.body}</p>`,
+						html`<p><a href="/calls/${c.call_id}">${said(c.title)}</a> · <code>${c.task_id}</code></p><p class="note">${said(c.body)}</p>`,
 				)}`,
 				"Put the code on the record when you write down what they said.",
 			)
@@ -316,9 +310,7 @@ export function purchaseRequestFormPage(
 		active: "/suppliers",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: `Purchase request: ${supplier.name}`,
 			lede: "One item a line, with how many. No prices: it asks for a quote and orders nothing.",
 		})}
@@ -346,9 +338,7 @@ export function supplierWordsFormPage(
 		active: "/suppliers",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: `What ${supplier.name} said`,
 			lede: WORDS_NOTE,
 		})}
@@ -357,7 +347,7 @@ ${officeTextForm(
 	"Record it",
 	{ name: "said", hint: "their words" },
 	[
-		["kind", "quote, backorder, substitution, price_change or note"],
+		["kind", "what it is", undefined, SUPPLIER_RECORD_KINDS],
 		["amount", "amount their words state, or empty"],
 		["job_id", "job id, or empty"],
 		["purchase_request_id", "purchase request id, or empty"],

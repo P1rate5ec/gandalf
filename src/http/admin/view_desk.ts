@@ -1,5 +1,7 @@
+import { COMPUTER_ACTIONS } from "../../domain/computer_use/policy.js";
+import { sentenceCase } from "../../domain/design/owner_words.js";
 import type { DeskSessionView } from "../../services/computer_use/desk.js";
-import { pagehead } from "./components.js";
+import { label, pagehead, words } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -8,6 +10,15 @@ export interface DeskView {
 	readonly killed: boolean;
 	readonly sessions: readonly DeskSessionView[];
 }
+
+/**
+ * What waits for a yes, exactly as stored: it holds an app or a key the agent chose. Only a text
+ * that is wholly one of our own actions is put in words.
+ */
+const asked = (stored: string): string =>
+	(COMPUTER_ACTIONS as readonly string[]).includes(stored)
+		? label(stored)
+		: stored;
 
 /**
  * Approvals and live computer-use sessions. Approve and deny are the only
@@ -19,38 +30,37 @@ export function deskPage(view: DeskView, fmt: Formatter): SafeHtml {
 		session.pending.map((item) => ({ ...item, label: session.label })),
 	);
 	return page({
-		title: "Desk",
+		title: "Computer",
 		active: "/desk",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Desk",
-			title: "Owner assistant",
-			lede: "Approve a computer-use action, or stop every session.",
-		})}${view.killed ? html`<p class="note note-danger">The kill switch is on. No computer-use action can run.</p>` : ""}
-<section class="block"><div class="block-head"><h2>Pending approvals</h2><p class="hint">tier 2 and above, one action at a time</p></div>
+			title: "Computer",
+			lede: "What the assistant asks to do on this computer, and what is in use now.",
+		})}${view.killed ? html`<p class="note note-danger">Computer control is stopped. Nothing can run.</p>` : ""}
+<section class="block"><div class="block-head"><h2>Waiting for your yes</h2><p class="hint">One action at a time</p></div>
 ${
 	pending.length === 0
 		? html`<p class="hint">Nothing is waiting.</p>`
 		: html`<ul class="desk-list">${pending.map(
 				(item) =>
-					html`<li class="desk-card"><p><b>${item.summary}</b></p><p class="hint">${item.label}</p>
+					html`<li class="desk-card"><p><b>${asked(item.summary)}</b></p><p class="hint">${item.label}</p>
 <form class="desk-actions" method="post" action="/desk/approvals/${item.id}">
-<button type="submit" name="decision" value="approve">Approve</button>
+<button type="submit" name="decision" value="approve" class="btn-primary">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button>
 </form></li>`,
 			)}</ul>`
 }
 </section>
-<section class="block"><div class="block-head"><h2>Live sessions</h2><p class="hint">short-lived, allow-listed</p></div>
+<section class="block"><div class="block-head"><h2>In use now</h2></div>
 ${
 	view.sessions.length === 0
-		? html`<p class="hint">No live session.</p>`
+		? html`<p class="hint">Nothing is in use.</p>`
 		: html`<ul class="desk-list">${view.sessions.map(
 				(session) =>
-					html`<li class="desk-card"><p><b>${session.label}</b></p><p class="hint">${session.actions} actions · until ${fmt.time(new Date(session.expires_at_ms))}</p><p class="hint">${session.allow.join(", ")}</p></li>`,
+					html`<li class="desk-card"><p><b>${session.label}</b></p><p class="hint">${session.actions} ${session.actions === 1 ? "action" : "actions"} · until ${fmt.timeInText(new Date(session.expires_at_ms))}</p><p class="hint">${sentenceCase(session.allow.map(words).join(", "))}</p></li>`,
 			)}</ul>`
 }
 </section>
-<form method="post" action="/desk/kill"><button type="submit">Kill switch</button></form>`,
+<form class="desk-stop" method="post" action="/desk/kill"><button type="submit" class="btn-danger">Stop all computer control</button></form>`,
 	});
 }

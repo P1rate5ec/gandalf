@@ -1,4 +1,5 @@
 import { getBusinessInfo } from "../../config/business.js";
+import { toOwner } from "../../domain/design/owner_words.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
 import {
@@ -29,6 +30,7 @@ import { callPage, messagePage } from "./view_call.js";
 import { contactPage, contactsPage } from "./view_contacts.js";
 import { followUpsPage, outboxMessagePage } from "./view_follow_ups.js";
 import { functionsPage } from "./view_functions.js";
+import { morePage, settingsPage } from "./view_more.js";
 import { unansweredPage } from "./view_unanswered.js";
 import {
 	appointmentsPage,
@@ -139,15 +141,24 @@ export async function renderOutboxMessage(
 	const message = await getOutboxMessage(ctx.services, id);
 	return message === undefined
 		? undefined
-		: outboxMessagePage(message, ctx.fmt);
+		: outboxMessagePage(
+				message,
+				ctx.fmt,
+				await readRunning(ctx.services, ctx.services.clock.now()),
+			);
 }
+
+export const renderMore = (ctx: PageContext): SafeHtml => morePage(ctx.fmt);
+
+export const renderSettings = (ctx: PageContext): SafeHtml =>
+	settingsPage(ctx.fmt);
 
 export function renderMessage(
 	ctx: { readonly fmt: Formatter },
 	title: string,
 	message: string,
 ): SafeHtml {
-	return messagePage(ctx.fmt, title, message);
+	return messagePage(ctx.fmt, title, toOwner(message));
 }
 
 export async function renderAssistant(ctx: PageContext): Promise<SafeHtml> {
