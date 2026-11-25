@@ -1,3 +1,4 @@
+import type { SpeakContext } from "../domain/owner_agent/speak_payload.js";
 import {
 	readSpokenDecision,
 	speakRequest,
@@ -31,6 +32,7 @@ export interface VoiceDeskOptions {
 		readonly {
 			id: string;
 			run_id: string;
+			action: string;
 			summary: string;
 			payload_text: string;
 			payload_sha256: string;
@@ -42,6 +44,8 @@ export interface VoiceDeskOptions {
 		readonly { id: string; runId: string; question: string; createdAt: Date }[]
 	>;
 	runTitle(run_id: string): Promise<string>;
+	/** Who and what the payload's ids name, in the business's time and money. */
+	context(payload_text: string): Promise<SpeakContext>;
 	decide(input: {
 		approval_id: string;
 		shown_sha256: string;
@@ -73,8 +77,8 @@ export function createVoiceDesk(options: VoiceDeskOptions): OwnerVoice {
 					// Read from the row now, so what is said is what would run.
 					speak: speakRequest(
 						await options.runTitle(approval.run_id),
-						approval.summary,
-						approval.payload_text,
+						approval,
+						await options.context(approval.payload_text),
 					),
 					payload_sha256: approval.payload_sha256,
 					listening_since: undefined,

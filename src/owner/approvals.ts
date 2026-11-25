@@ -14,6 +14,7 @@ import {
 	setRunState,
 } from "../services/owner/agent_runs.js";
 import { getTask } from "../services/owner/agent_tasks.js";
+import { speakContext } from "../services/owner/spoken_records.js";
 import {
 	CONTROL_ACTION,
 	CONTROL_MINUTES,
@@ -73,7 +74,15 @@ export async function approval(
 			run_id: run.id,
 			kind: "approval_requested",
 			ref_id: approval_id,
-			speak: speakRequest(run.title, call.summary, call.payload_text),
+			speak: speakRequest(
+				run.title,
+				{
+					action: call.name,
+					summary: call.summary,
+					payload_text: call.payload_text,
+				},
+				await speakContext(deps, call.payload_text),
+			),
 		});
 	}
 	const began = performance.now();
