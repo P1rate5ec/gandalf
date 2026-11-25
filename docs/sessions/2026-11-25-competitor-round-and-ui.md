@@ -76,3 +76,6 @@ package, no push in this round.
   with named limits for integration only, N-1 not fully closed. S-1 High (a filler sentence or wrong key between parts: 12 digits stored),
   S-2 High, older (one 2,000-character message blocks a turn 30 s, `GAP` regex), S-3 regression (unlisted brands). Branches combined in
   `lane/f-int2`; last card round there.
+- Card round 2 tests on `lane/f-int2` (`467a61f`): 110 of 235 red. Coordinator's ruling (FOR BOBBY TO CHECK): when digits burn as a possible card, an
+  open unconfirmed read-back holding 7 of them is closed and the number asked again (a true number may be asked twice); a confirmed phone is
+  never touched; on a hang-up the lead is kept by a task that says a number was given but not kept. Implementer resumed.
