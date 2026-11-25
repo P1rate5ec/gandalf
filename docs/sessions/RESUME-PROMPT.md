@@ -23,13 +23,16 @@ the test drive uses a fictional business (`testdrive/business.yaml`).
 |---|---|---|
 | `lane/f-final` | `var/wt/f-verify` | EVERYTHING: all lanes, fixa to fixd, docs. The tree to test and gate. On origin |
 | `lane/f-docs` | `var/wt/f-docs` | Documents on top of it (this file) |
-| `lane/f-*` (the rest) | `var/wt/f-<name>` | All contained in `lane/f-final`; worktrees removable. `var/wt/.nm-partial-turns` is clutter of this session, also removable |
+| `rebuild/ui` | `var/wt/ui` | Kept only because a web server (port 4317, since 17 Nov, not started by us) runs from it; ask Bobby, then remove |
 | `k1/kernel` | main checkout | see "Where GitHub stands" |
-| `w3/policy`, `lane/speech`, `lane/claim` | `var/wt/w3`, `speech`, `claim` | Old K1 lanes, not merged, not reconciled with D-081 and D-085 |
+
+31 other worktrees were removed on 2026-11-25 on Bobby's word, after checking that each was clean and its commit was on
+origin. Every branch remains, local and on origin, `w3/policy` and `lane/speech` (not merged) included.
+Once their work is merged, `f-verify` and `f-docs` can go too.
 
 ## Where GitHub stands
 
-`origin/lane/f-final` = `2e57c2c`, pushed 2026-11-25 00:10 on Bobby's word ("pause push and merge safely to
+`origin/lane/f-final` = `2e57c2c` plus document commits, pushed 2026-11-25 00:10 on Bobby's word ("pause push and merge safely to
 GitHub"), gitleaks clean. `origin/main` and `origin/k1/kernel` = `67166de`: NOT merged, because the suite had not
 passed and the card fix is an unreviewed `wip:` commit. Local `k1/kernel` (main checkout) was fast-forwarded to the
 combined work so that this file is there. Bobby's "merge safely" was for that session: ask him again before `main`.

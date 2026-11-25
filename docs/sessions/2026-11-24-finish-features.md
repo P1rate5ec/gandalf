@@ -33,3 +33,6 @@ then we can do real testing".
   session". Both running builders stopped and committed. Everything merged into `lane/f-final` 2e57c2c (11 conflicts with
   fixc resolved by the coordinator, both sides kept; tsc, biome, boundaries clean). gitleaks clean over
   origin/main..HEAD, then pushed as `lane/f-final`.
+- 00:30, Bobby: delete old worktrees if all is on GitHub. Checked: no local branch holds a commit missing from origin, no
+  stashes. 31 clean worktrees removed without `--force`; two CI logs copied to `var/ci` first. Kept: `ui` (a server runs
+  from it), `f-verify` (suite running), `f-docs`. Bobby also asked that typing "resume" continue: `CLAUDE.md` has the rule.
