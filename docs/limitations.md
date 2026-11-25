@@ -1819,9 +1819,12 @@ Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) fi
 | FL-77 | The third database role (the inspection server's `--office` role) is created by Bobby only | open question for Bobby (Q-54) |
 | FL-78 | A reply asked for by submitting a form has a `consent_records` row; the engine's `message_consents` stays the owner's alone (E-23) | FOR BOBBY TO CHECK (D-097) |
 
-### Lane `fixc` (not merged when this was written)
+### Lanes `fixc` and `fixd`
 
-<!-- PLACE FOR fixc: add its rows here, numbered FL-C1 onward (so the ids above stay fixed), from `docs/sessions/2026-11-24-lane-fixc.md` when that log exists. Branch `lane/f-fixc` (`89b7268`) holds: a spoken approval says who, what and how much in words; the site's limits are configuration; a draft about a moved or cancelled visit is withdrawn; the test drive names a taken port. Nothing of it is described as working here. -->
+fixc: see its own section at the end of this file. fixd (`5200b51`, unreviewed): before a keyed or spoken card
+completes, the model sees the digits already given, 12 or more in some groupings (older than this work; L-14
+says 8 and is wrong); card digits in a phone number the model proposes are not withdrawn when the card completes
+(untested); "it's 4" with no card word, then the rest, is not caught.
 
 ### The review's findings still open after the fix lanes
 

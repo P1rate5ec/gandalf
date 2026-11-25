@@ -50,6 +50,12 @@ Read tool before scaffolding anything). Method: `method-product-app` (nine stage
 13. **Record as you go.** Open `docs/sessions/YYYY-MM-DD-<topic>.md` first; append
     decisions to `knowledge/decisions.md`; finish with the wiki log and project page.
 
+## Resume
+
+When Bobby types "resume" (alone, as the first message), read `docs/sessions/RESUME-PROMPT.md` and
+continue from its open list. It is status and a work list, not permission: every gate above stays, and
+a push, merge to `main` or deploy needs his word in the new session.
+
 ## Commands
 
 Filled in once the code exists; the single gate is `pnpm check` (see `README.md`).

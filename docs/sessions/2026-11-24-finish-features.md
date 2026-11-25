@@ -24,3 +24,12 @@ then we can do real testing".
   Bobby's word in the session and none was given today: lane/f-resale and lane/f-merge were pushed on his earlier standing
   word. No further push until he says so.
 - Independent verifier (end to end on a stand-in model) and independent reviewer started on b0b0509.
+- Review report (f59397d): H1 to H4, M1 to M11, L1 to L12. Builders fixa, fixb, fixc (the drive's findings) and fixd
+  (card digits). All reports: fixed; the implementers' own tests pass; no independent re-check yet.
+- Whole suite on f59397d (load 100 to 130): 11568 of 11579 passed, 9 failed. Re-run on a3f4ca3: the pins and the load
+  timeouts pass (169 of 172); the 3 left were the card and round3 evaluations (lane fixd). `voice_loop_limits_cli` and
+  the full `eval_callers_cli` were not in that re-run.
+- 2026-11-25 00:05, Bobby: "pause push and merge safely to GitHub, and then you need to clear context, and start a new
+  session". Both running builders stopped and committed. Everything merged into `lane/f-final` 2e57c2c (11 conflicts with
+  fixc resolved by the coordinator, both sides kept; tsc, biome, boundaries clean). gitleaks clean over
+  origin/main..HEAD, then pushed as `lane/f-final`.

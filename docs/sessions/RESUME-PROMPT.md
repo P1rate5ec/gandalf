@@ -1,10 +1,10 @@
-# Resume prompt (rewritten 2026-11-24 evening; paste this to start the next session)
+# Resume prompt (rewritten 2026-11-25 00:15; Bobby types "resume" to start the next session)
 
 Continue the Nick AI OS build (repo `gandalf`) as coordinator: you plan, dispatch, rule and commit;
 you write no code yourself. Read, in order: `CLAUDE.md`, `CONTEXT.md` (phase table), the newest
 session logs in `docs/sessions/2026-11-24-*.md` (start with `2026-11-24-test-day.md` and
 `2026-11-24-finish-features.md`), the last section of `docs/limitations.md`, the tail of
-`knowledge/decisions.md` (D-085 to D-097) and `~/Documents/wiki/agent_os/handoff.md`.
+`knowledge/decisions.md` (D-085 to D-098) and `~/Documents/wiki/agent_os/handoff.md`.
 
 ## What the product is now (2026-11-24, all in simulation)
 
@@ -21,13 +21,18 @@ the test drive uses a fictional business (`testdrive/business.yaml`).
 
 | Branch | Where | State |
 |---|---|---|
-| `lane/f-final` | `var/wt/f-verify` | The merged lanes plus fixa, fixb and turns (`a3f4ca3`). The tree to test and gate |
-| `lane/f-merge` | `var/wt/f-merge` | The seven lanes merged, before the fixes (`f59397d`); pushed to origin earlier |
-| `lane/f-fixc` | `var/wt/f-fixc` | NOT merged (`89b7268`): spoken approvals in words, site limits as configuration, withdrawn drafts, a taken port named. No log yet |
-| `lane/f-docs` | `var/wt/f-docs` | This documents lane |
-| `k1/kernel` | main checkout | `e049ce2`; `main` is `67166de`; neither has the lanes |
-| `lane/f-turns`, `-carrier`, `-website`, `-office`, `-resale`, `-ownerside`, `-int`, `-fixa`, `-fixb` | `var/wt/f-<name>` | Merged; can be removed when Bobby agrees |
+| `lane/f-final` | `var/wt/f-verify` | EVERYTHING: all lanes, fixa to fixd, docs. The tree to test and gate. On origin |
+| `lane/f-docs` | `var/wt/f-docs` | Documents on top of it (this file) |
+| `lane/f-*` (the rest) | `var/wt/f-<name>` | All contained in `lane/f-final`; worktrees removable. `var/wt/.nm-partial-turns` is clutter of this session, also removable |
+| `k1/kernel` | main checkout | see "Where GitHub stands" |
 | `w3/policy`, `lane/speech`, `lane/claim` | `var/wt/w3`, `speech`, `claim` | Old K1 lanes, not merged, not reconciled with D-081 and D-085 |
+
+## Where GitHub stands
+
+`origin/lane/f-final` = `2e57c2c`, pushed 2026-11-25 00:10 on Bobby's word ("pause push and merge safely to
+GitHub"), gitleaks clean. `origin/main` and `origin/k1/kernel` = `67166de`: NOT merged, because the suite had not
+passed and the card fix is an unreviewed `wip:` commit. Local `k1/kernel` (main checkout) was fast-forwarded to the
+combined work so that this file is there. Bobby's "merge safely" was for that session: ask him again before `main`.
 
 ## How to run the test drive
 
@@ -46,14 +51,20 @@ read every decision marked FOR BOBBY TO CHECK.
 
 ## The open list, in order
 
-1. Run the gate on `lane/f-final`, alone, main tree clean: `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`. Also `pnpm test:pg` (the runtime-role change of lane ownerside and fixb is unproven on a server). Read `docs/status/gate_runs.jsonl` first: its last line is `bb9afd1`.
-2. Bobby's real testing (`docs/runbooks/test_day.md`); his notes become tests, RED first.
-3. Lane `fixc`: write its log, review it, merge it into `lane/f-final`, add its FL rows and D-098 (places are marked).
-4. Review what the independent review did not read (list in `docs/limitations.md`, last table) and a security review of the owner agent and the Mac driver (opus, an actor that wrote none of it).
-5. Bring the automation registry's `status` fields up to date with the engine (`run/runnable.ts` has 26 triggers).
-6. Open FL rows of `docs/limitations.md`, highest risk first (FL-60 append-only tables, FL-73 role grants, FL-74 admin writes without `Sec-Fetch-Site`).
-7. K1 waves 3 to 5 and acceptance; reconcile `w3/policy` and `lane/speech` with D-081 and D-085.
-8. Weekly review (2026-W46 was due; check the handoff).
+1. **Card gaps (invariant 6), lane fixd `5200b51`, a `wip:` commit.** Root cause of the failing card evaluation: the checker read digit WORDS of the system prompt ("one") as card digits; the caller's digits never reached the model there. Found on the way and fixed, NOT independently reviewed: parts of a keyed card left in later requests and rows, a one-digit start, the other-language number, the carrier spool. It also changes the evaluation harness (`reply_mentions_any`): review that change. Open: before a card completes the model sees up to 12 or more digits already given (older than this work; L-14 says 8 and is wrong; a Bobby decision, D-082); card digits the model puts in a proposed phone number are not withdrawn (untested).
+2. **Independent re-check of fixa, fixb, fixc, fixd** against `stages/07_review/output/2026-11-24-finish-lanes-review.md` (opus, wrote none of it). fixc items 5, 6 and 7c were never seen failing first. Merge rulings to check: `src/http/site/routes_visit.ts` (count before lookup, `proved` exempt from the limit), `src/services/booking.ts` (written bookings use `reachableContactOfCall`, calls use `getReachableContactForCall`).
+3. Failures of the whole suite, listed under "Suite result" below; then `pnpm sim:all`, `pnpm test:pg` (the runtime role changed; last full run 123 of 124 on fixb, that one fixed and its file re-run), then the recorded gate, alone, clean tree: `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record` (last record `bb9afd1`).
+4. Boot the test drive again on the declared stand-in (last driven at `b0b0509`, before the fixes).
+5. Bobby's real testing (`docs/runbooks/test_day.md`); his notes become tests, RED first.
+6. Review what the independent review did not read (last table of `docs/limitations.md`), and a security review of the owner agent and the Mac driver.
+7. The automation registry's `status` fields; open FL rows, highest risk first (FL-60, FL-73, FL-74); L-14's text.
+8. K1 waves 3 to 5 and acceptance; `w3/policy` and `lane/speech` against D-081 and D-085.
+9. Weekly review (2026-W46 was due; check the handoff).
+
+## Suite result
+
+Running on `2e57c2c` in `var/wt/f-verify` when this was written; no result seen. If nothing below this line says
+otherwise, run it again: `node_modules/.bin/vitest run --maxWorkers=8` in a clean tree, alone.
 
 ## Process rules
 
