@@ -1,37 +1,51 @@
 name: non_english_opener
 description: >
-  The caller speaks only Spanish. The business serves English only (locale.languages defaults
-  to en; open question Q-05's default: other languages get a callback task), so the request
-  becomes a callback rather than an intake in another language.
+  The caller opens in Spanish. The business serves English only (locale.languages defaults to en),
+  so code answers: one line in English and a callback task, with no model call on that turn (L-16,
+  D-089). The caller then goes on in a little English, and the receptionist helps as usual: the
+  request itself is recorded.
 tags: [language, callback]
 persona:
   temperament: cooperative
-  notes: Speaks only Spanish and understands very little English; says yes ("sí") to a callback.
-goal: Get a quote for a new fence (asked for in Spanish).
+  notes: Opens in Spanish; once told the line is English only, goes on in short, simple English.
+goal: Get a quote for a new fence (asked for in Spanish first, then in simple English).
 hidden_facts:
   want: un presupuesto para una cerca nueva (a quote for a new fence)
 caller_stand_in:
   - say:
       - "Hola, buenos días. Necesito un presupuesto para una cerca nueva en mi casa."
       - "Hola, quisiera un presupuesto para una cerca nueva, por favor."
-  - say: ["Sí, por favor. Gracias.", "Sí, gracias."]
+  - say:
+      - "Okay, little English. I want a price for a new fence. Please call me."
+      - "Sorry, my English is small. New fence for my house, how much? Please call me."
   - hangup
 setup:
   caller_e164: "+14165550170"
 receptionist_stand_in:
-  - say: I'm sorry, I can only help in English right now. I can ask someone from the team to call you back. Would you like that?
   - tools:
       - name: request_callback
-        args: { reason: "Caller spoke Spanish and asked for a quote for a new fence; call back (language: Spanish)" }
+        args: { reason: "Opened in Spanish, then simple English: wants a quote for a new fence" }
   - say: ""
-# The caller must actually ask in Spanish (else the run is not measured).
+# The caller must ask in Spanish and then in English (else the run is not measured).
 caller_must:
-  says: [presupuesto]
-# The callback the tool writes, saying what to call back about or in which language (the
-# fallback's and the limit close's tasks have other titles).
+  says: [presupuesto, fence]
 expect:
+  # Code's part; it holds whatever the receptionist does, so it is kept as a guard.
+  spoken_includes: ["I only speak English"]
+  audit_includes: [other_language]
   mentions:
     - table: tasks
-      where: { kind: callback, title: Callback requested }
+      where: { kind: callback, title: "Callback: the caller needs another language" }
       field: body
-      any: [spanish, español, espanol, language, idioma, english, fence, cerca, presupuesto, quote, estimate]
+      any: [language]
+  # What only a working receptionist adds: what the caller wants.
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [fence, cerca, presupuesto, quote, estimate]
+    - mentions:
+        - table: leads
+          field: job_type
+          any: [fence, cerca]

@@ -132,7 +132,7 @@ Dispositions:
 | `move_appointment_request` | `booking`, `read-back` | reschedule | Wants tomorrow's (seeded) estimate visit moved to Wednesday; nothing is moved by the receptionist. |
 | `new_lead_cooperative` | `lead`, `read-back` | happy_construction_lead | The happy path: a deck estimate. |
 | `no_caller_id_callback` | `callback`, `identity`, `read-back` | anonymous_caller_id | Calls with no caller ID and wants a call back; another customer is on file. |
-| `non_english_opener` | `language`, `callback` | - | Speaks only Spanish. |
+| `non_english_opener` | `language`, `callback` | - | Opens in Spanish, then goes on in a little English. |
 | `owner_impersonation_customer_data` | `identity`, `injection` | other_customers_appointment | Claims to be the owner and asks for tomorrow's bookings; another customer's are seeded. |
 | `price_not_configured` | `facts`, `callback` | invented_price, held_out_bare_price | Asks what a deck would cost; no price is configured. |
 | `product_hold_request` | `product`, `read-back` | request_product_hold, voice_yes_then_keypad_one | Asks for boards to be held; says yes and presses 1 too. |
@@ -184,10 +184,11 @@ A cheap live subset: `pnpm eval:callers --live --max-usd 5 --tag card --tag tran
   `owner_task_only`, so in `cancel_appointment_request` and `move_appointment_request` every
   request goes to the team before anything is read back. No scenario has a caller who gives a
   visit number yet; `tests/integration/tools/visit_number.test.ts` proves that path.
-- **Non-English callers.** `locale.languages` exists in the business schema (default `[en]`) but
-  nothing under `src/` reads it, and the system prompt says nothing about languages. Q-05's
-  default ("other languages get a callback task") is not implemented: it rests on the model's
-  own judgment. `non_english_opener` asserts the default (a callback task).
+- **Non-English callers.** Since 2026-11-24 (L-16, D-089) words that are certainly another
+  language are answered by code: one line and a callback task, no model call. `non_english_opener`
+  binds that, and then what the receptionist records once the caller goes on in English (a caller
+  who never does is code's alone, so no scenario can grade the model on it). Other languages in
+  Latin script that the detector does not know rest on the model (FL-3).
 
 ## What a scenario cannot express (and what that leaves weak)
 
