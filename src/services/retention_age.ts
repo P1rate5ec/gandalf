@@ -31,6 +31,7 @@ import {
 	TASK_EXPIRED,
 } from "./retention_markers.js";
 import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
+import { expireContactlessResale } from "./retention_resale.js";
 
 /*
  * O-6 part 1: age-based purge. Call data expires `retention.transcript_days` after the
@@ -134,6 +135,7 @@ export async function purgeExpiredPersonalData(
 		const kept = new Set(snapshot.contacts.map((c) => c.id));
 		const plan = planRecords(snapshot, kept, record_cutoff);
 		await expireContactlessFollowUps(tx, record_cutoff);
+		await expireContactlessResale(tx, record_cutoff, deps.clock.now());
 		const result: AgePurgeResult = {
 			counts: {
 				...callData,

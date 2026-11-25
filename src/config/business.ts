@@ -236,6 +236,32 @@ export const businessConfigSchema = z
 		messaging: z
 			.strictObject({ enabled: z.boolean().default(false) })
 			.prefault({}),
+		/** The resale desk (owner side). No channel, and no threshold, unless configured. */
+		resale: z
+			.strictObject({
+				/** Where listings are written for, with that channel's own length rules. */
+				listing_channels: z
+					.record(
+						z
+							.string()
+							.regex(
+								/^[a-z][a-z0-9_]{0,39}$/,
+								"channel ids are lower_snake_case",
+							),
+						z.strictObject({
+							label: nonEmpty,
+							title_max: positiveInt.min(10).max(500),
+							body_max: positiveInt.min(40).max(20_000),
+						}),
+					)
+					.default({}),
+				/** Days on the shelf after which the desk calls stock aged; unset calls none aged. */
+				aged_days: positiveInt.optional(),
+				/** Offers judged per product, all buyers together, in the window; then the owner's. */
+				offer_cap_per_product: positiveInt.default(12),
+				offer_cap_days: positiveInt.default(7),
+			})
+			.prefault({}),
 	})
 	.superRefine((config, ctx) => {
 		// D-026: every fee is in one currency: locale.currency when it is set, otherwise the

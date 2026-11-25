@@ -30,6 +30,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"adapters/logging": ["pino"],
 	"adapters/reply_judge": ["@anthropic-ai/sdk"],
 	"adapters/spool": ["zod"],
+	// Added 2026-11-24 with the folder (lane resale).
+	"adapters/stock_describer": ["@anthropic-ai/sdk"],
 	cli: ["yaml"],
 	config: ["yaml", "zod"],
 	db: ["@electric-sql/pglite", "drizzle-orm", "pg"],

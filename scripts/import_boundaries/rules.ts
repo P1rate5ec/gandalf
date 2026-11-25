@@ -309,6 +309,10 @@ export const OWNER_FOLDERS = [
 	"owner",
 	"tools/owner",
 	"services/owner",
+	// The resale desk: cost, buying limits and what was bought from whom (lane resale).
+	"services/resale",
+	"adapters/photo_store",
+	"adapters/stock_describer",
 	// The owner agent's drivers: files, commands, browser, skills.
 	"adapters/computer",
 	"adapters/skills",
