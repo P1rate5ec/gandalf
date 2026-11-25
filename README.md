@@ -3,13 +3,24 @@
 An AI phone receptionist and a small CRM core for a construction company that also
 buys and resells products. The receptionist is a text "brain": it takes the caller's words
 as text, calls typed tools backed by a database, and returns text to speak. This repository
-contains that brain, its database, a read-only inspection web page, and a simulator that
-drives the brain with scripted conversations.
+contains that brain, its database, an inspection UI, and a simulator that drives the brain with
+scripted conversations. Since 2026-11-24 it also holds, all in simulation: a test phone, a phone-line
+transport and message senders (off by default), an owner assistant, a follow-up engine, a resale desk,
+a back office and a public website. `pnpm testdrive` starts them together on this machine.
 
-What it is not yet: there is no real telephony and no speech recognition or synthesis (no
-voice transport adapter exists under `src/adapters/`). The receptionist has never been run
-against a real language model in this repository. There is no owner endpoint, no website,
-and nothing is deployed anywhere.
+What it is not yet (state of 2026-11-24; the layers are in the table below):
+
+- Nothing has met a real model, phone call, message, microphone, browser walk or deployed
+  database. Every claim here is implemented and tested in simulation.
+- No account, phone number, public address or paid service exists. Anything that sends is off by
+  default and needs Bobby's word (`docs/runbooks/carrier.md`).
+- The Mac driver has never made a real click; Accessibility is not granted.
+- No gate has been recorded for any commit after `bb9afd1` (2026-11-23).
+- The client's business facts are unknown; `config/business/business.yaml` is empty on purpose.
+  The test drive uses a fictional business (`testdrive/business.yaml`).
+
+Open items and ids: `docs/limitations.md` (section "2026-11-24: the finishing lanes"). To try it:
+`docs/runbooks/test_day.md`.
 
 Scope and honesty rules live in `CLAUDE.md`. Routing for contributors is in `CONTEXT.md`.
 Dated facts about what has and has not been observed belong in `docs/limitations.md`
@@ -23,8 +34,8 @@ code in this repository supports; it is not itself the evidence.
 
 | Layer | Meaning | State |
 |---|---|---|
-| Implemented | The code exists | Brain session, 17 public tools each with a harm tier (0 to 4), the confirmation protocol (the server speaks the read-back; a reply check by a second model, the reply judge, or the keypad commits), call caps, services, database schema and migrations (0000 to 0006; 0006 adds `contacts.phone_raw_verified_at`), the outage path and the end of a call (merged 2026-11-17), the model edge's sweep, the brain's start-up lock on its spool directory and the line-owner move (merged 2026-11-18), brain HTTP API, inspection UI, CLIs, simulator, Anthropic model adapter and reply judge adapter |
-| Tested in simulation | Passes with a scripted model and an in-process database | Conversation fixtures under `tests/e2e/fixtures/` plus unit, contract, integration and security tests |
+| Implemented | The code exists | Brain session, 18 public tools each with a harm tier (0 to 4; `tests/security/public_scope.test.ts`), the confirmation protocol (the server speaks the read-back; a reply check by a second model, the reply judge, or the keypad commits), call caps, services, database schema and migrations (0000 to 0017; there is no 0009, its content was renumbered 0011; 0007 visit numbers, 0008 follow-ups, 0010 owner agent, 0011 owner alerts, 0012 resale, 0013 owner side, 0014 carrier, 0015 website, 0016 and 0017 office), the outage path and the end of a call (merged 2026-11-17), the model edge's sweep, the brain's start-up lock on its spool directory and the line-owner move (merged 2026-11-18), brain HTTP API, inspection UI, CLIs, simulator, Anthropic model adapter and reply judge adapter; since 2026-11-24 also the test phone, carrier transport, senders and delivery worker, website, owner agent, follow-up engine, resale desk and back office (each: see `CONTEXT.md`, phase table) |
+| Tested in simulation | Passes with a scripted model, an in-process database and local fakes | Conversation fixtures under `tests/e2e/fixtures/` plus unit, contract, integration and security tests. The 2026-11-24 lanes were tested on targeted files only; the whole suite and the gate have not run on them |
 | Working in staging | Observed on a staging number with real speech | Nothing. Blocked on accounts and approvals (see `docs/runbooks/staging_call.md`) |
 | Verified in production | Observed in production | Nothing. Nothing is deployed |
 
@@ -80,7 +91,21 @@ Note: `pnpm sim -- <file>` does not work here. pnpm passes the literal `--` to t
 which then tries to read a fixture named `--`. Use `pnpm sim <file>` (or
 `pnpm exec tsx src/cli/sim.ts <file>`).
 
-## Commands
+## Commands at a glance
+
+All are `pnpm <name>` (scripts in `package.json`). The table after this one says, command by command, what was run and what it showed.
+
+| Group | Commands |
+|---|---|
+| The gate | `check` (biome, tsc, boundaries, vitest), `lint`, `format`, `typecheck`, `boundaries`, `test`, `test:e2e`, `test:pg`, `ci:local`, `secrets` |
+| Database | `db:setup`, `db:migrate`, `db:generate`, `db:grant-runtime`, `seed` |
+| Try it | `testdrive`, `sim`, `sim:all`, `chat`, `ui:preview` |
+| The public side | `brain`, `site`, `carrier`, `deliver`, `calendar:link` |
+| The owner's side | `admin`, `admin:set-login`, `owner`, `owner:server`, `onboard`, `practice`, `alerts`, `policy:activate`, `policy:deactivate`, `policy:show`, `mac:build` |
+| Evaluation and checks | `eval:callers`, `eval:live`, `voice:loop`, `preflight` |
+| Records | `contact:delete`, `retention:purge`, `spool:replay` |
+
+## Commands, in detail
 
 "Ran" means it was executed in this repository while writing this document, with the result
 stated. "Not run" means it was read from `package.json` and the source only.
@@ -226,12 +251,12 @@ The simulator prints this note itself. Fixture format and how to add one:
 
 ## Inspection UI
 
-`pnpm admin` serves read-only pages: overview, `/calls` and `/calls/:id` (transcript,
+`pnpm admin` serves pages (mostly reading; *since 2026-11-24* twelve write routes for the owner's own forms, each behind the login and same-site only; see FL-74 in `docs/limitations.md`): overview, `/calls` and `/calls/:id` (transcript,
 consent, audit events, and the linked contact id), `/contacts` (name, masked phone and
 email, verified flags, `seeded` and `deleted` labels, and the contact id in a monospace
 cell you can select and copy) and `/contacts/:id` (details, job sites, and that contact's
 calls, leads, appointments and tasks), `/leads`, `/appointments`, `/tasks`, `/products`, `/offers`, plus
-`/healthz` and `/readyz`. Only GET routes exist.
+`/healthz` and `/readyz`. *Since 2026-11-24* it also serves the pages of the owner's day, the follow-ups, the resale desk and the back office (`/assistant`, `/unanswered`, `/functions`, `/follow-ups`, `/resale`, `/money`, `/estimates`, `/jobs`, `/invoices`, `/suppliers`, `/price-book`); `/assistant/open` redirects to the owner server.
 
 ```sh
 pnpm admin:set-login   # Bobby, once, in a terminal: choose the user name and password
@@ -390,7 +415,7 @@ configs) and the 2026-11-14 test pass removed wall-clock bounds from the suite (
 src/domain/       pure rules, no I/O (contact, scheduling, pricing, lead, safety, confirmation)
 src/db/           schema, SQL migrations, PGlite/Postgres client, migrate CLI
 src/services/     transactional use cases (intake, lead_status, tasks, booking, catalog, negotiation, calls, pending actions and their commit and settle, spend caps, audit, retention, spool replay, inspection; owner/ holds policy activation)
-src/tools/        typed tool registry; public/ is all the receptionist can see (17 tools, each with a harm tier)
+src/tools/        typed tool registry; public/ is all the receptionist can see (18 tools, each with a harm tier); owner/ is the owner agent's
 src/receptionist/ call session, dialogue loop, prompt, confirmation flow, reply check, keypad flow, look-ahead, spoken reports, fallback modes
 src/adapters/     ports and implementations: clock, ids, llm, logging, messaging (disabled), reply_judge, spool
 src/http/         brain/ (public API), admin/ (inspection UI), shared/
@@ -422,8 +447,7 @@ exceptions are in the rules table and pinned by a test. The full list of rules, 
 in `docs/architecture.md`. A static check cannot see a name assembled at run time or a changed
 install: that limit is stated in `docs/limitations.md` (SEC-8 and the section "2026-11-17"), and
 the run-time half is in the call session and the brain app, which accept only a genuine registry
-whose scope is `public`. Neither `src/tools/owner` nor `src/owner` exists yet (the owner agent,
-phase 3). `docs/architecture.md` describes a `VoiceTransport` seam under adapters; no such file
+whose scope is `public`. `src/tools/owner` and `src/owner` exist since 2026-11-24 (the owner agent, phase 3). `docs/architecture.md` describes a `VoiceTransport` seam under adapters; no such file
 exists yet. If the check refuses a change: `docs/runbooks/operations.md`, section 9a.
 
 ## Rules a contributor must not break
@@ -450,7 +474,7 @@ From `CLAUDE.md` (read it in full; items 4 and 10 are shortened or extended here
 ## Decisions and open questions
 
 - `docs/decisions/0001-voice-stack.md`: the voice architecture decision and bake-off protocol.
-- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-50; Q-34 to Q-41 are the 30 automation functions, Q-42 to Q-50 were raised in the session logs).
+- `docs/decisions/open_questions.md`: what the client still has to answer (Q-01 to Q-62; Q-34 to Q-41 are the 30 automation functions, Q-42 to Q-50 were raised in the session logs, Q-51 to Q-62 in the 2026-11-24 lane logs).
 - `docs/superpowers/specs/2026-11-12-receptionist-core.md`: Phase 1 spec, requirements R-01
   to R-22, with its dated Supersessions.
 - `docs/plan_errata.md`: deviations from the plan.
