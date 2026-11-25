@@ -56,3 +56,6 @@ package, no push in this round.
   Lane `f-rest` opened on top of it: failing tests for N-6 to N-9 and splitting the timing-out test (FL-84).
 - UI-01 done, hybrid holds (trial note committed). Wave 1 design drafted; builder check (opus) next.
 - Builder check back (opus): fifteen contradictions with the code and eight privacy or security holes; the main ones verified by the coordinator and all answered in the design; five questions left for Bobby (section 12).
+- Lane rest: tests committed (`97ecae3`): N-7 24 red (wider: a negation quoted in full is missed too), N-8 5 red, N-9 5 red, N-6 holds
+  as D-099 documents (2 passed on a throwaway local PostgreSQL 17; the shared cluster on 54329 did not answer in 20 s), FL-84 split
+  (48 statements before and after). Implementer (opus) dispatched. Wave 1 design waits for Bobby.
