@@ -1,5 +1,6 @@
+import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LlmEvent } from "../../../../src/adapters/llm/port.js";
 import {
 	ScriptedLlmClient,
@@ -272,6 +273,41 @@ describe("a call through the test phone", () => {
 		const { res } = await startCall(app);
 		expect(res.statusCode).toBe(502);
 		expect(res.json()).toEqual({ code: "brain_unreachable" });
+	});
+
+	it("gives the brain's stream up when the page goes away (BR-1)", async () => {
+		const { app } = await phone([], {
+			fetch_impl: (async (_url: string, init?: RequestInit) => {
+				seen = init?.signal ?? undefined;
+				return new Response(
+					new ReadableStream({
+						start: (c) => c.enqueue(new TextEncoder().encode("{}\n")),
+					}),
+					{ headers: { "content-type": "application/x-ndjson" } },
+				);
+			}) as typeof fetch,
+		});
+		let seen: AbortSignal | undefined;
+		// A real socket, so the page can leave. The Host check is the app's own.
+		await app.listen({ host: "127.0.0.1", port: 0 });
+		const port = (app.server.address() as AddressInfo).port;
+		const page = http.request({
+			host: "127.0.0.1",
+			port,
+			method: "POST",
+			path: "/api/calls",
+			headers: POST,
+		});
+		page.on("error", () => undefined);
+		const response = await new Promise<http.IncomingMessage>((resolve) => {
+			page.on("response", resolve);
+			page.end("{}");
+		});
+		response.on("error", () => undefined);
+		await new Promise((r) => response.once("data", r));
+		expect(seen?.aborted).toBe(false);
+		page.destroy();
+		await vi.waitFor(() => expect(seen?.aborted).toBe(true), 10_000);
 	});
 
 	it("a record for a call that is not there is a 404", async () => {
