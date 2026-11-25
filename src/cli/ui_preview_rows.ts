@@ -24,6 +24,7 @@ import {
 import { STARTER_TEMPLATES } from "../domain/automations/run/templates.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createTemplateDraft } from "../services/follow_ups/owner_templates.js";
+import { recordClock, recordWorker } from "../services/heartbeats.js";
 import {
 	draftChangeOrder,
 	stepChangeOrder,
@@ -542,4 +543,47 @@ export async function seedPreviewRows(
 		}),
 	);
 	await markAsExamples(deps);
+}
+
+/**
+ * The clock's and the sending worker's states a page can show, each written over the one before
+ * it, as the two processes would write them. Before the first there is no row at all.
+ */
+export const CLOCK_STATES: readonly {
+	readonly name: "test-mode" | "sending-on" | "late";
+	write(deps: ServiceDeps, clock: ManualClock): Promise<void>;
+}[] = [
+	{
+		name: "test-mode",
+		write: (deps, clock) =>
+			minutesAgo(clock, 2, async () => {
+				await recordClock(deps, { ok: true });
+				await recordWorker(deps, "off", { ok: true });
+			}),
+	},
+	{
+		name: "sending-on",
+		write: (deps) => recordWorker(deps, "on", { ok: true }),
+	},
+	{
+		name: "late",
+		write: async (deps, clock) => {
+			await minutesAgo(clock, 11, async () => {
+				await recordClock(deps, { ok: true });
+				await recordWorker(deps, "on", { ok: true });
+			});
+			await recordClock(deps, { ok: false, kind: "database" });
+		},
+	},
+];
+
+async function minutesAgo(
+	clock: ManualClock,
+	minutes: number,
+	write: () => Promise<void>,
+): Promise<void> {
+	const now = clock.now();
+	clock.set(new Date(now.getTime() - minutes * 60_000));
+	await write();
+	clock.set(now);
 }

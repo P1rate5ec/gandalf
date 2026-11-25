@@ -77,7 +77,7 @@ import { listSuppliers } from "../services/office/suppliers.js";
 import { listConversations } from "../services/resale/conversations.js";
 import { listStock } from "../services/resale/stock.js";
 import { runCli } from "./run_cli.js";
-import { seedPreviewRows } from "./ui_preview_rows.js";
+import { CLOCK_STATES, seedPreviewRows } from "./ui_preview_rows.js";
 import {
 	DEFAULT_OUT,
 	DEFAULT_SNAPSHOT,
@@ -115,7 +115,7 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|price-book-import|(?:estimates|suppliers|invoices)-new|(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z]+(?:-[a-z]+)?)?|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|(?:functions|follow-ups)(?:-(?:test-mode|sending-on|late))?|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|price-book-import|(?:estimates|suppliers|invoices)-new|(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z]+(?:-[a-z]+)?)?|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -263,6 +263,7 @@ async function recordPages(ctx: PageContext): Promise<RecordPage[]> {
 /** Renders every page; returns file name and content, in writing order. */
 async function renderPreviewPages(
 	services: ServiceDeps,
+	clock: ManualClock,
 ): Promise<[string, string][]> {
 	const ctx: PageContext = {
 		services,
@@ -334,6 +335,12 @@ async function renderPreviewPages(
 		pages.push([`call-${i + 1}.html`, await renderCall(ctx, c.id)]);
 	for (const [i, c] of contactRows.entries())
 		pages.push([`contact-${i + 1}.html`, await renderContact(ctx, c.id)]);
+	// Last: each writes the heartbeats of its state, in memory.
+	for (const { name, write } of CLOCK_STATES) {
+		await write(services, clock);
+		pages.push([`functions-${name}.html`, await renderFunctions(ctx)]);
+		pages.push([`follow-ups-${name}.html`, await renderFollowUps(ctx)]);
+	}
 
 	return pages.flatMap(([name, body]): [string, string][] =>
 		body === undefined ? [] : [[name, rewriteLinks(body.value, files)]],
@@ -417,12 +424,15 @@ export async function runUiPreview(
 				clock,
 				PREVIEW_LOCALE,
 			);
-			const pages = await renderPreviewPages({
-				db: handle.db,
+			const pages = await renderPreviewPages(
+				{
+					db: handle.db,
+					clock,
+					ids: new SequentialIdGenerator(),
+					config,
+				},
 				clock,
-				ids: new SequentialIdGenerator(),
-				config,
-			});
+			);
 			await prepareOutDir(
 				outDir,
 				pages.map(([name]) => name),
