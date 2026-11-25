@@ -16,6 +16,7 @@ import {
 import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import type { Tx } from "./deps.js";
+import { eraseDeliveries } from "./retention_deliveries.js";
 import { eraseFollowUps } from "./retention_follow_ups.js";
 import {
 	DELETED,
@@ -217,12 +218,18 @@ export async function eraseLocked(
 	const cancelled = await tx
 		.update(outboundMessages)
 		.set({ status: "cancelled" })
-		.where(and(messageScope, eq(outboundMessages.status, "pending_approval")))
+		.where(
+			and(
+				messageScope,
+				inArray(outboundMessages.status, ["pending_approval", "approved"]),
+			),
+		)
 		.returning({ id: outboundMessages.id });
 	await tx
 		.update(outboundMessages)
 		.set({ toAddress: DELETED, body: DELETED })
 		.where(messageScope);
+	await eraseDeliveries(tx, contact, now, before);
 
 	const actionCond = inCalls(pendingActions.callId);
 	const actions =

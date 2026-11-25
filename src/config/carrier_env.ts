@@ -90,6 +90,8 @@ export const CARRIER_ENV = {
 	CARRIER_TEXTS: onOff.default(false),
 	/** Whether the receptionist's replies to texts are really sent. */
 	CARRIER_TEXT_REPLIES: onOff.default(false),
+	CARRIER_TEXT_REPLIES_DAILY_CAP: whole(0, 10_000, 200),
+	CARRIER_TEXT_REPLIES_DAILY_CAP_PER_RECIPIENT: whole(0, 200, 30),
 	CARRIER_TRANSFER_NUMBER: e164.optional(),
 	CARRIER_VOICEMAIL: onOff.default(false),
 	CARRIER_FALLBACK_MESSAGE: z.string().min(1).max(600).optional(),

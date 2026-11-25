@@ -480,3 +480,6 @@ export * from "./schema_jobs.js";
 
 /** The owner agent (migration 0010). */
 export * from "./schema_owner_agent.js";
+
+/** What really left this system (src/db/schema_carrier.ts). */
+export * from "./schema_carrier.js";

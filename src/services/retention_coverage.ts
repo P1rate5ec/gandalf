@@ -68,6 +68,9 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"inbound_messages.from_normal",
 	"inbound_messages.body",
 	"contact_timezones.timezone",
+	// What really left (retention_deliveries.ts). The hash covers an address.
+	"carrier_deliveries.to_address",
+	"outbound_approvals.content_sha256",
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
@@ -223,4 +226,16 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"follow_up_task_keys.dedupe_key",
 	"follow_up_task_keys.reason",
 	"follow_up_task_keys.detail",
+	"carrier_deliveries.source",
+	"carrier_deliveries.source_id",
+	"carrier_deliveries.idempotency_key",
+	"carrier_deliveries.recipient_kind",
+	"carrier_deliveries.channel",
+	"carrier_deliveries.state",
+	"carrier_deliveries.lease_owner",
+	"carrier_deliveries.provider",
+	"carrier_deliveries.provider_message_id",
+	// A fixed reason or the provider's short code; never an address (adapters/messaging).
+	"carrier_deliveries.error_code",
+	"outbound_approvals.approved_by",
 ];

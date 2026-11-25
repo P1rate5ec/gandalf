@@ -22,6 +22,7 @@ import {
 	OPEN_TASK,
 	planRecords,
 } from "./retention_age_plan.js";
+import { expireDeliveries } from "./retention_deliveries.js";
 import { expireContactlessFollowUps } from "./retention_follow_ups.js";
 import {
 	DELETED,
@@ -148,6 +149,7 @@ export async function purgeExpiredPersonalData(
 			call_cutoff,
 			record_cutoff,
 		};
+		await expireDeliveries(tx, record_cutoff);
 		await recordAudit(tx, {
 			actor_type: "system",
 			action: "personal_data_expired",
