@@ -69,3 +69,6 @@ package, no push in this round.
   a delivery worker on the test-drive database did send (fake sender) on the fictional consent (older than the lane). Second and last
   fix round: the same test author writes tests for M-1 to M-5, then the implementer.
 - Lane rest round 2 tests (`dd45cbe`): 78 of 157 red (M-1 to M-5, L-1), nine N-7 mutations killed; implementer resumed.
+- Lane rest round 2 implemented (`f61a877`): six files 217 passed; 87 files 1,741 passed; tsc, biome, boundaries clean; no schema change. Ruling:
+  a statement beginning with "now" starts a new price (the older test stands). Remaining limits FL-86 to FL-89 (whose price it is, other
+  customers' figures, English only) are named, not fixed: the owner approves every read-out amount. Waiting on the card security review.
