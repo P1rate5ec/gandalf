@@ -1,41 +1,40 @@
-# Resume prompt (rewritten 2026-11-25 00:15; Bobby types "resume" to start the next session)
+# Resume prompt (rewritten 2026-11-25 17:45; Bobby types "resume" to start the next session)
 
 Continue the Nick AI OS build (repo `gandalf`) as coordinator: you plan, dispatch, rule and commit;
-you write no code yourself. Read, in order: `CLAUDE.md`, `CONTEXT.md` (phase table), the newest
-session logs in `docs/sessions/2026-11-24-*.md` (start with `2026-11-24-test-day.md` and
-`2026-11-24-finish-features.md`), the last section of `docs/limitations.md`, the tail of
-`knowledge/decisions.md` (D-085 to D-098) and `~/Documents/wiki/agent_os/handoff.md`.
+you write no code yourself. Read, in order: `CLAUDE.md`, `CONTEXT.md`, `docs/sessions/2026-11-25-competitor-round-and-ui.md`
+(the whole day), the plan `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md` (approved, D-100), the wave 1
+design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (approved, D-103), the tail of `knowledge/decisions.md`
+(D-099 to D-107), the newest sections of `docs/limitations.md`, `docs/decisions/open_questions.md` Q-63 to Q-67, and
+`~/Documents/wiki/agent_os/handoff.md`.
 
-## What the product is now (2026-11-24, all in simulation)
+## Where things stand (2026-11-25 17:45; all in simulation)
 
-An AI receptionist for a construction company that also resells products: the brain (text, typed
-tools, read-back before anything is saved), a test phone with local speech, a phone-line transport
-and message senders (off by default), an owner assistant that can drive the Mac after one spoken yes
-per task, a follow-up engine (30 functions, all off, simulated outbox), a resale desk, a back office
-(price book, estimates, invoices, suppliers, job photos), a public website with chat and booking,
-and an inspection UI. **Layer: implemented and tested in simulation.** Never a real model, call,
-message, microphone, browser walk, real click or deployed database. The client's facts are unknown;
-the test drive uses a fictional business (`testdrive/business.yaml`).
+- `main` on GitHub = `lane/w1-int`, merged on Bobby's word ("ok pause and push and merge to github", 2026-11-25). It holds the
+  fix lanes (card, rest, fixe), the competitor research, the plans and designs, UI-02 (the new look: six places, phone bar,
+  owner's words, dates like "Today, 11:47") and F-02 (the clock, `pnpm clock`, migration 0018). Each was reviewed independently
+  (reports in `stages/07_review/output/2026-11-25-*.md`; verdicts "merge").
+- **The recorded gate has NOT passed on it.** Three recorded runs (`c766d36`, `4d5796a`, `a1188c8`) failed only on the gate job's
+  30 minute limit; secrets, audit and PostgreSQL (153 of 153) passed. A whole-suite run without the limit on `4d5796a`: 12,668
+  passed, 4 failed on time limits (all pass alone). A second one on `522c365` was stopped part way at the pause; its 15 failed files,
+  run alone, 310 of 310 passed. D1 (merge only after a recorded pass) was set aside by Bobby's word for this merge only.
+- Lanes paused part way, on origin as `wip:` commits, NOT reviewed, tests not all green:
+  - `lane/w1-f04` (`var/wt/w1-f04`): form protection (Origin check) and F-04, the approvals queue. Tests by the test author done;
+    implementer had done tasks 1, 2, 5 and part of 3, 4, 6, 7. Owed: one test for "withdrawn because the visit changed".
+  - `lane/w1-f01` (`var/wt/w1-f01`): F-01, the call note (migration 0019). Tests done; implementer had tasks 1 to 8 partly green.
+  Resume each with a NEW implementer (opus) on its branch, then the security review (opus, fresh), as in its plan.
+- Not started: F-03a (`docs/superpowers/plans/2026-11-25-wave1-f03a-tasks-leads-plan.md`), UI-03 Home, F-03b contacts (own design).
 
-## Branches and worktrees (git-ignored `var/wt/`)
+## Waiting for Bobby
 
-| Branch | Where | State |
-|---|---|---|
-| `lane/f-final` | `var/wt/f-verify` | EVERYTHING: all lanes, fixa to fixd, docs. The tree to test and gate. On origin |
-| `lane/f-docs` | `var/wt/f-docs` | Documents on top of it (this file) |
-| `rebuild/ui` | `var/wt/ui` | Kept only because a web server (port 4317, since 17 Nov, not started by us) runs from it; ask Bobby, then remove |
-| `k1/kernel` | main checkout | see "Where GitHub stands" |
-
-31 other worktrees were removed on 2026-11-25 on Bobby's word, after checking that each was clean and its commit was on
-origin. Every branch remains, local and on origin, `w3/policy` and `lane/speech` (not merged) included.
-Once their work is merged, `f-verify` and `f-docs` can go too.
-
-## Where GitHub stands
-
-`origin/lane/f-final` = `2e57c2c` plus document commits, pushed 2026-11-25 00:10 on Bobby's word ("pause push and merge safely to
-GitHub"), gitleaks clean. `origin/main` and `origin/k1/kernel` = `67166de`: NOT merged, because the suite had not
-passed and the card fix is an unreviewed `wip:` commit. Local `k1/kernel` (main checkout) was fast-forwarded to the
-combined work so that this file is there. Bobby's "merge safely" was for that session: ask him again before `main`.
+1. **D10** digits (D9/D-101): A, a small lane now (complete phone not mixed with other digits; screen inbound texts, FL-98) and the
+   full design `docs/superpowers/specs/2026-11-25-digit-withholding-design.md` before any live call (recommended); or B, all now.
+2. **D11** the gate's 30 minute limit: A, raise it to 90 (recommended); or B, wait for a quiet machine.
+3. **Q-65** (closed urgent items stay closed; recommended yes), **Q-66** (lift an unreadable STOP by hand; yes), **Q-67** (old
+   "Estimate sent today" button: keep until estimates are used for real). Q-63, Q-64 before any first real send.
+4. The approvals button words differ from the design: "Approve" with "Sending: on. This may go out." (the worker cannot know a
+   message's own switch).
+5. Machine: the shared PostgreSQL on 54329 hangs (its postmaster waits opening a file in `var/pg17`); lanes used a throwaway one on
+   54331 in the session scratchpad, stopped at the pause. Other projects' builds keep the load at 30 to 150.
 
 ## How to run the test drive
 
@@ -54,20 +53,14 @@ read every decision marked FOR BOBBY TO CHECK.
 
 ## The open list, in order
 
-1. **Card gaps (invariant 6), lane fixd `5200b51`, a `wip:` commit.** Root cause of the failing card evaluation: the checker read digit WORDS of the system prompt ("one") as card digits; the caller's digits never reached the model there. Found on the way and fixed, NOT independently reviewed: parts of a keyed card left in later requests and rows, a one-digit start, the other-language number, the carrier spool. It also changes the evaluation harness (`reply_mentions_any`): review that change. Open: before a card completes the model sees up to 12 or more digits already given (older than this work; L-14 says 8 and is wrong; a Bobby decision, D-082); card digits the model puts in a proposed phone number are not withdrawn (untested).
-2. **Independent re-check of fixa, fixb, fixc, fixd** against `stages/07_review/output/2026-11-24-finish-lanes-review.md` (opus, wrote none of it). fixc items 5, 6 and 7c were never seen failing first. Merge rulings to check: `src/http/site/routes_visit.ts` (count before lookup, `proved` exempt from the limit), `src/services/booking.ts` (written bookings use `reachableContactOfCall`, calls use `getReachableContactForCall`).
-3. Failures of the whole suite, listed under "Suite result" below; then `pnpm sim:all`, `pnpm test:pg` (the runtime role changed; last full run 123 of 124 on fixb, that one fixed and its file re-run), then the recorded gate, alone, clean tree: `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record` (last record `bb9afd1`).
-4. Boot the test drive again on the declared stand-in (last driven at `b0b0509`, before the fixes).
-5. Bobby's real testing (`docs/runbooks/test_day.md`); his notes become tests, RED first.
-6. Review what the independent review did not read (last table of `docs/limitations.md`), and a security review of the owner agent and the Mac driver.
-7. The automation registry's `status` fields; open FL rows, highest risk first (FL-60, FL-73, FL-74); L-14's text.
-8. K1 waves 3 to 5 and acceptance; `w3/policy` and `lane/speech` against D-081 and D-085.
-9. Weekly review (2026-W46 was due; check the handoff).
-
-## Suite result
-
-Running on `2e57c2c` in `var/wt/f-verify` when this was written; no result seen. If nothing below this line says
-otherwise, run it again: `node_modules/.bin/vitest run --maxWorkers=8` in a clean tree, alone.
+1. Bobby's answers above. Then a recorded gate on `main`'s tip (D11), alone, clean tree:
+   `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:<port>/postgres" pnpm ci:local --record`.
+2. Finish `lane/w1-f04` and `lane/w1-f01` (new implementers, then security review), then F-03a, UI-03, F-03b, in the design's order.
+3. D10's lane (FL-98 first: inbound text bodies are stored unscreened).
+4. Boot the test drive; Bobby's real testing (`docs/runbooks/test_day.md`; `pnpm admin:set-login`, `pnpm testdrive`).
+5. Wave 2 only after his real-model test drive (D1). iPhone app looked at again after two weeks on his phone (D7).
+6. Older open items: FL rows by risk, the automation registry's statuses, review of what the independent review did not read,
+   weekly review (2026-W46 was due), remove `var/wt/f-sec` and the scratch Astryx clone.
 
 ## Process rules
 
@@ -80,6 +73,4 @@ otherwise, run it again: `node_modules/.bin/vitest run --maxWorkers=8` in a clea
 
 ## The gate
 
-`pnpm check` (biome, tsc, import boundaries, vitest) in a lane; the recorded one is the command in item 1.
-
-**Final gate result of 2026-11-24: <!-- PLACE FOR THE GATE RESULT: commit, date, test files, tests, fixtures, commits scanned, PostgreSQL files and proofs, verdict, copied from docs/status/gate_runs.jsonl; "not run" until it is. -->not run.**
+`pnpm check` in a lane; the recorded one is the command in item 1 of the open list. Last recorded pass: `bb9afd1` (2026-11-23).
