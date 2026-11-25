@@ -44,7 +44,7 @@ and the lane logs in `docs/sessions/2026-11-24-*.md`.
 
 **The CRM (4301).** After each call check the call, the contact, the lead, the visit, the tasks. Try Unanswered (what it could not answer, proposals you confirm), Functions (switch one on, "simulate"), Money, Estimates, Invoices, Suppliers, Price book, Jobs and photos, Resale desk (stock, inquiries, buying, sales). Anything that "sends" only makes an outbox row.
 
-**Follow-ups (4311).** Turn a function on and move the clock forward a day: within a minute what is due is in the outbox, without a button ("Run what is due now" does it at once). Read what it would say. Nothing leaves. The CRM's Functions and Follow-ups pages say when the clock last ran, and "Sending: not known": no delivery worker runs in the test drive.
+**Follow-ups (4311).** Turn a function on and move the clock forward a day: while its clock runs what is due is in the outbox within a minute, without a button ("Run what is due now" does it at once). If the terminal says another clock is running or the lock session was lost, use the button, or start the test drive again. Read what it would say. Nothing leaves. The CRM's Functions and Follow-ups pages say when the clock last ran, and "Sending: not known": no delivery worker runs in the test drive.
 
 **The website (4330).** Read the pages; send an estimate request with a photo; use the chat; book a visit and use the visit number on the page `/visit`. The reply to a form is a draft waiting for your approval, not a sent message.
 

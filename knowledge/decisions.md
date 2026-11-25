@@ -1074,4 +1074,10 @@ still his to check.
   kill; a second signal ends the process at once, as in `pnpm deliver`; a stored time that is not a time reads as "do not agree" or
   "not known", never as fresh; in the test drive the page and the database close only after the pass under way is done, and a
   clock that will not start leaves the page up; the strip stands above the pages' other notes and "Sending" is always the neutral
-  tone. Migration 0018 is generated, its policies name `public.follow_up_switches` by schema.
+  tone. Migration 0018 is generated, its policies name `public.follow_up_switches` by schema. **Fix round 1 (coordinator's
+  rulings F1 to F8, after the security review):** `off` never goes over `on` (the way back is the owner role's, with every sender
+  stopped); a follow-up queued before `DELIVERY_SINCE` is never delivered (Q-63, the cautious answer); "Test mode" is not said within
+  ten minutes of an attempted real send, or when the ledger cannot be read; under "Sending: on" the two pages call a row "in the
+  outbox", neither sent nor not sent; a pass that ended no row and threw on every one is a failed pass (`unexpected`); the test
+  drive's page promises no minutes and its lost-lock line does not name `pnpm clock`. Pages must ask `readRunning`
+  (`src/services/heartbeats.ts`), which reads the evidence, and not put `runningOf` together themselves.
