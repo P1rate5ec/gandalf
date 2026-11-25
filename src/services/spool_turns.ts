@@ -138,6 +138,7 @@ export async function mergeRecordTurns(
 	let appended = 0;
 	let redacted = 0;
 	const masked_digits: string[] = [];
+	let caller_digits = "";
 	for (const turn of planned) {
 		if (turn.row === undefined) {
 			await storeNew(deps, call_id, turn);
@@ -150,11 +151,11 @@ export async function mergeRecordTurns(
 			continue;
 		redacted++;
 		const kept = new Set(digitRunsOf(turn.text));
-		masked_digits.push(
-			...digitRunsOf(turn.row.text).filter((d) => !kept.has(d)),
-		);
+		const masked = digitRunsOf(turn.row.text).filter((d) => !kept.has(d));
+		masked_digits.push(...masked);
+		if (turn.role === "caller") caller_digits += masked.join("");
 	}
-	return { appended, redacted, masked_digits };
+	return { appended, redacted, masked_digits, caller_digits };
 }
 
 export interface TurnMerge {
@@ -162,4 +163,6 @@ export interface TurnMerge {
 	redacted: number;
 	/** OR-1: digit runs the redaction by id removed from stored rows (a number saved from them is withdrawn). */
 	masked_digits: string[];
+	/** The same of the caller's turns only, joined as given (a card in parts). */
+	caller_digits: string;
 }

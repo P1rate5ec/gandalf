@@ -1,8 +1,12 @@
 import type { Clock } from "../../adapters/clock/port.js";
 import type { IdGenerator } from "../../adapters/ids/port.js";
 import type { LeadSpool, SpoolRecord } from "../../adapters/spool/port.js";
-import { CardDigitTrail } from "../../domain/safety/card_stream.js";
-import { maskDigitRuns, redactCardNumbers } from "../../domain/safety/index.js";
+import {
+	CardScreen,
+	maskCardDigits,
+	maskDigitRuns,
+	redactCardNumbers,
+} from "../../domain/safety/index.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { SaidTurn } from "./relay_call.js";
 
@@ -54,30 +58,43 @@ export interface LeadDeps {
 	log(event: string, fields?: Record<string, unknown>): void;
 }
 
-/** What was said without card numbers, one given over several turns included (D-082). */
-function withoutCardsAcross(said: readonly SaidTurn[]): SaidTurn[] {
-	const trail = new CardDigitTrail();
+/**
+ * What was said without card numbers, one given over several turns included (D-082): the session's
+ * own card screen over the words and the keys, in order. Keys are read here and kept nowhere; a
+ * count of keys is not digits.
+ */
+function withoutCardsAcross(said: readonly SaidTurn[]): SpoolRecord["turns"] {
+	const screen = new CardScreen();
 	const turns = said.map(({ role, text }) => ({
 		role,
-		text: redactCardNumbers(text).text,
+		text: role === "caller" ? text : redactCardNumbers(text).text,
 	}));
+	const cards: string[] = [];
 	let card = false;
-	turns.forEach((turn, index) => {
-		if (turn.role !== "caller") return;
-		const { text, burned, redactions } = trail.push(index, turn.text);
-		turn.text = text;
-		for (const { seq, text: without } of burned) {
+	said.forEach(({ role, text, keys }, index) => {
+		const turn = turns[index];
+		if (role !== "caller" || turn === undefined || keys === "") return;
+		const screened =
+			keys === undefined
+				? screen.push(index, text, "speech")
+				: screen.push(index, keys, "keypad");
+		if (keys === undefined) turn.text = screened.text;
+		for (const { seq, text: without } of screened.burned) {
 			const earlier = turns[seq];
-			if (earlier !== undefined) earlier.text = without;
+			if (earlier !== undefined && said[seq]?.keys === undefined)
+				earlier.text = without;
 		}
-		card ||= redactions > 0;
+		cards.push(...screened.cards);
+		card ||= screened.redactions > 0;
 	});
-	// A card was found: what the receptionist read back of it goes too.
-	return turns.map((turn) =>
-		card && turn.role === "assistant"
-			? { ...turn, text: maskDigitRuns(turn.text).text }
-			: turn,
-	);
+	// A card was found: any other piece of it goes, and what the receptionist read back.
+	return turns.map(({ role, text }) => ({
+		role,
+		text:
+			card && role === "assistant"
+				? maskDigitRuns(text).text
+				: maskCardDigits(text, cards),
+	}));
 }
 
 /**

@@ -14,7 +14,8 @@ const VERDICT = {
 export type SystemCloseAudit =
 	| "action_lapsed"
 	| "read_back_never_heard"
-	| "action_expired_at_call_end";
+	| "action_expired_at_call_end"
+	| "action_card_withdrawn";
 
 /** The caller closes by voice or keypad; only the system closes a lapsed read-back. */
 export type CloseInput = { call_id: string; action_id: string } & (

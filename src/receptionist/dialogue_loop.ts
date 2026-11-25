@@ -324,7 +324,9 @@ async function openProposal(
 	const id = result.data?.confirmation_id;
 	if (typeof id !== "string") return undefined;
 	const row = await pendingActionOf(core.services, core.callId);
-	return row?.id === id ? { action_id: id, content: row.readBack } : undefined;
+	if (row?.id !== id) return undefined;
+	core.proposals.set(id, [row.readBack, row.payload]);
+	return { action_id: id, content: row.readBack };
 }
 
 function rememberIds(core: SessionCore, result: ToolResult): void {

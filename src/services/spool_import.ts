@@ -5,6 +5,7 @@ import { maskLongNumbers } from "../domain/safety/index.js";
 import { closeUnfinishedActions } from "./action_settle.js";
 import { recordAudit } from "./audit.js";
 import { endCall, markCallUrgent, startCall } from "./calls.js";
+import { withdrawCardFromRecords } from "./card_withdrawal.js";
 import { saveUnverifiedCallerDetails } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { isErasedCall } from "./erased_call.js";
@@ -16,7 +17,7 @@ import {
 	capturedDetails,
 	redactedCapture,
 } from "./spool_capture.js";
-import { mergeRecordTurns } from "./spool_turns.js";
+import { mergeRecordTurns, type TurnMerge } from "./spool_turns.js";
 import { raiseUrgent } from "./urgent.js";
 
 /*
@@ -154,6 +155,23 @@ async function auditErased(
 	});
 }
 
+/**
+ * N-1: what the session withdrew as a card's and could not reach the database for: the read-backs
+ * it names, and every tool call that holds the digits the redaction of the caller's turns took
+ * away. Before the call's actions are settled, so that nothing of it is stored from them.
+ */
+async function withdrawCardOfRecord(
+	deps: ServiceDeps,
+	call_id: string,
+	turns: TurnMerge,
+	record: SpoolRecord,
+): Promise<void> {
+	const named = record.withdrawn_actions;
+	if (named === undefined) return;
+	const cards = turns.caller_digits === "" ? [] : [turns.caller_digits];
+	await withdrawCardFromRecords(deps, call_id, { cards, named });
+}
+
 /** A later attempt for a spool_id already imported: merged into that import's call. */
 async function mergeIntoImported(
 	tx: Tx,
@@ -194,6 +212,7 @@ async function mergeIntoImported(
 	}
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
 	await withdrawAfterReplay(deps, row.id, turns.masked_digits, record);
+	await withdrawCardOfRecord(deps, row.id, turns, record);
 	// The highest attempt applied is kept on these audit rows, so a later replay knows it.
 	const newer =
 		attempt !== undefined && (applied === undefined || attempt > applied);
@@ -303,8 +322,10 @@ async function importNew(
 		: await mergeRecordTurns(deps, call.id, record);
 	if (turns !== undefined) await addCapturedWork(tx, deps, call.id, record);
 	// Round 3: after the details are saved, so a phone made of card digits is withdrawn again.
-	if (turns !== undefined)
+	if (turns !== undefined) {
 		await withdrawAfterReplay(deps, call.id, turns.masked_digits, record);
+		await withdrawCardOfRecord(deps, call.id, turns, record);
+	}
 	// Task 13b Part J: nothing is left pending on the call replay ends.
 	await closeUnfinishedActions(deps, call.id);
 	await endCall(deps, call.id, "internal_failure");

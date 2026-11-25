@@ -50,6 +50,8 @@ export const spoolRecordSchema = z.object({
 	attempt: z.number().int().positive().optional(),
 	// HR-4: optional; any value but a boolean makes the line corrupt.
 	phone_withdrawn: z.boolean().optional(),
+	// N-1: ids only; any string here (the import acts only on an action of the record's call).
+	withdrawn_actions: z.array(z.string()).optional(),
 });
 
 export type ParsedLine =
@@ -113,6 +115,15 @@ export function wholeLines(text: string): {
 	};
 }
 
+/** Every read-back `earlier` withdrew is withdrawn by `later` too. */
+function namesEveryWithdrawal(
+	later: SpoolRecord,
+	earlier: SpoolRecord,
+): boolean {
+	const named = new Set(later.withdrawn_actions);
+	return (earlier.withdrawn_actions ?? []).every((id) => named.has(id));
+}
+
 function turnKey(turn: SpoolRecord["turns"][number]): string {
 	return `${turn.role}\u0000${turn.text}`;
 }
@@ -131,6 +142,7 @@ export function covers(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (earlier.urgent === true && later.urgent !== true) return false;
 	if (earlier.phone_withdrawn === true && later.phone_withdrawn !== true)
 		return false;
+	if (!namesEveryWithdrawal(later, earlier)) return false;
 	const keys = Object.keys(
 		earlier.captured,
 	) as (keyof SpoolRecord["captured"])[];
@@ -226,5 +238,6 @@ export function supersedes(later: SpoolRecord, earlier: SpoolRecord): boolean {
 	if (earlier.urgent === true && later.urgent !== true) return false;
 	if (earlier.phone_withdrawn === true && later.phone_withdrawn !== true)
 		return false;
+	if (!namesEveryWithdrawal(later, earlier)) return false;
 	return holdsEveryTurn(later, earlier);
 }

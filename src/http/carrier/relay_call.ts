@@ -48,6 +48,11 @@ export interface RelayCallDeps {
 export interface SaidTurn {
 	readonly role: "caller" | "assistant";
 	readonly text: string;
+	/**
+	 * The keys of a keypad entry ("" for a silence), in memory only: the card screen reads them
+	 * before anything is written, and no record or log holds them (`text` says how many).
+	 */
+	readonly keys?: string;
 }
 
 interface Queued {
@@ -201,6 +206,9 @@ export class RelayCall {
 					: input.kind === "dtmf"
 						? `[keypad: ${input.digits.length} keys]`
 						: "[silence]",
+			...(input.kind === "speech"
+				? {}
+				: { keys: input.kind === "dtmf" ? input.digits : "" }),
 		});
 		this.queue.push({ input, at: this.deps.timer.now() });
 		void this.drain();

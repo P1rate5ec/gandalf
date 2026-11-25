@@ -1,6 +1,9 @@
 import type { LlmMessage } from "../adapters/llm/port.js";
 import { CardDigitTrail } from "../domain/safety/card_stream.js";
 
+/** A keypad event line: what stands before the keys, the keys, and what follows them. */
+const KEYPAD_EVENT = /^(\[keypad: caller pressed )([0-9*#]+)(.*)$/s;
+
 /**
  * The last check before a model request. Caller speech and keypad events are joined
  * across the whole call. A card number that completes anywhere in that sequence is
@@ -14,13 +17,24 @@ export function guardCallerCardTexts(
 ): LlmMessage[] {
 	const trail = new CardDigitTrail();
 	const replaced = new Map<number, string>();
+	const keypad = new Map<number, { before: string; after: string }>();
+	const place = (index: number, text: string): void => {
+		const event = keypad.get(index);
+		replaced.set(
+			index,
+			event === undefined ? text : `${event.before}${text}${event.after}`,
+		);
+	};
 	messages.forEach((message, index) => {
 		if (message.role !== "user") return;
 		if (message.text.startsWith("[") && !message.text.startsWith("[keypad:"))
 			return;
-		const result = trail.push(index, message.text);
-		if (result.text !== message.text) replaced.set(index, result.text);
-		for (const burned of result.burned) replaced.set(burned.seq, burned.text);
+		const [, before, keys, after] = KEYPAD_EVENT.exec(message.text) ?? [];
+		if (before !== undefined) keypad.set(index, { before, after: after ?? "" });
+		const pushed = keys ?? message.text;
+		const result = trail.push(index, pushed);
+		if (result.text !== pushed) place(index, result.text);
+		for (const burned of result.burned) place(burned.seq, burned.text);
 	});
 	if (replaced.size === 0) return messages.slice();
 	return messages.map((message, index) => {

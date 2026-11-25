@@ -1,4 +1,17 @@
-import { CARD_REDACTION_MARK, passesLuhn } from "./redact_card_numbers.js";
+import { couldBeginCard, isCardShaped } from "./card_brands.js";
+import {
+	type DigitRun,
+	digitOnly,
+	digitRuns,
+	FILLER,
+	GAP,
+	MAX_GAP_CHARS,
+	redactDigitRuns,
+	SEPARATOR,
+} from "./digit_runs.js";
+import { passesLuhn } from "./redact_card_numbers.js";
+
+export { type DigitRun, digitRuns } from "./digit_runs.js";
 
 /**
  * Card digits the per-turn redactor misses, kept out of a provider request.
@@ -15,46 +28,28 @@ import { CARD_REDACTION_MARK, passesLuhn } from "./redact_card_numbers.js";
  * digits complete a card with it.
  *
  * A run starts the buffer only when it holds at least 4 digits, or the whole input
- * is digit material (a keypad entry, or "4111" on its own), or it ends a sentence about
- * a card ("my card is 4"). A later input's shorter run continues a live buffer. Eight inputs with no digit run clear the buffer.
+ * is digit material (a keypad entry, "#" and "*" included, or "4111" on its own), or its
+ * sentence is about a card ("my card starts with a 4"). A later input's shorter run
+ * continues a live buffer. An input that puts a lead-in before its digits ("and it's 9903")
+ * continues only digits given in a sentence about a card, and only to a whole card: an
+ * ordinary "it's ..." is a new number. Eight inputs with no digit run clear the buffer.
+ *
+ * `cards` says which of the joined digits ARE the card, so that a number saved from them can be
+ * withdrawn: the whole inputs that make one exactly, else a window that begins where an input's
+ * digits (or a group of four or more) begin; either way of a known card's shape (issuer prefix and
+ * length). A window that only happens to pass Luhn redacts text, and withdraws no phone number.
  */
 
 const MIN_CARD_DIGITS = 13;
 const MAX_CARD_DIGITS = 19;
+/** A thirteen-digit card is taken back only when whole inputs make it: a phone number and a few
+ * more keys pass for one too often. */
+const MIN_SHAPED_WINDOW = 14;
 const TAIL_DIGITS = MAX_CARD_DIGITS - 1;
 const START_RUN_DIGITS = 4;
 const QUIET_INPUTS_THAT_CLEAR = 8;
-const MAX_GAP_CHARS = 24;
-
-const DIGIT_WORD = "zero|oh|one|two|three|four|five|six|seven|eight|nine";
-const FILLER = "uh|um|er|ah|hmm";
-const SEPARATOR = "dash|hyphen|slash|dot|and|then|space|comma";
-const GAP = String.raw`(?:[\s.,/\-!?]+|\b(?:${SEPARATOR}|${FILLER})\b\s*)*`;
-
-const TOKEN = new RegExp(
-	String.raw`\b(?:double|triple)\s+(?:${DIGIT_WORD})\b|(?:${DIGIT_WORD})+\d+|\d+(?:${DIGIT_WORD})+|\b(?:${DIGIT_WORD})\b|\d+`,
-	"gi",
-);
-
-const WORD_DIGIT: Readonly<Record<string, string>> = {
-	zero: "0",
-	oh: "0",
-	one: "1",
-	two: "2",
-	three: "3",
-	four: "4",
-	five: "5",
-	six: "6",
-	seven: "7",
-	eight: "8",
-	nine: "9",
-};
-
-export interface DigitRun {
-	readonly start: number;
-	readonly end: number;
-	readonly digits: string;
-}
+/** The lengths of phone numbers: after a lead-in such digits are a new number, not a card's. */
+const PHONE_LENGTHS: ReadonlySet<number> = new Set([7, 10, 11]);
 
 export interface TrailPush {
 	readonly text: string;
@@ -66,148 +61,126 @@ export interface TrailPush {
 	 * input's; empty when no such exact run exists (a window may also end inside an input).
 	 */
 	readonly card_parts: readonly string[];
+	/** The digits of the card (or cards) completed, as the caller gave them. */
+	readonly cards: readonly string[];
 }
 
 interface Piece {
 	seq: number;
 	text: string;
 	digits: string;
+	/** Where in `digits` a card may begin: each run, and each group of four or more digits. */
+	starts: readonly number[];
+	/** Redacted by a window that was no card's: only a window of a card's shape may use it again. */
+	spent?: boolean;
 }
 
-function wordsOf(raw: string): string[] {
-	return [
-		...raw
-			.toLowerCase()
-			.matchAll(/zero|oh|one|two|three|four|five|six|seven|eight|nine/g),
-	].map((match) => WORD_DIGIT[match[0]] ?? "");
-}
-
-function digitsOfToken(raw: string): string {
-	const text = raw.toLowerCase().replace(/\s+/g, " ");
-	const repeat = text.startsWith("triple ")
-		? 3
-		: text.startsWith("double ")
-			? 2
-			: 1;
-	const word = text.replace(/^(?:double|triple) /, "");
-	if (/^\d+$/.test(word) && repeat === 1) return word;
-	const gluedHead = word.match(
-		/^((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)+)(\d+)$/,
-	);
-	if (gluedHead?.[1] !== undefined && gluedHead[2] !== undefined)
-		return `${wordsOf(gluedHead[1]).join("")}${gluedHead[2]}`;
-	const gluedTail = word.match(
-		/^(\d+)((?:zero|oh|one|two|three|four|five|six|seven|eight|nine)+)$/,
-	);
-	if (gluedTail?.[1] !== undefined && gluedTail[2] !== undefined)
-		return `${gluedTail[1]}${wordsOf(gluedTail[2]).join("")}`;
-	const one = WORD_DIGIT[word];
-	return one === undefined ? "" : one.repeat(repeat);
-}
-
-/** Digit runs in `text`, joined across separators and fillers of at most 24 characters. */
-export function digitRuns(text: string): DigitRun[] {
-	const tokens = [...text.matchAll(TOKEN)].flatMap((match) => {
-		const digits = digitsOfToken(match[0]);
-		if (digits === "" || match.index === undefined) return [];
-		return [
-			{
-				start: match.index,
-				end: match.index + match[0].length,
-				digits,
-			},
-		];
-	});
-	const runs: DigitRun[] = [];
-	const gap = new RegExp(`^${GAP}$`, "i");
-	for (const token of tokens) {
-		const previous = runs[runs.length - 1];
-		const between =
-			previous === undefined ? "" : text.slice(previous.end, token.start);
-		if (
-			previous !== undefined &&
-			between.length <= MAX_GAP_CHARS &&
-			gap.test(between)
-		) {
-			runs[runs.length - 1] = {
-				start: previous.start,
-				end: token.end,
-				digits: previous.digits + token.digits,
-			};
-		} else {
-			runs.push({ ...token });
-		}
-	}
-	return runs;
-}
-
-function digitOnly(text: string): boolean {
-	if (text.trim() === "") return false;
-	const stripped = text
-		.replace(TOKEN, "")
-		.replace(
-			new RegExp(String.raw`[\s.,/\-!?]+|\b(?:${SEPARATOR}|${FILLER})\b`, "gi"),
-			"",
-		);
-	return stripped.trim() === "";
+interface Window {
+	start: number;
+	end: number;
 }
 
 const ABOUT_A_CARD = /\b(?:card|visa|mastercard|amex|credit|debit)\b/i;
+/** Words a caller puts before or after the next part of a number already begun. */
+const LEAD_IN = new RegExp(
+	String.raw`^(?:[\s.,/\-!?;:*#]|\b(?:${SEPARATOR}|${FILLER}|okay|ok|so|yes|yeah|right|now|it's|it’s|its|it is|is|are|that's|the|rest|of it|last|next|second|third|final|part|bit|digits?|numbers|please|thanks|thank you)\b)*$`,
+	"i",
+);
+/** "the last four are ...": a count of digits, not a digit. */
+const COUNTS_DIGITS = /\b(?:last|next|first|other|final)\s+$/i;
 
-/** A run that ends a sentence about a card: "my card is 4" before the rest of it. */
-function beginsCard(text: string, run: DigitRun): boolean {
-	return ABOUT_A_CARD.test(text) && !/[a-z0-9]/i.test(text.slice(run.end));
+/** The sentence is about a payment card. */
+export function aboutACard(text: string): boolean {
+	return ABOUT_A_CARD.test(text);
 }
 
-/** The earlier pieces of `all` whose digits with the newest piece's are exactly one card. */
-function cardParts(all: readonly Piece[]): string[] {
-	for (let from = 0; from < all.length - 1; from++) {
-		const digits = all.slice(from).map((piece) => piece.digits);
-		const { length } = digits.join("");
-		if (
-			length >= MIN_CARD_DIGITS &&
-			length <= MAX_CARD_DIGITS &&
-			passesLuhn(digits.join(""))
-		)
-			return digits.slice(0, -1);
-	}
-	return [];
+function isCount(text: string, run: DigitRun): boolean {
+	return (
+		run.digits.length === 1 && COUNTS_DIGITS.test(text.slice(0, run.start))
+	);
 }
 
-function luhnWindows(digits: string): Array<{ start: number; end: number }> {
-	const found: Array<{ start: number; end: number }> = [];
-	for (let start = 0; start < digits.length; start++) {
-		for (
-			let length = MIN_CARD_DIGITS;
-			length <= MAX_CARD_DIGITS && start + length <= digits.length;
-			length++
-		) {
-			if (passesLuhn(digits.slice(start, start + length)))
-				found.push({ start, end: start + length });
+function pieceOf(seq: number, text: string, runs: readonly DigitRun[]): Piece {
+	const starts: number[] = [];
+	let digits = "";
+	for (const run of runs) {
+		starts.push(digits.length);
+		for (const token of run.tokens) {
+			if (
+				token.digits.length >= START_RUN_DIGITS &&
+				!starts.includes(digits.length)
+			)
+				starts.push(digits.length);
+			digits += token.digits;
 		}
 	}
+	return { seq, text, digits, starts };
+}
+
+const joined = (pieces: readonly Piece[]): string =>
+	pieces.map((piece) => piece.digits).join("");
+
+/** Where each piece begins in the joined digits. */
+function offsets(pieces: readonly Piece[]): number[] {
+	let at = 0;
+	return pieces.map((piece) => {
+		const from = at;
+		at += piece.digits.length;
+		return from;
+	});
+}
+
+/** The first piece from which all of `pieces`, whole, are exactly one card; -1 when none is. */
+function exactFrom(pieces: readonly Piece[]): number {
+	for (let from = 0; from < pieces.length - 1; from++) {
+		const digits = joined(pieces.slice(from));
+		if (
+			digits.length >= MIN_CARD_DIGITS &&
+			digits.length <= MAX_CARD_DIGITS &&
+			passesLuhn(digits)
+		)
+			return from;
+	}
+	return -1;
+}
+
+/** Windows of a known card's shape that begin where a card may begin and end after `prior`. */
+function shapedWindows(pieces: readonly Piece[], prior: number): Window[] {
+	const digits = joined(pieces);
+	const starts = new Set<number>();
+	offsets(pieces).forEach((from, index) => {
+		for (const at of pieces[index]?.starts ?? []) {
+			// "oh 4111 ...": a zero is never a card's first digit.
+			let start = from + at;
+			while (digits[start] === "0") start++;
+			starts.add(start);
+		}
+	});
+	const found: Window[] = [];
+	for (const start of starts)
+		for (
+			let end = Math.max(start + MIN_SHAPED_WINDOW, prior + 1);
+			end <= Math.min(digits.length, start + MAX_CARD_DIGITS);
+			end++
+		)
+			if (isCardShaped(digits.slice(start, end))) found.push({ start, end });
 	return found;
 }
 
-/** Every digit run in `text` replaced by the card mark. */
-export function redactDigitRuns(text: string): string {
-	return text
-		.replace(TOKEN, (token) =>
-			digitsOfToken(token) === "" ? token : CARD_REDACTION_MARK,
+function luhnWindows(digits: string, first: number, prior: number): Window[] {
+	const found: Window[] = [];
+	for (let start = first; start < digits.length; start++)
+		for (
+			let end = Math.max(start + MIN_CARD_DIGITS, prior + 1);
+			end <= Math.min(digits.length, start + MAX_CARD_DIGITS);
+			end++
 		)
-		.replace(
-			new RegExp(
-				String.raw`(?:${CARD_REDACTION_MARK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?:[\s.,/\-!?]+${CARD_REDACTION_MARK.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})+`,
-				"g",
-			),
-			CARD_REDACTION_MARK,
-		)
-		.replace(/\s+/g, " ")
-		.trim();
+			if (passesLuhn(digits.slice(start, end))) found.push({ start, end });
+	return found;
 }
 
-function tail(pieces: Piece[]): Piece[] {
-	let count = pieces.reduce((n, piece) => n + piece.digits.length, 0);
+function tail(pieces: readonly Piece[]): Piece[] {
+	let count = joined(pieces).length;
 	const kept = [...pieces];
 	while (count > TAIL_DIGITS && kept.length > 0) {
 		const first = kept[0];
@@ -217,13 +190,28 @@ function tail(pieces: Piece[]): Piece[] {
 			kept.shift();
 			continue;
 		}
+		const cut = count - TAIL_DIGITS;
 		kept[0] = {
 			...first,
-			digits: first.digits.slice(count - TAIL_DIGITS),
+			digits: first.digits.slice(cut),
+			starts: first.starts.filter((s) => s >= cut).map((s) => s - cut),
 		};
 		count = TAIL_DIGITS;
 	}
 	return kept;
+}
+
+/** The pieces (by index) that hold a digit of one of `windows`. */
+function piecesUnder(
+	pieces: readonly Piece[],
+	windows: readonly Window[],
+): Set<number> {
+	const under = new Set<number>();
+	offsets(pieces).forEach((start, index) => {
+		const end = start + (pieces[index]?.digits.length ?? 0);
+		if (windows.some((w) => start < w.end && end > w.start)) under.add(index);
+	});
+	return under;
 }
 
 /**
@@ -233,81 +221,143 @@ export class CardDigitTrail {
 	private pieces: Piece[] = [];
 	private quiet = 0;
 
+	/** Live digits were given in a sentence about a card. */
+	get aboutCard(): boolean {
+		return this.pieces.some((piece) => aboutACard(piece.text));
+	}
+
 	push(seq: number, text: string): TrailPush {
-		const runs = digitRuns(text);
-		const live = this.pieces.reduce((n, piece) => n + piece.digits.length, 0);
+		const runs = digitRuns(text).filter((run) => !isCount(text, run));
+		const starts =
+			this.pieces.length > 0 || digitOnly(text) || aboutACard(text);
 		const kept = runs.filter(
-			(run) =>
-				run.digits.length >= START_RUN_DIGITS ||
-				digitOnly(text) ||
-				live > 0 ||
-				beginsCard(text, run),
+			(run) => run.digits.length >= START_RUN_DIGITS || starts,
 		);
-		if (kept.length === 0) {
+		const untouched = {
+			text,
+			redactions: 0,
+			burned: [],
+			card_parts: [],
+			cards: [],
+		};
+		const first = kept[0];
+		if (first === undefined) {
 			this.quiet += 1;
 			if (this.quiet >= QUIET_INPUTS_THAT_CLEAR) this.pieces = [];
-			return { text, redactions: 0, burned: [], card_parts: [] };
+			return untouched;
 		}
 		this.quiet = 0;
-		const fresh: Piece[] = [
-			{
-				seq,
-				text,
-				digits: kept.map((run) => run.digits).join(""),
-			},
-		];
+		const fresh = pieceOf(seq, text, kept);
 		// "No, it's 416..." is a new number. Only a digit-only input, or one
 		// whose digits start the text, continues a card split across turns.
-		const prefix = text.slice(0, kept[0]?.start ?? 0);
+		const prefix = text.slice(0, first.start);
 		const continues =
 			digitOnly(text) ||
 			/^\[keypad:/i.test(text) ||
 			(prefix.length <= MAX_GAP_CHARS &&
 				new RegExp(`^${GAP}$`, "i").test(prefix));
-		if (!continues) this.pieces = [];
-		const all = [...this.pieces, ...fresh];
-		const digits = all.map((piece) => piece.digits).join("");
-		const priorLength = digits.length - (fresh[0]?.digits.length ?? 0);
-		const windows = luhnWindows(digits).filter(
-			(window) => window.end > priorLength,
-		);
+		const ledIn = !continues && this.ledIn(fresh, kept);
+		if (!continues && !ledIn) this.pieces = [];
+		const all = [...this.pieces, fresh];
+		const prior = joined(this.pieces).length;
+		const digits = joined(all);
+		const from = exactFrom(all);
+		const shaped = shapedWindows(all, prior);
+		const whole = {
+			start: offsets(all)[from] ?? 0,
+			end: digits.length,
+		};
+		const exact = from >= 0 && isCardShaped(digits.slice(whole.start));
+		const cards = exact ? [whole] : shaped;
+		// After a lead-in only a card burns: the joined digits are the caller's word for it.
+		const spent = this.pieces.findLastIndex((piece) => piece.spent === true);
+		const windows = ledIn
+			? cards
+			: [...cards, ...luhnWindows(digits, offsets(all)[spent + 1] ?? 0, prior)];
 		if (windows.length === 0) {
 			this.pieces = tail(all);
-			return { text, redactions: 0, burned: [], card_parts: [] };
+			return untouched;
 		}
-		const burned = new Set<number>();
-		all.forEach((piece, index) => {
-			const start = all
-				.slice(0, index)
-				.reduce((n, item) => n + item.digits.length, 0);
-			const end = start + piece.digits.length;
-			if (windows.some((window) => start < window.end && end > window.start))
-				burned.add(index);
-		});
-		const prior = new Map<number, string>();
+		const burned = piecesUnder(all, windows);
+		const prior_texts = new Map<number, string>();
 		this.pieces.forEach((piece, index) => {
-			if (burned.has(index)) prior.set(piece.seq, redactDigitRuns(piece.text));
+			if (burned.has(index))
+				prior_texts.set(piece.seq, redactDigitRuns(piece.text));
 		});
-		const currentBurned = burned.has(this.pieces.length);
-		this.pieces = tail(all.filter((_piece, index) => !burned.has(index)));
+		const currentBurned = burned.has(all.length - 1);
+		// By chance ("416 555 0123", then the first half of a card): redacted, and kept in mind, so
+		// that the second half still completes the card.
+		this.pieces = tail(
+			cards.length > 0
+				? all.filter((_piece, index) => !burned.has(index))
+				: all.map((piece, index) =>
+						burned.has(index)
+							? { ...piece, text: redactDigitRuns(piece.text), spent: true }
+							: piece,
+					),
+		);
 		return {
 			text: currentBurned ? redactDigitRuns(text) : text,
-			redactions: windows.length,
-			burned: [...prior.entries()].map(([priorSeq, priorText]) => ({
-				seq: priorSeq,
-				text: priorText,
-			})),
-			card_parts: cardParts(all),
+			redactions: new Set(windows.map((w) => `${w.start}-${w.end}`)).size,
+			burned: [...prior_texts].map(([s, t]) => ({ seq: s, text: t })),
+			card_parts:
+				from < 0 ? [] : all.slice(from, -1).map((piece) => piece.digits),
+			cards: [...new Set(cards.map((w) => digits.slice(w.start, w.end)))],
 		};
+	}
+
+	/**
+	 * A whole card was given in one input: the inputs that hold pieces of it ("5425 2334", then
+	 * the number again from its start) leave the buffer and are to be rewritten.
+	 */
+	forget(cards: readonly string[]): { seq: number; text: string }[] {
+		const under = new Set<number>();
+		for (let from = 0; from < this.pieces.length; from++)
+			for (let to = this.pieces.length; to > from; to--) {
+				const digits = joined(this.pieces.slice(from, to));
+				if (
+					digits.length < START_RUN_DIGITS ||
+					!cards.some((card) => card.includes(digits))
+				)
+					continue;
+				for (let index = from; index < to; index++) under.add(index);
+				break;
+			}
+		const texts = this.pieces
+			.filter((_piece, index) => under.has(index))
+			.map(({ seq, text }) => ({ seq, text: redactDigitRuns(text) }));
+		this.pieces = this.pieces.filter((_piece, index) => !under.has(index));
+		return texts;
 	}
 
 	/** The two-turn redactor rewrote an input already stored here. */
 	noteRewrite(seq: number, text: string): void {
-		const runs = digitRuns(text);
-		const digits = runs.map((run) => run.digits).join("");
-		this.pieces = this.pieces.filter((piece) => piece.seq !== seq);
-		if (digits.length >= START_RUN_DIGITS || this.pieces.length > 0)
-			this.pieces.push({ seq, text, digits });
+		const piece = pieceOf(seq, text, digitRuns(text));
+		this.pieces = this.pieces.filter((p) => p.seq !== seq);
+		if (piece.digits.length >= START_RUN_DIGITS || this.pieces.length > 0)
+			this.pieces.push(piece);
 		this.pieces = tail(this.pieces);
+	}
+
+	/** A lead-in, one run of digits and nothing else, that can still belong to the card begun. */
+	private ledIn(fresh: Piece, runs: readonly DigitRun[]): boolean {
+		const run = runs[0];
+		if (run === undefined || runs.length > 1 || !this.aboutCard) return false;
+		const before = fresh.text
+			.slice(0, run.start)
+			.replace(/\b(?:two|three|four|five|six|eight)\b/gi, "");
+		if (!LEAD_IN.test(before) || !LEAD_IN.test(fresh.text.slice(run.end)))
+			return false;
+		const all = [...this.pieces, fresh];
+		const digits = joined(all);
+		const from = exactFrom(all);
+		// A phone number after a lead-in joins only what is a card in every way.
+		if (from >= 0 && isCardShaped(joined(all.slice(from)))) return true;
+		if (PHONE_LENGTHS.has(fresh.digits.length)) return false;
+		const prior = digits.length - fresh.digits.length;
+		return (
+			shapedWindows(all, prior).length > 0 ||
+			(digits.length <= MAX_CARD_DIGITS && couldBeginCard(digits))
+		);
 	}
 }
