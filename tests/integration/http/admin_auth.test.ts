@@ -271,14 +271,16 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two and the follow-up pages' three", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the office's one and the photos' two", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(5);
+		expect(printed.match(/POST/g)).toHaveLength(8);
 		expect(printed).toContain("kill (POST)");
 		expect(printed).toContain("approvals/:id (POST)");
 		expect(printed).toContain("switch (POST)");
 		expect(printed).toContain("simulate (POST)");
 		expect(printed).toContain(":action (POST)");
+		expect(printed).toContain("photos (GET, POST)");
+		expect(printed).toContain(":act (POST)");
 	});
 });

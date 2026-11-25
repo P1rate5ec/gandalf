@@ -22,6 +22,10 @@ import {
 	type AdminLogin,
 	hashNewLogin,
 } from "../../../src/http/admin/login_store.js";
+import {
+	OFFICE_FORM_PAGES,
+	OFFICE_LIST_PAGES,
+} from "../../../src/http/admin/pages_office.js";
 import { recordAudit } from "../../../src/services/audit.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 
@@ -281,6 +285,8 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/products",
 		"/offers",
 		"/desk",
+		...OFFICE_LIST_PAGES.map((page) => page.path),
+		...OFFICE_FORM_PAGES.map((page) => page.path),
 		"/healthz",
 		"/readyz",
 	];

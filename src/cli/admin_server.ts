@@ -66,7 +66,9 @@ async function main(): Promise<void> {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config: loadBusinessConfig(
+					process.env.ADMIN_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
+				),
 			},
 			login: resolved.login,
 			photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),

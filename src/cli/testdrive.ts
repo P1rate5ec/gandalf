@@ -114,7 +114,12 @@ export function planEnvironments(
 				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
 				: {}),
 		},
-		admin: { ...base, DATABASE_MIGRATE: "off" },
+		admin: {
+			...base,
+			DATABASE_MIGRATE: "off",
+			ADMIN_BUSINESS_CONFIG: "testdrive/business.yaml",
+			JOB_PHOTO_DIR: "var/testdrive/job_photos",
+		},
 		due: {
 			...base,
 			DATABASE_MIGRATE: "off",
