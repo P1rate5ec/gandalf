@@ -62,3 +62,6 @@ package, no push in this round.
 - Card lane implemented (`0ca1e22`): the four files 90 of 90; implementer's own wider runs 95 files 1,738 passed and 231 files 2,790 passed;
   tsc, biome, boundaries clean. Not the whole suite. Nine open limits CD-1 to CD-9; CD-2 (a true spoken phone can be withdrawn in 3 to 20% of
   measured cases when keys follow) and CD-6, CD-8 given to the security reviewer (opus), with lane fixe.
+- Lane rest implemented (`2eaa6e1`): 34 red now green (60 of 60 in the three files); its wider run 79 files, 1,488 passed; tsc, biome, boundaries clean.
+  No schema change. Coordinator's ruling on FL-88: removing text that holds exactly the erased person's own digits is acceptable. Security
+  review (opus, own worktree f-sec2) running beside the card review (f-sec).
