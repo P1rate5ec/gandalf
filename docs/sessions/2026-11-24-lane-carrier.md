@@ -8,3 +8,4 @@ Branch `lane/f-carrier`. Builder: Opus. Plan: `docs/superpowers/plans/2026-11-24
   HTTP seam, the voice-loop client, the outbox, the follow-up queue and the owner alerts. Vendor wire facts not in
   research were read on the vendor's public documentation pages (cited in the code); no vendor API was called.
 - 20:15 The carrier server's calls, relay session, text intake, brain client and settings: `node_modules/.bin/vitest run tests/integration/http/carrier tests/unit/http/carrier --maxWorkers=1` 114 passed (a fake carrier that signs and opens real sockets; one test goes through the real brain app).
+- 20:22 Senders (SMS, WhatsApp, email) and the email provider's signed events, on local fakes: `node_modules/.bin/vitest run tests/unit/adapters/messaging --maxWorkers=1`.

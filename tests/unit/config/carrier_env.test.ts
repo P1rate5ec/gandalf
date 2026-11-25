@@ -26,9 +26,9 @@ describe("defaults", () => {
 			DELIVERY_FOLLOW_UPS: false,
 			DELIVERY_OWNER_ALERTS: false,
 			DELIVERY_ALLOW_LIST: { kind: "nobody" },
-			DELIVERY_SINCE: undefined,
 			DELIVERY_DAILY_CAP: 20,
 		});
+		expect(env.DELIVERY_SINCE).toBeUndefined();
 		expect(deliveryProblems(env)).toEqual([]);
 		expect(carrierServerProblems(env).length).toBeGreaterThan(0);
 	});
