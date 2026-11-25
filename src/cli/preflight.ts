@@ -19,6 +19,7 @@ import {
 	decideAppointments,
 	decideBusinessFacts,
 } from "../services/preflight/checks_business.js";
+import { carrierChecks } from "../services/preflight/checks_carrier.js";
 import {
 	decideClock,
 	decideReachable,
@@ -263,6 +264,9 @@ async function gather(
 				unknown_model_variables: unknownModelVariables(ctx.env),
 			}),
 		])),
+		...(await bound(["env.carrier", "env.delivery"], "fail", () =>
+			carrierChecks(ctx.env),
+		)),
 		...(await bound(["database.target"], "fail", () => [
 			checkDatabaseTarget(ctx.env, mode, migrateSetting(ctx.env)),
 		])),

@@ -30,6 +30,8 @@ export type CheckStatus = (typeof CHECK_STATUSES)[number];
 export const CHECK_IDS = [
 	"env.brain",
 	"env.model",
+	"env.carrier",
+	"env.delivery",
 	"database.target",
 	"database.reachable",
 	"database.schema",
