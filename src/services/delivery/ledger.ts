@@ -21,6 +21,8 @@ import type { Candidate, Loaded } from "./settings.js";
 
 /** Longer than any sender's own deadline. */
 export const LEASE_MS = 2 * 60_000;
+/** A refused key or a channel with none is the owner's to put right: no try is used up on it. */
+const NOT_CONFIGURED_MS = 5 * 60_000;
 const BACKOFF_MS = [60_000, 5 * 60_000, 30 * 60_000] as const;
 /** One transaction-level lock: the caps are counted and the row written by one worker at a time. */
 const LEDGER_LOCK = 7_262_001;
@@ -218,13 +220,16 @@ export function finish(
 			row !== undefined &&
 			row.leaseOwner === begun.lease_owner &&
 			(row.state === "sending" || row.state === "unknown");
+		const keyless = !answer.ok && answer.error.code === "not_configured";
+		const wait = keyless
+			? NOT_CONFIGURED_MS
+			: BACKOFF_MS[(row?.attempts ?? 1) - 1];
 		let outcome: Outcome;
 		if (answer.ok) outcome = "sent";
 		else if (answer.error.code === "unknown") outcome = "unknown";
 		else if (answer.error.code === "rejected") outcome = "failed";
 		else {
 			// Certainly not sent. A lease that ran out meanwhile is past trying again.
-			const wait = BACKOFF_MS[(row?.attempts ?? 1) - 1];
 			outcome =
 				wait === undefined ||
 				row?.state !== "sending" ||
@@ -243,10 +248,10 @@ export function finish(
 				leasedUntil: null,
 				notBefore:
 					outcome === "retry"
-						? new Date(
-								now.getTime() + (BACKOFF_MS[row.attempts - 1] ?? LEASE_MS),
-							)
+						? new Date(now.getTime() + (wait ?? LEASE_MS))
 						: null,
+				attempts:
+					outcome === "retry" && keyless ? row.attempts - 1 : row.attempts,
 				provider: providerOf(row.channel),
 				providerMessageId: answer.ok
 					? answer.value.provider_message_id

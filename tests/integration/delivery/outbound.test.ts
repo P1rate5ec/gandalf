@@ -421,6 +421,19 @@ describe("two workers, crashes and answers", () => {
 		expect(await d.pass()).toMatchObject({ stopped: true, retry: 1 });
 		expect(d.sender.sent.length).toBe(1);
 	});
+	// L5 (review of 2026-11-24)
+	test("a refused key uses up no try: the message goes once the key is right", async () => {
+		const { id } = await ready();
+		for (let i = 0; i < 6; i++) {
+			d.sender.answers.push("not_configured");
+			expect(await d.pass()).toMatchObject({ stopped: true, retry: 1 });
+			expect(await d.pass()).toMatchObject({ stopped: false, retry: 0 });
+			d.w.advance(6 * 60_000);
+		}
+		expect(await statusOf(id)).toMatchObject({ status: "approved" });
+		expect(await d.pass()).toMatchObject({ sent: 1 });
+		expect(await rows(d.w)).toMatchObject([{ state: "sent", attempts: 1 }]);
+	});
 });
 
 describe("what became of it", () => {
