@@ -30,7 +30,7 @@ import { hasTextOptOut } from "../text_opt_out.js";
 const DAY_MS = 24 * 3_600_000;
 
 /** States that may have reached the provider, or still may. */
-const COUNTED = [
+export const COUNTED = [
 	"sending",
 	"retry",
 	"sent",
