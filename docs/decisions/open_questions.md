@@ -102,7 +102,7 @@ Source of each row: the lane log named in the last column of the safe default. E
 
 | ID | Question | Safe default until answered | Status |
 |---|---|---|---|
-| Q-51 | Should the emergency alert to the owner hold the caller's number (and a word of what was said)? Lane carrier ruled it holds neither | The alert text holds no number and no word of the call (`docs/sessions/2026-11-24-lane-carrier.md`, ruling 12; D-090) | open |
+| Q-51 | Should the emergency alert to the owner hold the caller's number (and a word of what was said)? Lane carrier ruled it holds neither | The alert text holds no number and no word of the call (`docs/sessions/2026-11-24-lane-carrier.md`, ruling 12; D-090) | answered 2026-11-25 (D-100): yes, to the owner's own allow-listed number only; not built yet (F-01) |
 | Q-52 | When is tax due on a deposit: when it is received or on the final invoice? Needs the owner and an accountant | A deposit's tax status is `included` or `unknown`; it is credited on the final invoice; nothing computes tax timing (`...-lane-office.md`, ruling 8; D-092) | open |
 | Q-53 | The office's own numbers: deposit defaults, payment terms, markups, the tax rates, how long an estimate stays valid, and whether estimates should expire by themselves | Unset: no prices, no due days, tax not included; estimates never expire on their own (`...-lane-office.md`, rulings 3 and 7) | open |
 | Q-54 | The third database role, for the inspection server (`nick_office`): when does Bobby create it on a real server (`docs/database_roles.md`) | No such role exists. On a real server only the test cluster is used; `pnpm db:grant-runtime ... --office` has not run against a server (`...-lane-fixb.md`, ruling 1; D-097) | open |

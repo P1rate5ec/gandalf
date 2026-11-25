@@ -1041,3 +1041,25 @@ still his to check.
   guard test traces deliver's sending path without that one module, and the command's one form runs as the
   office role. A model sentence that only repeats what a tool said in the same turn (or that and a "soon") is
   dropped; anything else, and any question, is said whole. No privilege, approval or grant code changed.
+- **D-100 Competitor and interface plan approved (Bobby, 2026-11-25, in chat: "approve all").** Approves
+  `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md` with the coordinator's two changes shown to him just
+  before: F-13 (up to three options on an estimate) moves into wave 2 beside F-05; new F-18 (a job photo update the owner
+  can send the customer) joins wave 2. F-18's acceptance check is still to be written. It accepts the recommended answers:
+  D1 the recorded gate before wave 1 merges and his real-model test drive before wave 2 starts; D2 interface hybrid (record
+  pages server-made, no script, Astryx values and layout rules in our own CSS; the Assistant page alone with real Astryx
+  parts), subject to the trial; D3 an agent may install Astryx and React into a throwaway folder outside the repository for
+  UI-01 only; D4 the note to the owner after a call may carry the caller's name, number and what they wanted, to the owner's
+  own allow-listed number only (answers Q-51); D5 a typed name, a tick and a recorded time are enough to accept an estimate
+  for now, counsel before the first real customer; D6 a private network first (his account, his enrolment); D7 no iPhone app
+  now, looked at again after two weeks on his phone; D8 payment links wait for the client's country and processor.
+- **D-101 Digits held back until code knows they are not a card (Bobby, 2026-11-25, D9 of the same approval).** The model
+  gets a placeholder after a few digits; code handles the number and reads it back. Closes the old D-082/L-14 gap once
+  built. To be specified and built after lane `f-card` merges, with three roles. Not built.
+- **Unchanged by D-100:** a spoken yes from the owner approves (his ruling of 2026-11-24); the plan's narrower idea for
+  phone calls is not adopted. Approval of the plan is not approval to push, merge to `main`, deploy, call, message or pay.
+- **D-102 Card round 2 (2026-11-25; coordinator's rulings; FOR BOBBY TO CHECK; log
+  `docs/sessions/2026-11-25-lane-card.md`).** When digits are taken out as a possible card, a details read-back that is not
+  confirmed and holds seven or more of them loses the number, and the caller is asked again; the same for one already lapsed
+  or superseded, since the end of the call would store a lapsed one. A confirmed number is never touched. If the caller hangs
+  up, the team's task says a number was given and not kept. The findings R2-1 to R2-8 of the second re-check are named
+  (FL-90 to FL-97), not fixed: both fix rounds are used.

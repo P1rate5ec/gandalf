@@ -1846,9 +1846,12 @@ Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) fi
 | FL-77 | The third database role (the inspection server's `--office` role) is created by Bobby only | open question for Bobby (Q-54) |
 | FL-78 | A reply asked for by submitting a form has a `consent_records` row; the engine's `message_consents` stays the owner's alone (E-23) | FOR BOBBY TO CHECK (D-097) |
 
-### Lane `fixc` (not merged when this was written)
+### Lanes `fixc` and `fixd`
 
-<!-- PLACE FOR fixc: add its rows here, numbered FL-C1 onward (so the ids above stay fixed), from `docs/sessions/2026-11-24-lane-fixc.md` when that log exists. Branch `lane/f-fixc` (`89b7268`) holds: a spoken approval says who, what and how much in words; the site's limits are configuration; a draft about a moved or cancelled visit is withdrawn; the test drive names a taken port. Nothing of it is described as working here. -->
+fixc: see its own section at the end of this file. fixd (`5200b51`, unreviewed): before a keyed or spoken card
+completes, the model sees the digits already given, 12 or more in some groupings (older than this work; L-14
+says 8 and is wrong); card digits in a phone number the model proposes are not withdrawn when the card completes
+(untested); "it's 4" with no card word, then the rest, is not caught.
 
 ### The review's findings still open after the fix lanes
 
@@ -1879,3 +1882,19 @@ are counted in the memory of one process.
 | FL-87 | A supplier's words (`supplier_words.ts`) are still judged on the excerpt alone, so "not" can be cut from them, and a number cut in two; they set no price of ours. Tax words are tied to the item by its name, the sentence beside its price, or nothing else being priced: a message of its own that says "tax exempt" and names nothing counts for any item of the conversation that has a stated price | open |
 | FL-88 | Erasing a contact finds the number with any spaces and marks, with or without its own country's code, and said digit by digit ("oh", "double five"). Not found: pairs said as one number ("four sixteen five fifty five oh one twenty three"), a local number without its area code, a number split by other words or by `*` `:` `\|` `~`, full-width digits, one after a money sign, one for a number kept with under 7 digits. Another country's number stays when its code follows "+", "00" or "011". Taken although it may be something else: the same digits with only spaces or marks between them, also before a unit ("5550123 dollars" for a 7 digit number), and a longer number whose marks set them apart ("416-555-0123-4567", "IBAN 12 4165 5501 23") or that is said in words. Cost: the review measured 7 to 11 s for 10,000 rows on PostgreSQL 17. Only the owner's reminders, proposed facts, spoken lines and unanswered questions are searched this way | open by choice; tested in simulation |
 | FL-89 | The test drive's made-up consent names its visit in `message_consents.recorded_by` (no column for it). It covers messages whose source is that visit record, in the engine's own simulated outbox only: a visit moved to another time is a new record and needs a new press, and one pressed before this change covers nothing. The delivery worker ignores it outright, whatever the source or the settings, a taken-back one too (M-5). The owner agent's consent list still shows it as a service consent without its label | open; test drive only |
+
+### The second security re-check (`34cfe77`), read by the reviewer and not run
+
+| Id | What is open | State |
+|---|---|---|
+| FL-90 | R2-1, Medium: "The deck is 500 in US dollars", quoted by the model without its last words, is accepted as 500 in the business currency. He hears the total before he approves | open |
+| FL-91 | R2-2, Medium: "The deck is 500. Actually the price is 550." still states 500 for the deck (a correction by a general name) | open |
+| FL-92 | R2-3, Medium: "The deck railing is tax exempt" also exempts an item called "The deck" (an equal first word is taken as the same item) | open |
+| FL-93 | R2-4, Low: a card ending in a short part after an aside ("5425 2334 3010 99", "one moment please", "03") may stay stored; so may the first part behind ten two-digit inputs | open, D-101 |
+| FL-94 | R2-5, Low: "The deck is 500 to six hundred" states 500; only a range in digits is refused | open |
+| FL-95 | R2-6, Low, the owner's own text only: a crafted sentence makes one pattern of `price_statement.ts` very slow (`a flat` repeated) | open |
+| FL-96 | R2-7, Low: each amount cuts the message into statements again; an 8,000-character price list has not been timed | open, not measured |
+| FL-97 | R2-8, Low: erasing a contact no longer finds a `phone_raw` written "416:555:0123" | open |
+| FL-98 | The bodies of inbound text and WhatsApp messages are stored as they came (`recordInboundMessage`): a whole card number sent that way would be kept. Read in the code, not run. The carrier is off, so nothing real has arrived | open; a fix is proposed to Bobby (D10). It must be closed before any carrier number takes messages |
+
+CD-2 also covers the task written at the end of a call: a false card masks a true phone there too.
