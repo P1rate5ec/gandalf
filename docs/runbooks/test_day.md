@@ -62,4 +62,4 @@ Ctrl-C in the terminal stops everything. To stop only the Mac control: create th
 
 The page and address; the time (UTC if you can); what you said or clicked, word for word; what you expected; what happened; which model line the page shows (it must read the real model, not "STAND-IN"); the call id from the CRM; whether it happened again after `--fresh`. Do not paste the key, the login or a token. Put the notes in a file under `docs/sessions/` named for the day; each becomes a failing test before any fix.
 
-Known awkward: a number you state that is already on file from an earlier call is not confirmed, so booking refuses with needs_contact_details; use `--fresh`. The details are in `docs/limitations.md`, last section.
+Known awkward: a number you state that is already on file from an earlier call is not confirmed, so booking refuses with needs_contact_details; use `--fresh`. Found on test day; see `docs/sessions/2026-11-24-test-day.md`.
