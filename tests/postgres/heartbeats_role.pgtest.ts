@@ -225,3 +225,15 @@ test("a role that stops being the office's loses the clock's row", async () => {
 		await c.end();
 	}
 });
+
+// Fix round 1, F3: the pages run on the office role and need the evidence of a real send. It may read
+// the ledger's attempts and may not write one away. Catches: a fix that reads what its role cannot
+// (the pages would say "not known" for ever), or a grant widened to make it read.
+test("the office role reads whether something was attempted, and deletes no attempt", async () => {
+	const read =
+		"select 1 from carrier_deliveries where attempts > 0 and updated_at > now() - interval '10 minutes'";
+	expect(await sqlState(office.role, read)).toBe("ok");
+	expect(await sqlState(office.role, "truncate carrier_deliveries")).toBe(
+		"42501",
+	);
+});

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
+	carrierDeliveries,
 	contacts,
 	followUpOutbox,
 	followUpSwitches,
@@ -9,9 +10,12 @@ import {
 	messageTemplates,
 	offerPolicies,
 } from "../../../src/db/schema.js";
+import { processHeartbeats } from "../../../src/db/schema_heartbeats.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import { sendReply } from "../../../src/services/delivery/replies.js";
 import { recordClock, recordWorker } from "../../../src/services/heartbeats.js";
+import { FakeSender, ON } from "../delivery/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
 
@@ -239,6 +243,10 @@ describe("whether the clock runs and whether anything is sent", () => {
 			expect(body, url).not.toMatch(
 				/<script|nothing (leaves|can leave)|No provider is connected/i,
 			);
+			// Fix round 1, F4: no claim that nothing is sent beside a worker that sends, row labels
+			// included.
+			if (body.includes("Sending: on"))
+				expect(body, url).not.toMatch(/not sent|nothing is sent/i);
 		}
 	};
 	const TEST_MODE = "Test mode: nothing is sent";
@@ -260,7 +268,8 @@ describe("whether the clock runs and whether anything is sent", () => {
 			["The clock is not running", "Sending:"],
 		);
 		await recordWorker(deps, "on");
-		await says(["Sending: on", LABEL], [TEST_MODE]);
+		// Fix round 1, F4: this asserted the label beside "Sending: on".
+		await says(["Sending: on"], [TEST_MODE, LABEL]);
 		// Review Focus 4: an off worker beside it.
 		deps.clock.advance(15_000);
 		await recordWorker(deps, "off");
@@ -330,5 +339,193 @@ describe("whether the clock runs and whether anything is sent", () => {
 		deps.clock.advance(660_000);
 		await recordClock(deps, { ok: false, kind: "database" });
 		expect(await tone("Warning: last ran")).toBe("copper");
+	});
+
+	/** No sender has ever been here, and the off worker said so just now. */
+	async function offWorker() {
+		await deps.db.delete(processHeartbeats);
+		await deps.db.delete(carrierDeliveries);
+		await recordClock(deps, { ok: true });
+		await recordWorker(deps, "off");
+		await says([TEST_MODE], ["Sending:"]);
+	}
+
+	// Fix round 1, F1, on the page. Catches: "off" over a silent "on".
+	test("a sender silent for eleven minutes beside an off worker: not known, not test mode", async () => {
+		await offWorker();
+		await recordWorker(deps, "on", { ok: true });
+		for (const ms of [660_000, 24 * HOUR]) {
+			deps.clock.advance(ms);
+			await recordWorker(deps, "off", { ok: true });
+			await says(["Sending: not known"], [TEST_MODE, "Sending: on"]);
+		}
+	});
+
+	// F4, the note's other half: false for a database somewhere else, whatever is sent.
+	test("the pages do not say where the rows are kept", async () => {
+		await offWorker();
+		for (const state of ["off", "on"] as const) {
+			await recordWorker(deps, state);
+			for (const url of ["/functions", "/follow-ups"])
+				expect((await get(url)).body, url).not.toMatch(/on this machine/i);
+		}
+	});
+
+	// F4 and F2, on the rows themselves: the outbox row of function 3, made above. Catches: a row
+	// labelled "not sent" that a worker may have sent, and the label replaced by the bare word
+	// "sent" for one that was only written to the outbox (held back by DELIVERY_SINCE, say).
+	test("beside a sending worker a row of the outbox is called neither sent nor not sent", async () => {
+		const [box] = await deps.db.select().from(followUpOutbox);
+		await offWorker();
+		expect(await row(3)).toContain(LABEL);
+		await recordWorker(deps, "on");
+		await says(["Sending: on"], [LABEL]);
+		const three = await row(3);
+		expect(three).toContain(`/follow-ups/outbox/${box?.id}`);
+		expect(three).not.toMatch(/\bsent\b/i);
+		const { body } = await get("/follow-ups");
+		expect(body).toContain(`/follow-ups/outbox/${box?.id}`);
+		const rows = (body.match(/<tr role="row">.*?<\/tr>/gs) ?? []).filter((r) =>
+			r.includes("review after completion"),
+		);
+		// The outbox's row and the queue's, at the least.
+		expect(rows.length).toBeGreaterThan(1);
+		for (const one of rows) expect(one).not.toMatch(/\bsent\b/i);
+		expect(body).toContain("Run the engine now");
+	});
+
+	/*
+	 * Fix round 1, F3 (FL-104). "Test mode: nothing is sent" rests on one process's word about its
+	 * own settings. Every real send, the worker's and `pnpm carrier`'s, is a carrier_deliveries row
+	 * with an attempt, written before the provider is asked: while there is one of the last ten
+	 * minutes (the heartbeat's window) the sentence is not said.
+	 */
+	const attempt = (
+		over: Partial<typeof carrierDeliveries.$inferInsert> = {},
+	) => {
+		const at = deps.clock.now();
+		const id = deps.ids.uuid();
+		return deps.db.insert(carrierDeliveries).values({
+			id,
+			source: "text_reply",
+			sourceId: id,
+			idempotencyKey: `reply:${id}`,
+			recipientKind: "customer",
+			channel: "sms",
+			toAddress: "+14165550147",
+			state: "sent",
+			attempts: 1,
+			createdAt: at,
+			updatedAt: at,
+			...over,
+		});
+	};
+	const ago = (ms: number) => new Date(deps.clock.now().getTime() - ms);
+	const notKnown = () =>
+		says(
+			["Sending: not known", "Last ran less than a minute ago"],
+			[TEST_MODE, "Sending: on"],
+		);
+
+	// Catches: the worker's sources alone (the carrier's replies are the finding), or the settled
+	// states alone (a message may be at the provider right now, or have gone and be unknown).
+	test.each<[string, () => Partial<typeof carrierDeliveries.$inferInsert>]>([
+		["a text reply", () => ({})],
+		["a follow-up", () => ({ source: "follow_up" })],
+		["a message to a customer", () => ({ source: "outbound_message" })],
+		[
+			"an alert to the owner",
+			() => ({ source: "owner_alert", recipientKind: "owner" }),
+		],
+		[
+			"one being handed over",
+			() => ({
+				state: "sending",
+				leaseOwner: "another process",
+				leasedUntil: new Date(deps.clock.now().getTime() + 120_000),
+			}),
+		],
+		["one with no clear answer", () => ({ state: "unknown" })],
+		["one delivered", () => ({ state: "delivered" })],
+		["one the provider refused", () => ({ state: "failed" })],
+		[
+			"one to be tried again",
+			() => ({ state: "retry", notBefore: deps.clock.now() }),
+		],
+	])("an off worker and %s just now: not known", async (_name, over) => {
+		await offWorker();
+		await attempt(over());
+		await notKnown();
+	});
+
+	// Catches: another window, its edge, a row's first attempt taken for its last, and a time that
+	// is ahead (two computers) taken for an old one.
+	test.each<[string, number, number, boolean]>([
+		["ten minutes ago", 600_000, 600_000, false],
+		["ten minutes and a millisecond ago", 600_001, 600_001, true],
+		["a day ago, tried again a minute ago", 24 * HOUR, 60_000, false],
+		["with a time an hour ahead", -HOUR, -HOUR, false],
+	])("an attempt %s", async (_name, created, updated, testMode) => {
+		await offWorker();
+		await attempt({ createdAt: ago(created), updatedAt: ago(updated) });
+		if (testMode) await says([TEST_MODE], ["Sending:"]);
+		else await notKnown();
+	});
+
+	// Catches: every row taken for an attempt (a worker that refuses a message would unsay test mode
+	// for nothing), and only the newest row looked at.
+	test("a refused message was never attempted; an attempt behind it still counts", async () => {
+		await offWorker();
+		await attempt({ state: "blocked", attempts: 0, errorCode: "opted_out" });
+		await says([TEST_MODE], ["Sending:"]);
+		await attempt({ createdAt: ago(300_000), updatedAt: ago(300_000) });
+		await notKnown();
+	});
+
+	// Catches: the evidence read in place of the worker's own word.
+	test("attempts do not make it on, and no attempt does not make it off", async () => {
+		await offWorker();
+		await deps.db.delete(processHeartbeats);
+		await recordClock(deps, { ok: true });
+		await notKnown();
+		await attempt();
+		await notKnown();
+		await recordWorker(deps, "on");
+		await says(["Sending: on"], [TEST_MODE]);
+	});
+
+	// The finding itself: the carrier with its replies on beside a worker that is off. Catches: a
+	// row looked for only once the send is settled.
+	test("the carrier answers a text while the worker is off: not known, during and after", async () => {
+		await offWorker();
+		const sender = new FakeSender();
+		sender.before = notKnown;
+		const id = await sendReply(deps, ON, sender, {
+			key: "SM-f02:0",
+			channel: "sms",
+			to: "+14165550148",
+			body: "We are open at nine.",
+			confirms_stop: false,
+		});
+		expect(id).toBeDefined();
+		expect(sender.sent).toHaveLength(1);
+		await notKnown();
+		deps.clock.advance(600_001);
+		await recordClock(deps, { ok: true });
+		await recordWorker(deps, "off", { ok: true });
+		await says([TEST_MODE], ["Sending:"]);
+	});
+
+	// Fails closed. Catches: an unreadable ledger read as an empty one, a page that does not open,
+	// and the clock's own words lost with it.
+	test("deliveries that cannot be read: not known, and the rest of the page stands", async () => {
+		await offWorker();
+		await deps.db.execute(sql`alter table carrier_deliveries rename to gone`);
+		try {
+			await notKnown();
+		} finally {
+			await deps.db.execute(sql`alter table gone rename to carrier_deliveries`);
+		}
+		await says([TEST_MODE], ["Sending:"]);
 	});
 });
