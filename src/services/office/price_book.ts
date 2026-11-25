@@ -11,6 +11,7 @@ import {
 	readItem,
 } from "../../domain/office/price_book_csv.js";
 import type { TaxClass } from "../../domain/office/vocabulary.js";
+import { moneyWithCode } from "../../domain/pricing/index.js";
 import { inTransaction, type ServiceDeps } from "../deps.js";
 import {
 	auditOwner,
@@ -18,7 +19,13 @@ import {
 	type OwnerResult,
 	refuse,
 } from "../follow_ups/owner_common.js";
-import { ENTERED, type Origin, OWNER_PAGE, ownerSaid } from "./owner_words.js";
+import {
+	ENTERED,
+	type Origin,
+	OWNER_PAGE,
+	ownerMessages,
+	ownerSaid,
+} from "./owner_words.js";
 
 /*
  * What the owner charges. Empty until they import a file or name an item; no price is ever
@@ -160,13 +167,81 @@ const values = (row: PriceBookRow, source: "csv" | "owner", at: Date) => ({
 	updatedAt: at,
 });
 
+type Planned = Awaited<ReturnType<typeof plan>>[number];
+
+const at = (row: PriceBookRow) =>
+	`${moneyWithCode(row.price_minor, row.currency)} per ${row.unit}, cost ${row.cost_minor === null ? "not known" : moneyWithCode(row.cost_minor, row.currency)}, ${row.tax_class === "exempt" ? "tax exempt" : "taxed"}`;
+
+/** Each item a file adds or changes, as the owner reads it: what it is now, what it will be. */
+const changeLines = (planned: readonly Planned[]): string[] =>
+	planned.flatMap(({ row, old, same }) =>
+		same
+			? []
+			: [
+					old === undefined
+						? `new: ${row.code}, ${row.description}: ${at(row)}`
+						: `${row.code}, ${row.description}: ${at(row)} (now ${old.description === row.description ? "" : `${old.description}: `}${at(old)}${old.is_active ? "" : ", out of use"})`,
+				],
+	);
+
+/**
+ * An agent's file. A file of the workspace may be the model's own, so every price, cost and tax
+ * class it would change has to be in the owner's own words; a file of the owner's goes in on the
+ * price book page.
+ */
+async function unspoken(
+	deps: ServiceDeps,
+	origin: Origin,
+	planned: readonly Planned[],
+): Promise<string[]> {
+	if (origin.kind === "owner_page") return [];
+	const said = await ownerMessages(deps, origin.task_id);
+	const heard = (amount: number | null, was: number | null, code: string) =>
+		amount === null ||
+		amount === was ||
+		said.some((words) => statesAmount(words, amount, code));
+	return planned.flatMap(({ row, old, same }) =>
+		same ||
+		(heard(row.price_minor, old?.price_minor ?? null, row.currency) &&
+			heard(row.cost_minor, old?.cost_minor ?? null, row.currency) &&
+			(row.tax_class === (old?.tax_class ?? "standard") ||
+				said.some((words) => statesTaxClass(words, row.tax_class))))
+			? []
+			: [row.code],
+	);
+}
+
+/** Every change an import would make, for the owner's yes. Stores nothing. */
+export async function priceBookChanges(
+	deps: ServiceDeps,
+	input: { csv: string; origin: Origin },
+): Promise<OwnerResult<ImportCounts & { changes: string[] }>> {
+	const rows = parse(deps, input.csv);
+	if (!rows.ok) return rows;
+	const planned = await plan(deps, rows.value);
+	const missing = await unspoken(deps, input.origin, planned);
+	if (missing.length > 0) return notSaid(missing);
+	return done({ ...counts(planned), changes: changeLines(planned) });
+}
+
+const notSaid = (codes: readonly string[]) =>
+	refuse(
+		"not_allowed",
+		`Nothing was imported. These are not in the owner's own words: ${codes.slice(0, MAX_NAMED).join(", ")}. The owner states each price, or imports the file on the price book page.`,
+	);
+
 /** All rows or none. Items the file does not name stay as they are. */
 export async function importPriceBookCsv(
 	deps: ServiceDeps,
 	input: {
 		csv: string;
 		/** What the owner approved; anything else is refused. */
-		expect?: { added: number; changed: number };
+		expect?: {
+			added: number;
+			changed: number;
+			changes?: readonly string[];
+		};
+		origin?: Origin;
 	},
 ): Promise<OwnerResult<ImportCounts>> {
 	const rows = parse(deps, input.csv);
@@ -180,23 +255,29 @@ export async function importPriceBookCsv(
 		if (
 			input.expect !== undefined &&
 			(input.expect.added !== summary.added ||
-				input.expect.changed !== summary.changed)
+				input.expect.changed !== summary.changed ||
+				(input.expect.changes !== undefined &&
+					input.expect.changes.join("\n") !== changeLines(planned).join("\n")))
 		)
 			return refuse(
 				"not_allowed",
 				"The price book changed since the file was checked. Check it again.",
 			);
-		const at = deps.clock.now();
+		const missing = await unspoken(txDeps, input.origin ?? OWNER_PAGE, planned);
+		if (missing.length > 0) return notSaid(missing);
+		const when = deps.clock.now();
 		for (const { row, old, same } of planned) {
 			if (same) continue;
 			if (old === undefined)
-				await tx
-					.insert(priceBookItems)
-					.values({ code: row.code, ...values(row, "csv", at), createdAt: at });
+				await tx.insert(priceBookItems).values({
+					code: row.code,
+					...values(row, "csv", when),
+					createdAt: when,
+				});
 			else
 				await tx
 					.update(priceBookItems)
-					.set(values(row, "csv", at))
+					.set(values(row, "csv", when))
 					.where(eq(priceBookItems.id, old.id));
 		}
 		await auditOwner(tx, deps, "price_book_imported", "price_book", "all", {

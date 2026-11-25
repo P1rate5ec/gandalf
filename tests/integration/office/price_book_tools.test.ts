@@ -1,5 +1,10 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { listPriceBook } from "../../../src/services/office/price_book.js";
+import {
+	importPriceBookCsv,
+	listPriceBook,
+} from "../../../src/services/office/price_book.js";
+import { toolBench } from "../owner/tool_bench.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { CONFIG, callTool, gateOf, taskSaying } from "./support.js";
 
@@ -109,7 +114,7 @@ test("an item's tax class is the owner's: standard unless they say otherwise, ke
 });
 
 test("a file is checked, then imported only as it was checked", async () => {
-	const task = await taskSaying(deps, "import prices.csv");
+	const task = await taskSaying(deps, "import prices.csv; One is $2 each");
 	const files: Record<string, string> = {
 		"prices.csv":
 			"code,description,unit,cost,price,currency,tax_class\nA,One,each,,2,CAD,standard\n",
@@ -165,4 +170,88 @@ test("a file is checked, then imported only as it was checked", async () => {
 	expect(
 		await callTool(deps, task, "price_book_check_file", { path: "prices.csv" }),
 	).toMatchObject({ status: "refused", code: "not_available" });
+});
+
+/* Review H3. */
+const HEAD = "code,description,unit,cost,price,currency,tax_class\n";
+async function importing(csv: string, said: string) {
+	const files = { "p.csv": HEAD + csv };
+	const bench = await toolBench(
+		deps,
+		{ workspace: { read: async () => files["p.csv"] } as never },
+		said,
+	);
+	const checked = await bench.run("price_book_check_file", { path: "p.csv" });
+	const { unchanged: _same, ...seen } = (checked.data ?? {}) as Record<
+		string,
+		unknown
+	>;
+	return { bench, files, args: { path: "p.csv", ...seen } };
+}
+
+test("the model's own file sets no price, cost or exemption the owner did not say", async () => {
+	for (const [csv, said] of [
+		["A,One,each,,2,CAD,standard\n", "import p.csv, I have put it there"],
+		["A,One,each,1,2,CAD,standard\n", "One is $2 each"],
+		["A,One,each,,2,CAD,exempt\n", "One is $2 each"],
+		["A,One,each,,2,CAD,standard\nB,Two,each,,3,CAD,standard\n", "One is $2"],
+	] as const) {
+		const { bench, args } = await importing(csv, said);
+		expect(await bench.run("price_book_import_file", args), csv).toMatchObject({
+			status: "refused",
+			code: "not_allowed",
+		});
+		expect(bench.asked(), csv).toBeNull();
+	}
+	expect(await listPriceBook(deps)).toEqual([]);
+});
+
+test("what the owner approves names every price, and what it replaces", async () => {
+	const owners = await importPriceBookCsv(deps, {
+		csv: `${HEAD}A,One,each,,2,CAD,standard\n`,
+	});
+	expect(owners.ok).toBe(true);
+	const { bench, args } = await importing(
+		"A,One,each,,2.50,CAD,standard\nB,Two,box,4,9,CAD,exempt\n",
+		"One goes to $2.50, Two is $9 a box and costs me $4, and Two is tax exempt",
+	);
+	expect(await bench.run("price_book_import_file", args)).toMatchObject({
+		status: "ok",
+	});
+	expect(bench.asked()).toMatchObject({
+		added: 1,
+		changed: 1,
+		changes: [
+			"A, One: $2.50 CAD per each, cost not known, taxed (now $2.00 CAD per each, cost not known, taxed)",
+			"new: B, Two: $9.00 CAD per box, cost $4.00 CAD, tax exempt",
+		],
+	});
+	expect((await listPriceBook(deps)).map((i) => i.price_minor)).toEqual([
+		250, 900,
+	]);
+});
+
+test("the file or the book changed after the yes: refused, nothing stored", async () => {
+	const one = await importing("A,One,each,,2,CAD,standard\n", "One is $2");
+	expect(one.args).toMatchObject({
+		sha256: createHash("sha256").update(one.files["p.csv"]).digest("hex"),
+	});
+	expect(
+		await one.bench.run("price_book_import_file", one.args, async () => {
+			one.files["p.csv"] = `${HEAD}A,One,each,,2,CAD,exempt\n`;
+		}),
+	).toMatchObject({ status: "refused" });
+	expect(await listPriceBook(deps)).toEqual([]);
+	await importPriceBookCsv(deps, {
+		csv: `${HEAD}A,One,each,,5,CAD,standard\n`,
+	});
+	const two = await importing("A,One,each,,2,CAD,standard\n", "One is $2");
+	expect(
+		await two.bench.run("price_book_import_file", two.args, () =>
+			importPriceBookCsv(deps, {
+				csv: `${HEAD}A,One,each,,6,CAD,standard\n`,
+			}),
+		),
+	).toMatchObject({ status: "refused", code: "changed" });
+	expect(await listPriceBook(deps)).toMatchObject([{ price_minor: 600 }]);
 });

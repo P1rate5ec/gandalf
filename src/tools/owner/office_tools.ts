@@ -4,6 +4,7 @@ import { checkRelativePath } from "../../domain/owner_agent/paths.js";
 import {
 	checkPriceBookCsv,
 	importPriceBookCsv,
+	priceBookChanges,
 	savePriceBookItem,
 	searchPriceBook,
 	setPriceBookItemActive,
@@ -39,6 +40,7 @@ const refusePath = (args: { path: string }): string | undefined => {
 };
 const sha256 = (text: string) =>
 	createHash("sha256").update(text, "utf8").digest("hex");
+const FILE_CHANGED = { status: "refused", code: "file_changed" } as const;
 const NO_WORKSPACE = { status: "refused", code: "not_available" } as const;
 const readCsv = async (ctx: OwnerToolContext, file: string) =>
 	ctx.workspace === undefined ? undefined : ctx.workspace.read(file);
@@ -142,7 +144,7 @@ const importFile = defineOwnerTool({
 	name: "price_book_import_file",
 	scope: "owner",
 	description:
-		"Import the price book CSV that price_book_check_file just read, with the sha256 and counts it gave. The owner is asked to approve it.",
+		"Import the price book CSV that price_book_check_file just read, with the sha256 and counts it gave. Every new or changed price has to be in the owner's own words in this conversation; a file of the owner's own goes in on the price book page. The owner is asked to approve each price.",
 	args: z.strictObject({
 		path,
 		sha256: z.string().regex(/^[0-9a-f]{64}$/),
@@ -153,15 +155,34 @@ const importFile = defineOwnerTool({
 	summary: (a) =>
 		`import the price book file: ${a.added} items added, ${a.changed} changed`,
 	refuse: (a) => refusePath(a),
-	async execute(ctx, args) {
+	async record(ctx, args) {
+		const csv = await readCsv(ctx, args.path);
+		if (csv === undefined) return { ok: false, result: NO_WORKSPACE };
+		if (sha256(csv) !== args.sha256) return { ok: false, result: FILE_CHANGED };
+		const seen = await priceBookChanges(ctx.deps, {
+			csv,
+			origin: originOf(ctx),
+		});
+		if (!seen.ok)
+			return { ok: false, result: await settle(Promise.resolve(seen)) };
+		const { added, changed, changes } = seen.value;
+		return { ok: true, record: { added, changed, changes } };
+	},
+	async execute(ctx, args, record) {
 		const csv = await readCsv(ctx, args.path);
 		if (csv === undefined) return NO_WORKSPACE;
-		if (sha256(csv) !== args.sha256)
-			return { status: "refused", code: "file_changed" };
+		if (sha256(csv) !== args.sha256) return FILE_CHANGED;
 		return settle(
 			importPriceBookCsv(ctx.deps, {
 				csv,
-				expect: { added: args.added, changed: args.changed },
+				origin: originOf(ctx),
+				expect: {
+					added: args.added,
+					changed: args.changed,
+					...(record === undefined
+						? {}
+						: { changes: record.changes as readonly string[] }),
+				},
 			}),
 		);
 	},
