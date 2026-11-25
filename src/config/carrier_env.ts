@@ -83,7 +83,7 @@ export const CARRIER_ENV = {
 	/** The address the phone company reaches this server at; signatures are checked over it. */
 	CARRIER_PUBLIC_URL: httpsOrigin.optional(),
 	CARRIER_HOST: z.string().min(1).default("127.0.0.1"),
-	CARRIER_PORT: z.coerce.number().int().min(1).max(65535).default(4320),
+	CARRIER_PORT: z.coerce.number().int().min(1).max(65535).default(4340),
 	/** Unset: the brain on this machine, at BRAIN_PORT. */
 	CARRIER_BRAIN_URL: httpOrigin.optional(),
 	CARRIER_VOICE: onOff.default(false),

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { ownerServerSettings } from "../../../src/cli/owner_server.js";
 import {
 	carrierServerProblems,
 	deliveryProblems,
@@ -102,6 +103,26 @@ test("pnpm carrier needs its settings; replies need a start date", () => {
 			}),
 		),
 	).toHaveLength(1);
+});
+// L2 (review of 2026-11-24)
+test("no two processes have the same port by default", () => {
+	const env = loadEnv({});
+	const owner = ownerServerSettings({
+		OWNER_API_TOKEN: "o".repeat(40),
+		OWNER_DATABASE_URL: "postgres://u@127.0.0.1/x",
+	});
+	const ports = [
+		env.BRAIN_PORT,
+		env.ADMIN_PORT,
+		env.SITE_PORT,
+		env.CARRIER_PORT,
+		owner.port,
+		// The test phone, the follow-ups and the voice box.
+		4310,
+		4311,
+		4399,
+	];
+	expect(new Set(ports).size).toBe(ports.length);
 });
 test("the worker needs its settings the moment anything is on", () => {
 	expect(

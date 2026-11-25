@@ -20,7 +20,7 @@ Settings are environment variables; this page names them and never a value. Secr
    ConversationRelay has to be switched on or its terms accepted.
 3. **Buy a new number** there; never the client's own (A-05). It is `TWILIO_PHONE_NUMBER`, in the
    `+1...` form.
-4. **Make a public https address** that forwards to this machine's port 4320 (`CARRIER_HOST`,
+4. **Make a public https address** that forwards to this machine's port 4340 (`CARRIER_HOST`,
    `CARRIER_PORT`), WebSocket upgrades included, path and query unchanged. It is
    `CARRIER_PUBLIC_URL`: `https://` and the host name, nothing after it. Expose no other port: the
    brain and the admin page stay on loopback.
