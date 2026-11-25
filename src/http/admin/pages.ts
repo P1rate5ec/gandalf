@@ -5,6 +5,7 @@ import {
 	followUpsView,
 	getOutboxMessage,
 } from "../../services/follow_ups/console.js";
+import { readRunning } from "../../services/heartbeats.js";
 import {
 	getCallView,
 	getContactView,
@@ -114,12 +115,20 @@ export async function renderOffers(ctx: PageContext): Promise<SafeHtml> {
 
 export async function renderFunctions(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
-	return functionsPage(await functionsBoard(ctx.services, { now }), ctx.fmt);
+	return functionsPage(
+		await functionsBoard(ctx.services, { now }),
+		ctx.fmt,
+		await readRunning(ctx.services, now),
+	);
 }
 
 export async function renderFollowUps(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
-	return followUpsPage(await followUpsView(ctx.services, { now }), ctx.fmt);
+	return followUpsPage(
+		await followUpsView(ctx.services, { now }),
+		ctx.fmt,
+		await readRunning(ctx.services, now),
+	);
 }
 
 /** undefined when there is no simulated message of that id (the route answers 404). */

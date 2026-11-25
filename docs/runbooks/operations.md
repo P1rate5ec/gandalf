@@ -808,3 +808,65 @@ Known limits. The gate line reads git with plumbing commands that write neither 
 see a change of a file's executable bit alone, and it does not look at untracked files. The role line
 trusts the catalog of the database it is connected to. A `free` or `takeover` answer on the lock line is
 the state at that moment, not a promise about a later start.
+
+## 12. The follow-up clock (`pnpm clock`)
+
+Written 2026-11-25 from `src/cli/clock.ts`, `src/services/follow_ups/clock_loop.ts` and `src/db/session_lock.ts`.
+**Tested in simulation, and as a process on one throwaway PostgreSQL 17 server of this computer**
+(`tests/postgres/clock_lock.pgtest.ts`, `clock_process.pgtest.ts`). Never run against a deployed database.
+
+It runs the follow-up engine once a minute: at once again while a pass says there is more, at most ten times,
+then the minute. Every function ships off; with nothing on it queues nothing new, but it does carry out rows
+queued earlier. The engine's only sender is the local outbox. "Run the engine now" on the Follow-ups page stays.
+
+**Before the first start**
+
+1. As the owner role: `pnpm db:migrate`, then both `pnpm db:grant-runtime` lines (`docs/database_roles.md`), the
+   runtime role's and the office role's (`--office`).
+2. **Stop `pnpm deliver`, and keep it stopped**, on every computer: one from code older than migration 0018 sends
+   and records nothing.
+3. With `DATABASE_URL` as the office role, the same `SITE_LINK_SECRET` as the website, the admin and the worker, and the
+   same business file as the admin (`config/business/business.yaml`; leave `ADMIN_BUSINESS_CONFIG` unset there), start
+   `pnpm clock`. With another key or file it writes other words from the same record, and the worker then never sends
+   them. The file is read once, at start: **start the clock again after changing it.** Wait for one good pass (the pages say "Last ran
+   less than a minute ago").
+4. Read the outbox on the Follow-ups page. Only then decide whether `pnpm deliver` may start. What was
+   queued before `DELIVERY_SINCE` is never sent, whatever date the outbox gives it (Q-63, the cautious answer, Bobby's
+   to change); what was queued after it may go. The dry run does not list what is never sent.
+5. Keep `CARRIER_TEXT_REPLIES` off until FL-104 is settled (ten quiet minutes after its last reply, a carrier that
+   may still send reads as "Test mode"), and `DELIVERY_FOLLOW_UPS` off until FL-119 is.
+
+**What it says.** One clock per database: an advisory lock on a session of its own.
+
+| Line | Exit | What to do |
+|---|---|---|
+| `clock: running, one pass a minute; every function ships off` | runs | Nothing. An empty pass says nothing more |
+| `clock: <total> <n>, ...` | runs | What a pass did |
+| `clock: pass failed (<kind>...); next in <n> s` | runs | It waits 60, 120, 240, 480, then 600 s; one good pass resets it. `switches_unreadable`: grants or schema. `database`: section 7. `unexpected`: a fault in the code, or (`errors <n>`) every row it took failed |
+| `clock: heartbeat_failed` | runs | The follow-ups go on; the pages will not know. Check the role and the migration |
+| `clock: DATABASE_URL is required: ...` | 1 | Set it; the embedded database belongs to the brain's process |
+| `clock: another clock is already running on this database; this one stops` | 1 | Leave the other one, or stop it first. If nobody runs one, look for who holds the lock in `pg_locks` |
+| `clock: refusing to start: this database role may not record the clock's run; connect as the office role` | 1 | Use the office role; run the `--office` grant line again after a migration. The same line is printed when the database goes away at that moment: check that it is up first |
+| `clock: the lock session was lost; stopping. Start it again with pnpm clock` | 1 | The database restarted or the session was ended. Start it again |
+| `usage: pnpm clock` | 2 | It takes no argument |
+| (a signal: Ctrl-C, SIGTERM) | 0 | The pass under way is finished and recorded first |
+
+**After a database restart start it again.** Nothing restarts it on this computer; the pages say "The clock is not
+running" after 15 minutes of silence, and warn after 10 minutes without a good pass. Connect straight to the
+server, not through a pooler that swaps sessions: the clock then finds its lock gone before its next pass and
+stops.
+
+It can run for months: an empty pass writes nothing that stays (no audit row; the heartbeat is one row, rewritten).
+
+**"Sending: not known" and "Test mode".** `off` never goes over `on`: a silent sender is not a stopped one. Ten
+minutes after a worker's last `on` the pages say "Sending: not known", and "Test mode" does not come back by itself.
+It comes back only like this: stop **every** sending program on every computer (`pnpm deliver`, `pnpm carrier`), then
+as the owner role `DELETE FROM process_heartbeats WHERE name = 'delivery_worker';`, then start the worker with its
+switches off. Deleting the row while a sender still runs would let an `off` worker speak for it. A real send attempted
+in the last ten minutes, by the worker or the carrier, also keeps "Test mode" off the pages.
+
+The delivery worker records `on` before it sends anything, or `off` when all four of its switches are off
+(`DELIVERY_OUTBOUND_MESSAGES`, `DELIVERY_FOLLOW_UPS`, `DELIVERY_OWNER_ALERTS`, `CARRIER_TEXT_REPLIES`). When it cannot it
+says `deliver: refusing to send. Its state cannot be recorded; ...` and exits 1 without sending. **Give
+`pnpm carrier` and `pnpm deliver` the same settings**: text replies are sent by the carrier, and the worker can
+only speak for the settings it was started with.

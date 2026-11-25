@@ -250,6 +250,9 @@ async function sentRows(deps: ServiceDeps): Promise<Sent[]> {
 	return rows;
 }
 
+/** The last decision of a row that is in the outbox. */
+export const IN_OUTBOX = "simulated, not sent";
+
 async function lastOf(
 	deps: ServiceDeps,
 	preview: PreviewReport,
@@ -271,7 +274,7 @@ async function lastOf(
 	if (row !== undefined)
 		return {
 			at: row.updatedAt,
-			outcome: row.state === "sent" ? "simulated, not sent" : row.state,
+			outcome: row.state === "sent" ? IN_OUTBOX : row.state,
 			reason: row.closedReason ?? row.lastErrorCode,
 		};
 	const entry = preview.entries.find((e) => triggers.includes(e.trigger_id));

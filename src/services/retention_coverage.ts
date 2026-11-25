@@ -277,6 +277,10 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"follow_up_task_keys.dedupe_key",
 	"follow_up_task_keys.reason",
 	"follow_up_task_keys.detail",
+	// When the clock ran and the worker's word: two rows, states and codes.
+	"process_heartbeats.name",
+	"process_heartbeats.last_error_kind",
+	"process_heartbeats.state",
 	// The resale desk: what a thing is (the listing says it), states, codes and the owner's numbers.
 	"stock_items.state",
 	"stock_items.title",

@@ -5,6 +5,7 @@ import {
 	applyRuntimeGrants,
 	checkRuntimeRole,
 	PUBLIC_WRITE_TABLES,
+	WORKER_WRITE_TABLES,
 } from "../../../src/db/runtime_role.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 
@@ -158,7 +159,10 @@ describe("applyRuntimeGrants on PGlite", () => {
 			"select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'",
 		);
 		expect(rows.length).toBeGreaterThan(60);
-		const open: readonly string[] = PUBLIC_WRITE_TABLES;
+		const open: readonly string[] = [
+			...PUBLIC_WRITE_TABLES,
+			...WORKER_WRITE_TABLES,
+		];
 		const appendOnly: readonly string[] = APPEND_ONLY_TABLES;
 		for (const { relname } of rows) {
 			const may = open.includes(relname);
@@ -173,6 +177,29 @@ describe("applyRuntimeGrants on PGlite", () => {
 			q("update owner_agent_approvals set state = 'approved'", []),
 		).rejects.toThrow(/permission denied/);
 		await q("RESET ROLE", []);
+	});
+
+	// F-02, in `pnpm check` too: the proof on a real server is tests/postgres/heartbeats_role.pgtest.ts.
+	// Catches: grants with no row rule (every row writable), and a rule that names one role only.
+	test("the granted role writes the worker's row and not the clock's; the office writes both", async () => {
+		const clock =
+			"insert into process_heartbeats (name, updated_at) values ('follow_up_clock', now())";
+		const worker =
+			"insert into process_heartbeats (name, state, updated_at) values ('delivery_worker', 'off', now())";
+		await applyRuntimeGrants(grantClient, roles);
+		await q(`SET ROLE ${RUNTIME}`, []);
+		await expect(q(clock, [])).rejects.toThrow(/row-level security/);
+		await q(worker, []);
+		await q("RESET ROLE", []);
+		await q("delete from process_heartbeats", []);
+		await applyRuntimeGrants(grantClient, roles, "office");
+		await q(`SET ROLE ${RUNTIME}`, []);
+		await q(clock, []);
+		await q(worker, []);
+		await q("RESET ROLE", []);
+		expect(
+			await q("select count(*)::int as n from process_heartbeats", []),
+		).toEqual([{ n: 2 }]);
 	});
 
 	test("the office role writes the owner's records, not the owner agent's, and owns nothing", async () => {

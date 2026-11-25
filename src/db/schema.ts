@@ -478,6 +478,8 @@ export const auditEvents = pgTable("audit_events", {
 export * from "./schema_carrier.js";
 /* The follow-up engine and the job record (migration 0008). */
 export * from "./schema_follow_ups.js";
+/* When the clock last ran and the delivery worker's word (migration 0018). */
+export * from "./schema_heartbeats.js";
 export * from "./schema_jobs.js";
 /* The back office: price book, estimates, invoices, suppliers, job photos. */
 export * from "./schema_office.js";

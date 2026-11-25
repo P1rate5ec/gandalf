@@ -91,6 +91,13 @@ export const PUBLIC_WRITE_TABLES = [
 	"web_inquiries",
 ] as const;
 
+/**
+ * Written by `pnpm deliver` alone, on the public role: the table's row rule, not its name, says
+ * who may write which row (migration 0018, src/db/schema_heartbeats.ts). Not in the list above:
+ * the brain, the website and the carrier line have no business here.
+ */
+export const WORKER_WRITE_TABLES = ["process_heartbeats"] as const;
+
 /** Every table of every schema module (src/db/schema.ts exports them all). */
 const ALL_TABLES: readonly string[] = Object.values(schema)
 	.flatMap((table) => (is(table, PgTable) ? [getTableConfig(table).name] : []))
@@ -99,7 +106,9 @@ const ALL_TABLES: readonly string[] = Object.values(schema)
 /** What only the owner's side writes: approvals, money, stock, policies, switches, jobs. */
 export const OWNER_ONLY_TABLES: readonly string[] = Object.freeze(
 	ALL_TABLES.filter(
-		(name) => !(PUBLIC_WRITE_TABLES as readonly string[]).includes(name),
+		(name) =>
+			!(PUBLIC_WRITE_TABLES as readonly string[]).includes(name) &&
+			!(WORKER_WRITE_TABLES as readonly string[]).includes(name),
 	),
 );
 

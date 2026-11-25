@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
+	WORKER_WRITE_TABLES,
 } from "../../../src/db/runtime_role.js";
 import { declaredTables } from "../../../src/services/preflight/grant_reads.js";
 import { importersOf, writersOf } from "../../support/table_writers.js";
@@ -49,10 +50,11 @@ describe("runtimeRoleStatements", () => {
 	});
 
 	// L7 (review of 2026-11-24)
+	// F-02: the third list is the one table whose rows, not whose name, say who may write.
 	test("every table but those the public processes write is in the revoke, a new one too", () => {
-		expect([...revoked(), ...PUBLIC_WRITE_TABLES].sort()).toEqual(
-			declared().sort(),
-		);
+		expect(
+			[...revoked(), ...PUBLIC_WRITE_TABLES, ...WORKER_WRITE_TABLES].sort(),
+		).toEqual(declared().sort());
 		for (const table of [
 			"outbound_approvals",
 			"invoices",
@@ -82,7 +84,35 @@ describe("runtimeRoleStatements", () => {
 				expect(PUBLIC_WRITE_TABLES, name).toContain(table);
 		// What deliver writes when it sends: everything but the owner's release of a message.
 		for (const table of writersOf("src/cli/deliver.ts", [RELEASE]))
-			expect(PUBLIC_WRITE_TABLES, "deliver").toContain(table);
+			expect(
+				[...PUBLIC_WRITE_TABLES, ...WORKER_WRITE_TABLES],
+				"deliver",
+			).toContain(table);
+	});
+
+	// Catches: the third list used as a way to open another table to the public role.
+	test("the third list is the heartbeat table and nothing else", () => {
+		expect([...WORKER_WRITE_TABLES]).toEqual(["process_heartbeats"]);
+		expect(PUBLIC_WRITE_TABLES).not.toContain("process_heartbeats");
+	});
+
+	// Catches: a pivot for the row rule that the public role is ever given.
+	test("the row rule's pivot is the owner's: the public role may never write the switches", () => {
+		expect(revoked()).toContain("follow_up_switches");
+		expect(revoked("office")).not.toContain("follow_up_switches");
+		expect(revoked()).not.toContain("process_heartbeats");
+		expect(revoked("office")).not.toContain("process_heartbeats");
+	});
+
+	// Catches: the brain, the site or the carrier line given the worker's word to write.
+	test("deliver writes the heartbeat and the spool and calendar commands do not", () => {
+		expect([...writersOf("src/cli/deliver.ts", [RELEASE])]).toContain(
+			"process_heartbeats",
+		);
+		for (const name of ["spool_replay", "calendar_link"])
+			expect([...writersOf(`src/cli/${name}.ts`)]).not.toContain(
+				"process_heartbeats",
+			);
 	});
 
 	// D-096: a release sends or issues the document with it, so it writes the office's tables.

@@ -175,6 +175,22 @@ describe("the due page", () => {
 		expect(page.body).toContain("no_consent");
 	});
 
+	/* F-02, Task 7; fix round 1, F5: the old words ("Nothing goes out until you run what is due") are
+	   untrue while the loop runs, and "within a minute" (asserted here before) while it does not.
+	   This app was told nothing of a loop, so it promises no minutes; the process that has one is
+	   tests/integration/cli/testdrive_follow_ups.test.ts. */
+	it("after the clock moved it promises no minutes and offers the run", async () => {
+		const { app, post } = due();
+		expect((await post("/advance", "minutes=60")).statusCode).toBe(303);
+		const { body } = await app.inject({ url: "/", headers: { host: HOST } });
+		const said =
+			/<p class="said" role="status">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? "";
+		expect(said).toContain("The clock moved.");
+		expect(said).toContain(LABEL);
+		expect(said).toMatch(/\brun\b/i);
+		expect(said).not.toMatch(/minute|Nothing goes out until/i);
+	});
+
 	it("refuses what is not a function, a time or a switch", async () => {
 		const { did, post } = due();
 		for (const [url, body] of [

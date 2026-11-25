@@ -272,7 +272,7 @@ export async function runFollowUps(
 		options.max_enqueue ?? DEFAULT_MAX_ENQUEUE,
 		totals,
 	);
-	if (only === undefined) await raiseSequenceTasks(ctx);
+	const tasks = only === undefined ? await raiseSequenceTasks(ctx) : 0;
 
 	const maxClaims = options.max_claims ?? DEFAULT_MAX_CLAIMS;
 	const lease_owner = deps.ids.uuid();
@@ -288,11 +288,13 @@ export async function runFollowUps(
 		}
 	}
 	more ||= claimed === maxClaims && maxClaims > 0;
-	await recordAudit(deps.db, {
-		actor_type: "system",
-		action: "follow_up_run",
-		data: { ...totals, triggers_on: on.length, simulated: true },
-		at: ctx.now,
-	});
+	/* A pass that did nothing is not on record: a clock runs 1,440 a day, in a table that keeps all. */
+	if (tasks > 0 || Object.values(totals).some((n) => n > 0))
+		await recordAudit(deps.db, {
+			actor_type: "system",
+			action: "follow_up_run",
+			data: { ...totals, tasks, triggers_on: on.length, simulated: true },
+			at: ctx.now,
+		});
 	return report(on, blocked, more);
 }

@@ -28,11 +28,20 @@ export async function followUpCandidates(
 	now: Date,
 ): Promise<Candidate[]> {
 	const floor = floorOf(settings, now);
-	if (floor === undefined) return [];
+	const { since } = settings;
+	if (floor === undefined || since === undefined) return [];
 	const rows = await deps.db
 		.select({ id: followUpOutbox.id })
 		.from(followUpOutbox)
-		.where(gte(followUpOutbox.deliveredAt, floor))
+		.innerJoin(followUpQueue, eq(followUpQueue.id, followUpOutbox.queueId))
+		.where(
+			and(
+				gte(followUpOutbox.deliveredAt, floor),
+				/* The outbox row is dated when a late clock carried it out; its queue row's birth is when
+				   it was made. `since`, not the moving floor: one held overnight must not age out. */
+				gte(followUpQueue.createdAt, since),
+			),
+		)
 		.orderBy(asc(followUpOutbox.deliveredAt), asc(followUpOutbox.id))
 		.limit(MAX_CANDIDATES);
 	return rows.map((row) => ({

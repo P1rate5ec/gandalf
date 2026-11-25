@@ -38,8 +38,8 @@ and the command is run again.
 | Role | Example name | Owns | May do | Used by |
 |---|---|---|---|---|
 | Owner | `nick_owner` | the database, `public`, every table | everything, including migrations | `pnpm db:migrate`, `pnpm db:grant-runtime` |
-| Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table; `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`); no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
-| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones | `pnpm admin`, `pnpm policy:*` |
+| Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table; `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`) and on the delivery worker's row of `process_heartbeats`; no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
+| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones | `pnpm admin`, `pnpm clock`, `pnpm policy:*` |
 
 No service deletes a row, so the runtime role has no `DELETE` anywhere.
 
@@ -182,7 +182,7 @@ With `DATABASE_URL` connecting as `nick_owner`:
 ## Using the runtime role
 
 With `DATABASE_URL` connecting as `nick_runtime` **and `DATABASE_MIGRATE=off`**, run
-`pnpm brain`, `pnpm site` and `pnpm carrier`; as `nick_office`, `pnpm admin`. Without `DATABASE_MIGRATE=off` every
+`pnpm brain`, `pnpm site` and `pnpm carrier`; as `nick_office`, `pnpm admin` and `pnpm clock` (which never migrates). Without `DATABASE_MIGRATE=off` every
 command tries to migrate on start, which the runtime role cannot do (it has no `CREATE`).
 `DATABASE_MIGRATE` accepts only unset, `auto` (migrate) or `off`; any other value stops the
 command with one line naming the variable.
@@ -238,6 +238,18 @@ On the throwaway PostgreSQL 17 cluster of this computer (2026-11-24, `pnpm test:
 refused the runtime role every `INSERT` and `UPDATE` on every owner-only table and let a booking, a
 web estimate and an inbound STOP through. The line "never run (BLOCKED)" below is older.
 
+**The heartbeats' row rule (migration 0018, 2026-11-25).** `process_heartbeats` has at most two rows:
+the follow-up clock's and the delivery worker's. The worker runs on the runtime role and the clock on the
+office role, and grants are per table, so row security decides the row (`src/db/schema_heartbeats.ts`): any
+role may read; a row may be written when it is the worker's, or when the session's role may `UPDATE`
+`public.follow_up_switches`, which the grant command gives the office role and takes from the runtime role.
+The migration cannot name the roles, so that grant is what the rule rests on: a role with neither writes the
+worker's row only. The update rule holds for the row before and after, so neither row can be renamed into
+the other; a refused update of the clock's row changes nothing and raises nothing. Nobody but the owner
+deletes. The owner and a superuser bypass it. A third list, `WORKER_WRITE_TABLES`, leaves the table's `INSERT`
+and `UPDATE` to the runtime role; there are still eight statements. Never grant the runtime role `UPDATE` on
+`follow_up_switches`. Proof on a real server: `tests/postgres/heartbeats_role.pgtest.ts`.
+
 ### Which role runs the other commands
 
 Derived from the code (not run against a real server):
@@ -245,8 +257,9 @@ Derived from the code (not run against a real server):
 | Command | Role | Why |
 |---|---|---|
 | `pnpm seed` | office, with `DATABASE_MIGRATE=off` | inserts demo rows, products among them. It refuses in production anyway |
-| `pnpm deliver`, `pnpm calendar:link` | runtime, with `DATABASE_MIGRATE=off` | they write `PUBLIC_WRITE_TABLES` only |
+| `pnpm deliver`, `pnpm calendar:link` | runtime, with `DATABASE_MIGRATE=off` | they write `PUBLIC_WRITE_TABLES`, and `deliver` the worker's row of `process_heartbeats` |
 | `pnpm deliver --approve` | office, with `DATABASE_MIGRATE=off` | the owner's release of a message: it writes `outbound_approvals` and the document the message carries |
+| `pnpm clock` | office, with `DATABASE_MIGRATE=off` (it sets that itself) | it carries out the queue and writes the clock's row of `process_heartbeats`; the runtime role is refused before any pass |
 | `pnpm policy:*` | office, with `DATABASE_MIGRATE=off` | policies are the owner's |
 | `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
 | `pnpm contact:delete`, `pnpm retention:purge` | owner | erasure overwrites columns (`UPDATE`) of the owner's tables too and writes an audit row (`INSERT`); no service deletes a row |
@@ -282,6 +295,11 @@ statements behind a long lock wait. A failed command prints its class and code o
   owner signs in to, can.
 - The runtime role may still update a row it may insert, such as another call's contact or an
   outbox message (not its approval): the grants are per table.
+- Every process on the runtime role (brain, site, carrier, deliver) may write the worker's heartbeat row:
+  one that is taken over could say `off` while the worker sends. The brain, the site and the carrier have no
+  code that writes it (`tests/unit/db/runtime_role.test.ts`).
+- Any role that can connect may take the clock's advisory lock and keep the clock from starting; the pages
+  then say it is not running.
 - Nothing here protects against a superuser, the owner's own login or a stolen owner
   password.
 - Shipping the audit trail off-host comes later.

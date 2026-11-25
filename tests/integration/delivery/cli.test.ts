@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, expect, test } from "vitest";
+import { sql } from "drizzle-orm";
+import { afterEach, describe, expect, test } from "vitest";
 import {
 	databasePorts,
 	lazyDatabase,
@@ -8,8 +9,19 @@ import {
 import { deliverySender } from "../../../src/cli/carrier_settings.js";
 import { type DeliverContext, runDeliver } from "../../../src/cli/deliver.js";
 import { loadEnv } from "../../../src/config/env.js";
+import { sendingOf } from "../../../src/domain/heartbeat/words.js";
+import { readBeats, recordWorker } from "../../../src/services/heartbeats.js";
 import { LINE, startCarrier } from "../http/carrier/fake_carrier.js";
-import { contactWith, createDelivery, queued, rows } from "./support.js";
+import {
+	approve,
+	contactWith,
+	createDelivery,
+	FakeSender,
+	OWNER,
+	queued,
+	rows,
+	START,
+} from "./support.js";
 
 let d: Awaited<ReturnType<typeof createDelivery>>;
 const servers: Server[] = [];
@@ -51,6 +63,7 @@ async function cli(
 	env: Record<string, string>,
 	argv: string[],
 	twilio = "http://127.0.0.1:1",
+	over: Partial<DeliverContext> = {},
 ) {
 	const loaded = loadEnv(env);
 	let out = "";
@@ -65,6 +78,7 @@ async function cli(
 			out += text;
 		},
 		wait: async () => false,
+		...over,
 	};
 	const code = await runDeliver(argv, ctx);
 	return { code, out };
@@ -177,4 +191,260 @@ test("a database that is away is tried again when it is next needed", async () =
 	await lazy.get();
 	expect(opened).toBe(2);
 	await lazy.close();
+});
+
+// F-02, Task 4: what the worker says of itself is what "Test mode: nothing is sent" rests on.
+describe("the delivery worker's state word", () => {
+	const worker = async () => (await readBeats(d.deps)).worker;
+	const rename = (from: string, to: string) =>
+		d.deps.db.execute(sql.raw(`alter table ${from} rename to ${to}`));
+	/** One approved message to one allow-listed person, and the settings that would send it. */
+	async function oneToSend() {
+		const contact = await contactWith(d.w, null);
+		await approve(d.w, await queued(d.w, contact));
+		return {
+			...FULL,
+			DELIVERY_OUTBOUND_MESSAGES: "on",
+			DELIVERY_ALLOW_LIST: contact.phone,
+		};
+	}
+
+	// Catches: a heartbeat from a command that only looks, from the owner's release (the office
+	// role), or from a worker that refuses (which would say "off", or "on", of a worker that is not).
+	test("the worker records off when every switch is off, and nothing when it only looks or refuses", async () => {
+		d = await createDelivery();
+		const contact = await contactWith(d.w, null);
+		const id = await queued(d.w, contact);
+		for (const argv of [
+			["--dry-run"],
+			["--list"],
+			["--waiting"],
+			["--approve", id, "--by", "the owner"],
+			["--bad"],
+		])
+			await cli({}, argv);
+		expect(await worker()).toBeNull();
+		for (const argv of [[], ["--loop"]])
+			expect((await cli({ DELIVERY_OUTBOUND_MESSAGES: "on" }, argv)).code).toBe(
+				1,
+			);
+		expect(await worker()).toBeNull();
+		expect((await cli({}, [])).code).toBe(0);
+		expect(await worker()).toMatchObject({
+			state: "off",
+			last_ok_at: d.deps.clock.now(),
+			last_error_kind: null,
+		});
+	});
+
+	// A refusing worker beside a sending one: it says nothing about the other.
+	test("a worker that refuses leaves what another recorded", async () => {
+		d = await createDelivery();
+		await recordWorker(d.deps, "on", { ok: true });
+		const before = await worker();
+		d.deps.clock.advance(3_600_000);
+		await cli({ DELIVERY_OUTBOUND_MESSAGES: "on" }, ["--loop"]);
+		expect(await worker()).toEqual(before);
+	});
+
+	// Catches: one of the four switches forgotten (C3 counts text replies, which `pnpm carrier` sends).
+	test.each([
+		["DELIVERY_OUTBOUND_MESSAGES", {}],
+		["DELIVERY_FOLLOW_UPS", {}],
+		["DELIVERY_OWNER_ALERTS", { OWNER_ALERT_TO: OWNER }],
+		["CARRIER_TEXT_REPLIES", {}],
+	])("with %s on it records on", async (name, more) => {
+		d = await createDelivery();
+		const env = { ...FULL, ...more, [name]: "on" };
+		expect((await cli(env, ["--loop"], (await provider()).url)).code).toBe(0);
+		expect(await worker()).toMatchObject({ state: "on", last_ok_at: START });
+	});
+
+	// Catches: the word written after the pass, so that the first message goes out while the page
+	// says "Test mode: nothing is sent".
+	test.each([[[]], [["--loop"]]])(
+		"it has recorded on before it sends anything (%j)",
+		async (argv) => {
+			d = await createDelivery();
+			const env = await oneToSend();
+			await recordWorker(d.deps, "off");
+			const sender = new FakeSender();
+			const during: unknown[] = [];
+			sender.before = async () => {
+				during.push(await worker());
+			};
+			expect((await cli(env, argv, undefined, { sender })).code).toBe(0);
+			expect(sender.sent).toHaveLength(1);
+			expect(during).toMatchObject([{ state: "on", last_ok_at: null }]);
+			expect(await worker()).toMatchObject({
+				state: "on",
+				last_ok_at: d.deps.clock.now(),
+			});
+		},
+	);
+
+	// Review Focus 5. Catches: a worker that sends although nobody can be told.
+	test.each([[[]], [["--loop"]]])(
+		"a worker that cannot record itself sends nothing (%j)",
+		async (argv) => {
+			d = await createDelivery();
+			const p = await provider();
+			const env = await oneToSend();
+			await rename("process_heartbeats", "gone");
+			const refused = await cli(env, argv, p.url);
+			expect(refused.code).toBe(1);
+			expect(refused.out).toContain(
+				"deliver: refusing to send. Its state cannot be recorded; run pnpm db:migrate and pnpm db:grant-runtime as the owner role",
+			);
+			expect(refused.out).not.toMatch(/sent \d|process_heartbeats|insert/i);
+			expect(p.seen).toEqual([]);
+			expect(await rows(d.w)).toEqual([]);
+		},
+	);
+
+	// Review Focus 5, the other half. Catches: an emergency text held back by a page's row.
+	test("once running, a heartbeat that fails holds nothing back", async () => {
+		d = await createDelivery();
+		const p = await provider();
+		const env = await oneToSend();
+		let waits = 0;
+		const ran = await cli(
+			{ ...env, DELIVERY_OUTBOUND_MESSAGES: "on" },
+			["--loop"],
+			p.url,
+			{
+				wait: async () => {
+					waits++;
+					if (waits === 1) {
+						await rename("process_heartbeats", "gone");
+						const other = await queued(d.w, {
+							id: (await contactRow()).id,
+							phone: String(env.DELIVERY_ALLOW_LIST),
+						});
+						await approve(d.w, other);
+						return true;
+					}
+					return false;
+				},
+			},
+		);
+		expect(ran.code).toBe(0);
+		expect(p.seen).toHaveLength(2);
+		expect(ran.out.match(/^deliver: heartbeat_failed$/gm)).toHaveLength(1);
+		expect(ran.out).not.toMatch(/process_heartbeats|relation/);
+	});
+	const contactRow = async () => {
+		const [row] = (
+			await d.deps.db.execute(sql`select id from contacts limit 1`)
+		).rows;
+		return { id: String(row?.id) };
+	};
+
+	test("a refused key and a failed pass are its error kinds; the state stays on", async () => {
+		d = await createDelivery();
+		const env = await oneToSend();
+		const sender = new FakeSender();
+		sender.answers.push("not_configured");
+		await cli(env, ["--loop"], undefined, { sender });
+		expect(await worker()).toMatchObject({
+			state: "on",
+			last_ok_at: null,
+			last_error_kind: "provider_refused",
+		});
+		await rename("carrier_deliveries", "gone");
+		const failed = await cli(env, ["--loop"], undefined, { sender });
+		expect(failed.out).toContain("deliver: pass_failed");
+		expect(await worker()).toMatchObject({
+			state: "on",
+			last_ok_at: null,
+			last_error_kind: "database",
+		});
+		await rename("gone", "carrier_deliveries");
+	});
+
+	const nextMessage = async (env: Record<string, string>) =>
+		approve(
+			d.w,
+			await queued(d.w, {
+				id: (await contactRow()).id,
+				phone: String(env.DELIVERY_ALLOW_LIST),
+			}),
+		);
+	const saysNow = async () => sendingOf(await worker(), d.deps.clock.now());
+
+	// Fix round 1, F1, scenario A: the computer sleeps for more than ten minutes and the off loop
+	// wakes first; the sender's next pass sends before it records. Catches: any age at which "off"
+	// goes over "on", and a sender believed stopped because it was asleep.
+	test("both asleep for eleven minutes, the off worker wakes first: nothing is sent under test mode", async () => {
+		d = await createDelivery();
+		const env = await oneToSend();
+		const sender = new FakeSender();
+		const during: string[] = [];
+		sender.before = async () => {
+			during.push(await saysNow());
+		};
+		let waits = 0;
+		const ran = await cli(env, ["--loop"], undefined, {
+			sender,
+			wait: async () => {
+				if (++waits > 1) return false;
+				d.deps.clock.advance(600_001);
+				expect((await cli({}, ["--loop"])).code).toBe(0);
+				await nextMessage(env);
+				return true;
+			},
+		});
+		expect(ran.code).toBe(0);
+		expect(sender.sent).toHaveLength(2);
+		expect(during).toEqual(["on", "not_known"]);
+		expect(await saysNow()).toBe("on");
+	});
+
+	// F1, scenario B: the sender's own heartbeats fail (its grant, the table) and it goes on, as it
+	// must. Catches: "off" over an "on" that only looks old; nothing would ever correct it.
+	test("a sender whose heartbeats fail is never called off, then or an hour later", async () => {
+		d = await createDelivery();
+		const env = await oneToSend();
+		const sender = new FakeSender();
+		const during: string[] = [];
+		sender.before = async () => {
+			during.push(await saysNow());
+		};
+		let waits = 0;
+		const ran = await cli(env, ["--loop"], undefined, {
+			sender,
+			wait: async () => {
+				if (++waits > 1) return false;
+				// Only the sending worker's word fails; the off worker's would be written.
+				await d.deps.db.execute(
+					sql`create function no_on() returns trigger language plpgsql as 'begin if new.state = ''on'' then raise exception ''no''; end if; return new; end'`,
+				);
+				await d.deps.db.execute(
+					sql`create trigger no_on before insert or update on process_heartbeats for each row execute function no_on()`,
+				);
+				d.deps.clock.advance(600_001);
+				expect((await cli({}, [])).code).toBe(0);
+				await nextMessage(env);
+				return true;
+			},
+		});
+		expect(ran.code).toBe(0);
+		expect(ran.out).toContain("deliver: heartbeat_failed");
+		expect(sender.sent).toHaveLength(2);
+		expect(during).toEqual(["on", "not_known"]);
+		d.deps.clock.advance(3_600_000);
+		await cli({}, []);
+		expect(await saysNow()).toBe("not_known");
+	});
+
+	// Review Focus 4, at the command. Catches: the off worker's passes putting "off" over "on".
+	test("an off worker started beside a sending one leaves it on", async () => {
+		d = await createDelivery();
+		await recordWorker(d.deps, "on", { ok: true });
+		const before = await worker();
+		d.deps.clock.advance(60_000);
+		for (const argv of [[], ["--loop"]])
+			expect((await cli({}, argv)).code).toBe(0);
+		expect(await worker()).toEqual(before);
+	});
 });
