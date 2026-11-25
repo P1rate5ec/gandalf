@@ -239,6 +239,9 @@ const valuesOf = (who: FormIdentity, fields: Fields): string[] => [
 	...CARRIED.map((name) => textOf(fields, name)),
 ];
 
+const formKey = (who: FormIdentity): string =>
+	visitorId(who.visitor, `booking ${who.submission}`);
+
 function donePage(ctx: SiteContext, shell: Shell, out: VisitFiled): SafeHtml {
 	const booked = out.status === "booked";
 	return page(shell, {
@@ -346,7 +349,7 @@ export function registerBookingRoutes(
 			FORM,
 			fields,
 			isConfirm ? "submission" : "attempt",
-			{ quick: step !== "" },
+			{ quick: step !== "", ...(isConfirm ? { key: formKey } : {}) },
 		);
 		const { who } = admitted;
 		const again = async (
@@ -372,7 +375,7 @@ export function registerBookingRoutes(
 			);
 		const input = {
 			...read.details,
-			submission_key: visitorId(who.visitor, `booking ${who.submission}`),
+			submission_key: formKey(who),
 			reply_by: read.reply_by,
 			address: read.address,
 			purpose: read.purpose,
@@ -386,7 +389,7 @@ export function registerBookingRoutes(
 					reply,
 					readBackPage(ctx, shell, kind, who, fields, read, null),
 				);
-			ctx.limiter.count("submission", request.ip);
+			ctx.limiter.countOnce("submission", request.ip, formKey(who));
 			const out = await requestVisit(services, tools, {
 				...input,
 				preferred: read.preferred,
@@ -394,7 +397,7 @@ export function registerBookingRoutes(
 			return send(reply, donePage(ctx, shell, out));
 		}
 		if (agreed) {
-			ctx.limiter.count("submission", request.ip);
+			ctx.limiter.countOnce("submission", request.ip, formKey(who));
 			const out = await bookVisit(services, tools, {
 				...input,
 				starts_at: read.starts_at,

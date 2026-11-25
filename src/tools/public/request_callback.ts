@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { upsertTaskForCall } from "../../services/intake.js";
 import { defineTool } from "../registry.js";
-import { confirmedContact, describe, shortText } from "./common.js";
+import { describe, reachableContact, shortText } from "./common.js";
 
 const args = z.strictObject({
 	reason: shortText(500).describe(
@@ -40,7 +40,9 @@ export const requestCallbackTool = defineTool({
 		});
 		// L-20: nothing promises a call back before there is a number to call.
 		const phone =
-			ctx.call.from_e164 ?? (await confirmedContact(ctx))?.phone_e164 ?? null;
+			ctx.call.from_e164 ??
+			(await reachableContact(ctx))?.callback_phone ??
+			null;
 		if (phone === null)
 			return {
 				status: "ok",

@@ -8,6 +8,7 @@ import {
 	loadTestdriveBusiness,
 	testdriveCopy,
 } from "../../../src/cli/testdrive_business.js";
+import { parseBusinessConfig } from "../../../src/config/business.js";
 import { writeFacts } from "../../../src/config/business_file.js";
 
 test("a copy is made once, can be changed, and must stay fictional", () => {
@@ -31,6 +32,26 @@ test("a copy is made once, can be changed, and must stay fictional", () => {
 		expect(readFileSync("testdrive/business.yaml", "utf8")).toBe(shipped);
 		writeFileSync(copy, "business: { name: A real one }\n");
 		expect(() => loadTestdriveBusiness(copy)).toThrow(/FICTIONAL/);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("one person may try the site all day, also from a copy made before the limits were settings", () => {
+	const dir = mkdtempSync(join(tmpdir(), "testdrive-"));
+	try {
+		const shipped = readFileSync("testdrive/business.yaml", "utf8");
+		const old = join(dir, "business.yaml");
+		writeFileSync(old, shipped.slice(0, shipped.lastIndexOf("  limits:")));
+		for (const path of [old, "testdrive/business.yaml"])
+			expect(loadTestdriveBusiness(path).website.limits).toMatchObject({
+				forms_per_hour: 300,
+				visit_lookups_per_day: 300,
+			});
+		expect(parseBusinessConfig({}).website.limits).toMatchObject({
+			forms_per_hour: 6,
+			visit_lookups_per_day: 6,
+		});
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}

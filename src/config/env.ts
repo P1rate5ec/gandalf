@@ -411,6 +411,14 @@ export interface LoadEnvOptions<K extends EnvName> {
 	readonly required?: readonly K[];
 }
 
+/** The choices of the schema (never the input), where there is a list of them. */
+function accepted(issue: z.core.$ZodIssue): string {
+	if (issue.code !== "invalid_value") return "";
+	const values = issue.values.map(String);
+	const last = values.pop();
+	return `: it accepts ${values.length === 0 ? "" : `${values.join(", ")} or `}${last}`;
+}
+
 /** Only the variable name and a fixed reason: zod messages can echo input. */
 function fail(
 	issues: readonly z.core.$ZodIssue[],
@@ -423,7 +431,7 @@ function fail(
 				? issue.message
 				: issue.code === "invalid_type"
 					? "is missing or has the wrong type"
-					: "has an invalid value";
+					: `has an invalid value${accepted(issue)}`;
 		return `${name} ${reason}`;
 	});
 	const required = missing

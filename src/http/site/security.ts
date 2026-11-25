@@ -51,7 +51,9 @@ export function guardSite(
 			reply.header(name, value);
 		if (!door.hosts.has(request.headers.host ?? ""))
 			return reply.code(421).type("text/plain").send("Wrong address.");
-		if (request.method !== "GET" && !fromOwnPage(request, door))
+		// HEAD asks for a GET's headers and changes nothing.
+		const reads = request.method === "GET" || request.method === "HEAD";
+		if (!reads && !fromOwnPage(request, door))
 			return reply
 				.code(403)
 				.type("text/plain")

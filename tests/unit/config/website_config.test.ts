@@ -7,6 +7,14 @@ const address = (value: string) => () =>
 describe("website section", () => {
 	test("states nothing by default", () => {
 		expect(parseBusinessConfig({}).website).toEqual({
+			limits: {
+				forms_per_hour: 6,
+				forms_per_hour_everybody: 120,
+				form_pages_per_hour: 40,
+				form_pages_per_hour_everybody: 2000,
+				visit_lookups_per_day: 6,
+				visit_lookups_per_day_everybody: 60,
+			},
 			services: [],
 			areas: [],
 			contact: {},

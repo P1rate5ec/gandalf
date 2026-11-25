@@ -170,7 +170,7 @@ test("a whole spoken exchange: task, unprompted approval, yes, answer aloud", as
 			"content-type",
 		),
 	).toBe("audio/wav");
-	expect(spoken[0]).toContain(args.starts_at);
+	expect(spoken[0]).toContain("Tuesday, January 8, 2030 at 10:00 AM");
 	// Still speaking: nothing it hears counts.
 	expect((await hear("yes", asked.request_id)).outcome).toBe("ignored");
 	await post("/api/voice/spoken", { request_id: asked.request_id });

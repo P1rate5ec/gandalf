@@ -13,6 +13,7 @@ import { composeOwner } from "../owner/compose.js";
 import { dayTimes, OwnerDay, sayBriefing } from "../owner/day.js";
 import { buildOwnerApp, MIN_TOKEN } from "../owner/http/app.js";
 import { seedReadyMade } from "../owner/ready_made.js";
+import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
@@ -63,6 +64,7 @@ export function ownerServerSettings(
 	if (env.VOICEBOX_PORT && voicebox_port === undefined)
 		problems.push("VOICEBOX_PORT is not a port");
 	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
+	problems.push(...ownerSwitchProblems(env));
 	const times = dayTimes(env, problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {

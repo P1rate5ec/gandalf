@@ -1,7 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import { guardLoopback } from "./door.js";
-import { DUE_CSS, duePage } from "./due_page.js";
+import { DUE_CSS, duePage, refusalWords } from "./due_page.js";
 
 /*
  * The test drive's follow-up page (`pnpm testdrive`): move the engine's clock forward, run
@@ -31,6 +31,13 @@ export interface DueView {
 		readonly at: Date;
 		readonly body: string;
 	}[];
+	/** Booked visits to come, and whether a written message about one may go. */
+	readonly visits: readonly {
+		readonly id: string;
+		readonly who: string;
+		readonly starts_at: Date;
+		readonly consent: "none" | "recorded" | "no_address";
+	}[];
 }
 
 export type Tried =
@@ -47,6 +54,7 @@ export interface DueAppDeps {
 	readonly run: () => Promise<{ sent: number; awaiting: number }>;
 	readonly try: (functionNumber: number) => Promise<Tried>;
 	readonly turn: (functionNumber: number, on: boolean) => Promise<void>;
+	readonly consent: (visitId: string) => Promise<boolean>;
 }
 
 const HEADERS: Readonly<Record<string, string>> = {
@@ -76,6 +84,7 @@ const advanceBody = z.strictObject({
 		.transform(Number)
 		.pipe(z.number().min(1).max(576_000)),
 });
+const visitParams = z.object({ id: z.uuid() });
 const turnBody = z.strictObject({ to: z.enum(["on", "off"]) });
 
 function saidOf(number: number, tried: Tried): string {
@@ -83,7 +92,7 @@ function saidOf(number: number, tried: Tried): string {
 		return `Function ${number}: one message in the outbox. SIMULATED, NOT SENT.`;
 	if (tried.outcome === "owner_task")
 		return `Function ${number}: a task for the owner was raised. Nothing is sent for it.`;
-	return `Function ${number}: no message. ${tried.reason}`;
+	return `Function ${number}: no message. ${refusalWords(tried.reason)}`;
 }
 
 export function buildDueApp(deps: DueAppDeps): FastifyInstance {
@@ -148,6 +157,14 @@ export function buildDueApp(deps: DueAppDeps): FastifyInstance {
 		const on = body.data.to === "on";
 		await deps.turn(params.data.number, on);
 		said = `Function ${params.data.number} is ${on ? "on, with starter settings and wording" : "off"}.`;
+		return reply.redirect("/", 303);
+	});
+	app.post("/visits/:id/consent", async (req, reply) => {
+		const params = visitParams.safeParse(req.params);
+		if (!params.success) return reply.code(400).send(bad);
+		said = (await deps.consent(params.data.id))
+			? "A FICTIONAL consent is recorded, for messages about that visit only. Nobody agreed to anything: it is for this test drive."
+			: "Nothing is recorded: there is no such coming visit with an address to write to.";
 		return reply.redirect("/", 303);
 	});
 	return app;

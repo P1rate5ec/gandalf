@@ -319,6 +319,24 @@ export const businessConfigSchema = z
 					})
 					.prefault({}),
 				booking_link_days: positiveInt.max(60).default(7),
+				/**
+				 * Spam limits: how often one visitor's address, and everybody together, may do a thing
+				 * before the site says to wait. A wrong visit number is limited again by its service.
+				 */
+				limits: z
+					.strictObject({
+						forms_per_hour: positiveInt.max(1000).default(6),
+						forms_per_hour_everybody: positiveInt.max(10_000).default(120),
+						form_pages_per_hour: positiveInt.max(5000).default(40),
+						form_pages_per_hour_everybody: positiveInt
+							.max(50_000)
+							.default(2000),
+						visit_lookups_per_day: positiveInt.max(1000).default(6),
+						visit_lookups_per_day_everybody: positiveInt
+							.max(10_000)
+							.default(60),
+					})
+					.prefault({}),
 				calendar_details: z
 					.enum(["first_name_and_area", "full"])
 					.default("first_name_and_area"),

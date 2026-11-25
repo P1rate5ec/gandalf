@@ -120,6 +120,10 @@ export function renderTemplate(
 	return missing ? undefined : out;
 }
 
+/** The missed-call text with the booking page's link in it (function 26). */
+export const MISSED_CALL_WITH_LINK =
+	"{{business_name}}: sorry we missed your call. Choose a time here: {{booking_link}} or reply with what you need. Reply STOP to opt out.";
+
 /** Drafts the owner may start from. Every one is unapproved until he approves it. */
 export const STARTER_TEMPLATES: Readonly<Record<TemplateTrigger, string>> = {
 	owner_alert:

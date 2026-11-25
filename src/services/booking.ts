@@ -16,7 +16,7 @@ import {
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
 import {
-	getConfirmedContactForCall,
+	getReachableContactForCall,
 	reachableContactOfCall,
 } from "./contacts.js";
 import {
@@ -241,7 +241,7 @@ export async function bookAppointment(
 	const own =
 		input.agreed_in_writing === true
 			? await reachableContactOfCall(deps, input.call_id)
-			: (await getConfirmedContactForCall(deps, input.call_id))?.contact_id;
+			: (await getReachableContactForCall(deps, input.call_id))?.contact_id;
 	if (own === undefined || own !== input.contact_id) {
 		return err({ code: "contact_not_confirmed" });
 	}

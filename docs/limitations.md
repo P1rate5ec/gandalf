@@ -1830,3 +1830,12 @@ Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) fi
 | FL-79 | The independent review did not look at the turns lane (receptionist, brain), `evals` and practice content, admin page rendering, `office_actions` and `resale_actions` bodies, `money.ts`, the voice box, the Mac driver, the shell, describer prompts, `carrier/keypad.ts`, `heard.ts`, `documents.ts`, `brain.ts`, `twilio/protocol.ts`, or card redaction on every office and resale field | not reviewed; no real PostgreSQL run, concurrency test or browser walk either |
 | FL-80 | The registry (`src/domain/automations/registry.ts`) still says `not_built` for 19 entries and `partly_built` for 9 while the engine runs 26 triggers (`run/runnable.ts`) | open: its `status` and `status_note` fields were not updated by any lane; the code wins |
 | FL-81 | `docs/status/gate_runs.jsonl` ends at `bb9afd1` (2026-11-23). No gate has been recorded for any 2026-11-24 commit | open; RESUME-PROMPT has a place for the result |
+
+## 2026-11-24: fixes after the independent drive (lane `f-fixc`), tested in simulation only
+
+Nothing on a call asks for consent to reminders, so a visit booked by phone gets none until the owner
+records consent; the test drive alone can record a labelled fictional one. A caller whose number
+another record holds gets a visit on a separate record and no written message; asking for one still
+answers differently for such a number. A merge of the two records is the team's, by hand. The test
+drive's check of who holds a port needs `lsof` and `ps`; without them it starts nothing. Site limits
+are counted in the memory of one process.

@@ -1027,5 +1027,11 @@ still his to check.
   number tries are counted before they are made. A one-word name is not taken out of the owner's words by an
   erasure; the owner reads those himself.
 
-<!-- D-098 is RESERVED for lane fixc (branch `lane/f-fixc`, `89b7268`, not merged when this was written). Add its entry from `docs/sessions/2026-11-24-lane-fixc.md` once that log exists, marked FOR BOBBY TO CHECK. -->
 
+- **D-098 Lane fixc: fixes after the independent drive (2026-11-24; implementer's rulings; FOR BOBBY TO
+  CHECK).** A caller whose stated number another record holds books and files on a separate,
+  unverified record of their own; nothing attaches, nothing is disclosed and no message goes to it. A waiting
+  draft about a visit that moved or was cancelled is withdrawn and drafted again; a released one is never
+  touched. Reminder consent by a spoken yes is not decided, so nothing asks for it; the test drive alone can
+  record a labelled fictional one. Site form limits are business configuration. An unknown value of a switch
+  stops the start and says what is accepted. Details in `docs/sessions/2026-11-24-fix-c.md`.

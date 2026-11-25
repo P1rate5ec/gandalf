@@ -1,12 +1,16 @@
 import { desc, eq } from "drizzle-orm";
 import {
 	appointments,
+	contacts,
 	followUpOutbox,
 	followUpQueue,
 	followUpTaskKeys,
 } from "../../db/schema.js";
 import { AUTOMATION_FUNCTIONS } from "../../domain/automations/index.js";
-import { localDate } from "../../domain/automations/run/local_days.js";
+import {
+	localDate,
+	wordsForInstant,
+} from "../../domain/automations/run/local_days.js";
 import {
 	CAMPAIGN_TRIGGERS,
 	type CampaignTrigger,
@@ -365,6 +369,7 @@ export type ScenarioOutcome =
 async function refusalOf(
 	world: ScenarioWorld,
 	functionNumber: number,
+	knew: ReadonlySet<string>,
 ): Promise<string> {
 	const triggers: readonly string[] = triggersOf(functionNumber);
 	const [row] = await world.deps.db
@@ -375,16 +380,22 @@ async function refusalOf(
 		.limit(1);
 	if (row !== undefined && row.state !== "sent")
 		return row.state === "queued"
-			? `queued until ${row.dueAt.toISOString()}`
+			? `queued until ${wordsForInstant(row.dueAt.getTime(), world.deps.config.locale.timezone ?? "UTC") ?? row.dueAt.toISOString()}`
 			: `${row.state}${row.closedReason === null ? "" : `: ${row.closedReason}`}`;
 	const preview = await previewFollowUps(world.deps, {
 		now: world.deps.clock.now(),
 	});
 	const blocked = preview.blocked.find((b) => triggers.includes(b.trigger_id));
 	if (blocked !== undefined) return `missing_fact: ${blocked.facts.join(", ")}`;
-	const entry = preview.entries.find(
+	const said = preview.entries.filter(
 		(e) => triggers.includes(e.trigger_id) && e.reason !== null,
 	);
+	/* This scenario's own person, not one of an earlier try. */
+	const entry = said.find((e) => !knew.has(e.contact_id)) ?? said[0];
+	if (entry?.reason === "cap_reached")
+		return entry.detail === null
+			? entry.reason
+			: `${entry.reason}: ${entry.detail}`;
 	return entry?.reason ?? "nothing_due";
 }
 
@@ -419,6 +430,9 @@ export async function playScenario(
 			.where(eq(followUpTaskKeys.reason, "visit_cancelled"));
 	const before = new Set((await boxed()).map((row) => row.id));
 	const tasksBefore = new Set((await raised()).map((row) => row.id));
+	const knew = new Set(
+		(await db.select({ id: contacts.id }).from(contacts)).map((row) => row.id),
+	);
 	await prepareFunction(world.deps, functionNumber);
 	await scenario.play(world);
 	const made = (await boxed()).find((row) => !before.has(row.id));
@@ -432,7 +446,10 @@ export async function playScenario(
 		const task = (await raised()).find((row) => !tasksBefore.has(row.id));
 		if (task !== undefined) return { outcome: "owner_task", task_id: task.id };
 	}
-	return { outcome: "refused", reason: await refusalOf(world, functionNumber) };
+	return {
+		outcome: "refused",
+		reason: await refusalOf(world, functionNumber, knew),
+	};
 }
 
 /** Which functions send through a campaign run the owner approves. */

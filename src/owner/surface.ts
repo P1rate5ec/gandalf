@@ -21,6 +21,7 @@ import {
 } from "../services/owner/agent_questions.js";
 import { getRun, listRuns, listSteps } from "../services/owner/agent_runs.js";
 import { getTask, listTasks } from "../services/owner/agent_tasks.js";
+import { speakContext } from "../services/owner/spoken_records.js";
 import type { OwnerRunner } from "./runner.js";
 import { createVoiceDesk } from "./voice_desk.js";
 
@@ -77,6 +78,7 @@ export function createSurface(options: SurfaceOptions): AssistantSurface {
 			(await listApprovals(deps)).map((row) => ({ ...row })),
 		questions: () => openQuestions(deps),
 		runTitle,
+		context: (payload_text) => speakContext(deps, payload_text),
 		decide: async (input) =>
 			(await decideOwnerApproval(deps, { ...input, via: "owner_voice" })).ok,
 		answer: async (question_id, answer) =>

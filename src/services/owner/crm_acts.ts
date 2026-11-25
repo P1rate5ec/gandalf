@@ -20,6 +20,7 @@ import {
 } from "../booking.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { upsertTaskForCall } from "../tasks.js";
+import { refreshVisitMessages } from "../visit_messages.js";
 
 /*
  * OWNER ONLY. What the owner agent may change in the CRM. The public booking services are
@@ -210,9 +211,20 @@ export function ownerMove(
 				startsAt: slot.value.starts_at,
 				endsAt: slot.value.ends_at,
 				purpose: old.purpose,
+				// Kept when the visit moves: what the customer was given goes on working.
+				visitNumber: old.visitNumber,
 				rescheduledFromId: old.id,
 				createdAt: now,
 				updatedAt: now,
+			});
+			await refreshVisitMessages(txDeps, {
+				old: { id: old.id, starts_at: old.startsAt, ends_at: old.endsAt },
+				moved_to: {
+					...slot.value,
+					id: appointment_id,
+					visit_number: old.visitNumber,
+				},
+				actor: "owner",
 			});
 			await audit(
 				txDeps,
@@ -248,6 +260,10 @@ export function ownerCancel(
 			.update(appointments)
 			.set({ status: "cancelled", updatedAt: deps.clock.now() })
 			.where(eq(appointments.id, appointment_id));
+		await refreshVisitMessages(txDeps, {
+			old: { id: old.id, starts_at: old.startsAt, ends_at: old.endsAt },
+			actor: "owner",
+		});
 		await audit(txDeps, "appointment_cancelled", "appointment", appointment_id);
 		return ok({ appointment_id });
 	});

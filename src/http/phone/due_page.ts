@@ -51,12 +51,40 @@ function functionRow(f: DueFunction): string {
 	return `<tr><td>${esc(f.number)}</td><td>${esc(f.name)}</td><td>${esc(STATES[f.state])}${waiting}</td><td>${f.switch_on ? "on" : "off"}</td><td class="acts">${attempt}${turn}</td></tr>`;
 }
 
+const CAPS: Readonly<Record<string, string>> = {
+	cross_function:
+		"this person already got a message from another function in the last 24 hours, and one person gets one a day across all functions",
+	per_contact_per_day:
+		"this person already got this follow-up in the last 24 hours",
+	per_trigger_per_day:
+		"this follow-up has gone out as often as its own limit for 24 hours allows",
+};
+
+/** What the engine's reason says, in words; one with no words of its own is shown as it is. */
+export function refusalWords(reason: string): string {
+	const [code, cap = ""] = reason.split(": ");
+	if (code === "review_request_within_a_day")
+		return `A rule, not a fault: this person was asked for a review in the last 24 hours (functions 3, 9, 20 and 28), and the referral message keeps a day's distance from it. Turn the review functions off and try again, or move the clock forward a day and run what is due. (${reason})`;
+	if (code !== "cap_reached") return reason;
+	const why = Object.hasOwn(CAPS, cap)
+		? CAPS[cap]
+		: "a limit on messages in 24 hours is reached";
+	return `A daily limit, not a fault: ${why}. Turn the other functions off and try again, or move the clock forward a day and run what is due. (${reason})`;
+}
+
+const CONSENT: Readonly<Record<DueView["visits"][number]["consent"], string>> =
+	{
+		none: "no consent on record: nothing is written to them",
+		recorded: "consent on record",
+		no_address: "no number or email on file to write to",
+	};
+
 /** No script: every control is a form on this page. */
 export function duePage(view: DueView, timezone: string, said: string): string {
 	const time = new Intl.DateTimeFormat("en-CA", {
 		timeZone: timezone,
 		dateStyle: "medium",
-		timeStyle: "short",
+		timeStyle: "long",
 	});
 	const rows = view.functions.map(functionRow).join("");
 	const messages = view.outbox
@@ -78,7 +106,15 @@ export function duePage(view: DueView, timezone: string, said: string): string {
 		messages === ""
 			? "<p>Nothing has been simulated yet.</p>"
 			: `<ul>${messages}</ul>`;
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Follow-ups (simulated)</title><link rel="stylesheet" href="/due.css"></head><body><main><h1>Follow-ups: what is due</h1><p class="note">Every message here is ${LABEL}. It is a row in this test drive's database; no provider is connected. The people of "Try" are fictional.</p><p>The engine's clock: <b>${esc(time.format(view.now))}</b>${ahead}</p>${note}<div class="acts">${steps}${form("/run", "Run what is due now")}</div><h2>Outbox</h2>${outbox}<h2>The 30 functions</h2><div class="wide"><table><thead><tr><th scope="col">No.</th><th scope="col">Function</th><th scope="col">State</th><th scope="col">Switch</th><th scope="col">Do</th></tr></thead><tbody>${rows}</tbody></table></div></main></body></html>`;
+	const visits = view.visits
+		.map(
+			(v) =>
+				`<li><span>${esc(v.who)}, ${esc(time.format(v.starts_at))}: ${CONSENT[v.consent]}</span>${v.consent === "none" ? form(`/visits/${v.id}/consent`, "Record a FICTIONAL consent (test drive only)") : ""}</li>`,
+		)
+		.join("");
+	const coming =
+		visits === "" ? "<p>No visit is booked.</p>" : `<ul>${visits}</ul>`;
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Follow-ups (simulated)</title><link rel="stylesheet" href="/due.css"></head><body><main><h1>Follow-ups: what is due</h1><p class="note">Every message here is ${LABEL}. It is a row in this test drive's database; times are in ${esc(timezone)}; no provider is connected. The people of "Try" are fictional.</p><p>The engine's clock: <b>${esc(time.format(view.now))}</b>${ahead}</p>${note}<div class="acts">${steps}${form("/run", "Run what is due now")}</div><h2>Outbox</h2>${outbox}<h2>Visits to come</h2><p class="note">Nothing asks a caller for consent to reminders: that is not decided. To try a reminder of a visit booked on a call, record a made-up consent here. It is FICTIONAL, covers messages about that visit only, and exists only in this test drive.</p>${coming}<h2>The 30 functions</h2><div class="wide"><table><thead><tr><th scope="col">No.</th><th scope="col">Function</th><th scope="col">State</th><th scope="col">Switch</th><th scope="col">Do</th></tr></thead><tbody>${rows}</tbody></table></div></main></body></html>`;
 }
 
 export const DUE_CSS = `

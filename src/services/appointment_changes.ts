@@ -12,6 +12,7 @@ import {
 	ServiceError,
 } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
+import { refreshVisitMessages } from "./visit_messages.js";
 import { normalizeVisitNumber } from "./visit_number.js";
 
 /*
@@ -166,6 +167,15 @@ export async function rescheduleAppointment(
 				old.contactId,
 				"Appointment rescheduled by caller",
 			);
+			await refreshVisitMessages(txDeps, {
+				old: { id: old.id, starts_at: old.startsAt, ends_at: old.endsAt },
+				moved_to: {
+					...slot.value,
+					id: appointment_id,
+					visit_number: old.visitNumber,
+				},
+				actor: "receptionist",
+			});
 			await audit(
 				txDeps,
 				input.call_id,
@@ -232,6 +242,10 @@ export async function cancelAppointment(
 			old.contactId,
 			"Appointment cancelled by caller",
 		);
+		await refreshVisitMessages(txDeps, {
+			old: { id: old.id, starts_at: old.startsAt, ends_at: old.endsAt },
+			actor: "receptionist",
+		});
 		await audit(txDeps, input.call_id, "appointment_cancelled", old.id, {});
 		return ok({ status: "cancelled" as const });
 	});
