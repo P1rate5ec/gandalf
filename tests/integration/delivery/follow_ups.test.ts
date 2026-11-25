@@ -19,11 +19,7 @@ import {
 	on,
 	outbox,
 } from "../follow_ups/support.js";
-import {
-	contactWith,
-	createDelivery,
-	rows,
-} from "./support.js";
+import { contactWith, createDelivery, rows } from "./support.js";
 
 let d: Awaited<ReturnType<typeof createDelivery>>;
 afterEach(async () => {
