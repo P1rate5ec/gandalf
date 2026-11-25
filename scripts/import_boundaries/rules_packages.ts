@@ -40,6 +40,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	// Added 2026-11-24: the owner's own server (src/owner/http).
 	"owner/http": ["fastify", "zod"],
 	"http/phone": ["fastify", "zod"],
+	// Added 2026-11-24: the public website.
+	"http/site": ["fastify", "pino", "zod"],
 	services: ["drizzle-orm", "libphonenumber-js", "zod"],
 	simulator: ["yaml", "zod"],
 	tools: ["zod"],

@@ -9,6 +9,7 @@
  *   the inspection  the CRM, when Bobby has created its login          127.0.0.1:4301
  *   the follow-ups  the engine's clock and SIMULATED outbox            127.0.0.1:4311
  *   the owner       the owner's assistant, by voice, real model        127.0.0.1:4320
+ *   the website     the public site of the fictional business          127.0.0.1:4330
  * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
  * The model key is handed to the brain and the owner process only. Each has its own token, made
  * here, at random, for this run, and never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
@@ -28,6 +29,7 @@ const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
 const PG_BIN = "/opt/homebrew/opt/postgresql@17/bin";
 const VENV = "var/voice/.venv/bin/python";
+const TESTDRIVE_PHOTOS = "var/testdrive/photos";
 const MAC_HELPER = "var/bin/mac_computer";
 const PORTS = {
 	brain: 4300,
@@ -36,6 +38,7 @@ const PORTS = {
 	due: 4311,
 	voice: 4399,
 	owner: 4320,
+	site: 4330,
 } as const;
 /** Every secret a child other than the brain and the owner has no use for. */
 const SECRETS = [
@@ -54,6 +57,7 @@ export interface TestdrivePlan {
 	readonly due: Env;
 	readonly voice: Env;
 	readonly owner: Env;
+	readonly site: Env;
 }
 
 /** The environment of each process. Only the brain's and the owner's hold the model key. Pure. */
@@ -62,6 +66,10 @@ export function planEnvironments(
 	options: {
 		token: string;
 		owner_token: string;
+		/** The website's own token: it opens the web chat of the brain and nothing else. */
+		site_token: string;
+		/** The key of the booking links: the website checks what the follow-ups write. */
+		link_secret: string;
 		user: string;
 		voice: boolean;
 		admin: boolean;
@@ -71,6 +79,8 @@ export function planEnvironments(
 	for (const name of [
 		...SECRETS,
 		"BRAIN_API_TOKEN",
+		"BRAIN_SITE_TOKEN",
+		"SITE_LINK_SECRET",
 		"OWNER_API_TOKEN",
 		"OWNER_DATABASE_URL",
 		"DATABASE_URL",
@@ -98,6 +108,7 @@ export function planEnvironments(
 		brain: {
 			...base,
 			BRAIN_API_TOKEN: options.token,
+			BRAIN_SITE_TOKEN: options.site_token,
 			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 			LLM_PROVIDER: "anthropic",
 			LLM_EFFORT: source.LLM_EFFORT || "low",
@@ -114,9 +125,23 @@ export function planEnvironments(
 				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
 				: {}),
 		},
-		admin: { ...base, DATABASE_MIGRATE: "off" },
+		admin: {
+			...base,
+			DATABASE_MIGRATE: "off",
+			SITE_LINK_SECRET: options.link_secret,
+			PHOTO_DIR: TESTDRIVE_PHOTOS,
+		},
+		site: {
+			...base,
+			DATABASE_MIGRATE: "off",
+			SITE_PORT: String(PORTS.site),
+			BRAIN_SITE_TOKEN: options.site_token,
+			SITE_LINK_SECRET: options.link_secret,
+			PHOTO_DIR: TESTDRIVE_PHOTOS,
+		},
 		due: {
 			...base,
+			SITE_LINK_SECRET: options.link_secret,
 			DATABASE_MIGRATE: "off",
 			FOLLOW_UPS_PORT: String(PORTS.due),
 		},
@@ -327,6 +352,8 @@ async function main(): Promise<void> {
 		{
 			token: randomBytes(32).toString("hex"),
 			owner_token: ownerToken,
+			site_token: randomBytes(32).toString("hex"),
+			link_secret: randomBytes(32).toString("hex"),
 			user: process.env.USER ?? "postgres",
 			voice,
 			admin,
@@ -380,13 +407,14 @@ async function main(): Promise<void> {
 		false,
 	);
 	start("the owner", tsx, ["src/cli/owner_server.ts"], plan.owner, false);
+	start("the website", tsx, ["src/cli/site_server.ts"], plan.site, false);
 	start("the test phone", tsx, ["src/cli/phone_server.ts"], plan.phone, true);
 	const url = `http://127.0.0.1:${PORTS.phone}/`;
 	if (!(await until(url, 30))) return;
 	if (voice && !(await until(`http://127.0.0.1:${PORTS.voice}/healthz`, 120)))
 		out("testdrive: the voice box is not ready yet; type until it is.");
 	out(
-		`\n  Ready. Talk to it at ${url}\n  What the follow-ups would say (SIMULATED, NOT SENT): http://127.0.0.1:${PORTS.due}/\n  Ctrl-C stops everything.\n`,
+		`\n  Ready. Talk to it at ${url}\n  What the follow-ups would say (SIMULATED, NOT SENT): http://127.0.0.1:${PORTS.due}/\n  The website: http://127.0.0.1:${PORTS.site}/\n  Ctrl-C stops everything.\n`,
 	);
 	const owner = `http://127.0.0.1:${PORTS.owner}/`;
 	const ownerUp = await until(`${owner}healthz`, 30);

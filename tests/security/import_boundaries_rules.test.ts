@@ -108,6 +108,21 @@ const FIXTURES: Record<
 			},
 		},
 	},
+	"http-site-layer": {
+		violation: {
+			files: {
+				"src/receptionist/r.ts": "export const r = 1;\n",
+				"src/http/site/a.ts": `import "../../receptionist/r.js";\n`,
+			},
+		},
+		nearMiss: {
+			files: {
+				"src/services/s.ts": "export const s = 1;\n",
+				"src/http/shared/h.ts": "export const h = 1;\n",
+				"src/http/site/a.ts": `import "../../services/s.js";\nimport "../shared/h.js";\n`,
+			},
+		},
+	},
 	"http-shared-layer": {
 		violation: {
 			files: {

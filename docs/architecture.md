@@ -105,7 +105,8 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
   [services-layer]; `tools` import `services`, `domain`, `tools`, `config` and ports
   [tools-layer]; `http/admin` reads through `services`, `domain` and `config`
   [http-admin-layer]; `http/phone` (the test phone) reaches the
-  brain only over HTTP [http-phone-layer]; `http/brain` reaches `receptionist`, `tools`, `services`, `domain`,
+  brain only over HTTP [http-phone-layer]; `http/site` (the public website) reaches `services`,
+  `domain`, `config` and `http/shared`, and the brain only over HTTP [http-site-layer]; `http/brain` reaches `receptionist`, `tools`, `services`, `domain`,
   `config`, `http/shared` and ports [http-brain-layer]; `http/shared` imports only itself and
   ports [http-shared-layer]; `services/owner` is importable only from the owner side and `cli`
   [owner-services-only]; vendor SDKs only under `adapters/`, `src/evals` included
@@ -114,7 +115,7 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
   package allow-list names it, a list derived from what each folder imported on 2026-11-16
   (`@anthropic-ai/sdk` only in `adapters/llm`, `adapters/reply_judge` and `adapters/eval_models`;
   `pg` and `@electric-sql/pglite` only in `db/`; `drizzle-orm` in `db/` and `services/`;
-  `fastify` only in `http/admin` and `http/brain`; the receptionist, the owner folders and
+  `fastify` only in the `http` servers; the receptionist, the owner folders and
   `http/shared` import no package), so a new package needs a deliberate edit of the table
   [package-not-allowed]; no development dependency, except a type-only import (erased at run
   time, so it loads nothing) [dev-dependency-in-src]; only `src/cli/eval_callers.ts` imports `src/evals`, with one
@@ -127,7 +128,7 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
   `src/` [import-leaves-src]. `receptionist` has no layer rule of its own: it imports `tools`,
   `services` (for example pending actions) and `domain` (safety, confirmation).
 - Closure rules, through any chain of imports: nothing reachable from a public root
-  (`receptionist`, `tools/public`, `http/brain`, `simulator`, and any `cli` file that imports one
+  (`receptionist`, `tools/public`, `http/brain`, `http/site`, `simulator`, and any `cli` file that imports one
   of them, such as the brain server) reaches `owner`, `tools/owner` or `services/owner`
   [no-owner-from-public] or `http/admin` [public-no-admin]; no file's import closure holds both a
   file in a public folder and a file in an owner folder, whoever imports them (`src/index.ts`, a
