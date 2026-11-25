@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
 	appointments,
 	auditEvents,
@@ -371,6 +371,52 @@ describe("moving and cancelling", () => {
 				v.fields({ step, from: "1", visit_number: "12345678" }),
 			);
 			expect(v.status).toBe(429);
+		}
+	});
+	// L8 (review of 2026-11-24)
+	test("many at once are counted before they are looked up", async () => {
+		const s = await site();
+		const ip = "198.51.100.99";
+		const visitors: Visitor[] = [];
+		for (let i = 0; i < SITE_LIMITS.visit_number.max + 4; i++)
+			visitors.push(await opened(s, "/visit", ip));
+		// A database that answers later, as a real one does.
+		const { $client } = s.services.db as unknown as {
+			$client: { query(...args: unknown[]): Promise<unknown> };
+		};
+		const query = $client.query.bind($client);
+		const slow = vi
+			.spyOn($client, "query")
+			.mockImplementation(async (...args) => {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				return query(...args);
+			});
+		await Promise.all(
+			visitors.map((v) =>
+				v.post(
+					"/visit",
+					v.fields({ step: "cancel", visit_number: "12345678" }),
+				),
+			),
+		);
+		slow.mockRestore();
+		const answered = (status: number) =>
+			visitors.filter((v) => v.status === status).length;
+		expect([answered(404), answered(429)]).toEqual([
+			SITE_LIMITS.visit_number.max,
+			4,
+		]);
+	});
+	test("a right number uses up none of the tries, however many steps are taken", async () => {
+		const s = await site();
+		const { number } = await booked(s);
+		const v = await found(s, number, "198.51.100.98");
+		for (let i = 0; i < SITE_LIMITS.visit_number.max * 2; i++) {
+			await v.post(
+				"/visit",
+				v.fields({ step: "cancel", agreed: "nothing", visit_number: number }),
+			);
+			expect(v.status).toBe(200);
 		}
 	});
 	test("a business that handles changes itself, and anybody stuck, can write to the team", async () => {

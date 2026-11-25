@@ -218,8 +218,8 @@ ${slotChoices(slots, "", undefined, null)}
 			);
 		}
 
-		// A first lookup is counted before it is made, right or wrong. Every later step proves the
-		// number again, and there a wrong one is counted: no step is a way round the limit.
+		// Every try is counted before it is made, so that many at once are counted too. A first
+		// lookup stays counted, right or wrong; a later step with the right number is given back.
 		const isLookup = step === "find" && textOf(fields, "from") === "";
 		if (ctx.limiter.isOver("visit_number", request.ip))
 			return send(
@@ -227,13 +227,12 @@ ${slotChoices(slots, "", undefined, null)}
 				startPage(ctx, shell, who, new Map(), { words: TOO_MANY }),
 				429,
 			);
-		if (isLookup) ctx.limiter.count("visit_number", request.ip);
+		ctx.limiter.count("visit_number", request.ip);
 		const change = {
 			visitor_key: visitorId(who.visitor, "visit"),
 			visit_number: textOf(fields, "visit_number"),
 		};
 		const noMatch = () => {
-			if (!isLookup) ctx.limiter.count("visit_number", request.ip);
 			return send(
 				reply,
 				startPage(ctx, shell, who, new Map(), { words: NO_MATCH }),
@@ -243,6 +242,7 @@ ${slotChoices(slots, "", undefined, null)}
 		const found = await findVisit(services, change);
 		if (!found.ok) return noMatch();
 		const visit = found.value;
+		if (!isLookup) ctx.limiter.uncount("visit_number", request.ip);
 
 		if (step === "cancel") {
 			const said = ["cancel", visit.id, visit.starts_at.toISOString()];

@@ -2,7 +2,16 @@
 // the booking, or the visit number given at booking. Caller ID is still no authority (D-081).
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
-import { appointments, auditEvents, tasks } from "../../../src/db/schema.js";
+import {
+	appointments,
+	auditEvents,
+	calls,
+	tasks,
+} from "../../../src/db/schema.js";
+import {
+	findVisitByNumber,
+	MAX_WRONG_PER_DAY,
+} from "../../../src/services/visit_number.js";
 import { SCHEDULING_CONFIG } from "../services/support.js";
 import { CallHarness } from "./harness.js";
 
@@ -269,5 +278,45 @@ describe("the owner's switch", () => {
 			await h.tool("reschedule_appointment", { new_starts_at: NEW_SLOT }),
 		).toMatchObject({ code: "passed_to_team" });
 		expect(await live()).toHaveLength(1);
+	});
+});
+
+// L8 (review of 2026-11-24): trying numbers on the website costs nothing and locks no caller out.
+describe("guesses made on the website", () => {
+	async function webGuess(n: number, provider = "web_visit") {
+		const [call] = await h.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider,
+				providerCallId: `${provider}-${n}`,
+				startedAt: h.deps.clock.now(),
+			})
+			.returning({ id: calls.id });
+		return findVisitByNumber(h.deps, {
+			call_id: call?.id ?? "",
+			visit_number: "11111111",
+		});
+	}
+
+	test("shut the website, chat included, and leave the phone open", async () => {
+		const { number } = await booked();
+		for (let i = 0; i < MAX_WRONG_PER_DAY; i++)
+			await webGuess(i, i % 2 === 0 ? "web_visit" : "text_web_chat");
+		expect(await webGuess(900)).toEqual({ status: "locked" });
+		expect(await webGuess(901, "text_web_chat")).toEqual({ status: "locked" });
+		const later = await h.otherCall("call-2", STRANGER);
+		expect(
+			await later.tool("get_my_appointments", { visit_number: number }),
+		).not.toMatchObject({ code: "passed_to_team" });
+	});
+	test("the phone keeps its own limit", async () => {
+		const { number } = await booked();
+		for (let i = 0; i < MAX_WRONG_PER_DAY; i++) await webGuess(i, "twilio");
+		expect(await webGuess(900)).toEqual({ status: "not_matched" });
+		const later = await h.otherCall("call-2", STRANGER);
+		expect(
+			await later.tool("get_my_appointments", { visit_number: number }),
+		).toMatchObject({ code: "passed_to_team" });
 	});
 });

@@ -71,4 +71,10 @@ export class SiteLimiter {
 		this.each.get(name)?.recordFailure(addressKey(ip));
 		this.all.get(name)?.recordFailure(EVERYBODY);
 	}
+
+	/** What was counted before it was looked at turned out to be none. */
+	uncount(name: SiteLimit, ip: string): void {
+		this.each.get(name)?.forgetLast(addressKey(ip));
+		this.all.get(name)?.forgetLast(EVERYBODY);
+	}
 }

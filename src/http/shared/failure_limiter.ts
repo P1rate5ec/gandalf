@@ -38,6 +38,13 @@ export class FailureLimiter {
 		this.failures.set(address, [...recent, this.clock.now().getTime()]);
 	}
 
+	/** Takes back the last one recorded: what was counted beforehand was no failure. */
+	forgetLast(address: string): void {
+		const recent = this.recent(address).slice(0, -1);
+		if (recent.length === 0) this.failures.delete(address);
+		else this.failures.set(address, recent);
+	}
+
 	private recent(address: string): number[] {
 		const now = this.clock.now().getTime();
 		const recent = (this.failures.get(address) ?? []).filter(
