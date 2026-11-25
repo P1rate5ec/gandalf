@@ -363,6 +363,13 @@ describe("Change", () => {
 		["4,001 characters", "x".repeat(4001)],
 		["a card number", `Pay with ${TEST_CARD}`],
 		["a card number in one run", `Pay ${TEST_CARD.replaceAll(" ", "")} now`],
+		["a NUL", "New\u0000words"],
+		["a NUL alone", "\u0000"],
+		["a bell", "New\u0007words"],
+		["an escape", "New\u001b[31mwords"],
+		["a tab", "New\twords"],
+		["a delete", "New\u007fwords"],
+		["a C1 control", "New\u009bwords"],
 	])(
 		"words that cannot be used (%s): refused, and the old ones stay",
 		async (_name, body) => {
@@ -376,9 +383,13 @@ describe("Change", () => {
 		},
 	);
 
-	test("4,000 characters, and markup, are kept as they are", async () => {
+	test("4,000 characters, markup and line breaks are kept as they are", async () => {
 		const id = await plainDraft(deps, who.contact_id, "Old words");
-		for (const body of ["y".repeat(4000), "<script>alert(1)</script> & 'x'"]) {
+		for (const body of [
+			"y".repeat(4000),
+			"<script>alert(1)</script> & 'x'",
+			"One\nTwo\n\nThree",
+		]) {
 			await must(change(id, await hashOf(id), body));
 			expect((await messageRow(deps, id)).body).toBe(body);
 		}
