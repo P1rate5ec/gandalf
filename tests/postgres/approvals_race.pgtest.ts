@@ -17,10 +17,12 @@ import {
 import type { ServiceDeps } from "../../src/services/deps.js";
 import { campaignSha } from "../../src/services/follow_ups/campaign_shown.js";
 import { approveCampaignRun } from "../../src/services/follow_ups/owner_campaigns.js";
-import { declineSend } from "../../src/services/follow_ups/owner_offers.js";
 import { setSetting } from "../../src/services/follow_ups/owner_switches.js";
 import { runFollowUps } from "../../src/services/follow_ups/run.js";
-import { approveShownFollowUp } from "../../src/services/follow_ups/waiting.js";
+import {
+	approveShownFollowUp,
+	declineShownFollowUp,
+} from "../../src/services/follow_ups/waiting.js";
 import { listApprovals } from "../../src/services/office/approvals.js";
 import { reviseEstimate } from "../../src/services/office/estimates.js";
 import { OWNER_PAGE } from "../../src/services/office/owner_words.js";
@@ -537,7 +539,10 @@ describe("at once", () => {
 					Array.from({ length: 8 }, (_, i) =>
 						i % 2 === 0
 							? approveShownFollowUp(office, { queue_id, payload_sha256 })
-							: declineSend(office, { queue_id }),
+							: declineShownFollowUp(office, {
+									queue_id,
+									shown_sha256: payload_sha256,
+								}),
 					),
 				),
 		);
