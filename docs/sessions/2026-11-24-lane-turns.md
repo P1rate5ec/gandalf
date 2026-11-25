@@ -20,6 +20,19 @@ Every command is `node_modules/.bin/vitest run <files> --maxWorkers=1`.
 | 6 | `renderForSpeech` (`src/domain/speech`), applied in the test phone's `POST /api/speak` only; 4,000 amounts, all 720 times and 500 phone numbers read back as themselves | `tests/unit/speech/render.test.ts`, `tests/integration/http/phone/phone_app.test.ts` |
 | 7 | The fallback asks plainly first; keypad wording only after an unclear answer | `tests/unit/receptionist/register.test.ts` |
 
+## Regression, in copies of the branch
+
+- 40 files of the receptionist, tools, security, contracts, e2e and config: 440 of 441. The one
+  failure (`w1_spend_caps_entry`, an abandoned greeting disclosed twice) was a defect of BR-1 here; it
+  is fixed and that file passes.
+- The other 81 files of `tests/unit/receptionist` and `tests/unit/voice_loop`, on the fixed code: 930 of 930.
+- The brain, phone and text HTTP files, the regression probes and the voice-loop HTTP files: 662 passed,
+  1 failed (`brain_client_http`, which pinned BR-3's old 404s; changed and passing).
+- A wider run was stopped by its builder after 12 files (load): only `nothing_left_hanging`, which fails
+  the same way on the base, had failed. The whole suite was not run, by rule.
+- `voice_loop_limits_cli` ("it passes: 70 calls") failed once in an early run under load 130+ and passes
+  alone on the final code (168 s); its early failure was not examined further.
+
 ## Settings
 
 - `voice.acknowledgements` (business file; default none, so the feature is off): short approved lines.
