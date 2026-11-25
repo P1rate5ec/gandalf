@@ -41,7 +41,7 @@ export function moneyPage(view: MoneyView, fmt: Formatter): SafeHtml {
 		})}
 ${view.has_seeded ? note("Some of this is example data.") : ""}
 ${view.month === null ? note("Time zone not set, so there is no month to add up.") : ""}
-${view.currencies.length === 0 ? emptyState("Money", "Nothing on record yet.", "money") : ""}
+${view.currencies.length === 0 ? emptyState("Money", "Nothing on record yet.") : ""}
 ${view.currencies.map((c) => section(c, fmt))}`,
 	});
 }

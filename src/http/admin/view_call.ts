@@ -45,7 +45,7 @@ function bubble(t: Turn): SafeHtml {
 function transcript(view: CallView): SafeHtml {
 	const words = view.turns.filter(isWords);
 	return html`<section id="transcript" class="call-thread" aria-label="What was said"><div class="block-head"><h2>What was said</h2></div>
-${words.length === 0 ? emptyState("What was said", "No words on record.", "calls") : html`<div class="panel thread-panel"><ol class="transcript">${words.map(bubble)}</ol></div>`}
+${words.length === 0 ? emptyState("What was said", "No words on record.") : html`<div class="panel thread-panel"><ol class="transcript">${words.map(bubble)}</ol></div>`}
 </section>`;
 }
 

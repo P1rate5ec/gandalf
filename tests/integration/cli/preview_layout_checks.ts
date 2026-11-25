@@ -65,6 +65,24 @@ const shortControls = (min: number): string => `(() => { ${COMMON}
 return [...document.querySelectorAll(".rail a, .bar a, .tabs a, .back a, button, .btn, summary, input:not([type=hidden]), select, textarea")].filter(seen).filter((e) => e.getBoundingClientRect().height < ${min} - 0.5).map((e) => e.getBoundingClientRect().height + " " + label(e)).slice(0, 10);
 })()`;
 
+/** How each empty card looks, and those that only repeat the page's own name. */
+const EMPTY_CARDS = `(() => { ${COMMON}
+const h1 = (document.querySelector("h1")?.textContent || "").trim();
+return [...document.querySelectorAll(".empty")].filter(seen).map((e) => {
+	const s = getComputedStyle(e), mark = e.querySelector(".empty-mark"), title = e.querySelector(".empty-title");
+	const repeats = title && seen(title) && title.textContent.trim() === h1;
+	return [s.textAlign, s.justifyItems, s.paddingTop, s.paddingLeft, mark && seen(mark) ? "icon" : "no icon", repeats ? "repeats " + h1 : "ok"].join(" ");
+});
+})()`;
+
+/** Cards and hints that touch the card, the form or the row of links above them. */
+const TOUCHING = `(() => { ${COMMON}
+return [...document.querySelectorAll(".panel, .desk-card, .note, .hint, details.more")].filter(seen).filter((e) => {
+	const above = e.previousElementSibling;
+	return above && seen(above) && above.matches(".panel, .desk-card, .note, .block, .page-links, form") && e.getBoundingClientRect().left < above.getBoundingClientRect().right && e.getBoundingClientRect().top >= above.getBoundingClientRect().bottom - 1 && e.getBoundingClientRect().top - above.getBoundingClientRect().bottom < 4;
+}).map(label).slice(0, 10);
+})()`;
+
 const TEXT_SEEN = `(() => { ${COMMON} return [...document.querySelectorAll("body *")].filter(seen).length; })()`;
 
 const FOCUSABLE_COUNT = `(() => { ${COMMON}
@@ -205,7 +223,9 @@ interface Seen {
 	scroll: Record<Width, number>;
 	poking: Record<Width, string[]>;
 	overrun: Record<Width, string[]>;
-	contrast: Record<(typeof THEMES)[number], string[]>;
+	contrast: Record<390 | 1440, Record<(typeof THEMES)[number], string[]>>;
+	empty: string[];
+	touching: string[];
 	short: Record<390 | 1440, string[]>;
 	elements: number;
 }
@@ -283,12 +303,25 @@ export function defineLayoutChecks(dir: () => string): void {
 						scroll: { 320: 0, 390: 0, 1440: 0 },
 						poking: { 320: [], 390: [], 1440: [] },
 						overrun: { 320: [], 390: [], 1440: [] },
-						contrast: { light: [], dark: [] },
+						contrast: {
+							390: { light: [], dark: [] },
+							1440: { light: [], dark: [] },
+						},
+						empty: [],
+						touching: [],
 						short: { 390: [], 1440: [] },
 						elements: 0,
 					};
+					const contrast = async (
+						width: 390 | 1440,
+						theme: (typeof THEMES)[number],
+					) => {
+						got.contrast[width][theme] =
+							await chrome.evaluate<string[]>(LOW_CONTRAST);
+					};
 					for (const width of WIDTHS) {
 						await set(width, "light");
+						if (width !== 320) await contrast(width, "light");
 						got.scroll[width] = await chrome.evaluate<number>(
 							"document.documentElement.scrollWidth",
 						);
@@ -299,10 +332,12 @@ export function defineLayoutChecks(dir: () => string): void {
 								shortControls(width === 390 ? 44 : 36),
 							);
 					}
-					for (const theme of THEMES) {
-						await set(1440, theme);
-						got.contrast[theme] = await chrome.evaluate<string[]>(LOW_CONTRAST);
+					for (const width of [1440, 390] as const) {
+						await set(width, "dark");
+						await contrast(width, "dark");
 					}
+					got.empty = await chrome.evaluate<string[]>(EMPTY_CARDS);
+					got.touching = await chrome.evaluate<string[]>(TOUCHING);
 					got.elements = await chrome.evaluate<number>(TEXT_SEEN);
 					seen.set(name, got);
 				}
@@ -320,7 +355,7 @@ export function defineLayoutChecks(dir: () => string): void {
 				const bad = join(extra, "bad.html");
 				writeFileSync(
 					bad,
-					`<!doctype html><body style="background:#fff;margin:0"><main><p style="color:#999">faint</p><p style="width:900px">wide</p><button style="height:20px">x</button><dl class="facts"><dd style="width:20px;white-space:nowrap">2030-01-08 10:00 EST</dd></dl></main></body>`,
+					`<!doctype html><body style="background:#fff;margin:0"><main><h1>x</h1><div class="panel empty"><p class="empty-title" style="margin:0">x</p></div><div class="panel">y</div><form>a</form><p class="hint" style="margin:0">z</p><p style="color:#999">faint</p><p style="width:900px">wide</p><button style="height:20px">x</button><dl class="facts"><dd style="width:20px;white-space:nowrap">2030-01-08 10:00 EST</dd></dl></main></body>`,
 				);
 				await set(390, "light");
 				await chrome.open(bad);
@@ -330,6 +365,10 @@ export function defineLayoutChecks(dir: () => string): void {
 				expect(await chrome.evaluate<string[]>(POKING_OUT)).not.toEqual([]);
 				expect(await chrome.evaluate<string[]>(OVERRUN)).not.toEqual([]);
 				expect(await chrome.evaluate<string[]>(LOW_CONTRAST)).not.toEqual([]);
+				expect(await chrome.evaluate<string[]>(TOUCHING)).toHaveLength(2);
+				expect(await chrome.evaluate<string[]>(EMPTY_CARDS)).toEqual([
+					expect.stringContaining("repeats x"),
+				]);
 				expect(await chrome.evaluate<string[]>(shortControls(44))).not.toEqual(
 					[],
 				);
@@ -351,10 +390,34 @@ export function defineLayoutChecks(dir: () => string): void {
 						expect.soft(got.overrun[width], `${name} ${width}`).toEqual([]);
 			});
 
-			test("text is 4.5:1 as computed, light and dark", () => {
+			test("text is 4.5:1 as computed, on a phone and a desk, light and dark", () => {
 				for (const [name, got] of seen)
-					for (const theme of THEMES)
-						expect.soft(got.contrast[theme], `${name} ${theme}`).toEqual([]);
+					for (const width of [390, 1440] as const)
+						for (const theme of THEMES)
+							expect
+								.soft(got.contrast[width][theme], `${name} ${width} ${theme}`)
+								.toEqual([]);
+			});
+
+			test("an empty list looks one way, does not repeat the page's name, and no card touches another", () => {
+				const looks = new Set([...seen.values()].flatMap((got) => got.empty));
+				expect([...looks]).toHaveLength(1);
+				expect([...looks][0]).toMatch(/^(?:left|start) .* no icon ok$/);
+				for (const [name, got] of seen)
+					expect.soft(got.touching, name).toEqual([]);
+			});
+
+			test("a printed call holds its Details, opened or not", async () => {
+				await set(1440, "light");
+				await chrome.open(join(dir(), "call-1.html"));
+				const shown = `(() => { const e = document.querySelector("details.more dl.facts"); return e.checkVisibility({ contentVisibilityAuto: true }) && e.getBoundingClientRect().height > 50; })()`;
+				expect(await chrome.evaluate<boolean>(shown)).toBe(false);
+				await chrome.send("Emulation.setEmulatedMedia", { media: "print" });
+				// The media change reaches the page a frame or so later on a loaded machine.
+				await expect
+					.poll(() => chrome.evaluate<boolean>(shown), { timeout: 5000 })
+					.toBe(true);
+				await chrome.send("Emulation.setEmulatedMedia", { media: "" });
 			});
 
 			test("controls are 44 px at 390 and 36 px at 1440", () => {

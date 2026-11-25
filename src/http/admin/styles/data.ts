@@ -174,6 +174,7 @@ dl.facts dd.copy { font-size: var(--font-size-sm); }
 @media (width < 768px) {
   dl.facts { grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr); }
   dl.facts dt { padding-right: var(--spacing-3); }
+  dl.facts dd time { white-space: normal; }
   dl.facts dd.when { font-size: var(--font-size-sm); line-height: 1.6; }
   .facts-panel, .block > dl.facts, .stage > dl.facts, .work li { padding-left: var(--spacing-4); padding-right: var(--spacing-4); }
 }

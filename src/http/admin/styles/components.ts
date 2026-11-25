@@ -7,6 +7,8 @@ export const COMPONENTS_CSS = `
 
 .block { margin-top: var(--spacing-8); }
 .pagehead + .block { margin-top: 0; }
+.stage > .block + .panel { margin-top: var(--spacing-8); }
+form + .hint { margin-top: var(--spacing-2); }
 .block-head {
   display: flex;
   flex-wrap: wrap;
@@ -18,16 +20,14 @@ export const COMPONENTS_CSS = `
 .hint { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .hint a { color: var(--color-text-secondary); }
 .hint a:hover { color: var(--color-text-primary); }
-.stage > .panel + .panel, .stage > .panel + .note, .stage > .note + .panel, .block > * + .panel, .block > * + form, .block > .panel + .desk-actions, .stage > .panel + form { margin-top: var(--spacing-4); }
+.stage > .panel + .panel, .stage > .panel + .note, .stage > .note + .panel, .block > * + .panel, .block > * + form, .block > .panel + .desk-actions, .stage > .panel + form, .more-body .panel + .panel { margin-top: var(--spacing-4); }
 .block > .block-head + * { margin-top: 0; }
 
 .pill-tomb { text-decoration: line-through; }
 
-.empty { display: grid; justify-items: center; gap: var(--spacing-1); padding: var(--spacing-8) var(--spacing-5); text-align: center; }
-.empty-mark { color: var(--color-icon-secondary); margin-bottom: var(--spacing-1); }
+.empty { display: grid; justify-items: start; gap: var(--spacing-1); padding: var(--spacing-4) var(--spacing-5); text-align: left; }
 .empty-title { font-weight: var(--font-weight-semibold); }
-.block > .empty { justify-items: start; padding: var(--spacing-4) var(--spacing-5); text-align: left; }
-.block > .empty .empty-mark, .block > .block-head + .empty:not(:has(~ .panel)) .empty-title { display: none; }
+.block > .block-head + .empty:not(:has(~ .panel)) .empty-title, .pagehead + .empty .empty-title, .pagehead + .page-links + .empty .empty-title, .call-thread > .block-head + .empty .empty-title { display: none; }
 .empty-text { color: var(--color-text-secondary); }
 
 .note {

@@ -58,7 +58,7 @@ function callFeed(
 	fmt: Formatter,
 	emptyText: string,
 ): SafeHtml {
-	if (rows.length === 0) return emptyState(caption, emptyText, "calls");
+	if (rows.length === 0) return emptyState(caption, emptyText);
 	return html`<div class="panel feed-panel"><ol class="feed" aria-label="${caption}">${rows.map(
 		(c) =>
 			html`<li><a href="/calls/${c.id}" class="feed-row${c.urgent ? " is-urgent" : ""}"><span class="feed-when">${fmt.time(c.started_at)}</span><span class="feed-from">${maskPhone(c.from_e164)}</span><span class="feed-what">${c.end_reason === null ? "-" : label(c.end_reason)}</span><span class="feed-tags">${urgentPill(c.urgent)}${flags(c)}</span>${CHEVRON}</a></li>`,
@@ -68,7 +68,7 @@ function callFeed(
 /** Open work by kind: the word first, how many after it. */
 function openWork(data: Overview): SafeHtml {
 	if (data.open_tasks_by_kind.length === 0)
-		return emptyState("Open work", "Nothing is waiting.", "tasks");
+		return emptyState("Open work", "Nothing is waiting.");
 	return html`<div class="panel"><ul class="work" aria-label="Open work">${data.open_tasks_by_kind.map(
 		(k) =>
 			html`<li><a href="/tasks">${label(k.kind)}</a> <b>${k.count}</b></li>`,

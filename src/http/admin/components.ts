@@ -4,7 +4,7 @@ import {
 	sentenceCase,
 } from "../../domain/design/owner_words.js";
 import { html, type SafeHtml } from "./html.js";
-import { type IconName, icon } from "./icons.js";
+import { icon } from "./icons.js";
 import { type Tone, toneOf } from "./tone.js";
 
 /*
@@ -169,12 +169,8 @@ export function table(
 </table></div></div>`;
 }
 
-export function emptyState(
-	caption: string,
-	emptyText: string,
-	name: IconName = "empty",
-): SafeHtml {
-	return html`<div class="panel empty"><span class="empty-mark">${icon(name, 22)}</span><p class="empty-title">${caption}</p><p class="empty-text">${emptyText}</p></div>`;
+export function emptyState(caption: string, emptyText: string): SafeHtml {
+	return html`<div class="panel empty"><p class="empty-title">${caption}</p><p class="empty-text">${emptyText}</p></div>`;
 }
 
 export function pagehead(options: {

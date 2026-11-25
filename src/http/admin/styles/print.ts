@@ -18,7 +18,7 @@ export const PRINT_CSS = `
     color: #444444 !important;
   }
   html, body { background: #fff !important; font-size: 10.5pt; }
-  .skip, .rail, .bar, .tabs, .back, .chev, .empty-mark, .message-mark, button { display: none !important; }
+  .skip, .rail, .bar, .tabs, .back, .chev, .message-mark, button { display: none !important; }
   .topbar { position: static; min-height: 0; border: 0; background: none; }
   .shell, .column { display: block; }
   .stage, .site-footer { max-width: none; padding: 0; }
@@ -34,6 +34,8 @@ export const PRINT_CSS = `
   tbody td { border-bottom: 1px solid #ddd; }
   .turn { max-width: 100%; }
   .turn-assistant { border-left: 3px solid #111 !important; }
+  details.more::details-content { content-visibility: visible; block-size: auto; }
+  details.more > summary { border: 0; padding: 0; }
   tr, .turn, .tl-item, .feed-row { break-inside: avoid; }
   .block { break-inside: auto; margin-top: 16pt; }
 }
