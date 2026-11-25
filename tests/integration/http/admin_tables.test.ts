@@ -267,13 +267,6 @@ describe("phone width: rows become labelled cards", () => {
 		expect(body(".table-panel .scroll")).toMatch(/overflow:\s*visible/);
 		expect(body(".table-panel table")).toMatch(/min-width:\s*0/);
 	});
-
-	test("the read-only pill stays in the topbar at every width", () => {
-		for (const r of cssRules(STYLESHEET)) {
-			if (selectorsOf(r).some((s) => s.includes(".topbar-meta .pill")))
-				expect(r.body, r.selector).not.toMatch(/display:\s*none/);
-		}
-	});
 });
 
 describe("transcript, Home and the look", () => {
@@ -375,7 +368,6 @@ describe("pill tones and stored values (fix round 1)", () => {
 				if (tone === "flag" || (extra ?? "").includes("pill-check")) continue;
 				if (
 					label === "unverified" ||
-					label === "read-only" ||
 					label === "interrupted" ||
 					label === "inactive"
 				)

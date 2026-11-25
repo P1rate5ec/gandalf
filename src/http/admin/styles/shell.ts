@@ -119,8 +119,8 @@ export const SHELL_CSS = `
   .shell { grid-template-columns: minmax(0, 1fr); }
   .topbar { justify-content: space-between; gap: var(--spacing-3); padding: 0 var(--gutter); }
   .brand { width: auto; padding: 0; }
-  .back { padding: 0; order: -1; }
-  .back + .brand { display: none; }
+  .back { padding: 0; }
+  .topbar:has(.back) .brand { display: none; }
   .tabs { padding-top: var(--spacing-3); }
   .stage { padding-top: var(--spacing-5); padding-bottom: var(--spacing-8); }
   .site-footer { padding-bottom: calc(var(--bar-h) + var(--spacing-6)); }

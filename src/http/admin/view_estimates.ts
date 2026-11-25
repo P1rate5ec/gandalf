@@ -42,7 +42,6 @@ export function estimatesPage(
 		title: "Estimates",
 		active: "/estimates",
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: "Estimates",
 			lede: OFFICE_NOTE,
@@ -104,7 +103,6 @@ export function estimateFormPage(
 		active: "/estimates",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title:
 				current === undefined
@@ -163,7 +161,6 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 		active: "/estimates",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${state(view)}${flags(view)}`,

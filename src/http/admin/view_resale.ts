@@ -117,7 +117,6 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 		active: "/resale",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -172,7 +171,6 @@ export function stockPage(
 		active: "/resale/stock",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -424,6 +422,5 @@ export function stockItemPage(
 		fmt,
 		body,
 		detail: true,
-		writes: true,
 	});
 }

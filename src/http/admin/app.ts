@@ -20,9 +20,11 @@ import {
 	renderContact,
 	renderContacts,
 	renderLeads,
+	renderMore,
 	renderOffers,
 	renderOverview,
 	renderProducts,
+	renderSettings,
 	renderTasks,
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
@@ -244,6 +246,8 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	app.get("/offers", async (_request, reply) =>
 		send(reply, await renderOffers(ctx)),
 	);
+	app.get("/more", (_request, reply) => send(reply, renderMore(ctx)));
+	app.get("/settings", (_request, reply) => send(reply, renderSettings(ctx)));
 	registerFollowUpRoutes(
 		app as unknown as FastifyInstance,
 		ctx,

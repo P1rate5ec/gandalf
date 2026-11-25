@@ -238,7 +238,7 @@ export function messagePage(
 <span class="message-mark">${icon(title === "Error" ? "alert" : "compass", 28)}</span>
 <h1>${title}</h1>
 <p class="lede">${message}</p>
-<p class="message-actions"><a href="/" class="btn">Back to the overview</a><a href="/calls" class="btn btn-ghost">Calls</a></p>
+<p class="message-actions"><a href="/" class="btn btn-primary">Back to Home</a><a href="/calls" class="btn btn-ghost">Calls</a></p>
 </div>`,
 	});
 }

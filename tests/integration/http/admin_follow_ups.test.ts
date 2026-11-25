@@ -75,7 +75,7 @@ describe("the pages as they ship", () => {
 		const follow = await get("/follow-ups");
 		expect(follow.statusCode).toBe(200);
 		expect(follow.body).toContain(LABEL);
-		expect((await get("/calls")).body).toContain("read-only");
+		expect((await get("/calls")).body).not.toContain("read-only");
 	});
 
 	test("no login, or another site: nothing is done", async () => {

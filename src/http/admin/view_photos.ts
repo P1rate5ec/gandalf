@@ -24,7 +24,6 @@ export function photosPage(
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: `Photos: ${jobName(job)}`,
 			lede: html`<a href="/jobs/${job.id}">The job</a> for ${job.contact_name ?? "the contact"}.`,

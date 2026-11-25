@@ -82,7 +82,6 @@ export function invoicesPage(
 		title: "Invoices",
 		active: "/invoices",
 		fmt,
-		writes: true,
 		body: html`${pagehead({ title: "Invoices", lede: OFFICE_NOTE })}
 <p class="note"><a href="/invoices/new">New invoice</a></p>
 ${invoicesTable("Invoices", rows, fmt)}
@@ -107,7 +106,6 @@ export function invoiceFormPage(fmt: Formatter, job?: JobRow): SafeHtml {
 		active: "/invoices",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({ title: "New invoice", lede: LINES_HELP })}
 ${
 	job === undefined
@@ -198,7 +196,6 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		active: "/invoices",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${state(view)}${flags(view)}`,

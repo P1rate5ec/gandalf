@@ -87,6 +87,8 @@ describe("ui:preview output", () => {
 			"tasks.html",
 			"products.html",
 			"offers.html",
+			"more.html",
+			"settings.html",
 			"not-found.html",
 			"call-1.html",
 			"contact-1.html",

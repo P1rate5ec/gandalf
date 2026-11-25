@@ -56,8 +56,8 @@ describe("GET /contacts", () => {
 		expect(res.body).toContain(`<a href="/contacts/${fx.contactId}"`);
 	});
 
-	test("nav has a Contacts link", async () => {
-		const res = await get("/");
+	test("the Inbox has a Contacts tab", async () => {
+		const res = await get("/calls");
 		expect(res.body).toContain('<a href="/contacts"');
 	});
 });

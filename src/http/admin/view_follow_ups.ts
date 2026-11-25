@@ -396,7 +396,6 @@ export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
 		title: "Follow-ups",
 		active: "/follow-ups",
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: "Follow-ups",
 			tags: simulatedPill(),

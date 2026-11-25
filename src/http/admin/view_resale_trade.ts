@@ -131,7 +131,6 @@ export function inquiriesPage(
 		active: "/resale/inquiries",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -208,7 +207,6 @@ export function inquiryPage(
 		fmt,
 		body,
 		detail: true,
-		writes: true,
 	});
 }
 
@@ -304,7 +302,6 @@ export function buyingPage(
 		active: "/resale/buying",
 		fmt,
 		body,
-		writes: true,
 	});
 }
 
@@ -360,6 +357,5 @@ export function salesPage(
 		active: "/resale/sales",
 		fmt,
 		body,
-		writes: true,
 	});
 }

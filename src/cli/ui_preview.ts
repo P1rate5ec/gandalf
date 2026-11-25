@@ -41,9 +41,11 @@ import {
 	renderFunctions,
 	renderLeads,
 	renderMessage,
+	renderMore,
 	renderOffers,
 	renderOverview,
 	renderProducts,
+	renderSettings,
 	renderTasks,
 	renderUnanswered,
 } from "../http/admin/pages.js";
@@ -90,11 +92,13 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/resale/sales": "resale-sales.html",
 	"/assistant": "assistant.html",
 	"/unanswered": "unanswered.html",
+	"/more": "more.html",
+	"/settings": "settings.html",
 	...Object.fromEntries(OFFICE_LIST_PAGES.map((p) => [p.path, p.file])),
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|money|estimates|jobs|invoices|suppliers|price-book|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -208,6 +212,8 @@ async function renderPreviewPages(
 		["resale-sales.html", await renderSales(ctx)],
 		["assistant.html", await renderAssistant(ctx)],
 		["unanswered.html", await renderUnanswered(ctx)],
+		["more.html", renderMore(ctx)],
+		["settings.html", renderSettings(ctx)],
 		[
 			"desk.html",
 			deskPage(

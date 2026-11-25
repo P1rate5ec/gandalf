@@ -38,7 +38,6 @@ export function jobsPage(rows: readonly JobRow[], fmt: Formatter): SafeHtml {
 		title: "Jobs",
 		active: "/jobs",
 		fmt,
-		writes: true,
 		body: html`${pagehead({ title: "Jobs", lede: OFFICE_NOTE })}
 ${table(
 	"Jobs",
@@ -126,7 +125,6 @@ export function jobPage(data: JobPageData, fmt: Formatter): SafeHtml {
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: jobName(job),
 			tags: statusPill(job.status),
@@ -181,7 +179,6 @@ export function changeOrderFormPage(job: JobRow, fmt: Formatter): SafeHtml {
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: `New change order: ${jobName(job)}`,
 			lede: LINES_HELP,
@@ -215,7 +212,6 @@ export function changeOrderPage(
 		active: "/jobs",
 		detail: true,
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${statusPill(view.state)}${flags(view)}`,

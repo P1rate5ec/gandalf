@@ -4,7 +4,11 @@ import {
 	buildAdminApp,
 	SECURITY_HEADERS,
 } from "../../../src/http/admin/app.js";
-import { OFFICE_LIST_PAGES } from "../../../src/http/admin/pages_office.js";
+import {
+	OFFICE_FORM_PAGES,
+	OFFICE_LIST_PAGES,
+} from "../../../src/http/admin/pages_office.js";
+import { PLACES } from "../../../src/http/admin/places.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import {
@@ -69,6 +73,8 @@ const LIST_PAGES = [
 	"/resale/sales",
 	"/assistant",
 	"/unanswered",
+	"/more",
+	"/settings",
 	...OFFICE_LIST_PAGES.map((p) => p.path),
 ];
 const MESSAGE_PAGES = [
@@ -151,25 +157,70 @@ describe("structure and accessibility", () => {
 		}
 	});
 
-	test("each list page marks exactly its own nav item as the current page", async () => {
+	test("each list page marks exactly its own link as the current page", async () => {
 		for (const url of LIST_PAGES) {
 			const res = await get(rich.app, url);
 			expect(currentPageLinks(res.body), url).toEqual([url]);
 		}
 	});
 
-	test("detail pages mark their section, not a page; message pages mark nothing", async () => {
-		const call = await get(rich.app, `/calls/${rich.callId}`);
-		expect(currentPageLinks(call.body)).toEqual([]);
-		expect(call.body).toContain(
-			'<a href="/calls" class="nav-item" aria-current="true"',
+	test("old addresses answer where they were", async () => {
+		for (const url of [
+			...LIST_PAGES,
+			...OFFICE_FORM_PAGES.map((p) => p.path),
+			"/calls?before=2030-01-07T00:00:00.000Z",
+			`/calls/${rich.callId}`,
+			`/contacts/${rich.contactId}`,
+		]) {
+			const res = await get(rich.app, url);
+			expect(res.statusCode, url).toBe(200);
+			expect(res.headers.location, url).toBeUndefined();
+		}
+	});
+
+	test("a record page marks its place and no page; an unknown address marks nothing", async () => {
+		for (const url of [
+			`/calls/${rich.callId}`,
+			`/contacts/${rich.contactId}`,
+		]) {
+			const { body } = await get(rich.app, url);
+			expect(currentPageLinks(body), url).toEqual([]);
+			expect(body, url).toMatch(
+				/<nav class="rail"[\s\S]*?<a href="\/calls"[^>]*aria-current="true"[\s\S]*?<\/nav>/,
+			);
+		}
+		expect((await get(rich.app, "/nope")).body).not.toMatch(
+			/<[a-z][^>]*\saria-current=/,
 		);
-		const contact = await get(rich.app, `/contacts/${rich.contactId}`);
-		expect(contact.body).toContain(
-			'<a href="/contacts" class="nav-item" aria-current="true"',
-		);
-		const missing = await get(rich.app, "/nope");
-		expect(missing.body).not.toMatch(/<a\b[^>]*\saria-current=/);
+	});
+
+	test("More and Settings are plain lists of links", async () => {
+		const main = (body: string) =>
+			body.slice(body.indexOf("<main"), body.indexOf("</main>"));
+		const more = main((await get(rich.app, "/more")).body);
+		for (const p of PLACES)
+			for (const t of p.tabs) {
+				expect(more, t.href).toContain(`<a href="${t.href}"`);
+				expect(more, t.href).toContain(t.about);
+			}
+		expect(more).not.toMatch(/<form|<button|<input/);
+		const settings = main((await get(rich.app, "/settings")).body);
+		for (const href of ["/functions", "/follow-ups", "/price-book"])
+			expect(settings).toContain(`<a href="${href}"`);
+		expect(settings).not.toMatch(/<form|<button|<input/);
+	});
+
+	test("the shell claims nothing about sending", async () => {
+		const { body } = await get(rich.app, "/calls");
+		expect(body).toContain("Sending: not known");
+		for (const gone of [
+			"read-only",
+			"owner actions",
+			"nothing here writes",
+			"nothing here is sent",
+			"Inspection",
+		])
+			expect(body, gone).not.toContain(gone);
 	});
 
 	test("a designed empty state replaces an empty table", async () => {

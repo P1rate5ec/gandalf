@@ -84,7 +84,6 @@ export function functionsPage(
 		title: "Functions",
 		active: "/functions",
 		fmt,
-		writes: true,
 		body: html`${pagehead({
 			title: "The 30 functions",
 			tags: simulatedPill(),
