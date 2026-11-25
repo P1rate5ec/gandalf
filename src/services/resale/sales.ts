@@ -433,11 +433,12 @@ export function recordReturn(
 			before.quantity + input.quantity > sale.quantity
 		)
 			return no("bad_quantity", "That is more than were sold.");
+		/* With tax unknown there is no total; the price without tax is what is known to be paid. */
 		if (
 			!Number.isSafeInteger(input.refund_minor) ||
 			input.refund_minor < 0 ||
 			before.refund_minor + input.refund_minor >
-				(sale.totalMinor ?? MAX_AMOUNT_MINOR_UNITS)
+				(sale.totalMinor ?? sale.subtotalMinor)
 		)
 			return no("bad_amount", "That is more than was paid.");
 		const id = deps.ids.uuid();

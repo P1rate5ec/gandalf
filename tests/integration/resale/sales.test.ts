@@ -222,6 +222,24 @@ async function pat2(): Promise<string> {
 }
 
 describe("a return", () => {
+	/* Review L6. */
+	test("with tax unknown gives back no more than the price without tax", async () => {
+		await w.close();
+		w = await createResaleWorld({ ...RESALE_CONFIG, pricing: {} });
+		({ sku, item_id, product_id } = await stocked(w));
+		const { sale_id } = must(await sell());
+		const back = (refund_minor: number) =>
+			recordReturn(w.deps, {
+				sale_id,
+				quantity: 1,
+				refund_minor,
+				currency: null,
+				reason: "faulty",
+			});
+		expect(await back(10001)).toMatchObject({ error: { code: "bad_amount" } });
+		must(await back(10000));
+	});
+
 	test("puts the units aside; never more than sold or paid; the owner sells or writes them off", async () => {
 		const { sale_id } = must(await sell({ quantity: 2 }));
 		const back = (over = {}) =>
