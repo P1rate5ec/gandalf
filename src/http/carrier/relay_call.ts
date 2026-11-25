@@ -40,6 +40,8 @@ export interface RelayCallDeps {
 	handoff(reason: Handoff): void;
 	/** The brain can no longer answer: whoever this is must not be lost. */
 	lost(reason: string): void;
+	/** The socket is gone. */
+	gone?(): void;
 	log(event: string, fields?: Record<string, unknown>): void;
 }
 
@@ -114,6 +116,7 @@ export class RelayCall {
 
 	/** The socket is gone. Reports what was heard, then ends the call unless it goes on. */
 	async closed(code: number | null): Promise<void> {
+		this.deps.gone?.();
 		if (this.over) return;
 		this.stop();
 		if (this.handing === "transfer") return;

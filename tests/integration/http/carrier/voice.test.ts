@@ -424,6 +424,49 @@ describe("ending", () => {
 			["never_connected", CALLER],
 		]);
 	});
+	// L4 (review of 2026-11-24): the carrier's callbacks may never come.
+	test("a call whose last callbacks were lost gives its place back", async () => {
+		c = await startCarrier({ settings: { max_calls: 1 } });
+		const { socket } = await c.call("CA1");
+		await until(() => c.brain.of("start").length === 1);
+		socket.ws.close(1000);
+		await until(() => c.brain.of("end").length === 1);
+		// Its action request may still be on the way.
+		expect((await c.ring("CA2")).body).toContain("<Say>");
+		await c.timer.advance(130_000);
+		expect((await c.ring("CA3")).body).toContain("<ConversationRelay");
+		expect(c.logs("call_swept")).toHaveLength(1);
+		expect(c.brain.of("end")).toHaveLength(1);
+	});
+	test("a call still being talked on is never swept", async () => {
+		c = await startCarrier({ settings: { max_calls: 1 } });
+		const { socket } = await c.call("CA1");
+		await until(() => c.brain.of("start").length === 1);
+		// Longer than a quiet call is kept, while the carrier answers each ping in real time.
+		for (let i = 0; i < 8; i++) {
+			await c.timer.advance(20_000);
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		expect((await c.ring("CA2")).body).toContain("<Say>");
+		expect(socket.state.code).toBeUndefined();
+	});
+	test("one that rang, never talked and was never reported is a missed call all the same", async () => {
+		c = await startCarrier();
+		await c.ring("CA1");
+		await c.timer.advance(61_000);
+		await c.ring("CA2");
+		await until(() => c.spooled.length === 1);
+		expect(c.spooled.map((r) => [r.reason, r.call.from_e164])).toEqual([
+			["never_connected", CALLER],
+		]);
+		await c.post("/twilio/status", {
+			CallSid: "CA1",
+			From: CALLER,
+			To: LINE,
+			CallStatus: "no-answer",
+		});
+		expect(c.spooled).toHaveLength(1);
+	});
 	test("stopping the server ends live calls at the brain", async () => {
 		await talking();
 		await c.close();

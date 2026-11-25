@@ -30,6 +30,8 @@ interface Call {
 	phase: Phase;
 	ticket: string;
 	issued_at: number;
+	/** When its socket closed, or it was handed on: the carrier's next request is due. */
+	quiet_since: number | undefined;
 	next: Handoff | undefined;
 	relay: RelayCall | undefined;
 	brain_call_id: string | undefined;
@@ -62,6 +64,10 @@ const document = (text: string): Answer => ({ ok: true, document: text });
 const refused = (status: number): Answer => ({ ok: false, status });
 
 const TICKET_MS = 60_000;
+/** The carrier asks what is next at once; this long after the relay ended, it never will. */
+const QUIET_MS = 2 * 60_000;
+/** No call lasts longer: a transferred one is ended by the carrier after four hours. */
+const LONGEST_MS = 5 * 60 * 60_000;
 const KEEP_OVER_MS = 60 * 60_000;
 const MAX_TRACKED = 2_000;
 const FINAL = new Set(["completed", "busy", "failed", "no-answer", "canceled"]);
@@ -120,6 +126,7 @@ export class VoiceCalls {
 			phase: "issued",
 			ticket: this.deps.ticket(),
 			issued_at: this.deps.timer.now(),
+			quiet_since: undefined,
 			next: undefined,
 			relay: undefined,
 			brain_call_id: undefined,
@@ -153,6 +160,7 @@ export class VoiceCalls {
 		call.ticket = this.deps.ticket(); // spent
 		call.phase = "talking";
 		call.connected_once = true;
+		call.quiet_since = undefined;
 		const { settings, protocol, brain, timer } = this.deps;
 		const relay = new RelayCall({
 			protocol,
@@ -164,6 +172,10 @@ export class VoiceCalls {
 			handoff: (reason) => {
 				call.next = reason;
 				call.phase = "handed";
+				call.quiet_since = timer.now();
+			},
+			gone: () => {
+				if (call.relay === relay) call.quiet_since ??= timer.now();
 			},
 			lost: (reason) => void this.keep(call, reason),
 			log: (event, fields) => this.deps.log(event, fields),
@@ -359,13 +371,33 @@ export class VoiceCalls {
 		if (!kept) call.spooled = false;
 	}
 
+	private isStuck(call: Call, now: number, age: number): boolean {
+		if (age > LONGEST_MS) return true;
+		if (call.phase === "issued") return age > TICKET_MS;
+		return (
+			(call.phase === "talking" || call.phase === "handed") &&
+			call.quiet_since !== undefined &&
+			now - call.quiet_since > QUIET_MS
+		);
+	}
+
 	private sweep(): void {
 		const now = this.deps.timer.now();
 		for (const [sid, call] of this.calls) {
 			const age = now - call.issued_at;
 			if (call.phase === "over" && age > KEEP_OVER_MS) this.calls.delete(sid);
-			// Handed out and never used: the status callback spools it; it holds no slot.
-			else if (call.phase === "issued" && age > TICKET_MS) call.phase = "over";
+			else if (call.phase !== "over" && this.isStuck(call, now, age)) {
+				// Its last callback never came. It holds no slot, and is nobody's lost lead.
+				const waiting = call.phase === "issued";
+				call.phase = "over";
+				this.deps.log("call_swept", { waiting });
+				if (!call.connected_once) void this.keep(call, "never_connected");
+				// A transfer that is still going is not ended by this; the brain's part of it is.
+				if (!waiting || call.resuming)
+					void call.relay?.endBrain(
+						call.transferred ? "transferred" : "provider_failure",
+					);
+			}
 		}
 	}
 }
