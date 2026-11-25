@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
 	type BusinessConfig,
+	DEFAULT_BUSINESS_CONFIG_PATH,
+	loadBusinessConfig,
 	parseBusinessConfig,
 } from "../config/business.js";
 
@@ -59,4 +61,13 @@ export function testdriveRefusal(
 	)
 		return "DATABASE_URL is not the test drive's own database.";
 	return undefined;
+}
+
+/** The test drive's business in a test drive, else the real one; a message when neither may be. */
+export function businessFor(
+	env: Readonly<Record<string, string | undefined>>,
+): BusinessConfig | string {
+	if (env.TESTDRIVE !== "1")
+		return loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
+	return testdriveRefusal(env) ?? loadTestdriveBusiness();
 }

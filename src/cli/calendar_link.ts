@@ -1,9 +1,5 @@
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
-import {
-	DEFAULT_BUSINESS_CONFIG_PATH,
-	loadBusinessConfig,
-} from "../config/business.js";
 import type { ServiceDeps } from "../services/deps.js";
 import {
 	createCalendarLink,
@@ -16,6 +12,7 @@ import {
 	refuseSchemaBehind,
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
+import { businessFor } from "./testdrive_business.js";
 
 export interface CalendarLinkContext {
 	deps: ServiceDeps;
@@ -72,6 +69,12 @@ export async function runCalendarLink(
 }
 
 async function main(): Promise<void> {
+	const config = businessFor(process.env);
+	if (typeof config === "string") {
+		process.stderr.write(`calendar:link: ${config}\n`);
+		process.exitCode = 1;
+		return;
+	}
 	const handle = await openDatabase(process.env, { profile: "batch" });
 	try {
 		process.exitCode = await runCalendarLink(process.argv.slice(2), {
@@ -79,7 +82,7 @@ async function main(): Promise<void> {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config,
 			},
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),

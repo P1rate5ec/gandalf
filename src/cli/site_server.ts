@@ -1,17 +1,13 @@
 /**
  * `pnpm site`: the public website (src/http/site), on 127.0.0.1:4330 by default (SITE_PORT). It
- * keeps photos in PHOTO_DIR (var/photos) and reads config/business and the database; with TESTDRIVE=1 the test drive's fictional business and
- * its own database instead. Going public is a reverse proxy in front of it, and Bobby's decision.
+ * keeps photos in PHOTO_DIR (var/photos) and reads config/business and the database; with
+ * TESTDRIVE=1 the test drive's fictional business and its own database instead. Going public is a
+ * reverse proxy in front of it, and Bobby's decision.
  */
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { FilePhotoStore } from "../adapters/photo_store/file_store.js";
-import {
-	type BusinessConfig,
-	DEFAULT_BUSINESS_CONFIG_PATH,
-	loadBusinessConfig,
-} from "../config/business.js";
 import { loadEnv } from "../config/env.js";
 import { buildSiteApp } from "../http/site/app.js";
 import { createBookingLinks } from "../services/website/booking_links.js";
@@ -23,19 +19,7 @@ import {
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
-import {
-	loadTestdriveBusiness,
-	testdriveRefusal,
-} from "./testdrive_business.js";
-
-/** The test drive's business in a test drive, else the real one; a message when neither may be. */
-function businessFor(
-	env: Readonly<Record<string, string | undefined>>,
-): BusinessConfig | string {
-	if (env.TESTDRIVE !== "1")
-		return loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
-	return testdriveRefusal(env) ?? loadTestdriveBusiness();
-}
+import { businessFor } from "./testdrive_business.js";
 
 async function main(): Promise<void> {
 	const env = loadEnv(process.env);
