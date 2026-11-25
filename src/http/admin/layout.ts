@@ -41,6 +41,13 @@ const NAV: readonly { label: string; items: readonly NavItem[] }[] = [
 			{ href: "/follow-ups", label: "Follow-ups", icon: "calls" },
 		],
 	},
+	{
+		label: "Owner",
+		items: [
+			{ href: "/assistant", label: "Assistant", icon: "compass" },
+			{ href: "/unanswered", label: "Unanswered", icon: "alert" },
+		],
+	},
 ];
 
 const ALL_ITEMS = NAV.flatMap((group) => group.items);

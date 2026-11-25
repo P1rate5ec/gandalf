@@ -61,6 +61,8 @@ const LIST_PAGES = [
 	"/desk",
 	"/functions",
 	"/follow-ups",
+	"/assistant",
+	"/unanswered",
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -70,7 +72,7 @@ const MESSAGE_PAGES = [
 ];
 
 /** The pages with owner actions. Everything else stays free of controls. */
-const FORM_PAGES = ["/desk", "/functions", "/follow-ups"];
+const FORM_PAGES = ["/desk", "/functions", "/follow-ups", "/unanswered"];
 function pageProblems(url: string, body: string): string[] {
 	const problems = activeContentProblems(body);
 	if (!FORM_PAGES.includes(url)) return problems;

@@ -32,6 +32,7 @@ import type { SafeHtml } from "../http/admin/html.js";
 import {
 	type PageContext,
 	renderAppointments,
+	renderAssistant,
 	renderCall,
 	renderCalls,
 	renderContact,
@@ -44,6 +45,7 @@ import {
 	renderOverview,
 	renderProducts,
 	renderTasks,
+	renderUnanswered,
 } from "../http/admin/pages.js";
 import { deskPage } from "../http/admin/view_desk.js";
 import type { ServiceDeps } from "../services/deps.js";
@@ -73,10 +75,12 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/desk": "desk.html",
 	"/functions": "functions.html",
 	"/follow-ups": "follow-ups.html",
+	"/assistant": "assistant.html",
+	"/unanswered": "unanswered.html",
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|assistant|unanswered|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -183,6 +187,8 @@ async function renderPreviewPages(
 		["offers.html", await renderOffers(ctx)],
 		["functions.html", await renderFunctions(ctx)],
 		["follow-ups.html", await renderFollowUps(ctx)],
+		["assistant.html", await renderAssistant(ctx)],
+		["unanswered.html", await renderUnanswered(ctx)],
 		[
 			"desk.html",
 			deskPage(

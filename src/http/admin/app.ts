@@ -22,6 +22,7 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
+import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -30,6 +31,8 @@ export interface AdminAppDeps {
 	readonly login: AdminLogin;
 	readonly logger?: Logger;
 	readonly desk?: ComputerDesk;
+	/** The owner's own server on this computer (OWNER_PORT). */
+	readonly owner_port?: number;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -43,12 +46,13 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 	"x-frame-options": "DENY",
 };
 
+const DEFAULT_OWNER_PORT = 4320;
 const HTML_TYPE = "text/html; charset=utf-8";
 const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk and the follow-up pages are the only ones with
+ * Basic authentication. The desk, the follow-up and the unanswered pages are the only ones with
  * POST handlers (same-origin, then a redirect); every other handler is a GET.
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
@@ -209,6 +213,12 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		app as unknown as FastifyInstance,
 		ctx,
 		sameOriginWrite,
+	);
+	registerOwnerDayRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		sameOriginWrite,
+		deps.owner_port ?? DEFAULT_OWNER_PORT,
 	);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>
