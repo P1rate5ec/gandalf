@@ -14,6 +14,7 @@ import { readBeats, recordWorker } from "../../../src/services/heartbeats.js";
 import { LINE, startCarrier } from "../http/carrier/fake_carrier.js";
 import {
 	approve,
+	call,
 	contactWith,
 	createDelivery,
 	FakeSender,
@@ -247,11 +248,12 @@ describe("the delivery worker's state word", () => {
 		expect(await worker()).toEqual(before);
 	});
 
-	// Catches: one of the four switches forgotten (C3 counts text replies, which `pnpm carrier` sends).
+	// Catches: one of the five switches forgotten (C3 counts text replies, which `pnpm carrier` sends).
 	test.each([
 		["DELIVERY_OUTBOUND_MESSAGES", {}],
 		["DELIVERY_FOLLOW_UPS", {}],
 		["DELIVERY_OWNER_ALERTS", { OWNER_ALERT_TO: OWNER }],
+		["DELIVERY_CALL_NOTES", { OWNER_ALERT_TO: OWNER }],
 		["CARRIER_TEXT_REPLIES", {}],
 	])("with %s on it records on", async (name, more) => {
 		d = await createDelivery();
@@ -259,6 +261,42 @@ describe("the delivery worker's state word", () => {
 		expect((await cli(env, ["--loop"], (await provider()).url)).code).toBe(0);
 		expect(await worker()).toMatchObject({ state: "on", last_ok_at: START });
 	});
+
+	// F-01. Catches: the fifth switch left out of `stateOf`, so that the owner is texted while every
+	// page says "Test mode: nothing is sent"; the word written after the first note went.
+	test.each([[[]], [["--loop"]]])(
+		"with only call notes on it has recorded on before a note goes (%j)",
+		async (argv) => {
+			d = await createDelivery();
+			await recordWorker(d.deps, "off");
+			expect((await readBeats(d.deps)).worker?.state).toBe("off");
+			const now = d.deps.clock.now().getTime();
+			await call(d.w, {
+				startedAt: new Date(now - 5 * 60_000),
+				endedAt: new Date(now - 61_000),
+				endReason: "caller_hangup",
+			});
+			const sender = new FakeSender();
+			const during: unknown[] = [];
+			sender.before = async () => {
+				const beats = await readBeats(d.deps);
+				during.push([
+					beats.worker?.state,
+					sendingOf(beats.worker, d.deps.clock.now()),
+				]);
+			};
+			const env = {
+				...FULL,
+				DELIVERY_SINCE: new Date(now - 3_600_000).toISOString(),
+				DELIVERY_CALL_NOTES: "on",
+				OWNER_ALERT_TO: OWNER,
+				DELIVERY_ALLOW_LIST: OWNER,
+			};
+			expect((await cli(env, argv, undefined, { sender })).code).toBe(0);
+			expect(sender.sent).toMatchObject([{ channel: "sms", to: OWNER }]);
+			expect(during).toEqual([["on", "on"]]);
+		},
+	);
 
 	// Catches: the word written after the pass, so that the first message goes out while the page
 	// says "Test mode: nothing is sent".

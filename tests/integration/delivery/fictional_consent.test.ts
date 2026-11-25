@@ -94,6 +94,7 @@ describe("a reminder made on the made-up consent", () => {
 				outbound_messages: false,
 				owner_alerts: false,
 				text_replies: false,
+				call_notes: false,
 				allow_list: { kind: "only", addresses: [PHONE] },
 			},
 		],
