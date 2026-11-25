@@ -20,6 +20,7 @@ import {
 } from "../db/schema.js";
 import type { Tx } from "./deps.js";
 import { DELETED, EXPIRED } from "./retention_markers.js";
+import { numberPattern } from "./retention_numbers.js";
 
 /*
  * The owner's day holds his own words (reminders, proposed facts, spoken lines) and the short
@@ -53,9 +54,12 @@ function identifiers(contact: Person): string[] {
 	};
 	exact(contact.id);
 	exact(contact.email);
-	for (const phone of [contact.phoneE164, contact.phoneRaw])
-		if (phone !== null && phone.replace(/\D/g, "").length >= 7)
-			out.push(`(?<![0-9])${literal(phone.trim())}(?![0-9])`);
+	for (const phone of [contact.phoneE164, contact.phoneRaw]) {
+		if (phone === null || phone.replace(/\D/g, "").length < 7) continue;
+		out.push(`(?<![0-9])${literal(phone.trim())}(?![0-9])`);
+		const spoken = numberPattern(phone);
+		if (spoken !== undefined) out.push(spoken);
+	}
 	const words = (contact.fullName ?? "").trim().split(/\s+/);
 	if (words.length >= 2)
 		out.push(
