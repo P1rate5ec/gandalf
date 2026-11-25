@@ -86,6 +86,31 @@ describe("a card split across the call", () => {
 		expect(guarded[1]).toEqual(messages[1]);
 	});
 
+	test("a card begun with one or two digits at the end of a sentence about it is completed", () => {
+		for (const said of ["my card is 4", "It's my Visa, four", "the card: 41"]) {
+			const begun = said.endsWith("41") ? 2 : 1;
+			const trail = new CardDigitTrail();
+			expect(trail.push(0, said).redactions).toBe(0);
+			const rest = trail.push(1, PAN.slice(begun));
+			expect(rest.text, said).not.toMatch(/\d/);
+			expect(rest.burned.map((item) => item.seq)).toEqual([0]);
+		}
+	});
+
+	test("a short number at the end of any other sentence starts nothing", () => {
+		const trail = new CardDigitTrail();
+		trail.push(0, "We are at unit 4");
+		const later = trail.push(1, PAN.slice(1));
+		expect(later.burned).toEqual([]);
+	});
+
+	test("names the earlier digits of a card only when whole entries make it up", () => {
+		const trail = new CardDigitTrail();
+		trail.push(0, PAN.slice(0, 12));
+		expect(trail.push(1, PAN.slice(12)).card_parts).toEqual([PAN.slice(0, 12)]);
+		expect(new CardDigitTrail().push(0, "4165550199").card_parts).toEqual([]);
+	});
+
 	test("eight quiet turns forget a phone number, so a later card stands alone", () => {
 		const trail = new CardDigitTrail();
 		trail.push(0, "4165550199");
