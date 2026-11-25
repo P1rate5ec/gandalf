@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { ownerAgentQuestions, ownerAgentTasks } from "../../db/schema.js";
 import { type Quote, quotesIn } from "../../domain/office/owner_words.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
@@ -20,7 +20,7 @@ export const NOT_PLAIN =
 	", said plainly where they said it (what they deny, ask about or say in two ways does not count).";
 
 /**
- * What the owner said in the task's conversation. A standing task's text was written by a model
+ * What the owner said in the task's conversation, oldest first (the newest 500 of each kind). A standing task's text was written by a model
  * when it set the schedule, so it is not the owner speaking; their answers in that task are.
  */
 export async function ownerMessages(
@@ -38,12 +38,18 @@ export async function ownerMessages(
 			id: ownerAgentTasks.id,
 			request: ownerAgentTasks.request,
 			source: ownerAgentTasks.source,
+			at: ownerAgentTasks.createdAt,
 		})
 		.from(ownerAgentTasks)
 		.where(eq(ownerAgentTasks.conversationId, task.conversation))
+		.orderBy(desc(ownerAgentTasks.createdAt))
 		.limit(500);
 	const answers = await deps.db
-		.select({ answer: ownerAgentQuestions.answer })
+		.select({
+			answer: ownerAgentQuestions.answer,
+			at: ownerAgentQuestions.answeredAt,
+			asked: ownerAgentQuestions.createdAt,
+		})
 		.from(ownerAgentQuestions)
 		.where(
 			and(
@@ -54,11 +60,19 @@ export async function ownerMessages(
 				isNotNull(ownerAgentQuestions.answer),
 			),
 		)
+		.orderBy(desc(ownerAgentQuestions.answeredAt))
 		.limit(500);
+	/* At the same instant the request comes before its answer. */
 	return [
-		...tasks.flatMap((t) => (t.source === "schedule" ? [] : [t.request])),
-		...answers.flatMap((a) => (a.answer === null ? [] : [a.answer])),
-	];
+		...tasks.flatMap((t) =>
+			t.source === "schedule" ? [] : [{ text: t.request, at: t.at }],
+		),
+		...answers.flatMap((a) =>
+			a.answer === null ? [] : [{ text: a.answer, at: a.at ?? a.asked }],
+		),
+	]
+		.sort((a, b) => a.at.getTime() - b.at.getTime())
+		.map((m) => m.text);
 }
 
 /**

@@ -4,6 +4,7 @@ import { priceBookItems } from "../../db/schema.js";
 import {
 	statesAmount,
 	statesTaxClass,
+	wholeMessages,
 } from "../../domain/office/owner_words.js";
 import {
 	type PriceBookRow,
@@ -42,6 +43,9 @@ export interface PriceBookItem extends PriceBookRow {
 }
 
 type Row = typeof priceBookItems.$inferSelect;
+/** What the owner may call it. */
+const nameOf = (item: { code: string; description: string }) =>
+	`${item.code} ${item.description}`;
 const item = (row: Row): PriceBookItem => ({
 	id: row.id,
 	code: row.code,
@@ -197,16 +201,26 @@ async function unspoken(
 ): Promise<string[]> {
 	if (origin.kind === "owner_page") return [];
 	const said = await ownerMessages(deps, origin.task_id);
-	const heard = (amount: number | null, was: number | null, code: string) =>
+	const quotes = wholeMessages(said);
+	const heard = (
+		amount: number | null,
+		was: number | null,
+		row: PriceBookRow,
+	) =>
 		amount === null ||
 		amount === was ||
-		said.some((words) => statesAmount(words, amount, code));
+		statesAmount(quotes, amount, row.currency, nameOf(row));
 	return planned.flatMap(({ row, old, same }) =>
 		same ||
-		(heard(row.price_minor, old?.price_minor ?? null, row.currency) &&
-			heard(row.cost_minor, old?.cost_minor ?? null, row.currency) &&
+		(heard(row.price_minor, old?.price_minor ?? null, row) &&
+			heard(row.cost_minor, old?.cost_minor ?? null, row) &&
 			(row.tax_class === (old?.tax_class ?? "standard") ||
-				said.some((words) => statesTaxClass(words, row.tax_class))))
+				statesTaxClass(quotes, row.tax_class, {
+					quotes,
+					amount_minor: row.price_minor,
+					currency: row.currency,
+					item: nameOf(row),
+				})))
 			? []
 			: [row.code],
 	);
@@ -326,7 +340,7 @@ export async function savePriceBookItem(
 		const heard = [
 			price_minor,
 			...(cost_minor === null ? [] : [cost_minor]),
-		].every((n) => statesAmount(quotes, n, currency.value));
+		].every((n) => statesAmount(quotes, n, currency.value, nameOf(row.value)));
 		if (!heard)
 			return refuse(
 				"not_allowed",
@@ -346,7 +360,12 @@ export async function savePriceBookItem(
 		if (
 			stated.origin.kind !== "owner_page" &&
 			row.value.tax_class !== (old?.taxClass ?? "standard") &&
-			!statesTaxClass(quotes, row.value.tax_class)
+			!statesTaxClass(quotes, row.value.tax_class, {
+				quotes,
+				amount_minor: row.value.price_minor,
+				currency: currency.value,
+				item: nameOf(row.value),
+			})
 		)
 			return refuse(
 				"not_allowed",

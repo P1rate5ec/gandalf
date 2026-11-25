@@ -155,7 +155,9 @@ async function priceOne(
 			);
 		if (
 			!onPage &&
-			!words.some((w) => statesAmount(w.quotes, amount.value, currency))
+			!words.some((w) =>
+				statesAmount(w.quotes, amount.value, currency, input.description),
+			)
 		)
 			return refuse(
 				"not_allowed",
@@ -164,7 +166,23 @@ async function priceOne(
 		if (
 			!onPage &&
 			(input.tax_class === "exempt") !==
-				words.some((w) => statesTaxClass(w.quotes, "exempt"))
+				words.some((w) =>
+					statesTaxClass(w.quotes, "exempt", {
+						quotes: words
+							.filter((one) =>
+								statesAmount(
+									one.quotes,
+									amount.value,
+									currency,
+									input.description,
+								),
+							)
+							.flatMap((one) => one.quotes),
+						amount_minor: amount.value,
+						currency,
+						item: input.description,
+					}),
+				)
 		)
 			return refuse(
 				"not_allowed",

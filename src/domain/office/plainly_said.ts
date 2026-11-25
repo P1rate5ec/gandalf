@@ -1,35 +1,45 @@
 /*
- * Whether the owner states something, or denies or asks it (N-7): "not 500, 550" states 550 and
- * not 500. It reads the whole message around the place, so a "not" left out of a quote still
- * counts. A wording filter, not an understanding of meaning: where it cannot tell, the answer is
- * no, and the agent has to ask the owner. Text is lower case with straight apostrophes.
+ * Whether the owner states something, or denies, conditions or asks it (N-7): "not 500, 550"
+ * states 550 and not 500. It reads the whole message around the place, so a "not" left out of a
+ * quote still counts; an amount has to pass price_statement.ts as well. A wording filter, not an
+ * understanding of meaning: where it cannot tell, the answer is no, and the agent has to ask the
+ * owner. Text is lower case with straight apostrophes.
  */
 
-const NEGATION = String.raw`\b(?:not|no|never|nor|neither|none|nothing|nobody|no one|cannot|hardly|nope|nah|non|refused?|(?:is|are|was|were|do|does|did|has|have|had|ca|wo|would|could|should|must|need|might|ai|sha)n'?t)\b`;
-const ANY_NEGATION = new RegExp(NEGATION);
+import {
+	ANY_NEGATION,
+	blanked,
+	clauses,
+	HARMLESS,
+	LEAVES_OUT,
+	NEGATION,
+	NUMBER,
+	OPENERS,
+	type Part,
+	sentences,
+	words,
+} from "./said_parts.js";
+
 /** Before the place, these deny it as well; after it they only compare. */
-const DENIES_WHAT_FOLLOWS = new RegExp(
+export const DENIES_WHAT_FOLLOWS = new RegExp(
 	String.raw`${NEGATION}|\b(?:instead of|rather than|forget|doubt|unlikely|false|if|unless|whether|avoid|stop (?:charging|billing|using|adding))\b`,
 );
+/** A condition anywhere in the sentence: it is not settled. */
+const CONDITION =
+	/\b(?:if|unless|whether|otherwise|else|provided|providing|assuming|suppose|supposing|depending|as long as|so long as|in case)\b/;
+/** A question, with a mark or without one, as speech arrives. */
+const ASKS =
+	/^(?:is|are|am|was|were|does|did|should(?! be)|shall|would|could|can|will(?! be)|may|might|must|what|why|how|who|which|when|where)\b|^do (?:i|we|you|they)\b/;
 const ENDS_IN_NEGATION = new RegExp(`${NEGATION}$`);
 
-/* Ordinary phrases in which a negation denies nothing. */
-const HARMLESS =
-	/\b(?:do not|don'?t) forget(?: that| to)?\b|\bno (?:problem|worries|rush|hurry|doubt)\b|\bnot a problem\b|\b(?:job|invoice|estimate|order|unit|lot|house|item|permit|po|quote) no\b|^\s*no(?= (?:make|call|put|it|it's|i|we)\b)/g;
-const LEAVES_OUT =
-	/\bwith no\b|\bnot (?:counting|including|included|needed|required|urgent)\b|\bisn'?t included\b/g;
-const blanked = (text: string, pattern: RegExp): string =>
-	text.replace(pattern, (found) => " ".repeat(found.length));
-
-const NUMBER = String.raw`(?:(?:the |a |an )?[$€£¥]?\s?(?:\d|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|a hundred|hundred)\b))`;
 const OTHER_NUMBER = new RegExp(`^(?:and |but )?not ${NUMBER}`);
 
 /** A "no" to what came before: "No, 550", "scratch that". */
 const TAKES_BACK =
-	/^(?:oh |um |uh )?(?:no|nope|nah)(?:$| (?:make|call|charge|put|it|it's|that|that's|i|we|way|chance|wait|sorry|actually|the|not|\$?\d))|^(?:scratch|strike) that\b|^never ?mind\b|^on second thoughts?\b|^correction\b/;
+	/^(?:oh |um |uh )?(?:no|nope|nah)(?:$| (?:make|call|charge|put|it|it's|that|that's|i|we|way|chance|wait|sorry|actually|the|not|\$?\d))|^(?:scratch|strike|forget) (?:that|it)\b|^never ?mind\b|^on second thoughts?\b|^correction\b/;
 const ABOUT_WHAT_CAME_BEFORE =
-	/\b(?:right|correct|true|sure|certain|way|chance|think|believe|agreed?|any ?more|longer|really|said|say|saying|mean|happening|enough|accurate|okay)\b|\b(?:charge|bill|use|quote|put|pay|price|book|do|accept|want)\w* (?:it|that|this|him|her|them)\b|\b(?:it|that|this|so)$/;
-const WRONG =
+	/\b(?:right|correct|true|sure|certain|way|chance|think|believe|agreed?|any ?more|longer|really|said|say|saying|mean|happening|enough|accurate|okay)\b|\b(?:charge|bill|use|quote|put|pay|price|book|do|accept|want|like|buy)\w* (?:it|that|this|him|her|them)\b|\bso$/;
+export const WRONG =
 	/\b(?:wrong|incorrect|false|untrue|mistake|too (?:much|low|high|little|cheap|expensive))\b/;
 
 /** A clause that leaves its "not" hanging: what comes after the comma is still denied. */
@@ -41,50 +51,18 @@ const OWN_VERB =
 const STARTS_WITH_IT =
 	/^(?:(?:and|but|so|just|only|then|now|please|a|the)\s)*$/;
 
-const ABBREVIATION =
-	/(?:^|[\s.(])(?:[a-z]|mr|mrs|ms|dr|st|ave|rd|blvd|no|approx|etc|vs|inc|ltd|jr|sr|sq|ft|lb|hr|min|max|est|eg|ie)$/;
 const POLITE_REQUEST =
 	/\b(?:can|could|would|will) you (?!(?:please |just |also )*(?:say|think|believe|know|tell)\b)/;
 
-interface Part {
-	readonly from: number;
-	readonly to: number;
-}
-
-/** The sentences: the end marks are part of the sentence they end. */
-function sentences(text: string): Part[] {
-	const out: Part[] = [];
-	let from = 0;
-	for (const mark of text.matchAll(/[.!?…]+["')\]]*(?=\s|$)/g)) {
-		if (mark[0] === "." && ABBREVIATION.test(text.slice(from, mark.index)))
-			continue;
-		out.push({ from, to: mark.index + mark[0].length });
-		from = mark.index + mark[0].length;
+/** The sentence without its openers ("so", "okay then"). */
+function opened(text: string): string {
+	let rest = words(text);
+	for (let was = ""; was !== rest; ) {
+		was = rest;
+		rest = rest.replace(OPENERS, "");
 	}
-	if (from < text.length) out.push({ from, to: text.length });
-	return out;
+	return rest;
 }
-
-/** The clauses of a sentence. A comma in a number, and a colon, part nothing. */
-function clauses(text: string, whole: Part): Part[] {
-	const out: Part[] = [];
-	let from = whole.from;
-	const body = text.slice(whole.from, whole.to);
-	for (const mark of body.matchAll(
-		/,(?!\d{3}(?!\d))|(?<!\d),|[;()\n]|\s-+\s|\b(?:but|so)\b/g,
-	)) {
-		out.push({ from, to: whole.from + mark.index });
-		from = whole.from + mark.index + mark[0].length;
-	}
-	out.push({ from, to: whole.to });
-	return out;
-}
-
-const words = (text: string): string =>
-	text
-		.replace(/[.!?…"]+/g, " ")
-		.replace(/\s+/g, " ")
-		.trim();
 
 /** What is said after the place, in a clause of its own, takes it back. */
 function deniesBefore(said: string, about_other: boolean): boolean {
@@ -107,11 +85,24 @@ export function plainlySaid(text: string, at: Part, aside?: RegExp): boolean {
 	const index = all.findIndex((s) => at.from >= s.from && at.from < s.to);
 	const sentence = all[index];
 	if (sentence === undefined || at.to > sentence.to) return false;
+	const asked = text.slice(sentence.from, sentence.to);
+	if (CONDITION.test(asked)) return false;
+	const start = opened(text.slice(sentence.from, at.from));
 	if (
-		/\?["')\]]*$/.test(text.slice(sentence.from, sentence.to)) &&
-		!POLITE_REQUEST.test(text.slice(sentence.from, at.from))
+		(/\?["')\]]*$/.test(asked) && !POLITE_REQUEST.test(start)) ||
+		(ASKS.test(start) && !POLITE_REQUEST.test(start))
 	)
 		return false;
+	/* "Do not use this price. 500": the sentence before points at it. */
+	const previous = all[index - 1];
+	if (start === "" && previous !== undefined) {
+		const pointed = blanked(text.slice(previous.from, previous.to), HARMLESS);
+		if (
+			/\b(?:this|these|following|below)\b/.test(pointed) &&
+			(ANY_NEGATION.test(pointed) || WRONG.test(pointed))
+		)
+			return false;
+	}
 	const parts = clauses(text, sentence);
 	const mine = parts.findIndex((c) => at.from >= c.from && at.to <= c.to);
 	const clause = parts[mine];
@@ -143,6 +134,15 @@ export function plainlySaid(text: string, at: Part, aside?: RegExp): boolean {
 					.slice(0, 1)
 					.map((p) => text.slice(p.from, p.to))),
 	];
+	/* "500 or 550", "tax free or plus tax": one of two is neither. */
+	if (
+		parts.slice(mine, mine + 2).some((p, i) => {
+			const said = words(text.slice(i === 0 ? at.to : p.from, p.to));
+			return i === 0 ? /^(?:\w+ ){0,3}or\b/.test(said) : /^or\b/.test(said);
+		}) ||
+		/\bor(?: \w+)?$/.test(words(before))
+	)
+		return false;
 	if (later.some((said) => deniesBefore(said, about_other(said)))) return false;
 
 	const earlier = parts.slice(0, mine).flatMap((p) => {
@@ -160,6 +160,8 @@ export function plainlySaid(text: string, at: Part, aside?: RegExp): boolean {
 		/\b(?:or|nor|either)\b/.test(text.slice(first.to, sentence.to))
 	)
 		return false;
+	/* An amount's own words are closed (price_statement.ts). */
+	if (aside !== undefined) return true;
 	return (
 		STARTS_WITH_IT.test(`${words(before)} `.trimStart()) ||
 		OWN_VERB.test(before)
