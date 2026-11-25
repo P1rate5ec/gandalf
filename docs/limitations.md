@@ -1839,3 +1839,12 @@ another record holds gets a visit on a separate record and no written message; a
 answers differently for such a number. A merge of the two records is the team's, by hand. The test
 drive's check of who holds a port needs `lsof` and `ps`; without them it starts nothing. Site limits
 are counted in the memory of one process.
+
+## 2026-11-25: after the full suite on `2e57c2c` (lane `f-fixe`), tested in simulation only
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-82 | `pnpm deliver --approve` as the runtime role is refused by the database (it writes owner-only tables). Derived from the grants; the command was not run against a server as either role. It shares a command with the sending worker, which a stranger's messages reach; a command of its own would part them | open; the office role is documented (`docs/database_roles.md`) |
+| FL-83 | A spoken approval says the bound record's fields too, so a visit's customer is named twice ("With: Pat Example", "recipient name: Pat Example") | open; wording only, nothing is dropped |
+| FL-84 | The purge race test `w1_purge_activity_race` (last test) boots one database per statement of the erase and needs 80 to 90 s at load 110 to 140, on its 90 s limit; it passed with a longer limit | open; split per statement as the evaluation tests were (`1d68445`), or run at lower load |
+| FL-85 | A model that repeats a tool's words in other wording ("The team will call you back.") is heard after them | open by choice: only the same sentence is dropped |

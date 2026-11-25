@@ -1035,3 +1035,9 @@ still his to check.
   touched. Reminder consent by a spoken yes is not decided, so nothing asks for it; the test drive alone can
   record a labelled fictional one. Site form limits are business configuration. An unknown value of a switch
   stops the start and says what is accepted. Details in `docs/sessions/2026-11-24-fix-c.md`.
+
+- **D-099 Lane fixe (2026-11-25; implementer's rulings; FOR BOBBY TO CHECK; log
+  `docs/sessions/2026-11-25-lane-fixe.md`).** `pnpm deliver --approve` is the owner's release, not sending: the
+  guard test traces deliver's sending path without that one module, and the command's one form runs as the
+  office role. A model sentence that only repeats what a tool said in the same turn (or that and a "soon") is
+  dropped; anything else, and any question, is said whole. No privilege, approval or grant code changed.
