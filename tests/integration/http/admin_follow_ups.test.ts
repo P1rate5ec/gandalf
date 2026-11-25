@@ -325,7 +325,13 @@ describe("one function from off to a simulated message, by the pages alone", () 
 
 // F-02, Task 8. Last in the file: it moves the shared clock.
 describe("whether the clock runs and whether anything is sent", () => {
+	const sendingLines = (page: string) => [
+		...new Set(
+			page.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
+		),
+	];
 	const says = async (texts: string[], not: string[] = []) => {
+		const said = new Set<string>();
 		for (const url of ["/functions", "/follow-ups"]) {
 			const { statusCode, body } = await get(url);
 			expect(statusCode, url).toBe(200);
@@ -344,14 +350,26 @@ describe("whether the clock runs and whether anything is sent", () => {
 			expect(body, url).toContain(`>${LABEL}</span>`);
 			expect(claimsAboutSending(withoutTestMode(body)), url).toEqual([]);
 			expect(body, url).not.toMatch(/SIMULATED|IN THE OUTBOX/);
-			const lines = new Set(
-				body.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
-			);
-			expect([...lines], url).toHaveLength(1);
+			const lines = sendingLines(body);
+			expect(lines, url).toHaveLength(1);
 			expect(body.slice(body.indexOf('<footer class="site-footer"'))).toContain(
-				[...lines][0],
+				lines[0],
 			);
+			said.add(lines[0] ?? "");
 		}
+		// J-1: the page of one message says the same one thing, in its main and in its foot.
+		expect(said.size).toBe(1);
+		const [box] = await deps.db.select().from(followUpOutbox);
+		const url = `/follow-ups/outbox/${box?.id}`;
+		const { statusCode, body } = await get(url);
+		expect(statusCode, url).toBe(200);
+		const foot = body.indexOf('<footer class="site-footer"');
+		expect(foot, url).toBeGreaterThan(0);
+		for (const part of [body.slice(0, foot), body.slice(foot)])
+			expect(sendingLines(part), url).toEqual([...said]);
+		expect(body, url).toContain(`>${LABEL}<`);
+		expect(claimsAboutSending(withoutTestMode(body)), url).toEqual([]);
+		expect(body, url).not.toMatch(/<script|SIMULATED|IN THE OUTBOX/);
 	};
 	const TEST_MODE = "Test mode: nothing is sent";
 
