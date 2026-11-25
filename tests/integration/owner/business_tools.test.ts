@@ -18,6 +18,12 @@ import {
 	createOwnerRegistry,
 	ORCHESTRATOR_TOOL_NAMES,
 } from "../../../src/tools/owner/index.js";
+import { OFFICE_TOOLS } from "../../../src/tools/owner/office_tools.js";
+import { OUTBOX_TOOLS } from "../../../src/tools/owner/outbox_tools.js";
+import {
+	RESALE_PHOTO_TOOLS,
+	RESALE_TOOLS,
+} from "../../../src/tools/owner/resale_tools.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { type Bench, toolBench } from "./tool_bench.js";
 
@@ -352,6 +358,31 @@ describe("ready-made specialists", () => {
 					)
 				)
 					expect(held.has(name), name).toBe(true);
+	});
+
+	test("every office, outbox and resale tool is in one's hands, and what each says it does it has", () => {
+		const held = new Set(READY_MADE.flatMap((s) => s.tools));
+		for (const tool of [
+			...OFFICE_TOOLS,
+			...OUTBOX_TOOLS,
+			...RESALE_TOOLS,
+			...RESALE_PHOTO_TOOLS,
+		])
+			expect(held.has(tool.name), tool.name).toBe(true);
+		const of = (name: string) => READY_MADE.find((s) => s.name === name);
+		expect(of("office")?.tools).toEqual(
+			expect.arrayContaining(["estimate_draft", "outgoing_release"]),
+		);
+		expect(of("resale")?.tools).toEqual(
+			expect.arrayContaining(["inquiry_record", "outgoing_release"]),
+		);
+		/* Whoever puts a document in the outbox says that it waits, and who releases it. */
+		for (const one of READY_MADE)
+			if (one.tools.some((t) => /_send$|^invoice_issue$/.test(t)))
+				expect(`${one.purpose} ${one.instructions}`, one.name).toMatch(
+					/release/,
+				);
+		expect(of("jobs-desk")?.purpose).toContain("It writes no estimate");
 	});
 
 	test("the owner's yes is needed to give one more tools", async () => {
