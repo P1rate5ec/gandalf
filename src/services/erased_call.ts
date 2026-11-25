@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { calls, callTurns, contacts, pendingActions } from "../db/schema.js";
-import type { Tx } from "./deps.js";
+import type { DbOrTx } from "./deps.js";
 import { DELETED, EXPIRED } from "./retention_markers.js";
 
 /*
@@ -11,7 +11,10 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
  */
 
 /** True when the call's contact is erased, or a turn or action of it carries an erasure marker. */
-export async function isErasedCall(tx: Tx, call_id: string): Promise<boolean> {
+export async function isErasedCall(
+	tx: DbOrTx,
+	call_id: string,
+): Promise<boolean> {
 	const [erasedContact] = await tx
 		.select({ id: contacts.id })
 		.from(calls)
