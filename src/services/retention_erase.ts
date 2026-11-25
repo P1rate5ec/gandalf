@@ -23,6 +23,7 @@ import {
 	INVOCATION_DELETED,
 	TASK_DELETED,
 } from "./retention_markers.js";
+import { eraseOffice } from "./retention_office.js";
 import { eraseOwnerAgentRecord } from "./retention_owner_agent.js";
 import { eraseOwnerDay } from "./retention_owner_day.js";
 import { removePhotosOfLeads } from "./retention_photos.js";
@@ -113,6 +114,7 @@ export async function eraseLocked(
 	await eraseFollowUps(tx, contact, now, before);
 	await eraseResale(tx, contact, now, before);
 	await eraseOwnerDay(tx, contact, callIds, before);
+	await eraseOffice(tx, contact, now, before);
 	await tx
 		.update(contacts)
 		.set({

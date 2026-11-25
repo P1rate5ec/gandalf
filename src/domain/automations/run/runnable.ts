@@ -31,6 +31,8 @@ export const RUNNABLE_TRIGGERS = Object.freeze([
 	"lapsed_buyer",
 	"job_anniversary",
 	"repeat_customer_offer",
+	/* Outside the 30 (EXTRA_ITEMS): its own switch, the owner's yes to each one. */
+	"invoice_due",
 ] as const);
 export type RunnableTrigger = (typeof RUNNABLE_TRIGGERS)[number];
 
@@ -46,8 +48,6 @@ export const NOT_RUNNABLE = Object.freeze({
 	intake_on_call: ON_THE_CALL,
 	booking_on_call: ON_THE_CALL,
 	emergency_screen: `${ON_THE_CALL}; its alert is owner_alert`,
-	invoice_due:
-		"no invoice record exists, its send limit is not set, and the decision engine's trigger index holds the 30 only (unknown_trigger)",
 } as const satisfies Readonly<Record<string, string>>);
 
 /** Campaign triggers: an audience is prepared as a run and sent only if he approves it (E-05). */
@@ -66,6 +66,9 @@ export const OFFER_TRIGGERS = Object.freeze({
 	referral_after_job: "referral_reward",
 	repeat_customer_offer: "repeat_customer",
 } as const satisfies Partial<Record<RunnableTrigger, string>>);
+
+/** States what an issued invoice says: the invoice itself is what the owner approved. */
+export const INVOICE_TRIGGER = "invoice_due" satisfies RunnableTrigger;
 
 export function isRunnableTrigger(value: unknown): value is RunnableTrigger {
 	return (RUNNABLE_TRIGGERS as readonly unknown[]).includes(value);

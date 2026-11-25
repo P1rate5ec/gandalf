@@ -338,6 +338,9 @@ export const OWNER_FOLDERS = [
 	"adapters/skills",
 	// The owner's practice calls, started as a child process.
 	"adapters/practice",
+	// Job photos are served only behind the inspection login.
+	"adapters/photos",
+	"services/office",
 ];
 export const EVALS_FOLDER = "evals";
 /** The commands that run the harness: the evaluation, and the owner's practice calls. */

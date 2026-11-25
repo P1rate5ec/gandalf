@@ -31,6 +31,7 @@ import {
 	INVOCATION_EXPIRED,
 	TASK_EXPIRED,
 } from "./retention_markers.js";
+import { expireContactlessOffice } from "./retention_office.js";
 import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
 import { expireOwnerDay } from "./retention_owner_day.js";
 import { removePhotosOfLeads } from "./retention_photos.js";
@@ -147,6 +148,7 @@ export async function purgeExpiredPersonalData(
 		const plan = planRecords(snapshot, kept, record_cutoff);
 		await expireContactlessFollowUps(tx, record_cutoff);
 		await expireContactlessResale(tx, record_cutoff, deps.clock.now());
+		await expireContactlessOffice(tx, record_cutoff);
 		const result: AgePurgeResult = {
 			counts: {
 				...callData,

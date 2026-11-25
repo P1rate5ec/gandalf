@@ -1,13 +1,17 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
 	followUpQueue,
+	invoices,
 	offerPolicies,
 	sendApprovals,
 } from "../../db/schema.js";
 import { approvalExpiresAt } from "../../domain/approvals/states.js";
-import { offerKindOf } from "../../domain/automations/run/runnable.js";
+import {
+	INVOICE_TRIGGER,
+	offerKindOf,
+} from "../../domain/automations/run/runnable.js";
 import { checkFollowUpOffer } from "../../domain/pricing/follow_up_offer.js";
-import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
+import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import {
 	auditOwner,
 	done,
@@ -101,6 +105,20 @@ export async function activateOfferPolicy(
 	});
 }
 
+/** Behind a reminder stands the invoice the owner issued, while it is still owed. */
+function issuedInvoice(tx: Tx, id: string): Promise<{ id: string }[]> {
+	return tx
+		.select({ id: invoices.id })
+		.from(invoices)
+		.where(
+			and(
+				eq(sql`${invoices.id}::text`, id),
+				inArray(invoices.state, ["issued", "part_paid"]),
+				isNull(invoices.disputedAt),
+			),
+		);
+}
+
 async function answer(
 	deps: ServiceDeps,
 	input: { queue_id: string; payload_sha256?: string },
@@ -131,19 +149,26 @@ async function answer(
 			return refuse("not_allowed", "The message has changed since you saw it.");
 		const kind = offerKindOf(row.triggerId);
 		const [policy] =
-			kind === undefined
-				? []
-				: await tx
-						.select({ id: offerPolicies.id })
-						.from(offerPolicies)
-						.where(
-							and(
-								eq(offerPolicies.kind, kind),
-								eq(offerPolicies.status, "active"),
-							),
-						);
+			row.triggerId === INVOICE_TRIGGER
+				? await issuedInvoice(tx, row.subjectId)
+				: kind === undefined
+					? []
+					: await tx
+							.select({ id: offerPolicies.id })
+							.from(offerPolicies)
+							.where(
+								and(
+									eq(offerPolicies.kind, kind),
+									eq(offerPolicies.status, "active"),
+								),
+							);
 		if (policy === undefined && state === "approved")
-			return refuse("not_allowed", "No offer policy is active.");
+			return refuse(
+				"not_allowed",
+				row.triggerId === INVOICE_TRIGGER
+					? "The invoice is no longer owed."
+					: "No offer policy is active.",
+			);
 		if (policy !== undefined)
 			await tx.insert(sendApprovals).values({
 				id: txDeps.ids.uuid(),

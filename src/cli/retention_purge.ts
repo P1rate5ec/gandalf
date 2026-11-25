@@ -3,6 +3,11 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { FilePhotoStore } from "../adapters/lead_photos/file_store.js";
 import type { PhotoStore } from "../adapters/lead_photos/port.js";
+import {
+	DEFAULT_PHOTO_DIR,
+	FolderPhotoStore,
+} from "../adapters/photos/folder.js";
+import type { PhotoStore as JobPhotoStore } from "../adapters/photos/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import {
@@ -25,6 +30,7 @@ import {
 	openDatabase,
 	refuseSchemaBehind,
 } from "./open_database.js";
+import { photoLine } from "./photo_sweep.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -32,6 +38,8 @@ export interface RetentionPurgeContext {
 	deps: ServiceDeps;
 	spool?: LeadSpool;
 	photos?: PhotoStore;
+	/** The job photo folder: files of removed photos go with a confirmed run. */
+	job_photos?: JobPhotoStore;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -88,6 +96,7 @@ export async function runRetentionPurge(
 		age = await previewExpiredPersonalData(ctx.deps, now);
 	}
 	ctx.stdout(ageLines(age, confirm, ctx.deps.config.retention));
+	if (confirm) await photoLine(ctx, "retention:purge");
 	await purgeSpool(ctx, age.call_cutoff, now, confirm);
 	if (confirm && ctx.photos !== undefined)
 		ctx.stdout(
@@ -188,6 +197,9 @@ async function main(): Promise<void> {
 			},
 			photos: new FilePhotoStore(process.env.PHOTO_DIR || "var/photos"),
 			spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+			job_photos: new FolderPhotoStore(
+				process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+			),
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),
 		});

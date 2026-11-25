@@ -45,6 +45,7 @@ import {
 	lockContact,
 } from "./retention_erase.js";
 import { DELETED, EXPIRED } from "./retention_markers.js";
+import { officeIsActive } from "./retention_office.js";
 
 export type { DeletionCounts } from "./retention_erase.js";
 
@@ -97,15 +98,17 @@ export async function eraseInactiveContact(
 		const contact = await lockContact(tx, contact_id);
 		if (contact === undefined || contact.deletedAt !== null)
 			return { ok: false, code: "not_found" };
-		const active = await contactIsActive(
-			tx,
-			{
-				id: contact.id,
-				phone: contact.phoneE164,
-				ownership: contact.phoneOwnership,
-			},
-			inactiveBefore,
-		);
+		const active =
+			(await officeIsActive(tx, contact.id, inactiveBefore)) ||
+			(await contactIsActive(
+				tx,
+				{
+					id: contact.id,
+					phone: contact.phoneE164,
+					ownership: contact.phoneOwnership,
+				},
+				inactiveBefore,
+			));
 		if (active) return { ok: false, code: "active" };
 		await eraseLocked(tx, contact, actor, now, inactiveBefore);
 		return { ok: true };

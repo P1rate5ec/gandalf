@@ -2953,15 +2953,18 @@ export const EXTRA_ITEMS: readonly ExtraItem[] = [
 		phase: "4a",
 		owner_of_done: "4a",
 		also_touches: ["6"],
-		status: "not_built",
+		status: "partly_built",
 		status_note:
-			"Nothing built; no invoice record exists (the design puts invoice drafts in phase 6)",
-		code: [],
+			"Simulated only: an issued invoice on one of the set days makes a reminder that waits for the owner's yes. Nothing is delivered, and no scenario proves that a card offered in a reply is refused",
+		code: [
+			"src/services/follow_ups/builders_invoices.ts",
+			"src/services/office/invoices.ts",
+		],
 		triggers: [
 			outbound(
 				"invoice_due",
 				"invoice",
-				"invoices.status = 'sent' AND invoices.due_at is the configured number of days ahead of or behind now AND no reminder sent for (invoice, step)",
+				"invoices.state in ('issued', 'part_paid') AND invoices.disputed_at is null AND invoices.due_at is the configured number of days ahead of or behind now AND no reminder sent for (invoice, step)",
 				[
 					"invoice paid, cancelled or disputed",
 					"open complaint",
@@ -2989,14 +2992,13 @@ export const EXTRA_ITEMS: readonly ExtraItem[] = [
 			),
 		],
 		needs: [
-			missing("db", "invoice", "the invoice record", "invoices.id"),
-			missing(
-				"db",
-				"invoice",
-				"amount due in minor units with currency",
-				"invoices.amount_due_minor",
-			),
-			missing("db", "invoice", "due date and status", "invoices.due_at"),
+			inDb("invoice", "the invoice record", "invoices.id"),
+			inDb("invoice", "total in minor units", "invoices.total_minor"),
+			inDb("invoice", "paid so far in minor units", "invoices.paid_minor"),
+			inDb("invoice", "currency", "invoices.currency"),
+			inDb("invoice", "due date", "invoices.due_at"),
+			inDb("invoice", "issued state", "invoices.state", "issued"),
+			inDb("invoice", "disputed mark", "invoices.disputed_at"),
 			COMPLAINT_OPEN,
 			...OUTBOUND_BASE,
 			switchNeed("automations.x_invoice_reminders.enabled"),
@@ -3030,7 +3032,7 @@ export const EXTRA_ITEMS: readonly ExtraItem[] = [
 			},
 		],
 		provable_without_owner: provable(
-			`${DELIVERY_NEEDS_OWNER}; how invoices are recorded`,
+			`${DELIVERY_NEEDS_OWNER}; how many reminders per invoice and on which days`,
 		),
 		open_for_owner: [
 			{
@@ -3045,7 +3047,7 @@ export const EXTRA_ITEMS: readonly ExtraItem[] = [
 			},
 			{
 				question:
-					"Does he want invoice reminders, at which steps, and where are invoices recorded",
+					"Does he want invoice reminders, at which steps, and how many per invoice",
 				default_meanwhile: "No reminder is sent",
 				proposed_new: true,
 			},

@@ -8,6 +8,16 @@ export {
 } from "./buying.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
+	type DocumentTotals,
+	MAX_MARKUP_BPS,
+	type PricingProblem,
+	parseDecimalMoney,
+	parseQuantity,
+	priceDocument,
+	priceLine,
+	type TaxRule,
+} from "./estimate.js";
+export {
 	askForRound,
 	debugEffectiveFloor,
 	EVALUATION_CAP_EXTRA,
@@ -15,7 +25,13 @@ export {
 	evaluateOffer,
 	isOfferBelowFloor,
 } from "./evaluate_offer.js";
-export { MAX_AMOUNT_MINOR_UNITS, MAX_QUANTITY } from "./money_math.js";
+export {
+	addCents,
+	bpsOfRoundUp,
+	MAX_AMOUNT_MINOR_UNITS,
+	MAX_QUANTITY,
+	sumMinor,
+} from "./money_math.js";
 export type { Concession, NegotiationProduct } from "./negotiation_terms.js";
 export {
 	type CatalogIssue,

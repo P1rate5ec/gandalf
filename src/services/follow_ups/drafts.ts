@@ -50,7 +50,8 @@ export interface Draft {
 	/** A registry exclusion that holds now; the draft is then never queued or sent. */
 	readonly excluded: string | null;
 	readonly run: DraftRun | null;
-	readonly offer: { kind: OfferKind; version_id: string } | null;
+	/** What stands behind a stated amount: an offer policy, or the issued invoice itself. */
+	readonly offer: { kind: OfferKind | "invoice"; version_id: string } | null;
 }
 
 export interface Builder {

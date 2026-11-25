@@ -97,6 +97,8 @@ export const SETTING_SCHEMAS = {
 	sendable_job_events: z
 		.array(z.enum(["arrival", "milestone", "delay"]))
 		.min(1),
+	/** Days from the due day: -3 is three days before, 0 the day itself, 7 a week after. */
+	invoice_reminder_days: z.array(z.int().min(-60).max(365)).min(1).max(5),
 	first_reply_window_minutes: minutes,
 	cancellation_task_wait_minutes: minutes,
 	/** Open-ended triggers (reviews, holds, new leads) are not sent later than this. */

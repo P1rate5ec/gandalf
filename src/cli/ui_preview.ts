@@ -47,6 +47,7 @@ import {
 	renderTasks,
 	renderUnanswered,
 } from "../http/admin/pages.js";
+import { OFFICE_LIST_PAGES } from "../http/admin/pages_office.js";
 import {
 	renderBuying,
 	renderInquiries,
@@ -89,10 +90,11 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/resale/sales": "resale-sales.html",
 	"/assistant": "assistant.html",
 	"/unanswered": "unanswered.html",
+	...Object.fromEntries(OFFICE_LIST_PAGES.map((p) => [p.path, p.file])),
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|money|estimates|jobs|invoices|suppliers|price-book|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -236,6 +238,8 @@ async function renderPreviewPages(
 			renderMessage(ctx, "Not found", "There is nothing at this address."),
 		],
 	];
+	for (const { file, render } of OFFICE_LIST_PAGES)
+		pages.push([file, await render(ctx)]);
 	for (const [i, c] of callRows.entries())
 		pages.push([`call-${i + 1}.html`, await renderCall(ctx, c.id)]);
 	for (const [i, c] of contactRows.entries())

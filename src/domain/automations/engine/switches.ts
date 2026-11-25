@@ -1,4 +1,4 @@
-import { AUTOMATION_FUNCTIONS } from "../registry.js";
+import { AUTOMATION_FUNCTIONS, EXTRA_ITEMS } from "../registry.js";
 import type { AutomationFunction, Trigger } from "../schema.js";
 import { field, isRecord, readList } from "./read.js";
 
@@ -13,11 +13,18 @@ import { field, isRecord, readList } from "./read.js";
 
 type Basis = AutomationFunction["consent"]["basis"];
 
-/** One distinct trigger of the 30, with its owners sorted by number. */
+/** Whose switch a trigger runs on: one of the 30, or an extra item (it has no number). */
+export type TriggerOwner = Pick<
+	AutomationFunction,
+	"consent" | "channels" | "switch" | "triggers"
+> & { readonly number: number | null };
+
+/** One distinct trigger, with its owners sorted by number. */
 export interface TriggerInfo {
 	readonly id: string;
 	readonly trigger: Trigger;
-	readonly owners: readonly AutomationFunction[];
+	readonly owners: readonly TriggerOwner[];
+	/** Of the 30 only: empty for an extra item. */
 	readonly owner_numbers: readonly number[];
 	/** The basis the trigger is held to (consentBasisOf of its owners' bases). */
 	readonly basis: Basis;
@@ -69,17 +76,20 @@ function deepFreeze<T>(value: T): T {
  * A frozen copy of the registry taken at load: nothing that changes the registry's
  * (unfrozen) objects later can change what the engine decides.
  */
-const FUNCTIONS: readonly AutomationFunction[] = deepFreeze(
-	structuredClone(AUTOMATION_FUNCTIONS),
-);
+const FUNCTIONS: readonly TriggerOwner[] = deepFreeze([
+	...[...structuredClone(AUTOMATION_FUNCTIONS)].sort(
+		(a, b) => a.number - b.number,
+	),
+	/* Outside the 30: a trigger of its own, behind its own switch. */
+	...structuredClone(EXTRA_ITEMS).map((item) => ({ ...item, number: null })),
+]);
 
 function buildIndex(): Readonly<Record<string, TriggerInfo>> {
 	const grouped = new Map<
 		string,
-		{ trigger: Trigger; owners: AutomationFunction[] }
+		{ trigger: Trigger; owners: TriggerOwner[] }
 	>();
-	const sorted = [...FUNCTIONS].sort((a, b) => a.number - b.number);
-	for (const fn of sorted)
+	for (const fn of FUNCTIONS)
 		for (const trigger of fn.triggers) {
 			const entry = grouped.get(trigger.id);
 			if (entry === undefined)
@@ -96,7 +106,9 @@ function buildIndex(): Readonly<Record<string, TriggerInfo>> {
 			id,
 			trigger,
 			owners: Object.freeze(owners),
-			owner_numbers: Object.freeze(owners.map((f) => f.number)),
+			owner_numbers: Object.freeze(
+				owners.flatMap((f) => (f.number === null ? [] : [f.number])),
+			),
 			basis,
 		});
 	}
@@ -126,7 +138,7 @@ export function isOwnerAlert(triggerId: unknown): boolean {
 }
 const NONE: readonly number[] = Object.freeze([]);
 
-/** The registry entry of a trigger of the 30, or undefined (own lookup only). */
+/** The registry entry of a trigger, or undefined (own lookup only). */
 export function triggerInfo(triggerId: unknown): TriggerInfo | undefined {
 	return typeof triggerId === "string" && Object.hasOwn(INDEX, triggerId)
 		? INDEX[triggerId]

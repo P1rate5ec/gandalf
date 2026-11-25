@@ -6,6 +6,7 @@ import { FACT_FILE_TOOLS, FACT_TOOLS } from "./fact_tools.js";
 import { FOLLOW_UP_TOOLS } from "./follow_up_tools.js";
 import { JOB_TOOLS } from "./job_tools.js";
 import { MONEY_TOOLS } from "./money_tools.js";
+import { OFFICE_TOOLS } from "./office_tools.js";
 import { ORCHESTRATOR_TOOLS } from "./orchestration_tools.js";
 import { PRACTICE_TOOLS } from "./practice_tools.js";
 import { OwnerToolRegistry } from "./registry.js";
@@ -37,6 +38,7 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 		...FACT_TOOLS,
 		...DAY_TOOLS,
 		...PRACTICE_TOOLS,
+		...OFFICE_TOOLS,
 		...WORKSPACE_TOOLS,
 		...SHELL_TOOLS,
 		...BROWSER_TOOLS,

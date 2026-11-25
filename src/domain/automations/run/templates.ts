@@ -39,6 +39,7 @@ const FACTS: Readonly<Record<TemplateTrigger, readonly string[]>> = {
 	lapsed_buyer: [],
 	job_anniversary: ["service_name"],
 	repeat_customer_offer: ["offer_amount"],
+	invoice_due: ["invoice_number", "amount_due", "due_date"],
 	[STOP_CONFIRMATION]: [],
 };
 
@@ -171,6 +172,8 @@ export const STARTER_TEMPLATES: Readonly<Record<TemplateTrigger, string>> = {
 		"{{business_name}}: it has been another year since we finished your {{service_name}}. Thank you. Reply STOP to opt out.",
 	repeat_customer_offer:
 		"{{business_name}}: thank you for coming back to us. On your next job: {{offer_amount}} from us. Reply STOP to opt out.",
+	invoice_due:
+		"{{business_name}}: on invoice {{invoice_number}}, {{amount_due}} is open; its due day is {{due_date}}. Any question? Reply here. Reply STOP to opt out.",
 	[STOP_CONFIRMATION]:
 		"{{business_name}}: you are opted out and will get no more messages from us.",
 };

@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
 import type { PhotoStore } from "../../adapters/lead_photos/port.js";
+import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
@@ -25,7 +26,9 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
+import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
+import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
@@ -41,6 +44,8 @@ export interface AdminAppDeps {
 	readonly owner_port?: number;
 	/** Photos sent with requests; without it no photo is served. */
 	readonly photos?: PhotoStore;
+	/** Where job photos are kept; without one the photo pages hold none. */
+	readonly job_photos?: JobPhotoStore;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -60,8 +65,8 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk, the follow-up, the resale and the unanswered pages are the only
- * ones with POST handlers (same-origin, then a redirect); every other handler is a GET.
+ * Basic authentication. The desk, the follow-up, the resale, the office and the unanswered pages
+ * are the only ones with POST handlers (same-origin, then a redirect); every other is a GET.
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
 function sameOriginWrite(header: string | string[] | undefined): boolean {
@@ -255,6 +260,13 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		ctx,
 		sameOriginWrite,
 		deps.owner_port ?? DEFAULT_OWNER_PORT,
+	);
+	registerOfficeRoutes(app as unknown as FastifyInstance, ctx, sameOriginWrite);
+	registerPhotoRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		deps.job_photos,
+		sameOriginWrite,
 	);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>

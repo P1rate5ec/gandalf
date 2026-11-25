@@ -71,6 +71,20 @@ export function addCents(a: number, b: number): number | null {
 	return toAmount(BigInt(a) + BigInt(b));
 }
 
+/**
+ * The exact sum of amounts already checked, for a report: it may be larger than one amount
+ * may be, and below zero. null when a part is unknown or a number cannot hold it exactly.
+ */
+export function sumMinor(parts: readonly (number | null)[]): number | null {
+	let sum = 0n;
+	for (const part of parts) {
+		if (part === null || !Number.isSafeInteger(part)) return null;
+		sum += BigInt(part);
+	}
+	const value = Number(sum);
+	return Number.isSafeInteger(value) ? value : null;
+}
+
 /** cents * bps / 10000 rounded up (deposits). null when it passes the money limit. */
 export function bpsOfRoundUp(cents: number, bps: number): number | null {
 	return toAmount(

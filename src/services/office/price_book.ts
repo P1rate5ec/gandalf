@@ -1,0 +1,307 @@
+import { asc, eq, sql } from "drizzle-orm";
+import { z } from "zod";
+import { priceBookItems } from "../../db/schema.js";
+import { statesAmount } from "../../domain/office/owner_words.js";
+import {
+	type PriceBookRow,
+	parsePriceBookCsv,
+	readItem,
+} from "../../domain/office/price_book_csv.js";
+import type { TaxClass } from "../../domain/office/vocabulary.js";
+import { inTransaction, type ServiceDeps } from "../deps.js";
+import {
+	auditOwner,
+	done,
+	type OwnerResult,
+	refuse,
+} from "../follow_ups/owner_common.js";
+import { ENTERED, type Origin, OWNER_PAGE, ownerSaid } from "./owner_words.js";
+
+/*
+ * What the owner charges. Empty until they import a file or name an item; no price is ever
+ * invented, and one bad row of a file stores nothing.
+ */
+
+export interface PriceBookItem extends PriceBookRow {
+	readonly id: string;
+	readonly is_active: boolean;
+	readonly source: string;
+	readonly is_seeded: boolean;
+	readonly updated_at: Date;
+}
+
+type Row = typeof priceBookItems.$inferSelect;
+const item = (row: Row): PriceBookItem => ({
+	id: row.id,
+	code: row.code,
+	description: row.description,
+	unit: row.unit,
+	cost_minor: row.costMinor,
+	price_minor: row.priceMinor,
+	currency: row.currency,
+	tax_class: row.taxClass as TaxClass,
+	is_active: row.isActive,
+	source: row.source,
+	is_seeded: row.isSeeded,
+	updated_at: row.updatedAt,
+});
+
+/** The business's own currency, or the refusal every priced act gives without one. */
+export function businessCurrency(deps: ServiceDeps): OwnerResult<string> {
+	const currency = deps.config.locale.currency;
+	return currency === undefined
+		? refuse(
+				"not_allowed",
+				"No business currency is configured, so nothing can be priced.",
+			)
+		: done(currency);
+}
+
+export async function listPriceBook(
+	deps: ServiceDeps,
+): Promise<PriceBookItem[]> {
+	const rows = await deps.db
+		.select()
+		.from(priceBookItems)
+		.orderBy(asc(priceBookItems.code));
+	return rows.map(item);
+}
+
+/** Items in use whose code or description holds the words. */
+export async function searchPriceBook(
+	deps: ServiceDeps,
+	query: string,
+	limit = 20,
+): Promise<PriceBookItem[]> {
+	const words = query.trim().toLowerCase();
+	const rows = await deps.db
+		.select()
+		.from(priceBookItems)
+		.where(
+			sql`${priceBookItems.isActive} and (position(${words} in lower(${priceBookItems.description})) > 0 or position(${words} in lower(${priceBookItems.code})) > 0)`,
+		)
+		.orderBy(asc(priceBookItems.code))
+		.limit(limit);
+	return rows.map(item);
+}
+
+export interface ImportCounts {
+	readonly added: number;
+	readonly changed: number;
+	readonly unchanged: number;
+}
+
+const MAX_NAMED = 50;
+
+function parse(deps: ServiceDeps, csv: string): OwnerResult<PriceBookRow[]> {
+	const currency = businessCurrency(deps);
+	if (!currency.ok) return currency;
+	const parsed = parsePriceBookCsv(csv, currency.value);
+	if (parsed.ok) return done(parsed.value);
+	const named = parsed.error
+		.slice(0, MAX_NAMED)
+		.map((e) => `line ${e.line}: ${e.problem}`);
+	const more = parsed.error.length - named.length;
+	return refuse(
+		"invalid_input",
+		`Nothing was imported. ${named.join(". ")}.${more > 0 ? ` And ${more} more.` : ""}`,
+	);
+}
+
+async function plan(deps: ServiceDeps, rows: readonly PriceBookRow[]) {
+	const now = new Map(
+		(await listPriceBook(deps)).map((i) => [i.code.toLowerCase(), i]),
+	);
+	return rows.map((row) => {
+		const old = now.get(row.code.toLowerCase());
+		const same =
+			old !== undefined &&
+			old.description === row.description &&
+			old.unit === row.unit &&
+			old.cost_minor === row.cost_minor &&
+			old.price_minor === row.price_minor &&
+			old.currency === row.currency &&
+			old.tax_class === row.tax_class &&
+			old.is_active;
+		return { row, old, same };
+	});
+}
+
+const counts = (
+	planned: readonly { old: unknown; same: boolean }[],
+): ImportCounts => ({
+	added: planned.filter((p) => p.old === undefined).length,
+	changed: planned.filter((p) => p.old !== undefined && !p.same).length,
+	unchanged: planned.filter((p) => p.same).length,
+});
+
+/** What an import would do; stores nothing. */
+export async function checkPriceBookCsv(
+	deps: ServiceDeps,
+	input: { csv: string },
+): Promise<OwnerResult<ImportCounts>> {
+	const rows = parse(deps, input.csv);
+	return rows.ok ? done(counts(await plan(deps, rows.value))) : rows;
+}
+
+const values = (row: PriceBookRow, source: "csv" | "owner", at: Date) => ({
+	description: row.description,
+	unit: row.unit,
+	costMinor: row.cost_minor,
+	priceMinor: row.price_minor,
+	currency: row.currency,
+	taxClass: row.tax_class,
+	isActive: true,
+	source,
+	isSeeded: false,
+	updatedAt: at,
+});
+
+/** All rows or none. Items the file does not name stay as they are. */
+export async function importPriceBookCsv(
+	deps: ServiceDeps,
+	input: {
+		csv: string;
+		/** What the owner approved; anything else is refused. */
+		expect?: { added: number; changed: number };
+	},
+): Promise<OwnerResult<ImportCounts>> {
+	const rows = parse(deps, input.csv);
+	if (!rows.ok) return rows;
+	return inTransaction(deps, async (tx, txDeps) => {
+		await tx.execute(
+			sql`lock table ${priceBookItems} in share row exclusive mode`,
+		);
+		const planned = await plan(txDeps, rows.value);
+		const summary = counts(planned);
+		if (
+			input.expect !== undefined &&
+			(input.expect.added !== summary.added ||
+				input.expect.changed !== summary.changed)
+		)
+			return refuse(
+				"not_allowed",
+				"The price book changed since the file was checked. Check it again.",
+			);
+		const at = deps.clock.now();
+		for (const { row, old, same } of planned) {
+			if (same) continue;
+			if (old === undefined)
+				await tx
+					.insert(priceBookItems)
+					.values({ code: row.code, ...values(row, "csv", at), createdAt: at });
+			else
+				await tx
+					.update(priceBookItems)
+					.set(values(row, "csv", at))
+					.where(eq(priceBookItems.id, old.id));
+		}
+		await auditOwner(tx, deps, "price_book_imported", "price_book", "all", {
+			...summary,
+		});
+		return done(summary);
+	});
+}
+
+const itemInput = z.strictObject({
+	code: z.string().max(200),
+	description: z.string().max(1000),
+	unit: z.string().max(200),
+	/** "" is not known. */
+	cost: z.string().max(40),
+	price: z.string().max(40),
+	tax_class: z.string().max(40),
+});
+
+/** Adds one item, or replaces the one with the same code. */
+export async function savePriceBookItem(
+	deps: ServiceDeps,
+	input: z.input<typeof itemInput>,
+	stated: { origin: Origin; words: string } = {
+		origin: OWNER_PAGE,
+		words: ENTERED,
+	},
+): Promise<OwnerResult<{ item_id: string; created: boolean }>> {
+	const parsed = itemInput.safeParse(input);
+	if (!parsed.success)
+		return refuse("invalid_input", "A field is missing or too long.");
+	const currency = businessCurrency(deps);
+	if (!currency.ok) return currency;
+	const row = readItem(
+		{ ...parsed.data, currency: currency.value },
+		currency.value,
+	);
+	if (!row.ok) return refuse("invalid_input", `${row.error.join("; ")}.`);
+	if (stated.origin.kind !== "owner_page") {
+		const { price_minor, cost_minor } = row.value;
+		const heard =
+			(await ownerSaid(deps, stated.origin, stated.words)) &&
+			[price_minor, ...(cost_minor === null ? [] : [cost_minor])].every((n) =>
+				statesAmount(stated.words, n, currency.value),
+			);
+		if (!heard)
+			return refuse(
+				"not_allowed",
+				"The price is not in the owner's own words. Ask the owner for it.",
+			);
+	}
+	return inTransaction(deps, async (tx) => {
+		const at = deps.clock.now();
+		const [old] = await tx
+			.select({ id: priceBookItems.id })
+			.from(priceBookItems)
+			.where(
+				sql`lower(${priceBookItems.code}) = ${row.value.code.toLowerCase()}`,
+			)
+			.for("update");
+		const id = old?.id ?? deps.ids.uuid();
+		if (old === undefined)
+			await tx.insert(priceBookItems).values({
+				id,
+				code: row.value.code,
+				...values(row.value, "owner", at),
+				createdAt: at,
+			});
+		else
+			await tx
+				.update(priceBookItems)
+				.set(values(row.value, "owner", at))
+				.where(eq(priceBookItems.id, id));
+		await auditOwner(
+			tx,
+			deps,
+			old === undefined ? "price_book_item_added" : "price_book_item_changed",
+			"price_book_item",
+			id,
+			{
+				price_minor: row.value.price_minor,
+				cost_minor: row.value.cost_minor,
+			},
+		);
+		return done({ item_id: id, created: old === undefined });
+	});
+}
+
+/** Out of use: no new line can be priced from it; old documents keep their own amounts. */
+export async function setPriceBookItemActive(
+	deps: ServiceDeps,
+	input: { code: string; active: boolean },
+): Promise<OwnerResult<{ item_id: string }>> {
+	return inTransaction(deps, async (tx) => {
+		const [row] = await tx
+			.update(priceBookItems)
+			.set({ isActive: input.active, updatedAt: deps.clock.now() })
+			.where(eq(priceBookItems.code, input.code))
+			.returning({ id: priceBookItems.id });
+		if (row === undefined)
+			return refuse("not_found", "There is no item with that code.");
+		await auditOwner(
+			tx,
+			deps,
+			input.active ? "price_book_item_shown" : "price_book_item_hidden",
+			"price_book_item",
+			row.id,
+		);
+		return done({ item_id: row.id });
+	});
+}

@@ -15,6 +15,7 @@ import {
 	TASK_DELETED,
 	TASK_EXPIRED,
 } from "./retention_markers.js";
+import { type OfficeActivity, officeActivity } from "./retention_office.js";
 
 /*
  * O-6 part 1: the read-only half of the age purge (retention_age.ts). It loads ids,
@@ -61,6 +62,8 @@ export interface Snapshot {
 	calls: CallRow[];
 	work: WorkRow[];
 	appointments: AppointmentRow[];
+	/** Estimates, invoices, change orders and photos of the back office. */
+	office: readonly OfficeActivity[];
 }
 
 /** Ids, statuses, dates and blank flags of every row; the only personal values read are the phone numbers matched on. */
@@ -147,6 +150,7 @@ export async function loadSnapshot(db: DbOrTx): Promise<Snapshot> {
 			),
 		],
 		appointments: appointmentRows,
+		office: await officeActivity(db),
 	};
 }
 
@@ -229,10 +233,12 @@ export function assessContacts(s: Snapshot, cutoff: Date): Assessment {
 	const idx = indexOf(s);
 	const kept = new Set<string>();
 	const rows = new Map<string, ContactRows>();
+	const office = groupBy(s.office, (o) => o.contactId);
 	let withOpenWork = 0;
 	for (const c of s.contacts) {
 		const own = rowsOf(idx, c);
 		rows.set(c.id, own);
+		const ofOffice = office.get(c.id) ?? [];
 		// A recent call matches the contact's number under any ownership (R2-W1-C2).
 		const recentCall = [
 			...(idx.callsByContact.get(c.id) ?? []),
@@ -241,9 +247,10 @@ export function assessContacts(s: Snapshot, cutoff: Date): Assessment {
 		const recent =
 			recentCall ||
 			own.appointments.some((a) => a.at >= cutoff) ||
-			own.work.some((w) => w.at >= cutoff);
+			own.work.some((w) => w.at >= cutoff) ||
+			ofOffice.some((o) => o.at >= cutoff);
 		if (recent) kept.add(c.id);
-		else if (own.work.some((w) => w.open)) {
+		else if (own.work.some((w) => w.open) || ofOffice.some((o) => o.open)) {
 			kept.add(c.id);
 			withOpenWork++;
 		}

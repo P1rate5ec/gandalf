@@ -80,6 +80,7 @@ const RECORD: Readonly<Record<RunnableTrigger, string>> = {
 	lapsed_buyer: "a lapsed-buyer run the owner approved",
 	job_anniversary: "an anniversary run the owner approved",
 	repeat_customer_offer: "a customer with enough completed jobs",
+	invoice_due: "an issued invoice at one of the set days from its due day",
 };
 
 /** The first fact the trigger lacks before any record is looked at. */

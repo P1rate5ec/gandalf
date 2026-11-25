@@ -1,0 +1,63 @@
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { ownerAgentQuestions, ownerAgentTasks } from "../../db/schema.js";
+import { quotedFrom } from "../../domain/office/owner_words.js";
+import { isUuid, type ServiceDeps } from "../deps.js";
+
+/*
+ * Where a price came from. The owner's own form is the owner's word; an agent has to quote
+ * what the owner typed or said in this conversation, or answered to a question.
+ */
+
+export type Origin =
+	| { readonly kind: "owner_page" }
+	| { readonly kind: "agent"; readonly task_id: string };
+
+export const OWNER_PAGE: Origin = { kind: "owner_page" };
+/** Kept as the line's words when the owner typed the amount into a form. */
+export const ENTERED = "entered by the owner";
+
+/** What the owner said in the task's conversation. */
+export async function ownerMessages(
+	deps: ServiceDeps,
+	task_id: string,
+): Promise<string[]> {
+	if (!isUuid(task_id)) return [];
+	const [task] = await deps.db
+		.select({ conversation: ownerAgentTasks.conversationId })
+		.from(ownerAgentTasks)
+		.where(eq(ownerAgentTasks.id, task_id));
+	if (task === undefined) return [];
+	const tasks = await deps.db
+		.select({ id: ownerAgentTasks.id, request: ownerAgentTasks.request })
+		.from(ownerAgentTasks)
+		.where(eq(ownerAgentTasks.conversationId, task.conversation))
+		.limit(500);
+	const answers = await deps.db
+		.select({ answer: ownerAgentQuestions.answer })
+		.from(ownerAgentQuestions)
+		.where(
+			and(
+				inArray(
+					ownerAgentQuestions.taskId,
+					tasks.map((t) => t.id),
+				),
+				isNotNull(ownerAgentQuestions.answer),
+			),
+		)
+		.limit(500);
+	return [
+		...tasks.map((t) => t.request),
+		...answers.flatMap((a) => (a.answer === null ? [] : [a.answer])),
+	];
+}
+
+/** The owner really said it: typed on their page, or quoted from this conversation. */
+export async function ownerSaid(
+	deps: ServiceDeps,
+	origin: Origin,
+	excerpt: string,
+): Promise<boolean> {
+	return origin.kind === "owner_page"
+		? true
+		: quotedFrom(excerpt, await ownerMessages(deps, origin.task_id));
+}

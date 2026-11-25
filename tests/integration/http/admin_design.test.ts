@@ -4,6 +4,7 @@ import {
 	buildAdminApp,
 	SECURITY_HEADERS,
 } from "../../../src/http/admin/app.js";
+import { OFFICE_LIST_PAGES } from "../../../src/http/admin/pages_office.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import {
@@ -68,6 +69,7 @@ const LIST_PAGES = [
 	"/resale/sales",
 	"/assistant",
 	"/unanswered",
+	...OFFICE_LIST_PAGES.map((p) => p.path),
 ];
 const MESSAGE_PAGES = [
 	"/nope",
@@ -87,6 +89,7 @@ const FORM_PAGES = [
 	"/resale/buying",
 	"/resale/sales",
 	"/unanswered",
+	...OFFICE_LIST_PAGES.map((p) => p.path),
 ];
 function pageProblems(url: string, body: string): string[] {
 	const problems = activeContentProblems(body);

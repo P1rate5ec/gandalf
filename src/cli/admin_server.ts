@@ -3,6 +3,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { FilePhotoStore } from "../adapters/lead_photos/file_store.js";
 import { createLogger } from "../adapters/logging/logger.js";
+import { FolderPhotoStore } from "../adapters/photos/folder.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
 			},
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
+			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),
 			logger,
 			resale: resaleDevices(process.env, process.cwd()).devices,
 			...(/^[1-9]\d{1,4}$/.test(process.env.OWNER_PORT ?? "")

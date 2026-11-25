@@ -127,7 +127,6 @@ describe("switches: E-01 off until switched on", () => {
 			"toString",
 			"hasOwnProperty",
 			"",
-			"invoice_due",
 			"MISSED_CALL",
 			" missed_call",
 		]) {
@@ -144,12 +143,23 @@ describe("switches: E-01 off until switched on", () => {
 		expect(isSwitchOn({ a: true }, 1)).toBe(false);
 	});
 
-	it("E-01: a trigger of the extra item (invoice reminders, outside the 30) is unknown to the engine, even with its switch on", () => {
+	it("E-01: the extra item's trigger (invoice reminders, outside the 30) runs on its own switch only, under no number", () => {
+		expect(owningFunctions("invoice_due")).toEqual([]);
+		expect(triggerRuns("invoice_due", {})).toEqual(OFF);
+		const every = Object.fromEntries(
+			AUTOMATION_FUNCTIONS.map((f) => [f.switch.key, true]),
+		);
+		expect(triggerRuns("invoice_due", every)).toEqual(OFF);
 		expect(
 			triggerRuns("invoice_due", {
 				"automations.x_invoice_reminders.enabled": true,
 			}),
-		).toEqual(OFF);
+		).toEqual({
+			runs: true,
+			function_number: null,
+			switch_key: "automations.x_invoice_reminders.enabled",
+			safety_path: null,
+		});
 	});
 });
 

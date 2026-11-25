@@ -22,6 +22,7 @@ import {
 } from "../../../src/cli/ui_preview.js";
 import { runUiPreviewData } from "../../../src/cli/ui_preview_data.js";
 import { openSnapshotDatabase } from "../../../src/db/template.js";
+import { OFFICE_LIST_PAGES } from "../../../src/http/admin/pages_office.js";
 import {
 	activeContentProblems,
 	structureProblems,
@@ -137,6 +138,7 @@ describe("ui:preview output", () => {
 							"resale-buying.html",
 							"resale-sales.html",
 							"unanswered.html",
+							...OFFICE_LIST_PAGES.map((page) => page.file),
 						].includes(name) ||
 						(p !== "contains <input" &&
 							p !== "unexpected element <input>" &&
