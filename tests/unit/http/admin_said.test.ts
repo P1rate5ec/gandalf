@@ -24,6 +24,13 @@ const SAID: readonly string[] = [
 	"label",
 	// what the owner wrote, or an assistant wrote for him, kept as a record
 	"body",
+	"category",
+	"condition",
+	"email",
+	"location",
+	"measurements",
+	"provenance",
+	"unit",
 	"caption",
 	"counterDraft",
 	"description",
@@ -39,9 +46,12 @@ const SAID: readonly string[] = [
 ];
 /** Names that are not a field: what they hold is said beside each. */
 const SAID_NAMES: Readonly<Record<string, string>> = {
+	answer: "the answer somebody proposed",
+	category: "a category of goods, as it was typed",
 	now: "the answer the receptionist gives today",
 	title: "a stock item's title",
-	value: "a field of a proposal read off a photo",
+	value:
+		"a field of a proposal read off a photo, or an answer that is one text",
 	"titles.get(r.task_id)": "what the owner asked",
 };
 

@@ -11,6 +11,9 @@ import { must } from "../follow_ups/support.js";
 import { CONFIG, customer } from "../office/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(5);
 
 const PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001", "hex");
 const B = "----x1";
@@ -38,6 +41,7 @@ beforeEach(async () => {
 		login: await buildFixtureLogin(),
 		job_photos: new FolderPhotoStore(dir),
 	});
+	watch(app);
 	const { contact_id } = await customer(deps);
 	at = `/jobs/${(await must(createJob(deps, { contact_id }))).job_id}/photos`;
 });

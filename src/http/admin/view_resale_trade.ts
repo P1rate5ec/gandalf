@@ -159,7 +159,10 @@ export function inquiryPage(
 	const body = html`${pagehead({
 		title: product.name,
 		tags: statusPill(conversation.status),
-		lede: `${label(conversation.channel)}, ${masked(conversation.address)}`,
+		lede:
+			conversation.address === null
+				? `${label(conversation.channel)}.`
+				: `${label(conversation.channel)}, ${masked(conversation.address)}.`,
 	})}${block(
 		"Messages",
 		table(
@@ -234,7 +237,7 @@ function buyingRules(raw: unknown, fmt: Formatter): SafeHtml | string {
 	const { currency, categories } = parsed.value;
 	return html`${Object.entries(categories).map(
 		([category, rule]) =>
-			html`<span class="cell-main">${category}: at most ${fmt.money(rule.maximum_unit_minor, currency)} for one, up to ${rule.maximum_quantity}; a counter opens at ${percent(rule.opening_bps)} of it</span>`,
+			html`<span class="cell-main">${said(category)}: at most ${fmt.money(rule.maximum_unit_minor, currency)} for one, up to ${rule.maximum_quantity}; a counter opens at ${percent(rule.opening_bps)} of it</span>`,
 	)}`;
 }
 
@@ -264,7 +267,7 @@ export function buyingPage(
 				cells: [
 					fmt.time(lead.createdAt),
 					stack(said(lead.description ?? caller_words), lead.id),
-					stack(text(lead.category), lead.quantity ?? "-"),
+					stack(said(lead.category), lead.quantity ?? "-"),
 					fmt.money(lead.askingUnitMinor, lead.currency),
 					said(lead.counterDraft),
 					statusPill(lead.status),

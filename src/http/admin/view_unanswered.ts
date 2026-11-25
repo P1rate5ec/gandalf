@@ -12,6 +12,7 @@ import {
 	pagehead,
 	said,
 	table,
+	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -31,6 +32,35 @@ const ASKED: Readonly<Record<string, string>> = {
 	area: "Place asked for",
 	product: "Product asked for",
 };
+
+/** What was proposed: the answer itself where there is one, else each part by name. */
+function proposed(valueJson: string): SafeHtml | string {
+	let value: unknown;
+	try {
+		value = JSON.parse(valueJson);
+	} catch {
+		return "Cannot be read";
+	}
+	if (typeof value === "object" && value !== null) {
+		const { answer } = value as { answer?: unknown };
+		if (typeof answer === "string") return said(answer);
+		return Object.entries(value)
+			.map(([name, part]) => `${label(name)}: ${partWords(part)}`)
+			.join("; ");
+	}
+	return typeof value === "string" ? said(value) : String(value);
+}
+
+/** Part of a proposed value, flat: "Monday: 08:00, 17:00". */
+function partWords(part: unknown): string {
+	if (part === null || part === undefined) return "-";
+	if (Array.isArray(part)) return part.map(partWords).join(", ");
+	if (typeof part === "object")
+		return Object.entries(part)
+			.map(([name, inner]) => `${words(name)} ${partWords(inner)}`)
+			.join(", ");
+	return String(part);
+}
 
 /**
  * Questions nobody could answer, and a form that proposes an answer. A proposal changes
@@ -83,7 +113,7 @@ ${block(
 			cells: [
 				fmt.time(p.createdAt),
 				sentenceCase(ownerSentence(p.path)),
-				p.valueJson,
+				proposed(p.valueJson),
 				said(p.words),
 			],
 		})),

@@ -67,7 +67,7 @@ ${table(
 			html`<a href="/suppliers/${s.id}">${s.name}</a>`,
 			s.active ? pill("In use", "mint") : pill("Out of use", "neutral"),
 			s.phone ?? "-",
-			s.email ?? "-",
+			said(s.email),
 			flags(s),
 		],
 	})),

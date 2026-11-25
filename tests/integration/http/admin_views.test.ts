@@ -12,13 +12,16 @@ import {
 	XSS_IMG,
 	XSS_SCRIPT,
 } from "./support.js";
+import { watchWords } from "./words_watch.js";
 
+const watch = watchWords(15);
 const bareClock = new ManualClock(new Date("2030-01-07T15:00:00.000Z"));
 let fx: AdminFixture;
 beforeAll(async () => {
-	fx = await createAdminFixture({
-		locale: { timezone: "America/Toronto", currency: "CAD" },
-	});
+	fx = await createAdminFixture(
+		{ locale: { timezone: "America/Toronto", currency: "CAD" } },
+		watch,
+	);
 });
 afterAll(async () => {
 	await fx.close();

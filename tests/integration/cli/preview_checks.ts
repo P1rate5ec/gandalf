@@ -77,6 +77,9 @@ export function internalWords(page: string): string[] {
 	return hits;
 }
 
+/** A record's id. */
+const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 /**
  * Words of the page's own that stand alone and begin in lower case: pills, hints, what a box
  * is called, buttons, links in a cell, and the values of label and status cells.
@@ -93,13 +96,14 @@ export function lowerCaseAlone(page: string): string[] {
 		/<td [^>]*><(?:span class="cell-text"><)?a href="[^"]*">([^<]+)</g,
 		/<span class="cell-sub">([^<]+)</g,
 		/<span class="feed-what">([^<]+)</g,
-		/<dd[^>]*>([^<]+)</g,
+		/<dd(?![^>]*class="mono)[^>]*>([^<]+)</g,
 		/<ul class="work"[^>]*>(?:<li><a[^>]*>([^<]+)<)/g,
 	];
 	return places.flatMap((place) =>
 		[...body.matchAll(place)]
 			.map((m) => (m[1] ?? "").trim())
-			.filter((shown) => /^\p{Ll}/u.test(shown)),
+			// A record's id is typed into the page's forms as it stands (C9).
+			.filter((shown) => /^\p{Ll}/u.test(shown) && !ID.test(shown)),
 	);
 }
 
@@ -125,6 +129,12 @@ export const filledInAGroup = (page: string): number =>
 			(group) => (group.match(/class="[^"]*btn-primary/g) ?? []).length,
 		),
 	);
+
+/** A record's page, or a form opened from a list. */
+const RECORD =
+	/^(?:[a-z-]+-\d+|(?:estimates|invoices|suppliers)-new|price-book-import)\.html$/;
+/** A form opened from a record's page. */
+const RECORD_FORM = /^[a-z-]+-\d+-[a-z-]+\.html$/;
 
 /** How many taps each page is from `start`, following the links of each page's text. */
 export function tapsFrom(
@@ -222,6 +232,18 @@ export function definePreviewChecks(
 			);
 		});
 
+		test("a mark the program left is not shown as the owner's words, nor a missing part as a dash in a sentence", () => {
+			for (const file of files()) {
+				const page = read(file);
+				expect(page, file).not.toContain("entered by the owner");
+				expect(page, file).not.toMatch(/<p class="lede">[^<]*, -</);
+				expect(page, file).not.toContain(">Fact<");
+			}
+			expect(read("estimate-1.html")).toContain(">Typed by you<");
+			expect(read("stock-1.html")).toContain("<dt>Condition</dt>");
+			expect(read("inquiry-1.html")).toContain('<p class="lede">Pasted.</p>');
+		});
+
 		test("the owner is spoken to, and a page is called one thing", () => {
 			for (const file of files()) {
 				const page = read(file);
@@ -235,6 +257,40 @@ export function definePreviewChecks(
 				expect(/<h1>([^<]+)</.exec(page)?.[1], file).toBe(tab);
 				expect(/<title>([^<]+) - Nick AI OS</.exec(page)?.[1], file).toBe(tab);
 			}
+		});
+
+		test("the pages are filled: a record of each kind, and no list of the office or the shop is empty", () => {
+			for (const kind of [
+				"call",
+				"contact",
+				"estimate",
+				"job",
+				"change-order",
+				"invoice",
+				"supplier",
+				"stock",
+				"inquiry",
+			])
+				expect(files(), kind).toContain(`${kind}-1.html`);
+			for (const list of [
+				"estimates",
+				"jobs",
+				"invoices",
+				"money",
+				"suppliers",
+				"price-book",
+				"resale-stock",
+				"resale-buying",
+				"resale-sales",
+				"resale-inquiries",
+				"unanswered",
+				"assistant",
+			])
+				expect(
+					read(`${list}.html`).match(/<tr role="row"|<li class="desk-card/g)
+						?.length ?? 0,
+					list,
+				).toBeGreaterThan(0);
 		});
 
 		test("the check reads the pages: each shows words, and Details holds some", () => {
@@ -272,7 +328,7 @@ export function definePreviewChecks(
 		["phone", /<nav class="rail"[\s\S]*?<\/nav>/],
 		["desk", /<nav class="bar"[\s\S]*?<\/nav>/],
 	])(
-		"%s: every list two taps from Home, every record three",
+		"%s: every list two taps from Home, every record three, a form of a record four",
 		(name, hidden) => {
 			for (const file of files())
 				expect(read(file).match(hidden), file).not.toBeNull();
@@ -284,7 +340,7 @@ export function definePreviewChecks(
 				name === "desk" ? ["not-found.html", "more.html"] : ["not-found.html"];
 			for (const file of files().filter((f) => !off.includes(f)))
 				expect(depth.get(file) ?? 99, file).toBeLessThanOrEqual(
-					/^(call|contact)-\d+\.html$/.test(file) ? 3 : 2,
+					RECORD_FORM.test(file) ? 4 : RECORD.test(file) ? 3 : 2,
 				);
 		},
 	);

@@ -16,6 +16,9 @@ import { createRun } from "../../../src/services/owner/agent_runs.js";
 import { createTask } from "../../../src/services/owner/agent_tasks.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(5);
 
 let deps: TestDeps;
 let app: FastifyInstance;
@@ -26,6 +29,7 @@ beforeEach(async () => {
 		login: await buildFixtureLogin(),
 		owner_port: 4567,
 	});
+	watch(app);
 	await app.ready();
 });
 afterEach(async () => {
@@ -147,5 +151,8 @@ test("a question is found, linked to its call, and an answer is only proposed", 
 	expect((await get("/unanswered")).body).toContain(
 		"Your answer about financing",
 	);
+	const proposal = (await get("/unanswered")).body;
+	expect(proposal).toContain('<span class="said">We do not.</span>');
+	expect(proposal).not.toContain("approved_by");
 	expect(deps.config.topics.financing).toBeUndefined();
 });

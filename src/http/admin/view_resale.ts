@@ -166,7 +166,7 @@ export function stockPage(
 					stack(`${item.quantityOnHand}`, `${item.quantityHeld}`),
 					fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
 					fmt.money(item.unitCostMinor, item.currency),
-					text(item.location),
+					said(item.location),
 				],
 			})),
 		),
@@ -263,29 +263,24 @@ function factsBlocks(
 	const { item, product } = record;
 	return html`${block(
 		"Record",
-		table(
-			"Record",
-			[col("Fact", "label"), col("Value", "wide")],
+		html`<dl class="facts">${[
+			["State", label(item.state)],
+			["Product code", text(product?.sku)],
+			["Category", said(item.category)],
+			["Condition", said(item.condition)],
+			["Sizes", said(item.measurements)],
+			["On hand", `${item.quantityOnHand}, ${item.quantityHeld} of them held`],
+			["Returned, sold", `${item.quantityReturned}, ${item.quantitySold}`],
 			[
-				["State", label(item.state)],
-				["Product code", text(product?.sku)],
-				["Category", text(item.category)],
-				["Condition", text(item.condition)],
-				["Sizes", text(item.measurements)],
-				[
-					"On hand",
-					`${item.quantityOnHand}, ${item.quantityHeld} of them held`,
-				],
-				["Returned, sold", `${item.quantityReturned}, ${item.quantitySold}`],
-				[
-					"Price",
-					fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
-				],
-				["Cost of one", fmt.money(item.unitCostMinor, item.currency)],
-				["Place", text(item.location)],
-				["Origin", text(item.provenance)],
-			].map(([name, value]) => ({ cells: [name ?? "", value ?? ""] })),
-		),
+				"Price",
+				fmt.money(product?.listPriceCents ?? null, product?.currency ?? null),
+			],
+			["Cost of one", fmt.money(item.unitCostMinor, item.currency)],
+			["Place", said(item.location)],
+			["Origin", said(item.provenance)],
+		].map(
+			([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`,
+		)}</dl>`,
 	)}${block(
 		"Change",
 		html`${form(
@@ -348,7 +343,7 @@ function factsBlocks(
 			],
 			listings.map((row) => ({
 				cells: [
-					row.channel,
+					label(row.channel),
 					stack(said(row.title), said(row.body)),
 					html`${statusPill(row.status)}${row.stale ? pill("Out of date", "flag") : ""}`,
 					html`${row.status === "draft" ? act("listing-approve", "Approve", { listing_id: row.id, item_id: item.id }) : ""}${row.status === "approved" ? html`${act("listing-export", "Export", { listing_id: row.id, item_id: item.id })}${act("listing-published", "I published it", { listing_id: row.id, item_id: item.id })}` : ""}${row.status === "withdrawn" ? "" : act("listing-withdraw", "Withdraw", { listing_id: row.id, item_id: item.id })}`,
@@ -366,7 +361,7 @@ function factsBlocks(
 								"channel",
 								"where",
 								undefined,
-								channels.map((c) => [c, c] as const),
+								channels.map((c) => [c, label(c)] as const),
 							],
 							["title", "title (optional: written from the record)"],
 							["body", "text (optional: written from the record)"],
@@ -392,7 +387,7 @@ function factsBlocks(
 					label(m.kind),
 					m.onHandDelta,
 					m.heldDelta,
-					m.recordedBy,
+					label(m.recordedBy),
 				],
 			})),
 		),

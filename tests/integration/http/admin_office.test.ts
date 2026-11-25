@@ -6,12 +6,16 @@ import { listPriceBook } from "../../../src/services/office/price_book.js";
 import { CONFIG, customer, stockPriceBook } from "../office/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(25);
 
 let deps: TestDeps;
 let app: FastifyInstance;
 beforeEach(async () => {
 	deps = await createTestDeps(CONFIG);
 	app = buildAdminApp({ services: deps, login: await buildFixtureLogin() });
+	watch(app);
 });
 afterEach(async () => {
 	await app.close();
@@ -111,7 +115,7 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 	const id = url.slice("/estimates/".length);
 	const seen = { estimate_id: id, version: "1", total_minor: "96625" };
 	expect((await get(url)).body).toContain("966.25 CAD, tax not included");
-	expect((await get(url)).body).toContain("entered by the owner");
+	expect((await get(url)).body).toMatch(/Labour.*>Typed by you</s);
 	expect(
 		(
 			await post("/office/estimate-step", {

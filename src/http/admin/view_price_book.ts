@@ -30,7 +30,7 @@ export function priceBookPage(
 		cells: [
 			stack(item.code, flags(item)),
 			said(item.description),
-			item.unit,
+			said(item.unit),
 			fmt.money(item.cost_minor, item.currency),
 			fmt.money(item.price_minor, item.currency),
 			label(item.tax_class),

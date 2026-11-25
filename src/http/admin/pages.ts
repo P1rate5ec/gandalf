@@ -1,4 +1,5 @@
 import { getBusinessInfo } from "../../config/business.js";
+import { ownerSentence } from "../../domain/design/owner_words.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
 import {
@@ -144,7 +145,7 @@ export function renderMessage(
 	title: string,
 	message: string,
 ): SafeHtml {
-	return messagePage(ctx.fmt, title, message);
+	return messagePage(ctx.fmt, title, ownerSentence(message));
 }
 
 export async function renderAssistant(ctx: PageContext): Promise<SafeHtml> {

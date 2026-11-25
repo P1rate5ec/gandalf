@@ -1903,10 +1903,13 @@ CD-2 also covers the task written at the end of a call: a false card masks a tru
 
 | Id | What is open or unproven | State |
 |---|---|---|
-| UI02-1 | Layout (320, 390, 1440), contrast as computed in both themes, control heights and a real Tab walk were seen only in this Mac's headless Chrome, on static preview pages with example data, a made-up hostile call and the owner's page filled as its script fills it: `npx vitest run tests/integration/cli/ui_preview.test.ts` (35 passed, 0 skipped). Safari, an iPhone, a screen reader and a signed-in walk were not seen | open; the signed-in walk is Bobby's |
-| UI02-2 | Estimate, invoice, change order, supplier, stock and inquiry record pages and their forms are not in the preview: their markup is tested, their layout was not looked at | open |
+| UI02-1 | Layout (320, 390, 1440), contrast as computed in both themes, control heights and a real Tab walk were seen only in this Mac's headless Chrome, on static preview pages with example data, a made-up hostile call and the owner's page filled as its script fills it: `npx vitest run tests/integration/cli/ui_preview.test.ts` (43 passed, 0 skipped). Safari, an iPhone, a screen reader and a signed-in walk were not seen | open; the signed-in walk is Bobby's |
+| UI02-2 | The preview holds a record page of each kind (estimate, job, change order, invoice, supplier, stock, inquiry) and their forms, with made-up rows. Not in it: print sheets, photos, the outbox message page, an assistant task page | open |
 | UI02-3 | The layout checks are skipped, and say so, where Chrome is not installed | open by design |
 | UI02-4 | Responses are not compressed; "under 60 KB" is the gzip of the body, not what is sent (C6) | open; F-07 |
-| UI02-5 | Every page says "Sending: not known" until the worker records its state. A message that was made is marked "In the outbox" (C3), which is no claim that it went or did not | open; F-02, F-04 |
-| UI02-6 | "Waiting and sent" still holds forms that ask for ids and codes, inside Details; other forms keep placeholder labels and amounts in minor units (C9) | open |
+| UI02-5 | Every page says "Sending: not known" until the worker records its state. A message that was made is marked "Prepared", which is no claim that it went or did not | open; F-02, F-04 |
+| UI02-6 | "Waiting and sent" and the resale pages still ask for ids (C9). Every box now has a visible name; amounts are typed in cents ("2500 is 25.00"), so 25 typed for 25.00 records 0.25. An exact time on Inquiries and Stock is typed with its zone, as the handler needs | open; offers lane |
 | UI02-7 | Names written by services are shown as they are: the list of automatic messages says "patient" in places (`owner_name` in the registry) | open; not this item |
+| UI02-8 | A call printed with Details closed shows them through `::details-content`; seen in Chrome only | open |
+| UI02-9 | On a phone long lists are still long, and Shop's tabs take two lines | open; a later lane |
+| UI02-10 | A draft invoice says "Still open: 0.00" until it is issued; older than the lane | open |

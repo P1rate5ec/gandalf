@@ -23,6 +23,9 @@ import {
 	createAdminFixture,
 	GOOD_AUTH,
 } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(35);
 
 /*
  * The guard rails of the pages (2026-11-17, look and shell replaced by UI-02): no active content or external request on any
@@ -35,14 +38,18 @@ let emptyDeps: TestDeps;
 let empty: FastifyInstance;
 
 beforeAll(async () => {
-	rich = await createAdminFixture({
-		locale: { timezone: "America/Toronto", currency: "CAD" },
-	});
+	rich = await createAdminFixture(
+		{
+			locale: { timezone: "America/Toronto", currency: "CAD" },
+		},
+		watch,
+	);
 	emptyDeps = await createTestDeps();
 	empty = buildAdminApp({
 		services: emptyDeps,
 		login: await buildFixtureLogin(),
 	});
+	watch(empty);
 	await empty.ready();
 });
 afterAll(async () => {

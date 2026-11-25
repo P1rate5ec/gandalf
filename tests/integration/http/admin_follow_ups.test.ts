@@ -18,6 +18,9 @@ import type { BoardRow } from "../../../src/services/follow_ups/board.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { claimsAboutSending, listPages } from "./page_claims.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(30);
 
 /*
  * The owner's follow-up pages: behind the login, same-origin POSTs only, every delivery
@@ -36,6 +39,7 @@ beforeAll(async () => {
 		locale: { timezone: "America/Toronto", currency: "CAD" },
 	});
 	app = buildAdminApp({ services: deps, login: await buildFixtureLogin() });
+	watch(app);
 	await app.ready();
 });
 afterAll(async () => {

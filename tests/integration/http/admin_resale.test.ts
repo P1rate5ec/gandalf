@@ -26,6 +26,9 @@ import {
 	XSS_IMG,
 	XSS_SCRIPT,
 } from "./support.js";
+import { watchWords } from "./words_watch.js";
+
+const watch = watchWords(15);
 
 /* The resale pages: behind the login, same-origin writes, and nothing a record says can run. */
 
@@ -40,6 +43,7 @@ beforeEach(async () => {
 			? {}
 			: { resale: { photos: w.deps.photos } }),
 	});
+	watch(app);
 	await app.ready();
 });
 afterEach(async () => {

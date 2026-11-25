@@ -60,6 +60,8 @@ export interface AdminFixture {
 /** Real PGlite database, a few rows in every table (some hostile), and a built admin app. */
 export async function createAdminFixture(
 	rawConfig: unknown = {},
+	/** Done to the app before it is ready (a hook a test adds). */
+	prepare?: (app: FastifyInstance) => unknown,
 ): Promise<AdminFixture> {
 	const deps = await createTestDeps(rawConfig);
 	const { db } = deps;
@@ -222,6 +224,7 @@ export async function createAdminFixture(
 		services: deps,
 		login: await buildFixtureLogin(),
 	});
+	prepare?.(app);
 	await app.ready();
 	return {
 		deps,

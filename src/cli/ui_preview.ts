@@ -2,6 +2,8 @@
  * `pnpm ui:preview`, step 2 of 2: renders every inspection page from the data step's
  * snapshot (src/cli/ui_preview_data.ts) and writes them as static files that link to one
  * another, so the set can be opened and clicked through from disk.
+ * The office's and the shop's made-up records (ui_preview_rows.ts) are written here, in memory
+ * only: owner services may not be reached from the data step, which plays the receptionist.
  * It calls the same render functions the routes call (src/http/admin/pages.ts). It starts
  * no server and opens no socket, and it has no login: it never loads the server, its
  * authentication or the login file.
@@ -24,6 +26,7 @@ import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ManualClock } from "../adapters/clock/manual.js";
+import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
 import { parseBusinessConfig } from "../config/business.js";
 import { openSnapshotDatabase } from "../db/template.js";
@@ -49,18 +52,32 @@ import {
 	renderTasks,
 	renderUnanswered,
 } from "../http/admin/pages.js";
-import { OFFICE_LIST_PAGES } from "../http/admin/pages_office.js";
+import {
+	OFFICE_DETAIL_PAGES,
+	OFFICE_FORM_PAGES,
+	OFFICE_LIST_PAGES,
+} from "../http/admin/pages_office.js";
 import {
 	renderBuying,
 	renderInquiries,
+	renderInquiry,
 	renderResaleDesk,
 	renderSales,
 	renderStock,
+	renderStockItem,
 } from "../http/admin/pages_resale.js";
 import { deskPage } from "../http/admin/view_desk.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { listCallRows, listContactRows } from "../services/inspection.js";
+import { changeOrdersOf } from "../services/office/change_orders.js";
+import { listEstimates } from "../services/office/estimate_views.js";
+import { listInvoices } from "../services/office/invoices.js";
+import { listJobs } from "../services/office/job_views.js";
+import { listSuppliers } from "../services/office/suppliers.js";
+import { listConversations } from "../services/resale/conversations.js";
+import { listStock } from "../services/resale/stock.js";
 import { runCli } from "./run_cli.js";
+import { seedPreviewRows } from "./ui_preview_rows.js";
 import {
 	DEFAULT_OUT,
 	DEFAULT_SNAPSHOT,
@@ -98,7 +115,7 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|price-book-import|(?:estimates|suppliers|invoices)-new|(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z]+(?:-[a-z]+)?)?|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -182,6 +199,67 @@ export async function prepareOutDir(
 	await chmod(outDir, 0o700);
 }
 
+interface RecordPage {
+	readonly path: string;
+	readonly file: string;
+	readonly render: () => Promise<SafeHtml | undefined>;
+}
+
+/** The records of the office and the shop, and the forms opened from them, as the routes show them. */
+async function recordPages(ctx: PageContext): Promise<RecordPage[]> {
+	const { services } = ctx;
+	const jobs = await listJobs(services);
+	const orders = (
+		await Promise.all(jobs.map((job) => changeOrdersOf(services, job.id)))
+	).flat();
+	const priced = await listEstimates(services);
+	const closed = new Set(
+		priced.filter((row) => row.state === "accepted").map((row) => row.id),
+	);
+	const ids: Readonly<Record<string, readonly string[]>> = {
+		estimates: priced.map((row) => row.id),
+		jobs: jobs.map((row) => row.id),
+		"change-orders": orders.map((row) => row.id),
+		invoices: (await listInvoices(services)).map((row) => row.id),
+		suppliers: (await listSuppliers(services)).map((row) => row.id),
+	};
+	const out: RecordPage[] = [];
+	for (const { path, render } of OFFICE_DETAIL_PAGES) {
+		const [, list = "", , form] = path.split("/");
+		// A print page is a customer's sheet, not a page of the shell.
+		if (form === "print") continue;
+		for (const [i, id] of (ids[list] ?? []).entries()) {
+			// No page links to a new version of an estimate that is accepted.
+			if (form === "revise" && closed.has(id)) continue;
+			out.push({
+				path: path.replace(":id", id),
+				file: `${list.slice(0, -1)}-${i + 1}${form === undefined ? "" : `-${form}`}.html`,
+				render: () => render(ctx, id),
+			});
+		}
+	}
+	for (const { path, render } of OFFICE_FORM_PAGES)
+		out.push({
+			path,
+			file: `${path.slice(1).replace("/", "-")}.html`,
+			render: async () => render(ctx),
+		});
+	for (const [i, { item }] of (await listStock(services)).entries())
+		out.push({
+			path: `/resale/stock/${item.id}`,
+			file: `stock-${i + 1}.html`,
+			render: () => renderStockItem(ctx, item.id),
+		});
+	const talks = await listConversations(services);
+	for (const [i, { conversation }] of talks.entries())
+		out.push({
+			path: `/resale/inquiries/${conversation.id}`,
+			file: `inquiry-${i + 1}.html`,
+			render: () => renderInquiry(ctx, conversation.id),
+		});
+	return out;
+}
+
 /** Renders every page; returns file name and content, in writing order. */
 async function renderPreviewPages(
 	services: ServiceDeps,
@@ -197,6 +275,8 @@ async function renderPreviewPages(
 		files.set(`/calls/${c.id}`, `call-${i + 1}.html`);
 	for (const [i, c] of contactRows.entries())
 		files.set(`/contacts/${c.id}`, `contact-${i + 1}.html`);
+	const records = await recordPages(ctx);
+	for (const { path, file } of records) files.set(path, file);
 	const pages: [string, SafeHtml | undefined][] = [
 		["index.html", await renderOverview(ctx)],
 		["calls.html", await renderCalls(ctx)],
@@ -249,6 +329,7 @@ async function renderPreviewPages(
 	];
 	for (const { file, render } of OFFICE_LIST_PAGES)
 		pages.push([file, await render(ctx)]);
+	for (const { file, render } of records) pages.push([file, await render()]);
 	for (const [i, c] of callRows.entries())
 		pages.push([`call-${i + 1}.html`, await renderCall(ctx, c.id)]);
 	for (const [i, c] of contactRows.entries())
@@ -329,11 +410,18 @@ export async function runUiPreview(
 				throw new Refused(
 					"the snapshot was not written by the preview's data step (no provenance marker)",
 				);
+			const clock = new ManualClock(previewNow());
+			const config = parseBusinessConfig({ locale: PREVIEW_LOCALE });
+			await seedPreviewRows(
+				{ db: handle.db, clock, ids: new RandomIdGenerator(), config },
+				clock,
+				PREVIEW_LOCALE,
+			);
 			const pages = await renderPreviewPages({
 				db: handle.db,
-				clock: new ManualClock(previewNow()),
+				clock,
 				ids: new SequentialIdGenerator(),
-				config: parseBusinessConfig({ locale: PREVIEW_LOCALE }),
+				config,
 			});
 			await prepareOutDir(
 				outDir,
@@ -343,7 +431,7 @@ export async function runUiPreview(
 			const shown = relative(process.cwd(), outDir) || ".";
 			ctx.stdout(
 				`ui:preview: wrote ${pages.length} pages to ${shown}/ (open ${shown}/index.html).\n` +
-					"ui:preview: the snapshot carries the data step's provenance marker: every record shown is seeded or simulated (demo seed and simulator runs); none is a real person's data.\n" +
+					"ui:preview: the snapshot carries the data step's provenance marker, and made-up office and shop records were added in memory: every record shown is seeded, simulated or made up; none is a real person's data.\n" +
 					`ui:preview: rendered with the routes' own page functions; no server, no socket, no login. Times in ${PREVIEW_LOCALE.timezone} (a preview setting).\n`,
 			);
 			return 0;

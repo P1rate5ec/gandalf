@@ -1,3 +1,4 @@
+import { sentenceCase } from "../../domain/design/owner_words.js";
 import type { TaxStatus } from "../../domain/office/vocabulary.js";
 import { taxWords } from "../../domain/office/wording.js";
 import {
@@ -5,6 +6,7 @@ import {
 	formatMoneyForSpeech,
 } from "../../domain/pricing/index.js";
 import type { PricedLine } from "../../services/office/lines.js";
+import { ENTERED } from "../../services/office/owner_words.js";
 import { col, label, said, table } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -50,7 +52,7 @@ export function linesTable(
 				fmt.money(l.amount_minor, amounts.currency),
 				label(l.tax_class),
 				label(l.price_source),
-				said(l.owner_words),
+				l.owner_words === ENTERED ? "Typed by you" : said(l.owner_words),
 			],
 		})),
 		"No lines.",
@@ -61,7 +63,7 @@ export function totalsList(amounts: DocumentAmounts, fmt: Formatter): SafeHtml {
 	const tax =
 		amounts.tax_status === "added"
 			? `${fmt.money(amounts.tax_minor, amounts.currency)}${amounts.tax_rate_bps === null ? "" : ` (${formatBpsForSpeech(amounts.tax_rate_bps)})`}`
-			: taxWords(amounts.tax_status);
+			: sentenceCase(taxWords(amounts.tax_status));
 	return html`<dl class="facts"><div><dt>Subtotal</dt><dd>${fmt.money(amounts.subtotal_minor, amounts.currency)}</dd></div><div><dt>Tax</dt><dd>${tax}</dd></div><div><dt>Total</dt><dd>${fmt.money(amounts.total_minor, amounts.currency)}${amounts.tax_status === "unknown" ? ", tax not included" : ""}</dd></div></dl>`;
 }
 

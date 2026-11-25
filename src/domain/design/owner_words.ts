@@ -14,6 +14,9 @@ export const OWNER_WORDS: Readonly<Record<string, string>> = {
 	pending_owner_approval: "waiting for your yes",
 	pending_approval: "waiting for your yes",
 	awaiting_release: "waiting for your yes",
+	waiting_approval: "waiting for your yes",
+	waiting_owner: "waiting for your answer",
+	over_budget: "stopped at its limit",
 	// visits and tasks
 	estimate_scheduled: "estimate visit booked",
 	no_show: "missed visit",
