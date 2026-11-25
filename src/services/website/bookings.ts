@@ -13,10 +13,7 @@ import { err, ok, type Result } from "../../domain/shared/result.js";
 import { requestAppointment } from "../appointment_requests.js";
 import { recordAudit } from "../audit.js";
 import { bookAppointment, schedulingRules } from "../booking.js";
-import {
-	saveConfirmedCallerDetails,
-	saveUnverifiedCallerDetails,
-} from "../contacts.js";
+import { saveUnverifiedCallerDetails } from "../contacts.js";
 import type { ServiceDeps } from "../deps.js";
 import { upsertLeadForCall } from "../intake.js";
 import { upsertTaskForCall } from "../tasks.js";
@@ -33,8 +30,9 @@ import {
 
 /*
  * Visits booked on the website. Called only after the visitor confirmed the written read-back
- * page, so the details are saved as confirmed and the visit goes through the booking service a
- * call uses: the same rules, the same calendar lock, the same visit number.
+ * page. The visit goes through the booking service a call uses: the same rules, the same calendar
+ * lock, the same visit number. What was typed is saved unverified: agreeing to one's own typing
+ * does not show that the number or the mailbox is one's own.
  */
 
 export interface VisitInput extends VisitorDetails {
@@ -149,17 +147,14 @@ export async function bookVisit(
 			deps,
 			{ provider: "web_booking", submission_key: input.submission_key },
 			async (_tx, txDeps, call_id) => {
-				const { contact_id } = await saveConfirmedCallerDetails(
-					txDeps,
-					call_id,
-					{
-						...callerDetailsOf(input),
-						...(input.address === undefined
-							? {}
-							: { address: withoutCards(input.address) }),
-					},
-					"system",
-				);
+				const saved = await saveUnverifiedCallerDetails(txDeps, call_id, {
+					...callerDetailsOf(input),
+					...(input.address === undefined
+						? {}
+						: { address: withoutCards(input.address) }),
+				});
+				if (saved === undefined) throw new Refused("contact_not_confirmed");
+				const { contact_id } = saved;
 				const lead_id = await leadOf(txDeps, call_id, input, purpose);
 				let sentence: string;
 				if (isDraft) {
@@ -178,6 +173,7 @@ export async function bookVisit(
 						contact_id,
 						starts_at: input.starts_at,
 						purpose,
+						agreed_in_writing: true,
 						...(lead_id === undefined ? {} : { lead_id }),
 						...(type === undefined ? {} : { type }),
 					});

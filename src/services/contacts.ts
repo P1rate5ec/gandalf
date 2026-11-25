@@ -421,3 +421,23 @@ export async function getConfirmedContactForCall(
 		email,
 	};
 }
+
+/** The call's own contact when it has a phone or an email, confirmed or not. */
+export async function reachableContactOfCall(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<string | undefined> {
+	const [row] = await deps.db
+		.select({
+			id: contacts.id,
+			phone: contacts.phoneE164,
+			raw: contacts.phoneRaw,
+			email: contacts.email,
+		})
+		.from(calls)
+		.innerJoin(contacts, eq(contacts.id, calls.contactId))
+		.where(and(eq(calls.id, call_id), isNull(contacts.deletedAt)));
+	return row === undefined || (row.phone ?? row.raw ?? row.email) === null
+		? undefined
+		: row.id;
+}

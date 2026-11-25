@@ -98,7 +98,14 @@ describe("booking a visit", () => {
 		const number = all.visits[0]?.visitNumber ?? "";
 		expect(v.body).toContain(`${number.slice(0, 4)} ${number.slice(4)}`);
 		expect(all.contacts).toHaveLength(1);
-		expect(all.contacts[0]?.emailVerifiedAt).not.toBeNull();
+		// L3 (review of 2026-11-24): nothing shows that the mailbox or the number is theirs.
+		expect(all.contacts[0]).toMatchObject({
+			email: "dana@example.com",
+			nameVerifiedAt: null,
+			phoneVerifiedAt: null,
+			phoneRawVerifiedAt: null,
+			emailVerifiedAt: null,
+		});
 		// A lead advances only with what the machine asks for (a timing); the visit is linked to it.
 		expect(all.leads).toHaveLength(1);
 		expect(all.visits[0]?.leadId).toBe(all.leads[0]?.id);

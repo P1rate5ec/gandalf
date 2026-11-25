@@ -15,7 +15,10 @@ import {
 } from "../domain/scheduling/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
-import { getConfirmedContactForCall } from "./contacts.js";
+import {
+	getConfirmedContactForCall,
+	reachableContactOfCall,
+} from "./contacts.js";
 import {
 	type DbOrTx,
 	inTransaction,
@@ -192,6 +195,12 @@ export interface BookInput {
 	lead_id?: string;
 	/** Required, and an `act` type, when appointment types are configured. */
 	type?: AppointmentType;
+	/**
+	 * A web form: the visitor typed the details and agreed to them on the read-back page. Nothing
+	 * shows that the phone or mailbox is theirs, so the contact stays unverified; it must still be
+	 * this submission's own and be reachable.
+	 */
+	agreed_in_writing?: true;
 }
 
 /** Why the configured types do not let this booking be made, whatever a tool decided. */
@@ -229,8 +238,11 @@ export async function bookAppointment(
 		type === undefined
 			? input.purpose
 			: `${OWNER_APPOINTMENT[type]}: ${input.purpose}`;
-	const confirmed = await getConfirmedContactForCall(deps, input.call_id);
-	if (confirmed === undefined || confirmed.contact_id !== input.contact_id) {
+	const own =
+		input.agreed_in_writing === true
+			? await reachableContactOfCall(deps, input.call_id)
+			: (await getConfirmedContactForCall(deps, input.call_id))?.contact_id;
+	if (own === undefined || own !== input.contact_id) {
 		return err({ code: "contact_not_confirmed" });
 	}
 	const now = deps.clock.now();
