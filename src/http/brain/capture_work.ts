@@ -83,10 +83,11 @@ export function watchSession(
 		get callId() {
 			return session.callId;
 		},
-		greet: () => counted(work, session.greet()),
-		handleInput: (input) => counted(work, session.handleInput(input)),
-		noteTransferResult: (result) =>
-			counted(work, session.noteTransferResult(result)),
+		greet: (signal) => counted(work, session.greet(signal)),
+		handleInput: (input, signal) =>
+			counted(work, session.handleInput(input, signal)),
+		noteTransferResult: (result, signal) =>
+			counted(work, session.noteTransferResult(result, signal)),
 		noteSpoken: (turnId, spoken) =>
 			during(() => session.noteSpoken(turnId, spoken)),
 		applySpokenReport: (turnId, spoken) =>

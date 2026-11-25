@@ -62,6 +62,10 @@ export const wireEvent = z.discriminatedUnion("type", [
 	z.strictObject({
 		type: z.literal("turn_end"),
 		turn_id: turnId,
+		/** What kind of answer was asked for: a hint for the end-of-turn pause; absent is open. */
+		expect: z
+			.enum(["open", "yes_no", "digits", "spelled", "address", "name"])
+			.default("open"),
 		metrics: turnMetrics,
 	}),
 	/** The first line of an input whose carried report was dropped. */

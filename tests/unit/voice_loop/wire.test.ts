@@ -59,7 +59,12 @@ describe("parseEvent", () => {
 				type: "action",
 				action: { kind: "collect_dtmf", terminator: "#", max_digits: 19 },
 			},
-			{ type: "turn_end", turn_id: "turn-1", metrics: METRICS },
+			{
+				type: "turn_end",
+				turn_id: "turn-1",
+				expect: "digits",
+				metrics: METRICS,
+			},
 			{ type: "spoken_report_refused", code: "not_a_prefix" },
 			{ type: "error", code: "internal_error" },
 		];

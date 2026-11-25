@@ -113,7 +113,7 @@ export function executeToolCall(
 export async function refuseCall(
 	core: SessionCore,
 	call: ToolCall,
-	code: "one_proposal_per_turn" | "proposal_not_open",
+	code: "one_proposal_per_turn" | "proposal_not_open" | "turn_interrupted",
 ): Promise<void> {
 	core.history.addTool(
 		call.id,

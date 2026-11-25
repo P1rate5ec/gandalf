@@ -6,6 +6,11 @@
  * it reports what was really played after every turn, before the next input; an interrupted
  * turn is reported as the words that had been played; and a turn's actions (hang up, transfer,
  * keypad) run only after its speech has been played.
+ *
+ * Cutting in: the voice stops the moment the caller makes a sound, and is held. A noise or a
+ * backchannel ("mm-hm" before the last sentence) lets it go on; anything else is sent at once with
+ * the words that had been played, and cuts the brain's turn if it is still running. The brain's
+ * `expect` hint makes the phone wait longer before it ends a turn that dictates something.
  */
 export const PHONE_JS = `"use strict";
 (function () {
@@ -81,8 +86,19 @@ export const PHONE_JS = `"use strict";
     return all.find(function (v) { return /premium|enhanced/i.test(v.name); }) ||
       all.find(function (v) { return /samantha|ava|zoe/i.test(v.name); }) || all[0] || null;
   }
+  /** How long a word takes to say, roughly: digits and capitals are read one by one. */
+  function weight(word) {
+    var w = 1; for (var i = 0; i < word.length; i++) w += /[0-9]/.test(word[i]) ? 4 : 1; return w;
+  }
+  /** The first words of the text that fill this part of its sound; the last one only at the end. */
+  function wordsIn(text, part) {
+    var words = text.split(/\\s+/).filter(Boolean); if (part >= 1) return words.join(" ");
+    var total = words.reduce(function (a, w) { return a + weight(w); }, 0); var sum = 0; var heard = [];
+    for (var i = 0; i < words.length - 1; i++) { sum += weight(words[i]); if (sum > total * part) break; heard.push(words[i]); }
+    return heard.join(" ");
+  }
   function Playback(turn) {
-    this.turn = turn; this.items = []; this.at = 0; this.busy = false; this.stopped = false;
+    this.turn = turn; this.items = []; this.at = 0; this.busy = false; this.stopped = false; this.held = false;
     this.closed = false; this.node = null; this.done = null;
     var self = this;
     this.finished = new Promise(function (r) { self.done = r; });
@@ -101,13 +117,13 @@ export const PHONE_JS = `"use strict";
   Playback.prototype.close = function () { this.closed = true; this.pump(); };
   Playback.prototype.pump = function () {
     var self = this;
-    if (this.busy || this.stopped) return;
+    if (this.busy || this.stopped || this.held) return;
     if (this.at >= this.items.length) { if (this.closed) this.done({ interrupted: false }); return; }
-    this.busy = true;
+    this.busy = true; this.node = null; this.synth = false;
     var item = this.items[this.at];
     var next = function () { self.busy = false; self.at++; self.pump(); };
     var started = function (seconds) {
-      item.started = performance.now(); item.seconds = seconds;
+      item.started = performance.now(); item.from = out.ctx ? out.ctx.currentTime : 0; item.seconds = seconds;
       setState("speaking"); say(item.text);
       if (mark.speechEnd) {
         $("lat").textContent = ((performance.now() - mark.speechEnd) / 1000).toFixed(1) + " s";
@@ -116,6 +132,7 @@ export const PHONE_JS = `"use strict";
     };
     Promise.resolve(item.buffer).then(function (buffer) {
       if (self.stopped) return;
+      if (self.held) { self.busy = false; return; }
       if (buffer) {
         var node = audio().createBufferSource();
         node.buffer = buffer; node.connect(out.gain); node.onended = function () { if (!self.stopped) next(); };
@@ -123,6 +140,7 @@ export const PHONE_JS = `"use strict";
         return;
       }
       var voice = localVoice();
+      self.synth = true;
       if (!voice) { started(0); setTimeout(next, Math.min(2500, 300 + item.text.length * 25)); return; }
       var u = new SpeechSynthesisUtterance(item.text);
       u.voice = voice; u.rate = 1.05;
@@ -131,6 +149,19 @@ export const PHONE_JS = `"use strict";
       speechSynthesis.speak(u);
     });
   };
+  /** Waits without a sound; false when this voice cannot be held. The audio clock stops with it. */
+  Playback.prototype.hold = function () {
+    if (this.stopped || !cfg.voice || (this.busy && this.synth)) return false;
+    this.held = true; audio().suspend(); return true;
+  };
+  Playback.prototype.go = function () {
+    if (!this.held) return;
+    this.held = false; audio().resume();
+    if (this.busy && this.items[this.at]) setState("speaking");
+    this.pump();
+  };
+  /** Whether the sentence being said is the last one of a finished turn. */
+  Playback.prototype.last = function () { return this.closed && this.at >= this.items.length - 1; };
   /** Stops now; answers the words that had been played. */
   Playback.prototype.stop = function () {
     if (this.stopped) return "";
@@ -138,10 +169,10 @@ export const PHONE_JS = `"use strict";
     var heard = this.items.slice(0, this.at).map(function (i) { return i.text; });
     var current = this.items[this.at];
     if (current && current.started && current.seconds) {
-      var part = Math.min(1, (performance.now() - current.started) / 1000 / current.seconds);
-      var words = current.text.split(/\\s+/);
-      heard.push(words.slice(0, Math.floor(words.length * part)).join(" "));
+      var sound = this.node && out.ctx ? out.ctx.currentTime - current.from : (performance.now() - current.started) / 1000;
+      heard.push(wordsIn(current.text, Math.max(0, Math.min(1, sound / current.seconds))));
     }
+    if (this.held) { this.held = false; audio().resume(); }
     try { if (this.node) { this.node.onended = null; this.node.stop(); } } catch (e) { /* already over */ }
     if (window.speechSynthesis) speechSynthesis.cancel();
     this.done({ interrupted: true });
@@ -162,27 +193,34 @@ export const PHONE_JS = `"use strict";
     }
     return step();
   }
-  function takeTurn(response, c) {
+  function newTurn(c) {
+    var turn = { id: null, texts: [], actions: [], row: null, open: true, dead: false, expect: "open" };
+    c.turn = turn; c.expect = "open";
+    return turn;
+  }
+  function takeTurn(response, c, turn) {
     if (!response.ok) {
+      turn.open = false;
       return response.json().catch(function () { return {}; }).then(function (b) {
+        if (call !== c || c.turn !== turn) return; // an older turn the caller has moved on from
         line("note", "The brain answered " + response.status + (b.code ? " (" + b.code + ")" : "") + ".");
-        if (response.status === 404 || response.status === 502 || response.status === 409) finish(c, null);
-        else if (call === c) listen();
+        if (response.status === 404 || response.status === 410 || response.status === 502) finish(c, null);
+        else listen();
       });
     }
-    var turn = { id: null, texts: [], actions: [], row: null };
     var play = new Playback(turn);
-    c.play = play; c.turn = turn;
+    if (c.turn === turn) c.play = play;
     return readLines(response, function (e) {
-      if (e.type === "call") { c.id = e.call_id; }
-      else if (e.type === "say") {
+      if (e.type === "call") { c.id = e.call_id; return; }
+      if (e.type === "say") {
+        if (c.turn !== turn || turn.dead) return; // cut in on: what is left of it is not said
         turn.id = e.turn_id; turn.texts.push(e.text);
         if (!turn.row) turn.row = line("ai", e.text); else turn.row.p.textContent += " " + e.text;
         $("log").scrollTop = $("log").scrollHeight;
         play.add(e.text);
       } else if (e.type === "action") { turn.actions.push(e.action); }
       else if (e.type === "turn_end") {
-        turn.id = e.turn_id || turn.id;
+        turn.id = e.turn_id || turn.id; turn.expect = e.expect || "open";
         if (turn.row && e.metrics) {
           var m = e.metrics; var bits = [];
           if (m.first_sentence_ms !== null && m.llm_calls > 0) bits.push("first words " + (m.first_sentence_ms / 1000).toFixed(1) + " s");
@@ -192,17 +230,22 @@ export const PHONE_JS = `"use strict";
         }
         setTimeout(refresh, 250);
       } else if (e.type === "error") { line("note", "The turn failed on the brain's side."); }
-    }).catch(function () { line("note", "The line to the brain dropped."); }).then(function () {
+    }).catch(function () { if (c.turn === turn) line("note", "The line to the brain dropped."); }).then(function () {
+      turn.open = false;
       play.close();
       return play.finished;
     }).then(function (r) {
       if (call !== c) return;
+      if (r.interrupted || c.turn !== turn) {
+        // A hang-up or transfer the brain still sent stands: it had decided before the cut.
+        return turn.actions.some(function (a) { return a.kind !== "collect_dtmf"; }) ? act(c, turn) : undefined;
+      }
       if (!r.interrupted && turn.id && turn.texts.length) {
         c.reported = api("/api/calls/" + c.id + "/spoken", {
           turn_id: turn.id, text: turn.texts.join(" "), was_interrupted: false
         }).catch(function () {});
       }
-      c.play = null;
+      c.play = null; c.expect = turn.expect;
       return Promise.resolve(c.reported).then(function () { return act(c, turn); });
     });
   }
@@ -226,20 +269,37 @@ export const PHONE_JS = `"use strict";
     if (shown) line("caller", shown);
     stopSilence(); setState("thinking"); say("");
     $("keys").classList.remove("asked");
+    // Not behind the turn still being produced: the new words cut it. Only behind the last report,
+    // and a moment behind the last input, so the brain takes them in the order they were said.
     queue = queue.then(function () {
       if (call !== c || !c.id) return;
       return Promise.resolve(c.reported).then(function () {
         var sent = Object.assign({}, body);
         if (c.cut) { sent.spoken = c.cut; c.cut = null; }
-        return api("/api/calls/" + c.id + "/input", sent);
-      }).then(function (r) { return takeTurn(r, c); });
-    }).catch(function () { line("note", "The line to the brain dropped."); if (call === c) listen(); });
+        if (c.turn && c.turn.open) sent.interrupt = true;
+        var turn = newTurn(c);
+        post(c, sent).then(function (r) { return takeTurn(r, c, turn); }).catch(function () {
+          if (call !== c || c.turn !== turn) return;
+          line("note", "The line to the brain dropped."); listen();
+        });
+        return wait(150);
+      });
+    }).catch(function () {});
+  }
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  /** One input; a turn that was still finishing (409) is cut and the input sent once more. */
+  function post(c, sent) {
+    var path = "/api/calls/" + c.id + "/input";
+    return api(path, sent).then(function (r) {
+      if (r.status !== 409) return r;
+      return wait(250).then(function () { return api(path, Object.assign({}, sent, { interrupt: true })); });
+    });
   }
   /** The caller cut in: what had been played is reported with the next input. */
   function interrupt() {
     var c = call; if (!c || !c.play || !c.turn) return;
     var play = c.play; var turn = c.turn;
-    var heard = play.stop();
+    var heard = play.stop(); turn.dead = true;
     if (turn.id && turn.texts.length) {
       c.cut = { turn_id: turn.id, text: heard, was_interrupted: true };
       if (turn.row) turn.row.li.classList.add("cut");
@@ -250,7 +310,7 @@ export const PHONE_JS = `"use strict";
   function start() {
     if (call) return;
     audio().resume();
-    var c = { id: null, began: Date.now(), reported: null, cut: null, play: null, turn: null };
+    var c = { id: null, began: Date.now(), reported: null, cut: null, play: null, turn: null, expect: "open" };
     call = c; queue = Promise.resolve();
     $("log").textContent = ""; $("record").textContent = ""; $("urgent").hidden = true;
     $("record").appendChild(el("p", "empty", "Nothing recorded yet."));
@@ -259,13 +319,18 @@ export const PHONE_JS = `"use strict";
     mic.open().then(function () {
       setState("dialing");
       return api("/api/calls", { withheld: $("withheld").checked });
-    }).then(function (r) { return takeTurn(r, c); })
+    }).then(function (r) { return takeTurn(r, c, newTurn(c)); })
       .catch(function () { line("note", "The call could not be placed."); finish(c, null); });
   }
   function end(c, reason) {
     if (!c || c.ending) return;
-    c.ending = true; if (c.play) { c.play.stop(); c.play = null; }
-    stopSilence();
+    c.ending = true; stopSilence();
+    // Hung up mid-sentence: what had been played is the last thing the caller heard.
+    if (c.play && c.turn) {
+      var heard = c.play.stop(); c.play = null;
+      if (c.turn.id) c.cut = { turn_id: c.turn.id, text: heard, was_interrupted: true };
+    }
+    if (c.cut && c.id) { api("/api/calls/" + c.id + "/spoken", c.cut).catch(function () {}); c.cut = null; }
     var done = c.id ? api("/api/calls/" + c.id + "/end", { reason: reason }).then(function (r) { return r.ok ? r.json() : null; }) : Promise.resolve(null);
     return done.catch(function () { return null; }).then(function (s) { finish(c, s); });
   }
@@ -288,12 +353,17 @@ export const PHONE_JS = `"use strict";
   function startSilence() {
     stopSilence();
     if (!mic.on || mic.muted) return; // a typing tester is not a silent caller
-    silenceTimer = setTimeout(function () { if (call && !mic.talking) input({ kind: "silence" }, null); }, 12000);
+    // Somebody looking up a number or an address is not a silent caller.
+    var patience = PAUSE[call.expect] ? 20000 : 12000;
+    silenceTimer = setTimeout(function () { if (call && !mic.talking) input({ kind: "silence" }, null); }, patience);
   }
 
   // ---- the microphone: 16 kHz frames, an adaptive level gate, one clip per utterance ---------
   var mic = { on: false, muted: false, talking: false, level: 0, stream: null, ctx: null };
   var FRAME = 0.032;
+  // Seconds of quiet that end the caller's turn: longer while something is dictated.
+  var QUIET = 0.7;
+  var PAUSE = { digits: 1.6, spelled: 1.8, address: 1.5, name: 1.0 };
   mic.open = function () {
     if (!cfg.voice || !navigator.mediaDevices) return Promise.resolve();
     return navigator.mediaDevices.getUserMedia({
@@ -335,18 +405,24 @@ export const PHONE_JS = `"use strict";
       if (g.loud >= (speaking ? 9 : 4)) {
         mic.talking = true; g.clip = g.pre.slice(); g.pre = []; g.quiet = 0; g.voiced = g.loud;
         stopSilence();
-        if (speaking) interrupt();
+        // Stop talking at once; what the sound was decides whether to go on. An older voice
+        // that cannot be held is cut straight away.
+        if (speaking && !call.play.hold()) interrupt();
         if (document.body.dataset.state === "listening") { setState("hearing"); say("Listening to you"); }
       }
       return;
     }
     g.clip.push(data);
     if (loud) { g.quiet = 0; g.voiced++; } else g.quiet++;
-    if (g.quiet * FRAME >= 0.7 || g.clip.length * FRAME > 25) {
+    var quiet = call.play ? QUIET : PAUSE[call.expect] || QUIET;
+    if (g.quiet * FRAME >= quiet || g.clip.length * FRAME > 25) {
       var clip = g.clip; var voiced = g.voiced; var noise = g.noise;
       reset(); g.noise = noise;
-      mark.speechEnd = performance.now() - 700;
-      if (voiced * FRAME < 0.2) { if (call && document.body.dataset.state === "hearing") listen(); return; }
+      mark.speechEnd = performance.now() - quiet * 1000;
+      if (voiced * FRAME < 0.2) {
+        if (call.play) call.play.go(); else if (document.body.dataset.state === "hearing") listen();
+        return;
+      }
       hear(clip);
     }
   }
@@ -362,15 +438,22 @@ export const PHONE_JS = `"use strict";
     frames.forEach(function (f) { for (var i = 0; i < f.length; i++, o += 2) { var s = Math.max(-1, Math.min(1, f[i])); v.setInt16(o, s < 0 ? s * 32768 : s * 32767, true); } });
     return b;
   }
+  function backchannel(text) {
+    var words = text.toLowerCase().replace(/[^a-z]+/g, " ").trim().split(" ");
+    if (/^uh( uh)?$/.test(words.join(" ")) || text.indexOf("?") >= 0) return false;
+    return words.length <= 4 && words.every(function (w) { return cfg.backchannels.indexOf(w) >= 0; });
+  }
   function hear(frames) {
     var c = call; if (!c) return;
-    setState("thinking"); say("");
+    if (!c.play) { setState("thinking"); say(""); }
     api("/api/hear", wav(frames), "audio/wav").then(function (r) { return r.ok ? r.json() : { text: "" }; })
       .catch(function () { return { text: "" }; })
       .then(function (r) {
         if (call !== c) return;
         var text = (r.text || "").trim();
-        if (!text) { mark.speechEnd = 0; if (!c.play) listen(); return; }
+        // Nothing said, or only "mm-hm" while there is more to come: the voice goes on.
+        if (c.play && (!text || (backchannel(text) && !c.play.last()))) { mark.speechEnd = 0; c.play.go(); return; }
+        if (!text) { mark.speechEnd = 0; if (!c.turn || !c.turn.open) listen(); return; }
         input({ kind: "speech", text: text.slice(0, 2000) }, text);
       });
   }
@@ -454,7 +537,7 @@ export const PHONE_JS = `"use strict";
       var c = call; if (!c) return; var result = b.dataset.transfer;
       $("transfer").hidden = true; setState("thinking");
       api("/api/calls/" + c.id + "/transfer-result", { result: result })
-        .then(function (r) { return takeTurn(r, c); })
+        .then(function (r) { return takeTurn(r, c, newTurn(c)); })
         .then(function () { if (result === "connected" && call === c) return end(c, "transferred"); });
     };
   });

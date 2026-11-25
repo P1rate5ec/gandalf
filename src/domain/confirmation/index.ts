@@ -1,3 +1,4 @@
+export { BACKCHANNEL_WORDS, isBackchannel } from "./backchannel.js";
 export {
 	type ConfirmContext,
 	type ConfirmError,

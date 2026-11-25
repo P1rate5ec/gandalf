@@ -42,6 +42,11 @@ function metricsList(metrics: unknown): string[] {
 		.map(([key, value]) => `${key} ${metricValue(value as number)}`);
 }
 
+/** BR-5: the transport never reported what the caller heard of this turn. */
+function notConfirmedHeard(metrics: unknown): boolean {
+	return (metrics as { heard?: unknown } | null)?.heard === "unconfirmed";
+}
+
 type Turn = CallView["turns"][number];
 
 /** Speech is a bubble (caller on steel, assistant on mint-rimmed glass); everything else is a slim system line. */
@@ -54,7 +59,7 @@ function turnItem(t: Turn): SafeHtml {
 	];
 	const line = t.role === "system" || t.kind !== "speech";
 	return html`<li class="turn ${roleClass(t.role)} ${kindClass(t.kind)}${line ? " turn-line" : ""}">
-<div class="turn-head"><b>${t.role}</b><span>#${t.seq}</span><span>${t.kind}</span>${t.wasInterrupted ? pill("interrupted", "neutral") : ""}</div>
+<div class="turn-head"><b>${t.role}</b><span>#${t.seq}</span><span>${t.kind}</span>${t.wasInterrupted ? pill("interrupted", "neutral") : ""}${notConfirmedHeard(t.metrics) ? pill("not confirmed heard", "neutral") : ""}</div>
 <p>${t.text}</p>
 ${chips.length === 0 ? "" : html`<ul class="turn-metrics" aria-label="Turn metrics">${chips.map((c) => html`<li class="kv">${c}</li>`)}</ul>`}
 </li>`;

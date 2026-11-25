@@ -224,6 +224,28 @@ export const businessConfigSchema = z
 				unheard_prompts_before_close: positiveInt.default(2),
 			})
 			.prefault({}),
+		voice: z
+			.strictObject({
+				/**
+				 * Approved lines said by code while a tool's answer is being prepared; none (the
+				 * default) means none is said. Words only: no figure, no promise.
+				 */
+				acknowledgements: z
+					.array(
+						z
+							.string()
+							.max(60)
+							.regex(
+								/^[A-Za-z][A-Za-z' ,]*[.!]$/,
+								"must be one short sentence of plain words ending in a period",
+							),
+					)
+					.max(8)
+					.default([]),
+				/** Silence after the tools before one is said; 0 says it at once. */
+				acknowledgement_delay_ms: nonNegativeInt.max(5000).default(0),
+			})
+			.prefault({}),
 		retention: z
 			.strictObject({
 				transcript_days: positiveInt.default(90),

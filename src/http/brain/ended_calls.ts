@@ -8,6 +8,7 @@ import type {
 	CallSession,
 	OutputEvent,
 	SessionLogger,
+	SpokenResult,
 } from "../../receptionist/types.js";
 import type { CaptureWork } from "./capture_work.js";
 import { BrainHttpError } from "./errors.js";
@@ -19,7 +20,8 @@ import { BrainHttpError } from "./errors.js";
  *   measured from the moment `/end` arrived) caller input is screened and kept by the session
  *   (`keepInputAfterEnd`: never spoken, no model call, no tool) and answered 202 `call_ended`.
  *   After the grace it is refused with 410 `call_ended` and one `late_input_refused` log line
- *   (the call id only).
+ *   (the call id only). BR-3: a late `/spoken` (it can only shorten the record) and a late transfer
+ *   result (recorded, never answered) are taken within the same grace.
  * - The capture. A call whose spool write failed at the end (the database was down and the spool
  *   refused writes) is kept until a write lands. The end's failure is logged once at error level
  *   (`spool_capture_unwritten`). Retries ride the brain's scheduled tick and are due by the
@@ -53,6 +55,11 @@ export const GIVE_UP_AFTER_MS = 30 * 60_000;
 /** The brain's log surface: `error` when the logger has one (pino does), else `warn`. */
 export interface BrainLogger extends SessionLogger {
 	error?(fields: Record<string, unknown>, message: string): void;
+}
+
+interface EndingCall {
+	session: CallSession;
+	ended_ms?: number | undefined;
 }
 
 interface Capture {
@@ -154,8 +161,37 @@ export class EndedCalls {
 	async keepLate(
 		id: string,
 		input: CallerInput,
-		ending?: { session: CallSession; ended_ms?: number | undefined },
+		ending?: EndingCall,
 	): Promise<never> {
+		await this.late(id, (s) => drain(s.handleInput(input)), ending);
+		throw new BrainHttpError(202, "call_ended");
+	}
+
+	/** BR-3: a transfer result for a call that has ended. Always throws: 202, or 410 after the grace. */
+	async keepLateTransfer(
+		id: string,
+		result: "connected" | "failed",
+		ending?: EndingCall,
+	): Promise<never> {
+		await this.late(id, (s) => drain(s.noteTransferResult(result)), ending);
+		throw new BrainHttpError(202, "call_ended");
+	}
+
+	/** BR-3: a report of what was heard of a call that has ended; it can only shorten the record. */
+	keepLateReport(
+		id: string,
+		turnId: string,
+		spoken: { text: string; was_interrupted: boolean },
+		ending?: EndingCall,
+	): Promise<SpokenResult> {
+		return this.late(id, (s) => s.applySpokenReport(turnId, spoken), ending);
+	}
+
+	private async late<T>(
+		id: string,
+		run: (session: CallSession) => Promise<T>,
+		ending: EndingCall | undefined,
+	): Promise<T> {
 		const kept = this.entries.get(id);
 		const entry = kept?.late === true ? kept : undefined;
 		const held = ending ?? entry;
@@ -171,12 +207,9 @@ export class EndedCalls {
 			throw new BrainHttpError(410, "call_ended");
 		}
 		const { session } = held;
+		let answer: T;
 		try {
-			await onQueue(
-				session,
-				() => drain(session.handleInput(input)),
-				this.opts.work,
-			);
+			answer = await onQueue(session, () => run(session), this.opts.work);
 		} catch (error) {
 			this.error(
 				{
@@ -190,7 +223,7 @@ export class EndedCalls {
 			throw error;
 		}
 		if (entry !== undefined) this.track(entry);
-		throw new BrainHttpError(202, "call_ended");
+		return answer;
 	}
 
 	/** The scheduled tick: due retries, then entries past the grace with nothing to write. */

@@ -42,7 +42,7 @@ import {
 } from "./support.js";
 
 const TOOL = "save_caller_details";
-const SILENCE_REPROMPT = "Sorry, I didn't catch that. How can I help?";
+const SILENCE_REPROMPT = "Sorry, I didn't catch that. What can I do for you?";
 
 let h: Harness | undefined;
 afterEach(async () => {

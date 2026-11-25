@@ -4,11 +4,13 @@ import { checkSpendCaps } from "../services/spend_caps.js";
 import { requirePublicRegistry } from "../tools/registry.js";
 import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
+import { settleCutTurn } from "./cut_turn.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
 import { quietAfterEnd } from "./ended_turn.js";
+import { expectOf } from "./expect.js";
 import {
 	enterSpoolMode,
 	enterSpoolModeQuietly,
@@ -31,6 +33,7 @@ import {
 import { buildGreeting } from "./greeting.js";
 import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
+import { callbackIfCaptured } from "./model_turn.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
 import { startSpendCapAlerts } from "./spend_cap_alert.js";
@@ -74,6 +77,18 @@ export function createCallSession(
 	return new ReceptionistSession({ ...deps, registry }, params);
 }
 
+/** BR-1: a turn's events until it is cut; counts the sentences the transport took. */
+async function* untilDeaf(
+	turn: TurnState,
+	events: AsyncIterable<OutputEvent>,
+): AsyncGenerator<OutputEvent> {
+	for await (const event of events) {
+		if (turn.interrupted) continue;
+		if (event.type === "say") turn.delivered++;
+		yield event;
+	}
+}
+
 class ReceptionistSession implements CallSession {
 	private readonly core: SessionCore;
 	private ending: Promise<CallSummary> | undefined;
@@ -94,26 +109,30 @@ class ReceptionistSession implements CallSession {
 		return this.core.callId;
 	}
 
-	greet(): AsyncIterable<OutputEvent> {
+	greet(signal?: AbortSignal): AsyncIterable<OutputEvent> {
 		return quietAfterEnd(
 			this.core,
-			this.runTurn((turn) => this.greeting(turn)),
+			this.runTurn((turn) => this.greeting(turn), signal),
 		);
 	}
 
-	handleInput(input: CallerInput): AsyncIterable<OutputEvent> {
+	handleInput(
+		input: CallerInput,
+		signal?: AbortSignal,
+	): AsyncIterable<OutputEvent> {
 		return quietAfterEnd(
 			this.core,
-			this.runTurn((turn) => this.input(turn, input)),
+			this.runTurn((turn) => this.input(turn, input), signal),
 		);
 	}
 
 	noteTransferResult(
 		result: "connected" | "failed",
+		signal?: AbortSignal,
 	): AsyncIterable<OutputEvent> {
 		return quietAfterEnd(
 			this.core,
-			this.runTurn((turn) => this.transferResult(turn, result)),
+			this.runTurn((turn) => this.transferResult(turn, result), signal),
 		);
 	}
 
@@ -222,26 +241,35 @@ class ReceptionistSession implements CallSession {
 	 */
 	private async *runTurn(
 		body: (turn: TurnState) => AsyncGenerator<OutputEvent>,
+		signal: AbortSignal | undefined,
 	): AsyncGenerator<OutputEvent> {
 		const { core } = this;
-		const turn = core.beginTurn();
+		const turn = core.beginTurn(signal);
 		try {
-			yield* body(turn);
+			yield* untilDeaf(turn, body(turn));
 		} catch (error) {
 			const inGreeting = this.greetingTurn === turn && !this.greetingDone;
-			yield* this.recover(turn, error, inGreeting);
+			yield* untilDeaf(turn, this.recover(turn, error, inGreeting));
 		}
+		settleCutTurn(core, turn);
 		let metrics: Awaited<ReturnType<SessionCore["persistTurn"]>>;
 		try {
 			metrics = await core.persistTurn(turn);
 		} catch (error) {
-			yield* this.recover(turn, error, this.greetingTurn === turn);
+			yield* untilDeaf(
+				turn,
+				this.recover(turn, error, this.greetingTurn === turn),
+			);
 			metrics = await core.persistTurn(turn);
 		}
+		// Cut while the row was written: every sentence was sent, but no action takes effect.
+		settleCutTurn(core, turn);
+		if (!turn.interrupted && turn.texts.length > 0) core.unanswered = false;
 		if (turn.texts.length > 0 || metrics.llm_calls > 0)
 			core.metrics.push(metrics);
 		for (const action of turn.actions) yield { type: "action", action };
-		yield { type: "turn_end", turn_id: turn.id, metrics };
+		const expect = expectOf(core, turn);
+		yield { type: "turn_end", turn_id: turn.id, expect, metrics };
 	}
 
 	/** An outage always spools; any other error spools only when the greeting broke (Task 3c), else it propagates. */
@@ -319,12 +347,8 @@ class ReceptionistSession implements CallSession {
 				text: core.isText,
 			}),
 		);
-		core.disclosureSpoken = true;
-		await recordDisclosure(
-			services,
-			call.id,
-			services.config.disclosure.wording_version,
-		);
+		// BR-1: a greeting cut before its first sentence was sent disclosed nothing; it is owed.
+		if (!turn.interrupted || turn.delivered > 0) await this.disclosed();
 		if (entry !== undefined) yield* speakSpendCapIntro(core, turn);
 		this.greetingDone = true;
 	}
@@ -361,7 +385,23 @@ class ReceptionistSession implements CallSession {
 			this.unhandledInput = input;
 			throw new DependencyUnavailableError("database failed after a turn");
 		}
+		if (!core.disclosureSpoken && core.mode !== "spool") {
+			yield* core.speakCode(turn, [
+				core.services.config.disclosure.ai_disclosure_text,
+			]);
+			if (!turn.interrupted) await this.disclosed();
+		}
 		yield* handleCallerInput(core, turn, input);
+	}
+
+	private async disclosed(): Promise<void> {
+		const { core } = this;
+		core.disclosureSpoken = true;
+		await recordDisclosure(
+			core.services,
+			core.callId,
+			core.services.config.disclosure.wording_version,
+		);
 	}
 
 	/** R-12: a connected transfer ends the call; a failed one continues with callback capture. */
@@ -372,6 +412,13 @@ class ReceptionistSession implements CallSession {
 		const { core } = this;
 		if (!core.awaitingTransfer) return;
 		core.awaitingTransfer = false;
+		// BR-3: the result came after `/end`: it is recorded, nothing is said and no model is asked.
+		if (this.ending !== undefined) {
+			await core.audit(`transfer_${result}`, { after_end: true });
+			if (result === "failed")
+				await callbackIfCaptured(core, "the transfer was not answered", true);
+			return;
+		}
 		if (core.pendingSpool) {
 			// Fix round 2, smaller item 1: an outage during the transfer. A connected transfer
 			// ends the call quietly in spool mode; a failed one goes to the apology and capture.

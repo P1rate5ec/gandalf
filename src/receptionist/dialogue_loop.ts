@@ -15,6 +15,8 @@ import {
 } from "../domain/safety/index.js";
 import { pendingActionOf } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
+import { acknowledged } from "./acknowledge.js";
+import { untilCut } from "./cut_turn.js";
 import { settleAfterEnd } from "./ended_turn.js";
 import { LINES } from "./lines.js";
 import { LookaheadEmitter } from "./lookahead.js";
@@ -52,6 +54,8 @@ export type LoopOutcome =
 			/** ME-4: a refusal's category only. */
 			refusal_category?: RefusalCategory;
 	  }
+	/** BR-1: the caller cut the turn. */
+	| { kind: "interrupted" }
 	/** R-17 extended (T-10): a per-call cap on model or tool calls was hit. */
 	| { kind: "limit_reached"; limit: "model_calls" | "tool_calls" };
 
@@ -160,7 +164,7 @@ function emptyReply(
 		!attempt.ok ||
 		attempt.text !== "" ||
 		attempt.tool_calls.length > 0 ||
-		turn.texts.length > 0
+		turn.saidSomething
 	)
 		return attempt;
 	return {
@@ -193,6 +197,8 @@ async function* streamOnce(
 		timedOut = true;
 		controller.abort(new Error("llm timeout"));
 	}, deps.llm_timeout_ms);
+	const onCut = (): void => controller.abort(new Error("turn cut"));
+	turn.signal?.addEventListener("abort", onCut, { once: true });
 	// K-03: a sentence is released only once the next text shows no tool call follows it.
 	const lookahead = new LookaheadEmitter();
 	const emitted: string[] = [];
@@ -200,7 +206,10 @@ async function* streamOnce(
 	let provider_content: ProviderTurnContent | undefined;
 	turn.timer.llmRequestStarted();
 	try {
-		for await (const event of deps.llm.stream(request, controller.signal)) {
+		for await (const event of untilCut(
+			deps.llm.stream(request, controller.signal),
+			turn.signal,
+		)) {
 			if (timedOut) throw new LlmError("timeout", "llm timeout");
 			// G1: every field read once, here; everything after holds the locals only.
 			const read = modelEventOf(event);
@@ -230,6 +239,17 @@ async function* streamOnce(
 		};
 	} finally {
 		clearTimeout(timer);
+		turn.signal?.removeEventListener("abort", onCut);
+	}
+	if (turn.interrupted) {
+		lookahead.abort();
+		await auditDropped(core, lookahead.dropped);
+		return {
+			ok: false,
+			text: emitted.join(" "),
+			error_kind: "aborted",
+			error_class: "TurnCut",
+		};
 	}
 	for (const sentence of lookahead.end())
 		yield* emitGuarded(core, turn, sentence, emitted);
@@ -276,6 +296,8 @@ function applyEffects(
 		} else if (effect.type === "end_call") {
 			turn.actions.push({ kind: "hangup" });
 			core.endReasonOverride ??= "assistant_hangup";
+			if (effect.reason === "wrong_number" || effect.reason === "spam")
+				core.endedAs = effect.reason;
 			core.hungUp = true;
 			terminal = true;
 		}
@@ -333,10 +355,13 @@ async function* modelRounds(
 	const limits = core.services.config.limits;
 	for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
 		if (core.ended) return { kind: "completed" };
+		if (turn.interrupted) return { kind: "interrupted" };
 		if (modelCapReached(core))
 			return { kind: "limit_reached", limit: "model_calls" };
 		let attempt = emptyReply(
-			yield* streamOnce(core, turn),
+			yield* round === 0
+				? streamOnce(core, turn)
+				: acknowledged(core, turn, streamOnce(core, turn)),
 			turn,
 			soleResponder,
 		);
@@ -346,9 +371,15 @@ async function* modelRounds(
 			attempt.text === "" &&
 			retryable(attempt) &&
 			!core.ended &&
+			!turn.interrupted &&
 			!modelCapReached(core)
 		)
 			attempt = emptyReply(yield* streamOnce(core, turn), turn, soleResponder);
+		if (turn.interrupted) {
+			// BR-1: what the model asked for is not run; the caller's next words are answered.
+			core.history.addAssistant(turn.id, attempt.text);
+			return { kind: "interrupted" };
+		}
 		if (!attempt.ok) {
 			core.history.addAssistant(turn.id, attempt.text);
 			return {
@@ -375,6 +406,10 @@ async function* modelRounds(
 		let terminal = false;
 		for (const [i, call] of attempt.tool_calls.entries()) {
 			if (core.ended) return settleAfterEnd(core, attempt.tool_calls.slice(i));
+			if (turn.interrupted) {
+				await refuseCall(core, call, "turn_interrupted");
+				continue;
+			}
 			if (turn.proposed.length > 0) {
 				await refuseCall(core, call, "one_proposal_per_turn");
 				continue;

@@ -31,10 +31,26 @@ export interface TurnMetrics {
 	total_ms: number;
 }
 
+export const EXPECTS = [
+	"open",
+	"yes_no",
+	"digits",
+	"spelled",
+	"address",
+	"name",
+] as const;
+export type Expect = (typeof EXPECTS)[number];
+
 export type OutputEvent =
 	| { type: "say"; turn_id: string; text: string }
 	| { type: "action"; action: CallAction }
-	| { type: "turn_end"; turn_id: string; metrics: TurnMetrics };
+	| {
+			type: "turn_end";
+			turn_id: string;
+			/** What kind of answer the turn asked for (expect.ts): how long to wait for it. */
+			expect: Expect;
+			metrics: TurnMetrics;
+	  };
 
 export interface CallSummary {
 	call_id: string;
@@ -61,8 +77,12 @@ export type DroppedReportCode =
 
 export interface CallSession {
 	readonly callId: string;
-	greet(): AsyncIterable<OutputEvent>;
-	handleInput(input: CallerInput): AsyncIterable<OutputEvent>;
+	/** Each turn takes a signal (BR-1): aborted when the caller cut in or the transport went away. */
+	greet(signal?: AbortSignal): AsyncIterable<OutputEvent>;
+	handleInput(
+		input: CallerInput,
+		signal?: AbortSignal,
+	): AsyncIterable<OutputEvent>;
 	/** A report from the transport; the session takes no lock (callers serialise it with the turns). */
 	noteSpoken(
 		turnId: string,
@@ -83,6 +103,7 @@ export interface CallSession {
 	auditDroppedReport(code: DroppedReportCode): Promise<void>;
 	noteTransferResult(
 		result: "connected" | "failed",
+		signal?: AbortSignal,
 	): AsyncIterable<OutputEvent>;
 	end(reason: CallEndReason): Promise<CallSummary>;
 	/** Task 15 (OR-4, EC-8): after end(), whether the call's capture is still unwritten. */

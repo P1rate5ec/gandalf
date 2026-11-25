@@ -68,9 +68,7 @@ describe("model failure (R-13)", () => {
 		const third = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "4165550199#" }),
 		);
-		expect(said(third)[0]).toBe(
-			"I have 4 1 6, 5 5 5, 0 1 9 9. Is that right? Say yes or press 1, or say no or press 2.",
-		);
+		expect(said(third)[0]).toBe("I have 4 1 6, 5 5 5, 0 1 9 9. Is that right?");
 		const fourth = await collect(
 			h.session.handleInput({ kind: "dtmf", digits: "1" }),
 		);
@@ -207,7 +205,7 @@ describe("database failure (R-13)", () => {
 			h.session.handleInput({ kind: "speech", text: "Ana Lima" }),
 		);
 		expect(said(down)).toEqual([
-			"I'm sorry, I'm having trouble with our system right now, but the team will call you back.",
+			"I'm sorry, I'm having some trouble with our system, but I can take your details for the team.",
 			"Could I have your name, please?",
 		]);
 		await collect(h.session.handleInput({ kind: "speech", text: "Ana Lima" }));

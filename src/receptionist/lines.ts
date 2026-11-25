@@ -14,7 +14,7 @@ export const LINES = {
 	emergency_follow_up_text:
 		"Please send your name and the address so the team can call you back.",
 	silence_reprompts: [
-		"Sorry, I didn't catch that. How can I help?",
+		"Sorry, I didn't catch that. What can I do for you?",
 		"Are you still there?",
 	] as const,
 	silence_close: "I'll let you go for now. Please call back any time. Goodbye.",
@@ -28,22 +28,34 @@ export const LINES = {
 		"I'm sorry, I'm having some trouble on my end, but I can still take a message.",
 	spend_cap_intro: "I can take a message so the team can call you back.",
 	spool_apology:
-		"I'm sorry, I'm having trouble with our system right now, but the team will call you back.",
+		"I'm sorry, I'm having some trouble with our system, but I can take your details for the team.",
 	fallback_ask_name: "Could I have your name, please?",
 	fallback_ask_use_caller_id:
-		"Is the number you're calling from the best one to reach you? Say yes or press 1. Otherwise, say or key in a better number, then press pound.",
-	fallback_ask_number:
-		"What's the best number to call you back on? You can say it, or key it in and then press pound.",
-	fallback_read_back: (spoken: string) =>
-		`I have ${spoken}. Is that right? Say yes or press 1, or say no or press 2.`,
+		"Is the number you're calling from the best one to reach you?",
+	fallback_ask_number: "What's the best number to reach you on?",
+	fallback_ask_right_number: "Sorry about that. What's the right number?",
+	fallback_read_back: (spoken: string) => `I have ${spoken}. Is that right?`,
+	/** The keypad is offered only once an answer was not clear. */
+	fallback_unclear_caller_id:
+		"Sorry, should we call the number you're calling from? Say yes or press 1, or give me another number.",
+	fallback_unclear_number:
+		"Sorry, I didn't get the whole number. You can say it again, or key it in and press pound.",
 	fallback_unclear_confirm:
-		"Sorry, please say yes or press 1, or say no or press 2.",
+		"Sorry, was that a yes or a no? You can also press 1 for yes or 2 for no.",
 	fallback_done:
 		"Thank you. Someone from the team will call you back. Goodbye.",
 	no_payment_details:
 		"I'm sorry, I can't take payment details on this line, so I didn't keep that number. The team will arrange payment with you directly.",
 	fallback_bounded_close:
-		"Thank you. The team will follow up with you. Goodbye.",
+		"Thank you. I've noted what you told me for the team. Goodbye.",
+	/** L-16: another language. */
+	only_english: "I'm sorry, I only speak English.",
+	not_that_language: "I'm sorry, I can't help in that language.",
+	team_will_call: "I've asked the team to call you back.",
+	team_will_call_now: "The team will call you back.",
+	key_in_number: "Please key in your phone number, then press pound.",
+	send_number: "Please send your phone number.",
+	goodbye: "Goodbye.",
 	/** Task 11: said before the keypad prompt when the reply could not be checked. */
 	reply_not_understood: "Sorry, I didn't catch that.",
 	/** SA-4: said once when code handled the turn's input and nothing else was said in it. */
@@ -57,6 +69,8 @@ export const EVENTS = {
 	transfer_failed:
 		"[transfer failed: no one answered. Offer to take the caller's details for a callback with request_callback.]",
 	silence: "[silence: the caller said nothing]",
+	other_language:
+		"[system: the caller used or asked for a language this line does not handle. They were told so and the team was asked to call them back. If they go on in a language you were told to speak, help them as usual. Never answer in another language.]",
 	keypad_card_removed:
 		"[keypad: the caller typed a number that looked like a payment card; it was removed, not stored, and the caller was told payment details cannot be taken on this line. Do not ask for it again.]",
 	keypad: (digits: string, outcome: string) =>
@@ -73,6 +87,8 @@ export const EVENTS = {
 		`[system: the caller said the ${tool} read-back was wrong; nothing was saved. Ask what to change.]`,
 	changed_by_caller: (tool: string) =>
 		`[system: the caller corrected the ${tool} read-back; nothing was saved. Call the tool again with the corrected details.]`,
+	backchannel: (tool: string) =>
+		`[system: the caller made a listening sound while the ${tool} read-back was being said; it decided nothing, and the system said the read-back again.]`,
 	unclear_reply: (tool: string) =>
 		`[system: the caller's reply did not clearly accept or reject the ${tool} read-back; it is still waiting. Answer the caller; the system will ask again.]`,
 	confirmation_closed:
@@ -81,6 +97,9 @@ export const EVENTS = {
 	reply_not_checked: (tool: string) =>
 		`[system: the caller's reply about the ${tool} read-back could not be checked; the caller was asked to press 1 or 2.]`,
 	// Task 11 (R2-W2-C6), task 13 (J.5): the caller's words were not checked as an answer to a read-back.
+	// BR-1: the caller spoke (or the line dropped) while the turn was still being produced.
+	cut_in:
+		"[system: the caller cut in before your turn was finished. They heard at most the words shown for it; nothing after them was said, and it did not end or transfer the call. What a tool already did stands. Answer their next words.]",
 	nothing_saved:
 		"[system: the caller's last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands. Do not say that this reply saved or booked anything.]",
 	// Task 13 (R2-W2-C1): the read-back was never reported heard, so the system closed it.

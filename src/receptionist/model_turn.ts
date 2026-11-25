@@ -3,6 +3,7 @@ import { runModelTurn } from "./dialogue_loop.js";
 import { enterLlmFallback, hangUp, SPOOL_REASON } from "./fallback_flow.js";
 import { writeSpoolOnce } from "./finalize.js";
 import { LINES } from "./lines.js";
+import { notAnInquiry } from "./not_an_inquiry.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
 
@@ -24,6 +25,7 @@ export async function callbackIfCaptured(
 	always = false,
 ): Promise<void> {
 	if ((!always && !core.substantiveSpeech) || core.mode === "spool") return;
+	if (!always && notAnInquiry(core) !== undefined) return; // L-18
 	await upsertTaskForCall(core.services, core.callId, {
 		kind: "callback",
 		title: `Callback: call closed (${why})`,
@@ -73,10 +75,11 @@ export function* sayIfNothingSaid(
 ): Generator<OutputEvent> {
 	if (
 		!turn.modelAfterCode ||
-		turn.texts.length > 0 ||
+		turn.saidSomething ||
 		core.mode !== "normal" ||
 		core.ended ||
 		core.hungUp ||
+		turn.interrupted ||
 		core.awaitingTransfer ||
 		turn.actions.some((a) => a.kind === "hangup" || a.kind === "transfer")
 	)
@@ -92,6 +95,7 @@ export async function* modelTurn(
 	const outcome = yield* runModelTurn(core, turn);
 	// EC-2: after the end no fallback and no limit close: the caller is gone.
 	if (core.ended) return;
+	if (outcome.kind === "interrupted") return;
 	if (outcome.kind === "llm_failed") {
 		core.modelFailures++;
 		if (core.modelFailures > (core.deps.model_failures_tolerated ?? 0)) {

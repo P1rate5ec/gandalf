@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { VoiceAdapter } from "../../adapters/voice/port.js";
+import { BACKCHANNEL_WORDS } from "../../domain/confirmation/index.js";
 import type { Result } from "../../domain/shared/result.js";
+import { renderForSpeech } from "../../domain/speech/index.js";
 import type { CallRecord } from "../../services/call_record.js";
 import { CAPTURE_JS } from "./capture_script.js";
 import { guardLoopback } from "./door.js";
@@ -109,6 +112,7 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 		timezone: deps.timezone,
 		model: deps.model,
 		voice: deps.voice !== undefined,
+		backchannels: BACKCHANNEL_WORDS,
 		inspection_url: deps.inspection_url ?? null,
 	}));
 
@@ -118,8 +122,14 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 		body: unknown,
 		reply: { code(n: number): { send(b: unknown): unknown } } & {
 			type(t: string): unknown;
+			raw: ServerResponse;
 		},
 	) => {
+		// BR-1: a page that went away gives the brain's stream up as well.
+		const gone = new AbortController();
+		reply.raw.once("close", () => {
+			if (!reply.raw.writableEnded) gone.abort();
+		});
 		let answer: Response;
 		try {
 			answer = await request(`${deps.brain_url}${path}`, {
@@ -129,6 +139,7 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 					"content-type": "application/json",
 				},
 				body: JSON.stringify(body ?? {}),
+				signal: gone.signal,
 			});
 		} catch {
 			return reply.code(502).send({ code: "brain_unreachable" });
@@ -187,7 +198,8 @@ export function buildPhoneApp(deps: PhoneAppDeps): FastifyInstance {
 		if (!body.success) return reply.code(400).send({ code: "bad_request" });
 		try {
 			const audio = await deps.voice.synthesize({
-				text: body.data.text,
+				// Said in words; the page keeps the written sentence for its spoken reports.
+				text: renderForSpeech(body.data.text),
 				signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
 			});
 			return reply.type("audio/wav").send(Buffer.from(audio));

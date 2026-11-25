@@ -1,6 +1,6 @@
 // Wave 2 task 8, fix round 1 (ruling M): /end and the idle sweep against the call lock.
-// - /end does not take the lock. A report still WAITING for the lock when /end arrives answers
-//   404 call_not_found once it gets the lock, writes nothing, and nothing hangs. A turn waiting
+// - /end does not take the lock. A report still WAITING for the lock when /end arrives is applied
+//   as a late report (BR-3: it only shortens the record), and nothing hangs. A turn waiting
 //   there is input after the end (D-024, D-027 EC-8): 202 call_ended, screened and kept as the
 //   caller's words, never spoken, no model call, no tool.
 // - sweepIdle skips a call whose lock is busy and sweeps it once the lock is free.
@@ -70,7 +70,8 @@ function armHold(): void {
 const speech = (text: string) => ({ kind: "speech", text });
 
 describe("/end while something waits for the lock", () => {
-	test("a report waiting behind a turn answers 404 call_not_found after /end and writes nothing", async () => {
+	// BR-3 changed this: such a report was a 404 and wrote nothing; the last turn stayed in full.
+	test("a report waiting behind a turn is taken after /end: it only shortens the record", async () => {
 		const turn = await gatedTurn(calls);
 		let pendingWhileHeld = false;
 		let ended: Response | undefined;
@@ -96,12 +97,10 @@ describe("/end while something waits for the lock", () => {
 		expect(ended?.status).toBe(200);
 		await turn.reading;
 		const answered = await report.response;
-		expect(answered.status).toBe(404);
-		expect(await answered.json()).toEqual({ code: "call_not_found" });
-		// Nothing the report carried was written.
+		expect(answered.status).toBe(204);
 		const rows = await calls.assistantRows(turn.callId);
-		expect(rows.filter((r) => r.wasInterrupted)).toHaveLength(0);
-		expect(rows.map((r) => r.text)).not.toContain("Sure thing.");
+		expect(rows.at(-1)?.text).toBe("Sure thing.");
+		expect(rows.at(-1)?.wasInterrupted).toBe(true);
 		expect(await calls.actions(turn.callId)).not.toContain("read_back_spoken");
 		// D-027 EC-8: a later input inside the grace is taken (202 call_ended), not a hang, and
 		// kept as the caller's words; nothing is said.

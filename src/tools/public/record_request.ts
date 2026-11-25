@@ -32,6 +32,8 @@ const LINES: Readonly<Record<RequestKind, string>> = {
 	other_message: "I've passed your message to the team.",
 };
 
+const FOLLOW_UP = ", and someone will follow up with you.";
+
 const args = z.strictObject({
 	kind: z
 		.enum(REQUEST_KINDS)
@@ -65,6 +67,11 @@ export const recordRequestTool = defineTool({
 			...input,
 		});
 		const known = (await confirmedContact(ctx)) !== undefined;
+		// L-20: no follow-up is promised to a caller nobody can reach yet.
+		const line =
+			known || ctx.call.from_e164 !== null
+				? LINES[input.kind]
+				: LINES[input.kind].replace(FOLLOW_UP, ".");
 		return {
 			status: "ok",
 			code: recorded.urgent ? "request_recorded_urgent" : "request_recorded",
@@ -75,8 +82,8 @@ export const recordRequestTool = defineTool({
 					: "The team has the message but no confirmed way to reach the caller: offer to take their name and number with save_caller_details.",
 			},
 			speak: recorded.urgent
-				? `${ctx.deps.config.emergency.script_text} ${LINES[input.kind]}`
-				: LINES[input.kind],
+				? `${ctx.deps.config.emergency.script_text} ${line}`
+				: line,
 			...(recorded.urgent
 				? { effects: [{ type: "mark_urgent" as const }] }
 				: {}),

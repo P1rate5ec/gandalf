@@ -14,6 +14,8 @@ import {
 import {
 	awaitedAction,
 	handleAwaitedReply,
+	handleBackchannel,
+	noteBackchannel,
 	noteLapsed,
 	noteNeverHeard,
 	repeatPendingReadBack,
@@ -33,6 +35,10 @@ import {
 	modelTurn,
 	sayIfNothingSaid,
 } from "./model_turn.js";
+import {
+	handOffOtherLanguage,
+	takeOtherLanguageNumber,
+} from "./other_language.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
@@ -54,6 +60,7 @@ async function* speech(
 	const { text } = noted;
 	const matched = firstEmergency(core, input, noted);
 	if (matched !== undefined) yield* speakEmergency(core, turn);
+	noteBackchannel(core, turn, text);
 	await afterScreen(core, matched, async () => {
 		await persistCallerInput(core, input, noted);
 		if (core.mode === "normal") {
@@ -75,6 +82,9 @@ async function* speech(
 		core.history.addEvent(EVENTS.emergency_delivered);
 		return;
 	}
+	if (yield* handleBackchannel(core, turn, text)) return;
+	// L-16: words that are certainly another language go to a person, never to the model.
+	if (yield* handOffOtherLanguage(core, turn, text)) return;
 	// Task 10: a reply to the awaited, heard read-back is decided by code, not the model.
 	const heard = await awaitedAction(core, turn);
 	if (heard !== undefined) {
@@ -140,6 +150,7 @@ async function* keypad(
 		yield* handleFallbackInput(core, turn, { kind: "dtmf", digits });
 		return;
 	}
+	if (yield* takeOtherLanguageNumber(core, turn, digits)) return;
 	// Ruling I: the decisive digit is read from the entry as received, not the stored text.
 	if (!(yield* handleKeypadOnAwaited(core, turn, digits, input.digits)))
 		yield* keypadToModel(core, turn, digits, input.digits);
