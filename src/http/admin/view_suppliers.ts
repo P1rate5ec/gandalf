@@ -9,9 +9,11 @@ import {
 	block,
 	col,
 	flags,
+	links,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -49,7 +51,7 @@ export function suppliersPage(
 		active: "/suppliers",
 		fmt,
 		body: html`${pagehead({ title: "Suppliers", lede: OFFICE_NOTE })}
-<p class="note"><a href="/suppliers/new">New supplier</a></p>
+${links(["/suppliers/new", "New supplier", "primary"])}
 ${table(
 	"Suppliers",
 	[
@@ -81,7 +83,7 @@ ${table(
 	data.calls.map((c) => ({
 		cells: [
 			html`<a href="/calls/${c.call_id}">${fmt.time(c.created_at)}</a>`,
-			stack(c.title, c.body),
+			stack(said(c.title), said(c.body)),
 			c.supplier_id === null
 				? html`<a href="/suppliers">no supplier's</a>`
 				: html`<a href="/suppliers/${c.supplier_id}">${nameOf(c.supplier_id)}'s</a>`,
@@ -112,7 +114,7 @@ export function deliveriesTable(
 			cells: [
 				fmt.time(d.expected_from),
 				fmt.time(d.expected_to),
-				stack(d.items, d.supplier_name),
+				stack(said(d.items), d.supplier_name),
 				html`${statusPill(d.state)}${d.late ? pill("late", "danger") : ""}${flags(d)}`,
 				jobLink(d.job_id),
 				...(acts
@@ -152,7 +154,7 @@ export function recordsTable(
 					? fmt.time(r.created_at)
 					: html`<a href="/calls/${r.call_id}">${fmt.time(r.created_at)}</a>`,
 				stack(words(r.kind), r.supplier_name),
-				r.said,
+				said(r.said),
 				fmt.money(r.amount_minor, r.currency),
 				html`${statusPill(r.state)}${flags(r)}`,
 				jobLink(r.job_id),
@@ -190,7 +192,7 @@ export function requestsTable(
 			return {
 				cells: [
 					html`<a href="/suppliers/${r.supplier_id}">${r.number}</a>`,
-					stack(r.items, r.supplier_name),
+					stack(said(r.items), r.supplier_name),
 					r.needed_by ?? "-",
 					html`${statusPill(r.state)}${flags(r)}`,
 					fmt.time(r.sent_at),
@@ -265,9 +267,9 @@ export function supplierPage(
 		})}
 ${note(WORDS_NOTE)}
 ${requestsTable(data.requests, fmt, true)}
-<p class="note"><a href="/suppliers/${supplier.id}/request">New purchase request</a></p>
+${links([`/suppliers/${supplier.id}/request`, "New purchase request", "primary"])}
 ${recordsTable(data.records, fmt)}
-<p class="note"><a href="/suppliers/${supplier.id}/words">Record what they said</a></p>
+${links([`/suppliers/${supplier.id}/words`, "Record what they said"])}
 ${deliveriesTable("Deliveries", data.deliveries, fmt, true)}
 ${block(
 	"A delivery they said to expect",
@@ -291,7 +293,7 @@ ${
 				"Calls from their number, not yet on a record",
 				html`${data.calls.map(
 					(c) =>
-						html`<p><a href="/calls/${c.call_id}">${c.title}</a> · <code>${c.task_id}</code></p><p class="note">${c.body}</p>`,
+						html`<p><a href="/calls/${c.call_id}">${said(c.title)}</a> · <code>${c.task_id}</code></p><p class="note">${said(c.body)}</p>`,
 				)}`,
 				"Put the code on the record when you write down what they said.",
 			)

@@ -1,3 +1,4 @@
+import { ownerSentence } from "../../domain/design/owner_words.js";
 import type {
 	FollowUpsView,
 	getOutboxMessage,
@@ -7,6 +8,7 @@ import {
 	col,
 	note,
 	pagehead,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -15,9 +17,11 @@ import {
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
-import { page } from "./layout.js";
+import { page, SENDING_LINE } from "./layout.js";
+import { recordByHand } from "./view_follow_ups_details.js";
 import {
 	buttonForm,
+	deliveryNote,
 	SIMULATED_LABEL,
 	simulatedPill,
 } from "./view_functions.js";
@@ -26,19 +30,8 @@ const act = (
 	name: string,
 	label: string,
 	fields: Readonly<Record<string, string>> = {},
-) => buttonForm(`/follow-ups/${name}`, label, fields);
-
-/** A form the owner types into. Every field is plain text; the server checks each one. */
-function typed(
-	name: string,
-	label: string,
-	fields: readonly (readonly [name: string, hint: string, value?: string])[],
-): SafeHtml {
-	return html`<form class="desk-card desk-actions" method="post" action="/follow-ups/${name}">${fields.map(
-		([field, hint, value]) =>
-			html`<input type="text" name="${field}" placeholder="${hint}" aria-label="${hint}" autocomplete="off" value="${value ?? ""}">`,
-	)}<button type="submit">${label}</button></form>`;
-}
+	look: "" | "primary" = "",
+) => buttonForm(`/follow-ups/${name}`, label, fields, look);
 
 const CAMPAIGNS = [
 	"pre_season",
@@ -54,7 +47,7 @@ function approvals(view: FollowUpsView): SafeHtml {
 		table(
 			"Messages that wait",
 			[
-				col("Trigger", "label"),
+				col("Why", "label"),
 				col("To", "contact"),
 				col("Message", "wide"),
 				col("Answer", "status"),
@@ -63,14 +56,21 @@ function approvals(view: FollowUpsView): SafeHtml {
 				cells: [
 					words(row.trigger_id),
 					row.to,
-					row.body ?? "The message cannot be built now.",
+					row.body === null
+						? "The message cannot be built now."
+						: said(row.body),
 					html`${
 						row.payload_sha256 === null || row.body === null
 							? ""
-							: act("send-approve", "Approve", {
-									queue_id: row.id,
-									payload_sha256: row.payload_sha256,
-								})
+							: act(
+									"send-approve",
+									"Approve",
+									{
+										queue_id: row.id,
+										payload_sha256: row.payload_sha256,
+									},
+									"primary",
+								)
 					}${act("send-decline", "Decline", { queue_id: row.id })}`,
 				],
 			})),
@@ -80,53 +80,59 @@ function approvals(view: FollowUpsView): SafeHtml {
 	);
 }
 
+/** "setting.quiet_hours" is a place in the settings; the owner reads the setting's name. */
+const factName = (fact: string): string =>
+	words(fact.slice(fact.lastIndexOf(".") + 1));
+
 function dryRun(view: FollowUpsView): SafeHtml {
 	const blocked = view.preview.blocked.map((b) => ({
 		cells: [
 			words(b.trigger_id),
 			"-",
-			"cannot run",
-			`not set: ${b.facts.join(", ")}`,
+			"cannot be made",
+			`not set: ${b.facts.map(factName).join(", ")}`,
 		],
 	}));
 	const entries = view.preview.entries.map((e) => ({
 		cells: [
 			words(e.trigger_id),
 			e.recipient ?? "-",
-			e.outcome === "send" ? "would be simulated" : words(e.outcome),
+			e.outcome === "send" ? "would be made" : words(e.outcome),
 			e.reason === null
 				? "-"
-				: words(e.detail === null ? e.reason : `${e.reason}: ${e.detail}`),
+				: ownerSentence(
+						e.detail === null ? e.reason : `${e.reason}: ${e.detail}`,
+					),
 		],
 	}));
 	return block(
-		"What would go out now, and why not",
+		"What would go out now",
 		table(
-			"Dry run",
+			"What would go out now, and why not",
 			[
-				col("Trigger", "label"),
+				col("Why", "label"),
 				col("To", "contact"),
 				col("Outcome", "label"),
 				col("Reason", "wide"),
 			],
 			[...entries, ...blocked],
-			"No candidate.",
+			"Nothing is due.",
 		),
-		view.preview.more ? "the first ones only" : "reads only",
+		view.preview.more ? "the first ones only" : undefined,
 	);
 }
 
 function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 	return html`${block(
-		html`Outbox ${simulatedPill()}`,
+		"Messages made",
 		table(
-			"Simulated messages",
+			"Messages made",
 			[
 				col("When", "time"),
-				col("Function", "num"),
-				col("Trigger", "label"),
+				col("No.", "num"),
+				col("Why", "label"),
 				col("To", "contact"),
-				col("Delivery", "wide"),
+				col("Delivery", "status"),
 				col("Message", "label"),
 			],
 			view.outbox.map((row) => ({
@@ -135,20 +141,20 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					row.function_number ?? "-",
 					words(row.trigger_id),
 					row.to,
-					SIMULATED_LABEL,
+					simulatedPill(),
 					html`<a href="/follow-ups/outbox/${row.id}">open</a>`,
 				],
 			})),
-			"Nothing has been simulated yet.",
+			"No message has been made yet.",
 		),
 	)}${block(
-		"Queue",
+		"Waiting to go",
 		table(
-			"Queue",
+			"Waiting to go",
 			[
 				col("Due", "time"),
-				col("Function", "num"),
-				col("Trigger", "label"),
+				col("No.", "num"),
+				col("Why", "label"),
 				col("To", "contact"),
 				col("State", "label"),
 				col("Reason", "wide"),
@@ -160,10 +166,10 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					words(row.trigger_id),
 					row.to,
 					row.state === "sent" ? SIMULATED_LABEL : words(row.state),
-					row.reason === null ? "-" : words(row.reason),
+					row.reason === null ? "-" : ownerSentence(row.reason),
 				],
 			})),
-			"The queue is empty.",
+			"Nothing is waiting to go.",
 		),
 	)}`;
 }
@@ -182,13 +188,7 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 				],
 			})),
 			"No open job.",
-		)}${typed("job-create", "Create a job", [
-			["contact_id", "Contact id"],
-			["service_id", "Service key (optional)"],
-		])}${typed("job-next-phase", "Set a follow-up date", [
-			["job_id", "Job id"],
-			["at", "2030-01-31T15:00:00Z"],
-		])}`,
+		)}`,
 	)}${block(
 		"Estimates and quotes sent",
 		html`${table(
@@ -221,10 +221,7 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 				],
 			})),
 			"None approved.",
-		)}${typed("hold-end", "Set the end of a hold", [
-			["product_request_id", "Hold id"],
-			["expires_at", "2030-01-31T15:00:00Z"],
-		])}`,
+		)}`,
 	)}${block(
 		"Visits, emergencies, complaints",
 		html`${table(
@@ -258,46 +255,17 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 				],
 			})),
 			"No open complaint.",
-		)}${typed("visit-type", "Set the kind of a visit", [
-			["appointment_id", "Visit id"],
-			["type", "estimate_visit, pickup, delivery or owner_call"],
-		])}`,
-	)}${block(
-		"A person",
-		html`${typed("consent", "Record consent", [
-			["contact_id", "Contact id"],
-			["channel", "sms or email", "sms"],
-			["purpose", "transactional, service or marketing"],
-			["status", "given or declined", "given"],
-			["source", "call, web_form, paper, in_person or message"],
-			["wording_version", "Version of the wording"],
-		])}${typed("timezone", "Set their time zone", [
-			["contact_id", "Contact id"],
-			["timezone", "America/Toronto"],
-		])}${typed("opt-out", "Opt them out", [
-			["contact_id", "Contact id"],
-			["channel", "sms or email", "sms"],
-		])}${typed("opt-in", "Opt them in again", [
-			["contact_id", "Contact id"],
-			["channel", "sms or email", "sms"],
-		])}${typed("complaint-open", "Open a complaint", [["contact_id", "Contact id"]])}${typed(
-			"contact-event",
-			"Record an answer",
-			[
-				["contact_id", "Contact id"],
-				["kind", "declined or invalid_number_or_bounce"],
-			],
 		)}`,
 	)}`;
 }
 
 function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 	return html`${block(
-		"Campaign runs",
+		"Messages to many people",
 		html`${table(
-			"Runs",
+			"Messages to many people",
 			[
-				col("Trigger", "label"),
+				col("Why", "label"),
 				col("People", "num"),
 				col("Status", "status"),
 				col("Until", "time"),
@@ -310,21 +278,21 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					statusPill(run.status),
 					fmt.time(run.expires_at),
 					run.status === "prepared"
-						? html`${act("run-approve", "Approve", { run_id: run.id })}${act("run-cancel", "Cancel", { run_id: run.id })}`
+						? html`${act("run-approve", "Approve", { run_id: run.id }, "primary")}${act("run-cancel", "Cancel", { run_id: run.id })}`
 						: run.status === "approved"
 							? act("run-cancel", "Cancel", { run_id: run.id })
 							: "-",
 				],
 			})),
-			"No run prepared.",
+			"None prepared.",
 		)}<div class="desk-actions">${CAMPAIGNS.map((trigger_id) =>
 			act("run-prepare", `Prepare: ${words(trigger_id)}`, { trigger_id }),
-		)}</div>${typed("announcement", "Prepare an announcement", [["subject", "What is new"]])}`,
-		"an approval covers one run, for seven days",
+		)}</div>`,
+		"a yes covers one of these, for seven days",
 	)}${block(
 		"Offers",
 		html`${table(
-			"Offer policies",
+			"Offers",
 			[
 				col("Kind", "label"),
 				col("Version", "num"),
@@ -343,18 +311,14 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 						: "-",
 				],
 			})),
-			"No offer policy: nothing is ever offered.",
-		)}${typed("offer-draft", "Draft an offer", [
-			["kind", "referral_reward or repeat_customer"],
-			["amount_minor", "Amount in cents, such as 2500"],
-			["currency", "CAD"],
-		])}`,
+			"None: nothing is ever offered.",
+		)}`,
 	)}${block(
 		"Wording",
 		html`${table(
 			"Templates",
 			[
-				col("Trigger", "label"),
+				col("Why", "label"),
 				col("Channel", "label"),
 				col("Version", "num"),
 				col("Text", "wide"),
@@ -365,44 +329,32 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					words(t.trigger_id),
 					t.channel,
 					t.version,
-					t.body,
+					said(t.body),
 					t.status === "draft"
-						? act("template-approve", "Approve", { template_id: t.id })
+						? act(
+								"template-approve",
+								"Approve",
+								{ template_id: t.id },
+								"primary",
+							)
 						: statusPill(t.status),
 				],
 			})),
 			"No wording yet.",
-		)}${typed("template-draft", "Draft wording", [
-			["trigger_id", "Trigger, such as missed_call"],
-			["channel", "sms or email", "sms"],
-			["body", "{{business_name}}: ... Reply STOP to opt out."],
-		])}`,
+		)}`,
 		"only an approved version is ever used",
-	)}${block(
-		"Settings",
-		html`${table(
-			"Settings",
-			[col("Setting", "code"), col("Value", "wide")],
-			view.settings.map((s) => ({ cells: [s.key, s.value ?? "not set"] })),
-		)}${typed("setting", "Set", [
-			["key", "Setting"],
-			["value", "JSON value; empty to unset"],
-		])}`,
 	)}`;
 }
 
 export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
 	return page({
-		title: "Follow-ups",
+		title: "Waiting and sent",
 		active: "/follow-ups",
 		fmt,
 		body: html`${pagehead({
-			title: "Follow-ups",
-			tags: simulatedPill(),
-			lede: "What is queued, what went to the local outbox, what waits for you, and what you record.",
-		})}${note(
-			`Every delivery is ${SIMULATED_LABEL}. No provider is connected; nothing leaves this machine.`,
-		)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every function is off.")}${act("run", "Run the engine now (simulated)")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}`,
+			title: "Waiting and sent",
+			lede: "What waits for your yes, what is waiting to go, and what was made.",
+		})}${deliveryNote()}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Check now what is due")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
 	});
 }
 
@@ -411,17 +363,17 @@ export function outboxMessagePage(
 	fmt: Formatter,
 ): SafeHtml {
 	return page({
-		title: "Simulated message",
+		title: "Message",
 		active: "/follow-ups",
 		detail: true,
 		fmt,
 		body: html`${pagehead({
-			title: "Simulated message",
+			title: "Message",
 			tags: simulatedPill(),
-			lede: `${SIMULATED_LABEL}. This is the text that would have gone out.`,
+			lede: SENDING_LINE,
 		})}${block(
 			"The message",
-			html`<dl><dt>Function</dt><dd>${message.function_number ?? "-"}</dd><dt>Trigger</dt><dd>${words(message.trigger_id)}</dd><dt>Channel</dt><dd>${message.channel}</dd><dt>To</dt><dd>${message.to}</dd><dt>Written to the outbox</dt><dd>${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${SIMULATED_LABEL}</dd><dt>Text</dt><dd>${message.body}</dd></dl>`,
+			html`<dl class="facts"><dt>Automatic message</dt><dd>${message.function_number === null ? "-" : `number ${message.function_number}`}</dd><dt>Why</dt><dd>${words(message.trigger_id)}</dd><dt>By</dt><dd>${words(message.channel)}</dd><dt>To</dt><dd>${message.to}</dd><dt>Made</dt><dd class="when">${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${SIMULATED_LABEL}</dd><dt>Words</dt><dd>${said(message.body)}</dd></dl>`,
 		)}`,
 	});
 }

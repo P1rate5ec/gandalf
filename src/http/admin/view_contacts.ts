@@ -6,6 +6,7 @@ import {
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -46,7 +47,7 @@ export function contactsPage(
 		fmt,
 		body: html`${pagehead({
 			title: "Contacts",
-			lede: html`Newest first. Numbers and emails are masked here; open a contact for the full record. The id is what <span class="mono kbd">pnpm contact:delete --contact-id</span> takes: select it and copy.`,
+			lede: "Newest first. Numbers and emails are masked here; open a contact for the full record.",
 		})}
 ${table(
 	"Contacts",
@@ -101,7 +102,7 @@ function identity(view: ContactView, fmt: Formatter): SafeHtml {
 <dt>Email</dt><dd>${text(contact.email)}</dd>
 <dt>Preferred contact</dt><dd>${text(contact.preferredContactMethod)}</dd>
 <dt>Created</dt><dd class="when">${fmt.time(contact.createdAt)}</dd>
-<dt>Notes</dt><dd>${text(contact.notes)}</dd>
+<dt>Notes</dt><dd>${said(contact.notes)}</dd>
 </dl>
 </div>
 </section>`;
@@ -130,11 +131,11 @@ ${block(
 		[col("Address", "wide"), col("Verified", "status"), col("Notes", "text")],
 		view.job_sites.map((j) => ({
 			cells: [
-				html`<b>${j.addressText}</b>`,
+				html`<b>${said(j.addressText)}</b>`,
 				j.addressVerifiedAt === null
 					? pill("unverified")
 					: pill("verified", "mint", " pill-check"),
-				text(j.notes),
+				said(j.notes),
 			],
 		})),
 		"No job sites.",
@@ -177,7 +178,7 @@ ${block(
 				fmt.time(l.created_at),
 				l.kind,
 				statusPill(l.status),
-				text(l.job_type),
+				said(l.job_type),
 				l.call_id === null ? "-" : html`<a href="/calls/${l.call_id}">call</a>`,
 			],
 		})),
@@ -199,7 +200,7 @@ ${block(
 				fmt.time(a.starts_at),
 				fmt.time(a.ends_at),
 				statusPill(a.status),
-				text(a.purpose),
+				said(a.purpose),
 			],
 		})),
 		"No appointments.",
@@ -221,8 +222,8 @@ ${block(
 				t.kind === "urgent" ? pill("urgent", "danger") : words(t.kind),
 				statusPill(t.status),
 				t.call_id === null
-					? t.title
-					: html`<a href="/calls/${t.call_id}">${t.title}</a>`,
+					? said(t.title)
+					: html`<a href="/calls/${t.call_id}">${said(t.title)}</a>`,
 			],
 		})),
 		"No tasks.",

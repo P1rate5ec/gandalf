@@ -5,7 +5,7 @@ import {
 	formatMoneyForSpeech,
 } from "../../domain/pricing/index.js";
 import type { PricedLine } from "../../services/office/lines.js";
-import { col, table, words } from "./components.js";
+import { col, said, table, words } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { percent } from "./view_office_common.js";
@@ -43,14 +43,14 @@ export function linesTable(
 		],
 		lines.map((l) => ({
 			cells: [
-				l.description,
+				said(l.description),
 				`${l.quantity} ${l.unit}`,
 				fmt.money(l.unit_minor, amounts.currency),
 				percent(l.markup_bps),
 				fmt.money(l.amount_minor, amounts.currency),
 				words(l.tax_class),
 				words(l.price_source),
-				l.owner_words ?? "-",
+				said(l.owner_words),
 			],
 		})),
 		"No lines.",

@@ -27,6 +27,7 @@ import {
 	activeContentProblems,
 	structureProblems,
 } from "../http/page_checks.js";
+import { definePreviewChecks } from "./preview_checks.js";
 
 /*
  * `pnpm ui:preview` (2026-11-17): two commands. The first builds a database from the demo
@@ -173,6 +174,8 @@ describe("ui:preview output", () => {
 		expect(err).toMatch(/usage/);
 	});
 });
+
+definePreviewChecks(read, pages);
 
 /** Every project file reachable from `entry` through relative imports. */
 function closure(entry: string): Map<string, string> {

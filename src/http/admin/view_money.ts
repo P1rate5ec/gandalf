@@ -38,8 +38,8 @@ export function moneyPage(view: MoneyView, fmt: Formatter): SafeHtml {
 			title: "Money",
 			lede: "Added up from the invoices, estimates, change orders and payments on record, one currency at a time.",
 		})}
-${view.has_seeded ? note("Some of this is fictional test data.") : ""}
-${view.month === null ? note("No business timezone is configured, so there is no month to add up.") : ""}
+${view.has_seeded ? note("Some of this is example data.") : ""}
+${view.month === null ? note("Time zone not set, so there is no month to add up.") : ""}
 ${view.currencies.length === 0 ? html`<p class="note">Nothing on record yet.</p>` : ""}
 ${view.currencies.map((c) => section(c, fmt))}`,
 	});

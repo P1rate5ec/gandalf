@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { callTurns } from "../../../src/db/schema.js";
+import { OWNER_WORDS } from "../../../src/domain/design/owner_words.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { toneOf } from "../../../src/http/admin/tone.js";
 import { cssRules, selectorsOf } from "./page_checks.js";
@@ -373,9 +374,14 @@ describe("pill tones and stored values (fix round 1)", () => {
 				)
 					continue;
 				checked++;
-				expect(tone, `${url}: ${label}`).toBe(
-					toneOf((label ?? "").replaceAll(" ", "_")),
-				);
+				// A pill shows the owner's word for a stored value; its colour is the value's.
+				const stored = [
+					(label ?? "").replaceAll(" ", "_"),
+					...Object.entries(OWNER_WORDS)
+						.filter(([, shown]) => shown === label)
+						.map(([value]) => value),
+				];
+				expect(stored.map(toneOf), `${url}: ${label}`).toContain(tone);
 			}
 		}
 		expect(checked).toBeGreaterThan(3);

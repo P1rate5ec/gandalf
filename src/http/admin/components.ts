@@ -1,3 +1,4 @@
+import { ownerWords } from "../../domain/design/owner_words.js";
 import { html, type SafeHtml } from "./html.js";
 import { type IconName, icon } from "./icons.js";
 import { type Tone, toneOf } from "./tone.js";
@@ -9,8 +10,33 @@ import { type Tone, toneOf } from "./tone.js";
 
 export const text = (value: string | null | undefined): string => value ?? "-";
 
-/** Stored vocabulary words read better with spaces; the value itself is unchanged. */
-export const words = (value: string): string => value.replaceAll("_", " ");
+/** A stored value in the owner's words; the value itself is unchanged. */
+export const words = ownerWords;
+
+/** A person's own words, or a record's, as stored. Never the page's own text. */
+export function said(stored: string | null | undefined): SafeHtml {
+	if (stored === null || stored === undefined || stored === "") return html`-`;
+	return html`<span class="said">${stored}</span>`;
+}
+
+/** What the owner does not need every day, shut until it is opened. */
+export function details(summary: string, content: SafeHtml): SafeHtml {
+	return html`<details class="more"><summary>${summary}</summary><div class="more-body">${content}</div></details>`;
+}
+
+/** Links that act on the page: the first is the page's main step when it is filled. */
+export function links(
+	...items: readonly (readonly [
+		href: string,
+		label: string,
+		look?: "primary" | "ghost",
+	])[]
+): SafeHtml {
+	return html`<p class="page-links">${items.map(
+		([href, label, look]) =>
+			html`<a href="${href}" class="btn${look === "primary" ? " btn-primary" : ""}">${label}</a>`,
+	)}</p>`;
+}
 
 type PillTone = Tone | "flag";
 
@@ -37,7 +63,7 @@ export function flags(row: {
 	is_seeded?: boolean;
 	is_simulated?: boolean;
 }): SafeHtml {
-	return html`${row.is_seeded ? pill("seeded", "flag") : ""}${row.is_simulated ? pill("simulated", "flag") : ""}`;
+	return html`${row.is_seeded ? pill(words("seeded"), "flag") : ""}${row.is_simulated ? pill("simulated", "flag") : ""}`;
 }
 
 /**

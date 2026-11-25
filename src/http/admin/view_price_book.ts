@@ -3,9 +3,11 @@ import {
 	block,
 	col,
 	flags,
+	links,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	table,
 	words,
@@ -26,7 +28,7 @@ export function priceBookPage(
 	const rows = items.map((item) => ({
 		cells: [
 			stack(item.code, flags(item)),
-			item.description,
+			said(item.description),
 			item.unit,
 			fmt.money(item.cost_minor, item.currency),
 			fmt.money(item.price_minor, item.currency),
@@ -77,7 +79,7 @@ ${block(
 	]),
 	"The code decides: an existing code is replaced.",
 )}
-${block("Import a file", html`<p class="note"><a href="/price-book/import">Import a CSV file</a></p>`)}`,
+${block("Import a file", links(["/price-book/import", "Import a CSV file"]))}`,
 	});
 }
 

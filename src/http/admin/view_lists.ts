@@ -9,10 +9,12 @@ import type {
 import {
 	block,
 	col,
+	details,
 	flags,
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -35,7 +37,7 @@ export function leadsPage(rows: readonly LeadRow[], fmt: Formatter): SafeHtml {
 		fmt,
 		body: html`${pagehead({
 			title: "Leads",
-			lede: "Work the receptionist captured, newest first. Copper means a person still has to act.",
+			lede: "Work people asked for, newest first.",
 		})}
 ${table(
 	"Leads",
@@ -51,10 +53,10 @@ ${table(
 		cells: [
 			fmt.time(l.created_at),
 			html`${statusPill(l.status)}${l.is_verified ? pill("verified", "mint", " pill-check") : pill("unverified")}${flags(l)}`,
-			stack(text(l.contact_name), l.kind),
-			stack(text(l.job_type), text(l.location_text)),
-			stack(text(l.timing_text), text(l.budget_text)),
-			text(l.details),
+			stack(text(l.contact_name), words(l.kind)),
+			stack(said(l.job_type), said(l.location_text)),
+			stack(said(l.timing_text), said(l.budget_text)),
+			said(l.details),
 		],
 	})),
 	"No leads yet.",
@@ -68,7 +70,7 @@ export function appointmentsPage(
 ): SafeHtml {
 	const tz = fmt.timezoneConfigured
 		? html`<p class="lede">Times are in ${fmt.timezone}. Upcoming first.</p>`
-		: note("Business timezone not configured: times are shown in UTC.");
+		: note("Time zone not set: times are in UTC.");
 	return page({
 		title: "Appointments",
 		active: "/appointments",
@@ -94,7 +96,7 @@ ${table(
 				text(a.contact_name),
 				html`<span class="mono">${a.resource_id}</span>`,
 			),
-			text(a.purpose),
+			said(a.purpose),
 			flags(a),
 		],
 	})),
@@ -131,8 +133,8 @@ ${table(
 			html`${statusPill(t.status)}${t.kind === "urgent" ? pill("urgent", "danger") : html`<span class="cell-sub">${words(t.kind)}</span>`}`,
 			t.priority,
 			stack(
-				html`<b>${t.call_id === null ? t.title : html`<a href="/calls/${t.call_id}">${t.title}</a>`}</b>`,
-				text(t.body),
+				html`<b>${t.call_id === null ? said(t.title) : html`<a href="/calls/${t.call_id}">${said(t.title)}</a>`}</b>`,
+				said(t.body),
 			),
 			flags(t),
 		],
@@ -193,7 +195,7 @@ export function offersPage(
 		fmt,
 		body: html`${pagehead({
 			title: "Offers",
-			lede: "Product requests waiting on the owner, and every step of a price negotiation with the policy version it ran under.",
+			lede: "Products people asked for.",
 		})}
 ${block(
 	"Product requests",
@@ -204,7 +206,6 @@ ${block(
 			col("Status · Kind", "status"),
 			col("Product", "name"),
 			col("Qty · Unit price", "num"),
-			col("Policy", "code"),
 			col("Flags", "flags"),
 		],
 		data.requests.map((r) => ({
@@ -213,23 +214,22 @@ ${block(
 				html`${statusPill(r.status)}<span class="cell-sub">${words(r.kind)}</span>`,
 				html`${r.product_name} <span class="mono chip">${r.sku}</span>`,
 				stack(r.quantity, fmt.money(r.unit_price_cents, r.currency)),
-				policy(r.policy_version),
 				flags(r),
 			],
 		})),
 		"No product requests yet.",
 	),
 )}
-${block(
-	"Negotiation events",
-	table(
-		"Negotiation events",
+${details(
+	"Details: prices discussed",
+	html`${table(
+		"Prices discussed",
 		[
 			col("At", "time"),
 			col("Decision", "status"),
 			col("Product", "name"),
 			col("Qty · Offered unit price", "num"),
-			col("Policy version", "code"),
+			col("Rules version", "code"),
 		],
 		data.events.map((e) => ({
 			cells: [
@@ -240,8 +240,19 @@ ${block(
 				policy(e.policy_version),
 			],
 		})),
-		"No negotiation events yet.",
-	),
+		"No price was discussed yet.",
+	)}${table(
+		"Rules each request was made under",
+		[
+			col("Created", "time"),
+			col("Product", "name"),
+			col("Rules version", "code"),
+		],
+		data.requests.map((r) => ({
+			cells: [fmt.time(r.created_at), r.product_name, policy(r.policy_version)],
+		})),
+		"No product requests yet.",
+	)}`,
 )}`,
 	});
 }

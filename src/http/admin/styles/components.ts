@@ -48,6 +48,10 @@ export const COMPONENTS_CSS = `
 .note-copper .ico, .note-copper a { color: var(--color-on-warning-muted); }
 .note-danger { background: var(--color-error-muted); color: var(--color-on-error-muted); }
 
+.page-links { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin: var(--spacing-4) 0; }
+.block .page-links { margin-bottom: 0; }
+.desk-stop { margin-top: var(--spacing-8); }
+
 .pager { display: flex; justify-content: flex-end; margin-top: var(--spacing-4); }
 .chev { display: grid; place-items: center; color: var(--color-icon-secondary); }
 .btn .chev { color: inherit; }

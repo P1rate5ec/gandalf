@@ -3,6 +3,7 @@ import type { BusinessConfig } from "../../config/business.js";
 export interface Formatter {
 	readonly timezone: string;
 	readonly timezoneConfigured: boolean;
+	/** Never breaks inside the instant; unset, it says so beside every time. */
 	time(at: Date | null): string;
 	money(cents: number | null, currency: string | null): string;
 }
@@ -53,7 +54,14 @@ export function createFormatter(config: BusinessConfig): Formatter {
 			if (at === null) return "-";
 			const get = (type: string) =>
 				parts.formatToParts(at).find((p) => p.type === type)?.value ?? "";
-			return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")} ${get("timeZoneName")}`;
+			const instant = [
+				`${get("year")}-${get("month")}-${get("day")}`,
+				`${get("hour")}:${get("minute")}`,
+				get("timeZoneName"),
+			].join("\u00a0");
+			return configured === undefined
+				? `${instant} (time zone not set)`
+				: instant;
 		},
 		money: formatMoney,
 	};

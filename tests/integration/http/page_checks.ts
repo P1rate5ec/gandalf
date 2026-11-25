@@ -27,6 +27,8 @@ export const ALLOWED_TAGS = new Set([
 	"span",
 	"b",
 	"small",
+	"details",
+	"summary",
 	"time",
 	"h1",
 	"h2",

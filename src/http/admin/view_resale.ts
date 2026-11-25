@@ -8,6 +8,7 @@ import {
 	note,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -20,7 +21,7 @@ import { page } from "./layout.js";
 import { act, form, MINOR, RESALE_LEDE } from "./view_resale_common.js";
 
 const itemLink = (id: string, label: string | null): SafeHtml =>
-	html`<a href="/resale/stock/${id}">${label ?? "not named yet"}</a>`;
+	html`<a href="/resale/stock/${id}">${label === null ? "not named yet" : said(label)}</a>`;
 
 export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	const { currency } = desk;
@@ -74,10 +75,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	)}${block(
 		"Aged stock",
 		desk.aged === null
-			? note(
-					"How old is too old is not configured (resale.aged_days).",
-					"neutral",
-				)
+			? note("How old is too old is not set.", "neutral")
 			: table(
 					"Aged stock",
 					[col("Item", "wide"), col("For sale", "num"), col("Days", "num")],
@@ -189,7 +187,7 @@ function proposalBlock(record: Record_): SafeHtml {
 		"Proposal",
 		proposal === null
 			? note(
-					"No proposal. Describing photos sends them to the model provider.",
+					"No proposal. Describing photos sends them to an outside service.",
 					"neutral",
 				)
 			: table(
@@ -203,7 +201,7 @@ function proposalBlock(record: Record_): SafeHtml {
 							["Visible sizes", (proposal.measurements ?? []).join("; ")],
 							["Questions for you", (proposal.questions ?? []).join(" ")],
 						] as const
-					).map(([name, value]) => ({ cells: [name, text(value || null)] })),
+					).map(([name, value]) => ({ cells: [name, said(value)] })),
 				),
 		"a machine's guess from the photos; nothing here is a fact until you confirm it",
 	);
@@ -342,7 +340,7 @@ function factsBlocks(
 			listings.map((row) => ({
 				cells: [
 					words(row.channel),
-					stack(row.title, row.body),
+					stack(said(row.title), said(row.body)),
 					html`${statusPill(row.status)}${row.stale ? pill("out of date", "flag") : ""}`,
 					html`${row.status === "draft" ? act("listing-approve", "Approve", { listing_id: row.id, item_id: item.id }) : ""}${row.status === "approved" ? html`${act("listing-export", "Export", { listing_id: row.id, item_id: item.id })}${act("listing-published", "I published it", { listing_id: row.id, item_id: item.id })}` : ""}${row.status === "withdrawn" ? "" : act("listing-withdraw", "Withdraw", { listing_id: row.id, item_id: item.id })}`,
 				],
@@ -350,10 +348,7 @@ function factsBlocks(
 			"No listing yet.",
 		)}${
 			channels.length === 0
-				? note(
-						"No listing channel is configured (resale.listing_channels).",
-						"neutral",
-					)
+				? note("No place to list things is set.", "neutral")
 				: form(
 						"listing-draft",
 						"Draft a listing",
@@ -407,13 +402,13 @@ export function stockItemPage(
 	const body = html`${pagehead({
 		title,
 		tags: html`${statusPill(item.state)}${flags({ is_seeded: item.isSeeded })}`,
-		lede: item.ownerWords ?? RESALE_LEDE,
+		lede: item.ownerWords === null ? RESALE_LEDE : said(item.ownerWords),
 	})}${block(
 		"Photos",
 		html`${record.photos.map((photo, i) => html`<a href="/resale/photos/${photo.id}"><img src="/resale/photos/${photo.id}" alt="Photo ${i + 1}" width="180" loading="lazy"></a> `)}${
 			options.photos
 				? html`<form class="desk-card desk-actions" method="post" enctype="multipart/form-data" action="/resale/photo"><input type="hidden" name="item_id" value="${item.id}"><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-label="Photo"><button type="submit">Add a photo</button></form>`
-				: note("There is no photo folder in this process.", "neutral")
+				: note("No photo folder is set up.", "neutral")
 		}${options.describer && record.photos.length > 0 ? act("describe", "Send the photos to be described", { item_id: item.id }) : ""}`,
 	)}${open ? html`${proposalBlock(record)}${confirmForm(record)}` : item.confirmedAt === null ? "" : factsBlocks(record, listings, options.channels, fmt)}`;
 	return page({

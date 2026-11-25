@@ -7,8 +7,10 @@ import {
 	block,
 	col,
 	flags,
+	links,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -57,7 +59,7 @@ export function invoicesTable(
 		rows.map((row) => ({
 			cells: [
 				html`<a href="/invoices/${row.id}">${row.number}</a>`,
-				stack(row.title, row.contact_name ?? "-"),
+				stack(said(row.title), row.contact_name ?? "-"),
 				state(row),
 				words(row.kind),
 				stack(
@@ -83,11 +85,11 @@ export function invoicesPage(
 		active: "/invoices",
 		fmt,
 		body: html`${pagehead({ title: "Invoices", lede: OFFICE_NOTE })}
-<p class="note"><a href="/invoices/new">New invoice</a></p>
+${links(["/invoices/new", "New invoice", "primary"])}
 ${invoicesTable("Invoices", rows, fmt)}
 ${block(
 	"Reminders",
-	html`<p>${reminders.on ? "On" : "Off"}. Each reminder waits for your yes on the follow-ups page.</p>${
+	html`<p>${reminders.on ? "On" : "Off"}. Each reminder waits for your yes under Waiting and sent.</p>${
 		reminders.gaps.length === 0
 			? ""
 			: html`<p class="note">Not set, so none is made: ${reminders.gaps.join(", ")}.</p>`
@@ -197,7 +199,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		detail: true,
 		fmt,
 		body: html`${pagehead({
-			title: `No. ${view.number}: ${view.title}`,
+			title: html`No. ${view.number}: ${said(view.title)}`,
 			tags: html`${state(view)}${flags(view)}`,
 			lede: html`For <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.${view.job_id === null ? "" : html` On <a href="/jobs/${view.job_id}">the job</a>.`} Still open: ${fmt.money(view.due_minor, view.currency)}.`,
 		})}
@@ -205,7 +207,7 @@ ${linesTable(view.lines, view, fmt)}
 ${view.credited_minor === 0 ? "" : html`<p class="note">Already invoiced (deposits and progress), taken off: ${fmt.money(view.credited_minor, view.currency)}.</p>`}
 ${totalsList(view, fmt)}
 ${paymentsTable(view, fmt)}
-${block("Next", html`${acts}<p class="note"><a href="/invoices/${view.id}/print">Print</a></p>`, "A payment is your record of money that came in some other way. No card number is ever taken or stored here.")}`,
+${block("Next", html`${acts}${links([`/invoices/${view.id}/print`, "Print"])}`, "A payment is your record of money that came in some other way. No card number is ever taken or stored here.")}`,
 	});
 }
 

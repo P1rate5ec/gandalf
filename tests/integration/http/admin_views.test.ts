@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { calls } from "../../../src/db/schema.js";
+import { createFormatter } from "../../../src/http/admin/format.js";
 import {
 	type AdminFixture,
 	createAdminFixture,
@@ -134,17 +135,17 @@ describe("calls", () => {
 });
 
 describe("labels, formats and ordering", () => {
-	test("seeded rows are labelled wherever shown", async () => {
+	test("example rows are labelled wherever shown", async () => {
 		for (const url of ["/leads", "/tasks", "/products"]) {
-			expect((await get(url)).body, url).toContain("seeded");
+			expect((await get(url)).body, url).toContain("example data");
 		}
 	});
 
 	test("appointments use the business timezone when configured", async () => {
 		const res = await get("/appointments");
 		// 2030-01-08T15:00Z is 10:00 in Toronto (EST).
-		expect(res.body).toContain("2030-01-08 10:00 EST");
-		expect(res.body).not.toContain("timezone not configured");
+		expect(res.body).toMatch(/2030-01-08\s10:00\sEST/);
+		expect(res.body).not.toMatch(/time zone not set/i);
 	});
 
 	test("products: price from cents with currency, unknown otherwise", async () => {
@@ -160,7 +161,7 @@ describe("labels, formats and ordering", () => {
 		);
 	});
 
-	test("offers show requests and negotiation events with policy version", async () => {
+	test("offers show requests, and the prices discussed with their rules version in Details", async () => {
 		const res = await get("/offers");
 		expect(res.body).toContain("v3");
 		expect(res.body).toContain("counter");
@@ -189,16 +190,50 @@ describe("labels, formats and ordering", () => {
 });
 
 describe("unconfigured timezone", () => {
-	test("appointments render in UTC with a visible note", async () => {
+	test("every time on every page says the zone is not set, beside the time", async () => {
 		const bare = await createAdminFixture();
-		const res = await bare.app.inject({
+		for (const url of [
+			"/appointments",
+			"/calls",
+			"/tasks",
+			"/",
+			"/leads",
+			`/calls/${bare.callId}`,
+			`/contacts/${bare.contactId}`,
+		]) {
+			const { body } = await bare.app.inject({
+				method: "GET",
+				url,
+				headers: { authorization: GOOD_AUTH },
+			});
+			const times = body.match(/\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}\sUTC/g) ?? [];
+			expect(times.length, url).toBeGreaterThan(0);
+			expect(
+				body.match(/\d{2}:\d{2}\sUTC \(time zone not set\)/g) ?? [],
+				url,
+			).toHaveLength(times.length);
+			expect(body, url).toContain("Time zone not set: times are in UTC.");
+		}
+		const appointments = await bare.app.inject({
 			method: "GET",
 			url: "/appointments",
 			headers: { authorization: GOOD_AUTH },
 		});
-		expect(res.body).toContain("timezone not configured");
-		expect(res.body).toContain("2030-01-08 15:00 UTC");
+		expect(appointments.body).toMatch(/2030-01-08\s15:00\sUTC/);
 		await bare.close();
+	});
+
+	test("an instant never breaks; only the notice may", () => {
+		const at = new Date("2030-01-08T15:00:00.000Z");
+		const set = createFormatter({
+			locale: { timezone: "America/Toronto" },
+		} as never);
+		expect(set.time(at)).toBe("2030-01-08\u00a010:00\u00a0EST");
+		const unset = createFormatter({ locale: {} } as never);
+		expect(unset.time(at)).toBe(
+			"2030-01-08\u00a015:00\u00a0UTC (time zone not set)",
+		);
+		expect(unset.time(null)).toBe("-");
 	});
 });
 

@@ -52,7 +52,7 @@ describe("GET /contacts", () => {
 		expect(res.body).toContain("@example.test");
 		expect(res.body).toContain(`Pat ${ESCAPED_SCRIPT}`);
 		expect(res.body).not.toContain(XSS_SCRIPT);
-		expect(res.body).toContain("seeded");
+		expect(res.body).toContain("example data");
 		expect(res.body).toContain(`<a href="/contacts/${fx.contactId}"`);
 	});
 

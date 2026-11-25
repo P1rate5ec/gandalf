@@ -5,6 +5,7 @@ import {
 	col,
 	emptyState,
 	pagehead,
+	said,
 	table,
 	words,
 } from "./components.js";
@@ -29,7 +30,7 @@ const ASKED: Readonly<Record<string, string>> = {
 
 /**
  * Questions nobody could answer, and a form that proposes an answer. A proposal changes
- * nothing: it is confirmed by voice or text on the owner's server, or with pnpm onboard.
+ * nothing: it is confirmed by voice or text on the owner's server, or with the onboard command.
  */
 export function unansweredPage(
 	view: {
@@ -56,11 +57,11 @@ ${block(
 		: html`<ul class="desk-list">${view.rows.map((row) => {
 				const topic = topicFor(row);
 				const now = topic === "" ? undefined : view.current(topic);
-				return html`<li class="desk-card"><p><b>${words(row.label)}</b></p>
+				return html`<li class="desk-card"><p><b>${row.kind === "fact" ? words(row.label) : said(row.label)}</b></p>
 <p class="hint">${ASKED[row.kind] ?? row.kind}, ${row.count} ${row.count === 1 ? "time" : "times"}, last ${fmt.time(row.last_at)}${row.example_call_id === null ? "" : html` · <a href="/calls/${row.example_call_id}">an example call</a>`}</p>
-${now === undefined ? "" : html`<p class="hint">Said now: ${now}</p>`}
+${now === undefined ? "" : html`<p class="hint">Said now: ${said(now)}</p>`}
 ${row.proposal_id === null ? "" : html`<p class="hint">An answer is proposed.</p>`}
-<form class="desk-actions" method="post" action="/unanswered/propose"><input type="hidden" name="unanswered_id" value="${row.id}"><input name="topic" value="${topic}" aria-label="Topic" maxlength="40" required><input name="answer" value="${row.kind === "fact" ? "" : (now ?? "")}" aria-label="Answer, as the receptionist may say it" maxlength="600" required><button type="submit">Propose</button></form></li>`;
+<form class="desk-actions" method="post" action="/unanswered/propose"><input type="hidden" name="unanswered_id" value="${row.id}"><input name="topic" value="${topic}" aria-label="Topic" maxlength="40" required><input name="answer" value="${row.kind === "fact" ? "" : (now ?? "")}" aria-label="Answer, as the receptionist may say it" maxlength="600" required><button type="submit" class="btn-primary">Propose</button></form></li>`;
 			})}</ul>`,
 	"most asked first",
 )}
@@ -70,12 +71,17 @@ ${block(
 		"Proposed answers",
 		[
 			col("When", "time"),
-			col("Fact", "code"),
+			col("About", "label"),
 			col("Value", "wide"),
 			col("In whose words", "wide"),
 		],
 		view.proposals.map((p) => ({
-			cells: [fmt.time(p.createdAt), p.path, p.valueJson, p.words],
+			cells: [
+				fmt.time(p.createdAt),
+				words(p.path),
+				said(p.valueJson),
+				said(p.words),
+			],
 		})),
 		"None is waiting.",
 	),

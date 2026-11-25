@@ -1,5 +1,5 @@
 import type { DeskSessionView } from "../../services/computer_use/desk.js";
-import { pagehead } from "./components.js";
+import { pagehead, said } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -19,37 +19,37 @@ export function deskPage(view: DeskView, fmt: Formatter): SafeHtml {
 		session.pending.map((item) => ({ ...item, label: session.label })),
 	);
 	return page({
-		title: "Desk",
+		title: "Computer",
 		active: "/desk",
 		fmt,
 		body: html`${pagehead({
-			title: "Owner assistant",
-			lede: "Approve a computer-use action, or stop every session.",
-		})}${view.killed ? html`<p class="note note-danger">The kill switch is on. No computer-use action can run.</p>` : ""}
-<section class="block"><div class="block-head"><h2>Pending approvals</h2><p class="hint">tier 2 and above, one action at a time</p></div>
+			title: "Computer",
+			lede: "What the assistant asks to do on this computer, and what is in use now.",
+		})}${view.killed ? html`<p class="note note-danger">Computer control is stopped. Nothing can run.</p>` : ""}
+<section class="block"><div class="block-head"><h2>Waiting for your yes</h2><p class="hint">one action at a time</p></div>
 ${
 	pending.length === 0
 		? html`<p class="hint">Nothing is waiting.</p>`
 		: html`<ul class="desk-list">${pending.map(
 				(item) =>
-					html`<li class="desk-card"><p><b>${item.summary}</b></p><p class="hint">${item.label}</p>
+					html`<li class="desk-card"><p><b>${said(item.summary)}</b></p><p class="hint">${said(item.label)}</p>
 <form class="desk-actions" method="post" action="/desk/approvals/${item.id}">
-<button type="submit" name="decision" value="approve">Approve</button>
+<button type="submit" name="decision" value="approve" class="btn-primary">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button>
 </form></li>`,
 			)}</ul>`
 }
 </section>
-<section class="block"><div class="block-head"><h2>Live sessions</h2><p class="hint">short-lived, allow-listed</p></div>
+<section class="block"><div class="block-head"><h2>In use now</h2></div>
 ${
 	view.sessions.length === 0
-		? html`<p class="hint">No live session.</p>`
+		? html`<p class="hint">Nothing is in use.</p>`
 		: html`<ul class="desk-list">${view.sessions.map(
 				(session) =>
-					html`<li class="desk-card"><p><b>${session.label}</b></p><p class="hint">${session.actions} actions · until ${fmt.time(new Date(session.expires_at_ms))}</p><p class="hint">${session.allow.join(", ")}</p></li>`,
+					html`<li class="desk-card"><p><b>${said(session.label)}</b></p><p class="hint">${session.actions} actions · until ${fmt.time(new Date(session.expires_at_ms))}</p><p class="hint">${said(session.allow.join(", "))}</p></li>`,
 			)}</ul>`
 }
 </section>
-<form method="post" action="/desk/kill"><button type="submit">Kill switch</button></form>`,
+<form class="desk-stop" method="post" action="/desk/kill"><button type="submit" class="btn-danger">Stop all computer control</button></form>`,
 	});
 }

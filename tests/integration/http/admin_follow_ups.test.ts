@@ -18,7 +18,15 @@ import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
  * labelled, and no function shown as working without a row or a call behind it.
  */
 
-const LABEL = "SIMULATED, NOT SENT";
+/* C3: a worker that is on can send such a row, so no page says it was not sent. */
+const LABEL = "In the outbox";
+const OLD_CLAIMS = [
+	"NOT SENT",
+	"No provider is connected",
+	"nothing can leave",
+	"nothing leaves",
+	"Nothing is sent",
+];
 const HOUR = 3_600_000;
 let deps: TestDeps;
 let app: FastifyInstance;
@@ -76,6 +84,14 @@ describe("the pages as they ship", () => {
 		expect(follow.statusCode).toBe(200);
 		expect(follow.body).toContain(LABEL);
 		expect((await get("/calls")).body).not.toContain("read-only");
+		for (const url of ["/functions", "/follow-ups", "/estimates", "/jobs"]) {
+			const page = (await get(url)).body;
+			for (const claim of OLD_CLAIMS) expect(page, url).not.toContain(claim);
+		}
+		for (const page of [body, follow.body])
+			expect(
+				page.slice(page.indexOf("<main"), page.indexOf("</main>")),
+			).toContain("Sending: not known");
 	});
 
 	test("no login, or another site: nothing is done", async () => {
@@ -211,6 +227,12 @@ describe("one function from off to a simulated message, by the pages alone", () 
 		const message = await get(`/follow-ups/outbox/${sent?.id}`);
 		expect(message.statusCode).toBe(200);
 		expect(message.body).toContain(LABEL);
+		expect(
+			message.body.slice(
+				message.body.indexOf("<main"),
+				message.body.indexOf("</main>"),
+			),
+		).toContain("Sending: not known");
 		expect(message.body).toContain("https://review.example/us");
 		expect(message.body).not.toContain("+14165550123");
 		const list = await get("/follow-ups");

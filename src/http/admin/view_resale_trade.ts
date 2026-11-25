@@ -11,6 +11,7 @@ import {
 	col,
 	pagehead,
 	pill,
+	said,
 	stack,
 	statusPill,
 	table,
@@ -154,7 +155,7 @@ export function inquiryPage(
 					m.direction === "inbound"
 						? "buyer"
 						: html`reply ${pill("draft, not sent", "flag")}`,
-					m.body,
+					said(m.body),
 				],
 			})),
 		),
@@ -235,10 +236,10 @@ export function buyingPage(
 			leads.map(({ lead, caller_words }) => ({
 				cells: [
 					fmt.time(lead.createdAt),
-					stack(text(lead.description ?? caller_words), lead.id),
+					stack(said(lead.description ?? caller_words), lead.id),
 					stack(text(lead.category), lead.quantity ?? "-"),
 					fmt.money(lead.askingUnitMinor, lead.currency),
-					text(lead.counterDraft),
+					said(lead.counterDraft),
 					statusPill(lead.status),
 					lead.status === "open"
 						? html`${act("buy-judge", "Judge", { buy_lead_id: lead.id })}${act("buy-decline", "Decline", { buy_lead_id: lead.id })}`
@@ -279,7 +280,7 @@ export function buyingPage(
 				cells: [
 					row.version,
 					statusPill(row.status),
-					JSON.stringify(row.rules),
+					said(JSON.stringify(row.rules)),
 					row.status === "draft"
 						? act("limits-activate", "Activate", { version: `${row.version}` })
 						: row.status === "active"
