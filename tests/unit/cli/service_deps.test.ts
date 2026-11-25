@@ -44,6 +44,7 @@ describe("a command that reaches the follow-up engine", () => {
 		expect(commands).toEqual(
 			expect.arrayContaining([
 				"admin_server.ts",
+				"clock.ts",
 				"deliver.ts",
 				"owner_chat.ts",
 				"owner_server.ts",
