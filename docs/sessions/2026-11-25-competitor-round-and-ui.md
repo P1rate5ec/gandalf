@@ -79,3 +79,8 @@ package, no push in this round.
 - Card round 2 tests on `lane/f-int2` (`467a61f`): 110 of 235 red. Coordinator's ruling (FOR BOBBY TO CHECK): when digits burn as a possible card, an
   open unconfirmed read-back holding 7 of them is closed and the number asked again (a true number may be asked twice); a confirmed phone is
   never touched; on a hang-up the lead is kept by a task that says a number was given but not kept. Implementer resumed.
+- Card round 2 implemented (`34cfe77`, 109 of 110; the last a faulty test, its author fixing it); reviewer's round-2 re-check: merge once R2-1 to R2-3
+  are fixed or named, no High. Measured: an unconfirmed true phone is asked again in 27 to 93% of some shapes.
+- D-101 design written (`docs/superpowers/specs/2026-11-25-digit-withholding-design.md`): a number vault, five lanes, about 6,000 lines. New finding:
+  inbound SMS and WhatsApp bodies are stored unscreened. Coordinator's recommendation to Bobby (D10): a small lane now (a complete phone with phone evidence
+  closes its group and is left out of card windows; screen inbound texts), the full vault after his test drive and before any live call.

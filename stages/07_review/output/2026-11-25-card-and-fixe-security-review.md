@@ -130,3 +130,59 @@ sentence only.
 | f-fixe `call_endings`, `runtime_role`, `voice` | 0, 50 passed |
 
 Not run: full suite, PostgreSQL, `pnpm check`, a real model or carrier, S-2 over HTTP.
+
+## Round 2 re-check
+
+`lane/f-int2` at `34cfe77`. Read only: everything here is **reasoned**; nothing was run.
+
+### Verdict: merge once R2-1 to R2-3 are fixed or named
+
+No High; no new Medium on cards. R2-1 to R2-3 accept wrong amounts or tax (the owner still hears the total).
+
+| Finding | Judged |
+|---|---|
+| S-1 | Main forms closed; R2-4 stays |
+| S-2 | Closed: `GAP` is flat |
+| S-3 | Closed; a leading-1 phone costs about 10% (CD-2) |
+| S-4 | Closed as bounded |
+| S-10 | Closed as claimed (CD-5, CD-6 name the rest) |
+| fixe L-1 | Closed: droppable sentences are a fixed list without instructions |
+| M-1 | Digits, signs, thousands closed; currency open (R2-1) |
+| M-2 | Listed inputs refused; class open (R2-2, R2-3) |
+| M-3, M-4 | Closed; residue in FL-88 |
+| M-5 | Closed: every delivery read passes null |
+
+### Medium
+
+- **R2-1, currency.** "The deck is 500 in US dollars", quoted "The deck is 500" (`estimate_draft`): accepted as 500 CAD.
+  "in" may follow, and `otherCurrency` reads only the excerpt and the amount's span. Not in FL-86.
+- **R2-2, correction by a generic name.** "The deck is 500. Actually the price is 550." still states 500: `lastWord` and
+  `takenBackBy` see two things ("deck", "price").
+- **R2-3, tax by first word.** "The deck is 5000. The deck railing is tax exempt.", quoting both, exempts the deck:
+  `sameThing` accepts an equal first word.
+
+### Low
+
+- **R2-4, S-1 residue.** "my card is 5425 2334 3010 99", "one moment please", "03": the second join needs a long last
+  input. Ten two-digit inputs also push the first part out of `tail()`. Unless a chance window burns them,
+  the digits stay.
+- **R2-5.** "The deck is 500 to six hundred" states 500; only a range in digits is refused.
+- **R2-6, ReDoS, owner text only.** `IS` (`price_statement.ts`) repeats `a`, `flat` and `a flat`: "it is", 30 times
+  " a flat", " x 500" takes about 2^30 steps. Delete `a flat`.
+- **R2-7.** `statementsOf` re-cuts the message for each amount, again for each price book row: measure an
+  8,000-character price list.
+- **R2-8.** A `phoneRaw` kept as "416:555:0123" was found by its literal; now only the pattern is searched, and it has no
+  colon. Search both.
+
+### Looked for, not found
+
+- Another contact's phone: writes are keyed by the call; the burned rule takes details actions only; confirmed numbers
+  and the own line are skipped. `withdrawCallPhone` gets no chance digits.
+- Task text: this call's rows; whole pieces of 5 digits or 7 shared. A false card (CD-2 a) masks a true phone there too:
+  add to CD-2.
+- Lost lead: row and task remain; a rejected read-back has its own task. A withheld caller's number is gone (CD-2 b,
+  D-101).
+- Emergency words: screening order unchanged; only digits are replaced.
+- Other ReDoS.
+
+`CODE` puts a lookbehind inside a lookbehind: the gate must include `pnpm test:pg`.
