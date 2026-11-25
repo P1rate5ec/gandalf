@@ -1,3 +1,4 @@
+import type { Running } from "../../domain/heartbeat/words.js";
 import type { BoardRow } from "../../services/follow_ups/board.js";
 import {
 	col,
@@ -11,6 +12,7 @@ import {
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
+import { clockStrip } from "./view_clock.js";
 
 /** The words every simulated delivery carries, on every page. */
 export const SIMULATED_LABEL = "SIMULATED, NOT SENT";
@@ -77,6 +79,7 @@ function evidence(row: BoardRow): SafeHtml | string {
 export function functionsPage(
 	rows: readonly BoardRow[],
 	fmt: Formatter,
+	running: Running,
 ): SafeHtml {
 	const count = (s: BoardRow["state"]) =>
 		rows.filter((row) => row.state === s).length;
@@ -90,8 +93,8 @@ export function functionsPage(
 			title: "The 30 functions",
 			tags: simulatedPill(),
 			lede: `${count("simulated")} with a simulated message, ${count("inbound")} with a call behind them, ${count("owner_task")} with an owner task, ${count("waiting")} waiting. Every switch ships off.`,
-		})}${note(
-			`Every delivery on this page is ${SIMULATED_LABEL}: it is a row in a table on this machine. No provider is connected and nothing can leave it.`,
+		})}${clockStrip(running)}${note(
+			`Every message here is ${SIMULATED_LABEL}: it is a row in a table on this machine.`,
 		)}${table(
 			"Functions",
 			[

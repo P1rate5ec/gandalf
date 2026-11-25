@@ -1,3 +1,4 @@
+import type { Running } from "../../domain/heartbeat/words.js";
 import type {
 	FollowUpsView,
 	getOutboxMessage,
@@ -16,6 +17,7 @@ import {
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
+import { clockStrip } from "./view_clock.js";
 import {
 	buttonForm,
 	SIMULATED_LABEL,
@@ -391,7 +393,11 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 	)}`;
 }
 
-export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
+export function followUpsPage(
+	view: FollowUpsView,
+	fmt: Formatter,
+	running: Running,
+): SafeHtml {
 	return page({
 		title: "Follow-ups",
 		active: "/follow-ups",
@@ -402,8 +408,8 @@ export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			title: "Follow-ups",
 			tags: simulatedPill(),
 			lede: "What is queued, what went to the local outbox, what waits for you, and what you record.",
-		})}${note(
-			`Every delivery is ${SIMULATED_LABEL}. No provider is connected; nothing leaves this machine.`,
+		})}${clockStrip(running)}${note(
+			`Every message here is ${SIMULATED_LABEL}: it is a row in a table on this machine.`,
 		)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every function is off.")}${act("run", "Run the engine now (simulated)")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}`,
 	});
 }

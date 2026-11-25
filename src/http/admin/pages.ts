@@ -1,10 +1,12 @@
 import { getBusinessInfo } from "../../config/business.js";
+import { type Running, runningOf } from "../../domain/heartbeat/words.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
 import {
 	followUpsView,
 	getOutboxMessage,
 } from "../../services/follow_ups/console.js";
+import { readBeats } from "../../services/heartbeats.js";
 import {
 	getCallView,
 	getContactView,
@@ -112,14 +114,27 @@ export async function renderOffers(ctx: PageContext): Promise<SafeHtml> {
 	return offersPage(await listOffers(ctx.services), ctx.fmt);
 }
 
+/** Whether the clock runs and whether anything is sent; it opens whatever it can read. */
+async function running(ctx: PageContext, now: Date): Promise<Running> {
+	return runningOf(await readBeats(ctx.services), now);
+}
+
 export async function renderFunctions(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
-	return functionsPage(await functionsBoard(ctx.services, { now }), ctx.fmt);
+	return functionsPage(
+		await functionsBoard(ctx.services, { now }),
+		ctx.fmt,
+		await running(ctx, now),
+	);
 }
 
 export async function renderFollowUps(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
-	return followUpsPage(await followUpsView(ctx.services, { now }), ctx.fmt);
+	return followUpsPage(
+		await followUpsView(ctx.services, { now }),
+		ctx.fmt,
+		await running(ctx, now),
+	);
 }
 
 /** undefined when there is no simulated message of that id (the route answers 404). */
