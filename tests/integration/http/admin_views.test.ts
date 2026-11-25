@@ -167,9 +167,9 @@ describe("labels, formats and ordering", () => {
 		expect(res.body).toContain("100.00 CAD");
 	});
 
-	test("overview counts open tasks by kind and lists urgent calls", async () => {
+	test("Home counts open tasks by kind and lists urgent calls", async () => {
 		const res = await get("/");
-		expect(res.body).toContain("<b>1</b><span>urgent</span>");
+		expect(res.body).toMatch(/urgent<\/a> <b>1<\/b>/);
 		expect(res.body).toContain("Urgent calls");
 	});
 

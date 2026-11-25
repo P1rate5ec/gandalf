@@ -22,7 +22,6 @@ export function assistantPage(view: AssistantView, fmt: Formatter): SafeHtml {
 		active: "/assistant",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Assistant",
 			title: "What the assistant did",
 			lede: html`Tasks, runs and what waits for an answer. Answers are given on the owner's own page on this computer: <a href="/assistant/open">open it</a>.`,
 		})}${view.approvals.length === 0 ? "" : note(`${view.approvals.length} waiting for the owner's answer.`)}

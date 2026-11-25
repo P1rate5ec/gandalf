@@ -115,7 +115,7 @@ function bodyCell(c: Column, cell: Cell): SafeHtml {
 }
 
 /**
- * A data table in a glass panel, or the designed empty state when there are no rows.
+ * A data table in a card, or the designed empty state when there are no rows.
  * The roles are written out so the semantics survive the phone-width card layout.
  */
 export function table(
@@ -142,18 +142,17 @@ export function emptyState(
 	emptyText: string,
 	name: IconName = "empty",
 ): SafeHtml {
-	return html`<div class="panel empty"><span class="empty-mark">${icon(name, 22)}</span><p class="eyebrow">${caption}</p><p class="empty-text">${emptyText}</p></div>`;
+	return html`<div class="panel empty"><span class="empty-mark">${icon(name, 22)}</span><p class="empty-title">${caption}</p><p class="empty-text">${emptyText}</p></div>`;
 }
 
 export function pagehead(options: {
-	eyebrow: string;
 	title: SafeHtml | string;
 	tags?: SafeHtml;
 	lede?: SafeHtml | string;
 }): SafeHtml {
 	return html`<div class="pagehead">
-<div class="pagehead-top"><p class="eyebrow">${options.eyebrow}</p>${options.tags === undefined || options.tags.value === "" ? "" : html`<p class="pagehead-tags">${options.tags}</p>`}</div>
 <h1>${options.title}</h1>
+${options.tags === undefined || options.tags.value === "" ? "" : html`<p class="pagehead-tags">${options.tags}</p>`}
 ${options.lede === undefined ? "" : html`<p class="lede">${options.lede}</p>`}
 </div>`;
 }
@@ -162,26 +161,11 @@ ${options.lede === undefined ? "" : html`<p class="lede">${options.lede}</p>`}
 export function block(
 	title: SafeHtml | string,
 	content: SafeHtml,
-	hint?: string,
+	hint?: SafeHtml | string,
 ): SafeHtml {
 	return html`<section class="block"><div class="block-head"><h2>${title}</h2>${hint === undefined ? "" : html`<p class="hint">${hint}</p>`}</div>
 ${content}
 </section>`;
-}
-
-type StatTone = "mint" | "copper" | "danger" | "neutral";
-
-/**
- * A stat tile. The number then its label, in that order (`<b>n</b><span>label</span>`),
- * so the pair reads naturally; the rim colour repeats what the label says.
- */
-export function stat(
-	value: number,
-	label: string,
-	tone: StatTone,
-	hint?: string,
-): SafeHtml {
-	return html`<li class="stat stat-${tone}"><b>${value}</b><span>${label}</span>${hint === undefined ? "" : html`<small>${hint}</small>`}</li>`;
 }
 
 export function note(

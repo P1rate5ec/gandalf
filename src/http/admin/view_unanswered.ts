@@ -46,7 +46,6 @@ export function unansweredPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Unanswered",
 			title: "Questions nobody could answer",
 			lede: "What callers asked that the receptionist has no answer to. An answer written here is a proposal: it is used only after you confirm it with your assistant and the receptionist has restarted.",
 		})}

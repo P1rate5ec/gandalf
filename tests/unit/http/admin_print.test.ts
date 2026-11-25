@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
-	CONTRAST_PAIRS,
 	contrastRatio,
-} from "../../../src/http/admin/styles/contrast.js";
+	PRINT_PAIRS,
+} from "../../../src/domain/design/contrast.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { cssRules, selectorsOf } from "../../integration/http/page_checks.js";
 
@@ -61,13 +61,18 @@ describe("print: every text colour is dark on white", () => {
 		);
 	});
 
-	test("panels and tiles print on white, so the ticks and glass do not either", () => {
-		const panel = print.find((r) => selectorsOf(r).includes(".hud"));
+	test("panels print on white", () => {
+		const panel = print.find((r) => selectorsOf(r).includes(".panel"));
 		expect(panel?.body).toMatch(/background:\s*#fff\s*!important/i);
 	});
 
+	test("a page printed from a dark device prints light", () => {
+		const root = print.find((r) => selectorsOf(r).includes(":root"));
+		expect(root?.body).toMatch(/color-scheme:\s*light\b(?! dark)/);
+	});
+
 	test("the contrast table holds the print pairs", () => {
-		const names = CONTRAST_PAIRS.map((p) => p.name);
+		const names = PRINT_PAIRS.map((p) => p.name);
 		for (const needle of [
 			"print text",
 			"print muted",

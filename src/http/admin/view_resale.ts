@@ -9,7 +9,6 @@ import {
 	pagehead,
 	pill,
 	stack,
-	stat,
 	statusPill,
 	table,
 	text,
@@ -26,22 +25,18 @@ const itemLink = (id: string, label: string | null): SafeHtml =>
 export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	const { currency } = desk;
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Resale desk",
 		lede: RESALE_LEDE,
-	})}<ul class="stats">${[
-		stat(desk.items.available ?? 0, "Available", "mint"),
-		stat(
-			desk.items.proposed ?? 0,
-			"Proposed",
-			"neutral",
-			"not in the catalogue",
-		),
-		stat(desk.requests_waiting.length, "Requests waiting", "copper"),
-		stat(desk.offers_waiting.length, "Offers waiting", "copper"),
-		stat(desk.buy_leads_open, "Goods offered", "neutral"),
-		stat(desk.stale_listings, "Listings out of date", "neutral"),
-	]}</ul>${block(
+	})}<dl class="facts">${[
+		["Available", desk.items.available ?? 0],
+		["Proposed, not in the catalogue", desk.items.proposed ?? 0],
+		["Requests waiting", desk.requests_waiting.length],
+		["Offers waiting", desk.offers_waiting.length],
+		["Goods offered", desk.buy_leads_open],
+		["Listings out of date", desk.stale_listings],
+	].map(
+		([label, count]) => html`<dt>${label}</dt><dd>${count}</dd>`,
+	)}</dl>${block(
 		"Holds ending",
 		html`${table(
 			"Holds ending",
@@ -131,7 +126,6 @@ export function stockPage(
 	fmt: Formatter,
 ): SafeHtml {
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Stock",
 		lede: "An item is in the catalogue only after you confirm it. Cost, place and origin stay here.",
 	})}${block(
@@ -413,7 +407,6 @@ export function stockItemPage(
 	const title = item.title ?? "Proposed item";
 	const open = item.state === "proposed" && item.confirmedAt === null;
 	const body = html`${pagehead({
-		eyebrow: "Stock item",
 		title,
 		tags: html`${statusPill(item.state)}${flags({ is_seeded: item.isSeeded })}`,
 		lede: item.ownerWords ?? RESALE_LEDE,

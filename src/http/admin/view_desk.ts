@@ -23,7 +23,6 @@ export function deskPage(view: DeskView, fmt: Formatter): SafeHtml {
 		active: "/desk",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Desk",
 			title: "Owner assistant",
 			lede: "Approve a computer-use action, or stop every session.",
 		})}${view.killed ? html`<p class="note note-danger">The kill switch is on. No computer-use action can run.</p>` : ""}

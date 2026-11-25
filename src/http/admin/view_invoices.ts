@@ -83,7 +83,7 @@ export function invoicesPage(
 		active: "/invoices",
 		fmt,
 		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Invoices", lede: OFFICE_NOTE })}
+		body: html`${pagehead({ title: "Invoices", lede: OFFICE_NOTE })}
 <p class="note"><a href="/invoices/new">New invoice</a></p>
 ${invoicesTable("Invoices", rows, fmt)}
 ${block(
@@ -108,7 +108,7 @@ export function invoiceFormPage(fmt: Formatter, job?: JobRow): SafeHtml {
 		detail: true,
 		fmt,
 		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "New invoice", lede: LINES_HELP })}
+		body: html`${pagehead({ title: "New invoice", lede: LINES_HELP })}
 ${
 	job === undefined
 		? officeTextForm(
@@ -200,7 +200,6 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Invoice",
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${state(view)}${flags(view)}`,
 			lede: html`For <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.${view.job_id === null ? "" : html` On <a href="/jobs/${view.job_id}">the job</a>.`} Still open: ${fmt.money(view.due_minor, view.currency)}.`,

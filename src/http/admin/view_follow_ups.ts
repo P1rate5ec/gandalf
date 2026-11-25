@@ -398,7 +398,6 @@ export function followUpsPage(view: FollowUpsView, fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Follow-ups",
 			title: "Follow-ups",
 			tags: simulatedPill(),
 			lede: "What is queued, what went to the local outbox, what waits for you, and what you record.",
@@ -418,7 +417,6 @@ export function outboxMessagePage(
 		detail: true,
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Outbox",
 			title: "Simulated message",
 			tags: simulatedPill(),
 			lede: `${SIMULATED_LABEL}. This is the text that would have gone out.`,

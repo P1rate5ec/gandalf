@@ -86,7 +86,6 @@ export function functionsPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Follow-ups",
 			title: "The 30 functions",
 			tags: simulatedPill(),
 			lede: `${count("simulated")} with a simulated message, ${count("inbound")} with a call behind them, ${count("owner_task")} with an owner task, ${count("waiting")} waiting. Every switch ships off.`,

@@ -45,7 +45,6 @@ export function contactsPage(
 		active: "/contacts",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Activity",
 			title: "Contacts",
 			lede: html`Newest first. Numbers and emails are masked here; open a contact for the full record. The id is what <span class="mono kbd">pnpm contact:delete --contact-id</span> takes: select it and copy.`,
 		})}
@@ -91,7 +90,7 @@ function identity(view: ContactView, fmt: Formatter): SafeHtml {
 	const { contact } = view;
 	const deleted = contact.deletedAt !== null;
 	const mark = initials(contact.fullName);
-	return html`<section class="panel identity hud${deleted ? " is-deleted" : ""}" aria-label="Identity">
+	return html`<section class="panel identity${deleted ? " is-deleted" : ""}" aria-label="Identity">
 <span class="avatar" aria-hidden="true">${deleted ? icon("tombstone", 26) : mark === "" ? icon("user", 26) : mark}</span>
 <div class="identity-main">
 <p class="identity-verified">${verifiedPill("name", contact.nameVerifiedAt !== null)}${verifiedPill("phone", contact.phoneVerifiedAt !== null)}${verifiedPill("email", contact.emailVerifiedAt !== null)}</p>
@@ -119,7 +118,6 @@ export function contactPage(view: ContactView, fmt: Formatter): SafeHtml {
 		detail: true,
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Contact",
 			title,
 			tags: html`${flags({ is_seeded: contact.isSeeded })}${deleted ? deletedPill() : ""}`,
 		})}

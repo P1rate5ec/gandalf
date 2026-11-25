@@ -49,7 +49,7 @@ export function suppliersPage(
 		active: "/suppliers",
 		fmt,
 		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Suppliers", lede: OFFICE_NOTE })}
+		body: html`${pagehead({ title: "Suppliers", lede: OFFICE_NOTE })}
 <p class="note"><a href="/suppliers/new">New supplier</a></p>
 ${table(
 	"Suppliers",
@@ -237,7 +237,7 @@ export function supplierFormPage(fmt: Formatter): SafeHtml {
 		detail: true,
 		fmt,
 		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "New supplier" })}
+		body: html`${pagehead({ title: "New supplier" })}
 ${officeForm("supplier-save", "Save", supplierFields(), { supplier_id: "", active: "yes" })}`,
 	});
 }
@@ -262,7 +262,6 @@ export function supplierPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Supplier",
 			title: supplier.name,
 			tags: html`${supplier.active ? pill("in use", "mint") : pill("out of use", "neutral")}${flags(supplier)}`,
 			lede: OFFICE_NOTE,
@@ -318,7 +317,6 @@ export function purchaseRequestFormPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: `Purchase request: ${supplier.name}`,
 			lede: "One item a line, with how many. No prices: it asks for a quote and orders nothing.",
 		})}
@@ -348,7 +346,6 @@ export function supplierWordsFormPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: `What ${supplier.name} said`,
 			lede: WORDS_NOTE,
 		})}

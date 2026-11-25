@@ -101,7 +101,6 @@ export function inquiriesPage(
 	fmt: Formatter,
 ): SafeHtml {
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Inquiries",
 		lede: RESALE_LEDE,
 	})}${requestsBlock(requests, fmt)}${block(
@@ -142,7 +141,6 @@ export function inquiryPage(
 ): SafeHtml {
 	const { conversation, product, messages, offers } = record;
 	const body = html`${pagehead({
-		eyebrow: "Conversation",
 		title: product.name,
 		tags: statusPill(conversation.status),
 		lede: `${words(conversation.channel)}, ${masked(conversation.address)}`,
@@ -221,7 +219,6 @@ export function buyingPage(
 ): SafeHtml {
 	const active = limits.find((row) => row.status === "active");
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Buying",
 		lede: "Goods people offer. An asking price is judged only under limits you activated; a counter-offer is a draft for you, and only you record a purchase.",
 	})}${block(
@@ -321,7 +318,6 @@ export function salesPage(
 			.filter((row) => row.saleId === id)
 			.reduce((n, row) => n + row.quantity, 0);
 	const body = html`${pagehead({
-		eyebrow: "Resale",
 		title: "Sales",
 		lede: "Records of what you sold. Card details have no place here; margins are for you only.",
 	})}${block(

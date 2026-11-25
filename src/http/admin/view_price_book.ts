@@ -46,7 +46,6 @@ export function priceBookPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Price book",
 			lede: "What the owner charges. Estimates take prices from here or from the owner's own words; nothing else.",
 		})}
@@ -91,7 +90,6 @@ export function priceBookImportPage(fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Import a price book",
 			lede: "Paste the file. The first line names the columns: code, description, unit, cost, price, currency, tax_class. One bad row and nothing is stored; every bad row is named.",
 		})}

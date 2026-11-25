@@ -39,7 +39,7 @@ export function jobsPage(rows: readonly JobRow[], fmt: Formatter): SafeHtml {
 		active: "/jobs",
 		fmt,
 		writes: true,
-		body: html`${pagehead({ eyebrow: "Office", title: "Jobs", lede: OFFICE_NOTE })}
+		body: html`${pagehead({ title: "Jobs", lede: OFFICE_NOTE })}
 ${table(
 	"Jobs",
 	[
@@ -128,7 +128,6 @@ export function jobPage(data: JobPageData, fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Job",
 			title: jobName(job),
 			tags: statusPill(job.status),
 			lede: html`For <a href="/contacts/${job.contact_id}">${job.contact_name ?? "the contact"}</a>.${job.estimate === null ? "" : html` Opened from <a href="/estimates/${job.estimate.id}">estimate ${job.estimate.number}</a>.`}`,
@@ -184,7 +183,6 @@ export function changeOrderFormPage(job: JobRow, fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: `New change order: ${jobName(job)}`,
 			lede: LINES_HELP,
 		})}
@@ -219,7 +217,6 @@ export function changeOrderPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Change order",
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${statusPill(view.state)}${flags(view)}`,
 			lede: html`On <a href="/jobs/${view.job_id}">the job</a> for <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.`,

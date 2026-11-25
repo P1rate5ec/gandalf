@@ -50,7 +50,7 @@ function notConfirmedHeard(metrics: unknown): boolean {
 
 type Turn = CallView["turns"][number];
 
-/** Speech is a bubble (caller on steel, assistant on mint-rimmed glass); everything else is a slim system line. */
+/** Speech is a bubble (the caller on grey, the receptionist outlined); everything else is a plain line. */
 function turnItem(t: Turn): SafeHtml {
 	const chips = [
 		...(t.sttConfidence === null
@@ -88,7 +88,7 @@ function contactCard(view: CallView): SafeHtml {
 	const { call } = view;
 	if (call.contactId === null) {
 		return html`<section class="panel side-card contact-card is-empty" aria-label="Linked contact">
-<p class="eyebrow">Linked contact</p>
+<p class="side-title">Linked contact</p>
 <dl class="facts">
 <dt>Contact</dt><dd>${text(view.contact_name)}</dd>
 <dt>Contact id</dt><dd>none linked to this call</dd>
@@ -96,7 +96,7 @@ function contactCard(view: CallView): SafeHtml {
 </section>`;
 	}
 	return html`<section class="panel side-card contact-card" aria-label="Linked contact">
-<p class="eyebrow">Linked contact</p>
+<p class="side-title">Linked contact</p>
 <dl class="facts">
 <dt>Contact</dt><dd><a href="/contacts/${call.contactId}">${text(view.contact_name)}</a></dd>
 <dt>Contact id</dt><dd class="mono copy">${call.contactId}</dd>
@@ -162,14 +162,13 @@ export function callPage(
 		detail: true,
 		fmt,
 		body: html`${pagehead({
-			eyebrow: `Call · ${call.direction}`,
 			title: html`Call <span class="h1-meta">${fmt.time(call.startedAt)}</span>`,
 			tags,
 		})}
 ${strip(view)}
 <div class="call-grid">
 <aside class="call-side" aria-label="Call facts">
-<section class="panel side-card hud"><p class="eyebrow">Call facts</p>
+<section class="panel side-card"><p class="side-title">Call facts</p>
 ${facts(view, fmt)}
 </section>
 ${contactCard(view)}
@@ -237,7 +236,6 @@ export function messagePage(
 		fmt,
 		body: html`<div class="message panel">
 <span class="message-mark">${icon(title === "Error" ? "alert" : "compass", 28)}</span>
-<p class="eyebrow">Inspection</p>
 <h1>${title}</h1>
 <p class="lede">${message}</p>
 <p class="message-actions"><a href="/" class="btn">Back to the overview</a><a href="/calls" class="btn btn-ghost">Calls</a></p>

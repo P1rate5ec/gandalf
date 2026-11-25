@@ -34,7 +34,6 @@ export function leadsPage(rows: readonly LeadRow[], fmt: Formatter): SafeHtml {
 		active: "/leads",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Pipeline",
 			title: "Leads",
 			lede: "Work the receptionist captured, newest first. Copper means a person still has to act.",
 		})}
@@ -75,7 +74,6 @@ export function appointmentsPage(
 		active: "/appointments",
 		fmt,
 		body: html`<div class="pagehead">
-<div class="pagehead-top"><p class="eyebrow">Pipeline</p></div>
 <h1>Appointments</h1>
 ${tz}
 </div>
@@ -114,7 +112,6 @@ export function tasksPage(rows: readonly TaskRow[], fmt: Formatter): SafeHtml {
 		active: "/tasks",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Pipeline",
 			title: "Tasks",
 			lede: "Open work first, urgent on top.",
 		})}
@@ -154,7 +151,6 @@ export function productsPage(
 		active: "/products",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Commerce",
 			title: "Products",
 			lede: "The catalogue the receptionist quotes from. A price or stock level that is not recorded reads unknown.",
 		})}
@@ -196,7 +192,6 @@ export function offersPage(
 		active: "/offers",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Commerce",
 			title: "Offers",
 			lede: "Product requests waiting on the owner, and every step of a price negotiation with the policy version it ran under.",
 		})}

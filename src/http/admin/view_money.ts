@@ -35,7 +35,6 @@ export function moneyPage(view: MoneyView, fmt: Formatter): SafeHtml {
 		active: "/money",
 		fmt,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Money",
 			lede: "Added up from the invoices, estimates, change orders and payments on record, one currency at a time.",
 		})}

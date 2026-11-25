@@ -44,7 +44,6 @@ export function estimatesPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title: "Estimates",
 			lede: OFFICE_NOTE,
 		})}
@@ -107,7 +106,6 @@ export function estimateFormPage(
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Office",
 			title:
 				current === undefined
 					? "New estimate"
@@ -167,7 +165,6 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 		fmt,
 		writes: true,
 		body: html`${pagehead({
-			eyebrow: "Estimate",
 			title: `No. ${view.number}: ${view.title}`,
 			tags: html`${state(view)}${flags(view)}`,
 			lede: html`Version ${view.version} for <a href="/contacts/${view.contact_id}">${view.contact_name ?? "the contact"}</a>.`,

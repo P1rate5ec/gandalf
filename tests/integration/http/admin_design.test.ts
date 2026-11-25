@@ -21,7 +21,7 @@ import {
 } from "./support.js";
 
 /*
- * The redesign's guard rails (2026-11-17): no active content or external request on any
+ * The guard rails of the pages (2026-11-17, look and shell replaced by UI-02): no active content or external request on any
  * page, one stylesheet, landmarks and headings, designed accessibility details, and the
  * security headers unchanged byte for byte.
  */
@@ -186,26 +186,37 @@ describe("structure and accessibility", () => {
 });
 
 describe("the stylesheet's required rules", () => {
-	test("dark only, designed focus, reduced motion, print, wrapping and isolation", async () => {
+	test("light and dark, visible focus, reduced motion, print, touch sizes, wrapping and isolation", async () => {
 		const res = await get(rich.app, "/");
 		const css = stylesheetOf(res.body);
 		expect(css).toBe(STYLESHEET);
 		for (const needle of [
-			"color-scheme: dark",
+			"color-scheme: light dark",
 			":focus-visible",
-			"outline: 2px solid var(--pulse)",
-			"::selection",
-			"scrollbar-color",
+			"outline: var(--focus-outline-width) solid var(--color-accent)",
 			"@media (prefers-reduced-motion: reduce)",
 			"@media print",
+			"@media (pointer: coarse), (width < 768px)",
+			"min-height: var(--spacing-11)",
 			"overflow-wrap: anywhere",
 			"unicode-bidi: isolate",
-			"cubic-bezier(0.16, 1, 0.3, 1)",
-			"backdrop-filter",
-			"@media (max-width: 760px)",
 		]) {
 			expect(css, needle).toContain(needle);
 		}
+	});
+
+	test("one breakpoint", () => {
+		const queries = [...STYLESHEET.matchAll(/@media ([^{]+)\{/g)]
+			.map((m) => (m[1] ?? "").trim())
+			.filter((q) => /width/.test(q));
+		expect(new Set(queries)).toEqual(
+			new Set(["(width < 768px)", "(pointer: coarse), (width < 768px)"]),
+		);
+	});
+
+	test("the focus ring is never taken away without one in its place", () => {
+		for (const m of STYLESHEET.matchAll(/([^{}]+)\{[^{}]*outline:\s*none/g))
+			expect((m[1] ?? "").trim()).toBe(":focus:not(:focus-visible)");
 	});
 
 	test("long words wrap wherever caller text is shown", () => {
@@ -231,9 +242,8 @@ describe("the stylesheet's required rules", () => {
 		const block = STYLESHEET.slice(
 			STYLESHEET.indexOf("@media (prefers-reduced-motion: reduce)"),
 		);
-		expect(block).toContain("animation-duration: 0.001ms !important");
+		expect(block).toContain("animation: none !important");
 		expect(block).toContain("transition-duration: 0.001ms !important");
-		expect(block).toContain("animation-iteration-count: 1 !important");
 	});
 });
 
