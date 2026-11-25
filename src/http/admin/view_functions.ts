@@ -26,7 +26,7 @@ export const simulatedPill = (): SafeHtml => pill(SIMULATED_LABEL, "flag");
 /** What a page that lists messages says about them, in words that hold whatever the worker does. */
 export const deliveryNote = (): SafeHtml =>
 	note(
-		html`A message that was made is marked ${simulatedPill()} Whether one went out is not shown on this page.`,
+		html`A message that was made is marked ${simulatedPill()}. Whether one went out is not shown on this page.`,
 		"neutral",
 	);
 
