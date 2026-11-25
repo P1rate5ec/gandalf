@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-	maskContactData,
 	maskEmailField,
 	maskPhoneField,
 } from "../../domain/safety/mask_contact_data.js";
@@ -9,12 +8,8 @@ import { findSlots } from "../../services/booking.js";
 import { getCallDetail } from "../../services/calls.js";
 import * as acts from "../../services/owner/crm_acts.js";
 import * as search from "../../services/owner/crm_search.js";
-import {
-	type AnyOwnerTool,
-	defineOwnerTool,
-	type OwnerToolResult,
-	type UntrustedText,
-} from "./types.js";
+import { found, instant, outside, settle, uuid } from "./results.js";
+import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /**
  * The CRM, for the owner's agents. Everything a caller or a contact record says leaves inside
@@ -22,39 +17,7 @@ import {
  * to the model provider. Ids, statuses and times are code's own.
  */
 
-const uuid = z
-	.string()
-	.regex(
-		/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
-		"an id from a search result",
-	);
-const instant = z.iso.datetime({ offset: true });
 const query = z.string().min(2).max(100);
-
-/** OW-37: one field is bounded before masking (normalisation is quadratic on mark runs). */
-const MAX_FIELD = 8000;
-
-function outside(
-	source: string,
-	id: string,
-	parts: Record<string, string | null | undefined>,
-): UntrustedText[] {
-	const text = Object.entries(parts)
-		.filter(
-			([, value]) => value !== null && value !== undefined && value !== "",
-		)
-		.map(
-			([name, value]) =>
-				`${name}: ${maskContactData((value ?? "").slice(0, MAX_FIELD)).text}`,
-		)
-		.join("\n");
-	return text === "" ? [] : [{ source, id, text, max_chars: 2000 }];
-}
-
-const found = (
-	data: Record<string, unknown>,
-	untrusted: UntrustedText[][],
-): OwnerToolResult => ({ status: "ok", data, untrusted: untrusted.flat() });
 
 const searchContacts = defineOwnerTool({
 	name: "search_contacts",
@@ -355,19 +318,6 @@ const draft = defineOwnerTool({
 			}),
 		),
 });
-
-type Settled =
-	| { ok: true; value: object }
-	| { ok: false; error: { code: string } };
-
-async function settle(work: Promise<Settled>): Promise<OwnerToolResult> {
-	const done = await work;
-	if (!done.ok) return { status: "refused", code: done.error.code };
-	return {
-		status: "ok",
-		data: JSON.parse(JSON.stringify(done.value)) as Record<string, unknown>,
-	};
-}
 
 export const CRM_TOOLS: readonly AnyOwnerTool[] = [
 	searchContacts,

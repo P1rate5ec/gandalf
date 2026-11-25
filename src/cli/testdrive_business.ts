@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
 import {
@@ -17,7 +18,23 @@ const PRODUCTS = fileURLToPath(
 	new URL("../../testdrive/products.yaml", import.meta.url),
 );
 
-export function loadTestdriveBusiness(path: string = FILE): BusinessConfig {
+/** The copy the owner's assistant may change, under var; a new one starts from the fiction. */
+export function testdriveCopy(
+	path: string = fileURLToPath(
+		new URL("../../var/testdrive/business.yaml", import.meta.url),
+	),
+): string {
+	if (!existsSync(path)) {
+		mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+		copyFileSync(FILE, path);
+	}
+	return path;
+}
+
+/** The test drive's own copy (TESTDRIVE_BUSINESS_FILE), else the fiction as shipped. */
+export function loadTestdriveBusiness(
+	path: string = process.env.TESTDRIVE_BUSINESS_FILE || FILE,
+): BusinessConfig {
 	const config = parseBusinessConfig(parseYaml(readFileSync(path, "utf8")));
 	if (!/FICTIONAL/.test(config.business.name ?? ""))
 		throw new Error(

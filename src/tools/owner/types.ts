@@ -5,6 +5,7 @@ import type {
 	Shell,
 	Workspace,
 } from "../../adapters/computer/port.js";
+import type { PracticeRunner } from "../../adapters/practice/port.js";
 import type { SkillStore } from "../../adapters/skills/port.js";
 import type { OwnerEffect } from "../../domain/owner_agent/effects.js";
 import type { ServiceDeps } from "../../services/deps.js";
@@ -46,6 +47,10 @@ export interface OwnerToolContext {
 	/** Set by the registry for an act the task's one yes covers: it judges that act. */
 	readonly actGuard?: ActGuard;
 	readonly skills?: SkillStore;
+	/** The business file the settings name: where a confirmed fact is written. */
+	readonly business_file?: string;
+	/** Runs the practice calls in a process of their own. */
+	readonly practice?: PracticeRunner;
 }
 
 /** Text someone other than the owner wrote; the registry fences it before a model sees it. */

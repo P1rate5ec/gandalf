@@ -1057,11 +1057,13 @@ describe("BC-8 the evals rules, the evals data folder and a pure domain", () => 
 		});
 		expect(rules(v)).toEqual(["vendor-sdk-only-in-adapters"]);
 	});
-	test("BC-8 only src/cli/eval_callers.ts imports src/evals", () => {
+	test("BC-8 only the evaluation and the practice-call commands import src/evals", () => {
 		const v = files({
 			"src/evals/h.ts": "export const h = 1;\n",
 			"src/evals/ports.ts": "export const p = 1;\n",
 			"src/cli/eval_callers.ts": `import "../evals/h.js";\n`,
+			"src/cli/practice.ts": `import "../evals/h.js";\n`,
+			"src/owner/o.ts": `import "../evals/h.js";\n`,
 			"src/cli/other.ts": `import "../evals/h.js";\n`,
 			"src/services/s.ts": `import "../evals/h.js";\n`,
 			"src/adapters/eval_models/m.ts": `import "../../evals/ports.js";\nimport "../../evals/h.js";\n`,
@@ -1069,6 +1071,7 @@ describe("BC-8 the evals rules, the evals data folder and a pure domain", () => 
 		expect(pairs(v, "evals-only-from-eval-cli")).toEqual([
 			["src/adapters/eval_models/m.ts", "src/evals/h.ts"],
 			["src/cli/other.ts", "src/evals/h.ts"],
+			["src/owner/o.ts", "src/evals/h.ts"],
 			["src/services/s.ts", "src/evals/h.ts"],
 		]);
 	});

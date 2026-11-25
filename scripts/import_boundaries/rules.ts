@@ -309,12 +309,20 @@ export const OWNER_FOLDERS = [
 	"owner",
 	"tools/owner",
 	"services/owner",
+	// The owner's briefing, proposals and harvest: inspection pages may read them, public code not.
+	"services/owner_day",
 	// The owner agent's drivers: files, commands, browser, skills.
 	"adapters/computer",
 	"adapters/skills",
+	// The owner's practice calls, started as a child process.
+	"adapters/practice",
 ];
 export const EVALS_FOLDER = "evals";
-export const EVALS_CLI = "cli/eval_callers.ts";
+/** The commands that run the harness: the evaluation, and the owner's practice calls. */
+export const EVALS_CLIS: readonly string[] = [
+	"cli/eval_callers.ts",
+	"cli/practice.ts",
+];
 /**
  * The voice harness (voice-loop-isolated): a client of the brain API, so it is neither a
  * public folder nor an owner folder, and it shares no code with either.

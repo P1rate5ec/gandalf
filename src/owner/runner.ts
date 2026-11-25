@@ -102,6 +102,15 @@ export class OwnerRunner {
 		return { ok: true, task_id };
 	}
 
+	hasRoom(): boolean {
+		return !this.#closed && this.#live.size < MAX_LIVE_TASKS;
+	}
+
+	/** Starts a task already stored as this runner's (a standing task that fired). */
+	adopt(task_id: string): void {
+		if (!this.#closed && !this.#live.has(task_id)) this.#start(task_id);
+	}
+
 	/** Takes over the tasks no live runner holds. Called at start and now and then. */
 	async resume(): Promise<number> {
 		const ids = await adoptSilentTasks(this.#o.deps, this.id);

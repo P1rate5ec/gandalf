@@ -12,7 +12,7 @@ import { isInside, type ProjectConfig } from "./project.js";
 import { cmp, type Report } from "./report.js";
 import type { Outcome } from "./resolve.js";
 import {
-	EVALS_CLI,
+	EVALS_CLIS,
 	EVALS_DATA,
 	EVALS_FOLDER,
 	isUnder,
@@ -128,7 +128,7 @@ export function evaluate(
 		}
 		if (
 			fromPaths.length > 0 &&
-			!fromPaths.some((p) => isUnder(p, EVALS_FOLDER) || p === EVALS_CLI)
+			!fromPaths.some((p) => isUnder(p, EVALS_FOLDER) || EVALS_CLIS.includes(p))
 		) {
 			for (const s of node.scan.strings)
 				if (namesEvalsData(root, node, s.value, s.template, s.callee))

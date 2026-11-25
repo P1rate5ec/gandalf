@@ -12,13 +12,17 @@ import {
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
 import { composeOwner } from "../owner/compose.js";
+import { dayTimes, OwnerDay, sayBriefing } from "../owner/day.js";
 import { buildOwnerApp, MIN_TOKEN } from "../owner/http/app.js";
+import { seedReadyMade } from "../owner/ready_made.js";
 import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
 
 const RESUME_MS = 60_000;
+/** Reminders, standing tasks and the briefing are looked at this often. */
+const DAY_MS = 15_000;
 
 export interface OwnerServerSettings {
 	readonly port: number;
@@ -26,6 +30,8 @@ export interface OwnerServerSettings {
 	readonly database_url: string;
 	readonly voicebox_port: number | undefined;
 	readonly business_path: string;
+	readonly briefing_at?: string;
+	readonly debrief_at?: string;
 }
 
 const portOf = (value: string | undefined): number | undefined =>
@@ -55,6 +61,7 @@ export function ownerServerSettings(
 	const voicebox_port = portOf(env.VOICEBOX_PORT);
 	if (env.VOICEBOX_PORT && voicebox_port === undefined)
 		problems.push("VOICEBOX_PORT is not a port");
+	const times = dayTimes(env, problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {
 		port,
@@ -62,6 +69,7 @@ export function ownerServerSettings(
 		database_url,
 		voicebox_port,
 		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
+		...times,
 	};
 }
 
@@ -85,18 +93,24 @@ async function main(): Promise<void> {
 		deps,
 		env: process.env,
 		repo: process.cwd(),
+		business_file: settings.business_path,
 		...(models.llm === undefined ? {} : { llm: models.llm }),
 		...(models.cheap_llm === undefined ? {} : { cheap_llm: models.cheap_llm }),
 		...(models.off_reason === undefined
 			? {}
 			: { off_reason: models.off_reason }),
 	});
+	let pages = 0;
 	const app = buildOwnerApp({
 		host: `127.0.0.1:${settings.port}`,
 		token: settings.token,
 		surface,
 		model: models.model,
 		ready: async () => (await checkDatabase(handle.db)).ok,
+		brief: (kind) => sayBriefing(deps, kind),
+		on_pages: (open) => {
+			pages = open;
+		},
 		...(settings.voicebox_port === undefined
 			? {}
 			: {
@@ -114,12 +128,25 @@ async function main(): Promise<void> {
 				.then(() => handle.close())
 				.finally(() => process.exit(0));
 		});
+	await seedReadyMade(deps);
 	await app.listen({ host: "127.0.0.1", port: settings.port });
 	await runner?.resume();
 	setInterval(
 		() => void runner?.resume().catch(() => undefined),
 		RESUME_MS,
 	).unref();
+	const day = new OwnerDay({
+		deps,
+		pages_open: () => pages,
+		...(runner === undefined ? {} : { runner }),
+		...(settings.briefing_at === undefined
+			? {}
+			: { briefing_at: settings.briefing_at }),
+		...(settings.debrief_at === undefined
+			? {}
+			: { debrief_at: settings.debrief_at }),
+	});
+	setInterval(() => void day.tick().catch(() => undefined), DAY_MS).unref();
 	process.stdout.write(
 		`owner server: http://127.0.0.1:${settings.port} (${models.off_reason ?? models.model})\n`,
 	);

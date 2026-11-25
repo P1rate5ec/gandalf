@@ -103,6 +103,7 @@ export const OWNER_JS = `"use strict";
     return call("/api/say", body).then(function (r) { return r.json().then(function (b) {
       if (!r.ok) { say(b.code === "busy" ? "I already have four tasks running." : b.code === "off" ? "No model is configured." : "I could not start that."); return; }
       if (b.stopped !== undefined) { say(b.stopped ? "Stopped." : "Nothing was running."); return; }
+      if (b.briefed !== undefined) return;
       current = b.task_id; if (!conversation) conversation = b.task_id; refresh();
     }); }).catch(function () { say("The assistant's server did not answer."); }).then(function () { setTimeout(rest, 300); });
   }
@@ -153,11 +154,12 @@ export const OWNER_JS = `"use strict";
   // the event stream, resumed from the last event
   var last = null;
   var SILENT = { agent_started: 1, agent_finished: 1, session_handover: 1, question: 1, approval_requested: 1, question_answered: 1, approval_answered: 1 };
+  var NOTED = { task_finished: 1, reminder: 1, briefing: 1, debrief: 1 };
   function onEvent(e) {
     refresh();
     if (e.kind === "question" || e.kind === "approval_requested") { askNext(); return; }
     if (e.kind === "question_answered" || e.kind === "approval_answered") { if (asked && asked.ref_id === e.ref_id) { asked = null; askNextSoon(); } return; }
-    if (e.kind === "task_finished" || !SILENT[e.kind]) { if (e.kind === "task_finished") line("Assistant", e.speak); if (started) say(e.speak); }
+    if (e.kind === "task_finished" || !SILENT[e.kind]) { if (NOTED[e.kind]) line("Assistant", e.speak); if (started) say(e.speak); }
   }
   function listen() {
     var o = { headers: { authorization: "Bearer " + token } }; if (last !== null) o.headers["last-event-id"] = String(last);
