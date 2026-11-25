@@ -2,14 +2,20 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, test } from "vitest";
 import {
 	calls,
+	consentRecords,
 	contacts,
 	leadPhotos,
 	leads,
+	messageConsents,
 	outboundMessages,
 	ownerAlerts,
 	tasks,
 	webInquiries,
 } from "../../../../src/db/schema.js";
+import { runPass } from "../../../../src/services/delivery/worker.js";
+import { recordInboundMessage } from "../../../../src/services/follow_ups/inbound_messages.js";
+import { setSetting } from "../../../../src/services/follow_ups/owner_switches.js";
+import { approveOutboundMessage } from "../../../../src/services/owner/outbound_approval.js";
 import { deleteContactData } from "../../../../src/services/retention.js";
 import { purgeExpiredPersonalData } from "../../../../src/services/retention_age.js";
 import { checkSpendCaps } from "../../../../src/services/spend_caps.js";
@@ -19,6 +25,7 @@ import {
 } from "../../../../src/services/website/estimates.js";
 import { sweepPhotos } from "../../../../src/services/website/photos.js";
 import { MemoryPhotos } from "../../../support/memory_photos.js";
+import { FakeSender, must, ON } from "../../delivery/support.js";
 import { freshDeps } from "../../http/site/site_support.js";
 import {
 	SCHEDULING_CONFIG,
@@ -161,6 +168,69 @@ describe("an estimate request", () => {
 	test("a reply by phone, or with no business name, drafts no message", async () => {
 		await file({ reply_by: "phone" });
 		expect(await deps.db.select().from(outboundMessages)).toHaveLength(0);
+	});
+	// L12 (review of 2026-11-24)
+	test("the reply that was asked for has the consent of who asked, for that channel alone", async () => {
+		await file();
+		const [contact] = await deps.db.select().from(contacts);
+		const [call] = await deps.db.select().from(calls);
+		expect(await deps.db.select().from(consentRecords)).toMatchObject([
+			{
+				kind: "email",
+				status: "given",
+				contactId: contact?.id,
+				callId: call?.id,
+				wordingVersion: "web-reply-choice-v1",
+			},
+		]);
+		expect(await deps.db.select().from(messageConsents)).toEqual([]);
+	});
+	test("approved, it goes; a STOP since then wins", async () => {
+		const all = {
+			...ON,
+			since: new Date(START.getTime() - 1),
+		};
+		await must(
+			setSetting(deps, {
+				key: "quiet_hours",
+				value: { start: "21:00", end: "08:00" },
+			}),
+		);
+		const sender = new FakeSender();
+		const approveAll = async () => {
+			for (const m of await deps.db
+				.select()
+				.from(outboundMessages)
+				.where(eq(outboundMessages.status, "pending_approval")))
+				await must(
+					approveOutboundMessage(deps, { message_id: m.id, by: "the owner" }),
+				);
+		};
+		await file();
+		await approveAll();
+		expect(await runPass(deps, all, { sender })).toMatchObject({
+			sent: 1,
+			held: {},
+		});
+		await file({
+			submission_key: "k2",
+			reply_by: "sms",
+			phone: { e164: "+15195550177" },
+		});
+		await approveAll();
+		await recordInboundMessage(deps, {
+			channel: "sms",
+			provider: "twilio",
+			provider_message_id: "SM1",
+			from: "+15195550177",
+			body: "STOP",
+		});
+		expect(await runPass(deps, all, { sender })).toMatchObject({ sent: 0 });
+		expect(sender.sent).toHaveLength(1);
+	});
+	test("no reply in writing, no consent", async () => {
+		await file({ reply_by: "phone" });
+		expect(await deps.db.select().from(consentRecords)).toEqual([]);
 	});
 	test("it uses none of the calls a withheld caller has left", async () => {
 		await file();

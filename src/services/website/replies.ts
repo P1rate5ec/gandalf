@@ -1,18 +1,23 @@
 import { desc, eq } from "drizzle-orm";
-import { messageOptOuts } from "../../db/schema.js";
+import { consentRecords, messageOptOuts } from "../../db/schema.js";
 import type { ServiceDeps } from "../deps.js";
 import { queueMessage } from "../outbox.js";
 import type { VisitorDetails } from "./submissions.js";
 
 /*
  * The written reply to a web form: one draft in the outbox (outbound_messages, pending approval),
- * made in the transaction that stores the request. Nothing sends it. It is not a message of the
- * follow-up engine: that needs a consent record, and only the owner may write one (E-23).
+ * made in the transaction that stores the request. Nothing sends it here. It is not a message of
+ * the follow-up engine: that needs an engine consent, and only the owner may write one (E-23).
+ * What the visitor asked for by choosing how to be answered is kept like a caller's word on a call
+ * (Q-21): for this submission's own contact and channel, so that the approved reply may go. It is
+ * no consent to the engine and to nothing but transactional words, and a STOP still wins.
  */
 
 export type ReplyBy = "email" | "sms" | "phone";
 
 export const WEB_REPLY_TEMPLATE = "web_first_reply";
+/** The form's question "How should we reply?" with its answers (src/http/site/forms.ts). */
+export const WEB_REPLY_WORDING = "web-reply-choice-v1";
 
 async function optedOut(deps: ServiceDeps, address: string): Promise<boolean> {
 	const [last] = await deps.db
@@ -55,6 +60,15 @@ export async function draftWebReply(
 	if (reply_by === "phone" || to === undefined || business === undefined)
 		return;
 	if (await optedOut(deps, to.toLowerCase())) return;
+	await deps.db.insert(consentRecords).values({
+		id: deps.ids.uuid(),
+		callId: input.call_id,
+		contactId: input.contact_id,
+		kind: reply_by,
+		status: "given",
+		wordingVersion: WEB_REPLY_WORDING,
+		createdAt: deps.clock.now(),
+	});
 	await queueMessage(deps, {
 		call_id: input.call_id,
 		contact_id: input.contact_id,
