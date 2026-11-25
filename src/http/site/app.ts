@@ -45,6 +45,7 @@ export interface SiteAppDeps {
 	readonly logger?: Logger | undefined;
 }
 
+export const REQUEST_TIMEOUT_MS = 120_000;
 const LOOPBACK = /^127\.0\.0\.1:\d{1,5}$/;
 
 export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
@@ -66,6 +67,8 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 		trustProxy: deps.behind_proxy === true ? "127.0.0.1" : false,
 		exposeHeadRoutes: false,
 		bodyLimit: 64 * 1024,
+		// A whole request arrives in this time or its connection ends: a slow one holds no place.
+		requestTimeout: REQUEST_TIMEOUT_MS,
 		routerOptions: { maxParamLength: 256 },
 	});
 	app.removeContentTypeParser("text/plain");

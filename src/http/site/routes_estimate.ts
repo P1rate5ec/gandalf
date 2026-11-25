@@ -20,6 +20,7 @@ import {
 } from "./forms.js";
 import { html, type SafeHtml } from "./html.js";
 import { page, type Shell } from "./layout.js";
+import { addressKey } from "./limits.js";
 import { messagePage } from "./pages.js";
 import { visitorId } from "./visitor.js";
 
@@ -27,8 +28,9 @@ import { visitorId } from "./visitor.js";
 
 const FORM = "estimate";
 const UPLOAD_LIMIT = MAX_PHOTOS * MAX_PHOTO_BYTES + 256 * 1024;
-/** Whole forms held in memory at once; the next one is asked to wait. */
-const MAX_UPLOADS = 3;
+/** Whole forms held in memory at once, from everybody and from one visitor's address. */
+const MAX_UPLOADS = 12;
+const MAX_UPLOADS_EACH = 2;
 const OTHER = "Something else";
 
 function estimatePage(
@@ -167,7 +169,7 @@ export function registerEstimateRoutes(
 			),
 		);
 	});
-	let uploads = 0;
+	const uploads = new Map<string, number>();
 	void app.register(async (scope) => {
 		scope.addContentTypeParser(
 			"multipart/form-data",
@@ -185,7 +187,12 @@ export function registerEstimateRoutes(
 					messagePage(await ctx.shell(), "Please wait", TOO_MANY),
 					429,
 				);
-			if (uploads >= MAX_UPLOADS)
+			if (!/^multipart\//i.test(request.headers["content-type"] ?? ""))
+				return undefined;
+			const from = addressKey(request.ip);
+			const own = uploads.get(from) ?? 0;
+			const all = [...uploads.values()].reduce((sum, n) => sum + n, 0);
+			if (own >= MAX_UPLOADS_EACH || all >= MAX_UPLOADS)
 				return send(
 					reply,
 					messagePage(
@@ -195,9 +202,13 @@ export function registerEstimateRoutes(
 					),
 					503,
 				);
-			uploads++;
+			uploads.set(from, own + 1);
 			reply.raw.once("close", () => {
-				uploads--;
+				const left = (uploads.get(from) ?? 1) - 1;
+				if (left > 0) uploads.set(from, left);
+				else uploads.delete(from);
+				// Never sent to the end: one form more, so that it cannot be tried without end.
+				if (!request.raw.complete) ctx.limiter.count("attempt", request.ip);
 			});
 			return undefined;
 		});
