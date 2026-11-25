@@ -28,6 +28,23 @@ async function talking(options: Parameters<typeof startCarrier>[0] = {}) {
 	return socket;
 }
 
+/** Waits for the socket to be gone, moving the server's clock a little at a time meanwhile. */
+async function ends(socket: {
+	state: { code: number | undefined };
+}): Promise<void> {
+	while (socket.state.code === undefined) {
+		await c.timer.advance(100);
+		await new Promise((done) => setTimeout(done, 20));
+	}
+}
+
+/** Waits until the server has read everything this socket sent so far. */
+async function arrived(socket: { send(value: unknown): void }): Promise<void> {
+	const before = c.logs("relay_error").length;
+	socket.send({ type: "error", description: "a marker" });
+	await until(() => c.logs("relay_error").length > before);
+}
+
 describe("answering", () => {
 	test("a signed ring gets the relay document; the greeting is the brain's and is spoken", async () => {
 		c = await startCarrier();
@@ -126,14 +143,12 @@ describe("the relay's socket", () => {
 			{ ticket, sid: "CA9" },
 		]) {
 			const s = await c.relay(o);
-			await c.timer.advance(3_000);
-			await until(() => s.state.code !== undefined);
+			await ends(s);
 			expect(s.state.code).toBe(1008);
 		}
 		await c.timer.advance(61_000);
 		const late = await c.relay({ ticket });
-		await c.timer.advance(3_000);
-		await until(() => late.state.code !== undefined);
+		await ends(late);
 		expect(c.brain.of("start")).toEqual([]);
 	});
 	test("a second socket for a call that has one is refused, and the first goes on", async () => {
@@ -143,8 +158,7 @@ describe("the relay's socket", () => {
 		const first = await c.relay({ ticket });
 		await until(() => c.brain.of("start").length === 1);
 		const second = await c.relay({ ticket });
-		await c.timer.advance(3_000);
-		await until(() => second.state.code !== undefined);
+		await ends(second);
 		expect(second.state.code).toBe(1008);
 		expect(first.state.code).toBeUndefined();
 		expect(c.brain.of("start").length).toBe(1);
@@ -152,17 +166,14 @@ describe("the relay's socket", () => {
 	test("a socket that never says which call it is, talks first, sends rubbish or sets up twice is closed", async () => {
 		c = await startCarrier();
 		const quiet = await c.relay({ setup: false });
-		await c.timer.advance(8_000);
-		await until(() => quiet.state.code !== undefined);
+		await ends(quiet);
 		for (const text of [
 			'{"type":"prompt","voicePrompt":"x","last":true}',
 			"x",
 		]) {
 			const s = await c.relay({ setup: false });
 			s.send(text);
-			await new Promise((r) => setTimeout(r, 20));
-			await c.timer.advance(3_000);
-			await until(() => s.state.code !== undefined);
+			await ends(s);
 			expect(s.state.code).toBe(1008);
 		}
 		const { socket } = await c.call();
@@ -173,16 +184,12 @@ describe("the relay's socket", () => {
 			accountSid: "x",
 			callSid: "CA1",
 		});
-		await new Promise((r) => setTimeout(r, 20));
-		await c.timer.advance(3_000);
-		await until(() => socket.state.code !== undefined);
+		await ends(socket);
 	});
 	test("an oversized message closes the socket and reaches no brain", async () => {
 		const socket = await talking();
 		socket.prompt("x".repeat(70_000));
-		await new Promise((r) => setTimeout(r, 30));
-		await c.timer.advance(3_000);
-		await until(() => socket.state.code !== undefined);
+		await ends(socket);
 		expect(socket.state.code).toBe(1009);
 		expect(c.brain.of("input")).toEqual([]);
 		await until(() => c.brain.of("end").length === 1);
@@ -223,7 +230,7 @@ describe("talking", () => {
 		socket.prompt("how much");
 		await until(() => socket.spoken().includes("dollars"));
 		socket.interrupt("That will be two hun");
-		await new Promise((r) => setTimeout(r, 20));
+		await arrived(socket);
 		release();
 		await until(() => read);
 		c.brain.turns.push([end("t3")]);
@@ -269,7 +276,7 @@ describe("talking", () => {
 		socket.prompt("first");
 		socket.prompt("second");
 		socket.prompt("third");
-		await new Promise((r) => setTimeout(r, 30));
+		await arrived(socket);
 		expect(c.brain.of("input").length).toBe(1);
 		release();
 		await until(() => c.brain.of("input").length === 3);
@@ -291,8 +298,11 @@ describe("talking", () => {
 		]);
 		socket.prompt("hello");
 		await until(() => c.brain.of("input").length === 1);
-		await new Promise((r) => setTimeout(r, 10));
-		await c.timer.advance(300);
+		while (c.brain.of("input").length < 2) {
+			await c.timer.advance(100);
+			await new Promise((done) => setTimeout(done, 5));
+		}
+
 		await until(() => c.brain.of("input").length === 2);
 		await until(() => socket.finished() === 2);
 		expect(socket.state.code).toBeUndefined();
@@ -322,7 +332,7 @@ describe("talking", () => {
 		await until(() => socket.finished() === 3);
 		socket.key("4");
 		socket.key("2");
-		await new Promise((r) => setTimeout(r, 20));
+		await arrived(socket);
 		await c.timer.advance(1_500);
 		await until(() => c.brain.of("input").length === 3);
 		expect(c.brain.of("input")[2]?.[1]).toEqual({ kind: "dtmf", digits: "42" });

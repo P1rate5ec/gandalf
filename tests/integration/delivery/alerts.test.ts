@@ -1,7 +1,9 @@
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { ownerAlerts } from "../../../src/db/schema.js";
+import { begin } from "../../../src/services/delivery/ledger.js";
 import { recordDeliveryStatus } from "../../../src/services/delivery/status.js";
+import { candidates, loader } from "../../../src/services/delivery/worker.js";
 import { acknowledgeOwnerAlert } from "../../../src/services/owner/owner_alerts.js";
 import { alert, createDelivery, OWNER, rows, SECOND } from "./support.js";
 
@@ -88,6 +90,17 @@ test("off, not on the list, no number, a simulated call, too old: nobody is text
 	await alert(d.w, true);
 	expect((await d.pass()).blocked).toEqual({ simulated: 1 });
 	expect(d.sender.sent).toEqual([]);
+});
+test("acknowledged after it was listed and before it is sent: not sent", async () => {
+	d = await createDelivery();
+	const id = await alert(d.w);
+	const [candidate] = await candidates(d.deps, d.settings);
+	if (candidate === undefined) throw new Error("no candidate");
+	await acknowledgeOwnerAlert(d.deps, { alert_id: id, by: "the owner" });
+	expect(await begin(d.deps, candidate, loader(d.settings))).toEqual({
+		kind: "refused",
+		verdict: { kind: "block", reason: "acknowledged" },
+	});
 });
 test("two passes at once tell one person once", async () => {
 	d = await createDelivery();
