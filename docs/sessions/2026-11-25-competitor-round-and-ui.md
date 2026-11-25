@@ -68,3 +68,4 @@ package, no push in this round.
 - Security review of lane rest: merge with named limits; M-1 to M-5 Medium. M-5 contradicts the implementer and what the coordinator told Bobby:
   a delivery worker on the test-drive database did send (fake sender) on the fictional consent (older than the lane). Second and last
   fix round: the same test author writes tests for M-1 to M-5, then the implementer.
+- Lane rest round 2 tests (`dd45cbe`): 78 of 157 red (M-1 to M-5, L-1), nine N-7 mutations killed; implementer resumed.
