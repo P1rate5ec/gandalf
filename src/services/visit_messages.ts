@@ -22,6 +22,12 @@ export const WEB_REPLY_TEMPLATE = "web_first_reply";
 const MOVED = "visit_moved";
 const CANCELLED = "visit_cancelled";
 const ABOUT_A_VISIT = [WEB_REPLY_TEMPLATE, MOVED, CANCELLED];
+/** What a message withdrawn here says of why. */
+export const VISIT_CHANGED = "visit_changed";
+
+/** Made again by the program when its visit moves. */
+export const isAboutVisit = (template: string): boolean =>
+	ABOUT_A_VISIT.includes(template);
 
 export async function addressOptedOut(
 	deps: ServiceDeps,
@@ -103,7 +109,7 @@ export async function refreshVisitMessages(
 	for (const message of waiting) {
 		await deps.db
 			.update(outboundMessages)
-			.set({ status: "cancelled", error: "visit_changed" })
+			.set({ status: "cancelled", error: VISIT_CHANGED })
 			.where(
 				and(
 					eq(outboundMessages.id, message.id),

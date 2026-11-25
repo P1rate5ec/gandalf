@@ -5,6 +5,7 @@ import type { PhotoStore } from "../../adapters/lead_photos/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
+import type { MessagePort } from "../../services/office/approvals_types.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import { readLeadPhoto } from "../../services/website/photos.js";
@@ -28,6 +29,7 @@ import {
 	renderSettings,
 	renderTasks,
 } from "./pages.js";
+import { registerApprovalRoutes } from "./routes_approvals.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
 import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
@@ -49,6 +51,8 @@ export interface AdminAppDeps {
 	readonly photos?: PhotoStore;
 	/** Where job photos are kept; without one the photo pages hold none. */
 	readonly job_photos?: JobPhotoStore;
+	/** The owner's own service of the messages that wait; without it none is listed or answered. */
+	readonly messages?: MessagePort;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -69,7 +73,7 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk, the follow-up, the resale, the office and the unanswered pages
+ * Basic authentication. The desk, the approvals, the follow-up, the resale, the office and the unanswered pages
  * are the only ones with POST handlers; every other is a GET. Whatever is not a read needs this
  * server's own Origin, decided here once, after the login and before a body is read (FL-74).
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
@@ -258,6 +262,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	);
 	app.get("/more", (_request, reply) => send(reply, renderMore(ctx)));
 	app.get("/settings", (_request, reply) => send(reply, renderSettings(ctx)));
+	registerApprovalRoutes(app as unknown as FastifyInstance, ctx, deps.messages);
 	registerFollowUpRoutes(app as unknown as FastifyInstance, ctx);
 	registerResaleRoutes(
 		app as unknown as FastifyInstance,

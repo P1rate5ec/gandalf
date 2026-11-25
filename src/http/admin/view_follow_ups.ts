@@ -12,6 +12,7 @@ import {
 	block,
 	col,
 	label,
+	links,
 	note,
 	pagehead,
 	said,
@@ -48,42 +49,18 @@ const CAMPAIGNS = [
 	"job_anniversary",
 ];
 
-function approvals(view: FollowUpsView): SafeHtml {
+/** What waits is answered on one page only. */
+function toApprovals(view: FollowUpsView): SafeHtml {
+	const { length } = view.waiting;
 	return block(
 		"Waiting for your answer",
-		table(
-			"Messages that wait",
-			[
-				col("Why", "label"),
-				col("To", "contact"),
-				col("Message", "wide"),
-				col("Answer", "status"),
-			],
-			view.waiting.map((row) => ({
-				cells: [
-					label(row.trigger_id),
-					row.to,
-					row.body === null
-						? "The message cannot be built now."
-						: said(row.body),
-					html`${
-						row.payload_sha256 === null || row.body === null
-							? ""
-							: act(
-									"send-approve",
-									"Approve",
-									{
-										queue_id: row.id,
-										payload_sha256: row.payload_sha256,
-									},
-									"primary",
-								)
-					}${act("send-decline", "Decline", { queue_id: row.id })}`,
-				],
-			})),
-			"Nothing is waiting.",
-		),
-		"One message at a time, for 24 hours",
+		html`<p>${
+			length === 0
+				? "Nothing on this list is waiting for you."
+				: length === 1
+					? "1 message waits for you."
+					: `${length} messages wait for you.`
+		} Whatever waits for your yes is on one page.</p>${links(["/approvals", "Open Approvals", "primary"])}`,
 	);
 }
 
@@ -285,7 +262,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					statusPill(run.status),
 					fmt.time(run.expires_at),
 					run.status === "prepared"
-						? html`${act("run-approve", "Approve", { run_id: run.id }, "primary")}${act("run-cancel", "Cancel", { run_id: run.id })}`
+						? html`<a href="/approvals">Answer it</a>`
 						: run.status === "approved"
 							? act("run-cancel", "Cancel", { run_id: run.id })
 							: "-",
@@ -366,8 +343,8 @@ export function followUpsPage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title: "Waiting and sent",
-			lede: "What waits for your yes, what is waiting to go, and what was made.",
-		})}${clockStrip(running)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Run the follow-ups now")}<p class="hint">What is due is made now, and may be sent if sending is on. ${sendingWords(running.sending)}.</p>${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt, deliveries)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
+			lede: "What is waiting to go, and what was made.",
+		})}${clockStrip(running)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Run the follow-ups now")}<p class="hint">What is due is made now, and may be sent if sending is on. ${sendingWords(running.sending)}.</p>${toApprovals(view)}${dryRun(view)}${queueAndOutbox(view, fmt, deliveries)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
 	});
 }
 

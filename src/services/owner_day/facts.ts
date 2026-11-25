@@ -112,6 +112,9 @@ export async function proposeFact(
 export const shaOf = (text: string): string =>
 	createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 
+/** The most that are listed, the newest. */
+export const MAX_PROPOSALS = 100;
+
 export function listProposals(
 	deps: ServiceDeps,
 	state: ProposalState = "proposed",
@@ -121,5 +124,5 @@ export function listProposals(
 		.from(factProposals)
 		.where(eq(factProposals.state, state))
 		.orderBy(desc(factProposals.createdAt), desc(factProposals.id))
-		.limit(100);
+		.limit(MAX_PROPOSALS);
 }
