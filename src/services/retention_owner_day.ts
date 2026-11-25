@@ -24,7 +24,9 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
 /*
  * The owner's day holds his own words (reminders, proposed facts, spoken lines) and the short
  * labels of unanswered questions. Erasing a contact blanks the labels that came from that
- * contact's calls alone, and every text that holds the contact's name, number or email. Each
+ * contact's calls alone, and every text that names the contact: the whole name, number or email,
+ * never a part of a longer word. A name of one word ("Will", "Mark") names nobody by itself and
+ * is not looked for: the owner's other records would go with it. Each
  * UPDATE names rows found first, so a run with nothing to blank needs no write privilege on the
  * owner agent's tables (runtime_role.ts, statement 8).
  */
@@ -35,6 +37,31 @@ interface Person {
 	readonly phoneE164: string | null;
 	readonly phoneRaw: string | null;
 	readonly email: string | null;
+}
+
+const literal = (text: string): string =>
+	text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A contact's identifiers as regular expressions that match nothing but the whole of one. */
+function identifiers(contact: Person): string[] {
+	const out: string[] = [];
+	const exact = (value: string | null): void => {
+		if (value !== null && value.trim().length >= 5)
+			out.push(
+				`(?<![[:alnum:]])(?<![[:alnum:]][._@+-])${literal(value.trim())}(?![[:alnum:]])(?![._@+-][[:alnum:]])`,
+			);
+	};
+	exact(contact.id);
+	exact(contact.email);
+	for (const phone of [contact.phoneE164, contact.phoneRaw])
+		if (phone !== null && phone.replace(/\D/g, "").length >= 7)
+			out.push(`(?<![0-9])${literal(phone.trim())}(?![0-9])`);
+	const words = (contact.fullName ?? "").trim().split(/\s+/);
+	if (words.length >= 2)
+		out.push(
+			`(?<![[:alnum:]])(?<![[:alnum:]]-)${words.map(literal).join("[[:space:]]+")}(?![[:alnum:]])(?!-[[:alnum:]])`,
+		);
+	return out;
 }
 
 async function blank(
@@ -144,17 +171,13 @@ export async function eraseOwnerDay(
 	let n = 0;
 	const older = (column: AnyPgColumn): SQL | undefined =>
 		before === undefined ? undefined : lt(column, before);
-	const names = [
-		contact.id,
-		contact.fullName,
-		contact.phoneE164,
-		contact.phoneRaw,
-		contact.email,
-	].filter((v): v is string => v !== null && v.trim().length >= 3);
+	// In JSON text a new line is two characters, which would be read as part of the word.
+	const names = identifiers(contact);
 	const holds = (column: AnyPgColumn): SQL | undefined =>
 		or(
 			...names.map(
-				(name) => sql`strpos(lower(${column}), lower(${name.trim()})) > 0`,
+				(name) =>
+					sql`regexp_replace(${column}, '\\\\[nrt]', ' ', 'g') ~* ${name}`,
 			),
 		);
 	n += await blank(
