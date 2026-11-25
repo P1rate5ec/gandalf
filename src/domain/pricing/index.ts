@@ -31,6 +31,7 @@ export {
 	type QuoteProductInput,
 	quoteProduct,
 } from "./quote.js";
+export { unitOfTotal } from "./resale_money.js";
 export {
 	describeQuoteForSpeech,
 	formatBpsForSpeech,

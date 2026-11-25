@@ -55,9 +55,10 @@ export interface OfferOutcome {
  * after activation. A floor above one product's list price stays a per-product
  * "disabled" decision.
  */
-async function loadActivePolicy(
+export async function loadActivePolicy(
 	deps: ServiceDeps,
-	call_id: string,
+	/** The call it is read for; null for the owner's resale desk. */
+	call_id: string | null,
 ): Promise<NegotiationPolicy | null> {
 	const rows = await deps.db
 		.select()
@@ -95,7 +96,7 @@ async function loadActivePolicy(
 			action: "negotiation_policy_invalid",
 			entity_type: "negotiation_policy",
 			entity_id: row.id,
-			call_id,
+			...(call_id === null ? {} : { call_id }),
 			data: { version: row.version, ...problem },
 			at: deps.clock.now(),
 		});
@@ -148,9 +149,9 @@ function knownPolicyIds(policy: NegotiationPolicy | null): {
  * only structured values: ids the policy defines, cents, bps and enums. Caller- or
  * model-supplied text that the policy does not define is counted, never stored.
  */
-function structuredResult(
+export function structuredResult(
 	decision: Decision,
-	input: OfferInput,
+	input: Pick<OfferInput, "claimed_conditions" | "bundle_skus">,
 	policy: NegotiationPolicy | null,
 ): Record<string, unknown> {
 	const known = knownPolicyIds(policy);
