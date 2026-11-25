@@ -6,21 +6,25 @@ import {
 	purchaseRequests,
 	suppliers,
 } from "../../db/schema.js";
+import { redactCardNumbers } from "../../domain/safety/index.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { contentHash } from "../delivery/source_outbound.js";
 import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import {
 	type CarriedDocument,
+	type DocumentSeen,
 	lockCarried,
 	releaseCarried,
+	sameDocument,
 	takeBackCarried,
 } from "../office/release.js";
 
 /**
  * OWNER ONLY. The owner's yes to one queued message, as it is: the words, the channel and the
- * address. The worker refuses it if any of them changes afterwards. Sends nothing. This is the
- * only release there is: a document the message carries is sent or issued here, with it.
+ * address, and the document it carries as it was shown. The worker refuses it if any of the first
+ * three changes afterwards. Sends nothing. This is the only release there is: a document the
+ * message carries is sent or issued here, with it.
  */
 
 export interface WaitingMessage {
@@ -99,6 +103,8 @@ interface Act {
 	readonly by: string;
 	/** What was read out; anything else is refused. The owner's own form leaves it out. */
 	readonly content_sha256?: string;
+	/** The document it was shown with; null: shown without one. Left out: not compared. */
+	readonly document?: DocumentSeen | null;
 }
 
 class Undo extends Error {
@@ -108,7 +114,7 @@ class Undo extends Error {
 }
 
 /** The waiting message and what it carries, both locked: the document first, as its own acts do. */
-async function act(
+async function act<Refused = never>(
 	deps: ServiceDeps,
 	input: Act,
 	work: (
@@ -116,8 +122,8 @@ async function act(
 		row: Row,
 		carried: CarriedDocument | undefined,
 		by: string,
-	) => Promise<void>,
-): Promise<Result<{ message_id: string }, ApprovalError>> {
+	) => Promise<Refused | undefined>,
+): Promise<Result<{ message_id: string }, ApprovalError | Refused>> {
 	const by = input.by.trim().slice(0, 100);
 	if (by === "") return err({ code: "no_name" });
 	if (!isUuid(input.message_id)) return err({ code: "not_found" });
@@ -137,8 +143,13 @@ async function act(
 				input.content_sha256 !== contentHash(row)
 			)
 				return err({ code: "changed" as const });
-			await work(tx, row, carried, by);
-			return ok({ message_id: row.id });
+			if (
+				input.document !== undefined &&
+				!sameDocument(carried, input.document)
+			)
+				return err({ code: "changed" as const });
+			const refused = await work(tx, row, carried, by);
+			return refused === undefined ? ok({ message_id: row.id }) : err(refused);
 		});
 	} catch (error) {
 		if (error instanceof Undo) return err(error.refusal);
@@ -162,7 +173,7 @@ export function approveOutboundMessage(
 	input: Act,
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
-	return act(deps, input, async (tx, row, carried, by) => {
+	return act<never>(deps, input, async (tx, row, carried, by) => {
 		const released = await releaseCarried(carried, row);
 		if (!released.ok)
 			throw new Undo({
@@ -190,6 +201,7 @@ export function approveOutboundMessage(
 			},
 			at: now,
 		});
+		return undefined;
 	});
 }
 
@@ -199,7 +211,7 @@ export function dropOutboundMessage(
 	input: Act,
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
-	return act(deps, input, async (tx, row, carried) => {
+	return act<never>(deps, input, async (tx, row, carried) => {
 		await takeBackCarried(carried);
 		await setStatus(tx, row, "cancelled");
 		await recordAudit(tx, {
@@ -210,5 +222,75 @@ export function dropOutboundMessage(
 			data: { channel: row.channel, template: row.template },
 			at: now,
 		});
+		return undefined;
 	});
+}
+
+/** The most a waiting message may say. */
+const MAX_WORDS = 4_000;
+
+/** Line ends as a browser writes them are the same words. */
+const asKept = (body: string) => body.replace(/\r\n?/g, "\n").trim();
+
+/** Words that may be kept: some, not too many, no control character and no payment card. */
+const usable = (body: string) =>
+	body !== "" &&
+	body.length <= MAX_WORDS &&
+	!/(?!\n)\p{Cc}/u.test(body) &&
+	redactCardNumbers(body).redactions === 0;
+
+/**
+ * The owner's own words in a message that still waits and carries no document. It answers nothing:
+ * the message waits with the new words, and what was on the screen before is worth nothing.
+ */
+export async function changeWaitingWords(
+	deps: ServiceDeps,
+	input: {
+		readonly message_id: string;
+		readonly by: string;
+		readonly content_sha256: string;
+		readonly body: string;
+	},
+): Promise<
+	Result<
+		{ message_id: string },
+		ApprovalError | { code: "bad_words" } | { code: "has_document" }
+	>
+> {
+	const body = asKept(input.body);
+	if (!usable(body)) return err({ code: "bad_words" });
+	const now = deps.clock.now();
+	const { message_id, by, content_sha256 } = input;
+	return act<{ code: "has_document" }>(
+		deps,
+		{ message_id, by, content_sha256 },
+		async (tx, row, carried) => {
+			if (carried !== undefined) return { code: "has_document" };
+			if (asKept(row.body) === body) return undefined;
+			await tx
+				.update(outboundMessages)
+				.set({ body })
+				.where(
+					and(
+						eq(outboundMessages.id, row.id),
+						eq(outboundMessages.status, "pending_approval"),
+					),
+				);
+			// Lengths, never words.
+			await recordAudit(tx, {
+				actor_type: "owner",
+				action: "outbound_message_changed",
+				entity_type: "outbound_message",
+				entity_id: row.id,
+				data: {
+					channel: row.channel,
+					template: row.template,
+					old_length: row.body.length,
+					new_length: body.length,
+				},
+				at: now,
+			});
+			return undefined;
+		},
+	);
 }
