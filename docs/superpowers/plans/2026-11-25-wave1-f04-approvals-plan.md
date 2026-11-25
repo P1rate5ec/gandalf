@@ -414,3 +414,9 @@ Run `pnpm test:pg tests/postgres/approvals_race.pgtest.ts`. These should pass on
 ## Self-review
 
 Coverage: table of section 6, each row: message (2, 6, 7), automatic (3), campaign (4), buyer request, fact, Assistant (6, 7 as links). Order, duplicates, expiry, failing source (6). Change, double click, stale form, button words (7). FL-74 (1). FL-119 (5). Races (8). Home's first five: `listApprovals(..., { limit: 5 })` and `from=home` (7). No migration was found to be needed. Types are used as first declared. `…` in a test list stands for a body whose assertion is stated in its title or beside it; the test author writes it out.
+
+## Coordinator's rulings (2026-11-25; these govern)
+
+- FL-74 by a matching `Origin`; every other recommended ruling stands. Button words: "Approve and send" only when the state is `on` and that message's own
+  switch is on as far as the worker recorded; where it cannot be known, "Approve" with the line "Sending: not known". Beside "Approve" in test mode: "It may
+  go out later if sending is turned on."

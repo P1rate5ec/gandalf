@@ -338,3 +338,9 @@ Run `pnpm vitest run tests/integration/http/admin_tasks.test.ts`; expected FAIL:
 ## Self-review
 
 Coverage: Done, Cancel, no Reopen (2, 7); Add a task (2, 7); urgent second page, one transaction, either record alone (3, 7); lead steps, refusal names the detail, no task, no quoted (5, 7); `updated_at` staleness and shown again (1 to 5, 7); FL-106 (4, C1 to C4); office role and races (8). Home (UI-03) calls `listUrgent`, `getUrgent`, `finishTask` with `from=home`. No migration was found to be needed. Types are used as first declared. `…` in a test list stands for a body whose assertion is stated in its title or beside it; the test author writes it out.
+
+## Coordinator's rulings (2026-11-25; these govern)
+
+- C4 (Task 6): not ruled by the coordinator. The design's non-goals say no change to the 30 functions, and this one is a safety alert: Bobby's (Q-65).
+  Build Tasks 1 to 5, 7 and 8 without it; until he says yes the page says the engine may raise the emergency again.
+- B1 and B2 are Bobby's (Q-66, Q-67). Nothing is built for either. The rest stands as recommended.
