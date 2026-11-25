@@ -211,16 +211,29 @@ describe("photos", () => {
 		expect(await sweepPhotos(deps, photos)).toBe(1);
 		expect(photos.files.size).toBe(1);
 	});
-	test("the sweep leaves a file that is being filed now", async () => {
-		const young = new MemoryPhotos();
-		await young.put(PNG, "png");
-		young.list = async () => [
-			{
-				name: [...young.files.keys()][0] ?? "",
-				modified_ms: deps.clock.now().getTime(),
-			},
-		];
-		expect(await sweepPhotos(deps, young)).toBe(0);
+	// M7 (review of 2026-11-24): the folder and the database may not belong together.
+	test("a file this database never knew is never deleted, whatever its age", async () => {
+		await file({ photos: [PNG] });
+		const other = await freshDeps({
+			...SCHEDULING_CONFIG,
+			business: { name: "Northline" },
+		});
+		expect(await sweepPhotos(other, photos)).toBe(0);
+		expect(photos.files.size).toBe(1);
+		await photos.put(PNG, "png");
+		expect(await sweepPhotos(deps, photos)).toBe(0);
+		expect(photos.files.size).toBe(2);
+	});
+	test("the names of erased photos are on record until their files are gone", async () => {
+		await file({ photos: [PNG] });
+		const [dana] = await deps.db.select().from(contacts);
+		await deleteContactData(deps, dana?.id ?? "", "admin");
+		// The folder could not be reached at the time: the next sweep still knows.
+		const away = new MemoryPhotos();
+		expect(await sweepPhotos(deps, away)).toBe(0);
+		expect(await sweepPhotos(deps, photos)).toBe(1);
+		expect(photos.files.size).toBe(0);
+		expect(await sweepPhotos(deps, photos)).toBe(0);
 	});
 	test("a closed lead that expires by age takes its photos with it", async () => {
 		await file({ photos: [PNG] });

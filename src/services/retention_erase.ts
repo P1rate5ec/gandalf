@@ -193,6 +193,7 @@ export async function eraseLocked(
 	await removePhotosOfLeads(
 		tx,
 		leadRows.map((row) => row.id),
+		now,
 	);
 
 	const taskCalls = inCalls(tasks.callId);

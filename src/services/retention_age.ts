@@ -153,7 +153,12 @@ export async function purgeExpiredPersonalData(
 			counts: {
 				...callData,
 				contacts: erased,
-				...(await blankRecords(tx, plan.blank, record_cutoff)),
+				...(await blankRecords(
+					tx,
+					plan.blank,
+					record_cutoff,
+					deps.clock.now(),
+				)),
 			},
 			skipped: {
 				contacts_with_open_work: assessment.withOpenWork,
@@ -269,7 +274,12 @@ async function inChunks(
 }
 
 /** Blanks the planned rows; each update re-checks age and status in its WHERE clause. */
-async function blankRecords(db: DbOrTx, ids: BlankIds, cutoff: Date) {
+async function blankRecords(
+	db: DbOrTx,
+	ids: BlankIds,
+	cutoff: Date,
+	now: Date,
+) {
 	const call_numbers = await inChunks(ids.calls, (chunk) =>
 		db
 			.update(calls)
@@ -304,6 +314,7 @@ async function blankRecords(db: DbOrTx, ids: BlankIds, cutoff: Date) {
 		await removePhotosOfLeads(
 			db,
 			blanked.map((row) => row.id),
+			now,
 		);
 		return blanked;
 	});

@@ -6,6 +6,7 @@ import type {
 import { leadPhotos, leads } from "../../db/schema.js";
 import { cleanImage, type ImageType } from "../../domain/images/index.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
+import { removedPhotoFiles } from "../retention_photos.js";
 
 /*
  * Photos a visitor sent with a request. Kept only after cleaning (domain/images), outside the
@@ -15,9 +16,6 @@ import { isUuid, type ServiceDeps } from "../deps.js";
 
 export const MAX_PHOTOS = 5;
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
-/** A file this young may belong to a request that is being stored now. */
-const SWEEP_AGE_MS = 10 * 60_000;
-
 const EXTENSION: Readonly<Record<ImageType, PhotoExtension>> = {
 	"image/jpeg": "jpg",
 	"image/png": "png",
@@ -90,20 +88,19 @@ export async function readLeadPhoto(
 	return data === null ? null : { media_type: row.mediaType, data };
 }
 
-/** Removes the files no row names any more; returns how many. Run by the retention commands. */
+/**
+ * Deletes the files of photos this database removed; returns how many. A file it knows nothing
+ * about is another database's (or nobody's) and stays. Run by the retention commands.
+ */
 export async function sweepPhotos(
 	deps: ServiceDeps,
 	store: PhotoStore,
 ): Promise<number> {
-	const files = await store.list();
-	const rows = await deps.db
-		.select({ name: leadPhotos.fileName })
-		.from(leadPhotos);
-	const named = new Set(rows.map((row) => row.name));
-	const before = deps.clock.now().getTime() - SWEEP_AGE_MS;
+	const gone = await removedPhotoFiles(deps.db);
+	if (gone.size === 0) return 0;
 	let removed = 0;
-	for (const file of files) {
-		if (named.has(file.name) || file.modified_ms > before) continue;
+	for (const file of await store.list()) {
+		if (!gone.has(file.name)) continue;
 		await store.remove(file.name);
 		removed++;
 	}
