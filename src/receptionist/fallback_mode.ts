@@ -253,13 +253,13 @@ export class FallbackConversation {
 			this.state = "awaiting_number";
 			return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
 		}
-		return this.ask(LINES.fallback_ask_use_caller_id, [COLLECT_DIGITS]);
+		return this.ask(LINES.fallback_unclear_caller_id, [COLLECT_DIGITS]);
 	}
 
 	private onNumber(input: CallerInput): FallbackStep {
 		const digits = this.digitsOf(input);
 		if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);
-		return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+		return this.ask(LINES.fallback_unclear_number, [COLLECT_DIGITS]);
 	}
 
 	private onConfirm(input: CallerInput): FallbackStep {
@@ -272,7 +272,7 @@ export class FallbackConversation {
 		if (answer === "no") {
 			this.candidate = undefined;
 			this.state = "awaiting_number";
-			return this.ask(LINES.fallback_ask_number, [COLLECT_DIGITS]);
+			return this.ask(LINES.fallback_ask_right_number, [COLLECT_DIGITS]);
 		}
 		const digits = this.digitsOf(input);
 		if (digits.length >= MIN_PHONE_DIGITS) return this.readBack(digits);

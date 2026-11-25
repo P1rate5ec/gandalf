@@ -39,7 +39,7 @@ describe("FallbackConversation", () => {
 			text: "four one six five five five zero one nine nine",
 		});
 		const no = f.handle({ kind: "dtmf", digits: "2" });
-		expect(no.lines[0]).toMatch(/best number/);
+		expect(no.lines[0]).toMatch(/right number/);
 		expect(f.captured().phone_confirmed).toBe(false);
 	});
 

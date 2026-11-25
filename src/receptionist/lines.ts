@@ -14,7 +14,7 @@ export const LINES = {
 	emergency_follow_up_text:
 		"Please send your name and the address so the team can call you back.",
 	silence_reprompts: [
-		"Sorry, I didn't catch that. How can I help?",
+		"Sorry, I didn't catch that. What can I do for you?",
 		"Are you still there?",
 	] as const,
 	silence_close: "I'll let you go for now. Please call back any time. Goodbye.",
@@ -28,22 +28,26 @@ export const LINES = {
 		"I'm sorry, I'm having some trouble on my end, but I can still take a message.",
 	spend_cap_intro: "I can take a message so the team can call you back.",
 	spool_apology:
-		"I'm sorry, I'm having trouble with our system right now, but the team will call you back.",
+		"I'm sorry, I'm having some trouble with our system, but I can take your details for the team.",
 	fallback_ask_name: "Could I have your name, please?",
 	fallback_ask_use_caller_id:
-		"Is the number you're calling from the best one to reach you? Say yes or press 1. Otherwise, say or key in a better number, then press pound.",
-	fallback_ask_number:
-		"What's the best number to call you back on? You can say it, or key it in and then press pound.",
-	fallback_read_back: (spoken: string) =>
-		`I have ${spoken}. Is that right? Say yes or press 1, or say no or press 2.`,
+		"Is the number you're calling from the best one to reach you?",
+	fallback_ask_number: "What's the best number to reach you on?",
+	fallback_ask_right_number: "Sorry about that. What's the right number?",
+	fallback_read_back: (spoken: string) => `I have ${spoken}. Is that right?`,
+	/** The keypad is offered only once an answer was not clear. */
+	fallback_unclear_caller_id:
+		"Sorry, should we call the number you're calling from? Say yes or press 1, or give me another number.",
+	fallback_unclear_number:
+		"Sorry, I didn't get the whole number. You can say it again, or key it in and press pound.",
 	fallback_unclear_confirm:
-		"Sorry, please say yes or press 1, or say no or press 2.",
+		"Sorry, was that a yes or a no? You can also press 1 for yes or 2 for no.",
 	fallback_done:
 		"Thank you. Someone from the team will call you back. Goodbye.",
 	no_payment_details:
 		"I'm sorry, I can't take payment details on this line, so I didn't keep that number. The team will arrange payment with you directly.",
 	fallback_bounded_close:
-		"Thank you. The team will follow up with you. Goodbye.",
+		"Thank you. I've noted what you told me for the team. Goodbye.",
 	/** L-16: another language. */
 	only_english: "I'm sorry, I only speak English.",
 	not_that_language: "I'm sorry, I can't help in that language.",
