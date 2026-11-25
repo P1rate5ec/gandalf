@@ -58,12 +58,28 @@ export class TurnState {
 	modelAfterCode = false;
 	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
 	awaitingAtStart: string | undefined;
+	/** BR-1: sentences the transport has taken; what a cut turn is cut back to. */
+	delivered = 0;
+	/** BR-1: the cut was settled (cut_turn.ts). */
+	settledCut = false;
+	/** BR-1: what a hang-up or transfer decided in this turn is undone to when it is cut. */
+	before: {
+		hungUp: boolean;
+		awaitingTransfer: boolean;
+		endReasonOverride: CallEndReason | undefined;
+	} = { hungUp: false, awaitingTransfer: false, endReasonOverride: undefined };
 
 	constructor(
 		readonly id: string,
 		now: () => number,
+		readonly signal?: AbortSignal,
 	) {
 		this.timer = new TurnTimer(now);
+	}
+
+	/** BR-1: the caller cut in, or the transport went away: nothing more is said in this turn. */
+	get interrupted(): boolean {
+		return this.signal?.aborted === true;
 	}
 }
 
@@ -83,6 +99,8 @@ export class SessionCore {
 	disclosureSpoken = false;
 	/** The database failed outside a turn (noteSpoken); the next turn enters spool mode. */
 	pendingSpool = false;
+	/** BR-1: the last turn was cut before a word of it was sent; nothing has answered since. */
+	unanswered = false;
 	emergencyDelivered = false;
 	isUrgent = false;
 	callerAskedForHuman = false;
@@ -202,13 +220,19 @@ export class SessionCore {
 	}
 
 	/** A new turn ends any wait: the awaited action moves into the turn's awaitingAtStart. */
-	beginTurn(): TurnState {
+	beginTurn(signal?: AbortSignal): TurnState {
 		this.turnCounter++;
 		const turn = new TurnState(
 			`turn-${this.turnCounter}`,
 			this.deps.monotonic_ms,
+			signal,
 		);
 		turn.awaitingAtStart = this.awaitingReplyFor;
+		turn.before = {
+			hungUp: this.hungUp,
+			awaitingTransfer: this.awaitingTransfer,
+			endReasonOverride: this.endReasonOverride,
+		};
 		// Task 13 (addition A): read the last turn's prompt before it is cleared below.
 		const prompt = this.promptTurn;
 		if (prompt !== undefined) {
@@ -352,6 +376,6 @@ export class SessionCore {
 }
 
 /** Words of `text` under the word-prefix rule (keyless tokens such as a dash are not counted). */
-function wordCount(text: string): number {
+export function wordCount(text: string): number {
 	return matchWordPrefix("", text, false)?.total ?? 0;
 }

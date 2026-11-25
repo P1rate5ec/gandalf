@@ -26,6 +26,7 @@ import type {
 import { OrphanPass } from "./orphan_pass.js";
 import { endWithoutSession } from "./session_lost.js";
 import { Tombstones } from "./tombstones.js";
+import { turnStream } from "./turn_stream.js";
 
 /**
  * Live sessions of this process.
@@ -51,10 +52,17 @@ interface Live {
 	/** K-07: serialises this call's turns (greeting included) and its /spoken reports. */
 	lock: CallLock;
 	ending: Promise<CallSummary> | undefined;
+	/** BR-1: the running turn, and how to cut it. */
+	running?: { turn_id: string | undefined; cut: () => void } | undefined;
 	/** EC-8: when the end began (services clock), and whether `/end` ended it (late input). */
 	ended_ms?: number;
 	late: boolean;
 	ready: Promise<string>;
+}
+
+interface CutBy {
+	spoken?: SpokenReport | undefined;
+	interrupt?: boolean | undefined;
 }
 
 const providerKey = (provider: string, id: string): string =>
@@ -173,7 +181,8 @@ export class LiveCalls {
 		};
 		this.byProvider.set(key, live);
 		const release = (await claimed) ?? (() => {});
-		const greeting = session.greet()[Symbol.asyncIterator]();
+		const gone = new AbortController();
+		const greeting = session.greet(gone.signal)[Symbol.asyncIterator]();
 		let first: IteratorResult<OutputEvent>;
 		try {
 			first = await greeting.next();
@@ -189,11 +198,24 @@ export class LiveCalls {
 		this.byId.set(live.id, live);
 		resolveReady(live.id);
 		// SBD-1, SCR-4: the greeting is closed first, then the turn lock released (greeting_events.ts).
+		const running: NonNullable<Live["running"]> = {
+			turn_id: undefined,
+			cut: () => {
+				if (live.running === running) lock.yieldTurn();
+				gone.abort();
+			},
+		};
+		live.running = running;
 		const events = greetingEvents(first, greeting, () => {
+			if (live.running === running) live.running = undefined;
 			release();
 			live.lastActivityMs = this.nowMs();
 		});
-		return { resumed: false, call_id: live.id, events };
+		return {
+			resumed: false,
+			call_id: live.id,
+			events: turnStream(events, running.cut),
+		};
 	}
 
 	/** A live session that can take work, or a 404 for anything else (unknown, ended, ending). */
@@ -210,16 +232,29 @@ export class LiveCalls {
 	 * Runs one turn-producing operation. The turn lock is claimed synchronously, before any
 	 * await: a second turn at the same time is refused (409), and a turn queued behind a
 	 * report starts once the report is done. The generator's `finally` releases the lock on
-	 * every path (finished, failed, or abandoned by a client that went away).
+	 * every path (finished, failed, or abandoned by a client that went away). BR-1: a stream
+	 * given up early, or cut by the caller's next words, aborts the turn and runs it to its end
+	 * (turn_stream.ts); the next turn then waits for that instead of being refused.
 	 */
 	turn(
 		id: string,
-		run: (session: CallSession) => AsyncIterable<OutputEvent>,
+		run: (
+			session: CallSession,
+			signal: AbortSignal,
+		) => AsyncIterable<OutputEvent>,
 		afterEnd?: (live: Live) => Promise<never> | undefined,
 	): AsyncGenerator<OutputEvent> {
 		const live = this.liveOrNotFound(id);
 		const claimed = live.lock.acquireTurn();
 		const nowMs = (): number => this.nowMs();
+		const gone = new AbortController();
+		const running: NonNullable<Live["running"]> = {
+			turn_id: undefined,
+			cut: () => {
+				if (live.running === running) live.lock.yieldTurn();
+				gone.abort();
+			},
+		};
 		async function* events(): AsyncGenerator<OutputEvent> {
 			const release = await claimed;
 			if (release === undefined)
@@ -230,13 +265,28 @@ export class LiveCalls {
 					await afterEnd?.(live);
 					throw new BrainHttpError(404, "call_not_found");
 				}
-				yield* run(live.session);
+				live.running = running;
+				for await (const event of run(live.session, gone.signal)) {
+					if (event.type === "say") running.turn_id = event.turn_id;
+					yield event;
+				}
 			} finally {
+				if (live.running === running) live.running = undefined;
 				release();
 				live.lastActivityMs = nowMs();
 			}
 		}
-		return events();
+		return turnStream(events(), running.cut);
+	}
+
+	/** BR-1: the caller's new words cut the running turn (said so, or its report says so). */
+	private cutRunning(live: Live | undefined, by: CutBy): void {
+		const running = live?.running;
+		if (running === undefined) return;
+		const reported =
+			by.spoken?.was_interrupted === true &&
+			by.spoken.turn_id === running.turn_id;
+		if (by.interrupt === true || reported) running.cut();
 	}
 
 	/**
@@ -247,6 +297,7 @@ export class LiveCalls {
 		id: string,
 		input: CallerInput,
 		spoken?: SpokenReport,
+		interrupt?: boolean,
 	): BegunInput {
 		let dropped: DroppedReportCode | undefined;
 		// EC-8: input after `/end` is kept (202) within the grace, refused (410) after it.
@@ -254,12 +305,14 @@ export class LiveCalls {
 		const known = this.byId.get(id);
 		if (known === undefined ? this.endedHere(id) : known.late && known.ending)
 			return { events: settleLate(() => late(known)), droppedReport: () => {} };
+		if (known?.ending === undefined)
+			this.cutRunning(known, { spoken, interrupt });
 		const events = this.turn(
 			id,
-			async function* (session) {
+			async function* (session, signal) {
 				if (spoken !== undefined)
 					dropped = await applyEmbeddedReport(session, spoken);
-				yield* session.handleInput(input);
+				yield* session.handleInput(input, signal);
 			},
 			(live) => (live.late ? late(live) : undefined),
 		);
@@ -275,7 +328,9 @@ export class LiveCalls {
 		id: string,
 		result: "connected" | "failed",
 	): AsyncGenerator<OutputEvent> {
-		return this.turn(id, (session) => session.noteTransferResult(result));
+		return this.turn(id, (session, signal) =>
+			session.noteTransferResult(result, signal),
+		);
 	}
 
 	/** A /spoken report: it waits behind the running turn and earlier reports of the call. */

@@ -76,6 +76,14 @@ import { registerTextRoutes } from "./text_routes.js";
  *                                        does not stop the input: it is dropped and the stream's
  *                                        first line is {type:"spoken_report_refused", code}
  *                                        (unknown_turn | not_a_prefix | not_shorter | error).
+ *                                        Barge-in (BR-1): an input sent while the call's turn
+ *                                        still runs is refused (409 turn_in_progress) unless it
+ *                                        says it cuts in: `interrupt: true`, or a `spoken` report
+ *                                        of that turn with was_interrupted. The turn's model
+ *                                        request is then aborted, its stream ends with turn_end
+ *                                        and the input is answered. A stream the transport closes
+ *                                        early does the same. What was already sent stays the
+ *                                        turn's text, so the heard prefix can be reported.
  *                                        /end does not take the call lock (a stalled stream must
  *                                        never block ending a call), so it can overlap a report
  *                                        already running. When an input's first event fails,
@@ -299,6 +307,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 			() => [{ type: "call", call_id: result.call_id }],
 			result.events,
 			streamHooks(result.call_id),
+			reply.raw,
 		);
 		return ndjsonReply(reply).send(stream);
 	});
@@ -320,7 +329,10 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 
 	app.post<IdParams>("/v1/calls/:id/input", async (request, reply) => {
 		const id = callIdOf(request.params);
-		const { spoken, ...input } = parseBody(callerInputBody, request.body);
+		const { spoken, interrupt, ...input } = parseBody(
+			callerInputBody,
+			request.body,
+		);
 		const callerInput: CallerInput =
 			input.kind === "speech"
 				? {
@@ -331,7 +343,7 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 							: { confidence: input.confidence }),
 					}
 				: input;
-		const begun = calls().beginInput(id, callerInput, spoken);
+		const begun = calls().beginInput(id, callerInput, spoken, interrupt);
 		// Read once the first event exists, by which time the carried report was applied or dropped.
 		const head = () => {
 			const code = begun.droppedReport();
@@ -339,7 +351,12 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 				? []
 				: [{ type: "spoken_report_refused", code }];
 		};
-		const stream = await ndjsonStream(head, begun.events, streamHooks(id));
+		const stream = await ndjsonStream(
+			head,
+			begun.events,
+			streamHooks(id),
+			reply.raw,
+		);
 		return ndjsonReply(reply).send(stream);
 	});
 
@@ -360,7 +377,12 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 			const id = callIdOf(request.params);
 			const body = parseBody(transferResultBody, request.body);
 			const events = calls().transferResult(id, body.result);
-			const stream = await ndjsonStream(() => [], events, streamHooks(id));
+			const stream = await ndjsonStream(
+				() => [],
+				events,
+				streamHooks(id),
+				reply.raw,
+			);
 			return ndjsonReply(reply).send(stream);
 		},
 	);

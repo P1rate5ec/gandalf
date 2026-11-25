@@ -77,6 +77,7 @@ export function* sayIfNothingSaid(
 		core.mode !== "normal" ||
 		core.ended ||
 		core.hungUp ||
+		turn.interrupted ||
 		core.awaitingTransfer ||
 		turn.actions.some((a) => a.kind === "hangup" || a.kind === "transfer")
 	)
@@ -92,6 +93,7 @@ export async function* modelTurn(
 	const outcome = yield* runModelTurn(core, turn);
 	// EC-2: after the end no fallback and no limit close: the caller is gone.
 	if (core.ended) return;
+	if (outcome.kind === "interrupted") return;
 	if (outcome.kind === "llm_failed") {
 		core.modelFailures++;
 		if (core.modelFailures > (core.deps.model_failures_tolerated ?? 0)) {

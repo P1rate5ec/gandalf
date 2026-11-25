@@ -25,13 +25,17 @@ export const spokenBody = z.strictObject({
 	was_interrupted: z.boolean(),
 });
 
-/** Every variant may carry the previous turn's report, applied first under the turn lock. */
+/**
+ * Every variant may carry the previous turn's report, applied first under the turn lock.
+ * `interrupt` (BR-1): the caller spoke over the running turn; it is cut and this input answered.
+ */
 export const callerInputBody = z.discriminatedUnion("kind", [
 	z.strictObject({
 		kind: z.literal("speech"),
 		text: z.string().min(1).max(MAX_SPEECH_CHARS),
 		confidence: z.number().min(0).max(1).optional(),
 		spoken: spokenBody.optional(),
+		interrupt: z.boolean().optional(),
 	}),
 	z.strictObject({
 		kind: z.literal("dtmf"),
@@ -41,10 +45,12 @@ export const callerInputBody = z.discriminatedUnion("kind", [
 			.max(MAX_DTMF_DIGITS)
 			.regex(/^[0-9*#]+$/),
 		spoken: spokenBody.optional(),
+		interrupt: z.boolean().optional(),
 	}),
 	z.strictObject({
 		kind: z.literal("silence"),
 		spoken: spokenBody.optional(),
+		interrupt: z.boolean().optional(),
 	}),
 ]);
 

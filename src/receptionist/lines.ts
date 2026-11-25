@@ -81,6 +81,9 @@ export const EVENTS = {
 	reply_not_checked: (tool: string) =>
 		`[system: the caller's reply about the ${tool} read-back could not be checked; the caller was asked to press 1 or 2.]`,
 	// Task 11 (R2-W2-C6), task 13 (J.5): the caller's words were not checked as an answer to a read-back.
+	// BR-1: the caller spoke (or the line dropped) while the turn was still being produced.
+	cut_in:
+		"[system: the caller cut in before your turn was finished. They heard at most the words shown for it; nothing after them was said, and it did not end or transfer the call. What a tool already did stands. Answer their next words.]",
 	nothing_saved:
 		"[system: the caller's last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands. Do not say that this reply saved or booked anything.]",
 	// Task 13 (R2-W2-C1): the read-back was never reported heard, so the system closed it.

@@ -63,9 +63,19 @@ function trusted(judgement: ReplyJudgement | undefined): Judged {
 async function askJudge(
 	core: SessionCore,
 	input: { read_back: string; reply: string },
+	signal: AbortSignal | undefined,
 ): Promise<Judged> {
 	const controller = new AbortController();
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	let onCut: () => void = () => {};
+	const cut = new Promise<Judged>((resolve) => {
+		onCut = () => {
+			resolve({ failed: true, failure_kind: "aborted" });
+			controller.abort();
+		};
+		signal?.addEventListener("abort", onCut, { once: true });
+		if (signal?.aborted === true) onCut();
+	});
 	const timedOut = new Promise<Judged>((resolve) => {
 		timer = setTimeout(() => {
 			resolve({ failed: true, failure_kind: "timeout" });
@@ -82,8 +92,9 @@ async function askJudge(
 		}
 	})();
 	try {
-		return await Promise.race([answered, timedOut]);
+		return await Promise.race([answered, timedOut, cut]);
 	} finally {
+		signal?.removeEventListener("abort", onCut);
 		clearTimeout(timer);
 	}
 }
@@ -100,6 +111,7 @@ export async function checkReply(
 	heard: Pick<PendingActionRow, "readBack" | "toolName">,
 	text: string,
 	confidence: number | undefined,
+	signal?: AbortSignal,
 ): Promise<ReplyCheck> {
 	const { limits } = core.services.config;
 	let check: ReplyCheck;
@@ -113,10 +125,11 @@ export async function checkReply(
 		check = { verdict: "unclear", failed: true, via: "cap_reached" };
 	else {
 		core.modelCalls++;
-		const judged = await askJudge(core, {
-			read_back: heard.readBack,
-			reply: text,
-		});
+		const judged = await askJudge(
+			core,
+			{ read_back: heard.readBack, reply: text },
+			signal,
+		);
 		if (judged.failed) {
 			check = { verdict: "unclear", failed: true, via: "judge_failed" };
 			failure_kind = judged.failure_kind;

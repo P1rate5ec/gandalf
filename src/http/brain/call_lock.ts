@@ -3,7 +3,8 @@
  * served. A turn is refused at once (undefined, 409 turn_in_progress) while another turn holds
  * the lock or waits for it; that decision and the claim are made synchronously, so two inputs
  * racing on one call can never both run. A report is never refused: it waits behind the running
- * turn and earlier reports.
+ * turn and earlier reports. BR-1: once the running turn was cut (`yieldTurn`), one next turn waits
+ * for it to finish its clean-up instead of being refused.
  */
 
 type Kind = "turn" | "report";
@@ -15,6 +16,8 @@ interface Waiter {
 
 export class CallLock {
 	private held: Kind | undefined;
+	/** The running turn was cut and is only finishing: the next turn may wait for it. */
+	private yielding = false;
 	private readonly waiting: Waiter[] = [];
 
 	get busy(): boolean {
@@ -22,9 +25,17 @@ export class CallLock {
 	}
 
 	acquireTurn(): Promise<(() => void) | undefined> {
-		if (this.held === "turn" || this.waiting.some((w) => w.kind === "turn"))
+		if (
+			(this.held === "turn" && !this.yielding) ||
+			this.waiting.some((w) => w.kind === "turn")
+		)
 			return Promise.resolve(undefined);
 		return this.claim("turn");
+	}
+
+	/** The running turn was cut by the transport: the next turn may queue behind it. */
+	yieldTurn(): void {
+		if (this.held === "turn") this.yielding = true;
 	}
 
 	acquireReport(): Promise<() => void> {
@@ -47,6 +58,7 @@ export class CallLock {
 		return () => {
 			if (released) return;
 			released = true;
+			this.yielding = false;
 			const next = this.waiting.shift();
 			if (next === undefined) {
 				this.held = undefined;

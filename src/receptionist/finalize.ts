@@ -89,6 +89,15 @@ export async function finalizeWithDatabase(
 	// follow-up task; details are stored unverified once with the review task (R-06), never
 	// when the caller rejected them.
 	await closeUnfinishedActions(core.services, core.callId);
+	// BR-1: the caller left (or was cut off) before a word of the answer was sent.
+	if (core.unanswered && core.substantiveSpeech)
+		await upsertTaskForCall(core.services, core.callId, {
+			kind: "follow_up",
+			title: "Call ended before the caller's last words were answered",
+			body: "The caller left while the assistant was still preparing its answer. Read the call record and follow up with the caller.",
+			match: "kind_and_title",
+			actor: "system",
+		});
 	let records = await collectRecords(core);
 	if (
 		core.substantiveSpeech &&

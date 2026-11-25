@@ -77,6 +77,7 @@ async function promptable(
 ): Promise<PendingActionRow | undefined> {
 	if (
 		core.mode !== "normal" ||
+		turn.interrupted ||
 		turnEnded(core, turn) ||
 		turn.promptFor !== undefined
 	)
@@ -272,7 +273,12 @@ export async function* handleAwaitedReply(
 ): AsyncGenerator<OutputEvent> {
 	core.history.addCaller(text);
 	const tool = heard.toolName;
-	const check = await checkReply(core, heard, text, confidence);
+	const check = await checkReply(core, heard, text, confidence, turn.signal);
+	if (turn.interrupted) {
+		// BR-1: the caller went on before this answer was acted on: nothing is decided by it.
+		core.history.addEvent(EVENTS.unclear_reply(tool));
+		return;
+	}
 	const step = stepForReply(check.verdict, {
 		unclear_so_far: core.unclearReplies.get(heard.id) ?? 0,
 		unclear_limit: core.services.config.limits.unclear_replies_before_keypad,

@@ -1,3 +1,4 @@
+import type { ServerResponse } from "node:http";
 import { Readable } from "node:stream";
 import type { FastifyReply } from "fastify";
 
@@ -36,7 +37,13 @@ export async function ndjsonStream(
 		onError(error: unknown): void;
 		onDone(): void;
 	},
+	/** The response's socket: a client gone before the first event gives the turn up (BR-1). */
+	socket?: Pick<ServerResponse, "once" | "writableEnded">,
 ): Promise<Readable> {
+	socket?.once("close", () => {
+		if (!socket.writableEnded)
+			void Promise.resolve(events.return?.()).catch(() => undefined);
+	});
 	let first: IteratorResult<unknown>;
 	try {
 		first = await events.next();
