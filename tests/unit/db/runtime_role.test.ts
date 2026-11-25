@@ -4,7 +4,7 @@ import {
 	runtimeRoleStatements,
 } from "../../../src/db/runtime_role.js";
 import { declaredTables } from "../../../src/services/preflight/grant_reads.js";
-import { writersOf } from "../../support/table_writers.js";
+import { importersOf, writersOf } from "../../support/table_writers.js";
 
 // The seven statements are copy fixed by the plan (Task 6, "Grants"). An exact array
 // match means a statement that grants more (DELETE, TRUNCATE, TRIGGER, UPDATE on an
@@ -31,6 +31,9 @@ const revoked = (kind?: "public" | "office") =>
 		),
 	].map((m) => String(m[1]));
 const declared = () => declaredTables().map((table) => table.name);
+
+/** The owner's yes to one waiting message. */
+const RELEASE = "src/services/owner/outbound_approval.ts";
 
 const BAD_NAMES = ["Nick", "a;drop", "", "a".repeat(64)];
 
@@ -77,12 +80,20 @@ describe("runtimeRoleStatements", () => {
 		for (const name of ["spool_replay", "calendar_link"])
 			for (const table of writersOf(`src/cli/${name}.ts`))
 				expect(PUBLIC_WRITE_TABLES, name).toContain(table);
-		// deliver checks an approval with the module that also writes one; it never calls that.
-		expect(
-			[...writersOf("src/cli/deliver.ts")].filter(
-				(t) => !(PUBLIC_WRITE_TABLES as readonly string[]).includes(t),
-			),
-		).toEqual(["outbound_approvals"]);
+		// What deliver writes when it sends: everything but the owner's release of a message.
+		for (const table of writersOf("src/cli/deliver.ts", [RELEASE]))
+			expect(PUBLIC_WRITE_TABLES, "deliver").toContain(table);
+	});
+
+	// D-096: a release sends or issues the document with it, so it writes the office's tables.
+	test("deliver reaches the owner's release only for --approve, which this role may not write", () => {
+		expect(importersOf("src/cli/deliver.ts", RELEASE)).toEqual([
+			"src/cli/deliver.ts",
+		]);
+		expect([...writersOf(RELEASE)]).toContain("outbound_approvals");
+		expect(revoked()).toContain("outbound_approvals");
+		for (const name of ["brain_server", "site_server", "carrier_server"])
+			expect(importersOf(`src/cli/${name}.ts`, RELEASE), name).toEqual([]);
 	});
 
 	test("the office role loses the owner agent's tables only", () => {

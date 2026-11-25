@@ -61,7 +61,8 @@ voicemail's audio stays at the phone company; what is kept here is its id and le
    `DELIVERY_OUTBOUND_MESSAGES=on`.
 4. Draft a message to yourself (the owner agent's draft, or ask for a confirmation on a call).
    `pnpm deliver --waiting` shows it; `pnpm deliver --approve <id> --by <your name>` is your yes to
-   exactly those words.
+   exactly those words (with separate database roles, run this one as the office role:
+   `docs/database_roles.md`).
 5. `pnpm preflight` (`env.delivery` must be `pass`, limited to a list), then
    `pnpm deliver --dry-run`. It must say `would send` once. Each `would hold` says why.
 6. `pnpm deliver`. Once. Then `pnpm deliver --list`: `sent`, and `delivered` when the phone has it.

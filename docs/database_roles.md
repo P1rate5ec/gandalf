@@ -230,7 +230,9 @@ grant command runs again. Consequences:
   owner's tables, and as another role the database refuses the run, which rolls back (nothing half
   erased).
 - `pnpm deliver` stays on the runtime role: it reads approvals and writes only its own ledger, the
-  queue, the outbox and the state of the message it sent.
+  queue, the outbox and the state of the message it sent. `pnpm deliver --approve` is not sending: it
+  is the owner's release, which writes the approval and (since D-096) the document it carries, so the
+  database refuses it to the runtime role. Run that one form as the office role.
 
 On the throwaway PostgreSQL 17 cluster of this computer (2026-11-24, `pnpm test:pg`) the server
 refused the runtime role every `INSERT` and `UPDATE` on every owner-only table and let a booking, a
@@ -244,6 +246,7 @@ Derived from the code (not run against a real server):
 |---|---|---|
 | `pnpm seed` | office, with `DATABASE_MIGRATE=off` | inserts demo rows, products among them. It refuses in production anyway |
 | `pnpm deliver`, `pnpm calendar:link` | runtime, with `DATABASE_MIGRATE=off` | they write `PUBLIC_WRITE_TABLES` only |
+| `pnpm deliver --approve` | office, with `DATABASE_MIGRATE=off` | the owner's release of a message: it writes `outbound_approvals` and the document the message carries |
 | `pnpm policy:*` | office, with `DATABASE_MIGRATE=off` | policies are the owner's |
 | `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
 | `pnpm contact:delete`, `pnpm retention:purge` | owner | erasure overwrites columns (`UPDATE`) of the owner's tables too and writes an audit row (`INSERT`); no service deletes a row |
