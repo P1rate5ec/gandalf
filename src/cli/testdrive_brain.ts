@@ -21,7 +21,7 @@ import { fixtureSchema } from "../simulator/fixture_schema.js";
 import { seedFixture } from "../simulator/seed.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import type { ToolRegistry } from "../tools/registry.js";
-import { loadEmergencyLexicon } from "./brain_server.js";
+import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
@@ -159,6 +159,7 @@ async function main(): Promise<void> {
 			lexicon: loadEmergencyLexicon(),
 			spool: new FileLeadSpool(process.env.SPOOL_DIR || "var/testdrive/spool"),
 			api_token: env.BRAIN_API_TOKEN,
+			site_token: env.BRAIN_SITE_TOKEN,
 			logger,
 			monotonic_ms: () => performance.now(),
 			llm_timeout_ms: env.LLM_TIMEOUT_MS,

@@ -16,6 +16,7 @@ import {
 	listProductRows,
 	listTaskRows,
 } from "../../services/inspection.js";
+import { listCallPhotos } from "../../services/website/photos.js";
 import type { Formatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { callPage, messagePage } from "./view_call.js";
@@ -68,7 +69,7 @@ export async function renderCall(
 ): Promise<SafeHtml | undefined> {
 	const found = isUuid(id) ? await getCallView(ctx.services, id) : undefined;
 	if (found === undefined || !found.ok) return undefined;
-	return callPage(found.value, ctx.fmt);
+	return callPage(found.value, ctx.fmt, await listCallPhotos(ctx.services, id));
 }
 
 export async function renderContacts(ctx: PageContext): Promise<SafeHtml> {

@@ -1,11 +1,12 @@
 /**
  * `pnpm site`: the public website (src/http/site), on 127.0.0.1:4330 by default (SITE_PORT). It
- * reads config/business and the database; with TESTDRIVE=1 the test drive's fictional business and
+ * keeps photos in PHOTO_DIR (var/photos) and reads config/business and the database; with TESTDRIVE=1 the test drive's fictional business and
  * its own database instead. Going public is a reverse proxy in front of it, and Bobby's decision.
  */
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
+import { FilePhotoStore } from "../adapters/photo_store/file_store.js";
 import {
 	type BusinessConfig,
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -13,6 +14,7 @@ import {
 } from "../config/business.js";
 import { loadEnv } from "../config/env.js";
 import { buildSiteApp } from "../http/site/app.js";
+import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -54,6 +56,16 @@ async function main(): Promise<void> {
 				config,
 			},
 			host: `127.0.0.1:${env.SITE_PORT}`,
+			photos: new FilePhotoStore(env.PHOTO_DIR),
+			lexicon: loadEmergencyLexicon(),
+			chat:
+				env.BRAIN_SITE_TOKEN === undefined
+					? undefined
+					: {
+							brain_url: `http://127.0.0.1:${env.BRAIN_PORT}`,
+							token: env.BRAIN_SITE_TOKEN,
+						},
+			behind_proxy: env.SITE_BEHIND_PROXY,
 			logger,
 		});
 		app = started;

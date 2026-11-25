@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
+import { FilePhotoStore } from "../adapters/photo_store/file_store.js";
+import type { PhotoStore } from "../adapters/photo_store/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import {
@@ -17,6 +19,7 @@ import {
 	previewExpiredPersonalData,
 	purgeExpiredPersonalData,
 } from "../services/retention_age.js";
+import { sweepPhotos } from "../services/website/photos.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -28,6 +31,7 @@ import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 export interface RetentionPurgeContext {
 	deps: ServiceDeps;
 	spool?: LeadSpool;
+	photos?: PhotoStore;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -85,6 +89,10 @@ export async function runRetentionPurge(
 	}
 	ctx.stdout(ageLines(age, confirm, ctx.deps.config.retention));
 	await purgeSpool(ctx, age.call_cutoff, now, confirm);
+	if (confirm && ctx.photos !== undefined)
+		ctx.stdout(
+			`retention:purge: photos: removed ${await sweepPhotos(ctx.deps, ctx.photos)} file(s) of erased or expired leads.\n`,
+		);
 	if (refusal !== null) {
 		ctx.stderr(
 			`retention:purge: warning: --confirm would refuse: ${refusal.reason}.\n`,
@@ -178,6 +186,7 @@ async function main(): Promise<void> {
 				ids: new RandomIdGenerator(),
 				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 			},
+			photos: new FilePhotoStore(process.env.PHOTO_DIR || "var/photos"),
 			spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),

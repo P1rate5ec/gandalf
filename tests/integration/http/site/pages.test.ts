@@ -72,10 +72,11 @@ describe("the website's door", () => {
 		expect(res.body).not.toContain("noindex");
 	});
 	test("it only ever listens on loopback", async () => {
-		const { services } = await site();
-		expect(() => buildSiteApp({ services, host: "0.0.0.0:4330" })).toThrow(
-			/loopback/,
-		);
+		const { services, photos } = await site();
+		const lexicon = { phrases: ["x"], exclusions: [] };
+		expect(() =>
+			buildSiteApp({ services, photos, lexicon, host: "0.0.0.0:4330" }),
+		).toThrow(/loopback/);
 	});
 	test("pages set no cookie", async () => {
 		const { app } = await site();
@@ -132,21 +133,19 @@ describe("pages say what is configured and nothing else", () => {
 			updatedAt: START,
 			...extra,
 		});
-		await services.db
-			.insert(products)
-			.values([
-				row("Newel post", {
-					listPriceCents: 123450,
-					currency: "CAD",
-					quantityOnHand: 371,
-				}),
-				row("Baluster", { quantityOnHand: 0 }),
-				row("Retired tread", {
-					isActive: false,
-					listPriceCents: 100,
-					currency: "CAD",
-				}),
-			]);
+		await services.db.insert(products).values([
+			row("Newel post", {
+				listPriceCents: 123450,
+				currency: "CAD",
+				quantityOnHand: 371,
+			}),
+			row("Baluster", { quantityOnHand: 0 }),
+			row("Retired tread", {
+				isActive: false,
+				listPriceCents: 100,
+				currency: "CAD",
+			}),
+		]);
 		const { status, text } = await body(app, "/products");
 		expect(status).toBe(200);
 		expect(text).toContain("$1,234.50");

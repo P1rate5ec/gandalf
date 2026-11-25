@@ -182,7 +182,7 @@ ${shell.chat ? html`<li><h3>Chat</h3><p>An automated assistant answers the chat.
 <li><h3>Cookie</h3><p>One cookie, set only when you open a form${shell.chat ? " or the chat" : ""}. It ties your form to your browser and ends within a day.</p></li>
 </ul></section>
 <section>${heading("How long we keep it", "k")}
-<p>${`When our clean-up runs, chat transcripts older than ${transcript_days} days are blanked, and closed requests not touched for ${record_days} days are blanked.`} Requests that are still open are kept until they are closed.</p></section>
+<p>${`When our clean-up runs, transcripts of ${shell.chat ? "calls and chats" : "calls"} older than ${transcript_days} days are blanked, and closed requests not touched for ${record_days} days are blanked.`} Requests that are still open are kept until they are closed.</p></section>
 <section>${heading("Your choices", "y")}
 <p>You can ask us what we hold about you, to correct it, or to erase it.${lines.length === 0 ? html` Send your request through the <a href="/estimate">form</a>.` : " Reach us here:"}</p>
 ${lines.map((line) => html`<p>${line}</p>`)}</section>`,

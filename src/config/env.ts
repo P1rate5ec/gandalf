@@ -35,6 +35,8 @@ const LOG_LEVELS = [
 const SECRET_KEYS = [
 	"DATABASE_URL",
 	"BRAIN_API_TOKEN",
+	"BRAIN_SITE_TOKEN",
+	"SITE_LINK_SECRET",
 	"ANTHROPIC_API_KEY",
 	"LOCAL_MODEL_API_KEY",
 	"ELEVENLABS_API_KEY",
@@ -240,12 +242,20 @@ const envSchema = z
 		...DATABASE_SETTINGS,
 		// Optional here; each command lists what it needs through `loadEnv(.., { required })`.
 		BRAIN_API_TOKEN: z.string().min(16).optional(),
+		/** The website's own token for the brain: web chat and nothing else. Unset: no chat. */
+		BRAIN_SITE_TOKEN: z.string().min(16).optional(),
+		/** The key of the booking links. Unset: no link is made or accepted. */
+		SITE_LINK_SECRET: z.string().min(32).optional(),
 		// Where the inspection login (salted hash) lives; created only by `pnpm admin:set-login`.
 		ADMIN_LOGIN_FILE: z.string().min(1).default("var/admin_login.json"),
 		ADMIN_HOST: z.string().min(1).default("127.0.0.1"),
 		ADMIN_PORT: z.coerce.number().int().min(1).max(65535).default(4301),
 		BRAIN_HOST: z.string().min(1).default("127.0.0.1"),
 		BRAIN_PORT: z.coerce.number().int().min(1).max(65535).default(4300),
+		/** The public website (src/cli/site_server.ts). */
+		SITE_BEHIND_PROXY: onOff.default(false),
+		/** Photos sent with estimate requests; outside any web root. */
+		PHOTO_DIR: z.string().min(1).default("var/photos"),
 		SITE_PORT: z.coerce.number().int().min(1).max(65535).default(4330),
 		LLM_PROVIDER: z
 			.enum(["scripted", "anthropic", "openai_compatible"])

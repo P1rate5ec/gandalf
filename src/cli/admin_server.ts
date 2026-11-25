@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
+import { FilePhotoStore } from "../adapters/photo_store/file_store.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -68,6 +69,7 @@ async function main(): Promise<void> {
 				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 			},
 			login: resolved.login,
+			photos: new FilePhotoStore(env.PHOTO_DIR),
 			logger,
 		});
 		app = started;

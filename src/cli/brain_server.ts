@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
@@ -10,7 +9,6 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { type Env, type EnvWith, loadEnv } from "../config/env.js";
-import { parseEmergencyLexicon } from "../domain/safety/index.js";
 import { buildBrainApp } from "../http/brain/app.js";
 import {
 	CaptureWork,
@@ -18,6 +16,7 @@ import {
 } from "../http/brain/spool_lock_release.js";
 import { createPublicToolRegistry } from "../tools/public/index.js";
 import { takeBrainSpoolLock } from "./brain_spool_lock.js";
+import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import { describeMissing, resolveLiveModel } from "./live_model.js";
 import {
 	isDirectRun,
@@ -27,17 +26,6 @@ import {
 import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
-
-const LEXICON_URL = new URL(
-	"../../references/emergency_lexicon.yaml",
-	import.meta.url,
-);
-
-export function loadEmergencyLexicon() {
-	const parsed = parseEmergencyLexicon(readFileSync(LEXICON_URL, "utf8"));
-	if (!parsed.ok) throw new Error(`emergency lexicon: ${parsed.error.message}`);
-	return parsed.value;
-}
 
 /** A live brain needs a real model; the scripted one is for tests and the simulator only. */
 export function brainStartupProblem(env: Env): string | undefined {
@@ -118,6 +106,7 @@ async function serve(
 			lexicon: loadEmergencyLexicon(),
 			spool,
 			api_token: env.BRAIN_API_TOKEN,
+			site_token: env.BRAIN_SITE_TOKEN,
 			logger,
 			monotonic_ms: () => performance.now(),
 			llm_timeout_ms: env.LLM_TIMEOUT_MS,

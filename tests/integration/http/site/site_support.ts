@@ -1,9 +1,19 @@
-import { afterEach } from "vitest";
+import { sql } from "drizzle-orm";
+import { afterAll, afterEach } from "vitest";
+import { ManualClock } from "../../../../src/adapters/clock/manual.js";
+import { RandomIdGenerator } from "../../../../src/adapters/ids/random.js";
+import { parseBusinessConfig } from "../../../../src/config/business.js";
 import {
 	buildSiteApp,
 	type SiteAppDeps,
 } from "../../../../src/http/site/app.js";
-import { createTestDeps, SCHEDULING_CONFIG } from "../../services/support.js";
+import { MemoryPhotos } from "../../../support/memory_photos.js";
+import {
+	createTestDeps,
+	SCHEDULING_CONFIG,
+	START,
+	type TestDeps,
+} from "../../services/support.js";
 
 export const HOST = "127.0.0.1:4330";
 export const ORIGIN = `http://${HOST}`;
@@ -29,8 +39,47 @@ export const SITE_CONFIG = {
 	},
 };
 
+/*
+ * One database per test file (starting one takes seconds): the first `site()` of a test empties
+ * it.
+ */
+let shared: TestDeps | undefined;
+let isEmpty = false;
+afterAll(async () => {
+	await shared?.close();
+	shared = undefined;
+});
+
+export async function freshDeps(config: unknown): Promise<TestDeps> {
+	shared ??= await createTestDeps();
+	if (!isEmpty) {
+		const rows = await shared.db.execute(
+			sql`select tablename as name from pg_tables where schemaname = 'public'`,
+		);
+		const names = rows.rows.map((row) => `"${String(row.name)}"`);
+		// Test database only: the append-only triggers rest while it is emptied.
+		const triggers = (what: "disable" | "enable") =>
+			names.map((n) => `alter table ${n} ${what} trigger user`);
+		for (const statement of [
+			...triggers("disable"),
+			`truncate ${names.join(", ")} cascade`,
+			...triggers("enable"),
+		])
+			await shared.db.execute(sql.raw(statement));
+		isEmpty = true;
+	}
+	return {
+		db: shared.db,
+		clock: new ManualClock(START),
+		ids: new RandomIdGenerator(),
+		config: parseBusinessConfig(config),
+		close: async () => undefined,
+	};
+}
+
 const open: { close(): Promise<unknown> }[] = [];
 afterEach(async () => {
+	isEmpty = false;
 	for (const o of open.splice(0).reverse()) await o.close();
 });
 export const closeLater = (o: { close(): Promise<unknown> }): void =>
@@ -40,11 +89,17 @@ export async function site(
 	config: unknown = SITE_CONFIG,
 	overrides: Partial<SiteAppDeps> = {},
 ) {
-	const services = await createTestDeps(config);
-	open.push(services);
-	const app = buildSiteApp({ services, host: HOST, ...overrides });
+	const services = await freshDeps(config);
+	const photos = new MemoryPhotos();
+	const app = buildSiteApp({
+		services,
+		host: HOST,
+		photos,
+		lexicon: { phrases: ["gas leak"], exclusions: [] },
+		...overrides,
+	});
 	open.push(app);
-	return { app, services };
+	return { app, services, photos };
 }
 export type Site = Awaited<ReturnType<typeof site>>;
 

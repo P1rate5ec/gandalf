@@ -1,5 +1,6 @@
-import { and, eq, gt, ne, sql } from "drizzle-orm";
+import { and, eq, gt, ne, notInArray, sql } from "drizzle-orm";
 import { calls } from "../db/schema.js";
+import { WEB_FORM_PROVIDERS } from "../domain/shared/web_forms.js";
 import {
 	checkedCount,
 	decideSpendCaps,
@@ -76,6 +77,8 @@ export async function checkSpendCaps(
 				ne(calls.id, call.call_id),
 				// NOT NULL in the schema: every row not marked simulated counts.
 				eq(calls.isSimulated, false),
+				// A form of the website runs no model (it has limits of its own, src/http/site).
+				notInArray(calls.provider, [...WEB_FORM_PROVIDERS]),
 			),
 		);
 	if (row === undefined) throw new Error("the cap count returned no row");

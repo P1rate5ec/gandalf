@@ -23,6 +23,7 @@ import {
 	TASK_DELETED,
 } from "./retention_markers.js";
 import { eraseOwnerAgentRecord } from "./retention_owner_agent.js";
+import { removePhotosOfLeads } from "./retention_photos.js";
 
 /*
  * R-21: the contact erase, shared by `deleteContactData` (`pnpm contact:delete`) and
@@ -181,6 +182,11 @@ export async function eraseLocked(
 			),
 		)
 		.returning({ id: leads.id });
+
+	await removePhotosOfLeads(
+		tx,
+		leadRows.map((row) => row.id),
+	);
 
 	const taskCalls = inCalls(tasks.callId);
 	const taskRows = await tx

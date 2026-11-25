@@ -31,6 +31,7 @@ import {
 	TASK_EXPIRED,
 } from "./retention_markers.js";
 import { expireOwnerAgentRecord } from "./retention_owner_agent.js";
+import { removePhotosOfLeads } from "./retention_photos.js";
 
 /*
  * O-6 part 1: age-based purge. Call data expires `retention.transcript_days` after the
@@ -267,8 +268,8 @@ async function blankRecords(db: DbOrTx, ids: BlankIds, cutoff: Date) {
 			)
 			.returning({ id: calls.id }),
 	);
-	const leadCount = await inChunks(ids.leads, (chunk) =>
-		db
+	const leadCount = await inChunks(ids.leads, async (chunk) => {
+		const blanked = await db
 			.update(leads)
 			.set({
 				jobType: null,
@@ -284,8 +285,13 @@ async function blankRecords(db: DbOrTx, ids: BlankIds, cutoff: Date) {
 					inArray(leads.status, [...CLOSED_LEAD]),
 				),
 			)
-			.returning({ id: leads.id }),
-	);
+			.returning({ id: leads.id });
+		await removePhotosOfLeads(
+			db,
+			blanked.map((row) => row.id),
+		);
+		return blanked;
+	});
 	const taskCount = await inChunks(ids.tasks, (chunk) =>
 		db
 			.update(tasks)
