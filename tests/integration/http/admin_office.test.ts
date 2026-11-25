@@ -57,7 +57,7 @@ test("the price book page: empty, an item saved, escaped, taken out of use", asy
 		(await post("/office/price-book-use", { code: "LAB", in_use: "no" }))
 			.statusCode,
 	).toBe(303);
-	expect((await get("/price-book")).body).toContain("out of use");
+	expect((await get("/price-book")).body).toContain("Out of use");
 });
 
 test("a bad file is refused with its rows named, and nothing is stored", async () => {
@@ -191,7 +191,7 @@ test("a job from the pages: a change order, a deposit, the final invoice less it
 	await post("/office/change-order-send", { ...seenOrder, channel: "paper" });
 	await post("/office/change-order-step", { ...seenOrder, to: "accepted" });
 	expect((await get(`${orderUrl}/print`)).body).toContain("250.00");
-	expect((await get(job)).body).toContain("not invoiced");
+	expect((await get(job)).body).toContain("Not invoiced");
 
 	const deposit = await post("/office/invoice-deposit", {
 		estimate_id,
@@ -324,7 +324,7 @@ test("the supplier desk from the pages: a supplier, a request sent, their words 
 		to: "12:00",
 	});
 	const after = (await get(url)).body;
-	for (const shown of ["14.00 CAD", "refused", "expected", "Arrived"])
+	for (const shown of ["14.00 CAD", "Refused", "Expected", "Arrived"])
 		expect(after).toContain(shown);
 	expect((await get("/suppliers/nope")).statusCode).toBe(404);
 });

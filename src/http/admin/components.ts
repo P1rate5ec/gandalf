@@ -1,4 +1,8 @@
-import { ownerWords } from "../../domain/design/owner_words.js";
+import {
+	ownerLabel,
+	ownerWords,
+	sentenceCase,
+} from "../../domain/design/owner_words.js";
 import { html, type SafeHtml } from "./html.js";
 import { type IconName, icon } from "./icons.js";
 import { type Tone, toneOf } from "./tone.js";
@@ -12,6 +16,9 @@ export const text = (value: string | null | undefined): string => value ?? "-";
 
 /** A stored value in the owner's words; the value itself is unchanged. */
 export const words = ownerWords;
+
+/** The same where it stands alone (a value, a link, a pill): in sentence case. */
+export const label = ownerLabel;
 
 /** A person's own words, or a record's, as stored. Never the page's own text. */
 export function said(stored: string | null | undefined): SafeHtml {
@@ -33,8 +40,8 @@ export function links(
 	])[]
 ): SafeHtml {
 	return html`<p class="page-links">${items.map(
-		([href, label, look]) =>
-			html`<a href="${href}" class="btn${look === "primary" ? " btn-primary" : ""}">${label}</a>`,
+		([href, shown, look]) =>
+			html`<a href="${href}" class="btn${look === "primary" ? " btn-primary" : ""}">${shown}</a>`,
 	)}</p>`;
 }
 
@@ -42,28 +49,28 @@ type PillTone = Tone | "flag";
 
 /** A status label. It always carries its own text; colour only repeats what it says. */
 export function pill(
-	label: string,
+	shown: string,
 	tone: PillTone = "neutral",
 	extra = "",
 ): SafeHtml {
-	return html`<span class="pill pill-${tone}${extra}">${label}</span>`;
+	return html`<span class="pill pill-${tone}${extra}">${shown}</span>`;
 }
 
 export function statusPill(status: string): SafeHtml {
-	return pill(words(status), toneOf(status));
+	return pill(label(status), toneOf(status));
 }
 
 export function verifiedPill(field: string, verified: boolean): SafeHtml {
 	return verified
-		? pill(`${field} verified`, "mint", " pill-check")
-		: pill(`${field} unverified`, "neutral");
+		? pill(`${sentenceCase(field)} verified`, "mint", " pill-check")
+		: pill(`${sentenceCase(field)} unverified`, "neutral");
 }
 
 export function flags(row: {
 	is_seeded?: boolean;
 	is_simulated?: boolean;
 }): SafeHtml {
-	return html`${row.is_seeded ? pill(words("seeded"), "flag") : ""}${row.is_simulated ? pill("simulated", "flag") : ""}`;
+	return html`${row.is_seeded ? pill(label("seeded"), "flag") : ""}${row.is_simulated ? pill("Simulated", "flag") : ""}`;
 }
 
 /**
@@ -151,13 +158,12 @@ export function table(
 	emptyText = "Nothing here yet.",
 ): SafeHtml {
 	if (rows.length === 0) return emptyState(caption, emptyText);
-	const count = `${rows.length} ${rows.length === 1 ? "row" : "rows"}`;
 	const body = rows.map(
 		(r) =>
 			html`<tr role="row"${r.cls === undefined || r.cls === "" ? "" : html` class="${r.cls}"`}>${columns.map((c, i) => bodyCell(c, r.cells[i] ?? "-"))}</tr>`,
 	);
 	return html`<div class="panel table-panel"><div class="scroll" tabindex="0" role="region" aria-label="${caption}"><table role="table">
-<caption>${caption}<span class="count">${count}</span></caption>
+<caption>${caption}<span class="count">${rows.length}</span></caption>
 <thead role="rowgroup"><tr role="row">${columns.map(headerCell)}</tr></thead>
 <tbody role="rowgroup">${body}</tbody>
 </table></div></div>`;
@@ -202,3 +208,38 @@ export function note(
 }
 
 export const CHEVRON: SafeHtml = html`<span class="chev">${icon("chevron", 14)}</span>`;
+
+/** A box to type in, or a choice: what it is called, above it, never only inside it. */
+export type Field = readonly [
+	name: string,
+	called: string,
+	value?: string | undefined,
+	/** The answers there are: a name of the program's, or a pair of the value and how it reads. */
+	options?:
+		| readonly (string | readonly [value: string, shown: string])[]
+		| undefined,
+	/** What an answer looks like, in the empty box. */
+	example?: string,
+];
+
+export function field([
+	name,
+	called,
+	value,
+	options,
+	example,
+]: Field): SafeHtml {
+	const box =
+		options === undefined
+			? html`<input type="text" name="${name}"${example === undefined ? "" : html` placeholder="${example}"`} autocomplete="off" value="${value ?? ""}">`
+			: html`<select name="${name}">${value === undefined ? html`<option value="">Choose</option>` : ""}${options.map(
+					(option) => {
+						const [at, shown] =
+							typeof option === "string" ? [option, label(option)] : option;
+						return at === value
+							? html`<option value="${at}" selected>${shown}</option>`
+							: html`<option value="${at}">${shown}</option>`;
+					},
+				)}</select>`;
+	return html`<label class="field"><span>${sentenceCase(called)}</span>${box}</label>`;
+}

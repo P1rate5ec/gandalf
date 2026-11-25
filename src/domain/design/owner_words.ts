@@ -30,10 +30,15 @@ export const OWNER_WORDS: Readonly<Record<string, string>> = {
 	// consent
 	not_applicable: "does not apply",
 	not_asked: "not asked",
+	// who did it
+	owner: "you",
+	system: "this system",
 	// records
 	dtmf: "keys pressed",
 	seeded: "example data",
 	interrupted: "cut off",
+	sms: "text message",
+	e_transfer: "e-transfer",
 	// messages
 	prepared: "waiting for your yes",
 	queued: "waiting to go",
@@ -44,12 +49,61 @@ export const OWNER_WORDS: Readonly<Record<string, string>> = {
 	estimate_day_2_5_10: "estimate follow-up, days 2, 5 and 10",
 	product_quote_day_2_5_10: "quote follow-up, days 2, 5 and 10",
 	cold_lead_30_60_90: "quiet lead, days 30, 60 and 90",
+	owner_alert: "urgent call, alert to you",
+	first_reply_written: "first reply to a message",
+	job_event_sendable: "news about a job",
+	reminder_other_appointment_types:
+		"reminder before a pickup, delivery or call",
+	no_show_rebook: "missed visit, book again",
+	hold_about_to_lapse: "hold about to end",
+	hold_not_gone_ahead: "hold that did not go ahead",
+	second_phase_mentioned: "follow-up date of a job",
+	announcement_run: "announcement",
+	// settings, as a sentence names them
+	owner_alert_addresses: "your alert numbers",
+	owner_alert_interval_minutes: "minutes between alerts to you",
+	missed_call_wait_minutes: "minutes to wait after a missed call",
+	reminder_offsets_minutes: "how long before a visit to remind",
+	no_show_wait_minutes: "minutes to wait after a missed visit",
+	lead_wait_minutes: "minutes to wait after a new lead",
+	lead_second_wait_minutes: "minutes to wait before a lead's second message",
+	lead_follow_up_max_sends: "most messages to a new lead",
+	hold_wait_minutes: "minutes to wait after a hold",
+	hold_notice_minutes: "minutes before a hold ends",
+	review_wait_minutes: "minutes to wait before asking for a review",
+	referral_wait_minutes: "minutes to wait before asking for a referral",
+	check_in_days: "days to wait before checking in",
+	reactivation_days: "days before a past customer counts as quiet",
+	lapsed_buyer_days: "days before a buyer counts as quiet",
+	repeat_customer_min_jobs: "how many jobs make a repeat customer",
+	repeat_offer_window_days: "days an offer to a repeat customer holds",
+	sendable_job_events: "which news about a job may go out",
+	invoice_reminder_days: "days to remind about an invoice",
+	first_reply_window_minutes: "minutes to answer a first message",
+	cancellation_task_wait_minutes: "minutes to wait after a cancelled visit",
+	stale_after_days: "days after which a message is too late",
 };
 
 export function ownerWords(stored: string): string {
 	return Object.hasOwn(OWNER_WORDS, stored)
 		? (OWNER_WORDS[stored] ?? stored)
 		: stored.replaceAll("_", " ");
+}
+
+/** A name the program stores ("caller_hangup"). A person's own text is hardly ever one. */
+const PROGRAM_NAME = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+export const sentenceCase = (own: string): string =>
+	own.slice(0, 1).toUpperCase() + own.slice(1);
+
+/**
+ * A stored name where it stands alone, as a value, a link or a pill: in the owner's words and
+ * in sentence case. Only for the program's own names; anything else keeps its own case.
+ */
+export function ownerLabel(stored: string): string {
+	return PROGRAM_NAME.test(stored)
+		? sentenceCase(ownerWords(stored))
+		: ownerWords(stored);
 }
 
 const STORED_NAME = /\b(?:setting\.)?[a-z0-9]+(?:_[a-z0-9]+)+\b/g;
@@ -68,7 +122,11 @@ const FACT_NAME = /\b[a-z]+\.[a-z_]+\b/g;
 export function ownerSentence(stored: string): string {
 	return stored
 		.replace(FACT_NAME, (name) =>
-			Object.hasOwn(FACT_WORDS, name) ? (FACT_WORDS[name] ?? name) : name,
+			Object.hasOwn(FACT_WORDS, name)
+				? (FACT_WORDS[name] ?? name)
+				: name.startsWith("topics.")
+					? `your answer about ${ownerWords(name.slice("topics.".length))}`
+					: name,
 		)
 		.replace(STORED_NAME, (name) =>
 			name.startsWith("setting.")
@@ -76,7 +134,9 @@ export function ownerSentence(stored: string): string {
 				: ownerWords(name),
 		)
 		.replaceAll("setting.", "the setting for ")
-		.replaceAll("the next run of the engine", "the next run");
+		.replaceAll("the next run of the engine", "the next run")
+		.replaceAll(/\bthe owner's\b/g, "your")
+		.replaceAll(/\bthe owner\b/g, "you");
 }
 
 export interface BannedWord {

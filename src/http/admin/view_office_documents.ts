@@ -5,7 +5,7 @@ import {
 	formatMoneyForSpeech,
 } from "../../domain/pricing/index.js";
 import type { PricedLine } from "../../services/office/lines.js";
-import { col, said, table, words } from "./components.js";
+import { col, label, said, table } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { percent } from "./view_office_common.js";
@@ -39,7 +39,7 @@ export function linesTable(
 			col("Amount", "num"),
 			col("Tax", "label"),
 			col("Price from", "label"),
-			col("Owner's words", "text"),
+			col("Your words", "text"),
 		],
 		lines.map((l) => ({
 			cells: [
@@ -48,8 +48,8 @@ export function linesTable(
 				fmt.money(l.unit_minor, amounts.currency),
 				percent(l.markup_bps),
 				fmt.money(l.amount_minor, amounts.currency),
-				words(l.tax_class),
-				words(l.price_source),
+				label(l.tax_class),
+				label(l.price_source),
 				said(l.owner_words),
 			],
 		})),

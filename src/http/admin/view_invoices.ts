@@ -1,3 +1,4 @@
+import { PAYMENT_METHODS } from "../../domain/office/vocabulary.js";
 import type {
 	InvoiceDetail,
 	InvoiceView,
@@ -7,6 +8,7 @@ import {
 	block,
 	col,
 	flags,
+	label,
 	links,
 	pagehead,
 	pill,
@@ -14,7 +16,6 @@ import {
 	stack,
 	statusPill,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -37,7 +38,7 @@ import {
 /** Invoices and the payments recorded on them. No card is ever taken or recorded. */
 
 const state = (row: InvoiceView): SafeHtml =>
-	html`${statusPill(row.state)}${row.overdue ? pill("overdue", "danger") : ""}${row.disputed_at === null ? "" : pill("disputed", "copper")}`;
+	html`${statusPill(row.state)}${row.overdue ? pill("Overdue", "danger") : ""}${row.disputed_at === null ? "" : pill("Disputed", "copper")}`;
 
 export function invoicesTable(
 	caption: string,
@@ -54,17 +55,17 @@ export function invoicesTable(
 			col("Total", "num"),
 			col("Still open", "num"),
 			col("Due day", "label"),
-			col("Flags", "flags"),
+			col("Marked", "flags"),
 		],
 		rows.map((row) => ({
 			cells: [
 				html`<a href="/invoices/${row.id}">${row.number}</a>`,
 				stack(said(row.title), row.contact_name ?? "-"),
 				state(row),
-				words(row.kind),
+				label(row.kind),
 				stack(
 					fmt.money(row.total_minor, row.currency),
-					row.tax_status === "unknown" ? "tax not included" : "-",
+					row.tax_status === "unknown" ? "Tax not included" : "-",
 				),
 				fmt.money(row.due_minor, row.currency),
 				fmt.day(row.due_on),
@@ -144,10 +145,10 @@ function paymentsTable(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		view.payments.map((p) => ({
 			cells: [
 				fmt.time(p.received_at),
-				words(p.method),
+				label(p.method),
 				fmt.money(p.amount_minor, p.currency),
 				p.reverses_id !== null
-					? "taken back"
+					? "Taken back"
 					: p.reversed || view.state === "void"
 						? "-"
 						: officeButton("payment-take-back", "Take it back", {
@@ -168,10 +169,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 			? officeForm(
 					"invoice-issue",
 					"Issue it",
-					[
-						["due_on", "due day, such as 2030-01-31"],
-						["channel", "sms, email, paper or in_person", "email"],
-					],
+					[["due_on", "due day, such as 2030-01-31"], ...SENT_HOW],
 					seen,
 				)
 			: ""
@@ -186,7 +184,7 @@ export function invoicePage(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 					"Record money received",
 					[
 						["amount", "amount"],
-						["method", "cash, cheque, e_transfer, bank_transfer or other"],
+						["method", "how it came", undefined, PAYMENT_METHODS],
 						["received_on", "day received, such as 2030-01-31"],
 					],
 					{ invoice_id: view.id },

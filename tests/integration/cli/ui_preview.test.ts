@@ -148,6 +148,9 @@ describe("ui:preview output", () => {
 							p !== "unexpected element <input>" &&
 							p !== "contains <form" &&
 							p !== "contains <button" &&
+							p !== "unexpected element <label>" &&
+							p !== "unexpected element <select>" &&
+							p !== "unexpected element <option>" &&
 							p !== "unexpected element <form>" &&
 							p !== "unexpected element <button>"),
 				);

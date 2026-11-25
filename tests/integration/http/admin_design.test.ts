@@ -106,6 +106,9 @@ function pageProblems(url: string, body: string): string[] {
 			problem !== "contains <button" &&
 			(url === "/desk" || problem !== "contains <input") &&
 			(url === "/desk" || problem !== "unexpected element <input>") &&
+			problem !== "unexpected element <label>" &&
+			problem !== "unexpected element <select>" &&
+			problem !== "unexpected element <option>" &&
 			problem !== "unexpected element <form>" &&
 			problem !== "unexpected element <button>",
 	);

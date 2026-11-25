@@ -11,6 +11,7 @@ import {
 	col,
 	details,
 	flags,
+	label,
 	note,
 	pagehead,
 	pill,
@@ -19,7 +20,6 @@ import {
 	statusPill,
 	table,
 	text,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -43,7 +43,7 @@ ${table(
 	"Leads",
 	[
 		col("Created", "time"),
-		col("Status · Flags", "status"),
+		col("Status · Marked", "status"),
 		col("Contact · Kind", "name"),
 		col("Job · Location", "label"),
 		col("Timing · Budget", "text"),
@@ -52,8 +52,8 @@ ${table(
 	rows.map((l) => ({
 		cells: [
 			fmt.time(l.created_at),
-			html`${statusPill(l.status)}${l.is_verified ? pill("verified", "mint", " pill-check") : pill("unverified")}${flags(l)}`,
-			stack(text(l.contact_name), words(l.kind)),
+			html`${statusPill(l.status)}${l.is_verified ? pill("Verified", "mint", " pill-check") : pill("Unverified")}${flags(l)}`,
+			stack(text(l.contact_name), label(l.kind)),
 			stack(said(l.job_type), said(l.location_text)),
 			stack(said(l.timing_text), said(l.budget_text)),
 			said(l.details),
@@ -84,9 +84,9 @@ ${table(
 	[
 		col("Starts · Ends", "time"),
 		col("Status", "status"),
-		col("Contact · Resource", "name"),
+		col("Contact · Calendar", "name"),
 		col("Purpose", "wide"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	rows.map((a) => ({
 		cells: [
@@ -122,16 +122,14 @@ ${table(
 	[
 		col("Created", "time"),
 		col("Status · Kind", "status"),
-		col("Priority", "num"),
-		col("Title · Body", "wide"),
-		col("Flags", "flags"),
+		col("What · More", "wide"),
+		col("Marked", "flags"),
 	],
 	rows.map((t) => ({
 		cls: isOpenUrgent(t) ? "is-urgent" : "",
 		cells: [
 			fmt.time(t.created_at),
-			html`${statusPill(t.status)}${t.kind === "urgent" ? pill("urgent", "danger") : html`<span class="cell-sub">${words(t.kind)}</span>`}`,
-			t.priority,
+			html`${statusPill(t.status)}${t.kind === "urgent" ? pill("Urgent", "danger") : html`${t.priority > 0 ? pill("High priority", "copper") : ""}<span class="cell-sub">${label(t.kind)}</span>`}`,
 			stack(
 				html`<b>${t.call_id === null ? said(t.title) : html`<a href="/calls/${t.call_id}">${said(t.title)}</a>`}</b>`,
 				said(t.body),
@@ -154,25 +152,25 @@ export function productsPage(
 		fmt,
 		body: html`${pagehead({
 			title: "Products",
-			lede: "The catalogue the receptionist quotes from. A price or stock level that is not recorded reads unknown.",
+			lede: "The catalogue the receptionist quotes from. A price or stock level that is not recorded reads Unknown.",
 		})}
 ${table(
 	"Products",
 	[
-		col("SKU", "code"),
+		col("Product code", "code"),
 		col("Name", "name"),
 		col("List price", "num"),
 		col("On hand", "num"),
-		col("Active", "status"),
-		col("Flags", "flags"),
+		col("For sale", "status"),
+		col("Marked", "flags"),
 	],
 	rows.map((p) => ({
 		cells: [
 			p.sku,
 			p.name,
 			fmt.money(p.list_price_cents, p.currency),
-			p.quantity_on_hand === null ? "unknown" : p.quantity_on_hand,
-			p.is_active ? "yes" : pill("inactive"),
+			p.quantity_on_hand === null ? "Unknown" : p.quantity_on_hand,
+			p.is_active ? "Yes" : pill("Inactive"),
 			flags(p),
 		],
 	})),
@@ -188,7 +186,7 @@ export function offersPage(
 	},
 	fmt: Formatter,
 ): SafeHtml {
-	const policy = (v: number | null) => (v === null ? "none" : `v${v}`);
+	const policy = (v: number | null) => (v === null ? "None" : `v${v}`);
 	return page({
 		title: "Offers",
 		active: "/offers",
@@ -205,13 +203,13 @@ ${block(
 			col("Created", "time"),
 			col("Status · Kind", "status"),
 			col("Product", "name"),
-			col("Qty · Unit price", "num"),
-			col("Flags", "flags"),
+			col("Units · Price each", "num"),
+			col("Marked", "flags"),
 		],
 		data.requests.map((r) => ({
 			cells: [
 				fmt.time(r.created_at),
-				html`${statusPill(r.status)}<span class="cell-sub">${words(r.kind)}</span>`,
+				html`${statusPill(r.status)}<span class="cell-sub">${label(r.kind)}</span>`,
 				html`${r.product_name} <span class="mono chip">${r.sku}</span>`,
 				stack(r.quantity, fmt.money(r.unit_price_cents, r.currency)),
 				flags(r),
@@ -228,7 +226,7 @@ ${details(
 			col("At", "time"),
 			col("Decision", "status"),
 			col("Product", "name"),
-			col("Qty · Offered unit price", "num"),
+			col("Units · Offered for one", "num"),
 			col("Rules version", "code"),
 		],
 		data.events.map((e) => ({

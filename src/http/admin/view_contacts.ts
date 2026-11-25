@@ -3,6 +3,7 @@ import {
 	block,
 	col,
 	flags,
+	label,
 	note,
 	pagehead,
 	pill,
@@ -12,7 +13,6 @@ import {
 	table,
 	text,
 	verifiedPill,
-	words,
 } from "./components.js";
 import { type Formatter, maskEmail, maskPhone } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -31,11 +31,11 @@ function verifiedList(row: {
 		row.email_verified ? "email" : "",
 	].filter((f) => f !== "");
 	return fields.length === 0
-		? pill("unverified")
+		? pill("Unverified")
 		: html`${fields.map((f) => verifiedPill(f, true))}`;
 }
 
-const deletedPill = (): SafeHtml => pill("deleted", "flag", " pill-tomb");
+const deletedPill = (): SafeHtml => pill("Deleted", "flag", " pill-tomb");
 
 export function contactsPage(
 	rows: readonly ContactListRow[],
@@ -55,14 +55,14 @@ ${table(
 		col("Name", "name"),
 		col("Phone · Email", "contact"),
 		col("Verified", "flags"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 		col("Contact id", "id"),
 	],
 	rows.map((c) => ({
 		cls: c.is_deleted ? "is-deleted" : "",
 		cells: [
 			c.is_deleted
-				? html`- <a href="/contacts/${c.id}">(open)</a>`
+				? html`<a href="/contacts/${c.id}">Deleted contact</a>`
 				: html`<a href="/contacts/${c.id}">${text(c.full_name)}</a>`,
 			c.is_deleted ? "-" : stack(maskPhone(c.phone_e164), maskEmail(c.email)),
 			c.is_deleted ? "-" : verifiedList(c),
@@ -100,7 +100,7 @@ function identity(view: ContactView, fmt: Formatter): SafeHtml {
 <dt>Name</dt><dd>${text(contact.fullName)}</dd>
 <dt>Phone</dt><dd class="mono">${text(contact.phoneE164)}</dd>
 <dt>Email</dt><dd>${text(contact.email)}</dd>
-<dt>Preferred contact</dt><dd>${text(contact.preferredContactMethod)}</dd>
+<dt>Preferred contact</dt><dd>${contact.preferredContactMethod === null ? "-" : label(contact.preferredContactMethod)}</dd>
 <dt>Created</dt><dd class="when">${fmt.time(contact.createdAt)}</dd>
 <dt>Notes</dt><dd>${said(contact.notes)}</dd>
 </dl>
@@ -133,8 +133,8 @@ ${block(
 			cells: [
 				html`<b>${said(j.addressText)}</b>`,
 				j.addressVerifiedAt === null
-					? pill("unverified")
-					: pill("verified", "mint", " pill-check"),
+					? pill("Unverified")
+					: pill("Verified", "mint", " pill-check"),
 				said(j.notes),
 			],
 		})),
@@ -148,15 +148,15 @@ ${block(
 		[
 			col("Started", "time"),
 			col("From", "contact"),
-			col("End reason", "label"),
-			col("Flags", "flags"),
+			col("How it ended", "label"),
+			col("Marked", "flags"),
 		],
 		view.calls.map((c) => ({
 			cells: [
 				html`<a href="/calls/${c.id}">${fmt.time(c.started_at)}</a>`,
 				maskPhone(c.from_e164),
-				c.end_reason === null ? "-" : words(c.end_reason),
-				html`${c.urgent ? pill("urgent", "danger") : ""}${flags(c)}`,
+				c.end_reason === null ? "-" : label(c.end_reason),
+				html`${c.urgent ? pill("Urgent", "danger") : ""}${flags(c)}`,
 			],
 		})),
 		"No calls linked to this contact.",
@@ -176,10 +176,10 @@ ${block(
 		view.leads.map((l) => ({
 			cells: [
 				fmt.time(l.created_at),
-				l.kind,
+				label(l.kind),
 				statusPill(l.status),
 				said(l.job_type),
-				l.call_id === null ? "-" : html`<a href="/calls/${l.call_id}">call</a>`,
+				l.call_id === null ? "-" : html`<a href="/calls/${l.call_id}">Call</a>`,
 			],
 		})),
 		"No leads.",
@@ -219,7 +219,7 @@ ${block(
 		view.tasks.map((t) => ({
 			cells: [
 				fmt.time(t.created_at),
-				t.kind === "urgent" ? pill("urgent", "danger") : words(t.kind),
+				t.kind === "urgent" ? pill("Urgent", "danger") : label(t.kind),
 				statusPill(t.status),
 				t.call_id === null
 					? said(t.title)

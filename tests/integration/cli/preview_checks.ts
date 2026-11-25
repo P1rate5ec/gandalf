@@ -77,6 +77,43 @@ export function internalWords(page: string): string[] {
 	return hits;
 }
 
+/**
+ * Words of the page's own that stand alone and begin in lower case: pills, hints, what a box
+ * is called, buttons, links in a cell, and the values of label and status cells.
+ */
+export function lowerCaseAlone(page: string): string[] {
+	const body = page.replace(/<style>[\s\S]*?<\/style>/, "");
+	const places = [
+		/<span class="pill[^"]*">([^<]+)</g,
+		/<p class="hint">([^<]+)</g,
+		/<label class="field"><span>([^<]+)</g,
+		/<option value="[^"]*"(?: selected)?>([^<]+)</g,
+		/<button[^>]*>([^<]+)</g,
+		/<td [^>]*class="c-(?:label|status|flags|num|time)[^"]*">(?:<span class="cell-(?:text|main)">)*([^<]+)</g,
+		/<td [^>]*><(?:span class="cell-text"><)?a href="[^"]*">([^<]+)</g,
+		/<span class="cell-sub">([^<]+)</g,
+		/<span class="feed-what">([^<]+)</g,
+		/<dd[^>]*>([^<]+)</g,
+		/<ul class="work"[^>]*>(?:<li><a[^>]*>([^<]+)<)/g,
+	];
+	return places.flatMap((place) =>
+		[...body.matchAll(place)]
+			.map((m) => (m[1] ?? "").trim())
+			.filter((shown) => /^\p{Ll}/u.test(shown)),
+	);
+}
+
+/** The boxes of a page that only a placeholder, or nothing, says the name of. */
+export function unnamedBoxes(page: string): string[] {
+	const body = page
+		.replace(/<style>[\s\S]*?<\/style>/, "")
+		.replace(/<label class="field"><span>[^<]+<\/span>[\s\S]*?<\/label>/g, "");
+	return (
+		body.match(/<(?:input|select|textarea)\b(?![^>]*type="hidden")[^>]*>/g) ??
+		[]
+	).filter((box) => !/type="file"|<select name="stage" aria-label/.test(box));
+}
+
 const GROUPS =
 	/<form[\s\S]*?<\/form>|<li class="desk-card[\s\S]*?<\/li>|<td[\s\S]*?<\/td>|<p class="(?:message-actions|page-links)[\s\S]*?<\/p>/g;
 
@@ -160,6 +197,44 @@ export function definePreviewChecks(
 				'<span class="pill pill-flag">Prepared</span>',
 			])
 				expect(internalWords(fine), fine).toEqual([]);
+		});
+
+		test("what stands alone begins with a capital", () => {
+			const hits = files().flatMap((file) =>
+				lowerCaseAlone(read(file)).map((hit) => `${file}: ${hit}`),
+			);
+			expect(hits).toEqual([]);
+			expect(
+				lowerCaseAlone('<span class="pill pill-mint">open</span>'),
+			).toEqual(["open"]);
+			expect(
+				lowerCaseAlone(
+					'<td role="cell" class="c-label"><span class="cell-text">off</span></td>',
+				),
+			).toEqual(["off"]);
+		});
+
+		test("every box says above it what it is for", () => {
+			for (const file of files())
+				expect(unnamedBoxes(read(file)), file).toEqual([]);
+			expect(unnamedBoxes('<input name="a" placeholder="what">')).toHaveLength(
+				1,
+			);
+		});
+
+		test("the owner is spoken to, and a page is called one thing", () => {
+			for (const file of files()) {
+				const page = read(file);
+				for (const seen of visibleText(page))
+					expect(seen.text, file).not.toMatch(/\bthe owner\b/i);
+				const tab =
+					/<nav class="tabs"[\s\S]*?aria-current="page"[^>]*>([^<]+)</.exec(
+						page,
+					)?.[1];
+				if (tab === undefined || !/<nav class="tabs"/.test(page)) continue;
+				expect(/<h1>([^<]+)</.exec(page)?.[1], file).toBe(tab);
+				expect(/<title>([^<]+) - Nick AI OS</.exec(page)?.[1], file).toBe(tab);
+			}
 		});
 
 		test("the check reads the pages: each shows words, and Details holds some", () => {

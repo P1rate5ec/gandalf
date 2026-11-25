@@ -3,12 +3,12 @@ import {
 	block,
 	col,
 	details,
+	label,
 	note,
 	pagehead,
 	said,
 	statusPill,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -20,13 +20,13 @@ export function assistantPage(view: AssistantView, fmt: Formatter): SafeHtml {
 		view.tasks.map((task) => [task.id, task.request.slice(0, 80)]),
 	);
 	return page({
-		title: "Assistant",
+		title: "Activity",
 		active: "/assistant",
 		fmt,
 		body: html`${pagehead({
-			title: "What the assistant did",
-			lede: html`Tasks, steps and what waits for an answer. Answers are given on the owner's own page on this computer: <a href="/assistant/open">open it</a>.`,
-		})}${view.approvals.length === 0 ? "" : note(`${view.approvals.length} waiting for the owner's answer.`)}
+			title: "Activity",
+			lede: html`Tasks, steps and what waits for an answer. Answers are given on your own page on this computer: <a href="/assistant/open">open it</a>.`,
+		})}${view.approvals.length === 0 ? "" : note(`${view.approvals.length} waiting for your answer.`)}
 ${block(
 	"Waiting for an answer",
 	table(
@@ -40,7 +40,7 @@ ${block(
 		view.approvals.map((a) => ({
 			cells: [
 				fmt.time(a.created_at),
-				words(a.action),
+				label(a.action),
 				said(a.summary),
 				fmt.time(a.expires_at),
 			],
@@ -63,12 +63,12 @@ ${block(
 			cells: [
 				fmt.time(t.created_at),
 				statusPill(t.state),
-				words(t.source),
+				label(t.source),
 				said(t.request),
 				t.final_text === null
 					? t.error_code === null
 						? "-"
-						: words(t.error_code)
+						: label(t.error_code)
 					: said(t.final_text),
 			],
 		})),
@@ -80,7 +80,7 @@ ${block(
 		"Reminders and standing tasks",
 		[col("Next", "time"), col("Kind", "label"), col("What", "wide")],
 		view.schedules.map((s) => ({
-			cells: [fmt.time(s.next_at), words(s.kind), said(s.text)],
+			cells: [fmt.time(s.next_at), label(s.kind), said(s.text)],
 		})),
 	),
 )}
@@ -125,10 +125,10 @@ ${details(
 			"History",
 			[col("When", "time"), col("Tool", "label"), col("Outcome", "label")],
 			view.history.map((h) => ({
-				cells: [fmt.exact(h.at), words(h.tool), words(h.outcome) || "-"],
+				cells: [fmt.exact(h.at), label(h.tool), label(h.outcome) || "-"],
 			})),
 		),
-		"the last 50 things it did",
+		"The last 50 things it did",
 	)}`,
 )}`,
 	});

@@ -96,6 +96,12 @@ details.more > summary:focus-visible { border-radius: var(--radius-container); }
 .desk-card > p + button { margin-top: var(--spacing-3); }
 .desk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); }
 .desk-card .desk-actions { margin-top: var(--spacing-3); }
+.field { display: grid; align-content: end; gap: var(--spacing-1); min-width: 0; }
+.field > span { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.desk-form { display: grid; gap: var(--spacing-3); justify-items: start; }
+.desk-form > .field { width: 100%; }
+.desk-actions:has(> .field) { align-items: end; }
+.desk-actions > .field { flex: 1 1 13rem; max-width: 100%; }
 .desk-actions > input:not([type="hidden"]), .desk-actions > select { flex: 1 1 13rem; width: auto; max-width: 100%; }
 .desk-actions > button { flex: none; max-width: 100%; }
 form + form { margin-top: var(--spacing-3); }

@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { callTurns } from "../../../src/db/schema.js";
-import { OWNER_WORDS } from "../../../src/domain/design/owner_words.js";
+import {
+	OWNER_WORDS,
+	ownerLabel,
+} from "../../../src/domain/design/owner_words.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
 import { toneOf } from "../../../src/http/admin/tone.js";
 import { cssRules, selectorsOf } from "./page_checks.js";
@@ -185,7 +188,7 @@ describe("columns that breathe", () => {
 			"Timing",
 			"Budget",
 			"Details",
-			"Flags",
+			"Marked",
 		])
 			expect(labels, label).toContain(label);
 		const body = await get("/leads");
@@ -195,7 +198,7 @@ describe("columns that breathe", () => {
 	test("tasks give the title the room: title first, body beneath", async () => {
 		const [t] = tables(await get("/tasks"));
 		const labels = (t?.headers ?? []).map((h) => h.label);
-		expect(labels).toContain("Title · Body");
+		expect(labels).toContain("What · More");
 	});
 
 	const rules = cssRules(STYLESHEET);
@@ -369,26 +372,27 @@ describe("pill tones and stored values (fix round 1)", () => {
 				// Flags, check marks and the deleted tombstone are not status values.
 				if (tone === "flag" || (extra ?? "").includes("pill-check")) continue;
 				if (
-					label === "unverified" ||
-					label === "cut off" ||
-					label === "inactive"
+					label === "Unverified" ||
+					label === "Cut off" ||
+					label === "Inactive"
 				)
 					continue;
 				checked++;
 				// A pill shows the owner's word for a stored value; its colour is the value's.
 				const stored = [
-					(label ?? "").replaceAll(" ", "_"),
-					...Object.entries(OWNER_WORDS)
-						.filter(([, shown]) => shown === label)
-						.map(([value]) => value),
+					(label ?? "").toLowerCase().replaceAll(" ", "_"),
+					...Object.keys(OWNER_WORDS).filter(
+						(value) => ownerLabel(value) === label,
+					),
 				];
+				expect(label, url).toMatch(/^\p{Lu}/u);
 				expect(stored.map(toneOf), `${url}: ${label}`).toContain(tone);
 			}
 		}
 		expect(checked).toBeGreaterThan(3);
 		const tasks = await get("/tasks");
-		expect(tasks).toContain('<span class="pill pill-copper">open</span>');
-		expect(tasks).toContain('<span class="pill pill-danger">urgent</span>');
+		expect(tasks).toContain('<span class="pill pill-copper">Open</span>');
+		expect(tasks).toContain('<span class="pill pill-danger">Urgent</span>');
 	});
 
 	test("metric values: whole numbers as stored, others to two decimals, trimmed (UR-4 re-ruled)", async () => {
@@ -406,9 +410,9 @@ describe("pill tones and stored values (fix round 1)", () => {
 		expect(body).not.toContain("skipped");
 		expect(body).not.toContain("nested");
 		// BR-5, in the owner's words: what the caller may never have heard is not shown as heard.
-		expect(body).toContain("may not have been heard");
+		expect(body).toContain("May not have been heard");
 		const pinned = await get(`/calls/${fx.callId}`);
-		expect(pinned).not.toContain("may not have been heard");
+		expect(pinned).not.toContain("May not have been heard");
 		expect(pinned).toContain('<li class="kv">total_ms 120</li>');
 	});
 });

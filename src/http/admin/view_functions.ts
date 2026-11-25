@@ -2,12 +2,12 @@ import { ownerSentence } from "../../domain/design/owner_words.js";
 import type { BoardRow } from "../../services/follow_ups/board.js";
 import {
 	col,
+	label,
 	note,
 	pagehead,
 	pill,
 	stack,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -48,13 +48,13 @@ function state(row: BoardRow): SafeHtml {
 		case "simulated":
 			return simulatedPill();
 		case "owner_task":
-			return pill("task made for you", "mint");
+			return pill("Task made for you", "mint");
 		case "inbound":
-			return pill("answered on a call", "mint");
+			return pill("Answered on a call", "mint");
 		case "waiting":
 			return stack(
-				pill("waiting", "neutral"),
-				`waiting for: ${ownerSentence(row.waiting_for ?? "unknown")}`,
+				pill("Waiting", "neutral"),
+				`Waiting for: ${ownerSentence(row.waiting_for ?? "unknown")}`,
 			);
 	}
 }
@@ -73,8 +73,8 @@ const STORED_NOTES: Readonly<Record<string, string>> = {
 function last(row: BoardRow, fmt: Formatter): SafeHtml | string {
 	if (row.last === null) return "-";
 	const { at, outcome, reason } = row.last;
-	const when = at === null ? "now, if it ran" : fmt.time(at);
-	const decided = STORED_OUTCOMES[outcome] ?? words(outcome);
+	const when = at === null ? "Now, if it ran" : fmt.time(at);
+	const decided = STORED_OUTCOMES[outcome] ?? label(outcome);
 	return stack(
 		reason === null ? decided : `${decided}: ${ownerSentence(reason)}`,
 		when,
@@ -85,15 +85,15 @@ function evidence(row: BoardRow): SafeHtml | string {
 	const parts: SafeHtml[] = [];
 	if (row.outbox_id !== null)
 		parts.push(
-			html`<a href="/follow-ups/outbox/${row.outbox_id}">message</a> ${simulatedPill()}`,
+			html`<a href="/follow-ups/outbox/${row.outbox_id}">Message</a> ${simulatedPill()}`,
 		);
 	if (row.call_id !== null)
-		parts.push(html`<a href="/calls/${row.call_id}">call</a>`);
-	if (row.task_id !== null) parts.push(html`<a href="/tasks">task</a>`);
+		parts.push(html`<a href="/calls/${row.call_id}">Call</a>`);
+	if (row.task_id !== null) parts.push(html`<a href="/tasks">Task</a>`);
 	if (parts.length === 0)
 		return row.sent_under === null
-			? "none"
-			: `none of its own; made together with number ${row.sent_under}`;
+			? "None"
+			: `None of its own; made together with number ${row.sent_under}`;
 	return html`${parts.map((part, i) => html`${i === 0 ? "" : " "}${part}`)}`;
 }
 
@@ -132,7 +132,7 @@ export function functionsPage(
 								STORED_NOTES[row.note] ?? ownerSentence(row.note),
 							),
 					state(row),
-					html`${row.switch_on ? "on" : "off"}${buttonForm(
+					html`${row.switch_on ? "On" : "Off"}${buttonForm(
 						`/functions/${row.number}/switch`,
 						row.switch_on ? "Turn off" : "Turn on",
 						{ enabled: row.switch_on ? "off" : "on" },
@@ -141,7 +141,7 @@ export function functionsPage(
 					evidence(row),
 					row.can_simulate
 						? buttonForm(`/functions/${row.number}/simulate`, "Make it now")
-						: "place a test call",
+						: "Place a test call",
 				],
 			})),
 		)}`,

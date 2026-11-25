@@ -1,5 +1,6 @@
+import { sentenceCase } from "../../domain/design/owner_words.js";
 import type { DeskSessionView } from "../../services/computer_use/desk.js";
-import { pagehead, said } from "./components.js";
+import { pagehead, words } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -26,13 +27,13 @@ export function deskPage(view: DeskView, fmt: Formatter): SafeHtml {
 			title: "Computer",
 			lede: "What the assistant asks to do on this computer, and what is in use now.",
 		})}${view.killed ? html`<p class="note note-danger">Computer control is stopped. Nothing can run.</p>` : ""}
-<section class="block"><div class="block-head"><h2>Waiting for your yes</h2><p class="hint">one action at a time</p></div>
+<section class="block"><div class="block-head"><h2>Waiting for your yes</h2><p class="hint">One action at a time</p></div>
 ${
 	pending.length === 0
 		? html`<p class="hint">Nothing is waiting.</p>`
 		: html`<ul class="desk-list">${pending.map(
 				(item) =>
-					html`<li class="desk-card"><p><b>${said(item.summary)}</b></p><p class="hint">${said(item.label)}</p>
+					html`<li class="desk-card"><p><b>${sentenceCase(words(item.summary))}</b></p><p class="hint">${item.label}</p>
 <form class="desk-actions" method="post" action="/desk/approvals/${item.id}">
 <button type="submit" name="decision" value="approve" class="btn-primary">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button>
@@ -46,7 +47,7 @@ ${
 		? html`<p class="hint">Nothing is in use.</p>`
 		: html`<ul class="desk-list">${view.sessions.map(
 				(session) =>
-					html`<li class="desk-card"><p><b>${said(session.label)}</b></p><p class="hint">${session.actions} ${session.actions === 1 ? "action" : "actions"} · until ${fmt.timeInText(new Date(session.expires_at_ms))}</p><p class="hint">${said(session.allow.join(", "))}</p></li>`,
+					html`<li class="desk-card"><p><b>${session.label}</b></p><p class="hint">${session.actions} ${session.actions === 1 ? "action" : "actions"} · until ${fmt.timeInText(new Date(session.expires_at_ms))}</p><p class="hint">${sentenceCase(session.allow.map(words).join(", "))}</p></li>`,
 			)}</ul>`
 }
 </section>

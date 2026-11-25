@@ -1,14 +1,21 @@
+import { parseBuyingLimits } from "../../domain/pricing/buying.js";
 import { marginOf } from "../../domain/pricing/index.js";
 import type { listBuyLeads, listLimits } from "../../services/resale/buying.js";
-import type {
-	conversationRecord,
-	listConversations,
+import {
+	BUYER_CHANNELS,
+	type conversationRecord,
+	type listConversations,
 } from "../../services/resale/conversations.js";
 import type { openRequests } from "../../services/resale/requests.js";
-import type { listSales, returnsOf } from "../../services/resale/sales.js";
+import {
+	type listSales,
+	RETURN_REASONS,
+	type returnsOf,
+} from "../../services/resale/sales.js";
 import {
 	block,
 	col,
+	label,
 	pagehead,
 	pill,
 	said,
@@ -16,12 +23,18 @@ import {
 	statusPill,
 	table,
 	text,
-	words,
 } from "./components.js";
 import { type Formatter, maskEmail, maskPhone } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
-import { act, form, MINOR, RESALE_LEDE } from "./view_resale_common.js";
+import { percent } from "./view_office_common.js";
+import {
+	act,
+	form,
+	instantField,
+	MINOR,
+	RESALE_LEDE,
+} from "./view_resale_common.js";
 
 type Rows<F extends (...args: never[]) => Promise<unknown>> = Awaited<
 	ReturnType<F>
@@ -33,6 +46,22 @@ const masked = (address: string | null): string =>
 		: address.includes("@")
 			? maskEmail(address)
 			: maskPhone(address);
+
+/** What the owner can answer to a request, each beside it. */
+function answers(id: string, status: string): SafeHtml {
+	const request = { product_request_id: id };
+	return status === "pending_owner_approval"
+		? html`${form("request-approve", "Approve and hold", [instantField("hold_until", "held until")], request)}${act("request-reject", "Reject", request)}`
+		: html`${form(
+				"handover",
+				"Book it",
+				[
+					["kind", "pickup or delivery", undefined, ["pickup", "delivery"]],
+					instantField("starts_at", "when"),
+				],
+				request,
+			)}${act("request-cancel", "Cancel", request)}`;
+}
 
 function requestsBlock(
 	rows: Rows<typeof openRequests>,
@@ -48,34 +77,21 @@ function requestsBlock(
 				col("Units", "num"),
 				col("Price each", "num"),
 				col("Hold ends", "time"),
-				col("", "status"),
+				col("Answer", "wide"),
 			],
 			rows.map(({ request, product, hold_ends }) => ({
 				cells: [
 					stack(product.name, request.id),
-					stack(words(request.kind), words(request.status)),
+					stack(label(request.kind), label(request.status)),
 					request.quantity,
 					fmt.money(request.unitPriceCents, request.currency),
 					fmt.time(hold_ends),
-					request.status === "pending_owner_approval"
-						? act("request-reject", "Reject", {
-								product_request_id: request.id,
-							})
-						: act("request-cancel", "Cancel", {
-								product_request_id: request.id,
-							}),
+					answers(request.id, request.status),
 				],
 			})),
 			"No request is open.",
-		)}${form("request-approve", "Approve and hold", [
-			["product_request_id", "request id"],
-			["hold_until", "held until, as 2026-11-24T15:00:00Z"],
-		])}${form("handover", "Book a pickup or delivery", [
-			["product_request_id", "approved request id"],
-			["kind", "pickup or delivery"],
-			["starts_at", "when, as 2026-11-24T15:00:00Z"],
-		])}`,
-		"a yes takes the units off sale until the hold's end",
+		)}`,
+		"A yes takes the units off sale until the hold's end",
 	);
 }
 
@@ -84,13 +100,13 @@ const inquiryForm = (sku = "", conversation_id = ""): SafeHtml =>
 		"inquiry",
 		"Record what the buyer wrote",
 		[
-			["sku", "sku", sku],
-			["channel", "sms, email or pasted", "pasted"],
+			["sku", "product code", sku],
+			["channel", "how they wrote", "pasted", BUYER_CHANNELS],
 			["from", "their number or email (optional)"],
 			["contact_id", "contact id (optional)"],
 			["text", "their words"],
 			["offer_minor", `the amount they offer, ${MINOR} (optional)`],
-			["offer_for", "each or total", "each"],
+			["offer_for", "the amount is for", "each", ["each", "total"]],
 			["quantity", "how many", "1"],
 		],
 		conversation_id === "" ? {} : { conversation_id },
@@ -119,9 +135,9 @@ export function inquiriesPage(
 				cells: [
 					fmt.time(conversation.updatedAt),
 					product.name,
-					stack(masked(conversation.address), words(conversation.channel)),
+					stack(masked(conversation.address), label(conversation.channel)),
 					statusPill(conversation.status),
-					html`<a href="/resale/inquiries/${conversation.id}">open</a>`,
+					html`<a href="/resale/inquiries/${conversation.id}">Open</a>`,
 				],
 			})),
 			"Nobody has written yet.",
@@ -143,7 +159,7 @@ export function inquiryPage(
 	const body = html`${pagehead({
 		title: product.name,
 		tags: statusPill(conversation.status),
-		lede: `${words(conversation.channel)}, ${masked(conversation.address)}`,
+		lede: `${label(conversation.channel)}, ${masked(conversation.address)}`,
 	})}${block(
 		"Messages",
 		table(
@@ -153,8 +169,8 @@ export function inquiryPage(
 				cells: [
 					fmt.time(m.at),
 					m.direction === "inbound"
-						? "buyer"
-						: html`reply ${pill("draft", "flag")}`,
+						? "Buyer"
+						: html`Reply ${pill("Draft", "flag")}`,
 					said(m.body),
 				],
 			})),
@@ -178,14 +194,14 @@ export function inquiryPage(
 						fmt.time(o.at),
 						fmt.money(o.offeredUnitMinor, o.currency),
 						o.quantity,
-						words(o.decision),
-						below === true ? "yes" : below === false ? "no" : "not known",
+						label(o.decision),
+						below === true ? "Yes" : below === false ? "No" : "Not known",
 					],
 				};
 			}),
 			"No offer was made.",
 		),
-		"for you only: no reply and no tool says which offers were below it",
+		"For you only: no reply and no tool says which offers were below it",
 	)}${
 		conversation.status === "open"
 			? block(
@@ -209,6 +225,17 @@ export function inquiryPage(
 		body,
 		detail: true,
 	});
+}
+
+/** One category a line: what is paid at most, where a counter opens, how many. */
+function buyingRules(raw: unknown, fmt: Formatter): SafeHtml | string {
+	const parsed = parseBuyingLimits(raw);
+	if (!parsed.ok) return "Cannot be read";
+	const { currency, categories } = parsed.value;
+	return html`${Object.entries(categories).map(
+		([category, rule]) =>
+			html`<span class="cell-main">${category}: at most ${fmt.money(rule.maximum_unit_minor, currency)} for one, up to ${rule.maximum_quantity}; a counter opens at ${percent(rule.opening_bps)} of it</span>`,
+	)}`;
 }
 
 export function buyingPage(
@@ -280,7 +307,7 @@ export function buyingPage(
 				cells: [
 					row.version,
 					statusPill(row.status),
-					said(JSON.stringify(row.rules)),
+					buyingRules(row.rules, fmt),
 					row.status === "draft"
 						? act("limits-activate", "Activate", { version: `${row.version}` })
 						: row.status === "active"
@@ -293,10 +320,10 @@ export function buyingPage(
 			["currency", "currency such as CAD"],
 			["category", "category"],
 			["maximum_unit_minor", `the most for one, ${MINOR}`],
-			["opening_bps", "where a counter opens, 6000 is 60 percent of it"],
+			["opening_bps", "where a counter opens: 6000 is 60 percent of it"],
 			["maximum_quantity", "the most units at once"],
 		])}`,
-		"a version with several categories is drafted with the assistant",
+		"A version with several categories is drafted with the assistant",
 	)}`;
 	return page({
 		title: "Buying",
@@ -341,7 +368,7 @@ export function salesPage(
 					fmt.money(sale.taxMinor, sale.currency),
 					fmt.money(sale.totalMinor, sale.currency),
 					fmt.money(marginOf(sale.netMinor, sale.costMinor), sale.currency),
-					words(sale.paymentMethod),
+					label(sale.paymentMethod),
 				],
 			})),
 			"No sale is recorded.",
@@ -349,9 +376,9 @@ export function salesPage(
 			["sale_id", "sale id"],
 			["quantity", "how many came back"],
 			["refund_minor", `given back in all, ${MINOR}`],
-			["reason", "faulty, not_as_described, changed_mind, wrong_item or other"],
+			["reason", "why it came back", undefined, RETURN_REASONS],
 		])}`,
-		"a sale is recorded on the item's page",
+		"A sale is recorded on the item's page",
 	)}`;
 	return page({
 		title: "Sales",

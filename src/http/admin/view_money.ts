@@ -48,7 +48,7 @@ ${view.currencies.map((c) => section(c, fmt))}`,
 
 function section(c: CurrencyMoney, fmt: Formatter): SafeHtml {
 	const money = (minor: Sum) =>
-		minor === null ? "too large to add up" : fmt.money(minor, c.currency);
+		minor === null ? "Too large to add up" : fmt.money(minor, c.currency);
 	const amount = (t: Total) =>
 		stack(
 			money(t.minor),
@@ -69,7 +69,7 @@ ${table(
 	],
 	c.debtors.map((d) => ({
 		cells: [
-			html`<a href="/contacts/${d.contact_id}">${d.contact_name ?? "-"}</a> ${d.disputed ? pill("disputed", "copper") : ""} ${d.invoices.map((i) => html`<a href="/invoices/${i.id}">no. ${i.number}</a> `)}`,
+			html`<a href="/contacts/${d.contact_id}">${d.contact_name ?? "-"}</a> ${d.disputed ? pill("Disputed", "copper") : ""} ${d.invoices.map((i) => html`<a href="/invoices/${i.id}">No. ${i.number}</a> `)}`,
 			...AGES.map((age) => money(d.by_age[age])),
 			money(d.total),
 		],
@@ -81,7 +81,7 @@ ${table(
 	[col("Job · Customer", "text"), col("Amount", "num")],
 	c.unbilled.map((u) => ({
 		cells: [
-			html`<a href="/jobs/${u.job_id}">the job</a> ${u.contact_name ?? "-"}`,
+			html`<a href="/jobs/${u.job_id}">The job</a> ${u.contact_name ?? "-"}`,
 			amount(u.orders),
 		],
 	})),

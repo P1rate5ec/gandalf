@@ -1,4 +1,7 @@
-import { ownerSentence } from "../../domain/design/owner_words.js";
+import {
+	ownerSentence,
+	sentenceCase,
+} from "../../domain/design/owner_words.js";
 import type {
 	FollowUpsView,
 	getOutboxMessage,
@@ -6,6 +9,7 @@ import type {
 import {
 	block,
 	col,
+	label,
 	note,
 	pagehead,
 	said,
@@ -33,6 +37,10 @@ const act = (
 	look: "" | "primary" = "",
 ) => buttonForm(`/follow-ups/${name}`, label, fields, look);
 
+/** Why a message is or is not made: a sentence on its own. */
+const reasonOf = (stored: string): string =>
+	sentenceCase(ownerSentence(stored));
+
 const CAMPAIGNS = [
 	"pre_season",
 	"past_customer_inactive",
@@ -54,7 +62,7 @@ function approvals(view: FollowUpsView): SafeHtml {
 			],
 			view.waiting.map((row) => ({
 				cells: [
-					words(row.trigger_id),
+					label(row.trigger_id),
 					row.to,
 					row.body === null
 						? "The message cannot be built now."
@@ -76,29 +84,27 @@ function approvals(view: FollowUpsView): SafeHtml {
 			})),
 			"Nothing is waiting.",
 		),
-		"one message at a time, for 24 hours",
+		"One message at a time, for 24 hours",
 	);
 }
 
 function dryRun(view: FollowUpsView): SafeHtml {
 	const blocked = view.preview.blocked.map((b) => ({
 		cells: [
-			words(b.trigger_id),
+			label(b.trigger_id),
 			"-",
-			"cannot be made",
-			`not set: ${b.facts.map((fact) => ownerSentence(fact.replace(/^setting\./, ""))).join(", ")}`,
+			"Cannot be made",
+			`Not set: ${b.facts.map((fact) => ownerSentence(fact.replace(/^setting\./, ""))).join(", ")}`,
 		],
 	}));
 	const entries = view.preview.entries.map((e) => ({
 		cells: [
-			words(e.trigger_id),
+			label(e.trigger_id),
 			e.recipient ?? "-",
-			e.outcome === "send" ? "would be made" : words(e.outcome),
+			e.outcome === "send" ? "Would be made" : label(e.outcome),
 			e.reason === null
 				? "-"
-				: ownerSentence(
-						e.detail === null ? e.reason : `${e.reason}: ${e.detail}`,
-					),
+				: reasonOf(e.detail === null ? e.reason : `${e.reason}: ${e.detail}`),
 		],
 	}));
 	return block(
@@ -114,7 +120,7 @@ function dryRun(view: FollowUpsView): SafeHtml {
 			[...entries, ...blocked],
 			"Nothing is due.",
 		),
-		view.preview.more ? "the first ones only" : undefined,
+		view.preview.more ? "The first ones only" : undefined,
 	);
 }
 
@@ -135,10 +141,10 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 				cells: [
 					fmt.time(row.at),
 					row.function_number ?? "-",
-					words(row.trigger_id),
+					label(row.trigger_id),
 					row.to,
 					simulatedPill(),
-					html`<a href="/follow-ups/outbox/${row.id}">open</a>`,
+					html`<a href="/follow-ups/outbox/${row.id}">Open</a>`,
 				],
 			})),
 			"No message has been made yet.",
@@ -159,10 +165,10 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 				cells: [
 					fmt.time(row.due_at),
 					row.function_number ?? "-",
-					words(row.trigger_id),
+					label(row.trigger_id),
 					row.to,
-					row.state === "sent" ? SIMULATED_LABEL : words(row.state),
-					row.reason === null ? "-" : ownerSentence(row.reason),
+					row.state === "sent" ? SIMULATED_LABEL : label(row.state),
+					row.reason === null ? "-" : reasonOf(row.reason),
 				],
 			})),
 			"Nothing is waiting to go.",
@@ -178,7 +184,7 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			[col("Customer", "name"), col("Service", "label"), col("Record", "wide")],
 			view.jobs.map((job) => ({
 				cells: [
-					stack(text(job.contact), words(job.status)),
+					stack(text(job.contact), label(job.status)),
 					job.service ?? "-",
 					html`${act("job-complete", "Complete", { job_id: job.id })}${act("job-event", "On the way", { job_id: job.id, kind: "arrival" })}${act("job-event", "Stage done", { job_id: job.id, kind: "milestone" })}${act("job-event", "Delay", { job_id: job.id, kind: "delay" })}${act("job-cancel", "Cancel", { job_id: job.id })}`,
 				],
@@ -193,7 +199,7 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			view.leads.map((lead) => ({
 				cells: [
 					text(lead.contact),
-					words(lead.status),
+					label(lead.status),
 					act("estimate-sent", "Estimate sent today", {
 						lead_id: lead.id,
 						channel: "email",
@@ -207,7 +213,7 @@ function records(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			view.quotes.map((row) => ({
 				cells: [
 					row.product,
-					row.kind,
+					label(row.kind),
 					row.kind === "quote"
 						? act("quote-sent", "Quote sent today", {
 								product_request_id: row.id,
@@ -269,7 +275,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			],
 			view.runs.map((run) => ({
 				cells: [
-					words(run.trigger_id),
+					label(run.trigger_id),
 					run.audience,
 					statusPill(run.status),
 					fmt.time(run.expires_at),
@@ -284,7 +290,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 		)}<div class="desk-actions">${CAMPAIGNS.map((trigger_id) =>
 			act("run-prepare", `Draft: ${words(trigger_id)}`, { trigger_id }),
 		)}</div>`,
-		"a yes covers one of these, for seven days",
+		"A yes covers one of these, for seven days",
 	)}${block(
 		"Offers",
 		html`${table(
@@ -298,7 +304,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			],
 			view.policies.map((p) => ({
 				cells: [
-					words(p.kind),
+					label(p.kind),
 					p.version,
 					p.amount_minor === null ? "-" : fmt.money(p.amount_minor, p.currency),
 					statusPill(p.status),
@@ -322,8 +328,8 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			],
 			view.templates.map((t) => ({
 				cells: [
-					words(t.trigger_id),
-					t.channel,
+					label(t.trigger_id),
+					label(t.channel),
 					t.version,
 					said(t.body),
 					t.status === "draft"
@@ -338,7 +344,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 			})),
 			"No wording yet.",
 		)}`,
-		"only an approved version is ever used",
+		"Only an approved version is ever used",
 	)}`;
 }
 
@@ -369,7 +375,7 @@ export function outboxMessagePage(
 			lede: SENDING_LINE,
 		})}${block(
 			"The message",
-			html`<dl class="facts"><dt>Automatic message</dt><dd>${message.function_number === null ? "-" : `number ${message.function_number}`}</dd><dt>Why</dt><dd>${words(message.trigger_id)}</dd><dt>By</dt><dd>${words(message.channel)}</dd><dt>To</dt><dd>${message.to}</dd><dt>Made</dt><dd class="when">${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${SIMULATED_LABEL}</dd><dt>Words</dt><dd>${said(message.body)}</dd></dl>`,
+			html`<dl class="facts"><dt>Automatic message</dt><dd>${message.function_number === null ? "-" : `Number ${message.function_number}`}</dd><dt>Why</dt><dd>${label(message.trigger_id)}</dd><dt>By</dt><dd>${label(message.channel)}</dd><dt>To</dt><dd>${message.to}</dd><dt>Made</dt><dd class="when">${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${SIMULATED_LABEL}</dd><dt>Words</dt><dd>${said(message.body)}</dd></dl>`,
 		)}`,
 	});
 }

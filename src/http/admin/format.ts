@@ -29,7 +29,7 @@ export interface Formatter {
 }
 
 export function maskPhone(e164: string | null): string {
-	if (e164 === null) return "unknown";
+	if (e164 === null) return "Unknown";
 	const digits = e164.replace(/\D/g, "");
 	return digits.length < 4 ? "****" : `****${digits.slice(-4)}`;
 }
@@ -46,7 +46,7 @@ export function formatMoney(
 	cents: number | null,
 	currency: string | null,
 ): string {
-	if (cents === null || currency === null) return "unknown";
+	if (cents === null || currency === null) return "Unknown";
 	const sign = cents < 0 ? "-" : "";
 	const abs = Math.abs(cents);
 	const whole = Math.trunc(abs / 100);

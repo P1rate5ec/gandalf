@@ -76,7 +76,7 @@ describe("the pages as they ship", () => {
 		expect(body.match(/\/functions\/\d+\/switch/g)).toHaveLength(30);
 		expect(body.match(/value="on"/g)).toHaveLength(30);
 		expect(body).not.toContain("outbox row");
-		expect(body.match(/waiting for: /g)).toHaveLength(30);
+		expect(body.match(/Waiting for: /g)).toHaveLength(30);
 		expect(body).toContain(LABEL);
 		expect(body).not.toContain("read-only");
 		const follow = await get("/follow-ups");
@@ -113,7 +113,6 @@ describe("the pages as they ship", () => {
 		const body = (await get("/follow-ups")).body;
 		expect(body).toContain(">Draft: pre season</button>");
 		expect(body).toContain("None drafted.");
-		expect(body).not.toMatch(/>\s*prepare/);
 		expect(body).not.toMatch(/Prepare[: ]|None prepared/);
 		expect(words("prepared")).toBe("waiting for your yes");
 		expect(toneOf("prepared")).toBe("copper");
@@ -268,9 +267,9 @@ describe("one function from off to a simulated message, by the pages alone", () 
 		const three = await row(3);
 		expect(three).toContain(`/follow-ups/outbox/${sent?.id}`);
 		expect(three).toContain(LABEL);
-		expect(three).not.toContain("waiting for:");
+		expect(three).not.toContain("Waiting for:");
 		const nine = await row(9);
-		expect(nine).toContain("waiting for:");
+		expect(nine).toContain("Waiting for:");
 		expect(nine).not.toContain("/follow-ups/outbox/");
 
 		const message = await get(`/follow-ups/outbox/${sent?.id}`);

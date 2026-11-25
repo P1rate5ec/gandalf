@@ -1,10 +1,12 @@
 import type { Desk } from "../../services/resale/desk.js";
 import type { itemListings } from "../../services/resale/listings.js";
+import { PAYMENT_METHODS } from "../../services/resale/sales.js";
 import type { listStock, stockRecord } from "../../services/resale/stock.js";
 import {
 	block,
 	col,
 	flags,
+	label,
 	note,
 	pagehead,
 	pill,
@@ -13,15 +15,20 @@ import {
 	statusPill,
 	table,
 	text,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
-import { act, form, MINOR, RESALE_LEDE } from "./view_resale_common.js";
+import {
+	act,
+	form,
+	instantField,
+	MINOR,
+	RESALE_LEDE,
+} from "./view_resale_common.js";
 
-const itemLink = (id: string, label: string | null): SafeHtml =>
-	html`<a href="/resale/stock/${id}">${label === null ? "not named yet" : said(label)}</a>`;
+const itemLink = (id: string, title: string | null): SafeHtml =>
+	html`<a href="/resale/stock/${id}">${title === null ? "Not named yet" : said(title)}</a>`;
 
 export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 	const { currency } = desk;
@@ -36,7 +43,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 		["Goods offered", desk.buy_leads_open],
 		["Listings out of date", desk.stale_listings],
 	].map(
-		([label, count]) => html`<dt>${label}</dt><dd>${count}</dd>`,
+		([name, count]) => html`<dt>${name}</dt><dd>${count}</dd>`,
 	)}</dl>${block(
 		"Holds ending",
 		html`${table(
@@ -52,12 +59,12 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 					fmt.time(row.ends_at),
 					row.product,
 					row.quantity,
-					row.ended ? pill("ended", "flag") : pill("ends soon", "neutral"),
+					row.ended ? pill("Ended", "flag") : pill("Ends soon", "neutral"),
 				],
 			})),
 			"No hold ends in the next three days.",
 		)}${desk.holds.some((row) => row.ended) ? act("release-lapsed", "Give back what has ended") : ""}`,
-		"ended holds go back on sale when you say so, or at the next approval",
+		"Ended holds go back on sale when you say so, or at the next approval",
 	)}${block(
 		"Offers waiting for you",
 		table(
@@ -66,8 +73,8 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			desk.offers_waiting.map((row) => ({
 				cells: [
 					row.product,
-					words(row.decision),
-					html`<a href="/resale/inquiries/${row.conversation_id}">open</a>`,
+					label(row.decision),
+					html`<a href="/resale/inquiries/${row.conversation_id}">Open</a>`,
 				],
 			})),
 			"No offer is waiting.",
@@ -100,7 +107,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 				cells: [
 					fmt.month(row.month),
 					row.sales,
-					row.known === 0 ? "unknown" : fmt.money(row.margin_minor, currency),
+					row.known === 0 ? "Unknown" : fmt.money(row.margin_minor, currency),
 					`${row.known} of ${row.sales}`,
 					row.returns,
 					fmt.money(row.refunded_minor, currency),
@@ -108,7 +115,7 @@ export function resaleDeskPage(desk: Desk, fmt: Formatter): SafeHtml {
 			})),
 			"No sale is recorded.",
 		)}${desk.currencies.length > 1 ? html`<p class="hint">Other currencies: ${desk.currencies.filter((c) => c !== currency).map((c) => html`<a href="/resale?currency=${c}">${c}</a> `)}</p>` : ""}`,
-		"for you only; one currency at a time, months in the business's own days",
+		"For you only; one currency at a time, months in the business's own days",
 	)}`;
 	return page({
 		title: "Resale desk",
@@ -131,7 +138,7 @@ export function stockPage(
 			"adopt",
 			"Start a record for a product",
 			[
-				["sku", "sku in the catalogue"],
+				["sku", "product code in the catalogue"],
 				["quantity", "how many are here"],
 				["location", "where (optional)"],
 				["unit_cost_minor", `cost of one, ${MINOR} (optional)`],
@@ -203,7 +210,7 @@ function proposalBlock(record: Record_): SafeHtml {
 						] as const
 					).map(([name, value]) => ({ cells: [name, said(value)] })),
 				),
-		"a machine's guess from the photos; nothing here is a fact until you confirm it",
+		"A machine's guess from the photos; nothing here is a fact until you confirm it",
 	);
 }
 
@@ -239,11 +246,11 @@ function confirmForm(record: Record_): SafeHtml {
 				["currency", "currency such as CAD (optional)"],
 				["location", "where it is (optional)"],
 				["provenance", "where it came from (optional)"],
-				["sku", "sku (optional)"],
+				["sku", "product code (optional)"],
 			],
 			{ item_id: item.id },
 		)}${act("discard", "Discard this proposal", { item_id: item.id })}`,
-		"read every field: what you send is what becomes true",
+		"Read every field: what you send is what becomes true",
 	);
 }
 
@@ -260,8 +267,8 @@ function factsBlocks(
 			"Record",
 			[col("Fact", "label"), col("Value", "wide")],
 			[
-				["State", words(item.state)],
-				["Sku", text(product?.sku)],
+				["State", label(item.state)],
+				["Product code", text(product?.sku)],
 				["Category", text(item.category)],
 				["Condition", text(item.condition)],
 				["Sizes", text(item.measurements)],
@@ -285,7 +292,12 @@ function factsBlocks(
 			"change",
 			"Change the count",
 			[
-				["change", "write_off, restock or count"],
+				[
+					"change",
+					"what changes",
+					undefined,
+					["write_off", "restock", "count"],
+				],
 				["quantity", "how many"],
 			],
 			{ item_id: item.id },
@@ -317,13 +329,10 @@ function factsBlocks(
 			[
 				["quantity", "how many"],
 				["unit_price_minor", `price of one, ${MINOR}`],
-				[
-					"payment_method",
-					"cash, e_transfer, card_terminal, cheque, bank_transfer, not_paid_yet or other",
-				],
+				["payment_method", "paid by", undefined, PAYMENT_METHODS],
 				["contact_id", "buyer's contact id (optional)"],
 				["product_request_id", "request id (optional)"],
-				["sold_at", "when, as 2026-11-24T15:00:00Z (optional: now)"],
+				instantField("sold_at", "when, or empty for now"),
 			],
 			{ item_id: item.id },
 		)}`,
@@ -339,9 +348,9 @@ function factsBlocks(
 			],
 			listings.map((row) => ({
 				cells: [
-					words(row.channel),
+					row.channel,
 					stack(said(row.title), said(row.body)),
-					html`${statusPill(row.status)}${row.stale ? pill("out of date", "flag") : ""}`,
+					html`${statusPill(row.status)}${row.stale ? pill("Out of date", "flag") : ""}`,
 					html`${row.status === "draft" ? act("listing-approve", "Approve", { listing_id: row.id, item_id: item.id }) : ""}${row.status === "approved" ? html`${act("listing-export", "Export", { listing_id: row.id, item_id: item.id })}${act("listing-published", "I published it", { listing_id: row.id, item_id: item.id })}` : ""}${row.status === "withdrawn" ? "" : act("listing-withdraw", "Withdraw", { listing_id: row.id, item_id: item.id })}`,
 				],
 			})),
@@ -353,14 +362,19 @@ function factsBlocks(
 						"listing-draft",
 						"Draft a listing",
 						[
-							["channel", channels.join(", ")],
+							[
+								"channel",
+								"where",
+								undefined,
+								channels.map((c) => [c, c] as const),
+							],
 							["title", "title (optional: written from the record)"],
 							["body", "text (optional: written from the record)"],
 						],
 						{ item_id: item.id },
 					)
 		}`,
-		"the text may state only what the record holds; you post it yourself",
+		"The text may state only what the record holds; you post it yourself",
 	)}${block(
 		"Movements",
 		table(
@@ -375,14 +389,14 @@ function factsBlocks(
 			record.movements.map((m) => ({
 				cells: [
 					fmt.time(m.at),
-					words(m.kind),
+					label(m.kind),
 					m.onHandDelta,
 					m.heldDelta,
 					m.recordedBy,
 				],
 			})),
 		),
-		"kept as they happened; none is changed or removed",
+		"Kept as they happened; none is changed or removed",
 	)}`;
 }
 

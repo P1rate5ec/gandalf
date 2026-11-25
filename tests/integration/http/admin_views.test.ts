@@ -1,9 +1,10 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { ManualClock } from "../../../src/adapters/clock/manual.js";
-import { calls, callTurns } from "../../../src/db/schema.js";
+import { calls, callTurns, tasks } from "../../../src/db/schema.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
 import { STYLESHEET } from "../../../src/http/admin/styles/index.js";
+import { PRIORITY_HIGH } from "../../../src/services/tasks.js";
 import {
 	type AdminFixture,
 	createAdminFixture,
@@ -74,8 +75,8 @@ describe("calls", () => {
 		expect(res.body.indexOf("****0123")).toBeLessThan(
 			res.body.indexOf("****0777"),
 		);
-		expect(res.body).toContain("simulated");
-		expect(res.body).toContain("urgent");
+		expect(res.body).toContain("Simulated");
+		expect(res.body).toContain('<span class="pill pill-danger">Urgent</span>');
 	});
 
 	test("Home's call rows mask numbers too, urgent and recent", async () => {
@@ -104,7 +105,7 @@ describe("calls", () => {
 		);
 		expect(res.body).toContain("turn-caller");
 		expect(res.body).toContain("turn-assistant");
-		expect(res.body).toContain("cut off");
+		expect(res.body).toContain("Cut off");
 		expect(res.body).toContain("confidence 0.91");
 		expect(res.body).toContain("total_ms 120");
 		expect(res.body).toContain("search_products");
@@ -157,7 +158,7 @@ describe("calls", () => {
 		const { body } = await get(`/calls/${open?.id}`);
 		expect(body).toContain("This call has not ended.");
 		expect(body).not.toContain("There is no note for this call yet.");
-		expect(body).toContain("nobody linked");
+		expect(body).toContain("Nobody linked");
 		expect(body).toContain("No words on record.");
 		await fx.deps.db.delete(calls).where(eq(calls.id, open?.id ?? ""));
 	});
@@ -218,13 +219,13 @@ describe("calls", () => {
 		expect(words.indexOf("Hello")).toBeLessThan(
 			words.indexOf("How can I help?"),
 		);
-		expect(words).toContain("cut off");
+		expect(words).toContain("Cut off");
 	});
 
 	test("simulated call detail is labelled", async () => {
 		const res = await get(`/calls/${fx.simulatedCallId}`);
 		expect(res.statusCode).toBe(200);
-		expect(res.body).toContain("simulated");
+		expect(res.body).toContain("Simulated");
 	});
 
 	test("invalid or unknown ids are 404, not 500", async () => {
@@ -267,7 +268,7 @@ describe("calls", () => {
 describe("labels, formats and ordering", () => {
 	test("example rows are labelled wherever shown", async () => {
 		for (const url of ["/leads", "/tasks", "/products"]) {
-			expect((await get(url)).body, url).toContain("example data");
+			expect((await get(url)).body, url).toContain("Example data");
 		}
 	});
 
@@ -316,7 +317,7 @@ describe("labels, formats and ordering", () => {
 	test("products: price from cents with currency, unknown otherwise", async () => {
 		const res = await get("/products");
 		expect(res.body).toContain("123.45 CAD");
-		expect(res.body).toContain("unknown");
+		expect(res.body).toContain("Unknown");
 	});
 
 	test("tasks: urgent first", async () => {
@@ -326,16 +327,32 @@ describe("labels, formats and ordering", () => {
 		);
 	});
 
+	test("tasks: a high priority is a word, an ordinary one is nothing", async () => {
+		const [made] = await fx.deps.db
+			.insert(tasks)
+			.values([
+				{ kind: "callback", title: "Ring first", priority: PRIORITY_HIGH },
+			])
+			.returning({ id: tasks.id });
+		const rows =
+			(await get("/tasks")).body.match(/<tr role="row".*?<\/tr>/gs) ?? [];
+		const row = (title: string) => rows.find((r) => r.includes(title)) ?? "";
+		expect(row("Ring first")).toContain("High priority");
+		expect(row("Call back")).not.toContain("priority");
+		expect(row("Call back")).not.toMatch(/<td[^>]*>0<\/td>/);
+		await fx.deps.db.delete(tasks).where(eq(tasks.id, made?.id ?? ""));
+	});
+
 	test("offers show requests, and the prices discussed with their rules version in Details", async () => {
 		const res = await get("/offers");
 		expect(res.body).toContain("v3");
-		expect(res.body).toContain("counter");
+		expect(res.body).toContain("Counter-offer");
 		expect(res.body).toContain("100.00 CAD");
 	});
 
 	test("Home counts open tasks by kind and lists urgent calls", async () => {
 		const res = await get("/");
-		expect(res.body).toMatch(/urgent<\/a> <b>1<\/b>/);
+		expect(res.body).toMatch(/Urgent<\/a> <b>1<\/b>/);
 		expect(res.body).toContain("Urgent calls");
 	});
 

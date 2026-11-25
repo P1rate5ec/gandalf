@@ -22,12 +22,12 @@ function who(view: CallView, fmt: Formatter): SafeHtml {
 	const { call } = view;
 	const contact =
 		call.contactId === null
-			? "nobody linked"
-			: html`<a href="/contacts/${call.contactId}">${view.contact_name === null || view.contact_name === "" ? "name not on file" : said(view.contact_name)}</a>`;
+			? "Nobody linked"
+			: html`<a href="/contacts/${call.contactId}">${view.contact_name === null || view.contact_name === "" ? "Name not on file" : said(view.contact_name)}</a>`;
 	return html`<section id="who" class="panel side-card" aria-label="Who"><h2>Who</h2>
 <dl class="facts">
 <dt>On file as</dt><dd>${contact}</dd>
-<dt>Called from</dt><dd>${call.fromE164 === null ? "unknown" : html`<span class="mono">${call.fromE164}</span>`}<span class="cell-sub">The number the call came from. It does not prove who called.</span></dd>
+<dt>Called from</dt><dd>${call.fromE164 === null ? "Unknown" : html`<span class="mono">${call.fromE164}</span>`}<span class="cell-sub">The number the call came from. It does not prove who called.</span></dd>
 <dt>When</dt><dd class="when">${fmt.time(call.startedAt)}</dd>
 </dl>
 </section>`;
@@ -37,7 +37,7 @@ function who(view: CallView, fmt: Formatter): SafeHtml {
 function bubble(t: Turn): SafeHtml {
 	const [cls, name] = SPEAKERS[t.role] ?? ["", ""];
 	return html`<li class="turn ${cls}">
-<div class="turn-head"><b>${name}</b>${t.wasInterrupted ? statusPill("interrupted") : ""}${notConfirmedHeard(t.metrics) ? pill("may not have been heard", "neutral") : ""}</div>
+<div class="turn-head"><b>${name}</b>${t.wasInterrupted ? statusPill("interrupted") : ""}${notConfirmedHeard(t.metrics) ? pill("May not have been heard", "neutral") : ""}</div>
 <p>${said(t.text)}</p>
 </li>`;
 }
@@ -67,7 +67,7 @@ export function callPage(
 	photos: readonly LeadPhoto[] = [],
 ): SafeHtml {
 	const { call } = view;
-	const tags = html`${call.urgent ? pill("urgent", "danger") : ""}${flags({ is_seeded: call.isSeeded, is_simulated: call.isSimulated })}`;
+	const tags = html`${call.urgent ? pill("Urgent", "danger") : ""}${flags({ is_seeded: call.isSeeded, is_simulated: call.isSimulated })}`;
 	return page({
 		title: "Call",
 		active: "/calls",

@@ -1,3 +1,4 @@
+import { SUPPLIER_RECORD_KINDS } from "../../domain/office/vocabulary.js";
 import type { DeliveryView } from "../../services/office/deliveries.js";
 import type { PurchaseRequestView } from "../../services/office/purchases.js";
 import type {
@@ -8,7 +9,9 @@ import type { Supplier } from "../../services/office/suppliers.js";
 import {
 	block,
 	col,
+	type Field,
 	flags,
+	label,
 	links,
 	note,
 	pagehead,
@@ -17,13 +20,11 @@ import {
 	stack,
 	statusPill,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
 import {
-	type Field,
 	OFFICE_NOTE,
 	officeButton,
 	officeForm,
@@ -45,7 +46,7 @@ export function suppliersPage(
 	fmt: Formatter,
 ): SafeHtml {
 	const nameOf = (id: string | null) =>
-		data.suppliers.find((s) => s.id === id)?.name ?? "not known";
+		data.suppliers.find((s) => s.id === id)?.name ?? "Not known";
 	return page({
 		title: "Suppliers",
 		active: "/suppliers",
@@ -59,12 +60,12 @@ ${table(
 		col("State", "status"),
 		col("Telephone", "label"),
 		col("Email", "label"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	data.suppliers.map((s) => ({
 		cells: [
 			html`<a href="/suppliers/${s.id}">${s.name}</a>`,
-			s.active ? pill("in use", "mint") : pill("out of use", "neutral"),
+			s.active ? pill("In use", "mint") : pill("Out of use", "neutral"),
 			s.phone ?? "-",
 			s.email ?? "-",
 			flags(s),
@@ -85,7 +86,7 @@ ${table(
 			html`<a href="/calls/${c.call_id}">${fmt.time(c.created_at)}</a>`,
 			stack(said(c.title), said(c.body)),
 			c.supplier_id === null
-				? html`<a href="/suppliers">no supplier's</a>`
+				? html`<a href="/suppliers">No supplier's</a>`
 				: html`<a href="/suppliers/${c.supplier_id}">${nameOf(c.supplier_id)}'s</a>`,
 		],
 	})),
@@ -115,7 +116,7 @@ export function deliveriesTable(
 				fmt.time(d.expected_from),
 				fmt.time(d.expected_to),
 				stack(said(d.items), d.supplier_name),
-				html`${statusPill(d.state)}${d.late ? pill("late", "danger") : ""}${flags(d)}`,
+				html`${statusPill(d.state)}${d.late ? pill("Late", "danger") : ""}${flags(d)}`,
 				jobLink(d.job_id),
 				...(acts
 					? [
@@ -131,7 +132,7 @@ export function deliveriesTable(
 }
 
 const jobLink = (id: string | null): SafeHtml | string =>
-	id === null ? "stock" : html`<a href="/jobs/${id}">the job</a>`;
+	id === null ? "Stock" : html`<a href="/jobs/${id}">The job</a>`;
 
 export function recordsTable(
 	rows: readonly SupplierRecordView[],
@@ -153,7 +154,7 @@ export function recordsTable(
 				r.call_id === null
 					? fmt.time(r.created_at)
 					: html`<a href="/calls/${r.call_id}">${fmt.time(r.created_at)}</a>`,
-				stack(words(r.kind), r.supplier_name),
+				stack(label(r.kind), r.supplier_name),
 				said(r.said),
 				fmt.money(r.amount_minor, r.currency),
 				html`${statusPill(r.state)}${flags(r)}`,
@@ -200,12 +201,7 @@ export function requestsTable(
 					...(acts
 						? [
 								r.state === "draft"
-									? officeForm(
-											"purchase-send",
-											"Send",
-											[["channel", "sms, email, paper or in_person", "email"]],
-											seen,
-										)
+									? officeForm("purchase-send", "Send", SENT_HOW, seen)
 									: r.state === "awaiting_release"
 										? html`${officeForm("purchase-sent-myself", "I sent it myself", SENT_HOW, seen)}${officeButton("purchase-close", "Cancel it", { ...seen, to: "cancelled" })}`
 										: r.state === "sent" || r.state === "answered"
@@ -262,7 +258,7 @@ export function supplierPage(
 		fmt,
 		body: html`${pagehead({
 			title: supplier.name,
-			tags: html`${supplier.active ? pill("in use", "mint") : pill("out of use", "neutral")}${flags(supplier)}`,
+			tags: html`${supplier.active ? pill("In use", "mint") : pill("Out of use", "neutral")}${flags(supplier)}`,
 			lede: OFFICE_NOTE,
 		})}
 ${note(WORDS_NOTE)}
@@ -351,7 +347,7 @@ ${officeTextForm(
 	"Record it",
 	{ name: "said", hint: "their words" },
 	[
-		["kind", "quote, backorder, substitution, price_change or note"],
+		["kind", "what it is", undefined, SUPPLIER_RECORD_KINDS],
 		["amount", "amount their words state, or empty"],
 		["job_id", "job id, or empty"],
 		["purchase_request_id", "purchase request id, or empty"],

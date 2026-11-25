@@ -34,7 +34,7 @@ import {
 } from "./view_office_documents.js";
 
 const state = (row: EstimateRow): SafeHtml =>
-	html`${statusPill(row.state)}${row.past_date ? pill("past its date", "copper") : ""}`;
+	html`${statusPill(row.state)}${row.past_date ? pill("Past its date", "copper") : ""}`;
 
 export function estimatesPage(
 	rows: readonly EstimateRow[],
@@ -58,7 +58,7 @@ ${table(
 		col("Version", "num"),
 		col("Total", "num"),
 		col("Sent", "time"),
-		col("Flags", "flags"),
+		col("Marked", "flags"),
 	],
 	rows.map((row) => ({
 		cells: [
@@ -68,7 +68,7 @@ ${table(
 			row.version,
 			stack(
 				fmt.money(row.total_minor, row.currency),
-				row.tax_status === "unknown" ? "tax not included" : "-",
+				row.tax_status === "unknown" ? "Tax not included" : "-",
 			),
 			fmt.time(row.sent_at),
 			flags(row),
@@ -148,7 +148,7 @@ export function estimatePage(view: EstimateView, fmt: Formatter): SafeHtml {
 		view.state === "draft"
 			? html`${step("approved", "Approve", "primary")}${step("expired", "Close it")}`
 			: view.state === "approved"
-				? html`${officeForm("estimate-send", "Send", [["channel", "sms, email, paper or in_person", "email"]], seen)}${step("expired", "Close it")}`
+				? html`${officeForm("estimate-send", "Send", SENT_HOW, seen)}${step("expired", "Close it")}`
 				: view.state === "awaiting_release"
 					? html`${RELEASE_NOTE}${officeForm("estimate-sent-myself", "I sent it myself", SENT_HOW, seen)}${step("approved", "Take the message back")}${step("expired", "Close it")}`
 					: view.state === "sent"

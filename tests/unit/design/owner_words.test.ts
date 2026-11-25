@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
+import { SETTING_KEYS } from "../../../src/domain/automations/run/settings.js";
 import {
 	BANNED_WORDS,
 	OWNER_WORDS,
+	ownerLabel,
 	ownerSentence,
 	ownerWords,
 	SNAKE_CASE,
@@ -49,6 +51,50 @@ describe("the owner's words (UI-02)", () => {
 			expect(shown).not.toMatch(/\baccepted\b/);
 			expect(shown).not.toMatch(/\bprepared\b/i);
 		}
+	});
+
+	test("a stored name that stands alone is in sentence case; nothing else changes its case", () => {
+		expect(ownerLabel("callback")).toBe("Callback");
+		expect(ownerLabel("caller_hangup")).toBe("Caller hung up");
+		expect(ownerLabel("pending_owner_approval")).toBe("Waiting for your yes");
+		expect(ownerLabel("job_site_note")).toBe("Job site note");
+		for (const theirs of [
+			"my own words",
+			"eBay",
+			"ça va",
+			"iPhone screen",
+			"-",
+			"",
+			"a, b",
+			"hours.weekly",
+		])
+			expect(ownerLabel(theirs), theirs).toBe(theirs);
+		expect(ownerLabel("__proto__")).not.toContain("object");
+	});
+
+	test("the settings and the kinds of message read as words (L-3)", () => {
+		expect(ownerSentence("setting.reminder_offsets_minutes")).toBe(
+			"the setting for how long before a visit to remind",
+		);
+		expect(ownerSentence("setting.repeat_customer_min_jobs")).toBe(
+			"the setting for how many jobs make a repeat customer",
+		);
+		expect(ownerLabel("job_event_sendable")).toBe("News about a job");
+		expect(ownerSentence("hours.weekly")).toBe("the opening hours");
+		expect(ownerSentence("topics.pet_policy")).toBe(
+			"your answer about pet policy",
+		);
+		for (const key of SETTING_KEYS.filter((k) =>
+			/_(?:minutes|min_jobs|max_sends|events|addresses|offsets)/.test(k),
+		))
+			expect(ownerWords(key), key).not.toBe(key.replaceAll("_", " "));
+	});
+
+	test("the owner is spoken to, not about", () => {
+		expect(ownerSentence("a season run the owner approved")).toBe(
+			"a season run you approved",
+		);
+		expect(ownerSentence("the owner's yes")).toBe("your yes");
 	});
 
 	test("no shown word is itself banned", () => {

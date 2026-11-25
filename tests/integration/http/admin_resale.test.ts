@@ -267,7 +267,7 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 			})
 		).statusCode,
 	).toBe(303);
-	expect((await get("/resale")).body).toContain("ends soon");
+	expect((await get("/resale")).body).toContain("Ends soon");
 	const sale = {
 		item_id,
 		quantity: "1",
@@ -308,7 +308,7 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 		expect(message.status).toBe("pending_approval");
 	/* A reply may go out once it is approved, so no page says that none is sent. */
 	const inquiry = (await get(`/resale/inquiries/${conversation_id}`)).body;
-	expect(inquiry).toMatch(/reply <span class="pill pill-flag">draft<\/span>/i);
+	expect(inquiry).toMatch(/Reply <span class="pill pill-flag">Draft<\/span>/);
 	for (const url of [
 		...PAGES,
 		`/resale/inquiries/${conversation_id}`,

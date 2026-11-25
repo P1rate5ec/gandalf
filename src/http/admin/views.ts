@@ -10,11 +10,11 @@ import {
 	col,
 	emptyState,
 	flags,
+	label,
 	pagehead,
 	pill,
 	type Row,
 	table,
-	words,
 } from "./components.js";
 import { type Formatter, maskPhone } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -29,15 +29,15 @@ export {
 } from "./view_lists.js";
 
 const urgentPill = (urgent: boolean): SafeHtml | string =>
-	urgent ? pill("urgent", "danger") : "";
+	urgent ? pill("Urgent", "danger") : "";
 
 export function callRows(rows: readonly CallListRow[], fmt: Formatter): Row[] {
 	return rows.map((c) => ({
 		cells: [
 			html`<a href="/calls/${c.id}">${fmt.time(c.started_at)}</a>`,
 			maskPhone(c.from_e164),
-			c.end_reason === null ? "-" : words(c.end_reason),
-			c.urgent ? pill("urgent", "danger") : "no",
+			c.end_reason === null ? "-" : label(c.end_reason),
+			urgentPill(c.urgent),
 			flags(c),
 		],
 	}));
@@ -46,9 +46,9 @@ export function callRows(rows: readonly CallListRow[], fmt: Formatter): Row[] {
 const CALL_COLUMNS: readonly Column[] = [
 	col("Started", "time"),
 	col("From", "contact"),
-	col("End reason", "label"),
+	col("How it ended", "label"),
 	col("Urgent", "status"),
-	col("Flags", "flags"),
+	col("Marked", "flags"),
 ];
 
 /** Calls as a list of whole-row links (Home). */
@@ -61,7 +61,7 @@ function callFeed(
 	if (rows.length === 0) return emptyState(caption, emptyText, "calls");
 	return html`<div class="panel feed-panel"><ol class="feed" aria-label="${caption}">${rows.map(
 		(c) =>
-			html`<li><a href="/calls/${c.id}" class="feed-row${c.urgent ? " is-urgent" : ""}"><span class="feed-when">${fmt.time(c.started_at)}</span><span class="feed-from">${maskPhone(c.from_e164)}</span><span class="feed-what">${c.end_reason === null ? "-" : words(c.end_reason)}</span><span class="feed-tags">${urgentPill(c.urgent)}${flags(c)}</span>${CHEVRON}</a></li>`,
+			html`<li><a href="/calls/${c.id}" class="feed-row${c.urgent ? " is-urgent" : ""}"><span class="feed-when">${fmt.time(c.started_at)}</span><span class="feed-from">${maskPhone(c.from_e164)}</span><span class="feed-what">${c.end_reason === null ? "-" : label(c.end_reason)}</span><span class="feed-tags">${urgentPill(c.urgent)}${flags(c)}</span>${CHEVRON}</a></li>`,
 	)}</ol></div>`;
 }
 
@@ -71,7 +71,7 @@ function openWork(data: Overview): SafeHtml {
 		return emptyState("Open work", "Nothing is waiting.", "tasks");
 	return html`<div class="panel"><ul class="work" aria-label="Open work">${data.open_tasks_by_kind.map(
 		(k) =>
-			html`<li><a href="/tasks">${words(k.kind)}</a> <b>${k.count}</b></li>`,
+			html`<li><a href="/tasks">${label(k.kind)}</a> <b>${k.count}</b></li>`,
 	)}</ul></div>`;
 }
 
@@ -85,7 +85,7 @@ export function overviewPage(data: Overview, fmt: Formatter): SafeHtml {
 			lede: "What is waiting for you, and the latest calls.",
 		})}
 ${block("Open work", openWork(data))}
-${block("Urgent calls", callFeed("Urgent calls", data.urgent_calls, fmt, "No urgent calls."), "newest first")}
+${block("Urgent calls", callFeed("Urgent calls", data.urgent_calls, fmt, "No urgent calls."), "Newest first")}
 ${block(
 	"Recent calls",
 	callFeed("Recent calls", data.recent_calls, fmt, "No calls yet."),

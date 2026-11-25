@@ -1,5 +1,6 @@
+import { APPOINTMENT_TYPES } from "../../domain/automations/run/settings.js";
 import type { FollowUpsView } from "../../services/follow_ups/console.js";
-import { block, col, details, table } from "./components.js";
+import { block, col, details, type Field, field, table } from "./components.js";
 import { html, type SafeHtml } from "./html.js";
 
 /**
@@ -7,16 +8,23 @@ import { html, type SafeHtml } from "./html.js";
  * They sit in the page's Details block until the records have buttons of their own (C9).
  */
 
-/** A form the owner types into. Every field is plain text; the server checks each one. */
+const CHANNEL: Field = ["channel", "how", "sms", ["sms", "email"]];
+const CONTACT: Field = ["contact_id", "contact id"];
+const instant = (name: string, called: string): Field => [
+	name,
+	`${called} (date, time and zone)`,
+	undefined,
+	undefined,
+	"2030-01-31T15:00:00Z",
+];
+
+/** A form the owner fills in. The server checks every field. */
 function typed(
 	name: string,
 	label: string,
-	fields: readonly (readonly [name: string, hint: string, value?: string])[],
+	fields: readonly Field[],
 ): SafeHtml {
-	return html`<form class="desk-card desk-actions" method="post" action="/follow-ups/${name}">${fields.map(
-		([field, hint, value]) =>
-			html`<input type="text" name="${field}" placeholder="${hint}" aria-label="${hint}" autocomplete="off" value="${value ?? ""}">`,
-	)}<button type="submit">${label}</button></form>`;
+	return html`<form class="desk-card desk-actions" method="post" action="/follow-ups/${name}">${fields.map(field)}<button type="submit">${label}</button></form>`;
 }
 
 export function recordByHand(view: FollowUpsView): SafeHtml {
@@ -25,60 +33,79 @@ export function recordByHand(view: FollowUpsView): SafeHtml {
 		html`${block(
 			"Jobs",
 			html`${typed("job-create", "Create a job", [
-				["contact_id", "Contact id"],
-				["service_id", "Service key (optional)"],
+				CONTACT,
+				["service_id", "service, or empty"],
 			])}${typed("job-next-phase", "Set a follow-up date", [
-				["job_id", "Job id"],
-				["at", "2030-01-31T15:00:00Z"],
+				["job_id", "job id"],
+				instant("at", "when"),
 			])}`,
 		)}${block(
 			"Holds and visits",
 			html`${typed("hold-end", "Set the end of a hold", [
-				["product_request_id", "Hold id"],
-				["expires_at", "2030-01-31T15:00:00Z"],
+				["product_request_id", "hold id"],
+				instant("expires_at", "when it ends"),
 			])}${typed("visit-type", "Set the kind of a visit", [
-				["appointment_id", "Visit id"],
-				["type", "estimate_visit, pickup, delivery or owner_call"],
+				["appointment_id", "visit id"],
+				["type", "kind", undefined, APPOINTMENT_TYPES],
 			])}`,
 		)}${block(
 			"A person",
 			html`${typed("consent", "Record consent", [
-				["contact_id", "Contact id"],
-				["channel", "sms or email", "sms"],
-				["purpose", "transactional, service or marketing"],
-				["status", "given or declined", "given"],
-				["source", "call, web_form, paper, in_person or message"],
-				["wording_version", "Version of the wording"],
+				CONTACT,
+				CHANNEL,
+				[
+					"purpose",
+					"what for",
+					undefined,
+					["transactional", "service", "marketing"],
+				],
+				["status", "answer", "given", ["given", "declined"]],
+				[
+					"source",
+					"how they said it",
+					undefined,
+					["call", "web_form", "paper", "in_person", "message"],
+				],
+				["wording_version", "version of the wording"],
 			])}${typed("timezone", "Set their time zone", [
-				["contact_id", "Contact id"],
-				["timezone", "America/Toronto"],
-			])}${typed("opt-out", "Opt them out", [
-				["contact_id", "Contact id"],
-				["channel", "sms or email", "sms"],
-			])}${typed("opt-in", "Opt them in again", [
-				["contact_id", "Contact id"],
-				["channel", "sms or email", "sms"],
-			])}${typed("complaint-open", "Open a complaint", [["contact_id", "Contact id"]])}${typed(
+				CONTACT,
+				["timezone", "time zone", undefined, undefined, "America/Toronto"],
+			])}${typed("opt-out", "Opt them out", [CONTACT, CHANNEL])}${typed(
+				"opt-in",
+				"Opt them in again",
+				[CONTACT, CHANNEL],
+			)}${typed("complaint-open", "Open a complaint", [CONTACT])}${typed(
 				"contact-event",
 				"Record an answer",
 				[
-					["contact_id", "Contact id"],
-					["kind", "declined or invalid_number_or_bounce"],
+					CONTACT,
+					[
+						"kind",
+						"what they answered",
+						undefined,
+						["declined", "invalid_number_or_bounce"],
+					],
 				],
 			)}`,
 		)}${block(
 			"Wording and offers",
 			html`${typed("template-draft", "Draft wording", [
-				["trigger_id", "Trigger, such as missed_call"],
-				["channel", "sms or email", "sms"],
-				["body", "{{business_name}}: ... Reply STOP to opt out."],
-			])}${typed("announcement", "Draft an announcement", [["subject", "What is new"]])}${typed(
+				["trigger_id", "kind of message", undefined, undefined, "missed_call"],
+				CHANNEL,
+				[
+					"body",
+					"words",
+					undefined,
+					undefined,
+					"{{business_name}}: ... Reply STOP to opt out.",
+				],
+			])}${typed("announcement", "Draft an announcement", [["subject", "what is new"]])}${typed(
 				"offer-draft",
 				"Draft an offer",
 				[
-					["kind", "referral_reward or repeat_customer"],
-					["amount_minor", "Amount in cents, such as 2500"],
-					["currency", "CAD"],
+					["kind", "kind", undefined, ["referral_reward", "repeat_customer"]],
+					["amount_minor", "amount in cents: 2500 is 25.00"],
+					["currency", "currency", undefined, undefined, "CAD"],
 				],
 			)}`,
 		)}${block(
@@ -86,10 +113,10 @@ export function recordByHand(view: FollowUpsView): SafeHtml {
 			html`${table(
 				"Settings",
 				[col("Setting", "code"), col("Value", "wide")],
-				view.settings.map((s) => ({ cells: [s.key, s.value ?? "not set"] })),
+				view.settings.map((s) => ({ cells: [s.key, s.value ?? "Not set"] })),
 			)}${typed("setting", "Set", [
-				["key", "Setting"],
-				["value", "JSON value; empty to unset"],
+				["key", "setting"],
+				["value", "value, or empty to unset it"],
 			])}`,
 		)}`,
 	);

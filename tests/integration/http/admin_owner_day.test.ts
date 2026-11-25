@@ -144,6 +144,8 @@ test("a question is found, linked to its call, and an answer is only proposed", 
 			words: "We do not.",
 		},
 	]);
-	expect((await get("/unanswered")).body).toContain("topics.financing");
+	expect((await get("/unanswered")).body).toContain(
+		"Your answer about financing",
+	);
 	expect(deps.config.topics.financing).toBeUndefined();
 });
