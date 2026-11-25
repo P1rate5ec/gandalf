@@ -120,6 +120,13 @@
 			"when": 1795576407451,
 			"tag": "0017_office_release",
 			"breakpoints": true
+		},
+		{
+			"idx": 18,
+			"version": "7",
+			"when": 1795625843684,
+			"tag": "0018_process_heartbeats",
+			"breakpoints": true
 		}
 	]
 }
