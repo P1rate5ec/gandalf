@@ -331,3 +331,65 @@ describe("stopping", () => {
 		expect(w.waits).toEqual([60, 60]);
 	});
 });
+
+/*
+ * Fix round 1, F8. The design's "good pass" is what the page's "Last ran ..." rests on: a pass that
+ * carried out nothing and threw on every row it took is not one. Without this the page says "Last
+ * ran less than a minute ago" while no follow-up at all goes out.
+ */
+describe("a pass in which every row it took threw", () => {
+	const passOf = (
+		totals: Partial<RunReport["totals"]>,
+		more = false,
+	): Partial<ClockPorts> => ({
+		pass: async () => ({
+			...report("ok"),
+			totals: { ...TOTALS, ...totals },
+			more,
+		}),
+	});
+	// Catches: only a pass that throws as a whole counted as bad. Queued in the same pass or not.
+	test.each<[string, Partial<RunReport["totals"]>]>([
+		["200 rows", { errors: 200 }],
+		["one row", { errors: 1 }],
+		["queued by the same pass", { queued: 3, errors: 3 }],
+	])("%s: not a good pass, and said", async (_name, totals) => {
+		const w = world([], passOf(totals));
+		await runClock(w.ports);
+		expect(w.beats).toEqual([{ ok: false, kind: "unexpected" }]);
+		expect(w.lines.join("\n")).toMatch(/pass failed \(unexpected/);
+		expect(w.lines.join("\n")).toContain(`errors ${totals.errors}`);
+	});
+
+	// Catches: run again at once ten times over a fault that will not go away.
+	test("with more to do it waits as after a failed pass", async () => {
+		let n = 0;
+		const w = world([], {
+			...passOf({ errors: 200 }, true),
+			wait: async (ms) => {
+				w.waits.push(ms / 1000);
+				return ++n < 3;
+			},
+		});
+		await runClock(w.ports);
+		expect(w.waits).toEqual([60, 120, 240]);
+	});
+
+	// Catches: one poisoned row that slows every other person's follow-up down.
+	test.each(
+		Object.keys(TOTALS).filter(
+			(name) => name !== "errors" && name !== "queued",
+		),
+	)("one row ended %s beside the errors: a good pass", async (name) => {
+		const w = world([], passOf({ [name]: 1, errors: 5 }));
+		await runClock(w.ports);
+		expect(w.beats).toEqual([{ ok: true }]);
+		expect(w.waits).toEqual([60]);
+	});
+
+	test("nothing taken and only queued: a good pass", async () => {
+		const w = world([], passOf({ queued: 2 }));
+		await runClock(w.ports);
+		expect(w.beats).toEqual([{ ok: true }]);
+	});
+});
