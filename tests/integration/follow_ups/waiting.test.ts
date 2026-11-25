@@ -15,12 +15,12 @@ import { loadContext } from "../../../src/services/follow_ups/context.js";
 import {
 	activateOfferPolicy,
 	createOfferPolicy,
-	declineSend,
 } from "../../../src/services/follow_ups/owner_offers.js";
 import { setExtraSwitch } from "../../../src/services/follow_ups/owner_switches.js";
 import { rebuild } from "../../../src/services/follow_ups/run.js";
 import {
 	approveShownFollowUp,
+	declineShownFollowUp,
 	listWaitingFollowUps,
 	type WaitingFollowUp,
 } from "../../../src/services/follow_ups/waiting.js";
@@ -152,6 +152,12 @@ const yes = (shown: WaitingFollowUp, deps: ServiceDeps = w.deps) =>
 		queue_id: shown.queue_id,
 		payload_sha256: shown.payload_sha256 ?? "",
 	});
+/** The no covers what is on the screen: the hash worked out now, or null where there are no words. */
+const no = (shown: WaitingFollowUp, deps: ServiceDeps = w.deps) =>
+	declineShownFollowUp(deps, {
+		queue_id: shown.queue_id,
+		shown_sha256: shown.shown_sha256,
+	});
 
 describe("what is shown", () => {
 	// Catches: a hash that follows the time of day (quiet hours defer and hash nothing), a masked
@@ -169,6 +175,7 @@ describe("what is shown", () => {
 			channel: "sms",
 			to: person?.phone,
 			payload_sha256: row?.payloadSha256,
+			shown_sha256: row?.payloadSha256,
 			can_approve: true,
 			carries_money: true,
 			created_at: row?.createdAt,
@@ -280,9 +287,22 @@ describe("the facts moved after it was prepared", () => {
 				},
 			});
 			expect(await checksumDatabase(w.deps)).toEqual(stands);
+			// Nobody answers words that are not on the screen: the old no is refused too.
+			expect(await no(before, deps)).toEqual({
+				ok: false,
+				error: {
+					code: "not_allowed",
+					message: "The message has changed since you saw it.",
+				},
+			});
+			expect(await checksumDatabase(w.deps)).toEqual(stands);
 			expect(await w.deps.db.select().from(sendApprovals)).toEqual([]);
-			// The no stays.
-			await must(declineSend(deps, { queue_id: before.queue_id }));
+			// The no to what is shown now stays.
+			expect(now.shown_sha256).not.toBe(before.shown_sha256);
+			expect(await no(now, deps)).toEqual({
+				ok: true,
+				value: { queue_id: before.queue_id },
+			});
 			await w.run();
 			expect(await outbox(w)).toEqual([]);
 			expect(await listWaitingFollowUps(deps)).toEqual([]);
@@ -337,12 +357,22 @@ describe("the facts moved after it was prepared", () => {
 		};
 		expect(of(fine)).toMatchObject({ to: fine?.phone, can_approve: true });
 		for (const s of [of(disputed), of(gone)]) {
-			expect(s).toMatchObject({ to: null, body: null, can_approve: false });
+			expect(s).toMatchObject({
+				to: null,
+				body: null,
+				shown_sha256: null,
+				can_approve: false,
+			});
+			// A no to the words that were there before, and then to none.
+			expect(await no({ ...s, shown_sha256: s.payload_sha256 })).toMatchObject({
+				ok: false,
+				error: { code: "not_allowed" },
+			});
 			expect(await yes(s)).toMatchObject({
 				ok: false,
 				error: { code: "not_allowed" },
 			});
-			await must(declineSend(w.deps, { queue_id: s.queue_id }));
+			await must(no(s));
 		}
 		expect(
 			(await w.deps.db.select().from(sendApprovals)).filter(
@@ -457,15 +487,16 @@ describe("the yes", () => {
 		const [a] = await reminders(2);
 		const [first, second] = await listWaitingFollowUps(w.deps);
 		if (first === undefined || second === undefined) throw new Error("two");
-		await must(declineSend(w.deps, { queue_id: first.queue_id }));
+		await must(no(first));
 		expect(await yes(first)).toMatchObject({
 			ok: false,
 			error: { code: "invalid_transition" },
 		});
 		await must(yes(second));
-		expect(
-			await declineSend(w.deps, { queue_id: second.queue_id }),
-		).toMatchObject({ ok: false, error: { code: "invalid_transition" } });
+		expect(await no(second)).toMatchObject({
+			ok: false,
+			error: { code: "invalid_transition" },
+		});
 		await w.run();
 		expect((await outbox(w)).map((m) => m.contactId)).toEqual([
 			second.contact_id,
@@ -489,13 +520,29 @@ describe("the yes", () => {
 					payload_sha256,
 				}),
 			).toMatchObject({ ok: false, error: { code: "not_allowed" } });
-		for (const queue_id of ["not-an-id", "", randomUUID()])
+		for (const shown_sha256 of [
+			null,
+			"",
+			"0".repeat(64),
+			second?.shown_sha256 ?? "",
+		])
+			expect(
+				await declineShownFollowUp(w.deps, {
+					queue_id: first?.queue_id ?? "",
+					shown_sha256,
+				}),
+			).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		for (const queue_id of ["not-an-id", "", randomUUID()]) {
+			expect(
+				await declineShownFollowUp(w.deps, { queue_id, shown_sha256: null }),
+			).toMatchObject({ ok: false, error: { code: "not_found" } });
 			expect(
 				await approveShownFollowUp(w.deps, {
 					queue_id,
 					payload_sha256: first?.payload_sha256 ?? "",
 				}),
 			).toMatchObject({ ok: false, error: { code: "not_found" } });
+		}
 		expect(await checksumDatabase(w.deps)).toEqual(stands);
 	});
 
