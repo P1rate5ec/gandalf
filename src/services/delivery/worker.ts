@@ -66,7 +66,10 @@ export const loader =
 	};
 
 const isOn = (settings: DeliverySettings): boolean =>
-	settings.owner_alerts || settings.outbound_messages || settings.follow_ups;
+	settings.owner_alerts ||
+	settings.outbound_messages ||
+	settings.follow_ups ||
+	settings.call_notes;
 
 export async function runPass(
 	deps: ServiceDeps,

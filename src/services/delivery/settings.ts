@@ -8,6 +8,8 @@ export interface DeliverySettings {
 	readonly follow_ups: boolean;
 	readonly owner_alerts: boolean;
 	readonly text_replies: boolean;
+	/** The note of each ended call, to the first person of `alert` and by text message only. */
+	readonly call_notes: boolean;
 	readonly allow_list: AllowList;
 	/** Nothing made before this is ever sent; undefined: nothing is sent. */
 	readonly since: Date | undefined;

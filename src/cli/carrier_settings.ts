@@ -28,6 +28,7 @@ export function deliverySettings(env: CarrierEnv): DeliverySettings {
 		follow_ups: env.DELIVERY_FOLLOW_UPS,
 		owner_alerts: env.DELIVERY_OWNER_ALERTS,
 		text_replies: env.CARRIER_TEXT_REPLIES,
+		call_notes: env.DELIVERY_CALL_NOTES,
 		allow_list: env.DELIVERY_ALLOW_LIST,
 		since: env.DELIVERY_SINCE,
 		max_age_ms: env.DELIVERY_MAX_AGE_HOURS * 3_600_000,

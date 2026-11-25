@@ -109,6 +109,8 @@ export const CARRIER_ENV = {
 	DELIVERY_OUTBOUND_MESSAGES: onOff.default(false),
 	DELIVERY_FOLLOW_UPS: onOff.default(false),
 	DELIVERY_OWNER_ALERTS: onOff.default(false),
+	/** A text to OWNER_ALERT_TO after each phone call: its note. */
+	DELIVERY_CALL_NOTES: onOff.default(false),
 	DELIVERY_ALLOW_LIST: allowList.default({ kind: "nobody" }),
 	/** Nothing made before this moment is ever sent. Required before anything is. */
 	DELIVERY_SINCE: z.iso
@@ -172,7 +174,8 @@ const sinceProblem = (env: CarrierEnv): string[] =>
 /** Why the delivery worker cannot send: names only. Empty when it can (or has nothing on). */
 export function deliveryProblems(env: CarrierEnv): string[] {
 	const customers = env.DELIVERY_OUTBOUND_MESSAGES || env.DELIVERY_FOLLOW_UPS;
-	if (!customers && !env.DELIVERY_OWNER_ALERTS) return [];
+	const owner = env.DELIVERY_OWNER_ALERTS || env.DELIVERY_CALL_NOTES;
+	if (!customers && !owner) return [];
 	return [
 		...sinceProblem(env),
 		...missing(env, "before anything is sent", [
@@ -183,19 +186,29 @@ export function deliveryProblems(env: CarrierEnv): string[] {
 		...(env.RESEND_API_KEY === undefined
 			? []
 			: missing(env, "with RESEND_API_KEY", ["RESEND_FROM"])),
-		...(env.DELIVERY_OWNER_ALERTS
+		...(owner
 			? [
-					...missing(env, "with DELIVERY_OWNER_ALERTS on", ["OWNER_ALERT_TO"]),
-					...(env.OWNER_ALERT_CHANNEL === "whatsapp"
-						? missing(env, "for owner alerts by WhatsApp", [
-								"TWILIO_WHATSAPP_NUMBER",
-							])
-						: []),
+					...missing(
+						env,
+						env.DELIVERY_OWNER_ALERTS
+							? "with DELIVERY_OWNER_ALERTS on"
+							: "with DELIVERY_CALL_NOTES on",
+						["OWNER_ALERT_TO"],
+					),
 					...different(
 						env.OWNER_ALERT_TO,
 						env.TWILIO_PHONE_NUMBER,
 						"OWNER_ALERT_TO and TWILIO_PHONE_NUMBER",
 					),
+				]
+			: []),
+		...(env.DELIVERY_OWNER_ALERTS
+			? [
+					...(env.OWNER_ALERT_CHANNEL === "whatsapp"
+						? missing(env, "for owner alerts by WhatsApp", [
+								"TWILIO_WHATSAPP_NUMBER",
+							])
+						: []),
 					...different(
 						env.OWNER_ALERT_TO,
 						env.OWNER_ALERT_SECOND_TO,
