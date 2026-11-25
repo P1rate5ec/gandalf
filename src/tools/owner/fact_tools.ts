@@ -229,7 +229,8 @@ const unanswered = defineOwnerTool({
 	description:
 		"What callers asked that the receptionist could not answer, most asked first: the kind, how often, and an example call.",
 	args: z.strictObject({}),
-	effects: () => ["read"],
+	// It first writes down what the newest calls asked.
+	effects: () => ["read", "crm_note"],
 	summary: () => "look at the unanswered questions",
 	async execute(ctx) {
 		await harvestUnanswered(ctx.deps);

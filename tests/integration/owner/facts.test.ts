@@ -166,6 +166,20 @@ test("one row for each question, with a count and an example call; running again
 	).not.toMatch(/king|14/i);
 });
 
+// L11 (review of 2026-11-24)
+test("the list of unanswered questions says that it writes, and needs no yes", () => {
+	const prepared = createOwnerRegistry().prepare(
+		["list_unanswered"],
+		"list_unanswered",
+		{},
+	);
+	// A call that only reads counts as repeatable.
+	expect(prepared).toMatchObject({
+		ok: true,
+		call: { gate: "run", repeatable: false },
+	});
+});
+
 test("nothing is out of area or unmatched while the owner has not said what is", async () => {
 	await seedCalls();
 	const bare = { ...deps, config: { ...deps.config, topics: {} } };
