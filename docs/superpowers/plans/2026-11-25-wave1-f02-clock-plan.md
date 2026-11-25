@@ -471,3 +471,10 @@ test("both pages say whether the clock runs and whether anything is sent", async
 - **Coverage of section 8:** loop, `more`, back-off, unreadable switches (5); `DATABASE_URL`, lock, second clock, lost session (6); no empty audit row (2); table, retention, snapshot, grants and their test (1); state word (3, 4); words (3) and where they show (8; Home in UI-03, C8); test drive (7); ships off, rows queued earlier (6); "Run now" stays (8). Section 10's F-02 row: three roles, migration 0018 first in schema order. Section 2: "Test mode ..." only when recorded off (3, 4).
 - **Names:** every type used in Tasks 4 to 8 is declared in the Interfaces of Tasks 1, 3, 5 or 6.
 - **Gaps left on purpose:** who restarts the clock (a deployment matter) and the fixed outbox label (UI-02).
+
+## Coordinator's rulings (2026-11-25; these govern)
+
+- C4: the test drive reads "Sending: not known". No process there has observed a worker, and a page claims only what was observed.
+- C5: the runbook step is built (first start with `pnpm deliver` stopped). Whether words queued before `DELIVERY_SINCE` may ever go is Q-63,
+  Bobby's, before any first real start.
+- All other recommended rulings stand.

@@ -575,3 +575,11 @@ Home's actions (UI-03), approvals (F-04), the note's text (F-01), the clock's st
 - **Spec coverage:** section 4 places, routes, rail, bar, More, Settings, sub-tabs (Task 3); look and tokens (1, 2, 6); removed items (2, 4); words, banned-word test, time zone (4); call page order (5); bars and timestamps fault (1, 2, 7). Sections 1 to 3: no script, no package, two worlds, sending wording (Global Constraints, 3, 4). Section 10: reviewer with screenshots (7). Section 11's free choices are left open except where a later item needs the name.
 - **Types:** `ColorToken`, `PLACES`, `words`, `said`, `details`, `callNote`, `definePreviewChecks`, `defineLayoutChecks` are each defined once and used by those names.
 - **Order:** 1 → 2 → 3 → 4 → 5; 6 needs 1 and 2; 7 last. One lane, one builder, one reviewer.
+
+## Coordinator's rulings (2026-11-25; these govern)
+
+- C3: on the inspection pages `SIMULATED_LABEL` no longer says "NOT SENT", since a worker that is on can send such a row. It reads "In the
+  outbox", beside the page's sending line. The phone test page and the test drive keep "SIMULATED, NOT SENT": their outbox has no worker.
+- C12: one builder (opus, failing test first) and one independent reviewer who reads the screenshots. No separate test author: this lane writes
+  no record and changes no authority.
+- All other recommended rulings stand.

@@ -89,3 +89,4 @@ package, no push in this round.
   it). The usual cluster on 54329 hangs opening a file in its own folder; left as it is. The suite is running again without the limit.
 - Bobby: "approve" = the wave 1 design with Q1 to Q5 as answered (D-103). D10 (digits: split or all at once) is not answered. Build plans: UI-02 and F-02 first,
   the later steps when the interfaces they stand on exist.
+- Plans written: UI-02 (`737a130`), F-02 (`771142d`); rulings appended to each; Q-63 added. Building waits for the suite.
