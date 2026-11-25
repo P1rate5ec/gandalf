@@ -45,3 +45,7 @@ package, no push in this round.
   NOT closed: N-1 (High, withdrawn card digits re-read by code and a "yes" stores them as a phone), N-2 (High, model can
   see 15 of 16 digits; Bobby's decision), N-3 to N-9 Medium, eight Low. Both merge rulings correct. Next: a card lane
   (test author, then a different implementer) for N-1, N-3, N-4, N-5.
+- Card lane: test author's commit `c437c31` on `lane/f-card` (4 files: 65 failed, 25 passed; every red an assertion).
+  Wider than reported: hanging up alone stores 12 card digits, no "yes" needed; the reply judge also receives them.
+  Coordinator's ruling: all tests stay, N-16 tens included unless it damages ordinary speech. A different opus agent
+  implements; N-2 asked of Bobby as D9 (recommended: hold digits back until code knows they are not a card).
