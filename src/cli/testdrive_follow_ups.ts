@@ -8,6 +8,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { buildDueApp } from "../http/phone/due_app.js";
 import { createDueControl } from "../services/follow_ups/due_control.js";
+import { seedTestDriveOffice } from "../services/office/test_drive_seed.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import {
@@ -29,12 +30,15 @@ async function main(): Promise<void> {
 		...process.env,
 		DATABASE_MIGRATE: "off",
 	});
-	const control = createDueControl({
+	const deps = {
 		db: handle.db,
 		clock: new SystemClock(),
 		ids: new RandomIdGenerator(),
 		config,
-	});
+	};
+	if (await seedTestDriveOffice(deps))
+		process.stdout.write("office: fictional test data added.\n");
+	const control = createDueControl(deps);
 	const app = buildDueApp({
 		host: `127.0.0.1:${port}`,
 		timezone: config.locale.timezone ?? "UTC",

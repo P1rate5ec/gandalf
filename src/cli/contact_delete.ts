@@ -1,6 +1,11 @@
 import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
+import {
+	DEFAULT_PHOTO_DIR,
+	FolderPhotoStore,
+} from "../adapters/photos/folder.js";
+import type { PhotoStore } from "../adapters/photos/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -17,6 +22,7 @@ import {
 	openDatabase,
 	refuseSchemaBehind,
 } from "./open_database.js";
+import { photoLine } from "./photo_sweep.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
@@ -24,6 +30,8 @@ export interface ContactDeleteContext {
 	deps: ServiceDeps;
 	/** Outage spool directory to check for un-replayed records. */
 	spoolDir?: string;
+	/** The photo folder: files of removed photos go with a confirmed run. */
+	photos?: PhotoStore;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -74,6 +82,7 @@ export async function runContactDelete(
 		ctx.stdout(
 			`contact:delete: deleted personal data. Counts:\n${countLines(result.value)}`,
 		);
+		await photoLine(ctx, "contact:delete");
 	} else {
 		ctx.stdout(
 			`contact:delete: dry run, nothing changed. Would delete or blank:\n${countLines(result.value)}Re-run with --confirm to apply. This cannot be undone.\n`,
@@ -112,6 +121,9 @@ async function main(): Promise<void> {
 				ids: new RandomIdGenerator(),
 				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 			},
+			photos: new FolderPhotoStore(
+				process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+			),
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),
 		});

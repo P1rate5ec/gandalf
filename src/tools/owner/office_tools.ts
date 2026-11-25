@@ -18,6 +18,9 @@ import {
 } from "./office_common.js";
 import { ESTIMATE_TOOLS } from "./office_estimate_tools.js";
 import { JOB_TOOLS } from "./office_job_tools.js";
+import { MONEY_TOOLS } from "./office_money_tools.js";
+import { PHOTO_TOOLS } from "./office_photo_tools.js";
+import { SUPPLY_TOOLS } from "./office_supply_tools.js";
 import {
 	type AnyOwnerTool,
 	defineOwnerTool,
@@ -176,4 +179,7 @@ export const OFFICE_TOOLS: readonly AnyOwnerTool[] = [
 	...PRICE_BOOK_TOOLS,
 	...ESTIMATE_TOOLS,
 	...JOB_TOOLS,
+	...SUPPLY_TOOLS,
+	...PHOTO_TOOLS,
+	...MONEY_TOOLS,
 ];

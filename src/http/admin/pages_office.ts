@@ -4,6 +4,11 @@ import {
 } from "../../services/office/change_orders.js";
 import { dayWords } from "../../services/office/days.js";
 import {
+	deliveriesOfJob,
+	deliveriesOfSupplier,
+	expectedDeliveries,
+} from "../../services/office/deliveries.js";
+import {
 	getEstimate,
 	listEstimates,
 } from "../../services/office/estimate_views.js";
@@ -17,9 +22,24 @@ import {
 	type JobRow,
 	listJobs,
 } from "../../services/office/job_views.js";
+import { moneyView } from "../../services/office/money.js";
 import { listPriceBook } from "../../services/office/price_book.js";
+import {
+	requestsOfJob,
+	requestsOfSupplier,
+} from "../../services/office/purchases.js";
 import { invoiceReminders } from "../../services/office/reminders.js";
-import type { SafeHtml } from "./html.js";
+import {
+	openSupplierCalls,
+	recordsOfJob,
+	recordsOfSupplier,
+} from "../../services/office/supplier_words.js";
+import {
+	getSupplier,
+	listSuppliers,
+	type Supplier,
+} from "../../services/office/suppliers.js";
+import { html, type SafeHtml } from "./html.js";
 import type { PageContext } from "./pages.js";
 import {
 	estimateFormPage,
@@ -40,7 +60,18 @@ import {
 	jobPage,
 	jobsPage,
 } from "./view_jobs.js";
+import { moneyPage } from "./view_money.js";
 import { priceBookImportPage, priceBookPage } from "./view_price_book.js";
+import {
+	deliveriesTable,
+	purchaseRequestFormPage,
+	recordsTable,
+	requestsTable,
+	supplierFormPage,
+	supplierPage,
+	suppliersPage,
+	supplierWordsFormPage,
+} from "./view_suppliers.js";
 
 /*
  * Which data feeds which office page. The routes and the static preview both render through
@@ -60,6 +91,19 @@ export const renderInvoices = async (ctx: PageContext): Promise<SafeHtml> =>
 	invoicesPage(
 		await listInvoices(ctx.services),
 		await invoiceReminders(ctx.services),
+		ctx.fmt,
+	);
+
+export const renderMoney = async (ctx: PageContext): Promise<SafeHtml> =>
+	moneyPage(await moneyView(ctx.services), ctx.fmt);
+
+export const renderSuppliers = async (ctx: PageContext): Promise<SafeHtml> =>
+	suppliersPage(
+		{
+			suppliers: await listSuppliers(ctx.services),
+			calls: await openSupplierCalls(ctx.services),
+			deliveries: await expectedDeliveries(ctx.services),
+		},
 		ctx.fmt,
 	);
 
@@ -85,6 +129,26 @@ const ofJob =
 		const job = await getJob(ctx.services, id);
 		return job === undefined ? undefined : render(ctx, job);
 	};
+const ofSupplier =
+	(
+		render: (
+			ctx: PageContext,
+			supplier: Supplier,
+		) => SafeHtml | Promise<SafeHtml>,
+	): Detail =>
+	async (ctx, id) => {
+		const supplier = await getSupplier(ctx.services, id);
+		return supplier === undefined ? undefined : render(ctx, supplier);
+	};
+const callsOf = async (ctx: PageContext, id: string) =>
+	(await openSupplierCalls(ctx.services)).filter((c) => c.supplier_id === id);
+
+/** What the supplier desk has on a job. */
+const suppliesOfJob = async (ctx: PageContext, id: string): Promise<SafeHtml> =>
+	html`${requestsTable(await requestsOfJob(ctx.services, id), ctx.fmt)}
+${recordsTable(await recordsOfJob(ctx.services, id), ctx.fmt)}
+${deliveriesTable("Deliveries", await deliveriesOfJob(ctx.services, id), ctx.fmt)}`;
+
 const ofOrder =
 	(
 		render: (
@@ -141,6 +205,7 @@ export const OFFICE_DETAIL_PAGES: readonly {
 					job,
 					orders: await changeOrdersOf(ctx.services, job.id),
 					invoices: await invoicesOfJob(ctx.services, job.id),
+					more: await suppliesOfJob(ctx, job.id),
 				},
 				ctx.fmt,
 			),
@@ -153,6 +218,31 @@ export const OFFICE_DETAIL_PAGES: readonly {
 	{
 		path: "/jobs/:id/invoice",
 		render: ofJob((ctx, job) => invoiceFormPage(ctx.fmt, job)),
+	},
+	{
+		path: "/suppliers/:id",
+		render: ofSupplier(async (ctx, supplier) =>
+			supplierPage(
+				{
+					supplier,
+					requests: await requestsOfSupplier(ctx.services, supplier.id),
+					records: await recordsOfSupplier(ctx.services, supplier.id),
+					deliveries: await deliveriesOfSupplier(ctx.services, supplier.id),
+					calls: await callsOf(ctx, supplier.id),
+				},
+				ctx.fmt,
+			),
+		),
+	},
+	{
+		path: "/suppliers/:id/request",
+		render: ofSupplier((ctx, s) => purchaseRequestFormPage(s, ctx.fmt)),
+	},
+	{
+		path: "/suppliers/:id/words",
+		render: ofSupplier(async (ctx, s) =>
+			supplierWordsFormPage(s, await callsOf(ctx, s.id), ctx.fmt),
+		),
 	},
 	{
 		path: "/change-orders/:id",
@@ -190,6 +280,7 @@ export const OFFICE_FORM_PAGES: readonly {
 		render: (ctx) => priceBookImportPage(ctx.fmt),
 	},
 	{ path: "/estimates/new", render: (ctx) => estimateFormPage(ctx.fmt) },
+	{ path: "/suppliers/new", render: (ctx) => supplierFormPage(ctx.fmt) },
 	{ path: "/invoices/new", render: (ctx) => invoiceFormPage(ctx.fmt) },
 ];
 
@@ -199,8 +290,10 @@ export const OFFICE_LIST_PAGES: readonly {
 	readonly file: string;
 	readonly render: (ctx: PageContext) => Promise<SafeHtml>;
 }[] = [
+	{ path: "/money", file: "money.html", render: renderMoney },
 	{ path: "/estimates", file: "estimates.html", render: renderEstimates },
 	{ path: "/jobs", file: "jobs.html", render: renderJobs },
 	{ path: "/invoices", file: "invoices.html", render: renderInvoices },
+	{ path: "/suppliers", file: "suppliers.html", render: renderSuppliers },
 	{ path: "/price-book", file: "price-book.html", render: renderPriceBook },
 ];

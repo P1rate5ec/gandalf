@@ -23,6 +23,7 @@ export {
 	bpsOfRoundUp,
 	MAX_AMOUNT_MINOR_UNITS,
 	MAX_QUANTITY,
+	sumMinor,
 } from "./money_math.js";
 export type { Concession, NegotiationProduct } from "./negotiation_terms.js";
 export {

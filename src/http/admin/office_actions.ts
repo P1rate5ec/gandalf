@@ -24,6 +24,7 @@ import {
 	text,
 } from "./office_action_common.js";
 import { JOB_ACTIONS } from "./office_job_actions.js";
+import { SUPPLY_ACTIONS } from "./office_supply_actions.js";
 
 /* The price book's and the estimates' actions, and the one map of every office action. */
 
@@ -128,4 +129,5 @@ export const OFFICE_ACTIONS: ReadonlyMap<string, OfficeAction> = new Map([
 	...PRICE_BOOK,
 	...ESTIMATES,
 	...JOB_ACTIONS,
+	...SUPPLY_ACTIONS,
 ]);

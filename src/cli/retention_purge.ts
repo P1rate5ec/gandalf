@@ -1,6 +1,11 @@
 import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
+import {
+	DEFAULT_PHOTO_DIR,
+	FolderPhotoStore,
+} from "../adapters/photos/folder.js";
+import type { PhotoStore } from "../adapters/photos/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import type { LeadSpool } from "../adapters/spool/port.js";
 import {
@@ -22,12 +27,15 @@ import {
 	openDatabase,
 	refuseSchemaBehind,
 } from "./open_database.js";
+import { photoLine } from "./photo_sweep.js";
 import { runCli } from "./run_cli.js";
 import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 export interface RetentionPurgeContext {
 	deps: ServiceDeps;
 	spool?: LeadSpool;
+	/** The photo folder: files of removed photos go with a confirmed run. */
+	photos?: PhotoStore;
 	stdout(text: string): void;
 	stderr(text: string): void;
 }
@@ -84,6 +92,7 @@ export async function runRetentionPurge(
 		age = await previewExpiredPersonalData(ctx.deps, now);
 	}
 	ctx.stdout(ageLines(age, confirm, ctx.deps.config.retention));
+	if (confirm) await photoLine(ctx, "retention:purge");
 	await purgeSpool(ctx, age.call_cutoff, now, confirm);
 	if (refusal !== null) {
 		ctx.stderr(
@@ -179,6 +188,9 @@ async function main(): Promise<void> {
 				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
 			},
 			spool: new FileLeadSpool(process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR),
+			photos: new FolderPhotoStore(
+				process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+			),
 			stdout: (text) => process.stdout.write(text),
 			stderr: (text) => process.stderr.write(text),
 		});

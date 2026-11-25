@@ -70,3 +70,32 @@ export function monthOf(
 	const end = instant(startOfLocalDay(next, zone));
 	return start === undefined || end === undefined ? undefined : { start, end };
 }
+
+/** The instant of a wall-clock time of the business day; undefined when there is no such time. */
+export function instantAt(
+	deps: ServiceDeps,
+	day: Day,
+	clock: string,
+): Date | undefined {
+	const zone = deps.config.locale.timezone;
+	const time = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+	const start =
+		zone === undefined ? undefined : startOfLocalDay(parts(day), zone);
+	if (zone === undefined || time === null || start === undefined)
+		return undefined;
+	const minutes = Number(time[1]) * 60 + Number(time[2]);
+	/* A change of clocks moves the rest of that day by up to an hour. */
+	for (const off of [0, -60, 60]) {
+		const at = new Date(start + (minutes + off) * 60_000);
+		const shown = new Intl.DateTimeFormat("en-GB", {
+			timeZone: zone,
+			hour: "2-digit",
+			minute: "2-digit",
+			hourCycle: "h23",
+		}).format(at);
+		const date = localDate(at.getTime(), zone);
+		if (shown === clock && date !== undefined && dateKey(date) === day)
+			return at;
+	}
+	return undefined;
+}

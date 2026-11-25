@@ -256,3 +256,71 @@ test("invoice reminders are off, turned on by the owner's button, and say what i
 	expect(body).toContain("Turn reminders off");
 	expect(body).toContain("the number of reminders per invoice");
 });
+
+test("the supplier desk from the pages: a supplier, a request sent, their words agreed, a delivery", async () => {
+	const made = await post("/office/supplier-save", {
+		supplier_id: "",
+		name: "Example <Lumber>",
+		contact_id: "",
+		phone: "",
+		email: "desk@lumber.test",
+		notes: "",
+		active: "yes",
+	});
+	const url = String(made.headers.location);
+	expect(url).toMatch(/^\/suppliers\/[0-9a-f-]{36}$/);
+	const supplier_id = url.slice("/suppliers/".length);
+	expect((await get("/suppliers")).body).toContain("Example &lt;Lumber&gt;");
+	expect((await get(`${url}/request`)).body).toContain("<textarea");
+	expect((await get(`${url}/words`)).body).toContain("<textarea");
+	await post("/office/purchase-draft", {
+		supplier_id,
+		job_id: "",
+		items: "20 boards\r\n2 boxes screws",
+		needed_by: "",
+	});
+	const body = (await get(url)).body;
+	const request = /name="purchase_request_id" value="([0-9a-f-]{36})"/.exec(
+		body,
+	)?.[1];
+	expect(
+		(
+			await post("/office/purchase-send", {
+				purchase_request_id: String(request),
+				number: "1",
+				supplier_id,
+				channel: "email",
+			})
+		).headers.location,
+	).toBe(url);
+	await post("/office/supplier-words", {
+		supplier_id,
+		job_id: "",
+		purchase_request_id: String(request),
+		call_task_id: "",
+		kind: "price_change",
+		said: "Boards go up to $14.00 next week",
+		amount: "14",
+	});
+	const record = /name="supplier_record_id" value="([0-9a-f-]{36})"/.exec(
+		(await get(url)).body,
+	)?.[1];
+	await post("/office/supplier-settle", {
+		supplier_record_id: String(record),
+		supplier_id,
+		agree: "no",
+	});
+	await post("/office/delivery-plan", {
+		supplier_id,
+		job_id: "",
+		purchase_request_id: "",
+		items: "Boards",
+		day: "2030-02-01",
+		from: "08:00",
+		to: "12:00",
+	});
+	const after = (await get(url)).body;
+	for (const shown of ["14.00 CAD", "refused", "expected", "Arrived"])
+		expect(after).toContain(shown);
+	expect((await get("/suppliers/nope")).statusCode).toBe(404);
+});

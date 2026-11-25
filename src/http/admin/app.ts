@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { PhotoStore } from "../../adapters/photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
@@ -23,6 +24,7 @@ import {
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
 import { registerOfficeRoutes } from "./routes_office.js";
+import { registerPhotoRoutes } from "./routes_photos.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -31,6 +33,8 @@ export interface AdminAppDeps {
 	readonly login: AdminLogin;
 	readonly logger?: Logger;
 	readonly desk?: ComputerDesk;
+	/** Where job photos are kept; without one the photo pages hold none. */
+	readonly photos?: PhotoStore;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -49,7 +53,7 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk and the follow-up pages are the only ones with
+ * Basic authentication. The desk, the follow-up and the office pages are the only ones with
  * POST handlers (same-origin, then a redirect); every other handler is a GET.
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
@@ -212,6 +216,12 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		sameOriginWrite,
 	);
 	registerOfficeRoutes(app as unknown as FastifyInstance, ctx, sameOriginWrite);
+	registerPhotoRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		deps.photos,
+		sameOriginWrite,
+	);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>
 		send(reply, deskPage(deskView(), fmt)),

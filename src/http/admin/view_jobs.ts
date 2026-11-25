@@ -132,6 +132,7 @@ export function jobPage(data: JobPageData, fmt: Formatter): SafeHtml {
 			lede: html`For <a href="/contacts/${job.contact_id}">${job.contact_name ?? "the contact"}</a>.${job.estimate === null ? "" : html` Opened from <a href="/estimates/${job.estimate.id}">estimate ${job.estimate.number}</a>.`}`,
 		})}
 ${ordersTable(orders, fmt)}
+<p class="note"><a href="/jobs/${job.id}/photos">Photos</a></p>
 <p class="note"><a href="/jobs/${job.id}/change-order">New change order</a></p>
 ${invoicesTable("Invoices", data.invoices, fmt)}
 ${block(
