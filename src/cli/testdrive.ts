@@ -41,13 +41,65 @@ const PORTS = {
 	owner: 4320,
 	site: 4330,
 } as const;
-/** Every secret a child other than the brain and the owner has no use for. */
-const SECRETS = [
-	"ANTHROPIC_API_KEY",
-	"LOCAL_MODEL_API_KEY",
-	"ELEVENLABS_API_KEY",
-	"OPENAI_API_KEY",
-] as const;
+/**
+ * What a child may take from the shell, by exact name: anything else there, every secret and
+ * every switch of real sending included, reaches no child unless the plan below gives it.
+ */
+const FROM_SHELL = {
+	everyone: [
+		"PATH",
+		"HOME",
+		"USER",
+		"LOGNAME",
+		"SHELL",
+		"TMPDIR",
+		"LANG",
+		"LC_ALL",
+		"LC_CTYPE",
+		"TERM",
+		"__CF_USER_TEXT_ENCODING",
+		"NODE_OPTIONS",
+		"NODE_EXTRA_CA_CERTS",
+		"DATABASE_CONNECT_TIMEOUT_MS",
+		"DATABASE_STATEMENT_TIMEOUT_MS",
+		"DATABASE_LOCK_TIMEOUT_MS",
+		"DATABASE_READ_DEADLINE_MS",
+		"DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS",
+		"DATABASE_MAINTENANCE_TIMEOUT_MS",
+	],
+	brain: ["LLM_REFUSAL_FALLBACKS", "REPLY_JUDGE_MODEL", "REPLY_JUDGE_EFFORT"],
+	admin: ["ADMIN_LOGIN_FILE"],
+	voice: [
+		"VOICEBOX_KOKORO",
+		"VOICEBOX_VOICE",
+		"VOICEBOX_SPEED",
+		"VOICEBOX_WHISPER",
+		"VOICEBOX_HINT",
+		"VOICEBOX_PHONON_VOICE",
+		"VOICEBOX_TTS",
+		"VOICEBOX_STT",
+		"VOICEBOX_ONLINE",
+		"HF_HOME",
+		"HF_HUB_CACHE",
+		"XDG_CACHE_HOME",
+	],
+	owner: [
+		"OWNER_AGENT_LLM_TIMEOUT_MS",
+		"OWNER_AGENT_SKILLS_DIR",
+		"OWNER_AGENT_WORKSPACE",
+		"OWNER_STOCK_DESCRIBER_MODEL",
+		"OWNER_BRIEFING_AT",
+		"OWNER_DEBRIEF_AT",
+	],
+} as const;
+
+function fromShell(source: Env, names: readonly string[]): Env {
+	return Object.fromEntries(
+		names.flatMap((name) =>
+			source[name] === undefined ? [] : [[name, source[name]]],
+		),
+	);
+}
 
 type Env = Record<string, string | undefined>;
 
@@ -76,23 +128,15 @@ export function planEnvironments(
 		admin: boolean;
 	},
 ): TestdrivePlan {
-	const bare: Env = { ...source };
-	for (const name of [
-		...SECRETS,
-		"BRAIN_API_TOKEN",
-		"BRAIN_SITE_TOKEN",
-		"SITE_LINK_SECRET",
-		"OWNER_API_TOKEN",
-		"OWNER_DATABASE_URL",
-		"DATABASE_URL",
-	])
-		delete bare[name];
 	// Only the real provider answers, unless a test says out loud that a stand-in does.
 	const standIn = source.TESTDRIVE_STAND_IN === "1";
-	if (!standIn) delete bare.ANTHROPIC_BASE_URL;
+	const model_access: Env = {
+		ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
+		...(standIn ? fromShell(source, ["ANTHROPIC_BASE_URL"]) : {}),
+	};
 	const model = source.TESTDRIVE_MODEL || "claude-sonnet-5-5";
 	const base: Env = {
-		...bare,
+		...fromShell(source, FROM_SHELL.everyone),
 		TESTDRIVE: "1",
 		NODE_ENV: "development",
 		DATABASE_URL: `postgres://${options.user}@127.0.0.1:${PG_PORT}/${DATABASE}`,
@@ -110,9 +154,10 @@ export function planEnvironments(
 	return {
 		brain: {
 			...base,
+			...fromShell(source, FROM_SHELL.brain),
+			...model_access,
 			BRAIN_API_TOKEN: options.token,
 			BRAIN_SITE_TOKEN: options.site_token,
-			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 			LLM_PROVIDER: "anthropic",
 			LLM_EFFORT: source.LLM_EFFORT || "low",
 			LLM_TIMEOUT_MS: source.LLM_TIMEOUT_MS || "15000",
@@ -130,6 +175,7 @@ export function planEnvironments(
 		},
 		admin: {
 			...base,
+			...fromShell(source, FROM_SHELL.admin),
 			RESALE_DIR,
 			DATABASE_MIGRATE: "off",
 			SITE_LINK_SECRET: options.link_secret,
@@ -152,11 +198,17 @@ export function planEnvironments(
 			DATABASE_MIGRATE: "off",
 			FOLLOW_UPS_PORT: String(PORTS.due),
 		},
-		voice: { ...base, DATABASE_URL: undefined },
+		voice: {
+			...base,
+			...fromShell(source, FROM_SHELL.voice),
+			DATABASE_URL: undefined,
+		},
 		// Its own token, its own connection setting; nothing of the brain's. Real drivers are on
 		// because each gated act still waits for the owner's yes.
 		owner: {
 			...base,
+			...fromShell(source, FROM_SHELL.owner),
+			...model_access,
 			DATABASE_URL: undefined,
 			LLM_MODEL: undefined,
 			OWNER_DATABASE_URL: base.DATABASE_URL,
@@ -175,7 +227,6 @@ export function planEnvironments(
 			// Photos go to the model provider only when the owner sets this himself.
 			OWNER_STOCK_DESCRIBER: source.OWNER_STOCK_DESCRIBER ?? "",
 			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
-			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 		},
 	};
 }

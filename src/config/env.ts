@@ -33,7 +33,7 @@ const LOG_LEVELS = [
 	"debug",
 	"trace",
 ] as const;
-const SECRET_KEYS = [
+export const SECRET_KEYS = [
 	"DATABASE_URL",
 	"BRAIN_API_TOKEN",
 	"BRAIN_SITE_TOKEN",
