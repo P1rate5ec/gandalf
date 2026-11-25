@@ -4,6 +4,7 @@ import type { IdGenerator } from "../adapters/ids/port.js";
 import type { BusinessConfig } from "../config/business.js";
 import type { Database } from "../db/client.js";
 import { calls } from "../db/schema.js";
+import type { BookingLinks } from "./website/booking_links.js";
 
 /** A transaction handle; it has the same query surface as the database. */
 export type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -15,6 +16,8 @@ export interface ServiceDeps {
 	readonly clock: Clock;
 	readonly ids: IdGenerator;
 	readonly config: BusinessConfig;
+	/** Present where the website's address and link key are configured (website/booking_links.ts). */
+	readonly booking_links?: BookingLinks | undefined;
 }
 
 /** Unexpected failure inside a service. The cause is preserved; the message carries no customer data. */

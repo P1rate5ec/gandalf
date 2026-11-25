@@ -1,6 +1,8 @@
 import { parseArgs } from "node:util";
 import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
+import { FilePhotoStore } from "../adapters/lead_photos/file_store.js";
+import type { PhotoStore } from "../adapters/lead_photos/port.js";
 import { FileLeadSpool } from "../adapters/spool/file_spool.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -12,6 +14,7 @@ import {
 	type DeletionCounts,
 	deleteContactData,
 } from "../services/retention.js";
+import { sweepPhotos } from "../services/website/photos.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -22,6 +25,8 @@ import { DEFAULT_SPOOL_DIR } from "./spool_replay.js";
 
 export interface ContactDeleteContext {
 	deps: ServiceDeps;
+	/** Where photos are kept: the files of erased leads are removed at once. */
+	photos?: PhotoStore;
 	/** Outage spool directory to check for un-replayed records. */
 	spoolDir?: string;
 	stdout(text: string): void;
@@ -74,6 +79,7 @@ export async function runContactDelete(
 		ctx.stdout(
 			`contact:delete: deleted personal data. Counts:\n${countLines(result.value)}`,
 		);
+		await sweep(ctx);
 	} else {
 		ctx.stdout(
 			`contact:delete: dry run, nothing changed. Would delete or blank:\n${countLines(result.value)}Re-run with --confirm to apply. This cannot be undone.\n`,
@@ -81,6 +87,20 @@ export async function runContactDelete(
 	}
 	await warnAboutSpool(ctx);
 	return 0;
+}
+
+/** The erase removed the rows; the files they named go now. A failure is said, not hidden. */
+async function sweep(ctx: ContactDeleteContext): Promise<void> {
+	if (ctx.photos === undefined) return;
+	try {
+		const removed = await sweepPhotos(ctx.deps, ctx.photos);
+		if (removed > 0)
+			ctx.stdout(`contact:delete: removed ${removed} photo file(s).\n`);
+	} catch {
+		ctx.stderr(
+			"contact:delete: warning: photo files could not be removed; run this again or check PHOTO_DIR by hand.\n",
+		);
+	}
 }
 
 /** Un-replayed spool records are outside the deletion until `pnpm spool:replay` imports them. Prints the count only. */
@@ -106,6 +126,7 @@ async function main(): Promise<void> {
 	try {
 		process.exitCode = await runContactDelete(process.argv.slice(2), {
 			spoolDir: process.env.SPOOL_DIR || DEFAULT_SPOOL_DIR,
+			photos: new FilePhotoStore(process.env.PHOTO_DIR || "var/photos"),
 			deps: {
 				db: handle.db,
 				clock: new SystemClock(),

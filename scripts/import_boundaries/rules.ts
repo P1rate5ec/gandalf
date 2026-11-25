@@ -67,6 +67,14 @@ export const RULES: readonly Rule[] = [
 			"call the brain's HTTP API, or wire the dependency in src/cli/carrier_server.ts and pass it in",
 	},
 	{
+		id: "http-site-layer",
+		invariant: "1; the public website (2026-11-24)",
+		summary:
+			"src/http/site (the public website) reaches only services, domain, config, http/shared, adapter ports and itself: it talks to the brain over HTTP and imports no receptionist, tool, inspection or owner code",
+		remedy:
+			"go through a service or the brain's HTTP API, or wire the dependency in src/cli/site_server.ts and pass it in",
+	},
+	{
 		id: "http-shared-layer",
 		invariant: "architecture Modules",
 		summary: "src/http/shared imports only itself and adapter ports",
@@ -114,14 +122,14 @@ export const RULES: readonly Rule[] = [
 		id: "no-owner-from-public",
 		invariant: "1; D-030 BC-4",
 		summary:
-			"no file reachable from a public root (receptionist, tools/public, http/brain, simulator, or a cli file that imports one of them) reaches owner code (owner, tools/owner, services/owner) through any chain of imports",
+			"no file reachable from a public root (receptionist, tools/public, http/brain, http/site, simulator, or a cli file that imports one of them) reaches owner code (owner, tools/owner, services/owner) through any chain of imports",
 		remedy: "break the chain: owner code is wired only by an owner entrypoint",
 	},
 	{
 		id: "one-world-per-closure",
 		invariant: "1; review BR-5",
 		summary:
-			"no file's import closure holds both a file in a public folder (receptionist, tools/public, http/brain, simulator) and a file in an owner folder (owner, tools/owner, services/owner)",
+			"no file's import closure holds both a file in a public folder (receptionist, tools/public, http/brain, http/site, simulator) and a file in an owner folder (owner, tools/owner, services/owner)",
 		remedy:
 			"the public and owner entrypoints are separate commands: wire each world in its own entrypoint",
 	},
@@ -144,7 +152,7 @@ export const RULES: readonly Rule[] = [
 		id: "printed-scan-exception",
 		invariant: "1; the rulings on the printed-output scan (2026-11-16)",
 		summary:
-			"each named exception to the printed-output scan (PRINTED_SCAN_EXCEPTIONS) still matches a hit in its file, and none names a public folder (receptionist, tools/public, http/brain, simulator)",
+			"each named exception to the printed-output scan (PRINTED_SCAN_EXCEPTIONS) still matches a hit in its file, and none names a public folder (receptionist, tools/public, http/brain, http/site, simulator)",
 		remedy:
 			"remove the stale entry from PRINTED_SCAN_EXCEPTIONS in scripts/import_boundaries/rules.ts; a public file's words are moved or rewritten instead",
 	},
@@ -280,7 +288,7 @@ export const LAYOUT = {
 	topFiles: ["index.ts"],
 	/** Folders whose sub-folders are fixed (their direct files are free). */
 	subFolders: {
-		http: ["admin", "brain", "carrier", "phone", "shared"],
+		http: ["admin", "brain", "carrier", "phone", "shared", "site"],
 		tools: ["public", "owner"],
 	} as Readonly<Record<string, readonly string[]>>,
 	/** Never under src/: they change how the code around them is resolved or compiled. */
@@ -309,6 +317,8 @@ export const PUBLIC_FOLDERS = [
 	"receptionist",
 	"tools/public",
 	"http/brain",
+	// Added 2026-11-24: the public website.
+	"http/site",
 	"simulator",
 ];
 /** A file here that imports a public folder directly is a public entrypoint (the brain server). */

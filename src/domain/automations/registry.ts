@@ -489,17 +489,21 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		owner_of_done: "K2",
 		also_touches: ["6"],
 		status: "not_built",
-		status_note: "As 1; no booking page exists",
-		code: [],
+		status_note:
+			"As 1; the website has a booking page opened by an expiring link, and the missed-call builder supplies that link (booking_link) where website.address and SITE_LINK_SECRET are set. Simulated only: nothing sends",
+		code: [
+			"src/http/site/routes_booking.ts",
+			"src/services/website/booking_links.ts",
+			"src/services/follow_ups/builders_calls.ts",
+		],
 		triggers: [T_MISSED_CALL],
 		needs: [
 			inDb("call", "caller number", "calls.from_e164"),
 			inDb("call", "end", "calls.ended_at"),
-			missing(
-				"config",
-				"booking",
-				"a booking page link (Q-40)",
-				"booking.link",
+			inConfig(
+				"website",
+				"the website's own address (Q-40); SITE_LINK_SECRET signs the link",
+				"website.address",
 			),
 			missing(
 				"config",
@@ -2479,10 +2483,13 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["4a", "6"],
 		status: "partly_built",
 		status_note:
-			"Calls are answered and leads captured in simulation (create_lead); no text, email, web form or chat channel exists",
+			"Calls are answered and leads captured in simulation (create_lead); the website's forms file a lead and draft a written reply (pending approval), and its chat answers through the text channel, both on this machine only; no text or email channel exists",
 		code: [
 			"src/tools/public/create_lead.ts",
 			"src/receptionist/call_session.ts",
+			"src/http/site/routes_estimate.ts",
+			"src/http/site/routes_chat.ts",
+			"src/services/website/replies.ts",
 		],
 		triggers: [
 			inbound(
@@ -2517,12 +2524,7 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 				"a written inquiry and its arrival time",
 				"inbound_messages.received_at",
 			),
-			missing(
-				"db",
-				"web inquiry",
-				"a web-form inquiry (phase 6)",
-				"web_inquiries.received_at",
-			),
+			inDb("web inquiry", "a web-form inquiry", "web_inquiries.received_at"),
 			missing(
 				"db",
 				"chat",
@@ -2721,8 +2723,10 @@ export const AUTOMATION_FUNCTIONS: readonly AutomationFunction[] = [
 		also_touches: ["K1"],
 		status: "partly_built",
 		status_note:
-			"Slot search, booking behind the read-back and the double-booking constraint exist (the constraint proved on PostgreSQL 2026-11-14); appointment types are K1 wave 3; live booking is K2",
+			"Slot search, booking behind the read-back and the double-booking constraint exist (the constraint proved on PostgreSQL 2026-11-14); appointment types are K1 wave 3; the website's booking page books through the same service after a written read-back; live booking is K2",
 		code: [
+			"src/http/site/routes_booking.ts",
+			"src/services/website/bookings.ts",
 			"src/tools/public/book_appointment.ts",
 			"src/tools/public/find_appointment_slots.ts",
 			"src/domain/scheduling/generate_slots.ts",

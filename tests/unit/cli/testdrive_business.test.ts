@@ -39,10 +39,18 @@ test("a copy is made once, can be changed, and must stay fictional", () => {
 test("every process of the test drive reads the same copy the owner may change", () => {
 	const plan = planEnvironments(
 		{ PATH: "/bin" },
-		{ token: "t", owner_token: "o", user: "u", voice: false, admin: true },
+		{
+			token: "t",
+			owner_token: "o",
+			site_token: "s",
+			link_secret: "l",
+			user: "u",
+			voice: false,
+			admin: true,
+		},
 	);
 	const file = plan.owner.OWNER_BUSINESS_CONFIG;
 	expect(file).toBe("var/testdrive/business.yaml");
-	for (const env of [plan.brain, plan.due, plan.owner])
+	for (const env of [plan.brain, plan.due, plan.owner, plan.site])
 		expect(env.TESTDRIVE_BUSINESS_FILE).toBe(file);
 });

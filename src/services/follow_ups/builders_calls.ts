@@ -20,6 +20,7 @@ import {
 	tasks,
 } from "../../db/schema.js";
 import { wordsForInstant } from "../../domain/automations/run/local_days.js";
+import type { LinkKind } from "../website/booking_links.js";
 import type { FollowUpContext } from "./context.js";
 import {
 	type Builder,
@@ -38,6 +39,19 @@ import {
  * Candidates that begin with something someone just did: a missed call (1, 26), a written
  * message (16), an urgent call (10) and a job event (18).
  */
+
+/** The site's own link for this record when the site has an address, else the owner's setting. */
+function bookingLink(
+	ctx: FollowUpContext,
+	kind: LinkKind,
+	source_id: string,
+	from: Date,
+): string | undefined {
+	return (
+		ctx.deps.booking_links?.linkFor(kind, source_id, from) ??
+		ctx.settings.booking_link
+	);
+}
 
 const UNANSWERED = [
 	"caller_hangup",
@@ -110,7 +124,9 @@ export const missedCall: Builder = {
 					started_at: ended,
 					due_at: ended + wait,
 					latest_at: ended + wait + DAY_MS,
-					facts: { booking_link: ctx.settings.booking_link },
+					facts: {
+						booking_link: bookingLink(ctx, "call", row.id, row.endedAt),
+					},
 					excluded: firstReason(
 						[row.urgent, "urgent_call"],
 						[!unanswered, "call_was_answered"],
@@ -213,6 +229,9 @@ export const firstReplyWritten: Builder = {
 					started_at: at,
 					due_at: at,
 					latest_at: at + DAY_MS,
+					facts: {
+						booking_link: bookingLink(ctx, "inquiry", row.id, row.receivedAt),
+					},
 					excluded: firstReason(
 						[
 							row.classification === "stop" || row.classification === "help",

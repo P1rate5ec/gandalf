@@ -485,3 +485,6 @@ export * from "./schema_owner_agent.js";
 export * from "./schema_ownerside.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
+
+/** The public website (migration 0012). */
+export * from "./schema_website.js";

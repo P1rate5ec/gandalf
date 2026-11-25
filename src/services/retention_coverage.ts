@@ -40,6 +40,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"outbound_messages.to_address",
 	"outbound_messages.body",
 	"outbound_messages.error",
+	// The name of a photo is the way to the photo (retention_photos.ts).
+	"lead_photos.file_name",
 	// The owner agent (retention_owner_agent.ts).
 	"owner_agent_tasks.request",
 	"owner_agent_tasks.final_text",
@@ -88,6 +90,9 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	"web_inquiries.kind",
+	"lead_photos.media_type",
+	"calendar_feeds.token_hash",
 	"calls.direction",
 	"calls.provider",
 	"calls.provider_call_id",

@@ -276,6 +276,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"http/phone": ["fastify", "zod"],
 			// 2026-11-24: the carrier server (pnpm carrier).
 			"http/carrier": ["fastify", "pino", "zod"],
+			// 2026-11-24: the public website.
+			"http/site": ["fastify", "pino", "zod"],
 			// 2026-11-24: the owner's own server (src/owner/http).
 			"owner/http": ["fastify", "zod"],
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],

@@ -96,6 +96,18 @@ const topic = z.strictObject({
 	approved_on: isoDate.optional(),
 });
 
+const e164 = z
+	.string()
+	.regex(/^\+[1-9]\d{6,14}$/, "must be an E.164 number such as +15555550123");
+
+/** An origin and nothing more: https, or plain http on this machine only. */
+const siteAddress = z
+	.string()
+	.regex(
+		/^(?:https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?|http:\/\/127\.0\.0\.1:\d{1,5})$/,
+		"must be an https address with no path, such as https://www.example.com",
+	);
+
 const DEFAULT_EMERGENCY_SCRIPT =
 	"If anyone is in danger, or there is a risk of fire, gas, collapse or injury, " +
 	"please hang up and call your local emergency number right now. " +
@@ -170,13 +182,7 @@ export const businessConfigSchema = z
 			.prefault({}),
 		handoff: z
 			.strictObject({
-				transfer_target_e164: z
-					.string()
-					.regex(
-						/^\+[1-9]\d{6,14}$/,
-						"must be an E.164 number such as +15555550123",
-					)
-					.optional(),
+				transfer_target_e164: e164.optional(),
 				voicemail_enabled: z.boolean().default(false),
 			})
 			.prefault({}),
@@ -282,6 +288,35 @@ export const businessConfigSchema = z
 				/** Offers judged per product, all buyers together, in the window; then the owner's. */
 				offer_cap_per_product: positiveInt.default(12),
 				offer_cap_days: positiveInt.default(7),
+			})
+			.prefault({}),
+		/** The public website (src/http/site). A fact left out is not shown. */
+		website: z
+			.strictObject({
+				address: siteAddress.optional(),
+				tagline: nonEmpty.max(160).optional(),
+				services: z
+					.array(
+						z.strictObject({
+							name: nonEmpty.max(80),
+							summary: nonEmpty.max(400).optional(),
+						}),
+					)
+					.max(24)
+					.default([]),
+				/** Town or neighbourhood names; also the only areas the calendar feed may name. */
+				areas: z.array(nonEmpty.max(60)).max(60).default([]),
+				contact: z
+					.strictObject({
+						phone_e164: e164.optional(),
+						email: z.email().optional(),
+						address: nonEmpty.max(200).optional(),
+					})
+					.prefault({}),
+				booking_link_days: positiveInt.max(60).default(7),
+				calendar_details: z
+					.enum(["first_name_and_area", "full"])
+					.default("first_name_and_area"),
 			})
 			.prefault({}),
 	})

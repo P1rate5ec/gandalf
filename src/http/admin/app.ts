@@ -1,10 +1,12 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { Logger } from "pino";
 import { z } from "zod";
+import type { PhotoStore } from "../../adapters/lead_photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import { readLeadPhoto } from "../../services/website/photos.js";
 import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
@@ -37,6 +39,8 @@ export interface AdminAppDeps {
 	readonly resale?: Pick<ResaleDeps, "photos" | "describer">;
 	/** The owner's own server on this computer (OWNER_PORT). */
 	readonly owner_port?: number;
+	/** Photos sent with requests; without it no photo is served. */
+	readonly photos?: PhotoStore;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -182,6 +186,28 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		}
 		return send(reply, body);
 	});
+	const { photos } = deps;
+	if (photos !== undefined)
+		app.get<{ Params: { id: string } }>(
+			"/photos/:id",
+			async (request, reply) => {
+				const photo = await readLeadPhoto(services, photos, request.params.id);
+				if (photo === null)
+					return reply
+						.code(404)
+						.type(HTML_TYPE)
+						.send(messagePage(fmt, "Not found", "No such photo.").value);
+				// A picture on its own: its policy allows that one picture and nothing else.
+				return reply
+					.header(
+						"content-security-policy",
+						"default-src 'none'; img-src 'self'; sandbox",
+					)
+					.header("content-disposition", "inline")
+					.type(photo.media_type)
+					.send(photo.data);
+			},
+		);
 	app.get("/contacts", async (_request, reply) =>
 		send(reply, await renderContacts(ctx)),
 	);

@@ -77,3 +77,15 @@ resale:
     marketplace: { label: Example Marketplace, title_max: 80, body_max: 1000 }
     classifieds: { label: Example Classifieds, title_max: 50, body_max: 500 }
   aged_days: 60
+website:
+  address: "http://127.0.0.1:4330"
+  tagline: Decks, fences and porches, built to last a Toronto winter.
+  services:
+    - { name: Decks, summary: "Cedar, pressure treated pine or composite, from the footings up." }
+    - { name: Fences, summary: "Privacy and picket fences, gates included." }
+    - { name: Porches, summary: "New porches and rebuilds, with the railings to match." }
+    - { name: Pergolas, summary: "Shade over a deck or a patio." }
+  areas: [Toronto, Etobicoke, Mississauga]
+  contact:
+    phone_e164: "+14165550100"
+    email: hello@birchline.example

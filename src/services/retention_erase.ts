@@ -25,6 +25,7 @@ import {
 } from "./retention_markers.js";
 import { eraseOwnerAgentRecord } from "./retention_owner_agent.js";
 import { eraseOwnerDay } from "./retention_owner_day.js";
+import { removePhotosOfLeads } from "./retention_photos.js";
 import { eraseResale } from "./retention_resale.js";
 
 /*
@@ -186,6 +187,11 @@ export async function eraseLocked(
 			),
 		)
 		.returning({ id: leads.id });
+
+	await removePhotosOfLeads(
+		tx,
+		leadRows.map((row) => row.id),
+	);
 
 	const taskCalls = inCalls(tasks.callId);
 	const taskRows = await tx

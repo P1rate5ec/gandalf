@@ -46,6 +46,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"http/phone": ["fastify", "zod"],
 	// Added 2026-11-24 (lane carrier): the carrier server.
 	"http/carrier": ["fastify", "pino", "zod"],
+	// Added 2026-11-24: the public website.
+	"http/site": ["fastify", "pino", "zod"],
 	services: ["drizzle-orm", "libphonenumber-js", "zod"],
 	simulator: ["yaml", "zod"],
 	tools: ["zod"],

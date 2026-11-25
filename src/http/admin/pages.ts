@@ -20,6 +20,7 @@ import {
 import { getAssistantView } from "../../services/owner_day/assistant_view.js";
 import { listProposals } from "../../services/owner_day/facts.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
+import { listCallPhotos } from "../../services/website/photos.js";
 import type { Formatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { assistantPage } from "./view_assistant.js";
@@ -74,7 +75,7 @@ export async function renderCall(
 ): Promise<SafeHtml | undefined> {
 	const found = isUuid(id) ? await getCallView(ctx.services, id) : undefined;
 	if (found === undefined || !found.ok) return undefined;
-	return callPage(found.value, ctx.fmt);
+	return callPage(found.value, ctx.fmt, await listCallPhotos(ctx.services, id));
 }
 
 export async function renderContacts(ctx: PageContext): Promise<SafeHtml> {

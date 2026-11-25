@@ -37,7 +37,7 @@ import {
 } from "./schemas.js";
 import { closeOrphans } from "./session_lost.js";
 import { CaptureWork, releaseAfterLastWrite } from "./spool_lock_release.js";
-import { registerTextRoutes } from "./text_routes.js";
+import { registerTextRoutes, TEXT_MESSAGES_PATH } from "./text_routes.js";
 
 /**
  * The public "brain" API: the one seam where a voice transport (any vendor, any language)
@@ -136,6 +136,8 @@ export interface BrainAppDeps {
 	readonly lexicon: EmergencyLexicon;
 	readonly spool: LeadSpool;
 	readonly api_token: string;
+	/** The website's own token: POST /v1/text/messages, web chat only, and nothing else. */
+	readonly site_token?: string | undefined;
 	readonly logger?: Logger;
 	readonly monotonic_ms: () => number;
 	readonly llm_timeout_ms: number;
@@ -202,6 +204,13 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		);
 	}
 	const token = deps.api_token;
+	const siteToken = deps.site_token;
+	if (siteToken !== undefined && (siteToken === token || siteToken.length < 16))
+		throw new Error(
+			"BRAIN_SITE_TOKEN is too short or the same as BRAIN_API_TOKEN: refusing to build the brain API",
+		);
+	/** Requests let in by the website's token; they may only be web chat. */
+	const fromSite = new WeakSet<object>();
 	const { services, logger } = deps;
 	const limiter = new FailureLimiter(services.clock);
 	const trusted = new Set(deps.trusted_transport_addresses ?? []);
@@ -258,6 +267,16 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 		const header = request.headers.authorization;
 		const given = parseBearer(header);
 		if (given !== undefined && sameSecret(given, token)) return;
+		if (
+			given !== undefined &&
+			siteToken !== undefined &&
+			sameSecret(given, siteToken) &&
+			request.method === "POST" &&
+			request.routeOptions.url === TEXT_MESSAGES_PATH
+		) {
+			fromSite.add(request);
+			return;
+		}
 		if (header !== undefined && !exempt) limiter.recordFailure(request.ip);
 		return reply.code(401).send({ code: "unauthorized" });
 	});
@@ -399,7 +418,9 @@ export function buildBrainApp(deps: BrainAppDeps): BrainApp {
 	});
 
 	const { lexicon } = deps;
-	registerTextRoutes(app, { services, calls, lexicon, logger });
+	registerTextRoutes(app, { services, calls, lexicon, logger }, (request) =>
+		fromSite.has(request),
+	);
 
 	app.get("/healthz", { config: { public: true } }, async (_request, reply) =>
 		reply.header("content-type", JSON_TYPE).send({ status: "ok" }),

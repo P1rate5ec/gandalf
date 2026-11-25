@@ -1,4 +1,5 @@
 import type { CallView } from "../../services/inspection.js";
+import type { LeadPhoto } from "../../services/website/photos.js";
 import { actorClass, kindClass, roleClass } from "./classes.js";
 import {
 	block,
@@ -135,7 +136,23 @@ ${item(view.audit_events.length, view.audit_events.length === 1 ? "audit event" 
 </ul>`;
 }
 
-export function callPage(view: CallView, fmt: Formatter): SafeHtml {
+/** Photos sent with the request, each a link: a photo opens on its own, never inside a page. */
+function photosBlock(photos: readonly LeadPhoto[]): SafeHtml {
+	if (photos.length === 0) return html``;
+	return block(
+		"Photos",
+		html`<ul class="panel">${photos.map(
+			(photo, i) =>
+				html`<li><a href="/photos/${photo.id}">${`Photo ${i + 1}`}</a> ${`${photo.media_type}, ${Math.ceil(photo.bytes / 1024)} KB`}</li>`,
+		)}</ul>`,
+	);
+}
+
+export function callPage(
+	view: CallView,
+	fmt: Formatter,
+	photos: readonly LeadPhoto[] = [],
+): SafeHtml {
 	const { call } = view;
 	const tags = html`${flags({ is_seeded: call.isSeeded, is_simulated: call.isSimulated })}${call.urgent ? pill("urgent", "danger") : ""}`;
 	const turns = view.turns.map(turnItem);
@@ -162,6 +179,7 @@ ${contactCard(view)}
 ${turns.length === 0 ? emptyState("Transcript", "No turns recorded.", "calls") : html`<div class="panel thread-panel"><ol class="transcript">${turns}</ol></div>`}
 </section>
 </div>
+${photosBlock(photos)}
 ${block(
 	"Tool invocations",
 	table(

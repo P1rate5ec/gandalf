@@ -86,6 +86,12 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		!(to("services", "domain", "config", "http/carrier", "http/shared") || port)
 	)
 		broken.push("http-carrier-layer");
+	if (
+		isUnder(from, "http/site") &&
+		local &&
+		!(to("services", "domain", "config", "http/site", "http/shared") || port)
+	)
+		broken.push("http-site-layer");
 	if (isUnder(from, "http/shared") && local && !(to("http/shared") || port))
 		broken.push("http-shared-layer");
 	if (
