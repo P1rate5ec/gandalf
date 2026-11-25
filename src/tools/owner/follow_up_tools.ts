@@ -29,7 +29,9 @@ import {
 	approveTemplate,
 	createTemplateDraft,
 } from "../../services/follow_ups/owner_templates.js";
+import * as facts from "../../services/owner/approval_facts.js";
 import { templateById } from "../../services/owner/business_reads.js";
+import { about } from "./about.js";
 import {
 	CHANGED,
 	found,
@@ -231,6 +233,7 @@ const drop = defineOwnerTool({
 	args: z.strictObject({ queue_id: uuid }),
 	effects: () => ["owner_rule"],
 	summary: () => "throw away a waiting message",
+	record: about("queue_id", facts.queuedFacts),
 	execute: (ctx, a) => settle(declineSend(ctx.deps, a)),
 });
 
@@ -422,6 +425,7 @@ const cancel = defineOwnerTool({
 	args: z.strictObject({ campaign_id: uuid }),
 	effects: () => ["owner_rule"],
 	summary: () => "cancel a campaign",
+	record: about("campaign_id", facts.campaignFacts),
 	execute: (ctx, a) =>
 		settle(cancelCampaignRun(ctx.deps, { run_id: a.campaign_id })),
 });

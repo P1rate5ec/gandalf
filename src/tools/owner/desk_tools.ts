@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { acknowledgeUrgentCall } from "../../services/follow_ups/owner_consent.js";
+import * as facts from "../../services/owner/approval_facts.js";
 import {
 	assistantHistory,
 	consentOf,
@@ -9,6 +10,7 @@ import {
 	acknowledgeOwnerAlert,
 	listOwnerAlerts,
 } from "../../services/owner/owner_alerts.js";
+import { about } from "./about.js";
 import { NOT_FOUND, settle, uuid } from "./results.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
@@ -47,6 +49,7 @@ const acknowledge = defineOwnerTool({
 	args: z.strictObject({ alert_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "acknowledge an EMERGENCY alert",
+	record: about("alert_id", facts.alertFacts),
 	execute: (ctx, a) =>
 		settle(acknowledgeOwnerAlert(ctx.deps, { ...a, by: "owner" })),
 });
@@ -59,6 +62,7 @@ const acknowledgeCall = defineOwnerTool({
 	args: z.strictObject({ call_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "acknowledge an URGENT call; its alerts stop",
+	record: about("call_id", facts.callFacts),
 	execute: (ctx, a) => settle(acknowledgeUrgentCall(ctx.deps, a)),
 });
 

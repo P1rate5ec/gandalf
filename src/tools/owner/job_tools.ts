@@ -5,6 +5,8 @@ import {
 } from "../../domain/automations/run/settings.js";
 import { followUpsView } from "../../services/follow_ups/console.js";
 import * as jobs from "../../services/follow_ups/owner_jobs.js";
+import * as facts from "../../services/owner/approval_facts.js";
+import { about, aboutEach } from "./about.js";
 import {
 	found,
 	instant,
@@ -76,6 +78,11 @@ const create = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`open a job${a.service_id === "" ? "" : ` for ${a.service_id}`}`,
+	record: (ctx, a) =>
+		aboutEach(ctx, [
+			[a.lead_id, facts.leadFacts],
+			[a.contact_id, facts.contactFacts],
+		]),
 	execute: (ctx, a) =>
 		settle(
 			jobs.createJob(ctx.deps, {
@@ -98,6 +105,7 @@ const onJob = (
 		args: z.strictObject({ job_id: uuid }),
 		effects: () => ["crm_record"],
 		summary: () => words.toLowerCase(),
+		record: about("job_id", facts.jobFacts),
 		execute: (ctx, a) => settle(run(ctx.deps, a)),
 	});
 
@@ -109,6 +117,7 @@ const event = defineOwnerTool({
 	args: z.strictObject({ job_id: uuid, kind: z.enum(JOB_EVENT_KINDS) }),
 	effects: () => ["crm_record"],
 	summary: (a) => `record a job ${a.kind}`,
+	record: about("job_id", facts.jobFacts),
 	execute: (ctx, a) => settle(jobs.addJobEvent(ctx.deps, a)),
 });
 
@@ -124,6 +133,7 @@ const nextPhase = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		a.at === "" ? "clear a next-phase date" : `set a next-phase date, ${a.at}`,
+	record: about("job_id", facts.jobFacts),
 	execute: (ctx, a) =>
 		settle(
 			jobs.setNextPhaseDate(ctx.deps, {
@@ -158,6 +168,7 @@ const estimate = defineOwnerTool({
 	args: z.strictObject({ lead_id: uuid, ...sent }),
 	effects: () => ["crm_record"],
 	summary: () => "record an estimate as sent",
+	record: about("lead_id", facts.leadFacts),
 	execute: (ctx, a) =>
 		settle(
 			jobs.recordEstimateSent(ctx.deps, {
@@ -176,6 +187,7 @@ const quote = defineOwnerTool({
 	args: z.strictObject({ product_request_id: uuid, ...sent }),
 	effects: () => ["crm_record"],
 	summary: () => "record a product quote as sent",
+	record: about("product_request_id", facts.requestLine),
 	execute: (ctx, a) =>
 		settle(
 			jobs.recordProductQuoteSent(ctx.deps, {
@@ -193,6 +205,7 @@ const noShow = defineOwnerTool({
 	args: z.strictObject({ appointment_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "mark a visit as missed",
+	record: about("appointment_id", facts.visitFacts),
 	execute: (ctx, a) => settle(jobs.markNoShow(ctx.deps, a)),
 });
 
@@ -207,6 +220,7 @@ const visitType = defineOwnerTool({
 	}),
 	effects: () => ["crm_record"],
 	summary: (a) => `mark a visit as ${a.type.replaceAll("_", " ")}`,
+	record: about("appointment_id", facts.visitFacts),
 	execute: (ctx, a) => settle(jobs.setAppointmentType(ctx.deps, a)),
 });
 
@@ -218,6 +232,7 @@ const holdEnd = defineOwnerTool({
 	args: z.strictObject({ product_request_id: uuid, expires_at: instant }),
 	effects: () => ["crm_record"],
 	summary: (a) => `end a hold at ${a.expires_at}`,
+	record: about("product_request_id", facts.requestFacts),
 	execute: (ctx, a) =>
 		settle(
 			jobs.setHoldEnd(ctx.deps, {
