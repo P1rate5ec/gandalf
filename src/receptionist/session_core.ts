@@ -1,9 +1,13 @@
-import { CardDigitTrail } from "../domain/safety/card_stream.js";
-import { FactLedger, SentenceSplitter } from "../domain/safety/index.js";
+import {
+	CardScreen,
+	FactLedger,
+	SentenceSplitter,
+} from "../domain/safety/index.js";
 import type { CallEndReason } from "../domain/shared/enums.js";
 import { recordAudit } from "../services/audit.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { appendTurn } from "../services/calls.js";
+import type { CardWithdrawal } from "../services/card_withdrawal.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { refreshExpiry } from "../services/pending_actions.js";
 import type { CallContext, ToolContext } from "../tools/registry.js";
@@ -173,16 +177,15 @@ export class SessionCore {
 	 * Digits from caller inputs across this call, so a card split over more than two
 	 * turns, a keypad entry, or a glued digit word is redacted before a provider sees it.
 	 */
-	readonly cardTrail = new CardDigitTrail();
-	/** The previous caller speech turn, for cross-turn card redaction (R-15). */
-	lastCallerTurn:
-		| {
-				text: string;
-				row_id?: string;
-				transcript_index: number;
-				in_history: boolean;
-		  }
-		| undefined;
+	readonly cardScreen = new CardScreen();
+	/** Per open read-back, what it holds (card_withdrawal.ts finds a card's digits in it). */
+	readonly proposals = new Map<string, unknown>();
+	/** A payment card was completed on this call. */
+	cardCompleted = false;
+	/** Read-backs withdrawn as a card's: a spool record names them, for the import. */
+	readonly withdrawnActions = new Set<string>();
+	/** Withdrawals whose storage half has not been written. */
+	readonly owedWithdrawals: CardWithdrawal[] = [];
 	/** Task 9: the last persisted turn's prompt, if that turn ended on one. */
 	promptTurn:
 		| {

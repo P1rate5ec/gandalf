@@ -46,6 +46,17 @@ interface SpokenEntry {
 	tool_content?: string;
 }
 
+/** Tool content with `mask` applied to its value; text that is not JSON is masked as text. */
+function maskJson(content: string, mask: (value: unknown) => unknown): string {
+	try {
+		const parsed: unknown = JSON.parse(content);
+		const masked = mask(parsed);
+		return masked === parsed ? content : JSON.stringify(masked);
+	} catch {
+		return String(mask(content));
+	}
+}
+
 function words(text: string): string[] {
 	return text.split(/\s+/).filter((w) => w !== "");
 }
@@ -92,42 +103,52 @@ export class History {
 		});
 	}
 
-	/** A card was found: assistant read-backs of digit runs must not be sent again. */
-	maskAssistantDigits(mask: (text: string) => string): void {
-		for (let index = 0; index < this.messages.length; index++) {
-			const message = this.messages[index];
-			if (message?.role === "assistant")
-				this.setText(index, mask(message.text));
-		}
-		for (const entry of this.spoken)
-			if (entry.tool_content === undefined) entry.text = mask(entry.text);
-	}
-
-	/** Replaces the most recent caller message (cross-turn card redaction, R-15). */
-	rewriteLastCaller(text: string): void {
-		if (this.lastCallerIndex < 0) return;
-		this.messages[this.lastCallerIndex] = {
-			role: "user",
-			text: neutralizeCallerText(text),
-		};
-	}
-
 	/**
-	 * Task 13c round 2 (OR-2): every assistant message (and its spoken words, so an interruption
-	 * rewrite cannot bring them back) since the most recent caller message is passed through
-	 * `mask`: a card number split across two caller turns was read back in between.
+	 * A card was completed: its digits leave everything the model would be sent again. Every
+	 * message of the turns in `since` loses all its digit runs (`mask.runs`: a read-back, however
+	 * it was said); any other text loses the card's (`mask.text`), and so do tool-call arguments
+	 * and tool results (`mask.value`). The turns' spoken words too, so that an interruption
+	 * rewrite cannot bring them back. The context line holds no caller words and is left alone.
 	 */
-	maskAssistantSinceLastCaller(mask: (text: string) => string): void {
-		for (let i = this.lastCallerIndex + 1; i < this.messages.length; i++) {
-			const message = this.messages[i];
-			if (message?.role === "assistant") this.setText(i, mask(message.text));
+	withdrawDigits(
+		since: ReadonlySet<string>,
+		mask: {
+			runs(text: string): string;
+			text(text: string): string;
+			value(value: unknown): unknown;
+		},
+	): void {
+		const ofTurn = new Set<number>();
+		for (const entry of this.spoken) {
+			const inTurn = since.has(entry.turn_id);
+			if (inTurn) ofTurn.add(entry.index);
+			entry.text = inTurn ? mask.runs(entry.text) : mask.text(entry.text);
+			if (entry.tool_content !== undefined)
+				entry.tool_content = maskJson(entry.tool_content, mask.value);
 		}
-		for (const entry of this.spoken)
-			if (
-				entry.index > this.lastCallerIndex &&
-				entry.tool_content === undefined
-			)
-				entry.text = mask(entry.text);
+		this.messages.forEach((message, index) => {
+			if (message.role === "user") {
+				if (!message.text.startsWith("[context"))
+					this.messages[index] = { ...message, text: mask.text(message.text) };
+				return;
+			}
+			if (message.role === "tool") {
+				const content = maskJson(message.content, mask.value);
+				this.messages[index] = { ...message, content };
+				return;
+			}
+			// The response as the model made it (raw tool input) does not outlive a withdrawal.
+			this.messages[index] = {
+				role: "assistant",
+				text: ofTurn.has(index)
+					? mask.runs(message.text)
+					: mask.text(message.text),
+				tool_calls: message.tool_calls.map((call) => ({
+					...call,
+					arguments: mask.value(call.arguments),
+				})),
+			};
+		});
 	}
 
 	/** Only code may call this, with a line that starts with "[". */

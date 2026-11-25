@@ -4,6 +4,7 @@ import { checkSpendCaps } from "../services/spend_caps.js";
 import { requirePublicRegistry } from "../tools/registry.js";
 import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
+import { settleCardWithdrawals } from "./card_withdrawal.js";
 import { settleCutTurn } from "./cut_turn.js";
 import {
 	DependencyUnavailableError,
@@ -205,6 +206,8 @@ class ReceptionistSession implements CallSession {
 			return spoolSummary(core, finalReason);
 		}
 		try {
+			// A card's digits leave storage before anything of the call is settled from it.
+			await settleCardWithdrawals(core);
 			if (
 				core.mode === "fallback" &&
 				!core.fallbackSaved &&

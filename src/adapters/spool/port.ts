@@ -43,6 +43,12 @@ export interface SpoolRecord {
 	 * records. Carries no digits; replay names the withdrawal in the callback task.
 	 */
 	phone_withdrawn?: boolean;
+	/**
+	 * N-1: a payment card was completed on the call; the ids of the read-backs the session withdrew
+	 * because they held its digits, if any (it may not have reached the database to close them).
+	 * Absent otherwise and on older records.
+	 */
+	withdrawn_actions?: string[];
 }
 
 export interface CorruptSpoolLine {

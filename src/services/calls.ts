@@ -251,7 +251,7 @@ export async function rewriteCallerTurn(
 	call_id: string,
 	turn_id: string,
 	text: string,
-): Promise<void> {
+): Promise<boolean> {
 	const redacted = redactCardNumbers(text.slice(0, MAX_TURN_TEXT));
 	const updated = await deps.db
 		.update(callTurns)
@@ -264,8 +264,7 @@ export async function rewriteCallerTurn(
 			),
 		)
 		.returning({ id: callTurns.id });
-	if (updated.length === 0)
-		throw new ServiceError("rewriteCallerTurn", "caller turn not found");
+	return updated.length > 0;
 }
 
 /** Sequence number of the latest caller turn, 0 when the caller has not spoken. */

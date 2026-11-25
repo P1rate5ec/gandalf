@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { contacts } from "../db/schema.js";
+import { isMadeOfCard } from "../domain/safety/index.js";
 import { recordAudit } from "./audit.js";
 import { inTransaction, isUuid, lockCall, type ServiceDeps } from "./deps.js";
 import { noteWithdrawnPhone } from "./withdrawn_phone_note.js";
@@ -43,14 +44,20 @@ function madeFrom(stored: string, run: string): boolean {
 	return extra >= 1 && extra <= MAX_COUNTRY_CODE && digits.endsWith(run);
 }
 
-/** Removes the call's unverified phone made from one of `digits`; true when one was removed. */
+/**
+ * Removes the call's unverified phone made from one of `digits`, or from a piece of one of `cards`
+ * (a whole card's digits: the number may be cut short or hold a country code); true when one was
+ * removed.
+ */
 export async function withdrawCallPhone(
 	deps: ServiceDeps,
 	call_id: string,
 	digits: readonly string[],
+	cards: readonly string[] = [],
 ): Promise<boolean> {
 	const runs = digits.filter((d) => d.length > 0);
-	if (!isUuid(call_id) || runs.length === 0) return false;
+	if (!isUuid(call_id) || (runs.length === 0 && cards.length === 0))
+		return false;
 	return inTransaction(deps, async (tx, txDeps) => {
 		const call = await lockCall(tx, call_id);
 		if (call.contact_id === null) return false;
@@ -63,7 +70,8 @@ export async function withdrawCallPhone(
 			.for("update");
 		if (contact === undefined || contact.deletedAt !== null) return false;
 		const matches = (value: string | null) =>
-			value !== null && runs.some((run) => madeFrom(value, run));
+			value !== null &&
+			(runs.some((run) => madeFrom(value, run)) || isMadeOfCard(value, cards));
 		// The line's own number written as raw (with or without its country code) is never taken.
 		const isLine = (value: string) => {
 			const digits = value.replace(/\D/g, "");

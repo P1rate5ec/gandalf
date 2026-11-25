@@ -175,6 +175,10 @@ export function buildSpoolRecord(
 		...(core.emergencyDelivered ? { urgent: true } : {}),
 		// HR-4: a captured number was withdrawn as card digits; absent otherwise (no digits).
 		...(core.phoneWithdrawn ? { phone_withdrawn: true } : {}),
+		// N-1: read-backs of card digits the import must close before it settles the call (ids only).
+		...(core.cardCompleted
+			? { withdrawn_actions: [...core.withdrawnActions].sort() }
+			: {}),
 		// Task 13b Part Q: only a simulated session says so; a real call's record never does.
 		...(core.params.is_simulated ? { simulated: true } : {}),
 	};

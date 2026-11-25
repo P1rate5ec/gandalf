@@ -102,6 +102,9 @@ export const EVENTS = {
 		"[system: the caller cut in before your turn was finished. They heard at most the words shown for it; nothing after them was said, and it did not end or transfer the call. What a tool already did stands. Answer their next words.]",
 	nothing_saved:
 		"[system: the caller's last words were not taken as an answer to a read-back, so they saved or booked nothing new. Anything confirmed earlier in this call stands. Do not say that this reply saved or booked anything.]",
+	// N-1: the read-back's digits were part of a payment card (card_withdrawal.ts).
+	read_back_withdrawn: (tool: string) =>
+		`[system: the ${tool} read-back held digits of a payment card, so it was withdrawn; nothing of it was saved and the system will not read it again. Do not say or use those digits. If a phone number is still needed, ask the caller for it again.]`,
 	// Task 13 (R2-W2-C1): the read-back was never reported heard, so the system closed it.
 	read_back_never_heard: (tool: string) =>
 		`[system: the ${tool} read-back could not be confirmed with the caller, so nothing was saved and the system will not read it again. Take a message: tell the caller the team will follow up, and carry on.]`,
