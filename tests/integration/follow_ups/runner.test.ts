@@ -13,6 +13,8 @@ import {
 } from "../../../src/services/follow_ups/owner_consent.js";
 import { previewFollowUps } from "../../../src/services/follow_ups/preview.js";
 import { runFollowUps } from "../../../src/services/follow_ups/run.js";
+import { auditRows } from "../services/support.js";
+import { addVisit } from "./records.js";
 import {
 	approved,
 	completedJob,
@@ -60,13 +62,16 @@ async function dueJob(
 }
 
 describe("off means off", () => {
-	test("with every switch off nothing is queued, sent or written but the run's own record", async () => {
+	test("with every switch off nothing is queued, sent or written", async () => {
 		w = await reviewWorld();
 		await dueJob(w);
+		const before = (await w.deps.db.select().from(auditEvents)).length;
 		const report = await w.run();
 		expect(report.totals.sent).toBe(0);
 		expect(await queue(w)).toEqual([]);
 		expect(await outbox(w)).toEqual([]);
+		expect(await auditRows(w.deps.db, "follow_up_run")).toEqual([]);
+		expect(await w.deps.db.select().from(auditEvents)).toHaveLength(before);
 	});
 
 	test("an unreadable switch table is every switch off, and is said", async () => {
@@ -94,6 +99,92 @@ describe("off means off", () => {
 		expect([row?.state, row?.closedReason]).toEqual(["skipped", "switch_off"]);
 		expect(await outbox(w)).toEqual([]);
 		expect(contact.id).toBeTruthy();
+		const runs = await auditRows(w.deps.db, "follow_up_run");
+		expect(runs.map((r) => r.data)).toMatchObject([
+			{ queued: 1, skipped: 0 },
+			{ queued: 0, skipped: 1 },
+		]);
+	});
+});
+
+// F-02, Task 2: with a clock a pass runs every minute, and the audit table cannot be trimmed.
+describe("a pass's own record", () => {
+	test("a pass that did something is on record once; the empty passes around it are not", async () => {
+		w = await reviewWorld();
+		await w.run();
+		await dueJob(w);
+		await on(w, 3);
+		await w.run();
+		for (let i = 0; i < 5; i++) await w.run(); // empty
+		const runs = await auditRows(w.deps.db, "follow_up_run");
+		expect(runs).toHaveLength(1);
+		expect(runs[0]?.data).toMatchObject({
+			queued: 1,
+			sent: 1,
+			tasks: 0,
+			simulated: true,
+		});
+	});
+
+	// Catches a rule that looks at `queued` and `sent` only: a put-off row is something done.
+	test("a pass that only put a row off is on record", async () => {
+		w = await reviewWorld();
+		await dueJob(w);
+		await on(w, 3);
+		await runFollowUps(w.deps, { now: w.now(), max_claims: 0 });
+		await w.deps.db.execute(
+			sql`delete from follow_up_settings where key = 'review_wait_minutes'`,
+		);
+		await w.run();
+		const runs = await auditRows(w.deps.db, "follow_up_run");
+		expect(runs).toHaveLength(2);
+		expect(runs[1]?.data).toMatchObject({ queued: 0, rescheduled: 1 });
+	});
+
+	// Catches a rule that forgets the owner's tasks, and one that counts them on every later pass.
+	test("a pass that only raised a sequence's task is on record once, with how many", async () => {
+		w = await createWorld({ cancellation_task_wait_minutes: 60 });
+		const contact = await contactWith(w);
+		await addVisit(w, contact.id, new Date(w.now().getTime() + DAY), {
+			status: "cancelled",
+		});
+		await on(w, 14);
+		w.advance(61 * MINUTE);
+		for (let i = 0; i < 3; i++) await w.run();
+		expect(await ownerTasks(w)).toHaveLength(1);
+		const runs = await auditRows(w.deps.db, "follow_up_run");
+		expect(runs.map((r) => r.data)).toMatchObject([
+			{ queued: 0, sent: 0, tasks: 1, simulated: true },
+		]);
+	});
+
+	// A hold is met again on every pass: 1,440 a day if it counted as something done.
+	test("a hold that stays leaves no record of its own a minute", async () => {
+		w = await reviewWorld();
+		const { contact } = await dueJob(w);
+		await recordInboundMessage(w.deps, {
+			channel: "sms",
+			provider: "simulated",
+			provider_message_id: "m-hold",
+			from: contact.phone,
+			body: "can you stop by friday?",
+		});
+		await on(w, 3);
+		for (let i = 0; i < 4; i++) {
+			await w.run();
+			w.advance(MINUTE);
+		}
+		expect(await ownerTasks(w)).toHaveLength(1);
+		expect(await auditRows(w.deps.db, "follow_up_run")).toEqual([]);
+	});
+
+	test("unreadable switches leave none", async () => {
+		w = await reviewWorld();
+		await w.deps.db.execute(
+			sql`alter table follow_up_switches rename to follow_up_switches_gone`,
+		);
+		await w.run();
+		expect(await auditRows(w.deps.db, "follow_up_run")).toEqual([]);
 	});
 });
 
