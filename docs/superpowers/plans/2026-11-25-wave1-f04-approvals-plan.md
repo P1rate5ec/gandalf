@@ -420,3 +420,23 @@ Coverage: table of section 6, each row: message (2, 6, 7), automatic (3), campai
 - FL-74 by a matching `Origin`; every other recommended ruling stands. Button words: "Approve and send" only when the state is `on` and that message's own
   switch is on as far as the worker recorded; where it cannot be known, "Approve" with the line "Sending: not known". Beside "Approve" in test mode: "It may
   go out later if sending is turned on."
+
+### Second rulings (2026-11-25, after the tests of tasks 1 to 8; these replace the button words above)
+
+1. The button always reads "Approve". The line beside it: on, "Sending: on. This may go out."; off, "Test mode: nothing is sent. It may go out later if
+   sending is turned on."; not known, "Sending: not known". The line and the foot agree. No migration.
+2. A cancel from `/approvals` acts on a prepared run only; otherwise 409 "Already answered."
+3. A message withdrawn because its estimate was changed: 409, "The estimate was changed, so this message was withdrawn.", with a link to the estimate;
+   nothing written.
+4. After `latest_at` an automatic message cannot be approved (`not_allowed`).
+5. Delivery records that cannot be read: "Not known whether it went out".
+6. A dropped message is never "Prepared" under "Lately answered".
+7. Words sent back unchanged with a browser's CRLF are the same words.
+8. A No whose hash is stale is refused as changed and the item is shown again, like a yes. A NUL or another control character (except line breaks) in
+   new words is refused with 400 and words, nothing written. C9's sentence is shown beside Change on a visit message. "Prepared" stays in "Last
+   decision" and "Waiting to go" where the delivery record does not say more.
+9. `Approvals` gains `may_be_more: boolean`. The plan errors in the session log of the lane are accepted.
+
+Names the tests give to these: `WaitingFollowUp.shown_sha256: string | null` (worked out now; null without words) and
+`declineShownFollowUp(deps, { queue_id, shown_sha256 })` in `waiting.ts`; the decline form carries it in `payload_sha256`, `none` for null. C9's sentence: "If
+the visit moves, this message is withdrawn and a new one is made, without your words."
