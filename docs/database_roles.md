@@ -33,12 +33,13 @@ keeps `public` owned by the bootstrap superuser, with `CREATE` for `PUBLIC`. The
 after applying). A superuser fixes it once with `ALTER SCHEMA public OWNER TO pg_database_owner;`
 and the command is run again.
 
-## The two roles
+## The three roles
 
 | Role | Example name | Owns | May do | Used by |
 |---|---|---|---|---|
 | Owner | `nick_owner` | the database, `public`, every table | everything, including migrations | `pnpm db:migrate`, `pnpm db:grant-runtime` |
-| Runtime | `nick_runtime` | nothing | `SELECT`, `INSERT`, `UPDATE` on the tables; no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm admin`, `pnpm retention:purge` |
+| Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table; `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`); no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
+| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones | `pnpm admin`, `pnpm policy:*` |
 
 No service deletes a row, so the runtime role has no `DELETE` anywhere.
 
@@ -126,8 +127,10 @@ in `psql` as a superuser on the server:
 ```sql
 CREATE ROLE nick_owner LOGIN;
 CREATE ROLE nick_runtime LOGIN;
+CREATE ROLE nick_office LOGIN;
 \password nick_owner
 \password nick_runtime
+\password nick_office
 CREATE DATABASE nick OWNER nick_owner;
 ```
 
@@ -137,8 +140,8 @@ CREATE DATABASE nick OWNER nick_owner;
   only its hash. The plain value lives only in Bobby's own password store and in the
   `DATABASE_URL` of the shell where he runs the owner commands below. Never in git, a log,
   a prompt, a transcript or this repository.
-- **Runtime password:** typed by Bobby at the `\password nick_runtime` prompt. The server
-  keeps only its hash. The plain value lives only in Bobby's own password store and in the
+- **Runtime and office passwords:** typed by Bobby at their `\password` prompts. The server
+  keeps only their hashes. The plain value lives only in Bobby's own password store and in the
   `DATABASE_URL` of the runtime process's environment (the deployment's secret settings).
   Never in git, a log, a prompt, a transcript or this repository.
 
@@ -172,11 +175,14 @@ With `DATABASE_URL` connecting as `nick_owner`:
    - On success it commits and prints `db:grant-runtime: 8 statements applied for nick_runtime`.
 
    It never prints `DATABASE_URL` or any part of it, and never creates a role or a password.
+3. `pnpm db:grant-runtime --runtime nick_office --owner nick_owner --office` does the same for the
+   office role. Give each role its own line: a role named in the wrong one gets the other's grants,
+   and running the right one puts it back.
 
 ## Using the runtime role
 
 With `DATABASE_URL` connecting as `nick_runtime` **and `DATABASE_MIGRATE=off`**, run
-`pnpm brain`, `pnpm admin` and `pnpm retention:purge`. Without `DATABASE_MIGRATE=off` every
+`pnpm brain`, `pnpm site` and `pnpm carrier`; as `nick_office`, `pnpm admin`. Without `DATABASE_MIGRATE=off` every
 command tries to migrate on start, which the runtime role cannot do (it has no `CREATE`).
 `DATABASE_MIGRATE` accepts only unset, `auto` (migrate) or `off`; any other value stops the
 command with one line naming the variable.
@@ -206,16 +212,29 @@ append-only table keeps `UPDATE`** for the runtime role until statement 4 is ext
 (`runtimeRoleStatements` in `src/db/runtime_role.ts`), together with the migration that adds
 the table and its triggers.
 
-**The owner agent's tables (statement 8, 2026-11-24).** The runtime role reads the
-`owner_agent_...` tables and cannot insert or update them, so the public brain cannot write an
-approval, a task or a schedule. A migration that adds such a table leaves it writable by the
-default privileges until the grant command runs again. Consequences: `pnpm owner`,
-`pnpm owner:server` and `pnpm onboard` connect as the owner role (`OWNER_DATABASE_URL`), and
-`pnpm retention:purge` and `pnpm contact:delete` must connect as the owner role once the owner
-agent has been used: as the runtime role, the run that has an owner-agent row to blank is refused
-by the database and rolls back (nothing half erased). Checked on PGlite
-(`tests/integration/db/runtime_role_check.test.ts`); on a real server it needs `pnpm test:pg`,
-never run (BLOCKED).
+**The owner's tables (statement 8, 2026-11-24; finding L7).** The runtime role reads every table
+and writes only those of `PUBLIC_WRITE_TABLES`. All the rest are read only for it: the owner
+agent's, the approvals of messages (`outbound_approvals`, `send_approvals`), switches, settings and
+wordings, policies (`negotiation_policies`, `offer_policies`, `buying_limits`), jobs, the office's
+money tables, stock and resale, unanswered questions and proposed facts. The list is an allow-list
+over the schema modules, so a new table is the owner's until somebody adds it there, and
+`tests/unit/db/runtime_role.test.ts` compares it with what the brain, the website and the carrier
+line import. A migration that adds a table leaves it writable by the default privileges until the
+grant command runs again. Consequences:
+
+- `pnpm owner`, `pnpm owner:server` and `pnpm onboard` connect as the owner role
+  (`OWNER_DATABASE_URL`).
+- `pnpm admin` connects as the office role, which cannot write the owner agent's tables and owns
+  nothing.
+- `pnpm retention:purge` and `pnpm contact:delete` connect as the owner role: they blank rows of the
+  owner's tables, and as another role the database refuses the run, which rolls back (nothing half
+  erased).
+- `pnpm deliver` stays on the runtime role: it reads approvals and writes only its own ledger, the
+  queue, the outbox and the state of the message it sent.
+
+On the throwaway PostgreSQL 17 cluster of this computer (2026-11-24, `pnpm test:pg`) the server
+refused the runtime role every `INSERT` and `UPDATE` on every owner-only table and let a booking, a
+web estimate and an inbound STOP through. The line "never run (BLOCKED)" below is older.
 
 ### Which role runs the other commands
 
@@ -223,9 +242,11 @@ Derived from the code (not run against a real server):
 
 | Command | Role | Why |
 |---|---|---|
-| `pnpm seed` | runtime, with `DATABASE_MIGRATE=off` | inserts demo rows through the services: `SELECT`, `INSERT`, `UPDATE` only. It refuses in production anyway |
+| `pnpm seed` | office, with `DATABASE_MIGRATE=off` | inserts demo rows, products among them. It refuses in production anyway |
+| `pnpm deliver`, `pnpm calendar:link` | runtime, with `DATABASE_MIGRATE=off` | they write `PUBLIC_WRITE_TABLES` only |
+| `pnpm policy:*` | office, with `DATABASE_MIGRATE=off` | policies are the owner's |
 | `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
-| `pnpm contact:delete` | runtime, with `DATABASE_MIGRATE=off`; owner once the owner agent has been used (above) | erasure overwrites columns (`UPDATE`) and writes an audit row (`INSERT`); no service deletes a row |
+| `pnpm contact:delete`, `pnpm retention:purge` | owner | erasure overwrites columns (`UPDATE`) of the owner's tables too and writes an audit row (`INSERT`); no service deletes a row |
 | `pnpm admin:set-login` | neither | it never opens the database; it writes the login file (`ADMIN_LOGIN_FILE`) |
 | `pnpm db:migrate`, `pnpm db:grant-runtime` | owner | migrations need `CREATE` and ownership; the grants are given by the owner |
 
@@ -254,10 +275,10 @@ statements behind a long lock wait. A failed command prints its class and code o
 
 ## Accepted limits
 
-- The runtime role keeps `UPDATE` on `negotiation_policies`. A compromised runtime process
-  could therefore activate or approve a policy directly and bypass
-  `activateNegotiationPolicy`; only the use-time gate in `loadActivePolicy` (catalog check,
-  approval fields, version match) still applies (W1-C4).
+- The runtime role can no longer write `negotiation_policies` (W1-C4); the office role, which the
+  owner signs in to, can.
+- The runtime role may still update a row it may insert, such as another call's contact or an
+  outbox message (not its approval): the grants are per table.
 - Nothing here protects against a superuser, the owner's own login or a stolen owner
   password.
 - Shipping the audit trail off-host comes later.

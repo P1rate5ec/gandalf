@@ -1,8 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
+	APPEND_ONLY_TABLES,
 	applyRuntimeGrants,
 	checkRuntimeRole,
+	PUBLIC_WRITE_TABLES,
 } from "../../../src/db/runtime_role.js";
 import { createTestDatabase, type TestDatabase } from "../../support/db.js";
 
@@ -149,21 +151,41 @@ describe("applyRuntimeGrants on PGlite", () => {
 		expect(await privilege("contacts", "UPDATE")).toBe(true);
 	});
 
-	test("the owner agent's tables are read only for the runtime role, and the database says so", async () => {
+	// L7 (review of 2026-11-24): the list is the database's own, so no table is missed.
+	test("only the tables of the public processes are written by the runtime role, and the database says so", async () => {
 		await applyRuntimeGrants(grantClient, roles);
 		const { rows } = await pg.query<{ relname: string }>(
-			"select relname from pg_class where relname like 'owner\\_agent\\_%' and relkind = 'r'",
+			"select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'",
 		);
-		expect(rows.length).toBeGreaterThan(8);
+		expect(rows.length).toBeGreaterThan(60);
+		const open: readonly string[] = PUBLIC_WRITE_TABLES;
+		const appendOnly: readonly string[] = APPEND_ONLY_TABLES;
 		for (const { relname } of rows) {
+			const may = open.includes(relname);
 			expect(await privilege(relname, "SELECT"), relname).toBe(true);
-			expect(await privilege(relname, "INSERT"), relname).toBe(false);
-			expect(await privilege(relname, "UPDATE"), relname).toBe(false);
+			expect(await privilege(relname, "INSERT"), relname).toBe(may);
+			expect(await privilege(relname, "UPDATE"), relname).toBe(
+				may && !appendOnly.includes(relname),
+			);
 		}
 		await q(`SET ROLE ${RUNTIME}`, []);
 		await expect(
 			q("update owner_agent_approvals set state = 'approved'", []),
 		).rejects.toThrow(/permission denied/);
 		await q("RESET ROLE", []);
+	});
+
+	test("the office role writes the owner's records, not the owner agent's, and owns nothing", async () => {
+		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
+			ok: true,
+			statements: 8,
+		});
+		for (const table of ["invoices", "stock_items", "outbound_approvals"])
+			expect(await privilege(table, "UPDATE"), table).toBe(true);
+		expect(await privilege("owner_agent_approvals", "INSERT")).toBe(false);
+		expect(await privilege("audit_events", "UPDATE")).toBe(false);
+		// A role that was the office's loses it when it is given the public grants.
+		await applyRuntimeGrants(grantClient, roles);
+		expect(await privilege("invoices", "UPDATE")).toBe(false);
 	});
 });

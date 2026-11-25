@@ -2,7 +2,7 @@ import { is, type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import {
 	APPEND_ONLY_TABLES,
-	OWNER_AGENT_PREFIX,
+	OWNER_ONLY_TABLES,
 	RUNTIME_SEQUENCE_PRIVILEGES,
 	RUNTIME_TABLE_PRIVILEGES,
 } from "../../db/runtime_role.js";
@@ -55,7 +55,7 @@ const isText = (value: unknown): value is string => typeof value === "string";
 /**
  * Table privileges: each of RUNTIME_TABLE_PRIVILEGES on every declared table that exists,
  * except UPDATE on the append-only tables (statement 4 takes it away; holding it is the
- * runtime-role checker's business) and every write on the owner agent's tables (statement 8). A
+ * runtime-role checker's business) and every write on the owner-only tables (statement 8). A
  * declared table the database lacks gives no row: that is the schema line's business.
  */
 async function tableGrants(
@@ -128,8 +128,7 @@ export async function readGrants(
 		)
 			throw new Error("preflight: a privilege row has an unexpected shape");
 		if (privilege === "UPDATE" && appendOnly.includes(table)) continue;
-		if (privilege !== "SELECT" && table.startsWith(OWNER_AGENT_PREFIX))
-			continue;
+		if (privilege !== "SELECT" && OWNER_ONLY_TABLES.includes(table)) continue;
 		if (has) held++;
 		else missing.push(`${table}.${privilege}`);
 	}

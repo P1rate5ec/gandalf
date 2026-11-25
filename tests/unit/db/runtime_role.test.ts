@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { runtimeRoleStatements } from "../../../src/db/runtime_role.js";
+import {
+	PUBLIC_WRITE_TABLES,
+	runtimeRoleStatements,
+} from "../../../src/db/runtime_role.js";
 import { declaredTables } from "../../../src/services/preflight/grant_reads.js";
+import { writersOf } from "../../support/table_writers.js";
 
 // The seven statements are copy fixed by the plan (Task 6, "Grants"). An exact array
 // match means a statement that grants more (DELETE, TRUNCATE, TRIGGER, UPDATE on an
@@ -16,9 +20,17 @@ const EXPECTED = [
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO "nick_runtime";',
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "nick_runtime";',
 ];
-/** The eighth takes the owner agent's tables away; the tables are the code's own. */
-const OWNER_AGENT_REVOKE =
-	/^REVOKE INSERT, UPDATE ON TABLE (public\."owner_agent_[a-z_]+"(, )?)+ FROM "nick_runtime";$/;
+/** The eighth takes the owner's tables away; the tables are the code's own. */
+const OWNER_REVOKE =
+	/^REVOKE INSERT, UPDATE ON TABLE (public\."[a-z_]+"(, )?)+ FROM "nick_runtime";$/;
+const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
+const revoked = (kind?: "public" | "office") =>
+	[
+		...(runtimeRoleStatements(ROLES, kind).at(-1) ?? "").matchAll(
+			/public\."([a-z_]+)"/g,
+		),
+	].map((m) => String(m[1]));
+const declared = () => declaredTables().map((table) => table.name);
 
 const BAD_NAMES = ["Nick", "a;drop", "", "a".repeat(64)];
 
@@ -30,23 +42,56 @@ describe("runtimeRoleStatements", () => {
 		});
 		expect(built.slice(0, 7)).toEqual(EXPECTED);
 		expect(built).toHaveLength(8);
-		expect(built[7]).toMatch(OWNER_AGENT_REVOKE);
+		expect(built[7]).toMatch(OWNER_REVOKE);
 	});
 
-	test("every owner agent table of the schema is in the revoke, and only those", () => {
-		const last = runtimeRoleStatements({
-			runtime_role: "nick_runtime",
-			owner_role: "nick_owner",
-		}).at(-1);
-		const declared = declaredTables()
-			.map((table) => table.name)
-			.filter((name) => name.startsWith("owner_agent_"));
-		expect(declared.length).toBeGreaterThan(8);
+	// L7 (review of 2026-11-24)
+	test("every table but those the public processes write is in the revoke, a new one too", () => {
+		expect([...revoked(), ...PUBLIC_WRITE_TABLES].sort()).toEqual(
+			declared().sort(),
+		);
+		for (const table of [
+			"outbound_approvals",
+			"invoices",
+			"payments",
+			"stock_items",
+			"follow_up_switches",
+			"negotiation_policies",
+			"job_photos",
+			"fact_proposals",
+			"owner_agent_approvals",
+		])
+			expect(revoked()).toContain(table);
+	});
+
+	test("the list is what the brain, the website and the carrier line really write", () => {
+		const written = new Set(
+			["brain_server", "site_server", "carrier_server"].flatMap((name) => [
+				...writersOf(`src/cli/${name}.ts`),
+			]),
+		);
+		expect([...written].sort()).toEqual([...PUBLIC_WRITE_TABLES].sort());
+	});
+
+	test("so do the commands that share their role", () => {
+		for (const name of ["spool_replay", "calendar_link"])
+			for (const table of writersOf(`src/cli/${name}.ts`))
+				expect(PUBLIC_WRITE_TABLES, name).toContain(table);
+		// deliver checks an approval with the module that also writes one; it never calls that.
 		expect(
-			[...(last ?? "").matchAll(/"(owner_agent_[a-z_]+)"/g)]
-				.map((m) => m[1])
+			[...writersOf("src/cli/deliver.ts")].filter(
+				(t) => !(PUBLIC_WRITE_TABLES as readonly string[]).includes(t),
+			),
+		).toEqual(["outbound_approvals"]);
+	});
+
+	test("the office role loses the owner agent's tables only", () => {
+		expect(revoked("office").sort()).toEqual(
+			declared()
+				.filter((name) => name.startsWith("owner_agent_"))
 				.sort(),
-		).toEqual(declared.sort());
+		);
+		expect(revoked("office").length).toBeGreaterThan(8);
 	});
 
 	test.each(BAD_NAMES)("throws for the runtime role name %j", (name) => {

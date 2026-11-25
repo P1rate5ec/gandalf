@@ -58,29 +58,82 @@ export const APPEND_ONLY_TABLES = [
 ] as const;
 
 /**
- * The owner agent's record (what he asked, every approval, every schedule). The public brain
- * runs as the runtime role, so that role reads these tables and never writes them (statement 8,
- * a limit registered on 2026-11-24). The owner's own server connects as the owner role.
+ * Every table the public processes write (the brain, the website, the carrier line and the
+ * commands that share their role: deliver, spool:replay, calendar:link), traced from their code
+ * on 2026-11-24 (docs/database_roles.md). An allow-list: every other table the schema modules
+ * declare, a new one included, is read only for the runtime role (statement 8).
  */
-export const OWNER_AGENT_PREFIX = "owner_agent_";
-export const OWNER_AGENT_TABLES: readonly string[] = Object.freeze(
-	Object.values(schema)
-		.flatMap((table) =>
-			is(table, PgTable) ? [getTableConfig(table).name] : [],
-		)
-		.filter((name) => name.startsWith(OWNER_AGENT_PREFIX))
-		.sort(),
+export const PUBLIC_WRITE_TABLES = [
+	"appointments",
+	"audit_events",
+	"buy_leads",
+	"calendar_feeds",
+	"call_turns",
+	"calls",
+	"carrier_deliveries",
+	"consent_records",
+	"contacts",
+	"follow_up_outbox",
+	"follow_up_queue",
+	"follow_up_task_keys",
+	"inbound_messages",
+	"job_sites",
+	"lead_photos",
+	"leads",
+	"message_opt_outs",
+	"negotiation_events",
+	"outbound_messages",
+	"owner_alerts",
+	"pending_actions",
+	"product_requests",
+	"tasks",
+	"tool_invocations",
+	"web_inquiries",
+] as const;
+
+/** Every table of every schema module (src/db/schema.ts exports them all). */
+const ALL_TABLES: readonly string[] = Object.values(schema)
+	.flatMap((table) => (is(table, PgTable) ? [getTableConfig(table).name] : []))
+	.sort();
+
+/** What only the owner's side writes: approvals, money, stock, policies, switches, jobs. */
+export const OWNER_ONLY_TABLES: readonly string[] = Object.freeze(
+	ALL_TABLES.filter(
+		(name) => !(PUBLIC_WRITE_TABLES as readonly string[]).includes(name),
+	),
 );
 
+/** The owner agent's record (what he asked, every approval, every schedule). */
+export const OWNER_AGENT_PREFIX = "owner_agent_";
+
+/**
+ * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
+ * UI, which writes the owner's records but never the owner agent's, and which must not own the
+ * tables either (an owner can switch the append-only triggers off).
+ */
+export type RuntimeKind = "public" | "office";
+
+/** What the role of this kind reads and never writes: the eighth statement's list. */
+export function readOnlyTables(kind: RuntimeKind): readonly string[] {
+	return kind === "office"
+		? OWNER_ONLY_TABLES.filter((name) => name.startsWith(OWNER_AGENT_PREFIX))
+		: OWNER_ONLY_TABLES;
+}
+
 /** The eight grant statements; the first seven are copy fixed by the plan. Re-run them after every migration. */
-export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
+export function runtimeRoleStatements(
+	roles: RuntimeRoles,
+	kind: RuntimeKind = "public",
+): string[] {
 	validateRoles(roles);
 	const runtime = `"${roles.runtime_role}"`;
 	const owner = `"${roles.owner_role}"`;
 	const tables = RUNTIME_TABLE_PRIVILEGES.join(", ");
 	const sequences = RUNTIME_SEQUENCE_PRIVILEGES.join(", ");
 	const appendOnly = APPEND_ONLY_TABLES.map((t) => `public."${t}"`).join(", ");
-	const ownerAgent = OWNER_AGENT_TABLES.map((t) => `public."${t}"`).join(", ");
+	const readOnly = readOnlyTables(kind)
+		.map((t) => `public."${t}"`)
+		.join(", ");
 	return [
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
@@ -89,7 +142,7 @@ export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 		`GRANT ${sequences} ON ALL SEQUENCES IN SCHEMA public TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${tables} ON TABLES TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${sequences} ON SEQUENCES TO ${runtime};`,
-		`REVOKE INSERT, UPDATE ON TABLE ${ownerAgent} FROM ${runtime};`,
+		`REVOKE INSERT, UPDATE ON TABLE ${readOnly} FROM ${runtime};`,
 	];
 }
 
@@ -101,9 +154,10 @@ export function runtimeRoleStatements(roles: RuntimeRoles): string[] {
 export async function applyRuntimeGrants(
 	client: GrantQueryClient,
 	roles: RuntimeRoles,
+	kind: RuntimeKind = "public",
 ): Promise<GrantOutcome> {
 	// Validates both names before anything is sent.
-	const statements = runtimeRoleStatements(roles);
+	const statements = runtimeRoleStatements(roles, kind);
 	if (statements.length !== 8) {
 		throw new Error("applyRuntimeGrants: expected exactly eight statements");
 	}

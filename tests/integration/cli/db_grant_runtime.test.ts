@@ -132,6 +132,27 @@ describe("runGrantRuntime", () => {
 		expectNoUrl(io.out, io.err);
 	});
 
+	test("--office gives the inspection UI's grants; twice is refused", async () => {
+		const io = capture();
+		const spy = fakeConnect();
+		expect(
+			await runGrantRuntime([...ARGV, "--office"], ENV, io.io, spy.connect),
+		).toBe(0);
+		const rows = await pg.query<Record<string, unknown>>(
+			"select has_table_privilege($1, 'invoices', 'UPDATE') as i, has_table_privilege($1, 'owner_agent_approvals', 'UPDATE') as a",
+			[RUNTIME],
+		);
+		expect(rows.rows[0]).toEqual({ i: true, a: false });
+		expect(
+			await runGrantRuntime(
+				[...ARGV, "--office", "--office"],
+				ENV,
+				io.io,
+				spy.connect,
+			),
+		).toBe(1);
+	});
+
 	test("a connect that fails with the URL in its message exits 1 without printing the URL", async () => {
 		const io = capture();
 		const connect = async (connectionString: string): Promise<GrantClient> => {

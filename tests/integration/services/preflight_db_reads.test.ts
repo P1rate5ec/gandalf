@@ -7,7 +7,10 @@ import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { SystemClock } from "../../../src/adapters/clock/system.js";
-import { applyRuntimeGrants } from "../../../src/db/runtime_role.js";
+import {
+	applyRuntimeGrants,
+	OWNER_ONLY_TABLES,
+} from "../../../src/db/runtime_role.js";
 import { sqlState } from "../../../src/services/deps.js";
 import {
 	decideClock,
@@ -215,8 +218,8 @@ describe("readRoleFacts", () => {
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
 			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables, and less
-			// INSERT and UPDATE on the owner agent's.
-			const owners = declared.filter((name) => name.startsWith("owner_agent_"));
+			// INSERT and UPDATE on the owner-only ones.
+			const owners = OWNER_ONLY_TABLES;
 			expect(facts.grants_held).toBe(
 				declared.length * 3 - 2 - owners.length * 2,
 			);

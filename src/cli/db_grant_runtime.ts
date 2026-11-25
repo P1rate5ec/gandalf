@@ -4,6 +4,7 @@ import {
 	connectGrantClient,
 	isAllowedRoleName,
 	OwnerRoleNotFoundError,
+	type RuntimeKind,
 } from "../db/runtime_role.js";
 import { isDirectRun } from "./open_database.js";
 
@@ -18,22 +19,26 @@ export interface GrantClient {
 type Io = { stdout(text: string): void; stderr(text: string): void };
 
 const PREFIX = "db:grant-runtime: ";
-const USAGE = `${PREFIX}usage: pnpm db:grant-runtime --runtime <role> --owner <role> (DATABASE_URL connects as the owner role)\n`;
+const USAGE = `${PREFIX}usage: pnpm db:grant-runtime --runtime <role> --owner <role> [--office] (DATABASE_URL connects as the owner role)\n`;
 /** Driver and network codes look like this (ECONNREFUSED, 42501); anything else is not printed. */
 const PRINTABLE_CODE = /^[A-Z0-9_]{1,32}$/;
 const PRINTABLE_CLASS = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 const ARGS = {
-	options: { runtime: { type: "string" }, owner: { type: "string" } },
+	options: {
+		runtime: { type: "string" },
+		owner: { type: "string" },
+		office: { type: "boolean" },
+	},
 	strict: true,
 	allowPositionals: false,
 	tokens: true,
 } as const;
 
-/** `--runtime <role> --owner <role>`, in either order, each exactly once; anything else is undefined. */
+/** `--runtime <role> --owner <role>`, and `--office` at most once, in any order; else undefined. */
 function parseRoles(
 	argv: string[],
-): { runtime_role: string; owner_role: string } | undefined {
+): { runtime_role: string; owner_role: string; kind: RuntimeKind } | undefined {
 	try {
 		const { values, tokens } = parseArgs({ ...ARGS, args: argv });
 		const counts = new Map<string, number>();
@@ -43,14 +48,22 @@ function parseRoles(
 				counts.set(token.name, (counts.get(token.name) ?? 0) + 1);
 			}
 		}
-		if (counts.get("runtime") !== 1 || counts.get("owner") !== 1) {
+		if (
+			counts.get("runtime") !== 1 ||
+			counts.get("owner") !== 1 ||
+			(counts.get("office") ?? 0) > 1
+		) {
 			return undefined;
 		}
 		const { runtime, owner } = values;
 		if (typeof runtime !== "string" || typeof owner !== "string") {
 			return undefined;
 		}
-		return { runtime_role: runtime, owner_role: owner };
+		return {
+			runtime_role: runtime,
+			owner_role: owner,
+			kind: values.office === true ? "office" : "public",
+		};
 	} catch {
 		return undefined;
 	}
@@ -70,8 +83,9 @@ function describeError(error: unknown): string {
 }
 
 /**
- * `pnpm db:grant-runtime --runtime <role> --owner <role>`: applies the eight grant
- * statements for the runtime role, as the owner (DATABASE_URL), in one transaction,
+ * `pnpm db:grant-runtime --runtime <role> --owner <role> [--office]`: applies the eight grant
+ * statements for the runtime role (`--office`: the inspection UI's role, which may also write
+ * the owner's records), as the owner (DATABASE_URL), in one transaction,
  * refusing a runtime role that is secretly privileged. Never prints DATABASE_URL and
  * never creates a role or a password. Returns the exit code.
  */
@@ -84,11 +98,12 @@ export async function runGrantRuntime(
 		env: Readonly<Record<string, string | undefined>>,
 	) => Promise<GrantClient> = connectGrantClient,
 ): Promise<number> {
-	const roles = parseRoles(argv);
-	if (roles === undefined) {
+	const parsed = parseRoles(argv);
+	if (parsed === undefined) {
 		io.stderr(USAGE);
 		return 1;
 	}
+	const { kind, ...roles } = parsed;
 	for (const [flag, name] of [
 		["--runtime", roles.runtime_role],
 		["--owner", roles.owner_role],
@@ -120,7 +135,7 @@ export async function runGrantRuntime(
 		return 1;
 	}
 	try {
-		const outcome = await applyRuntimeGrants(client, roles);
+		const outcome = await applyRuntimeGrants(client, roles, kind);
 		if (outcome.ok) {
 			io.stdout(
 				`${PREFIX}${outcome.statements} statements applied for ${roles.runtime_role}\n`,

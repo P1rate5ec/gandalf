@@ -1,16 +1,23 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { RandomIdGenerator } from "../../src/adapters/ids/random.js";
 import type { Database } from "../../src/db/client.js";
 import {
+	APPEND_ONLY_TABLES,
 	applyRuntimeGrants,
 	checkRuntimeRole,
+	OWNER_ONLY_TABLES,
+	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
 } from "../../src/db/runtime_role.js";
 import { bookAppointment } from "../../src/services/booking.js";
 import { startCall } from "../../src/services/calls.js";
 import { saveConfirmedCallerDetails } from "../../src/services/contacts.js";
+import { recordInboundMessage } from "../../src/services/follow_ups/inbound_messages.js";
 import { purgeExpiredPersonalData } from "../../src/services/retention_age.js";
+import { fileEstimate } from "../../src/services/website/estimates.js";
 import { SCHEDULING_CONFIG, START } from "../integration/services/support.js";
+import { MemoryPhotos } from "../support/memory_photos.js";
 import {
 	createScratchPg,
 	pgServiceDeps,
@@ -76,9 +83,9 @@ beforeAll(async () => {
 	await applyStatementsAsOwner();
 	runtime = scratch.connect("runtime");
 	owner = scratch.connect("owner");
-	// Seed rows, as the runtime role: without a row the owner's UPDATE never reaches
+	// Seed rows, as the runtime role (the product is the owner's to add): without a row the owner's UPDATE never reaches
 	// the row trigger. The product comes first for negotiation_events.product_id.
-	const product = await runtime.db.execute(
+	const product = await owner.db.execute(
 		sql`insert into products (sku, name) values ('w1-seed', 'Seed product') returning id`,
 	);
 	const productId = String(product.rows[0]?.id);
@@ -181,12 +188,88 @@ test("the application path works as the runtime role", async () => {
 		purpose: "estimate",
 	});
 	expect(booked.ok).toBe(true);
+	// L7 (review of 2026-11-24): blanking goes through the owner's tables too, so it is his.
+	const cutoff = new Date(START.getTime() + 800 * 86_400_000);
+	await expect(purgeExpiredPersonalData(deps, cutoff)).rejects.toThrow();
 	await expect(
 		purgeExpiredPersonalData(
-			deps,
-			new Date(START.getTime() + 800 * 86_400_000),
+			pgServiceDeps(owner.db, SCHEDULING_CONFIG),
+			cutoff,
 		),
 	).resolves.toBeDefined();
+});
+
+test("the server refuses the runtime role every write on every owner-only table", async () => {
+	expect(OWNER_ONLY_TABLES.length).toBeGreaterThan(50);
+	for (const table of OWNER_ONLY_TABLES) {
+		const [column] = await scratch.admin(
+			"select column_name as name from information_schema.columns where table_schema = 'public' and table_name = $1 and is_identity = 'NO' order by ordinal_position limit 1",
+			[table],
+		);
+		const name = `"${String(column?.name)}"`;
+		expect(
+			await sqlState(runtime, `INSERT INTO "${table}" DEFAULT VALUES`),
+			table,
+		).toBe("42501");
+		expect(
+			await sqlState(runtime, `UPDATE "${table}" SET ${name} = ${name}`),
+			table,
+		).toBe("42501");
+		expect(
+			await sqlState(runtime, `SELECT 1 FROM "${table}" LIMIT 1`),
+			table,
+		).toBe("ok");
+	}
+});
+
+test("the server lets it update every table the public processes write", async () => {
+	for (const table of PUBLIC_WRITE_TABLES) {
+		if ((APPEND_ONLY_TABLES as readonly string[]).includes(table)) continue;
+		const [column] = await scratch.admin(
+			"select column_name as name from information_schema.columns where table_schema = 'public' and table_name = $1 order by ordinal_position limit 1",
+			[table],
+		);
+		const name = `"${String(column?.name)}"`;
+		expect(
+			await sqlState(
+				runtime,
+				`UPDATE "${table}" SET ${name} = ${name} WHERE false`,
+			),
+			table,
+		).toBe("ok");
+	}
+});
+
+test("the website's and the carrier line's writes work as the runtime role", async () => {
+	const deps = {
+		...pgServiceDeps(runtime.db, SCHEDULING_CONFIG),
+		ids: new RandomIdGenerator(),
+	};
+	const filed = await fileEstimate(
+		deps,
+		{
+			photos: new MemoryPhotos(),
+			lexicon: { phrases: ["gas leak"], exclusions: [] },
+		},
+		{
+			submission_key: "l7",
+			full_name: "Bo",
+			email: "bo@example.test",
+			reply_by: "email",
+			job_type: "A deck",
+			photos: [],
+		},
+	);
+	expect(filed).toMatchObject({ urgent: false });
+	expect(
+		await recordInboundMessage(deps, {
+			channel: "sms",
+			provider: "twilio",
+			provider_message_id: "SM-l7",
+			from: "+14165550102",
+			body: "STOP",
+		}),
+	).toBeDefined();
 });
 
 test("a safe runtime role has no problems", async () => {
