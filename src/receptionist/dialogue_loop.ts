@@ -15,6 +15,7 @@ import {
 } from "../domain/safety/index.js";
 import { pendingActionOf } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
+import { acknowledged } from "./acknowledge.js";
 import { untilCut } from "./cut_turn.js";
 import { settleAfterEnd } from "./ended_turn.js";
 import { LINES } from "./lines.js";
@@ -163,7 +164,7 @@ function emptyReply(
 		!attempt.ok ||
 		attempt.text !== "" ||
 		attempt.tool_calls.length > 0 ||
-		turn.texts.length > 0
+		turn.saidSomething
 	)
 		return attempt;
 	return {
@@ -295,6 +296,8 @@ function applyEffects(
 		} else if (effect.type === "end_call") {
 			turn.actions.push({ kind: "hangup" });
 			core.endReasonOverride ??= "assistant_hangup";
+			if (effect.reason === "wrong_number" || effect.reason === "spam")
+				core.endedAs = effect.reason;
 			core.hungUp = true;
 			terminal = true;
 		}
@@ -356,7 +359,9 @@ async function* modelRounds(
 		if (modelCapReached(core))
 			return { kind: "limit_reached", limit: "model_calls" };
 		let attempt = emptyReply(
-			yield* streamOnce(core, turn),
+			yield* round === 0
+				? streamOnce(core, turn)
+				: acknowledged(core, turn, streamOnce(core, turn)),
 			turn,
 			soleResponder,
 		);

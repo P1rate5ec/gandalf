@@ -109,6 +109,7 @@ export function noteCallerInput(
 	const prepared = prepare(core, input);
 	const transcript_index = core.transcript.length;
 	if (input.kind === "silence") return { ...prepared, transcript_index };
+	core.endedAs = undefined; // L-18: words after the model's goodbye are somebody talking to us
 	const last = core.lastCallerTurn;
 	let previous_row_id: string | undefined;
 	let masked_rows: string[] = [];

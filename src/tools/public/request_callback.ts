@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { upsertTaskForCall } from "../../services/intake.js";
 import { defineTool } from "../registry.js";
-import { describe, shortText } from "./common.js";
+import { confirmedContact, describe, shortText } from "./common.js";
 
 const args = z.strictObject({
 	reason: shortText(500).describe(
@@ -38,6 +38,20 @@ export const requestCallbackTool = defineTool({
 			// F1: never the registry's "request did not go through" task, nor another writer's.
 			match: "kind_and_title",
 		});
+		// L-20: nothing promises a call back before there is a number to call.
+		const phone =
+			ctx.call.from_e164 ?? (await confirmedContact(ctx))?.phone_e164 ?? null;
+		if (phone === null)
+			return {
+				status: "ok",
+				code: "callback_needs_number",
+				data: {
+					guidance:
+						"The team has the note but no number. The caller was just asked for one: take it with save_caller_details. Do not promise a call back yet.",
+				},
+				speak:
+					"I've left a note for the team. What's the best number to reach you on?",
+			};
 		return {
 			status: "ok",
 			code: task.created ? "callback_requested" : "callback_updated",

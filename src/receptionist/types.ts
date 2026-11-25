@@ -31,10 +31,26 @@ export interface TurnMetrics {
 	total_ms: number;
 }
 
+export const EXPECTS = [
+	"open",
+	"yes_no",
+	"digits",
+	"spelled",
+	"address",
+	"name",
+] as const;
+export type Expect = (typeof EXPECTS)[number];
+
 export type OutputEvent =
 	| { type: "say"; turn_id: string; text: string }
 	| { type: "action"; action: CallAction }
-	| { type: "turn_end"; turn_id: string; metrics: TurnMetrics };
+	| {
+			type: "turn_end";
+			turn_id: string;
+			/** What kind of answer the turn asked for (expect.ts): how long to wait for it. */
+			expect: Expect;
+			metrics: TurnMetrics;
+	  };
 
 export interface CallSummary {
 	call_id: string;

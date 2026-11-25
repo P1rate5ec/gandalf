@@ -8,7 +8,7 @@ test.each([
 	"okay",
 	"OK.",
 	"Right, right.",
-	"Yeah okay",
+	"Alright okay",
 ])("%s says go on", (text) => expect(isBackchannel(text)).toBe(true));
 test.each([
 	"yes",
@@ -20,5 +20,7 @@ test.each([
 	"okay book it",
 	"that's right",
 	"no right",
+	"yeah",
+	"sure",
 	"right right right right right",
 ])("%j does not", (text) => expect(isBackchannel(text)).toBe(false));

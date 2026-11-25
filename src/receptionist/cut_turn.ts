@@ -61,7 +61,7 @@ export function settleCutTurn(core: SessionCore, turn: TurnState): void {
 		wordCount(text) < turn.promptFor.content_end
 	)
 		turn.promptFor = undefined;
-	if (turn.delivered === 0 && !core.hungUp && !core.awaitingTransfer)
+	if (!turn.saidSomething && !core.hungUp && !core.awaitingTransfer)
 		core.unanswered = true;
 	if (core.mode !== "normal") return;
 	core.history.rewriteTurn(turn.id, text, true);

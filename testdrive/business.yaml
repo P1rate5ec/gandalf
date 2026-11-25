@@ -8,6 +8,11 @@ locale:
   default_country: CA
   timezone: America/Toronto
   currency: CAD
+voice:
+  acknowledgements:
+    - One moment.
+    - Let me check that for you.
+    - Just a second.
 topics:
   services:
     answer: >-

@@ -10,6 +10,7 @@ import {
 	isDatabaseUnavailable,
 } from "./dependency_error.js";
 import { quietAfterEnd } from "./ended_turn.js";
+import { expectOf } from "./expect.js";
 import {
 	enterSpoolMode,
 	enterSpoolModeQuietly,
@@ -267,7 +268,8 @@ class ReceptionistSession implements CallSession {
 		if (turn.texts.length > 0 || metrics.llm_calls > 0)
 			core.metrics.push(metrics);
 		for (const action of turn.actions) yield { type: "action", action };
-		yield { type: "turn_end", turn_id: turn.id, metrics };
+		const expect = expectOf(core, turn);
+		yield { type: "turn_end", turn_id: turn.id, expect, metrics };
 	}
 
 	/** An outage always spools; any other error spools only when the greeting broke (Task 3c), else it propagates. */

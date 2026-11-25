@@ -8,6 +8,7 @@ import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
 import { applyRecord } from "../services/spool_import.js";
 import { bounded, type IoTimer, realIoTimer } from "./io_bound.js";
+import { NOT_AN_INQUIRY_WORDS, notAnInquiry } from "./not_an_inquiry.js";
 import type { SessionCore } from "./session_core.js";
 import type { CallSummary } from "./types.js";
 
@@ -89,8 +90,9 @@ export async function finalizeWithDatabase(
 	// follow-up task; details are stored unverified once with the review task (R-06), never
 	// when the caller rejected them.
 	await closeUnfinishedActions(core.services, core.callId);
+	const notInquiry = notAnInquiry(core);
 	// BR-1: the caller left (or was cut off) before a word of the answer was sent.
-	if (core.unanswered && core.substantiveSpeech)
+	if (core.unanswered && core.substantiveSpeech && notInquiry === undefined)
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "follow_up",
 			title: "Call ended before the caller's last words were answered",
@@ -99,12 +101,17 @@ export async function finalizeWithDatabase(
 			actor: "system",
 		});
 	let records = await collectRecords(core);
-	if (
-		core.substantiveSpeech &&
+	const nothingRecorded =
 		records.lead_ids.length === 0 &&
 		records.appointment_ids.length === 0 &&
-		records.task_ids.length === 0
-	) {
+		records.task_ids.length === 0;
+	// L-18: a wrong number or spam is labelled in the summary and the audit, with no task.
+	const label =
+		nothingRecorded && !records.is_urgent && records.contact_id === null
+			? notInquiry
+			: undefined;
+	if (label !== undefined) await core.audit("not_an_inquiry", { label });
+	if (core.substantiveSpeech && nothingRecorded && label === undefined) {
 		await upsertTaskForCall(core.services, core.callId, {
 			kind: "review_unverified",
 			title: "Review call: the caller's need was not recorded",
@@ -115,7 +122,13 @@ export async function finalizeWithDatabase(
 		});
 		records = await collectRecords(core);
 	}
-	await endCall(core.services, core.callId, reason, summaryText(core, records));
+	const summary = summaryText(core, records);
+	await endCall(
+		core.services,
+		core.callId,
+		reason,
+		label === undefined ? summary : `${NOT_AN_INQUIRY_WORDS[label]} ${summary}`,
+	);
 	// EC-3/EC-4: a proposal that committed before `ended_at` was set is closed now; none can
 	// commit after it (propose refuses an ended call under the call row's lock).
 	if (await hasProposedAction(core.services.db, core.callId))

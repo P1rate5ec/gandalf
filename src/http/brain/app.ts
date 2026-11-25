@@ -84,6 +84,9 @@ import { registerTextRoutes } from "./text_routes.js";
  *                                        and the input is answered. A stream the transport closes
  *                                        early does the same. What was already sent stays the
  *                                        turn's text, so the heard prefix can be reported.
+ *                                        turn_end carries `expect` (open | yes_no | digits |
+ *                                        spelled | address | name): what the last question
+ *                                        asks for, a hint for how long to wait for the answer.
  *                                        /end does not take the call lock (a stalled stream must
  *                                        never block ending a call), so it can overlap a report
  *                                        already running. When an input's first event fails,

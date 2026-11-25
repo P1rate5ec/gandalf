@@ -172,6 +172,22 @@ export class History {
 		});
 	}
 
+	/** Words the server said after this round's tools: they go with the newest tool result. */
+	speakForLastTool(turn_id: string, text: string): void {
+		const index = this.messages.findLastIndex((m) => m.role === "tool");
+		const message = this.messages[index];
+		if (message === undefined || message.role !== "tool") return;
+		let content = message.content;
+		try {
+			const parsed = JSON.parse(content) as Record<string, unknown>;
+			content = JSON.stringify({ ...parsed, spoken_to_caller_by_system: text });
+		} catch {
+			// Tool content is always JSON built by the dialogue loop.
+		}
+		this.messages[index] = { ...message, content };
+		this.spoken.push({ turn_id, index, text, tool_content: content });
+	}
+
 	/**
 	 * R-14: the words the caller heard are distributed over the turn's assistant
 	 * messages and tool spoken segments, in history order. An assistant message is

@@ -10,6 +10,7 @@ import type { CallContext, ToolContext } from "../tools/registry.js";
 import { FallbackConversation } from "./fallback_mode.js";
 import { History } from "./history.js";
 import { TurnTimer } from "./metrics.js";
+import type { NotAnInquiry } from "./not_an_inquiry.js";
 import { matchWordPrefix } from "./spoken_prefix.js";
 import type {
 	CallAction,
@@ -56,8 +57,14 @@ export class TurnState {
 	 * not end with the caller's own words).
 	 */
 	modelAfterCode = false;
+	/** The prompt the turn before this one ended on, if it did. */
+	promptAtStart: { turn_id: string; action_id: string } | undefined;
+	/** This turn answers a read-back cut off by a listening sound (confirmation_flow.ts). */
+	backchannelFor: string | undefined;
 	/** Task 9: the action whose reply was awaited when this turn began (Task 10 reads it). */
 	awaitingAtStart: string | undefined;
+	/** The fill-in line said in this turn (acknowledge.ts): words, but no answer. */
+	acknowledgement: string | undefined;
 	/** BR-1: sentences the transport has taken; what a cut turn is cut back to. */
 	delivered = 0;
 	/** BR-1: the cut was settled (cut_turn.ts). */
@@ -75,6 +82,11 @@ export class TurnState {
 		readonly signal?: AbortSignal,
 	) {
 		this.timer = new TurnTimer(now);
+	}
+
+	/** Something was said in this turn besides the fill-in line. */
+	get saidSomething(): boolean {
+		return this.texts.length > (this.acknowledgement === undefined ? 0 : 1);
 	}
 
 	/** BR-1: the caller cut in, or the transport went away: nothing more is said in this turn. */
@@ -102,6 +114,16 @@ export class SessionCore {
 	/** BR-1: the last turn was cut before a word of it was sent; nothing has answered since. */
 	unanswered = false;
 	emergencyDelivered = false;
+	/** L-16: the caller certainly used or asked for another language (other_language.ts). */
+	otherLanguage = false;
+	/** L-16: the keypad was offered for a callback number, and whether one was keyed in. */
+	otherLanguageNumberAsked = false;
+	otherLanguageNumberTaken = false;
+	/** Fill-in lines said in this call, and the last one (acknowledge.ts). */
+	acknowledgements = 0;
+	lastAcknowledgement: string | undefined;
+	/** L-18: the model ended the call as a wrong number or spam (not_an_inquiry.ts checks it). */
+	endedAs: NotAnInquiry | undefined;
 	isUrgent = false;
 	callerAskedForHuman = false;
 	awaitingTransfer = false;
@@ -188,6 +210,8 @@ export class SessionCore {
 	readonly markedByTurn = new Map<string, string[]>();
 	/** Task 10: replies to each action's read-back the reply check kept (unclear or failed). */
 	readonly unclearReplies = new Map<string, number>();
+	/** Per action, read-backs said again because a listening sound cut them off. */
+	readonly backchannels = new Map<string, number>();
 	/**
 	 * Task 11 (round-3 note 2, ruling H): the action whose keypad prompt was spoken because the
 	 * model-call cap was reached. Read and cleared at the start of the next input.
@@ -235,6 +259,7 @@ export class SessionCore {
 		};
 		// Task 13 (addition A): read the last turn's prompt before it is cleared below.
 		const prompt = this.promptTurn;
+		turn.promptAtStart = prompt;
 		if (prompt !== undefined) {
 			const id = prompt.action_id;
 			if (this.awaitingReplyFor === id) this.unheardPrompts.set(id, 0);

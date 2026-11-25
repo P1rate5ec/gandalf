@@ -2,7 +2,7 @@ import { normalizeReply } from "./reply.js";
 
 /**
  * The sounds a listener makes while the other person is still talking ("mm-hm", "okay"): they say
- * "go on", not "yes". Whole words, lower case, letters only ("mm-hm" is "mm hm").
+ * "go on", not "yes". A word that is itself an answer ("yes", "yeah", "sure") is not one. Whole words, lower case, letters only ("mm-hm" is "mm hm").
  */
 export const BACKCHANNEL_WORDS: readonly string[] = [
 	"mm",
@@ -20,8 +20,6 @@ export const BACKCHANNEL_WORDS: readonly string[] = [
 	"okay",
 	"right",
 	"alright",
-	"sure",
-	"yeah",
 ];
 const WORDS: ReadonlySet<string> = new Set(BACKCHANNEL_WORDS);
 const MAX_WORDS = 4;

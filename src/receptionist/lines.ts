@@ -44,6 +44,14 @@ export const LINES = {
 		"I'm sorry, I can't take payment details on this line, so I didn't keep that number. The team will arrange payment with you directly.",
 	fallback_bounded_close:
 		"Thank you. The team will follow up with you. Goodbye.",
+	/** L-16: another language. */
+	only_english: "I'm sorry, I only speak English.",
+	not_that_language: "I'm sorry, I can't help in that language.",
+	team_will_call: "I've asked the team to call you back.",
+	team_will_call_now: "The team will call you back.",
+	key_in_number: "Please key in your phone number, then press pound.",
+	send_number: "Please send your phone number.",
+	goodbye: "Goodbye.",
 	/** Task 11: said before the keypad prompt when the reply could not be checked. */
 	reply_not_understood: "Sorry, I didn't catch that.",
 	/** SA-4: said once when code handled the turn's input and nothing else was said in it. */
@@ -57,6 +65,8 @@ export const EVENTS = {
 	transfer_failed:
 		"[transfer failed: no one answered. Offer to take the caller's details for a callback with request_callback.]",
 	silence: "[silence: the caller said nothing]",
+	other_language:
+		"[system: the caller used or asked for a language this line does not handle. They were told so and the team was asked to call them back. If they go on in a language you were told to speak, help them as usual. Never answer in another language.]",
 	keypad_card_removed:
 		"[keypad: the caller typed a number that looked like a payment card; it was removed, not stored, and the caller was told payment details cannot be taken on this line. Do not ask for it again.]",
 	keypad: (digits: string, outcome: string) =>
@@ -73,6 +83,8 @@ export const EVENTS = {
 		`[system: the caller said the ${tool} read-back was wrong; nothing was saved. Ask what to change.]`,
 	changed_by_caller: (tool: string) =>
 		`[system: the caller corrected the ${tool} read-back; nothing was saved. Call the tool again with the corrected details.]`,
+	backchannel: (tool: string) =>
+		`[system: the caller made a listening sound while the ${tool} read-back was being said; it decided nothing, and the system said the read-back again.]`,
 	unclear_reply: (tool: string) =>
 		`[system: the caller's reply did not clearly accept or reject the ${tool} read-back; it is still waiting. Answer the caller; the system will ask again.]`,
 	confirmation_closed:

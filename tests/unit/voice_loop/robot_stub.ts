@@ -34,6 +34,7 @@ export const say = (turn: number, text: string): WireEvent => ({
 export const end = (turn: number): WireEvent => ({
 	type: "turn_end",
 	turn_id: `turn-${turn}`,
+	expect: "open",
 	metrics: METRICS,
 });
 export const turn = (n: number, ...texts: string[]): WireEvent[] => [

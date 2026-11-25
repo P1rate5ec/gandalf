@@ -1,4 +1,5 @@
 import {
+	isBackchannel,
 	keypadPrompt,
 	stepForReply,
 	wrapReadBack,
@@ -18,7 +19,7 @@ import type { ToolResult } from "../tools/registry.js";
 import { EVENTS, LINES } from "./lines.js";
 import { modelTurn } from "./model_turn.js";
 import { checkReply } from "./reply_check.js";
-import type { SessionCore, TurnState } from "./session_core.js";
+import { type SessionCore, type TurnState, wordCount } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
 
 /**
@@ -223,6 +224,7 @@ export async function noteNeverHeard(
 ): Promise<void> {
 	const row = await pendingActionOf(core.services, core.callId);
 	if (row === undefined) return;
+	if (turn.backchannelFor === row.id) return;
 	const limit = core.services.config.limits.unheard_prompts_before_close;
 	if ((core.unheardPrompts.get(row.id) ?? 0) < limit) return;
 	const closed = await closeAndSettleDuringCall(
@@ -234,6 +236,53 @@ export async function noteNeverHeard(
 	core.unheardPrompts.delete(row.id);
 	if (turn.awaitingAtStart === row.id) turn.awaitingAtStart = undefined;
 	if (closed) core.history.addEvent(EVENTS.read_back_never_heard(row.toolName));
+}
+
+/**
+ * A listening sound ("mm-hm", "okay") while a read-back was still being said: the transport
+ * reported the turn cut short of its end. It is neither a yes nor a no; it is not counted as a
+ * prompt never heard.
+ */
+export function noteBackchannel(
+	core: SessionCore,
+	turn: TurnState,
+	text: string,
+): void {
+	const prompt = turn.promptAtStart;
+	if (prompt === undefined || core.mode !== "normal" || !isBackchannel(text))
+		return;
+	const heard = core.reportedWords.get(prompt.turn_id);
+	const whole = wordCount(core.emittedTurns.get(prompt.turn_id) ?? "");
+	if (heard === undefined || heard >= whole) return;
+	turn.backchannelFor = prompt.action_id;
+	core.unheardPrompts.delete(prompt.action_id);
+}
+
+/** Said again this often; after that the keypad is asked for. */
+const BACKCHANNEL_REPEATS = 2;
+
+/** Code's whole answer to one: no model, nothing decided, the read-back said again. */
+export async function* handleBackchannel(
+	core: SessionCore,
+	turn: TurnState,
+	text: string,
+): AsyncGenerator<OutputEvent, boolean> {
+	const id = turn.backchannelFor;
+	if (id === undefined) return false;
+	const row = await promptable(core, turn, id);
+	if (row === undefined) return false;
+	const before = core.backchannels.get(id) ?? 0;
+	core.backchannels.set(id, before + 1);
+	core.history.addCaller(text);
+	core.history.addEvent(EVENTS.backchannel(row.toolName));
+	const asked =
+		before < BACKCHANNEL_REPEATS || core.isText
+			? yield* codePrompt(core, turn, row, wrapReadBack(row.readBack))
+			: yield* askForKeypad(core, turn, row);
+	if (asked)
+		await core.audit("read_back_backchannel", { tool_name: row.toolName });
+	else yield* modelTurn(core, turn); // it lapsed meanwhile
+	return true;
 }
 
 /**

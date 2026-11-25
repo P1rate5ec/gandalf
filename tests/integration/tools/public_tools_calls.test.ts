@@ -107,6 +107,7 @@ describe("callback, messages, transfer, urgent, end", () => {
 			await h.tool("end_call", { reason: "conversation_complete" }),
 		).toEqual({
 			status: "ok",
+			speak: "Thanks for calling. Take care, goodbye.",
 			effects: [{ type: "end_call", reason: "conversation_complete" }],
 		});
 	});
