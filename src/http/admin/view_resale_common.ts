@@ -28,10 +28,7 @@ export const MINOR = "in cents: 2500 is 25.00";
 /** A date and time as the forms take it. */
 export const instantField = (name: string, called: string): Field => [
 	name,
-	`${called} (date, time and zone)`,
-	undefined,
-	undefined,
-	"2026-11-24T10:00-05:00",
+	`${called}, with its zone, such as 2026-11-24T10:00-05:00`,
 ];
 
 export const RESALE_LEDE =

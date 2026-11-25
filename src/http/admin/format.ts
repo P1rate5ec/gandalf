@@ -21,6 +21,8 @@ export interface Formatter {
 	timeInText(at: Date | null): SafeHtml;
 	/** The stamp with its zone, for Details and the record of changes. */
 	exact(at: Date | null): SafeHtml;
+	/** The day an instant is in, for what is recorded by its day. */
+	dayOf(at: Date): SafeHtml;
 	/** A day as stored ("2030-01-31"), named; what is not a day is shown as it is. */
 	day(stored: string | null): SafeHtml;
 	/** A month as stored ("2030-01"), named. */
@@ -93,6 +95,13 @@ export function createFormatter(
 			`${name(dateOf(get), today())}, ${get("hour")}:${get("minute")}`,
 		);
 	};
+	const day = (stored: string | null): SafeHtml => {
+		if (stored === null) return html`-`;
+		const date = parseDay(stored);
+		return date === undefined
+			? html`${stored}`
+			: html`<time datetime="${stored}">${dayName(date, today())}</time>`;
+	};
 	return {
 		timezone,
 		timezoneConfigured: configured !== undefined,
@@ -110,13 +119,12 @@ export function createFormatter(
 				].join("\u00a0"),
 			);
 		},
-		day(stored) {
-			if (stored === null) return html`-`;
-			const date = parseDay(stored);
-			return date === undefined
-				? html`${stored}`
-				: html`<time datetime="${stored}">${dayName(date, today())}</time>`;
+		dayOf(at) {
+			const { y, m, d } = dateOf(read(at));
+			const two = (n: number) => String(n).padStart(2, "0");
+			return day(`${y}-${two(m)}-${two(d)}`);
 		},
+		day,
 		month: (stored) => html`${monthName(stored) ?? stored}`,
 		money: formatMoney,
 	};

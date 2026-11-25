@@ -12,7 +12,6 @@ import {
 	pagehead,
 	said,
 	table,
-	words,
 } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
@@ -33,7 +32,7 @@ const ASKED: Readonly<Record<string, string>> = {
 	product: "Product asked for",
 };
 
-/** What was proposed: the answer itself where there is one, else each part by name. */
+/** What was proposed, as stored: the answer itself where there is one, else each part by name. */
 function proposed(valueJson: string): SafeHtml | string {
 	let value: unknown;
 	try {
@@ -44,11 +43,20 @@ function proposed(valueJson: string): SafeHtml | string {
 	if (typeof value === "object" && value !== null) {
 		const { answer } = value as { answer?: unknown };
 		if (typeof answer === "string") return said(answer);
-		return Object.entries(value)
-			.map(([name, part]) => `${label(name)}: ${partWords(part)}`)
+		const parts = Object.entries(value)
+			.map(([name, part]) => `${name}: ${partWords(part)}`)
 			.join("; ");
+		return said(parts);
 	}
 	return typeof value === "string" ? said(value) : String(value);
+}
+
+/** The topic as it was named, or a place in the business file in our words for it. */
+function about(path: string): SafeHtml | string {
+	const topic = /^topics\.(.+)$/.exec(path)?.[1];
+	return topic === undefined
+		? sentenceCase(ownerSentence(path))
+		: html`Your answer about ${said(topic)}`;
 }
 
 /** Part of a proposed value, flat: "Monday: 08:00, 17:00". */
@@ -57,7 +65,7 @@ function partWords(part: unknown): string {
 	if (Array.isArray(part)) return part.map(partWords).join(", ");
 	if (typeof part === "object")
 		return Object.entries(part)
-			.map(([name, inner]) => `${words(name)} ${partWords(inner)}`)
+			.map(([name, inner]) => `${name} ${partWords(inner)}`)
 			.join(", ");
 	return String(part);
 }
@@ -112,7 +120,7 @@ ${block(
 		view.proposals.map((p) => ({
 			cells: [
 				fmt.time(p.createdAt),
-				sentenceCase(ownerSentence(p.path)),
+				about(p.path),
 				proposed(p.valueJson),
 				said(p.words),
 			],

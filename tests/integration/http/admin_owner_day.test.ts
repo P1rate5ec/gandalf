@@ -188,7 +188,7 @@ test("a question is found, linked to its call, and an answer is only proposed", 
 		},
 	]);
 	expect((await get("/unanswered")).body).toContain(
-		"Your answer about financing",
+		'Your answer about <span class="said">financing</span>',
 	);
 	const proposal = (await get("/unanswered")).body;
 	expect(proposal).toContain('<span class="said">We do not.</span>');

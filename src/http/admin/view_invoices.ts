@@ -144,7 +144,7 @@ function paymentsTable(view: InvoiceDetail, fmt: Formatter): SafeHtml {
 		],
 		view.payments.map((p) => ({
 			cells: [
-				fmt.time(p.received_at),
+				fmt.dayOf(p.received_at),
 				label(p.method),
 				fmt.money(p.amount_minor, p.currency),
 				p.reverses_id !== null

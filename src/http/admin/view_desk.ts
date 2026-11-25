@@ -1,6 +1,7 @@
+import { COMPUTER_ACTIONS } from "../../domain/computer_use/policy.js";
 import { sentenceCase } from "../../domain/design/owner_words.js";
 import type { DeskSessionView } from "../../services/computer_use/desk.js";
-import { pagehead, words } from "./components.js";
+import { label, pagehead, words } from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -9,6 +10,15 @@ export interface DeskView {
 	readonly killed: boolean;
 	readonly sessions: readonly DeskSessionView[];
 }
+
+/**
+ * What waits for a yes, exactly as stored: it holds an app or a key the agent chose. Only a text
+ * that is wholly one of our own actions is put in words.
+ */
+const asked = (stored: string): string =>
+	(COMPUTER_ACTIONS as readonly string[]).includes(stored)
+		? label(stored)
+		: stored;
 
 /**
  * Approvals and live computer-use sessions. Approve and deny are the only
@@ -33,7 +43,7 @@ ${
 		? html`<p class="hint">Nothing is waiting.</p>`
 		: html`<ul class="desk-list">${pending.map(
 				(item) =>
-					html`<li class="desk-card"><p><b>${sentenceCase(words(item.summary))}</b></p><p class="hint">${item.label}</p>
+					html`<li class="desk-card"><p><b>${asked(item.summary)}</b></p><p class="hint">${item.label}</p>
 <form class="desk-actions" method="post" action="/desk/approvals/${item.id}">
 <button type="submit" name="decision" value="approve" class="btn-primary">Approve</button>
 <button type="submit" name="decision" value="deny">Deny</button>

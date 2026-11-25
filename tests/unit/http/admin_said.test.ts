@@ -49,6 +49,8 @@ const SAID_NAMES: Readonly<Record<string, string>> = {
 	answer: "the answer somebody proposed",
 	category: "a category of goods, as it was typed",
 	now: "the answer the receptionist gives today",
+	parts: "the parts of a proposed value, as stored",
+	topic: "a topic, as somebody named it",
 	title: "a stock item's title",
 	value:
 		"a field of a proposal read off a photo, or an answer that is one text",

@@ -121,9 +121,41 @@ const FACT_WORDS: Readonly<Record<string, string>> = {
 };
 const FACT_NAME = /\b[a-z]+\.[a-z_]+\b/g;
 
+/**
+ * What the services write about the owner, as it is said to him. Whole phrases only: a sentence
+ * rewritten word by word comes out wrong, and a refusal may quote what somebody typed.
+ */
+const TO_OWNER: readonly (readonly [string, string])[] = [
+	[
+		"The owner states each price, or imports the file on the price book page.",
+		"State each price, or import the file on the price book page.",
+	],
+	["Ask the owner for it.", "State it."],
+	["Ask the owner whether it is taxed.", "Say whether it is taxed."],
+	["the owner approves it first", "you approve it first"],
+	["which the owner decides", "which you decide"],
+	["is the owner's to say", "is yours to say"],
+	["unless their own words say", "unless your own words say"],
+	["in the owner's own words", "in your own words"],
+	["waits for the owner's release", "waits for your release"],
+	["the owner's yes", "your yes"],
+	["an amount the owner stated", "an amount you stated"],
+	["what the owner said", "what you said"],
+	["run the owner approved", "run you approved"],
+	["a task for the owner", "a task for you"],
+];
+
+/** A sentence of a service, said to the owner; a name in it stays as it is. */
+export function toOwner(stored: string): string {
+	return TO_OWNER.reduce(
+		(text, [about, to]) => text.replaceAll(about, to),
+		stored,
+	);
+}
+
 /** A sentence that names stored values: each name becomes the owner's word for it. */
 export function ownerSentence(stored: string): string {
-	return stored
+	const named = stored
 		.replace(FACT_NAME, (name) =>
 			Object.hasOwn(FACT_WORDS, name)
 				? (FACT_WORDS[name] ?? name)
@@ -137,9 +169,8 @@ export function ownerSentence(stored: string): string {
 				: ownerWords(name),
 		)
 		.replaceAll("setting.", "the setting for ")
-		.replaceAll("the next run of the engine", "the next run")
-		.replaceAll(/\bthe owner's\b/g, "your")
-		.replaceAll(/\bthe owner\b/g, "you");
+		.replaceAll("the next run of the engine", "the next run");
+	return toOwner(named);
 }
 
 export interface BannedWord {

@@ -1913,3 +1913,4 @@ CD-2 also covers the task written at the end of a call: a false card masks a tru
 | UI02-8 | A call printed with Details closed shows them through `::details-content`; seen in Chrome only | open |
 | UI02-9 | On a phone long lists are still long, and Shop's tabs take two lines | open; a later lane |
 | UI02-10 | A draft invoice says "Still open: 0.00" until it is issued; older than the lane | open |
+| UI02-11 | A task's body shows addresses with ids ("/suppliers/11f6..."): text a service writes (R-6) | open; older than the lane |
