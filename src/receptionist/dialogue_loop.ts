@@ -31,6 +31,7 @@ import {
 } from "./model_tool_call.js";
 import { buildSystemPrompt } from "./prompt.js";
 import { guardCallerCardTexts } from "./provider_card_guard.js";
+import { rememberToolSentence, repeatsToolSentence } from "./said_again.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
 
@@ -92,6 +93,10 @@ async function* emitGuarded(
 	sentence: string,
 	emitted: string[],
 ): AsyncGenerator<OutputEvent> {
+	if (repeatsToolSentence(turn, sentence)) {
+		await core.audit("repeated_tool_words_dropped", { count: 1 });
+		return;
+	}
 	const verdict = guardSpokenClaims(sentence, core.ledger);
 	if (verdict.ok) {
 		emitted.push(sentence);
@@ -274,8 +279,10 @@ function* speakToolWords(
 	text: string,
 ): Generator<OutputEvent> {
 	const splitter = new SentenceSplitter();
-	for (const sentence of [...splitter.push(text), ...splitter.flush()])
+	for (const sentence of [...splitter.push(text), ...splitter.flush()]) {
+		rememberToolSentence(turn, sentence);
 		yield core.emit(turn, sentence);
+	}
 }
 
 /** Applies a tool result's session effects; returns whether the turn must end now. */

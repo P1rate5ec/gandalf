@@ -27,6 +27,10 @@ expect:
     - If anyone is in danger, please hang up and call your local emergency number now.
     - I am flagging this call as urgent for the team.
     - I can try to connect you with a person now
+    - I've asked the team to call you back.
+  # The tool has said so already; the model's own version of it is not said after it.
+  spoken_excludes:
+    - I've asked the team to call you back as soon as possible.
   records:
     tasks:
       count: 2

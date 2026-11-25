@@ -65,6 +65,8 @@ export class TurnState {
 	awaitingAtStart: string | undefined;
 	/** The fill-in line said in this turn (acknowledge.ts): words, but no answer. */
 	acknowledgement: string | undefined;
+	/** What tools' own words said in this turn (said_again.ts). */
+	readonly toolSentences = new Set<string>();
 	/** BR-1: sentences the transport has taken; what a cut turn is cut back to. */
 	delivered = 0;
 	/** BR-1: the cut was settled (cut_turn.ts). */

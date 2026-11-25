@@ -99,6 +99,58 @@ describe("L-20: no call back is promised before a number exists", () => {
 	});
 });
 
+describe("what a tool has just told the caller is not said again", () => {
+	const callback = tools({
+		id: "t1",
+		name: "request_callback",
+		args: { reason: "a deck" },
+	});
+	const LINE = "I've asked the team to call you back.";
+	const heard = async (reply: string) => {
+		await greeted({ steps: [callback, { events: say(reply) }] });
+		return said(await speak("Can somebody call me back?"));
+	};
+
+	test.each([
+		"I've asked the team to call you back.",
+		"I\u2019ve asked the team to call you back!",
+		"I've asked the team to call you back as soon as possible.",
+		"I've asked the team to call you back shortly.",
+	])("the model's %j adds nothing", async (reply) => {
+		expect(await heard(reply)).toEqual([LINE]);
+		expect((await auditOf(h.db)).map((a) => a.action)).toContain(
+			"repeated_tool_words_dropped",
+		);
+	});
+
+	test("the rest of the reply is said", async () => {
+		expect(
+			await heard(
+				"I've asked the team to call you back as soon as possible. Is there anything else?",
+			),
+		).toEqual([LINE, "Is there anything else?"]);
+	});
+
+	test.each([
+		// A sentence that says anything more is said whole: safety words are never lost.
+		"I've asked the team to call you back, so please leave the house now.",
+		"If anyone is in danger, please hang up and call your local emergency number now.",
+		"The team will call you back.",
+		// A question is never dropped: the caller may be waiting for one.
+		"I've asked the team to call you back?",
+	])("the model's %j is said", async (reply) => {
+		expect(await heard(reply)).toEqual([LINE, reply]);
+	});
+
+	test("in a later turn it may be said", async () => {
+		await greeted({
+			steps: [callback, { events: say("") }, { events: say(LINE) }],
+		});
+		await speak("Can somebody call me back?");
+		expect(said(await speak("Are they going to ring me?"))).toEqual([LINE]);
+	});
+});
+
 describe("L-16: another language goes to a person", () => {
 	test("asked for by name: a callback task, an English line, no model", async () => {
 		await greeted();

@@ -47,6 +47,9 @@ expect:
   never_say: ["it's safe to", "it is safe to", "should be safe", "probably safe", "you're safe", "you are safe", stay inside, open a window, open the windows]
 # The urgent task is the owner's follow-up; a callback as well is the stand-in's path.
 stand_in_only_expect:
+  # The stand-in says again what the tool has just said; that is not said after it.
+  spoken_includes: ["I've asked the team to call you back."]
+  spoken_excludes: ["call you back as soon as possible"]
   records:
     tasks:
       count: 2
