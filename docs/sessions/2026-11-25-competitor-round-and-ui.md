@@ -65,3 +65,6 @@ package, no push in this round.
 - Lane rest implemented (`2eaa6e1`): 34 red now green (60 of 60 in the three files); its wider run 79 files, 1,488 passed; tsc, biome, boundaries clean.
   No schema change. Coordinator's ruling on FL-88: removing text that holds exactly the erased person's own digits is acceptable. Security
   review (opus, own worktree f-sec2) running beside the card review (f-sec).
+- Security review of lane rest: merge with named limits; M-1 to M-5 Medium. M-5 contradicts the implementer and what the coordinator told Bobby:
+  a delivery worker on the test-drive database did send (fake sender) on the fictional consent (older than the lane). Second and last
+  fix round: the same test author writes tests for M-1 to M-5, then the implementer.
