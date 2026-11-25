@@ -64,8 +64,9 @@ test("a spoken yes approves exactly what was read out, once, and is audited with
 	const id = await begin({ name: "book_appointment", args });
 	const approval = await openApproval(deps);
 	const asked = await surface.voice.next();
+	// D-096: the approved bytes carry the record read by code, and every field of them is said.
 	expect(asked?.speak).toBe(
-		"booker wants to book an appointment at Tuesday, January 8, 2030 at 10:00 AM. With: Pat Example. At: Tuesday, January 8, 2030 at 10:00 AM. For: visit. Do you approve?",
+		"booker wants to book an appointment at Tuesday, January 8, 2030 at 10:00 AM. With: Pat Example. At: Tuesday, January 8, 2030 at 10:00 AM. For: visit. recipient name: Pat Example. Do you approve?",
 	);
 	const request = asked?.request_id ?? "";
 	// The assistant is still speaking: its own voice approves nothing.
