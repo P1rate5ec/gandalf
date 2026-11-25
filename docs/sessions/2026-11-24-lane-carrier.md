@@ -86,3 +86,12 @@ company, an email provider, a public address or a real Postgres server.
 15. `pnpm deliver` and the carrier's database need `DATABASE_URL`: the embedded database belongs to the brain.
 16. Off is `pass` in preflight, with a code that says off; `--for live` does not require the phone line.
 17. Erasing a contact now also cancels an approved message (before, only a waiting one existed).
+
+## Last runs
+
+- 22:00 All touched carrier, delivery, config, boundary, retention and migration tests in one run (34 files, load average
+  about 130): 650 passed, 1 failed, a test that waited a fixed time (the oversized frame). It and its like now wait for
+  the thing itself; `voice.test.ts` and `alerts.test.ts` then 42 passed. Preflight files: 245 passed.
+- Nine mutations by hand, seven killed at once. One survived and got its test (an acknowledgement between listing and
+  sending). One survives by design: without the phase check a second socket is still refused by the spent ticket.
+- `tsc --noEmit`, `biome check .` and `pnpm -s boundaries` clean at each commit of this log's last two.
