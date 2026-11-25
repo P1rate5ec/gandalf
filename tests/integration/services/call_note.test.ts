@@ -497,11 +497,9 @@ describe("what they wanted and what came of it", () => {
 		});
 		await end();
 		expect((await noteOf()).lines.at(-1)).toMatch(/^For you: .*urgent/i);
-		await h.deps.db.update(ownerAlerts).set({
-			status: "acknowledged",
-			acknowledgedAt: h.deps.clock.now(),
-			acknowledgedBy: "the owner",
-		});
+		await h.deps.db
+			.update(ownerAlerts)
+			.set({ acknowledgedAt: h.deps.clock.now(), acknowledgedBy: "the owner" });
 		expect((await noteOf()).lines.at(-1)).toBe("Nothing for you to do.");
 	});
 

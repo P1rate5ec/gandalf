@@ -269,7 +269,7 @@ describe("the delivery worker's state word", () => {
 		async (argv) => {
 			d = await createDelivery();
 			await recordWorker(d.deps, "off");
-			expect((await readBeats(d.deps)).worker?.state).toBe("off");
+			expect(await worker()).toMatchObject({ state: "off" });
 			const now = d.deps.clock.now().getTime();
 			await call(d.w, {
 				startedAt: new Date(now - 5 * 60_000),
@@ -279,10 +279,10 @@ describe("the delivery worker's state word", () => {
 			const sender = new FakeSender();
 			const during: unknown[] = [];
 			sender.before = async () => {
-				const beats = await readBeats(d.deps);
+				const beat = await worker();
 				during.push([
-					beats.worker?.state,
-					sendingOf(beats.worker, d.deps.clock.now()),
+					beat === "unreadable" ? beat : beat?.state,
+					sendingOf(beat, d.deps.clock.now()),
 				]);
 			};
 			const env = {
