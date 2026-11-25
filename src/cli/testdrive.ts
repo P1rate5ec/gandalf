@@ -134,6 +134,9 @@ export function planEnvironments(
 			DATABASE_MIGRATE: "off",
 			SITE_LINK_SECRET: options.link_secret,
 			PHOTO_DIR: TESTDRIVE_PHOTOS,
+			// The same copy the other processes read and the owner's assistant may change.
+			ADMIN_BUSINESS_CONFIG: BUSINESS_FILE,
+			JOB_PHOTO_DIR: "var/testdrive/job_photos",
 		},
 		site: {
 			...base,

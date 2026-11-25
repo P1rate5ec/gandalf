@@ -271,10 +271,10 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two and the unanswered page's two", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(9);
+		expect(printed.match(/POST/g)).toHaveLength(12);
 		expect(printed).toContain("photo (POST)");
 		expect(printed).toContain("look (POST)");
 		expect(printed).toContain("propose (POST)");
@@ -283,5 +283,51 @@ describe("read-only", () => {
 		expect(printed).toContain("switch (POST)");
 		expect(printed).toContain("simulate (POST)");
 		expect(printed).toContain(":action (POST)");
+		expect(printed).toContain("photos (GET, POST)");
+		expect(printed).toContain(":act (POST)");
+	});
+
+	test("every one of them is behind the login and refuses another site's form", async () => {
+		const id = "00000000-0000-4000-8000-0000000000ff";
+		const writes = [
+			"/desk/kill",
+			`/desk/approvals/${id}`,
+			"/functions/1/switch",
+			"/functions/1/simulate",
+			"/follow-ups/settings",
+			"/resale/photo",
+			"/resale/intake",
+			"/unanswered/look",
+			"/unanswered/propose",
+			"/office/price",
+			`/jobs/${id}/photos`,
+			`/jobs/${id}/photos/${id}/remove`,
+		];
+		const printed = fx.app.printRoutes({ commonPrefix: false });
+		expect(printed.match(/POST/g)).toHaveLength(writes.length);
+		const before = await checksumAllTables(fx.deps);
+		for (const [i, url] of writes.entries()) {
+			const post = (headers: Record<string, string>) =>
+				fx.app.inject({
+					method: "POST",
+					url,
+					remoteAddress: `10.9.0.${i + 1}`,
+					headers: {
+						"content-type": "application/x-www-form-urlencoded",
+						...headers,
+					},
+					payload: "x=1",
+				});
+			const open = await post({ "sec-fetch-site": "same-origin" });
+			expect(open.statusCode, url).toBe(401);
+			for (const from of ["cross-site", "same-site"]) {
+				const res = await post({
+					authorization: GOOD_AUTH,
+					"sec-fetch-site": from,
+				});
+				expect(res.statusCode, `${url} ${from}`).toBe(403);
+			}
+		}
+		expect(await checksumAllTables(fx.deps)).toEqual(before);
 	});
 });

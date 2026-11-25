@@ -62,7 +62,9 @@ async function main(): Promise<void> {
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildAdminApp> | undefined;
 	try {
-		const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
+		const config = loadBusinessConfig(
+			process.env.ADMIN_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
+		);
 		const started = buildAdminApp({
 			services: serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
 			login: resolved.login,

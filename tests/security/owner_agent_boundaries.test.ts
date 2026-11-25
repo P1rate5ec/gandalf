@@ -8,6 +8,7 @@ import {
 	createOwnerRegistry,
 	ORCHESTRATOR_TOOL_NAMES,
 } from "../../src/tools/owner/index.js";
+import { OFFICE_TOOLS } from "../../src/tools/owner/office_tools.js";
 import { MAX_SPECIALIST_TOOLS } from "../../src/tools/owner/orchestration_tools.js";
 import {
 	RESALE_PHOTO_TOOLS,
@@ -170,6 +171,20 @@ describe("the provider's limits", () => {
 		expect(w.tools).toBeLessThanOrEqual(PROVIDER_TOOL_LIMITS.strict_tools);
 		expect(w.optional).toBeLessThanOrEqual(
 			PROVIDER_TOOL_LIMITS.optional_parameters,
+		);
+	});
+
+	test("the office tools add no optional parameter, and each one's gate is declared", () => {
+		for (const tool of OFFICE_TOOLS) {
+			expect(weigh([tool.name]).optional, tool.name).toBe(0);
+			expect(tool.scope).toBe("owner");
+		}
+		/* A specialist of office tools only, at its most, still fits. */
+		const names = OFFICE_TOOLS.slice(0, MAX_SPECIALIST_TOOLS).map(
+			(t) => t.name,
+		);
+		expect(weigh([...names, "ask_owner"]).tools).toBeLessThanOrEqual(
+			PROVIDER_TOOL_LIMITS.strict_tools,
 		);
 	});
 });

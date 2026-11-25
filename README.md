@@ -141,6 +141,8 @@ start, so a changed value needs a restart.
 |---|---|---|---|
 | `BRAIN_API_TOKEN` | `pnpm brain` (at least 16 characters) and `pnpm voice:loop` (the same value, sent to the brain it is pointed at) | none | Bearer token the brain API requires |
 | `ADMIN_LOGIN_FILE` | No | `var/admin_login.json` | Path of the inspection login file (salted hash, mode 0600), read by `pnpm admin` and written by `pnpm admin:set-login`. `var/` is git-ignored, and so is any file named `admin_login.json` |
+| `JOB_PHOTO_DIR` | No | `var/job_photos` | Folder of the job photos (mode 0700), served only behind the inspection login |
+| `ADMIN_BUSINESS_CONFIG` | No | `config/business/business.yaml` | Business facts the inspection pages use; the test drive sets its fictional file |
 | `DATABASE_URL` | No | unset | Postgres connection string. When unset, PGlite on disk is used |
 | `ADMIN_HOST` | No | `127.0.0.1` | Bind address of the inspection UI |
 | `ADMIN_PORT` | No | `4301` | Port of the inspection UI |
