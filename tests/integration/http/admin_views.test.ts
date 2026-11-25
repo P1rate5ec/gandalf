@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { calls } from "../../../src/db/schema.js";
 import { createFormatter } from "../../../src/http/admin/format.js";
@@ -83,12 +84,87 @@ describe("calls", () => {
 		);
 		expect(res.body).toContain("turn-caller");
 		expect(res.body).toContain("turn-assistant");
-		expect(res.body).toContain("interrupted");
+		expect(res.body).toContain("cut off");
 		expect(res.body).toContain("confidence 0.91");
 		expect(res.body).toContain("total_ms 120");
 		expect(res.body).toContain("search_products");
 		expect(res.body).toContain("call_started");
 		expect(res.body).toContain("disclosed");
+	});
+
+	test("the note's place first, then who, then the words, then Details", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const at = [
+			'id="note"',
+			'id="who"',
+			'id="transcript"',
+			'<details class="more"',
+		].map((s) => body.indexOf(s));
+		expect(at.every((n) => n > 0)).toBe(true);
+		expect([...at].sort((a, b) => a - b)).toEqual(at);
+		expect(body.match(/<details class="more"/g)).toHaveLength(1);
+	});
+
+	test("until F-01 the note says there is none, and nothing is called confirmed", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const note = body.slice(
+			body.indexOf('id="note"'),
+			body.indexOf('id="who"'),
+		);
+		expect(note).toMatch(
+			/There is no note for this call yet\. The words are below\.|This call has not ended\./,
+		);
+		const head = body.slice(
+			body.indexOf('id="note"'),
+			body.indexOf('id="transcript"'),
+		);
+		expect(head).not.toMatch(/confirmed|verified|booked|Left no request/i);
+		expect(head).toContain("It does not prove who called.");
+		expect(head).toContain("+15550100123");
+		expect(head).toContain(`href="/contacts/${fx.contactId}"`);
+	});
+
+	test("a call that has not ended says so, and one with nobody linked says that", async () => {
+		const [open] = await fx.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider: "simulator",
+				providerCallId: "still-open",
+				startedAt: fx.deps.clock.now(),
+			})
+			.returning({ id: calls.id });
+		const { body } = await get(`/calls/${open?.id}`);
+		expect(body).toContain("This call has not ended.");
+		expect(body).not.toContain("There is no note for this call yet.");
+		expect(body).toContain("nobody linked");
+		expect(body).toContain("No words on record.");
+		await fx.deps.db.delete(calls).where(eq(calls.id, open?.id ?? ""));
+	});
+
+	test("the transcript is words; timings, steps and the record are in Details", async () => {
+		const { body } = await get(`/calls/${fx.callId}`);
+		const main = body.slice(body.indexOf("<main"));
+		const cut = main.indexOf('<details class="more"');
+		for (const inner of [
+			"confidence 0.91",
+			"total_ms 120",
+			"search_products",
+			"call_started",
+			"disclosed",
+			"v1",
+		]) {
+			expect(main.slice(0, cut), inner).not.toContain(inner);
+			expect(main.slice(cut), inner).toContain(inner);
+		}
+		const words = main.slice(main.indexOf('id="transcript"'), cut);
+		expect(words).toContain("<b>Caller</b>");
+		expect(words).toContain("<b>Receptionist</b>");
+		expect(words.indexOf("Hello")).toBeGreaterThan(0);
+		expect(words.indexOf("Hello")).toBeLessThan(
+			words.indexOf("How can I help?"),
+		);
+		expect(words).toContain("cut off");
 	});
 
 	test("simulated call detail is labelled", async () => {

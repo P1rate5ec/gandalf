@@ -89,12 +89,9 @@ export function definePreviewChecks(
 ): void {
 	describe("the owner's words on every preview page", () => {
 		test("no internal word is shown outside Details", () => {
-			// The call page takes its words in the next commit (UI-02 task 5).
-			const hits = files()
-				.filter((file) => !/^call-\d+\.html$/.test(file))
-				.flatMap((file) =>
-					internalWords(read(file)).map((hit) => `${file}: ${hit}`),
-				);
+			const hits = files().flatMap((file) =>
+				internalWords(read(file)).map((hit) => `${file}: ${hit}`),
+			);
 			expect(hits).toEqual([]);
 		});
 

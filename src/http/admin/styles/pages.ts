@@ -1,13 +1,11 @@
 /** Page layer: the call page (note, who, words), the contact card, More and Settings, messages. */
 export const PAGES_CSS = `
-.call-note { padding: var(--spacing-4) var(--spacing-5); }
-.call-grid { display: grid; gap: var(--spacing-5); align-items: start; }
-.call-side { display: grid; gap: var(--spacing-4); }
+.call-top { display: grid; gap: var(--spacing-4); margin-bottom: var(--spacing-8); }
+.call-note { display: grid; gap: var(--spacing-2); padding: var(--spacing-4) var(--spacing-5); }
+.call-note p { color: var(--color-text-secondary); }
 .call-thread { min-width: 0; }
 .side-card { padding: var(--spacing-3) var(--spacing-5); }
-.side-title { font-weight: var(--font-weight-semibold); }
-.metric-strip { list-style: none; display: flex; flex-wrap: wrap; gap: var(--spacing-2) var(--spacing-5); margin: 0 0 var(--spacing-5); padding: 0; color: var(--color-text-secondary); }
-.metric-strip li { display: inline-flex; gap: var(--spacing-1); }
+.side-card h2 { padding: var(--spacing-1) 0 var(--spacing-2); }
 
 .thread-panel { padding: var(--spacing-5); }
 .transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--spacing-3); }

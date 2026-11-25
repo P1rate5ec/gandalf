@@ -35,6 +35,7 @@ beforeAll(async () => {
 		kind: "speech",
 		text: "Metric exactness check.",
 		metrics: {
+			heard: "unconfirmed",
 			total_ms: 166.48123,
 			tool_ms: 0,
 			llm_ms: 1.5,
@@ -369,7 +370,7 @@ describe("pill tones and stored values (fix round 1)", () => {
 				if (tone === "flag" || (extra ?? "").includes("pill-check")) continue;
 				if (
 					label === "unverified" ||
-					label === "interrupted" ||
+					label === "cut off" ||
 					label === "inactive"
 				)
 					continue;
@@ -404,7 +405,10 @@ describe("pill tones and stored values (fix round 1)", () => {
 			expect(body, chip).toContain(`<li class="kv">${chip}</li>`);
 		expect(body).not.toContain("skipped");
 		expect(body).not.toContain("nested");
+		// BR-5, in the owner's words: what the caller may never have heard is not shown as heard.
+		expect(body).toContain("may not have been heard");
 		const pinned = await get(`/calls/${fx.callId}`);
+		expect(pinned).not.toContain("may not have been heard");
 		expect(pinned).toContain('<li class="kv">total_ms 120</li>');
 	});
 });
