@@ -134,12 +134,12 @@ describe("applyRuntimeGrants on PGlite", () => {
 		expect(await privilege("audit_events", "INSERT")).toBe(false);
 	});
 
-	test("a safe runtime role gets the seven statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
+	test("a safe runtime role gets the eight statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
 		// ALTER DEFAULT PRIVILEGES FOR ROLE "w1_ow" succeeds here because the session user is
 		// a superuser (no membership in w1_ow is needed).
 		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
 			ok: true,
-			statements: 7,
+			statements: 8,
 		});
 		for (const table of ["audit_events", "negotiation_events"]) {
 			expect(await privilege(table, "INSERT"), `${table} INSERT`).toBe(true);
@@ -147,5 +147,23 @@ describe("applyRuntimeGrants on PGlite", () => {
 			expect(await privilege(table, "UPDATE"), `${table} UPDATE`).toBe(false);
 		}
 		expect(await privilege("contacts", "UPDATE")).toBe(true);
+	});
+
+	test("the owner agent's tables are read only for the runtime role, and the database says so", async () => {
+		await applyRuntimeGrants(grantClient, roles);
+		const { rows } = await pg.query<{ relname: string }>(
+			"select relname from pg_class where relname like 'owner\\_agent\\_%' and relkind = 'r'",
+		);
+		expect(rows.length).toBeGreaterThan(8);
+		for (const { relname } of rows) {
+			expect(await privilege(relname, "SELECT"), relname).toBe(true);
+			expect(await privilege(relname, "INSERT"), relname).toBe(false);
+			expect(await privilege(relname, "UPDATE"), relname).toBe(false);
+		}
+		await q(`SET ROLE ${RUNTIME}`, []);
+		await expect(
+			q("update owner_agent_approvals set state = 'approved'", []),
+		).rejects.toThrow(/permission denied/);
+		await q("RESET ROLE", []);
 	});
 });

@@ -215,7 +215,7 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		await q(`REVOKE CREATE ON DATABASE "${database}" FROM ${RUNTIME}`);
 		expect(await applyRuntimeGrants(grantClient, decoyRoles)).toEqual({
 			ok: true,
-			statements: 7,
+			statements: 8,
 		});
 		expect(await privilege("public.audit_events", "UPDATE")).toBe(false);
 		expect(await privilege("public.negotiation_events", "UPDATE")).toBe(false);
@@ -359,7 +359,7 @@ describe("checkRuntimeRole refuses what the first checker called safe (PGlite)",
 		for (const run of ["first", "re-run"]) {
 			expect(await applyRuntimeGrants(grantClient, roles), run).toEqual({
 				ok: true,
-				statements: 7,
+				statements: 8,
 			});
 			expect(await checkRuntimeRole(q, roles), run).toEqual([]);
 		}

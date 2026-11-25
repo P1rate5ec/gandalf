@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { runtimeRoleStatements } from "../../../src/db/runtime_role.js";
+import { declaredTables } from "../../../src/services/preflight/grant_reads.js";
 
 // The seven statements are copy fixed by the plan (Task 6, "Grants"). An exact array
 // match means a statement that grants more (DELETE, TRUNCATE, TRIGGER, UPDATE on an
@@ -15,17 +16,37 @@ const EXPECTED = [
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE ON TABLES TO "nick_runtime";',
 	'ALTER DEFAULT PRIVILEGES FOR ROLE "nick_owner" IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO "nick_runtime";',
 ];
+/** The eighth takes the owner agent's tables away; the tables are the code's own. */
+const OWNER_AGENT_REVOKE =
+	/^REVOKE INSERT, UPDATE ON TABLE (public\."owner_agent_[a-z_]+"(, )?)+ FROM "nick_runtime";$/;
 
 const BAD_NAMES = ["Nick", "a;drop", "", "a".repeat(64)];
 
 describe("runtimeRoleStatements", () => {
-	test("builds exactly the seven grant statements for nick_runtime and nick_owner", () => {
+	test("builds exactly the eight grant statements for nick_runtime and nick_owner", () => {
+		const built = runtimeRoleStatements({
+			runtime_role: "nick_runtime",
+			owner_role: "nick_owner",
+		});
+		expect(built.slice(0, 7)).toEqual(EXPECTED);
+		expect(built).toHaveLength(8);
+		expect(built[7]).toMatch(OWNER_AGENT_REVOKE);
+	});
+
+	test("every owner agent table of the schema is in the revoke, and only those", () => {
+		const last = runtimeRoleStatements({
+			runtime_role: "nick_runtime",
+			owner_role: "nick_owner",
+		}).at(-1);
+		const declared = declaredTables()
+			.map((table) => table.name)
+			.filter((name) => name.startsWith("owner_agent_"));
+		expect(declared.length).toBeGreaterThan(8);
 		expect(
-			runtimeRoleStatements({
-				runtime_role: "nick_runtime",
-				owner_role: "nick_owner",
-			}),
-		).toEqual(EXPECTED);
+			[...(last ?? "").matchAll(/"(owner_agent_[a-z_]+)"/g)]
+				.map((m) => m[1])
+				.sort(),
+		).toEqual(declared.sort());
 	});
 
 	test.each(BAD_NAMES)("throws for the runtime role name %j", (name) => {

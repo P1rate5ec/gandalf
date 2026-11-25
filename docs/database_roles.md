@@ -161,7 +161,7 @@ With `DATABASE_URL` connecting as `nick_owner`:
    change: the runtime role's `SELECT, INSERT, UPDATE` are granted on whole tables (statements 2
    and 5), so they cover a column added to an existing table. The schema gate does catch a
    database that has missed it (a missing column).
-2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the seven grant
+2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the eight grant
    statements of `runtimeRoleStatements` in one transaction:
    - It first checks the runtime role, ignoring `create_on_public` (statement 1 fixes it).
      On any problem it rolls back and exits 1 with
@@ -169,7 +169,7 @@ With `DATABASE_URL` connecting as `nick_owner`:
    - It then applies the statements and checks again, in full, inside the same transaction.
      On any problem it rolls back and exits 1 with
      `db:grant-runtime: rolled back; still unsafe after the grants: <problems>`.
-   - On success it commits and prints `db:grant-runtime: 7 statements applied for nick_runtime`.
+   - On success it commits and prints `db:grant-runtime: 8 statements applied for nick_runtime`.
 
    It never prints `DATABASE_URL` or any part of it, and never creates a role or a password.
 
@@ -206,6 +206,17 @@ append-only table keeps `UPDATE`** for the runtime role until statement 4 is ext
 (`runtimeRoleStatements` in `src/db/runtime_role.ts`), together with the migration that adds
 the table and its triggers.
 
+**The owner agent's tables (statement 8, 2026-11-24).** The runtime role reads the
+`owner_agent_...` tables and cannot insert or update them, so the public brain cannot write an
+approval, a task or a schedule. A migration that adds such a table leaves it writable by the
+default privileges until the grant command runs again. Consequences: `pnpm owner`,
+`pnpm owner:server` and `pnpm onboard` connect as the owner role (`OWNER_DATABASE_URL`), and
+`pnpm retention:purge` and `pnpm contact:delete` must connect as the owner role once the owner
+agent has been used: as the runtime role, the run that has an owner-agent row to blank is refused
+by the database and rolls back (nothing half erased). Checked on PGlite
+(`tests/integration/db/runtime_role_check.test.ts`); on a real server it needs `pnpm test:pg`,
+never run (BLOCKED).
+
 ### Which role runs the other commands
 
 Derived from the code (not run against a real server):
@@ -214,7 +225,7 @@ Derived from the code (not run against a real server):
 |---|---|---|
 | `pnpm seed` | runtime, with `DATABASE_MIGRATE=off` | inserts demo rows through the services: `SELECT`, `INSERT`, `UPDATE` only. It refuses in production anyway |
 | `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
-| `pnpm contact:delete` | runtime, with `DATABASE_MIGRATE=off` | erasure overwrites columns (`UPDATE`) and writes an audit row (`INSERT`); no service deletes a row |
+| `pnpm contact:delete` | runtime, with `DATABASE_MIGRATE=off`; owner once the owner agent has been used (above) | erasure overwrites columns (`UPDATE`) and writes an audit row (`INSERT`); no service deletes a row |
 | `pnpm admin:set-login` | neither | it never opens the database; it writes the login file (`ADMIN_LOGIN_FILE`) |
 | `pnpm db:migrate`, `pnpm db:grant-runtime` | owner | migrations need `CREATE` and ownership; the grants are given by the owner |
 
@@ -279,6 +290,6 @@ statements behind a long lock wait. A failed command prints its class and code o
   `DATABASE_MIGRATE` switch. They do **not** prove that PostgreSQL enforces the grants: PGlite
   runs as a superuser that owns everything. They are not the PostgreSQL proof and must not
   be cited as it.
-- **What a pass means.** `db:grant-runtime: 7 statements applied` means the checks above
+- **What a pass means.** `db:grant-runtime: 8 statements applied` means the checks above
   found nothing at that moment, on that server. It does not mean the running process logs
   in as that role, that nothing changed since, or that anything under "Not checked" holds.
