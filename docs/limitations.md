@@ -1684,3 +1684,12 @@ Not proven: a real phone call, a live model evaluation, a restore onto a deploye
 database, and the container image actually starting. Hosted CI has still not completed a
 job on this account. The unmerged `w3/policy` lane and `lane/speech` were not merged.
 `wip/round2-remediation` was not merged.
+
+## 2026-11-24: fixes after the independent drive (lane `f-fixc`), tested in simulation only
+
+Nothing on a call asks for consent to reminders, so a visit booked by phone gets none until the owner
+records consent; the test drive alone can record a labelled fictional one. A caller whose number
+another record holds gets a visit on a separate record and no written message; asking for one still
+answers differently for such a number. A merge of the two records is the team's, by hand. The test
+drive's check of who holds a port needs `lsof` and `ps`; without them it starts nothing. Site limits
+are counted in the memory of one process.

@@ -923,3 +923,11 @@ still his to check.
   unknown tax has no total and no margin. The review trigger also covers a recorded sale. Photos go to the
   model provider only behind `OWNER_STOCK_DESCRIBER` and a yes each time. Rulings R1 to R16 in
   `docs/sessions/2026-11-24-lane-resale.md`.
+
+- **Fixes after the independent drive (2026-11-24, lane `f-fixc`, implementer's rulings, for Bobby to confirm;
+  number given at merge).** A caller whose stated number another record holds books and files on a separate,
+  unverified record of their own; nothing attaches, nothing is disclosed and no message goes to it. A waiting
+  draft about a visit that moved or was cancelled is withdrawn and drafted again; a released one is never
+  touched. Reminder consent by a spoken yes is not decided, so nothing asks for it; the test drive alone can
+  record a labelled fictional one. Site form limits are business configuration. An unknown value of a switch
+  stops the start and says what is accepted. Details in `docs/sessions/2026-11-24-fix-c.md`.
