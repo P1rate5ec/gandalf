@@ -257,6 +257,8 @@ describe("BR-2 a development dependency is not importable from src/", () => {
 describe("BR-3 each folder imports only the packages its row of the allow-list names", () => {
 	test("BR-3 the allow-list is the one derived from the real tree on 2026-11-16", () => {
 		expect(PACKAGE_ALLOW_LIST).toEqual({
+			// 2026-11-24: the carrier's socket messages.
+			"adapters/carrier": ["zod"],
 			"adapters/eval_models": ["@anthropic-ai/sdk", "zod"],
 			"adapters/llm": ["@anthropic-ai/sdk"],
 			"adapters/logging": ["pino"],
@@ -271,6 +273,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"http/brain": ["fastify", "pino", "zod"],
 			// 2026-11-24: the test phone (pnpm testdrive).
 			"http/phone": ["fastify", "zod"],
+			// 2026-11-24: the carrier server (pnpm carrier).
+			"http/carrier": ["fastify", "pino", "zod"],
 			// 2026-11-24: the owner's own server (src/owner/http).
 			"owner/http": ["fastify", "zod"],
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],

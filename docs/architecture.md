@@ -105,7 +105,8 @@ to 3 of the 2026-11-16 review; the rule, layout and package tables are in
   [services-layer]; `tools` import `services`, `domain`, `tools`, `config` and ports
   [tools-layer]; `http/admin` reads through `services`, `domain` and `config`
   [http-admin-layer]; `http/phone` (the test phone) reaches the
-  brain only over HTTP [http-phone-layer]; `http/brain` reaches `receptionist`, `tools`, `services`, `domain`,
+  brain only over HTTP [http-phone-layer]; `http/carrier` (the phone line) does the same and
+  imports no vendor adapter [http-carrier-layer]; `http/brain` reaches `receptionist`, `tools`, `services`, `domain`,
   `config`, `http/shared` and ports [http-brain-layer]; `http/shared` imports only itself and
   ports [http-shared-layer]; `services/owner` is importable only from the owner side and `cli`
   [owner-services-only]; vendor SDKs only under `adapters/`, `src/evals` included
