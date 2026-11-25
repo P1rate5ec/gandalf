@@ -923,3 +923,109 @@ still his to check.
   unknown tax has no total and no margin. The review trigger also covers a recorded sale. Photos go to the
   model provider only behind `OWNER_STOCK_DESCRIBER` and a yes each time. Rulings R1 to R16 in
   `docs/sessions/2026-11-24-lane-resale.md`.
+
+- **D-085 Moving and cancelling a visit on a call (2026-11-24; added late, written on 2026-11-24 from
+  `docs/sessions/2026-11-24-test-day.md` and `src/services/visit_number.ts`; FOR BOBBY TO CHECK).** The
+  log refers to D-085 as the design of move and cancel, but the number was never entered here (D-086
+  followed it). Bobby's ruling of the day: "the receptionist needs to be able to move and cancel
+  appointments". This reverses D-081's owner-task-only outcome for moving and cancelling. Caller ID stays
+  no authority. A visit is proven by the call that booked it, or by an 8-digit visit number given at
+  booking (migration 0007, `appointments.visit_number`, unique among live visits). Three wrong numbers per
+  call and thirty a day per door (website and chat; phone and texts, counted apart since D-097) end in the
+  team getting every request, right number or not, so the answer tells a guesser nothing; a wrong and a
+  missing number get the same answer. `scheduling.self_service_changes` takes `visit_number` (default) or
+  `owner_task_only`. Visit numbers are erased with their visit. Layer: tested in simulation (16 of 16 in
+  `tests/integration/tools/visit_number.test.ts`; run on a stand-in model, never Claude).
+
+- **D-089 Lane turns (2026-11-24; implementer's rulings; FOR BOBBY TO CHECK; log
+  `docs/sessions/2026-11-24-lane-turns.md`).** Only the fill-in line's presence is configuration
+  (`voice.acknowledgements`; none approved, none said). "okay", "right", "mm-hm" are backchannels; "yeah" and
+  "sure" are answers; a backchannel never confirms or voids a read-back (it is said again, twice, then the
+  keypad). L-16 asks for the keypad at once when there is no caller ID. L-18: a wrong-number label counts only
+  for a short quiet call. "$" is said "dollars". `lane/speech` was not merged; only its number-word idea was
+  taken. A reply later than a human could have spoken is reported unheard, so it confirms nothing. The
+  heard prefix on the phone is an estimate that errs short.
+
+- **D-090 Lane carrier (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-carrier.md`,
+  rulings 1 to 17).** A signature proves the sender, not that a request is new: the call's state and a
+  one-time ticket refuse replays. A transfer goes only to `CARRIER_TRANSFER_NUMBER`. A message goes only
+  after its row is committed as `sending`; no clear answer is `unknown`; a trigger refuses to send a settled
+  row again. Queued messages need the owner's approval of exactly those words. Unset quiet hours hold
+  customers' messages; emergency alerts pass quiet hours and caps, never the switch or list. A reply to a
+  text needs no consent beyond the text, has its own caps and is never tried again. Seeded and simulated
+  contacts are never sent to. Off is `pass` in preflight. **For Bobby:** the owner alert holds no caller
+  number or word (ruling 12); he may prefer the number in it (Q-51).
+
+- **D-091 Lane website (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-website.md`,
+  rulings 1 to 11).** A web form is one ended `calls` row, no caller ID, not counted against call caps. The
+  reply to a form is a draft in `outbound_messages`, not an engine message (the engine needs a consent only
+  the owner writes, E-23). What a visitor states never selects another contact (a match is a "possible
+  duplicate" task). Bad photos are dropped and said so; photos are served only behind the login. A booking
+  link is a keyed hash over a record id and an end time: not revocable one by one; changing `SITE_LINK_SECRET`
+  ends all. One calendar link live at a time; the purpose and the visit number never in a feed. Ruling 3
+  (typed details saved as confirmed) is replaced by D-097's L3.
+
+- **D-092 Lane office (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-office.md`,
+  rulings 1 to 19).** A form on the signed-in pages is the owner's own word; an agent must quote him word for
+  word including the amount. Drafting is free; every act that counts is gated with number, version and total
+  in the approved bytes. One currency (`locale.currency`); without it nothing is priced. A deposit is an
+  amount or percent he named, tax `included` or `unknown`, credited on the final invoice (when tax is due on a
+  deposit is his and an accountant's to say, Q-52). A payment is his record, never a card; wrong ones are taken
+  back by a reversal row (append-only). Estimates never expire by themselves. Invoice reminders sit in the
+  engine under their own switch, off. A supplier's words are stored as theirs and agreeing changes the record
+  only. Job photos: bytes decide the type, 8 MB, location data not stripped. Messages released to the outbox
+  are now governed by D-096.
+
+- **D-093 Lane resale (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-resale.md`, R1 to
+  R16).** This is the number of the unnumbered "Resale desk" entry above. Cost, place and origin are owner-only
+  tables beside `products`. One offer ladder per person; an offer no better than the last climbs no step.
+  "Escalate", "stopped", "disabled" and "reject" are one sentence to the buyer. Another currency in the buyer's
+  words is not judged. The owner may agree a price the policy would not (his word; since D-096 it needs his
+  own words for the price). A buying counter is the opening share of the maximum, never the maximum; a
+  purchase above the limit is recorded with a flag, not refused. With tax unknown a sale has no total or
+  margin. Describing photos is effect `network`: asked each time.
+
+- **D-094 Lane ownerside (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-ownerside.md`,
+  R1 to R18).** A new gated effect `owner_rule` covers anything that changes what the business says, sends,
+  charges or may do; switching a function off is gated too. A gated tool's arguments carry the content the
+  owner approves and the tool refuses if the stored row differs. Consent and opt-outs are read only for the
+  assistant. The client's business file is written only by `pnpm onboard --client-file` at a terminal, never
+  by the assistant; confirming a proposal writes the file first, the row second. Briefings and debriefs are
+  read out by code, once a business day, only while an owner page is open. A standing task needs his yes and
+  fires once, late, if missed. Practice calls run in a child process with no database or token. The Assistant
+  page has no control; its link redirects to the owner's server. A proposal is inert, so the inspection role
+  may write one.
+
+- **D-095 Lane int (2026-11-24; log `docs/sessions/2026-11-24-lane-int.md`; FOR BOBBY TO CHECK).** Of nine
+  failing tests, most were stale pins; two were product faults, both fixed: an unproven visit request left no
+  team task when anything else was recorded (invariant 7; now `src/services/unproven_visit.ts` files one task
+  per request), and a lost move had no customer on its task. `tests/support/schema_since.ts` derives what an
+  older database lacks from drizzle's snapshots. Left open and registered: append-only tables guarded by
+  triggers only (FL-60), and three small gaps in the idle sweep and tool-less requests.
+
+- **D-096 Lane fixa (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-fixa.md`; review
+  findings H1, H3, H4, M1 to M6, L6, L9, L10, L12b).** A written estimate, change order, invoice or purchase
+  request goes into the outbox as `pending_approval` and its document is `awaiting_release`; the one release is
+  `approveOutboundMessage`, and in the same transaction the document becomes sent or issued (migration 0017).
+  A gated tool may carry a `record` that code reads when the owner is asked and again when the act runs; a
+  change refuses the yes. A price an agent sets must be in the owner's own words (price import, agreement
+  price, buying limits); a standing task's text is not his word; an agent's tax class is the stored one. No
+  deposit or progress bill after a live final; only issued ones are credited. A refund is capped at the sale's
+  total, or its subtotal while tax is unknown. A message with no contact goes to its own address. Ready-made
+  specialists for office and resale exist; a stored one is never overwritten. An approval over 12,000
+  characters is refused in conversation.
+
+- **D-097 Lane fixb (2026-11-24; FOR BOBBY TO CHECK; log `docs/sessions/2026-11-24-lane-fixb.md`, rulings
+  1 to 6; review findings H2, M7 to M11, L1 to L5, L7, L8, L11, L12a).** Three database roles: the public
+  processes (brain, site, carrier, deliver, spool:replay, calendar:link) run as the runtime role, which writes
+  25 tables; `pnpm admin` runs as an office role (`pnpm db:grant-runtime --office`); owner, owner:server,
+  onboard, retention:purge and contact:delete run as the owner role. Bobby creates the third role (Q-54).
+  The reply a visitor asks for by submitting a form has a `consent_records` row (the older call-path record,
+  Q-21); `message_consents` is untouched and a STOP still wins. A web booking leaves typed details
+  unverified (replaces D-091's ruling 3). A call is kept at most five hours, a quiet one two minutes. A refused
+  provider key uses up no try. `CARRIER_PORT` defaults to 4340 (it clashed with the owner's 4320). Visit
+  number tries are counted before they are made. A one-word name is not taken out of the owner's words by an
+  erasure; the owner reads those himself.
+
+<!-- D-098 is RESERVED for lane fixc (branch `lane/f-fixc`, `89b7268`, not merged when this was written). Add its entry from `docs/sessions/2026-11-24-lane-fixc.md` once that log exists, marked FOR BOBBY TO CHECK. -->
+
