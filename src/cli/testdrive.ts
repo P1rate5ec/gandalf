@@ -24,6 +24,7 @@ import { macStatus } from "../adapters/computer/mac_driver.js";
 import { trustHelp } from "../domain/computer_use/mac_policy.js";
 import { isDirectRun } from "./open_database.js";
 import { loadTestdriveBusiness, testdriveCopy } from "./testdrive_business.js";
+import { childIsUp, takenPort } from "./testdrive_ports.js";
 
 const DATABASE = "gandalf_testdrive";
 const PG_PORT = "54329";
@@ -277,18 +278,9 @@ function readyMac(): string {
 	return "";
 }
 
-async function until(url: string, seconds: number): Promise<boolean> {
-	for (let i = 0; i < seconds * 2 && !stopping; i++) {
-		try {
-			const r = await fetch(url, { signal: AbortSignal.timeout(2_000) });
-			if (r.status < 500) return true;
-		} catch {
-			// not up yet
-		}
-		await new Promise((resolve) => setTimeout(resolve, 500));
-	}
-	return false;
-}
+/** Nothing is opened or announced on a port this run's own child does not hold. */
+const until = (url: string, child: ChildProcess, seconds: number) =>
+	childIsUp({ url, child, seconds, stopping: () => stopping });
 
 /** Reads one line without echoing it; undefined when there is no terminal to ask in. */
 async function askHidden(): Promise<string | undefined> {
@@ -343,15 +335,22 @@ async function main(): Promise<void> {
 		return fail(
 			"ANTHROPIC_API_KEY is not set. Run this in your own terminal and paste it when asked.",
 		);
+	const voice = !values["no-voice"] && existsSync(VENV);
+	const admin = existsSync(
+		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
+	);
+	const taken = await takenPort(
+		Object.entries(PORTS)
+			.filter(([name]) => name !== "voice" || voice)
+			.filter(([name]) => name !== "admin" || admin)
+			.map(([name, port]) => ({ name, port })),
+	);
+	if (taken !== undefined) return fail(taken);
 	const business = loadTestdriveBusiness(testdriveCopy());
 	const problem = prepareDatabase(values.fresh);
 	if (problem !== undefined) return fail(problem);
 	mkdirSync("var/testdrive/spool", { recursive: true, mode: 0o700 });
 
-	const voice = !values["no-voice"] && existsSync(VENV);
-	const admin = existsSync(
-		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
-	);
 	const ownerToken = randomBytes(32).toString("hex");
 	const plan = planEnvironments(
 		{
@@ -376,8 +375,9 @@ async function main(): Promise<void> {
 	out(
 		`testdrive: ${business.business.spoken_name} (fictional) on ${plan.brain.LLM_MODEL}. Starting.`,
 	);
+	let voicebox: ChildProcess | undefined;
 	if (voice)
-		start(
+		voicebox = start(
 			"the voice box",
 			VENV,
 			["scripts/voicebox/voicebox.py"],
@@ -389,8 +389,14 @@ async function main(): Promise<void> {
 			false,
 		);
 	else out("testdrive: no voice box (var/voice/.venv); you can type instead.");
-	start("the brain", tsx, ["src/cli/testdrive_brain.ts"], plan.brain, true);
-	if (!(await until(`http://127.0.0.1:${PORTS.brain}/healthz`, 200))) {
+	const brain = start(
+		"the brain",
+		tsx,
+		["src/cli/testdrive_brain.ts"],
+		plan.brain,
+		true,
+	);
+	if (!(await until(`http://127.0.0.1:${PORTS.brain}/healthz`, brain, 200))) {
 		if (!stopping) {
 			process.stderr.write("testdrive: the brain did not come up.\n");
 			stop(1);
@@ -414,25 +420,63 @@ async function main(): Promise<void> {
 		out(
 			"testdrive: the CRM is off: run `pnpm admin:set-login` once (you choose the login), then start this again.",
 		);
-	start(
+	const due = start(
 		"the follow-ups",
 		tsx,
 		["src/cli/testdrive_follow_ups.ts"],
 		plan.due,
 		false,
 	);
-	start("the owner", tsx, ["src/cli/owner_server.ts"], plan.owner, false);
-	start("the website", tsx, ["src/cli/site_server.ts"], plan.site, false);
-	start("the test phone", tsx, ["src/cli/phone_server.ts"], plan.phone, true);
-	const url = `http://127.0.0.1:${PORTS.phone}/`;
-	if (!(await until(url, 30))) return;
-	if (voice && !(await until(`http://127.0.0.1:${PORTS.voice}/healthz`, 120)))
-		out("testdrive: the voice box is not ready yet; type until it is.");
-	out(
-		`\n  Ready. Talk to it at ${url}\n  What the follow-ups would say (SIMULATED, NOT SENT): http://127.0.0.1:${PORTS.due}/\n  The website: http://127.0.0.1:${PORTS.site}/\n  Ctrl-C stops everything.\n`,
+	const assistant = start(
+		"the owner",
+		tsx,
+		["src/cli/owner_server.ts"],
+		plan.owner,
+		false,
 	);
+	const site = start(
+		"the website",
+		tsx,
+		["src/cli/site_server.ts"],
+		plan.site,
+		false,
+	);
+	const phone = start(
+		"the test phone",
+		tsx,
+		["src/cli/phone_server.ts"],
+		plan.phone,
+		true,
+	);
+	const url = `http://127.0.0.1:${PORTS.phone}/`;
+	if (!(await until(url, phone, 60))) {
+		if (!stopping) {
+			process.stderr.write("testdrive: the test phone did not come up.\n");
+			stop(1);
+		}
+		return;
+	}
+	if (
+		voicebox !== undefined &&
+		!(await until(`http://127.0.0.1:${PORTS.voice}/healthz`, voicebox, 120))
+	)
+		out("testdrive: the voice box is not ready yet; type until it is.");
+	out(`\n  Ready. Talk to it at ${url}`);
+	const dueUrl = `http://127.0.0.1:${PORTS.due}/`;
+	out(
+		(await until(dueUrl, due, 60))
+			? `  What the follow-ups would say (SIMULATED, NOT SENT): ${dueUrl}`
+			: "testdrive: the follow-ups page did not come up; everything else runs.",
+	);
+	const siteUrl = `http://127.0.0.1:${PORTS.site}/`;
+	out(
+		(await until(`${siteUrl}healthz`, site, 60))
+			? `  The website: ${siteUrl}`
+			: "testdrive: the website did not come up; everything else runs.",
+	);
+	out("  Ctrl-C stops everything.\n");
 	const owner = `http://127.0.0.1:${PORTS.owner}/`;
-	const ownerUp = await until(`${owner}healthz`, 30);
+	const ownerUp = await until(`${owner}healthz`, assistant, 60);
 	out(
 		ownerUp
 			? `  Your assistant: ${owner} (opens signed in)`
