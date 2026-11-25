@@ -1067,3 +1067,11 @@ still his to check.
   `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` with Q1 to Q5 as answered in its section 12: the owner's corrected
   number stays and the caller's becomes a task; buyer requests and facts are links in the queue; an answer is typed on Home and confirmed on
   the Assistant page; a call note goes by text message only; no "quoted" by hand. D1 stands: wave 1 merges only after a recorded gate passes.
+- **D-104 Lane w1-f02, the clock (2026-11-25; implementer's rulings; FOR BOBBY TO CHECK; log
+  `docs/sessions/2026-11-25-lane-w1-f02.md`).** Where the F-02 plan is silent: the clock's own lines, failed passes included, go to
+  standard output (refusals and the lost lock to standard error); on the way out the lock is let go in words before its session
+  closes, so the next clock need not wait for a socket; a signal that comes while the database is being opened is a stop, not a
+  kill; a second signal ends the process at once, as in `pnpm deliver`; a stored time that is not a time reads as "do not agree" or
+  "not known", never as fresh; in the test drive the page and the database close only after the pass under way is done, and a
+  clock that will not start leaves the page up; the strip stands above the pages' other notes and "Sending" is always the neutral
+  tone. Migration 0018 is generated, its policies name `public.follow_up_switches` by schema.

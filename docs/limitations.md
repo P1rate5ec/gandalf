@@ -1898,3 +1898,27 @@ are counted in the memory of one process.
 | FL-98 | The bodies of inbound text and WhatsApp messages are stored as they came (`recordInboundMessage`): a whole card number sent that way would be kept. Read in the code, not run. The carrier is off, so nothing real has arrived | open; a fix is proposed to Bobby (D10). It must be closed before any carrier number takes messages |
 
 CD-2 also covers the task written at the end of a call: a false card masks a true phone there too.
+
+## 2026-11-25: the follow-up clock (lane `w1-f02`, F-02), tested in simulation only
+
+Proof: `node_modules/.bin/vitest run tests/unit/follow_ups/clock_loop.test.ts tests/integration/cli/clock.test.ts
+tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaway PostgreSQL 17 server,
+`tests/postgres/clock_lock.pgtest.ts`, `clock_process.pgtest.ts`, `heartbeats_role.pgtest.ts`, `heartbeats_race.pgtest.ts`
+(24 passed, 2026-11-25). Log: `docs/sessions/2026-11-25-lane-w1-f02.md`. Runbook: `docs/runbooks/operations.md`, section 12.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-99 | Any database role that can connect, the public one included, can hold the clock's advisory lock and keep the clock from starting. Fails closed: the clock says another one is running, the pages say "The clock is not running" | open, named 2026-11-25 |
+| FL-100 | An outage at the moment the clock first records itself prints "this database role may not record the clock's run; connect as the office role", though the role may be right; a starting `pnpm deliver` names its migration and grants in the same case. Both refuse and stop; neither case has a test of its own | open, named 2026-11-25; the runbook says to check the database first |
+| FL-101 | `src/cli/testdrive_follow_ups.ts`: that the loop is started beside the page, runs on the unmoved clock's heartbeat, and is stopped before the page and the database close has no test of its own (the pass is proved at the control, the command at `runClockCommand`) | open, not run; read by the reviewer |
+| FL-102 | If the heartbeat cannot be written for more than 15 minutes the pages say "The clock is not running" while passes go on; the process's own screen says `clock: heartbeat_failed` each time | open by design |
+| FL-103 | Nothing restarts the clock: after a database restart, a lost session or a crash a person starts it again. The pages say it is not running after 15 minutes | open; a deployment matter (C2) |
+| FL-104 | The worker records `off` from its own settings. `pnpm carrier` sends the text replies; one started with other settings than the worker's sends while the pages say "Test mode: nothing is sent" | open (C3); the runbook says to give both the same settings |
+| FL-105 | A row queued earlier whose function is still on gets an outbox row dated now when the clock first runs, so `DELIVERY_SINCE` does not hold its words back. The only guard is the runbook's first-start step: `pnpm deliver` stopped, the outbox read, then a decision | open (C5); Q-63, Bobby's, before any first real start |
+| FL-106 | A hold raises its owner task on every pass: one closed without clearing the hold (a "may be a STOP") comes back within a minute, with a new audit row each time | open (C6); F-03a must handle "Done" on these |
+| FL-107 | Every process on the public role (brain, site, carrier, deliver) may write the worker's heartbeat row: one taken over could claim `off` while the worker sends, or `on` | open; accepted limit, `docs/database_roles.md` |
+| FL-108 | `off` does not expire: it is believed until a worker records `on`, which each does before it sends. An `off` worker goes over an `on` that has been silent for more than ten minutes, so a sending worker whose later heartbeats fail, or whose one pass takes longer than that, beside a running `off` worker, reads "Test mode: nothing is sent" until its next good heartbeat | open, named 2026-11-25; both must run on one database |
+| FL-109 | The outbox rows still carry the fixed label "SIMULATED, NOT SENT" also when the delivery worker sends from them | open (C7); UI-02's words |
+| FL-110 | In the test drive the pages read "Sending: not known": no delivery worker runs there (ruled, C4) | by design |
+| FL-111 | Home does not show the line yet; the two existing pages do (C8) | open; UI-03 |
+| FL-112 | Not run against a deployed database, through a pooler, or for longer than a test; the real-server proofs use a login that switches role by a start-up option, not a login of its own | unproven |
