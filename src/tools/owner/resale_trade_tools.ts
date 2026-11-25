@@ -1,10 +1,13 @@
 import { z } from "zod";
+import * as facts from "../../services/owner/approval_facts.js";
 import {
 	activateLimits,
 	addBuyLead,
 	declineBuyLead,
 	draftLimits,
 	judgeBuyLead,
+	limitLines,
+	limitsFacts,
 	recordPurchase,
 	updateBuyLead,
 } from "../../services/resale/buying.js";
@@ -26,6 +29,8 @@ import {
 	recordSale,
 	type SaleOutcome,
 } from "../../services/resale/sales.js";
+import { about, aboutEach } from "./about.js";
+import { originOf, ownerWords } from "./office_common.js";
 import {
 	amount,
 	answer,
@@ -42,8 +47,14 @@ import {
 	textFact,
 	textOrNone,
 } from "./resale_common.js";
-import { outside } from "./results.js";
-import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
+import { CHANGED, outside } from "./results.js";
+import {
+	type AnyOwnerTool,
+	type ApprovalRecord,
+	defineOwnerTool,
+	type OwnerToolContext,
+	type Recorded,
+} from "./types.js";
 
 const instant = z.iso.datetime({ offset: true });
 const instantOrNone = z
@@ -103,18 +114,36 @@ const agreement = defineOwnerTool({
 	name: "agreement_propose",
 	scope: "owner",
 	description:
-		"Write down the price the owner wants to agree with a buyer. A proposal: request_step approves it.",
+		"Write down the price of one the owner wants to agree with a buyer, as he said it: never a price of yours or the buyer's. A proposal: request_step approves it.",
 	args: z.strictObject({
 		conversation_id: id,
 		quantity: count,
 		unit_price_minor: amount,
 		currency,
+		owner_words: ownerWords,
 	}),
 	effects: () => ["draft"],
 	summary: (a) =>
 		`propose ${a.quantity} at ${money(a.unit_price_minor, a.currency)} each`,
-	execute: (ctx, a) => answer(proposeAgreement(deskOf(ctx), a)),
+	execute: (ctx, { owner_words, ...a }) =>
+		answer(
+			proposeAgreement(deskOf(ctx), a, {
+				origin: originOf(ctx),
+				words: owner_words,
+			}),
+		),
 });
+
+const seenIn = (record: ApprovalRecord | undefined) =>
+	record === undefined
+		? {}
+		: {
+				seen: {
+					quantity: record.quantity as number,
+					unit_price_minor: (record.unit_price_minor ?? null) as number | null,
+					currency: (record.currency ?? null) as string | null,
+				},
+			};
 
 const requestStep = defineOwnerTool({
 	name: "request_step",
@@ -127,18 +156,21 @@ const requestStep = defineOwnerTool({
 		hold_until: instantOrNone,
 	}),
 	effects: () => ["crm_record"],
-	summary: (a) =>
-		a.step === "approve"
-			? `approve a buyer's request and hold it until ${a.hold_until}`
-			: `${a.step} a buyer's request`,
+	summary: (a, r) =>
+		`${a.step} ${r === undefined ? "a buyer's request" : `${r.recipient_name}'s ${String(r.request_kind).replaceAll("_", " ")}: ${r.quantity} of ${r.product}, ${r.price}`}${a.step === "approve" ? `, held until ${a.hold_until}` : ""}`,
 	refuse: (a) =>
 		a.step === "approve" && a.hold_until === "" ? "no_hold_end" : undefined,
-	execute: (ctx, a) =>
+	record: about("product_request_id", facts.requestFacts),
+	execute: (ctx, a, record) =>
 		answer(
 			a.step === "cancel"
-				? cancelRequest(deskOf(ctx), a)
+				? cancelRequest(deskOf(ctx), {
+						product_request_id: a.product_request_id,
+						...seenIn(record),
+					})
 				: decideRequest(deskOf(ctx), {
 						product_request_id: a.product_request_id,
+						...seenIn(record),
 						approve: a.step === "approve",
 						hold_until: a.hold_until === "" ? null : new Date(a.hold_until),
 					}),
@@ -157,6 +189,7 @@ const handover = defineOwnerTool({
 	}),
 	effects: () => ["crm_record"],
 	summary: (a) => `book a ${a.kind} at ${a.starts_at}`,
+	record: about("product_request_id", facts.requestLine),
 	execute: (ctx, a) =>
 		answer(
 			bookHandover(deskOf(ctx), { ...a, starts_at: new Date(a.starts_at) }),
@@ -212,6 +245,7 @@ const buyLeadStep = defineOwnerTool({
 	}),
 	effects: (a) => (a.step === "judge" ? ["draft"] : ["crm_record"]),
 	summary: (a) => `${a.step} a buy lead`,
+	record: about("buy_lead_id", facts.buyLeadFacts),
 	execute: (ctx, a) =>
 		answer(
 			a.step === "judge"
@@ -219,6 +253,37 @@ const buyLeadStep = defineOwnerTool({
 				: declineBuyLead(deskOf(ctx), a),
 		),
 });
+
+/** The stored version, which is what counts; figures of the call's own have no say. */
+async function limitsRecord(
+	ctx: OwnerToolContext,
+	a: {
+		action: "draft" | "activate" | "off";
+		version: number;
+		currency: string;
+		categories: readonly {
+			category: string;
+			maximum_unit_minor: number;
+			opening_bps: number;
+			maximum_quantity: number;
+		}[];
+	},
+): Promise<Recorded> {
+	const deps = deskOf(ctx);
+	if (a.action === "off") {
+		const now = await limitsFacts(deps, null);
+		return { ok: true, record: { limits_now: now?.limits ?? [] } };
+	}
+	const stored = await limitsFacts(deps, a.version);
+	if (stored === undefined)
+		return { ok: false, result: { status: "refused", code: "not_found" } };
+	if (
+		a.categories.length > 0 &&
+		limitLines(a.currency, a.categories).join("\n") !== stored.limits.join("\n")
+	)
+		return { ok: false, result: CHANGED };
+	return { ok: true, record: stored };
+}
 
 const limits = defineOwnerTool({
 	name: "buying_limits",
@@ -241,12 +306,13 @@ const limits = defineOwnerTool({
 			.max(50),
 	}),
 	effects: (a) => (a.action === "draft" ? ["draft"] : ["crm_record"]),
-	summary: (a) =>
+	summary: (a, r) =>
 		a.action === "draft"
 			? "draft buying limits"
 			: a.action === "off"
 				? "turn buying limits off"
-				: `activate buying limits version ${a.version}`,
+				: `activate buying limits version ${a.version}${Array.isArray(r?.limits) ? `: ${r.limits.join("; ")}` : ""}`,
+	record: limitsRecord,
 	execute(ctx, a) {
 		const deps = deskOf(ctx);
 		if (a.action === "draft")
@@ -278,6 +344,7 @@ const purchase = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`record a purchase: ${a.quantity} at ${money(a.unit_cost_minor, a.currency)} each`,
+	record: (ctx, a) => aboutEach(ctx, [[a.buy_lead_id, facts.buyLeadFacts]]),
 	execute: (ctx, a) =>
 		answer(
 			recordPurchase(deskOf(ctx), {
@@ -310,6 +377,12 @@ const sale = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`record a sale: ${a.quantity} at ${money(a.unit_price_minor, a.currency)} each, ${a.payment_method.replaceAll("_", " ")}`,
+	record: (ctx, a) =>
+		aboutEach(ctx, [
+			[a.item_id, facts.itemFacts],
+			[a.product_request_id, facts.requestLine],
+			[a.contact_id, facts.contactFacts],
+		]),
 	execute: (ctx, a) =>
 		answer(
 			recordSale(deskOf(ctx), {
@@ -339,6 +412,7 @@ const giveBack = defineOwnerTool({
 	effects: () => ["crm_record"],
 	summary: (a) =>
 		`record a return: ${a.quantity}, ${money(a.refund_minor, a.currency)} given back`,
+	record: about("sale_id", facts.saleFacts),
 	execute: (ctx, a) => answer(recordReturn(deskOf(ctx), a)),
 });
 

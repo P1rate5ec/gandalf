@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { StockProposal } from "../../domain/resale/proposal.js";
+import * as facts from "../../services/owner/approval_facts.js";
 import { resaleDesk } from "../../services/resale/desk.js";
 import {
 	addPhotoFromInbox,
@@ -16,6 +17,7 @@ import {
 } from "../../services/resale/listings.js";
 import { releaseLapsed } from "../../services/resale/requests.js";
 import { changeStock, confirmItem } from "../../services/resale/stock.js";
+import { about } from "./about.js";
 import {
 	answer,
 	currency,
@@ -148,6 +150,7 @@ const describe = defineOwnerTool({
 	args: z.strictObject({ item_id: id }),
 	effects: () => ["network"],
 	summary: () => "send an item's photos to be described",
+	record: about("item_id", facts.itemFacts),
 	execute: (ctx, a) =>
 		answer(
 			describeItem(deskOf(ctx), a, ctx.signal),
@@ -198,6 +201,7 @@ const confirm = defineOwnerTool({
 	summary: (a) =>
 		`confirm a stock item: ${a.quantity === 0 ? "the purchased count" : `${a.quantity} units`}${figures(a.facts, a.currency)}`,
 	refuse: (a) => factProblem(a.facts),
+	record: about("item_id", facts.itemFacts),
 	execute: (ctx, a) =>
 		answer(
 			confirmItem(deskOf(ctx), {
@@ -259,6 +263,7 @@ const change = defineOwnerTool({
 		a.change === "facts" && a.facts.length === 0
 			? "no_facts"
 			: factProblem(a.facts),
+	record: about("item_id", facts.itemFacts),
 	execute(ctx, a) {
 		const deps = deskOf(ctx);
 		const { item_id } = a;
@@ -346,6 +351,7 @@ const step = defineOwnerTool({
 		a.step === "published"
 			? "record that a listing was published"
 			: `${a.step} a listing`,
+	record: about("listing_id", facts.listingFacts),
 	execute: (ctx, a) =>
 		answer(STEPS[a.step](deskOf(ctx), { listing_id: a.listing_id })),
 });

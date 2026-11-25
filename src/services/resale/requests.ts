@@ -75,6 +75,19 @@ async function setStatus(
 		.where(eq(productRequests.id, request.id));
 }
 
+/** What the owner was shown; a request that says something else by now is refused. */
+export interface SeenRequest {
+	readonly quantity: number;
+	readonly unit_price_minor: number | null;
+	readonly currency: string | null;
+}
+const CHANGED = no("changed", "The request changed since. Read it again.");
+const changed = (request: Request, seen: SeenRequest | undefined): boolean =>
+	seen !== undefined &&
+	(seen.quantity !== request.quantity ||
+		seen.unit_price_minor !== request.unitPriceCents ||
+		seen.currency !== request.currency);
+
 /** The owner's yes or no. A yes on tracked stock holds the units until `hold_until`. */
 export async function decideRequest(
 	deps: ResaleDeps,
@@ -82,12 +95,14 @@ export async function decideRequest(
 		product_request_id: string;
 		approve: boolean;
 		hold_until: Date | null;
+		seen?: SeenRequest;
 	},
 ): Promise<ResaleResult<{ product_request_id: string; held: number }>> {
 	await releaseLapsed(deps);
 	return inTransaction(deps, async (tx) => {
 		const request = await lockRequest(tx, input.product_request_id);
 		if (request === undefined) return NO_REQUEST;
+		if (changed(request, input.seen)) return CHANGED;
 		const to = input.approve ? "approved" : "rejected";
 		if (!canTransitionProductRequest(request.status, to, "owner").ok)
 			return no(
@@ -142,11 +157,12 @@ export async function decideRequest(
 /** The owner lets an approved request go: its units are for sale again. */
 export function cancelRequest(
 	deps: ResaleDeps,
-	input: { product_request_id: string },
+	input: { product_request_id: string; seen?: SeenRequest },
 ): Promise<ResaleResult<{ product_request_id: string; held: number }>> {
 	return inTransaction(deps, async (tx) => {
 		const request = await lockRequest(tx, input.product_request_id);
 		if (request === undefined) return NO_REQUEST;
+		if (changed(request, input.seen)) return CHANGED;
 		if (!canTransitionProductRequest(request.status, "cancelled", "owner").ok)
 			return no("invalid_transition", `The request is ${request.status}.`);
 		const held = await release(tx, deps, request, "release", "owner");

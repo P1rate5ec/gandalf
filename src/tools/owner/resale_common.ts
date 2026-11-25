@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { formatMoneyForSpeech } from "../../domain/pricing/index.js";
+import { moneyWithCode } from "../../domain/pricing/index.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import type {
 	OwnerToolContext,
@@ -74,10 +74,7 @@ export const numberFact = (
 	return found === undefined ? undefined : Number(found);
 };
 
-export function money(minor: number, code: string): string {
-	const text = formatMoneyForSpeech(minor, code);
-	return text.endsWith(code) ? text : `${text} ${code}`;
-}
+export const money = moneyWithCode;
 
 type Outcome =
 	| { ok: true; value: object }
