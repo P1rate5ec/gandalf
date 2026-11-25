@@ -72,3 +72,7 @@ package, no push in this round.
 - Lane rest round 2 implemented (`f61a877`): six files 217 passed; 87 files 1,741 passed; tsc, biome, boundaries clean; no schema change. Ruling:
   a statement beginning with "now" starts a new price (the older test stands). Remaining limits FL-86 to FL-89 (whose price it is, other
   customers' figures, English only) are named, not fixed: the owner approves every read-out amount. Waiting on the card security review.
+- Card and fixe security review back: fixe merge with limits (L-1: a safety sentence ending "right away" can be dropped); card merge
+  with named limits for integration only, N-1 not fully closed. S-1 High (a filler sentence or wrong key between parts: 12 digits stored),
+  S-2 High, older (one 2,000-character message blocks a turn 30 s, `GAP` regex), S-3 regression (unlisted brands). Branches combined in
+  `lane/f-int2`; last card round there.
