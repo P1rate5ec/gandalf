@@ -1,5 +1,9 @@
 # Status and limitations
 
+**2026-11-24, resale desk (tested in simulation only).** Nothing is posted, sent or bought; the photo
+describer has met only a local fake; photo metadata is not stripped; lapsed holds are given back when the
+desk is used, not by a timer. Proof and the full list: `docs/sessions/2026-11-24-lane-resale.md`.
+
 **2026-11-24, receptionist coverage (tested in simulation only).** The text channel has no provider
 and forgets a STOP when the number is erased; owner alerts are queued, not sent. Proof:
 `npx vitest run tests/integration/http/text_channel_http.test.ts

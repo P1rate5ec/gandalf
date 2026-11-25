@@ -913,3 +913,13 @@ still his to check.
   the model provider; a no to control holds for the rest of that task; signing in is asked, and
   password fields are never touched; the word lists cover English, French, Spanish, Portuguese,
   German, Italian and Dutch. The judge reads labels and can be fooled by a wrong one.
+
+- **Resale desk (2026-11-24, lane `resale`, implementer's rulings, for Bobby to confirm; number given at
+  merge).** Cost, place and origin live in owner-only tables beside `products`; the catalogue row holds what
+  is for sale. A photo's description is a proposal; only the owner's confirmation makes a fact. Written
+  offers use the phone's policy, with one ladder per person across messages, addresses he tied together
+  and calls, and a cap per product over everybody; a repeated offer buys nothing and every answer that is
+  not a price is one sentence. Buying limits are versioned and none is active by default. A sale with
+  unknown tax has no total and no margin. The review trigger also covers a recorded sale. Photos go to the
+  model provider only behind `OWNER_STOCK_DESCRIBER` and a yes each time. Rulings R1 to R16 in
+  `docs/sessions/2026-11-24-lane-resale.md`.
