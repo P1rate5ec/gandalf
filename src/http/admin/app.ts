@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { checkDatabase } from "../../services/readiness.js";
+import type { ResaleDeps } from "../../services/resale/common.js";
 import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
@@ -22,6 +23,7 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
+import { registerResaleRoutes } from "./routes_resale.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -30,6 +32,8 @@ export interface AdminAppDeps {
 	readonly login: AdminLogin;
 	readonly logger?: Logger;
 	readonly desk?: ComputerDesk;
+	/** The resale desk's photo folder and, when it is on, who describes a photo. */
+	readonly resale?: Pick<ResaleDeps, "photos" | "describer">;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -48,8 +52,8 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk and the follow-up pages are the only ones with
- * POST handlers (same-origin, then a redirect); every other handler is a GET.
+ * Basic authentication. The desk, the follow-up and the resale pages are the only ones
+ * with POST handlers (same-origin, then a redirect); every other handler is a GET.
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
 function sameOriginWrite(header: string | string[] | undefined): boolean {
@@ -209,6 +213,12 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		app as unknown as FastifyInstance,
 		ctx,
 		sameOriginWrite,
+	);
+	registerResaleRoutes(
+		app as unknown as FastifyInstance,
+		{ services: { ...services, ...(deps.resale ?? {}) }, fmt },
+		sameOriginWrite,
+		SECURITY_HEADERS["content-security-policy"] ?? "default-src 'none'",
 	);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>

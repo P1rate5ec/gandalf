@@ -35,6 +35,16 @@ const NAV: readonly { label: string; items: readonly NavItem[] }[] = [
 		],
 	},
 	{
+		label: "Resale",
+		items: [
+			{ href: "/resale", label: "Resale desk", icon: "offers" },
+			{ href: "/resale/stock", label: "Stock", icon: "products" },
+			{ href: "/resale/inquiries", label: "Inquiries", icon: "contacts" },
+			{ href: "/resale/buying", label: "Buying", icon: "leads" },
+			{ href: "/resale/sales", label: "Sales", icon: "tasks" },
+		],
+	},
+	{
 		label: "Follow-ups",
 		items: [
 			{ href: "/functions", label: "Functions", icon: "overview" },

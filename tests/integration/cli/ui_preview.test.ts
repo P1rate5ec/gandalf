@@ -127,9 +127,16 @@ describe("ui:preview output", () => {
 				.filter((p) => !p.startsWith("non-internal link"))
 				.filter(
 					(p) =>
-						!["desk.html", "functions.html", "follow-ups.html"].includes(
-							name,
-						) ||
+						![
+							"desk.html",
+							"functions.html",
+							"follow-ups.html",
+							"resale.html",
+							"resale-stock.html",
+							"resale-inquiries.html",
+							"resale-buying.html",
+							"resale-sales.html",
+						].includes(name) ||
 						(p !== "contains <input" &&
 							p !== "unexpected element <input>" &&
 							p !== "contains <form" &&

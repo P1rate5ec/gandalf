@@ -45,6 +45,13 @@ import {
 	renderProducts,
 	renderTasks,
 } from "../http/admin/pages.js";
+import {
+	renderBuying,
+	renderInquiries,
+	renderResaleDesk,
+	renderSales,
+	renderStock,
+} from "../http/admin/pages_resale.js";
 import { deskPage } from "../http/admin/view_desk.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { listCallRows, listContactRows } from "../services/inspection.js";
@@ -73,10 +80,15 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 	"/desk": "desk.html",
 	"/functions": "functions.html",
 	"/follow-ups": "follow-ups.html",
+	"/resale": "resale.html",
+	"/resale/stock": "resale-stock.html",
+	"/resale/inquiries": "resale-inquiries.html",
+	"/resale/buying": "resale-buying.html",
+	"/resale/sales": "resale-sales.html",
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|not-found)\.html$/;
+	/^(?:index|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|functions|follow-ups|resale|resale-(?:stock|inquiries|buying|sales)|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -183,6 +195,11 @@ async function renderPreviewPages(
 		["offers.html", await renderOffers(ctx)],
 		["functions.html", await renderFunctions(ctx)],
 		["follow-ups.html", await renderFollowUps(ctx)],
+		["resale.html", await renderResaleDesk(ctx)],
+		["resale-stock.html", await renderStock(ctx)],
+		["resale-inquiries.html", await renderInquiries(ctx)],
+		["resale-buying.html", await renderBuying(ctx)],
+		["resale-sales.html", await renderSales(ctx)],
 		[
 			"desk.html",
 			deskPage(

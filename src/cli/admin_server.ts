@@ -13,6 +13,7 @@ import {
 	type LoginReadFailure,
 	readLoginFile,
 } from "../http/admin/login_store.js";
+import { resaleDevices } from "../owner/resale_devices.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -69,6 +70,7 @@ async function main(): Promise<void> {
 			},
 			login: resolved.login,
 			logger,
+			resale: resaleDevices(process.env, process.cwd()).devices,
 		});
 		app = started;
 		let stopping = false;
