@@ -262,6 +262,7 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"adapters/logging": ["pino"],
 			"adapters/reply_judge": ["@anthropic-ai/sdk"],
 			"adapters/spool": ["zod"],
+			"adapters/stock_describer": ["@anthropic-ai/sdk"],
 			cli: ["yaml"],
 			config: ["yaml", "zod"],
 			db: ["@electric-sql/pglite", "drizzle-orm", "pg"],

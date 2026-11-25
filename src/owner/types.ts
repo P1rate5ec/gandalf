@@ -36,7 +36,7 @@ export const DEFAULT_BUDGETS: OwnerBudgets = Object.freeze({
 
 export type Devices = Pick<
 	OwnerToolContext,
-	"workspace" | "shell" | "computer" | "computerKilled" | "skills"
+	"workspace" | "shell" | "computer" | "computerKilled" | "skills" | "resale"
 >;
 
 export interface RunnerOptions {

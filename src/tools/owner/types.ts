@@ -5,7 +5,9 @@ import type {
 	Shell,
 	Workspace,
 } from "../../adapters/computer/port.js";
+import type { PhotoStore } from "../../adapters/photo_store/port.js";
 import type { SkillStore } from "../../adapters/skills/port.js";
+import type { StockDescriber } from "../../adapters/stock_describer/port.js";
 import type { OwnerEffect } from "../../domain/owner_agent/effects.js";
 import type { ServiceDeps } from "../../services/deps.js";
 
@@ -46,6 +48,11 @@ export interface OwnerToolContext {
 	/** Set by the registry for an act the task's one yes covers: it judges that act. */
 	readonly actGuard?: ActGuard;
 	readonly skills?: SkillStore;
+	/** The resale desk's photo folder, and who describes a photo when that is on. */
+	readonly resale?: {
+		readonly photos: PhotoStore;
+		readonly describer?: StockDescriber;
+	};
 }
 
 /** Text someone other than the owner wrote; the registry fences it before a model sees it. */

@@ -25,6 +25,7 @@ import type {
 } from "../domain/owner_agent/surface.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createOwnerRegistry } from "../tools/owner/index.js";
+import { resaleDevices } from "./resale_devices.js";
 import { OwnerRunner } from "./runner.js";
 import { createSurface } from "./surface.js";
 
@@ -38,6 +39,7 @@ import { createSurface } from "./surface.js";
  *                             owner's own Accessibility permission); it wins over the browser
  *   OWNER_AGENT_SKILLS_DIR    a folder of SKILL.md folders; unset is none
  *   OWNER_AGENT_SKILL_SEARCH  "github" allows asking to search online; unset is off
+ *   RESALE_DIR, OWNER_STOCK_DESCRIBER, OWNER_STOCK_DESCRIBER_MODEL: see resale_devices.ts
  */
 export type Env = Readonly<Record<string, string | undefined>>;
 
@@ -174,6 +176,9 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 			: "set OWNER_AGENT_SKILL_SEARCH=github",
 	});
 
+	const resale = resaleDevices(env, realRepo);
+	drivers.push(resale.state);
+
 	const runner =
 		options.llm === undefined
 			? undefined
@@ -188,6 +193,7 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 						workspace: new FsWorkspace(root),
 						computer,
 						skills,
+						resale: resale.devices,
 						...(shell === undefined ? {} : { shell }),
 						computerKilled: killed,
 					},

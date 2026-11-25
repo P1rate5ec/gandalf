@@ -34,7 +34,7 @@ const query = z.string().min(2).max(100);
 /** OW-37: one field is bounded before masking (normalisation is quadratic on mark runs). */
 const MAX_FIELD = 8000;
 
-function outside(
+export function outside(
 	source: string,
 	id: string,
 	parts: Record<string, string | null | undefined>,

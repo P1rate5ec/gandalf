@@ -2,6 +2,7 @@ import { BROWSER_TOOLS } from "./browser_tools.js";
 import { CRM_TOOLS } from "./crm_tools.js";
 import { ORCHESTRATOR_TOOLS } from "./orchestration_tools.js";
 import { OwnerToolRegistry } from "./registry.js";
+import { RESALE_PHOTO_TOOLS, RESALE_TOOLS } from "./resale_tools.js";
 import { SKILL_TOOLS } from "./skill_tools.js";
 import type { OwnerToolContext } from "./types.js";
 import { SHELL_TOOLS, WORKSPACE_TOOLS } from "./workspace_tools.js";
@@ -25,6 +26,8 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 		...WORKSPACE_TOOLS,
 		...SHELL_TOOLS,
 		...BROWSER_TOOLS,
+		...RESALE_TOOLS,
+		...RESALE_PHOTO_TOOLS,
 	]);
 }
 
@@ -32,7 +35,7 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 export function withheldTools(
 	devices: Pick<
 		OwnerToolContext,
-		"workspace" | "shell" | "computer" | "skills"
+		"workspace" | "shell" | "computer" | "skills" | "resale"
 	>,
 ): string[] {
 	return [
@@ -40,5 +43,6 @@ export function withheldTools(
 		...(devices.shell === undefined ? names(SHELL_TOOLS) : []),
 		...(devices.computer === undefined ? names(BROWSER_TOOLS) : []),
 		...(devices.skills === undefined ? names(SKILL_TOOLS) : []),
+		...(devices.resale === undefined ? names(RESALE_PHOTO_TOOLS) : []),
 	];
 }

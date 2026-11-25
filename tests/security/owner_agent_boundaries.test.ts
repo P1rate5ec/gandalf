@@ -10,6 +10,10 @@ import {
 } from "../../src/tools/owner/index.js";
 import { MAX_SPECIALIST_TOOLS } from "../../src/tools/owner/orchestration_tools.js";
 import {
+	RESALE_PHOTO_TOOLS,
+	RESALE_TOOLS,
+} from "../../src/tools/owner/resale_tools.js";
+import {
 	requirePublicRegistry,
 	ToolRegistry,
 } from "../../src/tools/registry.js";
@@ -34,7 +38,13 @@ describe("the owner agent's walls", () => {
 				file,
 			).toEqual([]);
 		}
-		for (const folder of ["adapters/computer", "adapters/skills"])
+		for (const folder of [
+			"adapters/computer",
+			"adapters/skills",
+			"adapters/photo_store",
+			"adapters/stock_describer",
+			"services/resale",
+		])
 			expect(OWNER_FOLDERS).toContain(folder);
 	}, 240_000);
 
@@ -104,6 +114,30 @@ describe("the provider's limits", () => {
 		expect(w.optional).toBeLessThanOrEqual(
 			PROVIDER_TOOL_LIMITS.optional_parameters,
 		);
+	});
+
+	const unions = (schema: unknown): number => {
+		if (schema === null || typeof schema !== "object") return 0;
+		const own =
+			"anyOf" in schema ||
+			"oneOf" in schema ||
+			Array.isArray((schema as { type?: unknown }).type)
+				? 1
+				: 0;
+		return Object.values(schema).reduce((n, part) => n + unions(part), own);
+	};
+
+	test("every resale tool fits one specialist, beside its question to the owner", () => {
+		const names = [...RESALE_TOOLS, ...RESALE_PHOTO_TOOLS].map((t) => t.name);
+		expect(names.length).toBeLessThanOrEqual(MAX_SPECIALIST_TOOLS);
+		const w = weigh([...names, "ask_owner"]);
+		expect(w.tools).toBeLessThanOrEqual(PROVIDER_TOOL_LIMITS.strict_tools);
+		expect(weigh(names).optional).toBe(0);
+		expect(
+			createOwnerRegistry()
+				.specs(names)
+				.reduce((n, s) => n + unions(s.input_schema), 0),
+		).toBe(0);
 	});
 
 	test("the worst specialist the stockpile accepts fits: most tools, most optional parameters", () => {
