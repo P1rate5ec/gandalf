@@ -7,9 +7,12 @@ import {
 } from "../config/business.js";
 import { type CarrierEnv, deliveryProblems } from "../config/carrier_env.js";
 import { loadEnv } from "../config/env.js";
+import { isDependencyFailure } from "../db/describe_failure.js";
+import type { WorkerState } from "../db/schema_heartbeats.js";
 import { listDeliveries } from "../services/delivery/list.js";
 import { dryRun, runPass } from "../services/delivery/worker.js";
 import type { ServiceDeps } from "../services/deps.js";
+import { type BeatResult, recordWorker } from "../services/heartbeats.js";
 import {
 	approveOutboundMessage,
 	listWaitingMessages,
@@ -78,6 +81,23 @@ const tally = (counts: Record<string, number>): string =>
 		.map(([reason, n]) => `${reason} ${n}`)
 		.join(", ") || "none";
 
+/** `off` only when all four are off, text replies included: `pnpm carrier` sends those. */
+function stateOf(env: CarrierEnv): WorkerState {
+	const s = deliverySettings(env);
+	return s.outbound_messages || s.follow_ups || s.owner_alerts || s.text_replies
+		? "on"
+		: "off";
+}
+
+/** Once running, nothing waits for the word: an alert is not held back by a page's row. */
+async function record(ctx: DeliverContext, result: BeatResult): Promise<void> {
+	try {
+		await recordWorker(ctx.deps, stateOf(ctx.env), result);
+	} catch {
+		ctx.stderr("deliver: heartbeat_failed\n");
+	}
+}
+
 async function pass(ctx: DeliverContext): Promise<void> {
 	const r = await runPass(ctx.deps, deliverySettings(ctx.env), {
 		sender: ctx.sender,
@@ -90,6 +110,10 @@ async function pass(ctx: DeliverContext): Promise<void> {
 		ctx.stderr(
 			"deliver: the provider refused the key or the channel; the pass stopped\n",
 		);
+	await record(
+		ctx,
+		r.stopped ? { ok: false, kind: "provider_refused" } : { ok: true },
+	);
 }
 
 /** `pnpm deliver`: sends what is waiting, or shows what would go. Off unless its settings are on. */
@@ -145,6 +169,15 @@ export async function runDeliver(
 			ctx.stderr(`deliver: refusing to send. ${problem}\n`);
 		return 1;
 	}
+	try {
+		// Before anything is sent: the pages say "nothing is sent" until a worker says otherwise.
+		await recordWorker(ctx.deps, stateOf(ctx.env));
+	} catch {
+		ctx.stderr(
+			"deliver: refusing to send. Its state cannot be recorded; run pnpm db:migrate and pnpm db:grant-runtime as the owner role\n",
+		);
+		return 1;
+	}
 	if (!args.loop) {
 		await pass(ctx);
 		return 0;
@@ -152,9 +185,13 @@ export async function runDeliver(
 	do {
 		try {
 			await pass(ctx);
-		} catch {
+		} catch (error) {
 			// The database is away: nothing was sent that is not on record. Tried again.
 			ctx.stderr("deliver: pass_failed\n");
+			await record(ctx, {
+				ok: false,
+				kind: isDependencyFailure(error) ? "database" : "unexpected",
+			});
 		}
 	} while (await ctx.wait(LOOP_MS));
 	return 0;
