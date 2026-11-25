@@ -1,6 +1,6 @@
 # Wave 1 design: "it tells me and I can act"
 
-Status: for Bobby's approval; builder check done (opus, read the code) and answered in the text. Nothing built. Plan: `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md`
+Status: approved by Bobby (2026-11-25, in chat: "approve"), with Q1 to Q5 as answered in section 12 (D-103). Builder check done. Nothing built. Plan: `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md`
 (approved, D-100). Trial: `docs/research/2026-11-25-ui01-astryx-trial.md` (UI-01 done: hybrid holds). Items: UI-02, UI-03,
 F-01 to F-04. Wave 1 merges only after the recorded gate passes (D1).
 

@@ -84,3 +84,8 @@ package, no push in this round.
 - D-101 design written (`docs/superpowers/specs/2026-11-25-digit-withholding-design.md`): a number vault, five lanes, about 6,000 lines. New finding:
   inbound SMS and WhatsApp bodies are stored unscreened. Coordinator's recommendation to Bobby (D10): a small lane now (a complete phone with phone evidence
   closes its group and is left out of card windows; screen inbound texts), the full vault after his test drive and before any live call.
+- `lane/f-int2` now holds the merged documents and the named limits (`c766d36`, FL-90 to FL-98, D-102). Recorded gate on it: **failed**, the suite ran past
+  the 30 minute limit under load from other work; secrets, audit and PostgreSQL (126) passed on a throwaway cluster in the scratchpad (port 54331: stop and remove
+  it). The usual cluster on 54329 hangs opening a file in its own folder; left as it is. The suite is running again without the limit.
+- Bobby: "approve" = the wave 1 design with Q1 to Q5 as answered (D-103). D10 (digits: split or all at once) is not answered. Build plans: UI-02 and F-02 first,
+  the later steps when the interfaces they stand on exist.

@@ -1063,3 +1063,7 @@ still his to check.
   or superseded, since the end of the call would store a lapsed one. A confirmed number is never touched. If the caller hangs
   up, the team's task says a number was given and not kept. The findings R2-1 to R2-8 of the second re-check are named
   (FL-90 to FL-97), not fixed: both fix rounds are used.
+- **D-103 Wave 1 design approved (Bobby, 2026-11-25, in chat: "approve").** Approves
+  `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` with Q1 to Q5 as answered in its section 12: the owner's corrected
+  number stays and the caller's becomes a task; buyer requests and facts are links in the queue; an answer is typed on Home and confirmed on
+  the Assistant page; a call note goes by text message only; no "quoted" by hand. D1 stands: wave 1 merges only after a recorded gate passes.
