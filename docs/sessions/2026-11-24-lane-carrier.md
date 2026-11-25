@@ -92,6 +92,9 @@ company, an email provider, a public address or a real Postgres server.
 - 22:00 All touched carrier, delivery, config, boundary, retention and migration tests in one run (34 files, load average
   about 130): 650 passed, 1 failed, a test that waited a fixed time (the oversized frame). It and its like now wait for
   the thing itself; `voice.test.ts` and `alerts.test.ts` then 42 passed. Preflight files: 245 passed.
-- Nine mutations by hand, seven killed at once. One survived and got its test (an acknowledgement between listing and
-  sending). One survives by design: without the phase check a second socket is still refused by the spent ticket.
+- Nine mutations by hand: seven killed at once, two survived. Each survivor got a test that was then seen to fail under
+  its mutation: an acknowledgement between listing and sending; a call that ended before its socket came. A second socket
+  has two guards (the phase and the spent ticket): either alone refuses it, with neither its test fails. An earlier
+  version of this line called that survivor "by design"; it had not been checked and was only half true.
+- The 34 files were not run again in one go after the timing fixes; the two changed files were.
 - `tsc --noEmit`, `biome check .` and `pnpm -s boundaries` clean at each commit of this log's last two.

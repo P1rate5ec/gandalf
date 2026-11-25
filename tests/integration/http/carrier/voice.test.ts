@@ -163,6 +163,20 @@ describe("the relay's socket", () => {
 		expect(first.state.code).toBeUndefined();
 		expect(c.brain.of("start").length).toBe(1);
 	});
+	test("a call that ended before its socket came takes no socket, its ticket unspent", async () => {
+		c = await startCarrier();
+		const answer = await c.ring();
+		await c.post("/twilio/status", {
+			CallSid: "CA1",
+			From: CALLER,
+			To: LINE,
+			CallStatus: "no-answer",
+		});
+		const late = await c.relay({ ticket: c.ticketIn(answer.body) });
+		await until(() => late.state.code !== undefined || c.brain.log.length > 0);
+		expect(late.state.code).toBe(1008);
+		expect(c.brain.of("start")).toEqual([]);
+	});
 	test("a socket that never says which call it is, talks first, sends rubbish or sets up twice is closed", async () => {
 		c = await startCarrier();
 		const quiet = await c.relay({ setup: false });
