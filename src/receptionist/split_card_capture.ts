@@ -1,5 +1,9 @@
+import type { TrailPush } from "../domain/safety/card_stream.js";
 import { maskDigitRuns } from "../domain/safety/index.js";
 import type { SessionCore } from "./session_core.js";
+
+/** Fewer digits are never taken as a phone number (fallback_mode.ts, other_language.ts). */
+const MIN_PHONE_DIGITS = 7;
 
 /** What a split card withdrew: stored rows to mask, and a saved number to take off the contact. */
 export interface SplitCardWithdrawal {
@@ -41,10 +45,18 @@ export function withdrawSplitCardCapture(
 	];
 	const mask = (text: string) => maskDigitRuns(text).text;
 	if (previous_in_history) core.history.maskAssistantSinceLastCaller(mask);
+	return {
+		rows: maskReadBacks(core, previous_transcript_index),
+		phone_digits,
+		captured_phone,
+	};
+}
+
+/** Masks the digit runs of every assistant line after `index`; returns the stored rows of them. */
+function maskReadBacks(core: SessionCore, after: number): string[] {
 	const rows: string[] = [];
 	core.transcript.forEach((entry, index) => {
-		if (index <= previous_transcript_index || entry.role !== "assistant")
-			return;
+		if (index <= after || entry.role !== "assistant") return;
 		const masked = maskDigitRuns(entry.text);
 		if (masked.masked === 0) return;
 		entry.text = masked.text;
@@ -53,5 +65,41 @@ export function withdrawSplitCardCapture(
 		const row = core.turnRows.get(entry.turn_id);
 		if (row !== undefined) rows.push(row);
 	});
-	return { rows, phone_digits, captured_phone };
+	return rows;
+}
+
+/**
+ * A card completed across earlier inputs (D-082), keypad entries included. Their texts are
+ * rewritten in the transcript and the history, and the receptionist's lines since the first of
+ * them are masked, as above. A number the code had taken from a whole part of the card (the
+ * fallback's candidate, the other-language keypad entry) is withdrawn; any other number stays.
+ */
+export function withdrawBurnedInputs(
+	core: SessionCore,
+	burned: TrailPush["burned"],
+	card_parts: TrailPush["card_parts"],
+): SplitCardWithdrawal {
+	const none = { rows: [], phone_digits: [], captured_phone: false };
+	if (burned.length === 0) return none;
+	for (const { seq, text } of burned) {
+		const entry = core.transcript[seq];
+		if (entry === undefined || entry.role !== "caller") continue;
+		core.history.rewriteCallerText(entry.text, text);
+		core.history.rewriteKeypadDigits(entry.text, text);
+		entry.text = text;
+	}
+	core.history.maskAssistantDigits((value) => maskDigitRuns(value).text);
+	const rows = maskReadBacks(core, Math.min(...burned.map((b) => b.seq)));
+	const parts = card_parts.filter((part) => part.length >= MIN_PHONE_DIGITS);
+	if (parts.length === 0) return { ...none, rows };
+	const capturedBefore = core.fallback.hasCapturedPhone();
+	const { phone_raw, phone_e164 } = core.fallback.captured();
+	const held = [...digitsOf(phone_raw), ...digitsOf(phone_e164)];
+	if (held.some((h) => parts.some((part) => h.endsWith(part))))
+		core.fallback.withdrawReadBack();
+	return {
+		rows,
+		phone_digits: parts,
+		captured_phone: capturedBefore && !core.fallback.hasCapturedPhone(),
+	};
 }

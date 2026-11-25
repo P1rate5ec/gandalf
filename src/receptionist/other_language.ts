@@ -3,6 +3,7 @@ import { detectOtherLanguage, languageName } from "../domain/speech/index.js";
 import { saveUnverifiedCallerDetails } from "../services/contacts.js";
 import { upsertTaskForCall } from "../services/intake.js";
 import { hangUp } from "./fallback_flow.js";
+import { COLLECT_DIGITS } from "./fallback_mode.js";
 import { EVENTS, LINES } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
 import type { OutputEvent } from "./types.js";
@@ -68,12 +69,7 @@ export async function* handOffOtherLanguage(
 		cannot,
 		core.isText ? LINES.send_number : LINES.key_in_number,
 	]);
-	if (!core.isText)
-		turn.actions.push({
-			kind: "collect_dtmf",
-			terminator: "#",
-			max_digits: MAX_PHONE_DIGITS,
-		});
+	if (!core.isText) turn.actions.push(COLLECT_DIGITS);
 	return true;
 }
 

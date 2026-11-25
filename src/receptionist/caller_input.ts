@@ -1,4 +1,3 @@
-import { maskDigitRuns } from "../domain/safety/card_redaction_of.js";
 import type { TrailPush } from "../domain/safety/card_stream.js";
 import {
 	redactCardNumbers,
@@ -23,7 +22,10 @@ import { respoolIfWritten } from "./finalize.js";
 import { MAX_DTMF_DIGITS } from "./keypad_flow.js";
 import { EVENTS } from "./lines.js";
 import type { SessionCore, TurnState } from "./session_core.js";
-import { withdrawSplitCardCapture } from "./split_card_capture.js";
+import {
+	withdrawBurnedInputs,
+	withdrawSplitCardCapture,
+} from "./split_card_capture.js";
 import type { CallerInput, OutputEvent } from "./types.js";
 
 // Split from input_handlers.ts (400-line rule, Task 13b). A caller input is handled in three
@@ -47,6 +49,7 @@ export interface NotedInput {
 	withdrawn_phone?: string[];
 	/** Earlier caller inputs a card completed across the call. */
 	burned_inputs?: TrailPush["burned"];
+	card_parts?: TrailPush["card_parts"];
 	transcript_index: number;
 }
 
@@ -93,7 +96,9 @@ function prepare(
 		redactions,
 		card_removed: redactions > 0,
 		...(previous !== undefined ? { previous } : {}),
-		...(streamed.burned.length > 0 ? { burned_inputs: streamed.burned } : {}),
+		...(streamed.burned.length > 0
+			? { burned_inputs: streamed.burned, card_parts: streamed.card_parts }
+			: {}),
 	};
 }
 
@@ -112,18 +117,13 @@ export function noteCallerInput(
 	core.endedAs = undefined; // L-18: words after the model's goodbye are somebody talking to us
 	const last = core.lastCallerTurn;
 	let previous_row_id: string | undefined;
-	let masked_rows: string[] = [];
-	let withdrawn_phone: string[] = [];
-	for (const burned of prepared.burned_inputs ?? []) {
-		const entry = core.transcript[burned.seq];
-		const previous = entry?.text;
-		if (entry !== undefined && entry.role === "caller")
-			entry.text = burned.text;
-		if (previous !== undefined)
-			core.history.rewriteCallerText(previous, burned.text);
-	}
-	if ((prepared.burned_inputs?.length ?? 0) > 0)
-		core.history.maskAssistantDigits((value) => maskDigitRuns(value).text);
+	const burnt = withdrawBurnedInputs(
+		core,
+		prepared.burned_inputs ?? [],
+		prepared.card_parts ?? [],
+	);
+	if (burnt.captured_phone) core.phoneWithdrawn = true;
+	const { rows: masked_rows, phone_digits: withdrawn_phone } = burnt;
 	if (prepared.previous !== undefined && last !== undefined) {
 		const entry = core.transcript[last.transcript_index];
 		if (entry !== undefined) entry.text = prepared.previous;
@@ -134,8 +134,8 @@ export function noteCallerInput(
 			last.transcript_index,
 			last.in_history,
 		);
-		masked_rows = withdrawn.rows;
-		withdrawn_phone = withdrawn.phone_digits;
+		masked_rows.push(...withdrawn.rows);
+		withdrawn_phone.push(...withdrawn.phone_digits);
 		// F4: the withdrawn sentence is for a captured number, never a read-back candidate only.
 		if (withdrawn.captured_phone) core.phoneWithdrawn = true;
 	}

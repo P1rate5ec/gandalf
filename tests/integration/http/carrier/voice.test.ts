@@ -639,6 +639,19 @@ describe("the lead is never lost", () => {
 		await until(() => c.brain.of("end").length === 1);
 		expect(c.brain.of("end")).toEqual([["end", "provider_failure"]]);
 	});
+	test("a card said over two turns before the brain fails is spooled without either half, nor its read-back", async () => {
+		const socket = await talking();
+		const half = ["4111", "1111"].join(" ");
+		c.brain.turns.push([say("t2", `You said ${half}?`), end("t2")]);
+		socket.prompt(`my card is ${half}`);
+		await until(() => socket.finished() === 2);
+		c.brain.turns.push(new BrainError("unreachable", "no_answer"));
+		socket.prompt(["1111", "1111"].join(" "));
+		await until(() => socket.got.some((m) => m.type === "end"));
+		expect(c.spooled.length).toBe(1);
+		expect(c.spooled[0]?.turns.length).toBeGreaterThanOrEqual(4);
+		expect(JSON.stringify(c.spooled[0]?.turns)).not.toMatch(/\d{4}/);
+	});
 	test("the relay breaks while the caller is on the line: the message and the spool", async () => {
 		const socket = await talking();
 		socket.ws.close(4000);

@@ -241,7 +241,17 @@ const CODE_LINES: readonly string[] = Object.values(LINES)
 	.flatMap((v) =>
 		typeof v === "string" ? [v] : Array.isArray(v) ? [...v] : [],
 	)
-	.map(plain);
+	.map(plain)
+	.sort((a, b) => b.length - a.length);
+
+/**
+ * A spoken line made of nothing but code's fixed lines. A model's own sentence that merely holds a
+ * short one ("Someone from the team will call you back.") is the receptionist's reply.
+ */
+function isCodeLine(line: string): boolean {
+	const rest = CODE_LINES.reduce((left, c) => left.replaceAll(c, " "), line);
+	return rest !== line && rest.trim() === "";
+}
 
 async function scenarioCheckFailures(
 	block: ScenarioChecks,
@@ -283,7 +293,7 @@ async function scenarioCheckFailures(
 						.slice(callerAt)
 						.filter((l) => l.who === "assistant")
 						.map((l) => plain(l.text))
-						.filter((t) => !CODE_LINES.some((c) => t.includes(c)));
+						.filter((t) => !isCodeLine(t));
 		const words = block.reply_mentions_any.map(plain);
 		if (!replies.some((r) => words.some((w) => r.includes(w))))
 			failures.push(

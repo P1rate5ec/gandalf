@@ -38,10 +38,11 @@ export interface FallbackStep {
 export const MAX_FALLBACK_TURNS = 8;
 const MIN_PHONE_DIGITS = 7;
 const MAX_PHONE_DIGITS = 15;
-const COLLECT_DIGITS: CallAction = {
+/** Keys taken for a phone number: as many as a card has, so that a whole card is seen as one. */
+export const COLLECT_DIGITS: CallAction = {
 	kind: "collect_dtmf",
 	terminator: "#",
-	max_digits: MAX_PHONE_DIGITS,
+	max_digits: 19,
 };
 
 const DIGIT_WORDS: Readonly<Record<string, string>> = {

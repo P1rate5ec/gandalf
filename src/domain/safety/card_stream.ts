@@ -15,8 +15,8 @@ import { CARD_REDACTION_MARK, passesLuhn } from "./redact_card_numbers.js";
  * digits complete a card with it.
  *
  * A run starts the buffer only when it holds at least 4 digits, or the whole input
- * is digit material (a keypad entry, or "4111" on its own). A later input's shorter
- * run continues a live buffer. Eight inputs with no digit run clear the buffer.
+ * is digit material (a keypad entry, or "4111" on its own), or it ends a sentence about
+ * a card ("my card is 4"). A later input's shorter run continues a live buffer. Eight inputs with no digit run clear the buffer.
  */
 
 const MIN_CARD_DIGITS = 13;
@@ -61,6 +61,11 @@ export interface TrailPush {
 	readonly redactions: number;
 	/** Earlier inputs whose digits completed a card and must be rewritten. */
 	readonly burned: readonly { seq: number; text: string }[];
+	/**
+	 * The digits of the earlier inputs that, whole and in order, make up one card with this
+	 * input's; empty when no such exact run exists (a window may also end inside an input).
+	 */
+	readonly card_parts: readonly string[];
 }
 
 interface Piece {
@@ -147,6 +152,28 @@ function digitOnly(text: string): boolean {
 	return stripped.trim() === "";
 }
 
+const ABOUT_A_CARD = /\b(?:card|visa|mastercard|amex|credit|debit)\b/i;
+
+/** A run that ends a sentence about a card: "my card is 4" before the rest of it. */
+function beginsCard(text: string, run: DigitRun): boolean {
+	return ABOUT_A_CARD.test(text) && !/[a-z0-9]/i.test(text.slice(run.end));
+}
+
+/** The earlier pieces of `all` whose digits with the newest piece's are exactly one card. */
+function cardParts(all: readonly Piece[]): string[] {
+	for (let from = 0; from < all.length - 1; from++) {
+		const digits = all.slice(from).map((piece) => piece.digits);
+		const { length } = digits.join("");
+		if (
+			length >= MIN_CARD_DIGITS &&
+			length <= MAX_CARD_DIGITS &&
+			passesLuhn(digits.join(""))
+		)
+			return digits.slice(0, -1);
+	}
+	return [];
+}
+
 function luhnWindows(digits: string): Array<{ start: number; end: number }> {
 	const found: Array<{ start: number; end: number }> = [];
 	for (let start = 0; start < digits.length; start++) {
@@ -211,12 +238,15 @@ export class CardDigitTrail {
 		const live = this.pieces.reduce((n, piece) => n + piece.digits.length, 0);
 		const kept = runs.filter(
 			(run) =>
-				run.digits.length >= START_RUN_DIGITS || digitOnly(text) || live > 0,
+				run.digits.length >= START_RUN_DIGITS ||
+				digitOnly(text) ||
+				live > 0 ||
+				beginsCard(text, run),
 		);
 		if (kept.length === 0) {
 			this.quiet += 1;
 			if (this.quiet >= QUIET_INPUTS_THAT_CLEAR) this.pieces = [];
-			return { text, redactions: 0, burned: [] };
+			return { text, redactions: 0, burned: [], card_parts: [] };
 		}
 		this.quiet = 0;
 		const fresh: Piece[] = [
@@ -243,7 +273,7 @@ export class CardDigitTrail {
 		);
 		if (windows.length === 0) {
 			this.pieces = tail(all);
-			return { text, redactions: 0, burned: [] };
+			return { text, redactions: 0, burned: [], card_parts: [] };
 		}
 		const burned = new Set<number>();
 		all.forEach((piece, index) => {
@@ -267,6 +297,7 @@ export class CardDigitTrail {
 				seq: priorSeq,
 				text: priorText,
 			})),
+			card_parts: cardParts(all),
 		};
 	}
 

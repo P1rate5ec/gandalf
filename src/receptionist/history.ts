@@ -78,6 +78,20 @@ export class History {
 		}
 	}
 
+	/** The same for a keypad event: its digits, wherever the event line stands. */
+	rewriteKeypadDigits(previous: string, next: string): void {
+		const start = `[keypad: caller pressed ${previous}`;
+		this.messages.forEach((message, index) => {
+			if (message.role !== "user" || !message.text.startsWith(start)) return;
+			const after = message.text.slice(start.length);
+			if (after[0] !== "]" && after[0] !== ";") return;
+			this.messages[index] = {
+				role: "user",
+				text: `[keypad: caller pressed ${next}${after}`,
+			};
+		});
+	}
+
 	/** A card was found: assistant read-backs of digit runs must not be sent again. */
 	maskAssistantDigits(mask: (text: string) => string): void {
 		for (let index = 0; index < this.messages.length; index++) {

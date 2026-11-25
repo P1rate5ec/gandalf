@@ -83,6 +83,23 @@ describe("buildSystemPrompt", () => {
 		expect(prompt).not.toMatch(/answering for [A-Z]/);
 	});
 
+	it("its own number words, strung together, are not nine digits of any card (no_card_digits)", () => {
+		// The card checks read digit words as digits and drop everything between them. The prompt is
+		// the same on every call and holds no caller's words, so its words must not look like a card's.
+		const DIGITS = ["zero", "one", "two", "three", "four", "five", "six"];
+		for (const text of [false, true])
+			for (const has_caller_id of [false, true]) {
+				const digits = buildSystemPrompt(RICH, { has_caller_id, text })
+					.replace(
+						/\b(?:zero|one|two|three|four|five|six)\b/gi,
+						(word) => `${DIGITS.indexOf(word.toLowerCase())}`,
+					)
+					.replace(/\D/g, "");
+				const repeated = (digits.match(/(\d)\1{3,}/g) ?? []).join("");
+				expect(repeated.length, digits).toBeLessThan(9);
+			}
+	});
+
 	it("is stable across calls with the same inputs (cacheable)", () => {
 		expect(buildSystemPrompt(RICH, { has_caller_id: true })).toBe(
 			buildSystemPrompt(RICH, { has_caller_id: true }),
