@@ -19,6 +19,7 @@ import {
 	jobPhotos,
 	jobs,
 	officeLines,
+	outboundMessages,
 	purchaseRequests,
 	supplierRecords,
 	suppliers,
@@ -55,10 +56,17 @@ export async function eraseOffice(
 		.select({ id: jobs.id })
 		.from(jobs)
 		.where(eq(jobs.contactId, contact.id));
+	/* Their own supplier desk entries, whether linked or only by the same own number. */
+	const line =
+		contact.phoneOwnership === "caller_id" ? contact.phoneE164 : null;
+	const theirs = or(
+		eq(suppliers.contactId, contact.id),
+		line === null ? undefined : eq(suppliers.phoneE164, line),
+	);
 	const ownSuppliers = tx
 		.select({ id: suppliers.id })
 		.from(suppliers)
-		.where(eq(suppliers.contactId, contact.id));
+		.where(theirs);
 
 	const own = {
 		estimates: await tx
@@ -125,9 +133,6 @@ export async function eraseOffice(
 				})
 				.where(inArray(column, documents));
 
-	/* Their own supplier desk entries, whether linked or only by the same own number. */
-	const line =
-		contact.phoneOwnership === "caller_id" ? contact.phoneE164 : null;
 	const ownTasks = tx
 		.select({ id: tasks.id })
 		.from(tasks)
@@ -145,7 +150,7 @@ export async function eraseOffice(
 				older(supplierRecords.createdAt),
 			),
 		);
-	await tx
+	const requests = await tx
 		.update(purchaseRequests)
 		.set({ items: DELETED, updatedAt: now })
 		.where(
@@ -155,6 +160,33 @@ export async function eraseOffice(
 					inArray(purchaseRequests.supplierId, ownSuppliers),
 				),
 				older(purchaseRequests.updatedAt),
+			),
+		)
+		.returning({ messageId: purchaseRequests.messageId });
+	/* A request's message is the supplier's, so no contact of this person leads to it. */
+	const sent = requests.flatMap((r) =>
+		r.messageId === null ? [] : [r.messageId],
+	);
+	if (sent.length > 0)
+		await tx
+			.update(outboundMessages)
+			.set({ toAddress: DELETED, body: DELETED })
+			.where(inArray(outboundMessages.id, sent));
+	/* Approved and never sent: there is nothing left to send. */
+	await tx
+		.update(outboundMessages)
+		.set({ status: "cancelled" })
+		.where(
+			and(
+				sent.length === 0
+					? eq(outboundMessages.contactId, contact.id)
+					: or(
+							eq(outboundMessages.contactId, contact.id),
+							inArray(outboundMessages.id, sent),
+						),
+				eq(outboundMessages.status, "approved"),
+				isNull(outboundMessages.sentAt),
+				older(outboundMessages.createdAt),
 			),
 		);
 	await tx
@@ -179,15 +211,7 @@ export async function eraseOffice(
 			isActive: false,
 			updatedAt: now,
 		})
-		.where(
-			and(
-				or(
-					eq(suppliers.contactId, contact.id),
-					line === null ? undefined : eq(suppliers.phoneE164, line),
-				),
-				older(suppliers.updatedAt),
-			),
-		);
+		.where(and(theirs, older(suppliers.updatedAt)));
 	await tx
 		.update(jobPhotos)
 		.set({
