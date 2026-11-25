@@ -18,8 +18,6 @@ export const SITE_LIMITS = {
 	visit_number: { max: 6, window_ms: 24 * HOUR, total: 60 },
 	chat_message: { max: 40, window_ms: 10 * MINUTE, total: 600 },
 	chat_open: { max: 12, window_ms: HOUR, total: 300 },
-	/** Links that were not valid (booking and calendar). */
-	bad_link: { max: 20, window_ms: HOUR, total: 500 },
 } as const;
 export type SiteLimit = keyof typeof SITE_LIMITS;
 

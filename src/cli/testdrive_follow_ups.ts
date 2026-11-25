@@ -8,6 +8,7 @@ import { SystemClock } from "../adapters/clock/system.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { buildDueApp } from "../http/phone/due_app.js";
 import { createDueControl } from "../services/follow_ups/due_control.js";
+import { createBookingLinks } from "../services/website/booking_links.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import {
@@ -34,6 +35,10 @@ async function main(): Promise<void> {
 		clock: new SystemClock(),
 		ids: new RandomIdGenerator(),
 		config,
+		booking_links: createBookingLinks(
+			config,
+			process.env.SITE_LINK_SECRET || undefined,
+		),
 	});
 	const app = buildDueApp({
 		host: `127.0.0.1:${port}`,

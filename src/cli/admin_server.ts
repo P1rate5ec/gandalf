@@ -14,6 +14,7 @@ import {
 	type LoginReadFailure,
 	readLoginFile,
 } from "../http/admin/login_store.js";
+import { createBookingLinks } from "../services/website/booking_links.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -61,12 +62,14 @@ async function main(): Promise<void> {
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildAdminApp> | undefined;
 	try {
+		const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
 		const started = buildAdminApp({
 			services: {
 				db: handle.db,
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				config,
+				booking_links: createBookingLinks(config, env.SITE_LINK_SECRET),
 			},
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),

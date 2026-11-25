@@ -18,8 +18,10 @@ import {
 	productsPage,
 	servicesPage,
 } from "./pages.js";
+import { registerBookingRoutes } from "./routes_booking.js";
 import { type ChatDeps, registerChatRoutes } from "./routes_chat.js";
 import { registerEstimateRoutes } from "./routes_estimate.js";
+import { registerVisitRoutes } from "./routes_visit.js";
 import { type Door, guardSite, siteHeaders } from "./security.js";
 import { ICON_SVG, SITE_CSS } from "./styles.js";
 import { Visitors } from "./visitor.js";
@@ -187,6 +189,9 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 		asset("/chat.js", "text/javascript; charset=utf-8", CHAT_JS);
 		registerChatRoutes(app as unknown as FastifyInstance, ctx, deps.chat);
 	}
-	registerEstimateRoutes(app as unknown as FastifyInstance, ctx);
+	const routes = app as unknown as FastifyInstance;
+	registerEstimateRoutes(routes, ctx);
+	registerBookingRoutes(routes, ctx);
+	registerVisitRoutes(routes, ctx);
 	return app as unknown as FastifyInstance;
 }

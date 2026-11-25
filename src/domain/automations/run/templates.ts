@@ -15,7 +15,7 @@ export type TemplateTrigger = RunnableTrigger | typeof STOP_CONFIRMATION;
 const VISIT = ["visit_time"] as const;
 const FACTS: Readonly<Record<TemplateTrigger, readonly string[]>> = {
 	owner_alert: ["call_time"],
-	first_reply_written: [],
+	first_reply_written: ["booking_link"],
 	missed_call: ["booking_link"],
 	job_event_sendable: ["job_update"],
 	reminder_before_visit: VISIT,

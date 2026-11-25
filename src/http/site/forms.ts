@@ -87,6 +87,8 @@ export function admit(
 	form: string,
 	fields: Fields,
 	limit: SiteLimit,
+	/** A page that only asks for a yes may be answered at once. */
+	options: { quick?: boolean } = {},
 ): Admission {
 	const known = deps.visitors.of(request);
 	const given = fields.get("submission") ?? "";
@@ -108,9 +110,9 @@ export function admit(
 		known === undefined
 			? "not_ours"
 			: deps.visitors.checkForm(known, form, fields.get("token") ?? "");
-	if (check === "too_fast")
+	if (check === "too_fast" && options.quick !== true)
 		return no(422, "That was quick. Please check the form and send it again.");
-	if (check !== "ok")
+	if (check !== "ok" && check !== "too_fast")
 		return no(
 			403,
 			"This form was open for too long, or your browser keeps no cookies. Nothing is lost: please send it again.",
@@ -132,6 +134,14 @@ interface InputOptions {
 	readonly required?: boolean;
 	readonly max: number;
 	readonly multiline?: boolean;
+}
+
+/** The visitor's own answers carried through a read-back page. */
+export function carried(fields: Fields, names: readonly string[]): SafeHtml[] {
+	return names.map(
+		(name) =>
+			html`<input type="hidden" name="${name}" value="${textOf(fields, name)}">`,
+	);
 }
 
 /** One labelled input with its hint and its error tied to it. */

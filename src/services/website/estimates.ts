@@ -1,19 +1,18 @@
 import { eq } from "drizzle-orm";
 import type { PhotoStore } from "../../adapters/photo_store/port.js";
 import { leadPhotos } from "../../db/schema.js";
-import {
-	type EmergencyLexicon,
-	screenForEmergency,
-} from "../../domain/safety/index.js";
+import type { EmergencyLexicon } from "../../domain/safety/index.js";
 import { saveUnverifiedCallerDetails } from "../contacts.js";
 import type { ServiceDeps } from "../deps.js";
 import { upsertLeadForCall } from "../intake.js";
-import { raiseUrgent } from "../urgent.js";
+import { canChooseTimes } from "./bookings.js";
 import { keepPhotos } from "./photos.js";
 import { draftWebReply, type ReplyBy } from "./replies.js";
 import {
 	callerDetailsOf,
 	fileOnce,
+	isDangerous,
+	raiseWebUrgent,
 	type VisitorDetails,
 	withoutCards,
 } from "./submissions.js";
@@ -46,6 +45,20 @@ export interface EstimateTools {
 	readonly lexicon: EmergencyLexicon;
 }
 
+/** The way to choose a time, in the reply: only where the site itself can offer times. */
+function bookingSentence(
+	deps: ServiceDeps,
+	call_id: string,
+): string | undefined {
+	if (!canChooseTimes(deps.config)) return undefined;
+	const link = deps.booking_links?.linkFor(
+		"inquiry",
+		call_id,
+		deps.clock.now(),
+	);
+	return link === undefined ? undefined : `To choose a visit time: ${link}`;
+}
+
 export async function fileEstimate(
 	deps: ServiceDeps,
 	tools: EstimateTools,
@@ -59,10 +72,10 @@ export async function fileEstimate(
 		timing_text: clean(input.timing),
 		details: clean(input.details),
 	};
-	const urgent = screenForEmergency(
-		[input.job_type, input.timing, input.details].join(". "),
+	const urgent = isDangerous(
+		[input.job_type, input.timing, input.details],
 		tools.lexicon,
-	).is_emergency;
+	);
 	const { kept, refused } = await keepPhotos(tools.photos, input.photos);
 	let created = false;
 	try {
@@ -103,16 +116,13 @@ export async function fileEstimate(
 							createdAt: deps.clock.now(),
 						})),
 					);
-				if (urgent)
-					await raiseUrgent(txDeps, call_id, {
-						body: "The estimate form on the website describes a danger. Read the request and call back first.",
-						actor: "system",
-					});
+				if (urgent) await raiseWebUrgent(txDeps, call_id);
 				await draftWebReply(txDeps, {
 					call_id,
 					contact_id: saved?.contact_id ?? null,
 					visitor: input,
 					reply_by: input.reply_by,
+					extra: bookingSentence(txDeps, call_id),
 				});
 				return {
 					kind: "estimate",

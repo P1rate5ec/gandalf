@@ -1,10 +1,15 @@
 import { eq } from "drizzle-orm";
 import { webInquiries } from "../../db/schema.js";
-import { redactCardNumbers } from "../../domain/safety/index.js";
+import {
+	type EmergencyLexicon,
+	redactCardNumbers,
+	screenForEmergency,
+} from "../../domain/safety/index.js";
 import type { WebFormProvider } from "../../domain/shared/web_forms.js";
 import { endCall, startCall } from "../calls.js";
 import type { CallerDetailsInput } from "../contacts.js";
 import { inTransaction, type ServiceDeps, type Tx } from "../deps.js";
+import { raiseUrgent } from "../urgent.js";
 
 /*
  * What every form of the website shares. One form sent is one ended `calls` row with no caller
@@ -43,6 +48,23 @@ export function callerDetailsOf(v: VisitorDetails): CallerDetailsInput {
 export function withoutCards(text: string): string {
 	const cleaned = redactCardNumbers(text);
 	return cleaned.redactions === 0 ? text : cleaned.text;
+}
+
+export function isDangerous(
+	words: readonly (string | undefined)[],
+	lexicon: EmergencyLexicon,
+): boolean {
+	return screenForEmergency(words.join(". "), lexicon).is_emergency;
+}
+
+export async function raiseWebUrgent(
+	deps: ServiceDeps,
+	call_id: string,
+): Promise<void> {
+	await raiseUrgent(deps, call_id, {
+		body: "A form on the website describes a danger. Read the request and call back first.",
+		actor: "system",
+	});
 }
 
 export type InquiryRow = typeof webInquiries.$inferSelect;

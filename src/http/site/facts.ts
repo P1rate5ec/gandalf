@@ -3,7 +3,7 @@ import {
 	type AppointmentType,
 	configuredTypes,
 } from "../../domain/scheduling/index.js";
-import { schedulingRules } from "../../services/booking.js";
+import { canChooseTimes } from "../../services/website/bookings.js";
 
 /*
  * What the website may say, read from the business configuration and nowhere else. A fact that
@@ -110,9 +110,6 @@ export function siteFacts(config: BusinessConfig): SiteFacts {
 			type,
 			mode: scheduling.types[type]?.mode ?? "draft",
 		})),
-		can_choose_times:
-			types.length === 0
-				? schedulingRules(config).ok
-				: types.some((type) => schedulingRules(config, type).ok),
+		can_choose_times: canChooseTimes(config),
 	};
 }

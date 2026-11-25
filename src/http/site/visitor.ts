@@ -69,6 +69,24 @@ export class Visitors {
 		return `${at}.${this.mac(visitor, `form ${form} ${at}`)}`;
 	}
 
+	/**
+	 * The word that a page showed this visitor exactly these values to confirm. A confirmation
+	 * that carries other values, or another visitor's, does not match.
+	 */
+	readBack(visitor: string, values: readonly string[]): string {
+		return this.mac(visitor, `read-back ${JSON.stringify(values)}`);
+	}
+
+	agreesTo(
+		visitor: string,
+		values: readonly string[],
+		given: string | undefined,
+	): boolean {
+		return (
+			given !== undefined && sameSecret(given, this.readBack(visitor, values))
+		);
+	}
+
 	checkForm(visitor: string, form: string, token: string): FormCheck {
 		const dot = token.indexOf(".");
 		const at = token.slice(0, Math.max(0, dot));

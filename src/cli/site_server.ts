@@ -14,6 +14,7 @@ import {
 } from "../config/business.js";
 import { loadEnv } from "../config/env.js";
 import { buildSiteApp } from "../http/site/app.js";
+import { createBookingLinks } from "../services/website/booking_links.js";
 import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import {
 	isDirectRun,
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
 				clock: new SystemClock(),
 				ids: new RandomIdGenerator(),
 				config,
+				booking_links: createBookingLinks(config, env.SITE_LINK_SECRET),
 			},
 			host: `127.0.0.1:${env.SITE_PORT}`,
 			photos: new FilePhotoStore(env.PHOTO_DIR),

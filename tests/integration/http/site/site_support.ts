@@ -140,7 +140,10 @@ export class Visitor {
 		for (const m of this.body.matchAll(
 			/<input type="hidden" name="([^"]+)" value="([^"]*)">/g,
 		))
-			out[m[1] as string] = (m[2] as string).replaceAll("&amp;", "&");
+			out[m[1] as string] = (m[2] as string)
+				.replaceAll("&lt;", "<")
+				.replaceAll("&gt;", ">")
+				.replaceAll("&amp;", "&");
 		return { ...out, ...given };
 	}
 	async post(url: string, fields: Record<string, string>, headers = {}) {
