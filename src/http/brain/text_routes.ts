@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import { BrainHttpError } from "./errors.js";
@@ -24,13 +24,19 @@ const textMessageBody = z.strictObject({
 	in_reply_to: z.string().max(64).nullable().optional(),
 });
 
+export const TEXT_MESSAGES_PATH = "/v1/text/messages";
+
 export function registerTextRoutes(
 	app: FastifyInstance,
 	deps: TextConversationsDeps,
+	/** A request let in by the website's own token (app.ts): web chat only. */
+	isFromSite: (request: FastifyRequest) => boolean = () => false,
 ): void {
 	const conversations = new TextConversations(deps);
-	app.post("/v1/text/messages", async (request) => {
+	app.post(TEXT_MESSAGES_PATH, async (request) => {
 		const body = parseBody(textMessageBody, request.body);
+		if (isFromSite(request) && body.channel !== "web_chat")
+			throw new BrainHttpError(403, "web_chat_only");
 		deps.calls(); // 503 before anything is read when no model is configured
 		const from_e164 = callerIdOrNull(body.from_e164);
 		// An opt-out is kept by number: an sms needs one. A web visitor's number is only a claim.
