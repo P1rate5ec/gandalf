@@ -305,6 +305,7 @@ export async function checksumDatabase(
 export function listRoutes(fx: AdminFixture): string[] {
 	return [
 		"/",
+		"/approvals",
 		"/calls",
 		`/calls/${fx.callId}`,
 		"/contacts",
