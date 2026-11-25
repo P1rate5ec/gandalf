@@ -1,3 +1,4 @@
+import { isCardShaped } from "./card_brands.js";
 import { aboutACard, CardDigitTrail } from "./card_stream.js";
 import { redactTensCards } from "./card_tens.js";
 import {
@@ -22,7 +23,7 @@ export interface Screened {
 	readonly redactions: number;
 	/** Earlier inputs to be rewritten. */
 	readonly burned: readonly { seq: number; text: string }[];
-	/** The digits of each card completed by this input, as the caller gave them. */
+	/** The digits of each payment card completed by this input, as the caller gave them. */
 	readonly cards: readonly string[];
 }
 
@@ -62,6 +63,8 @@ export class CardScreen {
 		redactions += streamed.redactions;
 		for (const card of streamed.cards) cards.add(card);
 		for (const item of streamed.burned) burned.set(item.seq, item.text);
+		// A Luhn-valid run of no card's shape is redacted, and names nothing to withdraw.
+		for (const card of cards) if (!isCardShaped(card)) cards.delete(card);
 		for (const item of this.trail.forget([...cards]))
 			if (item.seq !== seq) burned.set(item.seq, item.text);
 		this.last = kind === "speech" ? { seq, text } : undefined;

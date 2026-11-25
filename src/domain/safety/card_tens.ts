@@ -1,13 +1,14 @@
 import { isCardShaped } from "./card_brands.js";
 import { FILLER, MAX_GAP_CHARS, SEPARATOR, WORD_DIGIT } from "./digit_runs.js";
 import { normalizeSpokenText } from "./normalize_text.js";
-import { CARD_REDACTION_MARK, passesLuhn } from "./redact_card_numbers.js";
+import { CARD_REDACTION_MARK } from "./redact_card_numbers.js";
 
 /*
  * N-16: a card number said in pairs ("fifty-four twenty-five ... ninety-nine oh three"), in one
  * input. Ordinary speech is full of tens (an address, a size, a price, a date), so this is narrow:
- * one unbroken run of number words of 13 to 19 digits, passing Luhn, and either the sentence is
- * about a card or the whole run has a known card's shape. Each word is read one way ("fifty-four"
+ * number words of 13 to 19 digits that make a number of a known card's shape; and unless the
+ * sentence is about a card they are a whole run said straight on, with no comma or "and" (a list of
+ * sizes), of the length and prefix of the common cards. Each word is read one way ("fifty-four"
  * is 54; "fifty" is 50), so "fifty four" meaning 50 and 4 is not found. Nothing of it joins the
  * digits of other inputs.
  */
@@ -46,12 +47,18 @@ const GAP = new RegExp(
 	"i",
 );
 
+/** Visa, Mastercard, American Express and Discover, sixteen digits (fifteen). */
+const COMMON_CARD =
+	/^(?:(?:4|5[1-5]|2[2-7]|6011|65)\d+(?<=^\d{16})|3[47]\d{13})$/;
+
 interface Group {
 	start: number;
 	end: number;
 	digits: string;
 	/** Said as tens or a teen. */
 	pair: boolean;
+	/** Nothing but a space or a hyphen before it. */
+	plain: boolean;
 }
 
 function groupsIn(text: string): Group[] {
@@ -72,6 +79,7 @@ function groupsIn(text: string): Group[] {
 			end: match.index + (raw?.length ?? 0),
 			digits,
 			pair: tens !== undefined || teen !== undefined,
+			plain: /[a-z0-9][\s-]+$/i.test(text.slice(0, match.index)),
 		};
 	});
 }
@@ -104,8 +112,9 @@ function cardIn(run: readonly Group[], about: boolean) {
 			if (digits.length > MAX_DIGITS) break;
 			if (!pair || digits.length < MIN_DIGITS) continue;
 			const whole = from === 0 && to === run.length - 1;
-			if (about ? !passesLuhn(digits) : !whole || !isCardShaped(digits))
-				continue;
+			if (!isCardShaped(digits)) continue;
+			if (!about && !(whole && COMMON_CARD.test(digits))) continue;
+			if (!about && !run.slice(1).every((g) => g.plain)) continue;
 			if (best === undefined || digits.length > best.digits.length)
 				best = { start: first.start, end: group.end, digits };
 		}

@@ -35,13 +35,16 @@ export { type DigitRun, digitRuns } from "./digit_runs.js";
  * ordinary "it's ..." is a new number. Eight inputs with no digit run clear the buffer.
  *
  * `cards` says which of the joined digits ARE the card, so that a number saved from them can be
- * withdrawn: the whole inputs that make one exactly, else a window of a known card's shape that
- * begins where an input's digits (or a group of four or more) begin. A window that only happens
- * to pass Luhn redacts text, and withdraws no phone number.
+ * withdrawn: the whole inputs that make one exactly, else a window that begins where an input's
+ * digits (or a group of four or more) begin; either way of a known card's shape (issuer prefix and
+ * length). A window that only happens to pass Luhn redacts text, and withdraws no phone number.
  */
 
 const MIN_CARD_DIGITS = 13;
 const MAX_CARD_DIGITS = 19;
+/** A thirteen-digit card is taken back only when whole inputs make it: a phone number and a few
+ * more keys pass for one too often. */
+const MIN_SHAPED_WINDOW = 14;
 const TAIL_DIGITS = MAX_CARD_DIGITS - 1;
 const START_RUN_DIGITS = 4;
 const QUIET_INPUTS_THAT_CLEAR = 8;
@@ -68,6 +71,8 @@ interface Piece {
 	digits: string;
 	/** Where in `digits` a card may begin: each run, and each group of four or more digits. */
 	starts: readonly number[];
+	/** Redacted by a window that was no card's: only a window of a card's shape may use it again. */
+	spent?: boolean;
 }
 
 interface Window {
@@ -154,7 +159,7 @@ function shapedWindows(pieces: readonly Piece[], prior: number): Window[] {
 	const found: Window[] = [];
 	for (const start of starts)
 		for (
-			let end = Math.max(start + MIN_CARD_DIGITS, prior + 1);
+			let end = Math.max(start + MIN_SHAPED_WINDOW, prior + 1);
 			end <= Math.min(digits.length, start + MAX_CARD_DIGITS);
 			end++
 		)
@@ -162,9 +167,9 @@ function shapedWindows(pieces: readonly Piece[], prior: number): Window[] {
 	return found;
 }
 
-function luhnWindows(digits: string, prior: number): Window[] {
+function luhnWindows(digits: string, first: number, prior: number): Window[] {
 	const found: Window[] = [];
-	for (let start = 0; start < digits.length; start++)
+	for (let start = first; start < digits.length; start++)
 		for (
 			let end = Math.max(start + MIN_CARD_DIGITS, prior + 1);
 			end <= Math.min(digits.length, start + MAX_CARD_DIGITS);
@@ -258,11 +263,17 @@ export class CardDigitTrail {
 		const digits = joined(all);
 		const from = exactFrom(all);
 		const shaped = shapedWindows(all, prior);
-		const exact =
-			from < 0 ? [] : [{ start: offsets(all)[from] ?? 0, end: digits.length }];
-		const cards = exact.length > 0 ? exact : shaped;
+		const whole = {
+			start: offsets(all)[from] ?? 0,
+			end: digits.length,
+		};
+		const exact = from >= 0 && isCardShaped(digits.slice(whole.start));
+		const cards = exact ? [whole] : shaped;
 		// After a lead-in only a card burns: the joined digits are the caller's word for it.
-		const windows = ledIn ? cards : luhnWindows(digits, prior);
+		const spent = this.pieces.findLastIndex((piece) => piece.spent === true);
+		const windows = ledIn
+			? cards
+			: [...cards, ...luhnWindows(digits, offsets(all)[spent + 1] ?? 0, prior)];
 		if (windows.length === 0) {
 			this.pieces = tail(all);
 			return untouched;
@@ -274,10 +285,20 @@ export class CardDigitTrail {
 				prior_texts.set(piece.seq, redactDigitRuns(piece.text));
 		});
 		const currentBurned = burned.has(all.length - 1);
-		this.pieces = tail(all.filter((_piece, index) => !burned.has(index)));
+		// By chance ("416 555 0123", then the first half of a card): redacted, and kept in mind, so
+		// that the second half still completes the card.
+		this.pieces = tail(
+			cards.length > 0
+				? all.filter((_piece, index) => !burned.has(index))
+				: all.map((piece, index) =>
+						burned.has(index)
+							? { ...piece, text: redactDigitRuns(piece.text), spent: true }
+							: piece,
+					),
+		);
 		return {
 			text: currentBurned ? redactDigitRuns(text) : text,
-			redactions: windows.length,
+			redactions: new Set(windows.map((w) => `${w.start}-${w.end}`)).size,
 			burned: [...prior_texts].map(([s, t]) => ({ seq: s, text: t })),
 			card_parts:
 				from < 0 ? [] : all.slice(from, -1).map((piece) => piece.digits),
@@ -331,9 +352,8 @@ export class CardDigitTrail {
 		const digits = joined(all);
 		const from = exactFrom(all);
 		// A phone number after a lead-in joins only what is a card in every way.
-		if (PHONE_LENGTHS.has(fresh.digits.length))
-			return from >= 0 && isCardShaped(joined(all.slice(from)));
-		if (from >= 0) return true;
+		if (from >= 0 && isCardShaped(joined(all.slice(from)))) return true;
+		if (PHONE_LENGTHS.has(fresh.digits.length)) return false;
 		const prior = digits.length - fresh.digits.length;
 		return (
 			shapedWindows(all, prior).length > 0 ||
