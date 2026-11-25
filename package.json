@@ -24,6 +24,7 @@
     "ui:preview": "tsx src/cli/ui_preview_data.ts && tsx src/cli/ui_preview.ts",
     "brain": "tsx src/cli/brain_server.ts",
     "site": "tsx src/cli/site_server.ts",
+    "calendar:link": "tsx src/cli/calendar_link.ts",
     "mac:build": "mkdir -p var/bin && /usr/bin/swiftc -O -o var/bin/mac_computer native/mac_computer/main.swift native/mac_computer/tree.swift",
     "owner": "tsx src/cli/owner_chat.ts",
     "owner:server": "tsx src/cli/owner_server.ts",

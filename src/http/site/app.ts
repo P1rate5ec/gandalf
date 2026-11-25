@@ -19,6 +19,7 @@ import {
 	servicesPage,
 } from "./pages.js";
 import { registerBookingRoutes } from "./routes_booking.js";
+import { registerCalendarRoutes } from "./routes_calendar.js";
 import { type ChatDeps, registerChatRoutes } from "./routes_chat.js";
 import { registerEstimateRoutes } from "./routes_estimate.js";
 import { registerVisitRoutes } from "./routes_visit.js";
@@ -193,5 +194,6 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 	registerEstimateRoutes(routes, ctx);
 	registerBookingRoutes(routes, ctx);
 	registerVisitRoutes(routes, ctx);
+	registerCalendarRoutes(routes, ctx);
 	return app as unknown as FastifyInstance;
 }

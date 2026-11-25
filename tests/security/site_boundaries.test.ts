@@ -26,4 +26,10 @@ describe("the website's side of the wall", () => {
 			/owner|http\/admin|adapters\/llm|ANTHROPIC|receptionist/,
 		);
 	});
+
+	test("making and ending the calendar link is the owner's command's alone", () => {
+		expect(
+			transitiveImporters("src", "src/services/owner/calendar_links.ts"),
+		).toEqual(["src/cli/calendar_link.ts"]);
+	});
 });
