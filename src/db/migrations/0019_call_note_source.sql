@@ -1,0 +1,3 @@
+ALTER TABLE "carrier_deliveries" DROP CONSTRAINT "carrier_deliveries_source_check";--> statement-breakpoint
+ALTER TABLE "carrier_deliveries" ADD CONSTRAINT "carrier_deliveries_call_note_check" CHECK ("carrier_deliveries"."source" <> 'call_note' or ("carrier_deliveries"."recipient_kind" = 'owner' and "carrier_deliveries"."channel" = 'sms'));--> statement-breakpoint
+ALTER TABLE "carrier_deliveries" ADD CONSTRAINT "carrier_deliveries_source_check" CHECK ("carrier_deliveries"."source" in ('outbound_message', 'follow_up', 'owner_alert', 'text_reply', 'call_note'));

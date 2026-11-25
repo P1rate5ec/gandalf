@@ -24,6 +24,7 @@ export const DELIVERY_SOURCES = [
 	"follow_up",
 	"owner_alert",
 	"text_reply",
+	"call_note",
 ] as const;
 export type DeliverySource = (typeof DELIVERY_SOURCES)[number];
 
@@ -91,6 +92,11 @@ export const carrierDeliveries = pgTable(
 		check(
 			"carrier_deliveries_recipient_check",
 			sql`${t.recipientKind} in ('customer', 'owner')`,
+		),
+		// The note of a call (F-01): to the owner and by text message, whoever asks (D-103, Q4).
+		check(
+			"carrier_deliveries_call_note_check",
+			sql`${t.source} <> 'call_note' or (${t.recipientKind} = 'owner' and ${t.channel} = 'sms')`,
 		),
 		check(
 			"carrier_deliveries_lease_check",
