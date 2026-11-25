@@ -214,7 +214,8 @@ export const ownerAgentEvents = pgTable(
 		id: bigint("id", { mode: "number" })
 			.primaryKey()
 			.generatedAlwaysAsIdentity(),
-		taskId: uuid("task_id").notNull(),
+		/** Null: a reminder or a briefing belongs to no task. */
+		taskId: uuid("task_id"),
 		runId: uuid("run_id"),
 		kind: text("kind").notNull(),
 		/** The question or approval it is about. */

@@ -23,6 +23,7 @@ import {
 	TASK_DELETED,
 } from "./retention_markers.js";
 import { eraseOwnerAgentRecord } from "./retention_owner_agent.js";
+import { eraseOwnerDay } from "./retention_owner_day.js";
 
 /*
  * R-21: the contact erase, shared by `deleteContactData` (`pnpm contact:delete`) and
@@ -107,6 +108,7 @@ export async function eraseLocked(
 	};
 
 	await eraseFollowUps(tx, contact, now, before);
+	await eraseOwnerDay(tx, contact, callIds, before);
 	await tx
 		.update(contacts)
 		.set({

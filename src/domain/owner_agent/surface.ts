@@ -57,7 +57,8 @@ export interface TaskView extends TaskSummary {
 
 export interface EventView {
 	readonly id: number;
-	readonly task_id: string;
+	/** Null: a reminder or a briefing. */
+	readonly task_id: string | null;
 	readonly kind: string;
 	readonly ref_id: string | null;
 	readonly speak: string;
