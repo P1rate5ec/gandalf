@@ -93,3 +93,7 @@ package, no push in this round.
 - Whole suite without the limit on `4d5796a` (87 minutes, load 25 to 75 from other work): 12,668 passed, 4 failed (all time limits; the four files alone: 28
   passed in 50 s), 2 skipped. `sim:all` 71 of 71. Second recorded gate on `4d5796a`: failed, the 30 minute limit again; the other three jobs passed. No limit was
   raised. Building of UI-02 (`lane/w1-ui02`) and F-02 (`lane/w1-f02`) starts; nothing of wave 1 merges before a recorded pass (D1).
+- UI-02 built (`e94ac6b`), reviewed: fix first (1 High, 9 Medium, 10 Low), round 1 with the builder. Rulings: label "Prepared"; dates "Today, 11:47".
+- F-02: tests (`2049116`), code (`abedd83`), security review: one fix round. Tests for it at `b5f802e` (41 red), implementer working. Coordinator's rulings (FOR
+  BOBBY TO CHECK): an off worker never overwrites on; words queued before `DELIVERY_SINCE` are prepared and never delivered (cautious answer to Q-63); recent
+  carrier attempts make it "Sending: not known"; a pass where every row fails is not a good pass.
