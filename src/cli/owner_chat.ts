@@ -14,6 +14,7 @@ import { EnvError } from "../config/env.js";
 import type { AssistantSurface } from "../domain/owner_agent/surface.js";
 import { composeOwner } from "../owner/compose.js";
 import { seedReadyMade } from "../owner/ready_made.js";
+import { ownerSwitchProblems } from "../owner/switches.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
@@ -114,6 +115,8 @@ async function main(): Promise<void> {
 		throw new EnvError([
 			"pnpm owner needs a terminal: an answer is a person's",
 		]);
+	const switches = ownerSwitchProblems(process.env);
+	if (switches.length > 0) throw new EnvError(switches);
 	const models = resolveOwnerModels(process.env);
 	if (models.llm === undefined)
 		throw new EnvError([models.off_reason ?? "no model"]);
