@@ -18,7 +18,7 @@ export const COMPONENTS_CSS = `
 .hint { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .hint a { color: var(--color-text-secondary); }
 .hint a:hover { color: var(--color-text-primary); }
-.stage > .panel + .panel, .stage > .panel + .note, .stage > .note + .panel, .block > * + .panel, .block > * + form, .stage > .panel + form, .stage > form + .block { margin-top: var(--spacing-4); }
+.stage > .panel + .panel, .stage > .panel + .note, .stage > .note + .panel, .block > * + .panel, .block > * + form, .block > .panel + .desk-actions, .stage > .panel + form { margin-top: var(--spacing-4); }
 .block > .block-head + * { margin-top: 0; }
 
 .pill-tomb { text-decoration: line-through; }
@@ -26,6 +26,8 @@ export const COMPONENTS_CSS = `
 .empty { display: grid; justify-items: center; gap: var(--spacing-1); padding: var(--spacing-8) var(--spacing-5); text-align: center; }
 .empty-mark { color: var(--color-icon-secondary); margin-bottom: var(--spacing-1); }
 .empty-title { font-weight: var(--font-weight-semibold); }
+.block > .empty { justify-items: start; padding: var(--spacing-4) var(--spacing-5); text-align: left; }
+.block > .empty .empty-mark, .block > .block-head + .empty:not(:has(~ .panel)) .empty-title { display: none; }
 .empty-text { color: var(--color-text-secondary); }
 
 .note {

@@ -53,9 +53,22 @@ export function ownerWords(stored: string): string {
 
 const STORED_NAME = /\b(?:setting\.)?[a-z0-9]+(?:_[a-z0-9]+)+\b/g;
 
+/** Places in the business file a sentence may name. */
+const FACT_WORDS: Readonly<Record<string, string>> = {
+	"business.name": "the business name",
+	"hours.weekly": "the opening hours",
+	"hours.closed_dates": "the closed days",
+	"limits.max_calls_per_number_per_day": "the most calls to one number a day",
+	"locale.timezone": "the time zone",
+};
+const FACT_NAME = /\b[a-z]+\.[a-z_]+\b/g;
+
 /** A sentence that names stored values: each name becomes the owner's word for it. */
 export function ownerSentence(stored: string): string {
 	return stored
+		.replace(FACT_NAME, (name) =>
+			Object.hasOwn(FACT_WORDS, name) ? (FACT_WORDS[name] ?? name) : name,
+		)
 		.replace(STORED_NAME, (name) =>
 			name.startsWith("setting.")
 				? `the setting for ${ownerWords(name.slice("setting.".length))}`

@@ -80,17 +80,13 @@ function approvals(view: FollowUpsView): SafeHtml {
 	);
 }
 
-/** "setting.quiet_hours" is a place in the settings; the owner reads the setting's name. */
-const factName = (fact: string): string =>
-	words(fact.slice(fact.lastIndexOf(".") + 1));
-
 function dryRun(view: FollowUpsView): SafeHtml {
 	const blocked = view.preview.blocked.map((b) => ({
 		cells: [
 			words(b.trigger_id),
 			"-",
 			"cannot be made",
-			`not set: ${b.facts.map(factName).join(", ")}`,
+			`not set: ${b.facts.map((fact) => ownerSentence(fact.replace(/^setting\./, ""))).join(", ")}`,
 		],
 	}));
 	const entries = view.preview.entries.map((e) => ({

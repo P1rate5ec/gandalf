@@ -1898,3 +1898,15 @@ are counted in the memory of one process.
 | FL-98 | The bodies of inbound text and WhatsApp messages are stored as they came (`recordInboundMessage`): a whole card number sent that way would be kept. Read in the code, not run. The carrier is off, so nothing real has arrived | open; a fix is proposed to Bobby (D10). It must be closed before any carrier number takes messages |
 
 CD-2 also covers the task written at the end of a call: a false card masks a true phone there too.
+
+## 2026-11-25: the owner's pages, shell and look (lane `w1-ui02`), implemented and tested in simulation only
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| UI02-1 | Layout (320, 390, 1440), contrast as computed in both themes, control heights and a real Tab walk were seen only in this Mac's headless Chrome, on static preview pages with example data, a made-up hostile call and the owner's page filled as its script fills it: `npx vitest run tests/integration/cli/ui_preview.test.ts` (35 passed, 0 skipped). Safari, an iPhone, a screen reader and a signed-in walk were not seen | open; the signed-in walk is Bobby's |
+| UI02-2 | Estimate, invoice, change order, supplier, stock and inquiry record pages and their forms are not in the preview: their markup is tested, their layout was not looked at | open |
+| UI02-3 | The layout checks are skipped, and say so, where Chrome is not installed | open by design |
+| UI02-4 | Responses are not compressed; "under 60 KB" is the gzip of the body, not what is sent (C6) | open; F-07 |
+| UI02-5 | Every page says "Sending: not known" until the worker records its state. A message that was made is marked "In the outbox" (C3), which is no claim that it went or did not | open; F-02, F-04 |
+| UI02-6 | "Waiting and sent" still holds forms that ask for ids and codes, inside Details; other forms keep placeholder labels and amounts in minor units (C9) | open |
+| UI02-7 | Names written by services are shown as they are: the list of automatic messages says "patient" in places (`owner_name` in the registry) | open; not this item |

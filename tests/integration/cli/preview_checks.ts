@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import {
 	BANNED_WORDS,
@@ -83,6 +84,24 @@ export function internalWords(page: string): string[] {
 const GROUPS =
 	/<form[\s\S]*?<\/form>|<li class="desk-card[\s\S]*?<\/li>|<td[\s\S]*?<\/td>|<p class="message-actions[\s\S]*?<\/p>/g;
 
+/** How many taps each page is from `start`, following the links of each page's text. */
+export function tapsFrom(
+	start: string,
+	html: (file: string) => string,
+): Map<string, number> {
+	const depth = new Map([[start, 0]]);
+	const queue = [start];
+	for (let file = queue.shift(); file !== undefined; file = queue.shift())
+		for (const [, href] of html(file).matchAll(
+			/\shref="([a-z0-9-]+\.html)"/g,
+		)) {
+			if (href === undefined || depth.has(href)) continue;
+			depth.set(href, (depth.get(file) ?? 0) + 1);
+			queue.push(href);
+		}
+	return depth;
+}
+
 export function definePreviewChecks(
 	read: (file: string) => string,
 	files: () => readonly string[],
@@ -139,5 +158,42 @@ export function definePreviewChecks(
 					(group.match(/class="[^"]*btn-primary/g) ?? []).length,
 					file,
 				).toBeLessThanOrEqual(1);
+	});
+
+	test("a page is under 60 KB compressed", () => {
+		for (const file of files())
+			expect(gzipSync(read(file)).length, file).toBeLessThanOrEqual(60 * 1024);
+	});
+
+	test.each([
+		["phone", /<nav class="rail"[\s\S]*?<\/nav>/],
+		["desk", /<nav class="bar"[\s\S]*?<\/nav>/],
+	])(
+		"%s: every list two taps from Home, every record three",
+		(name, hidden) => {
+			for (const file of files())
+				expect(read(file).match(hidden), file).not.toBeNull();
+			const depth = tapsFrom("index.html", (file) =>
+				read(file).replace(hidden, ""),
+			);
+			// More is the phone's list of places; a desk has every place in the rail.
+			const off =
+				name === "desk" ? ["not-found.html", "more.html"] : ["not-found.html"];
+			for (const file of files().filter((f) => !off.includes(f)))
+				expect(depth.get(file) ?? 99, file).toBeLessThanOrEqual(
+					/^(call|contact)-\d+\.html$/.test(file) ? 3 : 2,
+				);
+		},
+	);
+
+	test("nothing takes the keyboard out of order", () => {
+		for (const file of files()) {
+			expect(read(file), file).not.toMatch(
+				/tabindex="[1-9]|\saccesskey=|<[^>]*\son[a-z]+=/,
+			);
+			expect(read(file), file).toMatch(
+				/<body>\s*<a href="#main" class="skip">/,
+			);
+		}
 	});
 }

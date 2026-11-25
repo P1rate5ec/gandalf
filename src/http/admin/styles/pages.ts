@@ -16,7 +16,8 @@ export const PAGES_CSS = `
 .turn-caller { align-self: flex-start; background: var(--color-background-gray); }
 .turn-caller .turn-head { color: var(--color-text-gray); }
 .turn-assistant { align-self: flex-end; border: var(--border-width) solid var(--color-border-emphasized); }
-.turn.turn-line { align-self: stretch; max-width: none; padding: var(--spacing-1) 0; border-radius: 0; color: var(--color-text-secondary); }
+.turn.turn-line { align-self: stretch; max-width: none; padding: 0; border: 0; border-radius: 0; background: none; color: var(--color-text-secondary); }
+.turn.turn-line .turn-head { color: var(--color-text-secondary); }
 .turn-metrics { list-style: none; display: flex; flex-wrap: wrap; gap: var(--spacing-1) var(--spacing-3); margin: var(--spacing-1) 0 0; padding: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
 
 .timeline-panel { padding: var(--spacing-2) var(--spacing-5); }
@@ -47,6 +48,7 @@ export const PAGES_CSS = `
 .place-list ul { list-style: none; margin: 0; padding: 0; }
 .place-list h2 { padding: var(--spacing-4) var(--spacing-5) var(--spacing-2); }
 .place-list li { border-top: var(--border-width) solid var(--color-border); }
+.place-list ul:first-child li:first-child { border-top: 0; }
 .place-list a { display: block; padding: var(--spacing-3) var(--spacing-5); text-decoration: none; transition: background-color var(--duration-fast) var(--ease-standard); }
 .place-list a:hover { background: var(--color-overlay-hover); }
 .place-list a:focus-visible { outline-offset: -2px; border-radius: var(--radius-container); }

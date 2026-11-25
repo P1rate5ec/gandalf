@@ -12,6 +12,16 @@ caption {
   text-align: left;
 }
 caption .count { margin-left: var(--spacing-2); color: var(--color-text-secondary); font-weight: var(--font-weight-normal); }
+.block > .block-head + .table-panel:not(:has(~ .panel)) caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.block > .block-head + .table-panel:not(:has(~ .panel)) thead th { border-top: 0; }
 thead th {
   padding: var(--spacing-2) var(--spacing-3);
   border-top: var(--border-width) solid var(--color-border);
@@ -26,6 +36,7 @@ thead th {
 tbody td { padding: var(--spacing-3); border-bottom: var(--border-width) solid var(--color-border); vertical-align: top; }
 td { overflow-wrap: break-word; unicode-bidi: isolate; }
 th .th-sub { display: block; }
+th .th-dot { display: none; }
 th:first-child, td:first-child { padding-left: var(--spacing-5); }
 th:last-child, td:last-child { padding-right: var(--spacing-5); }
 tbody tr:last-child td { border-bottom: 0; }
@@ -95,7 +106,7 @@ td.copy { color: var(--color-text-secondary); font-size: var(--font-size-sm); }
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-normal);
   }
-  .table-panel td[data-label=""]::before { display: none; }
+  .table-panel td[data-label=""]::before, .table-panel td:empty { display: none; }
   .table-panel tbody tr:hover { background: var(--color-background-surface); }
   .table-panel tr.is-deleted { border-style: dashed; }
   .cell-text { min-width: 0; max-width: none; }
@@ -148,6 +159,7 @@ dl.facts dt, dl.facts dd { padding: var(--spacing-2) 0; border-top: var(--border
 dl.facts > dt:first-of-type, dl.facts > dt:first-of-type + dd, dl.facts > div:first-child > * { border-top: 0; }
 dl.facts dt { padding-right: var(--spacing-4); color: var(--color-text-secondary); overflow-wrap: anywhere; }
 dl.facts dd { min-width: 0; margin: 0; }
+dl.facts dd .pill { white-space: normal; }
 dl.facts dd.copy { font-size: var(--font-size-sm); }
 .facts-panel { padding: var(--spacing-2) var(--spacing-5); }
 .block > dl.facts, .stage > dl.facts {

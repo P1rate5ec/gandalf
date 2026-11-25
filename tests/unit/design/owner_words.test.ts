@@ -26,6 +26,12 @@ describe("the owner's words (UI-02)", () => {
 		).toBe(
 			"the setting for quiet hours, the setting for messages of one kind a day",
 		);
+		expect(ownerSentence("hours.weekly and locale.timezone")).toBe(
+			"the opening hours and the time zone",
+		);
+		expect(ownerSentence("https://review.example/us")).toBe(
+			"https://review.example/us",
+		);
 		expect(ownerSentence("setting.lapsed")).toBe("the setting for lapsed");
 		expect(ownerSentence("approved wording for missed_call")).toBe(
 			"approved wording for missed call",
