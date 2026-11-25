@@ -17,6 +17,13 @@ export function formatMoneyForSpeech(cents: number, currency: string): string {
 		: `${sign}${amount} ${code}`;
 }
 
+/** The amount with its currency code always said: "$1,130.00 CAD". */
+export function moneyWithCode(minor: number, currency: string): string {
+	const code = currency.toUpperCase();
+	const said = formatMoneyForSpeech(minor, code);
+	return said.endsWith(code) ? said : `${said} ${code}`;
+}
+
 /** "3 percent" style text for basis points: 2500 -> "25%", 825 -> "8.25%". */
 export function formatBpsForSpeech(bps: number): string {
 	return bps % 100 === 0 ? `${bps / 100}%` : `${(bps / 100).toFixed(2)}%`;

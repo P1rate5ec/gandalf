@@ -6,6 +6,7 @@ import {
 	removePhoto,
 } from "../../services/office/photos.js";
 import { found, outside, settle, uuid } from "./office_common.js";
+import { photoRecord } from "./office_records.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /** A job's photo log, for the owner's agents. Photos go up on the inspection page only. */
@@ -47,6 +48,7 @@ const describe = defineOwnerTool({
 	}),
 	effects: () => ["crm_record"],
 	summary: (a) => `describe a job photo as ${a.stage}`,
+	record: photoRecord,
 	execute: (ctx, a) => settle(describePhoto(ctx.deps, a)),
 });
 
@@ -58,6 +60,7 @@ const remove = defineOwnerTool({
 	args: z.strictObject({ photo_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: (a) => `remove job photo ${a.photo_id} for good`,
+	record: photoRecord,
 	execute: (ctx, a) => settle(removePhoto(ctx.deps, a)),
 });
 

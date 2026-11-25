@@ -113,10 +113,18 @@ export async function gatedCall(
 	ctx: OwnerToolContext,
 	call: PreparedCall,
 ): Promise<{ result: OwnerToolResult; waited_ms: number }> {
-	const answer = await approval(host, run, ctx.call_key, call);
+	// Already used before a restart: what it changed must not be read as a changed record.
+	const asked = (await listApprovals(host.deps, host.task_id)).find(
+		(row) => row.run_id === run.id && row.tool_call_id === ctx.call_key,
+	);
+	if (asked !== undefined && asked.executed_at !== null)
+		return { result: INTERRUPTED, waited_ms: 0 };
+	const bound = await host.registry.bind(ctx, call);
+	if (!bound.ok) return { result: bound.result, waited_ms: 0 };
+	const answer = await approval(host, run, ctx.call_key, bound.call);
 	const result =
 		answer.result ??
-		(await host.registry.execute(ctx, call, answer.approval_id));
+		(await host.registry.execute(ctx, bound.call, answer.approval_id));
 	return { result, waited_ms: answer.waited_ms };
 }
 

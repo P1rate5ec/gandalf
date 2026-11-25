@@ -500,3 +500,99 @@ test("a dry run says what would go and why not, writes nothing and sends nothing
 	expect(await rows(d.w)).toEqual([]);
 	expect(d.sender.sent).toEqual([]);
 });
+
+/* Review M2: a supplier is often on no contact's record. */
+describe("a message that names no contact goes to its own address", () => {
+	const TO = "+14165550177";
+	async function bare(
+		over: Partial<typeof outboundMessages.$inferInsert> = {},
+	): Promise<string> {
+		d = await createDelivery();
+		const id = d.w.deps.ids.uuid();
+		await d.deps.db.insert(outboundMessages).values({
+			id,
+			channel: "sms",
+			toAddress: TO,
+			template: "purchase_request",
+			body: "Please quote 20 boards.",
+			idempotencyKey: `k-${id}`,
+			createdAt: d.w.now(),
+			...over,
+		});
+		await approve(d.w, id);
+		return id;
+	}
+
+	test("sent once, to that address", async () => {
+		await bare();
+		expect(await d.pass()).toMatchObject({ sent: 1, blocked: {}, held: {} });
+		expect(d.sender.sent).toMatchObject([{ channel: "sms", to: TO }]);
+		expect((await d.pass()).sent).toBe(0);
+	});
+
+	test("changed after the yes, or not an address: blocked", async () => {
+		const id = await bare();
+		await d.deps.db
+			.update(outboundMessages)
+			.set({ toAddress: "+14165550178" })
+			.where(eq(outboundMessages.id, id));
+		expect((await d.pass()).blocked).toEqual({ changed_since_approval: 1 });
+		await d.close();
+		await bare({ toAddress: "the yard" });
+		expect((await d.pass()).blocked).toEqual({ no_address: 1 });
+		expect(d.sender.sent).toEqual([]);
+	});
+
+	test("a STOP from that number, whoever's it is, blocks it", async () => {
+		await bare();
+		await recordInboundMessage(d.deps, {
+			provider: "twilio",
+			provider_message_id: "SM-stop",
+			channel: "sms",
+			from: TO,
+			body: "STOP",
+		});
+		expect((await d.pass()).blocked).toEqual({ opted_out: 1 });
+		expect(d.sender.sent).toEqual([]);
+	});
+
+	test("a contact who holds the number and said no blocks it; a made-up one too", async () => {
+		await bare();
+		const holder = await contactWith(d.w, null);
+		await d.deps.db
+			.update(contacts)
+			.set({ phoneE164: TO })
+			.where(eq(contacts.id, holder.id));
+		await d.deps.db.insert(consentRecords).values({
+			contactId: holder.id,
+			kind: "sms",
+			status: "declined",
+			wordingVersion: "v1",
+			createdAt: d.w.now(),
+		});
+		expect((await d.pass()).blocked).toEqual({ opted_out: 1 });
+		await d.close();
+		await bare();
+		const demo = await contactWith(d.w, null);
+		await d.deps.db
+			.update(contacts)
+			.set({ phoneE164: TO, isSeeded: true })
+			.where(eq(contacts.id, demo.id));
+		expect((await d.pass()).blocked).toEqual({ simulated: 1 });
+	});
+
+	test("the business's quiet hours hold it; a call that gave no yes holds it", async () => {
+		await bare();
+		d.w.advance(12 * 3_600_000);
+		expect((await d.pass()).held).toEqual({ quiet_hours: 1 });
+		await d.close();
+		d = await createDelivery();
+		const id = await queued(
+			d.w,
+			{ id: (await contactWith(d.w, null)).id, phone: TO },
+			{ contactId: null, consent: null },
+		);
+		await approve(d.w, id);
+		expect((await d.pass()).held).toEqual({ no_consent: 1 });
+	});
+});

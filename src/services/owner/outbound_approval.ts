@@ -1,13 +1,26 @@
 import { and, asc, eq } from "drizzle-orm";
-import { outboundApprovals, outboundMessages } from "../../db/schema.js";
+import {
+	contacts,
+	outboundApprovals,
+	outboundMessages,
+	purchaseRequests,
+	suppliers,
+} from "../../db/schema.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { contentHash } from "../delivery/source_outbound.js";
-import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
+import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
+import {
+	type CarriedDocument,
+	lockCarried,
+	releaseCarried,
+	takeBackCarried,
+} from "../office/release.js";
 
 /**
  * OWNER ONLY. The owner's yes to one queued message, as it is: the words, the channel and the
- * address. The worker refuses it if any of them changes afterwards. Sends nothing.
+ * address. The worker refuses it if any of them changes afterwards. Sends nothing. This is the
+ * only release there is: a document the message carries is sent or issued here, with it.
  */
 
 export interface WaitingMessage {
@@ -17,69 +30,185 @@ export interface WaitingMessage {
 	readonly template: string;
 	readonly body: string;
 	readonly created_at: Date;
+	readonly contact_id: string | null;
+	readonly recipient_name: string | null;
+	/** Of the channel, the address and the words together. */
+	readonly content_sha256: string;
 }
 
-export async function listWaitingMessages(
+type Row = typeof outboundMessages.$inferSelect;
+const waiting = (row: Row, name: string | null): WaitingMessage => ({
+	id: row.id,
+	channel: row.channel,
+	to: row.toAddress,
+	template: row.template,
+	body: row.body,
+	created_at: row.createdAt,
+	contact_id: row.contactId,
+	recipient_name: name,
+	content_sha256: contentHash(row),
+});
+
+async function read(
 	deps: ServiceDeps,
+	id: string | undefined,
 ): Promise<WaitingMessage[]> {
 	const rows = await deps.db
-		.select()
+		.select({
+			row: outboundMessages,
+			name: contacts.fullName,
+			supplier: suppliers.name,
+		})
 		.from(outboundMessages)
-		.where(eq(outboundMessages.status, "pending_approval"))
+		.leftJoin(contacts, eq(contacts.id, outboundMessages.contactId))
+		.leftJoin(
+			purchaseRequests,
+			eq(purchaseRequests.messageId, outboundMessages.id),
+		)
+		.leftJoin(suppliers, eq(suppliers.id, purchaseRequests.supplierId))
+		.where(
+			and(
+				eq(outboundMessages.status, "pending_approval"),
+				id === undefined ? undefined : eq(outboundMessages.id, id),
+			),
+		)
 		.orderBy(asc(outboundMessages.createdAt), asc(outboundMessages.id))
 		.limit(200);
-	return rows.map((row) => ({
-		id: row.id,
-		channel: row.channel,
-		to: row.toAddress,
-		template: row.template,
-		body: row.body,
-		created_at: row.createdAt,
-	}));
+	return rows.map(({ row, name, supplier }) => waiting(row, name ?? supplier));
 }
 
-export type ApprovalError = { code: "not_found" | "not_waiting" | "no_name" };
-
-export async function approveOutboundMessage(
+export const listWaitingMessages = (
 	deps: ServiceDeps,
-	input: { message_id: string; by: string },
+): Promise<WaitingMessage[]> => read(deps, undefined);
+
+export const getWaitingMessage = async (
+	deps: ServiceDeps,
+	id: string,
+): Promise<WaitingMessage | undefined> =>
+	isUuid(id) ? (await read(deps, id))[0] : undefined;
+
+export type ApprovalError =
+	| { code: "not_found" | "not_waiting" | "no_name" }
+	/** It is not the message that was read out. */
+	| { code: "changed" }
+	/** The document it carries may not go now; the message says why. */
+	| { code: "document_refused"; message: string };
+
+interface Act {
+	readonly message_id: string;
+	readonly by: string;
+	/** What was read out; anything else is refused. The owner's own form leaves it out. */
+	readonly content_sha256?: string;
+}
+
+class Undo extends Error {
+	constructor(readonly refusal: ApprovalError) {
+		super("undo");
+	}
+}
+
+/** The waiting message and what it carries, both locked: the document first, as its own acts do. */
+async function act(
+	deps: ServiceDeps,
+	input: Act,
+	work: (
+		tx: Tx,
+		row: Row,
+		carried: CarriedDocument | undefined,
+		by: string,
+	) => Promise<void>,
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const by = input.by.trim().slice(0, 100);
 	if (by === "") return err({ code: "no_name" });
 	if (!isUuid(input.message_id)) return err({ code: "not_found" });
+	try {
+		return await inTransaction(deps, async (tx, txDeps) => {
+			const carried = await lockCarried(tx, txDeps, input.message_id);
+			const [row] = await tx
+				.select()
+				.from(outboundMessages)
+				.where(eq(outboundMessages.id, input.message_id))
+				.for("update");
+			if (row === undefined) return err({ code: "not_found" as const });
+			if (row.status !== "pending_approval")
+				return err({ code: "not_waiting" as const });
+			if (
+				input.content_sha256 !== undefined &&
+				input.content_sha256 !== contentHash(row)
+			)
+				return err({ code: "changed" as const });
+			await work(tx, row, carried, by);
+			return ok({ message_id: row.id });
+		});
+	} catch (error) {
+		if (error instanceof Undo) return err(error.refusal);
+		throw error;
+	}
+}
+
+const setStatus = (tx: Tx, row: Row, status: "approved" | "cancelled") =>
+	tx
+		.update(outboundMessages)
+		.set({ status })
+		.where(
+			and(
+				eq(outboundMessages.id, row.id),
+				eq(outboundMessages.status, "pending_approval"),
+			),
+		);
+
+export function approveOutboundMessage(
+	deps: ServiceDeps,
+	input: Act,
+): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
-	return inTransaction(deps, async (tx) => {
-		const [row] = await tx
-			.select()
-			.from(outboundMessages)
-			.where(eq(outboundMessages.id, input.message_id))
-			.for("update");
-		if (row === undefined) return err({ code: "not_found" as const });
-		if (row.status !== "pending_approval")
-			return err({ code: "not_waiting" as const });
+	return act(deps, input, async (tx, row, carried, by) => {
+		const released = await releaseCarried(carried, row);
+		if (!released.ok)
+			throw new Undo({
+				code: "document_refused",
+				message: released.error.message,
+			});
 		await tx.insert(outboundApprovals).values({
 			messageId: row.id,
 			approvedBy: by,
 			approvedAt: now,
 			contentSha256: contentHash(row),
 		});
-		await tx
-			.update(outboundMessages)
-			.set({ status: "approved" })
-			.where(
-				and(
-					eq(outboundMessages.id, row.id),
-					eq(outboundMessages.status, "pending_approval"),
-				),
-			);
+		await setStatus(tx, row, "approved");
 		await recordAudit(tx, {
 			actor_type: "owner",
 			action: "outbound_message_approved",
 			entity_type: "outbound_message",
 			entity_id: row.id,
+			data: {
+				channel: row.channel,
+				template: row.template,
+				...(carried === undefined
+					? {}
+					: { [`${carried.kind}_id`]: carried.id }),
+			},
+			at: now,
+		});
+	});
+}
+
+/** The owner's no: it can never be released, and the document it carries is taken back. */
+export function dropOutboundMessage(
+	deps: ServiceDeps,
+	input: Act,
+): Promise<Result<{ message_id: string }, ApprovalError>> {
+	const now = deps.clock.now();
+	return act(deps, input, async (tx, row, carried) => {
+		await takeBackCarried(carried);
+		await setStatus(tx, row, "cancelled");
+		await recordAudit(tx, {
+			actor_type: "owner",
+			action: "outbound_message_dropped",
+			entity_type: "outbound_message",
+			entity_id: row.id,
 			data: { channel: row.channel, template: row.template },
 			at: now,
 		});
-		return ok({ message_id: row.id });
 	});
 }

@@ -19,9 +19,15 @@ export const PRICE_SOURCES = Object.freeze([
 ] as const);
 export type PriceSource = (typeof PRICE_SOURCES)[number];
 
+/*
+ * awaiting_release: the message is in the outbox and waits for the owner's yes to its exact
+ * words and address. The document is sent, or issued, only when that yes is given.
+ */
+
 export const ESTIMATE_STATES = Object.freeze([
 	"draft",
 	"approved",
+	"awaiting_release",
 	"sent",
 	"accepted",
 	"declined",
@@ -32,6 +38,7 @@ export type EstimateState = (typeof ESTIMATE_STATES)[number];
 export const CHANGE_ORDER_STATES = Object.freeze([
 	"draft",
 	"approved",
+	"awaiting_release",
 	"sent",
 	"accepted",
 	"declined",
@@ -50,6 +57,7 @@ export type InvoiceKind = (typeof INVOICE_KINDS)[number];
 /** Overdue is not stored: it is an open invoice whose due day has passed. */
 export const INVOICE_STATES = Object.freeze([
 	"draft",
+	"awaiting_release",
 	"issued",
 	"part_paid",
 	"paid",
@@ -69,6 +77,7 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PURCHASE_REQUEST_STATES = Object.freeze([
 	"draft",
+	"awaiting_release",
 	"sent",
 	"answered",
 	"closed",

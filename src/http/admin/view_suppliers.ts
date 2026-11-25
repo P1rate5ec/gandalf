@@ -26,6 +26,7 @@ import {
 	officeButton,
 	officeForm,
 	officeTextForm,
+	SENT_HOW,
 } from "./view_office_common.js";
 
 /** Suppliers, what was asked of them, what they said, and what is expected from them. */
@@ -204,12 +205,14 @@ export function requestsTable(
 											[["channel", "sms, email, paper or in_person", "email"]],
 											seen,
 										)
-									: r.state === "sent" || r.state === "answered"
-										? officeButton("purchase-close", "Close it", {
-												...seen,
-												to: "closed",
-											})
-										: "-",
+									: r.state === "awaiting_release"
+										? html`${officeForm("purchase-sent-myself", "I sent it myself", SENT_HOW, seen)}${officeButton("purchase-close", "Cancel it", { ...seen, to: "cancelled" })}`
+										: r.state === "sent" || r.state === "answered"
+											? officeButton("purchase-close", "Close it", {
+													...seen,
+													to: "closed",
+												})
+											: "-",
 							]
 						: []),
 				],

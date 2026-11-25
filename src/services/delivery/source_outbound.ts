@@ -1,5 +1,10 @@
 import { and, asc, eq, gte } from "drizzle-orm";
-import { calls, outboundApprovals, outboundMessages } from "../../db/schema.js";
+import {
+	calls,
+	outboundApprovals,
+	outboundMessages,
+	purchaseRequests,
+} from "../../db/schema.js";
 import { normaliseAddress } from "../../domain/automations/engine/claim_normalise.js";
 import type { ServiceDeps } from "../deps.js";
 import type { FollowUpContext } from "../follow_ups/context.js";
@@ -8,6 +13,7 @@ import {
 	at,
 	consentOf,
 	countsOf,
+	factsOfAddress,
 	isMadeUp,
 	optOutOf,
 	quietFor,
@@ -91,21 +97,12 @@ export async function loadOutbound(
 	if (row === undefined) return undefined;
 	const { message, approval } = row;
 	const channel = message.channel === "email" ? "email" : "sms";
-	const known =
-		message.contactId === null
-			? undefined
-			: (await recipientsOf(ctx, [message.contactId])).get(message.contactId);
 	const normal = normaliseAddress(channel, message.toAddress);
-	const address =
-		normal.ok && known !== undefined && known.erased_at === null
-			? normal.address
-			: null;
-	const current = channel === "sms" ? known?.phone : known?.email;
-	const mine = current == null ? undefined : normaliseAddress(channel, current);
-	const person =
-		known === undefined || address === null
-			? undefined
-			: at(known, channel, address);
+	const own = normal.ok ? normal.address : null;
+	const to =
+		message.contactId === null
+			? await toAddressOnly(ctx, channel, own, message)
+			: await toContact(ctx, channel, own, message, message.contactId);
 	const unchanged =
 		approval !== null && approval.contentSha256 === contentHash(message);
 	const wanted: Loaded["facts"]["wanted"] =
@@ -113,7 +110,7 @@ export async function loadOutbound(
 			? { hold: "not_approved" }
 			: !unchanged
 				? { block: "changed_since_approval" }
-				: mine?.ok !== true || mine.address !== address
+				: to.moved
 					? { block: "address_changed" }
 					: true;
 	return {
@@ -128,22 +125,13 @@ export async function loadOutbound(
 		facts: {
 			switch_on: settings.outbound_messages,
 			channel_configured: settings.channels.has(channel),
-			address,
+			address: to.address,
 			allow_list: settings.allow_list,
-			simulated:
-				row.simulated === true ||
-				row.seeded === true ||
-				(await isMadeUp(deps, message.contactId)),
+			simulated: row.simulated === true || row.seeded === true || to.made_up,
 			wanted,
-			opted_out:
-				person === undefined || address === null
-					? "uncertain"
-					: await optOutOf(ctx, person, channel, address),
-			consent:
-				person !== undefined && address !== null
-					? await consentOf(ctx, person, channel, address, message.callId)
-					: false,
-			quiet: person === undefined ? null : quietFor(ctx, person),
+			opted_out: to.opted_out,
+			consent: to.consent,
+			quiet: to.quiet,
 			...(await countsOf(
 				deps,
 				ctx.now,
@@ -155,5 +143,76 @@ export async function loadOutbound(
 			daily_cap_per_recipient: settings.daily_cap_per_recipient,
 			exempt: { opt_out: false, consent: false, quiet: false, caps: false },
 		},
+	};
+}
+
+interface To {
+	readonly address: string | null;
+	/** The contact no longer has the address it was approved for. */
+	readonly moved: boolean;
+	readonly made_up: boolean;
+	readonly opted_out: "no" | "yes" | "uncertain";
+	readonly consent: boolean;
+	readonly quiet: boolean | null;
+}
+type Message = typeof outboundMessages.$inferSelect;
+
+async function toContact(
+	ctx: FollowUpContext,
+	channel: "sms" | "email",
+	own: string | null,
+	message: Message,
+	contact_id: string,
+): Promise<To> {
+	const known = (await recipientsOf(ctx, [contact_id])).get(contact_id);
+	const address = known === undefined || known.erased_at !== null ? null : own;
+	const current = channel === "sms" ? known?.phone : known?.email;
+	const mine = current == null ? undefined : normaliseAddress(channel, current);
+	const person =
+		known === undefined || address === null
+			? undefined
+			: at(known, channel, address);
+	return {
+		address,
+		moved: mine?.ok !== true || mine.address !== address,
+		made_up: await isMadeUp(ctx.deps, contact_id),
+		opted_out:
+			person === undefined || address === null
+				? "uncertain"
+				: await optOutOf(ctx, person, channel, address),
+		consent:
+			person !== undefined && address !== null
+				? await consentOf(ctx, person, channel, address, message.callId)
+				: false,
+		quiet: person === undefined ? null : quietFor(ctx, person),
+	};
+}
+
+/** No contact, so no record to compare: the address the owner approved it for. */
+async function toAddressOnly(
+	ctx: FollowUpContext,
+	channel: "sms" | "email",
+	address: string | null,
+	message: Message,
+): Promise<To> {
+	if (address === null)
+		return {
+			address,
+			moved: false,
+			made_up: false,
+			opted_out: "uncertain",
+			consent: false,
+			quiet: null,
+		};
+	const facts = await factsOfAddress(ctx, channel, address, message.callId);
+	const [asked] = await ctx.deps.db
+		.select({ seeded: purchaseRequests.isSeeded })
+		.from(purchaseRequests)
+		.where(eq(purchaseRequests.messageId, message.id));
+	return {
+		...facts,
+		address,
+		moved: false,
+		made_up: facts.made_up || asked?.seeded === true,
 	};
 }

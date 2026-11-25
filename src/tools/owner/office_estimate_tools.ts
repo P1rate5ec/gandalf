@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { ESTIMATE_STATES } from "../../domain/office/vocabulary.js";
-import { formatMoneyForSpeech } from "../../domain/pricing/index.js";
 import {
 	type EstimateRow,
 	getEstimate,
@@ -14,7 +13,7 @@ import {
 	stepEstimate,
 } from "../../services/office/estimates.js";
 import type { PricedLine } from "../../services/office/lines.js";
-import { CHANNELS } from "../../services/office/messages.js";
+import { WRITTEN_CHANNELS } from "../../services/office/messages.js";
 import {
 	found,
 	originOf,
@@ -23,6 +22,12 @@ import {
 	uuid,
 	uuidOrBlank,
 } from "./office_common.js";
+import {
+	estimateBrief,
+	estimateRecord,
+	totalOf,
+	withAddress,
+} from "./office_records.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /**
@@ -69,10 +74,6 @@ const seen = {
 	version: z.number().int().positive(),
 	total_minor: z.number().int().min(0),
 };
-/** The number behind `total_minor` is checked against the stored document when it runs. */
-export const spoken = (total_minor: number): string =>
-	formatMoneyForSpeech(total_minor, "CAD").replace("$", "");
-
 export const lineData = (l: PricedLine) => ({
 	quantity: l.quantity,
 	unit: l.unit,
@@ -139,6 +140,7 @@ const revise = defineOwnerTool({
 		a.reopen
 			? "take an estimate back and make a new version"
 			: "change a draft estimate",
+	record: estimateBrief,
 	execute: (ctx, args) => settle(reviseEstimate(ctx.deps, args, originOf(ctx))),
 });
 
@@ -201,8 +203,9 @@ const step = defineOwnerTool({
 		to: z.enum(["approved", "accepted", "declined", "expired"]),
 	}),
 	effects: () => ["crm_record"],
-	summary: (a) =>
-		`mark estimate ${a.number}, version ${a.version}, total ${spoken(a.total_minor)}, as ${a.to}`,
+	summary: (a, r) =>
+		`mark estimate ${a.number}, version ${a.version}${totalOf(r)}, as ${a.to}`,
+	record: estimateRecord,
 	execute: (ctx, a) => settle(stepEstimate(ctx.deps, a)),
 });
 
@@ -210,11 +213,13 @@ const send = defineOwnerTool({
 	name: "estimate_send",
 	scope: "owner",
 	description:
-		"Send an approved estimate: sms or email puts it in the outbox; paper or in_person records that the owner handed it over. The owner is asked to approve it.",
-	args: z.strictObject({ ...seen, channel: z.enum(CHANNELS) }),
-	effects: () => ["send", "crm_record"],
-	summary: (a) =>
-		`send estimate ${a.number}, version ${a.version}, total ${spoken(a.total_minor)}, by ${a.channel.replace("_", " ")}`,
+		"Put an approved estimate in the outbox, where it waits for the owner's release (outgoing_release): until then it is not sent. The owner is asked to approve it. One the owner sent or handed over themselves goes through document_sent_myself.",
+	args: z.strictObject({ ...seen, channel: z.enum(WRITTEN_CHANNELS) }),
+	effects: () => ["crm_record"],
+	summary: (a, r) =>
+		`put estimate ${a.number}, version ${a.version}${totalOf(r)}, in the outbox by ${a.channel}, for your release`,
+	record: async (ctx, a) =>
+		withAddress(ctx, await estimateRecord(ctx, a), a.channel),
 	execute: (ctx, a) => settle(sendEstimate(ctx.deps, a)),
 });
 
@@ -226,6 +231,7 @@ const openJob = defineOwnerTool({
 	args: z.strictObject({ estimate_id: uuid }),
 	effects: () => ["crm_record"],
 	summary: () => "open the job of an accepted estimate",
+	record: estimateRecord,
 	execute: (ctx, a) => settle(openJobFromEstimate(ctx.deps, a)),
 });
 

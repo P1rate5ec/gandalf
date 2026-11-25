@@ -40,6 +40,7 @@ import {
 	callTool,
 	customer,
 	gateOf,
+	releaseAll,
 	stockPriceBook,
 	taskSaying,
 } from "./support.js";
@@ -149,7 +150,7 @@ describe("purchase requests", () => {
 		const [message] = await deps.db.select().from(outboundMessages);
 		expect(message).toMatchObject({
 			id: sent.message_id,
-			status: "approved",
+			status: "pending_approval",
 			sentAt: null,
 			toAddress: "desk@lumber.test",
 		});
@@ -157,6 +158,11 @@ describe("purchase requests", () => {
 		expect(message?.body).toContain("a request for a quote, not an order");
 		expect(message?.body).toContain("February 1, 2030");
 		expect((await sendPurchaseRequest(deps, seen)).ok).toBe(false);
+		expect(
+			(await stepPurchaseRequest(deps, { ...made, to: "closed" })).ok,
+		).toBe(false);
+		await releaseAll(deps);
+		expect((await listPurchaseRequests(deps))[0]?.state).toBe("sent");
 		await must(stepPurchaseRequest(deps, { ...made, to: "closed" }));
 		expect((await listPurchaseRequests(deps))[0]?.state).toBe("closed");
 	});

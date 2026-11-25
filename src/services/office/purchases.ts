@@ -16,7 +16,13 @@ import {
 	refuse,
 } from "../follow_ups/owner_common.js";
 import { wordsOf } from "./days.js";
-import { type Channel, messageToSupplier } from "./messages.js";
+import {
+	type Channel,
+	isWritten,
+	messageToSupplier,
+	withdrawMessage,
+} from "./messages.js";
+import { undoable } from "./undo.js";
 
 /*
  * What the owner asks a supplier for: a draft, then a message in the outbox. It asks for a
@@ -24,6 +30,7 @@ import { type Channel, messageToSupplier } from "./messages.js";
  */
 
 const NONE = () => refuse("not_found", "There is no such purchase request.");
+type Row = typeof purchaseRequests.$inferSelect;
 
 export interface PurchaseRequestView {
 	readonly id: string;
@@ -164,58 +171,124 @@ async function lock(tx: Tx, seen: SeenRequest) {
 	return row === undefined || row.number !== seen.number ? undefined : row;
 }
 
-/** Writes the request into the outbox (nothing is sent), or notes that it was handed over. */
+/** It has really gone: released by the owner, or the owner sent it. */
+export async function purchaseRequestSent(
+	tx: Tx,
+	deps: ServiceDeps,
+	row: Row,
+	how: { channel: Channel; message_id: string | null; by_owner: boolean },
+): Promise<OwnerResult<{ purchase_request_id: string }>> {
+	if (!canMove(PURCHASE_REQUEST_EDGES, row.state, "sent"))
+		return refuse(
+			"invalid_transition",
+			`A purchase request that is ${row.state.replace("_", " ")} cannot be sent.`,
+		);
+	const at = deps.clock.now();
+	await tx
+		.update(purchaseRequests)
+		.set({
+			state: "sent",
+			sentAt: at,
+			messageId: how.message_id,
+			updatedAt: at,
+		})
+		.where(eq(purchaseRequests.id, row.id));
+	await auditOwner(
+		tx,
+		deps,
+		"purchase_request_sent",
+		"purchase_request",
+		row.id,
+		{ channel: how.channel, by_owner: how.by_owner },
+	);
+	return done({ purchase_request_id: row.id });
+}
+
+/** The waiting message was dropped: a draft again, nothing sent. */
+export const purchaseRequestTakenBack = (tx: Tx, deps: ServiceDeps, row: Row) =>
+	tx
+		.update(purchaseRequests)
+		.set({ state: "draft", messageId: null, updatedAt: deps.clock.now() })
+		.where(eq(purchaseRequests.id, row.id));
+
+interface RequestSent {
+	readonly purchase_request_id: string;
+	readonly state: string;
+	readonly message_id: string | null;
+}
+
+/** Into the outbox, where it waits for the owner's release; or the owner's record that they sent it. */
 export async function sendPurchaseRequest(
 	deps: ServiceDeps,
-	input: SeenRequest & { channel: Channel },
-): Promise<
-	OwnerResult<{ purchase_request_id: string; message_id: string | null }>
-> {
-	return inTransaction(deps, async (tx, txDeps) => {
+	input: SeenRequest & { channel: Channel; by_owner?: boolean },
+): Promise<OwnerResult<RequestSent>> {
+	const { channel } = input;
+	const by_owner = input.by_owner === true || !isWritten(channel);
+	return undoable<RequestSent>(deps, async (tx, txDeps, must) => {
 		const row = await lock(tx, input);
 		if (row === undefined) return NONE();
-		if (!canMove(PURCHASE_REQUEST_EDGES, row.state, "sent"))
+		if (by_owner) {
+			await withdrawMessage(tx, row.messageId);
+			must(
+				await purchaseRequestSent(tx, txDeps, row, {
+					channel,
+					message_id: null,
+					by_owner,
+				}),
+			);
+			return done({
+				purchase_request_id: row.id,
+				state: "sent",
+				message_id: null,
+			});
+		}
+		if (!canMove(PURCHASE_REQUEST_EDGES, row.state, "awaiting_release"))
 			return refuse(
 				"invalid_transition",
-				`A purchase request that is ${row.state} cannot be sent.`,
+				row.state === "awaiting_release"
+					? "The purchase request already waits for the owner's release."
+					: `A purchase request that is ${row.state} cannot be sent.`,
 			);
 		const [supplier] = await tx
 			.select()
 			.from(suppliers)
 			.where(eq(suppliers.id, row.supplierId));
 		if (supplier === undefined) return NONE();
-		const message = await messageToSupplier(tx, txDeps, {
-			supplier,
-			channel: input.channel,
-			template: "purchase_request",
-			body: purchaseRequestMessage({
-				business: deps.config.business.name,
-				number: row.number,
-				items: row.items,
-				needed_by: row.neededBy === null ? null : wordsOf(row.neededBy),
+		const message_id = must(
+			await messageToSupplier(tx, txDeps, {
+				supplier,
+				channel,
+				template: "purchase_request",
+				body: purchaseRequestMessage({
+					business: deps.config.business.name,
+					number: row.number,
+					items: row.items,
+					needed_by: row.neededBy === null ? null : wordsOf(row.neededBy),
+				}),
+				key: `purchase_request:${row.id}`,
 			}),
-			key: `purchase_request:${row.id}`,
-		});
-		if (!message.ok) return message;
-		const at = deps.clock.now();
+		);
 		await tx
 			.update(purchaseRequests)
 			.set({
-				state: "sent",
-				sentAt: at,
-				messageId: message.value,
-				updatedAt: at,
+				state: "awaiting_release",
+				messageId: message_id,
+				updatedAt: deps.clock.now(),
 			})
 			.where(eq(purchaseRequests.id, row.id));
 		await auditOwner(
 			tx,
 			deps,
-			"purchase_request_sent",
+			"purchase_request_queued",
 			"purchase_request",
 			row.id,
-			{ channel: input.channel },
+			{ channel },
 		);
-		return done({ purchase_request_id: row.id, message_id: message.value });
+		return done({
+			purchase_request_id: row.id,
+			state: "awaiting_release",
+			message_id,
+		});
 	});
 }
 
@@ -229,8 +302,9 @@ export async function stepPurchaseRequest(
 		if (!canMove(PURCHASE_REQUEST_EDGES, row.state, input.to))
 			return refuse(
 				"invalid_transition",
-				`A purchase request that is ${row.state} cannot be ${input.to}.`,
+				`A purchase request that is ${row.state.replace("_", " ")} cannot be ${input.to}.`,
 			);
+		if (input.to === "cancelled") await withdrawMessage(tx, row.messageId);
 		await tx
 			.update(purchaseRequests)
 			.set({ state: input.to, updatedAt: deps.clock.now() })

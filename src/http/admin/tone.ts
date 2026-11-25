@@ -53,6 +53,7 @@ const TONES: Readonly<Record<string, Tone>> = {
 	internal_failure: "danger",
 	// the office
 	accepted: "mint",
+	awaiting_release: "copper",
 	issued: "copper",
 	part_paid: "copper",
 	paid: "mint",

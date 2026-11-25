@@ -21,6 +21,8 @@ import {
 	officeButton,
 	officeForm,
 	officeTextForm,
+	RELEASE_NOTE,
+	SENT_HOW,
 } from "./view_office_common.js";
 import {
 	LINES_HELP,
@@ -205,9 +207,11 @@ export function changeOrderPage(
 			? html`${step("approved", "Approve")}${step("cancelled", "Cancel it")}`
 			: view.state === "approved"
 				? html`${officeForm("change-order-send", "Send", [["channel", "sms, email, paper or in_person", "email"]], seen)}${step("cancelled", "Cancel it")}`
-				: view.state === "sent"
-					? html`${step("accepted", "Accepted: the customer agreed")}${step("declined", "Declined")}${step("cancelled", "Cancel it")}`
-					: "";
+				: view.state === "awaiting_release"
+					? html`${RELEASE_NOTE}${officeForm("change-order-sent-myself", "I sent it myself", SENT_HOW, seen)}${step("approved", "Take the message back")}${step("accepted", "Accepted: the customer agreed")}${step("cancelled", "Cancel it")}`
+					: view.state === "sent"
+						? html`${step("accepted", "Accepted: the customer agreed")}${step("declined", "Declined")}${step("cancelled", "Cancel it")}`
+						: "";
 	return page({
 		title: `Change order ${view.number}`,
 		active: "/jobs",

@@ -39,6 +39,7 @@ import {
 	customer,
 	gateOf,
 	ownerLine,
+	releaseAll,
 	TAXED,
 	taskSaying,
 } from "./support.js";
@@ -372,10 +373,20 @@ describe("issued, paid, overdue, void", () => {
 			}),
 		);
 		const [message] = await deps.db.select().from(outboundMessages);
-		expect(message).toMatchObject({ template: "invoice", status: "approved" });
+		expect(message).toMatchObject({
+			template: "invoice",
+			status: "pending_approval",
+		});
 		expect(message?.body).toContain(
 			"$113.00 CAD (including tax), due January 20, 2030",
 		);
+		expect(await getInvoice(deps, made.invoice_id)).toMatchObject({
+			state: "awaiting_release",
+			due_minor: 0,
+			issued_at: null,
+			overdue: false,
+		});
+		await releaseAll(deps);
 		expect(await getInvoice(deps, made.invoice_id)).toMatchObject({
 			state: "issued",
 			due_minor: 11_300,

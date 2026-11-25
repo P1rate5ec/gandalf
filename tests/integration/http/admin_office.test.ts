@@ -121,14 +121,18 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 			})
 		).statusCode,
 	).toBe(422);
-	for (const [action, over] of [
-		["estimate-step", { to: "approved" }],
-		["estimate-send", { channel: "email" }],
-		["estimate-step", { to: "accepted" }],
-	] as const)
-		expect(
-			(await post(`/office/${action}`, { ...seen, ...over })).headers.location,
-		).toBe(url);
+	const act = async (action: string, over: Record<string, string>) =>
+		(await post(`/office/${action}`, { ...seen, ...over })).headers.location;
+	expect(await act("estimate-step", { to: "approved" })).toBe(url);
+	expect(await act("estimate-send", { channel: "email" })).toBe(url);
+	expect((await get(url)).body).toContain("waits for your release");
+	expect(await act("estimate-step", { to: "accepted" })).toBeUndefined();
+	/* Taken back, put in again, then sent by the owner himself. */
+	expect(await act("estimate-step", { to: "approved" })).toBe(url);
+	expect(await act("estimate-send", { channel: "email" })).toBe(url);
+	expect(await act("estimate-sent-myself", { channel: "email" })).toBe(url);
+	expect((await listEstimates(deps))[0]?.state).toBe("sent");
+	expect(await act("estimate-step", { to: "accepted" })).toBe(url);
 	const print = await get(`${url}/print`);
 	expect(print.body).toContain("Tax is not included in this total.");
 	expect(print.body).toContain("Cedar &lt;deck&gt;");

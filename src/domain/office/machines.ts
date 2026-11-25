@@ -7,7 +7,8 @@ import type {
 
 /**
  * The states of the back office's documents. Every edge is the owner's act: no service moves
- * a document on its own, and nothing a customer or a supplier says moves one.
+ * a document on its own, and nothing a customer or a supplier says moves one. Back from
+ * awaiting_release: the owner dropped the waiting message.
  */
 
 type Edges<S extends string> = Readonly<Record<S, readonly S[]>>;
@@ -15,7 +16,8 @@ type Edges<S extends string> = Readonly<Record<S, readonly S[]>>;
 /** Draft again (a new version) is `revise`, not an edge here. */
 export const ESTIMATE_EDGES: Edges<EstimateState> = Object.freeze({
 	draft: ["approved", "expired"],
-	approved: ["sent", "expired"],
+	approved: ["awaiting_release", "sent", "expired"],
+	awaiting_release: ["approved", "sent", "expired"],
 	sent: ["accepted", "declined", "expired"],
 	accepted: [],
 	declined: [],
@@ -26,6 +28,7 @@ export const ESTIMATE_EDGES: Edges<EstimateState> = Object.freeze({
 export const REVISABLE: readonly EstimateState[] = Object.freeze([
 	"draft",
 	"approved",
+	"awaiting_release",
 	"sent",
 	"declined",
 	"expired",
@@ -33,7 +36,8 @@ export const REVISABLE: readonly EstimateState[] = Object.freeze([
 
 export const CHANGE_ORDER_EDGES: Edges<ChangeOrderState> = Object.freeze({
 	draft: ["approved", "cancelled"],
-	approved: ["sent", "accepted", "declined", "cancelled"],
+	approved: ["awaiting_release", "sent", "accepted", "declined", "cancelled"],
+	awaiting_release: ["approved", "sent", "accepted", "declined", "cancelled"],
 	sent: ["accepted", "declined", "cancelled"],
 	accepted: [],
 	declined: [],
@@ -42,7 +46,8 @@ export const CHANGE_ORDER_EDGES: Edges<ChangeOrderState> = Object.freeze({
 
 /** Paid and part paid follow from the recorded payments; they are never set by hand. */
 export const INVOICE_EDGES: Edges<InvoiceState> = Object.freeze({
-	draft: ["issued", "void"],
+	draft: ["awaiting_release", "issued", "void"],
+	awaiting_release: ["draft", "issued", "void"],
 	issued: ["part_paid", "paid", "void"],
 	part_paid: ["issued", "paid"],
 	paid: ["issued", "part_paid"],
@@ -51,7 +56,8 @@ export const INVOICE_EDGES: Edges<InvoiceState> = Object.freeze({
 
 export const PURCHASE_REQUEST_EDGES: Edges<PurchaseRequestState> =
 	Object.freeze({
-		draft: ["sent", "cancelled"],
+		draft: ["awaiting_release", "sent", "cancelled"],
+		awaiting_release: ["draft", "sent", "cancelled"],
 		sent: ["answered", "closed", "cancelled"],
 		answered: ["closed", "cancelled"],
 		closed: [],

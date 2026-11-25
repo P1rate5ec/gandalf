@@ -32,6 +32,7 @@ import {
 	CONFIG,
 	customer,
 	ownerLine,
+	releaseAll,
 	stockPriceBook,
 	TAXED,
 	taskSaying,
@@ -204,7 +205,7 @@ describe("the owner's acts", () => {
 		const [message] = await deps.db.select().from(outboundMessages);
 		expect(message).toMatchObject({
 			id: sent.message_id,
-			status: "approved",
+			status: "pending_approval",
 			channel: "email",
 			toAddress: "pat@example.test",
 			template: "estimate",
@@ -214,6 +215,8 @@ describe("the owner's acts", () => {
 		expect(message?.body).toContain("Cedar decking: 2.5 sqft, $31.25");
 		expect(message?.body).toContain("January 31, 2030");
 		expect(message?.body).not.toContain("4.10");
+		expect(await deps.db.select().from(quoteSentEvents)).toEqual([]);
+		await releaseAll(deps);
 		expect(await deps.db.select().from(quoteSentEvents)).toMatchObject([
 			{ leadId: who.lead_id, amountMinor: made.total_minor, currency: "CAD" },
 		]);
@@ -328,6 +331,7 @@ describe("the owner's acts", () => {
 		const made = await draft();
 		await must(stepEstimate(deps, { ...seen(made), to: "approved" }));
 		await must(sendEstimate(deps, { ...seen(made), channel: "sms" }));
+		await releaseAll(deps);
 		deps.clock.advance(40 * 86_400_000);
 		expect(
 			await stepEstimate(deps, { ...seen(made), to: "accepted" }),

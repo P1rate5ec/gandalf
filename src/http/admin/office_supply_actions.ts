@@ -76,6 +76,15 @@ export const SUPPLY_ACTIONS: readonly (readonly [string, OfficeAction])[] = [
 		),
 	],
 	[
+		"purchase-sent-myself",
+		officeAction(
+			seenRequest.extend({ channel: z.enum(CHANNELS) }),
+			(services, input) =>
+				sendPurchaseRequest(services, { ...input, by_owner: true }),
+			supplierPage,
+		),
+	],
+	[
 		"purchase-close",
 		officeAction(
 			seenRequest.extend({ to: z.enum(["closed", "cancelled"]) }),

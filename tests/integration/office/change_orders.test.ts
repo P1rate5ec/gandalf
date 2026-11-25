@@ -18,6 +18,7 @@ import {
 	customer,
 	gateOf,
 	ownerLine,
+	releaseAll,
 	stockPriceBook,
 	taskSaying,
 } from "./support.js";
@@ -59,10 +60,14 @@ test("drafted, approved, sent to the outbox, accepted by the owner's act only", 
 	await must(sendChangeOrder(deps, { ...seen, channel: "sms" }));
 	const [message] = await deps.db.select().from(outboundMessages);
 	expect(message).toMatchObject({
-		status: "approved",
+		status: "pending_approval",
 		template: "change_order",
 	});
 	expect(message?.body).toContain("Nothing changes until");
+	expect(await getChangeOrder(deps, seen.change_order_id)).toMatchObject({
+		state: "awaiting_release",
+	});
+	await releaseAll(deps);
 	expect(await getChangeOrder(deps, seen.change_order_id)).toMatchObject({
 		state: "sent",
 		accepted_at: null,

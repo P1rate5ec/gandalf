@@ -127,6 +127,8 @@ export const estimates = pgTable(
 		title: text("title").notNull(),
 		notes: text("notes"),
 		...totals(),
+		/** The outbox row that carries it, when it goes by message. */
+		messageId: uuid("message_id").references(() => outboundMessages.id),
 		validUntil: ts("valid_until"),
 		approvedAt: ts("approved_at"),
 		approvedBy: text("approved_by"),
@@ -187,6 +189,8 @@ export const changeOrders = pgTable(
 		state: text("state").notNull().default("draft"),
 		title: text("title").notNull(),
 		...totals(),
+		/** The outbox row that carries it, when it goes by message. */
+		messageId: uuid("message_id").references(() => outboundMessages.id),
 		approvedAt: ts("approved_at"),
 		sentAt: ts("sent_at"),
 		acceptedAt: ts("accepted_at"),
@@ -235,6 +239,8 @@ export const invoices = pgTable(
 		/** Deposits already invoiced on the same estimate, taken off this total. */
 		creditedMinor: integer("credited_minor").notNull().default(0),
 		paidMinor: integer("paid_minor").notNull().default(0),
+		/** The outbox row that carries it, when it goes by message. */
+		messageId: uuid("message_id").references(() => outboundMessages.id),
 		/** A day in the business's own calendar. */
 		dueOn: date("due_on", { mode: "string" }),
 		/** The instant that day ends there; set with due_on. */
@@ -256,11 +262,11 @@ export const invoices = pgTable(
 		check("invoices_totals_check", totalsCheck(t)),
 		check(
 			"invoices_paid_check",
-			sql`${t.creditedMinor} >= 0 and ${t.paidMinor} >= 0 and ${t.paidMinor} <= ${t.totalMinor} and (${t.state} <> 'paid' or ${t.paidMinor} = ${t.totalMinor}) and (${t.state} <> 'issued' or ${t.paidMinor} = 0) and (${t.state} not in ('draft', 'void') or ${t.paidMinor} = 0)`,
+			sql`${t.creditedMinor} >= 0 and ${t.paidMinor} >= 0 and ${t.paidMinor} <= ${t.totalMinor} and (${t.state} <> 'paid' or ${t.paidMinor} = ${t.totalMinor}) and (${t.state} <> 'issued' or ${t.paidMinor} = 0) and (${t.state} not in ('draft', 'awaiting_release', 'void') or ${t.paidMinor} = 0)`,
 		),
 		check(
 			"invoices_issued_check",
-			sql`${t.state} in ('draft', 'void') or (${t.issuedAt} is not null and ${t.dueAt} is not null and ${t.dueOn} is not null)`,
+			sql`${t.state} in ('draft', 'void') or (${t.dueAt} is not null and ${t.dueOn} is not null and (${t.state} = 'awaiting_release') = (${t.issuedAt} is null))`,
 		),
 		index("invoices_contact_idx").on(t.contactId),
 		index("invoices_job_idx").on(t.jobId),
