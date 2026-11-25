@@ -363,7 +363,11 @@ export class SessionCore {
 				// EC-2: words produced after the call ended were spoken to no one.
 				kind: this.ended ? "event" : "speech",
 				text,
-				metrics: { ...metrics },
+				// BR-5: until the transport reports it, a spoken turn is not known to have been heard.
+				metrics: {
+					...metrics,
+					...(this.isText ? {} : { heard: "unconfirmed" }),
+				},
 			});
 			this.turnRows.set(turn.id, row.id);
 		}

@@ -303,7 +303,7 @@ export class LiveCalls {
 		// EC-8: input after `/end` is kept (202) within the grace, refused (410) after it.
 		const late = (live?: Live) => this.ended.keepLate(id, input, live);
 		const known = this.byId.get(id);
-		if (known === undefined ? this.endedHere(id) : known.late && known.ending)
+		if (this.endedByTransport(id, known))
 			return { events: settleLate(() => late(known)), droppedReport: () => {} };
 		if (known?.ending === undefined)
 			this.cutRunning(known, { spoken, interrupt });
@@ -324,12 +324,24 @@ export class LiveCalls {
 		return this.ended.has(id) || this.tombstones.get(id)?.late === true;
 	}
 
+	/** `/end` ended the call here, or is ending it. */
+	private endedByTransport(id: string, known: Live | undefined): boolean {
+		return known === undefined
+			? this.endedHere(id)
+			: known.late && known.ending !== undefined;
+	}
+
 	transferResult(
 		id: string,
 		result: "connected" | "failed",
 	): AsyncGenerator<OutputEvent> {
-		return this.turn(id, (session, signal) =>
-			session.noteTransferResult(result, signal),
+		const late = (live?: Live) => this.ended.keepLateTransfer(id, result, live);
+		const known = this.byId.get(id);
+		if (this.endedByTransport(id, known)) return settleLate(() => late(known));
+		return this.turn(
+			id,
+			(session, signal) => session.noteTransferResult(result, signal),
+			(live) => (live.late ? late(live) : undefined),
 		);
 	}
 
@@ -339,12 +351,18 @@ export class LiveCalls {
 		turnId: string,
 		spoken: { text: string; was_interrupted: boolean },
 	): Promise<SpokenResult> {
+		const known = this.byId.get(id);
+		const late = (live?: Live) =>
+			this.ended.keepLateReport(id, turnId, spoken, live);
+		if (this.endedByTransport(id, known)) return late(known);
 		const live = this.liveOrNotFound(id);
 		const release = await live.lock.acquireReport();
 		try {
 			// The call may have ended while this report waited.
-			if (live.ending !== undefined)
+			if (live.ending !== undefined) {
+				if (live.late) return await late(live);
 				throw new BrainHttpError(404, "call_not_found");
+			}
 			return await live.session.noteSpoken(turnId, spoken);
 		} finally {
 			release();

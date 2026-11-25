@@ -228,7 +228,13 @@ export async function markTurnSpoken(
 	const redacted = redactCardNumbers(spoken.text.slice(0, MAX_TURN_TEXT));
 	const updated = await deps.db
 		.update(callTurns)
-		.set({ text: redacted.text, wasInterrupted: spoken.was_interrupted })
+		.set({
+			text: redacted.text,
+			wasInterrupted: spoken.was_interrupted,
+			// BR-5: the transport said what was heard. BR-3: words heard by the caller are speech.
+			metrics: sql`coalesce(${callTurns.metrics}, '{}'::jsonb) || '{"heard":"reported"}'::jsonb`,
+			...(redacted.text === "" ? {} : { kind: "speech" as const }),
+		})
 		.where(eq(callTurns.id, turn_id))
 		.returning({ id: callTurns.id });
 	if (updated.length === 0)

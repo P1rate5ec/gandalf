@@ -32,6 +32,7 @@ import {
 import { buildGreeting } from "./greeting.js";
 import { handleCallerInput, modelTurn } from "./input_handlers.js";
 import { EVENTS, LINES } from "./lines.js";
+import { callbackIfCaptured } from "./model_turn.js";
 import { buildTurnContext } from "./prompt.js";
 import { SessionCore, type TurnState } from "./session_core.js";
 import { startSpendCapAlerts } from "./spend_cap_alert.js";
@@ -409,6 +410,13 @@ class ReceptionistSession implements CallSession {
 		const { core } = this;
 		if (!core.awaitingTransfer) return;
 		core.awaitingTransfer = false;
+		// BR-3: the result came after `/end`: it is recorded, nothing is said and no model is asked.
+		if (this.ending !== undefined) {
+			await core.audit(`transfer_${result}`, { after_end: true });
+			if (result === "failed")
+				await callbackIfCaptured(core, "the transfer was not answered", true);
+			return;
+		}
 		if (core.pendingSpool) {
 			// Fix round 2, smaller item 1: an outage during the transfer. A connected transfer
 			// ends the call quietly in spool mode; a failed one goes to the apology and capture.

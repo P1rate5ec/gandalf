@@ -8,6 +8,8 @@ import {
 	withdrawReadBackSpoken,
 } from "../services/pending_actions.js";
 import { isDatabaseUnavailable } from "./dependency_error.js";
+import { SPOOL_REASON } from "./fallback_flow.js";
+import { respoolIfWritten } from "./finalize.js";
 import type { SessionCore } from "./session_core.js";
 import { coveredText, matchWordPrefix } from "./spoken_prefix.js";
 import type { SpokenResult } from "./types.js";
@@ -117,6 +119,8 @@ export async function applySpokenReport(
 		(id) => !writes.withdrawn.includes(id),
 	);
 	core.markedByTurn.set(turnId, [...kept, ...writes.marked]);
+	if (core.ended && core.mode === "spool")
+		await respoolIfWritten(core, SPOOL_REASON);
 	if (clearsWait) {
 		core.awaitingReplyFor = undefined;
 		core.awaitedToolName = undefined;
@@ -150,6 +154,8 @@ function writeReport(
 			text: input.text,
 			was_interrupted: input.was_interrupted,
 		});
+		// BR-3: after the end a report only shortens the record; nothing becomes confirmable.
+		if (core.ended) return { marked: [], withdrawn: [], awaited: undefined };
 		const withdrawn = await withdrawReadBackSpoken(txDeps, {
 			call_id,
 			turn_row_id: input.rowId,
