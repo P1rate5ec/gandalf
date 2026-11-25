@@ -9,6 +9,7 @@ import {
 import { deliverySender } from "../../../src/cli/carrier_settings.js";
 import { type DeliverContext, runDeliver } from "../../../src/cli/deliver.js";
 import { loadEnv } from "../../../src/config/env.js";
+import { sendingOf } from "../../../src/domain/heartbeat/words.js";
 import { readBeats, recordWorker } from "../../../src/services/heartbeats.js";
 import { LINE, startCarrier } from "../http/carrier/fake_carrier.js";
 import {
@@ -359,6 +360,81 @@ describe("the delivery worker's state word", () => {
 			last_error_kind: "database",
 		});
 		await rename("gone", "carrier_deliveries");
+	});
+
+	const nextMessage = async (env: Record<string, string>) =>
+		approve(
+			d.w,
+			await queued(d.w, {
+				id: (await contactRow()).id,
+				phone: String(env.DELIVERY_ALLOW_LIST),
+			}),
+		);
+	const saysNow = async () => sendingOf(await worker(), d.deps.clock.now());
+
+	// Fix round 1, F1, scenario A: the computer sleeps for more than ten minutes and the off loop
+	// wakes first; the sender's next pass sends before it records. Catches: any age at which "off"
+	// goes over "on", and a sender believed stopped because it was asleep.
+	test("both asleep for eleven minutes, the off worker wakes first: nothing is sent under test mode", async () => {
+		d = await createDelivery();
+		const env = await oneToSend();
+		const sender = new FakeSender();
+		const during: string[] = [];
+		sender.before = async () => {
+			during.push(await saysNow());
+		};
+		let waits = 0;
+		const ran = await cli(env, ["--loop"], undefined, {
+			sender,
+			wait: async () => {
+				if (++waits > 1) return false;
+				d.deps.clock.advance(600_001);
+				expect((await cli({}, ["--loop"])).code).toBe(0);
+				await nextMessage(env);
+				return true;
+			},
+		});
+		expect(ran.code).toBe(0);
+		expect(sender.sent).toHaveLength(2);
+		expect(during).toEqual(["on", "not_known"]);
+		expect(await saysNow()).toBe("on");
+	});
+
+	// F1, scenario B: the sender's own heartbeats fail (its grant, the table) and it goes on, as it
+	// must. Catches: "off" over an "on" that only looks old; nothing would ever correct it.
+	test("a sender whose heartbeats fail is never called off, then or an hour later", async () => {
+		d = await createDelivery();
+		const env = await oneToSend();
+		const sender = new FakeSender();
+		const during: string[] = [];
+		sender.before = async () => {
+			during.push(await saysNow());
+		};
+		let waits = 0;
+		const ran = await cli(env, ["--loop"], undefined, {
+			sender,
+			wait: async () => {
+				if (++waits > 1) return false;
+				// Only the sending worker's word fails; the off worker's would be written.
+				await d.deps.db.execute(
+					sql`create function no_on() returns trigger language plpgsql as 'begin if new.state = ''on'' then raise exception ''no''; end if; return new; end'`,
+				);
+				await d.deps.db.execute(
+					sql`create trigger no_on before insert or update on process_heartbeats for each row execute function no_on()`,
+				);
+				d.deps.clock.advance(600_001);
+				expect((await cli({}, [])).code).toBe(0);
+				await nextMessage(env);
+				return true;
+			},
+		});
+		expect(ran.code).toBe(0);
+		expect(ran.out).toContain("deliver: heartbeat_failed");
+		expect(sender.sent).toHaveLength(2);
+		expect(during).toEqual(["on", "not_known"]);
+		d.deps.clock.advance(3_600_000);
+		await cli({}, []);
+		expect(await saysNow()).toBe("not_known");
 	});
 
 	// Review Focus 4, at the command. Catches: the off worker's passes putting "off" over "on".

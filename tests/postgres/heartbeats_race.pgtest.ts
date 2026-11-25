@@ -2,7 +2,9 @@
 // moment, on two connections. Catches a write that reads the row first and then writes it: the
 // reader sees the old word, waits for the other's transaction, and puts "off" over "on".
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
+import { ManualClock } from "../../src/adapters/clock/manual.js";
 import { processHeartbeats } from "../../src/db/schema_heartbeats.js";
+import { WARN_AFTER_MS } from "../../src/domain/heartbeat/words.js";
 import { readBeats, recordWorker } from "../../src/services/heartbeats.js";
 import { START } from "../integration/services/support.js";
 import { createScratchPg, pgServiceDeps, type ScratchPg } from "./support.js";
@@ -59,6 +61,36 @@ test.each([
 		expect((await readBeats(reader)).worker).toMatchObject({
 			state: "on",
 			updated_at: START,
+		});
+	},
+);
+
+/* Fix round 1, F1: the row is an `on` that has been silent for more than ten minutes, and the sender
+   is in the middle of its next word. It commits, or it dies there. Catches: an age rule that
+   ends when the sender's transaction does (the second), and one read before it (the first). */
+test.each(["commit", "rollback"])(
+	"off never goes over an old on while the sender's next word is written: %s",
+	async (end) => {
+		const reader = deps();
+		const old = new Date(START.getTime() - WARN_AFTER_MS - 60_000);
+		await recordWorker({ ...reader, clock: new ManualClock(old) }, "on");
+		const sender = await scratch.client("owner");
+		try {
+			await sender.query("begin");
+			await sender.query(
+				"update process_heartbeats set updated_at = $1 where name = 'delivery_worker'",
+				[START],
+			);
+			const off = recordWorker(deps(), "off");
+			await someoneWaits();
+			await sender.query(end);
+			await off;
+		} finally {
+			await sender.end();
+		}
+		expect((await readBeats(reader)).worker).toMatchObject({
+			state: "on",
+			updated_at: end === "commit" ? START : old,
 		});
 	},
 );
