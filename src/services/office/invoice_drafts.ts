@@ -35,7 +35,7 @@ import {
 	storeLines,
 	totalColumns,
 } from "./lines.js";
-import { ENTERED, type Origin, ownerSaid } from "./owner_words.js";
+import { ENTERED, NOT_PLAIN, type Origin, ownerQuotes } from "./owner_words.js";
 
 /*
  * Invoices as records. A draft is made from what was agreed (an accepted estimate, accepted
@@ -196,16 +196,19 @@ export async function draftDeposit(
 		const row = await lockAccepted(tx, input.estimate_id);
 		if (row === undefined) return NOT_ACCEPTED();
 		const onPage = origin.kind === "owner_page";
+		const quotes =
+			origin.kind === "owner_page"
+				? []
+				: await ownerQuotes(txDeps, origin, input.owner_words);
 		const heard =
 			onPage ||
-			((await ownerSaid(txDeps, origin, input.owner_words)) &&
-				(hasAmount
-					? statesAmount(input.owner_words, stated.value, row.currency)
-					: statesPercent(input.owner_words, stated.value)));
+			(hasAmount
+				? statesAmount(quotes, stated.value, row.currency)
+				: statesPercent(quotes, stated.value));
 		if (!heard)
 			return refuse(
 				"not_allowed",
-				"The deposit is not in the owner's own words. Ask the owner for it.",
+				`The deposit is not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 			);
 		const amount = hasAmount
 			? stated.value

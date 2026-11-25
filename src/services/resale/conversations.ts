@@ -31,9 +31,10 @@ import { inTransaction, isUuid, type Tx } from "../deps.js";
 import { loadActivePolicy, structuredResult } from "../negotiation.js";
 import {
 	ENTERED,
+	NOT_PLAIN,
 	type Origin,
 	OWNER_PAGE,
-	ownerSaid,
+	ownerQuotes,
 } from "../office/owner_words.js";
 import {
 	audit,
@@ -608,14 +609,15 @@ export async function proposeAgreement(
 		/* The model writes no price: an agent quotes the owner. */
 		if (
 			stated.origin.kind !== "owner_page" &&
-			!(
-				(await ownerSaid({ ...deps, db: tx }, stated.origin, stated.words)) &&
-				ownerStates(stated.words, input.unit_price_minor, row.product.currency)
+			!ownerStates(
+				await ownerQuotes({ ...deps, db: tx }, stated.origin, stated.words),
+				input.unit_price_minor,
+				row.product.currency,
 			)
 		)
 			return no(
 				"not_said",
-				"The price of one is not in the owner's own words. Ask the owner for it.",
+				`The price of one is not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 			);
 		const product_request_id = deps.ids.uuid();
 		const now = deps.clock.now();

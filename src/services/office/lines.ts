@@ -3,6 +3,7 @@ import { z } from "zod";
 import { officeLines, priceBookItems } from "../../db/schema.js";
 import {
 	MAX_EXCERPT,
+	type Quote,
 	statesAmount,
 	statesPercent,
 	statesTaxClass,
@@ -18,7 +19,7 @@ import {
 } from "../../domain/pricing/index.js";
 import type { DbOrTx, ServiceDeps, Tx } from "../deps.js";
 import { done, type OwnerResult, refuse } from "../follow_ups/owner_common.js";
-import { ENTERED, type Origin, ownerSaid } from "./owner_words.js";
+import { ENTERED, NOT_PLAIN, type Origin, ownerQuotes } from "./owner_words.js";
 import { businessCurrency } from "./price_book.js";
 
 /*
@@ -74,17 +75,20 @@ function markupBps(text: string): number | undefined {
 /** Each line of the words is its own excerpt; each has to be the owner's. */
 async function heard(
 	deps: ServiceDeps,
-	origin: Origin,
+	origin: Extract<Origin, { kind: "agent" }>,
 	words: string,
-): Promise<string[]> {
+): Promise<{ text: string; quotes: readonly Quote[] }[]> {
 	const excerpts = words
 		.split("\n")
 		.map((w) => w.trim())
 		.filter((w) => w !== "" && w.length <= MAX_EXCERPT);
-	const said: string[] = [];
-	for (const excerpt of excerpts)
-		if (await ownerSaid(deps, origin, excerpt)) said.push(excerpt);
-	return said.length === excerpts.length ? said : [];
+	const said: { text: string; quotes: readonly Quote[] }[] = [];
+	for (const text of excerpts) {
+		const quotes = await ownerQuotes(deps, origin, text);
+		if (quotes.length === 0) return [];
+		said.push({ text, quotes });
+	}
+	return said;
 }
 
 async function priceOne(
@@ -101,13 +105,18 @@ async function priceOne(
 	const code = input.item_code.trim();
 	const onPage = origin.kind === "owner_page";
 	const words =
-		onPage || input.owner_words.trim() === ""
+		origin.kind === "owner_page" || input.owner_words.trim() === ""
 			? []
 			: await heard(deps, origin, input.owner_words);
-	if (!onPage && markup > 0 && !words.some((w) => statesPercent(w, markup)))
+	const quoted = words.map((w) => w.text).join(" / ");
+	if (
+		!onPage &&
+		markup > 0 &&
+		!words.some((w) => statesPercent(w.quotes, markup))
+	)
 		return refuse(
 			"not_allowed",
-			"The markup is not in the owner's own words. Ask the owner for it.",
+			`The markup is not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 		);
 
 	let base: Omit<PricedLine, "quantity" | "markup_bps" | "amount_minor">;
@@ -135,7 +144,7 @@ async function priceOne(
 			tax_class: item.taxClass as TaxClass,
 			price_source: "price_book",
 			price_book_item_id: item.id,
-			owner_words: markup === 0 ? null : onPage ? ENTERED : words.join(" / "),
+			owner_words: markup === 0 ? null : onPage ? ENTERED : quoted,
 		};
 	} else {
 		const amount = parseDecimalMoney(input.amount.trim());
@@ -144,19 +153,22 @@ async function priceOne(
 				"not_allowed",
 				"A line needs a price book item or an amount the owner stated.",
 			);
-		if (!onPage && !words.some((w) => statesAmount(w, amount.value, currency)))
+		if (
+			!onPage &&
+			!words.some((w) => statesAmount(w.quotes, amount.value, currency))
+		)
 			return refuse(
 				"not_allowed",
-				"The amount is not in the price book and not in the owner's own words. Ask the owner for it.",
+				`The amount is not in the price book and not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 			);
 		if (
 			!onPage &&
 			(input.tax_class === "exempt") !==
-				words.some((w) => statesTaxClass(w, "exempt"))
+				words.some((w) => statesTaxClass(w.quotes, "exempt"))
 		)
 			return refuse(
 				"not_allowed",
-				"Whether a line is taxed is the owner's to say: standard, unless their own words say it is exempt.",
+				`Whether a line is taxed is the owner's to say: standard, unless their own words say plainly that it is exempt${NOT_PLAIN}`,
 			);
 		const unit = textProblem("unit", input.unit, 20);
 		if (unit !== undefined) return bad(`${unit}.`);
@@ -167,7 +179,7 @@ async function priceOne(
 			tax_class: input.tax_class,
 			price_source: "owner",
 			price_book_item_id: null,
-			owner_words: onPage ? ENTERED : words.join(" / "),
+			owner_words: onPage ? ENTERED : quoted,
 		};
 	}
 	const problem = textProblem("description", base.description, 200);

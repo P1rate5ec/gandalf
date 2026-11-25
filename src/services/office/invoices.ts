@@ -39,7 +39,12 @@ import {
 	messageToContact,
 	withdrawMessage,
 } from "./messages.js";
-import { type Origin, OWNER_PAGE, ownerSaid } from "./owner_words.js";
+import {
+	NOT_PLAIN,
+	type Origin,
+	OWNER_PAGE,
+	ownerQuotes,
+} from "./owner_words.js";
 import { undoable } from "./undo.js";
 
 /*
@@ -465,14 +470,15 @@ export async function recordPayment(
 			return NONE();
 		if (
 			stated.origin.kind !== "owner_page" &&
-			!(
-				(await ownerSaid(txDeps, stated.origin, stated.words)) &&
-				statesAmount(stated.words, amount.value, row.currency)
+			!statesAmount(
+				await ownerQuotes(txDeps, stated.origin, stated.words),
+				amount.value,
+				row.currency,
 			)
 		)
 			return refuse(
 				"not_allowed",
-				"The payment is not in the owner's own words. Ask the owner for it.",
+				`The payment is not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 			);
 		if (!OWED.includes(row.state as InvoiceState))
 			return refuse(

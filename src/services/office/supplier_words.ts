@@ -10,7 +10,7 @@ import {
 	canMove,
 	PURCHASE_REQUEST_EDGES,
 } from "../../domain/office/machines.js";
-import { quotedFrom, statesAmount } from "../../domain/office/owner_words.js";
+import { holdsAmount, quotedFrom } from "../../domain/office/owner_words.js";
 import {
 	FLAGGED_SUPPLIER_KINDS,
 	type SupplierRecordKind,
@@ -136,7 +136,7 @@ export async function recordSupplierWords(
 	if (
 		money !== null &&
 		currency.ok &&
-		!statesAmount(said, money.value, currency.value)
+		!holdsAmount(said, money.value, currency.value)
 	)
 		return refuse("not_allowed", "Their words do not state that amount.");
 	const heard = await ownerWordsOf(deps, origin);

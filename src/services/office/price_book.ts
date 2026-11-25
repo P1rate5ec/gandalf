@@ -21,10 +21,11 @@ import {
 } from "../follow_ups/owner_common.js";
 import {
 	ENTERED,
+	NOT_PLAIN,
 	type Origin,
 	OWNER_PAGE,
 	ownerMessages,
-	ownerSaid,
+	ownerQuotes,
 } from "./owner_words.js";
 
 /*
@@ -316,17 +317,20 @@ export async function savePriceBookItem(
 		currency.value,
 	);
 	if (!row.ok) return refuse("invalid_input", `${row.error.join("; ")}.`);
+	const quotes =
+		stated.origin.kind === "owner_page"
+			? []
+			: await ownerQuotes(deps, stated.origin, stated.words);
 	if (stated.origin.kind !== "owner_page") {
 		const { price_minor, cost_minor } = row.value;
-		const heard =
-			(await ownerSaid(deps, stated.origin, stated.words)) &&
-			[price_minor, ...(cost_minor === null ? [] : [cost_minor])].every((n) =>
-				statesAmount(stated.words, n, currency.value),
-			);
+		const heard = [
+			price_minor,
+			...(cost_minor === null ? [] : [cost_minor]),
+		].every((n) => statesAmount(quotes, n, currency.value));
 		if (!heard)
 			return refuse(
 				"not_allowed",
-				"The price is not in the owner's own words. Ask the owner for it.",
+				`The price is not in the owner's own words${NOT_PLAIN} Ask the owner for it.`,
 			);
 	}
 	return inTransaction(deps, async (tx) => {
@@ -342,11 +346,11 @@ export async function savePriceBookItem(
 		if (
 			stated.origin.kind !== "owner_page" &&
 			row.value.tax_class !== (old?.taxClass ?? "standard") &&
-			!statesTaxClass(stated.words, row.value.tax_class)
+			!statesTaxClass(quotes, row.value.tax_class)
 		)
 			return refuse(
 				"not_allowed",
-				"The tax class is not in the owner's own words. Ask the owner whether it is taxed.",
+				`The tax class is not in the owner's own words${NOT_PLAIN} Ask the owner whether it is taxed.`,
 			);
 		const id = old?.id ?? deps.ids.uuid();
 		if (old === undefined)

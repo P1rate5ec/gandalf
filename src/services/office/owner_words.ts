@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { ownerAgentQuestions, ownerAgentTasks } from "../../db/schema.js";
-import { quotedFrom } from "../../domain/office/owner_words.js";
+import { type Quote, quotesIn } from "../../domain/office/owner_words.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
 
 /*
@@ -15,6 +15,9 @@ export type Origin =
 export const OWNER_PAGE: Origin = { kind: "owner_page" };
 /** Kept as the line's words when the owner typed the amount into a form. */
 export const ENTERED = "entered by the owner";
+/** Ends a refusal's first sentence: why words that hold the amount may still not state it. */
+export const NOT_PLAIN =
+	", said plainly where they said it (what they deny, ask about or say in two ways does not count).";
 
 /**
  * What the owner said in the task's conversation. A standing task's text was written by a model
@@ -58,13 +61,26 @@ export async function ownerMessages(
 	];
 }
 
+/**
+ * Where the owner said it, for an agent: what is around a quote can deny it. An amount or a tax
+ * class is judged on these (statesAmount and the others), never on the excerpt alone.
+ */
+export async function ownerQuotes(
+	deps: ServiceDeps,
+	origin: Extract<Origin, { kind: "agent" }>,
+	excerpt: string,
+): Promise<Quote[]> {
+	return quotesIn(excerpt, await ownerMessages(deps, origin.task_id));
+}
+
 /** The owner really said it: typed on their page, or quoted from this conversation. */
 export async function ownerSaid(
 	deps: ServiceDeps,
 	origin: Origin,
 	excerpt: string,
 ): Promise<boolean> {
-	return origin.kind === "owner_page"
-		? true
-		: quotedFrom(excerpt, await ownerMessages(deps, origin.task_id));
+	return (
+		origin.kind === "owner_page" ||
+		(await ownerQuotes(deps, origin, excerpt)).length > 0
+	);
 }
