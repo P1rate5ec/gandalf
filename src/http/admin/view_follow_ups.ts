@@ -1,4 +1,4 @@
-import type { Running } from "../../domain/heartbeat/words.js";
+import type { Running, Sending } from "../../domain/heartbeat/words.js";
 import type {
 	FollowUpsView,
 	getOutboxMessage,
@@ -20,6 +20,8 @@ import { page } from "./layout.js";
 import { clockStrip } from "./view_clock.js";
 import {
 	buttonForm,
+	outboxLabel,
+	outboxNote,
 	SIMULATED_LABEL,
 	simulatedPill,
 } from "./view_functions.js";
@@ -118,9 +120,14 @@ function dryRun(view: FollowUpsView): SafeHtml {
 	);
 }
 
-function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
+function queueAndOutbox(
+	view: FollowUpsView,
+	fmt: Formatter,
+	sending: Sending,
+): SafeHtml {
+	const label = outboxLabel(sending);
 	return html`${block(
-		html`Outbox ${simulatedPill()}`,
+		html`Outbox ${simulatedPill(label)}`,
 		table(
 			"Simulated messages",
 			[
@@ -137,7 +144,7 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					row.function_number ?? "-",
 					words(row.trigger_id),
 					row.to,
-					SIMULATED_LABEL,
+					label,
 					html`<a href="/follow-ups/outbox/${row.id}">open</a>`,
 				],
 			})),
@@ -161,7 +168,7 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					row.function_number ?? "-",
 					words(row.trigger_id),
 					row.to,
-					row.state === "sent" ? SIMULATED_LABEL : words(row.state),
+					row.state === "sent" ? label : words(row.state),
 					row.reason === null ? "-" : words(row.reason),
 				],
 			})),
@@ -406,11 +413,9 @@ export function followUpsPage(
 		body: html`${pagehead({
 			eyebrow: "Follow-ups",
 			title: "Follow-ups",
-			tags: simulatedPill(),
+			tags: simulatedPill(outboxLabel(running.sending)),
 			lede: "What is queued, what went to the local outbox, what waits for you, and what you record.",
-		})}${clockStrip(running)}${note(
-			`Every message here is ${SIMULATED_LABEL}: it is a row in a table on this machine.`,
-		)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every function is off.")}${act("run", "Run the engine now (simulated)")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}`,
+		})}${clockStrip(running)}${outboxNote(running.sending)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every function is off.")}${act("run", "Run the engine now (simulated)")}${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt, running.sending)}${wording(view, fmt)}${records(view, fmt)}`,
 	});
 }
 
