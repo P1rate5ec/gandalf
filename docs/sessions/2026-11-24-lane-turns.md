@@ -53,6 +53,7 @@ Every command is `node_modules/.bin/vitest run <files> --maxWorkers=1`.
 
 ## Older tests changed, and why
 
+- `brain_client_http.test.ts` (voice loop): a late report and transfer result were 404; BR-3 takes them.
 - `brain_spoken_end_sweep.test.ts`: a report after the end was 404 and wrote nothing; BR-3 makes it 204.
 - `public_tools_calls.test.ts`: `end_call` now returns its closing line (L-17).
 - `voice_loop/wire.test.ts`, `voice_loop/robot_stub.ts`: `turn_end` carries `expect` (item 5).
@@ -69,7 +70,8 @@ Every command is `node_modules/.bin/vitest run <files> --maxWorkers=1`.
 - `limit_close`, the "did not go through" line and the offer lines still promise a follow-up with no
   number on the call (L-20's residue).
 - An emergency script cut off by the caller is not read again unless they describe danger again.
-- The red run of items 3 and 4 is recorded as a whole (13 of 20 failed on the commit before); items 5,
-  6 and 7 were written with their code and their red was not observed separately.
+- The red run of items 3 and 4 is recorded as a whole (13 of 20 failed on the commit before); item 7
+  failed 3 of 3 on the commit before it (eb6b7ea). Items 5 and 6 were written with their code and
+  their red was not observed separately.
 - `tests/unit/receptionist/nothing_left_hanging.test.ts` fails 3 of 5 on this branch and equally on its
   base `e049ce2` (run on an untouched copy of the base).
