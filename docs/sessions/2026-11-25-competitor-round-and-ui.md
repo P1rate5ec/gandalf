@@ -41,3 +41,7 @@ package, no push in this round.
   phone call approves only small things is narrower than Bobby's ruling of 2026-11-24 ("voice answers always approve
   actions"); it stays a question to him, not a change.
 - Opus re-check of fixa to fixd running (read-only). Fix lane for the suite failures: `lane/f-fixe`, `var/wt/f-fixe`.
+- Opus re-check done (traced, no tests run): `stages/07_review/output/2026-11-25-fix-lanes-recheck.md`. The card fix is
+  NOT closed: N-1 (High, withdrawn card digits re-read by code and a "yes" stores them as a phone), N-2 (High, model can
+  see 15 of 16 digits; Bobby's decision), N-3 to N-9 Medium, eight Low. Both merge rulings correct. Next: a card lane
+  (test author, then a different implementer) for N-1, N-3, N-4, N-5.
