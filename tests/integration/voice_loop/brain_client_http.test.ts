@@ -478,7 +478,7 @@ describe("POST /v1/calls/:id/end, and input after it", () => {
 		).toMatchObject({ kind: "call_not_found", status: 404 });
 	});
 
-	test("input after the end is kept (202 late_input_kept) within the grace, then refused (410 call_ended); a report is call_not_found", async () => {
+	test("input after the end is kept (202 late_input_kept) within the grace, then refused (410 call_ended); a late report and a late transfer result are taken too (BR-3)", async () => {
 		const { client, fx } = await open({ llm: scripted(DECKS) });
 		const { id, greeting } = await greeted(client);
 		await client.end(id, "caller_hangup");
@@ -489,18 +489,14 @@ describe("POST /v1/calls/:id/end, and input after it", () => {
 			status: 202,
 			code: "call_ended",
 		});
-		expect(
-			await refused(
-				client.spoken(id, {
-					turn_id: greeting.id,
-					text: "",
-					was_interrupted: true,
-				}),
-			),
-		).toMatchObject({ kind: "call_not_found", status: 404 });
+		await client.spoken(id, {
+			turn_id: greeting.id,
+			text: "",
+			was_interrupted: true,
+		});
 		expect(await refused(client.transferResult(id, "failed"))).toMatchObject({
-			kind: "call_not_found",
-			status: 404,
+			kind: "late_input_kept",
+			status: 202,
 		});
 		fx.deps.clock.advance(60_001); // the brain's own clock, injected: no waiting
 		expect(

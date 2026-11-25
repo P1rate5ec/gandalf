@@ -340,15 +340,19 @@ class ReceptionistSession implements CallSession {
 		);
 		if (entry !== undefined) await markSpendCapFallback(core, entry);
 		startSpendCapAlerts(core, call, entry); // D-030: never awaited here (CR-3)
-		yield* core.speakCode(
-			turn,
-			buildGreeting(services.config, {
-				openQuestion: entry === undefined && !core.isText,
-				text: core.isText,
-			}),
-		);
-		// BR-1: a greeting cut before its first sentence was sent disclosed nothing; it is owed.
-		if (!turn.interrupted || turn.delivered > 0) await this.disclosed();
+		try {
+			yield* core.speakCode(
+				turn,
+				buildGreeting(services.config, {
+					openQuestion: entry === undefined && !core.isText,
+					text: core.isText,
+				}),
+			);
+		} finally {
+			// BR-1: a greeting cut before its first sentence was sent disclosed nothing; it is owed.
+			// (In a finally: a reader that stops after that sentence has heard the disclosure.)
+			if (!turn.interrupted || turn.delivered > 0) await this.disclosed();
+		}
 		if (entry !== undefined) yield* speakSpendCapIntro(core, turn);
 		this.greetingDone = true;
 	}
