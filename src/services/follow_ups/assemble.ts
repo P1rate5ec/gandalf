@@ -5,6 +5,7 @@ import type {
 	ClaimQueueRow,
 } from "../../domain/automations/engine/claim_contract.js";
 import { normaliseAddress } from "../../domain/automations/engine/claim_normalise.js";
+import { hashClaimPayload } from "../../domain/automations/engine/claim_payload_hash.js";
 import {
 	factsNamed,
 	renderTemplate,
@@ -151,6 +152,33 @@ export function candidateOf(
 				? null
 				: { trigger_id: d.trigger, run_id: d.run.id, state: "approved" },
 	};
+}
+
+/**
+ * The hash of what would go now: the four parts the planner hashes for a send (C9), and nothing of
+ * the hour. null: it has no words, no readable address or no hash.
+ */
+export function payloadShaNow(
+	ctx: FollowUpContext,
+	d: Draft,
+	to: Addressed,
+): string | null {
+	const { template, channel } = to;
+	if (template === undefined) return null;
+	const address = normaliseAddress(channel, to.address);
+	const message = messageOf(ctx, d, to);
+	if (!address.ok || message.body === "") return null;
+	const name = ctx.business_name;
+	const hashed = hashClaimPayload(
+		{
+			message,
+			to: { address: address.address, channel: address.channel },
+			sender: name !== null && name.trim() !== "" ? name : null,
+			template_version: String(template.version),
+		},
+		sha256Hex,
+	);
+	return hashed.ok ? hashed.payload_hash : null;
 }
 
 export function businessOf(ctx: FollowUpContext): Record<string, unknown> {

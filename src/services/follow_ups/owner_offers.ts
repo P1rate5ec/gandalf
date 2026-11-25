@@ -18,6 +18,7 @@ import {
 	OWNER,
 	type OwnerResult,
 	refuse,
+	SEEN_CHANGED,
 } from "./owner_common.js";
 
 /*
@@ -146,7 +147,7 @@ async function answer(
 			input.payload_sha256 !== undefined &&
 			input.payload_sha256 !== payloadSha256
 		)
-			return refuse("not_allowed", "The message has changed since you saw it.");
+			return refuse("not_allowed", SEEN_CHANGED.message);
 		const kind = offerKindOf(row.triggerId);
 		const [policy] =
 			row.triggerId === INVOICE_TRIGGER
