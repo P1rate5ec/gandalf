@@ -25,7 +25,9 @@ import {
 	tasks,
 	toolInvocations,
 } from "../db/schema.js";
+import type { CallNote } from "../domain/call_note/note.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
+import { buildCallNote } from "./call_note.js";
 import { type CallDetail, getCallDetail } from "./calls.js";
 import { isUuid, type ServiceDeps } from "./deps.js";
 import type { DeletionCounts } from "./retention.js";
@@ -159,6 +161,8 @@ export async function getOverview(deps: ServiceDeps): Promise<Overview> {
 
 export interface CallView extends CallDetail {
 	contact_name: string | null;
+	/** Null when it could not be built. */
+	note: CallNote | null;
 }
 
 export async function getCallView(
@@ -176,7 +180,9 @@ export async function getCallView(
 			.where(eq(contacts.id, contactId));
 		contact_name = row?.name ?? null;
 	}
-	return ok({ ...detail.value, contact_name });
+	// The note never takes the page with it.
+	const note = await buildCallNote(deps, call_id).catch(() => undefined);
+	return ok({ ...detail.value, contact_name, note: note ?? null });
 }
 
 export interface LeadRow {

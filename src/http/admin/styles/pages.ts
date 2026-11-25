@@ -1,8 +1,9 @@
 /** Page layer: the call page (note, who, words), the contact card, More and Settings, messages. */
 export const PAGES_CSS = `
 .call-top { display: grid; gap: var(--spacing-4); margin-bottom: var(--spacing-8); }
-.call-note { display: grid; gap: var(--spacing-2); padding: var(--spacing-4) var(--spacing-5); }
+.call-note { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-2); padding: var(--spacing-4) var(--spacing-5); }
 .call-note p { color: var(--color-text-secondary); }
+.call-note p, .call-note .pill { overflow-wrap: anywhere; white-space: normal; }
 .call-thread { min-width: 0; }
 .side-card { padding: var(--spacing-3) var(--spacing-5); }
 .side-card h2 { padding: var(--spacing-1) 0 var(--spacing-2); }
