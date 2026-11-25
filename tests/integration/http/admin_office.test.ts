@@ -71,6 +71,11 @@ test("a bad file is refused with its rows named, and nothing is stored", async (
 	});
 	expect(bad.statusCode).toBe(422);
 	expect(bad.body).toContain("line 3");
+	const short = await post("/office/price-book-import", {
+		csv: "code,description,unit,cost,price,currency\r\nA,One,each,,2,CAD",
+	});
+	expect(short.statusCode).toBe(422);
+	expect(short.body).toContain("missing columns: tax_class");
 	expect(await listPriceBook(deps)).toEqual([]);
 });
 
@@ -127,6 +132,14 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 	).toBe(422);
 	const act = async (action: string, over: Record<string, string>) =>
 		(await post(`/office/${action}`, { ...seen, ...over })).headers.location;
+	const early = await post("/office/estimate-send", {
+		...seen,
+		channel: "email",
+	});
+	expect(early.statusCode).toBe(422);
+	expect(early.body).toContain(
+		"An estimate that is draft cannot be sent; you approve it first.",
+	);
 	expect(await act("estimate-step", { to: "approved" })).toBe(url);
 	expect(await act("estimate-send", { channel: "email" })).toBe(url);
 	expect((await get(url)).body).toContain("waits for your release");
@@ -221,6 +234,10 @@ test("a job from the pages: a change order, a deposit, the final invoice less it
 		received_on: "2030-01-07",
 	});
 	expect((await get(depositUrl)).body).toContain("Still open: 200.00 CAD");
+	// R-5: a payment is recorded by its day; the stored midday is not said.
+	expect((await get(depositUrl)).body).toMatch(
+		/<td [^>]*class="c-time"><time datetime="2030-01-07">Today<\/time><\/td>/,
+	);
 	expect((await get(`${depositUrl}/print`)).body).toContain("Still open");
 	expect(
 		(

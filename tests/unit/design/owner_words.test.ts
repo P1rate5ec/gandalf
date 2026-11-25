@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { SETTING_KEYS } from "../../../src/domain/automations/run/settings.js";
 import {
@@ -7,6 +8,7 @@ import {
 	ownerSentence,
 	ownerWords,
 	SNAKE_CASE,
+	toOwner,
 } from "../../../src/domain/design/owner_words.js";
 
 const banned = (word: string) => BANNED_WORDS.find((b) => b.word === word);
@@ -95,6 +97,59 @@ describe("the owner's words (UI-02)", () => {
 			"a season run you approved",
 		);
 		expect(ownerSentence("the owner's yes")).toBe("your yes");
+	});
+
+	test("a refusal speaks to the owner in whole phrases, and changes no name in it (R-1)", () => {
+		for (const [stored, shown] of [
+			[
+				"An estimate that is draft cannot be sent; the owner approves it first.",
+				"An estimate that is draft cannot be sent; you approve it first.",
+			],
+			[
+				"changing it takes that back, which the owner decides.",
+				"changing it takes that back, which you decide.",
+			],
+			[
+				"Whether a line is taxed is the owner's to say: standard, unless their own words say plainly that it is exempt.",
+				"Whether a line is taxed is yours to say: standard, unless your own words say plainly that it is exempt.",
+			],
+			["missing columns: tax_class", "missing columns: tax_class"],
+			[
+				"No item cedar_deck or topics.pets",
+				"No item cedar_deck or topics.pets",
+			],
+			["The house of the owner of 12 Elm", "The house of the owner of 12 Elm"],
+		] as const)
+			expect(toOwner(stored)).toBe(shown);
+	});
+
+	test("every refusal of the office, the follow-ups and the shop comes out in good words (R-1)", () => {
+		const spoken = ["office", "follow_ups", "resale"].flatMap((folder) => {
+			const dir = new URL(`../../../src/services/${folder}/`, import.meta.url);
+			return readdirSync(dir)
+				.filter((f) => f.endsWith(".ts"))
+				.flatMap((f) =>
+					readFileSync(new URL(f, dir), "utf8")
+						.split("\n")
+						.filter((line) => !/^\s*(?:\*|\/\/|\/\*)/.test(line))
+						.flatMap((line) => [...line.matchAll(/(["`])((?:(?!\1).)*)\1/g)])
+						.map((m) => (m[2] ?? "").replace(/\$\{[^}]*\}/g, "draft")),
+				);
+		});
+		const about = spoken.filter(
+			(text) =>
+				/\b(?:the owner|owner's)\b/i.test(text) &&
+				// A mark kept on a line, and words for a customer, not for the owner.
+				text !== "entered by the owner" &&
+				!text.includes("not final until"),
+		);
+		expect(about.length).toBeGreaterThan(20);
+		for (const text of about) {
+			const shown = toOwner(text);
+			expect(shown, text).not.toMatch(/\bowner\b/i);
+			expect(shown, text).not.toMatch(/\byou \w+s\b|\byour (?:to|and|or)\b/i);
+			expect(shown, text).not.toMatch(/\btheir own\b/i);
+		}
 	});
 
 	test("no shown word is itself banned", () => {

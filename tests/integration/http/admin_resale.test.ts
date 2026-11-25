@@ -255,6 +255,12 @@ test("from a proposal to a sale and a return, each step the owner's post", async
 	).toBe(303);
 	const [request] = await w.deps.db.select().from(productRequests);
 	const product_request_id = request?.id ?? "";
+	// R-4: the example stands in the box's name; an empty box looks empty.
+	const asked = (await get("/resale/inquiries")).body;
+	expect(asked).toContain(
+		"Held until, with its zone, such as 2026-11-24T10:00-05:00",
+	);
+	expect(asked).not.toMatch(/placeholder="[^"]*\dT\d/);
 	expect(
 		(
 			await post("request-approve", {

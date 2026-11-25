@@ -62,16 +62,44 @@ const sources = readdirSync(DIR)
 
 /** What each call of `name` is given. */
 function given(name: string): { file: string; arg: string }[] {
-	const call = new RegExp(
-		`(?<![\\w.])${name}\\(((?:[^()]|\\([^()]*\\))*)\\)`,
-		"g",
-	);
 	return sources.flatMap(([file, source]) =>
-		[...source.matchAll(call)]
+		[...source.matchAll(new RegExp(`(?<![\\w.])${name}\\(`, "g"))]
 			.filter((m) => !source.slice(0, m.index).endsWith("function "))
-			.map((m) => ({ file, arg: (m[1] ?? "").trim() })),
+			.map((m) => ({ file, arg: argOf(source, m.index + m[0].length) })),
 	);
 }
+
+/** The text up to the bracket that closes the one before `start`. */
+function argOf(source: string, start: number): string {
+	let open = 1;
+	let end = start;
+	while (end < source.length && open > 0) {
+		if (source[end] === "(") open++;
+		if (source[end] === ")") open--;
+		end++;
+	}
+	return source.slice(start, end - 1).trim();
+}
+
+/** What puts a stored name in our words or changes a case. */
+const REWRITES = [
+	"label",
+	"statusPill",
+	"words",
+	"sentenceCase",
+	"ownerLabel",
+	"ownerSentence",
+	"ownerWords",
+	"toOwner",
+];
+
+/** A field only a person or a record fills, anywhere in an argument. `label` is also the name of a
+ * question the program asked; a test of the page tells the kinds apart. */
+const PERSONS = new RegExp(
+	`(?:\\??\\.(?:${SAID.filter((f) => f !== "label").join("|")})|(?<![\\w.])(?:caller_words|counterDraft|contact_name))\\b(?!\\()`,
+);
+const isPersons = (arg: string): boolean =>
+	PERSONS.test(arg.replace(/"[^"]*"/g, '""'));
 
 const isSaid = (arg: string): boolean =>
 	arg.split("??").every((part) => {
@@ -120,11 +148,42 @@ describe("a person's own words are the only ones set apart", () => {
 	});
 
 	test("sentence case is for the program's own names, never for a person's words", () => {
-		const uses = [...given("label"), ...given("statusPill")];
-		expect(uses.length).toBeGreaterThan(40);
-		const own = new Set(SAID.filter((f) => f !== "label" && f !== "summary"));
-		expect(
-			uses.filter((use) => own.has(/\.(\w+)$/.exec(use.arg)?.[1] ?? "")),
-		).toEqual([]);
+		const uses = REWRITES.flatMap(given);
+		expect(uses.length).toBeGreaterThan(60);
+		expect(uses.filter((use) => isPersons(use.arg))).toEqual([]);
+		// Given by name, a rewriter sees what no argument shows: one list, of our own actions.
+		const passed = sources.flatMap(([file, source]) =>
+			[
+				...source.matchAll(
+					new RegExp(`[(,] ?(?:${REWRITES.join("|")})\\)`, "g"),
+				),
+			].map(
+				(m) =>
+					`${file}: ${source.slice(0, m.index).split("\n").at(-1)?.trim().slice(-24)}`,
+			),
+		);
+		expect(passed).toEqual([
+			expect.stringMatching(/^view_desk\.ts: .*session\.allow\.map$/),
+		]);
+	});
+
+	test("that check can fail (R-3)", () => {
+		for (const bad of [
+			'lead.category ?? ""',
+			'a.purpose ?? ""',
+			"t.text",
+			"item.summary",
+			"words(item.summary)",
+			"lead.description ?? caller_words",
+			["`about $", "{row.title}`"].join(""),
+		])
+			expect(isPersons(bad), bad).toBe(true);
+		for (const good of [
+			"row.status",
+			"text(p.kind)",
+			"words(row.kind)",
+			'"row.title"',
+		])
+			expect(isPersons(good), good).toBe(false);
 	});
 });
