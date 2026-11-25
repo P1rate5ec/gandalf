@@ -11,6 +11,11 @@ import {
 	type ScenarioOutcome,
 	scenarioTakesMs,
 } from "./scenarios.js";
+import {
+	type ComingVisit,
+	comingVisits,
+	recordFictionalConsent,
+} from "./test_drive_consent.js";
 
 /*
  * The test drive's hold on the engine: a clock that can be moved forward, a run of what is
@@ -27,6 +32,7 @@ export interface DueControl {
 		ahead_minutes: number;
 		functions: readonly BoardRow[];
 		outbox: readonly OutboxRow[];
+		visits: readonly ComingVisit[];
 	}>;
 	/** Forward only. The clock on its own sends nothing. */
 	advance(minutes: number): void;
@@ -35,6 +41,8 @@ export interface DueControl {
 	try(functionNumber: number): Promise<ScenarioOutcome>;
 	/** On: with the starter settings and wording, and functions that share its trigger off. */
 	turn(functionNumber: number, on: boolean): Promise<void>;
+	/** A made-up consent for one coming visit; false when there is no such visit to write about. */
+	consent(visitId: string): Promise<boolean>;
 }
 
 export function createDueControl(base: ServiceDeps): DueControl {
@@ -60,6 +68,7 @@ export function createDueControl(base: ServiceDeps): DueControl {
 				ahead_minutes: Math.round(ahead / MINUTE_MS),
 				functions: await functionsBoard(deps, { now }),
 				outbox: await listOutbox(deps),
+				visits: await comingVisits(deps),
 			};
 		},
 		advance(minutes) {
@@ -104,5 +113,6 @@ export function createDueControl(base: ServiceDeps): DueControl {
 						}),
 					);
 			}),
+		consent: (visitId) => alone(() => recordFictionalConsent(deps, visitId)),
 	};
 }

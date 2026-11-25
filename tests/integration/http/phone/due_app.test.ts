@@ -40,6 +40,20 @@ const VIEW: DueView = {
 			body: "Hello <script>alert(1)</script>",
 		},
 	],
+	visits: [
+		{
+			id: "00000000-0000-4000-8000-0000000000a1",
+			who: "Dana <b>Fischer</b>",
+			starts_at: new Date("2030-01-08T15:00:00Z"),
+			consent: "none",
+		},
+		{
+			id: "00000000-0000-4000-8000-0000000000a2",
+			who: "Lee",
+			starts_at: new Date("2030-01-09T15:00:00Z"),
+			consent: "recorded",
+		},
+	],
 };
 
 const open: { close(): Promise<unknown> }[] = [];
@@ -63,6 +77,10 @@ function due(overrides: Partial<DueAppDeps> = {}) {
 			return { outcome: "refused", reason: "no_consent" };
 		},
 		turn: async (n, on) => void did.push(`turn ${n} ${on}`),
+		consent: async (id) => {
+			did.push(`consent ${id}`);
+			return true;
+		},
 		...overrides,
 	});
 	open.push(app);
@@ -180,5 +198,51 @@ describe("the due page", () => {
 		const res = await post("/run", "");
 		expect(res.statusCode).toBe(500);
 		expect(res.body).not.toContain("secret");
+	});
+});
+
+describe("what the page says", () => {
+	const A1 = "00000000-0000-4000-8000-0000000000a1";
+	const body = async (app: ReturnType<typeof due>["app"]) =>
+		(await app.inject({ url: "/", headers: { host: HOST } })).body;
+	it("times are in the business's time zone, and it says which", async () => {
+		const page = await body(due().app);
+		expect(page).toContain("America/Toronto");
+		expect(page).toMatch(/Jan\.? 7, 2030, 10:00:00\sa\.m\. EST/);
+		expect(page).toMatch(/Jan\.? 8, 2030, 10:00:00\sa\.m\. EST/);
+		expect(page).not.toMatch(/\d{4}-\d\d-\d\dT/);
+	});
+	it("a fictional consent is offered for a visit that has none, and labelled so", async () => {
+		const { app, did, post } = due();
+		const page = await body(app);
+		expect(page).toContain("Dana &lt;b&gt;Fischer");
+		expect(page.match(/\/visits\/[^/]+\/consent/g)).toEqual([
+			`/visits/${A1}/consent`,
+		]);
+		expect(page).toContain("Record a FICTIONAL consent (test drive only)");
+		expect((await post(`/visits/${A1}/consent`, "")).statusCode).toBe(303);
+		expect(await body(app)).toContain("Nobody agreed to anything");
+		expect((await post("/visits/1/consent", "")).statusCode).toBe(400);
+		expect(did).toEqual([`consent ${A1}`]);
+	});
+	it("a daily limit is said in words, and that it is not a fault", async () => {
+		const { app, post } = due({
+			try: async () => ({
+				outcome: "refused",
+				reason: "cap_reached: cross_function",
+			}),
+		});
+		await post("/functions/3/try", "");
+		const page = await body(app);
+		expect(page).toContain("A daily limit, not a fault");
+		expect(page).toContain("one person gets one a day across all functions");
+		const other = due({
+			try: async () => ({
+				outcome: "refused",
+				reason: "review_request_within_a_day",
+			}),
+		});
+		await other.post("/functions/15/try", "");
+		expect(await body(other.app)).toContain("A rule, not a fault");
 	});
 });

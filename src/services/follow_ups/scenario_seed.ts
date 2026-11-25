@@ -15,7 +15,10 @@ import {
 	type RunnableTrigger,
 } from "../../domain/automations/run/runnable.js";
 import type { SettingKey } from "../../domain/automations/run/settings.js";
-import { STARTER_TEMPLATES } from "../../domain/automations/run/templates.js";
+import {
+	MISSED_CALL_WITH_LINK,
+	STARTER_TEMPLATES,
+} from "../../domain/automations/run/templates.js";
 import type { ServiceDeps } from "../deps.js";
 import type { OwnerResult } from "./owner_common.js";
 import { recordConsent, setContactTimezone } from "./owner_consent.js";
@@ -83,6 +86,23 @@ export function triggersOf(functionNumber: number): RunnableTrigger[] {
 	return (fn?.triggers ?? []).map((t) => t.id).filter(isRunnableTrigger);
 }
 
+const isStarter = (body: string): boolean =>
+	body === MISSED_CALL_WITH_LINK ||
+	Object.values(STARTER_TEMPLATES).includes(body);
+
+/** 26 carries the booking link when the site has an address to link to; 1 and no site: plain. */
+function starterWording(
+	deps: ServiceDeps,
+	functionNumber: number,
+	trigger: RunnableTrigger,
+): string {
+	return trigger === "missed_call" &&
+		functionNumber === 26 &&
+		deps.booking_links !== undefined
+		? MISSED_CALL_WITH_LINK
+		: STARTER_TEMPLATES[trigger];
+}
+
 /**
  * Settings, approved starter wording and the one switch: the functions that share a
  * trigger with it are turned off, so what goes out is this function's.
@@ -100,15 +120,24 @@ export async function prepareFunction(
 			.from(messageTemplates)
 			.where(inArray(messageTemplates.triggerId, triggers));
 		for (const trigger_id of triggers) {
+			const body = starterWording(deps, functionNumber, trigger_id);
+			const approved = rows.find(
+				(r) =>
+					r.triggerId === trigger_id &&
+					r.channel === "sms" &&
+					r.status === "approved",
+			);
+			/* Wording someone wrote stays; the other starter wording of this trigger does not. */
 			if (
-				rows.some((r) => r.triggerId === trigger_id && r.status === "approved")
+				approved !== undefined &&
+				(approved.body === body || !isStarter(approved.body))
 			)
 				continue;
 			const { template_id } = await must(
 				createTemplateDraft(deps, {
 					trigger_id,
 					channel: "sms",
-					body: STARTER_TEMPLATES[trigger_id],
+					body,
 				}),
 			);
 			await must(approveTemplate(deps, { template_id }));
