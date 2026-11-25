@@ -1,0 +1,43 @@
+# Session log: competitor research round, UI direction, iPhone question (2026-11-25)
+
+Worktree: `var/wt/f-docs`, branch `lane/f-docs`, from `ef22aae`. Coordinator session: Opus 5.5.
+
+## The request (Bobby, 2026-11-25, his words)
+
+"resume, and i want you to do a research round looking at what our best competitors are doing, then spawn a fable
+agent to review that research and bring it to me so i can approve its plan to add features and other things that our
+competitors are doing that were not, and we need to do some real work on the ui, use meta
+https://github.com/meta/astryx to guide you and reference for our ui, then we can discuss if we need an iphone app, or
+if this can remain browser based"
+
+Reading: research (sonnet, parallel) -> Fable review that writes a plan -> Bobby approves -> only then specs and code.
+The iPhone question is a discussion: we bring facts and a recommendation, he decides. No code, no install of any
+package, no push in this round.
+
+## Log
+
+- Session start: the suite begun by the last session on `2e57c2c` was STILL running in `var/wt/f-verify` (pid 23185),
+  machine load about 120 (other projects' Rust builds too). Left alone; no tests started beside it.
+- Read: RESUME-PROMPT, test-day log, 2026-11-21 research synthesis, tail of limitations, UI redesign log (2026-11-17),
+  the admin UI's tokens. Known before the research: the admin UI is server-rendered HTML strings with inline CSS and a
+  `default-src 'none'` CSP (no JavaScript); Astryx is React 19 + pre-built CSS, MIT, Beta. That mismatch is the main
+  UI decision.
+- Six sonnet researchers finished; reports in `docs/research/2026-11-25-*.md` (receptionists, suites, owner agents,
+  Astryx and UI patterns, iPhone or browser, our own inventory). Each says its evidence is mostly page extractions and
+  search summaries: no product was used or called. The inventory read code and ran nothing.
+- UI preview rendered (`pnpm ui:preview`, 39 pages, fictional data, no login) and the overview looked at at 1440: an
+  engineering console (mono capitals, 31 nav items, "48 turns", "read-only" badge, UTC heat map, decoration), not a
+  contractor's workplace.
+- Next: one Fable reviewer, read-only on code, writes the review and the plan for Bobby's approval.
+- Looked at by the coordinator (call, assistant, phone width): call facts timestamps run past the card's edge; on the
+  simulated gas call the receptionist says "I've asked the team to call you back" twice in one reply
+  (`src/tools/public/request_callback.ts:60`, `src/receptionist/lines.ts:54`).
+- **Suite on `2e57c2c` finished 00:55 (started by the last session, load 120 to 160):** 12,064 tests, 12,058 passed,
+  4 failed, 2 skipped. Failed: `integration/evals/eval_callers_cli` (whole scenario set), `integration/owner/voice`
+  (a spoken yes approves exactly what was read out), `unit/db/runtime_role` (expects one table, gets 18),
+  `integration/services/w1_purge_activity_race` (90 s timeout, probably load; not re-run). The first three are not timeouts.
+- Fable finished: `docs/superpowers/plans/2026-11-25-competitor-gap-and-ui-plan.md` (for approval) and
+  `-research-review.md` (what held, what was wrong). Coordinator's note on the plan: its idea that a spoken yes on a
+  phone call approves only small things is narrower than Bobby's ruling of 2026-11-24 ("voice answers always approve
+  actions"); it stays a question to him, not a change.
+- Opus re-check of fixa to fixd running (read-only). Fix lane for the suite failures: `lane/f-fixe`, `var/wt/f-fixe`.
