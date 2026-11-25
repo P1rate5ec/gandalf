@@ -224,6 +224,11 @@ export const businessConfigSchema = z
 				 * before a call, a bucket of their own that never uses up the shared cap. Placeholder.
 				 */
 				max_withheld_calls_per_day: positiveInt.default(50),
+				/**
+				 * Chats on the website in the 24 hours before one, a bucket of their own: however many
+				 * there are, a caller with a withheld number is still answered. Placeholder.
+				 */
+				max_web_chats_per_day: positiveInt.default(50),
 				/** K-04: unclear replies to one read-back before the keypad is asked for. */
 				unclear_replies_before_keypad: positiveInt.default(2),
 				/** Task 13 (R2-W2-C1): code prompts not reported heard before the action is closed. */

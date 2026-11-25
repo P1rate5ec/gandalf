@@ -38,17 +38,19 @@ import { PRIORITY_NORMAL } from "./tasks.js";
 
 export const SPEND_CAP_ALERT_KIND: TaskKind = "follow_up";
 
-/** Each title names exactly one cap: shared, withheld or per-number. */
+/** Each title names exactly one cap. */
 export const SPEND_CAP_ALERT_TITLES = Object.freeze({
 	per_day: "Call limit reached: shared daily cap",
 	withheld: "Call limit reached: withheld caller-ID daily cap",
 	per_number: "Call limit reached: per-number daily cap",
+	web_chat: "Call limit reached: website chat daily cap",
 } as const satisfies Record<SpendCap, string>);
 
 const BUCKET_TEXT = Object.freeze({
 	per_day: "calls with a caller ID, from every number together",
 	withheld: "calls whose caller ID was withheld, missing or unreadable",
 	per_number: "calls from one single caller ID",
+	web_chat: "chats on the website",
 } as const satisfies Record<SpendCap, string>);
 
 /** Thrown when an alert's process abandoned it: it issues no further statement. */
@@ -74,6 +76,7 @@ const LOCK_KEYS = Object.freeze({
 	per_number: 1,
 	per_day: 2,
 	withheld: 3,
+	web_chat: 4,
 } as const satisfies Record<SpendCap, number>);
 
 function alertBody(cap: SpendCap): string {

@@ -1,6 +1,9 @@
-import { and, eq, gt, ne, notInArray, sql } from "drizzle-orm";
+import { and, eq, gt, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import { calls } from "../db/schema.js";
-import { WEB_FORM_PROVIDERS } from "../domain/shared/web_forms.js";
+import {
+	WEB_CHAT_PROVIDER,
+	WEB_FORM_PROVIDERS,
+} from "../domain/shared/web_forms.js";
 import {
 	checkedCount,
 	decideSpendCaps,
@@ -25,7 +28,7 @@ export interface SpendCapVerdict {
 	/** Every cap this call is over (two at most: per_number and per_day). */
 	caps_over: readonly SpendCap[];
 	calls_from_number: number;
-	/** The other calls in this call's own bucket: with a caller ID, or withheld (D-030). */
+	/** The other calls in this call's own bucket (D-030; M9). */
 	calls_total: number;
 }
 
@@ -42,13 +45,20 @@ export interface SpendCapVerdict {
  *
  * D-030 (SEC-2): a call whose stored caller ID is null (withheld, missing or unparseable) counts
  * only in the withheld bucket (`limits.max_withheld_calls_per_day`); a call with a caller ID
- * counts in the shared cap and its number's cap, never in the withheld bucket. Every limit and
+ * counts in the shared cap and its number's cap, never in the withheld bucket; a chat on the
+ * website counts with the chats alone (`limits.max_web_chats_per_day`, M9). Every limit and
  * count is checked at run time; anything unusable throws, and the session treats a throw that is
  * not an outage as a capped call (invariant 7).
  */
 export async function checkSpendCaps(
 	deps: ServiceDeps,
-	call: { call_id: string; from_e164: string | null; started_at: Date },
+	call: {
+		call_id: string;
+		from_e164: string | null;
+		started_at: Date;
+		/** The stored provider; unset is not a chat. */
+		provider?: string;
+	},
 ): Promise<SpendCapVerdict> {
 	// Read once, checked before any query: a bad limit never means "no cap".
 	const limits = readSpendCapLimits(deps.config?.limits);
@@ -61,10 +71,15 @@ export async function checkSpendCaps(
 	const from = call.from_e164;
 	if (from !== null && typeof from !== "string")
 		throw new TypeError("the stored caller ID is neither text nor null");
+	const chat = call.provider === WEB_CHAT_PROVIDER && from === null;
+	const isChat = sql`${calls.provider} = ${WEB_CHAT_PROVIDER}`;
+	const counted = (where: SQL) =>
+		sql<number>`count(*) filter (where ${calls.fromE164} is null and ${where})::int`;
 	const [row] = await deps.db
 		.select({
 			identified: sql<number>`count(*) filter (where ${calls.fromE164} is not null)::int`,
-			withheld: sql<number>`count(*) filter (where ${calls.fromE164} is null)::int`,
+			withheld: counted(sql`not (${isChat})`),
+			web_chat: counted(isChat),
 			from_number:
 				from === null
 					? sql<number>`0`
@@ -83,10 +98,11 @@ export async function checkSpendCaps(
 		);
 	if (row === undefined) throw new Error("the cap count returned no row");
 	const decision: SpendCapDecision = decideSpendCaps(
-		from === null,
+		chat ? "web_chat" : from === null ? "withheld" : "identified",
 		{
 			identified: checkedCount(row.identified, "identified"),
 			withheld: checkedCount(row.withheld, "withheld"),
+			web_chat: checkedCount(row.web_chat, "web chat"),
 			from_number: checkedCount(row.from_number, "per-number"),
 		},
 		limits,

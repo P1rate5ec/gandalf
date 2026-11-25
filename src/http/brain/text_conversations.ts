@@ -4,6 +4,7 @@ import {
 	type EmergencyLexicon,
 	screenForEmergency,
 } from "../../domain/safety/index.js";
+import { WEB_CHAT_PROVIDER } from "../../domain/shared/web_forms.js";
 import type { CallAction, OutputEvent } from "../../receptionist/types.js";
 import { appendTurn, endCall, startCall } from "../../services/calls.js";
 import type { ServiceDeps } from "../../services/deps.js";
@@ -190,7 +191,7 @@ export class TextConversations {
 
 	private identity(message: TextMessage) {
 		return {
-			provider: `text_${message.channel}`,
+			provider: message.channel === "web_chat" ? WEB_CHAT_PROVIDER : "text_sms",
 			provider_call_id: `${message.conversation_id}#${this.deps.services.ids.uuid()}`,
 			from_e164: message.from_e164,
 			to_e164: null,

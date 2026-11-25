@@ -7,4 +7,6 @@ export const WEB_FORM_PROVIDERS = [
 	"web_booking",
 	"web_visit",
 ] as const;
+/** The provider of a chat on the website: a model runs on it, and no caller ID tells who it is. */
+export const WEB_CHAT_PROVIDER = "text_web_chat";
 export type WebFormProvider = (typeof WEB_FORM_PROVIDERS)[number];

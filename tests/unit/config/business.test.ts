@@ -59,6 +59,7 @@ describe("defaults: everything unknown", () => {
 			max_calls_per_number_per_day: 20,
 			max_calls_per_day: 500,
 			max_withheld_calls_per_day: 50,
+			max_web_chats_per_day: 50,
 			// K-04 (wave 2 task 7): unclear replies before the keypad prompt.
 			unclear_replies_before_keypad: 2,
 			// Wave 2 task 13 (R2-W2-C1): unheard code prompts before the action is closed.

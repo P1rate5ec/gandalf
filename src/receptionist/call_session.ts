@@ -325,6 +325,7 @@ class ReceptionistSession implements CallSession {
 				call_id: call.id,
 				from_e164: call.fromE164,
 				started_at: call.startedAt,
+				provider: call.provider,
 			});
 			const { over } = verdict;
 			if (over !== null) entry = { ...verdict, over };
