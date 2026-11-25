@@ -72,8 +72,11 @@ export class FakeSender implements DeliverySender {
 	}
 }
 
-export async function createDelivery(settings: Partial<DeliverySettings> = {}) {
-	const w = await createWorld();
+export async function createDelivery(
+	settings: Partial<DeliverySettings> = {},
+	world?: World,
+) {
+	const w = world ?? (await createWorld());
 	const sender = new FakeSender();
 	const all = { ...ON, ...settings };
 	return {

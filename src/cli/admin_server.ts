@@ -1,6 +1,4 @@
 import { resolve } from "node:path";
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { FilePhotoStore } from "../adapters/lead_photos/file_store.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { FolderPhotoStore } from "../adapters/photos/folder.js";
@@ -16,7 +14,6 @@ import {
 	readLoginFile,
 } from "../http/admin/login_store.js";
 import { resaleDevices } from "../owner/resale_devices.js";
-import { createBookingLinks } from "../services/website/booking_links.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -24,6 +21,7 @@ import {
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
+import { serviceDeps } from "./service_deps.js";
 
 const LOGIN_PROBLEMS: Readonly<Record<LoginReadFailure, string>> = {
 	missing:
@@ -66,13 +64,7 @@ async function main(): Promise<void> {
 	try {
 		const config = loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH);
 		const started = buildAdminApp({
-			services: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config,
-				booking_links: createBookingLinks(config, env.SITE_LINK_SECRET),
-			},
+			services: serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),

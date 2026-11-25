@@ -1,19 +1,29 @@
 import { afterEach, expect, test } from "vitest";
+import { serviceDeps } from "../../../src/cli/service_deps.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
-import { dryRun } from "../../../src/services/delivery/worker.js";
+import { dryRun, runPass } from "../../../src/services/delivery/worker.js";
 import { recordInboundMessage } from "../../../src/services/follow_ups/inbound_messages.js";
 import { consoleOptOut } from "../../../src/services/follow_ups/owner_consent.js";
 import { setSetting } from "../../../src/services/follow_ups/owner_switches.js";
+import { runFollowUps } from "../../../src/services/follow_ups/run.js";
+import { addCall } from "../follow_ups/records.js";
 import {
 	approved,
+	CONFIG,
 	completedJob,
+	createWorld,
 	HOUR,
+	MINUTE,
 	must,
 	off,
 	on,
 	outbox,
 } from "../follow_ups/support.js";
-import { contactWith, createDelivery, rows } from "./support.js";
+import {
+	contactWith,
+	createDelivery,
+	rows,
+} from "./support.js";
 
 let d: Awaited<ReturnType<typeof createDelivery>>;
 afterEach(async () => {
@@ -101,4 +111,37 @@ test("quiet hours at the moment of delivery hold it", async () => {
 	const report = await d.pass();
 	expect(report.sent).toBe(0);
 	expect(Object.keys(report.held)).toEqual(["quiet_hours"]);
+});
+
+// H2 (review of 2026-11-24): the words hold the website's link, so the sender needs its key too.
+test("a message with a booking link goes from a process that has the key; without it, it waits", async () => {
+	const w = await createWorld(
+		{ missed_call_wait_minutes: 5 },
+		{ ...CONFIG, website: { address: "https://build.example" } },
+	);
+	d = await createDelivery({}, w);
+	const withKey = (secret: string | undefined) => ({
+		...w.deps,
+		booking_links: serviceDeps(w.deps.db, w.deps.config, secret).booking_links,
+	});
+	const key = "k".repeat(32);
+	await approved(
+		w,
+		"missed_call",
+		"{{business_name}}: sorry we missed you. Choose a time: {{booking_link}} Reply STOP to opt out.",
+	);
+	await on(w, 26);
+	const person = await contactWith(w, "transactional");
+	await addCall(w, { fromE164: person.phone, endReason: "caller_hangup" });
+	w.advance(6 * MINUTE);
+	await runFollowUps(withKey(key), { now: w.now() });
+	expect((await outbox(w))[0]?.body).toContain("https://build.example/b/c1");
+	const pass = (secret: string | undefined) =>
+		runPass(withKey(secret), d.settings, { sender: d.sender });
+	expect(await pass(undefined)).toMatchObject({
+		sent: 0,
+		held: { link_key_missing: 1 },
+	});
+	expect(await pass(key)).toMatchObject({ sent: 1 });
+	expect(d.sender.sent).toHaveLength(1);
 });

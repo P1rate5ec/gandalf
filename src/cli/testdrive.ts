@@ -159,6 +159,7 @@ export function planEnvironments(
 			OWNER_DATABASE_URL: base.DATABASE_URL,
 			OWNER_API_TOKEN: options.owner_token,
 			OWNER_PORT: String(PORTS.owner),
+			SITE_LINK_SECRET: options.link_secret,
 			OWNER_BUSINESS_CONFIG: BUSINESS_FILE,
 			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
 			OWNER_AGENT_CHEAP_MODEL:

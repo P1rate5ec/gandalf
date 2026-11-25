@@ -4,8 +4,6 @@
  * typed "yes" or "no". Ctrl-C stops the running task, then leaves.
  */
 import { createInterface } from "node:readline";
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -17,6 +15,7 @@ import { seedReadyMade } from "../owner/ready_made.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
+import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const ENDED: ReadonlySet<string> = new Set([
 	"done",
@@ -114,6 +113,8 @@ async function main(): Promise<void> {
 		throw new EnvError([
 			"pnpm owner needs a terminal: an answer is a person's",
 		]);
+	const secret = linkSecretProblem(process.env.SITE_LINK_SECRET);
+	if (secret.length > 0) throw new EnvError(secret);
 	const models = resolveOwnerModels(process.env);
 	if (models.llm === undefined)
 		throw new EnvError([models.off_reason ?? "no model"]);
@@ -124,12 +125,11 @@ async function main(): Promise<void> {
 	});
 	const business_file =
 		process.env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH;
-	const deps = {
-		db: handle.db,
-		clock: new SystemClock(),
-		ids: new RandomIdGenerator(),
-		config: loadBusinessConfig(business_file),
-	};
+	const deps = serviceDeps(
+		handle.db,
+		loadBusinessConfig(business_file),
+		process.env.SITE_LINK_SECRET,
+	);
 	await seedReadyMade(deps);
 	const { surface, runner } = composeOwner({
 		deps,

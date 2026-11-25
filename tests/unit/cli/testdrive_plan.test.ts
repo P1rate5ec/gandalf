@@ -41,9 +41,9 @@ describe("the website's process in the test drive", () => {
 			expect(Object.values(other)).not.toContain("site-token");
 	});
 	test("the booking-link key goes to who writes or checks links", () => {
-		for (const env of [plan.site, plan.due, plan.admin])
+		for (const env of [plan.site, plan.due, plan.admin, plan.owner])
 			expect(env.SITE_LINK_SECRET).toBe("link-secret");
-		for (const env of [plan.brain, plan.phone, plan.voice, plan.owner])
+		for (const env of [plan.brain, plan.phone, plan.voice])
 			expect(env.SITE_LINK_SECRET).toBeUndefined();
 	});
 });

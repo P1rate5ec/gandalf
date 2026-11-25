@@ -1,6 +1,4 @@
 import { parseArgs } from "node:util";
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import type { DeliverySender } from "../adapters/messaging/port.js";
 import {
@@ -23,6 +21,7 @@ import {
 	refuseSchemaBehind,
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
+import { serviceDeps } from "./service_deps.js";
 
 const LOOP_MS = 15_000;
 
@@ -185,12 +184,11 @@ async function main(): Promise<void> {
 		});
 	try {
 		process.exitCode = await runDeliver(process.argv.slice(2), {
-			deps: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config: loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
-			},
+			deps: serviceDeps(
+				handle.db,
+				loadBusinessConfig(DEFAULT_BUSINESS_CONFIG_PATH),
+				env.SITE_LINK_SECRET,
+			),
 			env,
 			sender: deliverySender(env),
 			stdout: (text) => process.stdout.write(text),

@@ -60,6 +60,14 @@ async function askEngine(
 		return { wanted: { block: "answered_in_conversation" }, person: undefined };
 	if (!ctx.switches_readable)
 		return { wanted: { hold: "switches_unreadable" }, person: undefined };
+	// A link of the website that this process has no key to write again: not refused for good.
+	const site = ctx.deps.config.website.address;
+	if (
+		ctx.deps.booking_links === undefined &&
+		site !== undefined &&
+		outbox.body.includes(`${site}/b/`)
+	)
+		return { wanted: { hold: "link_key_missing" }, person: undefined };
 	const now = await rebuild(ctx, queued);
 	if (now === undefined)
 		return { wanted: { block: "no_longer_due" }, person: undefined };

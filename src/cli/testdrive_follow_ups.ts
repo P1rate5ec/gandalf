@@ -4,14 +4,12 @@
  * one sender is the local outbox, so nothing is ever sent. A process of its own: the brain and
  * the test phone reach none of it (CLAUDE.md invariant 1).
  */
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { buildDueApp } from "../http/phone/due_app.js";
 import { createDueControl } from "../services/follow_ups/due_control.js";
 import { seedTestDriveOffice } from "../services/office/test_drive_seed.js";
-import { createBookingLinks } from "../services/website/booking_links.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
+import { serviceDeps } from "./service_deps.js";
 import {
 	loadTestdriveBusiness,
 	testdriveRefusal,
@@ -31,16 +29,7 @@ async function main(): Promise<void> {
 		...process.env,
 		DATABASE_MIGRATE: "off",
 	});
-	const deps = {
-		db: handle.db,
-		clock: new SystemClock(),
-		ids: new RandomIdGenerator(),
-		config,
-		booking_links: createBookingLinks(
-			config,
-			process.env.SITE_LINK_SECRET || undefined,
-		),
-	};
+	const deps = serviceDeps(handle.db, config, process.env.SITE_LINK_SECRET);
 	if (await seedTestDriveOffice(deps))
 		process.stdout.write("office: fictional test data added.\n");
 	const control = createDueControl(deps);

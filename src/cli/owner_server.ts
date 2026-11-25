@@ -3,8 +3,6 @@
  * port, its own token and its own database connection (invariant 1): nothing of the public
  * receptionist is loaded here. See docs/sessions/2026-11-24-owner-agent.md for the settings.
  */
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { VoiceboxVoice } from "../adapters/voice/voicebox.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
@@ -19,6 +17,7 @@ import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
+import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const RESUME_MS = 60_000;
 /** Reminders, standing tasks and the briefing are looked at this often. */
@@ -30,6 +29,8 @@ export interface OwnerServerSettings {
 	readonly database_url: string;
 	readonly voicebox_port: number | undefined;
 	readonly business_path: string;
+	/** The key of the booking links, the same as the website's. */
+	readonly link_secret: string | undefined;
 	readonly briefing_at?: string;
 	readonly debrief_at?: string;
 }
@@ -61,6 +62,7 @@ export function ownerServerSettings(
 	const voicebox_port = portOf(env.VOICEBOX_PORT);
 	if (env.VOICEBOX_PORT && voicebox_port === undefined)
 		problems.push("VOICEBOX_PORT is not a port");
+	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
 	const times = dayTimes(env, problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {
@@ -69,6 +71,7 @@ export function ownerServerSettings(
 		database_url,
 		voicebox_port,
 		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
+		link_secret: env.SITE_LINK_SECRET || undefined,
 		...times,
 	};
 }
@@ -83,12 +86,7 @@ async function main(): Promise<void> {
 		DATABASE_URL: settings.database_url,
 		DATABASE_MIGRATE: "off",
 	});
-	const deps = {
-		db: handle.db,
-		clock: new SystemClock(),
-		ids: new RandomIdGenerator(),
-		config,
-	};
+	const deps = serviceDeps(handle.db, config, settings.link_secret);
 	const { surface, runner } = composeOwner({
 		deps,
 		env: process.env,

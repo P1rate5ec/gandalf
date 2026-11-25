@@ -4,13 +4,10 @@
  * TESTDRIVE=1 the test drive's fictional business and its own database instead. Going public is a
  * reverse proxy in front of it, and Bobby's decision.
  */
-import { SystemClock } from "../adapters/clock/system.js";
-import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { FilePhotoStore } from "../adapters/lead_photos/file_store.js";
 import { createLogger } from "../adapters/logging/logger.js";
 import { loadEnv } from "../config/env.js";
 import { buildSiteApp } from "../http/site/app.js";
-import { createBookingLinks } from "../services/website/booking_links.js";
 import { loadEmergencyLexicon } from "./emergency_lexicon.js";
 import {
 	isDirectRun,
@@ -19,6 +16,7 @@ import {
 } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
+import { serviceDeps } from "./service_deps.js";
 import { businessFor } from "./testdrive_business.js";
 
 async function main(): Promise<void> {
@@ -34,13 +32,7 @@ async function main(): Promise<void> {
 	let app: ReturnType<typeof buildSiteApp> | undefined;
 	try {
 		const started = buildSiteApp({
-			services: {
-				db: handle.db,
-				clock: new SystemClock(),
-				ids: new RandomIdGenerator(),
-				config,
-				booking_links: createBookingLinks(config, env.SITE_LINK_SECRET),
-			},
+			services: serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
 			host: `127.0.0.1:${env.SITE_PORT}`,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			lexicon: loadEmergencyLexicon(),
