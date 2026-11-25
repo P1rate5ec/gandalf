@@ -138,6 +138,13 @@ async function insertRecentCallWithLead(run: Run) {
 	};
 }
 
+/** A statement's verb and table, for a test's name. */
+const shortOf = (sql: string): string =>
+	/^(?:select .*? from|update|insert into|delete from) "\w+"/s
+		.exec(sql)?.[0]
+		.replace(/^select .* from/s, "select from")
+		.replaceAll('"', "") ?? sql.slice(0, 30);
+
 async function contactRow(deps: ServiceDeps, id: string) {
 	return (await deps.db.select().from(contacts).where(eq(contacts.id, id)))[0];
 }
@@ -273,7 +280,7 @@ describe("the age purge re-checks activity inside the erase (Task 8 Part B)", ()
 	});
 });
 
-describe("eraseInactiveContact: every UPDATE is limited to rows older than the cutoff (Task 8 Part B)", () => {
+describe("eraseInactiveContact: every UPDATE is limited to rows older than the cutoff (Task 8 Part B)", async () => {
 	/**
 	 * One erase with the newer rows inserted, inside the erase's transaction, just before
 	 * its statement number `at` (none when `at` is null). Inserted after the keep test has
@@ -283,17 +290,17 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 		const { h, deps } = await hookedDeps();
 		const { contactId, oldCallId } = await seedInactive(deps.db);
 		const state: {
-			index: number;
+			statements: string[];
 			insertedAt: number | null;
 			rows: Record<string, Record<string, unknown> | undefined>;
-		} = { index: 0, insertedAt: null, rows: {} };
+		} = { statements: [], insertedAt: null, rows: {} };
 		h.beforeStatement = async (s, run) => {
 			if (!s.inTransaction) return;
-			if (state.index === at && state.insertedAt === null) {
-				state.insertedAt = state.index;
+			if (state.statements.length === at && state.insertedAt === null) {
+				state.insertedAt = state.statements.length;
 				state.rows = (await insertRecentCallWithLead(run)).rows;
 			}
-			state.index++;
+			state.statements.push(s.sql);
 		};
 		const result: AgeEraseResult = await eraseInactiveContact(
 			deps,
@@ -310,7 +317,7 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 		return {
 			h,
 			result,
-			statements: state.index,
+			statements: state.statements,
 			insertedAt: state.insertedAt,
 			before: state.rows,
 			after,
@@ -319,17 +326,29 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 		};
 	}
 
-	test("a row newer than the cutoff linked only through the number is never modified, at any point the keep test is bypassed", async () => {
-		const plain = await eraseWithInsertBefore(null);
+	// FL-84: one test per statement of the erase instead of one test over all of them (49
+	// databases, which hit the per-test timeout under machine load). The list is still the
+	// erase's own, read from a plain run while the tests are collected, so a statement added
+	// to the erase gets its test without an edit here. Every check the one test made is made.
+	const plain = await eraseWithInsertBefore(null);
+	await plain.h.close();
+	opened = [];
+	/** Whether the erase got past the keep test, by where the rows were inserted. */
+	const erased = new Map<number, boolean>();
+
+	test("the erase with nothing inserted goes through, in more than one statement", () => {
 		expect(plain.result).toEqual({ ok: true });
-		expect(plain.statements).toBeGreaterThan(1);
-		let bypassed = 0;
-		for (let at = 0; at < plain.statements; at++) {
+		expect(plain.statements.length).toBeGreaterThan(1);
+	});
+
+	test.each(plain.statements.map((sql, at) => [at, shortOf(sql)] as const))(
+		"a row newer than the cutoff linked only through the number is never modified: inserted before statement %i (%s)",
+		async (at) => {
 			const run = await eraseWithInsertBefore(at);
 			expect(run.insertedAt).toBe(at);
 			const present = Object.values(run.after).every((r) => r !== undefined);
+			erased.set(at, run.result.ok);
 			if (run.result.ok) {
-				bypassed++;
 				// The erase really ran: the contact and its old call number are gone.
 				const [contact] = await run.h.raw(
 					"select deleted_at from contacts where id = $1",
@@ -354,8 +373,14 @@ describe("eraseInactiveContact: every UPDATE is limited to rows older than the c
 				Object.fromEntries(surviving.map((t) => [t, run.after[t]])),
 				`newer rows modified (insert before ${at})`,
 			).toEqual(Object.fromEntries(surviving.map((t) => [t, run.before[t]])));
-		}
-		// At least one interleaving got past the keep test, so the age limit was what held.
-		expect(bypassed).toBeGreaterThan(0);
+		},
+	);
+
+	test("at least one interleaving got past the keep test, so the age limit was what held", async () => {
+		const last = plain.statements.length - 1;
+		// Run alone (a name filter), it asks the last statement itself.
+		if (!erased.has(last))
+			erased.set(last, (await eraseWithInsertBefore(last)).result.ok);
+		expect([...erased.values()]).toContain(true);
 	});
 });
