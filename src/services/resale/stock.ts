@@ -427,3 +427,20 @@ export function listStock(deps: ResaleDeps, limit = 200) {
 		.orderBy(desc(stockItems.updatedAt), desc(stockItems.id))
 		.limit(limit);
 }
+
+/** Marks a fictional row as one, in the record and in the catalogue (the test drive's seed). */
+export function markSeeded(deps: ResaleDeps, item_id: string): Promise<void> {
+	return inTransaction(deps, async (tx) => {
+		const item = await lockItem(tx, item_id);
+		if (item === undefined) return;
+		await tx
+			.update(stockItems)
+			.set({ isSeeded: true })
+			.where(eq(stockItems.id, item.id));
+		if (item.productId !== null)
+			await tx
+				.update(products)
+				.set({ isSeeded: true })
+				.where(eq(products.id, item.productId));
+	});
+}

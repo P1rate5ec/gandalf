@@ -114,7 +114,7 @@ export function planEnvironments(
 				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
 				: {}),
 		},
-		admin: { ...base, DATABASE_MIGRATE: "off" },
+		admin: { ...base, DATABASE_MIGRATE: "off", RESALE_DIR },
 		due: {
 			...base,
 			DATABASE_MIGRATE: "off",
@@ -138,11 +138,17 @@ export function planEnvironments(
 			OWNER_AGENT_BROWSER: source.OWNER_AGENT_BROWSER ?? "chrome",
 			// The owner's ruling (2026-11-24): his real Mac, once he allowed it (readyMac).
 			OWNER_AGENT_COMPUTER: source.OWNER_AGENT_COMPUTER ?? "",
+			RESALE_DIR,
+			// Photos go to the model provider only when the owner sets this himself.
+			OWNER_STOCK_DESCRIBER: source.OWNER_STOCK_DESCRIBER ?? "",
 			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
 			ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 		},
 	};
 }
+
+/** The fictional desk's photos, apart from the real one's folder. */
+const RESALE_DIR = "var/testdrive/resale";
 
 const out = (text: string): void => void process.stdout.write(`${text}\n`);
 
@@ -360,6 +366,11 @@ async function main(): Promise<void> {
 		}
 		return;
 	}
+	spawnSync(tsx, ["src/cli/testdrive_resale.ts"], {
+		env: plan.due as NodeJS.ProcessEnv,
+		stdio: ["ignore", "inherit", "inherit"],
+		timeout: 60_000,
+	});
 	if (admin)
 		start(
 			"the inspection",

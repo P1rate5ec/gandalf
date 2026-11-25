@@ -66,3 +66,9 @@ pricing:
 limits:
   # One person testing all day from one number; the shipped default (20) would lock them out.
   max_calls_per_number_per_day: 300
+resale:
+  # FICTIONAL. Nothing is posted: these only bound the length of a listing's text.
+  listing_channels:
+    marketplace: { label: Example Marketplace, title_max: 80, body_max: 1000 }
+    classifieds: { label: Example Classifieds, title_max: 50, body_max: 500 }
+  aged_days: 60
