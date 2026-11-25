@@ -13,7 +13,7 @@ Settings are environment variables; this page names them and never a value. Secr
 
 1. **Have the brain working first** (`docs/runbooks/staging_call.md`, `production.md`): a real
    model, the business facts, a Postgres database in `DATABASE_URL`. Run `pnpm db:migrate` as the
-   owner role (it adds migration 0012), then give the runtime role its grants again
+   owner role (it adds the migrations up to 0017; the carrier's own is 0014), then give the runtime role its grants again
    (`docs/database_roles.md`).
 2. **Create a Twilio account** and set a spending limit and alerts in it. Copy its account id and
    auth token into `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. Check in the account whether

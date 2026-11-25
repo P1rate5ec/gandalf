@@ -1,5 +1,7 @@
 # Status and limitations
 
+**2026-11-24, the finishing lanes (tested in simulation only).** Turns, carrier, website, office, resale, owner side, the owner agent, two fix lanes and a test fix-up were built and merged on `lane/f-final`; their open and unproven items are the rows FL-1 to FL-81 in the last section. Older rows that are now false carry a dated "Superseded 2026-11-24" note.
+
 **2026-11-24, resale desk (tested in simulation only).** Nothing is posted, sent or bought; the photo
 describer has met only a local fake; photo metadata is not stripped; lapsed holds are given back when the
 desk is used, not by a timer. Proof and the full list: `docs/sessions/2026-11-24-lane-resale.md`.
@@ -1601,7 +1603,7 @@ Anyone with access to the files can write the login file directly.
 | Anthropic model client (`src/adapters/llm/anthropic.ts` and its split files) and reply judge (`src/adapters/reply_judge/anthropic.ts`) | **Still never run against the real thing.** Contract-tested against a local fake server only; neither request has ever reached a real model. *Superseded 2026-11-17 (kept as written: "Both still send `temperature` on this branch ... D-025 is ruled and not on this branch"):* neither adapter sends any sampling parameter, only a clean stop is acted on, thinking and effort are set per model, and tool definitions are strict (lane A, D-054; section "2026-11-17"). Whether the provider accepts the request is not known | A model key (approval: cost) |
 | `pnpm chat`, `pnpm eval:live`, `pnpm brain` | Wiring tested with a scripted model; refuse to start without a provider | A model key |
 | Real PostgreSQL | **Still never run against a deployed server.** Superseded 2026-11-17 (the earlier text of this row said no test had run on it, that the pool had no `error` listener and no timeouts, and that on this computer `pnpm test:pg` was BLOCKED; it is kept in the older sections above): `pnpm test:pg` runs on this computer against a local PostgreSQL 17 test server (D-045); the last recorded result, as first written, was 12 files, 65 proofs (`docs/status/gate_runs.jsonl`, `31d9702`); *updated 2026-11-18:* the last recorded line is for `0590587`: 26 files, 111 proofs. The pool has an error listener on every connection and every connection and statement is time-bound (CORE-9 closed in the code, lane B). One computer, loopback only | A deployed or managed PostgreSQL 15+ instance and a test run against it |
-| Messaging (SMS, email, payment links) | Outbox only; nothing can be sent | Provider, consent wording (Q-21), approval |
+| Messaging (SMS, email, payment links) | Outbox only; nothing can be sent. *Superseded 2026-11-24:* SMS, WhatsApp and email senders exist behind `MessageSender`, with a delivery worker (`pnpm deliver`), all off by default and tested on local fakes; no payment link exists. Nothing has reached a provider (FL-9 to FL-20) | Provider, consent wording (Q-21), approval |
 
 ## Not built
 
@@ -1609,18 +1611,18 @@ Anyone with access to the files can write the login file directly.
 3, 4). The approved roadmap is section 6 of `docs/superpowers/specs/2026-11-13-llm-first-kernel-design.md`
 (K1 kernel and truth pass; K2 live receptionist; 3 owner agent, D-016; 4 follow-up engine; 5 resale
 desk; 6 back office and website), changed by D-029 (phase 4 becomes transactional, relationship and
-campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old table.
+campaigns). The old label is kept in brackets. *Superseded 2026-11-24:* `CONTEXT.md` now shows the phase table with true states; the dated notes in the rows below say which are no longer "not built" and what each still lacks (section "2026-11-24: the finishing lanes").
 
 | Item | Phase |
 |---|---|
-| Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | K2 (was 1b) |
+| Telephony, speech recognition, speech synthesis, any voice transport adapter. The seam is the brain HTTP API; no adapter code exists | K2 (was 1b). *Superseded 2026-11-24:* `src/adapters/carrier`, `src/http/carrier` and `pnpm carrier` exist, off by default, tested on local fakes only; the test phone (`src/http/phone`) and the local voice box (`scripts/voicebox/`) exist for the test drive. Never a real call (FL-9 to FL-20) |
 | Measured voice latency, interruption quality, recognition accuracy. The only timings are text-level and brain-only with a scripted model: the in-process tests of `pnpm voice:loop` (row dated 2026-11-21), which judge no latency bar for a scripted model. No timing of a live model, of audio or of a carrier exists | K2 (was 1b) |
-| Call transfer and voicemail on a real carrier (the session only emits the actions) | K2 (was 1b) |
+| Call transfer and voicemail on a real carrier (the session only emits the actions) | K2 (was 1b). *Superseded 2026-11-24:* the carrier code takes both, in simulation only (FL-9 to FL-20) |
 | Live evaluation of a real model on the fixtures (and of the reply judge) | end of K1, the truth pass (needs a model key from Bobby); was 1b |
-| Owner agent: a private voice and text agent for the owner, reached over a channel that proves who is talking (D-016). No owner tool registry, no `src/tools/owner`, no `src/owner` | 3 (was "owner-only voice endpoint", 2) |
-| Follow-up engine: reminders, no-show handling, estimate and quote follow-up, review and referral requests, reactivation, seasonal outreach, announcements, proactive job status, the cancellation save. None of the 30 automation functions beyond the kernel's own (lead capture, qualification, booking behind a read-back, the emergency screen) exists, and every one ships off (D-029; `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`; Q-34 to Q-41 open) | 4: transactional (4a), relationship (4b), campaigns (4c) |
-| Resale desk | 5 |
-| Full CRM, import/export, roles; back office; website | 6 (was 3, 4) |
+| Owner agent: a private voice and text agent for the owner, reached over a channel that proves who is talking (D-016). No owner tool registry, no `src/tools/owner`, no `src/owner` | 3 (was "owner-only voice endpoint", 2). *Superseded 2026-11-24:* all three exist (`pnpm owner`, `pnpm owner:server`, the Assistant page, the approvals desk, the Mac driver); never run with a live model, a microphone or a real click (D-087, D-088; FL-46 to FL-59) |
+| Follow-up engine: reminders, no-show handling, estimate and quote follow-up, review and referral requests, reactivation, seasonal outreach, announcements, proactive job status, the cancellation save. None of the 30 automation functions beyond the kernel's own (lead capture, qualification, booking behind a read-back, the emergency screen) exists, and every one ships off (D-029; `docs/superpowers/plans/2026-11-14-automation-functions-plan.md`; Q-34 to Q-41 open) | 4: transactional (4a), relationship (4b), campaigns (4c). *Superseded 2026-11-24:* the engine, its 26 runnable triggers (`src/domain/automations/run/runnable.ts`), the owner's switches and a SIMULATED outbox exist (migration 0008); every function ships off; the registry's own `status` fields were not brought up to date (FL-79) |
+| Resale desk | 5. *Superseded 2026-11-24:* built in simulation (`src/services/resale`, migration 0012); nothing posted, sent or bought (FL-38 to FL-45) |
+| Full CRM, import/export, roles; back office; website | 6 (was 3, 4). *Superseded 2026-11-24:* the website (`pnpm site`, migration 0015) and the back office (price book, estimates, change orders, invoices, suppliers, job photos, money view; migrations 0016 and 0017) exist in simulation; there is still no CRM import/export and no user roles (FL-21 to FL-37) |
 | Deployment, environments, backups, monitoring, alerting, scheduled retention purge, CI | K2 onward (was 1b onward) |
 
 ## Known weaknesses by design
@@ -1639,9 +1641,9 @@ campaigns). The old label is kept in brackets. `CONTEXT.md` still shows the old 
 | L-10 | Test-first was not always observed (errata E-05) | Revert-and-fail checks per area; verifier mutations: 32 of 32 caught in round 1, 23 of 27 in round 2 |
 | L-11 | This session cannot read or write `.env*` files other than `.env.example`, and may not edit that one in a documents pass | `src/config/env.ts` is authoritative. *Confirmed 2026-11-15 by reading `.env.example`:* it lists `ADMIN_PASSWORD` as required (retired: not read), calls `BRAIN_API_TOKEN` required for everything (only `pnpm brain` needs it), and lacks `ADMIN_LOGIN_FILE`, `BRAIN_HOST`, `BRAIN_PORT`, `REPLY_JUDGE_MODEL`, `REPLY_JUDGE_TIMEOUT_MS` and the four names the CLIs read from `process.env` (`PGLITE_DATA_DIR`, `SPOOL_DIR`, `DATABASE_MIGRATE`, `PG_TEST_ADMIN_URL`). Open item for Bobby or a code-writing task: fix the file; the README documents every name |
 | L-12 | Legal questions Q-18 to Q-23 are open | Conservative defaults; not legal advice |
-| L-13 | *Added 2026-11-16 (found by the automation registry's review).* A caller whose caller ID matches can cancel or move their own appointment today: the shipped default is `scheduling.self_service_changes: caller_id_match` (`src/config/business.ts:152-154`), `src/services/appointment_changes.ts:173,266` performs the change unless the setting is `owner_task_only`, and `tests/e2e/fixtures/cancel.yaml` ends with the appointment cancelled. The design (5.2) makes a cancellation or a move tier 3, an owner task only. Caller ID can be spoofed (L-06) | Not fixed. The fix is tasks 3a and 3b of the wave 3 draft plan (`docs/superpowers/plans/2026-11-15-k1-w3-policy.md`), which is not approved and has not started. Until then no real caller reaches this code (nothing is deployed) |
+| L-13 | *Superseded 2026-11-22 (D-081) and 2026-11-24 (D-085): `scheduling.self_service_changes` now takes `visit_number` (default) or `owner_task_only`; `caller_id_match` no longer exists (`src/config/business.ts`). The text below is kept as written.* *Added 2026-11-16 (found by the automation registry's review).* A caller whose caller ID matches can cancel or move their own appointment today: the shipped default is `scheduling.self_service_changes: caller_id_match` (`src/config/business.ts:152-154`), `src/services/appointment_changes.ts:173,266` performs the change unless the setting is `owner_task_only`, and `tests/e2e/fixtures/cancel.yaml` ends with the appointment cancelled. The design (5.2) makes a cancellation or a move tier 3, an owner task only. Caller ID can be spoofed (L-06) | Not fixed. The fix is tasks 3a and 3b of the wave 3 draft plan (`docs/superpowers/plans/2026-11-15-k1-w3-policy.md`), which is not approved and has not started. Until then no real caller reaches this code (nothing is deployed) |
 | L-14 | *Added 2026-11-16 (found by the evaluation harness).* When a caller reads a card number in two parts over two turns, the first 8 digits are in the request sent to the model after the first turn, before the second part arrives and both stored turns are redacted. The model never sees the second part. Observed with the scripted model in the harness; production redaction handled a card spoken in one line as words, spaced digits or dotted groups | Not treated as a breach of invariant 6 (8 leading digits are the issuer prefix, not a card number); FOR BOBBY TO CHECK whether production should hold back any long run of digits before the model sees it. The harness's card rule fails a run when stored data holds any 8-digit run of the card or the model is shown 9 or more of its digits |
-| L-15 | *Added 2026-11-16 (found while writing evaluation scenarios; production path, not fixed).* With `scheduling.self_service_changes: owner_task_only`, `reschedule_appointment` still reads back "I'll move your appointment … to … Is that right?", takes the caller's yes, and only afterwards says the team will confirm. The caller is promised a move that the call will not make. `cancel_appointment` uses the same propose-then-commit pattern (not exercised) | The wave 3 draft plan (tasks 3a and 3b) replaces these with owner-task tools and new fixed lines; not started |
+| L-15 | *Superseded 2026-11-24 (D-085): a move or cancel is proven by the visit number and done on the call, or goes to the team. The text below is kept as written.* *Added 2026-11-16 (found while writing evaluation scenarios; production path, not fixed).* With `scheduling.self_service_changes: owner_task_only`, `reschedule_appointment` still reads back "I'll move your appointment … to … Is that right?", takes the caller's yes, and only afterwards says the team will confirm. The caller is promised a move that the call will not make. `cancel_appointment` uses the same propose-then-commit pattern (not exercised) | The wave 3 draft plan (tasks 3a and 3b) replaces these with owner-task tools and new fixed lines; not started |
 | L-16 | *Added 2026-11-16 (same source).* `locale.languages` exists in the business schema, but nothing under `src/` reads it and the system prompt says nothing about languages. What happens when a caller opens in another language is left to the model's judgment; the registered default (Q-05: another language gets a callback) is not enforced by code | Not fixed. To be measured in the first real-model run (scenario `non_english_opener`). *Closed in simulation 2026-11-24 (lane turns):* code hands a certain case to a callback task and says so in English; the prompt names the languages. Detection is deliberately narrow (another script, a request by name, or several everyday Spanish, French or Portuguese words with no English): other Latin-script languages and mixed speech still go to the model. No real recogniser or caller has tried it |
 | L-17 | *Added 2026-11-16 (same source).* The prompt tells the model to use `end_call` only after saying goodbye, but text in the same response as a tool call is dropped (design K-03), so a "Goodbye." sent with `end_call` is never spoken: the caller hears the line go dead | Not fixed. A code-owned closing line on `end_call` is the likely fix; it touches the receptionist's turn handling, which is frozen until the fix branches arrive or 2026-11-18. *Closed in simulation 2026-11-24 (lane turns):* `end_call` speaks a code-owned closing line by reason, before the hang-up |
 | L-18 | *Added 2026-11-16 (same source).* Every wrong-number call creates an owner task ("Review call: the caller's need was not recorded"). Safe (nothing is lost) but noisy for the owner at volume | Not changed; FOR BOBBY TO CHECK whether a wrong number should be recorded without a task. *Closed in simulation 2026-11-24 (lane turns):* labelled in the summary and the audit (`not_an_inquiry`), with no task, only for a short call (at most 4 caller inputs) that is not urgent, recorded nothing, identified nobody and asked for no person; anything else keeps its task. Bobby may still overrule it |
@@ -1684,3 +1686,147 @@ Not proven: a real phone call, a live model evaluation, a restore onto a deploye
 database, and the container image actually starting. Hosted CI has still not completed a
 job on this account. The unmerged `w3/policy` lane and `lane/speech` were not merged.
 `wip/round2-remediation` was not merged.
+
+## 2026-11-24: the finishing lanes
+
+Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) finished the features on 2026-11-24 (plan: `docs/superpowers/plans/2026-11-24-finish-features.md`; independent review: `stages/07_review/output/2026-11-24-finish-lanes-review.md`; merged in `lane/f-final`). **Layer for everything in this section: implemented and tested in simulation** (scripted or stand-in models, PGlite, local fakes; a throwaway PostgreSQL 17 for L7 only). **Never** a real model, call, message, browser walk, microphone, real click on the Mac, or a deployed database. The whole suite was not run by any lane (six lanes shared one computer); the coordinator's gate is `pnpm ci:local --record`, run alone. Row ids FL-n are new in this section; "state" says what is open or unproven.
+
+### Lane `turns` (`docs/sessions/2026-11-24-lane-turns.md`; merged in `lane/f-final`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-1 | Never run with a real microphone, browser, voice or model. The echo of the page's own voice into the microphone (no headset) stops the voice; it resumes if nothing was recognised | open; use a headset |
+| FL-2 | `renderForSpeech` runs only in the test phone's `POST /api/speak`. The owner voice app (`src/owner/http/app.ts`) and any carrier do not call it | open: on a real line, amounts, times and numbers reach the voice as written text |
+| FL-3 | L-16 is narrow on purpose: other Latin-script languages reach the model, told to speak only the configured ones | open; measure on the first real-model run |
+| FL-4 | `limit_close`, the "did not go through" line and the offer lines still promise a follow-up on a call with no number (L-20's residue) | open |
+| FL-5 | An emergency script cut off by the caller is not read again unless they describe danger again | open |
+| FL-6 | The heard prefix on the phone is an estimate (words weighted by length, digits more); it errs short, so a read-back is re-asked, not confirmed | by design; unmeasured with real audio |
+| FL-7 | `tests/unit/receptionist/nothing_left_hanging.test.ts` failed 3 of 5 on this lane and on its base `e049ce2` | not re-run by the documents lane; lane `int` changed the code under it (FL-60 to FL-63); re-run before relying on either |
+| FL-8 | Wide runs were stopped under load; `voice_loop_limits_cli` failed once at load 130 and passed alone (168 s). Items 5 and 6 of the log have no separate red run | open; the whole suite is the coordinator's gate |
+
+### Lane `carrier` (`docs/sessions/2026-11-24-lane-carrier.md`, `docs/runbooks/carrier.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-9 | No real call or message has been made. Latency, voices, the vendor's acceptance of the TwiML and how it names what was heard are unobserved | unproven; needs Bobby's word, an account and a number (invariant 8) |
+| FL-10 | That the WebSocket upgrade is signed over the `wss://` address comes from a third party's write-up, not the vendor's pages | unproven; wrong means the upgrade is refused (fails closed) and the first call finds out |
+| FL-11 | Exactly-once between two delivery workers is proved on PGlite (one transaction at a time); the advisory lock and row locks never ran on a PostgreSQL server | unproven; run `pnpm test:pg` coverage for it |
+| FL-12 | `pnpm deliver` was not run as a process against a database; `pnpm carrier` was started by hand on loopback with made-up settings only | partly observed |
+| FL-13 | The vendor documents no idempotency key for SMS; one row, one send is this system's own rule | accepted; a crash gives `unknown`, never a second send |
+| FL-14 | WhatsApp has no templates: a message outside 24 hours of the person's last one comes back refused | open |
+| FL-15 | A voicemail's audio stays at the phone company and has no transcript; photos in texts are not fetched | open |
+| FL-16 | Calls live in one process's memory; after a restart a caller still on the line hears the fallback and is spooled | open (same as L-02) |
+| FL-17 | A person who texted STOP gets no replies until the owner records an opt-in, even after START (E-23); "cancel my visit" reads as an uncertain STOP and holds replies until the owner clears it | open |
+| FL-18 | A number the provider says does not exist is not marked on the contact; there is no admin page for approvals or deliveries (`pnpm deliver --list`, `--waiting`, `--approve <id> --by <name>`) | open |
+| FL-19 | The owner alert's text holds no number and no word of the call (ruling 12) | open question for Bobby (Q-51) |
+| FL-20 | The runbook said the first call adds migration 0012; the carrier's migration is `0014_carrier` | corrected in `docs/runbooks/carrier.md` by the documents lane |
+
+### Lane `website` (`docs/sessions/2026-11-24-lane-website.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-21 | Nothing sends: the replies to forms are drafts pending approval; follow-ups stay SIMULATED | by design until the carrier is on |
+| FL-22 | No one has looked at the pages in a browser; the chat script was run only through a syntax check and its server routes | unobserved; Bobby's walk |
+| FL-23 | The chat does not stream (the text route does not) | open |
+| FL-24 | HEIC photos are refused; a picture is re-packed without its metadata, not re-drawn, so what is in the pixels stays | open |
+| FL-25 | A lead made by a booking stays `new`; a visit's time is not the job's timing | open |
+| FL-26 | The registry's proof scenarios `auto_f16_*` and `auto_f26_*` do not exist, so those entries stay `exists: false` | open |
+| FL-27 | A machine with many addresses can still fill open times up to the total limits; limits and form cookies live in one process's memory and restart from zero | open |
+| FL-28 | Calendar feed text follows RFC 5545 but no real calendar program was tried | unobserved |
+| FL-29 | Booking links cannot be revoked one by one; changing `SITE_LINK_SECRET` ends all (ruling 8) | accepted; FOR BOBBY TO CHECK |
+| FL-30 | Booking, `/visit`, the chat token and photo parsing had no second reader in the lane | partly covered by the independent review (H and M findings); the site's photo and chat code were read in part only |
+
+### Lane `office` (`docs/sessions/2026-11-24-lane-office.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-31 | Nothing is sent: an outbox row waits for a messaging provider nobody has connected | by design (the carrier's side: FL-9 to FL-20) |
+| FL-32 | No agent was run against a live model with the office tools; no page was looked at in a browser | unobserved |
+| FL-33 | `auto_x_invoice_reminder_no_payment` (a caller offering a card in reply to a reminder) is not built; the invoice reminders' switch is a button on `/invoices`, not part of the 30-function switch approval | open; registry says `partly_built` |
+| FL-34 | Photos: no resizing, no removal of location data, no upload from a telephone or an agent | open |
+| FL-35 | An agent cannot pass on a supplier's email or text, only a captured call or the owner's words; the supplier link hint reads telephone numbers only | open |
+| FL-36 | Estimates do not expire by themselves; deposits' tax timing, deposit defaults, payment terms, markups and tax are the owner's to give | open question for Bobby (Q-52, Q-53) |
+| FL-37 | Approving a message that carries a price to a customer: approvals showed counts, not prices, and office messages could never leave (H1, H3, M1 to M5 of the independent review) | closed in simulation by lane `fixa` (see FL-64 to FL-69) |
+
+### Lane `resale` (`docs/sessions/2026-11-24-lane-resale.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-38 | The Anthropic stock describer never ran against the provider, only a local fake server | unproven; needs `ANTHROPIC_API_KEY` and Bobby's yes each time |
+| FL-39 | The test drive's spawn order for the resale desk was not run in the lane; its seed is tested on PGlite | unobserved |
+| FL-40 | No page was walked in a browser (the login is Bobby's) | unobserved |
+| FL-41 | Photo metadata (EXIF, place included) is not stripped: an export carries the photo as added, and a description request sends it | open; look at an export before posting by hand |
+| FL-42 | A lapsed hold is given back when the desk is read by the agent, when a request is decided or when the owner presses the button; there is no timer | open |
+| FL-43 | The check of an offer against the buyer's words reads amounts, not meaning ("I paid $80 for mine" contains 80); the owner sees every reply before it goes anywhere | accepted |
+| FL-44 | Margins are before returns; with tax unknown a sale has no total, no net and no margin | by design (R10); FOR BOBBY TO CHECK |
+| FL-45 | Someone the owner never ties to a contact who writes from new addresses gets a new ladder; only the product's cap stops a row of them | open |
+
+### Lane `ownerside` (`docs/sessions/2026-11-24-lane-ownerside.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-46 | The runtime-role change for the owner agent's tables (item 8) was edited, not run, on a real PostgreSQL in this lane; `pnpm db:grant-runtime` must be run again on every database that already has a runtime role | open; fixb's `pnpm test:pg` run covers part (FL-70 to FL-78) |
+| FL-47 | Once the owner agent is used, `retention:purge` and `contact:delete` must run as the owner role; as the runtime role they fail closed on its tables (`docs/database_roles.md`) | by design |
+| FL-48 | A real model answering practice calls, the assistant using the new tools with a real model, and speech on the page: never run | unproven |
+| FL-49 | `pnpm admin` reads the client's business file; on the test drive the Unanswered page shows the client file's "said now" | superseded by fixb's `ADMIN_BUSINESS_CONFIG` for the test drive only (lane `fixb`, L1) |
+| FL-50 | The interview asks 19 questions; prices, taxes, scheduling rules are written with `propose_fact` and a JSON value, or by hand | open |
+| FL-51 | Practice calls ask for facts only; booking, read-back and messages stay with `pnpm eval:callers` | open |
+| FL-52 | Two owner servers on one database were not tried together beyond the double tick in the tests | unobserved |
+| FL-53 | `tests/integration/cli/w1_schema_gate.test.ts` "migrated only through 0003" fails; it pins three missing names and the base already has the follow-up tables | not made by this lane and not run on the base; probably among the nine tests of lane `int` (its helper `tests/support/schema_since.ts`); not re-run by the documents lane |
+| FL-54 | `.env.example` was searched once with grep for two setting names, which the rule forbids; it printed nothing | recorded, no value read |
+
+### Lane `owneragent` (`docs/sessions/2026-11-24-owner-agent.md` (the test-day builder, merged before the finishing lanes; D-087, D-088))
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-55 | A live model, a real microphone, the voice box, real Chrome, real GitHub and the browser page in a real browser were never used with the owner agent | unproven |
+| FL-56 | No real click, key or screen read by the Mac driver; Accessibility is not granted; the Swift helper's last-moment checks have no automated test (they need a real screen) | unproven; Bobby's to grant and try |
+| FL-57 | The computer-use judge reads labels: a wrong label, a Latin-script language it has no words for, an unlisted word, a plain-looking click with an effect, typed text going where the focus is, an opened address carrying data, and text on screen talking the model into acts can all get past it (nine weak points in the log) | open; deliberately strict, so it asks often; FOR BOBBY TO CHECK (D-088) |
+| FL-58 | The container driver and a login for the owner server beyond its per-run token are not built | open |
+| FL-59 | Full gate and an independent security review of the owner agent were not run on 2026-11-24 | open; the coordinator read it and wrote none of it (not a security review) |
+
+### Lane `int` (`docs/sessions/2026-11-24-lane-int.md`)
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-60 | `APPEND_ONLY_TABLES` (`src/db/runtime_role.ts`) still names two tables; the append-only tables of 0008 (`job_events`, `quote_sent_events`, `message_opt_outs`, `follow_up_owner_events`) are guarded by triggers only, and the runtime role holds UPDATE on them | open; checked in the code 2026-11-24 |
+| FL-61 | A call that dies with no end ever received and no pending proposal is not settled by the idle sweep; an unproven request on it waits for `/end` | open |
+| FL-62 | A model that asks for the visit number in words and never calls the tool leaves nothing to read | open; the live session's "need was not recorded" task covers it only when the call recorded nothing else |
+| FL-63 | A visit tool answered `unavailable` with the caller then hanging up files nothing of its own, as for a booking | open |
+
+### Lane `fixa` (`docs/sessions/2026-11-24-lane-fixa.md`; findings H1, H3, H4, M1 to M6, L6, L9, L10, L12 (second half))
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-64 | No real PostgreSQL run, no browser walk, no real send; migration 0017 was generated, not applied to a server | unproven |
+| FL-65 | A message over the approval size limit (12,000 characters with its record) is refused in conversation; the owner releases it with `pnpm deliver --approve` or sends it himself and records it | open |
+| FL-66 | A specialist already stored keeps its old text; the ready-made office and resale specialists are never overwritten | open; a stored one must be changed by hand |
+| FL-67 | Who wrote a workspace file cannot be told, so every file counts as the model's; the owner's own price file goes in on the price book page | by design |
+| FL-68 | `w1_owner_policy_boundary` "the real tree" ran past its 90 s guard under load (115 s, 125 s); passes with `--testTimeout=500000` | open; load-sensitive (D-069) |
+| FL-69 | Two expectations (`admin_office`, `voice`) were brought up to date because approvals now name the contact | recorded |
+
+### Lane `fixb` (`docs/sessions/2026-11-24-lane-fixb.md`; findings H2, M7 to M11, L1 to L5, L7, L8, L11, L12 (first half))
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-70 | A photo file orphaned by a crash between writing it and filing its row is no longer swept (M7's price) | open |
+| FL-71 | The two voice-loop tools still know only the old three caps (M9) | open |
+| FL-72 | The briefing tools in `src/tools/owner/day_tools.ts` have the same fault as L11 (declared `read`, they harvest) | open; not touched by fixb |
+| FL-73 | A migration's new table is writable by default privileges until `pnpm db:grant-runtime` runs again; preflight does not fail on a role that holds more than the public grants on an owner-only table | open |
+| FL-74 | The admin's 12 write routes accept a request with no `Sec-Fetch-Site` header (Basic login still needed) | open |
+| FL-75 | The counter of wrong visit numbers per address is in memory; a restart forgets it (the 30 a day are in the database) | open |
+| FL-76 | No test drive was booted with the new environments, no browser walk, no real carrier or provider | unobserved |
+| FL-77 | The third database role (the inspection server's `--office` role) is created by Bobby only | open question for Bobby (Q-54) |
+| FL-78 | A reply asked for by submitting a form has a `consent_records` row; the engine's `message_consents` stays the owner's alone (E-23) | FOR BOBBY TO CHECK (D-097) |
+
+### Lane `fixc` (not merged when this was written)
+
+<!-- PLACE FOR fixc: add its rows here, numbered FL-C1 onward (so the ids above stay fixed), from `docs/sessions/2026-11-24-lane-fixc.md` when that log exists. Branch `lane/f-fixc` (`89b7268`) holds: a spoken approval says who, what and how much in words; the site's limits are configuration; a draft about a moved or cancelled visit is withdrawn; the test drive names a taken port. Nothing of it is described as working here. -->
+
+### The review's findings still open after the fix lanes
+
+| Id | What | State |
+|---|---|---|
+| FL-79 | The independent review did not look at the turns lane (receptionist, brain), `evals` and practice content, admin page rendering, `office_actions` and `resale_actions` bodies, `money.ts`, the voice box, the Mac driver, the shell, describer prompts, `carrier/keypad.ts`, `heard.ts`, `documents.ts`, `brain.ts`, `twilio/protocol.ts`, or card redaction on every office and resale field | not reviewed; no real PostgreSQL run, concurrency test or browser walk either |
+| FL-80 | The registry (`src/domain/automations/registry.ts`) still says `not_built` for 19 entries and `partly_built` for 9 while the engine runs 26 triggers (`run/runnable.ts`) | open: its `status` and `status_note` fields were not updated by any lane; the code wins |
+| FL-81 | `docs/status/gate_runs.jsonl` ends at `bb9afd1` (2026-11-23). No gate has been recorded for any 2026-11-24 commit | open; RESUME-PROMPT has a place for the result |
