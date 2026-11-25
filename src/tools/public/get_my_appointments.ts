@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { VISIT_REQUEST_TITLE } from "../../services/unproven_visit.js";
 import { defineTool } from "../registry.js";
 import { describe, slotLabel } from "./common.js";
 import { provenVisit, visitNumberArg } from "./visit.js";
@@ -15,7 +16,7 @@ export const getMyAppointmentsTool = defineTool({
 		const owned = await provenVisit(
 			ctx,
 			input.visit_number,
-			"Caller asked about their appointments",
+			VISIT_REQUEST_TITLE.get_my_appointments,
 		);
 		if (!owned.ok) return owned.result;
 		const label = slotLabel(ctx, owned.visit);

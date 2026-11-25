@@ -38,6 +38,19 @@ afterEach(async () => {
 const raw = (database: TestDatabase): PGlite =>
 	(database.db as unknown as { $client: PGlite }).$client;
 
+/** `table.column` of every identity column the migrated database itself has, sorted. */
+async function identityColumns(): Promise<string[]> {
+	const result = await t.db.execute(
+		sql`select table_name || '.' || column_name as name from information_schema.columns
+			where table_schema = 'public' and is_identity = 'YES'`,
+	);
+	const names = result.rows.map((r) => String(r.name)).sort();
+	// The two the schema has had from the start: an empty or partial read proves nothing.
+	for (const name of ["audit_events.id", "negotiation_events.id"])
+		expect(names, "precondition").toContain(name);
+	return names;
+}
+
 describe("readOnly", () => {
 	test("the server refuses a write inside it (SQLSTATE 25006), and nothing is stored", async () => {
 		const write = readOnly(t.db, (tx) =>
@@ -191,12 +204,14 @@ describe("readRoleFacts", () => {
 			expect(declared).toContain("calls");
 			expect(declared).toContain("audit_events");
 			expect(declared.length).toBeGreaterThan(10);
-			// The identity columns the schema declares: these are the sequences checked.
+			// The sequences checked are exactly the identity columns the database has.
 			expect(
-				declaredTables().flatMap((table) =>
-					table.sequence_columns.map((column) => `${table.name}.${column}`),
-				),
-			).toEqual(["negotiation_events.id", "audit_events.id"]);
+				declaredTables()
+					.flatMap((table) =>
+						table.sequence_columns.map((column) => `${table.name}.${column}`),
+					)
+					.sort(),
+			).toEqual(await identityColumns());
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
 			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables.
@@ -204,17 +219,15 @@ describe("readRoleFacts", () => {
 		});
 
 		test("sequence privileges taken away are named as table.column.PRIVILEGE (DR2-16)", async () => {
+			const columns = await identityColumns();
 			await raw(t).query(
 				"revoke all on all sequences in schema public from doc_rt",
 			);
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
-			expect(facts.grants_missing).toEqual([
-				"audit_events.id.SELECT",
-				"audit_events.id.USAGE",
-				"negotiation_events.id.SELECT",
-				"negotiation_events.id.USAGE",
-			]);
+			expect(facts.grants_missing).toEqual(
+				columns.flatMap((name) => [`${name}.SELECT`, `${name}.USAGE`]),
+			);
 			expect(decideRole("postgres", facts, "default").code).toBe(
 				"runtime_role_missing_privileges",
 			);

@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
+import { appointments } from "../db/schema.js";
 import { formatSlotForSpeech } from "../domain/scheduling/index.js";
-import type { ServiceDeps } from "./deps.js";
+import { isUuid, type ServiceDeps } from "./deps.js";
 import type { PendingActionRow } from "./pending_actions.js";
 import { raise, resultOf } from "./settle_details.js";
 
@@ -9,7 +11,9 @@ import { raise, resultOf } from "./settle_details.js";
  * `slot_taken`), is unfinished business when the call ends, unless a later action of the same
  * tool on the call was confirmed. Each such time gets one owner task naming it (its spoken label
  * in the business timezone and its ISO instant: the business's own slot, never caller data),
- * linked to the call and its contact by `upsertTaskForCall`. Runs inside the end's transaction.
+ * linked to the call and its contact by `upsertTaskForCall`; a move is linked to the visit's own
+ * contact (a visit number proves a visit on a call that has no contact). Runs inside the end's
+ * transaction.
  */
 
 const BOOK = "book_appointment";
@@ -46,6 +50,21 @@ function taskFor(
 	};
 }
 
+/** The contact of the visit a lost move was for; undefined for a booking. */
+async function visitContact(
+	deps: ServiceDeps,
+	row: PendingActionRow,
+): Promise<string | undefined> {
+	const id = (row.payload as Record<string, unknown> | null)?.appointment_id;
+	if (row.toolName !== MOVE || typeof id !== "string" || !isUuid(id))
+		return undefined;
+	const [visit] = await deps.db
+		.select({ contactId: appointments.contactId })
+		.from(appointments)
+		.where(eq(appointments.id, id));
+	return visit?.contactId ?? undefined;
+}
+
 /**
  * Inside the caller's transaction, `actions` latest first: one task per lost time with no later
  * confirmed action of its tool. Returns whether a task stands.
@@ -72,7 +91,13 @@ export async function raiseLostSlots(
 		const label = formatSlotForSpeech(slot, timezone, now);
 		const { title, body } = taskFor(row.toolName, label, iso);
 		task =
-			(await raise(deps, call_id, { kind: "follow_up", title }, body)) || task;
+			(await raise(
+				deps,
+				call_id,
+				{ kind: "follow_up", title },
+				body,
+				await visitContact(deps, row),
+			)) || task;
 	}
 	return task;
 }

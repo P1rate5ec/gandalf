@@ -80,6 +80,9 @@ const admin = (statement: string, params?: unknown[]) =>
 const asOwner = (statement: string, params?: unknown[]) =>
 	run(urlFor(DATABASE, ROLE.owner), statement, params);
 
+/** The role line names at most this many missing privileges, and counts them all. */
+const MAX_LISTED = 10;
+
 let repo: string;
 let outer: string;
 
@@ -243,6 +246,17 @@ describe("the role line on a real server (DR2-3)", () => {
 	});
 
 	test("sequence privileges revoked: fail, naming table.column and privilege only (DR2-16)", async () => {
+		// Every identity column the migrated database itself has, the two oldest among them.
+		const columns = (
+			await asOwner(
+				"select table_name || '.' || column_name as name from information_schema.columns where table_schema = 'public' and is_identity = 'YES'",
+			)
+		)
+			.map((row) => String(row.name))
+			.sort();
+		for (const name of ["audit_events.id", "negotiation_events.id"])
+			expect(columns, "precondition").toContain(name);
+		const both = columns.flatMap((c) => [`${c}.SELECT`, `${c}.USAGE`]);
 		await asOwner(
 			`revoke all on all sequences in schema public from ${ROLE.runtime}`,
 		);
@@ -251,13 +265,8 @@ describe("the role line on a real server (DR2-3)", () => {
 			expect(line("database.role")).toEqual({
 				is: "fail runtime_role_missing_privileges",
 				details: {
-					missing: [
-						"audit_events.id.SELECT",
-						"audit_events.id.USAGE",
-						"negotiation_events.id.SELECT",
-						"negotiation_events.id.USAGE",
-					],
-					missing_total: 4,
+					missing: both.slice(0, MAX_LISTED),
+					missing_total: both.length,
 				},
 			});
 			expect(done.code).toBe(1);
@@ -268,8 +277,8 @@ describe("the role line on a real server (DR2-3)", () => {
 			expect(
 				(await preflight(ROLE.runtime)).line("database.role").details,
 			).toEqual({
-				missing: ["audit_events.id.USAGE", "negotiation_events.id.USAGE"],
-				missing_total: 2,
+				missing: columns.map((c) => `${c}.USAGE`).slice(0, MAX_LISTED),
+				missing_total: columns.length,
 			});
 		} finally {
 			await asOwner(

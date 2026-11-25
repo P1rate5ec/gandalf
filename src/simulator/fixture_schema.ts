@@ -68,6 +68,11 @@ const appointmentSchema = z.strictObject({
 	minutes: z.int().positive().default(60),
 	purpose: z.string().optional(),
 	resource_id: z.string().default("primary"),
+	/** The number given at booking; a caller who says it on this call proves the visit. */
+	visit_number: z
+		.string()
+		.regex(/^[1-9]\d{7}$/)
+		.optional(),
 });
 
 const negotiationPolicySchema = z.strictObject({

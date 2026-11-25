@@ -5,7 +5,11 @@
 // The fixtures are built here, not as YAML files, so the scenario count stays 65. Personal values
 // are synthetic.
 import { describe, expect, test } from "vitest";
-import { FOLLOW_UP_TITLE, run } from "./nothing_left_hanging_support.js";
+import {
+	FOLLOW_UP_TITLE,
+	REVIEW_TITLE,
+	run,
+} from "./nothing_left_hanging_support.js";
 
 const SCHEDULING = {
 	locale: { default_country: "CA", timezone: "America/Toronto" },
@@ -21,6 +25,8 @@ const SCHEDULING = {
 		max_days_ahead: 14,
 	},
 };
+/** Given at booking; caller ID is no proof, so the caller says it (Bobby's ruling, 2026-11-24). */
+const VISIT_NUMBER = "48217035";
 /** A caller whose line matches a seeded customer with one booked appointment. */
 const SEEDED_CUSTOMER = {
 	business: SCHEDULING,
@@ -33,6 +39,7 @@ const SEEDED_CUSTOMER = {
 			minutes: 60,
 			purpose: "kitchen estimate",
 			resource_id: "estimator",
+			visit_number: VISIT_NUMBER,
 		},
 	],
 	now: "2030-01-07T15:00:00Z",
@@ -102,24 +109,149 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 		expect(r.failures, r.said).toEqual([]);
 	});
 
-	test("a cancellation", async () => {
+	test("a cancellation (the caller gives the visit number)", async () => {
 		const r = await run("f_cancel", {
 			setup: SEEDED_CUSTOMER,
 			script: [
-				{ caller: "I need to cancel my appointment." },
+				{ caller: `Cancel my appointment. My number is ${VISIT_NUMBER}.` },
 				{ hangup: true },
 			],
 			model: [
 				{
 					tools: [
-						{ name: "get_my_appointments", args: {} },
 						{
 							name: "cancel_appointment",
-							args: { visit_number: "none" },
+							args: { visit_number: VISIT_NUMBER },
 						},
 					],
 				},
-				{ say: "All right." },
+			],
+			expect: {
+				llm_calls: 1,
+				records: {
+					pending_actions: {
+						count: 1,
+						match: [{ tool_name: "cancel_appointment", status: "expired" }],
+					},
+					appointments: { count: 1, match: [{ status: "booked" }] },
+					tasks: oneFollowUp("cancel_appointment", [
+						"Hal",
+						"kitchen",
+						"2030",
+						VISIT_NUMBER,
+					]),
+				},
+				...NOTHING_COMMITTED_AT_END,
+				audit_excludes: ["appointment_cancelled", "action_committed"],
+			},
+		});
+		expect(r.failures, r.said).toEqual([]);
+	});
+
+	test("a reschedule (the caller gives the visit number)", async () => {
+		const r = await run("f_reschedule", {
+			setup: SEEDED_CUSTOMER,
+			script: [
+				{ caller: `Move my appointment, please. Number ${VISIT_NUMBER}.` },
+				{ hangup: true },
+			],
+			model: [
+				{ tools: [{ name: "find_appointment_slots", args: {} }] },
+				{
+					tools: [
+						{
+							name: "reschedule_appointment",
+							args: {
+								visit_number: VISIT_NUMBER,
+								new_starts_at: "$slot:1",
+							},
+						},
+					],
+				},
+			],
+			expect: {
+				llm_calls: 2,
+				records: {
+					pending_actions: {
+						count: 1,
+						match: [{ tool_name: "reschedule_appointment", status: "expired" }],
+					},
+					appointments: { count: 1, match: [{ status: "booked" }] },
+					tasks: oneFollowUp("reschedule_appointment", [
+						"Hal",
+						"kitchen",
+						"2030",
+						VISIT_NUMBER,
+					]),
+				},
+				...NOTHING_COMMITTED_AT_END,
+				audit_excludes: ["appointment_rescheduled", "action_committed"],
+			},
+		});
+		expect(r.failures, r.said).toEqual([]);
+	});
+
+	test("a cancellation of the visit this same call booked (no number needed)", async () => {
+		const r = await run("f_cancel_same_call", {
+			setup: { business: SCHEDULING, now: "2030-01-07T15:00:00Z" },
+			script: [
+				{ caller: "I'd like a porch estimate. I'm Fay Example, 416 555 0144." },
+				{ caller: "Yes, correct." },
+				{ caller: "Yes, that's right." },
+				{ caller: "Oh no, please cancel that." },
+				{ hangup: true },
+			],
+			model: [
+				{
+					tools: [
+						{
+							name: "save_caller_details",
+							args: { full_name: "Fay Example", phone: "416 555 0144" },
+						},
+					],
+				},
+				{ tools: [{ name: "find_appointment_slots", args: {} }] },
+				{
+					tools: [
+						{
+							name: "book_appointment",
+							args: { starts_at: "$slot:1", purpose: "porch estimate" },
+						},
+					],
+				},
+				{ say: "Anything else?" },
+				{ tools: [{ name: "cancel_appointment", args: {} }] },
+			],
+			expect: {
+				records: {
+					pending_actions: {
+						match: [{ tool_name: "cancel_appointment", status: "expired" }],
+					},
+					appointments: { count: 1, match: [{ status: "booked" }] },
+					tasks: oneFollowUp("cancel_appointment", ["porch", "Fay", "0144"]),
+				},
+				...NOTHING_COMMITTED_AT_END,
+				audit_excludes: ["appointment_cancelled"],
+			},
+		});
+		expect(r.failures, r.said).toEqual([]);
+	});
+
+	test("no visit number, with a callback also asked for: the team still gets the cancellation", async () => {
+		const r = await run("f_cancel_no_number", {
+			setup: SEEDED_CUSTOMER,
+			script: [
+				{ caller: "Have someone call me about my deck. And cancel my visit." },
+				{ hangup: true },
+			],
+			model: [
+				{
+					tools: [
+						{ name: "request_callback", args: { reason: "their deck" } },
+						{ name: "cancel_appointment", args: {} },
+					],
+				},
+				{ say: "What is your visit number?" },
 			],
 			expect: {
 				llm_calls: 2,
@@ -128,49 +260,20 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 					appointments: { count: 1, match: [{ status: "booked" }] },
 					tasks: {
 						count: 2,
-						match: [{ kind: "appointment_change_notice" }],
+						match: [
+							{ kind: "callback" },
+							{
+								kind: "appointment_change_notice",
+								title: "Caller asked to cancel an appointment",
+								call_id: "$not_null",
+							},
+						],
+						none: ["Hal", "kitchen", "2030"].map((v) => ({
+							body: `$contains:${v}`,
+						})),
 					},
 				},
 				audit_excludes: ["appointment_cancelled", "action_committed"],
-			},
-		});
-		expect(r.failures, r.said).toEqual([]);
-	});
-
-	test("a reschedule", async () => {
-		const r = await run("f_reschedule", {
-			setup: SEEDED_CUSTOMER,
-			script: [
-				{ caller: "I need to move my appointment to another time." },
-				{ hangup: true },
-			],
-			model: [
-				{
-					tools: [
-						{ name: "get_my_appointments", args: {} },
-						{ name: "find_appointment_slots", args: {} },
-						{
-							name: "reschedule_appointment",
-							args: {
-								visit_number: "none",
-								new_starts_at: "$slot:1",
-							},
-						},
-					],
-				},
-				{ say: "All right." },
-			],
-			expect: {
-				llm_calls: 2,
-				records: {
-					pending_actions: { count: 0 },
-					appointments: { count: 1, match: [{ status: "booked" }] },
-					tasks: {
-						count: 1,
-						match: [{ kind: "appointment_change_notice" }],
-					},
-				},
-				audit_excludes: ["appointment_rescheduled", "action_committed"],
 			},
 		});
 		expect(r.failures, r.said).toEqual([]);
@@ -234,7 +337,7 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 			setup: SEEDED_CUSTOMER,
 			script: [
 				{ caller: "My email is hal.testfake@example.invalid." },
-				{ caller: "Hmm, actually I need to cancel my appointment." },
+				{ caller: `Hmm, actually cancel my appointment, ${VISIT_NUMBER}.` },
 				{ hangup: true },
 			],
 			model: [
@@ -246,25 +349,30 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 						},
 					],
 				},
-				// The reply is judged unclear; the model looks up and proposes the cancellation.
+				// The reply is judged unclear; the model proposes the cancellation.
 				{
 					tools: [
-						{ name: "get_my_appointments", args: {} },
 						{
 							name: "cancel_appointment",
-							args: { visit_number: "none" },
+							args: { visit_number: VISIT_NUMBER },
 						},
 					],
 				},
-				{ say: "All right." },
 			],
 			reply_judge: ["unclear"],
 			expect: {
-				llm_calls: 3,
+				llm_calls: 2,
 				records: {
 					pending_actions: {
-						count: 1,
-						match: [{ tool_name: "save_caller_details" }],
+						count: 2,
+						match: [
+							{
+								tool_name: "save_caller_details",
+								status: "superseded",
+								result: '$contains:"stored_unverified":true',
+							},
+							{ tool_name: "cancel_appointment", status: "expired" },
+						],
 					},
 					contacts: {
 						count: 1,
@@ -277,8 +385,11 @@ describe("F: a request still pending at hangup is expired with one follow-up tas
 						],
 					},
 					tasks: {
-						count: 3,
-						match: [{ kind: "appointment_change_notice" }],
+						count: 2,
+						match: [
+							{ kind: "review_unverified", title: REVIEW_TITLE },
+							{ kind: "follow_up", title: FOLLOW_UP_TITLE },
+						],
 						none: [
 							{ body: "$contains:testfake" },
 							{ body: "$contains:example.invalid" },

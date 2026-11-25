@@ -24,6 +24,7 @@ import {
 	settleable,
 	storeUnverified,
 } from "./settle_details.js";
+import { raiseUnprovenVisits } from "./unproven_visit.js";
 
 // Task 13: nothing is left hanging. Split from action_close.ts (400-line rule, fix round 1);
 // the task texts and the details store are in settle_details.ts. Task bodies and audit data hold no caller data: tool names, codes, booleans and fixed text
@@ -174,6 +175,8 @@ async function detailsRefusedLast(
  * 3. Addition E: the latest details run refused for its values raises a follow-up task.
  * 4. EC-5 (task 15 rebuild): each booking or move lost at commit, with no later confirmed
  *    action of its tool, raises one task naming its time (lost_slot.ts).
+ * 5. Invariant 7: each request to move, cancel or hear about a visit that the caller could not
+ *    prove raises one task for the team (unproven_visit.ts).
  */
 export async function closeUnfinishedActions(
 	deps: ServiceDeps,
@@ -197,6 +200,7 @@ export async function closeUnfinishedActions(
 		const all = await actionsOf(txDeps, call_id);
 		// EC-5: a booking or move whose time was lost at commit, with nothing later confirmed.
 		task = (await raiseLostSlots(txDeps, call_id, all)) || task;
+		task = (await raiseUnprovenVisits(txDeps, call_id, all)) || task;
 		const details = all.find((a) => a.toolName === DETAILS);
 		if (details !== undefined && details.status !== "confirmed")
 			task =
