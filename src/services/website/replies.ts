@@ -1,7 +1,6 @@
-import { desc, eq } from "drizzle-orm";
-import { messageOptOuts } from "../../db/schema.js";
 import type { ServiceDeps } from "../deps.js";
 import { queueMessage } from "../outbox.js";
+import { addressOptedOut, WEB_REPLY_TEMPLATE } from "../visit_messages.js";
 import type { VisitorDetails } from "./submissions.js";
 
 /*
@@ -12,19 +11,7 @@ import type { VisitorDetails } from "./submissions.js";
 
 export type ReplyBy = "email" | "sms" | "phone";
 
-export const WEB_REPLY_TEMPLATE = "web_first_reply";
-
-async function optedOut(deps: ServiceDeps, address: string): Promise<boolean> {
-	const [last] = await deps.db
-		.select({ kind: messageOptOuts.kind })
-		.from(messageOptOuts)
-		.where(eq(messageOptOuts.address, address))
-		.orderBy(desc(messageOptOuts.at))
-		.limit(1);
-	return (
-		last?.kind === "stop_keyword" || last?.kind === "owner_console_opt_out"
-	);
-}
+export { WEB_REPLY_TEMPLATE };
 
 /** The address the visitor asked to be answered at; undefined when that needs no message. */
 function replyAddress(
@@ -54,7 +41,7 @@ export async function draftWebReply(
 	// No name, no message (E-16).
 	if (reply_by === "phone" || to === undefined || business === undefined)
 		return;
-	if (await optedOut(deps, to.toLowerCase())) return;
+	if (await addressOptedOut(deps, to)) return;
 	await queueMessage(deps, {
 		call_id: input.call_id,
 		contact_id: input.contact_id,
