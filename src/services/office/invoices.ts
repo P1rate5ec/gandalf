@@ -1,6 +1,13 @@
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { desc, eq, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { changeOrders, contacts, invoices, payments } from "../../db/schema.js";
+import {
+	changeOrders,
+	contacts,
+	estimates,
+	invoices,
+	jobs,
+	payments,
+} from "../../db/schema.js";
 import {
 	canMove,
 	INVOICE_EDGES,
@@ -24,6 +31,7 @@ import {
 	refuse,
 } from "../follow_ups/owner_common.js";
 import { endOfDay, wordsOf } from "./days.js";
+import { LIVE_FINAL, standsBefore, takenOffBy } from "./invoice_credits.js";
 import { type PricedLine, readLines } from "./lines.js";
 import { type Channel, messageToContact } from "./messages.js";
 import { type Origin, OWNER_PAGE, ownerSaid } from "./owner_words.js";
@@ -180,6 +188,22 @@ const changed = (row: Row, seen: SeenInvoice) =>
 		? refuse("not_allowed", "That is not this invoice's total.")
 		: undefined;
 
+/** The job and the estimate a final invoice is drafted under, so the two never pass each other. */
+async function lockBasis(tx: Tx, row: Row): Promise<void> {
+	if (row.jobId !== null)
+		await tx
+			.select({ id: jobs.id })
+			.from(jobs)
+			.where(eq(jobs.id, row.jobId))
+			.for("update");
+	if (row.estimateId !== null)
+		await tx
+			.select({ id: estimates.id })
+			.from(estimates)
+			.where(eq(estimates.id, row.estimateId))
+			.for("update");
+}
+
 /** Issues it, due at the end of a day, and writes the message into the outbox. */
 export async function issueInvoice(
 	deps: ServiceDeps,
@@ -202,6 +226,9 @@ export async function issueInvoice(
 				"invalid_transition",
 				`An invoice that is ${row.state.replace("_", " ")} cannot be issued.`,
 			);
+		await lockBasis(tx, row);
+		const final = await standsBefore(tx, row);
+		if (final !== undefined) return LIVE_FINAL(final);
 		const lines = await readLines(tx, { invoice_id: row.id });
 		const message = await messageToContact(tx, txDeps, {
 			contact_id: row.contactId,
@@ -260,23 +287,13 @@ export async function voidInvoice(
 				"invalid_transition",
 				"An invoice with a payment on it cannot be void: take the payment back first.",
 			);
-		if (row.kind === "deposit" && row.estimateId !== null) {
-			const [credited] = await tx
-				.select({ number: invoices.number })
-				.from(invoices)
-				.where(
-					and(
-						eq(invoices.estimateId, row.estimateId),
-						eq(invoices.kind, "final"),
-						sql`${invoices.state} <> 'void'`,
-					),
-				);
-			if (credited !== undefined)
-				return refuse(
-					"not_allowed",
-					`Invoice ${credited.number} already takes this deposit off: void that one first.`,
-				);
-		}
+		await lockBasis(tx, row);
+		const credited = await takenOffBy(tx, row);
+		if (credited !== undefined)
+			return refuse(
+				"not_allowed",
+				`Invoice ${credited} already takes this one off: void that one first.`,
+			);
 		const at = deps.clock.now();
 		await tx
 			.update(invoices)

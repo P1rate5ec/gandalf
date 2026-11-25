@@ -25,6 +25,7 @@ import {
 	refuse,
 } from "../follow_ups/owner_common.js";
 import { lockUnbilled } from "./change_orders.js";
+import { creditsOf, finalFor, LIVE_FINAL } from "./invoice_credits.js";
 import {
 	type LineInput,
 	type PricedDocument,
@@ -135,9 +136,15 @@ export async function draftInvoiceFromLines(
 						.select({ contactId: jobs.contactId })
 						.from(jobs)
 						.where(eq(jobs.id, input.job_id))
+						.for("update")
 				: [];
 			if (job?.contactId !== input.contact_id)
 				return refuse("invalid_input", "That job is not this contact's.");
+			const final =
+				input.kind === "progress"
+					? await finalFor(tx, { job_id: input.job_id })
+					: undefined;
+			if (final !== undefined) return LIVE_FINAL(final);
 		}
 		return store(tx, txDeps, {
 			contact_id: input.contact_id,
@@ -203,6 +210,8 @@ export async function draftDeposit(
 		const amount = hasAmount
 			? stated.value
 			: bpsOfRoundUp(row.totalMinor, stated.value);
+		const final = await finalFor(tx, { estimate_id: row.id });
+		if (final !== undefined) return LIVE_FINAL(final);
 		const earlier = await depositsOf(tx, row.id);
 		if (amount === null || earlier + amount > row.totalMinor)
 			return refuse(
@@ -242,7 +251,7 @@ export async function draftDeposit(
 	});
 }
 
-/** Totals of the estimate's deposit invoices that are not void. */
+/** Totals of the estimate's deposit invoices that are not void, drafts too. */
 async function depositsOf(tx: Tx, estimate_id: string): Promise<number> {
 	const rows = await tx
 		.select({ total: invoices.totalMinor })
@@ -307,7 +316,7 @@ const copied = (lines: readonly PricedLine[], label: string): PricedLine[] =>
 		owner_words: null,
 	}));
 
-/** A job's accepted estimate (less its deposits) and any accepted, unbilled change orders. */
+/** A job's accepted estimate (less what was billed on it before) and any accepted, unbilled change orders. */
 export async function draftJobInvoice(
 	deps: ServiceDeps,
 	input: {
@@ -336,23 +345,21 @@ export async function draftJobInvoice(
 				.where(eq(estimates.jobId, job.id));
 			const row = await lockAccepted(tx, agreed?.id ?? "");
 			if (row === undefined) return NOT_ACCEPTED();
-			const [billed] = await tx
-				.select({ number: invoices.number })
-				.from(invoices)
-				.where(
-					and(
-						eq(invoices.estimateId, row.id),
-						eq(invoices.kind, "final"),
-						ne(invoices.state, "void"),
-					),
-				);
+			const billed = await finalFor(tx, { estimate_id: row.id });
 			if (billed !== undefined)
 				return refuse(
 					"not_allowed",
-					`The estimate is already on invoice ${billed.number}.`,
+					`The estimate is already on invoice ${billed}.`,
 				);
 			estimate_id = row.id;
-			credited = await depositsOf(tx, row.id);
+			const credits = await creditsOf(tx, {
+				estimate_id: row.id,
+				job_id: job.id,
+				currency: row.currency,
+				tax_status: row.taxStatus,
+			});
+			if (!credits.ok) return credits;
+			credited = credits.value;
 			parts.push({
 				lines: copied(
 					await readLines(tx, { estimate_id: row.id, version: row.version }),

@@ -116,6 +116,34 @@ const plain = (amount = "100") =>
 			OWNER_PAGE,
 		),
 	);
+const tenPercent = () => ({
+	estimate_id,
+	amount: "",
+	percent: "10",
+	owner_words: "",
+});
+const finalInvoice = () =>
+	draftJobInvoice(deps, {
+		job_id,
+		include_estimate: true,
+		change_order_ids: [],
+	});
+const progressInvoice = (amount = "100") =>
+	draftInvoiceFromLines(
+		deps,
+		{
+			contact_id: who.contact_id,
+			job_id,
+			kind: "progress",
+			title: "First stage",
+			lines: [ownerLine({ quantity: "1", amount })],
+		},
+		OWNER_PAGE,
+	);
+const seenOf = (made: { invoice_id: string; total_minor: number }) => ({
+	invoice_id: made.invoice_id,
+	total_minor: made.total_minor,
+});
 const issue = async (
 	made: { invoice_id: string; total_minor: number },
 	due_on = "2030-01-20",
@@ -125,7 +153,7 @@ const issue = async (
 			invoice_id: made.invoice_id,
 			total_minor: made.total_minor,
 			due_on,
-			channel: "email",
+			channel: "paper",
 		}),
 	);
 
@@ -143,6 +171,7 @@ describe("drafts copy what was agreed", () => {
 			total_minor: 33_900,
 			tax_status: "included",
 		});
+		await issue(deposit);
 		const order = await acceptedOrder("200");
 		const rest = await must(
 			draftJobInvoice(deps, {
@@ -192,6 +221,84 @@ describe("drafts copy what was agreed", () => {
 		expect(
 			(await deps.db.select().from(changeOrders)).map((o) => o.invoiceId),
 		).toEqual([null]);
+	});
+
+	/* Review M3: what the final invoice takes off, and what may follow it. */
+	test("a draft deposit is not taken off, and neither it nor a new one may follow the final", async () => {
+		const deposit = await must(draftDeposit(deps, tenPercent(), OWNER_PAGE));
+		const final = await must(finalInvoice());
+		expect(final.total_minor).toBe(113_000);
+		expect(await draftDeposit(deps, tenPercent(), OWNER_PAGE)).toMatchObject({
+			ok: false,
+			error: { code: "not_allowed" },
+		});
+		expect(
+			await issueInvoice(deps, {
+				invoice_id: deposit.invoice_id,
+				total_minor: deposit.total_minor,
+				due_on: "2030-01-20",
+				channel: "paper",
+			}),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		/* A draft was not counted, so it can go. */
+		await must(voidInvoice(deps, seenOf(deposit)));
+		await must(voidInvoice(deps, seenOf(final)));
+		await must(draftDeposit(deps, tenPercent(), OWNER_PAGE));
+	});
+
+	test("an issued, part paid or paid progress invoice is taken off; a change order's bill is not", async () => {
+		const progress = await must(progressInvoice());
+		const draft = await must(progressInvoice("50"));
+		await issue(progress);
+		await must(
+			recordPayment(deps, {
+				invoice_id: progress.invoice_id,
+				amount: "10",
+				method: "cash",
+				received_on: "2030-01-07",
+			}),
+		);
+		const order = await acceptedOrder("200");
+		const orders = await must(
+			draftJobInvoice(deps, {
+				job_id,
+				include_estimate: false,
+				change_order_ids: [order],
+			}),
+		);
+		await issue(orders);
+		const other = await plain();
+		await issue(other);
+		const final = await must(finalInvoice());
+		// 1,130.00 less the 113.00 of progress
+		expect(final.total_minor).toBe(101_700);
+		expect(await getInvoice(deps, final.invoice_id)).toMatchObject({
+			credited_minor: 11_300,
+		});
+		expect(await progressInvoice()).toMatchObject({
+			ok: false,
+			error: { code: "not_allowed" },
+		});
+		expect(
+			await issueInvoice(deps, {
+				...seenOf(draft),
+				due_on: "2030-01-20",
+				channel: "paper",
+			}),
+		).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+		await must(voidInvoice(deps, seenOf(draft)));
+	});
+
+	test("a progress invoice a live final takes off cannot be void", async () => {
+		const progress = await must(progressInvoice());
+		await issue(progress);
+		const final = await must(finalInvoice());
+		expect(await voidInvoice(deps, seenOf(progress))).toMatchObject({
+			ok: false,
+			error: { code: "not_allowed" },
+		});
+		await must(voidInvoice(deps, seenOf(final)));
+		await must(voidInvoice(deps, seenOf(progress)));
 	});
 
 	test("deposits never pass the estimate; an unaccepted change order is never billed", async () => {
@@ -257,7 +364,13 @@ describe("issued, paid, overdue, void", () => {
 	test("issued: an outbox row with the total and the due day, and no card asked for", async () => {
 		const made = await plain();
 		expect(made).toMatchObject({ total_minor: 11_300, tax_status: "added" });
-		await issue(made);
+		await must(
+			issueInvoice(deps, {
+				...seenOf(made),
+				due_on: "2030-01-20",
+				channel: "email",
+			}),
+		);
 		const [message] = await deps.db.select().from(outboundMessages);
 		expect(message).toMatchObject({ template: "invoice", status: "approved" });
 		expect(message?.body).toContain(
@@ -398,7 +511,13 @@ test("no configured tax: the invoice says tax is not included", async () => {
 	await start(CONFIG);
 	const made = await plain();
 	expect(made).toMatchObject({ total_minor: 10_000, tax_status: "unknown" });
-	await issue(made);
+	await must(
+		issueInvoice(deps, {
+			...seenOf(made),
+			due_on: "2030-01-20",
+			channel: "email",
+		}),
+	);
 	const bodies = (await deps.db.select().from(outboundMessages)).map(
 		(m) => m.body,
 	);
