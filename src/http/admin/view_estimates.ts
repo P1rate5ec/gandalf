@@ -22,7 +22,12 @@ import {
 	officeForm,
 	officeTextForm,
 } from "./view_office_common.js";
-import { linesTable, printPage, totalsList } from "./view_office_documents.js";
+import {
+	LINES_HELP,
+	linesTable,
+	printPage,
+	totalsList,
+} from "./view_office_documents.js";
 
 const state = (row: EstimateRow): SafeHtml =>
 	html`${statusPill(row.state)}${row.past_date ? pill("past its date", "copper") : ""}`;
@@ -71,9 +76,6 @@ ${table(
 )}`,
 	});
 }
-
-const LINES_HELP =
-	"One line each. From the price book: CODE | quantity | markup percent. Your own price: what | quantity | unit | price | standard or exempt | markup percent.";
 
 export function estimateFormPage(
 	fmt: Formatter,

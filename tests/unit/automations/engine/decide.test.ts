@@ -316,7 +316,6 @@ describe("decide: fail closed on malformed input (never throws)", () => {
 			"toString",
 			"valueOf",
 			"",
-			"invoice_due",
 			"MISSED_CALL",
 			null,
 			3,

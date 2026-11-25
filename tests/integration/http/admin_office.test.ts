@@ -148,3 +148,111 @@ test("an estimate from the pages: drafted, approved, sent, printed, accepted, it
 		).body,
 	).toContain("Line 1:");
 });
+
+test("a job from the pages: a change order, a deposit, the final invoice less it, payments and taking one back", async () => {
+	const who = await customer(deps);
+	const made = await post("/office/estimate-draft", {
+		...who,
+		product_request_id: "",
+		title: "Deck <one>",
+		notes: "",
+		valid_until: "",
+		lines: "Labour | 10 | hour | 100.00 | standard",
+	});
+	const estimate_id = String(made.headers.location).slice("/estimates/".length);
+	const seen = { estimate_id, version: "1", total_minor: "100000" };
+	await post("/office/estimate-step", { ...seen, to: "approved" });
+	await post("/office/estimate-send", { ...seen, channel: "paper" });
+	await post("/office/estimate-step", { ...seen, to: "accepted" });
+	await post("/office/estimate-job", { estimate_id });
+	const job_id = String((await listEstimates(deps))[0]?.job_id);
+	expect((await get("/jobs")).body).toContain("Deck &lt;one&gt;");
+	const job = `/jobs/${job_id}`;
+
+	expect((await get(`${job}/change-order`)).body).toContain("<textarea");
+	const order = await post("/office/change-order-draft", {
+		job_id,
+		title: "Extra step",
+		lines: "Step | 1 | each | 250.00 | standard",
+	});
+	const orderUrl = String(order.headers.location);
+	expect(orderUrl).toMatch(/^\/change-orders\/[0-9a-f-]{36}$/);
+	const order_id = orderUrl.slice("/change-orders/".length);
+	const seenOrder = { change_order_id: order_id, total_minor: "25000" };
+	expect(
+		(await post("/office/change-order-step", { ...seenOrder, to: "accepted" }))
+			.statusCode,
+	).toBe(422);
+	await post("/office/change-order-step", { ...seenOrder, to: "approved" });
+	await post("/office/change-order-send", { ...seenOrder, channel: "paper" });
+	await post("/office/change-order-step", { ...seenOrder, to: "accepted" });
+	expect((await get(`${orderUrl}/print`)).body).toContain("250.00");
+	expect((await get(job)).body).toContain("not invoiced");
+
+	const deposit = await post("/office/invoice-deposit", {
+		estimate_id,
+		amount: "300",
+		percent: "",
+	});
+	const depositUrl = String(deposit.headers.location);
+	const deposit_id = depositUrl.slice("/invoices/".length);
+	expect(
+		(
+			await post("/office/invoice-issue", {
+				invoice_id: deposit_id,
+				total_minor: "30000",
+				due_on: "2030-12-31",
+				channel: "paper",
+			})
+		).headers.location,
+	).toBe(depositUrl);
+	await post("/office/payment-record", {
+		invoice_id: deposit_id,
+		amount: "100",
+		method: "cheque",
+		received_on: "2030-01-07",
+	});
+	expect((await get(depositUrl)).body).toContain("Still open: 200.00 CAD");
+	expect((await get(`${depositUrl}/print`)).body).toContain("Still open");
+	expect(
+		(
+			await post("/office/payment-record", {
+				invoice_id: deposit_id,
+				amount: "100",
+				method: "card",
+				received_on: "2030-01-07",
+			})
+		).statusCode,
+	).toBe(422);
+	const payment_id = /name="payment_id" value="([0-9a-f-]{36})"/.exec(
+		(await get(depositUrl)).body,
+	)?.[1];
+	await post("/office/payment-take-back", {
+		payment_id: String(payment_id),
+		invoice_id: deposit_id,
+	});
+	expect((await get(depositUrl)).body).toContain("Still open: 300.00 CAD");
+
+	const final = await post("/office/invoice-job", {
+		job_id,
+		what: "everything",
+		change_order_ids: order_id,
+	});
+	const finalUrl = String(final.headers.location);
+	expect((await get(finalUrl)).body).toContain("950.00 CAD");
+	expect((await get(`${finalUrl}/print`)).body).toContain(
+		"Deposits already invoiced",
+	);
+	expect((await get(job)).body).not.toContain("Draft an invoice for");
+	expect((await get("/invoices")).body).toContain("Work agreed");
+});
+
+test("invoice reminders are off, turned on by the owner's button, and say what is not set", async () => {
+	expect((await get("/invoices")).body).toContain("Turn reminders on");
+	expect(
+		(await post("/office/invoice-reminders", { on: "yes" })).statusCode,
+	).toBe(303);
+	const { body } = await get("/invoices");
+	expect(body).toContain("Turn reminders off");
+	expect(body).toContain("the number of reminders per invoice");
+});

@@ -51,6 +51,16 @@ const TONES: Readonly<Record<string, Tone>> = {
 	limit_reached: "copper",
 	provider_failure: "danger",
 	internal_failure: "danger",
+	// the office
+	accepted: "mint",
+	issued: "copper",
+	part_paid: "copper",
+	paid: "mint",
+	expected: "copper",
+	arrived: "mint",
+	recorded: "copper",
+	agreed: "mint",
+	answered: "mint",
 	// labels the pages add
 	urgent: "danger",
 	verified: "mint",

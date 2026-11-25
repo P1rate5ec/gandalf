@@ -17,6 +17,7 @@ import {
 	settle,
 } from "./office_common.js";
 import { ESTIMATE_TOOLS } from "./office_estimate_tools.js";
+import { JOB_TOOLS } from "./office_job_tools.js";
 import {
 	type AnyOwnerTool,
 	defineOwnerTool,
@@ -174,4 +175,5 @@ export const PRICE_BOOK_TOOLS: readonly AnyOwnerTool[] = [
 export const OFFICE_TOOLS: readonly AnyOwnerTool[] = [
 	...PRICE_BOOK_TOOLS,
 	...ESTIMATE_TOOLS,
+	...JOB_TOOLS,
 ];

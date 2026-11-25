@@ -45,6 +45,8 @@ const NAV: readonly { label: string; items: readonly NavItem[] }[] = [
 		label: "Office",
 		items: [
 			{ href: "/estimates", label: "Estimates", icon: "offers" },
+			{ href: "/jobs", label: "Jobs", icon: "appointments" },
+			{ href: "/invoices", label: "Invoices", icon: "products" },
 			{ href: "/price-book", label: "Price book", icon: "products" },
 		],
 	},

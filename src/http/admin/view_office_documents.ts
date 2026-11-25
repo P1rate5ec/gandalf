@@ -10,6 +10,9 @@ import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { percent } from "./view_office_common.js";
 
+export const LINES_HELP =
+	"One line each. From the price book: CODE | quantity | markup percent. Your own price: what | quantity | unit | price | standard or exempt | markup percent.";
+
 /** Lines and totals, as every priced document shows them. */
 
 export interface DocumentAmounts {
@@ -72,6 +75,9 @@ export function printPage(input: {
 	readonly notes: string | null;
 	readonly lines: readonly PricedLine[];
 	readonly amounts: DocumentAmounts;
+	/** Deposits taken off before the total, and money already received. */
+	readonly credited_minor?: number;
+	readonly paid_minor?: number;
 	readonly footer: string;
 }): SafeHtml {
 	const { amounts, currency } = { ...input, currency: input.amounts.currency };
@@ -104,7 +110,9 @@ ${input.facts.map(([name, value]) => html`<p>${name}: ${value}</p>`)}
 <tfoot>
 <tr><td></td><td class="n">Subtotal</td><td class="n">${money(amounts.subtotal_minor)}</td></tr>
 ${amounts.tax_status === "added" && amounts.tax_minor !== null ? html`<tr><td></td><td class="n">Tax${amounts.tax_rate_bps === null ? "" : ` ${formatBpsForSpeech(amounts.tax_rate_bps)}`}</td><td class="n">${money(amounts.tax_minor)}</td></tr>` : ""}
+${(input.credited_minor ?? 0) === 0 ? "" : html`<tr><td></td><td class="n">Deposits already invoiced</td><td class="n">-${money(input.credited_minor ?? 0)}</td></tr>`}
 <tr><td></td><td class="n">Total</td><td class="n">${money(amounts.total_minor)} ${currency}</td></tr>
+${(input.paid_minor ?? 0) === 0 ? "" : html`<tr><td></td><td class="n">Received</td><td class="n">${money(input.paid_minor ?? 0)}</td></tr><tr><td></td><td class="n">Still open</td><td class="n">${money(amounts.total_minor - (input.paid_minor ?? 0))} ${currency}</td></tr>`}
 </tfoot>
 </table>
 <p>${amounts.tax_status === "unknown" ? "Tax is not included in this total." : amounts.tax_status === "included" ? "Tax is included in the prices." : "Tax is included in this total."}</p>

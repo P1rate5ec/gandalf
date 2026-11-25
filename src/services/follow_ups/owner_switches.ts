@@ -1,6 +1,9 @@
 import { eq } from "drizzle-orm";
 import { followUpSettings, followUpSwitches } from "../../db/schema.js";
-import { AUTOMATION_FUNCTIONS } from "../../domain/automations/index.js";
+import {
+	AUTOMATION_FUNCTIONS,
+	EXTRA_ITEMS,
+} from "../../domain/automations/index.js";
 import {
 	isSettingKey,
 	parseSetting,
@@ -25,8 +28,25 @@ export async function setSwitch(
 	);
 	if (fn === undefined)
 		return refuse("not_found", "There is no function with that number.");
-	const key = fn.switch.key;
-	const enabled = input.enabled === true;
+	return setSwitchKey(deps, fn.switch.key, input.enabled === true);
+}
+
+/** The switch of an item outside the 30 (invoice reminders). Off until the owner turns it on. */
+export async function setExtraSwitch(
+	deps: ServiceDeps,
+	input: { item_id: string; enabled: boolean },
+): Promise<OwnerResult<{ switch_key: string; enabled: boolean }>> {
+	const item = EXTRA_ITEMS.find((i) => i.id === input.item_id);
+	return item === undefined
+		? refuse("not_found", "There is no such item.")
+		: setSwitchKey(deps, item.switch.key, input.enabled === true);
+}
+
+async function setSwitchKey(
+	deps: ServiceDeps,
+	key: string,
+	enabled: boolean,
+): Promise<OwnerResult<{ switch_key: string; enabled: boolean }>> {
 	const now = deps.clock.now();
 	await inTransaction(deps, async (tx) => {
 		await tx

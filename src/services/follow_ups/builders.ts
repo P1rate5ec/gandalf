@@ -6,6 +6,7 @@ import {
 	ownerAlert,
 } from "./builders_calls.js";
 import { campaign } from "./builders_campaigns.js";
+import { invoiceDue } from "./builders_invoices.js";
 import {
 	checkIn,
 	secondPhase,
@@ -56,4 +57,5 @@ export const BUILDERS: Readonly<Record<RunnableTrigger, Builder>> =
 		lapsed_buyer: campaign("lapsed_buyer"),
 		job_anniversary: campaign("job_anniversary"),
 		repeat_customer_offer: repeatCustomerOffer,
+		invoice_due: invoiceDue,
 	});
