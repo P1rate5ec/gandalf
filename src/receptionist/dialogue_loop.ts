@@ -325,7 +325,8 @@ async function openProposal(
 	if (typeof id !== "string") return undefined;
 	const row = await pendingActionOf(core.services, core.callId);
 	if (row?.id !== id) return undefined;
-	core.proposals.set(id, [row.readBack, row.payload]);
+	const { toolName: tool, readBack: read_back, payload } = row;
+	core.proposals.set(id, { tool, read_back, payload });
 	return { action_id: id, content: row.readBack };
 }
 

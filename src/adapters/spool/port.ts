@@ -49,6 +49,11 @@ export interface SpoolRecord {
 	 * Absent otherwise and on older records.
 	 */
 	withdrawn_actions?: string[];
+	/**
+	 * S-1: the number the fallback took was withdrawn before the caller confirmed it (its digits may
+	 * be a payment card's) and none was given since. Absent otherwise and on older records.
+	 */
+	number_not_kept?: boolean;
 }
 
 export interface CorruptSpoolLine {

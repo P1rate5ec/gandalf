@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { SpoolRecord } from "../adapters/spool/port.js";
 import { auditEvents, calls } from "../db/schema.js";
-import { maskLongNumbers } from "../domain/safety/index.js";
+import { cardsWithin, maskLongNumbers } from "../domain/safety/index.js";
 import { closeUnfinishedActions } from "./action_settle.js";
 import { recordAudit } from "./audit.js";
 import { endCall, markCallUrgent, startCall } from "./calls.js";
@@ -10,6 +10,7 @@ import { saveUnverifiedCallerDetails } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps, type Tx } from "./deps.js";
 import { isErasedCall } from "./erased_call.js";
 import { upsertTaskForCall } from "./intake.js";
+import { raiseNumberNotKept } from "./number_not_kept.js";
 import { withdrawAfterReplay } from "./phone_withdrawal.js";
 import {
 	appliedAttempt,
@@ -166,10 +167,16 @@ async function withdrawCardOfRecord(
 	turns: TurnMerge,
 	record: SpoolRecord,
 ): Promise<void> {
+	if (record.number_not_kept === true) await raiseNumberNotKept(deps, call_id);
 	const named = record.withdrawn_actions;
 	if (named === undefined) return;
-	const cards = turns.caller_digits === "" ? [] : [turns.caller_digits];
-	await withdrawCardFromRecords(deps, call_id, { cards, named });
+	const { caller_digits } = turns;
+	await withdrawCardFromRecords(deps, call_id, {
+		cards: caller_digits === "" ? [] : [caller_digits],
+		burned_digits: [],
+		named,
+		written: cardsWithin(caller_digits),
+	});
 }
 
 /** A later attempt for a spool_id already imported: merged into that import's call. */

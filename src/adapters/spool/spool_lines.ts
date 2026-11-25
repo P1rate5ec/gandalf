@@ -52,6 +52,7 @@ export const spoolRecordSchema = z.object({
 	phone_withdrawn: z.boolean().optional(),
 	// N-1: ids only; any string here (the import acts only on an action of the record's call).
 	withdrawn_actions: z.array(z.string()).optional(),
+	number_not_kept: z.boolean().optional(),
 });
 
 export type ParsedLine =

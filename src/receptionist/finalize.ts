@@ -6,6 +6,7 @@ import { hasProposedAction } from "../services/call_ended.js";
 import { callerIdOrNull } from "../services/caller_id.js";
 import { endCall, getCallDetail } from "../services/calls.js";
 import { upsertTaskForCall } from "../services/intake.js";
+import { raiseNumberNotKept } from "../services/number_not_kept.js";
 import { applyRecord } from "../services/spool_import.js";
 import { bounded, type IoTimer, realIoTimer } from "./io_bound.js";
 import { NOT_AN_INQUIRY_WORDS, notAnInquiry } from "./not_an_inquiry.js";
@@ -90,6 +91,9 @@ export async function finalizeWithDatabase(
 	// follow-up task; details are stored unverified once with the review task (R-06), never
 	// when the caller rejected them.
 	await closeUnfinishedActions(core.services, core.callId);
+	// S-1: the fallback's number was withdrawn unconfirmed and no other given since.
+	if (core.numberNotKept && !core.fallback.hasCapturedPhone())
+		await raiseNumberNotKept(core.services, core.callId);
 	const notInquiry = notAnInquiry(core);
 	// BR-1: the caller left (or was cut off) before a word of the answer was sent.
 	if (core.unanswered && core.substantiveSpeech && notInquiry === undefined)
@@ -176,8 +180,12 @@ export function buildSpoolRecord(
 		// HR-4: a captured number was withdrawn as card digits; absent otherwise (no digits).
 		...(core.phoneWithdrawn ? { phone_withdrawn: true } : {}),
 		// N-1: read-backs of card digits the import must close before it settles the call (ids only).
-		...(core.cardCompleted
+		...(core.cardCompleted || core.withdrawnActions.size > 0
 			? { withdrawn_actions: [...core.withdrawnActions].sort() }
+			: {}),
+		// S-1: the fallback's number was withdrawn unconfirmed, and no other was given since.
+		...(core.numberNotKept && phone === undefined
+			? { number_not_kept: true }
 			: {}),
 		// Task 13b Part Q: only a simulated session says so; a real call's record never does.
 		...(core.params.is_simulated ? { simulated: true } : {}),

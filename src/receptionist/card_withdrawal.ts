@@ -7,10 +7,12 @@ import {
 } from "../domain/safety/index.js";
 import {
 	type CardWithdrawal,
+	phoneMadeOf,
 	withdrawCardFromStorage,
 } from "../services/card_withdrawal.js";
+import { DETAILS } from "../services/settle_details.js";
 import { EVENTS } from "./lines.js";
-import type { SessionCore } from "./session_core.js";
+import type { HeldReadBack, SessionCore } from "./session_core.js";
 
 /*
  * A completed card is withdrawn from everywhere its digits still stand (N-1, N-3; invariant 6),
@@ -26,27 +28,54 @@ import type { SessionCore } from "./session_core.js";
  * pending actions are closed and lose the digits, then tool invocations, the saved phone, and the
  * turns. A number the caller confirmed stays (the registered limit), and so does every number
  * that is not the card's.
+ *
+ * S-1 (coordinator's ruling): digits redacted by a window that names no card may still have been
+ * one with a wrong key in it. A phone read back and not confirmed that holds seven of them in a row
+ * is withdrawn too, and asked for again; nothing else is taken by such a window. The lead is kept:
+ * a call that ends with no other number leaves a task that says so (number_not_kept.ts).
  */
 
 /** Memory, now; what storage owes is queued on the session. */
 export function withdrawCard(core: SessionCore, found: Screened): void {
-	const { burned, cards } = found;
-	if (burned.length === 0 && cards.length === 0) return;
+	const { burned, cards, burned_digits } = found;
+	if (burned.length === 0 && burned_digits.length === 0) return;
 	if (cards.length > 0) core.cardCompleted = true;
+	let chance = false;
+	for (const [id, held] of core.proposals) {
+		const taken = holdsPhoneOf(held, burned_digits, core.callerId);
+		if (!taken && !maskCardDigitsDeep(held, cards).changed) continue;
+		chance ||= taken;
+		core.proposals.delete(id);
+		core.withdrawnActions.add(id);
+	}
+	// What the model was told of a phone withdrawn goes from its history with it.
+	const digits = chance ? [...cards, ...burned_digits] : cards;
 	const caller_rows = withdrawFromCallerLines(core, burned, cards);
-	const masked_rows = withdrawFromAssistantLines(core, found);
+	const masked_rows = withdrawFromAssistantLines(core, burned, digits);
 	const before = core.fallback.hasCapturedPhone();
 	const { phone_raw, phone_e164 } = core.fallback.captured();
-	if ([phone_raw, phone_e164].some((n) => n && isMadeOfCard(n, cards)))
-		core.fallback.withdrawReadBack();
+	if (
+		[phone_raw, phone_e164].some((n) => n && isMadeOfCard(n, burned_digits)) &&
+		core.fallback.withdrawReadBack()
+	)
+		core.numberNotKept = true;
 	// F4 (H1R-4): the withdrawn sentence is for a captured number, never a candidate only read back.
 	if (before && !core.fallback.hasCapturedPhone()) core.phoneWithdrawn = true;
-	for (const [id, held] of core.proposals)
-		if (maskCardDigitsDeep(held, cards).changed) {
-			core.proposals.delete(id);
-			core.withdrawnActions.add(id);
-		}
-	core.owedWithdrawals.push({ cards, caller_rows, masked_rows });
+	core.owedWithdrawals.push({
+		cards,
+		burned_digits,
+		caller_rows,
+		masked_rows,
+	});
+}
+
+/** A read-back's phone (not the caller's own line) made of `digits`. */
+function holdsPhoneOf(
+	{ tool, payload }: HeldReadBack,
+	digits: readonly string[],
+	line: string | null,
+): boolean {
+	return tool === DETAILS && phoneMadeOf(payload, digits, line);
 }
 
 function withdrawFromCallerLines(
@@ -74,7 +103,8 @@ function withdrawFromCallerLines(
  */
 function withdrawFromAssistantLines(
 	core: SessionCore,
-	{ burned, cards }: Screened,
+	burned: Screened["burned"],
+	cards: readonly string[],
 ): string[] {
 	const first = Math.min(...burned.map(({ seq }) => seq));
 	const rows: string[] = [];

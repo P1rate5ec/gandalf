@@ -9,6 +9,7 @@ import {
 } from "./details_truth.js";
 import { isErasedCall } from "./erased_call.js";
 import { raiseLostSlots } from "./lost_slot.js";
+import { raiseIfNumberNotKept } from "./number_not_kept.js";
 import type { PendingActionRow } from "./pending_actions.js";
 import {
 	BODY,
@@ -177,6 +178,8 @@ async function detailsRefusedLast(
  *    action of its tool, raises one task naming its time (lost_slot.ts).
  * 5. Invariant 7: each request to move, cancel or hear about a visit that the caller could not
  *    prove raises one task for the team (unproven_visit.ts).
+ * 6. Invariant 7: a phone withdrawn before it was confirmed, with none given since, raises one
+ *    task (number_not_kept.ts).
  */
 export async function closeUnfinishedActions(
 	deps: ServiceDeps,
@@ -210,6 +213,7 @@ export async function closeUnfinishedActions(
 			await retireReviewTask(txDeps, call_id);
 		if (await detailsRefusedLast(txDeps, call_id))
 			task = await raise(txDeps, call_id, NOT_SAVED, BODY.not_saved);
+		task = (await raiseIfNumberNotKept(txDeps, call_id)) || task;
 		return { closed, task };
 	});
 }

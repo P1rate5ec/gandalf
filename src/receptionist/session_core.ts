@@ -101,6 +101,13 @@ export class TurnState {
 	}
 }
 
+/** An open read-back as the session knows it. */
+export interface HeldReadBack {
+	readonly tool: string;
+	readonly read_back: string;
+	readonly payload: unknown;
+}
+
 /** Mutable per-call state shared by the session's collaborators. One per call; no I/O of its own beyond helpers. */
 export class SessionCore {
 	callId = "";
@@ -181,7 +188,9 @@ export class SessionCore {
 	 */
 	readonly cardScreen = new CardScreen();
 	/** Per open read-back, what it holds (card_withdrawal.ts finds a card's digits in it). */
-	readonly proposals = new Map<string, unknown>();
+	readonly proposals = new Map<string, HeldReadBack>();
+	/** S-1: the fallback's number was withdrawn before it was confirmed (a task may say so). */
+	numberNotKept = false;
 	/** A payment card was completed on this call. */
 	cardCompleted = false;
 	/** Read-backs withdrawn as a card's: a spool record names them, for the import. */

@@ -63,6 +63,8 @@ export async function* handleKeypadOnAwaited(
 			core.toolContext(),
 			{ action_id: heard.id, source: "dtmf", dtmf_digits: "1" },
 		);
+		// A confirmed number is never withdrawn (card_withdrawal.ts).
+		if (result.status === "ok") core.proposals.delete(heard.id);
 		core.ledger.addFromToolResult(result);
 		if (result.speak !== undefined) yield* core.speakCode(turn, [result.speak]);
 		core.history.addEvent(commitEvent(tool, result));
