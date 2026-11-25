@@ -90,3 +90,6 @@ package, no push in this round.
 - Bobby: "approve" = the wave 1 design with Q1 to Q5 as answered (D-103). D10 (digits: split or all at once) is not answered. Build plans: UI-02 and F-02 first,
   the later steps when the interfaces they stand on exist.
 - Plans written: UI-02 (`737a130`), F-02 (`771142d`); rulings appended to each; Q-63 added. Building waits for the suite.
+- Whole suite without the limit on `4d5796a` (87 minutes, load 25 to 75 from other work): 12,668 passed, 4 failed (all time limits; the four files alone: 28
+  passed in 50 s), 2 skipped. `sim:all` 71 of 71. Second recorded gate on `4d5796a`: failed, the 30 minute limit again; the other three jobs passed. No limit was
+  raised. Building of UI-02 (`lane/w1-ui02`) and F-02 (`lane/w1-f02`) starts; nothing of wave 1 merges before a recorded pass (D1).
