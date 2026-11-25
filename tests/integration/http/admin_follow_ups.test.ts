@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../../../src/db/schema.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
+import { recordClock, recordWorker } from "../../../src/services/heartbeats.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
 import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
 
@@ -222,5 +224,111 @@ describe("one function from off to a simulated message, by the pages alone", () 
 		await post("/functions/3/simulate");
 		await post("/follow-ups/run");
 		expect(await deps.db.select().from(followUpOutbox)).toHaveLength(1);
+	});
+});
+
+// F-02, Task 8. Last in the file: it moves the shared clock.
+describe("whether the clock runs and whether anything is sent", () => {
+	const says = async (texts: string[], not: string[] = []) => {
+		for (const url of ["/functions", "/follow-ups"]) {
+			const { statusCode, body } = await get(url);
+			expect(statusCode, url).toBe(200);
+			for (const text of texts) expect(body, url).toContain(text);
+			for (const text of not) expect(body, url).not.toContain(text);
+			// C7: absolute sentences that are false while a worker sends.
+			expect(body, url).not.toMatch(
+				/<script|nothing (leaves|can leave)|No provider is connected/i,
+			);
+		}
+	};
+	const TEST_MODE = "Test mode: nothing is sent";
+
+	// Catches: a claim with no row behind it.
+	test("with no row it claims nothing", async () => {
+		await says(
+			["The clock is not running", "Sending: not known", LABEL],
+			[TEST_MODE, "Last ran", "Sending: on"],
+		);
+	});
+
+	test("what was recorded is what is said", async () => {
+		await recordClock(deps, { ok: true });
+		await recordWorker(deps, "off");
+		deps.clock.advance(120_000);
+		await says(
+			["Last ran 2 minutes ago", TEST_MODE],
+			["The clock is not running", "Sending:"],
+		);
+		await recordWorker(deps, "on");
+		await says(["Sending: on", LABEL], [TEST_MODE]);
+		// Review Focus 4: an off worker beside it.
+		deps.clock.advance(15_000);
+		await recordWorker(deps, "off");
+		await says(["Sending: on"], [TEST_MODE]);
+	});
+
+	test("eleven minutes with failed passes is a warning with its reason; silence is not running", async () => {
+		await recordClock(deps, { ok: true });
+		deps.clock.advance(660_000);
+		await recordClock(deps, { ok: false, kind: "switches_unreadable" });
+		await says(
+			[
+				"Warning: last ran 11 minutes ago. The switches could not be read.",
+				// The sending worker has been silent as long: nothing is claimed for it.
+				"Sending: not known",
+			],
+			[TEST_MODE, "Sending: on"],
+		);
+		deps.clock.advance(900_001);
+		await says(["The clock is not running"], ["last ran"]);
+	});
+
+	// Review Focus 1.
+	test("a computer's clock set back is a warning, not a fresh run", async () => {
+		await recordClock(deps, { ok: true });
+		await recordWorker(deps, "on");
+		const at = deps.clock.now();
+		deps.clock.set(new Date(at.getTime() - HOUR));
+		try {
+			await says(
+				["Sending: not known"],
+				["Last ran less than a minute ago", "Sending: on", TEST_MODE],
+			);
+			for (const url of ["/functions", "/follow-ups"])
+				expect((await get(url)).body).toMatch(
+					/Warning: the clock(&#39;|&#x27;|&apos;|')s time and this computer(&#39;|&#x27;|&apos;|')s time do not agree/,
+				);
+		} finally {
+			deps.clock.set(at);
+		}
+	});
+
+	// Review Focus 5. Catches: a page of follow-ups that does not open because of its strip.
+	test("rows that cannot be read: the pages open, claim nothing, and the button stays", async () => {
+		await recordWorker(deps, "off");
+		await deps.db.execute(sql`alter table process_heartbeats rename to gone`);
+		try {
+			await says(
+				["Could not read when the clock last ran", "Sending: not known"],
+				[TEST_MODE, "The clock is not running"],
+			);
+		} finally {
+			await deps.db.execute(sql`alter table gone rename to process_heartbeats`);
+		}
+		expect((await get("/follow-ups")).body).toContain("Run the engine now");
+	});
+
+	// Colour always with words: the warning is the copper note, a good run the neutral one.
+	test("the warning has its own tone, and always its words", async () => {
+		const tone = async (text: string) =>
+			new RegExp(
+				`<p class="note note-(\\w+)">(?:(?!</p>)[\\s\\S])*${text}`,
+			).exec((await get("/follow-ups")).body)?.[1];
+		await recordClock(deps, { ok: true });
+		expect(await tone("Last ran")).toBe("neutral");
+		expect(await tone("Sending: ")).toBe("neutral");
+		deps.clock.advance(660_000);
+		await recordClock(deps, { ok: false, kind: "database" });
+		expect(await tone("Warning: last ran")).toBe("copper");
 	});
 });
