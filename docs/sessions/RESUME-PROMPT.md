@@ -14,7 +14,7 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 - "From now you can keep pushing and merging to my github": push lanes and merge into `main` as work passes its review,
   each after a gitleaks scan; no force push. Deploys, real calls or messages, paid accounts and credentials still need his word.
 - Keep the local repository in step with GitHub (fast-forward local branches that are behind), and keep
-  `~/Documents/wiki/git/` (`README.md`, `gandalf.md`, `log.md`) current after every push or merge, then run
+  `~/Documents/wiki/git/gandalf/` (`README.md`, `branches.md`, `log.md`; only this project writes there) current after every push or merge, then run
   `python3 ~/Documents/wiki/scripts/sync/wiki_sync.py`.
 - His "yes sync up and keep going" (2026-11-29) is not read as "yes to all": D10, D11, Q-65 to Q-67 stay open until he answers.
 

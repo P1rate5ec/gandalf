@@ -57,8 +57,8 @@ He wrote "yes sync up and keep going" on 2026-11-29; it is not read as "yes to a
 
 - "From now you can keep pushing and merging to my github": push lanes and merge into `main` as work passes review,
   after a gitleaks scan. Still never: force push, deploy, real call or message, paid account, credentials made by an agent.
-- Keep the local repository in step with GitHub, and keep the wiki's `git/` folder (`~/Documents/wiki/git/`: `README.md`,
-  `gandalf.md`, `log.md`) up to date after every push or merge, then run the wiki sync.
+- Keep the local repository in step with GitHub, and keep the wiki folder `~/Documents/wiki/git/gandalf/` (`README.md`, `branches.md`,
+  `log.md`) up to date after every push or merge, then run the wiki sync.
 
 ## 5. Next, in order
 
