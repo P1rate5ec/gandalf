@@ -59,6 +59,7 @@ He wrote "yes sync up and keep going" on 2026-11-29; it is not read as "yes to a
   after a gitleaks scan. Still never: force push, deploy, real call or message, paid account, credentials made by an agent.
 - Keep the local repository in step with GitHub, and keep the wiki folder `~/Documents/wiki/git/gandalf/` (`README.md`, `branches.md`,
   `log.md`) up to date after every push or merge, then run the wiki sync.
+- The wiki also holds a mirror of this repository, `git/gandalf/gandalf.git` (remote `wiki`): push to it after every GitHub push.
 
 ## 5. Next, in order
 

@@ -16,6 +16,11 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 - Keep the local repository in step with GitHub (fast-forward local branches that are behind), and keep
   `~/Documents/wiki/git/gandalf/` (`README.md`, `branches.md`, `log.md`; only this project writes there) current after every push or merge, then run
   `python3 ~/Documents/wiki/scripts/sync/wiki_sync.py`.
+- The wiki holds a mirror of this repository: `~/Documents/wiki/git/gandalf/gandalf.git`, remote `wiki` (Bobby: "yes copy gandalf to
+  wiki", 2026-11-29; wiki decision 0007). After every push or merge to GitHub, push the same branches to `wiki`
+  (`git push wiki <branch>`; for all: each `refs/remotes/origin/<b>:refs/heads/<b>`), check the tips match, update
+  `git/gandalf/log.md`, then run the wiki sync. Only what is already on GitHub goes there.
+- Bobby wants one fresh session per repository; this one covers gandalf only.
 - His "yes sync up and keep going" (2026-11-29) is not read as "yes to all": D10, D11, Q-65 to Q-67 stay open until he answers.
 
 ## Where things stand (2026-11-25 17:45; all in simulation)
