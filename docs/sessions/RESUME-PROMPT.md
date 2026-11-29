@@ -1,4 +1,4 @@
-# Resume prompt (rewritten 2026-11-25 17:45; Bobby types "resume" to start the next session)
+# Resume prompt (updated 2026-11-29; Bobby types "resume" to start the next session)
 
 Continue the Nick AI OS build (repo `gandalf`) as coordinator: you plan, dispatch, rule and commit;
 you write no code yourself. Read, in order: `CLAUDE.md`, `CONTEXT.md`, `docs/sessions/2026-11-25-competitor-round-and-ui.md`
@@ -6,6 +6,17 @@ you write no code yourself. Read, in order: `CLAUDE.md`, `CONTEXT.md`, `docs/ses
 design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (approved, D-103), the tail of `knowledge/decisions.md`
 (D-099 to D-107), the newest sections of `docs/limitations.md`, `docs/decisions/open_questions.md` Q-63 to Q-67, and
 `~/Documents/wiki/agent_os/handoff.md`.
+
+**Read first: `docs/sessions/2026-11-29-progress-report.md`** (what is done, what waits for Bobby, what is next).
+
+## Standing instructions from Bobby (2026-11-29)
+
+- "From now you can keep pushing and merging to my github": push lanes and merge into `main` as work passes its review,
+  each after a gitleaks scan; no force push. Deploys, real calls or messages, paid accounts and credentials still need his word.
+- Keep the local repository in step with GitHub (fast-forward local branches that are behind), and keep
+  `~/Documents/wiki/git/` (`README.md`, `gandalf.md`, `log.md`) current after every push or merge, then run
+  `python3 ~/Documents/wiki/scripts/sync/wiki_sync.py`.
+- His "yes sync up and keep going" (2026-11-29) is not read as "yes to all": D10, D11, Q-65 to Q-67 stay open until he answers.
 
 ## Where things stand (2026-11-25 17:45; all in simulation)
 

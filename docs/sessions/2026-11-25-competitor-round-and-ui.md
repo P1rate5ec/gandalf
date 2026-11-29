@@ -103,3 +103,6 @@ package, no push in this round.
 - 17:30 Bobby: "ok pause and push and merge to github". Agents and the suite stopped; `lane/w1-f04` and `lane/w1-f01` saved as `wip:` commits;
   gitleaks clean on all three branches; the partial suite's 15 failed files passed alone (310 of 310). `main` fast-forwarded to `lane/w1-int`
   without a recorded gate pass, on his word. RESUME-PROMPT rewritten.
+- 2026-11-29 Bobby: standing word to push and merge to GitHub; keep the local repository and a wiki `git/` folder current; pause and
+  report. Pushed the 28 branches with no GitHub copy (all in `main`, gitleaks clean); fast-forwarded local `lane/f-final`; wrote
+  `~/Documents/wiki/git/` (added `git` to the wiki sync's allowlist; its 26 tests pass); progress report and resume prompt.
