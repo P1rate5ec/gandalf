@@ -27,6 +27,13 @@ afterEach(async () => {
 });
 
 const GIVEN = `my number is ${PHONE_SPOKEN}`;
+/**
+ * The phone said with no phone words (D-109 R5). With "my number is" a complete phone closes its
+ * group (D10, unit 2) and no later key can burn it by chance; said bare it stays open to the
+ * chance window, which is what these pins drive.
+ */
+const BARE = PHONE_SPOKEN;
+const PHONE_WORDS = /\b(?:number|phone|cell|call|text|reach)\b/i;
 const LINE = "+14165550147";
 
 /** Four keys after which the phone's input is redacted by chance and no card is named. */
@@ -49,8 +56,9 @@ async function withdrawn(from: string | null = null): Promise<CardCall> {
 	const call = await cardCall({ country: "CA", from });
 	c = call;
 	call.next(saves({ full_name: "Sam Fictional", phone: PHONE_SPOKEN }));
-	expect(revealed(await call.give(speak(GIVEN)), PHONE)).toBe(PHONE.length);
-	await call.give(key(chance(GIVEN, "speech")));
+	expect(BARE).not.toMatch(PHONE_WORDS);
+	expect(revealed(await call.give(speak(BARE)), PHONE)).toBe(PHONE.length);
+	await call.give(key(chance(BARE, "speech")));
 	const [action] = await actionsOf(call.h.db);
 	expect(action?.status).toBe("expired");
 	return call;
@@ -128,9 +136,10 @@ describe("a number withdrawn by a chance window", () => {
 		const call = await cardCall({ country: "CA" });
 		c = call;
 		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
+		expect(BARE).not.toMatch(PHONE_WORDS);
+		await call.give(speak(BARE));
 		call.h.outage.goDown();
-		await call.give(key(chance(GIVEN, "speech")));
+		await call.give(key(chance(BARE, "speech")));
 		await call.session.end("caller_hangup");
 		const record = call.h.spool.records.at(-1);
 		if (record === undefined) throw new Error("no record");

@@ -193,6 +193,13 @@ function chanceKeys(inputs: readonly string[]): string {
 }
 
 const GIVEN = `my number is ${PHONE_SPOKEN}`;
+/**
+ * The phone said with no phone words (D-109 R5). With "my number is" a complete phone closes its
+ * group (D10, unit 2) and no later key can burn it by chance; said bare it stays open to the
+ * chance window, which is what the chance pins below drive.
+ */
+const BARE = PHONE_SPOKEN;
+const PHONE_WORDS = /\b(?:number|phone|cell|call|text|reach)\b/i;
 const CONFIRMED = [
 	{ raw: null, raw_confirmed: false, e164: `+1${PHONE}`, confirmed: true },
 ];
@@ -202,10 +209,11 @@ describe("S-1, what must go on working: a phone is not lost to digits that are n
 		const call = await cardCall({ country: "CA" });
 		c = call;
 		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
+		expect(BARE).not.toMatch(PHONE_WORDS);
+		await call.give(speak(BARE));
 		await call.give(speak("yes"));
 		expect(await phones(call.h.db)).toEqual(CONFIRMED);
-		await call.give(key(`${chanceKeys([GIVEN, "yes"])}#`));
+		await call.give(key(`${chanceKeys([BARE, "yes"])}#`));
 		await call.session.end("caller_hangup");
 		expect(await phones(call.h.db)).toEqual(CONFIRMED);
 	});
@@ -241,8 +249,9 @@ describe("S-1, what must go on working: a phone is not lost to digits that are n
 		const call = await cardCall({ country: "CA" });
 		c = call;
 		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
-		await call.give(key(`${chanceKeys([GIVEN])}#`));
+		expect(BARE).not.toMatch(PHONE_WORDS);
+		await call.give(speak(BARE));
+		await call.give(key(`${chanceKeys([BARE])}#`));
 		await call.give(speak("yes"));
 		if ((await phones(call.h.db)).length === 0) {
 			call.next(saves({ phone: PHONE_SPOKEN }));

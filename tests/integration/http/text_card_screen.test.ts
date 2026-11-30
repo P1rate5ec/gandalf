@@ -1,0 +1,172 @@
+// D-109 unit 3: an inbound text's body reaches the model. The path: carrier `Texts.answer`
+// (src/http/carrier/texts.ts) -> `brain.text` -> POST /v1/text/messages (src/http/brain/
+// text_routes.ts; WhatsApp goes as channel "sms" with a "whatsapp:" conversation id) ->
+// TextConversations.talk (text_conversations.ts) -> the live session's caller input. A card
+// number in the body must never reach the model's input, in any shape the call screen catches;
+// the model sees CARD_REDACTION_MARK in its place. An ordinary text reaches it unchanged.
+//
+// What the model was given is read from the scripted model's recorded requests.
+// Made-up names and numbers only: published test cards, 555 phone numbers.
+import { afterEach, describe, expect, test } from "vitest";
+import {
+	ScriptedLlmClient,
+	type ScriptedStep,
+	say,
+} from "../../../src/adapters/llm/scripted.js";
+import { ScriptedReplyJudge } from "../../../src/adapters/reply_judge/scripted.js";
+import {
+	CARD_REDACTION_MARK as MARK,
+	passesLuhn,
+} from "../../../src/domain/safety/index.js";
+import { createTestDeps } from "../services/support.js";
+import {
+	AUTH,
+	type BrainFixture,
+	createBrainFixture,
+} from "./brain_support.js";
+
+const PHONE = "+14165550123";
+const VISA = "4111111111111111";
+const VISA_B = "4242424242424242";
+const AMEX = "378282246310005";
+
+let fx: BrainFixture | undefined;
+let closeDeps: (() => Promise<void>) | undefined;
+afterEach(async () => {
+	await fx?.close();
+	await closeDeps?.();
+	fx = undefined;
+	closeDeps = undefined;
+});
+
+const words = (text: string): ScriptedStep => ({ events: say(text) });
+
+async function open(steps: ScriptedStep[]) {
+	const deps = await createTestDeps({ locale: { default_country: "CA" } });
+	closeDeps = () => deps.close();
+	const llm = new ScriptedLlmClient(steps);
+	fx = await createBrainFixture({ services: deps });
+	const app = fx.build({ llm, reply_judge: new ScriptedReplyJudge([]) });
+	await app.ready();
+	let n = 0;
+	const text = async (body: string, conversation_id = "c-1") => {
+		const res = await app.inject({
+			method: "POST",
+			url: "/v1/text/messages",
+			headers: { ...AUTH },
+			payload: {
+				channel: "sms",
+				conversation_id,
+				message_id: `m-${++n}`,
+				from_e164: PHONE,
+				text: body,
+			},
+		});
+		expect(res.statusCode, res.body).toBe(200);
+	};
+	return { llm, text };
+}
+
+/** Everything the model was given, as text. */
+const given = (llm: ScriptedLlmClient) => JSON.stringify(llm.requests);
+
+/** Eight-digit runs of the card found in the digits of what the model was given. */
+function cardRunsIn(llm: ScriptedLlmClient, card: string): string[] {
+	const digits = given(llm).replace(/\D/g, "");
+	const found: string[] = [];
+	for (let at = 0; at + 8 <= card.length; at++)
+		if (digits.includes(card.slice(at, at + 8)))
+			found.push(card.slice(at, at + 8));
+	return found;
+}
+
+describe("a card number in an inbound text never reaches the model", () => {
+	test.each([
+		["spaced", "my card is 4111 1111 1111 1111, thanks", VISA],
+		["dashed", "my card is 4111-1111-1111-1111, thanks", VISA],
+		["run together", "my card is 4111111111111111, thanks", VISA],
+		["dotted", "my card is 4242.4242.4242.4242, thanks", VISA_B],
+		[
+			"split by separator words",
+			"my card is 4242 dash 4242 dash 4242 dash 4242, thanks",
+			VISA_B,
+		],
+		[
+			"joined by and",
+			"my card is 4242 and 4242 and 4242 and 4242, thanks",
+			VISA_B,
+		],
+		["an Amex in 4-6-5", "my card is 3782 822463 10005, thanks", AMEX],
+		[
+			"full-width digits",
+			"my card is ４１１１ １１１１ １１１１ １１１１, thanks",
+			VISA,
+		],
+	])(
+		"%s (sms): the model sees the mark and none of the digits",
+		async (_shape, body, card) => {
+			const { llm, text } = await open([words("Thanks.")]);
+			await text(body);
+			expect(llm.requests.length).toBeGreaterThan(0);
+			expect(cardRunsIn(llm, card)).toEqual([]);
+			expect(given(llm)).toContain(MARK);
+		},
+	);
+
+	test("said in digit words: the model sees the mark and none of the words", async () => {
+		const { llm, text } = await open([words("Thanks.")]);
+		await text(
+			"my card is four two four two four two four two four two four two four two four two, thanks",
+		);
+		expect(given(llm)).not.toContain("four two four two");
+		expect(given(llm)).toContain(MARK);
+	});
+
+	test("a WhatsApp message: the model sees the mark and none of the digits", async () => {
+		const { llm, text } = await open([words("Thanks.")]);
+		await text("my card is 4111 1111 1111 1111, thanks", `whatsapp:${PHONE}`);
+		expect(cardRunsIn(llm, VISA)).toEqual([]);
+		expect(given(llm)).toContain(MARK);
+	});
+
+	test("guard: a card split over two texts: once whole, no later request holds either half", async () => {
+		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
+		await text("my card is 4111 1111");
+		await text("1111 1111");
+		const last = JSON.stringify(llm.requests.at(-1));
+		expect(last.replace(/\D/g, "")).not.toContain("41111111");
+		expect(last.replace(/\D/g, "")).not.toContain("11111111");
+		expect(last).toContain(MARK);
+	});
+
+	test("known limit (D-101 vault, not this lane): the first half reaches the model before the second arrives", async () => {
+		// Pins today's behaviour so that a change shows up here. Only withholding digits before a
+		// card is complete closes it.
+		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
+		await text("my card is 4111 1111");
+		expect(JSON.stringify(llm.requests.at(0))).toContain("4111 1111");
+	});
+});
+
+describe("ordinary numbers in an inbound text reach the model unchanged", () => {
+	test.each([
+		["a phone number", "call me at 416 555 0199 tomorrow"],
+		["an address", "The address is 1600 Main Street, unit 12"],
+		["a date and a time", "Can you come on 2026-12-03 at 10:30?"],
+		["an amount", "Budget is $12,500.00 for the deck"],
+	])("guard: %s", async (_what, body) => {
+		const { llm, text } = await open([words("Sure.")]);
+		await text(body);
+		expect(given(llm)).toContain(JSON.stringify(body).slice(1, -1));
+	});
+
+	test("a phone with phone words, then an address number (unit 2): the model sees both", async () => {
+		// 416 555 0199 and 1600 join into fourteen digits that pass Luhn: today the call screen
+		// (CardScreen, which joins across words) redacts both before the model sees them.
+		expect(passesLuhn("41655501991600")).toBe(true);
+		const { llm, text } = await open([words("Sure.")]);
+		const body = "call me at 416 555 0199 about 1600 Main Street";
+		await text(body);
+		expect(given(llm)).toContain(body);
+	});
+});
