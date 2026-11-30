@@ -168,3 +168,62 @@ describe("what is spoken", () => {
 		expect(text.endsWith("Do you approve?")).toBe(true);
 	});
 });
+
+// m-2 (D-133): start_campaign and cancel_campaign carry content_sha256, the hash of the campaign
+// Bobby was shown. The campaign is said by its id; the hash is never read aloud and, for these two
+// tools only, is not counted as a record nobody can name.
+describe("a campaign's hash in the spoken line", () => {
+	const CAMPAIGN = "4c241101-e2bb-4255-8caf-4136c566a962";
+	const HASH =
+		"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+	const KNOWN = {
+		...CAD,
+		records: new Map([[CAMPAIGN, { words: 'the campaign "Spring decks"' }]]),
+	};
+	const calls = [
+		[
+			"start_campaign",
+			"start announcement_run to 2 people",
+			{
+				campaign_id: CAMPAIGN,
+				trigger_id: "announcement_run",
+				audience_count: 2,
+				content_sha256: HASH,
+			},
+		],
+		[
+			"cancel_campaign",
+			"cancel a campaign",
+			{ campaign_id: CAMPAIGN, content_sha256: HASH },
+		],
+	] as const;
+	test.each(calls)(
+		"%s never says the hash or any long hex run",
+		(action, summary, payload) => {
+			const text = say(action, summary, payload, KNOWN);
+			expect(text).not.toContain(HASH);
+			expect(text).not.toMatch(/[0-9a-f]{12,}/i);
+			expect(text).toContain('the campaign "Spring decks"');
+			expect(text).not.toContain("Which record exactly is on your page.");
+			expect(text.endsWith("Do you approve?")).toBe(true);
+		},
+	);
+	test.each(calls)(
+		"%s still says an unnamed campaign is on the page",
+		(action, summary, payload) => {
+			const text = say(action, summary, payload, CAD);
+			expect(text).not.toMatch(/[0-9a-f]{12,}/i);
+			expect(text).toContain("Which record exactly is on your page.");
+		},
+	);
+	test("another tool's content_sha256 is not exempted: it is said to be on the page", () => {
+		const text = say(
+			"admit_skill",
+			"admit a skill",
+			{ content_sha256: HASH },
+			KNOWN,
+		);
+		expect(text).not.toContain(HASH);
+		expect(text).toContain("Which record exactly is on your page.");
+	});
+});

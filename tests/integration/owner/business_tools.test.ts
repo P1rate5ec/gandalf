@@ -145,11 +145,14 @@ describe("wording, settings and campaigns", () => {
 		expect(
 			await bench.run("add_announcement", { subject: "20% off decks" }),
 		).toMatchObject({ status: "refused" });
+		// m-2 (D-133): start_campaign carries the hash of the campaign Bobby was shown; without
+		// one it is invalid_arguments (follow_up_hash.test.ts). Any well-formed hash reaches the gate.
 		expect(
 			bench.gate("start_campaign", {
 				campaign_id: deps.ids.uuid(),
 				trigger_id: "pre_season",
 				audience_count: 3,
+				content_sha256: "0".repeat(64),
 			}),
 		).toBe("approve");
 	});
