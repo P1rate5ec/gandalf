@@ -96,3 +96,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   valid window", holds Luhn windows: flipped under D-126 by the test author); tsc, biome, boundaries 0. Lead's probe: glued 17-19 digit
   groups holding a whole card are kept on main and the lane (D-130, named limit, its own unit). Next: commit, qa's D-126 edge review (after
   F01C-Q1, or an Opus test author), the fresh Opus D10 re-review, the gates.
+- 23:38 D10 round 2 committed: `4373527` (the 20-digit pin flipped) and `b7ef6d5` (source). Fresh Opus re-review of the whole lane against
+  main started (read only). Gates queued behind the other team's `pnpm check` (it holds the lock; load 74 to 93): `k1/kernel` then
+  `lane/w1-f04`, each `lockf -k /tmp/agent-team-gate.lock pnpm check`, logs in the scratchpad. Coder: D10-DOC3 (FL-170). qa: F01C-Q1 queued
+  behind its wait.
