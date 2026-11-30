@@ -120,3 +120,9 @@
   same wording), E6 a lone count word, E7 / E8 quadratic time (200k chars 17 s). Sent to the checker with the build 1 rulings. m-2 round 1
   fix `e0f8987` (coder: F-3 in-lock re-check, F-4 wording shown as untrusted text; 1472 passed). qa takes a cancel_campaign flake seen twice
   under load plus an edge review of round 1 (M2-Q2); the coder takes m-1 round 1 (M1-C2: 41 frozen REDs, the check in one service).
+- 03:48 RD-2 build 1 rulings `404bed8` (checker): test-wrong items (T2 harness, RD-N11, 7 redact_card_numbers inputs, call-note fixtures to no
+  caller ID) to an Opus test author; table changes (RD-107 93.7, rule B4 addition and row, count words main's rule only, rule 5 for phones
+  of 12 digits or fewer, a named limit for +cc 13-15 said alone) to the spec author; code (count words, B4, a keyed yes read as keyed, the
+  reach limit for E7 / E8, FL ids) to the RD-2 implementer: round 1 of 2. M2-Q2 `255d061`: the cancel_campaign flake is a source bug,
+  registry.ts:140 scrubs hash arguments so a hash with a card-like run can never act (0.45% now, 13.9% under RD-2): m-2 round 2 by an Opus
+  implementer (only schema-declared 64-hex hash fields skip scrub; a non-matching hash never stored raw); qa pins that design (M2-Q3).
