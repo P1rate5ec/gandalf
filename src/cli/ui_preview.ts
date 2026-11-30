@@ -5,7 +5,9 @@
  * The office's and the shop's made-up records (ui_preview_rows.ts) are written here, in memory
  * only: owner services may not be reached from the data step, which plays the receptionist.
  * It calls the same render functions the routes call (src/http/admin/pages.ts); the approvals page
- * gets the messages that wait through the port the server gets (message_port.ts). It starts
+ * (approvals.html) gets the messages that wait through the port the server gets (message_port.ts).
+ * One made-up automatic message that was made and has no delivery record (seedPreviewMessage) is
+ * seeded with them, so the clock's pages show what such a row says ("Prepared"). It starts
  * no server and opens no socket, and it has no login: it never loads the server, its
  * authentication or the login file.
  * It refuses a snapshot the data step did not write (no provenance marker), a file that is
