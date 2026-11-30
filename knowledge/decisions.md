@@ -1240,3 +1240,15 @@ still his to check.
   texts, as test-first units ahead of RD-2's code: m-1 the approvals page masks addresses as the follow-ups page does and applies D-116's
   card-shaped caller-ID check; m-2 start_campaign, cancel_campaign and drop_message bind the approval to the shown-content hash, fail
   closed. Session logs never carry the throwaway database server's address.
+
+## D-137 2026-11-30: one normaliser strips every invisible separator and folds every digit before any digit is counted, fail closed (Bobby via CTO)
+
+- Finding (gandalf-up's Opus review, HIGH, pre-existing, invariant 6): separators that `normalizeSpokenText` keeps (U+034F, U+206A to
+  U+206F, combining marks, tag characters, U+3164) let a full card number past both `redact_card_numbers` and the owner registry's
+  `CARD_DIGITS` scrub, so it reaches the screen, the approval payload, stored steps and logs. Probes: gandalf-up's scratchpad
+  (probe.ts to probe4.ts; ask orch-gandalf-up for the paths).
+- Rule: before any digit counting, the shared normaliser removes every Unicode default-ignorable code point, every format character
+  (Cf), every combining mark (Mn and Me), the tag characters and the Hangul fillers, and folds all Unicode decimal digits to ASCII.
+  Fail closed: a string that cannot be normalised is treated as holding a card.
+- Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
+  `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.
