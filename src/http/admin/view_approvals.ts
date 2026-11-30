@@ -93,7 +93,7 @@ const person = (name: string | null, contact_id: string | null): Fact[] =>
 					"Person",
 					contact_id === null
 						? said(name)
-						: html`<a href="/contacts/${contact_id}">${said(name ?? "No name")}</a>`,
+						: html`<a href="/contacts/${contact_id}">${name === null ? "No name" : said(name)}</a>`,
 				],
 			];
 

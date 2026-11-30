@@ -168,13 +168,13 @@ async function message(
 /** What the follow-up services answer. */
 function ofOwner(result: OwnerResult<unknown>): Said {
 	if (result.ok) return DONE;
-	const { code, message: words } = result.error;
+	const { code, message: reason } = result.error;
 	if (code === "not_found") return MISSING;
 	if (code === "invalid_transition") return ANSWERED;
 	return code === "not_allowed" &&
-		(Object.values(SEEN_CHANGED) as string[]).includes(words)
+		(Object.values(SEEN_CHANGED) as string[]).includes(reason)
 		? CHANGED
-		: refused(words);
+		: refused(reason);
 }
 
 const onMessage = z.strictObject({ id, content_sha256: sha, document, from });
