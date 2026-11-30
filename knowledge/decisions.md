@@ -1151,3 +1151,8 @@ still his to check.
   counts (under 5 each) can still add up across lines of one text (three products and a name: 16 digits). The digits of all caller
   free-text fields one note shows (names, products, the request) are joined; when the joined digits reach 13, every such field reads "not
   shown". Built with m-1 in F-01 round 2 (still the last round: same unit, same rulings' intent). Also kept: 零 counted with 〇 to 九.
+- **D-124 F-01 round 2 check: one last pass, round 3 (orch-gandalf, 2026-11-29 23:45; coordinator's ruling).** Report and rulings on
+  `lane/w1-f01b` `a4cceb5`. The whole note text gets a final card check (caller free text hidden first, then numbers) (C-1); a number that
+  passes alone but not with its extension is shown without the extension (C-2, invariant 7); the deadline gives up below 20 ms (C-4); the
+  restore of `statement_timeout` is pinned (C-5); the call page's "Called from" gets the note's card check (C-6); C-3 and C-7 are named
+  limits. If round 3 fails, F-01 parks and int2 is rebuilt from `k1/kernel` + F-04 only.

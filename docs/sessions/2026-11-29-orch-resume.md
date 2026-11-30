@@ -54,3 +54,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   boundaries 0. Fresh Opus check of F-01 round 2 started (read only). An Opus test author writes `tests/unit/card_stream/trail_edges.test.ts`
   (R-1 three turns, R-3, R-4, R-5, R-7) beside qa's D10-Q1 (it takes Q2's scope; qa's Q2 shrinks to R-6 flips if any remain). Coder:
   D10-DOC1 (FL-157 measured over-masking, FL-158 one-message screening, FL-98 closing draft with the NFKC note).
+- 23:45 F-01 round 2 fresh Opus check: merge after fixes; the nine pass for the right reason. C-1 (name + shown number form a card) and C-2
+  (domestic numbers with an extension hidden 10 to 44%) medium; C-3 to C-8 low. Rulings D-124 `a4cceb5`: round 3, the last. Opus test author
+  on its REDs. D10 trail REDs (Opus test author): 39 of 43 red; R-5 being reworked to a self-contained 16K vs 64K scaling bound (it read
+  `main` by `git archive` at test time, which breaks on a shallow CI checkout and after the merge).
