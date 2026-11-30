@@ -1252,3 +1252,26 @@ still his to check.
   Fail closed: a string that cannot be normalised is treated as holding a card.
 - Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
   `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.
+
+## D-138 to D-144 2026-11-30: the owner phone app from Handby (spec D1 to D7; defaults, Bobby may overrule any)
+
+Source: Bobby 2026-11-30, "integrate these parts of handby into gandalf and we can duplicate and refine the ui my bro used";
+spec `docs/superpowers/specs/2026-11-30-owner-phone-app-design.md`, plan `docs/superpowers/plans/2026-11-30-owner-phone-app.md`.
+Lane `lane/phone` from `origin/k1/kernel` `81d91d4`.
+
+- **D-138 (spec D1) Fork, not depend.** Handby's `ios/` at `ddb3507` (Apache-2.0, Peeyush Meher) is copied into `native/ios/` with
+  its `LICENSE`, a `NOTICE` and `PROVENANCE.md`. Bobby asks Peeyush first (courtesy; the licence already allows it).
+- **D-139 (spec D2) Transport is HTTPS turns plus one SSE stream, not LiveKit.** One utterance as 16 kHz mono WAV per upload, WAV reply,
+  gandalf's existing voice path. No full-duplex barge-in (tap the orb). LiveKit later only behind `src/adapters/` as its own plan.
+- **D-140 (spec D3) A separate owner-world process `owner:phone`** (`src/owner/phone/`), binds 127.0.0.1, reached only through
+  `tailscale serve`; exact `Host` rule. Invariant 1: nothing in `src/receptionist` or `src/tools/public` imports it.
+- **D-141 (spec D4) Only Bobby pairs** (`pnpm owner:pair`, TTY only, QR in the terminal). Invariant 12.
+- **D-142 (spec D5) Approval tiers** 0 auto, 1 spoken yes, 2 Face ID signature from the paired phone, 3 at the Mac only. Tier 2 floor:
+  money, sending to a customer, bulk delete, credentials, Mac control on, typing private-field text (D-134 gap 2). Unknown action: tier 2.
+  One pure module holds the table.
+- **D-143 (spec D6) Signed bytes** `canonicalJson({v:1, approval_id, payload_sha256, summary, tier, nonce, expires_at, device_id}) +
+  "\napprove"`, ECDSA P-256 / SHA-256, DER, verified once with `node:crypto`; server clock decides expiry; Stop voids open requests.
+- **D-144 (spec D7) UI defaults**: name `Nick` (only in `native/ios/naming.env`), Pebble look and orb kept; adds "Waiting on you" and
+  "Today"; removes card entry, handoff, learn, calls and the computer picker.
+- Coordinator ruling (no CTO session running): the phone lane's migration is written as `0020_phone_devices.sql` (0019 is F-01's) and
+  renumbered to the next free number when it merges; only this lane writes a migration while it is open.
