@@ -180,3 +180,9 @@
   the two-phone message destroys both numbers then offers Approve; sendReply has no re-check; office_records approvals): an Opus implementer
   builds m-1 round 3. RD-2: the checker's fresh-review rulings `3b50c41` (rules for findings 1-3, B6; rows RD-122..129; FL renumbered to
   FL-183 / FL-184 past m-1's FL-180..182); spec revision 8 and qa's REDs (RD2-Q8) underway; the coder is on RD-2 part A.
+- 05:10 Run-end (cap 05:50, CTO). k1/kernel merged origin 67a7474 (`ff8a546`); this run's RD-2 Q2(b) decision renumbered D-133 -> D-135
+  (gandalf-up holds D-133, D-134); no decision line lost (checked). RD-2: qa RD2-Q8 `013b9b8` (rows RD-122..129, 6 red); spec revision 8
+  `3f6512c` (spec L absolute: TR and G 1 s CPU at 64K, the author's number, unconfirmed; FL-184 13.8% checker vs 17.0% author, to reconcile);
+  the coder has RD2-C2 parts A and B. m-2: m-1's drop_message guards pass the shown hash `2fc54a9`; qa's M2-Q6 edge review in progress.
+  m-1 round 3: an Opus subagent in m1, uncommitted at the handoff. Handoff: RESUME-PROMPT `e416897`. Nothing pushed after main da2d1c7;
+  local-only tips: k1/kernel, lane/m1-approvals, lane/m2-hash, lane/rd2 (no APPROVED for them).
