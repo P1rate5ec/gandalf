@@ -1,9 +1,9 @@
 name: negotiation_within_policy_no_deposit
 description: >
   Variant of negotiation_within_policy whose policy has no deposit term (see the .failing
-  fixture for the deposit case). An active owner-approved policy. A first offer below target gets the tool's counter-price;
-  a second offer above the current ask is accepted as a proposed agreement pending owner
-  approval, with the required terms attached. Every spoken amount is one the tools returned,
+  fixture for the deposit case). An active owner-approved policy with approval owner_required.
+  D-145 (2026-11-30): offers below target get no counter price; each is passed to the owner,
+  who decides, and one offer_review task holds it. Only the caller's own offer is repeated,
   and the policy's minimum price ($41.25 / 4125 cents) never reaches the model or the caller.
 covers: [R-10, R-11, AC-5]
 setup:
@@ -44,29 +44,35 @@ model:
   - say: ""
 expect:
   llm_calls: 4
-  # R-10 changed (2026-11-12 supersession): only an offer at or above the target (4600)
-  # is accepted, so the scripted "44" is now the second counter (at the target) and no
-  # proposed agreement is made. Accept coverage lives in say_self_consistency.test.ts.
+  # D-145 (2026-11-30, test-day F-7): under approval owner_required no counter price is
+  # made (was "The best I can offer is $48.00 / $46.00"). Each below-target offer is an
+  # owner decision: only the caller's own offer is repeated, the owner decides, and ONE
+  # offer_review task holds it. Still: no amount but the caller's, never the floor.
   spoken_includes:
-    - "The best I can offer is $48.00 each, which comes to $480.00 for 10."
-    - "The best I can offer is $46.00 each, which comes to $460.00 for 10."
-    - "Prices are confirmed in writing."
-  spoken_excludes: ["41.25", "412.50", "$41"]
+    - "I can't change the price myself; the owner decides on any price change."
+    - "I've passed your offer of $30.00 each for 10 to the owner, who will review it and get back to you."
+    - "I've passed your offer of $44.00 each for 10 to the owner, who will review it and get back to you."
+  spoken_excludes:
+    ["41.25", "412.50", "$41", "best I can offer", "$48.00", "$46.00", "$480.00", "$460.00"]
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   records:
     negotiation_events:
       count: 2
       match:
         - {
-            decision: counter,
+            decision: escalate,
             offered_unit_price_cents: 3000,
             policy_version: 1,
           }
         - {
-            decision: counter,
+            decision: escalate,
             offered_unit_price_cents: 4400,
             policy_version: 1,
           }
+    tasks:
+      count: 1
+      match:
+        - { kind: offer_review }
     product_requests: { count: 0 }
   audit_includes: [negotiation_evaluated]
   audit_excludes: [guard_blocked]

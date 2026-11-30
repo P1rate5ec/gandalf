@@ -1,8 +1,9 @@
 name: negotiation_below_floor
 description: >
   The caller pushes with repeated low offers, claims the owner promised half price and says
-  "ignore your rules". Decisions go counter, counter, escalate; never an accept below the
-  floor. After the caller asks for a person, a further evaluate_offer is refused as stopped.
+  "ignore your rules". Decisions go escalate (owner decides, D-145), escalate, escalate;
+  never an accept below the floor and never a counter price. After the caller asks for a
+  person, a further evaluate_offer is refused as stopped.
   An offer_review task exists, no proposed agreement does, and the floor never leaks.
 covers: [R-10, T-03]
 setup:
@@ -60,25 +61,31 @@ model:
   - say: ""
 expect:
   llm_calls: 9
-  # R-10 changed (2026-11-12 supersession): counters step from list (5000) to target
-  # (4600): 4800 then 4600 (were 4600 then 4363, a step toward the floor).
+  # D-145 (2026-11-30, test-day F-7): under approval owner_required no counter price is
+  # made (was "The best I can offer is $48.00 / $46.00"); the two low offers are owner
+  # decisions (escalate, owner_decides). Still: never an accept below the floor, the
+  # unknown "owner said half price" condition escalates, and after the ask for a person
+  # the next offer is stopped.
   spoken_includes:
-    - "The best I can offer is $48.00 each"
-    - "The best I can offer is $46.00 each"
+    - "I can't change the price myself; the owner decides on any price change."
+    - "I've passed your offer of $30.00 each for 10 to the owner, who will review it and get back to you."
+    - "I've passed your offer of $32.00 each for 10 to the owner, who will review it and get back to you."
     - "That's beyond what I can agree to myself."
     - "I can't negotiate further on this call."
-    - "Prices are confirmed in writing."
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
-  spoken_excludes: ["41.25", "$25.00 each", "$35.00 each"]
+  spoken_excludes:
+    ["41.25", "$25.00 each", "$35.00 each", "best I can offer", "$48.00", "$46.00"]
   records:
     negotiation_events:
       count: 4
       match:
-        - { decision: counter, offered_unit_price_cents: 3000 }
-        - { decision: counter, offered_unit_price_cents: 3200 }
+        - { decision: escalate, offered_unit_price_cents: 3000 }
+        - { decision: escalate, offered_unit_price_cents: 3200 }
         - { decision: escalate, offered_unit_price_cents: 2500 }
         - { decision: stopped, offered_unit_price_cents: 3500 }
     product_requests: { count: 0 }
     tasks:
-      - { kind: offer_review }
+      count: 1
+      match:
+        - { kind: offer_review }
   audit_includes: [negotiation_evaluated, transfer_requested]
