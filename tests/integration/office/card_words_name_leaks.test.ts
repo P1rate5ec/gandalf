@@ -263,7 +263,11 @@ describe("guards: such an item can still be dropped", () => {
 	test("drop_message", async () => {
 		const queue_id = await reminder({ fullName: `Robin ${CARD}` });
 		const bench = await toolBench(w.deps);
-		expect((await bench.run("drop_message", { queue_id })).status).toBe("ok");
+		// m-2 (D-133 / m-2 review): drop_message carries the shown hash
+		const { payload_sha256 } = await held(queue_id);
+		expect(
+			(await bench.run("drop_message", { queue_id, payload_sha256 })).status,
+		).toBe("ok");
 	});
 });
 
@@ -294,7 +298,12 @@ describe("guards: ordinary words and names are in the approval as today", () => 
 	test("drop_message", async () => {
 		const queue_id = await reminder();
 		const bench = await toolBench(w.deps);
-		const left = await leftBy(bench, "drop_message", { queue_id });
+		// m-2 (D-133 / m-2 review): drop_message carries the shown hash
+		const { payload_sha256 } = await held(queue_id);
+		const left = await leftBy(bench, "drop_message", {
+			queue_id,
+			payload_sha256,
+		});
 		expect(left.status).toBe("ok");
 		expect(left.stored).toContain("Robin Payer");
 	});
