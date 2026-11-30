@@ -1,6 +1,7 @@
 // "Since we last spoke": a digest code builds from rows, carried by the orchestrator's first
 // message of a new conversation and still visible after compaction. Counts, kinds and ids only:
 // never a name, a number, an address, an email or a caller's or texter's words. Scripted models.
+import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import type { LlmMessage, LlmRequest } from "../../../src/adapters/llm/port.js";
 import {
@@ -19,7 +20,10 @@ import {
 	unansweredQuestions,
 	webInquiries,
 } from "../../../src/db/schema.js";
+import type { OwnerRunState } from "../../../src/domain/owner_agent/vocabulary.js";
+import { withoutClock } from "../../../src/owner/prompts.js";
 import type { OwnerRunner } from "../../../src/owner/runner.js";
+import { DELETED } from "../../../src/services/retention_markers.js";
 import {
 	createTestDeps,
 	SCHEDULING_CONFIG,
@@ -72,8 +76,8 @@ const LABELS = {
 	leads: "New leads",
 	tasks: "New open tasks",
 	appointments: "Appointments booked",
-	approvals: "Approvals waiting",
-	questions: "Questions waiting for you",
+	approvals: "New approvals waiting",
+	questions: "New questions for you",
 	unanswered: "Questions the receptionist could not answer",
 	texts: "Texts received",
 	web: "Web inquiries",
@@ -126,28 +130,36 @@ const R_STANDING = u(14);
 async function ownerTask(
 	id: string,
 	source: "assistant_page" | "terminal" | "voice" | "schedule",
-	state: "running" | "done",
+	state: OwnerRunState,
 	created: Date,
 	finishedAt: Date | null,
+	end: { errorCode?: string; request?: string; stopRequestedAt?: Date } = {},
 ): Promise<void> {
 	await deps.db.insert(ownerAgentTasks).values({
 		id,
 		conversationId: id,
 		source,
-		request: "what is on today",
+		request: end.request ?? "what is on today",
 		state,
 		runnerId: "an earlier runner",
 		heartbeatAt: finishedAt ?? created,
 		createdAt: created,
 		finishedAt,
 		...(state === "done" ? { finalText: "Here is the day." } : {}),
+		...(end.errorCode === undefined ? {} : { errorCode: end.errorCode }),
+		...(end.stopRequestedAt === undefined
+			? {}
+			: { stopRequestedAt: end.stopRequestedAt }),
 	});
 }
 
-/** The owner last spoke at SINCE; a standing task finished later and does not count. */
+/**
+ * The owner's last finished conversation started at SINCE and ended five minutes later; since is
+ * its start (no gap). A standing task finished later and does not count.
+ */
 async function seedOwnerTasks(running: boolean): Promise<void> {
 	await ownerTask(T_OLD, "voice", "done", BEFORE(245), BEFORE(240));
-	await ownerTask(T_SPOKE, "terminal", "done", BEFORE(10), SINCE);
+	await ownerTask(T_SPOKE, "terminal", "done", SINCE, AFTER(5));
 	await ownerTask(T_STANDING, "schedule", "done", AFTER(145), AFTER(150));
 	if (running)
 		await ownerTask(T_RUNNING, "assistant_page", "running", AFTER(160), null);
@@ -555,7 +567,6 @@ test("the orchestrator's first message carries the digest before the owner's wor
 	await seedWorld();
 	const { buildChangedSince, lastSpokeAt } = await load();
 	const since = await lastSpokeAt(deps);
-	expect(since?.toISOString()).toBe(SINCE.toISOString());
 	const expected = await buildChangedSince(deps, since, deps.clock.now());
 	expect(expected.lines).toHaveLength(Object.keys(LABELS).length);
 	const llm = new RoleLlm({ orchestrator: ["Done."] });
@@ -647,5 +658,85 @@ test("after a forced compaction the digest is still visible to the model", async
 	for (const request of afterwards)
 		for (const line of expected.lines)
 			expect(visible(request), line).toContain(line);
+	expectNoMarker(JSON.stringify(llm.requests));
+});
+
+// Fix round 1 (the lead's rulings).
+
+test("since is the START of the owner's last finished conversation: what happened while it ran is reported", async () => {
+	await seedContact();
+	await ownerTask(T_SPOKE, "terminal", "done", SINCE, AFTER(30));
+	await seedCalls([
+		{ id: u(20), startedAt: AFTER(10) }, // while the last conversation ran
+		{ id: u(21), startedAt: BEFORE(5) }, // before it started
+	]);
+	await deps.db.insert(leads).values([leadRow(u(30), AFTER(15))]);
+	const { buildChangedSince, lastSpokeAt } = await load();
+	const since = await lastSpokeAt(deps);
+	expect(since?.toISOString()).toBe(SINCE.toISOString());
+	const digest = await buildChangedSince(deps, since, NOW);
+	expect(figure(digest.lines, LABELS.calls)).toBe(1);
+	expect(figure(digest.lines, LABELS.leads)).toBe(1);
+});
+
+test("only a conversation the owner finished (state done) moves since: failed, over budget, stopped and erased do not", async () => {
+	await seedOwnerTasks(false);
+	const { lastSpokeAt } = await load();
+	await ownerTask(u(16), "voice", "failed", AFTER(20), AFTER(25), {
+		errorCode: "internal",
+	});
+	await ownerTask(
+		u(17),
+		"assistant_page",
+		"over_budget",
+		AFTER(30),
+		AFTER(35),
+		{
+			errorCode: "over_budget",
+		},
+	);
+	await ownerTask(u(18), "terminal", "stopped", AFTER(40), AFTER(45), {
+		errorCode: "stopped",
+		stopRequestedAt: AFTER(44),
+	});
+	// What the contact erase leaves (retention_owner_agent.ts): stopped, blanked, no error code.
+	await ownerTask(u(19), "terminal", "stopped", AFTER(50), AFTER(55), {
+		request: DELETED,
+		stopRequestedAt: AFTER(55),
+	});
+	expect((await lastSpokeAt(deps))?.toISOString()).toBe(SINCE.toISOString());
+	await ownerTask(u(9), "voice", "done", AFTER(60), AFTER(65));
+	expect((await lastSpokeAt(deps))?.toISOString()).toBe(
+		AFTER(60).toISOString(),
+	);
+});
+
+test("fail closed: a count that cannot be read gives one 'unavailable' line and the request still runs to its end", async () => {
+	await seedWorld();
+	// A real failure of one count's query: its table is gone.
+	await deps.db.execute(
+		sql`alter table web_inquiries rename to web_inquiries_unreadable`,
+	);
+	const llm = new RoleLlm({ orchestrator: ["Done."] });
+	runner = createRunner(deps, llm);
+	const submitted = await runner.submit(REQUEST, "terminal");
+	if (!submitted.ok) throw new Error("not submitted");
+	const task = await finished(deps, submitted.task_id);
+	expect(task.state).toBe("done");
+	expect(task.final_text).toBe("Done.");
+	const [first] = llm.of("orchestrator");
+	if (first === undefined) throw new Error("no orchestrator request");
+	const opening = first.messages[0];
+	const text = withoutClock(opening?.role === "user" ? opening.text : "");
+	expect(text).toContain(REQUEST);
+	const lines = text.split("\n");
+	const unavailable = lines.filter((line) => /unavailable/i.test(line));
+	expect(unavailable).toHaveLength(1);
+	expect(unavailable[0]).not.toMatch(/\d/);
+	// No partial figures beside it, and none of the other fixed lines.
+	for (const label of Object.values(LABELS))
+		expect(text).not.toMatch(new RegExp(`${reEscape(label)}: \\d`));
+	expect(text).not.toMatch(/nothing new/i);
+	expect(first.system).not.toMatch(/unavailable/i);
 	expectNoMarker(JSON.stringify(llm.requests));
 });
