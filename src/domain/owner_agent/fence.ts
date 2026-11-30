@@ -28,7 +28,8 @@ export interface FenceInput {
 const label = (value: string): string =>
 	value.replace(/[^A-Za-z0-9._:/-]/g, "_").slice(0, 120);
 
-function clean(text: string): string {
+/** The text as a fence holds it, before the cap: what to scrub, so nothing is dropped after. */
+export function cleanFenced(text: string): string {
 	return text
 		.slice(0, MAX_INPUT)
 		.split(/\r\n|\r|\n/)
@@ -51,7 +52,7 @@ const cut = (text: string, max: number): string => {
 export function fenceUntrusted(input: FenceInput): string {
 	if (!NONCE.test(input.nonce) || /^(.)\1*$/.test(input.nonce))
 		throw new TypeError("fence: the nonce must be fresh random hexadecimal");
-	const cleaned = clean(input.text);
+	const cleaned = cleanFenced(input.text);
 	const max = input.max_chars ?? 20_000;
 	const capped = cut(cleaned, max);
 	const body = capped.replace(/<(\/?)(untrusted)/gi, "&lt;$1$2");

@@ -10,6 +10,7 @@ import {
 	saveSession,
 } from "../services/owner/agent_runs.js";
 import { addTaskUse } from "../services/owner/agent_tasks.js";
+import { confirmedSha256In } from "../services/owner/sha256_fields.js";
 import { modelTurn } from "./model_turn.js";
 import { fence, SUMMARY_SYSTEM } from "./prompts.js";
 import { Halt, type TaskHost, throwIfHalted } from "./types.js";
@@ -130,13 +131,43 @@ const size = (m: LlmMessage): number => JSON.stringify(plain(m)).length;
 const sized = (messages: readonly LlmMessage[]) =>
 	messages.map((m) => ({ role: m.role, chars: size(m) }));
 
-/** Old tool results before the kept tail become one line each. No model call. */
+/**
+ * Old tool results before the kept tail become one line each. No model call. A result that
+ * handed out hashes keeps them in a code-written first line of its own, so the calls after it
+ * that name one are still stored whole (sha256_fields.ts, confirmedSha256In).
+ */
 function prune(messages: LlmMessage[], before: number): LlmMessage[] {
 	return messages.map((m, i) => {
-		if (i >= before || m.role !== "tool") return m;
+		if (i >= before || m.role !== "tool" || isPrunedWithHashes(m.content))
+			return m;
 		const stub = pruneStub(m.name, m.content);
-		return stub === undefined ? m : { ...m, content: stub };
+		if (stub === undefined) return m;
+		const given = [...confirmedSha256In([m])];
+		if (given.length === 0) return { ...m, content: stub };
+		const head = JSON.stringify({
+			status: PRUNED,
+			data: { given: given.map((sha256) => ({ sha256 })) },
+		});
+		return { ...m, content: `${head}\n${stub}` };
 	});
+}
+
+/** No tool answers with this status; only prune writes it. */
+const PRUNED = "pruned";
+
+function isPrunedWithHashes(content: string): boolean {
+	const lines = content.split("\n");
+	if (lines.length !== 2) return false;
+	try {
+		const head: unknown = JSON.parse(lines[0] ?? "");
+		return (
+			head !== null &&
+			typeof head === "object" &&
+			(head as { status?: unknown }).status === PRUNED
+		);
+	} catch {
+		return false;
+	}
 }
 
 /**

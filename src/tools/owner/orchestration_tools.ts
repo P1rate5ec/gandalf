@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { skillByHash } from "../../services/owner/agent_skills.js";
 import {
 	createSpecialist,
 	extendSpecialist,
 	listSpecialists,
 } from "../../services/owner/agent_specialists.js";
+import { SHA256_ARG } from "../../services/owner/sha256_fields.js";
 import { type AnyOwnerTool, defineOwnerTool } from "./types.js";
 
 /** Tools of the orchestrator. It plans and dispatches; it holds no tool that acts. */
@@ -49,13 +51,23 @@ const create = defineOwnerTool({
 		instructions: z.string().min(1).max(6000),
 		tools: z.array(z.string().max(50)).min(1).max(MAX_SPECIALIST_TOOLS),
 		skills: z
-			.array(z.string().regex(/^[0-9a-f]{64}$/))
+			.array(SHA256_ARG)
 			.max(10)
 			.optional()
 			.describe("content hashes of skills the owner approved"),
 	}),
 	effects: () => ["orchestrate"],
 	summary: (args) => `create the specialist ${args.name}`,
+	// Each skill hash the scrub would have cut is one the server has, at its place in the list.
+	sha256: {
+		server: async (ctx, args) => ({
+			skills: await Promise.all(
+				(args.skills ?? []).map(
+					async (hash) => (await skillByHash(ctx.deps, hash))?.contentSha256,
+				),
+			),
+		}),
+	},
 	async execute(ctx, args) {
 		const grantable = ctx.control.grantableTools();
 		const unknown = args.tools.filter((tool) => !grantable.includes(tool));

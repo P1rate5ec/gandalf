@@ -4,11 +4,16 @@ import type { LlmToolSpec } from "../../adapters/llm/port.js";
 import { judgeAct, judgeUrl } from "../../domain/computer_use/act_judge.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
-import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
+import {
+	cleanFenced,
+	FENCE_NOTE,
+	fenceUntrusted,
+} from "../../domain/owner_agent/fence.js";
 import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { claimApproved } from "../../services/owner/agent_approvals.js";
 import {
+	type Sha256Server,
 	scrubArgs,
 	scrubResult,
 	sha256ArgFields,
@@ -260,7 +265,7 @@ export class OwnerToolRegistry {
 	): Promise<OwnerToolResult | undefined> {
 		if (exempt.length === 0) return undefined;
 		const server = definition.sha256?.server;
-		let now: Readonly<Record<string, string | undefined>> = {};
+		let now: Sha256Server = {};
 		if (server !== undefined)
 			try {
 				now = await server(ctx, args);
@@ -509,7 +514,19 @@ export class OwnerToolRegistry {
  * a fence with a fresh random nonce, and one line saying the fence is data.
  */
 export function renderResult(result: OwnerToolResult): string {
-	const { status, code, data, untrusted } = scrubResult(result);
+	// The fence drops control and invisible characters; dropped before the scrub, none of them
+	// can keep two halves of a card apart through it and then join them.
+	const { status, code, data, untrusted } = scrubResult({
+		...result,
+		...(result.untrusted === undefined
+			? {}
+			: {
+					untrusted: result.untrusted.map((item) => ({
+						...item,
+						text: cleanFenced(item.text),
+					})),
+				}),
+	});
 	const head = JSON.stringify({
 		status,
 		...(code === undefined ? {} : { code }),

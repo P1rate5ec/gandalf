@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { scrub } from "./agent_redact.js";
+import { scrub, scrubText } from "./agent_redact.js";
 
 /**
  * SHA-256 values, the one place they are declared and the one exception to the card scrub
@@ -7,11 +7,12 @@ import { scrub } from "./agent_redact.js";
  * redactor takes for a card number; scrubbed, it is no longer the hash, and what it names can
  * never be approved. So:
  *
- * - Arguments. A field is a hash only if the tool's schema uses SHA256_ARG itself (or
- *   SHA256_ARG.optional()). Only such a field, and only when its raw value is exactly 64 lower-case
- *   hex characters, skips the scrub (scrubArgs). Anything else is scrubbed and fails validation.
- *   A value that skipped it is only compared with the server's own hash (unconfirmedSha256, from
- *   the tool's `sha256.server`); until it matches, whatever is shown holds it scrubbed (shownArgs).
+ * - Arguments. A field is a hash only if the tool's schema uses SHA256_ARG itself, or a list of
+ *   it (z.array(SHA256_ARG)), either one optional or not. Only such a field, and only when its raw
+ *   value is exactly 64 lower-case hex characters (a list: every element is), skips the scrub
+ *   (scrubArgs). Anything else is scrubbed and fails validation. A value that skipped it is only
+ *   compared with the server's own hash (unconfirmedSha256, from the tool's `sha256.server`; a
+ *   list element by element); until it matches, whatever is shown holds it scrubbed (shownArgs).
  * - Results. A hash the server made comes through whole under one of SHA256_RESULT_KEYS
  *   (scrubResult). Every other string is scrubbed as before. No tool puts a model's unconfirmed
  *   value under those keys.
@@ -37,16 +38,32 @@ export const SHA256_RESULT_KEYS: ReadonlySet<string> = new Set([
 	"sha256",
 ]);
 
-/** The fields a tool's argument schema declares as SHA-256 hashes. */
+/**
+ * What a tool's `sha256.server` gives: for each hash field, the server's own hash now; for a
+ * list field, the server's own hash of each element, in the same order (undefined: none).
+ */
+export type Sha256Server = Readonly<
+	Record<string, string | readonly (string | undefined)[] | undefined>
+>;
+
+/** The fields a tool's argument schema declares as SHA-256 hashes, or lists of them. */
 export function sha256ArgFields(args: z.ZodType): readonly string[] {
 	if (!(args instanceof z.ZodObject)) return [];
 	return Object.entries(args.shape as Record<string, z.ZodType>).flatMap(
 		([key, field]) => {
 			const inner = field instanceof z.ZodOptional ? field.unwrap() : field;
-			return inner === SHA256_ARG ? [key] : [];
+			const declared =
+				inner === SHA256_ARG ||
+				(inner instanceof z.ZodArray && inner.element === SHA256_ARG);
+			return declared ? [key] : [];
 		},
 	);
 }
+
+/** A hash, or a non-empty list of nothing but hashes. */
+const isSha256Value = (value: unknown): boolean =>
+	isSha256(value) ||
+	(Array.isArray(value) && value.length > 0 && value.every(isSha256));
 
 /**
  * The arguments scrubbed, except a declared hash field whose raw value is a SHA-256 that the
@@ -61,8 +78,8 @@ export function scrubArgs(
 	const exempt = fields.filter(
 		(field) =>
 			Object.hasOwn(raw, field) &&
-			isSha256(raw[field]) &&
-			args[field] !== raw[field],
+			isSha256Value(raw[field]) &&
+			JSON.stringify(args[field]) !== JSON.stringify(raw[field]),
 	);
 	const kept = Object.fromEntries(exempt.map((field) => [field, raw[field]]));
 	return { args: { ...args, ...kept }, exempt };
@@ -79,16 +96,26 @@ export function shownArgs(args: unknown, exempt: readonly string[]): unknown {
 	};
 }
 
-/** The first exempt field whose value is not the server's own hash; undefined: all are. */
+/**
+ * The first exempt field whose value is not the server's own hash (a list: any element that is
+ * not the server's own at its place); undefined: all are.
+ */
 export function unconfirmedSha256(
 	args: unknown,
 	exempt: readonly string[],
-	server: Readonly<Record<string, string | undefined>>,
+	server: Sha256Server,
 ): string | undefined {
 	if (!isPlainObject(args)) return exempt[0];
-	return exempt.find(
-		(field) => !isSha256(server[field]) || server[field] !== args[field],
-	);
+	return exempt.find((field) => {
+		const stated = args[field];
+		const own = server[field];
+		if (!Array.isArray(stated)) return !isSha256(own) || own !== stated;
+		return (
+			!Array.isArray(own) ||
+			own.length !== stated.length ||
+			stated.some((hash, at) => !isSha256(own[at]) || own[at] !== hash)
+		);
+	});
 }
 
 /** A result scrubbed for the model, a server-made hash under SHA256_RESULT_KEYS kept whole. */
@@ -120,36 +147,33 @@ export function scrubStored<T>(messages: T): T {
 	return scrubKeeping(messages, confirmedSha256In(messages));
 }
 
-const OPEN = "";
-const CLOSE = "";
-const MARK = /([a-p]+)/g;
-const letters = (n: number): string =>
-	[...n.toString(16)]
-		.map((d) => String.fromCharCode(97 + Number.parseInt(d, 16)))
-		.join("");
-
 /**
- * Scrubbed as ever, except a whole hash in `keep`: it is set aside before the scrub and put
- * back after, so the redactor never sees its digits and nothing next to it hides in it.
- * (A marker someone wrote can only bring back a hash in `keep`.)
+ * Scrubbed as ever, except a whole hash in `keep`. There is no placeholder: each string is cut
+ * at its kept hashes, every piece between them is scrubbed on its own, and the pieces are joined
+ * again with the hashes between them (64 hex characters keep two pieces apart). The joined text
+ * is then cut and scrubbed the same way once more; a hash that is no longer whole then is
+ * scrubbed with the rest. So nothing comes out next to anything it was not next to when it was
+ * scrubbed, and no character anyone writes can bring back or join anything.
  */
 export function scrubKeeping<T>(value: T, keep: ReadonlySet<string>): T {
 	if (keep.size === 0) return scrub(value);
-	const aside: string[] = [];
-	const masked = mapStrings(value, (text) =>
-		text.replace(SHA256_IN_TEXT, (hash) =>
-			keep.has(hash) ? `${OPEN}${letters(aside.push(hash) - 1)}${CLOSE}` : hash,
-		),
-	);
-	return mapStrings(scrub(masked), (text) =>
-		text.replace(MARK, (_mark, at: string) => {
-			const index = Number.parseInt(
-				[...at].map((c) => (c.charCodeAt(0) - 97).toString(16)).join(""),
-				16,
-			);
-			return aside[index] ?? "";
-		}),
+	return mapStrings(value, (text) =>
+		scrubAround(scrubAround(text, keep), keep),
 	) as T;
+}
+
+function scrubAround(text: string, keep: ReadonlySet<string>): string {
+	// The scrub drops NUL; dropped first, it cannot make a hash whole or join two pieces.
+	const plain = text.replaceAll("\u0000", "");
+	const out: string[] = [];
+	let cursor = 0;
+	for (const match of plain.matchAll(SHA256_IN_TEXT)) {
+		if (!keep.has(match[0])) continue;
+		out.push(scrubText(plain.slice(cursor, match.index)), match[0]);
+		cursor = match.index + match[0].length;
+	}
+	out.push(scrubText(plain.slice(cursor)));
+	return out.join("");
 }
 
 /** Every hash under SHA256_RESULT_KEYS in a value that code wrote. */
