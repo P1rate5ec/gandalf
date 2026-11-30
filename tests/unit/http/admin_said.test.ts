@@ -20,6 +20,12 @@ const SAID: readonly string[] = [
 	"timing_text",
 	"words",
 	"contact_name",
+	// a message's address as stored (outbound_messages.to_address, or the contact's stored name)
+	"to",
+	// a contact's name as stored on the record (contacts.full_name)
+	"recipient_name",
+	// a product's name as stored on its record (products.name)
+	"product",
 	// a question of a kind a caller named (a service, a place, a product)
 	"label",
 	// what the owner wrote, or an assistant wrote for him, kept as a record
@@ -43,6 +49,8 @@ const SAID: readonly string[] = [
 	"request",
 	"summary",
 	"title",
+	// an announcement's subject, as the owner typed it (announcements.subject)
+	"subject",
 ];
 /** Names that are not a field: what they hold is said beside each. */
 const SAID_NAMES: Readonly<Record<string, string>> = {
@@ -51,6 +59,7 @@ const SAID_NAMES: Readonly<Record<string, string>> = {
 	now: "the answer the receptionist gives today",
 	parts: "the parts of a proposed value, as stored",
 	topic: "a topic, as somebody named it",
+	name: "a person's name as stored on the contact (a full name or a first name)",
 	title: "a stock item's title",
 	value:
 		"a field of a proposal read off a photo, or an answer that is one text",
