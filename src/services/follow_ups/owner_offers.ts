@@ -10,6 +10,10 @@ import {
 	INVOICE_TRIGGER,
 	offerKindOf,
 } from "../../domain/automations/run/runnable.js";
+import {
+	CANNOT_APPROVE,
+	mayBeCardAddress,
+} from "../../domain/delivery/card_address.js";
 import { checkFollowUpOffer } from "../../domain/pricing/follow_up_offer.js";
 import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import {
@@ -148,6 +152,9 @@ async function answer(
 			input.payload_sha256 !== payloadSha256
 		)
 			return refuse("not_allowed", SEEN_CHANGED.message);
+		// No yes for an address that may be a card number, on any path (D-116); a no stays possible.
+		if (state === "approved" && mayBeCardAddress(row.address))
+			return refuse("not_allowed", CANNOT_APPROVE);
 		const kind = offerKindOf(row.triggerId);
 		const [policy] =
 			row.triggerId === INVOICE_TRIGGER

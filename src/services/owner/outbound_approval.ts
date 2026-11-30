@@ -6,6 +6,7 @@ import {
 	purchaseRequests,
 	suppliers,
 } from "../../db/schema.js";
+import { mayBeCardAddress } from "../../domain/delivery/card_address.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
@@ -93,6 +94,8 @@ export const getWaitingMessage = async (
 
 export type ApprovalError =
 	| { code: "not_found" | "not_waiting" | "no_name" }
+	/** Its address may be a card number: no yes is taken for it, on any path. */
+	| { code: "card_address" }
 	/** It is not the message that was read out. */
 	| { code: "changed" }
 	/** The document it carries may not go now; the message says why. */
@@ -174,6 +177,9 @@ export function approveOutboundMessage(
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
 	return act<never>(deps, input, async (tx, row, carried, by) => {
+		// Before anything it carries is released: fail closed, whatever list the caller read.
+		if (mayBeCardAddress(row.toAddress))
+			throw new Undo({ code: "card_address" });
 		const released = await releaseCarried(carried, row);
 		if (!released.ok)
 			throw new Undo({

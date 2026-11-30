@@ -19,6 +19,10 @@ import {
 	stockSales,
 	tasks,
 } from "../../db/schema.js";
+import {
+	shownAddress,
+	withoutCardNumbers,
+} from "../../domain/delivery/card_address.js";
 import { moneyWithCode } from "../../domain/pricing/index.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
 
@@ -208,11 +212,12 @@ export const queuedFacts: Reader = async (deps, id) => {
 	return (
 		row &&
 		facts({
-			recipient_name: row.name,
+			// No card number in what the owner is asked (invariant 6).
+			recipient_name: withoutCardNumbers(row.name),
 			contact_id: row.queued.contactId,
 			trigger_id: row.queued.triggerId,
 			channel: row.queued.channel,
-			to_address: row.queued.address,
+			to_address: shownAddress(row.queued.address),
 			due_at: row.queued.dueAt,
 			state_now: row.queued.state,
 		})

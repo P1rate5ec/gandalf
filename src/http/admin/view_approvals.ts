@@ -1,3 +1,9 @@
+import {
+	CANNOT_APPROVE,
+	mayBeCardAddress,
+	NOT_SHOWN,
+	withoutCardNumbers,
+} from "../../domain/delivery/card_address.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
 	type Running,
@@ -16,7 +22,6 @@ import type {
 import type { Answered } from "../../services/office/lately.js";
 import type { DocumentShown } from "../../services/office/release.js";
 import { documentField } from "./approval_actions.js";
-import { mayBeCardAddress, NOT_SHOWN } from "./card_address.js";
 import {
 	block,
 	col,
@@ -49,9 +54,6 @@ const LINES: Readonly<Record<Sending, string>> = {
 	on: `${sendingWords("on")}. This may go out.`,
 	not_known: sendingWords("not_known"),
 };
-/** Over a card whose address is not shown. */
-const NO_YES =
-	"Its address may be a card number, so it cannot be approved here.";
 /** A visit's own message is made again by the program when the visit moves. */
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
@@ -102,6 +104,16 @@ const person = (name: string | null, contact_id: string | null): Fact[] =>
 				],
 			];
 
+/** The words and the name as the page shows them: a card number in them is the safety checks' mark. */
+const cardless = <
+	T extends { body: string | null; recipient_name: string | null },
+>(
+	item: T,
+) => ({
+	body: withoutCardNumbers(item.body),
+	recipient_name: withoutCardNumbers(item.recipient_name),
+});
+
 const ask = (
 	path: string,
 	shown: string,
@@ -116,6 +128,7 @@ const ask = (
 
 function message(item: MessageItem, fmt: Formatter): Shown {
 	const hidden = mayBeCardAddress(item.to);
+	const shown = cardless(item);
 	const fields = {
 		id: item.id,
 		content_sha256: item.content_sha256,
@@ -130,14 +143,14 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 		facts: [
 			["By", label(item.channel)],
 			["To", hidden ? NOT_SHOWN : said(item.to)],
-			...person(item.recipient_name, item.contact_id),
+			...person(shown.recipient_name, item.contact_id),
 			...(item.document === null
 				? []
 				: [["Goes with", documentShown(item.document, fmt)] as const]),
-			["Words", said(item.body)],
+			["Words", said(shown.body)],
 		],
 		notes: [
-			...(hidden ? [NO_YES] : []),
+			...(hidden ? [CANNOT_APPROVE] : []),
 			...(item.about_visit && item.document === null ? [VISIT] : []),
 		],
 		answers: html`${hidden ? "" : ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
@@ -147,19 +160,20 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 
 function followUp(item: FollowUpItem): Shown {
 	const hidden = mayBeCardAddress(item.to);
+	const shown = cardless(item);
 	const yes = !hidden && item.can_approve && item.payload_sha256 !== null;
 	return {
 		title: label(item.trigger_id),
 		facts: [
 			["By", label(item.channel)],
 			["To", hidden ? NOT_SHOWN : said(item.to)],
-			...person(item.recipient_name, item.contact_id),
-			["Words", item.body === null ? "Cannot be made now" : said(item.body)],
+			...person(shown.recipient_name, item.contact_id),
+			["Words", shown.body === null ? "Cannot be made now" : said(shown.body)],
 		],
 		notes: yes
 			? []
 			: hidden
-				? [NO_YES]
+				? [CANNOT_APPROVE]
 				: [
 						item.body === null
 							? "It cannot be made as it stands, so it cannot go."
@@ -400,6 +414,13 @@ export function changePage(
 	fmt: Formatter,
 ): SafeHtml {
 	const title = "Change the words";
+	const name = withoutCardNumbers(message.recipient_name);
+	const whom =
+		name !== null
+			? said(name)
+			: mayBeCardAddress(message.to)
+				? NOT_SHOWN
+				: said(message.to);
 	return page({
 		title,
 		active: "/approvals",
@@ -408,7 +429,7 @@ export function changePage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title,
-			lede: html`${label(message.channel)} to ${said(message.recipient_name ?? message.to)}. It waits for your yes with the new words.`,
+			lede: html`${label(message.channel)} to ${whom}. It waits for your yes with the new words.`,
 		})}${about_visit ? note(VISIT, "neutral") : ""}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
 			["id", message.id] as const,
 			["content_sha256", message.content_sha256] as const,
