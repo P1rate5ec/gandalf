@@ -2009,10 +2009,14 @@ and every mask uses main's redactor, so they share its limits below. Nothing rea
 | FL-181 | Card forms main's redactor misses are shown and can be approved: groups separated by `_ : * \| ( ) +` or a middle dot, a card inside a glued run of 20 or more digits, and words inside a card. The approve check, the masks and the worker's re-check all use main's redactor, so they miss the same forms | open; until RD-2 (D-132) lands |
 | FL-182 | An extension joined to a number can make the whole read as a card-shaped address, which is then never shown and never approved. No current path stores such an address | open, named 2026-11-30; no current path |
 
-## 2026-11-30: m-1 round 3, the change-words box, text replies and office records (lane `m1-approvals`), tested in simulation only
+## 2026-11-30: m-1 rounds 3 and 4, the change-words box, text replies, office records and the approvals page (lane `m1-approvals`), tested in simulation only
 
-Proof: `npx vitest run tests/integration/office/m1_round2_edge.test.ts` (PGlite, fakes; 10 passed; the acceptance set 155 files, 2215 passed, 2026-11-30,
-uncommitted on `lane/m1-approvals` at `37ea396`). Saving the change-words box with a mark left in place never overwrites
+Proof, round 3: `npx vitest run tests/integration/office/m1_round2_edge.test.ts` (PGlite, fakes; 10 passed; the acceptance set 155 files, 2215 passed, 2026-11-30,
+committed on `lane/m1-approvals` as `27e0e0b`). Proof, round 4: `npx vitest run tests/integration/office/m1_round4.test.ts` and 32 neighbouring
+approvals, delivery, follow-up and office files (PGlite, fakes; 33 files, 797 passed, 2026-11-30, at `340f904`). Round 4: campaign cards on the
+approvals page show the mark for a card number in the subject, the template words or a first name, and offer no Approve when the words
+hold one; "Lately answered" masks a follow-up's name; the follow-up approve looks at the approved template words when the message cannot
+be rebuilt; the worker's re-check reads a supplier's name. Saving the change-words box with a mark left in place never overwrites
 the stored words with the mark when the redactor's match leaves digits of its own run over (FL-180's two phones): those
 digits are kept as stored, so Approve stays closed. The receptionist's text replies are looked at for a card number by the
 worker's check before they go, fail closed. Every office record an owner-agent approval carries is masked as
@@ -2020,5 +2024,5 @@ approval_facts is. Nothing real was sent.
 
 | Id | What is open or unproven | State |
 |---|---|---|
-| FL-183 | The change-words box keeps the stored digits behind a mark only when the match leaves digits of its run over; a real card followed by more digits in its run (an expiry joined by a slash or comma) is kept as stored too, so it cannot be approved until the owner takes the mark out. A card standing alone is dropped on save, which is wrong if that match was chance. A security code mark is never put back. Where stored digits stand behind a mark, moving or taking out only some marks is refused | open, named 2026-11-30; until RD-2 (D-132) |
+| FL-183 | The change-words box keeps the stored digits behind a mark only when the match leaves digits of its run over; a real card followed by more digits in its run (an expiry joined by a slash or comma) is kept as stored too, so it cannot be approved until the owner takes the mark out. A card standing alone is dropped on save, which is wrong if that match was chance. A security code mark is never put back. Where stored digits stand behind a mark, the save is refused when a mark is moved, some are taken out, the digits (or the spaces and commas between them) touching a mark differ from what the box showed, or the words kept would not show exactly as written; the stored words then stay, and the owner takes every mark out and writes those numbers again | open, named 2026-11-30; until RD-2 (D-132) |
 | FL-184 | A text reply to a number that may be a card number (a 13-19 digit Luhn number, some foreign mobiles among them), or to a contact whose name holds one, is not sent: the worker's rule, now on replies too. The opt-out confirmation is stopped by it as well | open, named 2026-11-30 |
