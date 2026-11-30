@@ -1,0 +1,176 @@
+# RD-2 rule table: independent check against invariants 6 and 7 and D-132
+
+Document: `docs/design/2026-11-30-redaction-v2-rules.md` on `lane/rd2` at `e9d460c` (126 rows). Reviewer wrote none of it. This was a
+read-only check. The probes are throwaway scripts in the scratchpad under `rd2check/`:
+
+- `mine.mts`: my own model of sections 2 and 3 as written, built without the author's `ref.mts`.
+- `mine2.mts`: the same model with the option switches used for the measurements below.
+- `rates.mts`: seeded rates, 1,500 to 3,000 draws per row.
+- `h.mts`: runs main's `redactCardNumbers`, `CardScreen` and `guardCallerCardTexts` (the `4d0e7a0` extract) side by side.
+- `p1.mts` to `p15.mts`: single-input probes.
+
+## Verdict
+
+**Ready after the listed changes, and not before.** The expected outputs are right for the rules as written. I recomputed about 75 rows
+with my own model and they all match. That includes every F-1 row (RD-06 to RD-15), the F-2 rows (RD-42 to RD-44), the R3-1 rows (RD-N01 to
+N05, N23) and the R3-2 rows (RD-N07 to N13).
+
+The rules themselves have four invariant-6 defects:
+- Three of them keep card digits that main's live trail and provider guard remove today: changes 1, 2 and 3.
+- The fourth leaves a whole Luhn window visible with no 6/7 conflict at all: change 4.
+
+The note's default also hides the lead's call-back number where a safe alternative exists (change 8).
+
+Changes 1 to 5 change the rules. After them, every row must be re-run through the reference model, and a non-author must re-check the rows
+that flip before qa freezes anything.
+
+## What I measured (phone lost / card digits left / glued numbers masked)
+
+`main G` is the guard, the last check before the model. Columns: main TR, main G, the table as written, and P. P is the rules after changes
+1 to 5 (P is measured with a conservative barrier; see change 4).
+
+| Scenario (random draws) | main TR | main G | table | P |
+|---|---|---|---|---|
+| phone + ZIP, one text | 48.9% | 48.9% | 28.5% | 30.1% |
+| phone, then ZIP next turn | 48.9% | 48.9% | 28.5% | 30.1% |
+| two phones (comma / "or") | 98.3% | 98.3% | 0% | 0% |
+| card then phone (one text / next turn) | 27.1% / 0% | 100% / 0% | 0% | 0% |
+| phone then card (one text / next turn) | 27.8% / 0% | 100% / 99.8% | 0% | 11.9% |
+| "my unit is NNNN, call me at <phone>" | 27.0% | 27.0% | 0% | 27.0% |
+| "I need N boxes of NN by NN, call me at <phone>" | 0% | 0% | 0% | 0% |
+| **card left:** card split by one word ("wait", "sorry") in one turn | 0% | 0% | **100%** | 0% |
+| **card left:** "it's 9" + card glued into its first group | 8.6% | 0% | **59.3%** | 0% |
+| **card left:** Amex said 3-3-4-5, then a second card in the run | 6.4% | 0% | **80.2%** | 0% |
+| **card left:** Visa said 3-3-4-6, then expiry and CVV in the run | 0% | 0% | **7.4%** | 0% |
+| **card left:** card regrouped so it starts in a phone's last group | 37.6% | 0% | **18.5%** | 0% |
+| **Luhn window left whole:** phone + ZIP, 5 digits, then a card | 0% | 0% | **10.6%** | 0% |
+| glued 14 / 17 / 19-digit numbers masked | 27.5 / 80.0 / 94.8% | same | 19.0 / 40.3 / 51.2% | 27.5 / 80.0 / 94.8% |
+
+## Changes (numbered; each says what is wrong and what the table must say)
+
+1. **RD-85 and FL-173 (invariant 6 regression).**
+   - What is wrong: "ref 94111111111111111" and "my card is 94111111111111111" are kept in every path. Main TR and G mask both today.
+     The same root (windows start only at group starts) leaks a card glued into its first spoken group, "it's 94111 1111 1111 1111": 59.3%
+     of random cards, against 0% on main G. It also leaks a card that STT regroups to start inside a phone's last group: 18.5%.
+   - The table must say: a window starts at every digit that is not strictly inside a complete phone. Inside a complete phone it starts
+     at its group starts and right after its lead, as now, plus at any offset where the window is card-shaped. Card shape here only adds
+     masking.
+   - RD-85 becomes `ref [M]` in all paths. Delete FL-173.
+   - Add rows: `it's 94111 1111 1111 1111` gives `it's [M]`; `416 555 0104 111 1111 1111 111` gives `[M]`.
+   - Cost: glued numbers in TR and G stay exactly at main's level. Phone + ZIP rises from 28.5% to 30.1%.
+   - D-130's "window from the group's first digit" was meant as the narrower T1 rule. It must not narrow TR or G below main.
+2. **RD-53, RD-54 and FL-174 (invariant 6 regression; this also reverses D-122 R-7, which Bobby confirmed via CTO).**
+   - What is wrong: under the table, `my card is 4111 1111 wait 1111 1111` and `4111 1111? 1111 1111` are kept in every path, so the model
+     sees the whole card. Main TR and G mask them. A card split by any ordinary word is lost 100% of the time.
+   - The table must say: within one item, two digit runs separated by ordinary words or `!` / `?` belong to one run when each holds 4 or
+     more digits. A window may cross the word. Continuation may not.
+   - RD-53 becomes `my unit is [M], call me at [M]`. RD-54 becomes `my unit is [M], call me at [M]` → `[M]`. The R-7 pins stand.
+   - RD-69 and RD-71 are unchanged ("12" and "14" have fewer than 4 digits).
+   - Replace FL-174 with the real residual, which main shares: a card split across items by a non-filler word ("my card is 4111 1111" →
+     "wait 1111 1111") is kept. Add it as a row.
+   - Cost: "unit NNNN, call me at <phone>" is 27.0%, the same as main TR and G.
+3. **Rule B, RD-04/05/45 to 52 and FL-175 (invariant 6 leak; FL-175 is mis-stated as "not measured, needs two 13+ windows").**
+   - What is wrong: B drops the real card when the card is said in phone-shaped groups and another whole window follows.
+     - `my card is 378 282 2463 10005, 4111 1111 1111 1111` gives `my card is 378 282 2463 [M]`, keeping 10 Amex digits. That happens to
+       80.2% of random Amex. Main G: 0%.
+     - `my card is 424 242 4242 424242, 12 27, 123` keeps `424 242 4242` in 7.4% to 10.1% of expiry and CVV draws.
+   - The table must say:
+     - B never drops a card-shaped window that starts at a complete phone's first digit or right after its lead. That is D-118's rule.
+     - A card-shaped window that starts inside the phone and crosses its last digit is dropped only when a card-shaped window starts exactly
+       at the phone's end, or a complete phone follows it directly.
+     - Every other window keeps B as written, subject to change 4.
+   - Add both inputs as rows: each gives `my card is [M]`.
+   - Consequence (Q2): RD-04, RD-05, RD-49, RD-51, RD-52 and RD-59 flip to "phone masked". They hold card-shaped windows from the phone's
+     first digit: `4165550101411` (Visa-13), `4165550101411111`, `4165550106424242` and `4165550106424242424`. That is 11.9% of random
+     phone-then-card inputs, as D-118 and D-126 (`call me at [M]`) require. RD-45, RD-46, RD-47, RD-48 and RD-50 keep the phone.
+   - Rewrite FL-175 with these figures.
+4. **Rule B can leave a whole Luhn window visible (a rule 6 breach that is not a 6/7 conflict).**
+   - What is wrong: with the author's own `ref.mts`, `["609 555 0140 54223", "07013", "4783 6664 4904 2848 4458 3930 8423 9167"]` keeps
+     turn 1 whole. `609555014054223` is a 15-digit Luhn window and nothing of it is masked. Measured: 10.6% of such draws.
+   - Cause: B's trigger ("the digits after the phone hold a whole window") may sit anywhere after the phone. The dropped window's
+     non-phone digits (the ZIP) are then covered by nothing.
+   - The table must say: B drops a window that crosses a phone's edge only when every digit of it outside that phone stays masked. That
+     cover can come from windows that cross none of that phone's edges and are themselves taken, plus their continuation, or from a
+     directly adjacent complete phone.
+   - The trigger must be defined so it is not circular. The sentence "B never keeps a digit of a window that is itself masked" defines
+     nothing and should be replaced.
+   - Add the row above, with expected `[M]` → `[M]` → `[M]`.
+   - With the order defined properly, RD-14's second phone stays kept. My P figures use the stricter "phone-free windows only" cover, so
+     they are an upper bound on the loss.
+5. **RD-66 and RD-75 / FL-176 (contradicts fixed rule 4 and D-126; the conflict with rule 3 is not stated).**
+   - RD-66, what is wrong: it keeps `it is [M] 11` and `it is [M] 1111` beside the mark in one run. Main G masks them, and the D-126
+     pins expect `it is [M]`. No Luhn window from any offset holds those digits, so this is not a card leak, but it breaks rule 4 as
+     written.
+   - RD-66, the table must say: in one item, the whole separator-run beside a mark is masked, up to an untouched complete phone (rule 4).
+     The 19-digit bound of rule 3 applies across items and ordinary words.
+   - RD-66 becomes `it is [M]` in both forms.
+   - RD-75, what is wrong: the "4" of `45` lies inside the Luhn window `111111111111111114` (from digit 3, 18 digits).
+   - RD-75: after change 1, `45` gives `[M]` (qa's RED stands).
+   - FL-176 shrinks to "digits past the 19th, in a later item or after an ordinary word, that no Luhn window holds".
+6. **Phones said alone in their own turn (invariant 7; "said alone" is undefined).**
+   - What is wrong: RD-15, RD-24 to RD-26, RD-39 to RD-41 and RD-43 mask a phone said alone in its turn because later items complete a
+     window. This is D-118's direction and the same as main TR and G, so it is acceptable.
+   - Section 2 must define rule 5's "said alone" as "in a run with no other digits".
+   - FL-171 must say plainly that it covers these phones.
+   - Add a row for the fallback that invariant 7 needs: a masked, unconfirmed number is asked for again (S-1's `burned_digits`), or the
+     caller ID is kept for the call-back. No row covers this now.
+7. **FL-171 size.**
+   - The figures are correct: I get 28.0% to 28.5%, and 30.1% after change 1.
+   - Bobby accepted "about 1 in 10" in D-122. The table should state:
+     - T1 and inbound texts rise from main T1's 10.5%.
+     - TR and G fall from main's 48.9%.
+     - The cause is D-118 and D-119: windows from the phone's first digit that end inside the ZIP. That cannot be reduced without breaking
+       those rulings.
+   - Show the figure to Bobby. It does not block the REDs.
+8. **The note rows: RD-N07 to N13, N18, N30, and FL-178 (avoidable invariant-7 loss; the default contradicts D-124 C-1/C-2 and D-129).**
+   - Hiding the caller's free text first leaves no Luhn window in the shown text, so invariant 6 holds and there is no 6/7 conflict.
+   - The order must be:
+     1. Hide the caller's free text first.
+     2. Then hide the extension, when the number plus the extension holds a window (C-2).
+     3. Hide the number only when it holds a window by itself, with any printed `+cc` (D-116).
+   - The rows then read:
+     - N07, N08, N13: name hidden, number shown.
+     - N09: product hidden, number shown.
+     - N10, N11: name hidden, number or caller ID shown.
+     - N12: name and product hidden, number shown.
+     - N18: extension not shown, number shown.
+     - N30: name hidden, number shown.
+   - N15, N16, N17 and N20 to N24 are unchanged. N15 and N16 have no window over the printed digits (checked).
+   - FL-178 becomes the free-text and extension limit. The lead's number is never hidden for another field's digits.
+   - The listed `caller_digits`, `whole_text` and `extension` test changes "if Q3 keeps the default" drop out.
+9. **The spec and `ref.mts` disagree.** Say which one governs, and align the other.
+   - The spec's edge filler includes `(` and `)` (the separator list). `ref.mts`'s EDGE omits them.
+   - `ref.mts` limits edge filler to 24 characters. The spec says nothing.
+   - `ref.mts` also accepts "rest is", "and the rest is" and "then" as edge filler, beyond the spec's list.
+10. **Q1's cost line is wrong.** "Two phones joined by 'or' in 98.5%" is main CardScreen, which has no B. With B, main's reach gives
+    0.0%, measured.
+11. **Testability.**
+    - Rate rows (RD-29, RD-88, RD-N05, RD-N18, RD-N30) need the generator, seed, N and a tolerance.
+    - RD-92 and RD-93 need a numeric bound: input sizes, and at most k times main's time.
+    - RD-30, RD-N22 and RD-N25 need literal inputs, not "the Diners, JCB … of `phone_atomic`", "spread so that no seven stand together" or
+      "the `cut_recheck` cases".
+    - RD-63 and RD-91 must name their code points (U+00A0, U+2009, U+0662, U+FF0F, U+200B). They are invisible in Markdown.
+    - Note rows need the exact expected strings, or the exact hidden words per field.
+    - RD-N01 needs the year and the time zone.
+    - RD-N19 is a test fix, not a rule row. Mark it as such.
+
+Main's own live trail also leaks a little: RD-52 leaves `4242 4242`, and a card plus expiry leaves digits in 9.8% of draws. The table
+fixes both. Keep those rows.
+
+## Open questions
+
+- **Q1: mostly not Bobby's.**
+  - For TR and G, main's reach is required, because a narrower reach regresses invariant 6 and reverses R-7. Take changes 1 and 2.
+  - Bobby's part is only whether T1 and inbound texts (also web forms and tool arguments) may stay narrower to spare order numbers. That
+    choice is glued 17-digit numbers masked 40% versus 80%. It would not regress main T1.
+  - Safe default: one rule set in every path. T1 also guards finalised transcripts and the spool.
+- **Q2: B is needed, and it is unsafe as written.**
+  - Without B, 86% to 88% of phones beside a card are lost.
+  - The constrained B of changes 3 and 4 is not optional.
+  - Bobby's part: whether a phone said just before a card is kept when a card-shaped window starts at that phone (11.9% of such phones,
+    and the F-6 M6 keep pin). Keeping them reopens the leaks of change 3.
+  - Safe default: mask them (D-118, "6 wins").
+- **Q3: not Bobby's.**
+  - Default: free text first, then the extension (change 8). The shown text then holds no window, and the lead's number stays.
+  - Bobby only needs to rule if he wants rule 4 applied literally to the note. That would cost 18.3% of call-back numbers beside a
+    4-digit name.
