@@ -56,6 +56,9 @@ export function run(
 ): number {
 	const known = knownModelIds();
 	let result: ReturnType<typeof checkLifecycle>;
+	// The receptionist's model is LLM_MODEL, with no default: until an entry names it, nothing
+	// here can fail on its retirement, so every run says so.
+	let receptionistNamed: boolean;
 	try {
 		const { values } = parseArgs({
 			args: [...argv],
@@ -66,8 +69,12 @@ export function run(
 				runs: { type: "string", default: DEFAULT_RUNS },
 			},
 		});
+		const lifecycle = parseLifecycle(ctx.readFile(values.lifecycle));
+		receptionistNamed = Object.values(lifecycle.models).some((m) =>
+			m.roles.includes("receptionist"),
+		);
 		result = checkLifecycle(
-			parseLifecycle(ctx.readFile(values.lifecycle)),
+			lifecycle,
 			parseRegressionRuns(ctx.readFile(values.runs)),
 			known,
 			ctx.now(),
@@ -77,11 +84,22 @@ export function run(
 		ctx.stderr(`${NAME}: ${why.split("\n")[0]}\n`);
 		return 2;
 	}
-	for (const f of result.findings)
+	const findings = receptionistNamed
+		? result.findings
+		: [
+				{
+					model: "*",
+					level: "warn" as const,
+					reason:
+						"receptionist_not_pinned: no entry holds the receptionist role, so its model's retirement is not checked",
+				},
+				...result.findings,
+			];
+	for (const f of findings)
 		ctx.stdout(`${f.level.toUpperCase()} ${f.model} ${f.reason}\n`);
-	const fails = result.findings.filter((f) => f.level === "fail").length;
+	const fails = findings.filter((f) => f.level === "fail").length;
 	ctx.stdout(
-		`${NAME}: ${result.ok ? "ok" : "not ok"}: ${fails} failure(s), ${result.findings.length - fails} warning(s), ${known.length} model(s) known to the code\n`,
+		`${NAME}: ${result.ok ? "ok" : "not ok"}: ${fails} failure(s), ${findings.length - fails} warning(s), ${known.length} model(s) known to the code\n`,
 	);
 	return result.ok ? 0 : 1;
 }

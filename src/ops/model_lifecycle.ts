@@ -8,7 +8,8 @@ import { z } from "zod";
  * Days are UTC calendar days. Anything not exactly the pinned shape throws.
  */
 
-const id = z.string().min(1);
+/** A model id: no whitespace anywhere, or it would name nothing the code sends. */
+const id = z.string().regex(/^\S+$/);
 const date = z.iso.date();
 
 const lifecycleSchema = z.strictObject({
@@ -91,6 +92,35 @@ const dayNumber = (isoDate: string): number =>
 
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Whether following successors from a model comes back to a model already passed. */
+function leadsNowhere(models: Lifecycle["models"], from: string): boolean {
+	const passed = new Set<string>();
+	for (let at: string | null = from; at !== null; ) {
+		if (passed.has(at)) return true;
+		passed.add(at);
+		at = Object.hasOwn(models, at) ? (models[at]?.successor ?? null) : null;
+	}
+	return false;
+}
+
+/**
+ * Whether the latest runs of a model on or before today all passed. A later failure outweighs
+ * an earlier pass, and so does a failure on the same day.
+ */
+function latestRunPassed(
+	runs: readonly RegressionRun[],
+	model: string | null,
+	today: string,
+): boolean {
+	const dated = runs.filter((r) => r.model === model && r.run_on <= today);
+	const latest = dated
+		.map((r) => r.run_on)
+		.sort()
+		.at(-1);
+	const last = dated.filter((r) => r.run_on === latest);
+	return last.length > 0 && last.every((r) => r.passed);
+}
+
 export function checkLifecycle(
 	lifecycle: Lifecycle,
 	runs: readonly RegressionRun[],
@@ -112,6 +142,12 @@ export function checkLifecycle(
 			"warn",
 			`facts_stale: the provider facts were taken on ${lifecycle.taken}, more than ${STALE_DAYS} days ago`,
 		);
+	if (lifecycle.taken > today)
+		add(
+			"*",
+			"warn",
+			`facts_from_the_future: taken is ${lifecycle.taken}, after today`,
+		);
 	const known = new Set(knownModelIds);
 	for (const model of known)
 		if (!listed(model))
@@ -131,6 +167,22 @@ export function checkLifecycle(
 				"fail",
 				`successor_not_in_lifecycle: its successor ${successor} is not listed`,
 			);
+		if (leadsNowhere(lifecycle.models, model))
+			add(
+				model,
+				"fail",
+				"successor_cycle: following its successors comes back round, so nothing replaces it",
+			);
+		const next =
+			successor !== null && listed(successor)
+				? (lifecycle.models[successor]?.retires_on ?? null)
+				: null;
+		if (retires_on !== null && next !== null && next <= retires_on)
+			add(
+				model,
+				"fail",
+				`successor_retires_first: its successor ${successor} retires on ${next}, not after it (${retires_on})`,
+			);
 		if (retires_on === null) {
 			if (entry.use === "pinned")
 				add(
@@ -143,16 +195,11 @@ export function checkLifecycle(
 		const left = dayNumber(retires_on) - day;
 		if (left <= 0)
 			add(model, "fail", `retired: it was retired on ${retires_on}`);
-		else if (
-			left <= WARNING_DAYS &&
-			!runs.some(
-				(run) => run.model === successor && run.passed && run.run_on <= today,
-			)
-		)
+		else if (left <= WARNING_DAYS && !latestRunPassed(runs, successor, today))
 			add(
 				model,
 				"fail",
-				`no_successor_run: it retires on ${retires_on}, in ${left} day(s), with no passing run of ${successor ?? "a successor (none is named)"}`,
+				`no_successor_run: it retires on ${retires_on}, in ${left} day(s), with no passing latest run of ${successor ?? "a successor (none is named)"}`,
 			);
 	}
 
