@@ -1,4 +1,4 @@
-# RD-2, redaction v2: the rule table (2026-11-30, revision 6)
+# RD-2, redaction v2: the rule table (2026-11-30, revision 7)
 
 Status: this is step 1 of D-132, the spec. It contains no code.
 
@@ -211,7 +211,9 @@ How the spec applies the fixed rules (rows cite these letters):
   - (b) **The key completes no card.** No card-shaped window that ends at this key starts where a card may begin: at an item's first
     digit, or at the first digit of a group of 4 or more digits.
 
-  Otherwise the key is card entry: the card path runs, and no answer is read. Either way the transcript keeps what rules A to E give
+  Otherwise the key is card entry: the card path runs, and no answer is read. The decision is exposed as `answer_key: "1" | "2" |
+  undefined` on `CardScreen`'s `Screened`: set only when (a) and (b) hold, `undefined` for card entry. `input_handlers.ts` reads only
+  this field, and RD-121's rate counts `answer_key !== undefined` (round 2). Either way the transcript keeps what rules A to E give
   (usually `[M]`), and the key's digit is never stored. Rule K decides only how the key is read, never what is masked.
   - Cost to invariant 7 (checker, section 5 LCG, seed 11, 2,000 cards per brand, six brands, three layouts): a genuine yes or no is lost
     in 0.0% after a keyed card; after a card spoken in groups of 4, 0 to 2.0% for 15 and 16 digits and at most 4.2% for Visa-19. A
@@ -350,7 +352,7 @@ How the spec applies the fixed rules (rows cite these letters):
 | RD-116 | T1, TR, G | `my card is 4111 next one one one one 1111 1111` | `my card is [M] next [M]` | A, F (word join; "one" after "next" is followed by digits, so it is no count) | qa edge review E6 (rev 5) | 6 | no | rev 3 kept it |
 | RD-117 | T1, IN, TR, G | rate: `call me at +D…` with 12, 13, 14 and 15 digits (section 5 generator: `+`, then `1 + rnd(9)`, then `rnd(10)` digits); and the fixed `call me at +4222222222222` | masked in 0.0% / 10.0% / 20.8% / 29.4%, ±2.0 each; the fixed one `call me at [M]` (13 digits, Luhn from its first digit) | 5 (12 digits or fewer), 6, A, D | b1-7 (rev 5) | 6 wins | FL-179 | – |
 | FL-180 | A second card's first key read as an answer. Under rule K, a single `1` or `2` key after a complete card is read as yes or no. When a second card starting with 1 (UATP) or 2 (2-series Mastercard) is keyed one digit per entry, its first key is read as an answer in 98.8% of cases overall (88.0% to 100.0% by cell). Measured with `ref4.mts` and a probe of the final rule K (`t17.mts`): section 5 LCG, seed 11, 2,000 cards per cell. The first card is one of six brands (Visa-16, Visa-19, MC 51 to 55, MC 2-series, Amex, UATP), keyed whole with `#` or spoken in groups of 4. The second card is UATP (first key `1`) or MC 2-series (first key `2`). Every keyed-whole cell is 100.0%. The spoken cells are 88.0% to 100.0%, the lowest after a Visa-19: there a card-shaped window ending at the key can start at a group start, so (b) fails. The checker's earlier 92% to 97% came from a variant of the rule, not rule K. The digit is never stored; it is masked once the card completes (invariant 6 holds). The cost falls on invariant 3: a read-back may be confirmed or declined by a card digit, and the card that completes later withdraws what it touches. Neighbour of FL-177. Rows RD-119, RD-121 | – |
-| RD-118 | TR, G, K | `7` × 45 (k) → `411111111111111` (k) → `1` (k) | every item `[M]`; the `1` is card entry, no answer is read (fails (a): no card-shaped window ends at the end of an earlier item; fails (b): `4111111111111111` starts at item 2's first digit) | A, K | qa rd2-q4 F2, r1 (rev 6) | 6 | no | the build read the `1` as yes |
+| RD-118 | TR, G, K | `7` (k), each key its own entry, × 45 → `411111111111111` (k) → `hmm` (speech) → `1` (k) | the first 27 `7` entries unchanged, the next 18 each `[M]`; the card `[M]`; `hmm` unchanged; the `1` `[M]`, and it is card entry (`answer_key` undefined): it fails (a), since no card-shaped window ends at the end of an earlier item, and (b), since `4111111111111111` starts at the card item's first digit. A key that completes a card is card entry; the 18 keys within 19 digits of the card's windows are masked and the 27 before them kept (rule C; earliest window `[29, 46)`) | A, C, K | qa rd2-q4 F2, r1, round 2 (rev 7) | 6 | no | the build read the `1` as yes, and masks item 0 too (code bug, round 2) |
 | RD-119 | TR, G, K | `my card is 4111 1111 1111 1111` → `2#` (k) | `my card is [M]` → `[M]#`; the key is read as "no" ((a) holds: `4111111111111111` ends at item 1's last digit; (b) holds: no card-shaped window ending at the `2` starts at an item's first digit or a 4-digit group's first digit). The same with `1` is read as "yes". Rate: a genuine key after a keyed card lost 0.0%; after a spoken grouped card 0 to 2.0% (15, 16 digits), at most 4.2% (Visa-19); a card's last digit read as a key 0.0% (checker) | C, K | qa rd2-q4 F3, r1 (rev 6) | 7 kept, 6 held | no | build 1: the key went the card path, 32% to 47% of answers lost |
 | RD-120 | TR, G | `my card is 4111 1111 1111 111` → `next one` | unchanged → unchanged (the last digit is a count, rule rc-b; the 15 digits hold no window) | rc-b, A | r1 (rev 6), qa "seen, not pinned" | 6 kept | FL-174 | main the same |
 | RD-121 | TR, G, K | rate: a complete first card (six brands; keyed whole with `#`, or spoken in groups of 4), then a second card keyed one digit per entry, first key `1` (UATP) or `2` (MC 2-series); seed 11, 2,000 cards per cell (`t17.mts`) | the first key is read as an answer in 98.8% overall, 88.0% to 100.0% by cell, ±2.0; every item's transcript text as rules A to E give | K | r1 (rev 6) | 6 held; invariant 3 cost | FL-180 | – |
@@ -458,6 +460,9 @@ rate of section 5 is unchanged except RD-107's correction.
 
 Revision 6 (round 1 rulings) added rule K, RD-118 to RD-121, a sentence in FL-174, and FL-180. Rule K changes no masking: every row's
 expected text is the same on `ref4.mts`; RD-118 and RD-119 were run through it and a probe of rule K (`t16.mts`).
+
+Revision 7 (round 2 rulings) rewrote RD-118: `hmm` before the key, and the first 27 keys kept by rule C (`ref4.mts`, `t18.mts`). Rule K
+now names its field, `answer_key`.
 
 ## 5. Named limits to write (`docs/limitations.md`, with RD-2's docs)
 
