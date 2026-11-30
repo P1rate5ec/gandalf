@@ -1103,3 +1103,13 @@ still his to check.
   first, then push or merge exactly the commit the CTO answers "APPROVED <commit>", the secret scan right before. No pull request merged on
   GitHub, no deploy, never a push of a branch whose push deploys. Also: work every remaining unit that needs no human, both workers carded,
   until only items needing Bobby are left; the 8 hour cap holds.
+- **D-113 F-01 review S-8: page only (Bobby via CTO, 2026-11-29, under his delegation "make a reasonable decision on all other things").** A
+  value the caller never agreed to (an expired or superseded details proposal) stays on the call-note page, marked "(not confirmed)", and is
+  left out of the owner's text message. Why: those values are the model's own tool arguments; a text is easy to act on without the caveat
+  (calling back a wrong number); D10 keeps digits tightly held. Narrows the approved design (D-103, spec section 7); can be undone. A failing
+  test first proves the text leaves the unconfirmed number out.
+- **D-114 The team guard after Bobby's fix (Bobby via CTO, 2026-11-29).** Lane worktrees under `var/wt/<lane>` follow the repo's normal rules
+  for every role, so lanes run in parallel again, one worktree each, and still one migration lane at a time. The orchestrator may run
+  `pnpm test:pg` and `pnpm ci:local --record` against its throwaway server on 127.0.0.1; workers may not; the address is never written down.
+  A worktree is taken away only when it is clean and all its commits are on a remote, with the plain command (never forced); no branch is
+  deleted. Session logs, decision records and reviews are committed as they are written and go with each ready-to-push.
