@@ -49,3 +49,24 @@ Area codes starting with 37 (no network); how real transcribers group spoken car
   included), so what the database says matches what the engine holds and the owner can clear it.
 - **D-4:** no change.
 - **Mutants:** M3c, M4, M6b get tests that kill them; M9, M11 are named as low impact.
+
+## Fix round 1 (2026-11-29): in progress, parked at the session's end (not reviewed)
+
+REDs `1f2ab78` (the atomic phone, D-1 to D-3, mutants M3c, M4, M6b). The implementer's source is the `wip:` commit after it; it was stopped
+by the session's end, before its report and before any review.
+- Done: `complete_phone.ts` rewritten (`phoneAt`, `phoneWindowAllowed`: a window overlapping a phone only from its first group, or after its
+  1 / +cc, covering all of it and card-shaped; phone words only in the 40 characters before a run; card words once per text). New
+  `luhn.ts` (`passesLuhn` moved; `redact_card_numbers.ts` re-exports it). `findCardSpans(run, phone)` applies the rule in the one linear
+  finder; `splitCardAcross` the same across turns. `card_stream.ts`: phone spans and group ends per piece, `phoneAllows` on every trail
+  window; `push(seq, text, kind)` with `kind` from `card_screen.ts` and `"keypad"` from `provider_card_guard.ts`. D-3 in
+  `inbound_messages.ts`: the stored classification is the stricter of the raw and the stored body's readings.
+- Runs at the wip commit (machine load about 280): the 7 lane files 212 of 212; tsc, biome, boundaries 0. Neighbour sweep 32 of 35 batches:
+  189 files passed, 2 failed, both about 800 s (likely the load, not confirmed): `tests/unit/receptionist/w2_13b_never_unscreened.test.ts`,
+  `tests/unit/receptionist/w2_13b_spool_once.test.ts`. Not run: the last 3 batches, `tests/unit/receptionist/w2_r3*` (6 files),
+  `tests/unit/safety/*` (9 files), `tests/unit/services/w2_13r6_mask_long_numbers.test.ts`, `w2_hr1r1_pins_units.test.ts`, `w2_hr5_mask_long_numbers.test.ts`.
+- Open for the coordinator: the implementer reports one gap the frozen tests require: `["my number is 424 242 4242", "42424299"]` is redacted
+  on main and kept on the lane (the card's end glued to more digits in one spoken group; the trail takes a phone window only where a group
+  ends, which the frozen "1200 Main Street", "extension 1007" and spoken-halves pins need). A 20,000-case probe found no other lane-only leak.
+  To rule on: accept as a named limit, or a red test and a different rule. Then the rest of the sweep, a fresh Opus re-review, docs
+  (FL-98 closed, residual limits), `pnpm check`.
+- qa's research for the full digit-withholding design: `stages/01_discovery/output/2026-11-29-d10-research.md`.
