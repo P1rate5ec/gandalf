@@ -1113,3 +1113,16 @@ still his to check.
   `pnpm test:pg` and `pnpm ci:local --record` against its throwaway server on 127.0.0.1; workers may not; the address is never written down.
   A worktree is taken away only when it is clean and all its commits are on a remote, with the plain command (never forced); no branch is
   deleted. Session logs, decision records and reviews are committed as they are written and go with each ready-to-push.
+- **D-115 Never wait on a block; lanes outside the repo for now (Bobby via CTO, 2026-11-29, 21:25).** When something blocks (a guard
+  refusal, a stuck dialog, a failed fix round, a question for Bobby), the orchestrator takes the safe default, records it, sends it by
+  team-msg and moves every idle worker to the next unit at once; both workers hold a card at all times. A blocked route is replaced only by
+  one the guard allows that stays inside the repo's rules; the guard is never defeated. The work that leads to Bobby's own testing goes
+  first. Until his `var/wt` guard patch, new lane worktrees live at `~/Documents/gandalf-lanes/<lane>`.
+- **D-116 F-01's fix round 2 (orch-gandalf, 2026-11-29; coordinator's ruling, not Bobby's).** A number shown by the call note (caller ID or
+  saved number) is shown only when no card-shaped Luhn number of 13 to 19 digits is formed by its digits, whole, after its 1 or country
+  code, or joined with its extension; otherwise "a number not shown (it may be a card number)". For the 5-digit name rule and any caller's
+  free text the note shows, CJK numerals and digit words count as digits. F-01 stays out of `main` until its nine edge tests pass.
+- **D-117 Session end for a fresh restart (Bobby via CTO, 2026-11-29, 21:35).** No new units; workers finish their cards; everything worth
+  keeping committed; one ready-to-push for every branch with unpushed commits; the handoff in `docs/sessions/RESUME-PROMPT.md`.
+  Merges into `main` only for work that is finished, reviewed and gated; tonight none is (the full gates broke on machine load), so every
+  branch is a push only.

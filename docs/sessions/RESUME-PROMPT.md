@@ -7,7 +7,7 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 (D-099 to D-107), the newest sections of `docs/limitations.md`, `docs/decisions/open_questions.md` Q-63 to Q-67, and
 `~/Documents/wiki/agent_os/handoff.md`.
 
-**Read first: `docs/sessions/2026-11-29-progress-report.md`** (what is done, what waits for Bobby, what is next).
+**Read first: the Handoff below**, then `docs/sessions/2026-11-29-progress-report.md` (what is done, what waits for Bobby, what is next).
 
 ## Standing instructions from Bobby (2026-11-29)
 
@@ -23,40 +23,80 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 - Bobby wants one fresh session per repository; this one covers gandalf only.
 - His "yes sync up and keep going" (2026-11-29) is not read as "yes to all": D10, D11, Q-65 to Q-67 stay open until he answers.
 
-## Where things stand (2026-11-25 17:45; all in simulation)
+## Handoff: orch-gandalf, 2026-11-29 21:50 (auto run 18:57 to 21:50, ended by Bobby for a fresh restart, D-117)
 
-- `main` on GitHub = `lane/w1-int`, merged on Bobby's word ("ok pause and push and merge to github", 2026-11-25). It holds the
-  fix lanes (card, rest, fixe), the competitor research, the plans and designs, UI-02 (the new look: six places, phone bar,
-  owner's words, dates like "Today, 11:47") and F-02 (the clock, `pnpm clock`, migration 0018). Each was reviewed independently
-  (reports in `stages/07_review/output/2026-11-25-*.md`; verdicts "merge").
-- **The recorded gate has NOT passed on it.** Three recorded runs (`c766d36`, `4d5796a`, `a1188c8`) failed only on the gate job's
-  30 minute limit; secrets, audit and PostgreSQL (153 of 153) passed. A whole-suite run without the limit on `4d5796a`: 12,668
-  passed, 4 failed on time limits (all pass alone). A second one on `522c365` was stopped part way at the pause; its 15 failed files,
-  run alone, 310 of 310 passed. D1 (merge only after a recorded pass) was set aside by Bobby's word for this merge only.
-- Lanes paused part way, on origin as `wip:` commits, NOT reviewed, tests not all green:
-  - `lane/w1-f04` (`var/wt/w1-f04`): form protection (Origin check) and F-04, the approvals queue. Tests by the test author done;
-    implementer had done tasks 1, 2, 5 and part of 3, 4, 6, 7. Owed: one test for "withdrawn because the visit changed".
-  - `lane/w1-f01` (`var/wt/w1-f01`): F-01, the call note (migration 0019). Tests done; implementer had tasks 1 to 8 partly green.
-  Resume each with a NEW implementer (opus) on its branch, then the security review (opus, fresh), as in its plan.
-- Not started: F-03a (`docs/superpowers/plans/2026-11-25-wave1-f03a-tasks-leads-plan.md`), UI-03 Home, F-03b contacts (own design).
+Every claim is "implemented and tested in simulation" (PGlite, fakes, a throwaway PostgreSQL 17 on 127.0.0.1 for `tests/postgres`, D-108;
+stopped and deleted at the end). Nothing real was sent, called or deployed. Session log: `docs/sessions/2026-11-29-orch-auto.md`.
+**No full `pnpm check` passed tonight**: the machine's load reached 280 and single tests took 800 s (time limits, not code). So nothing
+was merged into `main`; every branch below went up as a push only (if the CTO approved it; see `~/Documents/wiki/git/gandalf/log.md`).
 
-## Waiting for Bobby
+### Lane table (tips at the handoff)
 
-1. **D10** digits (D9/D-101): A, a small lane now (complete phone not mixed with other digits; screen inbound texts, FL-98) and the
-   full design `docs/superpowers/specs/2026-11-25-digit-withholding-design.md` before any live call (recommended); or B, all now.
-2. **D11** the gate's 30 minute limit: A, raise it to 90 (recommended); or B, wait for a quiet machine.
-3. **Q-65** (closed urgent items stay closed; recommended yes), **Q-66** (lift an unreadable STOP by hand; yes), **Q-67** (old
-   "Estimate sent today" button: keep until estimates are used for real). Q-63, Q-64 before any first real send.
-4. The approvals button words differ from the design: "Approve" with "Sending: on. This may go out." (the worker cannot know a
-   message's own switch).
-5. Machine: the shared PostgreSQL on 54329 hangs (its postmaster waits opening a file in `var/pg17`); lanes used a throwaway one on
-   54331 in the session scratchpad, stopped at the pause. Other projects' builds keep the load at 30 to 150.
+| Branch | Tip | State | Proof (commands, counts, exit) | Next |
+|---|---|---|---|---|
+| `main` | `4d0e7a0` | unchanged tonight | recorded pass still `bb9afd1` (2026-11-23) | recorded gate once lanes merge |
+| `k1/kernel` | this commit | D11 (ci.yml gate 30 to 90 min, `c0e3acf` test first), D-108 to D-117, session log, this handoff | D11 tests 153 passed, exit 0 | merge into `main` with the first lane merge |
+| `lane/w1-f04` (F-04 approvals queue, Origin check) | `ab0fd10` | reviewed (fresh Opus, merge after fixes), fix round 1 done: A-1 `238b982`, A-2 `716aae8`, A-3 `8de5aba`, page words `0d8d5b9`; docs `ab0fd10` | lane's 19 files 431 passed exit 0 (at `238b982`); `pnpm test:pg` 33 files 166 passed exit 0; `pnpm check` NOT completed (stopped at load 282) | `pnpm check` alone on a quiet machine, then merge into `main` (CTO-checked) |
+| `lane/w1-f01` (F-01 call note, migration 0019) | `69ac64b` | reviewed, fix round 1 done (`73b6874` tests, `870e6f9` S-1 to S-8, `93db763` labels); qa's 9 edge tests `7735929` RED (card digits reach the owner's text); round-2 rulings D-116 in the review file | acceptance 8 files 343 passed exit 0 (at `870e6f9`); `pnpm test:pg` 35 files 159 passed exit 0; `pnpm check` at `1cd5bba` exit 1: `admin_said` (fixed `93db763`) and `ui_preview` (the evening seed, fixed on F-04 `6c03fc9`) | fix round 2 (the last): coder (Opus) makes `tests/integration/delivery/call_note_edge.test.ts` pass under D-116; else park and leave F-01 out of `main` |
+| `lane/d10-a` (D10 option A, FL-98) | `6d846c1` | reviewed (D-1 blocker), round-1 REDs `1f2ab78`, round-1 source `bcebd2a` **wip, not reviewed**; state in `stages/07_review/output/2026-11-29-d10-a-security-review.md` "Fix round 1" | 7 lane files 212 passed exit 0; tsc, biome, boundaries 0; neighbour sweep 32 of 35 batches, 2 red at 800 s (load?) | rule on the gap `["my number is 424 242 4242","42424299"]`; finish the sweep; fresh Opus re-review; docs |
+| `lane/w1-int2` | `60d251b` | `k1/kernel` + F-04 (to `238b982`; its docs `ab0fd10` not yet in) + F-01 (to `93db763`) + test-day guide `7522181` + resume/progress `60d251b` | tsc, biome, boundaries 0 at `bbe86ca`; no full gate | rebuild after F-04's gate and F-01's round 2; then the merge into `main` |
+| `lane/w1-f03a` (F-03a tasks and leads) | `101924b` | plan rulings of 2026-11-29 and qa's map `stages/03_plan/output/2026-11-29-f03a-map.md` | docs only | REDs Tasks 1 to 3 (qa) |
+| `lane/w1-reg` (automation registry) | `d6eb468` | audit `95da63f` (22 entries wrongly `not_built`); REDs `d6eb468` (104 red, 1353 others green; 1 pin changed: entry 4's `max_sends` now a db setting) | `npx vitest run tests/unit/automations`: 104 failed (by design), 1353 passed | GREEN by the coder (Opus): registry.ts and needs.ts only |
+
+Worktrees: the main checkout is on `k1/kernel`. Lanes at `~/Documents/gandalf-lanes/{int2,f03a,reg}` and `var/wt/w1-f01`. The D10 lane's
+worktree and `f04r`, `k1` (detached) are in a session scratchpad and will vanish: run `git worktree prune`, then
+`git worktree add ~/Documents/gandalf-lanes/d10 lane/d10-a` and `pnpm install --frozen-lockfile --prefer-offline` there. Nothing removed tonight.
+
+### Next units, in order (both workers carded at all times)
+
+1. **F-01 fix round 2** (coder, Opus; card: the rulings D-116 in `stages/07_review/output/2026-11-29-w1-f01-security-review.md`, last part;
+   files likely `src/domain/call_note/strip.ts`, `note.ts`, `src/services/call_note_records.ts`; acceptance the 9 edge tests plus the 8
+   acceptance files and neighbours).
+2. **Registry GREEN** (`lane/w1-reg`, coder or an Opus subagent; the test author's notes: 17 and 21 name `src/tools/public/appointment_type.ts`,
+   10 names `builders_calls.ts` and `src/services/delivery/source_alert.ts`, 14 names `sequence_tasks.ts`; `SERVICES_CATALOGUE` is shared with 7 and 22).
+3. **F-03a REDs** (qa, in `gandalf-lanes/f03a`): Tasks 1 to 3 from the map's RED list (`tests/unit/office/act_common.test.ts`,
+   `tests/integration/office/act_rows.test.ts`, `task_acts.test.ts`, `urgent_close.test.ts`); then the coder; then a fresh Opus review.
+4. **D10**: the gap ruling (accept as a named limit, or a red test and a different rule), the last 3 neighbour batches (the
+   `w2_r3*`, `tests/unit/safety/*`, `w2_13r6`/`w2_hr1r1`/`w2_hr5` files), the 2 red receptionist files alone, re-review, docs (FL-98 closed).
+5. On a quiet machine, one gate at a time under `lockf -k /tmp/agent-team-gate.lock`: `pnpm check` on F-04, then int2 rebuilt
+   (`k1/kernel` + F-04 + F-01 after round 2), `pnpm test:pg`, then `ready-to-push` with the merge into `main`; then `pnpm ci:local --record` on `main`.
+6. Q-66 lane (lift an unreadable STOP by hand, D-111), UI-03 Home, F-03b. Q-65 is inside F-03a Task 6.
+7. Bobby's test day (`docs/runbooks/test_day.md`, "What is new to try (2026-11-29)").
+
+### Decisions taken tonight (all in `knowledge/decisions.md`)
+
+D-108 throwaway PostgreSQL (Bobby via CTO). D-109 D10 option A (Bobby via CTO). D-110 D11 limit 90 minutes (Bobby via CTO). D-111 Q-65
+yes, Q-66 yes in its own lane, Q-67 the button stays (Bobby via CTO). D-112 push and merge only on the CTO's "APPROVED <commit>" (Bobby via
+CTO). D-113 F-01 S-8 page only (Bobby via CTO). D-114 the guard after Bobby's fix (Bobby via CTO). D-115 never wait on a block; lanes at
+`~/Documents/gandalf-lanes/` until the patch (Bobby via CTO). D-116 F-01 round 2 (coordinator's ruling). D-117 the session end (Bobby via CTO).
+Open: the rows Q-65 to Q-67 in `docs/decisions/open_questions.md` still read "open" (the lead may not edit that file; the answers are D-111).
+
+### Parked residuals
+
+- `pnpm check` on every lane (machine load). The shared PostgreSQL on 54329 still hangs; use a throwaway one in the scratchpad (D-108).
+- F-01 named limits (FL-149 to FL-155: "Mary St. Clair", names with 5 or more digits, extension shown, the call_note pass not time-limited).
+- D10's glued-group gap above; FL-98 open until D10 merges.
+- `/approvals` button words differ from the design ("Approve" with "Sending: on. This may go out.").
+- Leftover worktrees to judge later under D-114's rule: `var/wt/f-sec`, `var/wt/w1-f04` (detached), `/private/tmp/claude-501/d10main`.
+
+### Standing rules for the next session
+
+- Push or merge only after `team-msg ready-to-push "<branch> <commit> <gates + exit codes> <what into what>"` and the CTO's
+  "APPROVED <commit>", exactly that commit, gitleaks (`pnpm secrets`) right before; no force push, no PR merged on GitHub, no deploy.
+  After each push: mirror to the `wiki` remote, update `~/Documents/wiki/git/gandalf/`, run the wiki sync.
+- Never wait on a block (D-115): safe default, record it, team-msg it, card the idle worker at once. Never route around the guard.
+- Subagent shell stays plain: no zsh array expansions or parameter tricks; one plain command per batch, or a bash script file in the scratchpad.
+- coder-gandalf is a Claude agent on Opus: no `/model` lines on cards. qa-gandalf is Grok: word attack cards neutrally ("edge-case tests").
+  Kimi (kimi-gandalf) is out until its window clears; it holds no card.
+- Every Agent call names a model (opus for code, tests and security review; sonnet for mechanical work). The implementer never verifies.
+- Only the lead may run `pnpm test:pg` and `ci:local --record` against its throwaway server; the address is never written down.
 
 ## How to run the test drive
 
 `pnpm admin:set-login` once (Bobby), then `pnpm testdrive` in Bobby's own terminal (it asks for the
 model key, hidden; `--fresh` resets its database, `--no-voice`, `--no-open`). The full guide is
 `docs/runbooks/test_day.md`. An agent never reads the key and never creates a login (invariants 6, 12).
+What is new since the last test day (approvals, the call note, the Origin rule): `docs/runbooks/test_day.md`, "What is new to try (2026-11-29)".
 
 ## Only Bobby can
 
@@ -66,17 +106,6 @@ a number, make a public address (`docs/runbooks/carrier.md`); say yes to any pus
 deploy, real call or real message (invariant 8: the standing push word is not a standing approval
 for a new push); answer Q-51 to Q-62 and the older open ones; revoke the key he once pasted in chat;
 read every decision marked FOR BOBBY TO CHECK.
-
-## The open list, in order
-
-1. Bobby's answers above. Then a recorded gate on `main`'s tip (D11), alone, clean tree:
-   `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:<port>/postgres" pnpm ci:local --record`.
-2. Finish `lane/w1-f04` and `lane/w1-f01` (new implementers, then security review), then F-03a, UI-03, F-03b, in the design's order.
-3. D10's lane (FL-98 first: inbound text bodies are stored unscreened).
-4. Boot the test drive; Bobby's real testing (`docs/runbooks/test_day.md`; `pnpm admin:set-login`, `pnpm testdrive`).
-5. Wave 2 only after his real-model test drive (D1). iPhone app looked at again after two weeks on his phone (D7).
-6. Older open items: FL rows by risk, the automation registry's statuses, review of what the independent review did not read,
-   weekly review (2026-W46 was due), remove `var/wt/f-sec` and the scratch Astryx clone.
 
 ## Process rules
 
