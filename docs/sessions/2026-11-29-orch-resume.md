@@ -47,3 +47,6 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 - 22:50 F01-R2 (coder, Opus): 9 of 9 edge tests; 20 files 523 passed; tsc, biome, boundaries 0. Carried to `lane/w1-f01b` `d4eaf1d`.
   Coder's open point (digits add up across fields of one note) ruled D-123: a note-wide join, 13 or more hides all caller free text.
   Next: an Opus test author for D-123 in `gandalf-lanes/f01`, then the coder builds m-1 (D-121) and D-123 there (F01-R3).
+- 23:00 D-123 REDs (Opus test author): `tests/unit/call_note/joined_digits.test.ts` 12 of 14 red (a name and three products, 4 digits
+  each, form a card; words and CJK too; 12-digit controls pass); `489bdcd` on `lane/w1-f01b`. The records hold no caller free-text request,
+  so only names and products are counted. Coder on F01-R3a (m-1); F01-R3b (D-123) queued for it. qa still on D10-Q1.
