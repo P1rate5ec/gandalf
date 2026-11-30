@@ -345,35 +345,42 @@ const git = (args: readonly string[]): string =>
 		maxBuffer: 64 * 1024 * 1024,
 	});
 
-/** The release unit of this run, from what the run uses. Without git nothing is stamped. */
-function stampRelease(
-	ctx: EvalCallersContext,
+/**
+ * The release unit of this run, from what the run uses. When it cannot be established (no git,
+ * a commit id that is refused) nothing is stamped, one line says why, and the run goes on.
+ */
+export function stampRelease(
+	run: (args: readonly string[]) => string,
+	ctx: Pick<EvalCallersContext, "stdout">,
 	models: ReleaseUnitModels,
 	demo: DemoBusiness,
 ): ReleaseUnit | undefined {
-	let commit: string;
-	let dirty: boolean;
 	try {
-		commit = git(["rev-parse", "HEAD"]).trim();
+		const commit = run(["rev-parse", "HEAD"]).trim();
 		// --no-optional-locks: a read-only status must not take the index lock others may need.
-		dirty = git(["--no-optional-locks", "status", "--porcelain"]).trim() !== "";
-	} catch {
-		ctx.stdout(
-			"release unit: none; git could not give the commit and the tree's state\n",
-		);
+		// --untracked-files=all: a user's git settings must not hide new files.
+		const status = run([
+			"--no-optional-locks",
+			"status",
+			"--porcelain",
+			"--untracked-files=all",
+		]);
+		return releaseUnit({
+			models,
+			...receptionistSurface(demo.config),
+			businessConfig: readFileSync(
+				join(DEMO_BUSINESS_DIR, "business.yaml"),
+				"utf8",
+			),
+			rubric: readFileSync(RUBRIC_PATH, "utf8"),
+			commit,
+			dirty: status.trim() !== "",
+		});
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		ctx.stdout(`release unit: none (${reason.split("\n")[0]})\n`);
 		return undefined;
 	}
-	return releaseUnit({
-		models,
-		...receptionistSurface(demo.config),
-		businessConfig: readFileSync(
-			join(DEMO_BUSINESS_DIR, "business.yaml"),
-			"utf8",
-		),
-		rubric: readFileSync(RUBRIC_PATH, "utf8"),
-		commit,
-		dirty,
-	});
 }
 
 export async function runEvalCallersCli(
@@ -515,7 +522,7 @@ export async function runEvalCallersCli(
 	);
 	const demo = loadDemoBusiness();
 	// Taken before the run: what the tree held when the calls were made.
-	const release = stampRelease(ctx, models, demo);
+	const release = stampRelease(git, ctx, models, demo);
 	const report = await runHarness({
 		mode,
 		scenarios,

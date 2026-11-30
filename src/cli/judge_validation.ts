@@ -3,10 +3,11 @@
  * human labels, per failure mode, and may it gate? The verdicts come from a judge run made
  * elsewhere.
  *
- * Usage: tsx src/cli/judge_validation.ts --labels FILE --verdicts FILE [--require MODE,MODE] [--json]
+ * Usage: tsx src/cli/judge_validation.ts --labels FILE --verdicts FILE --require MODE,MODE [--json]
  *
- * Exit: 0 every required mode may gate; 1 a required mode may not; 2 bad input. A mode that is
- * not required is reported and never changes the exit code.
+ * Exit: 0 every required mode may gate; 1 a required mode may not; 2 bad input, or no mode
+ * required (a gate that requires nothing would pass any judge). A mode that is not required is
+ * reported and never changes the exit code.
  */
 import { readFileSync } from "node:fs";
 import { parseArgs as parseNodeArgs } from "node:util";
@@ -21,7 +22,7 @@ import {
 import { isDirectRun } from "./open_database.js";
 
 const USAGE =
-	"usage: tsx src/cli/judge_validation.ts --labels FILE --verdicts FILE [--require MODE,MODE] [--json]";
+	"usage: tsx src/cli/judge_validation.ts --labels FILE --verdicts FILE --require MODE,MODE [--json]";
 
 const MODE_IDS = FAILURE_MODES.map((m) => m.id);
 
@@ -138,6 +139,10 @@ export function runValidation(input: {
 	verdictsText: string;
 	require: readonly string[];
 }): ValidationResult {
+	if (input.require.length === 0)
+		return refused(
+			"a gate must name the failure modes it requires (--require MODE,MODE)",
+		);
 	const unknown = input.require.filter((m) => !MODE_IDS.includes(m));
 	if (unknown.length > 0)
 		return refused(`unknown mode(s) in --require: ${unknown.join(", ")}`);
