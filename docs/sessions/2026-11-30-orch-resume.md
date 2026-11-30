@@ -115,3 +115,8 @@
   older guards fail (7 redact_card_numbers, 14 call-note tests whose default pair now hits RD-N23, 6 receptionist tests where a key or
   phone after a card is masked and a fallback call loses the lead: an invariant-7 question). Mutants 18 of 19 caught (M13 survives).
   RD-N32's record: audit event caller_phone_masked. The independent checker rules on all six before round 1 (D-132: at most 2 rounds).
+- 03:45 RD2-Q3 (qa edge review of RD-2 build 1) `a5b6c73`: BLOCKER E1-E5, a card read out in digit words after card words stays whole in the
+  transcript and the model prompt (the count-word rule treats a turn's leading "two..eight" as counts; main masked these; the spec has the
+  same wording), E6 a lone count word, E7 / E8 quadratic time (200k chars 17 s). Sent to the checker with the build 1 rulings. m-2 round 1
+  fix `e0f8987` (coder: F-3 in-lock re-check, F-4 wording shown as untrusted text; 1472 passed). qa takes a cancel_campaign flake seen twice
+  under load plus an edge review of round 1 (M2-Q2); the coder takes m-1 round 1 (M1-C2: 41 frozen REDs, the check in one service).
