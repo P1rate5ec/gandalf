@@ -9,8 +9,7 @@ import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	claimApproved,
-	SAME_ACT_SAID,
-	sameActInRun,
+	sameActInRequest,
 } from "../../services/owner/agent_approvals.js";
 import { scrub } from "../../services/owner/agent_redact.js";
 import {
@@ -171,15 +170,14 @@ export class OwnerToolRegistry {
 		const held = this.#prepared.get(call);
 		if (held === undefined) return refused("not_prepared");
 		const { definition, args } = held;
-		// The model repeating a money record in the same request: refused before the owner is asked.
-		if (
-			await sameActInRun(ctx.deps, {
-				run_id: ctx.run_id,
-				action: definition.name,
-				args,
-			})
-		)
-			return refused("already_recorded", { message: SAME_ACT_SAID });
+		// A money act this request (any of its runs) already did: refused before the owner is asked.
+		const same = await sameActInRequest(ctx.deps, {
+			task_id: ctx.task_id,
+			action: definition.name,
+			args,
+		});
+		if (same !== undefined)
+			return refused(same.code, { message: same.message });
 		const read = await this.#read(ctx, held);
 		if (!read.ok) return read;
 		const bound: PreparedCall = Object.freeze({
@@ -267,6 +265,9 @@ export class OwnerToolRegistry {
 						claimed.code === "mismatch" && record !== undefined
 							? "changed"
 							: claimed.code,
+					...(claimed.message === undefined
+						? {}
+						: { data: { message: claimed.message } }),
 				};
 		}
 		return this.#run(ctx, held, { approval_id: approval_id ?? null }, record);

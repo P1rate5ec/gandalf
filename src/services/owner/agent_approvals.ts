@@ -1,5 +1,17 @@
 import { createHash } from "node:crypto";
-import { and, asc, count, eq, gte, isNotNull, sql } from "drizzle-orm";
+import {
+	and,
+	asc,
+	count,
+	eq,
+	gte,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	or,
+	sql,
+} from "drizzle-orm";
 import {
 	auditEvents,
 	ownerAgentApprovals,
@@ -13,9 +25,15 @@ import {
 } from "../../domain/approvals/states.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { LIVE_RUN_STATES } from "../../domain/owner_agent/vocabulary.js";
+import { parseDecimalMoney } from "../../domain/pricing/index.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
-import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
+import {
+	type DbOrTx,
+	inTransaction,
+	isUuid,
+	type ServiceDeps,
+} from "../deps.js";
 import { requireLiveTask } from "./agent_live.js";
 
 /*
@@ -75,7 +93,8 @@ export async function proposeApproval(
 ): Promise<
 	Result<
 		{ approval_id: string; payload_sha256: string; created: boolean },
-		{ code: "payload_too_large" | "approval_cap" | "mismatch" }
+		| { code: "payload_too_large" | "approval_cap" | "mismatch" }
+		| { code: SameAct["code"]; message: string }
 	>
 > {
 	if (input.payload_text.length > MAX_PAYLOAD_CHARS)
@@ -122,8 +141,16 @@ export async function proposeApproval(
 		createdAt,
 		expiresAt: approvalExpiresAt("owner_action", createdAt),
 	};
-	await inTransaction(deps, async (tx) => {
+	const same = await inTransaction(deps, async (tx) => {
 		await requireLiveTask(tx, input.task_id);
+		// A money act this request already did, or is already asking about: no second question.
+		const repeat = await sameActLocked(tx, createdAt, {
+			task_id: input.task_id,
+			action: input.action,
+			payload_text: input.payload_text,
+			pending: true,
+		});
+		if (repeat !== undefined) return repeat;
 		await tx
 			.insert(ownerAgentApprovals)
 			.values({ ...row, payloadHash: hashOf(row) });
@@ -135,7 +162,10 @@ export async function proposeApproval(
 			data: { tool: input.action, task_id: input.task_id },
 			at: createdAt,
 		});
+		return undefined;
 	});
+	if (same !== undefined)
+		return err({ code: same.code, message: same.message });
 	return ok({
 		approval_id: row.id,
 		payload_sha256: row.payloadSha256,
@@ -192,7 +222,8 @@ export type ClaimCode =
 	| "not_approved"
 	| "already_used"
 	| "expired"
-	| "run_not_live";
+	| "run_not_live"
+	| SameAct["code"];
 
 /**
  * The only way a gated act starts: takes an approved row, once, for exactly this run, action
@@ -206,7 +237,7 @@ export function claimApproved(
 		action: string;
 		payload_text: string;
 	},
-): Promise<{ ok: true } | { ok: false; code: ClaimCode }> {
+): Promise<{ ok: true } | { ok: false; code: ClaimCode; message?: string }> {
 	return inTransaction(deps, async (tx) => {
 		const no = (code: ClaimCode) => ({ ok: false as const, code });
 		if (!isUuid(input.approval_id)) return no("not_found");
@@ -233,6 +264,16 @@ export function claimApproved(
 			.where(eq(ownerAgentRuns.id, row.runId));
 		if (!(LIVE_RUN_STATES as readonly string[]).includes(run?.state ?? ""))
 			return no("run_not_live");
+		// Two runs of one request with the same money act, each with a yes: only the first runs.
+		const repeat = await sameActLocked(tx, now, {
+			task_id: row.taskId,
+			action: row.action,
+			payload_text: row.payloadText,
+			exclude_id: row.id,
+			pending: false,
+		});
+		if (repeat !== undefined)
+			return { ok: false as const, code: repeat.code, message: repeat.message };
 		await tx
 			.update(ownerAgentApprovals)
 			.set({ executedAt: now })
@@ -262,73 +303,240 @@ export const ONCE_PER_REQUEST: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * How long after the first act an equal one in the same run is the same act. A run's own work is
- * capped at 15 minutes (DEFAULT_BUDGETS.run_ms), so a repeat the model makes by itself falls
- * inside it; past it the run has been waiting on the owner, and an equal call is asked again.
+ * How long after the first act's execution an equal one in the same request is the same act. A
+ * run's own work is capped at 15 minutes (DEFAULT_BUDGETS.run_ms), so a repeat the model makes
+ * by itself falls inside it. It runs from the earlier act's executed_at, never from its question
+ * and never from a refused repeat (a refusal writes no approval row).
  */
 export const SAME_ACT_WINDOW_MS = 15 * 60_000;
 
-export const SAME_ACT_SAID = "That was already recorded in this request.";
+/** Why the same act again is refused, and what the owner is told (result.data.message). */
+export type SameAct = {
+	readonly code: "already_recorded" | "may_be_recorded" | "already_asked";
+	readonly message: string;
+};
+
+export const SAME_ACT: Readonly<Record<SameAct["code"], SameAct>> = {
+	already_recorded: {
+		code: "already_recorded",
+		message:
+			"That was recorded in this request a moment ago. If there really is a second one, it needs a new request.",
+	},
+	may_be_recorded: {
+		code: "may_be_recorded",
+		message:
+			"That may have been recorded in this request: the first try stopped before its outcome was known. Check the record before recording it again.",
+	},
+	already_asked: {
+		code: "already_asked",
+		message:
+			"The owner is already being asked about that in this request. Wait for that answer.",
+	},
+};
+
+/** "NMNY": the per-request lock that orders questions and uses of the same money act. */
+const SAME_ACT_LOCK_NAMESPACE = 0x4e4d_4e59;
+
+const str = (value: unknown): string =>
+	typeof value === "string" ? value : canonicalJson(value ?? null);
 
 /**
- * Whether this run already did this act: an approval for the same action, used within the
- * window, whose approved bytes hold these same arguments. The bytes also carry what the record
- * said when it was read (a balance, the stock on hand), and that changes with the first act, so
- * only the stated arguments are compared. A use whose run is known to have ended not ok (its
- * owner_tool_executed audit) does not count: nothing was recorded, and the same call may be
- * tried again. A use with no outcome (cut off by a crash) counts: it may have run.
+ * What makes a money act the same act: its identifying fields only, amounts in integer minor
+ * units. Ignored on purpose: payment owner_words, sale sold_at, purchase provenance, return
+ * reason (the same act told otherwise is still the same act). An amount that does not parse is
+ * compared as its text.
  */
-export async function sameActInRun(
-	deps: ServiceDeps,
-	input: { run_id: string; action: string; args: unknown },
-): Promise<boolean> {
-	if (!ONCE_PER_REQUEST.has(input.action) || !isUuid(input.run_id))
-		return false;
-	const args = input.args as Record<string, unknown>;
-	const wanted = canonicalJson(args);
-	const since = new Date(deps.clock.now().getTime() - SAME_ACT_WINDOW_MS);
-	const used = await deps.db
+export function actIdentity(
+	action: string,
+	fields: Readonly<Record<string, unknown>>,
+): string | undefined {
+	const f = (name: string): unknown => fields[name] ?? null;
+	switch (action) {
+		case "payment_record": {
+			const amount = parseDecimalMoney(str(f("amount")).trim());
+			return canonicalJson({
+				invoice_id: f("invoice_id"),
+				amount_minor: amount.ok ? amount.value : `text:${str(f("amount"))}`,
+				method: f("method"),
+				received_on: f("received_on"),
+			});
+		}
+		case "sale_record":
+			return canonicalJson({
+				item_id: f("item_id"),
+				contact_id: f("contact_id"),
+				quantity: f("quantity"),
+				unit_price_minor: f("unit_price_minor"),
+				currency: f("currency"),
+			});
+		case "purchase_record": {
+			const lead = str(f("buy_lead_id"));
+			return canonicalJson({
+				...(lead !== "" && lead !== "null"
+					? { buy_lead_id: lead }
+					: {
+							owner_words: str(f("owner_words"))
+								.trim()
+								.replace(/\s+/g, " ")
+								.toLowerCase(),
+						}),
+				quantity: f("quantity"),
+				unit_cost_minor: f("unit_cost_minor"),
+				currency: f("currency"),
+			});
+		}
+		case "return_record":
+			return canonicalJson({
+				sale_id: f("sale_id"),
+				quantity: f("quantity"),
+				refund_minor: f("refund_minor"),
+				currency: f("currency"),
+			});
+		default:
+			return undefined;
+	}
+}
+
+/**
+ * Whether this owner request (its task, whichever child run) already did this act: an approval
+ * for the same action, in the same task, used within the window, whose approved bytes name the
+ * same act. With `pending`, an open or approved but unused question for the same act counts
+ * too. A use known to have ended not ok (its owner_tool_executed audit) does not block: nothing
+ * was recorded. A use with no outcome (cut off by a crash) blocks, worded as "may have been".
+ */
+async function sameActIn(
+	db: DbOrTx,
+	now: Date,
+	input: {
+		task_id: string;
+		action: string;
+		identity: string;
+		exclude_id?: string;
+		pending: boolean;
+	},
+): Promise<SameAct | undefined> {
+	const since = new Date(now.getTime() - SAME_ACT_WINDOW_MS);
+	const rows = await db
 		.select({
 			id: ownerAgentApprovals.id,
-			task_id: ownerAgentApprovals.taskId,
 			payload_text: ownerAgentApprovals.payloadText,
+			state: ownerAgentApprovals.state,
+			expires_at: ownerAgentApprovals.expiresAt,
+			executed_at: ownerAgentApprovals.executedAt,
 		})
 		.from(ownerAgentApprovals)
 		.where(
 			and(
-				eq(ownerAgentApprovals.runId, input.run_id),
+				eq(ownerAgentApprovals.taskId, input.task_id),
 				eq(ownerAgentApprovals.action, input.action),
-				isNotNull(ownerAgentApprovals.executedAt),
-				gte(ownerAgentApprovals.executedAt, since),
+				input.exclude_id === undefined
+					? undefined
+					: ne(ownerAgentApprovals.id, input.exclude_id),
+				input.pending
+					? or(
+							gte(ownerAgentApprovals.executedAt, since),
+							and(
+								isNull(ownerAgentApprovals.executedAt),
+								inArray(ownerAgentApprovals.state, ["open", "approved"]),
+							),
+						)
+					: and(
+							isNotNull(ownerAgentApprovals.executedAt),
+							gte(ownerAgentApprovals.executedAt, since),
+						),
 			),
 		);
-	for (const row of used) {
-		let stated: string;
+	let found: SameAct | undefined;
+	for (const row of rows) {
+		let identity: string | undefined;
 		try {
-			const payload = JSON.parse(row.payload_text) as Record<string, unknown>;
-			stated = canonicalJson(
-				Object.fromEntries(Object.keys(args).map((k) => [k, payload[k]])),
+			identity = actIdentity(
+				input.action,
+				JSON.parse(row.payload_text) as Record<string, unknown>,
 			);
 		} catch {
-			return true; // Bytes that cannot be read: fail closed.
+			identity = undefined; // Bytes that cannot be read: fail closed below.
 		}
-		if (stated !== wanted) continue;
-		const [failed] = await deps.db
-			.select({ id: auditEvents.id })
+		if (identity !== undefined && identity !== input.identity) continue;
+		if (row.executed_at === null) {
+			if (!isApprovalExpired(row.expires_at, now))
+				found ??= SAME_ACT.already_asked;
+			continue;
+		}
+		const [outcome] = await db
+			.select({ status: sql<string | null>`${auditEvents.data}->>'status'` })
 			.from(auditEvents)
 			.where(
 				and(
 					eq(auditEvents.action, "owner_tool_executed"),
 					eq(auditEvents.entityType, "owner_agent_task"),
-					eq(auditEvents.entityId, row.task_id),
+					eq(auditEvents.entityId, input.task_id),
 					sql`${auditEvents.data}->>'approval_id' = ${row.id}`,
-					sql`${auditEvents.data}->>'status' <> 'ok'`,
 				),
 			)
 			.limit(1);
-		if (failed === undefined) return true;
+		if (outcome === undefined) found = SAME_ACT.may_be_recorded;
+		else if (outcome.status === "ok") return SAME_ACT.already_recorded;
 	}
-	return false;
+	return found;
+}
+
+/**
+ * Before the owner is asked: whether this request already did this money act (any of its runs,
+ * within the window). Only executed acts count here; a question still open is caught when the
+ * call is proposed, so a restarted call that finds its own question is never refused.
+ */
+export async function sameActInRequest(
+	deps: ServiceDeps,
+	input: { task_id: string; action: string; args: unknown },
+): Promise<SameAct | undefined> {
+	if (!ONCE_PER_REQUEST.has(input.action) || !isUuid(input.task_id))
+		return undefined;
+	const identity = actIdentity(
+		input.action,
+		input.args as Record<string, unknown>,
+	);
+	if (identity === undefined) return undefined;
+	return sameActIn(deps.db, deps.clock.now(), {
+		task_id: input.task_id,
+		action: input.action,
+		identity,
+		pending: false,
+	});
+}
+
+/** One money act at a time per request: questions and uses of it are ordered by this lock. */
+async function lockSameAct(tx: DbOrTx, task_id: string): Promise<void> {
+	await tx.execute(
+		sql`select pg_advisory_xact_lock(${SAME_ACT_LOCK_NAMESPACE}::int4, hashtext(${task_id}))`,
+	);
+}
+
+/** The same check, under the lock, for the bytes of a question or of a use. */
+async function sameActLocked(
+	tx: DbOrTx,
+	now: Date,
+	input: {
+		task_id: string;
+		action: string;
+		payload_text: string;
+		exclude_id?: string;
+		pending: boolean;
+	},
+): Promise<SameAct | undefined> {
+	if (!ONCE_PER_REQUEST.has(input.action)) return undefined;
+	await lockSameAct(tx, input.task_id);
+	let identity: string | undefined;
+	try {
+		identity = actIdentity(
+			input.action,
+			JSON.parse(input.payload_text) as Record<string, unknown>,
+		);
+	} catch {
+		return SAME_ACT.may_be_recorded; // Bytes that cannot be read: fail closed.
+	}
+	if (identity === undefined) return undefined;
+	return sameActIn(tx, now, { ...input, identity });
 }
 
 /** The system's sweep: a task's open approvals expire (it stopped or ended). */
