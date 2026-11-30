@@ -7,7 +7,7 @@ import { taskId } from "./claim_effects.js";
 import { boundInboundText, listAddressForm } from "./claim_normalise.js";
 import { listOf, type Snapshot, snapshot } from "./claim_read.js";
 import { isRecord, safeId } from "./read.js";
-import { classifyInbound } from "./stops.js";
+import { inboundReading } from "./stops.js";
 
 /*
  * Whose events are whose (spec E-24, E-25; contract C2 and C3 as amended 2026-11-21 by
@@ -125,7 +125,7 @@ function holdsUnattributed(event: ReadEvent, fields: Snapshot): boolean {
 	if (DEFINITE.has(kind)) return true;
 	if (!INBOUND_TEXT_KINDS.has(kind)) return false;
 	if (event.over_long) return true;
-	const words = classifyInbound(fields.text);
+	const words = inboundReading(fields.text, fields.classification);
 	return words === "stop" || words === "stop_uncertain";
 }
 

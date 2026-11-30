@@ -12,6 +12,7 @@ import {
 	normaliseAddress,
 } from "../../domain/automations/engine/claim_normalise.js";
 import { classifyInbound } from "../../domain/automations/engine/stops.js";
+import { redactCardNumbers } from "../../domain/safety/redact_card_numbers.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, type ServiceDeps, type Tx } from "../deps.js";
 import { type FollowUpContext, loadContext } from "./context.js";
@@ -24,6 +25,13 @@ import { queueStopConfirmation } from "./stop_confirmation.js";
  * kind an inbound path may write): it is kept for good, cancels everything queued to that
  * person and is confirmed once if the wording is approved. An uncertain STOP holds them
  * until the owner clears it. The text is stored for the owner; no log or audit holds it.
+ *
+ * FL-98 (D-109): the body is stored with every card number replaced by the card mark, the
+ * whole body screened before it is cut (a card across the bound leaves no part behind). Its
+ * classification is the stricter of the body as it came and the body as stored (fix round 1,
+ * D-3), so the database says what the engine holds and the owner can clear it; the engine also
+ * trusts that stored reading where it holds more than the stored body would (stops.ts
+ * inboundReading).
  */
 
 const inputSchema = z.object({
@@ -103,16 +111,36 @@ async function contextOrNone(
 	}
 }
 
+type Reading = RecordedInbound["classification"];
+
+/** A body's reading, as the engine reads it: its words, and over the bound never ordinary (C2). */
+function readingOf(body: string): Reading {
+	const said = classifyInbound(boundInboundText(body));
+	return body.length > MAX_INBOUND_TEXT_CHARS && said !== "stop"
+		? "stop_uncertain"
+		: said;
+}
+
+/** A STOP over an uncertain STOP over the rest; else the first reading. */
+function stricter(first: Reading, second: Reading): Reading {
+	for (const hold of ["stop", "stop_uncertain"] as const)
+		if (first === hold || second === hold) return hold;
+	return first;
+}
+
 export async function recordInboundMessage(
 	deps: ServiceDeps,
 	raw: InboundMessageInput,
 ): Promise<RecordedInbound> {
 	const input = inputSchema.parse(raw);
 	const now = deps.clock.now();
-	const long = input.body.length > MAX_INBOUND_TEXT_CHARS;
-	const said = classifyInbound(boundInboundText(input.body));
-	/* Words beyond the bound may hold anything: never ordinary (contract C2). */
-	const classification = long && said !== "stop" ? "stop_uncertain" : said;
+	/* FL-98: no card number is kept; screened whole, before the cut. */
+	const stored = redactCardNumbers(input.body).text.slice(
+		0,
+		MAX_INBOUND_TEXT_CHARS + 1,
+	);
+	/* D-3: what is stored is what the engine reads again; the stricter reading is kept. */
+	const classification = stricter(readingOf(input.body), readingOf(stored));
 	const normal = normaliseAddress(input.channel, input.from);
 	const address = normal.ok ? normal.address : null;
 
@@ -135,7 +163,7 @@ export async function recordInboundMessage(
 				fromNormal: address,
 				contactId: contact_id,
 				/* One character past the bound keeps "too long" true for the engine. */
-				body: input.body.slice(0, MAX_INBOUND_TEXT_CHARS + 1),
+				body: stored,
 				classification,
 				receivedAt: now,
 				createdAt: now,

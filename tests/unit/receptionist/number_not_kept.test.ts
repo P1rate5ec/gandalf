@@ -3,7 +3,8 @@
 // then leaves a task that says so, and the caller ID stays as it was. Not an independent check.
 import { afterEach, describe, expect, test } from "vitest";
 import { calls, contacts, tasks } from "../../../src/db/schema.js";
-import { CardScreen } from "../../../src/domain/safety/index.js";
+import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
+import { CardScreen, passesLuhn } from "../../../src/domain/safety/index.js";
 import { NUMBER_NOT_KEPT } from "../../../src/services/number_not_kept.js";
 import { applyRecord } from "../../../src/services/spool_import.js";
 import {
@@ -27,6 +28,12 @@ afterEach(async () => {
 });
 
 const GIVEN = `my number is ${PHONE_SPOKEN}`;
+/**
+ * The phone said with no phone words (D-109 R5). Said bare, a later key can burn it by chance.
+ * Said with "my number is", the same Luhn window is redacted as on main (D-119, m-4).
+ */
+const BARE = PHONE_SPOKEN;
+const PHONE_WORDS = /\b(?:number|phone|cell|call|text|reach)\b/i;
 const LINE = "+14165550147";
 
 /** Four keys after which the phone's input is redacted by chance and no card is named. */
@@ -40,25 +47,51 @@ function chance(first: string, kind: "speech" | "keypad"): string {
 	throw new Error("none");
 }
 
+/** Four keys that make a Luhn window from `phone` which is not card-shaped (main's chance window). */
+function luhnChance(phone: string): string {
+	for (let n = 1000; n <= 9999; n++) {
+		const digits = phone + String(n);
+		let luhn = false;
+		let shaped = false;
+		for (let len = 13; len <= digits.length && len <= 19; len++) {
+			const window = digits.slice(0, len);
+			if (!passesLuhn(window)) continue;
+			luhn = true;
+			if (isCardShaped(window)) shaped = true;
+		}
+		if (luhn && !shaped) return `${n}#`;
+	}
+	throw new Error("none");
+}
+
 const notKept = async (call: CardCall) =>
 	(await call.h.db.select().from(tasks)).filter(
 		(t) => t.title === NUMBER_NOT_KEPT.title,
 	);
 
-async function withdrawn(from: string | null = null): Promise<CardCall> {
+async function withdrawn(
+	said: string,
+	from: string | null = null,
+): Promise<CardCall> {
 	const call = await cardCall({ country: "CA", from });
 	c = call;
 	call.next(saves({ full_name: "Sam Fictional", phone: PHONE_SPOKEN }));
-	expect(revealed(await call.give(speak(GIVEN)), PHONE)).toBe(PHONE.length);
-	await call.give(key(chance(GIVEN, "speech")));
+	if (said === BARE) expect(said).not.toMatch(PHONE_WORDS);
+	expect(revealed(await call.give(speak(said)), PHONE)).toBe(PHONE.length);
+	await call.give(
+		key(said === BARE ? chance(said, "speech") : luhnChance(PHONE)),
+	);
 	const [action] = await actionsOf(call.h.db);
 	expect(action?.status).toBe("expired");
 	return call;
 }
 
-describe("a number withdrawn by a chance window", () => {
+describe.each([
+	["bare", BARE],
+	["given, my number is", GIVEN],
+])("a number withdrawn by a chance window (%s)", (_how, said) => {
 	test("the caller hangs up: the name is kept, and a task says a number was not", async () => {
-		const call = await withdrawn();
+		const call = await withdrawn(said);
 		await call.session.end("caller_hangup");
 		const [task, ...more] = await notKept(call);
 		expect(more).toEqual([]);
@@ -73,7 +106,7 @@ describe("a number withdrawn by a chance window", () => {
 	});
 
 	test("the model is told to ask for it again", async () => {
-		const call = await withdrawn();
+		const call = await withdrawn(said);
 		await call.give(speak("what now then please"));
 		expect(textOf(call.h.scripted.requests.at(-1)?.messages)).toContain(
 			"Ask the caller for their phone number again",
@@ -81,7 +114,7 @@ describe("a number withdrawn by a chance window", () => {
 	});
 
 	test("the caller ID stays where it was, never confirmed", async () => {
-		const call = await withdrawn(LINE);
+		const call = await withdrawn(said, LINE);
 		await call.session.end("caller_hangup");
 		const [row] = await call.h.db.select().from(calls);
 		expect(row?.fromE164).toBe(LINE);
@@ -90,7 +123,7 @@ describe("a number withdrawn by a chance window", () => {
 	});
 
 	test("given again and confirmed: no such task", async () => {
-		const call = await withdrawn();
+		const call = await withdrawn(said);
 		call.next(saves({ phone: PHONE_SPOKEN }));
 		await call.give(speak(GIVEN));
 		await call.give(speak("yes"));
@@ -99,6 +132,29 @@ describe("a number withdrawn by a chance window", () => {
 		expect(await notKept(call)).toEqual([]);
 	});
 
+	test("the database is gone with a read-back open: the import closes it and raises the task", async () => {
+		const call = await cardCall({ country: "CA" });
+		c = call;
+		call.next(saves({ phone: PHONE_SPOKEN }));
+		if (said === BARE) expect(said).not.toMatch(PHONE_WORDS);
+		await call.give(speak(said));
+		call.h.outage.goDown();
+		await call.give(
+			key(said === BARE ? chance(said, "speech") : luhnChance(PHONE)),
+		);
+		await call.session.end("caller_hangup");
+		const record = call.h.spool.records.at(-1);
+		if (record === undefined) throw new Error("no record");
+		call.h.outage.goUp();
+		await applyRecord(call.h.services, record);
+		expect((await phones(call.h.db)).map((p) => p.e164)).not.toContain(
+			`+1${PHONE}`,
+		);
+		expect(await notKept(call)).toHaveLength(1);
+	});
+});
+
+describe("a number withdrawn by a chance window, keypad", () => {
 	test("no model: the fallback asks again; hanging up leaves the task", async () => {
 		const call = await cardCall({ mode: "fallback", country: "CA" });
 		c = call;
@@ -121,24 +177,6 @@ describe("a number withdrawn by a chance window", () => {
 		call.h.outage.goUp();
 		if (record === undefined) throw new Error("no record");
 		await applyRecord(call.h.services, record);
-		expect(await notKept(call)).toHaveLength(1);
-	});
-
-	test("the database is gone with a read-back open: the import closes it and raises the task", async () => {
-		const call = await cardCall({ country: "CA" });
-		c = call;
-		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
-		call.h.outage.goDown();
-		await call.give(key(chance(GIVEN, "speech")));
-		await call.session.end("caller_hangup");
-		const record = call.h.spool.records.at(-1);
-		if (record === undefined) throw new Error("no record");
-		call.h.outage.goUp();
-		await applyRecord(call.h.services, record);
-		expect((await phones(call.h.db)).map((p) => p.e164)).not.toContain(
-			`+1${PHONE}`,
-		);
 		expect(await notKept(call)).toHaveLength(1);
 	});
 });

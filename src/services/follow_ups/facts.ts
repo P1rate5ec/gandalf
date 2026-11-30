@@ -97,6 +97,8 @@ async function inboundEvents(
 		at: iso(row.receivedAt),
 		address: row.fromNormal ?? row.fromAddress,
 		text: row.body,
+		/* FL-98: read from the body as it came, before its card numbers were removed. */
+		classification: row.classification,
 		id: row.id,
 		...(row.contactId === null ? {} : { contact_id: row.contactId }),
 	}));

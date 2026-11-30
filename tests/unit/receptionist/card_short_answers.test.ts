@@ -4,7 +4,9 @@
 // nothing confirms them, hanging up stores none, and no row or later model request keeps them. The
 // last groups say what the rule for it must not lose.
 import { afterEach, describe, expect, test } from "vitest";
-import { CardScreen } from "../../../src/domain/safety/index.js";
+import { callTurns } from "../../../src/db/schema.js";
+import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
+import { CardScreen, passesLuhn } from "../../../src/domain/safety/index.js";
 import type { CallerInput } from "../../../src/receptionist/types.js";
 import {
 	actionsOf,
@@ -192,23 +194,70 @@ function chanceKeys(inputs: readonly string[]): string {
 	throw new Error("no chance window");
 }
 
+/**
+ * Four keys that make a 13–19 digit Luhn window from `phone` which is not card-shaped.
+ * This is main's chance window. It does not ask the lane's screen, which still keeps it.
+ */
+function luhnChance(phone: string): string {
+	for (let n = 1000; n <= 9999; n++) {
+		const digits = phone + String(n);
+		let luhn = false;
+		let shaped = false;
+		for (let len = 13; len <= digits.length && len <= 19; len++) {
+			const window = digits.slice(0, len);
+			if (!passesLuhn(window)) continue;
+			luhn = true;
+			if (isCardShaped(window)) shaped = true;
+		}
+		// 41655501231015 is the first: 14 digits, Luhn, not a Visa length.
+		if (luhn && !shaped) return String(n);
+	}
+	throw new Error("no chance window");
+}
+
+async function callerDigits(call: CardCall): Promise<string> {
+	const rows = await call.h.db.select().from(callTurns);
+	return rows
+		.filter((row) => row.role === "caller")
+		.map((row) => row.text)
+		.join(" ");
+}
+
 const GIVEN = `my number is ${PHONE_SPOKEN}`;
+/**
+ * The phone said with no phone words (D-109 R5). Said bare, a later key can burn it by chance.
+ * Said with "my number is", the same Luhn window is redacted as on main (D-119, m-4): the bare
+ * cases stay, and the given cases are the extra parameter.
+ */
+const BARE = PHONE_SPOKEN;
+const PHONE_WORDS = /\b(?:number|phone|cell|call|text|reach)\b/i;
 const CONFIRMED = [
 	{ raw: null, raw_confirmed: false, e164: `+1${PHONE}`, confirmed: true },
 ];
 
 describe("S-1, what must go on working: a phone is not lost to digits that are no card", () => {
-	test("a confirmed phone stays when later keys and its digits pass Luhn by chance", async () => {
-		const call = await cardCall({ country: "CA" });
-		c = call;
-		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
-		await call.give(speak("yes"));
-		expect(await phones(call.h.db)).toEqual(CONFIRMED);
-		await call.give(key(`${chanceKeys([GIVEN, "yes"])}#`));
-		await call.session.end("caller_hangup");
-		expect(await phones(call.h.db)).toEqual(CONFIRMED);
-	});
+	test.each([
+		["bare", BARE],
+		["given, my number is", GIVEN],
+	])(
+		"a confirmed phone stays when later keys and its digits pass Luhn by chance (%s)",
+		async (_how, said) => {
+			const call = await cardCall({ country: "CA" });
+			c = call;
+			call.next(saves({ phone: PHONE_SPOKEN }));
+			if (said === BARE) expect(said).not.toMatch(PHONE_WORDS);
+			await call.give(speak(said));
+			await call.give(speak("yes"));
+			expect(await phones(call.h.db)).toEqual(CONFIRMED);
+			const keys =
+				said === BARE ? chanceKeys([said, "yes"]) : luhnChance(PHONE);
+			await call.give(key(`${keys}#`));
+			// The chance window redacts the spoken digits (main). The confirmed row stays.
+			expect(revealed(await callerDigits(call), PHONE)).toBeLessThan(LEAK);
+			await call.session.end("caller_hangup");
+			expect(await phones(call.h.db)).toEqual(CONFIRMED);
+		},
+	);
 
 	test("a confirmed phone stays when a card is then given around a wrong key", async () => {
 		const call = await cardCall({ country: "CA" });
@@ -237,20 +286,30 @@ describe("S-1, what must go on working: a phone is not lost to digits that are n
 		expect(await phones(call.h.db)).toEqual(CONFIRMED);
 	});
 
-	test("a phone whose own input burned by chance can be confirmed, at once or given again", async () => {
-		const call = await cardCall({ country: "CA" });
-		c = call;
-		call.next(saves({ phone: PHONE_SPOKEN }));
-		await call.give(speak(GIVEN));
-		await call.give(key(`${chanceKeys([GIVEN])}#`));
-		await call.give(speak("yes"));
-		if ((await phones(call.h.db)).length === 0) {
+	test.each([
+		["bare", BARE],
+		["given, my number is", GIVEN],
+	])(
+		"a phone whose own input burned by chance can be confirmed, at once or given again (%s)",
+		async (_how, said) => {
+			const call = await cardCall({ country: "CA" });
+			c = call;
 			call.next(saves({ phone: PHONE_SPOKEN }));
-			await call.give(speak(GIVEN));
+			if (said === BARE) expect(said).not.toMatch(PHONE_WORDS);
+			await call.give(speak(said));
+			const keys = said === BARE ? chanceKeys([said]) : luhnChance(PHONE);
+			await call.give(key(`${keys}#`));
+			// The spoken phone was redacted by the chance window (main), before any re-ask.
+			expect(revealed(await callerDigits(call), PHONE)).toBeLessThan(LEAK);
 			await call.give(speak("yes"));
-		}
-		expect(await phones(call.h.db)).toEqual(CONFIRMED);
-	});
+			if ((await phones(call.h.db)).length === 0) {
+				call.next(saves({ phone: PHONE_SPOKEN }));
+				await call.give(speak(GIVEN));
+				await call.give(speak("yes"));
+			}
+			expect(await phones(call.h.db)).toEqual(CONFIRMED);
+		},
+	);
 
 	test("a filler with a number in it loses no phone that is no card's", async () => {
 		const call = await cardCall({ country: "CA" });

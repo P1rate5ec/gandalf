@@ -99,20 +99,16 @@ describe("N1: the span finder reads a bounded number of groups per group of the 
 });
 
 describe("N1: a long run of spaced digits is redacted whole", () => {
-	// 50,000 spaced zeros: each 19 in a row is a valid window, taken from the left; the last 11
-	// are too few to be a card and stay. The old implementation needed minutes for this input.
-	test("50,000 spaced zeros: 2,631 numbers removed, the last 11 zeros kept", () => {
+	// 50,000 spaced zeros: each 19 in a row is a valid window, taken from the left. D-126 (fail
+	// closed): the digits that continue a masked window are masked too, so the whole run is one
+	// mark and no zero is left beside it (before D-126: 2,631 marks and the last 11 zeros kept).
+	// The old implementation needed minutes for this input.
+	test("50,000 spaced zeros: one mark, no zero left beside it (D-126)", () => {
 		const length = 50_000;
 		const text = Array.from({ length }, () => "0").join(" ");
 		const result = redactCardNumbers(text);
-		const cards = Math.floor(length / 19);
-		const left = length - cards * 19;
-		expect(cards).toBe(2_631);
-		expect(left).toBe(11);
-		expect(result.redactions).toBe(cards);
-		expect(result.text).toBe(
-			`${Array.from({ length: cards }, () => CARD_REDACTION_MARK).join(" ")} ${Array.from({ length: left }, () => "0").join(" ")}`,
-		);
+		expect(result.redactions).toBe(1);
+		expect(result.text).toBe(CARD_REDACTION_MARK);
 	});
 
 	test("a real-looking number after 40,000 spaced digits that hold no card is still removed", () => {
