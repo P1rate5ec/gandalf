@@ -22,6 +22,11 @@ export const turnMetrics = z.strictObject({
 	tool_ms: duration,
 	llm_calls: z.number().int().nonnegative(),
 	total_ms: duration,
+	// The turn's token counts: optional here, so a brain without them is still understood.
+	input_tokens: z.number().int().nonnegative().optional(),
+	output_tokens: z.number().int().nonnegative().optional(),
+	cache_read_tokens: z.number().int().nonnegative().optional(),
+	cache_write_tokens: z.number().int().nonnegative().optional(),
 });
 export type TurnMetrics = z.infer<typeof turnMetrics>;
 

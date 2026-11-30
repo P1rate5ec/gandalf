@@ -5,7 +5,13 @@
  * attempt, each billed; the top-level figures cover only the attempt that served.
  */
 
-export type Usage = { input_tokens: number; output_tokens: number };
+export type Usage = {
+	input_tokens: number;
+	output_tokens: number;
+	/** Parts of input_tokens: read from the cache, and written to it. 0 when not named. */
+	cache_read_tokens: number;
+	cache_write_tokens: number;
+};
 
 export function isCount(value: unknown): value is number {
 	return typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -17,17 +23,24 @@ function record(value: unknown): Record<string, unknown> {
 		: {};
 }
 
+/** The cache split of one usage record; an absent or null field is 0. */
+export function cacheSplit(
+	usage: unknown,
+): Pick<Usage, "cache_read_tokens" | "cache_write_tokens"> {
+	const u = record(usage);
+	const count = (value: unknown): number => (isCount(value) ? value : 0);
+	return {
+		cache_read_tokens: count(u.cache_read_input_tokens),
+		cache_write_tokens: count(u.cache_creation_input_tokens),
+	};
+}
+
 /** Input tokens of one usage record, cache writes and reads included; undefined if unreadable. */
 export function promptTokens(usage: unknown): number | undefined {
 	const u = record(usage);
 	if (!isCount(u.input_tokens)) return undefined;
-	return (
-		u.input_tokens +
-		(isCount(u.cache_creation_input_tokens)
-			? u.cache_creation_input_tokens
-			: 0) +
-		(isCount(u.cache_read_input_tokens) ? u.cache_read_input_tokens : 0)
-	);
+	const split = cacheSplit(u);
+	return u.input_tokens + split.cache_write_tokens + split.cache_read_tokens;
 }
 
 /**
@@ -47,13 +60,21 @@ export function iterationsUsage(iterations: unknown): {
 	const fallback = fallbacks.length > 0;
 	const named = fallbacks.at(-1)?.model;
 	const served_model = typeof named === "string" ? named : undefined;
-	const sum: Usage = { input_tokens: 0, output_tokens: 0 };
+	const sum: Usage = {
+		input_tokens: 0,
+		output_tokens: 0,
+		cache_read_tokens: 0,
+		cache_write_tokens: 0,
+	};
 	for (const entry of entries) {
 		const input = promptTokens(entry);
 		if (input === undefined || !isCount(entry.output_tokens))
 			return { sum: undefined, fallback, served_model };
+		const split = cacheSplit(entry);
 		sum.input_tokens += input;
 		sum.output_tokens += entry.output_tokens;
+		sum.cache_read_tokens += split.cache_read_tokens;
+		sum.cache_write_tokens += split.cache_write_tokens;
 	}
 	return { sum, fallback, served_model };
 }
@@ -75,7 +96,11 @@ export function billedUsage(usage: unknown): {
 	return {
 		usage:
 			input !== undefined && isCount(u.output_tokens)
-				? { input_tokens: input, output_tokens: u.output_tokens }
+				? {
+						input_tokens: input,
+						output_tokens: u.output_tokens,
+						...cacheSplit(u),
+					}
 				: undefined,
 		served_by_fallback: fallback,
 		served_model,
