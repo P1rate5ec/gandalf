@@ -29,9 +29,12 @@ const APPROVE = "\napprove";
 /** An uncompressed X9.63 P-256 point: 0x04, then 32 bytes of x and 32 of y. */
 const POINT_BYTES = 65;
 
-/** canonicalJson of the eight fields, a newline and `approve`, as UTF-8. */
-export function signedBytes(req: SignedRequest): Buffer {
-	const request = {
+/**
+ * canonicalJson of exactly the eight fields: the `request` string the phone is sent (ruling R7)
+ * and signs verbatim, followed by "\napprove".
+ */
+export function signedText(req: SignedRequest): string {
+	return canonicalJson({
 		v: req.v,
 		approval_id: req.approval_id,
 		payload_sha256: req.payload_sha256,
@@ -40,8 +43,12 @@ export function signedBytes(req: SignedRequest): Buffer {
 		nonce: req.nonce,
 		expires_at: req.expires_at,
 		device_id: req.device_id,
-	};
-	return Buffer.from(`${canonicalJson(request)}${APPROVE}`, "utf8");
+	});
+}
+
+/** signedText, a newline and `approve`, as UTF-8. */
+export function signedBytes(req: SignedRequest): Buffer {
+	return Buffer.from(`${signedText(req)}${APPROVE}`, "utf8");
 }
 
 /** Hex of the first 8 bytes of SHA-256 of the 65-byte point. */

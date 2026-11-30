@@ -77,5 +77,9 @@ export const DECIDED_VIA = Object.freeze([
 	"owner_terminal",
 	/** The signed-in owner's spoken yes or no (the owner's ruling of 2026-11-24). */
 	"owner_voice",
+	/** The paired phone's Face ID signature over the approval (D-143); only decidePhoneApproval. */
+	"phone_signed",
+	/** A no from the paired phone (a decline needs no signature); only decidePhoneApproval. */
+	"phone",
 ] as const);
 export type DecidedVia = (typeof DECIDED_VIA)[number];

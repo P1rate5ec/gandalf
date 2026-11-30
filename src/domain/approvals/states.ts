@@ -135,16 +135,46 @@ export function approvalExpiresAt(kind: ApprovalKind, createdAt: Date): Date {
 	return new Date(expires);
 }
 
-/** True only when expires_at is exactly approvalExpiresAt(kind, created_at). Never throws. */
+/**
+ * The lifetime an approval of this kind has when `lifetime_ms` shortens it (an owner approval of
+ * tier 2 lives 120 s, D-142): a positive whole number of milliseconds no longer than the kind's
+ * own. Anything else (zero, negative, fractional, longer, not a number) is undefined: refused.
+ */
+function shortenedLifetime(
+	kind: ApprovalKind,
+	lifetime_ms: number,
+): number | undefined {
+	const hours = own<number>(EXPIRY_HOURS, kind);
+	if (hours === undefined) return undefined;
+	return Number.isSafeInteger(lifetime_ms) &&
+		lifetime_ms > 0 &&
+		lifetime_ms <= hours * HOUR_MS
+		? lifetime_ms
+		: undefined;
+}
+
+/**
+ * True only when expires_at is exactly approvalExpiresAt(kind, created_at), or, with
+ * `lifetime_ms`, exactly created_at plus that shorter lifetime. Never throws.
+ */
 export function isValidApprovalExpiry(
 	kind: ApprovalKind,
 	createdAt: Date,
 	expiresAt: Date,
+	lifetime_ms?: number,
 ): boolean {
 	const expires = realDateTime(expiresAt);
 	if (expires === undefined) return false;
 	try {
-		return realDateTime(approvalExpiresAt(kind, createdAt)) === expires;
+		if (lifetime_ms === undefined)
+			return realDateTime(approvalExpiresAt(kind, createdAt)) === expires;
+		const lifetime = shortenedLifetime(kind, lifetime_ms);
+		const created = realDateTime(createdAt);
+		return (
+			lifetime !== undefined &&
+			created !== undefined &&
+			created + lifetime === expires
+		);
 	} catch {
 		return false;
 	}
@@ -172,6 +202,8 @@ export function answerApproval(input: {
 	answer: ApprovalAnswer;
 	actor: ApprovalActor;
 	now: Date;
+	/** A lifetime shorter than the kind's (isValidApprovalExpiry); never a longer one. */
+	lifetime_ms?: number;
 }): Result<{ to: ApprovalState; result: ApprovalResult }, ApprovalAnswerError> {
 	if (input.state !== "open") {
 		return err({
@@ -213,8 +245,16 @@ function isIssuedSoundly(input: {
 	created_at: Date;
 	expires_at: Date;
 	now: Date;
+	lifetime_ms?: number;
 }): boolean {
-	if (!isValidApprovalExpiry(input.kind, input.created_at, input.expires_at)) {
+	if (
+		!isValidApprovalExpiry(
+			input.kind,
+			input.created_at,
+			input.expires_at,
+			input.lifetime_ms,
+		)
+	) {
 		return false;
 	}
 	const created = realDateTime(input.created_at);

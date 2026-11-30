@@ -13,7 +13,10 @@ import type {
 import { LIVE_RUN_STATES } from "../domain/owner_agent/vocabulary.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { decideOwnerApproval } from "../services/owner/agent_approval_decision.js";
-import { listApprovals } from "../services/owner/agent_approvals.js";
+import {
+	effectiveTier,
+	listApprovals,
+} from "../services/owner/agent_approvals.js";
 import { eventsAfter, lastEventId } from "../services/owner/agent_events.js";
 import {
 	answerQuestion,
@@ -74,8 +77,12 @@ export function createSurface(options: SurfaceOptions): AssistantSurface {
 	const voice: OwnerVoice = createVoiceDesk({
 		now: () => deps.clock.now().getTime(),
 		newId: () => deps.ids.uuid(),
+		// A spoken yes approves tier 0 and 1 only (D-142): a tier-2 or tier-3 approval is not read
+		// out, so that a yes that cannot approve it is never asked for again and again.
 		approvals: async () =>
-			(await listApprovals(deps)).map((row) => ({ ...row })),
+			(await listApprovals(deps))
+				.filter((row) => effectiveTier(row) < 2)
+				.map((row) => ({ ...row })),
 		questions: () => openQuestions(deps),
 		runTitle,
 		context: (payload_text) => speakContext(deps, payload_text),

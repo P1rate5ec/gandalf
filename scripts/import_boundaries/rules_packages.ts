@@ -55,6 +55,24 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	voice_loop: ["zod"],
 };
 export const DOMAIN_ALLOWED_PACKAGES = new Set(PACKAGE_ALLOW_LIST.domain);
+/**
+ * Named exceptions to domain-pure for one file and one Node built-in that does no I/O (each
+ * reported in the review record). Added 2026-11-30 (plan owner phone app, Task 6): the signed
+ * bytes of a phone approval and their ECDSA check are pure code over node:crypto, and their
+ * frozen test places them in src/domain.
+ */
+export const DOMAIN_BUILTIN_EXCEPTIONS: ReadonlyArray<{
+	readonly from: string;
+	readonly builtin: string;
+	readonly reason: string;
+}> = [
+	{
+		from: "domain/owner_agent/approval_signature.ts",
+		builtin: "node:crypto",
+		reason:
+			"SHA-256 and ECDSA P-256 verification of the phone's signature: computation, no I/O (D-143)",
+	},
+];
 export const VENDOR_PATTERNS: readonly RegExp[] = [
 	/^@anthropic-ai\//,
 	/^openai(\/|$)/,

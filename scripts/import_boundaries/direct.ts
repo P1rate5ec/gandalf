@@ -5,6 +5,7 @@
 import {
 	DB_PACKAGE_PATTERNS,
 	DOMAIN_ALLOWED_PACKAGES,
+	DOMAIN_BUILTIN_EXCEPTIONS,
 	EVALS_CLIS,
 	EVALS_FOLDER,
 	EVALS_IMPORT_EXCEPTIONS,
@@ -37,7 +38,12 @@ export function directRules(from: string, target: EdgeTarget): string[] {
 		const ok =
 			target.kind === "src"
 				? isUnder(target.path, "domain")
-				: target.kind === "package" && DOMAIN_ALLOWED_PACKAGES.has(target.name);
+				: target.kind === "package"
+					? DOMAIN_ALLOWED_PACKAGES.has(target.name)
+					: target.kind === "builtin" &&
+						DOMAIN_BUILTIN_EXCEPTIONS.some(
+							(e) => e.from === from && e.builtin === target.name,
+						);
 		if (!ok) broken.push("domain-pure");
 	}
 	if (

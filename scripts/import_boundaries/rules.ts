@@ -18,7 +18,7 @@ export const RULES: readonly Rule[] = [
 		id: "domain-pure",
 		invariant: "4, 5; architecture Modules; D-030 BC-8",
 		summary:
-			"src/domain imports only src/domain and zod, libphonenumber-js and yaml: no adapters, services, http, cli, db, Node built-ins (fs, net, http, child_process) or vendor SDK",
+			"src/domain imports only src/domain and zod, libphonenumber-js and yaml: no adapters, services, http, cli, db, Node built-ins (fs, net, http, child_process) or vendor SDK; named exception: node:crypto in src/domain/owner_agent/approval_signature.ts (DOMAIN_BUILTIN_EXCEPTIONS)",
 		remedy: "move the I/O to a service or adapter and pass the result in",
 	},
 	{
@@ -403,6 +403,7 @@ export {
 	CODE_LOADING_BUILTINS,
 	DB_PACKAGE_PATTERNS,
 	DOMAIN_ALLOWED_PACKAGES,
+	DOMAIN_BUILTIN_EXCEPTIONS,
 	PACKAGE_ALLOW_LIST,
 	VENDOR_PATTERNS,
 } from "./rules_packages.js";
