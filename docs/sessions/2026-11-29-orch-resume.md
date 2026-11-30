@@ -63,3 +63,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   `4444699` (16 of 49; pgtest restore assertion 1 of 1 by the lead); the extra pin "two numbers that make a card together are not both
   shown on the page" accepted under D-116 ("on the page"). D10-DOC1 `854b1c1` (FL-157 measured on main's redactor: 9.9 / 10.0 / 10.1 %).
   Coder: F01-R4 (round 3). qa: D10-Q1 still running.
+- 22:45 D10-Q1 (qa): 43 red pins for D-118, D-119, m-4, flipped pins checked against Luhn; committed `27768aa`. Probe on main's redactor:
+  "call me at 416 555 0108 4111 1111 1111 1111" -> "call me at [card number removed] 1111 1111" (a card's last 8 digits beside the mark):
+  pre-existing on main, D-125 (named limit now; its own unit after D10). D10 GREEN: an Opus implementer subagent (the coder is on F01-R4).
+  qa: F01-Q1 (edge-case and invariant review of the call note) in `~/Documents/gandalf-lanes/f01-qa`, detached at `4444699`.

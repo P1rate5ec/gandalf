@@ -1156,3 +1156,8 @@ still his to check.
   passes alone but not with its extension is shown without the extension (C-2, invariant 7); the deadline gives up below 20 ms (C-4); the
   restore of `statement_timeout` is pinned (C-5); the call page's "Called from" gets the note's card check (C-6); C-3 and C-7 are named
   limits. If round 3 fails, F-01 parks and int2 is rebuilt from `k1/kernel` + F-04 only.
+- **D-125 A card's remainder beside the mark is a named limit, its own unit after D10 (orch-gandalf, 2026-11-29 22:45; coordinator's
+  ruling).** On `main` today, when a Luhn window takes a phone and the start of a card, the card's last digits stay beside the mark
+  (`main`: "call me at [card number removed] 1111 1111"). D10's pins follow `main` (D-118 "as on main"). The fix (redact every digit of every
+  Luhn window the rules allow, so no part of a card is left beside the mark) changes every caller of the redactor, so it is a unit of its
+  own after D10 merges, test first; until then a named limit (FL row with D10's docs).
