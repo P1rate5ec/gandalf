@@ -3,7 +3,7 @@
 // limitations.md. The fixtures below are synthetic; one test at the end reads the real
 // docs/limitations.md (read only) and must keep passing as people append to it.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -385,9 +385,20 @@ describe("parseArgs", () => {
 	});
 });
 
-describe("the real docs/limitations.md (read only)", () => {
+describe("the real docs/limitations.md and its archive (read only)", () => {
+	// Works before and after a real `pnpm docs:archive` run: the archive is passed back when it exists.
 	const real = readFileSync(join(ROOT, "docs", "limitations.md"), "utf8");
+	const archivePath = join(ROOT, "docs", "archive", "limitations-archive.md");
+	const realArchive = existsSync(archivePath)
+		? readFileSync(archivePath, "utf8")
+		: undefined;
 	const cutoff = "2026-11-22";
+
+	function run(): { kept: string; archive: string; moved: string[] } {
+		return realArchive === undefined
+			? archiveLimitations(real, { cutoff })
+			: archiveLimitations(real, { cutoff, archive: realArchive });
+	}
 
 	test("splitSections round-trips the real file byte for byte", () => {
 		const { preamble, sections } = splitSections(real);
@@ -395,14 +406,27 @@ describe("the real docs/limitations.md (read only)", () => {
 	});
 
 	test("archiving at 2026-11-22 keeps every id, shrinks the file and is idempotent", () => {
-		const result = archiveLimitations(real, { cutoff });
-		expect(result.moved.length).toBeGreaterThanOrEqual(5);
+		const result = run();
 		expect(linesOf(result.kept).length).toBeLessThan(1000);
-		expectIdsPreserved(real, result.kept, result.archive);
+		expectIdsPreserved(real + (realArchive ?? ""), result.kept, result.archive);
 
-		const movedOpen = splitSections(real)
-			.sections.filter((s) => s.date !== null && s.date < cutoff)
-			.flatMap((s) => openIds(s.text));
+		const oldLeft = splitSections(result.kept).sections.filter(
+			(s) => s.date !== null && s.date < cutoff,
+		);
+		expect(oldLeft.map((s) => s.heading)).toEqual([]);
+
+		const index = indexSection(result.kept);
+		const unlisted = splitSections(result.archive)
+			.sections.map((s) => s.heading.slice(3))
+			.filter((h) => !index.includes(h));
+		expect(unlisted).toEqual([]);
+
+		const movedOpen = [
+			...splitSections(real)
+				.sections.filter((s) => s.date !== null && s.date < cutoff)
+				.flatMap((s) => openIds(s.text)),
+			...openIds(realArchive ?? ""),
+		];
 		const keptIds = idTokens(result.kept);
 		const missing = movedOpen.filter((id) => !keptIds.has(id));
 		expect(missing).toEqual([]);
