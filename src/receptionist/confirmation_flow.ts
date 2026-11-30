@@ -58,6 +58,24 @@ export function commitEvent(tool: string, result: ToolResult): string {
 		: EVENTS.action_not_completed(tool, json);
 }
 
+/**
+ * A commit by the reply check or the keypad, as the caller hears it and the model is told it:
+ * code speaks the result's words; td-fix F-5: an event then says that the system spoke them
+ * (without it the words are only assistant text, and the model took back a real visit number).
+ * The outcome event (`commitEvent`) still follows as its own line, with its JSON unchanged.
+ */
+export function* speakCommit(
+	core: SessionCore,
+	turn: TurnState,
+	result: ToolResult,
+): Generator<OutputEvent> {
+	if (result.speak !== undefined) {
+		yield* core.speakCode(turn, [result.speak]);
+		if (core.mode === "normal")
+			core.history.addEvent(EVENTS.said_by_system(result.speak));
+	}
+}
+
 /** Task 11: a hang-up or a transfer ended the turn; code says nothing more in it. */
 function turnEnded(core: SessionCore, turn: TurnState): boolean {
 	return (
@@ -346,7 +364,7 @@ export async function* handleAwaitedReply(
 		// A confirmed number is never withdrawn (card_withdrawal.ts).
 		if (result.status === "ok") core.proposals.delete(heard.id);
 		core.ledger.addFromToolResult(result);
-		if (result.speak !== undefined) yield* core.speakCode(turn, [result.speak]);
+		yield* speakCommit(core, turn, result);
 		// C3: the confirmed-state note goes before the outcome event, which stays the last line.
 		if (result.status === "ok") await noteConfirmedState(core);
 		core.history.addEvent(commitEvent(tool, result));

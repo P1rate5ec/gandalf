@@ -75,6 +75,10 @@ export const EVENTS = {
 		"[keypad: the caller typed a number that looked like a payment card; it was removed, not stored, and the caller was told payment details cannot be taken on this line. Do not ask for it again.]",
 	keypad: (digits: string, outcome: string) =>
 		`[keypad: caller pressed ${digits}${outcome === "" ? "" : `; ${outcome}`}]`,
+	// td-fix F-5: the exact words code spoke for a commit (a visit number, a booked time), so the
+	// model knows the system said them and never retracts them. The words are the tool's own.
+	said_by_system: (words: string) =>
+		`[system: the system itself said this to the caller, word for word, and it is true: ${JSON.stringify(words)}. Never contradict or take it back; repeat it if the caller asks.]`,
 	// Task 10: what the reply check did with the caller's answer to the awaited read-back.
 	// `json` is JSON.stringify({ status, code, data }) of the commit result; no reply text.
 	action_outcome: (tool: string, json: string) =>

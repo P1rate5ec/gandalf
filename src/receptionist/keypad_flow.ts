@@ -4,6 +4,7 @@ import {
 	awaitedAction,
 	commitEvent,
 	settleIfRefusedLapsed,
+	speakCommit,
 } from "./confirmation_flow.js";
 import { noteConfirmedState } from "./confirmed_note.js";
 import { EVENTS } from "./lines.js";
@@ -67,7 +68,7 @@ export async function* handleKeypadOnAwaited(
 		// A confirmed number is never withdrawn (card_withdrawal.ts).
 		if (result.status === "ok") core.proposals.delete(heard.id);
 		core.ledger.addFromToolResult(result);
-		if (result.speak !== undefined) yield* core.speakCode(turn, [result.speak]);
+		yield* speakCommit(core, turn, result);
 		// C3: the confirmed-state note goes before the outcome event, which stays the last line.
 		if (result.status === "ok") await noteConfirmedState(core);
 		core.history.addEvent(commitEvent(tool, result));
