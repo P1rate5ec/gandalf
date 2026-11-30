@@ -1307,3 +1307,13 @@ Lane `lane/phone` from `origin/k1/kernel` `81d91d4`.
      in one order (approval, then device) everywhere.
 - Cost for Bobby: before any phone is paired nothing changes (voice approves, as he asked on 2026-11-24). After pairing, terminal
   typing and unrecognised acts need a Face ID tap, and losing the phone means approving those at the Mac until a new phone is paired.
+
+## D-148 2026-11-30: pairing and unpairing run only while the agent's Mac control is off (coordinator; closes FL-211)
+
+- Source: fix round 2 (FL-211): before any phone has been paired a spoken yes approves terminal typing, so the owner agent could start
+  `owner:pair`, read the code off the screen and pair its own key, then sign every tier-2 approval itself. Text filters cannot stop
+  this (quoting defeats them).
+- Rule: `owner:pair` and `owner:unpair` refuse to start while owner Mac control is on (no `var/owner_computer_off` flag) or any
+  owner task is running; while they run they hold the computer-off flag (Mac control and `run_command` refuse, as after Stop) and
+  release it only if they set it; they set a terminal title that marks them as an approval surface. Turning Mac control back on stays
+  a tier-2 act (D-142). Bobby's steps become: say "stop" (or touch the flag), run `pnpm owner:pair`, scan, done.
