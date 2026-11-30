@@ -114,6 +114,7 @@ Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only B
 | 22:20 | 0 | none |
 | 22:30 | 1 | Opus test author: D1 RED on up-docs (CTO: keep author and coder on different models) |
 | 22:33 | 0 | D1 RED done (23 tests, frozen `c05abe9` on `lane/up-docs`); coder carded D1 GREEN |
+| 22:38 | 1 | Sonnet implementer: G1 GREEN on up-gate (RED by Grok, frozen `8eb5056`, 62 tests); qa carded D2 RED on up-docs |
 
 ## Log
 
