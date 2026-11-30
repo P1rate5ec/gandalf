@@ -75,3 +75,7 @@
   and the implementer stay on different models). The Grok pane is renamed grok-gandalf and only finishes RD2-Q1 (rows RD-01..113, 16 min
   in); every new qa card goes to qa-gandalf. Cross-family review is no longer available: a Claude review is not counted as cross-family,
   and any such item stays open for Bobby. qa-gandalf's first card: the m-2 edge-case review, when its implementer reports.
+- 01:59 RD-2 REDs complete: grok-gandalf's RD2-Q1 `eda3a56` (all 114 rows present: one text 45 red / 22 guards, turns 9 / 11, live trail
+  62 / 47, inbound 17 / 1) with the note REDs `a04029b`. Step 3 started: an Opus implementer builds RD-2 in `lane/rd2` (src and the named
+  limits only, mutation check of about 15 mutants), while qa-gandalf (RD2-Q2) applies section 7's ruled changes to older frozen tests in
+  their own commit (files absent on this branch skipped). A fresh Opus review after; at most 2 fix rounds, then park for Bobby (D-132).
