@@ -7,6 +7,7 @@ import {
 	holdsCardNumber,
 	mayBeCardAddress,
 	NOT_SHOWN,
+	withoutCardNumbers,
 } from "../../domain/delivery/card_address.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
@@ -388,7 +389,8 @@ function lately({ rows, deliveries }: Lately, fmt: Formatter): SafeHtml {
 				cells: [
 					fmt.time(row.at),
 					label(row.what),
-					said(row.to),
+					// Invariant 6: a follow-up's person name as stored may hold a card number.
+					said(withoutCardNumbers(row.to)),
 					row.yes ? "Yes" : "No",
 					became(row, deliveries),
 				],
