@@ -81,6 +81,24 @@ describe("redactCardNumbers: redacts", () => {
 		expect(r.text).toBe(`my card is ${MARK} thanks`);
 		expect(r.redactions).toBe(1);
 	});
+	test("a glued 20-digit group that holds Luhn windows (D-126)", () => {
+		// 12345678901234567890 is no card as a whole, but it holds four 13 to 19 digit Luhn windows,
+		// counting digits from 1: 34567890123456 (from digit 3, 14 digits), 45678901234567 (from digit 4,
+		// 14), 7890123456789 (from digit 7, 13) and 8901234567890 (from digit 8, 13). Under D-126 a
+		// glued group of 20 or more digits that holds a Luhn window leaves no digit: the whole group
+		// goes. (It was pinned as "a 20-digit run with no valid window" under "leaves alone".)
+		const text = "12345678901234567890";
+		for (const window of [
+			"34567890123456",
+			"45678901234567",
+			"7890123456789",
+			"8901234567890",
+		]) {
+			expect(text).toContain(window);
+			expect(luhn(window), window).toBe(true);
+		}
+		expect(redactCardNumbers(text)).toEqual({ text: MARK, redactions: 1 });
+	});
 	test("groups of four with spaces", () => {
 		expect(redactCardNumbers("4242 4242 4242 4242").text).toBe(MARK);
 	});
@@ -177,7 +195,6 @@ describe("redactCardNumbers: leaves alone", () => {
 		["a street address", "1600 Pennsylvania Avenue"],
 		["a date and time", "on 2026-11-12 at 10:30"],
 		["a price", "the total is $1,249.50"],
-		["a 20-digit run with no valid window", "12345678901234567890"],
 		// R-15 extended (2026-11-12 supersession): "4242 and 4242 and 4242 and 4242" moved to
 		// the redacted cases below. A non-separator word still breaks a run:
 		[
