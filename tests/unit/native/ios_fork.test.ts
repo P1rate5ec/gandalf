@@ -1,0 +1,188 @@
+// The owner phone app, forked from Handby's iOS app (docs/superpowers/plans/2026-11-30-owner-phone-app.md,
+// Tasks 1 and 2). This Mac cannot build iOS (Command Line Tools only), so these checks read the files:
+// provenance, one naming file, no card entry, no LiveKit, the pinned platform, and a Codemagic file that
+// builds unsigned on a lane push and holds no ids or secrets. The Swift itself is tested by XCTest on
+// Codemagic (`ios-test`).
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+
+const ROOT = join(import.meta.dirname, "..", "..", "..");
+const IOS = join(ROOT, "native", "ios");
+const CODEMAGIC = join(ROOT, "codemagic.yaml");
+/** The only files that may name the upstream project. */
+const PROVENANCE_FILES = new Set(["LICENSE", "NOTICE", "PROVENANCE.md"]);
+
+function filesUnder(dir: string): string[] {
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.map((name) => join(dir, name))
+		.filter((path) => statSync(path).isFile());
+}
+
+const rel = (path: string) => relative(IOS, path);
+const read = (path: string) => readFileSync(path, "utf8");
+const swiftFiles = () => filesUnder(IOS).filter((f) => f.endsWith(".swift"));
+const projectYml = () => read(join(IOS, "project.yml"));
+
+type Workflow = {
+	triggering?: { events?: string[]; branch_patterns?: { pattern: string }[] };
+	integrations?: { app_store_connect?: unknown };
+	environment?: Record<string, unknown>;
+	scripts?: { name?: string; script?: string }[];
+	publishing?: Record<string, unknown>;
+};
+const workflows = () =>
+	(parse(read(CODEMAGIC)) as { workflows: Record<string, Workflow> }).workflows;
+const scriptText = (w: Workflow) =>
+	(w.scripts ?? []).map((s) => s.script ?? "").join("\n");
+
+describe("the iOS fork (native/ios)", () => {
+	it("has the licence, notice and provenance", () => {
+		for (const name of PROVENANCE_FILES)
+			expect(existsSync(join(IOS, name)), name).toBe(true);
+		expect(read(join(IOS, "LICENSE"))).toContain("Apache License");
+		const notice = read(join(IOS, "NOTICE"));
+		expect(notice).toContain("Peeyush Meher");
+		expect(notice).toContain("ddb3507");
+		expect(notice).toContain("github.com/Peeyushmeher/handby");
+	});
+
+	it("names the product in one place", () => {
+		const files = filesUnder(IOS);
+		expect(files.length).toBeGreaterThan(0);
+		const named = files.filter(
+			(f) =>
+				!PROVENANCE_FILES.has(rel(f)) &&
+				(/handby|bossvoice/i.test(rel(f)) || /handby|bossvoice/i.test(read(f))),
+		);
+		expect(named.map(rel)).toEqual([]);
+
+		const naming = read(join(IOS, "naming.env"));
+		expect(naming).toMatch(/^APP_NAME=Nick$/m);
+		expect(naming).toMatch(/^APP_SLUG=nick$/m);
+		expect(naming).toMatch(/^BUNDLE_ID=com\.example\.nick$/m);
+		// project.yml reads the three names; the bundle id is written nowhere else.
+		const yml = projectYml();
+		for (const v of ["APP_NAME", "APP_SLUG", "BUNDLE_ID"])
+			expect(yml).toContain(`\${${v}}`);
+		const bundleElsewhere = files.filter(
+			(f) =>
+				!["naming.env", "PROVENANCE.md"].includes(rel(f)) &&
+				read(f).includes("com.example.nick"),
+		);
+		expect(bundleElsewhere.map(rel)).toEqual([]);
+	});
+
+	it("produces the Nick targets and the nick:// scheme", () => {
+		const spec = parse(projectYml()) as {
+			targets: Record<string, unknown>;
+		};
+		expect(Object.keys(spec.targets).sort()).toEqual([
+			"Nick",
+			"NickTests",
+			"NickWidgets",
+		]);
+		for (const dir of ["Nick", "NickTests", "NickWidgets"])
+			expect(existsSync(join(IOS, dir)), dir).toBe(true);
+		// The URL scheme is APP_SLUG (naming.env): nick://
+		const plist = read(join(IOS, "Nick", "Info.plist"));
+		expect(plist).toContain("<string>$(APP_SLUG)</string>");
+		expect(projectYml()).toMatch(/APP_SLUG: \$\{APP_SLUG\}/);
+	});
+
+	it("keeps no card entry and no Handby-only paths", () => {
+		const files = filesUnder(IOS);
+		expect(swiftFiles().length).toBeGreaterThan(0);
+		expect(files.filter((f) => /cardentry/i.test(f)).map(rel)).toEqual([]);
+		// Invariant 6 (no card entry at all), and the paths the spec leaves behind:
+		// handoff to the computer's speaker, teach-a-task, the voice picker, several computers.
+		const banned =
+			/cardLuhnOK|CardEntryView|sendCard|card_nonce|phone_card|phoneCard|cardAllowed|HandoffState|handoffPacket|learnPacket|func teach|voicePacket|assistantVoices|PairingBook|func switchTo/;
+		const hits = swiftFiles().filter((f) => banned.test(read(f)));
+		expect(hits.map(rel)).toEqual([]);
+	});
+
+	it.todo("has no LiveKit (Task 2)");
+
+	it("pins the platform", () => {
+		const spec = parse(projectYml()) as {
+			options: { deploymentTarget: { iOS: unknown } };
+			settings: { base: Record<string, unknown> };
+		};
+		expect(spec.options.deploymentTarget.iOS).toBe("18.0");
+		expect(spec.settings.base.TARGETED_DEVICE_FAMILY).toBe("1");
+		expect(spec.settings.base.SWIFT_VERSION).toBe("5.0");
+		// XcodeGen makes the project; none is committed.
+		expect(filesUnder(IOS).filter((f) => f.includes(".xcodeproj"))).toEqual([]);
+	});
+});
+
+describe("codemagic.yaml", () => {
+	it("builds on codemagic without secrets in the file", () => {
+		const w = workflows();
+		expect(Object.keys(w).sort()).toEqual(["ios-test", "ios-testflight"]);
+
+		const test = w["ios-test"] as Workflow;
+		expect(test.triggering?.events).toEqual(["push"]);
+		expect(test.triggering?.branch_patterns?.map((b) => b.pattern)).toEqual([
+			"lane/phone*",
+		]);
+		const testScript = scriptText(test);
+		expect(testScript).toContain("cd native/ios");
+		expect(testScript).toContain("naming.env");
+		expect(testScript).toContain("xcodegen generate");
+		expect(testScript).toContain(
+			"xcodebuild test -scheme Nick -destination 'platform=iOS Simulator,name=iPhone 16'",
+		);
+		expect(testScript).toContain("CODE_SIGNING_ALLOWED=NO");
+		// Unsigned: no signing step, no integration, no publishing.
+		expect(test.integrations).toBeUndefined();
+		expect(test.publishing).toBeUndefined();
+		expect(testScript).not.toMatch(
+			/fetch-signing-files|keychain|use-profiles|build-ipa/,
+		);
+
+		const flight = w["ios-testflight"] as Workflow;
+		expect(flight.triggering).toBeUndefined(); // manual only
+		expect(typeof flight.integrations?.app_store_connect).toBe("string");
+
+		// Nothing identifying or secret: no keys, no numeric app id, no Apple team id.
+		const text = read(CODEMAGIC);
+		expect(text).not.toMatch(/-----BEGIN/);
+		expect(text).not.toMatch(/\b\d{9,}\b/);
+		// An Apple team id: ten capitals and digits, both present.
+		expect(text).not.toMatch(
+			/\b(?=[0-9A-Z]*[0-9])(?=[0-9A-Z]*[A-Z])[0-9A-Z]{10}\b/,
+		);
+		// The bundle id comes from naming.env, never written here.
+		expect(text).not.toContain("com.example");
+		expect(text).not.toMatch(
+			/(api[_-]?key|password|secret|token|private[_-]?key|team[_-]?id)\s*[:=]\s*\S/i,
+		);
+	});
+
+	// gitleaks runs over the whole history in CI's secrets job (`pnpm secrets`); here it scans just
+	// this file when the binary is present, so a local run shows the file is clean.
+	const gitleaks = spawnSync("gitleaks", ["version"]).status === 0;
+	it.runIf(gitleaks)("gitleaks finds nothing in codemagic.yaml", () => {
+		expect(existsSync(CODEMAGIC)).toBe(true);
+		const run = spawnSync(
+			"gitleaks",
+			[
+				"detect",
+				"--no-git",
+				"--no-banner",
+				"--redact",
+				"--source",
+				CODEMAGIC,
+				"--config",
+				join(ROOT, ".gitleaks.toml"),
+			],
+			{ encoding: "utf8" },
+		);
+		expect(run.status, run.stdout + run.stderr).toBe(0);
+	});
+});

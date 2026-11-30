@@ -1,0 +1,112 @@
+# The owner phone app (native/ios) on Codemagic. Codemagic reads only this file, at the repo root.
+# Adapted from Handby's codemagic.yaml at ddb3507 (shared-testflight split in two; see native/ios/PROVENANCE.md).
+#
+# Nothing identifying or secret lives here. The app's names come from native/ios/naming.env.
+# ios-testflight needs, in Bobby's Codemagic team (set up by him, never by an agent):
+#   - an App Store Connect API key integration named in `integrations.app_store_connect` below;
+#   - an environment group `nick_signing` holding the certificate private key that
+#     `app-store-connect fetch-signing-files --create` reads.
+workflows:
+  # Every push of a lane/phone* branch: generate the project, run the XCTest suite on the simulator.
+  # Unsigned: no signing step, no integration, nothing published.
+  ios-test:
+    name: Nick iOS tests (simulator, unsigned)
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: lane/phone*
+          include: true
+          source: true
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate the Xcode project (names from naming.env)
+        script: |
+          set -e
+          cd native/ios
+          set -a; . ./naming.env; set +a
+          for v in APP_NAME APP_SLUG BUNDLE_ID; do
+            eval "val=\${$v:-}"; [ -n "$val" ] || { echo "missing $v in naming.env"; exit 1; }
+          done
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Simulator
+        script: |
+          # An "iPhone 16" simulator, created if this Xcode has none by that name; booted before the run
+          # (a cold boot once hung silently upstream).
+          xcrun simctl list devices available | grep -q "iPhone 16 (" \
+            || xcrun simctl create "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16
+          xcrun simctl boot "iPhone 16" 2>/dev/null || true
+          perl -e 'alarm shift; exec @ARGV' 600 xcrun simctl bootstatus "iPhone 16" -b
+      - name: Unit tests (XCTest)
+        script: |
+          set -e
+          cd native/ios
+          perl -e 'alarm shift; exec @ARGV' 1200 \
+            xcodebuild test -scheme Nick -destination 'platform=iOS Simulator,name=iPhone 16' \
+            CODE_SIGNING_ALLOWED=NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180
+    artifacts:
+      - /tmp/xcodebuild_logs/*.log
+
+  # Manual only (no triggering): Bobby starts it once his Apple account and the integration exist.
+  ios-testflight:
+    name: Nick to TestFlight (manual)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: nick_app_store
+    environment:
+      xcode: latest
+      groups:
+        - nick_signing
+    scripts:
+      - name: Names from naming.env
+        script: |
+          set -e
+          grep -E '^(APP_NAME|APP_SLUG|BUNDLE_ID)=' native/ios/naming.env >> "$CM_ENV"
+      - name: Generate the Xcode project
+        script: |
+          set -e
+          cd native/ios
+          for v in APP_NAME APP_SLUG BUNDLE_ID; do
+            eval "val=\${$v:-}"; [ -n "$val" ] || { echo "missing $v in naming.env"; exit 1; }
+          done
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: Code signing
+        script: |
+          set -e
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE --create
+          app-store-connect fetch-signing-files "$BUNDLE_ID.widgets" --type IOS_APP_STORE --create
+          keychain add-certificates
+          xcode-project use-profiles --project native/ios/Nick.xcodeproj
+      - name: Build number
+        script: |
+          # Codemagic's own per-workflow counter.
+          cd native/ios && agvtool new-version -all "$BUILD_NUMBER"
+      - name: Build IPA
+        script: xcode-project build-ipa --project native/ios/Nick.xcodeproj --scheme Nick
+      - name: Check the Live Activity widget is embedded
+        script: |
+          # Without the extension iOS draws the app icon in the Dynamic Island. Fail before upload.
+          set -e
+          rm -rf /tmp/ipa && mkdir /tmp/ipa && unzip -q build/ios/ipa/*.ipa -d /tmp/ipa
+          APP=$(ls -d /tmp/ipa/Payload/*.app | head -1)
+          APPEX="$APP/PlugIns/NickWidgets.appex"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$APPEX/Info.plist")" = com.apple.widgetkit-extension ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = true ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")" = "$BUNDLE_ID" ]
+          echo "widget extension + bundle id OK"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Internal testers only: no external group, no Beta App Review.
+        submit_to_testflight: true

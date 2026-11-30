@@ -1,0 +1,10 @@
+Nick (owner phone app, native/ios)
+
+This directory is a modified copy of the iPhone app in Handby,
+Copyright Peeyush Meher, https://github.com/Peeyushmeher/handby,
+taken from its ios/ folder at commit ddb3507 (ddb35079105c7e91548e1e8424597d7d5a1e5c3f),
+licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+
+The files were changed: see PROVENANCE.md for every file taken and what was changed or removed.
+
+The fonts in Nick/Fonts are under the SIL Open Font License 1.1 (OFL-DMSans.txt, OFL-Fraunces.txt).
