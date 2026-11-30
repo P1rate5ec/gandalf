@@ -71,3 +71,20 @@ tests/integration/services/call_note.test.ts tests/integration/delivery/call_not
 tests/integration/http/call_note_page.test.ts`: 8 files, 343 passed. `pnpm test:pg` on a throwaway PostgreSQL 17: 35 files, 159 passed,
 which takes in the parked PostgreSQL proofs (`call_note_cap`, `call_note_roles`, `alert_note_lock`). Not part of this round: `pnpm check`
 (the lane's full gate, run separately).
+
+## The test author's edge cases, and the coordinator's rulings for fix round 2 (orch-gandalf, 2026-11-29; not yet built)
+
+qa's edge-case file `tests/integration/delivery/call_note_edge.test.ts` (`7735929`): 9 tests, all red at `7735929`, each a card number reaching the
+owner's text: a caller ID that is card-shaped and passes Luhn (`+378282246310005`, `+4222222222222`); a saved number that is one
+(`+4111111111111111`, `+378282246310005`, `3782 822463 10005`) or becomes one with its extension (`+14242424242 ext 424242`); a name in
+Chinese numerals; digits said as words in a product inquiry and in a name. Invariant 6. Fix round 2 is the last one.
+
+Rulings (fail closed, as for D10's complete phone):
+- A number (caller ID or saved number) is shown, on the page and in the text, only when no 13 to 19 digit card-shaped Luhn number is formed
+  by its digits: whole, after its leading 1 or country code, or joined with its extension. Otherwise it reads "a number not shown (it may
+  be a card number)". Named limit: a real foreign number that happens to be card-shaped and pass Luhn is hidden.
+- Counting digits for the name rule (5 or more means the name shows nothing) and for any caller's free text the note shows (product names,
+  the request): digits after NFKC, the CJK numerals 〇一二三四五六七八九 and the digit words (zero to nine, oh) count as digits. A product
+  name or request with 5 or more is not shown ("a product (name not shown)"). Named limit: a product with a long model number is hidden.
+- Implementer: the coder (Opus); then a fresh check of the 9 tests and `pnpm check`; if any test still fails after round 2, park the lane
+  and leave F-01 out of `main`.
