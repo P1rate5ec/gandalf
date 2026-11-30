@@ -37,3 +37,24 @@ the list (L1 to L6, X8 to X12), forms (R1 to R9), views (V1 to V5, RT1), deliver
 ## Coordinator's rulings (orch-gandalf, 2026-11-29)
 
 A-1: fix with a failing test first (qa), then the coder. A-3: one guard test (qa). A-2: closed by `716aae8`; counts at the lane's gate.
+
+## Fix round 1 (2026-11-29)
+
+The reviewer wrote none of these commits.
+
+- **A-1: fixed** in `238b982`, its failing test first in `8de5aba`. `run-cancel` passes `approved_only` to `cancelCampaignRun`, which
+  refuses (`invalid_transition`) a run that is not `approved` and writes nothing; the assistant's tools and `/approvals` leave it out and
+  behave as before. Tests in `tests/integration/http/admin_approvals_edge.test.ts`: "run-cancel refuses a campaign that is still waiting
+  for its yes" (no write: the database checksum is unchanged) and "run-cancel on an approved run still cancels it". `docs/limitations.md`
+  FL-156.
+- **A-2: closed** by `716aae8` (FL-74, FL-119 closed; FL-144 to FL-148; runbook section 13; the session log), as the coordinator's note says.
+- **A-3: guarded** in `8de5aba`: "a No stays Declined when the delivery records cannot be read" (`admin_approvals_edge.test.ts`). Mutant
+  LA1 is killed by it, as the test author reports.
+- **The test author's three findings on the page's words: fixed.** Tests in `4cb2a21` ("what the page says of a change"), fix in `0d8d5b9`:
+  an audience with a person erased counts who is left, not the count stored at preparing (`campaign_shown.ts`); a message taken back on its
+  own is blamed only on its own estimate, read from the message's own key (`withdrawn.ts`); a follow-up marked sent with no delivery
+  record reads "Prepared", not "Sent" (`view_approvals.ts`).
+
+Runs at `238b982` (as the coordinator's card gives them, 2026-11-29): `npx vitest run <the lane's 19 test files>` (the list in
+`docs/limitations.md`): 19 files, 431 passed. `pnpm test:pg` on a throwaway PostgreSQL 17: 33 files, 166 passed, which takes in
+`tests/postgres/approvals_race.pgtest.ts` (FL-148, closed). Not part of this round: `pnpm check` (the lane's full gate, run separately).

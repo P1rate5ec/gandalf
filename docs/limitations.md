@@ -1950,14 +1950,17 @@ tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaw
 
 Proof: `npx vitest run tests/integration/cli/ui_preview.test.ts tests/integration/delivery/shown.test.ts
 tests/integration/follow_ups/campaign_shown.test.ts tests/integration/follow_ups/waiting.test.ts
-tests/integration/http/admin_approvals.test.ts tests/integration/http/admin_auth.test.ts
+tests/integration/http/admin_approvals.test.ts tests/integration/http/admin_approvals_edge.test.ts
+tests/integration/http/admin_auth.test.ts
 tests/integration/http/admin_design.test.ts tests/integration/http/admin_follow_ups.test.ts
 tests/integration/http/admin_job_photos.test.ts tests/integration/http/admin_office.test.ts
 tests/integration/http/admin_origin.test.ts tests/integration/http/admin_owner_day.test.ts
 tests/integration/http/admin_resale.test.ts tests/integration/office/approvals.test.ts
 tests/integration/owner/outbound_binding.test.ts tests/unit/domain/delivery/shown_words.test.ts
-tests/unit/http/admin_places.test.ts tests/unit/http/own_origin.test.ts` (PGlite, fakes; 18 files, 425 passed,
-2026-11-29, at `6c03fc9`). Implemented and tested in simulation only: nothing real was sent, and no signed-in
+tests/unit/http/admin_places.test.ts tests/unit/http/own_origin.test.ts` (PGlite, fakes; 19 files, 431 passed,
+2026-11-29, at `238b982`, after the security review's fix round); and `pnpm test:pg` on a throwaway PostgreSQL 17
+(33 files, 166 passed, 2026-11-29). Review: `stages/07_review/output/2026-11-29-w1-f04-security-review.md`.
+Implemented and tested in simulation only: nothing real was sent, and no signed-in
 browser walk was done (that walk is Bobby's). Log: `docs/sessions/2026-11-25-lane-w1-f04.md`. Runbook:
 `docs/runbooks/operations.md`, section 13.
 
@@ -1967,4 +1970,5 @@ browser walk was done (that walk is Bobby's). Log: `docs/sessions/2026-11-25-lan
 | FL-145 | A yes given in test mode may go out later if sending is turned on within the worker's limits (`floorOf`). The button always reads "Approve"; the line beside it says what is known (in test mode "It may go out later if sending is turned on."), and the foot agrees (C6, second ruling 1) | open by design; named 2026-11-29 |
 | FL-146 | Change edits the words of a message about a visit, but when the visit moves the program withdraws that message and makes a new one with the program's words, so the owner's changed words are lost. The page says so beside Change on those templates (C9) | open by design; named 2026-11-29 |
 | FL-147 | The Origin check accepts any name that resolves to this server as its own origin: it compares host and port, not who answers. The browser's Basic login is kept per origin, so such a name has none there (the named limit of Task 1) | open, accepted limit, named 2026-11-29 |
-| FL-148 | Not run: `tests/postgres/approvals_race.pgtest.ts` (eight approvals of one message at once, Approve against Change and against Drop, eight campaign approvals, the office role's grants) needs a PostgreSQL server | unproven; parked, Bobby's |
+| FL-148 | `tests/postgres/approvals_race.pgtest.ts` (eight approvals of one message at once, Approve against Change and against Drop, eight campaign approvals, the office role's grants) needed a PostgreSQL server | closed 2026-11-29: `pnpm test:pg` on a throwaway PostgreSQL 17, 33 files, 166 passed |
+| FL-156 | Security review A-1: the follow-up page's cancel (`/follow-ups/run-cancel`) said No to a campaign still waiting for its yes, outside `/approvals` and with no hash. It now acts only on a run that already has its yes; a waiting run is refused and nothing is written. The assistant's tools and `/approvals` cancel as before | fixed in `238b982`; `admin_approvals_edge.test.ts` "run-cancel refuses a campaign that is still waiting for its yes", "run-cancel on an approved run still cancels it" |
