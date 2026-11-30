@@ -22,5 +22,5 @@ function linesOf(note: Note): readonly string[] {
 export function callNote(view: CallView, _fmt: Formatter): SafeHtml {
 	const { note } = view;
 	const labels = note?.state === "note" ? note.labels : [];
-	return html`<section id="note" class="panel call-note" aria-label="Note"><h2>Note</h2>${labels.length === 0 ? "" : html`<div>${labels.map((words) => pill(words))}</div>`}${linesOf(note).map((line) => html`<p>${line}</p>`)}</section>`;
+	return html`<section id="note" class="panel call-note" aria-label="Note"><h2>Note</h2>${labels.length === 0 ? "" : html`<div>${labels.map((kind) => pill(kind))}</div>`}${linesOf(note).map((line) => html`<p>${line}</p>`)}</section>`;
 }
