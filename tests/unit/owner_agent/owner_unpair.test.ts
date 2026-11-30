@@ -8,6 +8,9 @@
 // Interface assumed (mirrors runOwnerPair):
 //   runOwnerUnpair(deps: { isTty: boolean; write(text: string): void;
 //                          unpair(): Promise<{ removed: boolean; voided: number }> }): Promise<number>
+// AMENDED by the test author for D-148: the deps grow `computerOff` and `tasksRunning`; this harness
+// gives them in the state that lets an unpairing proceed (flag present, no owner task running), so
+// these stay the controls; the refusals and the flag hold are tests/unit/owner_agent/pair_mac_off.test.ts.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,8 @@ interface UnpairDeps {
 	isTty: boolean;
 	write(text: string): void;
 	unpair(): Promise<{ removed: boolean; voided: number }>;
+	computerOff?: { isSet(): boolean; set(): void; clear(): void };
+	tasksRunning?: () => Promise<boolean>;
 }
 async function runOwnerUnpair(deps: UnpairDeps): Promise<number> {
 	const module = (await import("../../../src/cli/owner_unpair.js")) as {
@@ -40,6 +45,8 @@ function harness(
 	const deps: UnpairDeps = {
 		isTty,
 		write: (text) => void out.push(text),
+		computerOff: { isSet: () => true, set: () => {}, clear: () => {} },
+		tasksRunning: async () => false,
 		unpair: async () => {
 			calls++;
 			return answer;

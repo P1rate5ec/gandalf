@@ -2,6 +2,9 @@
 // may not edit this file. `pnpm owner:pair`: only a person at a terminal starts a pairing (D-141,
 // invariant 12), and the one-time code goes to that terminal and nowhere else: no file, no log.
 // The database side (single use, expiry, hashes only) is tests/integration/owner/phone_devices.test.ts.
+// AMENDED by the test author for D-148: the harness gives the new deps in the state that lets a
+// pairing proceed (the computer-off flag present, no owner task running), so these stay the
+// controls; the refusals and the flag hold are tests/unit/owner_agent/pair_mac_off.test.ts.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +28,8 @@ function harness(isTty: boolean) {
 	const deps: OwnerPairDeps = {
 		isTty,
 		write: (text: string) => void out.push(text),
+		computerOff: { isSet: () => true, set: () => {}, clear: () => {} },
+		tasksRunning: async () => false,
 		start: async () => {
 			started++;
 			return {
