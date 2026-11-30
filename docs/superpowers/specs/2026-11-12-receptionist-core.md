@@ -84,6 +84,16 @@ Each requirement names its proof. "Fixture" means a conversation file under
   Every decision is logged with the policy version. The minimum price is never returned to
   the model. *Proof:* unit tests (table-driven, including boundary cents); fixtures
   `negotiation_disabled`, `negotiation_within_policy`, `negotiation_below_floor`.
+  *Amended 2026-11-30 (D-145, test-day F-7; until Bobby says otherwise):* counter-offers
+  are made only under approval `auto_within_policy`. Under `owner_required`, or with no
+  active owner-approved policy, the receptionist names no price but the caller's own offer
+  or the list price, never treats "deal" as agreed, says the owner decides, and records one
+  pending `offer_review` task per call and product naming product, quantity, asked price
+  (with its minor units and currency) and the claimed conditions; the same request gets
+  the same answer. Offers at or above the target stay proposals the owner confirms
+  (D-017). Decided in `src/domain/pricing/caller_offer.ts` (`evaluateCallerOffer`); the
+  four counter fixtures were re-pinned. *Proof:*
+  `tests/integration/tools/td_fix_f7_haggle_owner_required.test.ts`.
 - **R-11 Spoken-claims guard.** Before text is released to be spoken, any money amount or
   percentage (digits or number words) that is not in this call's fact ledger (tool results
   and the caller's own words) blocks the sentence; a safe line is spoken instead and the
