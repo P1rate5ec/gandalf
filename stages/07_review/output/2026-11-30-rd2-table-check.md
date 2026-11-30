@@ -432,3 +432,124 @@ The `call_note_page.test.ts` pair `41655501074165550199` holds windows (1+13, 1+
 The safety line is placed correctly in every other row: N17, N18, N20, N21, N23(a), N31, N32 and N35.
 
 **Final verdict: the table is ready for REDs, with R3-1 and R3-2 applied to RD-N23(b).** Nothing else needs to change.
+
+## Ruling on the `call_note_page.test.ts` fixture (saved `+14165550107`, caller ID `+12295550184`)
+
+**Showing both numbers is wrong.**
+- Under R2-2 (one screening), the note text, the note page, "Called from" and the Who card are screened as one run, in print order.
+  Adjacency does not matter.
+- The joined pair holds Luhn windows, so the RD-N23 rule applies:
+  - in form (a), "Called from" and the Who card hide the caller ID;
+  - in form (b), the unconfirmed number is hidden.
+- `ref3.mts`'s `note()` does not model the call page or the Who card, which is why it shows both.
+
+**No caller ID can fix the fixture.** I checked all 80,000 `NXX 555 01NN` caller IDs (`rd2check/s5.mts`) against these printed forms:
+- saved then caller ID;
+- caller ID then saved;
+- saved then the page's `+1` caller ID;
+- saved, then the caller ID, then `+1` caller ID.
+
+None is clean in all of them.
+
+**Fix:** give these two tests a call with no caller ID (`from_e164` null). S-8 then expects `Number given 416 555 0107 (not confirmed).`
+and no `They called from` line. The caller-ID cases are tested by the RD-N23(a) and (b) REDs.
+
+## Build 1 rulings (lane/rd2 at c66d380)
+
+Run: `lockf … vitest run tests/unit/card_redaction tests/unit/call_note tests/unit/receptionist tests/unit/redaction_v2` gives 24 failed
+of 1,777 (log: `scratchpad/rd2check/b1.log`). The "7 older card_redaction tests" are in `tests/unit/safety/redact_card_numbers.test.ts`
+(run separately: 7 failed of 528). Probes: `scratchpad/rd2check/b107.mts`, `b1/{k,r,w,rate6,s7,s8,s9,t2raw}.mts`.
+
+**1. RD-05 against RD-47 (T2). Test wrong.** The harness redacts each turn with T1 and then calls `detectCrossTurnCard`. That is main's
+old contract. RD-05 masks the phone because `4165550101` plus the card's `411` is a card-shaped window (B2). Once turn 2 is `[M]` that
+window cannot be seen, and both rows reduce to the same input. Keeping the phone there leaks nothing: the shown text holds no window.
+The build's `detectCrossTurnCard` normalises and screens both turns itself.
+- Change: in `table.ts` `textsOf`, T2 becomes `detectCrossTurnCard(first.text, second.text)` on the raw turns.
+- With raw turns, all 28 T2 samples pass, RD-05 and RD-47 included (`t2raw.mts`). With redacted turns, 27 pass and RD-05 fails.
+- Also fix the comment in `src/receptionist/cross_turn_card.ts`, "Both texts must already be redacted": it should say raw turns. Nothing
+  in `src/` calls that adapter.
+
+**2. RD-107. Table wrong.** I counted independently, with the generator of section 5 (seed 11, N 4,000, Visa-16, then `rnd(10000)`). I
+took the union of every Luhn window of 13 to 19 digits that crosses into NNNN, with starts at any digit. The rate is **93.65%**. The
+build and today's `ref3.mts` agree exactly. With starts only at group starts the rate would be 51.8%.
+- Change RD-107 and FL-177 from "90.7% ±2.0" to "93.7% ±2.0".
+- Change `table.ts:329` to target 93.7, and the summary at line 1402 to match.
+- `docs/limitations.md` FL-177 must match.
+
+**3. RD-N11. Test wrong.** For the name `4242`, the line `Call back +424242424242 (confirmed` contains the string `4242 (confirmed`, so
+the assertion contradicts the row. Replace
+`expect(shown, shown).not.toContain(\`${name} (confirmed\`)` with
+`expect(shown, shown).not.toMatch(new RegExp(\`(?<![+\\d])${name} \\(confirmed\`))`.
+This still fails if the name line is printed.
+
+**4. The 7 older `redact_card_numbers.test.ts` tests. Test wrong, all 7.** On every input the build equals `ref3.mts`, and each change
+follows from a fixed rule (chk-1, chk-2, E, item join). Section 7 omits this file; add it.
+- "a card glued to a preceding phone": `555 123 4567` is not a complete phone (its exchange starts with 1), so the whole run is one
+  mark. Use `call 416 555 0104 4242 4242 4242 4242`, which gives `call 416 555 0104 [M]` on the build. Assert `toContain("416 555
+  0104")`.
+- "Luhn-invalid 16-digit run" and "16-digit non-Luhn": windows start at any digit (chk-1), and both inputs hold one. Use
+  `4242 4242 4242 0110` and `4242424242420110`. Both have no window and are kept.
+- "20-digit run with no valid window": rule E masks a glued group of 20 or more digits whole. Move it to the redacted cases (`[M]`), or
+  keep it spaced: `1234 5678 9012 3450 1110` is kept.
+- "digits split by ordinary words": a word join joins groups of 4 or more digits (chk-2). Move the input to the redacted cases as
+  `[M] apples [M] pears [M] plums [M]`. Keep the case with `… plums 0110`, which is kept.
+- `detectCrossTurnCard` "non-Luhn 16 digits": use the current `4242 0110` (kept).
+- `detectCrossTurnCard` "not at the end of the turn": an item join continues the previous item's last run even when words follow it.
+  Move the case to the redacted cases, expecting `[M] is my code, ok` → `[M]`.
+
+**5. The call-note fixture pair (13 tests in `details`, `note` and `text`). Intended. Fixture change.**
+- G3 hides the caller ID beside a confirmed call-back, and hides an unconfirmed number beside the caller ID. The safety line follows the
+  call-back line, which moves `at(-2)` in the line-order test.
+- How often (FL-175(b), section 5 generator): the caller ID is hidden in 86.6% of 555 pairs and 83.8% of random NANP pairs. The
+  call-back number is hidden in 0.0%. An unconfirmed number is hidden in 86.6%. The share of real calls where the caller gives a number
+  other than the one they call from is not known; this is simulation only.
+- Change: give every test whose subject is not RD-N23 a call with no caller ID (`call: { from_e164: null }`), as already done for
+  `call_note_page`. Do not change their expectations; RD-N23's own REDs cover the pair.
+
+**6. The receptionist tests (7 in 4 files, not 6). RD-15 is right. The cases split in two.**
+- **RD-15 is consistent with D-132.** The phone is not "said alone": the card before it and `12` / `2` after it join its run (rule 5,
+  chk-6). It is masked by the card-shaped window `4165550101122` from its first digit (B2, FL-171), not by continuation. Continuation
+  never enters an untouched phone. Table and code agree.
+- **(i) `card_extra_keys` "fallback keeps a genuine phone…" and `failures` "mid-call outage".**
+  - What happens: a lone keyed `1` after a whole card is the 17th digit, so continuation masks it (FL-177, the RD-74 form). The text is
+    right.
+  - **Code wrong:** `input_handlers.ts` takes `card_removed` as a card entry. The caller hears "no payment details" and the yes is never
+    read.
+  - Fix: an entry whose own digits hold no taken window's digit (masked only by continuation; expose `windowed` on `Screened`) does not
+    take the card path. Its decisive 1 or 2 is read from the entry as received (Ruling I), in fallback and normal mode alike. The
+    transcript keeps `[M]`.
+- **(ii) `card_withdrawn_read_back` "default country, keyed, after a card that began like a phone" and `card_other_issuers` "the number
+  is asked again" ×4.**
+  - What happens: the phone keyed after a card is kept (RD-77). Then the yes key `1` completes a Luhn window that runs from the card's
+    tail, through the phone, to the `1`. Under B4 the `1` is uncovered, so the window is taken and the phone is masked. `ref3.mts` does
+    the same.
+  - Measured with the section 5 generator: keyed Visa-16, then a keyed 555 phone. The phone is lost in 0.0% before the key, 50.2% after
+    `1` and 53.5% after `2`. It repeats on every re-ask, so the lead is lost.
+  - **Table wrong:** this case is not named, and it breaks invariant 7.
+  - Add to B4: "A window that starts before a complete phone and ends in a later item of 1 or 2 digits, that item being the run's last,
+    is dropped when its other non-phone digits stay masked. It is judged again if more digits join." What is shown is then the phone
+    plus at most 2 digits, 12 at most, so no window is shown.
+  - Add a row: `my card is 4111 1111 1111 1111` → `416 555 0101#` (k) → `1` (k) gives `my card is [M]` → unchanged → unchanged (TR, G,
+    K).
+
+**7. qa's edge review (`edge_review.test.ts`).**
+- **E1 to E5: table wrong.** My rc-b(b) was wider than main. In main, `ledIn` removes the count words only from a prefix that, after
+  `isCount` filtering, already holds no digit run. Main's effective rule is `isCount` alone.
+  - Replace both kinds with one: "While card words are live, a digit word is a count, not a digit, only when it comes right after last,
+    next, first, other or final (whitespace between), and its own separator-run holds just that one digit. A word other than a
+    separator, or the item's end, follows it before any other digit."
+  - Delete (b). An empty prefix then makes nothing a count.
+  - The narrower rule fixes E1, E2, E3 and E5 (the first digit word starts a run) and E4. RD-111 still masks: "eight" follows "last"
+    and is followed by "are" or "digits". RD-112 likewise.
+  - E6 is masked too. "one" is followed by digits, so it is not alone, and the word join across "next" joins `4111` to the 12 digits
+    after it.
+  - The code follows the new rule. Add E1 to E6 as rows.
+- **E7 and E8: code wrong.** Principle L sets the limit: at most 1 s for 200,000 characters. The cover and drop check must stop at
+  `COVER_LOOK` and not walk the whole separator-run.
+- **`+cc` numbers of 13 to 15 digits said alone: yes, a named limit.** Rule 5's "said alone is never masked" can only hold for phones of
+  12 digits or fewer. A 13 to 15 digit number holds 1 to 6 windows, and it cannot be told from a card of that length. Card numbers win
+  (D-119, the same reasoning as FL-172).
+  - Reword rule 5: "a complete phone of 12 digits or fewer said alone is never masked".
+  - Add an FL: "a `+` number of 13 to 15 digits is masked whole when a window inside it passes Luhn, about 9% at 13 digits and about
+    half at 15". Measure it with the section 5 generator.
+  - Bobby's morning item "card-shaped only" would lower this cost.
