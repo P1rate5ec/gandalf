@@ -1,10 +1,11 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import {
 	carrierDeliveries,
 	contacts,
 	followUpOutbox,
+	followUpQueue,
 	followUpSwitches,
 	jobs,
 	messageTemplates,
@@ -27,7 +28,7 @@ import {
 	listPages,
 	withoutTestMode,
 } from "./page_claims.js";
-import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { buildFixtureLogin, GOOD_AUTH, OWN_ORIGIN } from "./support.js";
 import { watchWords } from "./words_watch.js";
 
 const watch = watchWords(30);
@@ -37,7 +38,8 @@ const watch = watchWords(30);
  * labelled, and no function shown as working without a row or a call behind it.
  */
 
-/* C3: a worker that is on can send such a row, so no page says it was not sent. */
+/* C3: a worker that is on can send such a row, so no page says it was not sent. A row with no
+   delivery record of its own (FL-119). */
 const LABEL = "Prepared";
 const HOUR = 3_600_000;
 let deps: TestDeps;
@@ -62,7 +64,7 @@ const get = async (url: string) =>
 const post = (
 	url: string,
 	fields: Record<string, string> = {},
-	headers: Record<string, string> = { "sec-fetch-site": "same-origin" },
+	headers: Record<string, string> = OWN_ORIGIN,
 ) =>
 	app.inject({
 		method: "POST",
@@ -84,18 +86,19 @@ async function row(number: number): Promise<string> {
 }
 
 describe("the pages as they ship", () => {
-	test("thirty rows, every switch off, none working, the label on both pages", async () => {
+	test("thirty rows, every switch off, none working, and no row said to be anything", async () => {
 		const { body, statusCode } = await get("/functions");
 		expect(statusCode).toBe(200);
 		expect(body.match(/\/functions\/\d+\/switch/g)).toHaveLength(30);
 		expect(body.match(/value="on"/g)).toHaveLength(30);
 		expect(body).not.toContain("outbox row");
 		expect(body.match(/Waiting for: /g)).toHaveLength(30);
-		expect(body).toContain(LABEL);
 		expect(body).not.toContain("read-only");
 		const follow = await get("/follow-ups");
 		expect(follow.statusCode).toBe(200);
-		expect(follow.body).toContain(LABEL);
+		// FL-119: each row says what became of it, so no page says that it does not.
+		for (const page of [body, follow.body])
+			expect(page).not.toMatch(/Whether one went out is not shown/);
 		expect((await get("/calls")).body).not.toContain("read-only");
 		for (const url of listPages()) {
 			const res = await get(url);
@@ -180,9 +183,15 @@ describe("the pages as they ship", () => {
 			const other = await post(
 				url,
 				{ enabled: "on" },
-				{ "sec-fetch-site": "cross-site" },
+				{
+					host: OWN_ORIGIN.host,
+					origin: "http://evil.example",
+					"sec-fetch-site": "cross-site",
+				},
 			);
 			expect(other.statusCode).toBe(403);
+			// FL-74: a browser that says nothing of where the form came from.
+			expect((await post(url, { enabled: "on" }, {})).statusCode).toBe(403);
 		}
 		expect(await deps.db.select().from(followUpSwitches)).toEqual([]);
 	});
@@ -319,7 +328,14 @@ describe("one function from off to a simulated message, by the pages alone", () 
 
 // F-02, Task 8. Last in the file: it moves the shared clock.
 describe("whether the clock runs and whether anything is sent", () => {
-	const says = async (texts: string[], not: string[] = []) => {
+	const sendingLines = (page: string) => [
+		...new Set(
+			page.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
+		),
+	];
+	/** `label`: what the row of function 3 says of itself, on every page that shows it. */
+	const says = async (texts: string[], not: string[] = [], label = LABEL) => {
+		const said = new Set<string>();
 		for (const url of ["/functions", "/follow-ups"]) {
 			const { statusCode, body } = await get(url);
 			expect(statusCode, url).toBe(200);
@@ -335,17 +351,29 @@ describe("whether the clock runs and whether anything is sent", () => {
 				expect(body, url).not.toMatch(/not sent|nothing is sent/i);
 			// The join with UI-02: one label in every state, and nothing else claimed (the ruled line
 			// of test mode aside). The shell, the strip and the button say one thing of sending.
-			expect(body, url).toContain(`>${LABEL}</span>`);
+			expect(body, url).toContain(`>${label}</span>`);
 			expect(claimsAboutSending(withoutTestMode(body)), url).toEqual([]);
 			expect(body, url).not.toMatch(/SIMULATED|IN THE OUTBOX/);
-			const lines = new Set(
-				body.match(/Test mode: nothing is sent|Sending: (?:on\b|not known)/g),
-			);
-			expect([...lines], url).toHaveLength(1);
+			const lines = sendingLines(body);
+			expect(lines, url).toHaveLength(1);
 			expect(body.slice(body.indexOf('<footer class="site-footer"'))).toContain(
-				[...lines][0],
+				lines[0],
 			);
+			said.add(lines[0] ?? "");
 		}
+		// J-1: the page of one message says the same one thing, in its main and in its foot.
+		expect(said.size).toBe(1);
+		const [box] = await deps.db.select().from(followUpOutbox);
+		const url = `/follow-ups/outbox/${box?.id}`;
+		const { statusCode, body } = await get(url);
+		expect(statusCode, url).toBe(200);
+		const foot = body.indexOf('<footer class="site-footer"');
+		expect(foot, url).toBeGreaterThan(0);
+		for (const part of [body.slice(0, foot), body.slice(foot)])
+			expect(sendingLines(part), url).toEqual([...said]);
+		expect(body, url).toContain(`>${label}<`);
+		expect(claimsAboutSending(withoutTestMode(body)), url).toEqual([]);
+		expect(body, url).not.toMatch(/<script|SIMULATED|IN THE OUTBOX/);
 	};
 	const TEST_MODE = "Test mode: nothing is sent";
 
@@ -519,10 +547,11 @@ describe("whether the clock runs and whether anything is sent", () => {
 		});
 	};
 	const ago = (ms: number) => new Date(deps.clock.now().getTime() - ms);
-	const notKnown = () =>
+	const notKnown = (label = LABEL) =>
 		says(
 			["Sending: not known", "Last ran less than a minute ago"],
 			[TEST_MODE, "Sending: on"],
+			label,
 		);
 
 	// Catches: the worker's sources alone (the carrier's replies are the finding), or the settled
@@ -620,10 +649,143 @@ describe("whether the clock runs and whether anything is sent", () => {
 		await offWorker();
 		await deps.db.execute(sql`alter table carrier_deliveries rename to gone`);
 		try {
-			await notKnown();
+			// FL-119: what became of a row is not known either; "Prepared" would say it was never tried.
+			await notKnown("Not known whether it went out");
 		} finally {
 			await deps.db.execute(sql`alter table gone rename to carrier_deliveries`);
 		}
 		await says([TEST_MODE], ["Sending:"]);
 	});
+
+	/*
+	 * FL-119. A row's own record decides its words; what the worker says of itself decides only the
+	 * page's "Sending:" line. Catches: one label for every row; the state of sending taken for the
+	 * row's; a record looked for by another key; the list read and the page of one message forgotten.
+	 */
+	const WORDS = [
+		["sending", "Being sent"],
+		["retry", "Waiting to be tried again"],
+		["sent", "Sent"],
+		["delivered", "Delivered"],
+		["undelivered", "Not delivered"],
+		["failed", "Could not be sent"],
+		["unknown", "Not known whether it went out"],
+		["blocked", "Held back"],
+	] as const;
+	const rowOf = async (id: string) =>
+		((await get("/follow-ups")).body.match(/<tr role="row">.*?<\/tr>/gs) ?? [])
+			.filter((one) => one.includes(`/follow-ups/outbox/${id}"`))
+			.join("");
+	test.each(
+		WORDS.flatMap(([state, words]) =>
+			(state === "delivered"
+				? (["off", "on", "not_known"] as const)
+				: (["off"] as const)
+			).map((sending) => [state, words, sending] as const),
+		),
+	)(
+		"a %s row reads %s beside sending %s; its neighbour with no record reads Prepared",
+		async (state, label, sending) => {
+			const [box] = await deps.db
+				.select()
+				.from(followUpOutbox)
+				.where(eq(followUpOutbox.triggerId, "review_after_completion"));
+			const [queued] = await deps.db.select().from(followUpQueue);
+			if (box === undefined || queued === undefined) throw new Error("no row");
+			const neighbour = deps.ids.uuid();
+			const queue_id = deps.ids.uuid();
+			await deps.db.insert(followUpQueue).values({
+				...queued,
+				id: queue_id,
+				idempotencyKey: `copy ${queue_id}`,
+			});
+			await deps.db.insert(followUpOutbox).values({
+				...box,
+				id: neighbour,
+				queueId: queue_id,
+				idempotencyKey: `copy ${queue_id}`,
+				deliveredAt: new Date(box.deliveredAt.getTime() - HOUR),
+			});
+			try {
+				await offWorker();
+				if (sending === "not_known") await deps.db.delete(processHeartbeats);
+				if (sending === "on") await recordWorker(deps, "on");
+				// Yesterday: today's "test mode" stands, and says nothing of this row.
+				await attempt({
+					source: "follow_up",
+					sourceId: box.id,
+					idempotencyKey: `follow_up:${box.id}`,
+					state,
+					createdAt: ago(24 * HOUR),
+					updatedAt: ago(24 * HOUR),
+					...(state === "retry" ? { notBefore: ago(HOUR) } : {}),
+					...(state === "sending"
+						? { leaseOwner: "gone", leasedUntil: ago(23 * HOUR) }
+						: {}),
+				});
+				// Another kind of message with this one's id says nothing of it.
+				await attempt({
+					sourceId: neighbour,
+					idempotencyKey: `outbound:${neighbour}`,
+					state: "delivered",
+					createdAt: ago(24 * HOUR),
+					updatedAt: ago(24 * HOUR),
+				});
+				const own = await rowOf(box.id);
+				expect(own).toContain(`>${label}<`);
+				expect(own).not.toContain(`>${LABEL}<`);
+				const other = await rowOf(neighbour);
+				expect(other).toContain(`>${LABEL}<`);
+				expect(other).not.toContain(`>${label}<`);
+				for (const [id, is, not] of [
+					[box.id, label, LABEL],
+					[neighbour, LABEL, label],
+				] as const) {
+					const main = /<main[\s\S]*<\/main>/.exec(
+						(await get(`/follow-ups/outbox/${id}`)).body,
+					)?.[0];
+					expect(main).toContain(`>${is}<`);
+					expect(main).not.toContain(`>${not}<`);
+				}
+				// What function 3 made: the link and, after it, what became of it.
+				const made = new RegExp(
+					`href="/follow-ups/outbox/${box.id}">Message</a>(.*?)</td>`,
+					"s",
+				).exec(await row(3))?.[1];
+				expect(made).toContain(`>${label}<`);
+				expect(made).not.toContain(`>${LABEL}<`);
+				// "Prepared" stays in the decision and in the queue only where no record says more.
+				const cells = (page: string, name: string) =>
+					(page.match(/<td [^>]*>.*?<\/td>/gs) ?? []).filter((one) =>
+						one.includes(`data-label="${name}"`),
+					);
+				const decision = cells(await row(3), "Last decision").join("");
+				expect(decision).toContain(label);
+				expect(decision).not.toContain(LABEL);
+				const { body } = await get("/follow-ups");
+				const at = body.indexOf("Waiting to go</h2>");
+				expect(at).toBeGreaterThan(0);
+				const states = cells(
+					body.slice(at, body.indexOf("</table>", at)),
+					"State",
+				).map((one) => one.replace(/<[^>]*>/g, ""));
+				expect(states.sort()).toEqual([label, LABEL].sort());
+				const line = {
+					off: TEST_MODE,
+					on: "Sending: on",
+					not_known: "Sending: not known",
+				}[sending];
+				for (const url of ["/functions", "/follow-ups"])
+					expect(sendingLines((await get(url)).body), url).toEqual([line]);
+			} finally {
+				await deps.db.delete(carrierDeliveries);
+				await deps.db
+					.delete(followUpOutbox)
+					.where(eq(followUpOutbox.id, neighbour));
+				await deps.db
+					.delete(followUpQueue)
+					.where(eq(followUpQueue.id, queue_id));
+			}
+		},
+	);
 });

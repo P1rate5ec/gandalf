@@ -3,6 +3,7 @@ import {
 	sentenceCase,
 } from "../../domain/design/owner_words.js";
 import { type Running, sendingWords } from "../../domain/heartbeat/words.js";
+import { type Deliveries, followUpKey } from "../../services/delivery/shown.js";
 import type {
 	FollowUpsView,
 	getOutboxMessage,
@@ -11,6 +12,7 @@ import {
 	block,
 	col,
 	label,
+	links,
 	note,
 	pagehead,
 	said,
@@ -24,13 +26,9 @@ import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
 import { clockStrip } from "./view_clock.js";
+import { deliveryPill, deliveryWords } from "./view_delivery.js";
 import { recordByHand } from "./view_follow_ups_details.js";
-import {
-	buttonForm,
-	deliveryNote,
-	SIMULATED_LABEL,
-	simulatedPill,
-} from "./view_functions.js";
+import { buttonForm } from "./view_functions.js";
 
 const act = (
 	name: string,
@@ -51,42 +49,18 @@ const CAMPAIGNS = [
 	"job_anniversary",
 ];
 
-function approvals(view: FollowUpsView): SafeHtml {
+/** What waits is answered on one page only. */
+function toApprovals(view: FollowUpsView): SafeHtml {
+	const { length } = view.waiting;
 	return block(
 		"Waiting for your answer",
-		table(
-			"Messages that wait",
-			[
-				col("Why", "label"),
-				col("To", "contact"),
-				col("Message", "wide"),
-				col("Answer", "status"),
-			],
-			view.waiting.map((row) => ({
-				cells: [
-					label(row.trigger_id),
-					row.to,
-					row.body === null
-						? "The message cannot be built now."
-						: said(row.body),
-					html`${
-						row.payload_sha256 === null || row.body === null
-							? ""
-							: act(
-									"send-approve",
-									"Approve",
-									{
-										queue_id: row.id,
-										payload_sha256: row.payload_sha256,
-									},
-									"primary",
-								)
-					}${act("send-decline", "Decline", { queue_id: row.id })}`,
-				],
-			})),
-			"Nothing is waiting.",
-		),
-		"One message at a time, for 24 hours",
+		html`<p>${
+			length === 0
+				? "Nothing on this list is waiting for you."
+				: length === 1
+					? "1 message waits for you."
+					: `${length} messages wait for you.`
+		} Whatever waits for your yes is on one page.</p>${links(["/approvals", "Open Approvals", "primary"])}`,
 	);
 }
 
@@ -126,7 +100,11 @@ function dryRun(view: FollowUpsView): SafeHtml {
 	);
 }
 
-function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
+function queueAndOutbox(
+	view: FollowUpsView,
+	fmt: Formatter,
+	deliveries: Deliveries,
+): SafeHtml {
 	return html`${block(
 		"Messages made",
 		table(
@@ -145,7 +123,7 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					row.function_number ?? "-",
 					label(row.trigger_id),
 					row.to,
-					simulatedPill(),
+					deliveryPill(deliveries, followUpKey(row.id)),
 					html`<a href="/follow-ups/outbox/${row.id}">Open</a>`,
 				],
 			})),
@@ -169,7 +147,9 @@ function queueAndOutbox(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					row.function_number ?? "-",
 					label(row.trigger_id),
 					row.to,
-					row.state === "sent" ? SIMULATED_LABEL : label(row.state),
+					row.state === "sent"
+						? deliveryWords(deliveries, followUpKey(row.outbox_id ?? ""))
+						: label(row.state),
 					row.reason === null ? "-" : reasonOf(row.reason),
 				],
 			})),
@@ -282,7 +262,7 @@ function wording(view: FollowUpsView, fmt: Formatter): SafeHtml {
 					statusPill(run.status),
 					fmt.time(run.expires_at),
 					run.status === "prepared"
-						? html`${act("run-approve", "Approve", { run_id: run.id }, "primary")}${act("run-cancel", "Cancel", { run_id: run.id })}`
+						? html`<a href="/approvals">Answer it</a>`
 						: run.status === "approved"
 							? act("run-cancel", "Cancel", { run_id: run.id })
 							: "-",
@@ -354,6 +334,7 @@ export function followUpsPage(
 	view: FollowUpsView,
 	fmt: Formatter,
 	running: Running,
+	deliveries: Deliveries,
 ): SafeHtml {
 	return page({
 		title: "Waiting and sent",
@@ -362,8 +343,8 @@ export function followUpsPage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title: "Waiting and sent",
-			lede: "What waits for your yes, what is waiting to go, and what was made.",
-		})}${clockStrip(running)}${deliveryNote()}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Run the follow-ups now")}<p class="hint">What is due is made now, and may be sent if sending is on. ${sendingWords(running.sending)}.</p>${approvals(view)}${dryRun(view)}${queueAndOutbox(view, fmt)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
+			lede: "What is waiting to go, and what was made.",
+		})}${clockStrip(running)}${view.preview.switches_readable ? "" : note("The switches cannot be read, so every message is off.")}${act("run", "Run the follow-ups now")}<p class="hint">What is due is made now, and may be sent if sending is on. ${sendingWords(running.sending)}.</p>${toApprovals(view)}${dryRun(view)}${queueAndOutbox(view, fmt, deliveries)}${wording(view, fmt)}${records(view, fmt)}${recordByHand(view)}`,
 	});
 }
 
@@ -371,7 +352,9 @@ export function outboxMessagePage(
 	message: NonNullable<Awaited<ReturnType<typeof getOutboxMessage>>>,
 	fmt: Formatter,
 	running: Running,
+	deliveries: Deliveries,
 ): SafeHtml {
+	const key = followUpKey(message.id);
 	return page({
 		title: "Message",
 		active: "/follow-ups",
@@ -380,11 +363,11 @@ export function outboxMessagePage(
 		sending: running.sending,
 		body: html`${pagehead({
 			title: "Message",
-			tags: simulatedPill(),
+			tags: deliveryPill(deliveries, key),
 			lede: sendingWords(running.sending),
 		})}${block(
 			"The message",
-			html`<dl class="facts"><dt>Automatic message</dt><dd>${message.function_number === null ? "-" : `Number ${message.function_number}`}</dd><dt>Why</dt><dd>${label(message.trigger_id)}</dd><dt>By</dt><dd>${label(message.channel)}</dd><dt>To</dt><dd>${message.to}</dd><dt>Made</dt><dd class="when">${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${SIMULATED_LABEL}</dd><dt>Words</dt><dd>${said(message.body)}</dd></dl>`,
+			html`<dl class="facts"><dt>Automatic message</dt><dd>${message.function_number === null ? "-" : `Number ${message.function_number}`}</dd><dt>Why</dt><dd>${label(message.trigger_id)}</dd><dt>By</dt><dd>${label(message.channel)}</dd><dt>To</dt><dd>${message.to}</dd><dt>Made</dt><dd class="when">${fmt.time(message.at)}</dd><dt>Delivery</dt><dd>${deliveryWords(deliveries, key)}</dd><dt>Words</dt><dd>${said(message.body)}</dd></dl>`,
 		)}`,
 	});
 }

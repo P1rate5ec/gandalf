@@ -1840,7 +1840,7 @@ Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) fi
 | FL-71 | The two voice-loop tools still know only the old three caps (M9) | open |
 | FL-72 | The briefing tools in `src/tools/owner/day_tools.ts` have the same fault as L11 (declared `read`, they harvest) | open; not touched by fixb |
 | FL-73 | A migration's new table is writable by default privileges until `pnpm db:grant-runtime` runs again; preflight does not fail on a role that holds more than the public grants on an owner-only table | open |
-| FL-74 | The admin's 12 write routes accept a request with no `Sec-Fetch-Site` header (Basic login still needed) | open |
+| FL-74 | The admin's 12 write routes accept a request with no `Sec-Fetch-Site` header (Basic login still needed). *Closed 2026-11-29 (lane `w1-f04`, F-04):* every write needs this server's own `Origin`, decided once in `app.ts` after the login and before a body is read (`src/http/admin/own_origin.ts`); the referrer policy is `same-origin`, so the pages' own forms send it | closed in simulation (lane `w1-f04`; `tests/unit/http/own_origin.test.ts`, `tests/integration/http/admin_origin.test.ts`) |
 | FL-75 | The counter of wrong visit numbers per address is in memory; a restart forgets it (the 30 a day are in the database) | open |
 | FL-76 | No test drive was booted with the new environments, no browser walk, no real carrier or provider | unobserved |
 | FL-77 | The third database role (the inspection server's `--office` role) is created by Bobby only | open question for Bobby (Q-54) |
@@ -1928,7 +1928,7 @@ tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaw
 | FL-116 | `UPDATE` on the heartbeat table lets the public role `LOCK TABLE` it: heartbeats then fail and the pages say they could not read. The same power as on the 25 other tables | open; goes with FL-99 and FL-107 (F8) |
 | FL-117 | The test drive's follow-ups process: a close that fails after a signal is not caught (an unhandled rejection of a local tool), and a clock that lost its lock there is not started again; the page's button still runs it | open (F5, F8) |
 | FL-118 | A pass that ended no row and threw on every row it took is a failed one; one row ended beside any number of errors still makes it a good one on the page (the count is on the screen and on record). One poisoned row alone never slows the clock (the re-check ran it: 60 s); three or more due a minute apart, with overlapping leases, take the waits to ten minutes while they last, and any row that ends resets them | open by choice (F8) |
-| FL-119 | *Join, 2026-11-25:* the label part is gone (one label, "Prepared", FL-109), and the page of one outbox message reads `readRunning` too. Before it: "Sending: on" drops the "SIMULATED, NOT SENT" words on Functions and Follow-ups only: they stay under "Sending: not known", when a worker may have sent, and on the page of one outbox message always. The evidence of FL-104 is one read of the whole ledger per page, with no index for it; not measured on a large one | open (F3, F4); UI-02 changes the label. Gate before `DELIVERY_FOLLOW_UPS` is on anywhere real: the pages read each row's own delivery record |
+| FL-119 | *Join, 2026-11-25:* the label part is gone (one label, "Prepared", FL-109), and the page of one outbox message reads `readRunning` too. Before it: "Sending: on" drops the "SIMULATED, NOT SENT" words on Functions and Follow-ups only: they stay under "Sending: not known", when a worker may have sent, and on the page of one outbox message always. The evidence of FL-104 is one read of the whole ledger per page, with no index for it; not measured on a large one. *Closed 2026-11-29 (lane `w1-f04`, F-04):* the gate is met — each row's words come from its own delivery record, found by the record's own key (`src/services/delivery/shown.ts`, `src/domain/delivery/shown_words.ts`); a row with no record reads "Prepared", and records that cannot be read read "Not known whether it went out" | closed in simulation (lane `w1-f04`; `tests/unit/domain/delivery/shown_words.test.ts`, `tests/integration/delivery/shown.test.ts`, `tests/integration/http/admin_follow_ups.test.ts`, `tests/integration/http/admin_approvals.test.ts`) |
 
 ## 2026-11-25: the owner's pages, shell and look (lane `w1-ui02`), implemented and tested in simulation only
 
@@ -1945,3 +1945,30 @@ tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaw
 | UI02-9 | On a phone long lists are still long, and Shop's tabs take two lines | open; a later lane |
 | UI02-10 | A draft invoice says "Still open: 0.00" until it is issued; older than the lane | open |
 | UI02-11 | A task's body shows addresses with ids ("/suppliers/11f6..."): text a service writes (R-6) | open; older than the lane |
+
+## 2026-11-29: the approvals queue and the Origin check (lane `w1-f04`, F-04), tested in simulation only
+
+Proof: `npx vitest run tests/integration/cli/ui_preview.test.ts tests/integration/delivery/shown.test.ts
+tests/integration/follow_ups/campaign_shown.test.ts tests/integration/follow_ups/waiting.test.ts
+tests/integration/http/admin_approvals.test.ts tests/integration/http/admin_approvals_edge.test.ts
+tests/integration/http/admin_auth.test.ts
+tests/integration/http/admin_design.test.ts tests/integration/http/admin_follow_ups.test.ts
+tests/integration/http/admin_job_photos.test.ts tests/integration/http/admin_office.test.ts
+tests/integration/http/admin_origin.test.ts tests/integration/http/admin_owner_day.test.ts
+tests/integration/http/admin_resale.test.ts tests/integration/office/approvals.test.ts
+tests/integration/owner/outbound_binding.test.ts tests/unit/domain/delivery/shown_words.test.ts
+tests/unit/http/admin_places.test.ts tests/unit/http/own_origin.test.ts` (PGlite, fakes; 19 files, 431 passed,
+2026-11-29, at `238b982`, after the security review's fix round); and `pnpm test:pg` on a throwaway PostgreSQL 17
+(33 files, 166 passed, 2026-11-29). Review: `stages/07_review/output/2026-11-29-w1-f04-security-review.md`.
+Implemented and tested in simulation only: nothing real was sent, and no signed-in
+browser walk was done (that walk is Bobby's). Log: `docs/sessions/2026-11-25-lane-w1-f04.md`. Runbook:
+`docs/runbooks/operations.md`, section 13.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-144 | An automatic message whose words changed since it was prepared (another address, template, business name or amount) can never be approved: the engine does not make it again (the same key is known), so the page offers No only, with "Its words have changed since it was prepared, so it cannot go." A yes with the stored hash is refused (C4) | open, named 2026-11-29; no engine change |
+| FL-145 | A yes given in test mode may go out later if sending is turned on within the worker's limits (`floorOf`). The button always reads "Approve"; the line beside it says what is known (in test mode "It may go out later if sending is turned on."), and the foot agrees (C6, second ruling 1) | open by design; named 2026-11-29 |
+| FL-146 | Change edits the words of a message about a visit, but when the visit moves the program withdraws that message and makes a new one with the program's words, so the owner's changed words are lost. The page says so beside Change on those templates (C9) | open by design; named 2026-11-29 |
+| FL-147 | The Origin check accepts any name that resolves to this server as its own origin: it compares host and port, not who answers. The browser's Basic login is kept per origin, so such a name has none there (the named limit of Task 1) | open, accepted limit, named 2026-11-29 |
+| FL-148 | `tests/postgres/approvals_race.pgtest.ts` (eight approvals of one message at once, Approve against Change and against Drop, eight campaign approvals, the office role's grants) needed a PostgreSQL server | closed 2026-11-29: `pnpm test:pg` on a throwaway PostgreSQL 17, 33 files, 166 passed |
+| FL-156 | Security review A-1: the follow-up page's cancel (`/follow-ups/run-cancel`) said No to a campaign still waiting for its yes, outside `/approvals` and with no hash. It now acts only on a run that already has its yes; a waiting run is refused and nothing is written. The assistant's tools and `/approvals` cancel as before | fixed in `238b982`; `admin_approvals_edge.test.ts` "run-cancel refuses a campaign that is still waiting for its yes", "run-cancel on an approved run still cancels it" |

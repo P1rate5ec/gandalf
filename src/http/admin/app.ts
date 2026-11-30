@@ -5,6 +5,7 @@ import type { PhotoStore } from "../../adapters/lead_photos/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
 import type { ServiceDeps } from "../../services/deps.js";
+import type { MessagePort } from "../../services/office/approvals_types.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import { readLeadPhoto } from "../../services/website/photos.js";
@@ -12,6 +13,7 @@ import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { type AdminLogin, adminLoginSchema } from "./login_store.js";
+import { fromOwnOrigin, READ_METHODS } from "./own_origin.js";
 import {
 	type PageContext,
 	renderAppointments,
@@ -27,6 +29,7 @@ import {
 	renderSettings,
 	renderTasks,
 } from "./pages.js";
+import { registerApprovalRoutes } from "./routes_approvals.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
 import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
@@ -48,6 +51,8 @@ export interface AdminAppDeps {
 	readonly photos?: PhotoStore;
 	/** Where job photos are kept; without one the photo pages hold none. */
 	readonly job_photos?: JobPhotoStore;
+	/** The owner's own service of the messages that wait; without it none is listed or answered. */
+	readonly messages?: MessagePort;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -56,7 +61,8 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 	"permissions-policy": "camera=(), microphone=(), geolocation=()",
 	"cross-origin-resource-policy": "same-origin",
 	"x-content-type-options": "nosniff",
-	"referrer-policy": "no-referrer",
+	// Not no-referrer: with it a browser sends "Origin: null" with these pages' own forms.
+	"referrer-policy": "same-origin",
 	"cache-control": "no-store",
 	"x-frame-options": "DENY",
 };
@@ -67,16 +73,11 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk, the follow-up, the resale, the office and the unanswered pages
- * are the only ones with POST handlers (same-origin, then a redirect); every other is a GET.
+ * Basic authentication. The desk, the approvals, the follow-up, the resale, the office and the unanswered pages
+ * are the only ones with POST handlers; every other is a GET. Whatever is not a read needs this
+ * server's own Origin, decided here once, after the login and before a body is read (FL-74).
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
-function sameOriginWrite(header: string | string[] | undefined): boolean {
-	if (header === undefined) return true;
-	const value = Array.isArray(header) ? header[0] : header;
-	return value === "same-origin" || value === "none";
-}
-
 export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	const parsed = adminLoginSchema.safeParse(deps.login);
 	if (!parsed.success) {
@@ -91,6 +92,9 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		deps.desk ?? new ComputerDesk(() => services.clock.now().getTime());
 	const app = Fastify({
 		exposeHeadRoutes: false,
+		// Longer than Fastify's default 100, so an over-long id reaches a route's own
+		// check and is a plain 404, never a 414 from the router.
+		routerOptions: { maxParamLength: 512 },
 		...(deps.logger === undefined
 			? { logger: false }
 			: { loggerInstance: deps.logger }),
@@ -115,7 +119,20 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 			request.ip,
 			request.headers.authorization,
 		);
-		if (decision === "allowed") return;
+		if (decision === "allowed") {
+			if (READ_METHODS.has(request.method) || fromOwnOrigin(request.headers))
+				return;
+			return reply
+				.code(403)
+				.type(HTML_TYPE)
+				.send(
+					messagePage(
+						fmt,
+						"Refused",
+						"This can only be sent from these pages. Go back and try again.",
+					).value,
+				);
+		}
 		if (decision === "rate_limited") {
 			return reply.code(429).header("retry-after", "300").send("");
 		}
@@ -248,47 +265,31 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	);
 	app.get("/more", (_request, reply) => send(reply, renderMore(ctx)));
 	app.get("/settings", (_request, reply) => send(reply, renderSettings(ctx)));
-	registerFollowUpRoutes(
-		app as unknown as FastifyInstance,
-		ctx,
-		sameOriginWrite,
-	);
+	registerApprovalRoutes(app as unknown as FastifyInstance, ctx, deps.messages);
+	registerFollowUpRoutes(app as unknown as FastifyInstance, ctx);
 	registerResaleRoutes(
 		app as unknown as FastifyInstance,
 		{ services: { ...services, ...(deps.resale ?? {}) }, fmt },
-		sameOriginWrite,
 		SECURITY_HEADERS["content-security-policy"] ?? "default-src 'none'",
 	);
 	registerOwnerDayRoutes(
 		app as unknown as FastifyInstance,
 		ctx,
-		sameOriginWrite,
 		deps.owner_port ?? DEFAULT_OWNER_PORT,
 	);
-	registerOfficeRoutes(app as unknown as FastifyInstance, ctx, sameOriginWrite);
-	registerPhotoRoutes(
-		app as unknown as FastifyInstance,
-		ctx,
-		deps.job_photos,
-		sameOriginWrite,
-	);
+	registerOfficeRoutes(app as unknown as FastifyInstance, ctx);
+	registerPhotoRoutes(app as unknown as FastifyInstance, ctx, deps.job_photos);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>
 		send(reply, deskPage(deskView(), fmt)),
 	);
-	app.post("/desk/kill", async (request, reply) => {
-		if (!sameOriginWrite(request.headers["sec-fetch-site"])) {
-			return reply.code(403).send("");
-		}
+	app.post("/desk/kill", async (_request, reply) => {
 		desk.kill();
 		return reply.redirect("/desk", 303);
 	});
 	app.post<{ Params: { id: string } }>(
 		"/desk/approvals/:id",
 		async (request, reply) => {
-			if (!sameOriginWrite(request.headers["sec-fetch-site"])) {
-				return reply.code(403).send("");
-			}
 			const decision = (request.body as { decision?: string } | undefined)
 				?.decision;
 			if (decision === "approve") desk.approve(request.params.id);

@@ -1,5 +1,6 @@
 import { getBusinessInfo } from "../../config/business.js";
 import { toOwner } from "../../domain/design/owner_words.js";
+import { followUpKey, readDeliveries } from "../../services/delivery/shown.js";
 import { isUuid, type ServiceDeps } from "../../services/deps.js";
 import { functionsBoard } from "../../services/follow_ups/board.js";
 import {
@@ -115,21 +116,37 @@ export async function renderOffers(ctx: PageContext): Promise<SafeHtml> {
 	return offersPage(await listOffers(ctx.services), ctx.fmt);
 }
 
+/** The delivery records of these automatic messages (FL-119), each by its own key. */
+const recordsOf = (ctx: PageContext, outbox_ids: readonly (string | null)[]) =>
+	readDeliveries(ctx.services, [
+		...new Set(outbox_ids.filter((id) => id !== null).map(followUpKey)),
+	]);
+
 export async function renderFunctions(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
+	const rows = await functionsBoard(ctx.services, { now });
 	return functionsPage(
-		await functionsBoard(ctx.services, { now }),
+		rows,
 		ctx.fmt,
 		await readRunning(ctx.services, now),
+		await recordsOf(
+			ctx,
+			rows.flatMap((row) => [row.outbox_id, row.last?.outbox_id ?? null]),
+		),
 	);
 }
 
 export async function renderFollowUps(ctx: PageContext): Promise<SafeHtml> {
 	const now = ctx.services.clock.now();
+	const view = await followUpsView(ctx.services, { now });
 	return followUpsPage(
-		await followUpsView(ctx.services, { now }),
+		view,
 		ctx.fmt,
 		await readRunning(ctx.services, now),
+		await recordsOf(ctx, [
+			...view.outbox.map((row) => row.id),
+			...view.queue.map((row) => row.outbox_id),
+		]),
 	);
 }
 
@@ -145,6 +162,7 @@ export async function renderOutboxMessage(
 				message,
 				ctx.fmt,
 				await readRunning(ctx.services, ctx.services.clock.now()),
+				await recordsOf(ctx, [message.id]),
 			);
 }
 

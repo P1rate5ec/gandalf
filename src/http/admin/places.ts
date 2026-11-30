@@ -42,6 +42,7 @@ export const PLACES: readonly Place[] = [
 		icon: "home",
 		tabs: [
 			tab("/", "Home", "What is waiting for you, and the latest calls"),
+			tab("/approvals", "Approvals", "What waits for your yes"),
 			tab("/tasks", "Tasks", "Work that was asked for, urgent first"),
 			tab(
 				"/unanswered",
