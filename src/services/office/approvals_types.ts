@@ -38,7 +38,8 @@ export type AnswerError =
 				| "bad_words"
 				| "has_document"
 				| "card_address"
-				| "card_words";
+				| "card_words"
+				| "marks_moved";
 	  }
 	| { readonly code: "document_refused"; readonly message: string };
 export type AnswerResult = Result<{ message_id: string }, AnswerError>;

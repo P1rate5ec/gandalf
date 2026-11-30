@@ -8,6 +8,7 @@ import {
 } from "../../db/schema.js";
 import {
 	holdsCardNumber,
+	keptFromBox,
 	mayBeCardAddress,
 } from "../../domain/delivery/card_address.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
@@ -283,18 +284,29 @@ export async function changeWaitingWords(
 ): Promise<
 	Result<
 		{ message_id: string },
-		ApprovalError | { code: "bad_words" } | { code: "has_document" }
+		| ApprovalError
+		| { code: "bad_words" }
+		| { code: "has_document" }
+		| { code: "marks_moved" }
 	>
 > {
-	const body = asKept(input.body);
-	if (!usable(body)) return err({ code: "bad_words" });
+	const written = asKept(input.body);
+	// What the owner wrote holds no card number; what a mark in it stands for is the stored words'.
+	if (!usable(written)) return err({ code: "bad_words" });
 	const now = deps.clock.now();
 	const { message_id, by, content_sha256 } = input;
-	return act<{ code: "has_document" }>(
+	return act<
+		{ code: "has_document" } | { code: "marks_moved" } | { code: "bad_words" }
+	>(
 		deps,
 		{ message_id, by, content_sha256 },
 		async (tx, row, carried) => {
 			if (carried !== undefined) return { code: "has_document" };
+			// Invariant 7: a mark left in the box never takes the place of digits that may be the
+			// customer's own numbers (FL-180); a card number behind one stays out.
+			const body = keptFromBox(await nameOf(tx, row), row.body, written);
+			if (body === undefined) return { code: "marks_moved" };
+			if (body.length > MAX_WORDS) return { code: "bad_words" };
 			if (asKept(row.body) === body) return undefined;
 			await tx
 				.update(outboundMessages)
