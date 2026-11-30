@@ -553,3 +553,51 @@ follows from a fixed rule (chk-1, chk-2, E, item join). Section 7 omits this fil
   - Add an FL: "a `+` number of 13 to 15 digits is masked whole when a window inside it passes Luhn, about 9% at 13 digits and about
     half at 15". Measure it with the section 5 generator.
   - Bobby's morning item "card-shaped only" would lower this cost.
+
+## Round 1 rulings (qa report rd2-q4, lane/rd2 at 8d62b09)
+
+**F1 and F2: code wrong. Agreed.** Read `windowed` by the item's index taken before `trim()`.
+
+**F3: my ruling 6(i) was wrong. It is replaced as follows.** "No window digit of its own" fails because windows end at any digit. With
+section 5's LCG (seed 11), 2,000 cards per brand, a key straight after a card is lost in 32 to 47% of cases (Visa 43.7 / 39.7, MC 43.9
+/ 47.0, Amex 31.6 / 33.4). That agrees with qa's figures.
+
+**The rule.** A keypad entry that is one key, 1 or 2 (a `#` or `*` may follow), is read as the key only when both of these hold:
+- (a) **A card was complete before it.** A card-shaped window taken before this key ends at the last digit of an earlier item.
+- (b) **The key completes no card.** No card-shaped window that ends at this key starts where a card may begin. A card may begin at an
+  item's first digit or at the first digit of a group of 4 or more digits. This is the build's `named` start.
+
+Otherwise the key is card entry: the card path runs, and no answer is read. The transcript keeps `[M]` either way.
+
+Checked with an independent model (`rd2check/b1/f3d.mts`). Six brands: Visa-16, Visa-19, MC 51 to 55, MC 2-series, Amex, UATP. 2,000
+cards each, in each of these layouts:
+- nothing before the card, a 555 phone before it, or 45 sevens before it;
+- the card keyed whole, or spoken in groups of 4.
+
+Results:
+- **A genuine yes or no is lost:**
+  - keyed cards: 0.0% in every cell;
+  - spoken grouped cards: 0 to 2.0% for 15 and 16 digits, 4.2% at most for Visa-19;
+  - a second press after a lost one is lost again in at most 1.4%.
+  The caller is asked again, so no lead is lost.
+- **A card's last digit, keyed alone, is read as the key: 0.0% in all 36 cells.** That holds whether the rest was keyed whole, split
+  10 to 13 / rest, or spoken.
+- **Without the group starts in (b):** answers lost fall to 0.0%. But a card that starts in the middle of an item would then fall to
+  (a) alone, which is 1.4 to 4.9% chance. So keep the group starts.
+
+On the reported inputs:
+- F2 (`7`×45, `411111111111111`, then `1`) fails (a), so the key is card entry.
+- F3 (card, then `2#`) is read as "no".
+
+**qa's notes, "seen, not pinned".**
+- **The last card digit said as "next one" in its own turn: yes, name it.**
+  - It is main's lone-count rule, and main keeps the digit too. The card is then readable as 15 digits plus a word.
+  - Narrowing the rule would leak more: "the last four" → `1111` would join "four" as a digit and break the card's window.
+  - Add to FL-174: "A card's last digit said as a lone count word after last, next, first, other or final ('next one') is kept, as on
+    main." Add a pin row.
+- **A second card's first key read as yes or no: yes, name it** (FL-177's neighbour, or a new FL).
+  - Under (a) and (b), a key alone after a complete card is read as the key. This happens when a UATP (1) or 2-series Mastercard (2)
+    second card is keyed one digit per entry: the first key was read in 92 to 97% of cards in my run.
+  - The digit is never stored (it is masked once the card completes), so invariant 6 holds.
+  - The cost falls on invariant 3: a read-back may be confirmed or declined by a card digit. The card that completes later withdraws
+    what it touches.
