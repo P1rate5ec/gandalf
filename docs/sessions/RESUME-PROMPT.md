@@ -23,22 +23,46 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 - Bobby wants one fresh session per repository; this one covers gandalf only.
 - His "yes sync up and keep going" (2026-11-29) is not read as "yes to all": D10, D11, Q-65 to Q-67 stay open until he answers.
 
-## Where things stand (2026-11-25 17:45; all in simulation)
+## Where things stand (2026-11-29 evening; all in simulation)
 
-- `main` on GitHub = `lane/w1-int`, merged on Bobby's word ("ok pause and push and merge to github", 2026-11-25). It holds the
-  fix lanes (card, rest, fixe), the competitor research, the plans and designs, UI-02 (the new look: six places, phone bar,
-  owner's words, dates like "Today, 11:47") and F-02 (the clock, `pnpm clock`, migration 0018). Each was reviewed independently
-  (reports in `stages/07_review/output/2026-11-25-*.md`; verdicts "merge").
-- **The recorded gate has NOT passed on it.** Three recorded runs (`c766d36`, `4d5796a`, `a1188c8`) failed only on the gate job's
-  30 minute limit; secrets, audit and PostgreSQL (153 of 153) passed. A whole-suite run without the limit on `4d5796a`: 12,668
-  passed, 4 failed on time limits (all pass alone). A second one on `522c365` was stopped part way at the pause; its 15 failed files,
-  run alone, 310 of 310 passed. D1 (merge only after a recorded pass) was set aside by Bobby's word for this merge only.
-- Lanes paused part way, on origin as `wip:` commits, NOT reviewed, tests not all green:
-  - `lane/w1-f04` (`var/wt/w1-f04`): form protection (Origin check) and F-04, the approvals queue. Tests by the test author done;
-    implementer had done tasks 1, 2, 5 and part of 3, 4, 6, 7. Owed: one test for "withdrawn because the visit changed".
-  - `lane/w1-f01` (`var/wt/w1-f01`): F-01, the call note (migration 0019). Tests done; implementer had tasks 1 to 8 partly green.
-  Resume each with a NEW implementer (opus) on its branch, then the security review (opus, fresh), as in its plan.
-- Not started: F-03a (`docs/superpowers/plans/2026-11-25-wave1-f03a-tasks-leads-plan.md`), UI-03 Home, F-03b contacts (own design).
+Every claim below is "implemented and tested in simulation" (PGlite, fakes, and a throwaway local PostgreSQL 17 for the
+`tests/postgres` proofs, D-108). Nothing real was sent, called or deployed. Session log: `docs/sessions/2026-11-29-orch-auto.md`.
+
+- **`main` on GitHub** is `4d0e7a0`, the tip of `k1/kernel` at the start of this run (UI-02 and F-02 included, as on 2026-11-25).
+  `k1/kernel` on GitHub is `920bca6`: it adds D11 (the gate job's limit is 90 minutes, `.github/workflows/ci.yml` job `gate`, D-110;
+  tests `tests/security/ci_workflow.test.ts`, `tests/unit/cli/ci_local.test.ts`: 153 passed) and the decision records D-108 to D-114.
+- **`lane/w1-int2`** (`k1/kernel` + F-04 + F-01, worktree `gandalf-lanes/int2`): **ready to push, not pushed.** It waits for the CTO's
+  check (D-112: `team-msg ready-to-push`, then exactly the commit the CTO approves, the secret scan right before).
+  - **F-04, the approvals queue and the Origin check** (`lane/w1-f04`). Fresh Opus security review: merge after fixes
+    (`stages/07_review/output/2026-11-29-w1-f04-security-review.md`); fix round 1 done (A-1 the follow-up page's cancel acts only on a run
+    with its yes, `238b982`; A-2 documents, `716aae8`; A-3 a guard test, `8de5aba`; the test author's three page-words findings, `0d8d5b9`).
+    Proof at `238b982`: the lane's 19 test files, 431 passed; `pnpm test:pg` 33 files, 166 passed (incl. `approvals_race.pgtest.ts`).
+    Limits: `docs/limitations.md`, "2026-11-29: the approvals queue and the Origin check" (FL-144 to FL-148). Its update after the fix
+    round (the proof above, FL-148 closed, FL-156 for A-1) is `ab0fd10` on `lane/w1-f04`, not yet merged into int2. Runbook section 13.
+  - **F-01, the call note** (`lane/w1-f01`, migration 0019). Fresh Opus security review: merge after fixes
+    (`stages/07_review/output/2026-11-29-w1-f01-security-review.md`); fix round 1 done (`73b6874` tests, `870e6f9` fixes: S-1 a card in a
+    number's extension never shows, S-2 the reminder's note within 500 ms, S-3 to S-7, S-8 page only by D-113), then `93db763` (the labels
+    pass the house words check). Proof at `870e6f9`: 8 files, 343 passed; `pnpm test:pg` 35 files, 159 passed. Limits: `docs/limitations.md`,
+    "2026-11-25: the note of a call" (FL-130 to FL-143, FL-149 to FL-155). Its text to the owner is off by default (the fifth switch).
+  - Not claimed: a recorded gate. The last recorded pass is still `bb9afd1` (2026-11-23); no `pnpm ci:local --record` has run on int2.
+- **Lanes in progress, not merged:**
+  - `lane/d10-a` (D10 option A, D-109): inbound texts screened for card numbers (FL-98) and a complete phone number not mixed with other
+    digits. Tests and source done (`74d7374`, `39adbad`); fresh Opus review: merge after fixes (D-1 blocker: after phone words a card
+    whose first ten digits look like a phone reached the model); in its first fix round.
+  - `lane/w1-f03a` (F-03a, tasks and leads): tests being written.
+  - `lane/w1-reg` (the automation registry's statuses): the audit `95da63f` found 22 entries marked `not_built` whose builders exist and
+    pass in simulation (20 would be built, 2 partly built) and 6 partly built entries out of date; tests for the correction being written.
+  - Q-66 (the owner lifts an unreadable STOP by hand): its own lane, not started.
+- **Decisions answered today** (`knowledge/decisions.md`):
+  - D-108: a throwaway local PostgreSQL for this run's proofs only; its address is never written down.
+  - D-109: D10 is option A (the small lane now; the full digit-withholding design before any live call).
+  - D-110: D11 is option A (the gate job's limit 30 to 90 minutes).
+  - D-111: Q-65 yes, Q-66 yes (own lane), Q-67 later (the "Estimate sent today" button stays for now).
+  - D-112: push and merge only on the CTO's "APPROVED <commit>"; no pull request merged on GitHub; no deploy.
+  - D-113: F-01's S-8, page only: an unconfirmed value stays on the call-note page, out of the owner's text.
+  - D-114: lane worktrees follow the repo's normal rules; the orchestrator may run the PostgreSQL proofs, workers may not.
+  - The rows of Q-65 to Q-67 in `docs/decisions/open_questions.md` still read "open"; their answers are in D-111. The list
+    "Waiting for Bobby" below predates D-108 to D-114: D10, D11 and Q-65 to Q-67 there are answered.
 
 ## Waiting for Bobby
 
@@ -57,6 +81,7 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 `pnpm admin:set-login` once (Bobby), then `pnpm testdrive` in Bobby's own terminal (it asks for the
 model key, hidden; `--fresh` resets its database, `--no-voice`, `--no-open`). The full guide is
 `docs/runbooks/test_day.md`. An agent never reads the key and never creates a login (invariants 6, 12).
+What is new since the last test day (approvals, the call note, the Origin rule): `docs/runbooks/test_day.md`, "What is new to try (2026-11-29)".
 
 ## Only Bobby can
 

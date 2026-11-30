@@ -67,3 +67,35 @@ He wrote "yes sync up and keep going" on 2026-11-29; it is not read as "yes to a
 2. A recorded check on `main` (after D11).
 3. Finish F-04 and F-01 (new implementers on the paused branches, then security review), then F-03a, UI-03 Home, F-03b contacts.
 4. D10's lane. 5. Test drive boot and Bobby's real testing. 6. Wave 2 after his real-model test drive.
+
+## Evening, 2026-11-29
+
+All in simulation (PGlite, fakes, a throwaway local PostgreSQL 17 for `tests/postgres`, D-108); nothing real sent, called or deployed.
+The whole state, with commits: `docs/sessions/RESUME-PROMPT.md`, "Where things stand (2026-11-29 evening)".
+
+**Done today**
+- Bobby's answers via the CTO, recorded as D-108 to D-114 (D10 option A, D11 option A, Q-65 yes, Q-66 yes in its own lane, Q-67 later,
+  push and merge only on the CTO's word, F-01's S-8 page only, the team guard). The Q-65 to Q-67 rows in `open_questions.md` still say "open".
+- D11: the gate job's limit is 90 minutes (`ci.yml`), test first; on `k1/kernel` (`920bca6` on GitHub).
+- F-04, the approvals queue and the Origin check: finished, fresh Opus review (merge after fixes), fix round 1 done. Tested in
+  simulation: 19 files, 431 passed at `238b982`; `pnpm test:pg` 33 files, 166 passed.
+- F-01, the call note: finished, fresh Opus review (merge after fixes; S-1 blocker fixed), fix round 1 done. Tested in simulation:
+  8 files, 343 passed at `870e6f9`; `pnpm test:pg` 35 files, 159 passed.
+- `lane/w1-int2` = `k1/kernel` + F-04 + F-01: ready to push, not pushed (waits for the CTO's check, D-112).
+- The test-day guide has a part "What is new to try (2026-11-29)" (`docs/runbooks/test_day.md`).
+- The automation registry audit: 22 entries marked "not built" are built or partly built in simulation (`95da63f`, `lane/w1-reg`).
+
+**Waiting for Bobby**
+- Deploys, real calls or messages, paid accounts: none asked for; each needs his word.
+- The CRM login: he makes it with `pnpm admin:set-login` (agents never do); the model key: he pastes it into `pnpm testdrive` in his own terminal.
+- Messaging and phone accounts, a number, a public address (`docs/runbooks/carrier.md`), and Q-63, Q-64 before any first real send.
+- The team guard still refuses the lead's shell writes under `var/`, so new lane worktrees there cannot be made, and a reviewer's scratch
+  worktree could not be removed (needs-bobby sent, 20:50).
+- The shared PostgreSQL that hung on 2026-11-25 was not looked at in this run; the proofs used the throwaway server (D-108).
+- A recorded gate (`pnpm ci:local --record`): none since `bb9afd1` (2026-11-23).
+
+**Next**
+1. The CTO's check, then push and merge `lane/w1-int2` (with `ab0fd10`, F-04's updated limits, merged in first).
+2. D10-A's fix round 1 (D-1 blocker), then its re-review.
+3. F-03a (tests being written), the registry correction (`lane/w1-reg`, tests being written), Q-66's lane.
+4. A recorded gate on the new `main`. Then Bobby's test drive with the new guide part.
