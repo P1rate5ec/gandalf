@@ -156,7 +156,11 @@ export async function prepareCampaignRun(
 
 async function moveRun(
 	deps: ServiceDeps,
-	{ run_id, content_sha256 }: { run_id: string; content_sha256?: string },
+	{
+		run_id,
+		content_sha256,
+		approved_only,
+	}: { run_id: string; content_sha256?: string; approved_only?: true },
 	to: "approved" | "cancelled",
 ): Promise<OwnerResult<{ run_id: string }>> {
 	if (!isUuid(run_id)) return refuse("not_found", "There is no such run.");
@@ -174,6 +178,12 @@ async function moveRun(
 				run.status !== "prepared")
 		)
 			return refuse("invalid_transition", `The run is already ${run.status}.`);
+		// A run still waiting for its yes is answered only on /approvals, with its hash.
+		if (approved_only === true && run.status !== "approved")
+			return refuse(
+				"invalid_transition",
+				"The run is still waiting for its yes: answer it on the approvals page.",
+			);
 		if (
 			to === "approved" &&
 			run.createdAt.getTime() + RUN_LIFE_MS <= now.getTime()
@@ -210,7 +220,8 @@ export const approveCampaignRun = (
 	input: { run_id: string; content_sha256?: string },
 ) => moveRun(deps, input, "approved");
 
+/** approved_only: the follow-up page's cancel, which may stop only a run that already has its yes. */
 export const cancelCampaignRun = (
 	deps: ServiceDeps,
-	input: { run_id: string; content_sha256?: string },
+	input: { run_id: string; content_sha256?: string; approved_only?: true },
 ) => moveRun(deps, input, "cancelled");

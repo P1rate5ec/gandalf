@@ -130,7 +130,12 @@ export const FOLLOW_UP_ACTIONS: ReadonlyMap<string, Action> = new Map<
 		"run-prepare",
 		action(z.strictObject({ trigger_id: text }), prepareCampaignRun),
 	],
-	["run-cancel", action(z.strictObject({ run_id: text }), cancelCampaignRun)],
+	[
+		"run-cancel",
+		action(z.strictObject({ run_id: text }), (services, { run_id }) =>
+			cancelCampaignRun(services, { run_id, approved_only: true }),
+		),
+	],
 	[
 		"offer-draft",
 		action(
