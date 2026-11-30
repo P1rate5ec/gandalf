@@ -2028,3 +2028,19 @@ approval_facts is. Nothing real was sent.
 | FL-184 | A text reply to a number that may be a card number (a 13-19 digit Luhn number, some foreign mobiles among them), or to a contact whose name holds one, is not sent: the worker's rule, now on replies too. The opt-out confirmation is stopped by it as well | open, named 2026-11-30 |
 | FL-192 | A card split between a campaign's subject and its template words ("ref 4111 1111" in the template, "1111 1111" in the subject) is shown in halves on the approvals page and can be approved, because each text is checked on its own, never the template with the subject filled in; the message it makes holds the whole card and main's outbox page shows it unmasked. The delivery worker's re-check blocks the send, so nothing goes out | open, named 2026-11-30 (m-1 final review); fix: check each template with `{{announcement}}` filled in |
 | FL-193 | A mark moved to the very end of the change-words box (stored "Pay 4111 1111 1111 1111 and 12 thanks", saved as "Pay and 12 thanks [card number removed]") is accepted and the stored card digits move with it; nothing is shown or approvable, but a mark can move stored digits (invariant 7) | open, named 2026-11-30 (m-1 final review) |
+
+## 2026-11-30: m-2, D-137 and M2-Q6, the owner registry's card scrub reads digits in one normal form (lane `m2-hash`), tested in simulation only
+
+Proof: `npx vitest run tests/integration/owner/d137_registry_scrub.test.ts tests/integration/owner/hash_helper_edge2.test.ts` (2 files, 352 passed,
+2026-11-30; frozen REDs by other authors, unedited), and every owner integration file, the owner-agent unit files, the owner boundary test
+and m-1's office files (55 files, 1640 passed); `pnpm check:fast` exit 0 (790 files, 14920 passed) at `6448a5c3`. One shared normaliser, `digitNormalForm` in `src/domain/safety/digit_normal_form.ts`,
+puts a text in NFC, removes every default-ignorable code point, every Cf, Mn and Me, the tag characters, the Hangul fillers, every lone
+surrogate and every control character except TAB, LF, VT, FF and CR (U+0085 becomes LF), and folds every Unicode decimal digit to ASCII;
+a value it cannot normalise is treated as a card. The owner registry's scrub (`scrub`, `scrubText`, `scrubKeeping`, `scrubStored`, so
+`renderResult`, stored steps, compaction and the earlier-answer opening) stores and shows that form, and the computer tool's card refusal
+counts digits in it. A server SHA-256 passes unchanged. Nothing real was run.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-198 | D-137 holds only on the owner registry's path. The speech path (`normalizeSpokenText`, `redactCardNumbers`, lanes rd2 and gandalf-up's up-sec) and the receptionist registry's `redactDeep` (`src/services/tool_invocations.ts`) do not yet call `digitNormalForm`, so the separator classes there still keep a card from the redactor | open, named 2026-11-30; until those lanes adopt `digitNormalForm` |
+| FL-199 | The owner registry now stores and shows every string in the digit normal form: marks that do not compose under NFC (Devanagari vowel signs, Arabic vowel marks, Thai) are lost from the owner agent's stored and shown text, and a terminal escape sequence keeps its printable bytes ("[31m"). Object keys are not normalised or scrubbed (as before) | open, named 2026-11-30 (m-2 implementer) |
