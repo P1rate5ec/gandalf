@@ -115,7 +115,8 @@ test("the note is on the page, in place of the old words", async () => {
 });
 
 test("what was confirmed on the call is said so", async () => {
-	const id = await call();
+	// RD-N23: a caller ID beside this number would form a Luhn window; covered by redaction_v2_note tests
+	const id = await call({ fromE164: null });
 	await named(id, { full_name: "Maria Lopez", phone_e164: "+14165550107" });
 	expect(paragraphs(await section(id))).toEqual([
 		"Maria Lopez (confirmed on this call).",
@@ -128,19 +129,21 @@ test("what was confirmed on the call is said so", async () => {
 // Security review S-8, Bobby's ruling (via the CTO, 2026-11-29): PAGE ONLY. A proposal the caller
 // never agreed to stays on the page, marked; only the text leaves it out (tests/unit/call_note/text).
 test("S-8: a proposal never agreed to stays on the page, marked not confirmed", async () => {
-	const id = await call();
+	// RD-N23: a caller ID beside this number would form a Luhn window; covered by redaction_v2_note tests
+	const id = await call({ fromE164: null });
 	await named(id, { full_name: "Maria Lopez", phone_e164: "+14165550107" });
 	await fx.deps.db
 		.update(pendingActions)
 		.set({ status: "expired", result: null })
 		.where(sql`${pendingActions.callId} = ${id}`);
-	expect(paragraphs(await section(id))).toEqual([
+	const s = await section(id);
+	expect(paragraphs(s)).toEqual([
 		"Maria Lopez (not confirmed).",
 		"Left no request.",
 		"Number given 416 555 0107 (not confirmed).",
-		"They called from 416 555 0199 (not proof of who called).",
 		"Nothing for you to do.",
 	]);
+	expect(s).not.toContain("They called from");
 });
 
 test("not ended", async () => {
