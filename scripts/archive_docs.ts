@@ -1,6 +1,6 @@
 /**
  * `pnpm docs:archive`: shrinks docs/limitations.md by moving dated "## " sections older than a
- * cutoff, verbatim, into docs/archive/limitations-archive.md. limitations.md keeps an
+ * cutoff whose every table row is closed, verbatim, into docs/archive/limitations-archive.md. limitations.md keeps an
  * "## Archived sections" index right after the preamble (every archived heading plus
  * "Still open in the archive: ..."). The run refuses (throws) if any id token would be lost.
  * Usage: tsx scripts/archive_docs.ts [--cutoff YYYY-MM-DD] [--check]
@@ -63,9 +63,13 @@ export function splitSections(text: string): Split {
 	return { preamble: text.slice(0, first), sections };
 }
 
-/** Every [A-Z]{1,4}-<digits> token at word boundaries. */
+/** An id: letters, optional digits, a dash, digits (FL-12, CR2-2, UI02-11). */
+const ID = "[A-Z]{1,4}\\d*-\\d+";
+const WHOLE_ID = new RegExp(`^${ID}$`);
+
+/** Every id token at word boundaries. */
 export function idTokens(text: string): Set<string> {
-	return new Set(text.match(/\b[A-Z]{1,4}-\d+\b/g) ?? []);
+	return new Set(text.match(new RegExp(`\\b${ID}\\b`, "g")) ?? []);
 }
 
 function compareIds(a: string, b: string): number {
@@ -75,23 +79,99 @@ function compareIds(a: string, b: string): number {
 	return Number(na) - Number(nb);
 }
 
-const OPEN_STATE = /^(open|unproven|unobserved|partly|question)/i;
+/** The headers that name the state column. */
+const STATE_HEADERS: ReadonlySet<string> = new Set([
+	"state",
+	"state here",
+	"status",
+]);
+/** The first words that close a row. Every other state, blank included, leaves it open. */
+const CLOSED_WORDS: ReadonlySet<string> = new Set([
+	"closed",
+	"fixed",
+	"resolved",
+	"superseded",
+	"done",
+	"answered",
+	"default",
+]);
 
-/** Ids of table rows whose last cell reads as an open state; sorted, de-duplicated. */
+/** A cell without the markdown emphasis it starts with, in lower case. */
+const plainStart = (cell: string): string =>
+	cell.replace(/^[*_~`\s]+/, "").toLowerCase();
+
+const isClosedState = (cell: string): boolean =>
+	CLOSED_WORDS.has(/^[a-z]+/.exec(plainStart(cell))?.[0] ?? "");
+
+/** A row's cells; an escaped pipe (`\|`) stays inside its cell. */
+function cellsOf(line: string): string[] {
+	const inner = line
+		.trim()
+		.replace(/^\|/, "")
+		.replace(/(?<!\\)\|$/, "");
+	return inner.split(/(?<!\\)\|/).map((c) => c.trim());
+}
+
+const isSeparator = (cells: readonly string[]): boolean =>
+	cells.every((c) => /^:?-+:?$/.test(c));
+
+export interface Row {
+	/** The first cell when it is an id, else null. */
+	id: string | null;
+	open: boolean;
+}
+
+/**
+ * Every data row of every table. A row is closed only when its table has a header naming a
+ * state column and that cell's first word is a closing one: with no header or no such column
+ * nothing says it is closed.
+ */
+export function readRows(text: string): Row[] {
+	const tables: string[][] = [];
+	let current: string[] | undefined;
+	for (const line of text.split("\n")) {
+		if (!line.trim().startsWith("|")) current = undefined;
+		else {
+			if (current === undefined) {
+				current = [];
+				tables.push(current);
+			}
+			current.push(line);
+		}
+	}
+	return tables.flatMap((lines) => {
+		const rows = lines.map(cellsOf);
+		const headed = rows.length > 1 && isSeparator(rows[1] ?? []);
+		const state = headed
+			? (rows[0] ?? []).findIndex((c) =>
+					STATE_HEADERS.has(plainStart(c).replace(/[*_~`\s]+$/, "")),
+				)
+			: -1;
+		return rows
+			.slice(headed ? 2 : 0)
+			.filter((cells) => !isSeparator(cells))
+			.map((cells) => {
+				const first = cells[0] ?? "";
+				return {
+					id: WHOLE_ID.test(first) ? first : null,
+					open: state < 0 || !isClosedState(cells[state] ?? ""),
+				};
+			});
+	});
+}
+
+/** Ids of table rows that are not closed; sorted, de-duplicated. */
 export function openIds(text: string): string[] {
 	const found = new Set<string>();
-	for (const raw of text.split("\n")) {
-		const line = raw.trim();
-		if (!line.startsWith("|")) continue;
-		const cells = line.split(/(?<!\\)\|/).map((c) => c.trim());
-		cells.shift();
-		if (cells.length > 0 && cells[cells.length - 1] === "") cells.pop();
-		if (cells.length < 2) continue;
-		const id = cells[0] ?? "";
-		if (!/^[A-Z]{1,4}-\d+$/.test(id)) continue;
-		if (OPEN_STATE.test(cells[cells.length - 1] ?? "")) found.add(id);
-	}
+	for (const row of readRows(text))
+		if (row.open && row.id !== null) found.add(row.id);
 	return [...found].sort(compareIds);
+}
+
+/** A section may move only when it has a table and every row of it is closed. */
+function isClosed(section: Section): boolean {
+	const rows = readRows(section.text);
+	return rows.length > 0 && rows.every((row) => !row.open);
 }
 
 function indexSection(archive: string): string {
@@ -126,7 +206,9 @@ export function archiveLimitations(
 	assertDate(options.cutoff);
 	const { preamble, sections } = splitSections(input);
 	const rest = sections.filter((s) => s.heading !== INDEX_HEADING);
-	const moving = rest.filter((s) => s.date !== null && s.date < options.cutoff);
+	const moving = rest.filter(
+		(s) => s.date !== null && s.date < options.cutoff && isClosed(s),
+	);
 	const keeping = rest.filter((s) => !moving.includes(s));
 
 	let archive = options.archive ?? ARCHIVE_HEADER;

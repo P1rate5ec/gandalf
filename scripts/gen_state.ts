@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openIds, readRows } from "./archive_docs.js";
 
 export type StateInputs = {
 	gateRuns: string;
@@ -60,27 +61,17 @@ function gateLine(g: GateLine): string {
 	return `${g.verdict}, ${g.date}, commit ${g.commit.slice(0, SHORT)}`;
 }
 
-/** Split a markdown table row into trimmed cells; `\|` stays inside its cell. */
-function cells(row: string): string[] {
-	const inner = row.trim().replace(/^\|/, "").replace(/\|$/, "");
-	return inner.split(/(?<!\\)\|/).map((c) => c.trim());
-}
-
 /** Numeric part of an id such as FL-10, for sorting. */
 function num(id: string): number {
 	return Number(id.slice(id.indexOf("-") + 1));
 }
 
-/** Distinct rows by id (last row wins) from table lines whose first cell matches `idRe`. */
-function tableRows(text: string, idRe: RegExp): Map<string, string[]> {
-	const rows = new Map<string, string[]>();
-	for (const line of text.split("\n")) {
-		if (!line.trimStart().startsWith("|")) continue;
-		const c = cells(line);
-		const id = c[0] ?? "";
-		if (idRe.test(id)) rows.set(id, c);
-	}
-	return rows;
+/** Whether each id matching `idRe` is open, by its last row (a later row supersedes). */
+function lastRows(text: string, idRe: RegExp): Map<string, boolean> {
+	const found = new Map<string, boolean>();
+	for (const row of readRows(text))
+		if (row.id !== null && idRe.test(row.id)) found.set(row.id, row.open);
+	return found;
 }
 
 function sortedIds(ids: Iterable<string>): string[] {
@@ -129,11 +120,9 @@ export function buildState(inputs: StateInputs): string {
 	);
 	out.push("");
 
-	const fl = tableRows(inputs.limitations, /^FL-\d+$/);
+	const fl = lastRows(inputs.limitations, /^FL-\d+$/);
 	const openFl = sortedIds(
-		[...fl]
-			.filter(([, c]) => /^open/i.test(c[c.length - 1] ?? ""))
-			.map(([id]) => id),
+		[...fl].filter(([, open]) => open).map(([id]) => id),
 	);
 	out.push("## Limitations");
 	out.push("");
@@ -154,11 +143,8 @@ export function buildState(inputs: StateInputs): string {
 	}
 	out.push("");
 
-	const questions = tableRows(inputs.openQuestions, /^Q-\d+$/);
-	const openQ = sortedIds(
-		[...questions]
-			.filter(([, c]) => (c[c.length - 1] ?? "").toLowerCase() === "open")
-			.map(([id]) => id),
+	const openQ = openIds(inputs.openQuestions).filter((id) =>
+		/^Q-\d+$/.test(id),
 	);
 	out.push("## Open questions");
 	out.push("");
