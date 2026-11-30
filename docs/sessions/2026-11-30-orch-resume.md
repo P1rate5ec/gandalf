@@ -64,3 +64,6 @@
   call_note and card_redaction 262 passed). REDs in parallel: qa RD-01..113 (RD2-Q1), an Opus test author RD-N01..N35; the checker
   confirms the four edited rows. Lead's ruling on section 7: frozen tests keep their own subject (call_note_page's fixture pair gets a
   caller ID with no Luhn window; the window case is RD-N23's own tests).
+- 01:29 RD-2 table ready: re-check 3 `5a5d2f3` (invariant 6 holds for the edited rows), revision 4 `31fe286` (RD-N23(b) order and text).
+  m-2 REDs `3e915fe` (Opus test author: 38 red, 2 guards); an Opus implementer builds m-2 (the coder drafted the tests, so it does not
+  build them); an independent Opus review after.
