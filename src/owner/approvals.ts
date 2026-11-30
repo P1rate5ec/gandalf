@@ -1,5 +1,6 @@
 import { isApprovalExpired } from "../domain/approvals/states.js";
 import { VERDICT_WORDS } from "../domain/computer_use/act_judge.js";
+import { PRIVATE_WORDS } from "../domain/computer_use/private_text.js";
 import { canonicalJson } from "../domain/owner_agent/canonical.js";
 import { speakRequest } from "../domain/owner_agent/spoken.js";
 import {
@@ -171,7 +172,10 @@ export async function controlCall(
 		const why = /^ask_(\w+)$/.exec(result.code ?? "")?.[1];
 		if (why === undefined) return { result, waited_ms };
 		const words =
-			VERDICT_WORDS[why as keyof typeof VERDICT_WORDS] ?? VERDICT_WORDS.unknown;
+			why === "private"
+				? PRIVATE_WORDS
+				: (VERDICT_WORDS[why as keyof typeof VERDICT_WORDS] ??
+					VERDICT_WORDS.unknown);
 		// The registry's own words about where it goes and what was typed there (D-134).
 		const shown = result.data?.shown;
 		const exact = await approval(host, run, ctx.call_key, {

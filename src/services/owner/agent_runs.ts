@@ -357,6 +357,9 @@ export async function appendStep(
 	});
 }
 
+/** listSteps returns at most this many: a task with more has steps it does not see. */
+export const MAX_LISTED_STEPS = 2000;
+
 export async function listSteps(deps: ServiceDeps, task_id: string) {
 	if (!isUuid(task_id)) return [];
 	return deps.db
@@ -378,7 +381,7 @@ export async function listSteps(deps: ServiceDeps, task_id: string) {
 			asc(ownerAgentSteps.runId),
 			asc(ownerAgentSteps.seq),
 		)
-		.limit(2000);
+		.limit(MAX_LISTED_STEPS);
 }
 
 /** Whether a call of this run had already been started (a restart cut it off). */

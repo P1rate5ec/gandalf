@@ -19,6 +19,14 @@ import {
 	typedBy,
 } from "../../domain/computer_use/act_judge.js";
 import type { ComputerAction } from "../../domain/computer_use/policy.js";
+import {
+	CONTACT_SOURCE,
+	contactValues,
+	FRAGMENT,
+	findPrivate,
+	normal,
+	PrivateReads,
+} from "../../domain/computer_use/private_text.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
@@ -26,6 +34,12 @@ import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { claimApproved } from "../../services/owner/agent_approvals.js";
 import { scrub } from "../../services/owner/agent_redact.js";
+import {
+	listSteps,
+	MAX_LISTED_STEPS,
+} from "../../services/owner/agent_runs.js";
+import { getTask } from "../../services/owner/agent_tasks.js";
+import { storedContactValues } from "../../services/owner/private_values.js";
 import {
 	CONTROL_ACTION,
 	CONTROLLED,
@@ -96,6 +110,15 @@ export class OwnerToolRegistry {
 	readonly #grants = new ComputerGrants();
 	/** D-134: the fixed hosts a page opens on under the grant without a per-act yes. */
 	readonly #hosts: readonly string[];
+	/**
+	 * D-134 (2): what each task read from the owner's private data while it runs in this process,
+	 * first filled from the task's stored tool results (a restart or another process ran it
+	 * before), then from every result this registry returns. Per task, not per grant: the reads
+	 * come before the grant opens, and outlive one that ends.
+	 */
+	readonly #reads = new Map<string, Promise<PrivateReads>>();
+	/** D-134 (2): the last few normal characters typed in each place (page, bar or app), per task. */
+	readonly #tails = new Map<string, Map<string, string>>();
 
 	constructor(
 		definitions: readonly AnyOwnerTool[],
@@ -300,11 +323,28 @@ export class OwnerToolRegistry {
 	): { ctx: OwnerToolContext; after: (result: OwnerToolResult) => void } {
 		const { task_id, call_key } = ctx;
 		const none = { ctx, after: () => undefined };
+		if (!CONTROLLED.has(held.definition.name)) return none;
 		if (
-			!CONTROLLED.has(held.definition.name) ||
 			this.#grants.live(task_id, ctx.deps.clock.now().getTime()) === undefined
-		)
-			return none;
+		) {
+			if (held.definition.name !== "computer_act") return none;
+			// No grant: what an approved act types still joins what the next act is judged with.
+			const { actGuard } = ctx;
+			return {
+				ctx: {
+					...ctx,
+					actGuard: (action, scene, url) => {
+						const no =
+							actGuard?.(action, scene, url) ??
+							(ctx.computerKilled?.() === true ? "killed" : undefined);
+						if (no === undefined && url === undefined)
+							this.#noteTyped(task_id, action, scene);
+						return no;
+					},
+				},
+				after: () => undefined,
+			};
+		}
 		if (held.definition.name === "browser_open") {
 			const { url } = held.args as { readonly url?: unknown };
 			const host = typeof url === "string" ? exactHost(url) : undefined;
@@ -348,10 +388,79 @@ export class OwnerToolRegistry {
 	 * the browser's own address bar, with the bar.
 	 */
 	#remember(task_id: string, action: ComputerAction, scene: ActScene): void {
+		this.#noteTyped(task_id, action, scene);
 		const key = inAddressBar(scene) ? ADDRESS_BAR : pageOf(scene)?.key;
 		const text = typedBy(action, scene);
 		if (key !== undefined && text !== undefined)
 			this.#grants.remember(task_id, key, text);
+	}
+
+	/** The text this act types, in normal form, kept as the tail of what was typed in its place. */
+	#noteTyped(task_id: string, action: ComputerAction, scene: ActScene): void {
+		const fresh = normal(typedText(action, scene));
+		if (fresh === "") return;
+		const tails = this.#tails.get(task_id) ?? new Map<string, string>();
+		this.#tails.set(task_id, tails);
+		const place = placeOf(scene);
+		tails.set(
+			place,
+			`${tails.get(place) ?? ""}${fresh}`.slice(-(FRAGMENT - 1)),
+		);
+	}
+
+	/** What the task read, filled from its stored results the first time this process needs it. */
+	#readsOf(ctx: OwnerToolContext): Promise<PrivateReads> {
+		const had = this.#reads.get(ctx.task_id);
+		if (had !== undefined) return had;
+		const made = storedReads(
+			ctx.deps,
+			ctx.task_id,
+			ctx.computer?.kind === "browser",
+		);
+		this.#reads.set(ctx.task_id, made);
+		return made;
+	}
+
+	/** The task's reads and the stored contact values; contacts undefined if not whole. */
+	async #privateCheck(ctx: OwnerToolContext): Promise<PrivateCheck> {
+		const reads = await this.#readsOf(ctx);
+		try {
+			const stored = await storedContactValues(ctx.deps);
+			return {
+				reads,
+				...(stored.whole ? { contacts: contactValues(stored) } : {}),
+			};
+		} catch (error) {
+			if (ctx.signal.aborted) throw error;
+			return { reads };
+		}
+	}
+
+	/**
+	 * D-134 (2): whether this act types text that matches the owner's private data (what the task
+	 * read, or a stored contact's phone or email), and if so the ask's words: the text, the field
+	 * and where it goes. Anything that cannot be checked counts as private.
+	 */
+	#typedPrivate(
+		task_id: string,
+		action: ComputerAction,
+		scene: ActScene,
+		check: PrivateCheck | undefined,
+	): string | undefined {
+		const text = typedText(action, scene);
+		const fresh = normal(text);
+		if (fresh === "") return undefined;
+		const tail = this.#tails.get(task_id)?.get(placeOf(scene)) ?? "";
+		const source =
+			check === undefined ||
+			check.contacts === undefined ||
+			check.reads.unknown !== undefined
+				? UNCHECKED
+				: findPrivate(`${tail}${fresh}`, tail.length, check.reads.request, [
+						check.reads.values(),
+						check.contacts,
+					]);
+		return source === undefined ? undefined : aboutPrivate(text, scene, source);
 	}
 
 	/** Whether the task's one yes can cover this call at all. */
@@ -408,6 +517,8 @@ export class OwnerToolRegistry {
 			},
 			at: ctx.deps.clock.now(),
 		});
+		// D-134 (2): what typed text is checked against, read before the act (the guard cannot wait).
+		const check = typesText(held) ? await this.#privateCheck(ctx) : undefined;
 		let shown: string | undefined;
 		const result = await this.#run(
 			{
@@ -417,9 +528,15 @@ export class OwnerToolRegistry {
 					const late = refuse();
 					if (late !== undefined) return late;
 					const judged = this.#judgeUnderGrant(ctx, action, scene, url);
-					if (judged.verdict !== "routine") {
-						shown = judged.shown;
-						return `ask_${judged.verdict}`;
+					const privately =
+						url === undefined
+							? this.#typedPrivate(task_id, action, scene, check)
+							: undefined;
+					if (judged.verdict !== "routine" || privately !== undefined) {
+						shown = [judged.shown, privately]
+							.filter((said) => said !== undefined)
+							.join("; ");
+						return `ask_${judged.verdict === "routine" ? PRIVATE_VERDICT : judged.verdict}`;
 					}
 					this.#grants.count(task_id, now());
 					if (url === undefined) this.#remember(task_id, action, scene);
@@ -558,6 +675,9 @@ export class OwnerToolRegistry {
 	forgetControl(task_id: string): void {
 		this.#grants.end(task_id, "task_ended");
 		this.#grants.forget(task_id);
+		// Read again from the stored steps if the task runs here again.
+		this.#reads.delete(task_id);
+		this.#tails.delete(task_id);
 	}
 	control(now: Date): GrantView[] {
 		return this.#grants.list(now.getTime());
@@ -597,6 +717,13 @@ export class OwnerToolRegistry {
 						: "internal",
 			};
 		}
+		// D-134 (2): what the task read is remembered before the model sees it.
+		if (holdsReads(definition.name, result))
+			(await this.#readsOf(ctx)).addResult(
+				definition.name,
+				result,
+				ctx.computer?.kind === "browser",
+			);
 		await recordAudit(ctx.deps.db, {
 			actor_type: "owner",
 			actor_id: `agent:${ctx.run_id}`,
@@ -619,6 +746,112 @@ export class OwnerToolRegistry {
 const ADDRESS_BAR = "bar:";
 /** How much of the typed text the owner is shown, at most. */
 const SHOWN_CHARS = 120;
+/** How much of a field's or an app's name the owner is shown, at most. */
+const SHOWN_NAME = 80;
+/** The ask class for typed private text: `ask_private`, worded by PRIVATE_WORDS. */
+const PRIVATE_VERDICT = "private";
+/** The task's reads or the stored contacts could not all be checked: every typed text asks. */
+const UNCHECKED = "unchecked";
+
+/** Results whose outside text is the owner's data: not an act's own report of what it did. */
+const holdsReads = (tool: string, result: OwnerToolResult): boolean =>
+	tool !== "computer_act" && (result.untrusted?.length ?? 0) > 0;
+
+interface PrivateCheck {
+	readonly reads: PrivateReads;
+	readonly contacts?: ReadonlyMap<string, string>;
+}
+
+/** A call that may type: computer_act's type or key. */
+function typesText({ definition, args }: Held): boolean {
+	const { name } = (args ?? {}) as { readonly name?: unknown };
+	return (
+		definition.name === "computer_act" && (name === "type" || name === "key")
+	);
+}
+
+/** The text an act types: into a text field, or as typed text wherever the keyboard is. */
+function typedText(action: ComputerAction, scene: ActScene): string {
+	return (
+		typedBy(action, scene) ??
+		(action.name === "type" ? (action.text ?? "") : "")
+	);
+}
+
+/** Where typed text lands, for its tail: the browser's bar, a page's origin, or the app. */
+function placeOf(scene: ActScene): string {
+	if (inAddressBar(scene)) return `${ADDRESS_BAR}${scene.front.bundle}`;
+	return pageOf(scene)?.key ?? `app:${scene.front.bundle}`;
+}
+
+/** The task's reads as stored in its steps. Never fails: what cannot be read makes it unknown. */
+async function storedReads(
+	deps: ServiceDeps,
+	task_id: string,
+	browser: boolean,
+): Promise<PrivateReads> {
+	const reads = new PrivateReads();
+	try {
+		reads.request = normal((await getTask(deps, task_id))?.request ?? "");
+	} catch {
+		// No request: nothing typed is excused as the owner's own words.
+	}
+	try {
+		const steps = await listSteps(deps, task_id);
+		if (steps.length >= MAX_LISTED_STEPS) reads.markUnknown("too_many_steps");
+		for (const step of steps)
+			if (step.kind === "tool_result" && step.tool_name !== "computer_act")
+				reads.addResult(step.tool_name ?? "unknown", step.result, browser);
+	} catch {
+		reads.markUnknown("unreadable");
+	}
+	return reads;
+}
+
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+	AXTextField: "text field",
+	AXTextArea: "text area",
+	AXSearchField: "search field",
+	AXComboBox: "combo box",
+};
+
+/**
+ * The ask's words for typed private text: the text (whole when short; the exact text is the
+ * approved bytes), the field by its label, where it goes (the page's host, the browser's bar or
+ * the app), and what it matches, by the tool and source code named, never by a private value.
+ */
+function aboutPrivate(text: string, scene: ActScene, source: string): string {
+	const chars = [...visible(text)];
+	const typed =
+		chars.length <= SHOWN_CHARS
+			? JSON.stringify(chars.join(""))
+			: `${JSON.stringify(chars.slice(0, SHOWN_CHARS).join(""))}... (${[...text].length.toLocaleString("en-US")} characters; the exact text is in the details)`;
+	const focus = scene.focus[0];
+	const label = focus?.texts.find((said) => said.trim() !== "");
+	const role = ROLE_WORDS[focus?.role ?? ""] ?? "field";
+	const field =
+		focus === undefined
+			? "with no field known to have the keyboard"
+			: label === undefined
+				? `into a ${role} with no name`
+				: `into the ${role} ${JSON.stringify([...visible(label)].slice(0, SHOWN_NAME).join(""))}`;
+	const page = pageOf(scene);
+	const app = [...visible(scene.front.app || scene.front.bundle)]
+		.slice(0, SHOWN_NAME)
+		.join("");
+	const where = inAddressBar(scene)
+		? "in the browser's address bar"
+		: page !== undefined
+			? `on ${page.host}`
+			: `in ${app === "" ? "an app with no name" : app}`;
+	const what =
+		source === CONTACT_SOURCE
+			? "a phone number or email stored for a contact"
+			: source === UNCHECKED
+				? "nothing known, but what this task read cannot all be checked now, so all typing asks"
+				: `text this task read (${source})`;
+	return `typing ${typed} ${field} ${where}; it matches ${what}`;
+}
 
 /** Characters that end a field, or cannot be seen, written so that the owner sees them. */
 function visible(text: string): string {
