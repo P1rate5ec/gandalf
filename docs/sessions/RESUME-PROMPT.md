@@ -56,7 +56,10 @@ counting, the shared normaliser removes every default-ignorable, every Cf, every
 Unicode digits to ASCII; fail closed. Unit: RD-2 table rows per class (spec author), then REDs per class in the speech path (rd2) AND the
 registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`), then the build in each lane. A first set of REDs was started at
 05:20 (new files `tests/unit/redaction_v2/d137_separators.test.ts` in rd2, `tests/integration/owner/d137_registry_scrub.test.ts` in m2):
-check git log on both lanes for a wip commit. Coordinate with gandalf-up.
+check git log on both lanes for a wip commit.
+Related (m-2, qa M2-Q6 `0d74171`, 6 red): control characters U+0001-U+0008 (Cc, not Cf) survive the scrub and the fence drops
+them after, so compaction and the earlier-answer opening still join a split card into the model prompt; fold it into D-137's normaliser
+(strip Cc too) or clean before the scrub on every path, as renderResult now does. Coordinate with gandalf-up.
 
 ### Open at the cap (check each first: what landed in its worktree, uncommitted)
 
