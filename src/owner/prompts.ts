@@ -137,17 +137,38 @@ function stableFence(source: string, id: string, text: string): string {
 	return fenceUntrusted({ source, id, text, nonce });
 }
 
-/** The first message of the orchestrator: the owner's words, after the chat so far. */
+/**
+ * "Since we last spoke", as the system counted it (services/owner_day/changed_since.ts): code's
+ * own lines of counts, kinds and ids. In the first message and in the root run's brief (so a
+ * compaction keeps it), never in a system prompt (the cached prefix).
+ */
+export function changedSinceText(lines: readonly string[]): string {
+	return `Since the owner last spoke with you, as the system counted it from its records (counts and ids only; look a record up with a tool before saying more about it):\n${lines.map((line) => `- ${line}`).join("\n")}`;
+}
+
+/**
+ * The first message of the orchestrator: the chat so far, then what changed since the owner last
+ * spoke (when given), then the owner's words.
+ */
 export function openingText(
 	request: string,
 	earlier: readonly { request: string; answer: string }[],
+	changed?: readonly string[],
 ): string {
-	if (earlier.length === 0) return request;
+	const digest =
+		changed === undefined || changed.length === 0
+			? []
+			: [changedSinceText(changed)];
+	if (earlier.length === 0 && digest.length === 0) return request;
 	const chat = earlier
 		.map(
 			(turn, i) =>
 				`The owner asked before: ${turn.request.slice(0, 1000)}\n${fence("assistant.earlier_answer", `${i + 1}`, turn.answer.slice(0, 2000))}`,
 		)
 		.join("\n");
-	return `${chat}\n\nThe owner asks now:\n${request}`;
+	return [
+		...(chat === "" ? [] : [chat]),
+		...digest,
+		`The owner asks now:\n${request}`,
+	].join("\n\n");
 }

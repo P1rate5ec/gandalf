@@ -23,6 +23,10 @@ import {
 	requestStop,
 	setTaskState,
 } from "../services/owner/agent_tasks.js";
+import {
+	buildChangedSince,
+	lastSpokeAt,
+} from "../services/owner_day/changed_since.js";
 import { CONTROL_ACTION } from "../tools/owner/computer_grants.js";
 import {
 	ASK_OWNER,
@@ -36,6 +40,7 @@ import type {
 } from "../tools/owner/types.js";
 import { ask, runAgent } from "./agent.js";
 import {
+	changedSinceText,
 	openingText,
 	orchestratorSystem,
 	specialistSystem,
@@ -216,15 +221,21 @@ export class OwnerRunner {
 		const task = await getTask(deps, host.task_id);
 		if (task === undefined) throw new Error("owner task is gone");
 		const earlier = await conversationSoFar(deps, task.conversation_id, 6);
+		// Code's counts since the owner last spoke; in the brief too, so a compaction keeps it.
+		const changed = await buildChangedSince(
+			deps,
+			await lastSpokeAt(deps),
+			deps.clock.now(),
+		);
 		const { run } = await createRun(deps, {
 			task_id: host.task_id,
 			title: "The assistant",
-			brief: task.request,
+			brief: `${task.request}\n\n${changedSinceText(changed.lines)}`,
 			messages: [
 				{
 					role: "user",
 					text: withClock(
-						openingText(task.request, earlier),
+						openingText(task.request, earlier, changed.lines),
 						deps.clock.now(),
 						deps.config.locale.timezone ?? null,
 					),
