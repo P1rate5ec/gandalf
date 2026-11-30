@@ -110,6 +110,12 @@ export async function proposeApproval(
 		action: string;
 		payload_text: string;
 		summary: string;
+		/**
+		 * The act's tier when it is above the action's own (D-146 rule 1: an exact ask the act
+		 * judge rated spend, send, delete or permission, or a command with the internet on).
+		 * Never lowers the table's tier.
+		 */
+		tier?: ApprovalTier;
 	},
 ): Promise<
 	Result<
@@ -148,7 +154,10 @@ export async function proposeApproval(
 	if ((used?.n ?? 0) >= MAX_APPROVALS_PER_TASK)
 		return err({ code: "approval_cap" });
 	const createdAt = deps.clock.now();
-	const tier = tierFor(input.action);
+	const tier = Math.max(
+		tierFor(input.action),
+		[0, 1, 2, 3].includes(input.tier ?? 0) ? (input.tier ?? 0) : 2,
+	) as ApprovalTier;
 	const row = {
 		id: deps.ids.uuid(),
 		taskId: input.task_id,

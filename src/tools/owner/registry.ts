@@ -1,13 +1,24 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
+import type { ActGuard } from "../../adapters/computer/port.js";
 import type { LlmToolSpec } from "../../adapters/llm/port.js";
 import { judgeAct, judgeUrl } from "../../domain/computer_use/act_judge.js";
+import { touchesApprovalSurface } from "../../domain/computer_use/approval_surface.js";
+import {
+	type ApprovalTier,
+	tierFor,
+	tierForAsk,
+} from "../../domain/owner_agent/approval_tiers.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
 import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
-import { claimApproved } from "../../services/owner/agent_approvals.js";
+import {
+	claimApproved,
+	effectiveTier,
+	getApproval,
+} from "../../services/owner/agent_approvals.js";
 import { scrub } from "../../services/owner/agent_redact.js";
 import {
 	CONTROL_ACTION,
@@ -41,6 +52,11 @@ export class OwnerRegistryError extends Error {
 
 export interface PreparedCall {
 	readonly name: string;
+	/**
+	 * The tier its approval is asked at: the tool's own, or the act's when that is higher (D-146
+	 * rule 1: a command with the internet on is tier 2). The row keeps the tool's name.
+	 */
+	readonly tier: ApprovalTier;
 	readonly gate: "run" | "approve";
 	/** The exact bytes an approval is for. */
 	readonly payload_text: string;
@@ -150,6 +166,10 @@ export class OwnerToolRegistry {
 		const effects = definition.effects(parsed.data);
 		const call: PreparedCall = Object.freeze({
 			name,
+			tier:
+				effects.includes("sandbox_exec") && effects.includes("network")
+					? tierForAsk(name, "network")
+					: tierFor(name),
 			gate: decideGate(effects),
 			payload_text: canonicalJson(parsed.data),
 			summary: definition.summary(parsed.data),
@@ -223,7 +243,10 @@ export class OwnerToolRegistry {
 		};
 	}
 
-	/** Runs a prepared call. A gated one must claim its approval first, or it is refused. */
+	/**
+	 * Runs a prepared call. A gated one must claim its approval first, or it is refused. A computer
+	 * act is judged again when the driver is about to do it, against the tier it was approved at.
+	 */
 	async execute(
 		ctx: OwnerToolContext,
 		call: PreparedCall,
@@ -232,6 +255,7 @@ export class OwnerToolRegistry {
 		const held = this.#prepared.get(call);
 		if (held === undefined) return { status: "refused", code: "not_prepared" };
 		const { definition, args } = held;
+		let approved: ApprovalTier = call.tier;
 		// Decided again here, from the arguments that will run.
 		let record: ApprovalRecord | undefined;
 		if (decideGate(definition.effects(args)) !== "run") {
@@ -255,8 +279,43 @@ export class OwnerToolRegistry {
 							? "changed"
 							: claimed.code,
 				};
+			// The tier it was approved at: the row's, never below the table's.
+			const row = await getApproval(ctx.deps, approval_id);
+			approved = row === undefined ? 0 : effectiveTier(row);
 		}
-		return this.#run(ctx, held, { approval_id: approval_id ?? null }, record);
+		const guarded = CONTROLLED.has(definition.name)
+			? {
+					...ctx,
+					actGuard: this.#approvedGuard(ctx, definition.name, approved),
+				}
+			: ctx;
+		return this.#run(
+			guarded,
+			held,
+			{ approval_id: approval_id ?? null },
+			record,
+		);
+	}
+
+	/**
+	 * The guard for a computer act the owner approved exactly: never an approval surface (D-146
+	 * rule 3), and never an act whose tier is now above the one approved (the screen changed
+	 * between the ask and the act, or the yes was for the tool by name).
+	 */
+	#approvedGuard(
+		ctx: OwnerToolContext,
+		tool: string,
+		approved: ApprovalTier,
+	): ActGuard {
+		return (action, scene, url) => {
+			if (ctx.computerKilled?.() === true) return "killed";
+			if (touchesApprovalSurface(action, scene, url)) return "approval_surface";
+			const verdict =
+				url === undefined ? judgeAct(action, scene) : judgeUrl(url);
+			return tierForAsk(tool, verdict) > approved
+				? "needs_its_own_approval"
+				: undefined;
+		};
 	}
 
 	/** Whether the task's one yes can cover this call at all. */
@@ -320,6 +379,9 @@ export class OwnerToolRegistry {
 					// Everything again: time passed, and the owner may have stopped it.
 					const late = refuse();
 					if (late !== undefined) return late;
+					// Never asked, at any tier (D-146 rule 3).
+					if (touchesApprovalSurface(action, scene, url))
+						return "approval_surface";
 					const verdict =
 						url === undefined ? judgeAct(action, scene) : judgeUrl(url);
 					if (verdict !== "routine") return `ask_${verdict}`;

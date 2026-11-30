@@ -20,7 +20,7 @@ import {
 	signedRequestOf,
 } from "./agent_approvals.js";
 import { recordEvent } from "./agent_events.js";
-import { activeDevice } from "./phone_devices.js";
+import { activeDevice, phonePaired } from "./phone_devices.js";
 
 /*
  * The one place an owner approval is answered. Only src/owner/surface.ts (the signed-in
@@ -28,9 +28,10 @@ import { activeDevice } from "./phone_devices.js";
  * (src/owner/phone, through its command) import it. No tool, adapter or loop file may
  * (tests/security/owner_agent_boundaries.test.ts).
  *
- * Tiers (D-142): a spoken yes approves tier 0 and 1 only; tier 2 needs the paired phone's
- * signature (`needs_phone`) or the Mac; tier 3 is the Mac only (`at_the_mac`). A no is always
- * possible, from anywhere.
+ * Tiers (D-142, D-146 rule 2): a spoken yes approves tier 0 and 1; tier 2 needs the paired
+ * phone's signature (`needs_phone`) or the Mac while a phone is paired, and with no phone paired
+ * a spoken yes for the exact act approves it (its audit says `phone_paired: false`); tier 3 is
+ * the Mac only (`at_the_mac`). A no is always possible, from anywhere.
  */
 
 export type DecisionError =
@@ -58,7 +59,7 @@ export function decideOwnerApproval(
 		via: DecidedVia;
 	},
 ): Promise<Result<{ state: ApprovalState }, { code: DecisionError }>> {
-	return inTransaction(deps, async (tx) => {
+	return inTransaction(deps, async (tx, txDeps) => {
 		const no = (code: DecisionError) => err({ code });
 		if (!isUuid(input.approval_id)) return no("not_found");
 		if (!DECIDED_VIA.includes(input.via) || PHONE_VIA.has(input.via))
@@ -69,10 +70,14 @@ export function decideOwnerApproval(
 			.where(eq(ownerAgentApprovals.id, input.approval_id))
 			.for("update");
 		if (row === undefined) return no("not_found");
+		const extra: Record<string, unknown> = {};
 		if (input.answer === "approve") {
 			const tier = effectiveTier(row);
-			if (input.via === "owner_voice" && tier >= 2)
-				return no(tier === 2 ? "needs_phone" : "at_the_mac");
+			if (input.via === "owner_voice" && tier === 3) return no("at_the_mac");
+			if (input.via === "owner_voice" && tier === 2) {
+				if (await phonePaired(txDeps)) return no("needs_phone");
+				extra.phone_paired = false;
+			}
 			if (input.shown_sha256 !== sha256Hex(row.payloadText))
 				return no("hash_mismatch");
 			if (!isIntact(row)) return no("tampered");
@@ -90,7 +95,7 @@ export function decideOwnerApproval(
 			...lifetimeOf(row),
 		});
 		if (!answered.ok) return no(answered.error.code);
-		await record(tx, deps, row, answered.value, input.via, {});
+		await record(tx, deps, row, answered.value, input.via, extra);
 		return ok({ state: answered.value.to });
 	});
 }
@@ -125,8 +130,8 @@ export function decidePhoneApproval(
 ): Promise<Result<{ state: ApprovalState }, { code: PhoneDecisionError }>> {
 	return inTransaction(deps, async (tx, txDeps) => {
 		const no = (code: PhoneDecisionError) => err({ code });
-		const device = await activeDevice(txDeps, input.device_id);
-		if (device === null) return no("no_device");
+		if ((await activeDevice(txDeps, input.device_id)) === null)
+			return no("no_device");
 		if (!isUuid(input.approval_id)) return no("not_found");
 		const [row] = await tx
 			.select()
@@ -134,6 +139,10 @@ export function decidePhoneApproval(
 			.where(eq(ownerAgentApprovals.id, input.approval_id))
 			.for("update");
 		if (row === undefined) return no("not_found");
+		// Read again after the approval is locked, and held: a removal that committed while this
+		// waited is seen (`no_device`), and one that comes later waits for this decision.
+		const device = await activeDevice(txDeps, input.device_id, { lock: true });
+		if (device === null) return no("no_device");
 		if (row.state !== "open") return no("already_decided");
 		const approving = input.decision === "approve";
 		if (approving) {

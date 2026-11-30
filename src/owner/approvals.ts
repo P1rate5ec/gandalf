@@ -1,5 +1,9 @@
 import { isApprovalExpired } from "../domain/approvals/states.js";
 import { VERDICT_WORDS } from "../domain/computer_use/act_judge.js";
+import {
+	type ApprovalTier,
+	tierForAsk,
+} from "../domain/owner_agent/approval_tiers.js";
 import { canonicalJson } from "../domain/owner_agent/canonical.js";
 import { speakRequest } from "../domain/owner_agent/spoken.js";
 import {
@@ -40,12 +44,17 @@ export interface Answered {
 	waited_ms: number;
 }
 
-/** Waits for the owner's approval of exactly these bytes. No answer is never a yes. */
+/**
+ * Waits for the owner's approval of exactly these bytes, at `tier` when the act needs more than
+ * the tool's own (D-146 rule 1). No answer is never a yes.
+ */
 export async function approval(
 	host: TaskHost,
 	run: RunRow,
 	call_key: string,
-	call: Pick<PreparedCall, "name" | "payload_text" | "summary">,
+	call: Pick<PreparedCall, "name" | "payload_text" | "summary"> & {
+		readonly tier?: ApprovalTier;
+	},
 ): Promise<Answered> {
 	const { deps } = host;
 	const proposed = await proposeApproval(deps, {
@@ -53,6 +62,7 @@ export async function approval(
 		run_id: run.id,
 		tool_call_id: call_key,
 		action: call.name,
+		...(call.tier === undefined ? {} : { tier: call.tier }),
 		payload_text: call.payload_text,
 		summary: call.summary,
 	});
@@ -172,8 +182,10 @@ export async function controlCall(
 		if (why === undefined) return { result, waited_ms };
 		const words =
 			VERDICT_WORDS[why as keyof typeof VERDICT_WORDS] ?? VERDICT_WORDS.unknown;
+		// Asked at the act's own tier (D-146 rule 1): spend, send, delete, permission are tier 2.
 		const exact = await approval(host, run, ctx.call_key, {
 			...call,
+			tier: tierForAsk(call.name, why),
 			summary: `${call.summary}; ${words}`,
 		});
 		return {

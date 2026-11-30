@@ -11,6 +11,12 @@
  * Every other kind that a spoken yes approved before this table is tier 1 (coordinator ruling
  * R1, 2026-11-30), each listed by its repo name. A kind the table does not know is tier 2.
  * Lookups are own-property only, so "constructor" or "__proto__" is unknown, never inherited.
+ *
+ * D-146 rule 1: the tier follows the act, not the tool. An exact per-act ask is tiered by
+ * tierForAsk from the act judge's verdict (or `network` for a command with the internet on):
+ * spend, send, delete, permission, private and network are tier 2; terminal, unknown and routine
+ * keep the tool's own tier; any other verdict is tier 2. Never lower than the tool's own tier.
+ * The ask's row keeps the tool's name as its action and carries that tier.
  */
 
 export type ApprovalTier = 0 | 1 | 2 | 3;
@@ -41,6 +47,9 @@ const TIER_2: readonly string[] = [
 	"run_practice_calls",
 	// Mac control on (src/tools/owner/computer_grants.ts CONTROL_ACTION).
 	"computer_task",
+	// The assistant's own reach: a permission change (D-146 rule 1).
+	"extend_specialist",
+	"admit_skill",
 	// The plan's names for the floor, as aliases (bulk delete and credentials have no tool of
 	// their own today; an unlisted kind is tier 2 anyway).
 	"send_estimate",
@@ -58,10 +67,8 @@ const TIER_3: readonly string[] = [
 
 /** Every other gated owner action of today, by its repo name: the spoken yes stays. */
 const TIER_1: readonly string[] = [
-	// The assistant's own reach.
-	"extend_specialist",
+	// The assistant's own reach (admitting a skill and extending a specialist are tier 2 above).
 	"allow_skill_search",
-	"admit_skill",
 	// Customers' records and visits.
 	"complete_urgent_task",
 	"book_appointment",
@@ -107,7 +114,8 @@ const TIER_1: readonly string[] = [
 	"job_photo_remove",
 	"outgoing_drop",
 	"document_sent_myself",
-	// The computer, one act at a time (typing private text is tier 2 above).
+	// The computer, one act at a time. By name only: an exact ask is tiered by its act
+	// (tierForAsk below), so a click on Pay or a command with the internet on is tier 2.
 	"run_command",
 	"browser_open",
 	"computer_act",
@@ -142,6 +150,43 @@ export function tierFor(action: string): ApprovalTier {
 	if (typeof action !== "string" || !Object.hasOwn(TIERS, action))
 		return UNKNOWN_TIER;
 	return TIERS[action] ?? UNKNOWN_TIER;
+}
+
+/** The tool's own tier (`tool`), or a fixed one, for each verdict an exact ask can carry. */
+const ASK_TIERS: Readonly<Record<string, ApprovalTier | "tool">> =
+	Object.freeze(
+		Object.assign(
+			Object.create(null) as Record<string, ApprovalTier | "tool">,
+			{
+				spend: 2,
+				send: 2,
+				delete: 2,
+				permission: 2,
+				// Text read from the owner's private or secure fields (D-134 gap 2; the judge that
+				// raises it lives on lane/up-sec, FL-191).
+				private: 2,
+				// run_command with the internet on: data can leave and paid APIs can be called.
+				network: 2,
+				terminal: "tool",
+				unknown: "tool",
+				routine: "tool",
+			},
+		),
+	);
+
+/**
+ * The tier of an exact ask that `action` raised with this verdict (D-146 rule 1). Never lower
+ * than tierFor(action); a verdict the table does not know is tier 2.
+ */
+export function tierForAsk(action: string, verdict: string): ApprovalTier {
+	const own = tierFor(action);
+	const listed =
+		typeof verdict === "string" && Object.hasOwn(ASK_TIERS, verdict)
+			? ASK_TIERS[verdict]
+			: undefined;
+	const tier =
+		listed === undefined ? UNKNOWN_TIER : listed === "tool" ? own : listed;
+	return Math.max(own, tier) as ApprovalTier;
 }
 
 /** Every listed kind with its tier, for the record and the review. */
