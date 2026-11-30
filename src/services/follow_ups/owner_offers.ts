@@ -120,10 +120,17 @@ function issuedInvoice(tx: Tx, id: string): Promise<{ id: string }[]> {
 		);
 }
 
+/** Read again inside the answer, after the row lock: the row still says what was shown. */
+export type StillShown = (
+	txDeps: ServiceDeps,
+	row: typeof followUpQueue.$inferSelect,
+) => Promise<boolean>;
+
 async function answer(
 	deps: ServiceDeps,
 	input: { queue_id: string; payload_sha256?: string },
 	state: "approved" | "declined",
+	stillShown?: StillShown,
 ): Promise<OwnerResult<{ queue_id: string }>> {
 	if (!isUuid(input.queue_id))
 		return refuse("not_found", "There is no such message.");
@@ -147,6 +154,8 @@ async function answer(
 			input.payload_sha256 !== undefined &&
 			input.payload_sha256 !== payloadSha256
 		)
+			return refuse("not_allowed", SEEN_CHANGED.message);
+		if (stillShown !== undefined && !(await stillShown(txDeps, row)))
 			return refuse("not_allowed", SEEN_CHANGED.message);
 		const kind = offerKindOf(row.triggerId);
 		const [policy] =
@@ -209,5 +218,9 @@ export const approveSend = (
 	input: { queue_id: string; payload_sha256?: string },
 ) => answer(deps, input, "approved");
 
-export const declineSend = (deps: ServiceDeps, input: { queue_id: string }) =>
-	answer(deps, input, "declined");
+/** stillShown: the words are compared again under the row lock (the no covers what was shown). */
+export const declineSend = (
+	deps: ServiceDeps,
+	input: { queue_id: string },
+	stillShown?: StillShown,
+) => answer(deps, input, "declined", stillShown);

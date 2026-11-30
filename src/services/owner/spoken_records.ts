@@ -39,6 +39,7 @@ import {
 	textWords,
 } from "../../domain/owner_agent/speak_payload.js";
 import type { ServiceDeps } from "../deps.js";
+import { campaignWording } from "../follow_ups/campaign_shown.js";
 import { scrubText } from "./agent_redact.js";
 
 /**
@@ -289,11 +290,16 @@ const FIND: Readonly<Record<string, Find>> = {
 				eq(announcements.id, campaignRuns.announcementId),
 			)
 			.where(eq(campaignRuns.id, id));
-		return (
-			row && {
-				words: `the ${row.trigger.replaceAll("_", " ")} campaign to ${row.count} people${row.subject === null ? "" : `, about ${textWords(row.subject, say, 200)}`}`,
-			}
+		if (row === undefined) return undefined;
+		// What it would send, as it stands now: a yes to a campaign is a yes to its words.
+		const wording = (await campaignWording(deps.db, id)) ?? [];
+		const says = wording.map(
+			(one) =>
+				`by ${one.channel === "sms" ? "text" : one.channel}, ${one.body === "" ? "with no wording" : `saying: ${textWords(one.body, say, 400)}`}`,
 		);
+		return {
+			words: `the ${row.trigger.replaceAll("_", " ")} campaign to ${row.count} people${row.subject === null ? "" : `, about ${textWords(row.subject, say, 200)}`}${says.length === 0 ? "" : `; ${says.join("; ")}`}`,
+		};
 	},
 	task_id: async (deps, id, say) => {
 		const [row] = await deps.db

@@ -6,7 +6,10 @@ import {
 	functionsBoard,
 	simulateFunction,
 } from "../../services/follow_ups/board.js";
-import { campaignSha } from "../../services/follow_ups/campaign_shown.js";
+import {
+	campaignSha,
+	campaignWording,
+} from "../../services/follow_ups/campaign_shown.js";
 import {
 	followUpsView,
 	getOutboxMessage,
@@ -352,14 +355,15 @@ const campaigns = defineOwnerTool({
 	name: "list_campaigns",
 	scope: "owner",
 	description:
-		"The campaign runs: which, how many people, their state and the hash of what each would send.",
+		"The campaign runs: which, how many people, their state, the words each would send and the hash of all of it.",
 	args: z.strictObject({}),
 	effects: () => ["read"],
 	summary: () => "look at the campaigns",
 	async execute(ctx) {
 		const rows = (await view(ctx)).runs;
 		const campaigns = [];
-		for (const r of rows)
+		const words = [];
+		for (const r of rows) {
 			campaigns.push({
 				campaign_id: r.id,
 				trigger_id: r.trigger_id,
@@ -368,7 +372,19 @@ const campaigns = defineOwnerTool({
 				expires_at: r.expires_at?.toISOString() ?? null,
 				content_sha256: (await campaignSha(ctx.deps.db, r.id)) ?? null,
 			});
-		return { status: "ok", data: { campaigns } };
+			// The words go to the model only as text from outside, never as data.
+			const wording = (await campaignWording(ctx.deps.db, r.id)) ?? [];
+			words.push(
+				outside(
+					"campaign.body",
+					r.id,
+					Object.fromEntries(
+						wording.map((one) => [`wording (${one.channel})`, one.body]),
+					),
+				),
+			);
+		}
+		return found({ campaigns }, words);
 	},
 });
 

@@ -166,5 +166,12 @@ export async function declineShownFollowUp(
 	if (!found.ok) return found;
 	if (found.value.is.shown_sha256 !== shown_sha256)
 		return refuse("not_allowed", SEEN_CHANGED.message);
-	return declineSend(deps, { queue_id });
+	// Again under the row lock: a record edited since the comparison is not covered by this no.
+	return declineSend(
+		deps,
+		{ queue_id },
+		async (txDeps, row) =>
+			(await asItIsNow(await loadContext(txDeps, txDeps.clock.now()), row))
+				.shown_sha256 === shown_sha256,
+	);
 }

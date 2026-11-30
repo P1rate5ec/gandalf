@@ -128,6 +128,19 @@ async function firstNames(
 	);
 }
 
+/** A run's wording as it stands now, one per channel; undefined when there is no such run. */
+export async function campaignWording(
+	db: DbOrTx,
+	run_id: string,
+): Promise<CampaignShown["templates"] | undefined> {
+	if (!isUuid(run_id)) return undefined;
+	const [run] = await db
+		.select()
+		.from(campaignRuns)
+		.where(eq(campaignRuns.id, run_id));
+	return run === undefined ? undefined : (await contentsOf(db, run)).templates;
+}
+
 /** Prepared and not lapsed, oldest first. */
 export async function listPreparedCampaigns(
 	deps: ServiceDeps,
