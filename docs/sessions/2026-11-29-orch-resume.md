@@ -42,3 +42,8 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   R-3 (run-together `+1` phones in the trail) blockers; R-4 major (card words after the phone); R-5 minor (trail not linear, 1.2 s on 64K vs
   41 ms on main); R-6 test flips; R-7, R-8 nits. Report and rulings D-122 committed on the lane `72b4304`. needs-bobby sent on D-109's
   narrowed second unit. Next: qa's D10-Q1, then D10-Q2 (R-3, R-4, R-5, R-7 tests), then the implementer.
+- 22:45 CTO (Bobby's delegation): D-122's default stands (Luhn only, as main); the over-masking goes into `docs/limitations.md` as a named,
+  measured limit with an example (phone + ZIP). D-122 marked "Bobby via CTO".
+- 22:50 F01-R2 (coder, Opus): 9 of 9 edge tests; 20 files 523 passed; tsc, biome, boundaries 0. Carried to `lane/w1-f01b` `d4eaf1d`.
+  Coder's open point (digits add up across fields of one note) ruled D-123: a note-wide join, 13 or more hides all caller free text.
+  Next: an Opus test author for D-123 in `gandalf-lanes/f01`, then the coder builds m-1 (D-121) and D-123 there (F01-R3).
