@@ -46,6 +46,15 @@ and branches k1/kernel 40b69f0, w1-f04 06be0f8, k1-fix 7dd1861, d10-a a4b1882, w
 | `lane/rd2` (`rd2`) | see log | spec revision 8 (after `013b9b8`); builds `c66d380`, `f2f926b`, `2a5fe91`; fresh review `be54a70` (fix first); checker rulings `3b50c41`; frozen REDs `5dfd289`, `5133f16`, `e825751`, `013b9b8` | last fix round (see 3) |
 | `lane/w1-f01c`, `lane/d10-a`, `lane/w1-f01b` | pushed | replaced by RD-2 (D-132) / parked (D-131) | none |
 
+### FIRST: D-137 (HIGH, invariant 6, Bobby via CTO), ahead of everything below and of RD-2's remaining rows
+
+Separators that `normalizeSpokenText` keeps (U+034F, U+206A to U+206F, combining marks, tag characters, U+3164) let a full card past
+`redact_card_numbers` and the registry's `CARD_DIGITS` scrub (screen, approval payload, stored steps, logs). Proven by gandalf-up's Opus
+review; probes probe.ts to probe4.ts in gandalf-up's scratchpad (ask orch-gandalf-up for the paths). Rule (D-137): before any digit
+counting, the shared normaliser removes every default-ignorable, every Cf, every Mn/Me, tag characters and Hangul fillers, and folds all
+Unicode digits to ASCII; fail closed. Unit: RD-2 table rows per class (spec author), then REDs per class in the speech path (rd2) AND the
+registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`) by a test author, then the build in each lane. Coordinate with gandalf-up.
+
 ### Open at the cap (check each first: what landed in its worktree, uncommitted)
 
 1. **m-1 round 3** (an Opus subagent of this run; worktree `m1`, src only, uncommitted when the run ended): make
