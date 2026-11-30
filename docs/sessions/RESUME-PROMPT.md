@@ -54,9 +54,9 @@ review; probes and review summary in `~/Documents/gandalf-lanes/up-probes/` (pro
 `sec1-round2-review.md`, residual limit 1; read only, gandalf-up's). Rule (D-137): before any digit
 counting, the shared normaliser removes every default-ignorable, every Cf, every Mn/Me, tag characters and Hangul fillers, and folds all
 Unicode digits to ASCII; fail closed. Unit: RD-2 table rows per class (spec author), then REDs per class in the speech path (rd2) AND the
-registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`), then the build in each lane. A first set of REDs was started at
-05:20 (new files `tests/unit/redaction_v2/d137_separators.test.ts` in rd2, `tests/integration/owner/d137_registry_scrub.test.ts` in m2):
-check git log on both lanes for a wip commit.
+registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`), then the build in each lane. First REDs committed (frozen, wip): rd2 `89a8e48` `tests/unit/redaction_v2/d137_separators.test.ts` (44 red: every class
+between every digit leaks; U+2063 and non-ASCII digits pass); m2 `18790c8` `tests/integration/owner/d137_registry_scrub.test.ts` (228 red
+across scrubText, scrub, scrubKeeping, scrubStored, renderResult). Still to add: the RD-2 table rows per class (spec author).
 Related (m-2, qa M2-Q6 `0d74171`, 6 red): control characters U+0001-U+0008 (Cc, not Cf) survive the scrub and the fence drops
 them after, so compaction and the earlier-answer opening still join a split card into the model prompt; fold it into D-137's normaliser
 (strip Cc too) or clean before the scrub on every path, as renderResult now does. Coordinate with gandalf-up.
