@@ -1179,3 +1179,8 @@ still his to check.
   the caller (the joined-digit oracle reads dates and clocks as one run); (6-8) a labelled security code with no card beside it is shown, as
   `main`'s redactor treats a code without a card (FL row; hardening: hide caller words holding card words). The 9 passing cases are kept
   as guards in `call_note_invariants.test.ts`; the 8 inputs go into `docs/limitations.md`.
+- **D-128 F-01 parks after round 3 (orch-gandalf, 2026-11-29 23:30; the rule of D-116 and D-124).** The fresh check of round 3
+  (`lane/w1-f01b` `c3c3b8c`, report `stages/07_review/output/2026-11-29-w1-f01-round3-check.md`): do not merge. R3-1 (high, invariant 7): the
+  whole-note check counts system-written digits (booking times, counts) and hides the call-back number in 16% of notes with one booking,
+  42% with two; R3-2 (medium, invariant 6): it ignores digit words and CJK numerals; R3-3 (medium): C-2 only partly fixed. F-01 stays out of
+  `main`; `lane/w1-int2` is rebuilt from `k1/kernel` + F-04 only. Resuming F-01 is Bobby's call, with the redesign in the report's ruling.

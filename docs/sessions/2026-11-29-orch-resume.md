@@ -84,3 +84,8 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   (qa waited 10 minutes); the lead now reads report files and keeps a background watcher on the workers' states. qa's F01-Q1 (at
   `4444699`): 8 red, 9 guards; all 8 still red at the tip; ruled D-127 (named limits, no round 4). Next: qa trims its file to the guards and
   writes the limit rows; a fresh Opus check of F-01 round 3 (`b21af24`, `d52e21a`, `7ee8d8e`).
+- 23:30 F-01 round 3 fresh Opus check: do not merge (R3-1 high: the whole-note check counts system digits and hides the call-back number in
+  16 to 42% of notes with bookings; R3-2 medium: digit words ignored there; R3-3 medium: C-2 partly). F-01 parks (D-128), report and
+  ruling `c3c3b8c` on `lane/w1-f01b`; blocked sent. F01-Q2 (qa's guard trim) dropped: the guards stay in qa's worktree `f01-qa` for when
+  F-01 resumes. Docs: F01-DOC2 `6585874`, D10-DOC2 `a0bef21`. Next: D10 round 2 GREEN (Opus implementer, running), qa's edge-case review of
+  D-126, a fresh Opus re-review of D10; then the gates (k1, F-04, D10), int2 from k1 + F-04 (+ D10).
