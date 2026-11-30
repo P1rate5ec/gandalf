@@ -25,8 +25,16 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 		max_counter_rounds: 3,
 	};
 
-	async function openWithPolicy() {
-		const h = await CallHarness.open({ providerCallId: "probe-0" });
+	/**
+	 * D-145 (2026-11-30, test-day F-7): counters are made only under approval
+	 * auto_within_policy (spec R-10 as amended). The ladder probes use that mode so the floor
+	 * oracle is still probed on the counter ladder; accepts are checked under owner_required.
+	 */
+	async function openWithPolicy(
+		approval: "owner_required" | "auto_within_policy",
+		providerCallId = "probe-0",
+	) {
+		const h = await CallHarness.open({ providerCallId });
 		await h.deps.db.insert(products).values({
 			sku: "DOOR-1",
 			name: "Oak Door",
@@ -37,7 +45,7 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 		await h.deps.db.insert(negotiationPolicies).values({
 			version: 2,
 			status: "active",
-			rules: RULES,
+			rules: { ...RULES, approval },
 			approvedBy: "owner",
 			approvedAt: h.deps.clock.now(),
 		});
@@ -82,7 +90,7 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 	}
 
 	test("below the target one call yields only counter, escalate, stopped; never the floor", async () => {
-		const { h, floor } = await openWithPolicy();
+		const { h, floor } = await openWithPolicy("auto_within_policy");
 		try {
 			expect(floor).toBeLessThan(TARGET);
 			const kinds: unknown[] = [];
@@ -128,8 +136,12 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 		}
 	});
 
+	// D-145: below-target offers are probed under auto_within_policy (the counter ladder) and
+	// offers at or above the target under owner_required (accept needs the owner); before
+	// D-145 one owner_required policy did both.
 	test("fresh call per offer around the floor and the target: floor never serialized; accept only at the target", async () => {
-		const { h, floor } = await openWithPolicy();
+		const { h: counterH, floor } = await openWithPolicy("auto_within_policy");
+		const { h } = await openWithPolicy("owner_required", "probe-1");
 		try {
 			const offers = [
 				floor - 1,
@@ -141,7 +153,10 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 			];
 			let n = 0;
 			for (const cents of offers) {
-				const call = await h.otherCall(`probe-fresh-${++n}`, "+14165550101");
+				const call = await (cents >= TARGET ? h : counterH).otherCall(
+					`probe-fresh-${++n}`,
+					"+14165550101",
+				);
 				const result = await evaluate(call, cents);
 				const text = JSON.stringify(result);
 				const decision = result.data?.decision;
@@ -167,13 +182,17 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 				expect(row.kind).toBe("proposed_agreement");
 				expect(row.status).toBe("pending_owner_approval");
 			}
+			expect(
+				await counterH.deps.db.query.productRequests.findMany(),
+			).toHaveLength(0);
 		} finally {
 			await h.deps.close();
+			await counterH.deps.close();
 		}
 	});
 
 	test("the floor is unobservable: below-target offers above and below it get identical results", async () => {
-		const { h, floor } = await openWithPolicy();
+		const { h, floor } = await openWithPolicy("auto_within_policy");
 		try {
 			const aboveFloor = floor + 150;
 			const belowFloor = floor - 150;

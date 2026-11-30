@@ -135,6 +135,10 @@ describe("catalog tools", () => {
 				approval: "owner_required",
 			},
 		});
+		// D-145 (2026-11-30, test-day F-7): under owner_required a below-target offer gets no
+		// counter price. Was code "counter", data.unit_price_cents 10000 and "The best I can offer
+		// is $100.00 each, which comes to $300.00 for 3. ..."; now the owner decides and only the
+		// caller's own offer is repeated, with no amount in data.
 		const counter = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 3,
@@ -142,12 +146,19 @@ describe("catalog tools", () => {
 		});
 		expect(counter).toMatchObject({
 			status: "ok",
-			code: "counter",
-			data: { unit_price_cents: 10_000 },
+			code: "owner_decides",
+			data: {
+				decision: "escalate",
+				requires_owner_approval: true,
+				allowed_amounts_cents: [],
+			},
 		});
+		expect(counter.data?.unit_price_cents).toBeUndefined();
+		expect(counter.data?.total_cents).toBeUndefined();
 		expect(counter.speak).toBe(
-			"The best I can offer is $100.00 each, which comes to $300.00 for 3. Prices are confirmed in writing.",
+			"I can't change the price myself; the owner decides on any price change. I've passed your offer of $80.00 each for 3 to the owner, who will review it and get back to you.",
 		);
+		expect(counter.speak).not.toMatch(/best I can offer|\$100\.00|\$300\.00/);
 		expect(JSON.stringify(counter)).not.toMatch(/8100|81\.00/);
 		const accept = await h.tool("evaluate_offer", {
 			sku: "TILE-01",

@@ -172,6 +172,13 @@ const POLICY = {
 	max_counter_rounds: 2,
 };
 
+/**
+ * D-145 (2026-11-30, test-day F-7): counters are made only under approval
+ * auto_within_policy (spec R-10 as amended). The counter-ladder, round and cap tests below
+ * use this mode so the R-10 ladder stays covered; every floor and cap assertion is kept.
+ */
+const POLICY_AUTO = { ...POLICY, approval: "auto_within_policy" };
+
 async function activatePolicy(rules: unknown, version = 3, approved = true) {
 	await deps.db.insert(negotiationPolicies).values({
 		version,
@@ -291,7 +298,7 @@ describe("evaluateOffer (R-10)", () => {
 	});
 
 	test("counter rounds are counted from logged events; the floor never leaves the service", async () => {
-		await activatePolicy(POLICY);
+		await activatePolicy(POLICY_AUTO);
 		const floorCents = floor();
 		const low = floorCents - 100;
 		// Quantity 3 so no other amount (the policy has no target, so both asks are the list
@@ -317,7 +324,7 @@ describe("evaluateOffer (R-10)", () => {
 	// R-10 changed (2026-11-12 supersession): was "an offer exactly at the floor after the
 	// rounds is accepted"; now below-target offers escalate above or below the floor alike.
 	test("after the rounds, offers at, above and below the floor get the same escalation", async () => {
-		await activatePolicy(POLICY);
+		await activatePolicy(POLICY_AUTO);
 		const floorCents = floor();
 		await evaluateOffer(deps, offer(floorCents - 1));
 		await evaluateOffer(deps, offer(floorCents - 1));
@@ -361,7 +368,7 @@ describe("evaluateOffer (R-10)", () => {
 	});
 
 	test("evaluations per call and product are capped at max_counter_rounds + 2", async () => {
-		await activatePolicy(POLICY);
+		await activatePolicy(POLICY_AUTO);
 		const kinds: string[] = [];
 		for (let i = 0; i < 7; i++) {
 			const r = await evaluateOffer(deps, offer(5_000));

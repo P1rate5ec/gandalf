@@ -589,17 +589,19 @@ describe("results stay valid JSON and keep what the prompt and later tools use",
 		});
 	});
 
+	// D-145 (2026-11-30, test-day F-7): RULES is owner_required, so the offer of 30 gets no
+	// counter price. Was code "counter" with unit_price_cents 4800, total_cents 48000, the two
+	// spoken amounts, allowed_amounts_cents [4800, 48000] and requires_owner_approval false; now
+	// "owner_decides" with no amount in data (the caller's offer is only in the spoken words).
 	test("evaluate_offer keeps the decision code, the quantity and the amounts it may speak", () => {
-		expect(parsed("evaluate_offer.ok").code).toBe("counter");
-		expect(dataOf("evaluate_offer.ok")).toMatchObject({
+		expect(parsed("evaluate_offer.ok").code).toBe("owner_decides");
+		const data = dataOf("evaluate_offer.ok");
+		expect(data).toEqual({
+			decision: "escalate",
 			quantity: 10,
 			currency: "CAD",
-			unit_price_cents: 4800,
-			total_cents: 48000,
-			unit_price_spoken: "$48.00",
-			total_spoken: "$480.00",
-			allowed_amounts_cents: [4800, 48000],
-			requires_owner_approval: false,
+			allowed_amounts_cents: [],
+			requires_owner_approval: true,
 		});
 	});
 
@@ -608,8 +610,9 @@ describe("results stay valid JSON and keep what the prompt and later tools use",
 	});
 
 	// R-C9: fields older security, negotiation and service tests read; no budget may remove them.
+	// D-145: was "counter"; under owner_required a below-target offer is an owner decision.
 	test("evaluate_offer keeps data.decision (R-C9)", () => {
-		expect(dataOf("evaluate_offer.ok").decision).toBe("counter");
+		expect(dataOf("evaluate_offer.ok").decision).toBe("escalate");
 	});
 
 	test("get_my_appointments keeps data.starts_at beside the label (R-C9)", () => {

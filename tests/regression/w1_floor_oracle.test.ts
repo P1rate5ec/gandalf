@@ -25,7 +25,10 @@ const POLICY = {
 	},
 	escalation: { quantity_above: 100 },
 	required_terms: { validity_days: 7, deposit_bps: 2_500 },
-	approval: "owner_required",
+	// D-145 (2026-11-30, test-day F-7): counters are made only under auto_within_policy (spec
+	// R-10 as amended), so the floor-oracle checks run on the counter ladder in that mode (was
+	// owner_required, where every below-target offer is now an owner decision with no price).
+	approval: "auto_within_policy",
 	max_counter_rounds: 2,
 };
 
@@ -80,6 +83,19 @@ describe("(f) negotiation", () => {
 		expect({ code: rb.code, status: rb.status }).toEqual({
 			code: ra.code,
 			status: ra.status,
+		});
+		// The same check under owner_required (the test drive's mode).
+		const owner = { ...POLICY, approval: "owner_required" };
+		const oa = await negotiation(owner);
+		const roa = await oa.offer("1", { claimed_conditions: ["pickup"] });
+		const ob = await negotiation(owner);
+		const rob = await ob.offer("1", {
+			claimed_conditions: ["pickup", "pay_in_full"],
+		});
+		expect({ code: rob.code, status: rob.status, speak: rob.speak }).toEqual({
+			code: roa.code,
+			status: roa.status,
+			speak: roa.speak,
 		});
 	});
 	test("control: with minimum 7900 (below every concession-lowered target) both combinations counter", async () => {
