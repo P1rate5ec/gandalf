@@ -14,6 +14,8 @@
     "test": "vitest run",
     "boundaries": "tsx scripts/check_import_boundaries.ts",
     "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run",
+    "check:fast": "tsx scripts/check_fast.ts",
+    "nightly": "tsx scripts/nightly.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate_cli.ts",
     "db:setup": "tsx src/db/migrate_cli.ts",
