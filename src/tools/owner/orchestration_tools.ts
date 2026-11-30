@@ -84,7 +84,7 @@ const create = defineOwnerTool({
 	name: "create_specialist",
 	scope: "owner",
 	description:
-		"Add a specialist to the stockpile when none fits. Give only the tools it needs: their names are in your instructions, and find_tools tells what each one does. An existing name is returned unchanged.",
+		"Add a specialist to the stockpile when none fits. Give only the tools it needs: their names are in your instructions; look up any you are unsure of with find_tools before granting. An existing name is returned unchanged.",
 	args: z.strictObject({
 		name,
 		purpose: z.string().min(1).max(500),
@@ -120,7 +120,7 @@ const extend = defineOwnerTool({
 	name: "extend_specialist",
 	scope: "owner",
 	description:
-		"Give a specialist in the stockpile more tools. The owner is asked to approve it.",
+		"Give a specialist in the stockpile more tools; look up any you are unsure of with find_tools first. The owner is asked to approve it.",
 	args: z.strictObject({
 		specialist: name,
 		add_tools: z.array(z.string().max(50)).min(1).max(MAX_SPECIALIST_TOOLS),
