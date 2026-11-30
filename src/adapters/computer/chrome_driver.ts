@@ -179,7 +179,10 @@ export class ChromeDriver implements ComputerDriver {
 		return { title: page.title, url: page.url, text: page.text };
 	}
 
-	async #scene(action: ComputerAction): Promise<ActScene> {
+	/** The scene for an act, and the document (frame, loader, address) it was read on. */
+	async #scene(
+		action: ComputerAction,
+	): Promise<{ readonly scene: ActScene; readonly id: string }> {
 		const { title, url, id } = await this.#page();
 		const cdp = await this.#cdp();
 		const answer = (await cdp.send("Runtime.evaluate", {
@@ -193,9 +196,12 @@ export class ChromeDriver implements ComputerDriver {
 		// Another document came while the scene was read: what was read is not where it acts.
 		if ((await this.#address(cdp)).id !== id) throw refused("page_changed");
 		return {
-			front: { bundle: "browser", app: "Browser", title, url },
-			point: Array.isArray(seen.point) ? seen.point : [],
-			focus: Array.isArray(seen.focus) ? seen.focus : [],
+			scene: {
+				front: { bundle: "browser", app: "Browser", title, url },
+				point: Array.isArray(seen.point) ? seen.point : [],
+				focus: Array.isArray(seen.focus) ? seen.focus : [],
+			},
+			id,
 		};
 	}
 
@@ -205,11 +211,18 @@ export class ChromeDriver implements ComputerDriver {
 		guard: ActGuard,
 	): Promise<string> {
 		const cdp = await this.#cdp();
-		const scene = await this.#scene(action);
+		const { scene, id } = await this.#scene(action);
 		if (showsCaptcha(scene)) throw refused("captcha");
 		const no = guard(action, scene);
 		if (no !== undefined) throw refused(no);
 		signal.throwIfAborted();
+		// The browser's own word again, after the guard's yes: the act goes to the document it was
+		// judged on, or nowhere. Typing also reads whether the field is a password field.
+		const now =
+			action.name === "type"
+				? await this.#page()
+				: { ...(await this.#address(cdp)), password: false };
+		if (now.id !== id) throw refused("page_changed");
 		const move = { x: action.x ?? 0, y: action.y ?? 0 };
 		if (action.name === "mouse_move")
 			await cdp.send("Input.dispatchMouseEvent", {
@@ -233,7 +246,7 @@ export class ChromeDriver implements ComputerDriver {
 				});
 		} else if (action.name === "type") {
 			// Invariant 12: the agent types into no password field.
-			if ((await this.#page()).password) return "refused: a password field";
+			if (now.password) return "refused: a password field";
 			await cdp.send("Input.insertText", { text: action.text ?? "" });
 		} else if (action.name === "key") {
 			const key = action.key ?? "";

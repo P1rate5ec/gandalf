@@ -353,10 +353,30 @@ export function onList(raw: string, hosts: readonly string[]): boolean {
 const DECODE_ROUNDS = 6;
 
 /**
- * Whether the path or query (not the fragment) of an address holds another address the page
- * may forward to: "://", "//" or a back slash pair after the host, "scheme:/", "http:" or
- * "https:", raw or percent-encoded any number of times (%3A%2F%2F, %2F%2F, %253A%252F%252F). An
- * address that cannot be read counts as one.
+ * What a browser drops from an address before it reads it: tab, line feed and carriage return
+ * anywhere, and C0 controls or spaces at the start of a value (the whole text, or what follows
+ * ?, &, =, #, ; or ,), which it trims when the page hands the value on as an address.
+ */
+const stripped = (text: string): string => {
+	let out = "";
+	let leading = true;
+	for (const char of text) {
+		const code = char.codePointAt(0) ?? 0;
+		if (char === "\t" || char === "\n" || char === "\r") continue;
+		if (leading && code <= 0x20) continue;
+		out += char;
+		leading = "?&=#;,".includes(char);
+	}
+	return out;
+};
+
+/**
+ * Whether the path, query or fragment of an address holds another address the page may forward
+ * to: "://", "//" or a back slash pair after the host, "scheme:/", "http:" or "https:", raw or
+ * percent-encoded any number of times (%3A%2F%2F, %2F%2F, %253A%252F%252F), and split or led by
+ * what a browser strips (/%09/, ht%09tp:, %20%01//). The fragment counts: the page's own script
+ * can forward to it. Every decoding round, the first included, is read as the browser reads it.
+ * An address that cannot be read counts as one.
  */
 export function forwardsElsewhere(raw: string): boolean {
 	let url: URL;
@@ -365,8 +385,10 @@ export function forwardsElsewhere(raw: string): boolean {
 	} catch {
 		return true;
 	}
-	let text = `${url.pathname}${url.search}`;
+	let text = `${url.pathname}${url.search}${url.hash}`;
 	for (let round = 0; round < DECODE_ROUNDS; round++) {
+		// Stripped before it is tested and before it is decoded again: %2%09F is %2F.
+		text = stripped(text);
 		if (/[/\\]{2}|:[/\\]|\bhttps?:/i.test(text)) return true;
 		// Byte by byte: a malformed sequence must not hide the rest.
 		const next = text.replace(/%([0-9a-f]{2})/gi, (_all, hex: string) =>
@@ -436,8 +458,12 @@ export function linkTargets(
 export const inAddressBar = (scene: ActScene): boolean => inBrowserBar(scene);
 
 /**
- * Where text typed in the address bar goes when it is submitted: the address it names (a bare
- * host gets https), or undefined for words, which go to the browser's search engine.
+ * Where text typed in the address bar goes when it is submitted: the address it names, or
+ * undefined for words, which go to the browser's search engine. A bare host gets https. The
+ * browser opens as an address, not as words: a dotted name, a host with a port (evil:8443, a
+ * single label too, never read as a scheme named "evil"), a single label with a path (evil/x,
+ * intranet/?q=...), localhost and an address literal in brackets ([::1]/x). What it names is
+ * always a parseable address; text that cannot be one is words.
  */
 export function barDestination(text: string): string | undefined {
 	const typed = [...text]
@@ -445,9 +471,33 @@ export function barDestination(text: string): string | undefined {
 		.join("")
 		.trim();
 	if (typed === "" || /\s/.test(typed)) return undefined;
-	if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) return typed;
-	return /^[^/?#]+\.[^/?#]+/.test(typed) ? `https://${typed}` : undefined;
+	const bare = (): string | undefined => {
+		const address = `https://${typed}`;
+		try {
+			return new URL(address).hostname === "" ? undefined : address;
+		} catch {
+			return undefined;
+		}
+	};
+	const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(typed)?.[1]?.toLowerCase();
+	if (scheme !== undefined && KNOWN_SCHEMES.has(scheme)) return typed;
+	// A host and a port: "evil:8443" opens the host evil, not a scheme named "evil".
+	if (/^(\[[^\]/?#]*\]|[^/?#:[\]]+):\d{1,5}(?=$|[/?#])/.test(typed))
+		return bare();
+	if (/^(localhost|\[[^\]/?#]*\])(?=$|[/?#:])/i.test(typed)) return bare();
+	if (scheme !== undefined) return typed;
+	// A dotted name (kept even when it cannot be read: it is then never plain), or a single
+	// label with a path after it.
+	if (/^[^/?#]+\.[^/?#]+/.test(typed)) return `https://${typed}`;
+	return /^[^/?#.]+\//.test(typed) ? bare() : undefined;
 }
+
+/** Schemes a browser opens as themselves, whatever follows the colon. */
+const KNOWN_SCHEMES: ReadonlySet<string> = new Set(
+	"http https file ftp ws wss mailto tel sms javascript data about blob filesystem view-source chrome chrome-extension edge brave opera vivaldi safari-extension intent market news nntp".split(
+		" ",
+	),
+);
 
 /**
  * One act under the task's one yes, knowing the list; every act is first judged as judgeAct

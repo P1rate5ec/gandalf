@@ -38,8 +38,13 @@ interface Grant {
 	readonly hosts: Set<string>;
 	/** D-134: what was typed on each page (origin) under this grant, not yet shown and approved. */
 	readonly typed: Map<string, Typed>;
-	/** Which page's typed text an exact ask showed, by the call it was asked for. */
-	readonly shown: Map<string, string>;
+	/**
+	 * Which page's typed text an exact ask showed, by the call it was asked for, and up to where:
+	 * the place in everything ever typed on that page when the ask was made.
+	 */
+	readonly shown: Map<string, { readonly page: string; readonly upTo: number }>;
+	/** How many characters typed on each page were already shown and approved, and cleared. */
+	readonly cleared: Map<string, number>;
 }
 
 /**
@@ -86,6 +91,7 @@ export class ComputerGrants {
 			hosts: new Set(),
 			typed: new Map(),
 			shown: new Map(),
+			cleared: new Map(),
 		});
 	}
 
@@ -117,18 +123,43 @@ export class ComputerGrants {
 		});
 	}
 
-	/** An exact ask for this call showed what was typed on this page. */
+	/** An exact ask for this call showed what was typed on this page so far. */
 	showed(task_id: string, call_key: string, page: string): void {
-		this.#live.get(task_id)?.shown.set(call_key, page);
+		const grant = this.#live.get(task_id);
+		if (grant === undefined) return;
+		const upTo =
+			(grant.cleared.get(page) ?? 0) + (grant.typed.get(page)?.total ?? 0);
+		grant.shown.set(call_key, { page, upTo });
 	}
 
-	/** The owner approved the call whose ask showed a page's typed text: that text is known. */
-	approvedShown(task_id: string, call_key: string): void {
+	/**
+	 * The owner approved the call whose ask showed a page's typed text: that much of it is known,
+	 * and leaves the page's memory. Text typed after the ask was made is kept, with its own count
+	 * (and cut flag, when the memory no longer holds all of it). Says which page it cleared.
+	 */
+	approvedShown(task_id: string, call_key: string): string | undefined {
 		const grant = this.#live.get(task_id);
-		const page = grant?.shown.get(call_key);
-		if (grant === undefined || page === undefined) return;
+		const shown = grant?.shown.get(call_key);
+		if (grant === undefined || shown === undefined) return undefined;
 		grant.shown.delete(call_key);
-		grant.typed.delete(page);
+		const { page, upTo } = shown;
+		const cleared = grant.cleared.get(page) ?? 0;
+		const was = grant.typed.get(page);
+		const drop = Math.min(upTo - cleared, was?.total ?? 0);
+		if (was === undefined || drop <= 0) return page;
+		grant.cleared.set(page, cleared + drop);
+		const left = was.total - drop;
+		if (left <= 0) {
+			grant.typed.delete(page);
+			return page;
+		}
+		const kept = [...was.text];
+		grant.typed.set(page, {
+			text: kept.slice(-Math.min(left, kept.length)).join(""),
+			total: left,
+			cut: left > kept.length,
+		});
+		return page;
 	}
 
 	live(task_id: string, now: number): { id: string } | undefined {

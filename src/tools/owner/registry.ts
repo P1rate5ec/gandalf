@@ -30,6 +30,7 @@ import {
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
+import { normalizeSpokenText } from "../../domain/safety/index.js";
 import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { claimApproved } from "../../services/owner/agent_approvals.js";
@@ -184,7 +185,9 @@ export class OwnerToolRegistry {
 		const definition = this.#tools.get(name);
 		if (definition === undefined) return refused("unknown_tool");
 		// Card numbers and token shapes go before anything else sees the arguments.
-		const parsed = definition.args.safeParse(scrub(rawArgs ?? {}));
+		const clean = scrub(rawArgs ?? {});
+		const given = typedAsGiven(name, rawArgs, clean);
+		const parsed = definition.args.safeParse(given);
 		if (!parsed.success)
 			return refused("invalid_arguments", {
 				issues: parsed.error.issues.slice(0, 10).map((issue) => ({
@@ -192,7 +195,12 @@ export class OwnerToolRegistry {
 					message: issue.message,
 				})),
 			});
-		const no = definition.refuse?.(parsed.data);
+		// Text typed as given is refused as its scrubbed form would be, too.
+		const scrubbed =
+			given === clean ? parsed : definition.args.safeParse(clean);
+		if (!scrubbed.success) return refused("invalid_arguments");
+		const no =
+			definition.refuse?.(parsed.data) ?? definition.refuse?.(scrubbed.data);
 		if (no !== undefined) return refused(no);
 		const effects = definition.effects(parsed.data);
 		const call: PreparedCall = Object.freeze({
@@ -361,7 +369,6 @@ export class OwnerToolRegistry {
 				},
 			};
 		}
-		let submitted = false;
 		const { actGuard } = ctx;
 		return {
 			ctx: {
@@ -371,15 +378,17 @@ export class OwnerToolRegistry {
 						actGuard?.(action, scene, url) ??
 						(ctx.computerKilled?.() === true ? "killed" : undefined);
 					if (no === undefined && url === undefined) {
-						submitted = submitsTyped(action, scene);
-						this.#remember(task_id, action, scene);
+						// Only what the ask showed leaves the memory; what came after it stays.
+						const shown = submitsTyped(action, scene)
+							? this.#grants.approvedShown(task_id, call_key)
+							: undefined;
+						// This act's own text was in the ask that showed that place, and is approved.
+						this.#remember(task_id, action, scene, shown);
 					}
 					return no;
 				},
 			},
-			after: () => {
-				if (submitted) this.#grants.approvedShown(task_id, call_key);
-			},
+			after: () => undefined,
 		};
 	}
 
@@ -387,11 +396,16 @@ export class OwnerToolRegistry {
 	 * What this act types into a field, kept under the grant: with the page (its origin), or, in
 	 * the browser's own address bar, with the bar.
 	 */
-	#remember(task_id: string, action: ComputerAction, scene: ActScene): void {
+	#remember(
+		task_id: string,
+		action: ComputerAction,
+		scene: ActScene,
+		approved?: string,
+	): void {
 		this.#noteTyped(task_id, action, scene);
 		const key = inAddressBar(scene) ? ADDRESS_BAR : pageOf(scene)?.key;
 		const text = typedBy(action, scene);
-		if (key !== undefined && text !== undefined)
+		if (key !== undefined && text !== undefined && key !== approved)
 			this.#grants.remember(task_id, key, text);
 	}
 
@@ -597,7 +611,7 @@ export class OwnerToolRegistry {
 			said.unshift(
 				to === undefined
 					? `in the browser's address bar, where words go to its search engine${text.trim() === "" ? "" : `, with ${describeTyped(kept, now)}`}`
-					: `in the browser's address bar, going ${aboutOpen(to, hosts, false)}`,
+					: `in the browser's address bar, going ${aboutOpen(to, hosts, false)}, with ${describeTyped(kept, now)}`,
 			);
 			return { verdict, shown: said.join("; ") };
 		}
@@ -613,11 +627,12 @@ export class OwnerToolRegistry {
 			verdict = "send";
 		if (verdict === "routine") return { verdict };
 		// The host first: a long text is cut, the place it goes never.
-		if (!typed) said.unshift(`on ${page.host}, a host not on the list`);
+		if (!typed)
+			said.unshift(`on ${visible(page.host)}, a host not on the list`);
 		else {
 			this.#grants.showed(task_id, ctx.call_key, page.key);
 			said.unshift(
-				`on ${page.host}, a host not on the list, with ${describeTyped(kept, now)}`,
+				`on ${visible(page.host)}, a host not on the list, with ${describeTyped(kept, now)}`,
 			);
 		}
 		return { verdict, shown: said.join("; ") };
@@ -762,6 +777,27 @@ interface PrivateCheck {
 	readonly contacts?: ReadonlyMap<string, string>;
 }
 
+/**
+ * computer_act's text is typed as the model gave it, so that the bidi, zero-width and other
+ * invisible characters in it are typed, and shown to the owner as [U+XXXX], rather than silently
+ * dropped. Only when the card and secret scrub found nothing in it (it then only dropped those
+ * characters and folded the spelling); anything redacted, or anything else unexpected, and the
+ * scrubbed arguments are used, as for every other tool. NUL is never kept.
+ */
+function typedAsGiven(name: string, raw: unknown, clean: unknown): unknown {
+	if (name !== "computer_act" || !isRecord(raw) || !isRecord(clean))
+		return clean;
+	const { text } = raw;
+	if (typeof text !== "string" || typeof clean.text !== "string") return clean;
+	const kept = text.replaceAll("\u0000", "");
+	if (clean.text !== normalizeSpokenText(text).replaceAll("\u0000", ""))
+		return clean;
+	return kept === clean.text ? clean : { ...clean, text: kept };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** A call that may type: computer_act's type or key. */
 function typesText({ definition, args }: Held): boolean {
 	const { name } = (args ?? {}) as { readonly name?: unknown };
@@ -842,7 +878,7 @@ function aboutPrivate(text: string, scene: ActScene, source: string): string {
 	const where = inAddressBar(scene)
 		? "in the browser's address bar"
 		: page !== undefined
-			? `on ${page.host}`
+			? `on ${visible(page.host)}`
 			: `in ${app === "" ? "an app with no name" : app}`;
 	const what =
 		source === CONTACT_SOURCE
@@ -853,16 +889,17 @@ function aboutPrivate(text: string, scene: ActScene, source: string): string {
 	return `typing ${typed} ${field} ${where}; it matches ${what}`;
 }
 
-/** Characters that end a field, or cannot be seen, written so that the owner sees them. */
+/**
+ * Characters that end a field, or cannot be seen, or turn what follows around, written as
+ * [U+XXXX] so that the owner sees them: C0 (tab, line feed and carriage return among them), DEL,
+ * C1, the line and paragraph separators, the bidi controls and isolates, the zero-width and
+ * invisible characters, and the byte order mark. Never raw, never as a space.
+ */
 function visible(text: string): string {
 	return [...text]
 		.map((char) => {
-			if (/[\t\n\r]/.test(char)) return " ";
 			const code = char.codePointAt(0) ?? 0;
-			return code < 0x20 ||
-				(code >= 0x7f && code <= 0x9f) ||
-				code === 0x2028 ||
-				code === 0x2029
+			return unseen(code)
 				? `[U+${code.toString(16).toUpperCase().padStart(4, "0")}]`
 				: char;
 		})
@@ -870,6 +907,24 @@ function visible(text: string): string {
 		.replace(/\s+/g, " ")
 		.trim();
 }
+
+const unseen = (code: number): boolean =>
+	code < 0x20 ||
+	(code >= 0x7f && code <= 0x9f) ||
+	code === 0xad ||
+	code === 0x34f ||
+	code === 0x61c ||
+	code === 0x115f ||
+	code === 0x1160 ||
+	code === 0x180e ||
+	(code >= 0x200b && code <= 0x200f) ||
+	(code >= 0x2028 && code <= 0x202e) ||
+	(code >= 0x2060 && code <= 0x206f) ||
+	code === 0x3164 ||
+	code === 0xfeff ||
+	code === 0xffa0 ||
+	(code >= 0xfff9 && code <= 0xfffb) ||
+	(code >= 0xe0000 && code <= 0xe0fff);
 
 /**
  * What was typed on a page since the last approved ask that showed it, as the owner is shown it:
@@ -917,9 +972,9 @@ function aboutOpen(
 /** The host an address opens, as the owner is shown it. */
 function openedHost(raw: string): string {
 	try {
-		return new URL(raw).host || raw.slice(0, SHOWN_CHARS);
+		return new URL(raw).host || visible(raw.slice(0, SHOWN_CHARS));
 	} catch {
-		return raw.slice(0, SHOWN_CHARS);
+		return visible(raw.slice(0, SHOWN_CHARS));
 	}
 }
 
