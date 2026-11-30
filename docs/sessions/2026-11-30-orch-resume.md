@@ -101,3 +101,7 @@
   wording before the yes (3 red), F-1 / F-2 / M9 guards (the code is already right), F-5 deferred as todos (lead's ruling: the tool layer
   refuses a missing hash; service-level refusal is campaign work under the freeze). The coder builds it (M2-C2). call_note_page fixture
   `5d2be33` on lane/rd2 (no caller ID; 20 of 20).
+- 02:55 M1-Q2 (qa edge review of the m-1 diff) `9556c95`: 3 red (the change-words page prints a card-shaped address; approve past the 200-item
+  list skips the check for a message and a follow-up), 11 guards. qa also found the check only in the admin form handlers: the owner
+  agent's outbox approve, release_message and the CLI deliver can approve a card-shaped address. Lead's ruling for m-1 round 1: the check
+  moves into the one service layer every approve passes, fail closed. qa writes those REDs (M1-Q3); the coder builds m-1 round 1 after m-2's.
