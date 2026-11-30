@@ -58,7 +58,7 @@ const NOT_MATCHED: ToolResult = {
 	code: VISIT_NOT_MATCHED,
 	data: {
 		guidance:
-			"No upcoming visit matched: ask them to repeat or key in the number, or call again with visit_number none if they do not have it.",
+			"That number matched no upcoming visit: ask them to repeat or key in the number, or call again with visit_number none if they do not have it.",
 	},
 };
 
