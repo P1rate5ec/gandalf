@@ -128,8 +128,15 @@ async function* keypad(
 			await noteNeverHeard(core, turn);
 		}
 	});
+	// Build 1 ruling 6(i): a lone 1 or 2 keyed after a card is masked by continuation only (no
+	// window digit of its own). The transcript keeps the mark; the key is read as received.
+	const keyedYes =
+		recorded.card_removed &&
+		recorded.windowed === false &&
+		recorded.phone_masked !== true &&
+		/^[12]#?$/.test(input.digits);
 	const digits = recorded.text;
-	if (recorded.card_removed) {
+	if (recorded.card_removed && !keyedYes) {
 		// H-2: a payment-card number typed on the keypad never reaches the model, the
 		// fallback machine (it is never a callback number), a tool or a read-back decision.
 		if (core.mode === "normal") {
@@ -147,7 +154,10 @@ async function* keypad(
 		return;
 	}
 	if (core.mode !== "normal") {
-		yield* handleFallbackInput(core, turn, { kind: "dtmf", digits });
+		yield* handleFallbackInput(core, turn, {
+			kind: "dtmf",
+			digits: keyedYes ? input.digits : digits,
+		});
 		return;
 	}
 	if (yield* takeOtherLanguageNumber(core, turn, digits)) return;

@@ -43,6 +43,11 @@ export interface Screened {
 	 * earlier one it burned), so the note can say a number was removed. Holds no digit.
 	 */
 	readonly phone_masked: boolean;
+	/**
+	 * This input's own digits hold a taken window's digit (or a card said in tens). False when it
+	 * was masked only by continuation, as a yes key keyed after a card is (build 1 ruling 6(i)).
+	 */
+	readonly windowed: boolean;
 }
 
 /** A thirteen-digit window names a card only when whole inputs make it (a phone and three keys). */
@@ -182,6 +187,9 @@ export class CardScreen {
 				...new Set([...(digits === "" ? [] : [digits]), ...cards]),
 			],
 			phone_masked: phone,
+			windowed:
+				(screen.items[this.live.length - 1]?.windowed ?? false) ||
+				tens.length > 0,
 		};
 	}
 

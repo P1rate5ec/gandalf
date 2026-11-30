@@ -110,11 +110,11 @@ const LEAD_IN = new RegExp(
 	"i",
 );
 const CARD_WORD = /\b(?:card|visa|mastercard|amex|credit|debit)\b/i;
-/** rc-b (a): "the last four is ...". */
+/**
+ * rc-b, main's `isCount` only (build 1 ruling 7): "the last four is ...". A digit word straight
+ * after one of these words, alone in its separator-run, is a count while card words are live.
+ */
 const COUNT_AFTER = /\b(?:last|next|first|other|final)\s+$/i;
-/** rc-b (b): "the last eight are ...". */
-const COUNT_WORD = /^(?:two|three|four|five|six|eight)$/i;
-const COUNT_WORDS = /\b(?:two|three|four|five|six|eight)\b/gi;
 
 const TOKEN = new RegExp(
 	String.raw`\b(?:double|triple)\s+(?:${DIGIT_WORDS})\b|\b(?:${DIGIT_WORDS})+\d+|\d+(?:${DIGIT_WORDS})+\b|\b(?:${DIGIT_WORDS})\b|\d+|[${CJK_DIGITS}]+`,
@@ -134,6 +134,7 @@ const WORD_DIGIT: Readonly<Record<string, string>> = {
 	nine: "9",
 };
 const SPELLED = new RegExp(DIGIT_WORDS, "gi");
+const SPELLED_WORD = new RegExp(String.raw`\b(?:${DIGIT_WORDS})\b`, "gi");
 
 function digitsOfToken(raw: string): string {
 	const first = raw[0] ?? "";
@@ -182,26 +183,16 @@ function tokensOf(text: string, cardLive: boolean): Token[] {
 		});
 	}
 	if (!cardLive || all.length === 0) return all;
-	const counts = all.map(
-		(token) =>
-			token.word &&
-			COUNT_AFTER.test(text.slice(Math.max(0, token.start - 12), token.start)),
-	);
-	const isCountWord = (token: Token & { word: boolean }) =>
-		token.word && COUNT_WORD.test(text.slice(token.start, token.end));
-	const other = all.findIndex(
-		(token, index) => !counts[index] && !isCountWord(token),
-	);
-	const first = all[other];
-	if (
-		other > 0 &&
-		first !== undefined &&
-		LEAD_IN.test(text.slice(0, first.start).replace(COUNT_WORDS, ""))
-	)
-		for (let index = 0; index < other; index++) {
-			const token = all[index];
-			if (token !== undefined && isCountWord(token)) counts[index] = true;
-		}
+	// A word other than a separator, or the item's end, follows it before any other digit.
+	const counts = all.map((token, index) => {
+		if (!token.word) return false;
+		if (
+			!COUNT_AFTER.test(text.slice(Math.max(0, token.start - 12), token.start))
+		)
+			return false;
+		const next = all[index + 1];
+		return next === undefined || !separates(text.slice(token.end, next.start));
+	});
 	return all.filter((_token, index) => !counts[index]);
 }
 
@@ -315,7 +306,8 @@ function runsOf(
 		}
 		const segs = separatorRuns(item.text, tokens);
 		const digits = digitCount(tokens);
-		const prefix = item.text.slice(0, first.start).replace(COUNT_WORDS, "");
+		// Main's `ledIn`: a count before the first digit is lead-in (every digit word there is one).
+		const prefix = item.text.slice(0, first.start).replace(SPELLED_WORD, "");
 		const joins =
 			current !== undefined &&
 			(item.kind !== "speech" ||
@@ -443,8 +435,10 @@ function phonesOf(run: Run, seg: Seg, texts: readonly string[]): Phone[] {
 			index += own;
 			continue;
 		}
+		// `+cc` glued: where the country code ends is unknown, so windows start inside it only at
+		// its first digit or where card-shaped (section 2; FL-179's shares, RD-117).
 		if (plus && glued && digits.length >= 8 && digits.length <= 15) {
-			add(index, 1, [1, 2, 3]);
+			add(index, 1, []);
 			index++;
 			continue;
 		}
@@ -548,7 +542,11 @@ function solve(run: Run, texts: readonly string[]): Solved {
 		(window.s < phone.a && window.e > phone.a) ||
 		(window.s <= phone.b && window.e > phone.b + 1);
 	/** B4: every digit of `window` outside `phone` is covered by windows that cross none of its edges. */
-	const covered = (window: Window, phone: Phone): boolean => {
+	const covered = (
+		window: Window,
+		phone: Phone,
+		exemptFrom = Number.POSITIVE_INFINITY,
+	): boolean => {
 		const cover = new Uint8Array(window.e - window.s);
 		for (let s = window.s - COVER_LOOK; s <= window.e + COVER_LOOK; s++)
 			for (const other of byStart.get(s) ?? []) {
@@ -568,7 +566,11 @@ function solve(run: Run, texts: readonly string[]): Solved {
 				}
 			}
 		for (let d = window.s; d < window.e; d++)
-			if ((d < phone.a || d > phone.b) && cover[d - window.s] !== 1)
+			if (
+				(d < phone.a || d > phone.b) &&
+				d < exemptFrom &&
+				cover[d - window.s] !== 1
+			)
 				return false;
 		return true;
 	};
@@ -588,9 +590,39 @@ function solve(run: Run, texts: readonly string[]): Solved {
 				continue;
 			}
 			if (covered(window, phone)) return true;
+			// B4 addition (b1-6, RD-114): a yes or no key after a phone keyed after a card.
+			const key = lastShortItem();
+			if (
+				key !== undefined &&
+				window.s < phone.a &&
+				window.e - 1 >= key.from &&
+				key.item > (groups[phone.groups[0] ?? -1]?.item ?? key.item) &&
+				covered(window, phone, key.from)
+			)
+				return true;
 		}
 		return false;
 	};
+	/** The run's last item, when it holds 1 or 2 digits: where its digits start. */
+	let lastShort: { item: number; from: number } | null | undefined;
+	function lastShortItem(): { item: number; from: number } | undefined {
+		if (lastShort === undefined) {
+			lastShort = null;
+			const last = groups.at(-1);
+			if (last !== undefined) {
+				let from = last.at;
+				let count = 0;
+				for (let index = groups.length - 1; index >= 0; index--) {
+					const group = groups[index];
+					if (group === undefined || group.item !== last.item) break;
+					from = group.at;
+					count += group.token.digits.length;
+				}
+				if (count <= SHORT_DIGITS) lastShort = { item: last.item, from };
+			}
+		}
+		return lastShort ?? undefined;
+	}
 	// B5: the fewest edges first, then leftmost, then longest. A drop never changes what is
 	// taken, so checking each candidate when its turn comes applies every drop first.
 	const rest = windows
@@ -619,16 +651,21 @@ interface Reach {
 	readonly hi: Int32Array;
 }
 
+/** Each digit's group, built once per run and length (E8: long runs ask for it per window). */
+const groupTables = new WeakMap<Run, Int32Array>();
+
 function groupIndexAt(run: Run, digit: number): number {
-	const { groups } = run;
-	let lo = 0;
-	let hi = groups.length - 1;
-	while (lo < hi) {
-		const mid = (lo + hi + 1) >> 1;
-		if ((groups[mid]?.at ?? 0) <= digit) lo = mid;
-		else hi = mid - 1;
+	const { groups, digits } = run;
+	let table = groupTables.get(run);
+	if (table === undefined || table.length !== digits.length) {
+		table = new Int32Array(digits.length);
+		for (const [index, group] of groups.entries())
+			table.fill(index, group.at, group.at + group.token.digits.length);
+		groupTables.set(run, table);
 	}
-	return lo;
+	if (digit < 0) return 0;
+	if (digit >= table.length) return Math.max(0, groups.length - 1);
+	return table[digit] ?? 0;
 }
 
 function blockedBy(run: Run, touched: ReadonlySet<number>) {
@@ -681,6 +718,11 @@ function maskedGroups(
 	const lastSeg = segs[last?.seg ?? -1];
 	if (first === undefined || last === undefined || !firstSeg || !lastSeg)
 		return { lo: g0, hi: g1, more: [] };
+	// E7, E8: with a clamp, nothing past it is walked (what lies there covers nothing in it).
+	const clampLo =
+		clamp === undefined ? undefined : groupIndexAt(run, clamp.start);
+	const clampHi =
+		clamp === undefined ? undefined : groupIndexAt(run, clamp.end - 1);
 	let lo: number;
 	let hi: number;
 	if (reach !== undefined) {
@@ -691,14 +733,14 @@ function maskedGroups(
 		while (
 			lo - 1 >= firstSeg.first &&
 			!blocked(lo - 1) &&
-			(clamp === undefined || lo > groupIndexAt(run, clamp.start))
+			(clampLo === undefined || lo > clampLo)
 		)
 			lo--;
 		hi = g1;
 		while (
 			hi + 1 <= lastSeg.last &&
 			!blocked(hi + 1) &&
-			(clamp === undefined || hi < groupIndexAt(run, clamp.end - 1))
+			(clampHi === undefined || hi < clampHi)
 		)
 			hi++;
 	}
@@ -706,7 +748,8 @@ function maskedGroups(
 	const fromEnd =
 		reach !== undefined
 			? hi >= lastSeg.last
-			: !blockedBetween(g1, lastSeg.last, blocked);
+			: (clampHi === undefined || lastSeg.last <= clampHi) &&
+				!blockedBetween(g1, lastSeg.last, blocked);
 	if (fromEnd) {
 		let seg = last.seg + 1;
 		forward: while (segs[seg]?.link === "item") {
@@ -728,7 +771,8 @@ function maskedGroups(
 	const fromStart =
 		reach !== undefined
 			? lo <= firstSeg.first
-			: !blockedBetween(firstSeg.first, g0, blocked);
+			: (clampLo === undefined || firstSeg.first >= clampLo) &&
+				!blockedBetween(firstSeg.first, g0, blocked);
 	if (fromStart) {
 		let seg = first.seg;
 		backward: while (segs[seg]?.link === "item") {
@@ -783,13 +827,14 @@ function withoutShort(run: Run): Run {
 /** Screen items with the one rule set; see the file comment. */
 /** Main's card starts: a run's first digit, or a group of four or more, past any zeros. */
 function mayBeginCard(run: Run, at: number): boolean {
-	for (const [index, group] of run.groups.entries()) {
-		if (group.at > at) return false;
+	// The zeros are skipped forward, so a start is never a zero (E8: look back from `at` only).
+	if (run.digits[at] === undefined || run.digits[at] === "0") return false;
+	for (let index = groupIndexAt(run, at); index >= 0; index--) {
+		const group = run.groups[index];
+		if (group === undefined) return false;
+		for (let d = group.at; d < at; d++) if (run.digits[d] !== "0") return false;
 		const first = run.segs[group.seg]?.first === index;
-		if (!first && group.token.digits.length < 4) continue;
-		let start = group.at;
-		while (run.digits[start] === "0") start++;
-		if (start === at) return true;
+		if (first || group.token.digits.length >= 4) return true;
 	}
 	return false;
 }

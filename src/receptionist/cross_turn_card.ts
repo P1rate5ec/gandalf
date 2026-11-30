@@ -53,7 +53,10 @@ function workerADetector(): Detector | undefined {
 	return typeof candidate === "function" ? (candidate as Detector) : undefined;
 }
 
-/** Both texts must already be redacted on their own. */
+/**
+ * Both turns as the caller gave them (raw, not redacted first): the detector normalises and
+ * screens them together itself (RD-2; build 1 ruling 1).
+ */
 export function detectCrossTurnCard(
 	previous: string,
 	current: string,

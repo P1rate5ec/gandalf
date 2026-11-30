@@ -30,6 +30,8 @@ export interface NotedInput {
 	transcript_index: number;
 	/** RD-N32: the screen masked a complete phone the caller said (rule D). Holds no digit. */
 	phone_masked?: boolean;
+	/** Its own digits hold a card window's digit; false when only continuation masked it. */
+	windowed?: boolean;
 }
 
 function sentencesOf(text: string): string[] {
@@ -81,6 +83,7 @@ export function noteCallerInput(
 		card_removed: redactions > 0 || screened.phone_masked,
 		transcript_index,
 		...(screened.phone_masked ? { phone_masked: true } : {}),
+		windowed: screened.windowed,
 	};
 }
 

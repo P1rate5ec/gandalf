@@ -2032,17 +2032,15 @@ tests/integration/http/redaction_v2_note_page.test.ts`. Nothing here is verified
 | FL-174 | A card split across items by words that are neither edge filler nor lead-in is kept ("wait 1111 1111", "sorry the rest is …", "hold on 1111", "the next ones are …"); main keeps these too. Residual (R2-1): after a phone earlier in the call, at most 0.44% of such splits that main masks by chance are kept. Row RD-104 | – |
 | FL-175 | (a) A phone said right before a card is masked when a card-shaped window starts at its first digit or after its lead (D-118): 13.8% of phone-then-card inputs. (b) D-133: a Luhn window across two adjacent complete phones is taken and both phones go: a number lost in 86.6% of 555 pairs (RD-28r), by comma, "or" or two turns. In the note G3 keeps the confirmed call-back (caller ID hidden 86.6%), or with an unconfirmed number keeps the caller ID; every such note carries the safety line. Rows RD-04, 05, 27, 28, 28r, 49, 51, 52, 59, N23 | – |
 | FL-176 | Digits no Luhn window holds are kept beside a mark after the 19th digit in a later item ("159" → "four five") or after a word join ("for 1111 boxes"). Rows RD-105, RD-106 | – |
-| FL-177 | Over-masking by continuation and word joins: the rest of a card's separator-run (`1111. 12 boxes`), a later item's digits up to the 19th (`4 boxes please`), and a 4+ digit number after a word when a window crosses the word (`<card> for NNNN boxes`: 93.7% measured here against the table's 90.7%, see the open item below). Fewer than 4 digits after a word are never masked. Rows RD-12, RD-13, RD-70, RD-107 | – |
+| FL-177 | Over-masking by continuation and word joins: the rest of a card's separator-run (`1111. 12 boxes`), a later item's digits up to the 19th (`4 boxes please`), and a 4+ digit number after a word when a window crosses the word (`<card> for NNNN boxes`: 93.7% ±2.0). Fewer than 4 digits after a word are never masked. Rows RD-12, RD-13, RD-70, RD-107 | – |
 | FL-178 | The note: a caller's free-text field that completes a window with another field is hidden (`Unit NNNN` beside a number, RD-N30); an extension is dropped when the number with it holds a Luhn window; the whole number is hidden when a card-shaped window starts at its first printed digit (D-116; RD-N17, N18). Rows RD-N07 to N13, N17, N18, N24, N30 | FL-152's C-2 text; FL-161's step-down |
+| FL-179 | A `+` number of 13 to 15 digits said alone is masked whole when a window inside it passes Luhn: rule 5 holds only for phones of 12 digits or fewer, and such a number cannot be told from a card of its length (6 wins, D-119, the reasoning of FL-172). Measured (section 5 generator, seed 11, N 4,000): 12 digits 0.0%, 13 digits 10.0%, 14 digits 20.8%, 15 digits 29.4%, ±2.0 each. Row RD-117 | – |
 
 Closed when RD-2 merges: FL-169 (a glued group of 20+ digits goes whole), FL-167 (system text is never read by the note), FL-98
 (inbound bodies are stored as screened). FL-159 now reads "a Luhn window". FL-158, FL-160, FL-161, FL-163, FL-166 and FL-168 are
 unchanged.
 
-Open on this lane (not limits; reported to the lead, no frozen test edited): RD-05 in the two-turn path (`detectCrossTurnCard` gets each
-turn already redacted, so the card digits behind a mark are gone and RD-05 and RD-47 cannot both pass there; TR and G pass both); RD-107's
-rate (93.7% against 90.7 ±2); RD-N11's "4242" case (`Call back +424242424242` contains `4242 (confirmed`). Guards section 7 does not list
-that RD-2's rules break: `safety/redact_card_numbers.test.ts` (7, rule 6 and the item join), the call-note tests on the default pair
-`+14165550107` / caller ID `+14165550199` (RD-N23: `details`, `text`, `note`), and seven receptionist guards where a key after a card
-is masked (RD-12, FL-177) or a phone keyed after a card is masked by a later key (RD-15, FL-171). The record behind RD-N32 is the audit event
-`caller_phone_masked` (no data, no digit), read as `NoteRecords.phone_masked`.
+Build 2 (round 1 rulings, spec revision 5): the count-word rule is main's only (RD-115, RD-116); rule B4's addition keeps a phone keyed after
+a card when a 1 or 2 key follows (RD-114); a lone 1 or 2 key masked only by continuation is read as keyed, its transcript keeping the mark;
+the B4 cover check stops at its reach (200,000 characters in under 1 s). The record behind RD-N32 is the audit event `caller_phone_masked`
+(no data, no digit), read as `NoteRecords.phone_masked`.
