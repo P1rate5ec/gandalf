@@ -80,3 +80,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   number and extension still hides the number (D-116 pins), a Luhn-only join shows it without the extension (C-2). The coder's open point,
   the 480-character cut re-joining digits, ruled: the sent text must pass the check (an Opus test author writes the RED). Coder: F01-DOC.
   From now the lead reads idle workers' panes and report files at each wake, not only their prompts.
+- 23:25 F01-R5 `7ee8d8e` (cut re-check; 1096 passed). Worker reports are lost because a herdr prompt waits for the lead's pane to be idle
+  (qa waited 10 minutes); the lead now reads report files and keeps a background watcher on the workers' states. qa's F01-Q1 (at
+  `4444699`): 8 red, 9 guards; all 8 still red at the tip; ruled D-127 (named limits, no round 4). Next: qa trims its file to the guards and
+  writes the limit rows; a fresh Opus check of F-01 round 3 (`b21af24`, `d52e21a`, `7ee8d8e`).

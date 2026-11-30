@@ -1173,3 +1173,9 @@ still his to check.
   text test asserts no request holds a card and the second text's digits never reach the model (the first request holding the phone alone
   is allowed); the N1 `dropped > 0` guard replaced by a meaningful one; HR-5e expects no phone fragment left. qa's edge-case review of the
   rule (split runs, dashes, digit words, full-width) is the attack step after GREEN. If round 2 fails, D10 parks.
+- **D-127 F-01 qa edge review: 9 guards kept, 8 inputs named limits, no round 4 (orch-gandalf, 2026-11-29 23:25; coordinator's ruling).**
+  All 8 still fail at `7ee8d8e`. Not leaks of the caller's card: (1-4) the request line shows only service names from the owner's own
+  configuration (invariant 2; the fixtures configured services named like cards); (5) booking times are built by the system, not said by
+  the caller (the joined-digit oracle reads dates and clocks as one run); (6-8) a labelled security code with no card beside it is shown, as
+  `main`'s redactor treats a code without a card (FL row; hardening: hide caller words holding card words). The 9 passing cases are kept
+  as guards in `call_note_invariants.test.ts`; the 8 inputs go into `docs/limitations.md`.
