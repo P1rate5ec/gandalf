@@ -1164,3 +1164,12 @@ still his to check.
   CTO (22:50): D-125's unit is the very next one after D10 merges, ahead of the int2 rebuild. Rule for its RED (fail closed): after a mark,
   any digit run the masked window touches or that continues it (split by spaces, dashes, digit words, full-width digits) is masked too, so
   nothing remains beside the mark (at most a last 4, if the design wants one). qa writes it as an edge-case review.
+- **D-126 D-125 folds into D10's round 2, the last (orch-gandalf, 2026-11-29 23:10; coordinator's ruling, changing the order the CTO set).**
+  The D10 implementer (`6b12c4b`) left 9 frozen tests red, and most conflict over the remainder beside the mark (`[mark]99`,
+  `[mark]11 1111 1111` from "as on main" against trail pins that leave no digit). Keeping D-125 apart would flip those pins twice. Rule
+  (the CTO's, fail closed): after a mark, any digit run the masked window touches or that continues it (spaces, dashes, dots, digit words,
+  full-width digits), in one text, across turns and in the trail, is masked too: no digit is left beside the mark. Pins: `complete_phone`
+  487 and `phone_atomic`'s `[mark]99` expect no digit left; `text_card_screen` "the model sees both" flipped for D-119; the D-118
+  text test asserts no request holds a card and the second text's digits never reach the model (the first request holding the phone alone
+  is allowed); the N1 `dropped > 0` guard replaced by a meaningful one; HR-5e expects no phone fragment left. qa's edge-case review of the
+  rule (split runs, dashes, digit words, full-width) is the attack step after GREEN. If round 2 fails, D10 parks.

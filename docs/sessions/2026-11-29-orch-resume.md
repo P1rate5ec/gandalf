@@ -69,3 +69,6 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   qa: F01-Q1 (edge-case and invariant review of the call note) in `~/Documents/gandalf-lanes/f01-qa`, detached at `4444699`.
 - 22:50 CTO on D-125: the next unit after D10 merges, before the int2 rebuild; the RED's rule: any digit run the mask touches or that
   continues it is masked too (split runs, spaces, dashes, digit words, full-width). qa writes it. Lane table: D10 merge, then D-125, then int2.
+- 23:10 D10 GREEN (Opus implementer) `6b12c4b`: frozen REDs 394 of 403; neighbours green but HR-5e; tsc, biome, boundaries 0. The 9 and
+  HR-5e conflict over the remainder beside the mark: D-126 folds D-125 into D10 round 2 (the last). Opus test author on the pin flips and
+  the continuation pins; then the implementer; then qa's edge-case review of the rule; then a fresh Opus re-review. fyi sent to the CTO.
