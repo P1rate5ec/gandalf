@@ -37,6 +37,7 @@ jobs:
           version: 10.33.4
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      - run: pnpm models:lifecycle
       - run: pnpm sim:all
 
   secrets:

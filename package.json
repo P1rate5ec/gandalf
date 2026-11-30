@@ -46,6 +46,7 @@
     "test:pg": "tsx src/cli/run_pg_tests.ts",
     "secrets": "gitleaks detect --no-banner --redact",
     "ci:local": "tsx src/cli/ci_local.ts",
+    "models:lifecycle": "tsx src/cli/model_lifecycle.ts",
     "practice": "tsx src/cli/practice.ts",
     "onboard": "tsx src/cli/onboard.ts",
     "eval:callers": "tsx src/cli/eval_callers.ts",

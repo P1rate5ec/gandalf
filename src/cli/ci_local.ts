@@ -401,6 +401,7 @@ export function parseAuditCounts(output: string): Counts {
 /** One profile per derived command line; a test fails when the two sets differ. */
 export const COMMAND_PROFILES: Readonly<Record<string, CommandProfile>> = {
 	"pnpm check": { counts: parseVitestCounts },
+	"pnpm models:lifecycle": { counts: () => ({}) },
 	"pnpm sim:all": { counts: parseSimCounts },
 	"gitleaks detect --no-banner --redact": {
 		requires: "gitleaks",
