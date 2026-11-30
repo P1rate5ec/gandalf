@@ -24,3 +24,5 @@
   named limits FL-171 to FL-178, open questions Q1 (a window's reach), Q2 (keep a phone out of a window beside a whole card or phone;
   without it F-1 returns), Q3 (a name's digits completing a card with the number). The F-01c HIDDEN test bug confirmed. An independent Opus
   check of the table against invariants 6 and 7 is running (FL-173 / FL-174 would keep cards main's trail removes: to be judged).
+- 00:45 `main-next` `da2d1c7` (k1/kernel + K1-FIX + F-04 + F04-C6): `pnpm check` exit 0 (741 files, 13348 passed, 2 skipped; 00:24 to
+  00:35, load 88). `pnpm secrets` (gitleaks): 873 commits, no leaks. `pnpm test:pg` against the throwaway server running under the lock.
