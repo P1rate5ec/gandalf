@@ -15,3 +15,6 @@
   `lane/w1-f04` alone too: F-04's `view_approvals.ts` puts fields in `said()` that the rule's list does not hold, and `approval_actions.ts`
   passes a rewriter by name. The two k1 failures (ui_preview, uploads) are gone. An Opus test author triages each field (record or person
   field: the list; program text: a code change for the coder) in `~/Documents/gandalf-lanes/f04`.
+- 00:12 F-04 house words: test `a61d10f` (Opus test author: to, recipient_name, subject, product, a person's name are record or person
+  fields, each with its source), fix `06be0f8` (coder: "No name" not set apart; a local renamed); admin_said 6 of 6, acceptance 1226 passed.
+  Merged into `main-next` `da2d1c7`; full `pnpm check` again under the lock; `pnpm test:pg` on it after (one gate at a time).
