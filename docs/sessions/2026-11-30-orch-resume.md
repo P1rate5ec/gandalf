@@ -41,3 +41,8 @@
 - 01:08 CTO: BRANCHES APPROVED, MAIN ON HOLD (main's fast-forward waits for an independent Opus review of 48cf22f..da2d1c7; main-next not
   to move). Pushed to GitHub and the wiki mirror after gitleaks: k1/kernel 40b69f0, w1-f04 06be0f8, k1-fix 7dd1861, d10-a a4b1882,
   w1-f01b c3c3b8c, w1-f01c b330093, rd2 46085ad, main-next da2d1c7; tips equal; wiki `git/gandalf/` updated and synced; done sent.
+- 01:11 RD-2 re-check `184bd5e`: the 11 changes are applied (36 rows recomputed); not ready: FL-174 still keeps two
+  cards main masks (an aside with a digit between halves; a count word before the rest). Q2(b) measured: masking a Luhn window across
+  two adjacent phones loses 84-87% of phone pairs (main 98%), about 85% of call-back numbers in the note; card-shaped-only 38-41% but relaxes
+  D-119. Lead's ruling under D-132: mask now (invariant 6 wins), named limit with its cost; card-shaped-only goes to Bobby as an open
+  question. Spec revision 2 running.
