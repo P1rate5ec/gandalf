@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { calls, carrierDeliveries, ownerAlerts } from "../../db/schema.js";
 import { noteText } from "../../domain/call_note/note.js";
 import { nextAlertStep } from "../../domain/delivery/alert_steps.js";
@@ -11,7 +11,9 @@ import {
 	floorOf,
 	type Loaded,
 } from "./settings.js";
+import { CALL_NOTE_PROVIDERS } from "./source_call_note.js";
 import { MAX_CANDIDATES } from "./source_outbound.js";
+import type { DeliveryPorts } from "./worker.js";
 
 /*
  * An emergency nobody has acknowledged: the first person is told, then told again, then the
@@ -91,10 +93,14 @@ export async function alertCandidates(
 	return out;
 }
 
+/** The longest the reminder's note may hold its emergency up, in milliseconds (security review S-2). */
+const NOTE_TIMEOUT_MS = 500;
+
 export async function loadAlert(
 	deps: ServiceDeps,
 	settings: DeliverySettings,
 	candidate: Candidate,
+	log?: DeliveryPorts["log"],
 ): Promise<Loaded | undefined> {
 	const step = KEY.exec(candidate.key);
 	const [row] = await deps.db
@@ -136,7 +142,7 @@ export async function loadAlert(
 		!first_time &&
 		channel === "sms" &&
 		judge(facts).kind === "send";
-	const note = carries ? await noteOf(deps, alert.callId) : null;
+	const note = carries ? await noteOf(deps, alert.callId, log) : null;
 	return {
 		contact_id: null,
 		channel,
@@ -148,18 +154,47 @@ export async function loadAlert(
 
 /**
  * The call's note, or null: the emergency goes whatever becomes of it. In a savepoint of its own,
- * because a query that fails aborts the transaction it is in, and that is the emergency's.
+ * because a query that fails aborts the transaction it is in, and that is the emergency's. Its
+ * reads have half a second (S-2): `SET LOCAL` outlives a savepoint that is released, so the
+ * timeout the emergency had is put back before it is; a savepoint rolled back undoes it itself.
+ * Only a call whose note is itself texted has one here (S-6); its provider is read in the
+ * savepoint too, so the emergency does not wait on it. A note that cannot be built is said in one
+ * log line of its kind alone (S-7): no word of the note and no error text, which could quote what
+ * was stored.
  */
 async function noteOf(
 	deps: ServiceDeps,
 	call_id: string,
+	log: DeliveryPorts["log"],
 ): Promise<string | null> {
 	try {
-		const note = await inTransaction(deps, (_, own) =>
-			buildCallNote(own, call_id),
-		);
+		const note = await inTransaction(deps, async (tx, own) => {
+			const before = (
+				await tx.execute<{ timeout: string }>(
+					sql`select current_setting('statement_timeout') as timeout`,
+				)
+			).rows[0]?.timeout;
+			// Thrown, the savepoint is rolled back and takes the timeout with it.
+			if (before === undefined) throw new Error("no statement_timeout");
+			await tx.execute(
+				sql.raw(`set local statement_timeout = ${NOTE_TIMEOUT_MS}`),
+			);
+			const [call] = await own.db
+				.select({ provider: calls.provider })
+				.from(calls)
+				.where(eq(calls.id, call_id));
+			const texted = CALL_NOTE_PROVIDERS.some(
+				(provider) => provider === call?.provider,
+			);
+			const built = texted ? await buildCallNote(own, call_id) : undefined;
+			await tx.execute(
+				sql`select set_config('statement_timeout', ${before}, true)`,
+			);
+			return built;
+		});
 		return note === undefined ? null : noteText(note);
 	} catch {
+		log?.("call_note_unbuilt", { source: "owner_alert" });
 		return null;
 	}
 }

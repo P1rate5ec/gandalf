@@ -28,6 +28,7 @@ import type {
 	NoteRecords,
 	VisitStep,
 } from "../domain/call_note/records.js";
+import { mayBeCard } from "../domain/call_note/strip.js";
 import {
 	CARD_REDACTION_MARK,
 	SECURITY_CODE_REDACTION_MARK,
@@ -73,6 +74,21 @@ const asRow = (value: unknown): Row =>
 const words = (value: unknown): string | undefined =>
 	typeof value === "string" && value.trim() !== "" ? value : undefined;
 
+/**
+ * The number as given. The tool keeps the number alone in `phone_e164` and the number with its
+ * extension in `phone_raw`, so the raw one comes first: card digits said as a number and its
+ * extension are judged whole (security review S-1). Two that differ otherwise are judged together,
+ * so a card split between them is hidden, never shown.
+ */
+function phoneOfPayload(payload: Row): string | undefined {
+	const raw = words(payload.phone_raw);
+	const e164 = words(payload.phone_e164);
+	if (raw === undefined || e164 === undefined || raw.includes(e164))
+		return raw ?? e164;
+	const together = `${raw} ${e164}`;
+	return mayBeCard(together) ? together : raw;
+}
+
 function sortOf(provider: string): CallSort {
 	if (WEB_FORM_PROVIDERS.some((form) => form === provider)) return "web_form";
 	if (provider === WEB_CHAT_PROVIDER) return "web_chat";
@@ -110,7 +126,7 @@ async function detailsOf(
 		const payload = asRow(row.payload);
 		const result = resultOf(row);
 		const name = words(payload.full_name);
-		const phone = words(payload.phone_e164) ?? words(payload.phone_raw);
+		const phone = phoneOfPayload(payload);
 		return {
 			status: row.status,
 			committed: row.status === "confirmed" && result.status === "ok",

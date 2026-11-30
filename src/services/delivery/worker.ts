@@ -59,11 +59,11 @@ export async function candidates(
 }
 
 export const loader =
-	(settings: DeliverySettings): Load =>
+	(settings: DeliverySettings, log?: DeliveryPorts["log"]): Load =>
 	async (ctx, candidate) => {
 		switch (candidate.source) {
 			case "owner_alert":
-				return loadAlert(ctx.deps, settings, candidate);
+				return loadAlert(ctx.deps, settings, candidate, log);
 			case "outbound_message":
 				return loadOutbound(ctx, settings, candidate);
 			case "follow_up":
@@ -98,7 +98,7 @@ export async function runPass(
 		blocked: {},
 	};
 	if (!isOn(settings)) return report;
-	const load = loader(settings);
+	const load = loader(settings, ports.log);
 	const failed = (source: DeliverySource) => {
 		report.errors++;
 		ports.log?.("delivery_error", { source });

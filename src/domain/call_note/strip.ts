@@ -35,6 +35,20 @@ const OWN_MARK = /\bconfirmed\b/i;
 const isLink = (word: string): boolean =>
 	LINK_CHARS.test(word) || HOST.test(word);
 
+/** More digits than this in one name, however spaced, and it shows nothing. */
+const MAX_NAME_DIGITS = 4;
+/** A full stop, a space, a capital: where one sentence ends and the next begins. */
+const SENTENCE_BREAK = /[.。]\s+[\p{Lu}\p{Lt}]/gu;
+/** The stop ends a word of one letter: an initial ("J. Lee", "J.R. Smith"). */
+const INITIAL_BEFORE = /(?:^|[^\p{L}\p{M}])\p{L}\p{M}*$/u;
+
+/** A name that reads as sentences may be read as the note's own ("Maria. Call back"). */
+function readsAsSentences(text: string): boolean {
+	for (const found of text.matchAll(SENTENCE_BREAK))
+		if (!INITIAL_BEFORE.test(text.slice(0, found.index))) return true;
+	return false;
+}
+
 function cut(text: string): string {
 	if (text.length <= MAX_SHOWN_NAME) return text;
 	const short = text.slice(0, MAX_SHOWN_NAME);
@@ -47,11 +61,13 @@ export function shownName(stored: unknown): string | null {
 	const text = cleanUntrustedText(cleanUntrustedText(stored).normalize("NFKC"));
 	const lower = text.toLowerCase();
 	if (MARKS.some((mark) => lower.includes(mark))) return null;
+	// After NFKC: a full-width digit counts as the digit it is.
+	if ((text.match(/\p{Nd}/gu)?.length ?? 0) > MAX_NAME_DIGITS) return null;
 	const left = text
 		.split(/\s+/u)
 		.filter((word) => word !== "" && !isLink(word))
 		.join(" ");
-	if (left === "" || OWN_MARK.test(left)) return null;
+	if (left === "" || OWN_MARK.test(left) || readsAsSentences(left)) return null;
 	// Against the same normal form: a hyphen it rewrites is no number.
 	if (maskLongNumbers(left) !== normalizeSpokenText(left)) return null;
 	if (mayBeCard(left)) return null;

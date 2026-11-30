@@ -16,7 +16,10 @@ export type CallNote =
 	| {
 			readonly state: "note";
 			readonly labels: readonly string[];
+			/** The page's: every line, a value the caller never agreed to marked "(not confirmed)". */
 			readonly lines: readonly string[];
+			/** The text's: the lines less those values, which are the model's own words (D-113). */
+			readonly text_lines: readonly string[];
 	  };
 
 /** One text message of a few parts. */
@@ -64,25 +67,42 @@ const TO_DO: readonly (readonly [TaskKind, string])[] = [
 const mark = (confirmed: boolean): string =>
 	confirmed ? "(confirmed on this call)" : "(not confirmed)";
 
-function whoLines(who: Who): string[] {
-	if (who.name !== null)
-		return [`${who.name.shown} ${mark(who.name.confirmed)}.`];
-	return who.unread ? ["Details were given. Not confirmed."] : [];
+/** A line, and whether it is the page's only: it shows a value the caller never agreed to. */
+interface Line {
+	readonly line: string;
+	readonly page_only: boolean;
 }
 
-function numberLines(who: Who): string[] {
-	const lines: string[] = [];
+const both = (line: string): Line => ({ line, page_only: false });
+
+function whoLines(who: Who): Line[] {
+	if (who.name !== null)
+		return [
+			{
+				line: `${who.name.shown} ${mark(who.name.confirmed)}.`,
+				page_only: !who.name.confirmed,
+			},
+		];
+	return who.unread ? [both("Details were given. Not confirmed.")] : [];
+}
+
+function numberLines(who: Who): Line[] {
+	const lines: Line[] = [];
 	if (who.phone !== null)
-		lines.push(
-			`${who.phone.confirmed ? "Call back" : "Number given"} ${who.phone.shown} ${mark(who.phone.confirmed)}.`,
-		);
+		lines.push({
+			line: `${who.phone.confirmed ? "Call back" : "Number given"} ${who.phone.shown} ${mark(who.phone.confirmed)}.`,
+			page_only: !who.phone.confirmed,
+		});
 	else if (who.phone_hidden)
 		lines.push(
-			"A number was given and is not shown: card digits were given on this call.",
+			both(
+				"A number was given and is not shown: card digits were given on this call.",
+			),
 		);
+	// The carrier's, not the model's: in the text too.
 	if (who.phone?.confirmed !== true && who.line !== null)
-		lines.push(`They called from ${who.line} (not proof of who called).`);
-	return lines.length === 0 ? ["No number on record."] : lines;
+		lines.push(both(`They called from ${who.line} (not proof of who called).`));
+	return lines.length === 0 ? [both("No number on record.")] : lines;
 }
 
 /** A stored job type is a model's words: only one that is exactly one configured service counts. */
@@ -155,7 +175,7 @@ function waitingLine({ waiting }: NoteRecords): string {
 		: `For you: ${parts.join(", ")}.`;
 }
 
-function linesOf(records: NoteRecords): string[] {
+function linesOf(records: NoteRecords): Line[] {
 	const { call } = records;
 	const who = whoOf(records);
 	const missed =
@@ -165,18 +185,20 @@ function linesOf(records: NoteRecords): string[] {
 	return [
 		...(missed
 			? [
-					who.line === null
-						? "Missed call. No number on record."
-						: `Missed call from ${who.line}.`,
-					...what,
+					both(
+						who.line === null
+							? "Missed call. No number on record."
+							: `Missed call from ${who.line}.`,
+					),
+					...what.map(both),
 				]
 			: [
 					...whoLines(who),
-					...wantedLines(records),
-					...what,
+					...wantedLines(records).map(both),
+					...what.map(both),
 					...numberLines(who),
 				]),
-		waitingLine(records),
+		both(waitingLine(records)),
 	];
 }
 
@@ -185,6 +207,7 @@ export function callNoteOf(records: NoteRecords): CallNote {
 	if (call.ended_at === null) return { state: "not_ended" };
 	if (records.erased) return { state: "not_kept" };
 	const sort = SORT_LABELS[call.sort];
+	const all = linesOf(records);
 	return {
 		state: "note",
 		labels: [
@@ -192,14 +215,18 @@ export function callNoteOf(records: NoteRecords): CallNote {
 			...(call.seeded ? ["Example"] : []),
 			...(sort === null ? [] : [sort]),
 		],
-		lines: linesOf(records),
+		lines: all.map(({ line }) => line),
+		text_lines: all.filter((l) => !l.page_only).map(({ line }) => line),
 	};
 }
 
-/** Null when there is no note. Whole lines go, the longest first, never the first or the last. */
+/**
+ * Null when there is no note. Only the text's lines; whole lines go, the longest first, never the
+ * first or the last.
+ */
 export function noteText(note: CallNote): string | null {
 	if (note.state !== "note") return null;
-	const lines = [...note.lines];
+	const lines = [...note.text_lines];
 	while (lines.length > 2 && lines.join(" ").length > MAX_NOTE_TEXT) {
 		const middle = lines.slice(1, -1);
 		const longest = Math.max(...middle.map((line) => line.length));
