@@ -1,6 +1,7 @@
 import { cleanUntrustedText } from "../safety/untrusted_text.js";
 import type { LeadKind, TaskKind } from "../shared/enums.js";
 import { type Who, whoOf } from "./details.js";
+import { digitCount } from "./digits.js";
 import { outcomesOf } from "./outcome.js";
 import type { CallSort, NoteRecords } from "./records.js";
 import { shownName } from "./strip.js";
@@ -26,6 +27,8 @@ export type CallNote =
 export const MAX_NOTE_TEXT = 480;
 
 const MAX_PRODUCTS = 3;
+/** The most digits the caller's own words in one note may hold together (D-123). */
+const MAX_JOINED_DIGITS = 12;
 
 const SORT_LABELS: Readonly<Record<CallSort, string | null>> = {
 	phone: null,
@@ -129,22 +132,47 @@ function servicesOf({ job_types, services }: NoteRecords): string[] {
 	return [...found];
 }
 
-/** A name not fit to show still says a product was asked about: the lead is not lost. */
-function productsOf(records: NoteRecords): string {
-	const asked = new Set(records.products);
-	const names = [...asked]
-		.map((name) => shownName(name) ?? PRODUCT_NOT_SHOWN)
-		.slice(0, MAX_PRODUCTS);
-	const more = asked.size - names.length;
-	return names.length === 0
-		? ""
-		: `${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+/** The caller's own words one note shows: the name and the products' names. */
+interface CallerWords {
+	readonly who: Who;
+	/** As shown, in order: a name not fit to show says a product was asked about, so the lead is not lost. */
+	readonly products: readonly string[];
+	/** Products asked about beyond those shown. */
+	readonly more: number;
 }
 
-function wantedLines(records: NoteRecords): string[] {
+/**
+ * Each field is held to its own limit (strip.ts), and their digits are then counted together
+ * (D-123): four a field is under each field's limit, but a name and three products make sixteen,
+ * a card. At 13 or more, none of them is shown. Numbers keep their own card check (details.ts).
+ */
+function callerWordsOf(records: NoteRecords, found: Who): CallerWords {
+	const asked = [...new Set(records.products)];
+	const named = asked.slice(0, MAX_PRODUCTS).map(shownName);
+	const joined = [found.name?.shown ?? null, ...named].reduce(
+		(sum, shown) => sum + (shown === null ? 0 : digitCount(shown)),
+		0,
+	);
+	const hidden = joined > MAX_JOINED_DIGITS;
+	return {
+		who: hidden ? { ...found, name: null } : found,
+		products: named.map((name) =>
+			hidden || name === null ? PRODUCT_NOT_SHOWN : name,
+		),
+		more: asked.length - named.length,
+	};
+}
+
+function productsOf({ products, more }: CallerWords): string {
+	return products.length === 0
+		? ""
+		: `${products.join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+function wantedLines(records: NoteRecords, words: CallerWords): string[] {
 	const named: Readonly<Record<LeadKind, string>> = {
 		construction: servicesOf(records).join(", "),
-		product: productsOf(records),
+		product: productsOf(words),
 		general: "",
 	};
 	const lines: string[] = [];
@@ -190,7 +218,8 @@ function waitingLine({ waiting }: NoteRecords): string {
 
 function linesOf(records: NoteRecords): Line[] {
 	const { call } = records;
-	const who = whoOf(records);
+	const words = callerWordsOf(records, whoOf(records));
+	const { who } = words;
 	const missed =
 		(call.sort === "phone" || call.sort === "test_phone") &&
 		!records.caller_heard;
@@ -209,7 +238,7 @@ function linesOf(records: NoteRecords): Line[] {
 				]
 			: [
 					...whoLines(who),
-					...wantedLines(records).map(both),
+					...wantedLines(records, words).map(both),
 					...what.map(both),
 					...numberLines(who),
 				]),
