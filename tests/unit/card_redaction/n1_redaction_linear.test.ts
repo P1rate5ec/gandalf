@@ -99,26 +99,24 @@ describe("N1: the span finder reads a bounded number of groups per group of the 
 });
 
 describe("N1: a long run of spaced digits is redacted whole", () => {
-	// 50,000 spaced zeros: each 19 in a row is a valid window, taken from the left; the last 11
-	// are too few to be a card and stay. The old implementation needed minutes for this input.
-	test("50,000 spaced zeros: 2,631 numbers removed, the last 11 zeros kept", () => {
+	// 50,000 spaced zeros: valid windows all along one separator-run, so under RD-2 the whole run
+	// is one mark (RD-92, rule C). The old implementation needed minutes for this input.
+	// RD-92: was "2,631 numbers removed, the last 11 zeros kept".
+	test("50,000 spaced zeros: the whole run is one mark", () => {
 		const length = 50_000;
 		const text = Array.from({ length }, () => "0").join(" ");
 		const result = redactCardNumbers(text);
-		const cards = Math.floor(length / 19);
-		const left = length - cards * 19;
-		expect(cards).toBe(2_631);
-		expect(left).toBe(11);
-		expect(result.redactions).toBe(cards);
-		expect(result.text).toBe(
-			`${Array.from({ length: cards }, () => CARD_REDACTION_MARK).join(" ")} ${Array.from({ length: left }, () => "0").join(" ")}`,
-		);
+		// RD-92
+		expect(result.redactions).toBe(1);
+		expect(result.text).toBe(CARD_REDACTION_MARK);
 	});
 
 	test("a real-looking number after 40,000 spaced digits that hold no card is still removed", () => {
 		const filler = Array.from({ length: 40_000 }, () => "1").join(" ");
 		const result = redactCardNumbers(`${filler} x 4111 1111 1111 1111`);
 		expect(result.redactions).toBe(1);
-		expect(result.text).toBe(`${filler} x ${CARD_REDACTION_MARK}`);
+		// RD-92, rule C, the one separator list ("x" is on it): the filler and the card are one
+		// separator-run in one item, so the whole run is one mark. Was `${filler} x [mark]`.
+		expect(result.text).toBe(CARD_REDACTION_MARK);
 	});
 });
