@@ -105,3 +105,8 @@
   list skips the check for a message and a follow-up), 11 guards. qa also found the check only in the admin form handlers: the owner
   agent's outbox approve, release_message and the CLI deliver can approve a card-shaped address. Lead's ruling for m-1 round 1: the check
   moves into the one service layer every approve passes, fail closed. qa writes those REDs (M1-Q3); the coder builds m-1 round 1 after m-2's.
+- 03:16 m-1 round 1 REDs frozen: `d49d7ee` (M1-Q3: every approve path refuses a card-shaped address; no card digits from words or a name on
+  the pages; 15 red, 11 guards) and `3282f06` (M1-Q4: the owner agent's outbox approval and drop records, deliver --waiting; 15 red, 8
+  guards); qa pins the last one (M1-Q5: a card in a body or name reaching the owner agent's record or model context). CTO load rules: every
+  vitest run outside the gate lock is `lockf -k /tmp/gandalf-targeted.lock npx vitest run --maxWorkers=2 FILES` (one targeted run at a time for
+  the team), on every card and to every subagent. The coder is on m-2 round 1 (M2-C2), then m-1 round 1.
