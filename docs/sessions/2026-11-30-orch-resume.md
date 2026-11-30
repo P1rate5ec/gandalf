@@ -110,3 +110,8 @@
   guards); qa pins the last one (M1-Q5: a card in a body or name reaching the owner agent's record or model context). CTO load rules: every
   vitest run outside the gate lock is `lockf -k /tmp/gandalf-targeted.lock npx vitest run --maxWorkers=2 FILES` (one targeted run at a time for
   the team), on every card and to every subagent. The coder is on m-2 round 1 (M2-C2), then m-1 round 1.
+- 03:30 RD-2 build 1 `c66d380` (Opus implementer, src and FL-171..178 only): one engine `screenItems` in card_windows.ts for every path; RD
+  files pass except 4 frozen-row conflicts (RD-05 vs RD-47; RD-107 93.65% vs 90.7 ±2; RD-N11 a 4242 check against a shown number); 27
+  older guards fail (7 redact_card_numbers, 14 call-note tests whose default pair now hits RD-N23, 6 receptionist tests where a key or
+  phone after a card is masked and a fallback call loses the lead: an invariant-7 question). Mutants 18 of 19 caught (M13 survives).
+  RD-N32's record: audit event caller_phone_masked. The independent checker rules on all six before round 1 (D-132: at most 2 rounds).
