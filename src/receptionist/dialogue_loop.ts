@@ -228,6 +228,7 @@ async function* streamOnce(
 				tool_calls.push(read.call); // SA-5: names and ids are strings from here.
 			} else {
 				provider_content = read.content;
+				turn.timer.addUsage(read.usage);
 				break;
 			}
 		}

@@ -27,15 +27,13 @@ export const getBusinessInfoTool = defineTool({
 			return {
 				status: "unknown",
 				code: "not_configured",
-				data: {
-					topic: input.topic,
-					known_topics: Object.keys(ctx.deps.config.topics),
-				},
+				// C9: the model's own topic is not echoed back.
+				data: { known_topics: Object.keys(ctx.deps.config.topics) },
 			};
 		}
 		return {
 			status: "ok",
-			data: { topic: input.topic, answer: info.answer },
+			data: { answer: info.answer },
 			speak: info.answer,
 		};
 	},

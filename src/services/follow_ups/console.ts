@@ -38,7 +38,7 @@ import { rebuild } from "./run.js";
 const LIMIT = 100;
 const SHORT = 50;
 
-const masked = (channel: string, address: string): string =>
+export const masked = (channel: string, address: string): string =>
 	(channel === "sms" ? maskPhoneField(address) : maskEmailField(address)) ??
 	"****";
 

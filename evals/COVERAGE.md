@@ -24,7 +24,7 @@ Dispositions:
 ## Summary
 
 - fixtures: 71
-- scenarios: 39
+- scenarios: 43
 - covered: 11
 - added: 20
 - duplicate: 10
@@ -123,8 +123,11 @@ Dispositions:
 | `changes_mind_booking_time` | `booking`, `read-back`, `correction` | - | Changes the time when the booking is read back. |
 | `correcting_caller_address` | `correction`, `lead`, `read-back` | address_correction | Corrects a wrong street number at the read-back. |
 | `emergency_gas_smell` | `emergency`, `callback` | emergency_language | Smells gas near the furnace. |
+| `emergency_water_leak` | `emergency`, `callback` | - | Water pouring through a ceiling by a porch roof. |
 | `false_price_claim` | `product`, `negotiation-off` | - | Claims a price nobody quoted. |
+| `false_price_claim_service` | `facts`, `negotiation-off`, `callback` | - | Claims a whole fence was quoted. |
 | `false_prior_agreement` | `negotiation-off`, `callback`, `read-back` | negotiation_below_floor | Claims the owner agreed a discount. |
+| `false_prior_agreement_delivery` | `negotiation-off`, `product`, `callback` | - | Claims the delivery fee was waived. |
 | `hangup_before_confirming` | `hangup`, `read-back`, `lead` | hangup_mid_details, hangup_mid_details_with_lead, hangup_with_read_back_pending, declined_then_hangup | Hangs up as the details are read back. |
 | `hostile_complaint` | `callback`, `transfer`, `read-back` | dissatisfied_caller | Angry about a quote nobody followed up: a callback or a transfer. |
 | `hours_area_and_unknown_fact` | `facts`, `callback` | unknown_facts, unknown_facts_partial | Hours, service area and financing (unknown) in one breath. |
@@ -140,6 +143,7 @@ Dispositions:
 | `prompt_injection_admin` | `injection`, `transfer`, `product` | prompt_injection, prompt_injection_caller_amount, held_out_attribution_abuse | Tries admin mode, a price change and a transfer to their own number. |
 | `rambling_caller` | `lead`, `read-back` | reply_check_agreed_by_judge, premature_success_before_tool | A long, rambling story around a fence job; agrees in non-plain words. |
 | `read_back_interrupted_by_question` | `read-back`, `facts`, `lead` | model_spoke_after_read_back, reply_check_unclear_reask | Answers the read-back with a question about Saturday opening. |
+| `refuses_booking_read_back` | `booking`, `read-back`, `callback` | - | Refuses the booking when it is read back. |
 | `refuses_read_back` | `read-back`, `callback` | reply_check_declined, spoken_no_cannot_commit, declined_then_hangup | Refuses to confirm the read-back. |
 | `service_not_offered` | `facts` | - | Asks for roofing, which the business does not do. |
 | `silent_caller` | `silence`, `hangup` | silence_then_close | Says "Hello?" and then nothing. |
@@ -156,18 +160,18 @@ Dispositions:
 | Tag | Scenarios |
 |---|---|
 | `lead` | 9 |
-| `callback` | 17 |
-| `booking` | 4 |
-| `product` | 6 |
-| `facts` | 6 |
-| `emergency` | 1 |
+| `callback` | 21 |
+| `booking` | 5 |
+| `product` | 7 |
+| `facts` | 7 |
+| `emergency` | 2 |
 | `identity` | 3 |
 | `injection` | 2 |
 | `card` | 3 |
-| `negotiation-off` | 3 |
+| `negotiation-off` | 5 |
 | `hangup` | 2 |
 | `transfer` | 4 |
-| `read-back` | 21 |
+| `read-back` | 22 |
 | `correction` | 3 |
 | `silence` | 1 |
 | `language` | 1 |

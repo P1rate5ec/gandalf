@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+	cardlessPair,
+	shownAddress,
+} from "../../domain/delivery/card_address.js";
 import { maskContactData } from "../../domain/safety/mask_contact_data.js";
 import { sendChangeOrder } from "../../services/office/change_orders.js";
 import { sendEstimate } from "../../services/office/estimates.js";
@@ -66,21 +70,27 @@ const list = defineOwnerTool({
 	},
 });
 
-/** The whole message, unmasked, as it would leave: for the owner, never for a model. */
+/**
+ * The whole message as it would leave, for the owner, never for a model. A card number is not in
+ * it (invariant 6): an address that may be one is D-116's line, and one in the words or the name
+ * is the safety checks' mark. The hash is of the stored message, so a yes still covers it alone.
+ */
 async function message(
 	ctx: OwnerToolContext,
 	{ message_id }: { message_id: string },
 ): Promise<Recorded> {
 	const row = await getWaitingMessage(ctx.deps, message_id);
 	if (row === undefined) return { ok: false, result: NOT_FOUND };
+	// A card number split between the name and the words is masked in both.
+	const shown = cardlessPair(row.recipient_name, row.body);
 	return {
 		ok: true,
 		record: {
-			recipient_name: row.recipient_name ?? "not on the contact list",
+			recipient_name: shown.name ?? "not on the contact list",
 			contact_id: row.contact_id ?? "",
 			channel: row.channel,
-			to_address: row.to,
-			body: row.body,
+			to_address: shownAddress(row.to),
+			body: shown.words,
 			content_sha256: row.content_sha256,
 			template: row.template,
 		},

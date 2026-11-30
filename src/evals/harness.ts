@@ -3,6 +3,7 @@ import type { ReplyJudge } from "../adapters/reply_judge/port.js";
 import { type BudgetStop, type CostTotals, diffTotals } from "./budget.js";
 import type { DemoBusiness } from "./demo_business.js";
 import type { CallerModel, JudgeModel, Rubric } from "./ports.js";
+import type { ReleaseUnit } from "./release_unit.js";
 import {
 	buildReport,
 	type EvalReport,
@@ -42,6 +43,8 @@ export interface HarnessOptions {
 	};
 	/** When the prices the costs come from were taken (the price table's date). */
 	prices_taken?: string;
+	/** What is being evaluated; copied into the report. */
+	release_unit?: ReleaseUnit;
 	now: () => Date;
 	onRun?: (scenario: Scenario, result: ScenarioRunResult) => void;
 }
@@ -146,6 +149,9 @@ export async function runHarness(options: HarnessOptions): Promise<EvalReport> {
 					},
 				}),
 		...(stopped === undefined ? {} : { stopped }),
+		...(options.release_unit === undefined
+			? {}
+			: { release_unit: options.release_unit }),
 	});
 }
 

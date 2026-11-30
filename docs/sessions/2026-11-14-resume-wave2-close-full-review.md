@@ -54,10 +54,10 @@ run: a real model, a real call.
 ## PostgreSQL (D-023)
 
 `brew install postgresql@17`; a cluster under the git-ignored `var/pg17` (`initdb --auth=trust`,
-the local OS user as its only login, no password); started with `pg_ctl` on loopback port 54329,
+the local OS user as its only login, no password); started with `pg_ctl` on the loopback test server,
 no Unix socket, `LC_ALL=en_US.UTF-8` (without it the server refuses to start on this macOS). It is
 not registered as a service and does not start at login. The proofs run with
-`PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg`.
+`PG_TEST_ADMIN_URL=postgres://<os user>@<loopback test server>/postgres pnpm test:pg`.
 
 ## Seven independent reviews (all filed under `stages/07_review/output/2026-11-14-*.md`)
 

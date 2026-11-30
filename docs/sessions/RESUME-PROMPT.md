@@ -95,7 +95,7 @@ Open: the rows Q-65 to Q-67 in `docs/decisions/open_questions.md` still read "op
 
 ### Parked residuals
 
-- `pnpm check` on every lane (machine load). The shared PostgreSQL on 54329 still hangs; use a throwaway one in the scratchpad (D-108).
+- `pnpm check` on every lane (machine load). The shared loopback test server still hangs; use a throwaway one in the scratchpad (D-108).
 - F-01 named limits (FL-149 to FL-155: "Mary St. Clair", names with 5 or more digits, extension shown, the call_note pass not time-limited).
 - D10's glued-group gap above; FL-98 open until D10 merges.
 - `/approvals` button words differ from the design ("Approve" with "Sending: on. This may go out.").

@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+	CANNOT_APPROVE,
+	CANNOT_APPROVE_WORDS,
+} from "../../domain/delivery/card_address.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	approveCampaignRun,
@@ -65,6 +69,9 @@ const refused = (words: string, status: 400 | 422 | 503 = 422): Said => ({
 	status,
 	words,
 });
+
+/** The service takes no yes for an address that may be a card number, whatever list was read. */
+const CARD = refused(CANNOT_APPROVE);
 
 /** Where an answer goes back to. No address of a form is followed. */
 const BACK = { home: "/", approvals: "/approvals" } as const;
@@ -162,6 +169,10 @@ async function message(
 			);
 		case "no_name":
 			return refused("This cannot be answered here.");
+		case "card_address":
+			return CARD;
+		case "card_words":
+			return refused(CANNOT_APPROVE_WORDS);
 	}
 }
 

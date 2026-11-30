@@ -6,6 +6,10 @@ import {
 	purchaseRequests,
 	suppliers,
 } from "../../db/schema.js";
+import {
+	holdsCardNumber,
+	mayBeCardAddress,
+} from "../../domain/delivery/card_address.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
@@ -53,6 +57,22 @@ const waiting = (row: Row, name: string | null): WaitingMessage => ({
 	content_sha256: contentHash(row),
 });
 
+/** The name the message is shown with: the contact's, or the supplier's. */
+async function nameOf(tx: Tx, row: Row): Promise<string | null> {
+	const [found] = await tx
+		.select({ name: contacts.fullName, supplier: suppliers.name })
+		.from(outboundMessages)
+		.leftJoin(contacts, eq(contacts.id, outboundMessages.contactId))
+		.leftJoin(
+			purchaseRequests,
+			eq(purchaseRequests.messageId, outboundMessages.id),
+		)
+		.leftJoin(suppliers, eq(suppliers.id, purchaseRequests.supplierId))
+		.where(eq(outboundMessages.id, row.id))
+		.limit(1);
+	return found?.name ?? found?.supplier ?? null;
+}
+
 async function read(
 	deps: ServiceDeps,
 	id: string | undefined,
@@ -93,6 +113,10 @@ export const getWaitingMessage = async (
 
 export type ApprovalError =
 	| { code: "not_found" | "not_waiting" | "no_name" }
+	/** Its address may be a card number: no yes is taken for it, on any path. */
+	| { code: "card_address" }
+	/** Its words or the person's name hold a card number: the same (ruling (a)). */
+	| { code: "card_words" }
 	/** It is not the message that was read out. */
 	| { code: "changed" }
 	/** The document it carries may not go now; the message says why. */
@@ -174,6 +198,11 @@ export function approveOutboundMessage(
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
 	return act<never>(deps, input, async (tx, row, carried, by) => {
+		// Before anything it carries is released: fail closed, whatever list the caller read.
+		if (mayBeCardAddress(row.toAddress))
+			throw new Undo({ code: "card_address" });
+		if (holdsCardNumber(await nameOf(tx, row), row.body))
+			throw new Undo({ code: "card_words" });
 		const released = await releaseCarried(carried, row);
 		if (!released.ok)
 			throw new Undo({

@@ -11,7 +11,7 @@ writes no code).
   passed, 26 files and 111 PostgreSQL proofs. `1f89b89` is the gate line itself.
 - The inspection UI lane (`rebuild/ui`) is merged as `333c1c6`, gated and pushed. Its own session
   log (`2026-11-17-inspection-ui-redesign.md`) stops before the merge; this line records it.
-- The PostgreSQL 17 test cluster under `var/pg17` (port 54329) is running. The computer is on
+- The PostgreSQL 17 test cluster under `var/pg17` (the loopback test server) is running. The computer is on
   mains; load about 1.7.
 - Read: the rulebook, the hand-over (generated 2026-11-12, stale), `CONTEXT.md`, the resume
   prompt, the council's answer, the K1 index, the wave 3 draft plan's scope and design choices.

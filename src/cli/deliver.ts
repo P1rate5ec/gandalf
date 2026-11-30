@@ -9,6 +9,10 @@ import { type CarrierEnv, deliveryProblems } from "../config/carrier_env.js";
 import { loadEnv } from "../config/env.js";
 import { isDependencyFailure } from "../db/describe_failure.js";
 import type { WorkerState } from "../db/schema_heartbeats.js";
+import {
+	shownAddress,
+	withoutCardNumbers,
+} from "../domain/delivery/card_address.js";
 import { listDeliveries } from "../services/delivery/list.js";
 import { dryRun, runPass } from "../services/delivery/worker.js";
 import type { ServiceDeps } from "../services/deps.js";
@@ -129,7 +133,7 @@ export async function runDeliver(
 	if (args.waiting) {
 		for (const m of await listWaitingMessages(ctx.deps))
 			ctx.stdout(
-				`${m.id}  ${m.channel} to ${m.to}  ${m.template}\n    ${m.body.replace(/\s+/g, " ")}\n`,
+				`${m.id}  ${m.channel} to ${shownAddress(m.to)}  ${m.template}\n    ${withoutCardNumbers(m.body).replace(/\s+/g, " ")}\n`,
 			);
 		return 0;
 	}

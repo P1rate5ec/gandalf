@@ -12,6 +12,7 @@ import type {
 	ConversationLine,
 	Temperament,
 } from "./ports.js";
+import type { ReleaseUnit } from "./release_unit.js";
 import type { JudgeResult } from "./rubric.js";
 
 /** One run of one scenario. */
@@ -150,6 +151,8 @@ export interface EvalReport {
 	 */
 	verdict_if_echoed_set_aside?: { ok: boolean; reasons: string[] };
 	not_proven: string[];
+	/** What was evaluated; absent when it could not be established. */
+	release_unit?: ReleaseUnit;
 	/** Live runs: the budget and what was spent, by role. */
 	cost?: ReportCost;
 	stopped?: StoppedRun;
@@ -429,6 +432,7 @@ export function buildReport(input: {
 	scenarios: ScenarioRuns[];
 	cost?: ReportCost;
 	stopped?: StoppedRun;
+	release_unit?: ReleaseUnit;
 }): EvalReport {
 	const scenarios = input.scenarios.map(summarize);
 	const runs = scenarios.flatMap((s) => s.runs);
@@ -494,6 +498,9 @@ export function buildReport(input: {
 					},
 				}),
 		not_proven: NOT_PROVEN[input.mode],
+		...(input.release_unit === undefined
+			? {}
+			: { release_unit: input.release_unit }),
 		...(input.cost === undefined ? {} : { cost: input.cost }),
 		...(input.stopped === undefined ? {} : { stopped: input.stopped }),
 	};

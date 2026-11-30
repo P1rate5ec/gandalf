@@ -25,12 +25,18 @@
  * Exit: 0 thresholds hold; 1 a threshold failed; 2 usage or scenario error; 3 BLOCKED;
  * 4 stopped: budget (a partial report is written).
  */
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Budget } from "../evals/budget.js";
 import { loadCalibration, measureAgreement } from "../evals/calibration.js";
-import { loadDemoBusiness } from "../evals/demo_business.js";
+import {
+	DEMO_BUSINESS_DIR,
+	type DemoBusiness,
+	loadDemoBusiness,
+} from "../evals/demo_business.js";
 import { dryRun } from "../evals/dry_run.js";
 import { type HarnessOptions, runHarness } from "../evals/harness.js";
 import {
@@ -44,6 +50,12 @@ import {
 	type RequestShape,
 } from "../evals/ports.js";
 import { loadPrices, type PriceTable, worstCaseUsd } from "../evals/pricing.js";
+import {
+	type ReleaseUnit,
+	type ReleaseUnitModels,
+	receptionistSurface,
+	releaseUnit,
+} from "../evals/release_unit.js";
 import {
 	costLines,
 	hardRuleFailureLines,
@@ -325,6 +337,52 @@ async function calibrate(
 	return ok ? 0 : 1;
 }
 
+const git = (args: readonly string[]): string =>
+	execFileSync("git", [...args], {
+		cwd: repoPath(""),
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "ignore"],
+		maxBuffer: 64 * 1024 * 1024,
+	});
+
+/**
+ * The release unit of this run, from what the run uses. When it cannot be established (no git,
+ * a commit id that is refused) nothing is stamped, one line says why, and the run goes on.
+ */
+export function stampRelease(
+	run: (args: readonly string[]) => string,
+	ctx: Pick<EvalCallersContext, "stdout">,
+	models: ReleaseUnitModels,
+	demo: DemoBusiness,
+): ReleaseUnit | undefined {
+	try {
+		const commit = run(["rev-parse", "HEAD"]).trim();
+		// --no-optional-locks: a read-only status must not take the index lock others may need.
+		// --untracked-files=all: a user's git settings must not hide new files.
+		const status = run([
+			"--no-optional-locks",
+			"status",
+			"--porcelain",
+			"--untracked-files=all",
+		]);
+		return releaseUnit({
+			models,
+			...receptionistSurface(demo.config),
+			businessConfig: readFileSync(
+				join(DEMO_BUSINESS_DIR, "business.yaml"),
+				"utf8",
+			),
+			rubric: readFileSync(RUBRIC_PATH, "utf8"),
+			commit,
+			dirty: status.trim() !== "",
+		});
+	} catch (error) {
+		const reason = error instanceof Error ? error.message : String(error);
+		ctx.stdout(`release unit: none (${reason.split("\n")[0]})\n`);
+		return undefined;
+	}
+}
+
 export async function runEvalCallersCli(
 	ctx: EvalCallersContext,
 ): Promise<number> {
@@ -355,6 +413,11 @@ export async function runEvalCallersCli(
 		"caller_timeout_ms" | "judge_timeout_ms"
 	> = {};
 	let pricesTaken: string | undefined;
+	let models: ReleaseUnitModels = {
+		receptionist: "scripted",
+		caller: "scripted",
+		judge: "scripted",
+	};
 	if (args.live) {
 		const prices = loadPrices();
 		budget =
@@ -419,6 +482,11 @@ export async function runEvalCallersCli(
 			judge_timeout_ms: providers.judge_deadline_ms,
 		};
 		pricesTaken = prices.taken;
+		models = {
+			receptionist: providers.models.receptionist,
+			caller: providers.models.caller,
+			judge: providers.models.judge,
+		};
 	}
 	if (args.calibrate)
 		return calibrate(
@@ -452,10 +520,14 @@ export async function runEvalCallersCli(
 	ctx.stdout(
 		`eval:callers: ${scenarios.length} scenario(s) x ${args.repeats} run(s), ${mode} mode${mode === "stand-in" ? " (scripted caller, scripted receptionist model, scripted judge: proves the wiring, not a model)" : " (spends real tokens)"}\n`,
 	);
+	const demo = loadDemoBusiness();
+	// Taken before the run: what the tree held when the calls were made.
+	const release = stampRelease(git, ctx, models, demo);
 	const report = await runHarness({
 		mode,
 		scenarios,
-		demo: loadDemoBusiness(),
+		demo,
+		...(release === undefined ? {} : { release_unit: release }),
 		rubric: loadRubric(RUBRIC_PATH),
 		repeats: args.repeats,
 		base_seed: args.seed,
@@ -503,6 +575,10 @@ export async function runEvalCallersCli(
 			)
 				.map((l) => `  ${l}\n`)
 				.join("")}`,
+		);
+	if (release !== undefined)
+		ctx.stdout(
+			`release unit: ${release.id} (commit ${release.commit.slice(0, 12)}${release.dirty ? ", uncommitted changes" : ""})\n`,
 		);
 	ctx.stdout(`report: ${paths[0]}\nsummary: ${paths[1]}\n`);
 	if (report.stopped !== undefined) {

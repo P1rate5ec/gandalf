@@ -5,6 +5,7 @@ import {
 	commitEvent,
 	settleIfRefusedLapsed,
 } from "./confirmation_flow.js";
+import { noteConfirmedState } from "./confirmed_note.js";
 import { EVENTS } from "./lines.js";
 import { modelTurn } from "./model_turn.js";
 import type { SessionCore, TurnState } from "./session_core.js";
@@ -67,6 +68,8 @@ export async function* handleKeypadOnAwaited(
 		if (result.status === "ok") core.proposals.delete(heard.id);
 		core.ledger.addFromToolResult(result);
 		if (result.speak !== undefined) yield* core.speakCode(turn, [result.speak]);
+		// C3: the confirmed-state note goes before the outcome event, which stays the last line.
+		if (result.status === "ok") await noteConfirmedState(core);
 		core.history.addEvent(commitEvent(tool, result));
 		// Task 13 (J.3, ruling L): a commit refused `expired` is settled at once.
 		await settleIfRefusedLapsed(core, heard, result);

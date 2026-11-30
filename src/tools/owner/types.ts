@@ -33,6 +33,11 @@ export interface OwnerControl {
 	): Promise<OwnerToolResult>;
 	/** Every tool name a specialist may be given. */
 	grantableTools(): readonly string[];
+	/**
+	 * The same tools with their code-written descriptions, in the same order (find_tools). A
+	 * control without it has nothing to look up.
+	 */
+	grantableSpecs?(): readonly { name: string; description: string }[];
 }
 
 export interface OwnerToolContext {

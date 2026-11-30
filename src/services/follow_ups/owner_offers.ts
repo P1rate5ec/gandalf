@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
+	contacts,
 	followUpQueue,
 	invoices,
 	offerPolicies,
@@ -10,8 +11,16 @@ import {
 	INVOICE_TRIGGER,
 	offerKindOf,
 } from "../../domain/automations/run/runnable.js";
+import {
+	CANNOT_APPROVE,
+	CANNOT_APPROVE_WORDS,
+	holdsCardNumber,
+	mayBeCardAddress,
+} from "../../domain/delivery/card_address.js";
 import { checkFollowUpOffer } from "../../domain/pricing/follow_up_offer.js";
 import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
+import { bodyOf } from "./assemble.js";
+import { loadContext } from "./context.js";
 import {
 	auditOwner,
 	done,
@@ -20,6 +29,8 @@ import {
 	refuse,
 	SEEN_CHANGED,
 } from "./owner_common.js";
+import type { QueueRow } from "./queue.js";
+import { rebuild } from "./run.js";
 
 /*
  * Offer policies and per-send approvals (E-06, E-27). A policy is a draft until the owner
@@ -126,6 +137,30 @@ export type StillShown = (
 	row: typeof followUpQueue.$inferSelect,
 ) => Promise<boolean>;
 
+/** Its words as they would go now, or the person's name, hold a card number (ruling (a)). */
+async function holdsCard(
+	tx: Tx,
+	txDeps: ServiceDeps,
+	row: QueueRow,
+	now: Date,
+): Promise<boolean> {
+	const [person] =
+		row.contactId === null
+			? []
+			: await tx
+					.select({ name: contacts.fullName })
+					.from(contacts)
+					.where(eq(contacts.id, row.contactId));
+	const ctx = await loadContext(txDeps, now);
+	const built = await rebuild(ctx, row);
+	const template = built?.to.template;
+	const words =
+		built === undefined || template === undefined
+			? null
+			: (bodyOf(ctx, built.draft, template) ?? null);
+	return holdsCardNumber(person?.name ?? null, words);
+}
+
 async function answer(
 	deps: ServiceDeps,
 	input: { queue_id: string; payload_sha256?: string },
@@ -157,6 +192,12 @@ async function answer(
 			return refuse("not_allowed", SEEN_CHANGED.message);
 		if (stillShown !== undefined && !(await stillShown(txDeps, row)))
 			return refuse("not_allowed", SEEN_CHANGED.message);
+
+		// No yes for an address that may be a card number, on any path (D-116); a no stays possible.
+		if (state === "approved" && mayBeCardAddress(row.address))
+			return refuse("not_allowed", CANNOT_APPROVE);
+		if (state === "approved" && (await holdsCard(tx, txDeps, row, now)))
+			return refuse("not_allowed", CANNOT_APPROVE_WORDS);
 		const kind = offerKindOf(row.triggerId);
 		const [policy] =
 			row.triggerId === INVOICE_TRIGGER
