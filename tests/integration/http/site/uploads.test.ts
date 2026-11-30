@@ -56,21 +56,56 @@ test("three slow connections of one visitor leave the form open to everybody els
 	expect(await post(s, "198.51.100.4", true)).toBe(400);
 	expect(await post(s, "203.0.113.9", true)).toBe(503);
 });
+/**
+ * What the server has seen, from its own events: `seen(n)` waits until n requests have arrived
+ * (their headers read, the site's hooks set going), `closed(n)` until n of them have closed on
+ * the server's side. An upload is ended only once the server has it, never after a fixed sleep.
+ */
+function watch(s: Site) {
+	let seen = 0;
+	let closed = 0;
+	const waiting: (() => void)[] = [];
+	const wake = () => {
+		for (const w of waiting.splice(0)) w();
+	};
+	s.app.server.on("request", (_request, response) => {
+		seen += 1;
+		response.once("close", () => {
+			closed += 1;
+			wake();
+		});
+		wake();
+	});
+	const until = async (done: () => boolean) => {
+		while (!done()) await new Promise<void>((w) => waiting.push(w));
+	};
+	return {
+		seen: (n: number) => until(() => seen >= n),
+		closed: (n: number) => until(() => closed >= n),
+	};
+}
 test("one that ends gives its place back, and counts as a form tried", async () => {
 	const s = await listening();
+	const server = watch(s);
+	let sent = 0;
 	for (let i = 0; i < 2; i++) slow(s, "203.0.113.9");
-	await settled();
+	sent += 2;
+	await server.seen(sent);
 	expect(await post(s, "203.0.113.9", true)).toBe(503);
+	sent += 1;
 	for (const r of open.splice(0)) r.destroy();
-	await settled();
+	await server.closed(sent);
 	expect(await post(s, "203.0.113.9", true)).toBe(400);
+	sent += 1;
+	for (const r of open.splice(0)) r.destroy();
+	await server.closed(sent);
 	for (let i = 0; i < 40; i++) {
 		slow(s, "203.0.113.9");
-		await new Promise((resolve) => setTimeout(resolve, 15));
+		sent += 1;
+		await server.seen(sent);
 		for (const r of open.splice(0)) r.destroy();
-		await new Promise((resolve) => setTimeout(resolve, 15));
+		await server.closed(sent);
 	}
-	await settled();
 	expect(await post(s, "203.0.113.9", true)).toBe(429);
 });
 test("a request has a time by which it must have arrived", async () => {
