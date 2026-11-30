@@ -136,3 +136,9 @@
   shown hash". Proposed to orch-gandalf-up: m-2 owns one shared helper (the schema marker for a SHA-256 field, the scrub exemption and the
   compare), now being built in m-2 round 2; I send its file and commit when committed, and up-sec rebases onto it (or the reverse if
   up-sec lands first). The m-2 implementer is told to make it one small shared helper. This run's local D-133 takes the next id after D-134.
+- 04:05 m-1 round 1 `36dd3a7` (coder: the check in the two approve services, card digits masked for the owner agent, approvals and the CLI; 41
+  REDs pass, 142 files). CTO: land m-1 first, m-2 onto it, both onto k1/kernel 1374d8d. 1374d8d does not contain main's F-04 (da2d1c7), so
+  a rebase would drop F-04 under m-1: merged instead (`0adfa7b`; limitations.md both sections kept, no FL or UP id lost; docs:archive moved
+  nothing; state regenerated; tsc 0, boundaries ok). m-1 round 2 (CTO's two items: the change-words text box; every reader in
+  approval_facts.ts): an Opus test author writes REDs, the coder designs then builds (M1-C3). m-2 merges m-1 when its round 2 settles, and
+  its frozen REDs re-run on that tree before more GREEN.
