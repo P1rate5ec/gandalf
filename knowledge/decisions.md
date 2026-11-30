@@ -1202,3 +1202,13 @@ still his to check.
   next turn's leading digits are masked, so a phone said after a card is lost where `main` keeps it) and F-2 (a lane-only leak: a card that
   starts at a phone's last group is kept). D10 stays out of `main`; FL-98 stays open. The redesign for a new unit is in the report's ruling.
   F-01c, built on D10's merge, uses only safety functions that exist on `main`, so it can be rebuilt without D10.
+- **D-132 One unit, RD-2 (redaction v2), replaces D10's redesign and F-01c (Bobby via CTO, 2026-11-30 00:05).** Both parked on one root:
+  overlapping digit-window rules patched round by round. Step 1, spec first: one rule table in `docs/design/`, one row per case, from every
+  finding (D-118, D-119, D-122, D-125, D-126, R3-1, R3-2, F-1, F-2, the D10 redesign in the final report). Fixed rules: only caller-spoken
+  digits count; one shared normaliser (words, spaces, dashes, full-width digits); continuation only within 19 digits of the window's start
+  and never over a complete phone; digits on both sides of a mark are masked; a complete phone said alone is never masked (invariant 7);
+  a Luhn-valid 13-19 digit window is always masked (invariant 6); where 6 and 7 conflict, 6 wins and the case is a named limit. Step 2:
+  qa turns every row into a frozen RED; an Opus check confirms the table against invariants 6 and 7 before any code. Step 3: an Opus
+  implementer, mutation testing (surviving mutants killed), a fresh Opus review. At most 2 fix rounds, then it parks for Bobby with the
+  table. F-04, the int2 rebuild from `k1/kernel` + F-04 and the two `k1` test fixes go first: they ship. F01C-C1 is stopped (its work kept
+  on `lane/w1-f01c` as reference).
