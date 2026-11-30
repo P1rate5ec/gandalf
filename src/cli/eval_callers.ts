@@ -25,12 +25,18 @@
  * Exit: 0 thresholds hold; 1 a threshold failed; 2 usage or scenario error; 3 BLOCKED;
  * 4 stopped: budget (a partial report is written).
  */
-import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Budget } from "../evals/budget.js";
 import { loadCalibration, measureAgreement } from "../evals/calibration.js";
-import { loadDemoBusiness } from "../evals/demo_business.js";
+import {
+	DEMO_BUSINESS_DIR,
+	type DemoBusiness,
+	loadDemoBusiness,
+} from "../evals/demo_business.js";
 import { dryRun } from "../evals/dry_run.js";
 import { type HarnessOptions, runHarness } from "../evals/harness.js";
 import {
@@ -44,6 +50,12 @@ import {
 	type RequestShape,
 } from "../evals/ports.js";
 import { loadPrices, type PriceTable, worstCaseUsd } from "../evals/pricing.js";
+import {
+	type ReleaseUnit,
+	type ReleaseUnitModels,
+	receptionistSurface,
+	releaseUnit,
+} from "../evals/release_unit.js";
 import {
 	costLines,
 	hardRuleFailureLines,
@@ -325,6 +337,45 @@ async function calibrate(
 	return ok ? 0 : 1;
 }
 
+const git = (args: readonly string[]): string =>
+	execFileSync("git", [...args], {
+		cwd: repoPath(""),
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "ignore"],
+		maxBuffer: 64 * 1024 * 1024,
+	});
+
+/** The release unit of this run, from what the run uses. Without git nothing is stamped. */
+function stampRelease(
+	ctx: EvalCallersContext,
+	models: ReleaseUnitModels,
+	demo: DemoBusiness,
+): ReleaseUnit | undefined {
+	let commit: string;
+	let dirty: boolean;
+	try {
+		commit = git(["rev-parse", "HEAD"]).trim();
+		// --no-optional-locks: a read-only status must not take the index lock others may need.
+		dirty = git(["--no-optional-locks", "status", "--porcelain"]).trim() !== "";
+	} catch {
+		ctx.stdout(
+			"release unit: none; git could not give the commit and the tree's state\n",
+		);
+		return undefined;
+	}
+	return releaseUnit({
+		models,
+		...receptionistSurface(demo.config),
+		businessConfig: readFileSync(
+			join(DEMO_BUSINESS_DIR, "business.yaml"),
+			"utf8",
+		),
+		rubric: readFileSync(RUBRIC_PATH, "utf8"),
+		commit,
+		dirty,
+	});
+}
+
 export async function runEvalCallersCli(
 	ctx: EvalCallersContext,
 ): Promise<number> {
@@ -355,6 +406,11 @@ export async function runEvalCallersCli(
 		"caller_timeout_ms" | "judge_timeout_ms"
 	> = {};
 	let pricesTaken: string | undefined;
+	let models: ReleaseUnitModels = {
+		receptionist: "scripted",
+		caller: "scripted",
+		judge: "scripted",
+	};
 	if (args.live) {
 		const prices = loadPrices();
 		budget =
@@ -419,6 +475,11 @@ export async function runEvalCallersCli(
 			judge_timeout_ms: providers.judge_deadline_ms,
 		};
 		pricesTaken = prices.taken;
+		models = {
+			receptionist: providers.models.receptionist,
+			caller: providers.models.caller,
+			judge: providers.models.judge,
+		};
 	}
 	if (args.calibrate)
 		return calibrate(
@@ -452,10 +513,14 @@ export async function runEvalCallersCli(
 	ctx.stdout(
 		`eval:callers: ${scenarios.length} scenario(s) x ${args.repeats} run(s), ${mode} mode${mode === "stand-in" ? " (scripted caller, scripted receptionist model, scripted judge: proves the wiring, not a model)" : " (spends real tokens)"}\n`,
 	);
+	const demo = loadDemoBusiness();
+	// Taken before the run: what the tree held when the calls were made.
+	const release = stampRelease(ctx, models, demo);
 	const report = await runHarness({
 		mode,
 		scenarios,
-		demo: loadDemoBusiness(),
+		demo,
+		...(release === undefined ? {} : { release_unit: release }),
 		rubric: loadRubric(RUBRIC_PATH),
 		repeats: args.repeats,
 		base_seed: args.seed,
@@ -503,6 +568,10 @@ export async function runEvalCallersCli(
 			)
 				.map((l) => `  ${l}\n`)
 				.join("")}`,
+		);
+	if (release !== undefined)
+		ctx.stdout(
+			`release unit: ${release.id} (commit ${release.commit.slice(0, 12)}${release.dirty ? ", uncommitted changes" : ""})\n`,
 		);
 	ctx.stdout(`report: ${paths[0]}\nsummary: ${paths[1]}\n`);
 	if (report.stopped !== undefined) {
