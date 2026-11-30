@@ -37,13 +37,17 @@ export const getProductQuoteTool = defineTool({
 		const { quote, product_name } = quoted.value;
 		return {
 			status: "ok",
+			// C9: no echo of the model's sku and no internal fee id; every amount unchanged.
+			// total_cents stays null when tax is unknown (a total is never guessed).
 			data: {
-				sku: quote.sku,
 				name: product_name,
 				quantity: quote.quantity,
 				unit_price_cents: quote.unit_price_cents,
 				subtotal_cents: quote.subtotal_cents,
-				fees: quote.fees,
+				fees: quote.fees.map(({ label, amount_cents }) => ({
+					label,
+					amount_cents,
+				})),
 				tax: quote.tax,
 				total_cents: quote.total_cents,
 				currency: quote.currency,

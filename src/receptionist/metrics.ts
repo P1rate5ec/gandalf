@@ -8,6 +8,12 @@ export class TurnTimer {
 	private requestStartedAt: number | null = null;
 	private toolMs = 0;
 	private llmCalls = 0;
+	private readonly tokens = {
+		input_tokens: 0,
+		output_tokens: 0,
+		cache_read_tokens: 0,
+		cache_write_tokens: 0,
+	};
 
 	constructor(private readonly now: () => number) {
 		this.startedAt = now();
@@ -22,6 +28,19 @@ export class TurnTimer {
 	llmFirstEvent(): void {
 		if (this.ttft === null && this.requestStartedAt !== null) {
 			this.ttft = this.now() - this.requestStartedAt;
+		}
+	}
+
+	/** One response's usage. Only whole counts of zero or more are added: numbers, never text. */
+	addUsage(usage: unknown): void {
+		if (usage === null || typeof usage !== "object") return;
+		const named = usage as Record<string, unknown>;
+		for (const key of Object.keys(
+			this.tokens,
+		) as (keyof typeof this.tokens)[]) {
+			const value = named[key];
+			if (typeof value === "number" && Number.isInteger(value) && value >= 0)
+				this.tokens[key] += value;
 		}
 	}
 
@@ -41,6 +60,7 @@ export class TurnTimer {
 			tool_ms: this.toolMs,
 			llm_calls: this.llmCalls,
 			total_ms: this.now() - this.startedAt,
+			...this.tokens,
 		};
 	}
 }

@@ -1197,3 +1197,58 @@ still his to check.
   has card words. Masking every 14-19 digit glued group with a Luhn window inside would hide most order and tracking numbers. Named limit
   (FL row with D10's docs) and its own unit after D10, test first (a narrower rule, such as windows that start at the group's first digit,
   measured for over-masking first).
+- **D-131 D10 parks after its two fix rounds (orch-gandalf, 2026-11-30 00:00; the stop rule).** The fresh final review (`lane/d10-a`
+  `eacd522`, `stages/07_review/output/2026-11-30-d10-a-final-review.md`): merge after fixes, with F-1 high (invariant 7: after any mark the
+  next turn's leading digits are masked, so a phone said after a card is lost where `main` keeps it) and F-2 (a lane-only leak: a card that
+  starts at a phone's last group is kept). D10 stays out of `main`; FL-98 stays open. The redesign for a new unit is in the report's ruling.
+  F-01c, built on D10's merge, uses only safety functions that exist on `main`, so it can be rebuilt without D10.
+- **D-132 One unit, RD-2 (redaction v2), replaces D10's redesign and F-01c (Bobby via CTO, 2026-11-30 00:05).** Both parked on one root:
+  overlapping digit-window rules patched round by round. Step 1, spec first: one rule table in `docs/design/`, one row per case, from every
+  finding (D-118, D-119, D-122, D-125, D-126, R3-1, R3-2, F-1, F-2, the D10 redesign in the final report). Fixed rules: only caller-spoken
+  digits count; one shared normaliser (words, spaces, dashes, full-width digits); continuation only within 19 digits of the window's start
+  and never over a complete phone; digits on both sides of a mark are masked; a complete phone said alone is never masked (invariant 7);
+  a Luhn-valid 13-19 digit window is always masked (invariant 6); where 6 and 7 conflict, 6 wins and the case is a named limit. Step 2:
+  qa turns every row into a frozen RED; an Opus check confirms the table against invariants 6 and 7 before any code. Step 3: an Opus
+  implementer, mutation testing (surviving mutants killed), a fresh Opus review. At most 2 fix rounds, then it parks for Bobby with the
+  table. F-04, the int2 rebuild from `k1/kernel` + F-04 and the two `k1` test fixes go first: they ship. F01C-C1 is stopped (its work kept
+  on `lane/w1-f01c` as reference).
+- **D-133 Owner skills carry a fence code worked out from the skill itself, so the owner agent's instructions can be cached
+  (orch-gandalf-up, 2026-11-30; spec OW-32 amended; units C1 and C1b on `lane/up-ctx`, reviewed by three fresh Opus reviewers
+  and the CTO).** What changed: the owner agent reads its approved skills inside a fenced block whose code stops text inside a
+  skill from closing the fence and posing as an instruction. That code was random on every request, so the instructions differed
+  every time and the provider could never reuse (cache) them. Now, for approved skills only, the code is a fingerprint of the
+  skill's name, source and text (96 bits, with a fixed label so it cannot be confused with any other fingerprint), and the
+  instructions stay the same from one request to the next: cheaper and faster. What did not change: text inside a fence still
+  cannot open or close one (it is escaped, and tests check it); everything else that is fenced (tool results, caller words, web
+  pages, files) keeps a fresh random code each time. The time of day left the cached instructions: it rides on the messages and is
+  refreshed after any wait. Why it is safe: a skill is text Bobby already approved; a code derived from its own content gives no one
+  a way to guess a code for other text, and escaping, not the code, is what stops a forged fence. Where: the OW-32 amendment in
+  `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`; code in `src/owner/prompts.ts` and
+  `src/domain/owner_agent/fence.ts`.
+
+## D-135 2026-11-30: RD-2 Q2(b), two adjacent phones crossed by a Luhn window, are masked; the note says a number was removed (Bobby via CTO)
+
+- Recorded first as "D-133" in this run's commit messages and session log; renumbered because D-133 (OW-32 amendment) and D-134 (up-sec) were taken by gandalf-up.
+
+- When a Luhn-valid 13-19 digit window crosses two phone numbers said side by side, it is masked: invariant 6 first, Luhn only, no
+  brand-shape exception (D-119, D-122; a missing brand prefix would leak a real card). A named limit with its measured cost: 84-87% of
+  such pairs lose a number, and about 85% of those call notes hide the call-back number (main today: 98%).
+- New RD-2 row: when masking hides a whole phone number (said, caller ID or call-back), the call note says "A number was removed for
+  safety; please check the call recording or call back." so the owner knows to look (invariant 7's intent, no risk to 6).
+- Revisit on Bobby's morning list: mask only card-shaped windows there (38-41% of pairs lose a number; relaxes D-119).
+- Also from the CTO's main review (docs/reviews/2026-11-30-main-review-48cf22f-da2d1c7.md), must-fix before any carrier number takes
+  texts, as test-first units ahead of RD-2's code: m-1 the approvals page masks addresses as the follow-ups page does and applies D-116's
+  card-shaped caller-ID check; m-2 start_campaign, cancel_campaign and drop_message bind the approval to the shown-content hash, fail
+  closed. Session logs never carry the throwaway database server's address.
+
+## D-137 2026-11-30: one normaliser strips every invisible separator and folds every digit before any digit is counted, fail closed (Bobby via CTO)
+
+- Finding (gandalf-up's Opus review, HIGH, pre-existing, invariant 6): separators that `normalizeSpokenText` keeps (U+034F, U+206A to
+  U+206F, combining marks, tag characters, U+3164) let a full card number past both `redact_card_numbers` and the owner registry's
+  `CARD_DIGITS` scrub, so it reaches the screen, the approval payload, stored steps and logs. Probes: gandalf-up's scratchpad
+  (probe.ts to probe4.ts; ask orch-gandalf-up for the paths).
+- Rule: before any digit counting, the shared normaliser removes every Unicode default-ignorable code point, every format character
+  (Cf), every combining mark (Mn and Me), the tag characters and the Hangul fillers, and folds all Unicode decimal digits to ASCII.
+  Fail closed: a string that cannot be normalised is treated as holding a card.
+- Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
+  `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.

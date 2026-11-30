@@ -31,6 +31,8 @@ const UNDECLARED_NOTICE =
 	"the brain's model was not declared (--brain-model): the latency figures are evidence about no particular model, and the run does not pass";
 const LAYER_NOTICE =
 	"layer observed: text over HTTP to the brain API; no audio, no speech recognition or synthesis, no telephony and no carrier network is in any figure";
+const AUDIO_LAYER_NOTICE =
+	"layer observed: text over HTTP to the brain API, plus the synthesis time of the voice given to the run, taken beside the stream; no audio is played or heard, no speech recognition, telephony or carrier network is in any figure; first_audio_ms is over every turn, the greeting included";
 const BARGE_IN_NOTICE =
 	"barge_in_report_idle_ms is the round trip of an interrupted report sent when nothing is streaming; barge_in_mid_stream_wait_ms runs from an interrupted report sent while its turn is still streaming until that turn's turn_end, when the caller's words may be sent; this is not the time for audio to stop, which is the transport's and is not measured here";
 const MID_STREAM_NOTICE =
@@ -59,6 +61,11 @@ export interface PassBars {
 	readonly barge_in_mid_stream_wait_p95_ms: number;
 	/** Optional: the same measure as the first, at the median. */
 	readonly first_say_p50_ms?: number;
+	/**
+	 * Request sent to the first line synthesized, 95th percentile (default 2000). Judged only
+	 * when a voice recorded samples.
+	 */
+	readonly first_audio_p95_ms?: number;
 }
 
 /**
@@ -72,6 +79,7 @@ export const DEFAULT_BARS: PassBars = {
 	first_say_p95_ms: 1500,
 	barge_in_report_idle_p95_ms: 500,
 	barge_in_mid_stream_wait_p95_ms: 500,
+	first_audio_p95_ms: 2000,
 };
 
 /** Why a latency bar was reported and not judged. */
@@ -103,6 +111,7 @@ export const METRIC_NAMES = [
 	"brain_total_ms",
 	"barge_in_report_idle_ms",
 	"barge_in_mid_stream_wait_ms",
+	"first_audio_ms",
 ] as const;
 export type MetricName = (typeof METRIC_NAMES)[number];
 
@@ -240,7 +249,9 @@ export function buildReport(
 		brain_total_ms: summarize(brain.map((m) => m.total_ms)),
 		barge_in_report_idle_ms: summarize(reportMs(data, "idle")),
 		barge_in_mid_stream_wait_ms: summarize(reportMs(data, "mid_stream")),
+		first_audio_ms: summarize(data.first_audio_ms ?? []),
 	};
+	const heardAudio = metrics.first_audio_ms.count > 0;
 	const limited = data.calls.filter((call) => call.call_limited === true);
 	const callLimited = limited.length;
 	const cutShort = data.calls.filter((call) => call.cut_short === true).length;
@@ -294,6 +305,18 @@ export function buildReport(
 			scripted ??
 				(judge.mid_stream_wait === true ? undefined : NOT_JUDGED.mid_stream),
 		),
+		...(heardAudio
+			? [
+					under(
+						"first_audio_p95_ms",
+						bars.first_audio_p95_ms ??
+							(DEFAULT_BARS.first_audio_p95_ms as number),
+						metrics.first_audio_ms,
+						min,
+						scripted,
+					),
+				]
+			: []),
 		atMost("contract_errors", 0, data.contract_errors.length),
 		atMost("failed_calls", 0, failedCalls),
 		// A call ended before its script's last step did not exercise what the script is for.
@@ -322,7 +345,7 @@ export function buildReport(
 		notices: [
 			...(options.model_kind === "scripted" ? [SCRIPTED_NOTICE] : []),
 			...(options.model_kind === "undeclared" ? [UNDECLARED_NOTICE] : []),
-			LAYER_NOTICE,
+			heardAudio ? AUDIO_LAYER_NOTICE : LAYER_NOTICE,
 			BARGE_IN_NOTICE,
 			MID_STREAM_NOTICE,
 			SAMPLES_NOTICE,

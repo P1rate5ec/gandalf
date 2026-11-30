@@ -105,7 +105,16 @@ describe("AnthropicLlmClient against a local fake provider", () => {
 		expect(await collect()).toEqual([
 			{ type: "text_delta", text: "Hello " },
 			{ type: "text_delta", text: "there." },
-			{ type: "done", usage: { input_tokens: 12, output_tokens: 7 } },
+			// C2: the done usage keeps the cache split (0 when the provider reports none).
+			{
+				type: "done",
+				usage: {
+					input_tokens: 12,
+					output_tokens: 7,
+					cache_read_tokens: 0,
+					cache_write_tokens: 0,
+				},
+			},
 		]);
 	});
 

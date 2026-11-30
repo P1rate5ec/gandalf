@@ -1,3 +1,4 @@
+import { recordFirstAudio, type SpeechVoice } from "./audio_latency.js";
 import { isCallLimitGreeting } from "./call_limit.js";
 import {
 	BrainContractError,
@@ -18,6 +19,7 @@ import type { CallerScript, CallerStep } from "./script.js";
 import type { TurnStream } from "./transport.js";
 import {
 	BrainStreamFailed,
+	type Heard,
 	type HeardTurn,
 	listen,
 	newHeard,
@@ -29,6 +31,9 @@ import { emittedText } from "./word_prefix.js";
 export type * from "./robot_types.js";
 export { CallResumed } from "./robot_types.js";
 export { BrainStreamFailed } from "./turn_listener.js";
+
+/** With a `voice`, each turn's first line is synthesized and its time to first audio kept. */
+export type RobotCallerDeps = RobotDeps & { readonly voice?: SpeechVoice };
 
 /**
  * Who plays the caller: a robot that plays a CallerScript against a BrainTransport the way a
@@ -57,11 +62,13 @@ class RobotCall {
 	private callLimited = false;
 	private stepsPlayed = 0;
 	private step: number | null = null;
+	/** Syntheses running beside the call: each resolves to what went wrong, or to undefined. */
+	private readonly speaking: Promise<unknown>[] = [];
 
 	private readonly reports: Reporter;
 
 	constructor(
-		private readonly deps: RobotDeps,
+		private readonly deps: RobotCallerDeps,
 		private readonly script: CallerScript,
 		private readonly options: PlayOptions,
 	) {
@@ -107,6 +114,17 @@ class RobotCall {
 					.then(() => this.deps.transport.end(id, "provider_failure"))
 					.catch(() => null);
 		}
+		// The last synthesis may outlast the call. One that failed fails the call: a turn with
+		// no audio must not pass as a run with nothing to measure.
+		const unspoken = (await Promise.all(this.speaking)).find(
+			(error) => error !== undefined,
+		);
+		if (unspoken !== undefined)
+			failure ??= {
+				step: null,
+				error: unspoken instanceof Error ? unspoken.name : typeof unspoken,
+				message: "the voice did not synthesize a line",
+			};
 		// A failure wins: a capped call that then broke the contract is a failed call.
 		const limited = this.callLimited && failure === undefined;
 		// The script's point is every step played: a call ended before its last one did not reach it.
@@ -273,6 +291,30 @@ class RobotCall {
 	}
 
 	/**
+	 * Synthesizes a turn's first line beside the stream; nothing on the call waits for it.
+	 * `heard.first_say_ms` is set by the time any synthesis resolves.
+	 */
+	private speak(voice: SpeechVoice, text: string, heard: Heard): void {
+		const { now, recorder } = this.deps;
+		const synthesize = async (): Promise<void> => {
+			const started = now();
+			await voice.synthesize({ text, signal: new AbortController().signal });
+			const synth_ms = now() - started;
+			if (heard.first_say_ms !== null)
+				recordFirstAudio(recorder, {
+					first_say_ms: heard.first_say_ms,
+					synth_ms,
+				});
+		};
+		this.speaking.push(
+			synthesize().then(
+				() => undefined,
+				(error: unknown) => error ?? new Error("synthesis failed"),
+			),
+		);
+	}
+
+	/**
 	 * Opens one streamed turn, hears it to its end, measures it, and acts on what the brain asked
 	 * for. True when the caller cut it short while it was streaming.
 	 */
@@ -312,7 +354,17 @@ class RobotCall {
 								},
 							},
 						}),
-				onEvent: (event) => this.transcript.push({ kind: "brain", event }),
+				onEvent: (event) => {
+					this.transcript.push({ kind: "brain", event });
+					// Told of an event before it is taken in: no turn yet means this is its first line.
+					const { voice } = this.deps;
+					if (
+						voice !== undefined &&
+						event.type === "say" &&
+						heard.turn === null
+					)
+						this.speak(voice, event.text, heard);
+				},
 			});
 		} catch (error) {
 			if (mid.report !== undefined)
@@ -369,7 +421,7 @@ class RobotCall {
 
 /** Plays one script as one call and returns its summary and full transcript. It does not throw. */
 export function playScript(
-	deps: RobotDeps,
+	deps: RobotCallerDeps,
 	script: CallerScript,
 	options: PlayOptions,
 ): Promise<CallResult> {

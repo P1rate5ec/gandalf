@@ -16,6 +16,7 @@ import {
 	pendingActionOf,
 } from "../services/pending_actions.js";
 import type { ToolResult } from "../tools/registry.js";
+import { noteConfirmedState } from "./confirmed_note.js";
 import { EVENTS, LINES } from "./lines.js";
 import { modelTurn } from "./model_turn.js";
 import { checkReply } from "./reply_check.js";
@@ -346,6 +347,8 @@ export async function* handleAwaitedReply(
 		if (result.status === "ok") core.proposals.delete(heard.id);
 		core.ledger.addFromToolResult(result);
 		if (result.speak !== undefined) yield* core.speakCode(turn, [result.speak]);
+		// C3: the confirmed-state note goes before the outcome event, which stays the last line.
+		if (result.status === "ok") await noteConfirmedState(core);
 		core.history.addEvent(commitEvent(tool, result));
 		await settleIfRefusedLapsed(core, heard, result);
 	} else if (step.kind === "close") {

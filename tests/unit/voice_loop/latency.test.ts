@@ -228,11 +228,12 @@ describe("the report", () => {
 		});
 	});
 
-	test("the default bars: p95 under 1.5 s to the first sentence (the staging runbook's), and under 0.5 s for each barge-in measure", () => {
+	test("the default bars: p95 under 1.5 s to the first sentence (the staging runbook's), under 0.5 s for each barge-in measure, and under 2 s to the first audio", () => {
 		expect(DEFAULT_BARS).toEqual({
 			first_say_p95_ms: 1500,
 			barge_in_report_idle_p95_ms: 500,
 			barge_in_mid_stream_wait_p95_ms: 500,
+			first_audio_p95_ms: 2000,
 		});
 	});
 
@@ -253,7 +254,18 @@ describe("the report", () => {
 			min_samples: 1,
 		});
 		expect(report.verdict.pass).toBe(true);
-		expect(report.verdict.checks.map((c) => [c.name, c.result])).toEqual([
+		// No audio was recorded: the first-audio bar is absent, or present once and not judged
+		// (tests/unit/voice_loop/audio_latency.test.ts); every other check is today's, in order.
+		const audio = report.verdict.checks.filter(
+			(c) => c.name === "first_audio_p95_ms",
+		);
+		expect(audio.length).toBeLessThanOrEqual(1);
+		expect(audio.every((c) => c.result === "not_judged")).toBe(true);
+		expect(
+			report.verdict.checks
+				.filter((c) => c.name !== "first_audio_p95_ms")
+				.map((c) => [c.name, c.result]),
+		).toEqual([
 			["model_undeclared", "pass"],
 			["first_say_p95_ms", "pass"],
 			["barge_in_report_idle_p95_ms", "pass"],
