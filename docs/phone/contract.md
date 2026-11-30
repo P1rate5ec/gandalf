@@ -37,9 +37,13 @@ No other route exists. In particular there is no card route (invariant 6) and no
 3. Every other route needs `Authorization: Bearer <device secret>`. The secret is compared as
    SHA-256, in constant time, against the one active device (Task 4 `deviceBySecret`). No header,
    another secret, or the secret of a removed device: 401 `unauthorized`.
-4. Five failed authentications in one minute from one address: the sixth and every later request
-   from that address in that minute is 429 `rate_limited`. Another address is not affected.
-   (Behind `tailscale serve` every request comes from `127.0.0.1`; see the plan's open question.)
+4. Only failures are counted. A request with the right Bearer is let in on every route, before
+   and after any failures, and is never counted (behind `tailscale serve` every request comes
+   from `127.0.0.1`, so others' failures must not keep the paired phone, or its Stop, out).
+   After five failed authentications in one minute from one address, every later failure from
+   that address in that minute (a wrong or missing Bearer, or a pairing request) is 429
+   `rate_limited` instead of 401. A right Bearer does not reset the count. Another address is
+   not affected.
 
 ## Events (`GET /phone/events`)
 

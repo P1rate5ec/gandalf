@@ -36,6 +36,7 @@
     "owner": "tsx src/cli/owner_chat.ts",
     "owner:server": "tsx src/cli/owner_server.ts",
     "owner:pair": "tsx src/cli/owner_pair.ts",
+    "owner:unpair": "tsx src/cli/owner_unpair.ts",
     "owner:phone": "tsx src/cli/owner_phone_server.ts",
     "chat": "tsx src/cli/chat.ts",
     "eval:live": "tsx src/cli/eval_live.ts",

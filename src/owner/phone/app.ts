@@ -13,10 +13,13 @@ import { isWholeWav } from "./wav.js";
  * `owner:phone` (D-140, plan 2026-11-30 Task 5; contract docs/phone/contract.md): the owner's
  * paired phone talks to his assistant here. Owner world only (invariant 1): nothing public
  * imports this folder. On every request, in this order: the Host must be the configured one
- * exactly (421); an address with five failed authentications in the last minute waits (429);
- * every route but /healthz and /phone/pair needs the paired phone's secret as a Bearer, checked
- * before the body is read (401). A removed phone is out on its next request. A broken upload is
- * never heard. Nothing is logged: the pairing answer and the secret pass through no logger.
+ * exactly (421); every route but /healthz and /phone/pair needs the paired phone's secret as a
+ * Bearer, checked before the body is read: the right one is let in whatever came before (behind
+ * `tailscale serve` every caller is 127.0.0.1, and a 256-bit secret needs no throttle), and only
+ * failures are counted: an address with five failed authentications in the last minute is
+ * answered 429, otherwise 401. /phone/pair waits (429) on the same count. A removed phone is out
+ * on its next request. A broken upload is never heard. Nothing is logged: the pairing answer and
+ * the secret pass through no logger.
  */
 
 /** 16 kHz mono 16-bit PCM: about 131 s of speech. */
@@ -188,15 +191,19 @@ export function buildPhoneApp(
 		const address = req.ip;
 		const route = `${req.method} ${req.routeOptions.url ?? ""}`;
 		if (route === "GET /healthz") return;
-		if (recent(address).length >= MAX_FAILS)
-			return reply.code(429).send({ code: "rate_limited" });
-		if (OPEN.has(route)) return;
+		const held = (): boolean => recent(address).length >= MAX_FAILS;
+		if (OPEN.has(route)) {
+			if (held()) return reply.code(429).send({ code: "rate_limited" });
+			return;
+		}
+		// The right Bearer first: the paired phone (and its Stop) is never held by others' failures.
 		const given = /^Bearer ([A-Za-z0-9_-]{1,128})$/.exec(
 			req.headers.authorization ?? "",
 		)?.[1];
 		const device =
 			given === undefined ? null : await deps.deviceBySecret(given);
 		if (device === null) {
+			if (held()) return reply.code(429).send({ code: "rate_limited" });
 			fail(address);
 			return reply.code(401).send({ code: "unauthorized" });
 		}

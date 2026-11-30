@@ -1,12 +1,17 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { phoneDevices, phonePairCodes } from "../../db/schema.js";
+import { and, eq, gt, isNull, sql } from "drizzle-orm";
+import {
+	ownerAgentApprovals,
+	phoneDevices,
+	phonePairCodes,
+} from "../../db/schema.js";
 import {
 	keyIdOf,
 	p256PublicKey,
 } from "../../domain/owner_agent/approval_signature.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, isUuid, type ServiceDeps, sqlState } from "../deps.js";
+import { effectiveTier } from "./agent_approvals.js";
 
 /*
  * The owner's paired phone (plan 2026-11-30 Task 4; D-141, invariant 12). Only Bobby starts a
@@ -183,17 +188,50 @@ export async function deviceBySecret(
 	return toDevice(row);
 }
 
-/** The phone with this id while it is paired, or null. */
+/**
+ * The phone with this id while it is paired, or null. With `lock` (inside a transaction) the row
+ * is held FOR SHARE until the transaction ends: a removal waits for it, and a removal that
+ * committed first is seen (the row no longer matches), so no decision outlives the removal.
+ */
 export async function activeDevice(
 	deps: ServiceDeps,
 	device_id: string,
+	options: { lock?: boolean } = {},
 ): Promise<PhoneDevice | null> {
 	if (typeof device_id !== "string" || !isUuid(device_id)) return null;
-	const [row] = await deps.db
+	const query = deps.db
 		.select()
 		.from(phoneDevices)
 		.where(and(eq(phoneDevices.id, device_id), isNull(phoneDevices.removedAt)));
+	const [row] = options.lock === true ? await query.for("share") : await query;
 	return row === undefined ? null : toDevice(row);
+}
+
+/**
+ * A read of the system catalogue for owner:phone's start check (phoneWritersProblem): fixed text
+ * written in code, never a value from outside; no parameters.
+ */
+export const catalogQuery =
+	(deps: ServiceDeps) =>
+	async (
+		text: string,
+		params: unknown[],
+	): Promise<Record<string, unknown>[]> => {
+		if (params.length > 0) throw new Error("catalogQuery takes no parameters");
+		return (await deps.db.execute(sql.raw(text))).rows as Record<
+			string,
+			unknown
+		>[];
+	};
+
+/** Whether a phone is paired now (D-146 rule 2: with none, a spoken yes approves tier 2). */
+export async function phonePaired(deps: ServiceDeps): Promise<boolean> {
+	const [row] = await deps.db
+		.select({ id: phoneDevices.id })
+		.from(phoneDevices)
+		.where(isNull(phoneDevices.removedAt))
+		.limit(1);
+	return row !== undefined;
 }
 
 /** Removes the phone, at the Mac. Its secret and its key stop working at once. */
@@ -222,6 +260,64 @@ export async function removeDevice(
 			at: now,
 		});
 		return true;
+	});
+}
+
+/**
+ * `pnpm owner:unpair`, at the Mac: removes the paired phone (removeDevice) and, in the same
+ * transaction, voids every open approval that waited on it, i.e. every open one of tier 2:
+ * expired by the system with result `phone_removed`, so neither the old phone nor a spoken yes
+ * (now that no phone is paired, D-146 rule 2) can approve it. Tier 1 and 3 stay open.
+ */
+export function unpairPhone(
+	deps: ServiceDeps,
+	by: "mac",
+): Promise<{ removed: boolean; voided: number }> {
+	return inTransaction(deps, async (tx, txDeps) => {
+		const [active] = await tx
+			.select({ id: phoneDevices.id })
+			.from(phoneDevices)
+			.where(isNull(phoneDevices.removedAt))
+			.for("update");
+		if (active === undefined) return { removed: false, voided: 0 };
+		if (!(await removeDevice(txDeps, active.id, by)))
+			return { removed: false, voided: 0 };
+		const open = await tx
+			.select({
+				id: ownerAgentApprovals.id,
+				tier: ownerAgentApprovals.tier,
+				action: ownerAgentApprovals.action,
+			})
+			.from(ownerAgentApprovals)
+			.where(eq(ownerAgentApprovals.state, "open"))
+			.for("update");
+		const voided = open.filter((row) => effectiveTier(row) === 2);
+		const now = deps.clock.now();
+		for (const row of voided)
+			await tx
+				.update(ownerAgentApprovals)
+				.set({
+					state: "expired",
+					decidedAt: now,
+					decidedBy: "system",
+					resultCode: "phone_removed",
+				})
+				.where(
+					and(
+						eq(ownerAgentApprovals.id, row.id),
+						eq(ownerAgentApprovals.state, "open"),
+					),
+				);
+		if (voided.length > 0)
+			await recordAudit(tx, {
+				actor_type: "owner",
+				action: "owner_phone_approvals_voided",
+				entity_type: "phone_device",
+				entity_id: active.id,
+				data: { by, voided: voided.length },
+				at: now,
+			});
+		return { removed: true, voided: voided.length };
 	});
 }
 
