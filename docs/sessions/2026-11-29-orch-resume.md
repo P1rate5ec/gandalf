@@ -100,3 +100,9 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   main started (read only). Gates queued behind the other team's `pnpm check` (it holds the lock; load 74 to 93): `k1/kernel` then
   `lane/w1-f04`, each `lockf -k /tmp/agent-team-gate.lock pnpm check`, logs in the scratchpad. Coder: D10-DOC3 (FL-170). qa: F01C-Q1 queued
   behind its wait.
+- 23:45 CTO: two tests fail on `k1/kernel` under a full check (the other team's run): `ui_preview.test.ts` ("That day has not come yet":
+  the preview seed builds UTC days, the services read business days, so it fails every evening; fixed on F-04 by `6c03fc9`, not on k1) and
+  `uploads.test.ts` "one that ends gives its place back" (400 for 429: no `src/http/site` change on k1; its 15 ms gaps race the server
+  under load). Unit K1-FIX on `lane/k1-fix` (`~/Documents/gandalf-lanes/k1fix`): an Opus test author writes the injected-clock RED and checks
+  the count-versus-limit order in the code before touching the upload test. The queued k1 gate was stopped (it would fail on these two);
+  the gate will run on the merge candidate (k1 + F-04 + the fix). FL-170 `ea5c59d` on d10.
