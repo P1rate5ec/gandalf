@@ -35,7 +35,8 @@ test("the design's example", () => {
 			details: [saved({ name: "Maria Lopez", phone: "+14165550107" })],
 			lead_kinds: ["construction"],
 			visits: [booked(THU_10)],
-			call: { urgent: true },
+			// RD-2 Build 1 ruling 5: no caller ID (RD-N23(a) covers the pair).
+			call: { urgent: true, from_e164: null },
 		}),
 	).toEqual([
 		"Maria Lopez (confirmed on this call).",

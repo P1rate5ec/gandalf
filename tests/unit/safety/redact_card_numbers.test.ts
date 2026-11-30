@@ -124,10 +124,17 @@ describe("redactCardNumbers: redacts", () => {
 		expect(r.redactions).toBe(2);
 	});
 	test("a card glued to a preceding phone number is still found", () => {
-		const r = redactCardNumbers("call 555 123 4567 4242 4242 4242 4242");
+		// RD-2 Build 1 ruling 4: 555 123 4567 is not a complete phone (exchange
+		// starts with 1), so it joined the card's mark; a complete phone is used.
+		const r = redactCardNumbers("call 416 555 0104 4242 4242 4242 4242");
 		expect(r.text).toContain(MARK);
 		expect(r.text).not.toContain("4242");
-		expect(r.text).toContain("555 123");
+		expect(r.text).toContain("416 555 0104");
+	});
+	test("digits split by ordinary words: each group of 4 is joined (chk-2) and masked", () => {
+		// RD-2 Build 1 ruling 4: moved here from "leaves alone".
+		const r = redactCardNumbers("4242 apples 4242 pears 4242 plums 4242");
+		expect(r.text).toBe(`${MARK} apples ${MARK} pears ${MARK} plums ${MARK}`);
 	});
 	test("original digits never survive", () => {
 		const r = redactCardNumbers("pay with 4111 1111 1111 1111 please");
@@ -171,20 +178,24 @@ describe("redactCardNumbers: leaves alone", () => {
 		["an 11-digit phone number", "my number is 1 555 123 4567"],
 		["a 10-digit phone with dots", "555.123.4567"],
 		["an order number", "order 100234 is ready"],
-		["a Luhn-invalid 16-digit run", "4242 4242 4242 4241"],
+		// RD-2 Build 1 ruling 4: windows start at any digit (chk-1); this input holds none.
+		["a Luhn-invalid 16-digit run", "4242 4242 4242 0110"],
 		["a Luhn-invalid 13-digit number", "1234567890123"],
 		["a short digit run", "4242 4242"],
 		["a street address", "1600 Pennsylvania Avenue"],
 		["a date and time", "on 2026-11-12 at 10:30"],
 		["a price", "the total is $1,249.50"],
-		["a 20-digit run with no valid window", "12345678901234567890"],
+		// RD-2 Build 1 ruling 4: rule E masks a glued group of 20+ digits whole; spaced is kept.
+		["a 20-digit run with no valid window", "1234 5678 9012 3450 1110"],
 		// R-15 extended (2026-11-12 supersession): "4242 and 4242 and 4242 and 4242" moved to
 		// the redacted cases below. A non-separator word still breaks a run:
 		[
+			// RD-2 Build 1 ruling 4: the joined run holds no window (chk-2).
 			"digits split by ordinary words",
-			"4242 apples 4242 pears 4242 plums 4242",
+			"4242 apples 4242 pears 4242 plums 0110",
 		],
-		["a 16-digit non-Luhn number", "4242424242424241"],
+		// RD-2 Build 1 ruling 4: no window starting at any digit (chk-1).
+		["a 16-digit non-Luhn number", "4242424242420110"],
 		["a phone number spoken with dash", "call me at 416 dash 555 dash 0101"],
 		[
 			"a phone number and an order number joined by and",
@@ -226,15 +237,17 @@ describe("detectCrossTurnCard (R-15 extended: split across two caller turns)", (
 		expect(r.previous).toBe(`call 416 555 0101. card ${MARK}`);
 		expect(r.current).toBe(MARK);
 	});
+	test("the earlier digits are not at the end of the turn: the item join still continues them", () => {
+		// RD-2 Build 1 ruling 4: moved here from "unchanged" (item join).
+		const r = detectCrossTurnCard("4242 4242 is my code, ok", "4242 4242");
+		expect(r.previous).toBe(`${MARK} is my code, ok`);
+		expect(r.current).toBe(MARK);
+	});
 	test.each([
 		["no digits", "hello", "there"],
 		["a phone number split in two", "my number is 416 555", "0101"],
-		["non-Luhn 16 digits", "4242 4242", "4242 4241"],
-		[
-			"the earlier digits are not at the end of the turn",
-			"4242 4242 is my code, ok",
-			"4242 4242",
-		],
+		// RD-2 Build 1 ruling 4: no window starting at any digit (chk-1).
+		["non-Luhn 16 digits", "4242 4242", "4242 0110"],
 		[
 			"the later digits are not at the start",
 			"4242 4242",

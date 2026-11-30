@@ -106,8 +106,12 @@ describe("S-8: what the caller never agreed to is on the page only", () => {
 	test.each(["proposed", "expired", "superseded", "failed", "confirmed"])(
 		"a save that is %s and not committed: in the lines, not in the text",
 		(status) => {
+			// RD-2 Build 1 ruling 5 (and the checker's fixture ruling: "S-8 then
+			// expects Number given 416 555 0107 (not confirmed). and no They called
+			// from line"): no caller ID; RD-N23(b) covers the pair.
 			const over: Over = {
 				details: [proposed({ status, name: "Maria Lopez", phone: NUMBER })],
+				call: { from_e164: null },
 			};
 			// The page, as it is.
 			expect(lines(over)).toContain("Maria Lopez (not confirmed).");
@@ -117,7 +121,7 @@ describe("S-8: what the caller never agreed to is on the page only", () => {
 			const said = sentText(over);
 			expect(said).not.toContain("Maria");
 			expect(said).not.toMatch(/0107|Number given|\(not confirmed\)/);
-			expect(said).toContain(LINE_SAID);
+			expect(said).not.toContain("They called from");
 			expect(said.endsWith("Nothing for you to do.")).toBe(true);
 		},
 	);

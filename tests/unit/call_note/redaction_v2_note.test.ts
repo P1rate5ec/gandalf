@@ -251,7 +251,9 @@ describe("4g: rule G1, a free-text field that completes a window is hidden first
 			});
 			for (const shown of [pageOf(over), sentText(over)]) {
 				expect(shown, shown).toContain(NAME_HIDDEN);
-				expect(shown, shown).not.toContain(`${name} (confirmed`);
+				expect(shown, shown).not.toMatch(
+					new RegExp(`(?<![+\\d])${name} \\(confirmed`),
+				);
 				expect(shown, shown).toContain(
 					"Call back +424242424242 (confirmed on this call).",
 				);

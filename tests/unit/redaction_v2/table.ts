@@ -10,7 +10,8 @@ import { inboundText } from "../../../src/http/carrier/texts.js";
 import { guardCallerCardTexts } from "../../../src/receptionist/provider_card_guard.js";
 
 /*
- * RD-2 revision 3, rows RD-01 to RD-113 and RD-28r. [M] in an expected string is the
+ * RD-2 revision 5, rows RD-01 to RD-114, RD-117 and RD-28r (RD-115 and
+ * RD-116 are in edge_review.test.ts). [M] in an expected string is the
  * card mark. "unchanged" means that turn's own text. Call-note rows are not here.
  * A rate uses the section 5 generator: seed 11, x ← (1103515245·x + 12345) mod 2^31.
  */
@@ -59,7 +60,7 @@ export interface Row {
 	readonly summary: string;
 	readonly paths: readonly Path[];
 	readonly samples: readonly Sample[];
-	readonly rate?: "pairs" | "zip" | "glued" | "boxes" | "aside";
+	readonly rate?: "pairs" | "zip" | "glued" | "boxes" | "aside" | "plus";
 	readonly slow?: boolean;
 }
 
@@ -175,9 +176,9 @@ function textsOf(
 			sample.turns.length !== 2
 		)
 			throw new Error("T2 takes two turns");
-		const previous = redactCardNumbers(first.text).text;
-		const current = redactCardNumbers(second.text).text;
-		const across = detectCrossTurnCard(previous, current);
+		// The build's detectCrossTurnCard screens both raw turns itself (Build 1
+		// ruling 1); pre-redacted turns hide RD-05's B2 window.
+		const across = detectCrossTurnCard(first.text, second.text);
 		return { texts: [across.previous, across.current], digits: [] };
 	}
 	if (path === "IN") return { texts: inboundOf(sample.turns), digits: [] };
@@ -326,7 +327,7 @@ function boxes(path: Path): void {
 		const after = text.split("for ").at(-1) ?? "";
 		if (!after.includes(nnnn)) masked++;
 	}
-	within("boxes", (masked / 4_000) * 100, 90.7);
+	within("boxes", (masked / 4_000) * 100, 93.7);
 }
 
 function aside(path: Path): void {
@@ -347,12 +348,37 @@ function aside(path: Path): void {
 	expect(left, `groups left ${left}`).toBe(0);
 }
 
+/**
+ * RD-117 / FL-179: `call me at +D…` said alone, `+`, a first digit 1 to 9,
+ * then random digits, 12 to 15 digits in all (seed 11 for each length, N 4,000).
+ */
+function plus(path: Path): void {
+	const targets: ReadonlyArray<readonly [number, number]> = [
+		[12, 0.0],
+		[13, 10.0],
+		[14, 20.8],
+		[15, 29.4],
+	];
+	for (const [length, target] of targets) {
+		const rnd = rndOf(11);
+		let masked = 0;
+		for (let i = 0; i < 4_000; i++) {
+			let number = String(1 + rnd(9));
+			while (number.length < length) number += String(rnd(10));
+			const text = outputOf(path, [speech(`call me at +${number}`)]);
+			if (!text.includes(number)) masked++;
+		}
+		within(`plus ${length}`, (masked / 4_000) * 100, target);
+	}
+}
+
 const RATES = {
 	pairs,
 	zip,
 	glued,
 	boxes,
 	aside,
+	plus,
 } as const;
 
 export function rowsFor(path: Path): readonly Row[] {
@@ -366,7 +392,8 @@ export function rowsFor(path: Path): readonly Row[] {
 export function checkRow(row: Row, path: Path): void {
 	if (row.rate !== undefined) {
 		RATES[row.rate](path);
-		return;
+		// A rate row may also pin fixed samples (RD-117).
+		if (row.samples.length === 0) return;
 	}
 	const items = row.samples.filter((item) =>
 		(item.paths ?? row.paths).includes(path),
@@ -1399,7 +1426,7 @@ export const ROWS: readonly Row[] = [
 	},
 	{
 		id: "107",
-		summary: "four digits after a word are masked in 90.7%",
+		summary: "four digits after a word are masked in 93.7%",
 		paths: ["T1", "TR", "G"],
 		samples: [],
 		rate: "boxes",
@@ -1491,6 +1518,31 @@ export const ROWS: readonly Row[] = [
 		paths: ["TR", "G"],
 		samples: [],
 		rate: "aside",
+		slow: true,
+	},
+	{
+		// RD-2 Build 1 ruling 6 (rule B4 addition): a yes or no key after a card
+		// does not complete a window through a phone keyed after the card.
+		id: "114",
+		summary: "a yes key after a card and a keyed phone keeps both",
+		paths: ["TR", "G"],
+		samples: ["1", "2"].map((key) =>
+			sample(
+				[speech(VISA), keys("416 555 0101#"), keys(key)],
+				["my card is [M]", kept, kept],
+			),
+		),
+	},
+	{
+		// Rule 5 holds for a complete phone of 12 digits or fewer said alone; a
+		// `+` number of 13 to 15 digits is masked whole when it holds a Luhn
+		// window (FL-179, RD-2 Build 1 ruling 7).
+		id: "117",
+		summary:
+			"a + number of 12 digits said alone is kept; 13 to 15 masked by Luhn",
+		paths: ["T1", "IN", "TR", "G"],
+		samples: [one("call me at +4222222222222", "call me at [M]")],
+		rate: "plus",
 		slow: true,
 	},
 ];

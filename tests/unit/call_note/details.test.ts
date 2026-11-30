@@ -40,8 +40,11 @@ describe("confirmed, or not", () => {
 	test.each(["proposed", "expired", "failed", "superseded", "confirmed"])(
 		"a save that is %s and not committed is not confirmed",
 		(status) => {
+			// RD-2 Build 1 ruling 5: no caller ID; beside +14165550199 G3 hides the
+			// unconfirmed number (RD-N23(b) covers the pair).
 			const said = text({
 				details: [proposed({ status, name: "Maria", phone: NUMBER })],
+				call: { from_e164: null },
 			});
 			expect(said).toContain("Maria (not confirmed).");
 			expect(said).toContain(`Number given ${SHOWN} (not confirmed).`);
@@ -144,11 +147,13 @@ describe("confirmed, or not", () => {
 
 	// Catches: one mark for the whole person, so that an unconfirmed number reads as confirmed.
 	test("a confirmed name lends nothing to a number that is not", () => {
+		// RD-2 Build 1 ruling 5: no caller ID (RD-N23(b) covers the pair).
 		const said = text({
 			details: [
 				saved({ name: "Maria Lopez", resolved_at: T1 }),
 				proposed({ phone: NUMBER, created_at: T2 }),
 			],
+			call: { from_e164: null },
 		});
 		expect(said).toContain(`Maria Lopez ${CONFIRMED}.`);
 		expect(said).toContain(`Number given ${SHOWN} (not confirmed).`);
@@ -398,9 +403,11 @@ describe("the line", () => {
 	});
 
 	test("the order of the lines about a person: who first, the number near the end", () => {
+		// RD-2 Build 1 ruling 5: no caller ID (RD-N23(a) covers the pair).
 		const all = lines({
 			details: [saved({ name: "Maria Lopez", phone: NUMBER })],
 			lead_kinds: ["construction"],
+			call: { from_e164: null },
 		});
 		expect(all[0]).toBe(`Maria Lopez ${CONFIRMED}.`);
 		expect(all.at(-2)).toBe(`Call back ${SHOWN} ${CONFIRMED}.`);
