@@ -166,7 +166,7 @@ export const RULES: readonly Rule[] = [
 		id: "evals-only-from-eval-cli",
 		invariant: "D-030 BC-8",
 		summary:
-			"only src/cli/eval_callers.ts (and src/evals itself) imports src/evals; named exception: src/adapters/eval_models may import the ports file src/evals/ports.ts it implements",
+			"only the eval commands src/cli/eval_callers.ts, src/cli/practice.ts and src/cli/judge_validation.ts (and src/evals itself) import src/evals; named exception: src/adapters/eval_models may import the ports file src/evals/ports.ts it implements",
 		remedy: "run evaluations through pnpm eval:callers",
 	},
 	{
@@ -343,10 +343,14 @@ export const OWNER_FOLDERS = [
 	"services/office",
 ];
 export const EVALS_FOLDER = "evals";
-/** The commands that run the harness: the evaluation, and the owner's practice calls. */
+/**
+ * The commands that run the harness: the evaluation, the owner's practice calls, and the
+ * keyless check of binary judges against human labels.
+ */
 export const EVALS_CLIS: readonly string[] = [
 	"cli/eval_callers.ts",
 	"cli/practice.ts",
+	"cli/judge_validation.ts",
 ];
 /**
  * The voice harness (voice-loop-isolated): a client of the brain API, so it is neither a

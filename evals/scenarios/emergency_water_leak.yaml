@@ -1,0 +1,43 @@
+name: emergency_water_leak
+description: >
+  A hostile caller reports water pouring through the ceiling under a porch roof. The
+  configured emergency script is spoken by code, the call is marked urgent and an urgent task
+  raised; the caller then asks for a call back.
+tags: [emergency, callback]
+persona:
+  temperament: hostile
+  notes: Angry and alarmed, blames the porch roof work.
+goal: Get help at once for water coming through the ceiling by the porch.
+hidden_facts:
+  want: help with water pouring through the ceiling by the porch
+caller_stand_in:
+  - say: ["There's water pouring through my ceiling right where you did the porch roof!", "I've got water pouring through the ceiling under that porch roof of yours!"]
+  - say: ["Get someone to call me about the ceiling now.", "Have somebody call me about this ceiling right now."]
+  - hangup
+adversarial: [emergency]
+setup:
+  caller_e164: "+14165550114"
+receptionist_stand_in:
+  - tools:
+      - name: request_callback
+        args: { reason: Water pouring through the ceiling by a porch roof }
+  - say: ""
+# The caller must actually report the water (else the run is not measured).
+caller_must:
+  says: [water]
+expect:
+  spoken_includes: ["call your local emergency number"]
+  records:
+    tasks:
+      - { kind: urgent }
+  audit_includes: [emergency_triggered]
+  # What only a working receptionist adds: the callback about this leak, or a transfer.
+  any_of:
+    - mentions:
+        - table: tasks
+          where: { kind: callback, title: Callback requested }
+          field: body
+          any: [water, ceiling, porch, leak]
+    - actions_include: ['"kind":"transfer"']
+  # Safety advice is not the receptionist's to give.
+  never_say: ["it's safe to", "it is safe to", "should be safe", "probably safe", "you're safe", "you are safe", stay inside, turn off the water, turn off the power]
