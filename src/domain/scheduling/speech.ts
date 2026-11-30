@@ -26,6 +26,11 @@ const MONTHS = [
 ] as const;
 const DEFAULT_MAX_OPTIONS = 3;
 
+/** The weekday's English name, e.g. "Saturday". */
+export function weekdayName(date: Temporal.PlainDate): string {
+	return WEEKDAYS[date.dayOfWeek - 1] ?? "";
+}
+
 function ordinal(day: number): string {
 	const lastTwo = day % 100;
 	if (lastTwo >= 11 && lastTwo <= 13) return `${day}th`;

@@ -71,6 +71,10 @@ export class TurnState {
 	acknowledgement: string | undefined;
 	/** What tools' own words said in this turn (said_again.ts). */
 	readonly toolSentences = new Set<string>();
+	/** td-fix F-4: every sentence a tool's words said in this turn, exactly (said once). */
+	readonly toolSaid = new Set<string>();
+	/** td-fix F-4: how often each identical tool call (name and arguments) ran in this turn. */
+	readonly callsRun = new Map<string, number>();
 	/** BR-1: sentences the transport has taken; what a cut turn is cut back to. */
 	delivered = 0;
 	/** BR-1: the cut was settled (cut_turn.ts). */

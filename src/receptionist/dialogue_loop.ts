@@ -23,6 +23,8 @@ import { LookaheadEmitter } from "./lookahead.js";
 import { classify } from "./model_failure.js";
 import {
 	executeToolCall,
+	identicalCallKey,
+	MAX_IDENTICAL_CALLS_PER_TURN,
 	modelEventOf,
 	recordedCall,
 	refuseCall,
@@ -273,17 +275,37 @@ async function auditDropped(core: SessionCore, count: number): Promise<void> {
 	if (count > 0) await core.audit("pre_tool_text_dropped", { count });
 }
 
-/** K-02: a tool's words are built by code and spoken by the server, sentence by sentence, unguarded. */
+/**
+ * K-02: a tool's words are built by code and spoken by the server, sentence by sentence,
+ * unguarded. td-fix F-4: a sentence a tool's words already said in this turn is not said again
+ * (a repeated search said "The next openings are ..." ten times). Returns what was said.
+ */
 function* speakToolWords(
 	core: SessionCore,
 	turn: TurnState,
 	text: string,
-): Generator<OutputEvent> {
+): Generator<OutputEvent, string> {
 	const splitter = new SentenceSplitter();
+	const said: string[] = [];
 	for (const sentence of [...splitter.push(text), ...splitter.flush()]) {
+		const exact = sentence.replace(/\s+/g, " ").trim();
+		if (turn.toolSaid.has(exact)) continue;
+		turn.toolSaid.add(exact);
 		rememberToolSentence(turn, sentence);
+		said.push(sentence);
 		yield core.emit(turn, sentence);
 	}
+	return said.join(" ");
+}
+
+/** td-fix F-4: the same call already ran as often as a turn allows; counts this run if not. */
+function identicalCallCapped(turn: TurnState, call: ToolCall): boolean {
+	const key = identicalCallKey(call);
+	if (key === undefined) return false;
+	const runs = turn.callsRun.get(key) ?? 0;
+	if (runs >= MAX_IDENTICAL_CALLS_PER_TURN) return true;
+	turn.callsRun.set(key, runs + 1);
+	return false;
 }
 
 /** Applies a tool result's session effects; returns whether the turn must end now. */
@@ -427,6 +449,10 @@ async function* modelRounds(
 			}
 			if (core.toolCalls >= limits.max_tool_calls_per_call)
 				return { kind: "limit_reached", limit: "tool_calls" };
+			if (identicalCallCapped(turn, call)) {
+				await refuseCall(core, call, "repeated_call");
+				continue;
+			}
 			core.toolCalls++;
 			const started = deps.monotonic_ms();
 			const result = await executeToolCall(core, call);
@@ -435,6 +461,7 @@ async function* modelRounds(
 				result.status === "needs_confirmation"
 					? await openProposal(core, result)
 					: undefined;
+			let spokenNow = "";
 			if (result.status === "needs_confirmation" && proposal === undefined) {
 				await refuseCall(core, call, "proposal_not_open");
 				continue;
@@ -449,16 +476,17 @@ async function* modelRounds(
 					text: result.speak ?? "",
 					source: "tool",
 				});
+				spokenNow = result.speak ?? "";
 			} else if (result.speak !== undefined)
-				yield* speakToolWords(core, turn, result.speak);
+				spokenNow = yield* speakToolWords(core, turn, result.speak);
+			// The model sees all the tool's words (heard in this turn); the turn's spoken record
+			// holds only what was said now, so an interruption is cut back on the right words.
 			core.history.addTool(
 				call.id,
 				call.name,
 				toolMessage(result),
 				result.status === "error",
-				result.speak !== undefined
-					? { turn_id: turn.id, text: result.speak }
-					: undefined,
+				spokenNow !== "" ? { turn_id: turn.id, text: spokenNow } : undefined,
 			);
 			if (applyEffects(core, turn, result)) terminal = true;
 		}

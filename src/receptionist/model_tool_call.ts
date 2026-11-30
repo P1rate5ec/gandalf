@@ -94,6 +94,26 @@ export function toolMessage(result: ToolResult): string {
 	});
 }
 
+/**
+ * td-fix F-4: how often the same call (same name, same arguments) may run in one caller turn.
+ * A repeat cannot find anything new; the model loops on it (call 4da95d10: about ten searches).
+ */
+export const MAX_IDENTICAL_CALLS_PER_TURN = 2;
+
+/**
+ * td-fix F-4: the key of an identical call, or undefined when its arguments cannot be written
+ * as JSON (such a call is never capped here; the registry refuses what it cannot read). A call
+ * whose name was not a string has no key: it is refused without its arguments being read (G2).
+ */
+export function identicalCallKey(call: ToolCall): string | undefined {
+	if (call.name_type !== undefined) return undefined;
+	try {
+		return `${call.name}\u0000${JSON.stringify(call.arguments) ?? ""}`;
+	} catch {
+		return undefined;
+	}
+}
+
 /** Runs one tool call through the registry; a name that was not a string is refused there (SA-1). */
 export function executeToolCall(
 	core: SessionCore,
@@ -114,7 +134,11 @@ export function executeToolCall(
 export async function refuseCall(
 	core: SessionCore,
 	call: ToolCall,
-	code: "one_proposal_per_turn" | "proposal_not_open" | "turn_interrupted",
+	code:
+		| "one_proposal_per_turn"
+		| "proposal_not_open"
+		| "turn_interrupted"
+		| "repeated_call",
 ): Promise<void> {
 	core.history.addTool(
 		call.id,

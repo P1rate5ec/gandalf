@@ -8,6 +8,11 @@ export {
 	OWNER_APPOINTMENT,
 	SPOKEN_APPOINTMENT,
 } from "./appointment_types.js";
+export {
+	type AskedDayReason,
+	askedDayReason,
+	describeAskedDay,
+} from "./asked_day.js";
 export { generateSlots } from "./generate_slots.js";
 export { isBookableSlot } from "./is_bookable.js";
 export { describeAvailability, formatSlotForSpeech } from "./speech.js";
