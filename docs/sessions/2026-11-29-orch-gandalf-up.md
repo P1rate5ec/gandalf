@@ -115,6 +115,13 @@ Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only B
 | 22:30 | 1 | Opus test author: D1 RED on up-docs (CTO: keep author and coder on different models) |
 | 22:33 | 0 | D1 RED done (23 tests, frozen `c05abe9` on `lane/up-docs`); coder carded D1 GREEN |
 | 22:38 | 1 | Sonnet implementer: G1 GREEN on up-gate (RED by Grok, frozen `8eb5056`, 62 tests); qa carded D2 RED on up-docs |
+| 22:45 | 0 | G1 GREEN committed `cb70e09` (62/62, tsc 0). Lead review: git listing lacks `-z` and `--no-renames` (a rename out of `src/` hides the delete; quoted paths) → qa edge card G1-EDGES pins a testable `collectChanged`. Timed real run under the lock started |
+| 22:50 | 1 | D2 RED frozen `f595b94` (5 of 7 fail by design). coder pane held by Claude Code's autocompact dialog (not answered: worker dialogs are Bobby's; CTO told) → Sonnet subagent: D1 GREEN on up-docs |
+| 22:55 | 0 | CTO cleared the coder's dialog (Esc). D1 GREEN committed `ee9cfaf` (23/23; real STATE.md 31 lines; 105 decisions is right: D-013, D-071 to D-079, D-106, D-107 were never used). Coder: D2 GREEN |
+| 22:59 | 1 | G1 measured under the lock (load 21 to 44 on 10 cores): core plan (tsc 3.0 s, boundaries 1.6 s, `tests/security` 23 files 920 tests 28.4 s) total 33.0 s, exit 0. `vitest related` for two hub files (`src/receptionist/prompt.ts`, `src/tools/public/get_business_info.ts`) selected 268 files, 418 s, exit 1: only `tests/integration/cli/ui_preview.test.ts` ("That day has not come yet", the known date-seed failure fixed on F-04 `6c03fc9`, not this lane). So: under 5 min for leaf changes, about 7 min at this load for a hub file. Named limit, not hidden |
+| 23:05 | 1 | D3 RED frozen `e705e20` (34 tests). The author also wrote a scratch reference implementation; moved to an `.author-only-` folder the implementer is told not to open. Sonnet subagent: D3 GREEN (script only; the lead runs the real archive after the final rebase). Coder's D2 prompt had not landed (dialog); resent |
+| 23:10 | 2 | D2 GREEN committed `bd2dcd0` (CONTEXT.md 58 to 42 lines, 7/7; phases moved verbatim to docs/phases.md). Opus test author: G23 RED on up-gate (taken off qa's queue). Coder: C3-MAP (read-only). Running: D3 GREEN (Sonnet), G23 RED (Opus) |
+| 22:58 | 1 | Opus test author: D3 RED on up-docs. Ruling: "closed" is not a clean state in limitations.md, so D3 moves whole dated sections before a cutoff verbatim to `docs/archive/limitations-archive.md` and keeps an index of every still-open id from them; id tokens checked before/after; decisions.md untouched (append-only) |
 
 ## Log
 
