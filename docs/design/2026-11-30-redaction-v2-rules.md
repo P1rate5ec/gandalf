@@ -1,4 +1,4 @@
-# RD-2, redaction v2: the rule table (2026-11-30, revision 2)
+# RD-2, redaction v2: the rule table (2026-11-30, revision 3)
 
 Status: this is step 1 of D-132, the spec. It contains no code.
 
@@ -6,8 +6,12 @@ Revision 2 applies every numbered change of the independent check
 (`stages/07_review/output/2026-11-30-rd2-table-check.md`, `46085ad`). Its change numbers are cited as "chk-1" to "chk-11". The next step is
 step 2: qa turns every row into a frozen RED, after a non-author has re-checked the rows that flipped (chk, verdict).
 
-Expected outputs come from a reference model of this spec (`rd2/ref2.mts` in the session scratchpad). It is not product code. **This spec
-governs, and the model follows it** (chk-9). Rates come from seeded probes in the same place (`rates2.mts`, `note2.mts`, `t7.mts`, `t8.mts`).
+Revision 3 applies the re-check (the "Re-check" section of the same check) and D-133 (Bobby via the CTO). It takes main's aside and
+count-word rules (rc-a, rc-b), adds their rows, and masks a Luhn window across two adjacent phones (D-133). It also adds the note's safety
+line (RD-N31).
+
+Expected outputs come from a reference model of this spec (`rd2/ref3.mts` in the session scratchpad). It is not product code. **This spec
+governs, and the model follows it** (chk-9). Rates come from seeded probes in the same place (`rates3.mts`, `note3.mts`, `t7.mts`, `t8.mts`, `t12.mts`, `t13.mts`).
 The `main` figures are from the `4d0e7a0` extract.
 
 All inputs are fictional: 555 numbers, published test cards, and the 424 242 4242-style "phones" that the frozen tests use for
@@ -66,6 +70,18 @@ There is one row per case, and each row names its entry points:
     part, bit, digit(s), numbers, please, thanks, thank you.
 
   Items with no digits do not break a join. Eight of them in a row clear it, as on main. In the note, all caller fields join in print order.
+- **Aside (rc-a, main's S-1).** An item that does not join, holds only 1 or 2 digits and no card word, and comes while a run is live neither
+  joins the run nor breaks it. Its digits are a run of their own, and the next item may join the run from before it ("4111 1111" → "I have 2
+  decks" → "1111 1111").
+- **Second join (rc-a).** When a run holds items of only 1 or 2 digits that did join ("um 2"), windows are also tried over the run with
+  those items left out. A window found there masks the digits it holds and any phone it touches. Without it, a one-digit aside joined by
+  filler leaves a card group visible in 27.3% of random cards (20.4% for a bare digit); with it, 0.0%.
+- **Count words (rc-b, main's `isCount` and `ledIn`).** While card words are live, two kinds of digit word are counts, not digits:
+  - a lone digit word right after last, next, first, other or final ("the last four is 1111");
+  - the words two, three, four, five, six and eight before an item's first other digit, when the text before that digit, without them,
+    is lead-in ("the last eight are 1111 1111").
+
+  These words neither join nor break, and they are never masked.
 - **Complete phone.** Consecutive whole groups of one separator-run in one of these shapes:
   - NXX NXX XXXX (3-3-4, with N = 2 to 9);
   - one NANP group of 10;
@@ -117,11 +133,12 @@ How the spec applies the fixed rules (rows cite these letters):
   1. A candidate that crosses no edge of any complete phone is taken. A window *crosses* a phone's edge when it holds digits on both sides of
      the phone's first digit, or on both sides of its last digit.
   2. A card-shaped candidate that starts at a phone's first digit, or right after its lead, is never dropped against that phone (D-118).
-  3. A card-shaped candidate that starts strictly inside a phone and crosses its last digit is dropped against that phone only in two cases:
-     a card-shaped window starts exactly at the phone's end, or a complete phone follows it directly. Otherwise it is kept against that phone.
+  3. A card-shaped candidate that starts strictly inside a phone and crosses its last digit is dropped against that phone only when a
+     card-shaped window starts exactly at the phone's end. Otherwise it is kept against that phone.
   4. Against every other phone whose edge it crosses, a candidate is dropped only when **every digit of it outside that phone stays masked**.
      The digits count as masked when they are covered by taken windows that cross none of that phone's edges, together with those windows'
-     continuation. A directly adjacent complete phone also counts: two phones side by side are two numbers.
+     continuation. An adjacent complete phone does **not** count (D-133). A Luhn window across two adjacent phones is therefore taken, and
+     both phones are masked (FL-175(b)). The rule is Luhn only, with no brand-shape exception (D-119, D-122).
   5. Order: drops are applied until none applies. Then the remaining candidate that crosses the fewest phone edges (leftmost first, longest
      first) is taken, and step 4 runs again.
 
@@ -135,7 +152,9 @@ How the spec applies the fixed rules (rows cite these letters):
   1. Every caller free-text field (name, products, request) that holds a masked digit.
   2. A saved number's extension, when the number plus the extension holds a window. The exception: when a card-shaped window starts at the
      number's first printed digit (D-116), the whole number is hidden instead.
-  3. A number only when it holds a window by itself, with any printed `+cc`.
+  3. A number only when it holds a window by itself, with any printed `+cc`. When the printed numbers hold a window only together (a saved
+     number and the caller ID), the caller ID is hidden first, since it is not proof of who called. The saved number, confirmed on
+     read-back, is hidden only if a window is still left.
 
   Digits are judged as printed: the unprinted `1` of a stored E.164 never counts. The sent text is screened again after the 480-character
   cut, on the fields that remain.
@@ -146,6 +165,14 @@ How the spec applies the fixed rules (rows cite these letters):
   - saved number: `A number was given and is not shown (it may be a card number).`;
   - caller ID: `a number not shown (it may be a card number)` in place of the number;
   - extension: `Call back 416 555 0101 (extension not shown) (confirmed on this call).`
+
+  **The safety line (D-133, RD-N31).** A note carries the line `A number was removed for safety; please check the call recording or call
+  back.` exactly once, in two cases:
+  - rule G hides a whole saved number or the caller ID;
+  - rule D masked a complete phone in a caller item of the call (the transcript lost a number the caller said).
+
+  It holds no digit, so it can never complete a window. It goes right after the call-back line, or in its place when there is none. It is
+  counted in the 480 characters and is never cut.
 - **H, unchanged.**
   - The security code rule: a labelled 3 or 4 digit code goes only when the same text holds a card.
   - Card naming for withdrawal.
@@ -199,8 +226,9 @@ How the spec applies the fixed rules (rows cite these letters):
 | RD-24 | T2, TR, G | `my number is 416 555 0103` → `90210` | `my number is [M]` → `[M]` (a phone said alone in its turn, masked by the next: rule 5 does not apply, chk-6) | A, D, F | D-119 | 6 wins | FL-171 | – |
 | RD-25 | T2, TR, G | `my number is 416 555 0101` → `742 Evergreen Terrace` | `my number is [M]` → `[M] Evergreen Terrace` | A, D, F | D-1 | 6 wins | FL-171 | – |
 | RD-26 | TR, G, K | `call me at 416 555 0104` → `456#` (k) | `call me at [M]` → `[M]#` | A, D, F | D-1 | 6 wins | FL-171 | – |
-| RD-27 | T1, TR, G | `my number is 416 555 0101, 416 555 0199` | unchanged | B4 (adjacent phones) | plain | 7 | FL-175 | main T1 masks 44.9%, TR 98.5% |
-| RD-28 | all | `my number is 416 555 0101 or 416 555 0199` | unchanged (word join; B4 adjacent phones) | F, B4 | plain | 7 | FL-175 | main TR 98.5% |
+| RD-27 | T1, TR, G | `my number is 416 555 0101, 416 555 0199` | `my number is [M]` (`4165550101416555019` passes Luhn across both phones) | A, B4 (an adjacent phone gives no cover), D | plain, D-133 (rev 3) | 6 wins | FL-175(b) | rev 2 kept both; main T1 masks 44.9%, TR 98.5% |
+| RD-28 | all | `my number is 416 555 0101 or 416 555 0199` | `my number is [M] or [M]` (word join) | F, A, B4, D | plain, D-133 (rev 3) | 6 wins | FL-175(b) | rev 2 kept both; main TR 98.5% |
+| RD-28r | T1, TR, G | rate: two random phones (section 5), joined by `, ` or ` or `, or said in two turns | a phone lost in 86.6% ±2.0 (555 phones); 83.8% with random NANP phones (check) | A, B4, D | D-133 (rev 3) | 6 wins | FL-175(b) | main 98.5% / 97.9% |
 | RD-29 | T1, IN, TR, G | rate: `my number is NXX 555 01NN NNNNN` (generator in section 5) | masked in 30.2% ±2.0 | A, D | FL-157 re-measured, chk-7 (rev 2) | 6 wins | FL-171 | main T1 10.8%, main TR 47.7% |
 | RD-97 | T1, TR, G | `I need 4 boxes of 12 by 30, call me at 416 555 0101` | unchanged (no run of 4 or more digits before the phone) | F | chk table (rev 2) | 7 | no | – |
 | RD-98 | TR | `my number is 416 555 0103` → `90210`, the number still unconfirmed | both `[M]`; `burned_digits` holds `416555010390210`, so the read-back asks for the number again; the call's caller ID is not screened and stays for the call-back | H (S-1) | chk-6 (rev 2) | 7: the lead is not lost | no | – |
@@ -272,7 +300,12 @@ How the spec applies the fixed rules (rows cite these letters):
 | RD-81 | T1, TR, G | `my card is 4111 1111 1111 1111 123` | `my card is [M]` | C | plain | 6 | no | – |
 | RD-82 | T1 | `"a " × 80`, then `my card is 4111 1111 1111 1111 22` | holds `[M]`, no digit | C | D10-Q3 | 6 | no | – |
 | RD-103 | T1, TR, G | `my card is 4111 1111 wait 1111 1111`; `4111 1111? 1111 1111` | `my card is [M] wait [M]`; `[M]? [M]` | A, F (word join) | chk-2 (rev 2) | 6 | no | rev 1 kept the whole card |
-| RD-104 | T2, TR, G | `my card is 4111 1111` → `wait 1111 1111` | unchanged → unchanged | (no join: "wait" is not edge filler) | chk-2 (rev 2) | 6: kept | FL-174 | main the same |
+| RD-104 | T2, TR, G | `my card is 4111 1111` → `wait 1111 1111`; also `sorry the rest is 1111 1111`, `the next ones are 1111 1111`, and `my card is 4111 1111 1111` → `hold on 1111` | each unchanged | (no join: these words are neither edge filler nor lead-in) | chk-2, rc (rev 3) | 6: kept | FL-174 | main keeps every one too |
+| RD-109 | TR, G | `4111 1111` → `I have 2 decks` → `1111 1111` | `[M]` → `I have 2 decks` → `[M]` | A, F (aside) | rc-a (rev 3) | 6 | no | rev 2 kept all three; equals main |
+| RD-110 | TR, G | `my card is 4111 1111` → `hold on 1 second` → `1111 1111`; also with `give me 2 minutes` and `about 3 of them` as the aside | `my card is [M]` → the aside unchanged → `[M]` | A, F (aside) | rc-a (rev 3) | 6 | no | rev 2 kept; equals main |
+| RD-111 | TR, G | `my card is 4111 1111` → `the last eight are 1111 1111`; also `the last eight digits are 1111 1111` | `my card is [M]` → `the last eight are [M]` (and `the last eight digits are [M]`) | A, F (count words) | rc-b (rev 3) | 6 | no | rev 2 kept; main the same digits masked |
+| RD-112 | TR, G | `my card is 4111 1111 1111 1111` → `the last four is 1111` | `my card is [M]` → `the last four is [M]` ("four" is a count) | C, F (count words) | rc-b (rev 3) | 6 | no | rev 2 masked "four" as a digit |
+| RD-113 | TR, G | rate: a random Visa-16 said `my card is AAAA BBBB` → `um N` (or `N`) → `CCCC DDDD`, seed 11, N 2,000 | no card group left: 0.0% | A, F (second join) | rc-a (rev 3) | 6 | no | rev 2 left a group in 27.3% (20.4% bare) |
 | RD-105 | T1, TR, G | `my card is 4111 1111 1111 1111 for 1111 boxes` | `my card is [M] for 1111 boxes` (no window crosses the word; continuation does not) | F, C | chk-5 (rev 2) | – | FL-176 | – |
 | RD-106 | TR, G | `my card is 4111 1111 1111 1111` → `159` → `four five` | `my card is [M]` → `[M]` → `four five` (past the 19th digit, and no window holds it) | C | chk-5 (rev 2) | – | FL-176 | – |
 | RD-107 | T1, TR, G | rate: `my card is <random Visa-16, 4-4-4-4> for NNNN boxes` | `NNNN` masked in 90.7% ±2.0 (windows cross the word join) | A, F | chk-2 cost (rev 2) | 7 lost | FL-177 | rev 1 0%; main T1 0% |
@@ -326,22 +359,24 @@ wording is rule G's.
 | RD-N14 | NT, NP | name `four one one one`, products `one one one one a`, `one one one one b`, `one one one one c` | all hidden; `Product inquiry` kept | 2, G1 | D-123 | 6 | FL-161 | – |
 | RD-N15 | NT, NP | saved `+14165550100 ext 0005`, also `ext 00056` and `ext 000500` | `Call back 416 555 0100 ext 0005 (confirmed on this call).` shown whole (the printed digits hold no window) | G | C-2, R3-3 | 7 | no | pin `(extension not shown)` |
 | RD-N16 | NT, NP | saved `+14165550101 ext 12`, `+14165550109 ext 123` | shown whole, with the extension | G | C-2 | 7 | no | extension.test pin |
-| RD-N17 | NT, NP | saved `+14242424242 ext 424242` | `A number was given and is not shown (it may be a card number).` | G2 exception (card-shaped from the first printed digit) | D-116, S-1 | 6 wins | FL-178 | – |
-| RD-N18 | NT, NP | rate: F-01c draw: 300 draws of `draw(130)` (saved `+141655501NN ext` + 2 to 6 digits) | 34 hidden (card-shaped from the first digit, such as `416 555 0147 ext 545658`), 38 `(extension not shown)`, 228 whole; tolerance 0 | G2 | F-01c blocked report, chk-8 (rev 2) | 6 wins for the 34 | FL-178 | pin "never hidden unless …" |
+| RD-N17 | NT, NP | saved `+14242424242 ext 424242` | `A number was given and is not shown (it may be a card number).`, then the safety line | G2 exception (card-shaped from the first printed digit) | D-116, S-1 | 6 wins | FL-178 | – |
+| RD-N18 | NT, NP | rate: F-01c draw: 300 draws of `draw(130)` (saved `+141655501NN ext` + 2 to 6 digits) | 34 hidden (card-shaped from the first digit, such as `416 555 0147 ext 545658`), each with the safety line; 38 `(extension not shown)`; 228 whole; tolerance 0 | G2 | F-01c blocked report, chk-8 (rev 2) | 6 wins for the 34 | FL-178 | pin "never hidden unless …" |
 | RD-N19 | **test fix, not a rule row** | `caller_digits.test.ts` line 26, `HIDDEN = "not shown"`, also matches `(extension not shown)` | `HIDDEN` becomes `is not shown (it may be a card number)` | – | F-01c contradiction 1 | – | no | pin |
-| RD-N20 | NT, NP, CP | caller ID `+378282246310005`; `+4222222222222` | `a number not shown (it may be a card number)` in the text, on the page and in "Called from" | A, G3 | D-116, C-6 | 6 wins | FL-159 | – |
-| RD-N21 | NT, NP | saved `+4111111111111111`, `+378282246310005`, `3782 822463 10005` | `A number was given and is not shown (it may be a card number).` | A, G3 | D-116 | 6 | no | – |
+| RD-N20 | NT, NP, CP | caller ID `+378282246310005`; `+4222222222222` | `a number not shown (it may be a card number)` in the text, on the page and in "Called from"; the note also carries the safety line | A, G3 | D-116, C-6 | 6 wins | FL-159 | – |
+| RD-N21 | NT, NP | saved `+4111111111111111`, `+378282246310005`, `3782 822463 10005` | `A number was given and is not shown (it may be a card number).`, then the safety line | A, G3 | D-116 | 6 | no | – |
 | RD-N22 | NT, NP | name `四一一一一一一一一一一一一一一`; name `four one one one one one x one one one one one one x one one one one` | name hidden (the first by S-5; the second by a window) | 2, G1, H | F01-A edge tests | 6 | no | – |
-| RD-N23 | NT, NP | saved `+14165550123` and caller ID `+14165550199`, both printed | both shown | B4 (adjacent phones) | R3-1 | 7 | FL-175 | lane hid 51.7% |
+| RD-N23 | NT, NP | saved `+14165550123` and caller ID `+14165550199`, both printed (as `416 555 0123`, `416 555 0199`); and rate: 4,000 draws of saved `+1NXX55501NN` beside caller ID `+1NXX55501NN` (seed 11, printed digits only) | the fixed pair: `Call back 416 555 0123 (confirmed on this call).`, `They called from a number not shown (it may be a card number).`, and the safety line (`41655501234165550199` holds a Luhn window). Rate: the caller ID hidden in 86.6% ±2.0, each with the safety line; the call-back number hidden in 0.0% (G3 hides the caller ID first) | A, B4, G3 | R3-1, D-133 (rev 3) | 6 wins; 7 keeps the call-back | FL-175(b) | rev 2 showed both; the check's 85% hid the call-back number |
 | RD-N24 | NP | Who card: name `4242`, caller ID `+424242424242` printed next to it | name hidden; the caller ID shown | G1 | R3-7, chk-8 (rev 2) | 6, 7 | FL-178 | rev 1 hid both |
 | RD-N25 | NT, NP | `cut_recheck`: name `Lee 4242`; saved `+14165550123 ext 09`; products `Bolt 9`, `Nut`, `Pipe` (each padded with `a` to 60 characters); service `Roof and gutter repair` (padded to 170) | sent text after the cut: name hidden, `Call back 416 555 0123 ext 09` shown. Page: name and the `Bolt 9` product hidden, number shown | G (screened again after the cut) | FL-164 | 6, 7 | no | – |
 | RD-N26 | NT, NP | services configured as `4111`, `1111a`, `1111b`, `1111c` | shown | 1 | D-127 | – | FL-166 | – |
 | RD-N27 | NT, NP | bookings Fri 4 Jan 2030 13:56, Fri 4 Jan 2030 07:44, Mon 28 Jan 2030 05:29 | shown; never read | 1 | D-127 | 7 | FL-167 closes | lane |
 | RD-N28 | NT, NP | name `security code is 123`, no card | shown | H | D-127 | – | FL-168 | – |
 | RD-N29 | NT, NP | name `forty-one eleven eleven eleven eleven eleven eleven eleven`; name `肆壹壹壹壹壹壹壹壹壹壹壹壹壹壹壹` | shown | 2 (outside the set) | C-7 | 6 kept | FL-163 | – |
+| RD-N31 | NT, NP | name `Maria Lopez`; saved `+14242424242 ext 424242`; caller ID `+14165550199` | `Maria Lopez (confirmed on this call).`; `A number was given and is not shown (it may be a card number).`; `A number was removed for safety; please check the call recording or call back.`; `They called from 416 555 0199 (not proof of who called).` The safety line appears once | G, the safety line | D-133 (rev 3) | 7's intent, 6 held | no | new |
+| RD-N32 | NT, NP | caller turns `my number is 416 555 0103` → `90210` (RD-24, both masked by rule D); saved `+14165550188` confirmed later; no caller ID | `Call back 416 555 0188 (confirmed on this call).`, then `A number was removed for safety; please check the call recording or call back.` | D, the safety line | D-133 (rev 3) | 7's intent | no | new |
 | RD-N30 | NT, NP | rate: 3,000 draws of name `Unit NNNN` beside saved `+141655501NN` (seed 130) | name hidden in 29.3% ±2.5; number hidden in 0.0% | G1 | C-1, chk-8 (rev 2) | 7 | FL-178 | rev 1 hid 18.3% of numbers |
 
-**Row count: 138.** That is 108 voice, text and inbound rows (RD-01 to RD-108) and 30 note rows. A row that lists alternatives asks for one
+**Row count: 146.** That is 114 voice, text and inbound rows (RD-01 to RD-113 and RD-28r) and 32 note rows (RD-N01 to N32). A row that lists alternatives asks for one
 RED for each.
 
 Revision 2 changed 28 rows:
@@ -352,6 +387,15 @@ Revision 2 changed 28 rows:
 - RD-N19, now marked as a test fix.
 
 It also added 12 rows: RD-97 to RD-108.
+
+Revision 3 changed 8 rows:
+- RD-27 and RD-28, now masked (D-133);
+- RD-104, widened to every split main keeps;
+- RD-N17, N18, N20 and N21, which now carry the safety line;
+- RD-N23: the caller ID is hidden, with the line.
+
+It also added 8 rows: RD-28r, RD-109 to RD-113, RD-N31 and RD-N32. Every changed and added row was re-run on `ref3.mts`. Every other row
+gives the same output on `ref3.mts` as on `ref2.mts`, including the note rows N01 to N30 apart from N23.
 
 ## 5. Named limits to write (`docs/limitations.md`, with RD-2's docs)
 
@@ -368,8 +412,8 @@ It also added 12 rows: RD-97 to RD-108.
 | FL-171 | A phone in one run with other digits is masked whole when a window passes Luhn. That covers digits in the same text, after a word join, or in a later item, including a phone said alone in its own turn that later items complete (chk-6). Measured: ZIP 30.2%, house number 19.4%, `extension` + 3 digits 9.7%, `ext` + 4 digits 20.9%, ZIP said next turn 30.2%, `unit NNNN, call me at <phone>` 28.0%. For T1 and inbound texts this is a rise from main T1's 10.8%. For TR and G it is a fall from main's 47.7%. The cause is D-118 and D-119: windows from the phone's first digit that end inside the ZIP. It cannot be reduced without breaking those rulings. Show the figure to Bobby; it does not block the REDs (chk-7). Rows RD-14 to RD-29, RD-39 to RD-43, RD-53, RD-54 | FL-157 |
 | FL-172 | A glued group that holds a Luhn window is masked whole. Random numbers of 14 digits 27.9%, 17 digits 81.7%, 19 digits 95.1%, in every path, inbound texts included. That equals main TR and G. Rows RD-84, RD-85, RD-88; Q1 | FL-170 |
 | FL-173 | Withdrawn. A card glued after another digit is now masked (RD-85, RD-108) | – |
-| FL-174 | A card split across items by a word that is not edge filler is kept: "my card is 4111 1111" → "wait 1111 1111". Measured 100% of such splits, the same as main. Row RD-104 | – |
-| FL-175 | Rule B's two costs. (a) A phone said right before a card is masked when a card-shaped window starts at its first digit or after its lead (D-118): 13.8% of random phone-then-card inputs, in one text or the next turn. (b) Two complete phones side by side are never joined: 0.0% are lost, against 86.6% without B (seed 11, N 4,000). A Luhn window across two adjacent phones can therefore stay visible. That is the one place where 7 is kept over 6 (Q2). Rows RD-04, 05, 27, 28, 49, 51, 52, 59, N23 | – |
+| FL-174 | A card split across items by words that are neither edge filler nor lead-in is kept. Examples: "wait 1111 1111", "sorry the rest is 1111 1111", "hold on 1111", "it ends 1111", "ends in 1111", "the next ones are 1111 1111", "the other four are … / and the final four are …". Main keeps every one of these too (re-check): no card digit that main removes is kept. Asides of 1 or 2 digits and count words no longer split a card (RD-109 to RD-113). Row RD-104 | – |
+| FL-175 | Rule B's two costs. (a) A phone said right before a card is masked when a card-shaped window starts at its first digit or after its lead (D-118): 13.8% of random phone-then-card inputs, in one text or the next turn. (b) D-133: a Luhn window across two adjacent complete phones is masked, and both phones go (6 wins; Luhn only, with no brand-shape exception, D-119, D-122). Cost: a number is lost in 86.6% of 555 phone pairs and 83.8% of random NANP pairs, whether joined by a comma, by "or" or across two turns (seed 11, N 4,000); main today loses 98.5% / 97.9%. In the note, G3 hides the caller ID first, so a saved number beside a caller ID loses the caller ID in 86.6% and the call-back number in 0.0%. If the saved number went instead, about 85% of such notes would hide the call-back number (check). Every such note carries the safety line. Rows RD-04, 05, 27, 28, 28r, 49, 51, 52, 59, N23 | – |
 | FL-176 | Digits that no Luhn window holds are kept beside a mark when they come after the 19th digit in a later item ("159" → "four five"; 53 of 2,700 three-item tails kept), or after a word join ("for 1111 boxes"). No card that starts at the window holds them. Rows RD-105, RD-106 | – |
 | FL-177 | Over-masking by continuation and word joins: the rest of a card's separator-run (`1111. 12 boxes` loses the 12); a later item's digits up to the 19th (`4 boxes please` reads `[M] boxes please`); and a number of 4 or more digits after a word in the same item, when a window crosses the word (`<card> for NNNN boxes` 90.7%). Numbers of fewer than 4 digits after a word are never masked (0.0%). Rows RD-12, RD-13, RD-70, RD-107 | – |
 | FL-178 | The note. A caller's free-text field that completes a window with another field is hidden: `Unit NNNN` beside a number 29.3%. An extension is dropped when the number plus the extension holds a Luhn-only window: 4 digits 9.6%, 5 digits 17.4%, 6 digits 31.4%. The whole number is hidden when a card-shaped window starts at its first printed digit (D-116): 3 digits 10.8%, 4 digits 9.8%, 5 digits 10.2%, 6 digits 18.2% (416 numbers, where the leading 4 makes Visa shapes common). The lead's number is never hidden for another field's digits. Rows RD-N07 to N13, N17, N18, N24, N30 | FL-152's C-2 text; the step-down order of FL-161 |
@@ -379,8 +423,12 @@ FL-166 and FL-168 are unchanged.
 
 ## 6. Open questions for Bobby
 
-Two questions remain open. Both have a default the table follows. Q3 of revision 1 is decided, not Bobby's (chk-8): free text is hidden
-first, then the extension, then the number (rule G). The cost is FL-178, and the shown text never holds a window.
+Two questions remain open, and each has a default that the table follows.
+
+Settled since revision 2:
+- **Q3 of revision 1** is not Bobby's (chk-8). Free text is hidden first, then the extension, then the number (rule G). The cost is
+  FL-178, and the shown text never holds a window.
+- **Q2(b)** is ruled by D-133 (Bobby via the CTO): mask a Luhn window across two adjacent phones (FL-175(b)).
 
 - **Q1. May T1 and inbound texts stay narrower than TR and G?** Narrower means also web forms and tool arguments. It would take main T1's
   reach: windows only from group starts, and words always end a run.
@@ -389,21 +437,20 @@ first, then the extension, then the number (rule G). The cost is FL-178, and the
     - glued 17-digit numbers masked 42.4% instead of 81.7%;
     - glued 14-digit numbers 19.1% instead of 27.9%;
     - glued 19-digit numbers 52.2% instead of 95.1%;
-    - `unit NNNN, call me at <phone>` 0.0% instead of 28.0%.
-  - Two phones, joined by a comma or by "or", are 0.0% either way. Revision 1's "98.5%" was main's CardScreen, which has no rule B.
+    - `unit NNNN, call me at <phone>` 0.0% instead of 28.0%;
+    - two phones joined by "or": 0.0% instead of 86.6%. Joined by a comma, the figure is 86.6% either way.
   - What the narrower T1 would keep, as main T1 does today: `it's 9` plus a card glued into its first group (63.3%), and a card split by
     one word (100%).
   - TR and G must keep the full reach in either case (chk-1, chk-2).
-- **Q2. Rule B's two choices.** Rule B itself is required: without it, 81% to 97% of phones beside a card are lost (rev 1, Q2).
-  - **(a) A phone said just before a card, where a card-shaped window starts at the phone.**
-    - Default: mask it (D-118, "6 wins"): 13.8% of phone-then-card inputs, rows RD-04, 05, 49, 51, 52, 59.
-    - Keeping it would reopen the leaks of RD-100 and RD-101, and the F-6 M6 keep pin stays dropped.
-  - **(b) Two complete phones side by side.**
-    - Default: never joined (0.0% lost).
-    - The cost: a Luhn window across two adjacent phones can stay visible (FL-175(b)). That is the only row where invariant 7 is kept over
-      fixed rule 7. A real card needs 13 to 19 digits, and two phones in 3-3-4 shape are 20, so any such window takes a part of each phone.
-    - Masking instead would lose 86.6% of such pairs.
-    - Confirm (b), or rule that 6 wins here too.
+- **Q2(a). A phone said just before a card, where a card-shaped window starts at the phone.** Rule B itself is required (rev 1, Q2).
+  - **Default: mask it** (D-118, "6 wins"): 13.8% of phone-then-card inputs, rows RD-04, 05, 49, 51, 52, 59.
+  - Keeping it would reopen the leaks of RD-100 and RD-101. The F-6 M6 keep pin stays dropped.
+
+**Revisit (Bobby's morning list), not an open question.** Mask a window across two adjacent phones only when it is card-shaped.
+- Cost: 40.6% of 555 pairs and 37.5% of random NANP pairs lose a number (check), instead of 86.6% / 83.8%.
+- It relaxes D-119 ("Luhn alone"), and D-133 rules it out for now.
+- A related choice: in the note, the saved number and the caller ID are not joined to each other, though each is still joined to the free
+  text.
 
 ## 7. Frozen tests that must change
 
@@ -442,6 +489,10 @@ author changes them in a commit of their own.
   - The seven name, product and Chinese-numeral cases stay as they are, as do the R3-1 cases.
 - `tests/unit/call_note/extension.test.ts`
   - "the number is shown, the extension is not" and "never agreed to: the page shows it the same way, marked": now shown whole (RD-N16).
+- New REDs, no frozen test changes: the safety line (RD-N31, N32, and the lines added to N17, N18, N20, N21, N23). The frozen tests that
+  check hidden numbers (`extension.test.ts` `HIDDEN`, `call_note_page.test.ts` "a caller ID that may be a card …") use `toContain`, so the
+  added line does not break them. `whole_text.test.ts` "two numbers that make a card together are not both shown on the page" stands:
+  G3 now hides the caller ID first.
 - Re-run, and change only if they break:
   - `tests/unit/card_stream/card_chance_rate.test.ts` (it bounds card naming, which RD-2 leaves as it is);
   - `tests/integration/follow_ups/inbound_card_screen.test.ts`;
