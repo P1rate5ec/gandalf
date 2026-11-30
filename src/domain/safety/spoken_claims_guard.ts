@@ -2,8 +2,8 @@ import { type BareNumberClaim, findBareNumberClaims } from "./bare_numbers.js";
 import type { SpokenClaim } from "./claim_types.js";
 import {
 	findCommercialTerms,
+	freeJoinsAnotherNoun,
 	freeSubjects,
-	joinsAnotherNoun,
 } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
 import type { FactLedger } from "./fact_ledger.js";
@@ -349,9 +349,11 @@ function guardSentence(sentence: string, ledger: FactLedger): Found[] {
 	}
 	found.push(...splitAmountViolations(sentence, claims));
 	for (const match of findCommercialTerms(sentence)) {
-		// td-fix F-1 r2: a "free" with another noun joined to it ("a free estimate and
-		// installation", "Estimates are free, plus delivery") is never passed by any grant.
-		const joined = match.base_term === "free" && joinsAnotherNoun(sentence);
+		// td-fix F-1 r2 / O-1: a "free" with another noun joined to its own noun phrase ("a free
+		// estimate and installation", "Estimates are free, plus delivery") is never passed by any
+		// grant; a later clause of its own ("..., and we can book one") is not a joined noun.
+		const joined =
+			match.base_term === "free" && freeJoinsAnotherNoun(sentence, match);
 		if (
 			!joined &&
 			(ledger.hasTerm(match.term) || ledger.hasTerm(match.base_term))

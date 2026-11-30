@@ -175,21 +175,177 @@ const COPULA_BEFORE =
 /**
  * td-fix F-1 r2: another noun joined to a "free" ("a free estimate and installation",
  * "Estimates are free, plus delivery", "... delivery too", "... as well as delivery", "... with
- * delivery", "... and so is delivery", "Delivery and estimates are both free"). Anywhere in the
- * sentence: a "free" in such a sentence is never passed by a grant. Biased toward flagging.
+ * delivery", "... and so is delivery", "Delivery and estimates are both free"). Used on a
+ * configured fact's subject; a spoken "free" is checked by freeJoinsAnotherNoun instead.
  */
 const JOINS_ANOTHER_NOUN =
 	/\b(?:and|or|nor|plus|too|both|either|included|including|includes|with|along\s+with|as\s+well(?:\s+as)?|(?:so|as)\s+(?:is|are|was|were|will|would|does|do|did|can))\b|[&+]/i;
 
-/** True when the sentence joins another noun to a commercial "free" (see JOINS_ANOTHER_NOUN). */
+/** True when `text` joins another noun (see JOINS_ANOTHER_NOUN). */
 export function joinsAnotherNoun(text: string): boolean {
 	return JOINS_ANOTHER_NOUN.test(text);
 }
 
-/** What may follow the free's subject phrase: a short scope ("for your deck"), then the end. */
-const FREE_TAIL = /^(?:\s+(?:for|at|on|in|from|by|to)\b[^,;:]*)?[\s.!?]*$/i;
-/** After "<subject> is/are free": nothing but "of charge" and the end of the sentence. */
-const COPULA_TAIL = /^(?:\s+of\s+charge)?[\s.!?]*$/i;
+/**
+ * td-fix O-1: words that add something to a "free" wherever they sit in its sentence, before or
+ * after it ("plus delivery", "delivery too", "and so is delivery", "delivery is included").
+ * Every word here is also in JOINS_ANOTHER_NOUN, so nothing round 2 passed is now blocked.
+ * Never "and" / "or" / "with" alone (see freeTail).
+ */
+const ADDS_TO_FREE =
+	/\b(?:nor|plus|too|both|either|included|including|includes|along\s+with|as\s+well(?:\s+as)?|(?:so|as)\s+(?:is|are|was|were|will|would|does|do|did|can))\b|[&+]/i;
+/** A clause of its own that brings another thing in ("and we include delivery"). */
+const CLAUSE_ADDS = /\b(?:include|covers?|covered)\b/i;
+/** Who a free estimate is "with": a person, never a thing ("with us", "with our estimator"). */
+const WITH_PERSON =
+	/^\s*with\s+(?:us|me|you|someone|somebody|(?:one\s+of\s+)?(?:our|the|an?|your)\s+(?:own\s+)?(?:estimators?|team|crew|staff|technicians?|specialists?|experts?))\b/i;
+/** A person opening a clause of its own ("and an estimator comes out to measure"). */
+const PERSON_START =
+	/^(?:someone|somebody|(?:one\s+of\s+)?(?:our|the|an?)\s+(?:own\s+)?(?:estimators?|team|crew|staff|technicians?|specialists?|experts?))\b/i;
+/** A scope after "free <subject>": "for your deck, fence or porch", "by our estimator". */
+const SCOPE_START = /^\s*,?\s*(?:for|at|on|in|from|by|to)\b/i;
+/** A spoken yes after the phrase: "Free estimates, yes." */
+const FILLER =
+	/^(?:yes|sure|absolutely|definitely|certainly|of\s+course)\s*(?=[,;:.!?-]|$)/i;
+/** Separators and coordinators between the free's phrase and what follows it. */
+const LINK = /^(?:\s*[,;:-])*\s*(?:(?:and|or|but|so|then|nor)\b(?:\s*,)?\s*)*/i;
+/** A pronoun opening a clause of its own (apostrophes removed: "theres", "well", "lets"). */
+const PRONOUN_START = new Set([
+	"i",
+	"im",
+	"ill",
+	"id",
+	"ive",
+	"we",
+	"were",
+	"well",
+	"wed",
+	"weve",
+	"you",
+	"youre",
+	"youll",
+	"youd",
+	"it",
+	"its",
+	"itll",
+	"they",
+	"theyre",
+	"theyll",
+	"he",
+	"she",
+	"there",
+	"theres",
+	"lets",
+]);
+/** A verb opening a clause or a coordinated verb ("or have someone call you", "and take ..."). */
+const CLAUSE_VERB = new Set([
+	"want",
+	"would",
+	"shall",
+	"should",
+	"can",
+	"could",
+	"will",
+	"may",
+	"might",
+	"do",
+	"does",
+	"is",
+	"are",
+	"have",
+	"take",
+	"book",
+	"schedule",
+	"set",
+	"call",
+	"measure",
+	"see",
+	"check",
+	"talk",
+	"speak",
+	"discuss",
+	"let",
+	"leave",
+	"need",
+	"where",
+]);
+/** Right after "free <subject>" with no separator: a verb of the free's own clause only. */
+const DIRECT_VERB = new Set([
+	"is",
+	"are",
+	"was",
+	"will",
+	"would",
+	"can",
+	"could",
+	"should",
+	"booked",
+	"scheduled",
+	"arranged",
+]);
+/** Words before the subject that describe it without changing it ("a free on-site estimate"). */
+const MODIFIER = new Set([
+	"onsite",
+	"on-site",
+	"in-home",
+	"in-person",
+	"no-obligation",
+]);
+
+const firstWord = (text: string): string =>
+	/^([a-z0-9'’]+)/i.exec(text)?.[1]?.toLowerCase().replace(/['’]/g, "") ?? "";
+
+type Tail = "ok" | "joined" | "shape";
+
+/**
+ * td-fix O-1: what follows a free's own noun phrase. "ok": nothing, a scope (free-form only), a
+ * person it is "with", a spoken yes, or a clause of its own (opened by a pronoun, a verb, a person
+ * or "where", after an optional separator or "and / or / so / then"). "joined": another noun
+ * ("and installation", ", then delivery", "with delivery") or a word that adds to the free.
+ * "shape": anything else (the free cannot be tied to its subject).
+ */
+function freeTail(rest: string, freeForm: boolean): Tail {
+	if (ADDS_TO_FREE.test(rest)) return "joined";
+	let text = rest;
+	for (;;) {
+		if (/^[\s.!?]*$/.test(text)) return "ok";
+		if (/^\s*,?\s*with\b/i.test(text)) {
+			const person = WITH_PERSON.exec(text.replace(/^\s*,/, ""));
+			if (person === null) return "joined";
+			text = text.replace(/^\s*,/, "").slice(person[0].length);
+			continue;
+		}
+		if (freeForm && SCOPE_START.test(text)) {
+			// The scope runs to the end; a "with" in it must still be a person.
+			const withs = [...text.matchAll(/\bwith\b/gi)];
+			return withs.every((w) => WITH_PERSON.test(text.slice(w.index)))
+				? "ok"
+				: "joined";
+		}
+		const link = LINK.exec(text)?.[0] ?? "";
+		const clause = text.slice(link.length);
+		const linked = link.trim() !== "";
+		const filler = FILLER.exec(clause);
+		if (linked && filler !== null) {
+			text = clause.slice(filler[0].length);
+			continue;
+		}
+		const word = firstWord(clause);
+		const opensClause = linked
+			? PRONOUN_START.has(word) ||
+				CLAUSE_VERB.has(word) ||
+				PERSON_START.test(clause)
+			: DIRECT_VERB.has(word);
+		if (opensClause) {
+			if (CLAUSE_ADDS.test(clause)) return "joined";
+			const withs = [...clause.matchAll(/\bwith\b/gi)];
+			return withs.every((w) => WITH_PERSON.test(clause.slice(w.index)))
+				? "ok"
+				: "joined";
+		}
+		return linked ? "joined" : "shape";
+	}
+}
 
 /** "estimates" and "estimate" are one subject; "glass" stays "glass". */
 function singular(word: string): string {
@@ -219,49 +375,98 @@ function subjectPhrase(words: readonly string[]): string[] {
 	return phrase.map(singular);
 }
 
+/** Where a free-form subject ends: links, verbs, pronouns and words that add another thing. */
+const SUBJECT_STOP = new Set([
+	...NOT_A_SUBJECT,
+	...DIRECT_VERB,
+	...PRONOUN_START,
+	"by",
+	"from",
+	"then",
+	"but",
+	"nor",
+	"plus",
+	"where",
+	"sure",
+	"included",
+	"including",
+	"includes",
+]);
+
+type FreeAnalysis = { subject: string[]; joined: boolean };
+
 /**
- * td-fix F-1: the subject phrase a commercial "free" is about, in order, each word singular, so a
- * grant is tied to its subject ("estimate visit" granted by the business's estimates fact never
- * grants "free delivery"):
- * - "<subject> is/are free" with nothing after the free but "of charge": the subject in its
- *   clause ("Yes, our estimates are free" -> estimate);
- * - otherwise "free <subject>": the run of words after the free ("a free estimate visit" ->
- *   estimate visit), followed by nothing or one short scope ("for your deck");
- * - none (empty) when another noun is joined to it (joinsAnotherNoun), or when neither form fits;
- *   the term can then only pass by an exact grant, and never when another noun is joined.
+ * td-fix F-1 / O-1: the subject phrase a commercial "free" is about, in order, each word
+ * singular, so a grant is tied to its subject ("estimate visit" granted by the business's
+ * estimates fact never grants "free delivery"):
+ * - "<subject> is/are free" (optionally "of charge"): the subject in its clause ("Yes, our
+ *   estimates are free" -> estimate), then nothing or a clause of its own (freeTail);
+ * - otherwise "free <subject>": the run of words after the free up to a link, verb or pronoun
+ *   ("a free estimate visit" -> estimate visit; "a free on-site estimate" -> estimate), then
+ *   nothing, one scope ("for your deck, fence or porch"), a person it is "with", or a clause of
+ *   its own;
+ * - none (empty) when neither form fits. `joined` when another noun is joined to the free's own
+ *   phrase ("and installation", ", then delivery", "with delivery", "delivery too") or a word
+ *   anywhere before it adds to it ("plus", "both", "included"): such a free is never passed.
+ * A later clause with its own verb or pronoun, a coordinated verb, "with" a person, or a
+ * coordination inside a scope is not a joined noun (O-1).
  */
-export function freeSubjects(
-	text: string,
-	match: CommercialTermMatch,
-): string[] {
-	if (match.base_term !== "free" || joinsAnotherNoun(text)) return [];
+function analyseFree(text: string, match: CommercialTermMatch): FreeAnalysis {
+	const none = (joined: boolean): FreeAnalysis => ({ subject: [], joined });
+	if (match.base_term !== "free") return none(false);
 	const before = text.slice(0, match.start);
+	if (ADDS_TO_FREE.test(before)) return none(true);
 	const after = text.slice(match.end);
 	const copula = COPULA_BEFORE.exec(before);
 	if (copula !== null) {
-		if (!COPULA_TAIL.test(after)) return [];
+		const tail = freeTail(after.replace(/^\s+of\s+charge\b/i, ""), false);
+		if (tail !== "ok") return none(tail === "joined");
 		const clause = before
 			.slice(0, copula.index)
 			.split(/[,;:.!?]/)
 			.at(-1);
-		return subjectPhrase(wordsOf(clause ?? ""));
+		return { subject: subjectPhrase(wordsOf(clause ?? "")), joined: false };
 	}
-	const run = /^\s+([a-z0-9']+(?:\s+[a-z0-9']+)*)/i.exec(after);
-	if (run === null) return [];
-	const runText = run[1] ?? "";
-	const tokens = [...runText.matchAll(/[a-z0-9']+/gi)];
-	const link = tokens.findIndex((token) =>
-		NOT_A_SUBJECT.has(token[0].toLowerCase().replace(/'/g, "")),
-	);
-	const subject = link === -1 ? tokens : tokens.slice(0, link);
-	const last = subject.at(-1);
-	if (last === undefined) return [];
-	// After the subject words: a short scope or the end, never a further clause or noun.
-	const rest = after.slice(
-		run[0].length - runText.length + last.index + last[0].length,
-	);
-	if (!FREE_TAIL.test(rest)) return [];
-	return subject.map((token) => singular(wordsOf(token[0]).join("")));
+	const words: string[] = [];
+	let at = 0;
+	for (;;) {
+		const token = /^\s+([a-z0-9'’]+(?:-[a-z0-9'’]+)*)/i.exec(after.slice(at));
+		if (token === null) break;
+		const word = (token[1] ?? "").toLowerCase().replace(/['’]/g, "");
+		if (words.length === 0 && MODIFIER.has(word)) {
+			at += token[0].length;
+			continue;
+		}
+		if (SUBJECT_STOP.has(word)) break;
+		words.push(word);
+		at += token[0].length;
+	}
+	if (words.length === 0) return none(false);
+	const tail = freeTail(after.slice(at), true);
+	if (tail !== "ok") return none(tail === "joined");
+	return {
+		subject: words.map((word) => singular(wordsOf(word).join(""))),
+		joined: false,
+	};
+}
+
+/** The subject phrase of a commercial "free" (analyseFree); empty when it cannot be tied. */
+export function freeSubjects(
+	text: string,
+	match: CommercialTermMatch,
+): string[] {
+	return analyseFree(text, match).subject;
+}
+
+/**
+ * td-fix O-1: true when another noun is joined to this "free"'s own noun phrase (analyseFree);
+ * such a free is never passed by any grant.
+ */
+export function freeJoinsAnotherNoun(
+	text: string,
+	match: CommercialTermMatch,
+): boolean {
+	return analyseFree(text, match).joined;
 }
 
 const FACT_SUBJECT_FREE =
