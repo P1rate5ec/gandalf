@@ -32,7 +32,8 @@ the tail of `knowledge/decisions.md` (D-128 to D-135), the newest sections of `d
 Every claim is "implemented and tested in simulation". Nothing real was sent, called or deployed. **Pushed this run** (all on the CTO's
 APPROVED, mirrored to wiki): `main` fast-forwarded 4d0e7a0 -> `da2d1c7` (F-04 + k1; review `docs/reviews/2026-11-30-main-review-48cf22f-da2d1c7.md`),
 and branches k1/kernel 40b69f0, w1-f04 06be0f8, k1-fix 7dd1861, d10-a a4b1882, w1-f01b c3c3b8c, w1-f01c b330093, rd2 46085ad, main-next da2d1c7.
-**Not pushed** (local only, no APPROVED): k1/kernel `ff8a546`, lane/m1-approvals `88e863e`, lane/m2-hash `28bb487`, lane/rd2 `013b9b8`.
+**Pushed at 05:14** (CTO APPROVED, saved branches, never merged): k1/kernel `74427ff`, lane/m1-approvals `37ea396` (88e863e + a
+`wip: round 3, not reviewed` snapshot of the Opus subagent's work), lane/m2-hash `2fc54a9`, lane/rd2 `3f6512c`.
 
 ### Lane table
 
