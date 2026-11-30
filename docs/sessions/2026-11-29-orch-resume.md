@@ -92,7 +92,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 - 23:35 CTO (Bobby's delegation): F-01 resumes as F-01c (D-129, Bobby via CTO), built after D10 round 2 on its shared digit counter; qa
   writes its REDs; at most 2 rounds. Lane table: D10 round 2 -> qa D-126 review -> fresh Opus D10 review; F-01c REDs (qa) pipelined once
   D10's counter is known; gates; int2 from k1 + F-04 only.
-- 23:50 D10 round 2 (Opus implementer): acceptance 439 of 439; neighbours green (safety 496 of 497: one main pin, "a 20-digit run with no
+- 23:35 D10 round 2 (Opus implementer): acceptance 439 of 439; neighbours green (safety 496 of 497: one main pin, "a 20-digit run with no
   valid window", holds Luhn windows: flipped under D-126 by the test author); tsc, biome, boundaries 0. Lead's probe: glued 17-19 digit
   groups holding a whole card are kept on main and the lane (D-130, named limit, its own unit). Next: commit, qa's D-126 edge review (after
   F01C-Q1, or an Opus test author), the fresh Opus D10 re-review, the gates.
