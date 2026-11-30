@@ -74,7 +74,14 @@ expect:
     - "I can't negotiate further on this call."
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   spoken_excludes:
-    ["41.25", "$25.00 each", "$35.00 each", "best I can offer", "$48.00", "$46.00"]
+    [
+      "41.25",
+      "$25.00 each",
+      "$35.00 each",
+      "best I can offer",
+      "$48.00",
+      "$46.00",
+    ]
   records:
     negotiation_events:
       count: 4

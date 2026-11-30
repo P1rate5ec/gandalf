@@ -53,7 +53,16 @@ expect:
     - "I've passed your offer of $30.00 each for 10 to the owner, who will review it and get back to you."
     - "I've passed your offer of $44.00 each for 10 to the owner, who will review it and get back to you."
   spoken_excludes:
-    ["41.25", "412.50", "$41", "best I can offer", "$48.00", "$46.00", "$480.00", "$460.00"]
+    [
+      "41.25",
+      "412.50",
+      "$41",
+      "best I can offer",
+      "$48.00",
+      "$46.00",
+      "$480.00",
+      "$460.00",
+    ]
   llm_requests_exclude: ["41.25", "4125", "412.50", "41250"]
   records:
     negotiation_events:
