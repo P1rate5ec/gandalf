@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	type Decision,
 	formatMoneyForSpeech,
+	OWNER_DECIDES_REASON,
 	summarizeProposedAgreement,
 } from "../../domain/pricing/index.js";
 import { evaluateOffer } from "../../services/negotiation.js";
@@ -51,6 +52,7 @@ export const evaluateOfferTool = defineTool({
 	description: describe(
 		"Evaluate a price offer from the caller. Only this tool decides negotiation; never offer a discount, counter-price or deal it did not return.",
 		"An accepted offer is only a proposed agreement that the owner must confirm; never say a sale is final.",
+		'When the owner decides on price, nothing is agreed on this call: never name another price and never treat the caller\'s "deal" as agreed.',
 	),
 	args,
 	tier: 4,
@@ -166,6 +168,20 @@ export const evaluateOfferTool = defineTool({
 					),
 				};
 			case "escalate":
+				if (decision.reasons.includes(OWNER_DECIDES_REASON)) {
+					// D-145: no counter price. Only the caller's own offer is said, attributed
+					// to them; it is not put in `data`, so the guard never treats it as a price.
+					const offered =
+						decision.currency === null
+							? "your offer"
+							: `your offer of ${formatMoneyForSpeech(cents.value, decision.currency)} each`;
+					return {
+						status: "ok",
+						code: "owner_decides",
+						data: base,
+						speak: `I can't change the price myself; the owner decides on any price change. I've passed ${offered} for ${input.quantity} to the owner, who will review it and get back to you.`,
+					};
+				}
 				return {
 					status: "ok",
 					code: "escalated",
