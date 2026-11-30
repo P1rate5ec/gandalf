@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { say } from "../../../src/adapters/llm/scripted.js";
+import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
+import { CardScreen, passesLuhn } from "../../../src/domain/safety/index.js";
 import { LINES } from "../../../src/receptionist/lines.js";
 import {
 	type CardCall,
@@ -123,8 +125,7 @@ describe("RD-119: a yes or no key after a complete card is read", () => {
 
 /*
  * RD-121 / FL-180: a second card keyed one digit per entry, its first key 1 (UATP) or 2 (MC
- * 2-series), is read as an answer. The digit is never stored. The row's rate (98.8% over 36
- * cells) needs the rule's decision from the screen, which has no interface yet.
+ * 2-series), is read as an answer. The digit is never stored.
  */
 describe("RD-121: a second card's first key is read as an answer (FL-180)", () => {
 	test.each([
@@ -140,7 +141,63 @@ describe("RD-121: a second card's first key is read as an answer (FL-180)", () =
 		},
 	);
 
-	test.todo(
-		"RD-121 rate: 98.8% overall, 88.0 to 100.0 by cell, ±2.0 (seed 11, 2,000 a cell, six brands, keyed whole or spoken): needs rule K's decision from CardScreen",
-	);
+	/*
+	 * checker ruling, round 1: the rate is counted on Screened.answer_key. The generator is the
+	 * spec's probe (t17.mts): seed 11 for each of the 24 cells, 2,000 draws a cell, a card being
+	 * Luhn-valid and shaped for its brand.
+	 */
+	test("RD-121 rate: 98.8% overall, 88.0 to 100.0 by cell, ±2.0", () => {
+		let seed = 11;
+		const rnd = (n: number): number => {
+			seed = (seed * 1103515245 + 12345) % 2147483648;
+			return seed % n;
+		};
+		const gen = (prefix: () => string, length: number): string => {
+			for (;;) {
+				let digits = prefix();
+				while (digits.length < length) digits += rnd(10);
+				if (passesLuhn(digits) && isCardShaped(digits)) return digits;
+			}
+		};
+		const uatp = () => gen(() => "1", 15);
+		const series2 = () => gen(() => String(2221 + rnd(500)), 16);
+		const firsts = [
+			() => gen(() => "4", 16),
+			() => gen(() => "4", 19),
+			() => gen(() => `5${1 + rnd(5)}`, 16),
+			series2,
+			() => gen(() => (rnd(2) ? "34" : "37"), 15),
+			uatp,
+		];
+		const cells: number[] = [];
+		for (const second of [uatp, series2])
+			for (const first of firsts)
+				for (const keyed of [true, false]) {
+					seed = 11;
+					let answered = 0;
+					for (let i = 0; i < 2_000; i++) {
+						const card = first();
+						const next = second();
+						const screen = new CardScreen();
+						if (keyed) screen.push(0, `${card}#`, "keypad");
+						else
+							screen.push(
+								0,
+								`my card is ${card.replace(/(\d{4})(?=\d)/g, "$1 ")}`,
+								"speech",
+							);
+						const out = screen.push(1, next[0] ?? "", "keypad");
+						if ((out as { answer_key?: "1" | "2" }).answer_key !== undefined)
+							answered++;
+					}
+					cells.push(answered / 20);
+				}
+		expect(cells).toHaveLength(24);
+		const overall = cells.reduce((sum, cell) => sum + cell, 0) / cells.length;
+		expect(Math.abs(overall - 98.8), `overall ${overall}`).toBeLessThanOrEqual(
+			2,
+		);
+		for (const [at, cell] of cells.entries())
+			expect(cell, `cell ${at}: ${cell}`).toBeGreaterThanOrEqual(86);
+	}, 180_000);
 });

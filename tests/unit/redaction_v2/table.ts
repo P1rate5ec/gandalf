@@ -1547,18 +1547,27 @@ export const ROWS: readonly Row[] = [
 	},
 	// RD-118 and RD-119 pin the transcript here; how the key is read (rule K) is rule_k.test.ts.
 	{
+		// checker ruling, round 1 (round 2 rulings): was "every item [M]", which contradicts rule
+		// C, and had no 'hmm' before the '1', so it did not catch F2.
 		id: "118",
 		summary:
-			"keys that join into a card are every one marked (rule K: card entry)",
+			"a key that completes a card is card entry; the 18 keys within 19 digits of the card's windows are masked, the 27 before them are kept (rule C)",
 		paths: ["TR", "G"],
 		samples: [
 			sample(
 				[
 					...Array.from({ length: 45 }, () => keys("7")),
 					keys("411111111111111"),
+					speech("hmm"),
 					keys("1"),
 				],
-				Array.from({ length: 47 }, () => mark),
+				[
+					...Array.from({ length: 27 }, () => kept),
+					...Array.from({ length: 18 }, () => mark),
+					mark,
+					kept,
+					mark,
+				],
 			),
 		],
 	},

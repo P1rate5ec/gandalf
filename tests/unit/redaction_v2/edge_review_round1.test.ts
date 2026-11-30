@@ -1,8 +1,26 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
+import { say } from "../../../src/adapters/llm/scripted.js";
 import {
 	CardScreen,
 	redactCardNumbers,
 } from "../../../src/domain/safety/index.js";
+import { LINES } from "../../../src/receptionist/lines.js";
+import {
+	awaitedCall,
+	reply,
+} from "../receptionist/confirmation_flow_support.js";
+import {
+	expectAwaited,
+	press,
+	spiedRegistry,
+} from "../receptionist/keypad_flow_support.js";
+import { actionRow } from "../receptionist/one_pending_support.js";
+import {
+	type Harness,
+	played,
+	said,
+	turnsOf,
+} from "../receptionist/support.js";
 
 /*
  * RD2-Q4: edge review of RD-2 round 1 (f2f926b). "RD2-F<n>:" tests are findings; "guard:" tests
@@ -11,6 +29,10 @@ import {
 
 const MARK = "[card number removed]";
 const CARD = "4111111111111111";
+
+/** Rule K's decision on Screened (checker ruling, round 1); read loosely until it is built. */
+const answerKey = (out: object): string | undefined =>
+	(out as { answer_key?: "1" | "2" }).answer_key;
 
 type Input = string | { keys: string };
 
@@ -48,17 +70,20 @@ const eightLeft = (text: string): string[] => {
  * inputs it is another input's flag.
  */
 describe("the windowed flag is the input's own", () => {
-	test("RD2-F1: after 'the unit is 120', 'my card is 4242 4242 4242 4242' is windowed", () => {
+	// checker ruling, round 1: was "is windowed"; the card input names one card.
+	test("RD2-F1: after 'the unit is 120', 'my card is 4242 4242 4242 4242' names one card", () => {
 		const { last, texts } = screened([
 			"the unit is 120",
 			"my card is 4242 4242 4242 4242",
 		]);
 		expect(texts[1]).toBe(`my card is ${MARK}`);
-		expect(last.windowed).toBe(true);
+		// checker ruling, round 1
+		expect(last.cards).toHaveLength(1);
 	});
 
+	// checker ruling, round 1: was "is windowed"; rule K gives no answer key.
 	test.each([45, 46, 47])(
-		"RD2-F2: after %i keys, the key '1' that completes a card is windowed (not a yes)",
+		"RD2-F2: after %i keys, the key '1' that completes a card is no answer",
 		(before) => {
 			const { last } = screened([
 				...Array.from({ length: before }, () => ({ keys: "7" })),
@@ -69,7 +94,8 @@ describe("the windowed flag is the input's own", () => {
 			]);
 			/* The card is whole only with this key. */
 			expect(last.redactions).toBeGreaterThan(0);
-			expect(last.windowed).toBe(true);
+			// checker ruling, round 1
+			expect(answerKey(last)).toBeUndefined();
 		},
 	);
 
@@ -97,14 +123,37 @@ describe("the windowed flag is the input's own", () => {
 });
 
 /*
- * Ruling 6(i) reads the key only when it has no window digit of its own. Windows may end at any
- * digit, so the key often completes one by chance with the card's tail: measured about 35 to 43%
- * of keys 1 or 2 keyed straight after a random Visa, Mastercard or Amex (2,000 each).
+ * checker ruling, round 1: ruling 6(i) is withdrawn for rule K, and path K is observed through
+ * the session, not through a field of the screen (the old assertion was windowed === false).
  */
 describe("RD2-F3: the caller's key after a complete card is read as a key", () => {
-	test("RD2-F3: 'my card is 4111 1111 1111 1111' then key '2#' (a no)", () => {
-		const { last } = screened([`my card is ${CARD}`, { keys: "2#" }]);
-		expect(last.windowed).toBe(false);
+	let h: Harness | undefined;
+	afterEach(async () => {
+		await h?.close();
+		h = undefined;
+	});
+
+	test("RD2-F3: 'my card is 4111 1111 1111 1111', the read-back heard again, then '2#' (a no)", async () => {
+		const { registry } = spiedRegistry();
+		const call = await awaitedCall(
+			[
+				{ events: say("Okay.") },
+				{ events: say("Anything else?") },
+				{ events: say("All right.") },
+			],
+			{ registry },
+		);
+		h = call.h;
+		await played(h, await reply(h, "my card is 4111 1111 1111 1111"));
+		await played(h, await reply(h, "Sounds good."));
+		await expectAwaited(h, call.actionId);
+		// checker ruling, round 1: no card line, declined, stored as the mark and the '#'.
+		expect(said(await press(h, "2#"))).not.toContain(LINES.no_payment_details);
+		expect((await actionRow(h, call.actionId)).status).toBe("declined");
+		const stored = (await turnsOf(h.db, h.session.callId))
+			.filter((turn) => turn.role === "caller")
+			.map((turn) => turn.text);
+		expect(stored.at(-1)).toBe(`${MARK}#`);
 	});
 });
 
