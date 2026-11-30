@@ -70,7 +70,7 @@ const CLOCK_NOTE =
 
 /** `_now` and `_timezone` are unused (the clock is in the messages, `withClock`). */
 export function orchestratorSystem(
-	grantable: readonly { name: string; description: string }[],
+	grantable: readonly { name: string }[],
 	_now: Date,
 	_timezone: string | null,
 ): string {
@@ -81,8 +81,8 @@ ${CLOCK_NOTE}
 Ready-made specialists in the stockpile (use one of these first):
 ${READY_MADE.map((one) => `- ${one.name}: ${one.purpose}`).join("\n")}
 
-Tools a specialist can be given:
-${grantable.map((tool) => `- ${tool.name}: ${tool.description}`).join("\n")}
+Tools a specialist can be given, by name (find_tools tells what each one does):
+${grantable.map((tool) => tool.name).join(", ")}
 
 ${RULES}`;
 }

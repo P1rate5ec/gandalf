@@ -246,6 +246,10 @@ export class OwnerRunner {
 			ask: (ctx, question, wait, action) =>
 				ask(host, ctx, question, wait, action),
 			grantableTools: () => this.#grantable(),
+			grantableSpecs: () =>
+				registry
+					.specs(this.#grantable())
+					.map((spec) => ({ name: spec.name, description: spec.description })),
 		};
 		const host: TaskHost = {
 			deps,
@@ -295,7 +299,7 @@ export class OwnerRunner {
 	}
 
 	async #system(run: RunRow): Promise<string> {
-		const { deps, registry } = this.#o;
+		const { deps } = this.#o;
 		const now = deps.clock.now();
 		const timezone = deps.config.locale.timezone ?? null;
 		const specialist =
@@ -304,7 +308,7 @@ export class OwnerRunner {
 				: await getSpecialist(deps, run.specialistId);
 		if (specialist === undefined)
 			return orchestratorSystem(
-				registry.specs(this.#grantable()),
+				this.#grantable().map((name) => ({ name })),
 				now,
 				timezone,
 			);
