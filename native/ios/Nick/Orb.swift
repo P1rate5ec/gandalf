@@ -3,12 +3,14 @@ import SwiftUI
 /// What the orb is doing; the Live Activity carries it as a string, so it is Codable.
 enum OrbMode: String, Codable, Hashable {
     case idle, waking, listening, heard, thinking, working, ready, speaking, muted, offline, reconnecting, reconnected
+    /// Stop was pressed: everything is halted until a signed resume.
+    case stopped
 
-    var grey: Bool { self == .muted || self == .offline || self == .reconnecting }
+    var grey: Bool { self == .muted || self == .offline || self == .reconnecting || self == .stopped }
 }
 
 /// The Pebble orb (port of .boss/al-designer-1/orb.js drawPebble): a coral blob with a drifting sage lobe.
-/// `level` is read every frame (0...1, real loudness from LiveKit); it is smoothed here.
+/// `level` is read every frame (0...1, real loudness from DeviceAudio); it is smoothed here.
 struct PebbleOrb: View {
     var mode: OrbMode
     var level: () -> Double = { 0 }
@@ -43,7 +45,7 @@ struct PebbleOrb: View {
     }
 }
 
-/// Exponential smoothing of the coarse LiveKit levels (they arrive a few times a second).
+/// Exponential smoothing of the coarse audio levels (they arrive a few times a second).
 final class Smoother {
     private var v = 0.0
     func next(_ target: Double) -> Double {
@@ -75,7 +77,7 @@ struct OrbDrawing {
         case .waking:
             let p = min(1, phase / 0.9)
             return 0.15 + 0.85 * (1 - pow(1 - p, 3)) + 0.06 * sin(p * .pi)
-        case .offline: return 0.82
+        case .offline, .stopped: return 0.82
         case .reconnecting: return 0.86 + 0.03 * sin(t * 2)
         case .heard, .reconnected: return 1 + 0.08 * exp(-phase * 5) * cos(phase * 14)
         case .thinking: return 0.9 + 0.015 * sin(t * 3)

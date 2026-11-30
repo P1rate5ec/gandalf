@@ -76,15 +76,6 @@ final class MuteControllerTests: XCTestCase {
     }
 
     // O-0078: pause speaking + lock-screen controls.
-    func testSpeechPacketForRelay() throws {
-        for (paused, action) in [(true, "pause"), (false, "resume")] {
-            let p = speechPacket(paused: paused)
-            XCTAssertEqual(try JSONSerialization.jsonObject(with: p.data) as? [String: String], ["action": action])
-            XCTAssertEqual([p.topic, p.destination], ["control", "relay"])
-            XCTAssertTrue(p.reliable)
-        }
-    }
-
     func testLiveActivityControlsAndSettings() {
         var s = ListeningAttributes.ContentState(muted: false)
         XCTAssertEqual([s.muteButton, s.pauseButton, s.pauseSymbol], ["Mute", "Pause", "pause.fill"])

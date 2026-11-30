@@ -113,6 +113,19 @@ struct ApprovalCard: Identifiable, Equatable {
         tier = (p["tier"] as? NSNumber)?.intValue ?? 2  // unknown = the safe side
     }
 
+    /// A request from the gandalf server (spec D6). Shown fields come only from its payload, which is what is signed.
+    /// ponytail: no params yet; "what exactly runs" joins the payload with the approval sheet (plan Task 9).
+    init(request r: ApprovalRequest) {
+        id = r.approvalID
+        payload = r.payload
+        action = "approval"
+        summary = r.summary
+        params = []
+        pc = ""
+        expiresAt = r.expiresAt
+        tier = r.tier
+    }
+
     /// "send email" from "send_email"; payments say so plainly.
     var title: String {
         if action.hasPrefix("payment") {  // review edit 2: the website the card may be typed into, in the big line
@@ -159,9 +172,9 @@ final class ApprovalCenter: ObservableObject {
     @Published private(set) var cards: [ApprovalCard] = []
     @Published private(set) var keyProblem: String?
     let signer: ApprovalSigner?
-    /// Set by VoiceSession: publish on topic `approval` to the relay.
+    /// Set by VoiceSession: an approval_response goes out as a decision through the VoiceTransport.
     var send: (Data) async -> Void = { _ in }
-    /// Set by VoiceSession: POST /key to the computer's safety helper; the HTTP status, or nil if it didn't answer.
+    /// Set by VoiceSession: registers this phone's key with the server; the HTTP status, or nil (plan Task 8).
     var postKey: (ApprovalSigner) async -> Int? = { _ in nil }
 
     init(signer: ApprovalSigner?) {
@@ -180,14 +193,18 @@ final class ApprovalCenter: ObservableObject {
         await send(ApprovalMessage.key(signer))
     }
 
+    /// A request on the server's event stream (VoiceSession): the sheet shows it.
+    func show(_ request: ApprovalRequest) { add(ApprovalCard(request: request)) }
+
+    private func add(_ card: ApprovalCard) {
+        guard !cards.contains(where: { $0.id == card.id }) else { return }  // resent on rejoin
+        cards.append(card)
+        AppLog.record("approval asked: \(card.action)")
+        if UIApplication.shared.applicationState != .active { notify(card) }
+    }
+
     func handle(_ data: Data) {
-        if let card = ApprovalCard(message: data) {
-            guard !cards.contains(where: { $0.id == card.id }) else { return }  // resent on rejoin
-            cards.append(card)
-            AppLog.record("approval asked: \(card.action)")
-            if UIApplication.shared.applicationState != .active { notify(card) }
-            return
-        }
+        if let card = ApprovalCard(message: data) { return add(card) }
         guard let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         switch m["type"] as? String {
         case "approval_done":

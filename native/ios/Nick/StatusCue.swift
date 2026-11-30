@@ -1,7 +1,7 @@
 import Foundation
 
 /// O-0108 status cues: what the main screen, the orb, the Lock Screen bar and the little sounds say about
-/// the conversation. Pure (no LiveKit, no UIKit) so NickTests drive it with fake clocks.
+/// the conversation. Pure (no audio, no UIKit) so NickTests drive it with fake clocks.
 enum Cue: Equatable {
     case off, connecting, connected, listening, muted, heard, thinking, working(String), aboutToSpeak, speaking
     case disconnected, reconnecting, reconnected, didntCatch
@@ -10,7 +10,7 @@ enum Cue: Equatable {
 /// Short original sounds in Sounds/cue-<name>.wav (made by ios/make_sounds.py).
 enum CueSound: String, CaseIterable { case connected, heard, breath, typing, ready, disconnected, tick, reconnected, knock }
 
-/// What the relay says about the turn on data topic `status` (proposed, docs in .boss/al-implementer-21.md):
+/// What the server says about the turn (PhoneEvent.status):
 /// {"state": "heard" | "thinking" | "working" | "didnt_catch" | "idle", "label": "Searching 3 sites"}.
 struct RelayStatus: Equatable {
     let state: String
@@ -29,9 +29,9 @@ enum CueEvent: Equatable {
     case started, stopped
     case muted(Bool)
     case room(RoomLink)
-    /// LiveKit active speakers: the phone's mic (the user) and the relay's track (the computer).
+    /// Who is talking: the owner (an utterance being recorded) and the assistant (a reply playing).
     case userSpeaking(Bool), agentSpeaking(Bool)
-    /// Relay text stream `reply`: sent just before the audio of the same words.
+    /// The words of a reply arrived; their audio follows.
     case replyText
     case relay(RelayStatus)
     /// Every ~0.5 s while voice is on: timed steps and repeating sounds.

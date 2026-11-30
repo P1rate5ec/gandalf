@@ -1,6 +1,4 @@
-import PhotosUI
 import QuickLook
-import UniformTypeIdentifiers
 import SwiftUI
 
 @main
@@ -28,16 +26,13 @@ struct RootView: View {
     }
 }
 
-/// O-0108 Pebble main screen: the orb and what it is doing, the last reply, round controls, a compose bar.
+/// O-0108 Pebble main screen: the orb and what it is doing, the last reply, round controls, a text bar.
 /// Daily use is still the Action Button; this screen shows the same state the Lock Screen bar does.
 struct ContentView: View {
     @ObservedObject var session: VoiceSession
     @ObservedObject var inbox = ShowInbox.shared
     @State private var preview: URL?
     @State private var caption = ""
-    @State private var pick: PhotosPickerItem?
-    @State private var importing = false
-    @State private var pickingPhoto = false  // the picker is presented from outside the Menu (inside it never opens)
     @State private var settings = false
     @State private var inboxOpen = false
     @State private var linkError: String?
@@ -85,14 +80,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $settings) { SettingsView(session: session) }
         .sheet(isPresented: $inboxOpen) { inboxList }
-        .photosPicker(isPresented: $pickingPhoto, selection: $pick, matching: .any(of: [.images, .videos]))
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item]) { result in
-            guard case let .success(url) = result else { return }
-            sendFile(url)
-        }
-        // Share sheet / "Open in" (CFBundleDocumentTypes) brings files; a tapped pairing link adds a computer.
+        // A tapped pairing link pairs again (files from the phone are not sent on the HTTPS transport).
         .onOpenURL { url in
-            if url.isFileURL { return sendFile(url, delete: true) }
+            if url.isFileURL { return }
             pendingLink = url.absoluteString  // O-0138 S5: confirm first, never pair from a tap alone
         }
         .alert("Pair a computer?", isPresented: Binding(get: { pendingLink != nil }, set: { if !$0 { pendingLink = nil } })) {
@@ -104,21 +94,6 @@ struct ContentView: View {
             Button("Cancel", role: .cancel) { pendingLink = nil }
         } message: {
             Text(pendingLink.flatMap(pairLinkConfirmation) ?? "That isn't a pairing link.")
-        }
-        .onChange(of: pick) { _, item in
-            guard let item else { return }
-            Task {
-                if Upload.isVideo(item.supportedContentTypes) {  // a screen recording: the File way
-                    if let movie = try? await item.loadTransferable(type: PickedMovie.self) {
-                        if await session.sendFile(movie.url, caption: caption) { caption = "" }
-                        try? FileManager.default.removeItem(at: movie.url)
-                    }
-                } else if let data = try? await item.loadTransferable(type: Data.self),
-                   await session.sendPhoto(data, caption: caption) {
-                    caption = ""
-                }
-                pick = nil
-            }
         }
     }
 
@@ -159,15 +134,16 @@ struct ContentView: View {
     // MARK: Middle: the orb, what it's doing, the last reply
 
     private var status: some View {
-        let text = session.cues.text(pcName: pcName, now: Date())
-        let orb = session.cues.orb
+        let text = session.statusText(now: Date())
+        let orb = session.orb
         return VStack(spacing: 12) {
             PebbleOrb(mode: orb, level: { VoiceSession.meter.level(agent: orb == .speaking || orb == .ready) })
                 .aspectRatio(1, contentMode: .fit)
                 .frame(maxWidth: 300)
                 .layoutPriority(-1)
                 .contentShape(Circle())
-                .onTapGesture { if session.state == .idle { Task { await session.toggle() } } }
+                // Idle: start. While it talks: cut in. While listening: that's the end of what you said.
+                .onTapGesture { Task { await session.tapOrb() } }
             VStack(spacing: 6) {
                 Text(text.title).font(Pebble.display(34)).multilineTextAlignment(.center).lineLimit(2)
                 if let detail = text.detail {
@@ -203,12 +179,12 @@ struct ContentView: View {
                              symbol: session.state == .muted ? "mic.fill" : "mic.slash", hot: session.state == .muted) {
                     Task { await session.toggle() }
                 }
-                // O-0078: the computer holds what it wants to say until Resume.
+                // O-0078: replies wait on the phone until Resume.
                 RoundControl(title: session.speechPaused ? "Resume voice" : "Pause voice",
                              symbol: session.speechPaused ? "play.fill" : "pause", hot: session.speechPaused) {
                     Task { await session.togglePause() }
                 }
-                // Kill switch: the relay drops the agent's work and ignores speech until Resume.
+                // Stop: the server halts everything, Mac control included, until a signed resume.
                 if session.agentStopped {
                     RoundControl(title: "Resume agent", symbol: "play.fill", hot: true) {
                         Task { await session.sendControl(.resume) }
@@ -220,20 +196,12 @@ struct ContentView: View {
         }
     }
 
-    // MARK: Bottom: send text, a photo or a file
+    // MARK: Bottom: send text
 
     private var compose: some View {
         VStack(spacing: 6) {
             HStack(alignment: .bottom, spacing: 10) {
-                Menu {
-                    Button { pickingPhoto = true } label: { Label("Photo or video", systemImage: "photo") }
-                    Button { importing = true } label: { Label("File", systemImage: "doc") }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 18, weight: .medium))
-                        .frame(width: 48, height: 48).background(Circle().fill(Pebble.btn))
-                }
-                .accessibilityLabel("Send a photo or a file")
-                TextField("Send text, a link or a caption", text: $caption, axis: .vertical)
+                TextField("Type to your assistant", text: $caption, axis: .vertical)
                     .lineLimit(1 ... 5)
                     .focused($captionFocused)
                     .submitLabel(.send)
@@ -287,13 +255,6 @@ struct ContentView: View {
                 Text(item.received, style: .relative)
             }
             .font(Pebble.body(13, .caption)).foregroundStyle(Pebble.soft)
-        }
-    }
-
-    private func sendFile(_ url: URL, delete: Bool = false) {
-        Task {
-            if await session.sendFile(url, caption: caption) { caption = "" }
-            if delete { try? FileManager.default.removeItem(at: url) }
         }
     }
 }

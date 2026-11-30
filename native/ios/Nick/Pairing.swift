@@ -94,14 +94,6 @@ final class KeychainStore: SecretStore {
     func clear() { SecItemDelete(query as CFDictionary) }
 }
 
-/// GET <base>/token with the device secret.
-func tokenRequest(_ p: Pairing) -> URLRequest {
-    var r = URLRequest(url: p.baseURL.appendingPathComponent("token"))
-    r.httpMethod = "GET"
-    r.setValue("Bearer \(p.secret)", forHTTPHeaderField: "Authorization")
-    return r
-}
-
 /// POST <base>/pair {code, device_name[, key_id, pub]}: trades the one-time code for a device secret.
 /// P6: the approval key rides along, so it reaches the computer's safety helper over the pinned HTTPS and never
 /// passes through the relay (which could swap it).
@@ -133,7 +125,7 @@ func keyRequest(_ p: Pairing, signer: ApprovalSigner) -> URLRequest {
     bearerPost(p, "key", body: ["key_id": signer.keyID, "pub": signer.publicKeyX963.base64EncodedString()])
 }
 
-/// POST /stop or /resume: the kill switch, which works even when the relay is down or not to be trusted.
+/// POST /stop or /resume (upstream's routes; plan Task 8 moves Stop to the transport's /phone/stop).
 func controlRequest(_ p: Pairing, _ cmd: ControlCommand) -> URLRequest { bearerPost(p, cmd.rawValue) }
 
 /// What a /key answer means. `old` = a computer without the safety helper (404/405): the data message is the way.

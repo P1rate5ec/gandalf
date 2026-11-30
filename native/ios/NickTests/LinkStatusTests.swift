@@ -18,7 +18,7 @@ final class LinkStatusTests: XCTestCase {
     func testUnauthorizedForgetsTheComputer() throws {
         let store = MemoryStore()
         try store.save(pc("mac", "https://192.0.2.1"))
-        XCTAssertThrowsError(try readTokenResponse(status: 401, data: Data(), store: store))
+        XCTAssertTrue(forgetIfUnauthorized(PairingError.unauthorized, store: store))
         XCTAssertNil(store.load())
         XCTAssertEqual(initialLink(store), .needsPairing)
     }

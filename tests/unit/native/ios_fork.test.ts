@@ -105,7 +105,43 @@ describe("the iOS fork (native/ios)", () => {
 		expect(hits.map(rel)).toEqual([]);
 	});
 
-	it.todo("has no LiveKit (Task 2)");
+	it("has no LiveKit", () => {
+		// Spec D2: HTTPS turns through one VoiceTransport, not LiveKit.
+		expect(projectYml()).not.toMatch(/livekit/i);
+		const imports = swiftFiles().filter((f) =>
+			/^\s*import\s+LiveKit\b/m.test(read(f)),
+		);
+		expect(imports.map(rel)).toEqual([]);
+	});
+
+	it("talks to the server through one VoiceTransport, with a fake for tests", () => {
+		const seam = read(join(IOS, "Nick", "VoiceTransport.swift"));
+		for (const line of [
+			"protocol VoiceTransport: AnyObject {",
+			"func connect(base: URL, secret: String) async throws",
+			"func sendUtterance(wav: Data) async throws -> String",
+			"func sendText(_ text: String) async throws -> String",
+			"func events() -> AsyncThrowingStream<PhoneEvent, Error>",
+			"func fetchSpeech(turnID: String) async throws -> Data",
+			"func decide(approvalID: String, approve: Bool, keyID: String?, signature: Data?) async throws",
+			"func stop() async throws",
+			"func resume(keyID: String, signature: Data) async throws",
+		])
+			expect(seam).toContain(line);
+		expect(seam).toMatch(/enum PhoneEvent\b/);
+		expect(read(join(IOS, "NickTests", "FakeTransport.swift"))).toMatch(
+			/final class FakeTransport: VoiceTransport/,
+		);
+		expect(read(join(IOS, "NickTests", "VoiceSessionTests.swift"))).toContain(
+			"FakeTransport()",
+		);
+		// The session reaches the network only through the transport.
+		const session = read(join(IOS, "Nick", "VoiceSession.swift"));
+		expect(session).toContain("transport: VoiceTransport");
+		expect(session).not.toMatch(
+			/\bRoom\(|localParticipant|URLSession\.shared\.data/,
+		);
+	});
 
 	it("pins the platform", () => {
 		const spec = parse(projectYml()) as {

@@ -61,15 +61,6 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(p.pcName, "pc.ts.net")
     }
 
-    func testTokenRequestHasBearer() {
-        let p = Pairing(mode: .tailscale, baseURL: URL(string: "https://pc.ts.net")!, deviceID: "d1",
-                        secret: "s3cr3t", pcName: "pc", certSHA256: nil)
-        let r = tokenRequest(p)
-        XCTAssertEqual(r.url?.absoluteString, "https://pc.ts.net/token")
-        XCTAssertEqual(r.httpMethod, "GET")
-        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer s3cr3t")
-    }
-
     func testPairRequestBody() throws {
         let q = PairPayload(mode: .lan, baseURL: URL(string: "https://192.168.1.20:18788")!, code: "c0de",
                             pcName: "pc", certSHA256: fp)
@@ -127,19 +118,15 @@ final class AppPairingTests: XCTestCase {
     func testUnauthorizedClearsPairing() throws {
         let store = MemoryStore()
         try store.save(lan)
-        XCTAssertThrowsError(try readTokenResponse(status: 401, data: Data("{}".utf8), store: store)) {
-            XCTAssertEqual($0 as? PairingError, .unauthorized)
-            XCTAssertEqual(classifyFailure($0, mode: .lan, onLocalLink: true, localNetworkDenied: false), .needsPairing)
-        }
+        XCTAssertTrue(forgetIfUnauthorized(PairingError.unauthorized, store: store))
+        XCTAssertEqual(classifyFailure(PairingError.unauthorized, mode: .lan, onLocalLink: true, localNetworkDenied: false),
+                       .needsPairing)
         XCTAssertNil(store.load())
-        // a good answer keeps the pairing and decodes
+        // other errors (429, 500, the network) keep the pairing
         try store.save(lan)
-        let ok = try readTokenResponse(status: 200, data: Data(#"{"serverUrl":"ws://192.168.1.20:17880","participantToken":"t"}"#.utf8), store: store)
-        XCTAssertEqual(ok.serverUrl, "ws://192.168.1.20:17880")
-        XCTAssertEqual(ok.participantToken, "t")
-        XCTAssertNotNil(store.load())
-        // other HTTP errors (429, 500) keep the pairing too
-        XCTAssertThrowsError(try readTokenResponse(status: 429, data: Data(), store: store))
+        for e: Error in [PairingError.http(429), PairingError.http(500), URLError(.timedOut)] {
+            XCTAssertFalse(forgetIfUnauthorized(e, store: store))
+        }
         XCTAssertNotNil(store.load())
     }
 
@@ -167,16 +154,6 @@ final class AppPairingTests: XCTestCase {
         let pin = PinnedTrust(certSHA256: hex(pinnedDER).uppercased())
         XCTAssertTrue(pin.accepts(try trust(pinnedDER)))
         XCTAssertFalse(pin.accepts(try trust(otherDER)))
-    }
-
-    func testStopSendsControlTopic() throws {
-        let p = controlPacket(.stop)
-        XCTAssertEqual(p.topic, "control")
-        XCTAssertEqual(p.destination, "relay")
-        XCTAssertTrue(p.reliable)
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: p.data) as? [String: String], ["cmd": "stop"])
-        XCTAssertEqual(try JSONSerialization.jsonObject(with: controlPacket(.resume).data) as? [String: String],
-                       ["cmd": "resume"])
     }
 
     func testPairResponseMakesPairing() throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// One file the boss sent with `show`. `id` is the relay's unique outbox name = file name in `dir`.
+/// One file the computer sent to the phone. `id` is its unique name = the file name in `dir`.
 struct ShowItem: Codable, Identifiable, Equatable {
     let id: String
     let caption: String
