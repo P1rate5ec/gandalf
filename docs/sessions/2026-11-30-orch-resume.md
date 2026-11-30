@@ -71,3 +71,7 @@
   turn's phone was masked; the implementer adds that record, then the todo becomes a test by a test author). Frozen-test changes for the
   implementer's own commit: call_note_page's caller ID +12295550184 (checked, no Luhn window); caller_digits' HIDDEN lives on w1-f01c only.
   qa's RD-01..113 still being written.
+- 01:43 CTO (Bobby's word, "replace grok with claude bots"): qa-gandalf is now a Claude pane (Sonnet; the coder is Opus, so the RED author
+  and the implementer stay on different models). The Grok pane is renamed grok-gandalf and only finishes RD2-Q1 (rows RD-01..113, 16 min
+  in); every new qa card goes to qa-gandalf. Cross-family review is no longer available: a Claude review is not counted as cross-family,
+  and any such item stays open for Bobby. qa-gandalf's first card: the m-2 edge-case review, when its implementer reports.
