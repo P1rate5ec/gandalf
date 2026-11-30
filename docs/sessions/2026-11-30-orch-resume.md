@@ -92,3 +92,8 @@
   drop re-checks its hash outside the row lock; F-4 (on main) the assistant's campaign yes never shows the words. Round 1 of 2 (lead's
   call: F-3 and F-4 are in m-2's purpose, "a yes covers only what was shown"): an Opus test author writes REDs for F-1..F-5; the coder
   builds them after m-1.
+- 02:43 RD2-Q2 / Q2b committed `dff645d`, `b4da613` (extension RD-N16, the N-1 reference and equivalence, n1_redaction_linear under RD-92:
+  timing asserts kept, one mark). call_note_page: qa found the fixture pair holds Luhn windows; the checker rules both tests use no caller
+  ID (no NXX 555 01NN number is clean in every print order); an Opus test author edits it. m-1 fix `a20aca7` (coder: 9 of 9 frozen,
+  acceptance 1274 passed; own install, boundaries ok); qa reviews the diff and writes REDs for its gaps (server-side refusal, follow-up
+  card, past the 200-item list cap fail closed). The coder takes m-2 round 1 when its REDs land.
