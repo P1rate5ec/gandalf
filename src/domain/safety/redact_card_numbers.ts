@@ -1,9 +1,14 @@
 import {
-	completePhoneGroups,
 	hasCardWords,
-	splitAtPhone,
+	NO_PHONE,
+	type PhoneShape,
+	phoneAt,
+	phoneWindowAllowed,
 } from "./complete_phone.js";
+import { passesLuhn } from "./luhn.js";
 import { normalizeSpokenText } from "./normalize_text.js";
+
+export { passesLuhn } from "./luhn.js";
 
 /**
  * Card-number redaction (R-15, T-08). The text is first put in normal form
@@ -19,9 +24,11 @@ import { normalizeSpokenText } from "./normalize_text.js";
  * number are not glued into a false card). A number split across two caller turns is
  * handled by detectCrossTurnCard. Known gap: digits split by other words.
  *
- * D-109: a complete phone said with phone words ("call me at 416 555 0101") closes its run
- * (complete_phone.ts): the digits after it are a run of their own, so the phone is never joined
- * to them into a chance card, and a card said right after it is found whole.
+ * D-109, fix round 1: a complete phone said with phone words ("call me at 416 555 0101") at the
+ * start of a run is atomic (complete_phone.ts): a window may hold all of it, from its first digit
+ * (or right after its 1 / +cc group), only when the window is of a card's shape; a window after it
+ * is judged as before; one that starts inside it or takes part of it is never taken. So the phone
+ * is not joined by chance to the digits after it, and a card said right after it is found whole.
  */
 
 export const CARD_REDACTION_MARK = "[card number removed]";
@@ -60,21 +67,6 @@ const DIGIT_WORDS: Readonly<Record<string, string>> = {
 export type Group = { start: number; end: number; digits: string };
 export type Span = { start: number; end: number };
 
-export function passesLuhn(digits: string): boolean {
-	let sum = 0;
-	let shouldDouble = false;
-	for (let index = digits.length - 1; index >= 0; index--) {
-		let digit = digits.charCodeAt(index) - 48;
-		if (shouldDouble) {
-			digit *= 2;
-			if (digit > 9) digit -= 9;
-		}
-		sum += digit;
-		shouldDouble = !shouldDouble;
-	}
-	return digits.length > 0 && sum % 10 === 0;
-}
-
 function findGroups(text: string): Group[] {
 	const groups: Group[] = [];
 	for (const match of text.matchAll(GROUP_PATTERN)) {
@@ -102,11 +94,13 @@ function isGroupGap(gap: string, left: Group, right: Group): boolean {
 	);
 }
 
-/** The runs of `text`, each cut after a complete phone said with phone words at its start. */
-function runsOf(text: string): Group[][] {
-	return splitIntoRuns(text, findGroups(text)).flatMap((run) =>
-		splitAtPhone(text, run),
-	);
+/** The card spans of each run of `text`, a complete phone at a run's start kept atomic. */
+function spansOf(text: string): { run: Group[]; spans: Span[] }[] {
+	const cardWords = hasCardWords(text);
+	return splitIntoRuns(text, findGroups(text)).map((run) => ({
+		run,
+		spans: findCardSpans(run, phoneAt(text, run, cardWords)),
+	}));
 }
 
 function splitIntoRuns(text: string, groups: Group[]): Group[][] {
@@ -131,12 +125,23 @@ function splitIntoRuns(text: string, groups: Group[]): Group[][] {
  * The last group of the window that starts at group `from` and holds exactly `count` digits,
  * when that window passes the Luhn check; -1 when there is no such window.
  */
-function windowEnd(run: readonly Group[], from: number, count: number): number {
+function windowEnd(
+	run: readonly Group[],
+	from: number,
+	count: number,
+	phone: PhoneShape,
+): number {
 	let digits = "";
 	for (let to = from; to < run.length; to++) {
 		digits += run[to]?.digits ?? "";
 		if (digits.length > count) return -1;
-		if (digits.length === count) return passesLuhn(digits) ? to : -1;
+		if (digits.length === count) {
+			const allowed =
+				phone.groups === 0
+					? passesLuhn(digits)
+					: phoneWindowAllowed(phone, from, to, digits);
+			return allowed ? to : -1;
+		}
 	}
 	return -1;
 }
@@ -148,15 +153,19 @@ function windowEnd(run: readonly Group[], from: number, count: number): number {
  * window when none of its groups is already in a taken one. That picks the same windows as
  * scanning the run for its best window and then each side again, without scanning any group more
  * than once per length, so the work grows with the run's length and not with its square.
- * Exported for the proofs (tests/unit/card_redaction/).
+ * Exported for the proofs (tests/unit/card_redaction/). `phone`: a complete phone at the run's
+ * start, whose windows complete_phone.ts allows (the same rule, among the windows it allows).
  */
-export function findCardSpans(run: readonly Group[]): Span[] {
+export function findCardSpans(
+	run: readonly Group[],
+	phone: PhoneShape = NO_PHONE,
+): Span[] {
 	const taken = new Uint8Array(run.length); // 1: the group is inside a taken window
 	const lastOf = new Int32Array(run.length).fill(-1); // by first group: the window's last group
 	for (let count = MAX_CARD_DIGITS; count >= MIN_CARD_DIGITS; count--) {
 		for (let from = 0; from < run.length; from++) {
 			if (taken[from] === 1) continue;
-			const to = windowEnd(run, from, count);
+			const to = windowEnd(run, from, count, phone);
 			if (to < 0 || taken.subarray(from, to + 1).includes(1)) continue;
 			taken.fill(1, from, to + 1);
 			lastOf[from] = to;
@@ -207,7 +216,7 @@ export function redactCardNumbers(input: string): {
 	redactions: number;
 } {
 	const text = normalizeSpokenText(input);
-	const spans = runsOf(text).flatMap(findCardSpans);
+	const spans = spansOf(text).flatMap((found) => found.spans);
 	if (spans.length === 0) return { text, redactions: 0 };
 	spans.sort((a, b) => a.start - b.start);
 	let output = "";
@@ -224,8 +233,8 @@ export function redactCardNumbers(input: string): {
 /** The digits of each Luhn-valid card number `redactCardNumbers` removes from `input`. */
 export function cardNumbersIn(input: string): string[] {
 	const text = normalizeSpokenText(input);
-	return runsOf(text).flatMap((run) =>
-		findCardSpans(run).map((span) =>
+	return spansOf(text).flatMap(({ run, spans }) =>
+		spans.map((span) =>
 			run
 				.filter((g) => g.start >= span.start && g.end <= span.end)
 				.map((g) => g.digits)
@@ -265,13 +274,12 @@ export function splitCardAcross(
 ): { previous: string; current: string; digits: string } | undefined {
 	const before = normalizeSpokenText(previous);
 	const after = normalizeSpokenText(current);
-	const last = splitIntoRuns(before, findGroups(before)).at(-1);
-	// A complete phone closes its run: only digits after it may join the next turn's (D-109).
+	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
+	// A complete phone at the tail's start is atomic (D-109, fix round 1).
 	const phone =
-		last === undefined || hasCardWords(after)
-			? 0
-			: completePhoneGroups(before, last);
-	const tail = last?.slice(phone);
+		tail === undefined
+			? NO_PHONE
+			: phoneAt(before, tail, hasCardWords(before) || hasCardWords(after));
 	const head = splitIntoRuns(after, findGroups(after))[0];
 	if (!tail || !head) return undefined;
 	const tailEnd = tail[tail.length - 1];
@@ -291,8 +299,10 @@ export function splitCardAcross(
 			if (digits.length > MAX_CARD_DIGITS) break;
 			if (
 				digits.length >= MIN_CARD_DIGITS &&
-				passesLuhn(digits) &&
-				(!best || digits.length > best.digits.length)
+				(!best || digits.length > best.digits.length) &&
+				(phone.groups === 0
+					? passesLuhn(digits)
+					: phoneWindowAllowed(phone, from, tail.length + to, digits))
 			)
 				best = { from, to, digits };
 		}

@@ -1,5 +1,5 @@
 import { couldBeginCard, isCardShaped } from "./card_brands.js";
-import { completePhoneGroups } from "./complete_phone.js";
+import { hasCardWords, phoneAt } from "./complete_phone.js";
 import {
 	type DigitRun,
 	digitOnly,
@@ -10,7 +10,7 @@ import {
 	redactDigitRuns,
 	SEPARATOR,
 } from "./digit_runs.js";
-import { passesLuhn } from "./redact_card_numbers.js";
+import { passesLuhn } from "./luhn.js";
 
 export { type DigitRun, digitRuns } from "./digit_runs.js";
 
@@ -46,10 +46,12 @@ export { type DigitRun, digitRuns } from "./digit_runs.js";
  * digits. S-4: unless it is about a card, a card's window never joins digits of one input across
  * ordinary words ("my number is ... and the address is ...").
  *
- * D-109: a complete phone said with phone words ("my number is 416 555 0101") closes the digit
- * group (complete_phone.ts): its digits never enter the buffer, and what was live before it is
- * cleared, so no later input (an address number, a ZIP, an extension, a card) joins it. Not
- * when the call's live digits or the input are about a card: then it is screened as before.
+ * D-109, fix round 1: a complete phone said with phone words ("my number is 416 555 0101") is
+ * atomic (complete_phone.ts). A window that overlaps it is taken only when it holds all of it,
+ * begins at its first digit (or right after its 1 / +cc group), is of a card's shape and ends
+ * where a group ends (a spoken group, or any key of a keypad entry), as one text judges a phone;
+ * every other window is judged as before. Not when the input or the live digits are about a card:
+ * then the phone is digits like any others.
  */
 
 const MIN_CARD_DIGITS = 13;
@@ -81,10 +83,21 @@ export interface TrailPush {
 	readonly digits: string;
 }
 
+/** A complete phone in a piece's digits: its first digit, the digit after its 1 / +cc, its end. */
+interface PhoneSpan {
+	start: number;
+	lead: number;
+	end: number;
+}
+
 interface Piece {
 	seq: number;
 	text: string;
 	digits: string;
+	/** Complete phones said with phone words (D-109); a window overlapping one is judged by them. */
+	phones: readonly PhoneSpan[];
+	/** Where in `digits` a group ends: a spoken group, or each key of a keypad entry. */
+	ends: readonly number[];
 	/** Where in `digits` a card may begin: each run, and each group of four or more digits. */
 	starts: readonly number[];
 	/** Where in `digits` ordinary words stand between two of them. */
@@ -118,23 +131,81 @@ function isCount(text: string, run: DigitRun): boolean {
 	);
 }
 
-function pieceOf(seq: number, text: string, runs: readonly DigitRun[]): Piece {
+/** How an input was given: its groups are what was said, or each key pressed. */
+export type InputKind = "speech" | "keypad";
+
+/**
+ * `phones`: whether a complete phone said with phone words at the start of a run is atomic here
+ * (not when the input or the live digits are about a card).
+ */
+function pieceOf(
+	seq: number,
+	text: string,
+	runs: readonly DigitRun[],
+	kind: InputKind,
+	phones: boolean,
+): Piece {
 	const starts: number[] = [];
 	const breaks: number[] = [];
+	const ends: number[] = [];
+	const spans: PhoneSpan[] = [];
+	const cardWords = phones && hasCardWords(text);
 	let digits = "";
 	for (const run of runs) {
 		if (digits !== "") breaks.push(digits.length);
 		starts.push(digits.length);
+		const phone = phones ? phoneAt(text, run.tokens, cardWords) : undefined;
+		if (phone !== undefined && phone.groups > 0) {
+			const taken = run.tokens.slice(0, phone.groups);
+			const lead = phone.lead === 1 ? (taken[0]?.digits.length ?? 0) : 0;
+			const size = taken.reduce((sum, token) => sum + token.digits.length, 0);
+			spans.push({
+				start: digits.length,
+				lead: digits.length + lead,
+				end: digits.length + size,
+			});
+		}
 		for (const token of run.tokens) {
 			if (
 				token.digits.length >= START_RUN_DIGITS &&
 				!starts.includes(digits.length)
 			)
 				starts.push(digits.length);
+			if (kind === "keypad")
+				for (let key = 1; key < token.digits.length; key++)
+					ends.push(digits.length + key);
 			digits += token.digits;
+			ends.push(digits.length);
 		}
 	}
-	return { seq, text, digits, starts, breaks };
+	return { seq, text, digits, phones: spans, ends, starts, breaks };
+}
+
+/**
+ * D-109: whether `window` of the joined digits may be taken. One that overlaps a complete phone
+ * must hold all of it from its first digit (or right after its 1 / +cc), be of a card's shape and
+ * end where a group ends; any other is judged as before.
+ */
+function phoneAllows(
+	pieces: readonly Piece[],
+	digits: string,
+	{ start, end }: Window,
+): boolean {
+	const at = offsets(pieces);
+	let ends: Set<number> | undefined;
+	for (const [index, piece] of pieces.entries())
+		for (const phone of piece.phones) {
+			const base = at[index] ?? 0;
+			if (end <= base + phone.start || start >= base + phone.end) continue;
+			const from = start === base + phone.start || start === base + phone.lead;
+			if (!from || end < base + phone.end) return false;
+			if (!isCardShaped(digits.slice(start, end))) return false;
+			ends ??= new Set(
+				pieces.flatMap((p, i) => p.ends.map((e) => (at[i] ?? 0) + e)),
+			);
+			if (!ends.has(end)) return false;
+		}
+	return true;
 }
 
 const isShort = (piece: Piece): boolean => piece.digits.length <= SHORT_DIGITS;
@@ -205,7 +276,8 @@ function shapedWindows(
 		)
 			if (
 				isCardShaped(digits.slice(start, end)) &&
-				(about || unbroken(pieces, { start, end }))
+				(about || unbroken(pieces, { start, end })) &&
+				phoneAllows(pieces, digits, { start, end })
 			)
 				found.push({ start, end });
 	return found;
@@ -222,7 +294,8 @@ function cardWindows(
 	const whole = { start: offsets(pieces)[from] ?? 0, end: digits.length };
 	return from >= 0 &&
 		isCardShaped(digits.slice(whole.start)) &&
-		(about || unbroken(pieces, whole))
+		(about || unbroken(pieces, whole)) &&
+		phoneAllows(pieces, digits, whole)
 		? [whole]
 		: shapedWindows(pieces, prior, about);
 }
@@ -249,7 +322,9 @@ function completed(
 		? cards
 		: [
 				...cards,
-				...luhnWindows(digits, offsets(pieces)[spent + 1] ?? 0, prior),
+				...luhnWindows(digits, offsets(pieces)[spent + 1] ?? 0, prior).filter(
+					(window) => phoneAllows(pieces, digits, window),
+				),
 			];
 	const under = piecesUnder(pieces, windows);
 	return {
@@ -289,6 +364,15 @@ function tail(pieces: readonly Piece[]): Piece[] {
 			digits: first.digits.slice(cut),
 			starts: first.starts.filter((s) => s >= cut).map((s) => s - cut),
 			breaks: first.breaks.filter((b) => b > cut).map((b) => b - cut),
+			ends: first.ends.filter((e) => e > cut).map((e) => e - cut),
+			// A phone cut into keeps its place: no window may then take what is left of it.
+			phones: first.phones
+				.filter((phone) => phone.end > cut)
+				.map((phone) => ({
+					start: phone.start - cut,
+					lead: phone.lead - cut,
+					end: phone.end - cut,
+				})),
 		});
 	}
 }
@@ -318,9 +402,9 @@ export class CardDigitTrail {
 		return this.pieces.some((piece) => aboutACard(piece.text));
 	}
 
-	push(seq: number, text: string): TrailPush {
-		const { runs, phone } = this.runsOf(text);
-		if (phone) this.pieces = [];
+	/** `kind`: how the input was given (a keypad entry's groups are its keys). */
+	push(seq: number, text: string, kind: InputKind = "speech"): TrailPush {
+		const runs = digitRuns(text).filter((run) => !isCount(text, run));
 		const starts =
 			this.pieces.length > 0 || digitOnly(text) || aboutACard(text);
 		const kept = runs.filter(
@@ -336,7 +420,13 @@ export class CardDigitTrail {
 		};
 		const first = kept[0];
 		if (first === undefined) return this.noDigits(untouched);
-		const fresh = pieceOf(seq, text, kept);
+		const fresh = pieceOf(
+			seq,
+			text,
+			kept,
+			kind,
+			!this.aboutCard && !aboutACard(text),
+		);
 		// "No, it's 416..." is a new number. Only a digit-only input, or one
 		// whose digits start the text, continues a card split across turns.
 		const prefix = text.slice(0, first.start);
@@ -427,38 +517,15 @@ export class CardDigitTrail {
 		return texts;
 	}
 
-	/**
-	 * The digit runs of an input that may enter the buffer, a run of a complete phone said with
-	 * phone words cut down to the digits after the phone; `phone` when one was cut.
-	 */
-	private runsOf(text: string): { runs: DigitRun[]; phone: boolean } {
-		const all = digitRuns(text).filter((run) => !isCount(text, run));
-		if (this.aboutCard || aboutACard(text)) return { runs: all, phone: false };
-		let phone = false;
-		const runs = all.flatMap((run) => {
-			const count = completePhoneGroups(text, run.tokens);
-			if (count === 0) return [run];
-			phone = true;
-			const rest = run.tokens.slice(count);
-			const first = rest[0];
-			const last = rest.at(-1);
-			return first === undefined || last === undefined
-				? []
-				: [
-						{
-							start: first.start,
-							end: last.end,
-							digits: rest.map((token) => token.digits).join(""),
-							tokens: rest,
-						},
-					];
-		});
-		return { runs, phone };
-	}
-
 	/** The two-turn redactor rewrote an input already stored here. */
 	noteRewrite(seq: number, text: string): void {
-		const piece = pieceOf(seq, text, this.runsOf(text).runs);
+		const piece = pieceOf(
+			seq,
+			text,
+			digitRuns(text),
+			"speech",
+			!this.aboutCard && !aboutACard(text),
+		);
 		this.pieces = this.pieces.filter((p) => p.seq !== seq);
 		if (piece.digits.length >= START_RUN_DIGITS || this.pieces.length > 0)
 			this.pieces.push(piece);

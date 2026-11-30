@@ -1,4 +1,4 @@
-import { passesLuhn } from "./redact_card_numbers.js";
+import { passesLuhn } from "./luhn.js";
 
 /*
  * The shape of a payment card number: its issuer prefix and the lengths that prefix is issued

@@ -64,7 +64,7 @@ export class CardScreen {
 				this.trail.noteRewrite(last.seq, split.previous);
 			}
 		}
-		const streamed = this.trail.push(seq, text);
+		const streamed = this.trail.push(seq, text, kind);
 		text = streamed.text;
 		redactions += streamed.redactions;
 		for (const card of streamed.cards) cards.add(card);
