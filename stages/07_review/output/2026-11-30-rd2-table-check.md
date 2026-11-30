@@ -174,3 +174,133 @@ fixes both. Keep those rows.
   - Default: free text first, then the extension (change 8). The shown text then holds no window, and the lead's number stays.
   - Bobby only needs to rule if he wants rule 4 applied literally to the note. That would cost 18.3% of call-back numbers beside a
     4-digit name.
+
+## Re-check of revision 2 (`lane/rd2` `0e2e807`, 138 rows, `rd2/ref2.mts`)
+
+New probes are in `rd2check/`:
+- `q1.mts`: changed rows run through `ref2.mts` and through my own model;
+- `q2.mts` and `q3.mts`: FL-174 and FL-176 run against main;
+- `q5.mts`: the cost of Q2(b).
+
+### 1. The 11 changes
+
+All 11 are applied as asked. I re-ran 36 changed and new rows through `ref2.mts`, and all 36 match the table:
+- RD-04, 05, 14, 49, 51, 52, 53, 54, 59, 66 (both), 69, 71, 75, 85 (both);
+- RD-45 to RD-48, RD-50, RD-27, RD-28;
+- RD-97, RD-99 to RD-106, RD-108;
+- RD-06, RD-15.
+
+My own model gives the same 36 outputs with two small differences, and both are in my model, not the table:
+- RD-59: my model leaves the `(` before the mark. Revision 2 now puts the `(` into the mark, which my model does not do.
+- RD-14: my model's simpler barrier also masks the second phone. Revision 2's ordered B5 keeps it, and that is correct: the Maestro window's
+  other digits are covered.
+
+How each change landed:
+
+| Change | What revision 2 does | Status |
+|---|---|---|
+| chk-1 | windows start at any digit (FL-173 withdrawn) | applied |
+| chk-2 | word joins of 4+ digits | applied |
+| chk-3 | B2 and B3 | applied |
+| chk-4 | B4 cover and B5 order | applied |
+| chk-5 | rule 4 inside one separator-run | applied |
+| chk-6 | "said alone" defined; RD-98 fallback row added | applied |
+| chk-7 | FL-171 figures | applied |
+| chk-8 | note order G1 to G3 | applied, with one addition |
+| chk-9 | the spec governs over the model | applied |
+| chk-10 | Q1 figures | applied |
+| chk-11 | generators, code points, exact strings | applied |
+
+The chk-8 addition: G2 hides the whole number when a card-shaped window starts at its first printed digit (RD-N17, N18). That is Q2(a)'s
+principle applied to the note. It is acceptable, and Bobby's Q2(a) answer should cover it too.
+
+### 2. FL-174 and FL-176 against main
+
+**FL-174 still holds two invariant-6 regressions.** In both, main's live trail and provider guard mask the whole card, and revision 2
+keeps it in every path.
+
+- **(a) A short aside between the parts of a card** (main's S-1 rule):
+
+  | Input | Main (live trail and guard) | Revision 2 |
+  |---|---|---|
+  | `4111 1111` → `I have 2 decks` → `1111 1111` | `[M]` → `I have 2 decks` → `[M]` | all three kept |
+  | `my card is 4111 1111` → `hold on 1 second` → `1111 1111` | masked the same way | kept |
+  | `4111 1111` → `give me 2 minutes` → `1111 1111` | masked the same way | kept |
+  | `my card is 4111 1111` → `about 3 of them` → `1111 1111` | masked the same way | kept |
+
+  **The rule must say:** while a run is live, an item whose digits number 1 or 2 and that holds no card word neither joins the run nor
+  breaks it. Windows are also tried with such items left out, as main's second join does.
+
+  **Add these rows**, each with expected output `[M]` → unchanged → `[M]`:
+  - `4111 1111` → `I have 2 decks` → `1111 1111`
+  - `my card is 4111 1111` → `hold on 1 second` → `1111 1111`
+- **(b) A count word in a lead-in.**
+
+  | Input | Main | Revision 2 |
+  |---|---|---|
+  | `my card is 4111 1111` → `the last eight are 1111 1111` | `my card is [M]` → `the last [M] are [M]` | kept |
+  | the same with `the last eight digits are` | masked | kept |
+
+  Revision 2 reads "eight" as a digit, and that digit breaks the card.
+
+  **The rule must say:** while card words are live, these are counts, not digits:
+  - a lone digit word right after last, next, first, other or final (main's `isCount`);
+  - the words two, three, four, five, six or eight in the lead-in before an item's digits (main's `ledIn`).
+
+  **Add this row:** `my card is 4111 1111` → `the last eight are 1111 1111`, expected `my card is [M]` → `the last eight are [M]`.
+
+**What FL-174 may then name:** only splits that main keeps too. I checked these, and main keeps every one:
+- "wait 1111 1111";
+- "sorry the rest is 1111 1111";
+- "hold on 1111";
+- "it ends 1111";
+- "ends in 1111";
+- "the next ones are 1111 1111";
+- "the other four are … / and the final four are …".
+
+**FL-176 is a true limit, not a regression.**
+- RD-105, `my card is 4111 1111 1111 1111 for 1111 boxes`: main's T1 and live trail keep the `1111` as the table does. Main's guard masks it,
+  but only because the guard masks every run of an input it touches. No Luhn window from any start reaches those digits (checked), so no
+  card digit is kept.
+- RD-106: main keeps both `159` and `four five`. The table masks more than main here.
+- The tail `→ 1111 → 1111`: main keeps both items. The table masks the first and keeps the second, which no window holds.
+
+### 3. Q2(b): two adjacent complete phones
+
+Setup: my model with revision 2's rules, 4,000 draws, seed 11. Each figure is the share of two-phone utterances that lose a phone (in
+practice both). The figures are the same for a comma, for "or", and across two turns.
+
+| Rule for a Luhn window across two adjacent phones | 555 phones | random NANP phones |
+|---|---|---|
+| keep (revision 2's default) | 0.0% | 0.0% |
+| **mask (D-132 rule 7 read literally)** | **86.6%** | **83.8%** |
+| mask only when the window is card-shaped | 40.6% | 37.5% |
+| mask only a card-shaped window that starts at a phone's first digit or lead | 13.4% | 11.2% |
+| main, live trail and guard (for comparison) | 98.5% | 97.9% |
+
+What masking costs:
+- **In speech it is no regression against main.** Main already loses 98% of these pairs.
+- **In the call note it is a large cost to invariant 7.** All caller fields are one run, so a note that prints both a saved number and a
+  caller ID (RD-N23) would hide the call-back number in about 84% to 87% of notes. That is worse than the 51.7% page loss that blocked R3-1.
+  I see no realistic invariant-6 risk across those two fields. One is the network's caller ID; the other is a number the caller confirmed
+  on read-back.
+
+Is any narrower rule safe for invariant 6?
+- **Card-shaped only** is the narrowest rule that never leaves a card-shaped window visible. It keeps Luhn-only windows, which relaxes D-119
+  ("Luhn alone"). That is Bobby's call.
+- **The phone-start variant is not safe.** It can leave visible a card-shaped window that starts inside the first phone.
+- **Keep** can leave any window visible.
+
+What the table must say:
+- **Default: mask** (rule 7). Then RD-27, RD-28 and RD-N23 flip to "masked", and FL-175(b) is restated with the 86.6% and 83.8% figures.
+- If Bobby wants the alternative, offer "card-shaped only", for speech and the note alike.
+- Also offer, as a separate choice for Bobby: in the note, the saved number and the caller ID are not joined to each other. They are still
+  joined to the free-text fields.
+
+### 4. Verdict
+
+**Not ready for REDs.**
+
+Everything else in revision 2 is correct. Ready for REDs needs only these items:
+- Add the two FL-174 fixes above and their three rows.
+- Re-state Q2(b) with mask as the default, or get Bobby's ruling first, and flip RD-27, RD-28 and RD-N23 to match.
