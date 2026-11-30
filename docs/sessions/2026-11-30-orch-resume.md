@@ -142,3 +142,11 @@
   nothing; state regenerated; tsc 0, boundaries ok). m-1 round 2 (CTO's two items: the change-words text box; every reader in
   approval_facts.ts): an Opus test author writes REDs, the coder designs then builds (M1-C3). m-2 merges m-1 when its round 2 settles, and
   its frozen REDs re-run on that tree before more GREEN.
+- 04:22 RD-2 round 1 `f2f926b` (implementer): count words by main's rule, B4 addition, a keyed yes after a card read as the key, the reach
+  limit (E8 200k chars 340-500 ms alone), RD-117, FL-177 / FL-179; M13 caught; all acceptance dirs pass but n1_redaction_equivalence (its
+  reference still has the deleted rule) and E8 once at 1,116 ms under load: an Opus test author updates the reference and measures E7 / E8 in
+  CPU time (1 s kept). m-1: round 2 REDs `c9ff8f5` (15 approval_facts readers, the change-words box) with the coder; qa's edge review
+  `29a3098` (3 red: a campaign approve to a card-shaped address; a card split across name and words). Lead's rulings on its five: (a) words or
+  a name holding a card cannot be approved, like the address; (e) the delivery worker re-checks before sending, fail closed; (b) two phones
+  joined by a comma masked 41.6% on main's redactor: such a message needs Change first, a named limit; (c) forms main misses: RD-2 covers
+  them, a named limit until it lands; (d) an extension join: a one-line named limit. qa writes (a), (e), (b)'s guard (M1-Q7).
