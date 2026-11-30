@@ -126,3 +126,9 @@
   reach limit for E7 / E8, FL ids) to the RD-2 implementer: round 1 of 2. M2-Q2 `255d061`: the cancel_campaign flake is a source bug,
   registry.ts:140 scrubs hash arguments so a hash with a card-like run can never act (0.45% now, 13.9% under RD-2): m-2 round 2 by an Opus
   implementer (only schema-declared 64-hex hash fields skip scrub; a non-matching hash never stored raw); qa pins that design (M2-Q3).
+- 03:49 CTO: k1/kernel moves 40b69f0 -> 1374d8d (gandalf-up's four lanes: tiered gate with `pnpm check:fast`, docs diet with a restructured
+  limitations.md and `pnpm docs:archive` / `pnpm state`, evals, cache-stable prefix). Our lanes (m1, m2, rd2) rebase onto it before their next
+  ready-to-push; RESUME-PROMPT stays under its cap (150 lines, 24,000 characters) and is edited in its own commit at run end. ID clash: the
+  CTO says 1374d8d's decisions.md holds "D-133, the OW-32 amendment"; this run's D-133 (RD-2 Q2(b), local on k1/kernel 089718a, not pushed)
+  gets the next free id when k1/kernel is brought up to 1374d8d; commit messages that say D-133 for Q2(b) keep it as recorded. RD-2 spec
+  revision 5 `d9cdc70`: RD-114..117, FL-179.
