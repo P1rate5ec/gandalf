@@ -1,0 +1,4 @@
+# Passing (or failing) regression runs of a model, recorded after Bobby's keyed eval run.
+# Read by src/ops/model_lifecycle.ts. One entry per run: model, the run's release unit id (16 hex),
+# passed, run_on (date), and the sha256 of its report file. No run has been recorded yet.
+runs: []

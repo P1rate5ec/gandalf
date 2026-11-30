@@ -1,0 +1,50 @@
+# Model lifecycle: every model the code depends on, and when the provider retires it.
+# Read by src/ops/model_lifecycle.ts (pnpm models:lifecycle, run in CI). Keyless: CI never calls a model.
+# A pinned model retiring in 60 days or less fails CI unless config/models/regression_runs.yaml records a
+# passing regression run of its successor (Bobby's keyed run).
+#
+# taken: the date these facts were checked. source: where from. They are NOT fetched from the provider;
+# check the provider's model deprecations page and update this file. retires_on null means no retirement
+# date was found for that model when this file was written (a warning, not a pass of anything).
+taken: 2026-11-30
+source: >-
+  Model ids from the code (src/adapters/llm/anthropic_models.ts capability table and its fallback targets,
+  src/cli/owner_models.ts, src/config/env.ts EVAL_DEFAULT_MODELS, src/adapters/reply_judge/port.ts).
+  No retirement date was verified for any of them on 2026-11-30: each retires_on is null until someone
+  copies the date from the provider's deprecations page.
+models:
+  claude-opus-5-5:
+    use: pinned
+    roles: [eval_judge]
+    retires_on: null
+    successor: null
+  claude-sonnet-5-5:
+    use: pinned
+    roles: [owner]
+    retires_on: null
+    successor: null
+  claude-haiku-5-5:
+    use: pinned
+    roles: [owner_cheap, reply_judge, eval_caller]
+    retires_on: null
+    successor: null
+  claude-fable-5-2:
+    use: pinned
+    roles: []
+    retires_on: null
+    successor: null
+  claude-opus-5:
+    use: fallback
+    roles: []
+    retires_on: null
+    successor: null
+  claude-opus-4-8:
+    use: fallback
+    roles: []
+    retires_on: null
+    successor: null
+  claude-sonnet-5:
+    use: fallback
+    roles: []
+    retires_on: null
+    successor: null
