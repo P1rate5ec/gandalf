@@ -20,3 +20,7 @@
   Merged into `main-next` `da2d1c7`; full `pnpm check` again under the lock; `pnpm test:pg` on it after (one gate at a time).
 - 00:20 D10-Q3 (qa): 6 red, 16 guards; committed on the parked lane `a4b1882` and sent to RD-2's spec author (underscores, middle dots,
   keypad after a spoken card, "!" as a separator, a dot joining "12 boxes"). qa's next card is RD-2's REDs once the table is checked.
+- 00:45 RD-2 table (Opus spec author) `e9d460c` on `lane/rd2`: 126 rows (RD-01..96 voice, text, inbound; RD-N01..N30 the call note),
+  named limits FL-171 to FL-178, open questions Q1 (a window's reach), Q2 (keep a phone out of a window beside a whole card or phone;
+  without it F-1 returns), Q3 (a name's digits completing a card with the number). The F-01c HIDDEN test bug confirmed. An independent Opus
+  check of the table against invariants 6 and 7 is running (FL-173 / FL-174 would keep cards main's trail removes: to be judged).
