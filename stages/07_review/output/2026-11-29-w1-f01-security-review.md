@@ -47,3 +47,27 @@ send between `begin` and the provider call (the lane's limitation (a)). `pnpm ch
   holding ". " followed by a capital letter, shows nothing.
 - S-8: built as the approved design says (spec section 7, D-103: "else not confirmed"); the text switch is off by default and nothing is
   sent in simulation. Asked of Bobby (needs-bobby): keep, or page only.
+
+## Fix round 1 (2026-11-29)
+
+Commits: `73b6874` (RED, the test author: S-1, S-3 to S-8; the `/roof/i` pattern now matches the word), `870e6f9` (the fixes, the
+implementer). The reviewer wrote neither.
+
+- S-1: fixed. `phone_raw` is read first; a `phone_raw` and `phone_e164` that differ are judged together by `mayBeCard`. Tests through the real
+  tool (`call_note.test.ts`) and on a stored row (`call_notes.test.ts`). `docs/limitations.md` FL-149.
+- S-2: as ruled. The reminder's note runs under `SET LOCAL statement_timeout = 500` in its savepoint, the emergency's own timeout put back
+  before release. The `call_note` pass's own build is left as is and named as a limit (FL-154).
+- S-3: fixed with a test: a retry whose call's provider changed is not sent at load time (`call_notes.test.ts`).
+- S-4, S-5: fixed in `shownName` (`strip.ts`): a name with ". " and a capital after a word of two or more letters, or with 5 or more digits
+  after NFKC, shows nothing (FL-150, FL-151).
+- S-6: fixed: the reminder carries the note only for providers in `CALL_NOTE_PROVIDERS` (`alert_note.test.ts`; FL-153).
+- S-7: fixed: a note that cannot be built logs one line of kind `call_note_unbuilt`, with no word of the note (`alert_note.test.ts`; FL-153).
+- S-8: decided. **D-113 (Bobby via the CTO, 2026-11-29): page only.** An unconfirmed value stays on the call-note page marked "(not
+  confirmed)" and is left out of the owner's text. This replaces the S-8 line in the coordinator's rulings above (built per D-103, asked
+  of Bobby). Tests in `text.test.ts`, `call_note.test.ts`, `call_notes.test.ts`, `alert_note.test.ts`, `call_note_page.test.ts`; FL-155.
+
+Runs at `870e6f9` (as the coordinator's card gives them, 2026-11-29): `npx vitest run --root . tests/unit/call_note
+tests/integration/services/call_note.test.ts tests/integration/delivery/call_notes.test.ts tests/integration/delivery/alert_note.test.ts
+tests/integration/http/call_note_page.test.ts`: 8 files, 343 passed. `pnpm test:pg` on a throwaway PostgreSQL 17: 35 files, 159 passed,
+which takes in the parked PostgreSQL proofs (`call_note_cap`, `call_note_roles`, `alert_note_lock`). Not part of this round: `pnpm check`
+(the lane's full gate, run separately).

@@ -1952,6 +1952,11 @@ The note on the call page and the text are built and tested with PGlite, the fak
 (`docs/sessions/2026-11-25-lane-w1-f01.md` has the runs). Migration 0019 is applied to no real database, the fifth switch is off, and
 nothing was sent. The recorded gate and the independent security review are not part of the lane's own work.
 
+Proof (2026-11-29, at `870e6f9`, after the security review's fix round): `npx vitest run --root . tests/unit/call_note
+tests/integration/services/call_note.test.ts tests/integration/delivery/call_notes.test.ts tests/integration/delivery/alert_note.test.ts
+tests/integration/http/call_note_page.test.ts`: 8 files, 343 passed; and `pnpm test:pg` on a throwaway PostgreSQL 17: 35 files, 159 passed.
+The review and its rulings: `stages/07_review/output/2026-11-29-w1-f01-security-review.md`.
+
 | Id | What is open or unproven | State |
 |---|---|---|
 | FL-130 | A text already sent stays on the owner's phone and with the phone company after the person is erased here. An erasure that commits between the judging of a note and the provider's answer cannot call it back | open by nature; Q-64 b, and for counsel |
@@ -1968,3 +1973,10 @@ nothing was sent. The recorded gate and the independent security review are not 
 | FL-141 | A call linked to a person after its first failed try has no person on its ledger row, so an erasure does not close that retry; the retry is judged again and blocked (`erased`) | by design |
 | FL-142 | A note that can never be built (a record no query can read) is tried on every pass until it is too old, each an error in the report | open |
 | FL-143 | A business file with no time zone: visits are said with no time ("time zone not set") | by design |
+| FL-149 | Security review S-1: card digits given as a number and its extension ("424 242 4242 ext 424242") reached the text, because the note read `phone_e164` (the number alone) before `phone_raw` (the number with its extension). The raw number is now read first, and two that differ are judged together | fixed in `870e6f9`; `call_note.test.ts` "S-1: a card said as a number and its extension" (through the real save and yes), `call_notes.test.ts` "S-1: a card in phone_raw's extension ...", `strip.test.ts` |
+| FL-150 | A name holding a full stop, a space and a capital after a word of two or more letters shows nothing (S-4), so true names are lost too: "Mary St. Clair", "Dr. Smith" | by design (the coordinator's ruling); `strip.test.ts` "S-4: a name that reads as the note's own sentences" |
+| FL-151 | A name with 5 or more digits in all, counted after NFKC (full-width digits too), shows nothing (S-5) | by design (the coordinator's ruling); `strip.test.ts` "S-5: digits in a name, counted together after NFKC" |
+| FL-152 | A number stored with an extension is shown with it ("416 555 0107 ext 12"): the extension's digits are on the page and in the text, judged only by the card rules | by design; `strip.test.ts` |
+| FL-153 | When the call's provider cannot be read, the emergency's reminder goes without its note, like any note that cannot be built, and the pass logs one line of kind `call_note_unbuilt` with no word of the note (S-7). The reminder carries a note only for a call whose own note is texted (S-6) | by design; `alert_note.test.ts` "S-7: ...", "S-6: ..." |
+| FL-154 | The reminder's note has 500 ms (`SET LOCAL statement_timeout` in its savepoint), so an emergency is held about half a second at most by its note; FL-139's slow read now holds only the `call_note` pass. That pass's own build has no time limit of its own: under the ledger's lock it can make another worker's emergency wait one pass, about 15 s (S-2 ruling). Reasoned from code; the lock is proved, the wait is not measured | open (S-2 ruling); `alert_note_lock.pgtest.ts` |
+| FL-155 | S-8, decision D-113 (Bobby via the CTO, 2026-11-29): page only. A proposal never agreed to (expired or superseded) stays on the call-note page marked "(not confirmed)" and is left out of the owner's text. Those values are the model's tool arguments, shown to the owner on the page | by design (D-113); `call_note.test.ts`, `call_notes.test.ts`, `call_note_page.test.ts`, `alert_note.test.ts`, `text.test.ts` "S-8: ..." |
