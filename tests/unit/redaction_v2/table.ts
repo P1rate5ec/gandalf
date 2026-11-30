@@ -10,8 +10,8 @@ import { inboundText } from "../../../src/http/carrier/texts.js";
 import { guardCallerCardTexts } from "../../../src/receptionist/provider_card_guard.js";
 
 /*
- * RD-2 revision 5, rows RD-01 to RD-114, RD-117 and RD-28r (RD-115 and
- * RD-116 are in edge_review.test.ts). [M] in an expected string is the
+ * RD-2 revision 6, rows RD-01 to RD-114, RD-117 to RD-120 and RD-28r (RD-115 and
+ * RD-116 are in edge_review.test.ts; rule K and RD-121 in rule_k.test.ts). [M] in an expected string is the
  * card mark. "unchanged" means that turn's own text. Call-note rows are not here.
  * A rate uses the section 5 generator: seed 11, x ← (1103515245·x + 12345) mod 2^31.
  */
@@ -1544,5 +1544,34 @@ export const ROWS: readonly Row[] = [
 		samples: [one("call me at +4222222222222", "call me at [M]")],
 		rate: "plus",
 		slow: true,
+	},
+	// RD-118 and RD-119 pin the transcript here; how the key is read (rule K) is rule_k.test.ts.
+	{
+		id: "118",
+		summary:
+			"keys that join into a card are every one marked (rule K: card entry)",
+		paths: ["TR", "G"],
+		samples: [
+			sample(
+				[
+					...Array.from({ length: 45 }, () => keys("7")),
+					keys("411111111111111"),
+					keys("1"),
+				],
+				Array.from({ length: 47 }, () => mark),
+			),
+		],
+	},
+	{
+		id: "119",
+		summary: "a no key after a card is stored as the mark and the #",
+		paths: ["TR", "G"],
+		samples: [two(VISA, "2#", "my card is [M]", "[M]#", {}, keys("2#"))],
+	},
+	{
+		id: "120",
+		summary: "a last card digit said as 'next one' stays (FL-174)",
+		paths: ["TR", "G"],
+		samples: [two("my card is 4111 1111 1111 111", "next one", kept, kept)],
 	},
 ];
