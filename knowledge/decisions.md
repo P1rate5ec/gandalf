@@ -1225,3 +1225,30 @@ still his to check.
   a way to guess a code for other text, and escaping, not the code, is what stops a forged fence. Where: the OW-32 amendment in
   `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`; code in `src/owner/prompts.ts` and
   `src/domain/owner_agent/fence.ts`.
+
+## D-135 2026-11-30: RD-2 Q2(b), two adjacent phones crossed by a Luhn window, are masked; the note says a number was removed (Bobby via CTO)
+
+- Recorded first as "D-133" in this run's commit messages and session log; renumbered because D-133 (OW-32 amendment) and D-134 (up-sec) were taken by gandalf-up.
+
+- When a Luhn-valid 13-19 digit window crosses two phone numbers said side by side, it is masked: invariant 6 first, Luhn only, no
+  brand-shape exception (D-119, D-122; a missing brand prefix would leak a real card). A named limit with its measured cost: 84-87% of
+  such pairs lose a number, and about 85% of those call notes hide the call-back number (main today: 98%).
+- New RD-2 row: when masking hides a whole phone number (said, caller ID or call-back), the call note says "A number was removed for
+  safety; please check the call recording or call back." so the owner knows to look (invariant 7's intent, no risk to 6).
+- Revisit on Bobby's morning list: mask only card-shaped windows there (38-41% of pairs lose a number; relaxes D-119).
+- Also from the CTO's main review (docs/reviews/2026-11-30-main-review-48cf22f-da2d1c7.md), must-fix before any carrier number takes
+  texts, as test-first units ahead of RD-2's code: m-1 the approvals page masks addresses as the follow-ups page does and applies D-116's
+  card-shaped caller-ID check; m-2 start_campaign, cancel_campaign and drop_message bind the approval to the shown-content hash, fail
+  closed. Session logs never carry the throwaway database server's address.
+
+## D-137 2026-11-30: one normaliser strips every invisible separator and folds every digit before any digit is counted, fail closed (Bobby via CTO)
+
+- Finding (gandalf-up's Opus review, HIGH, pre-existing, invariant 6): separators that `normalizeSpokenText` keeps (U+034F, U+206A to
+  U+206F, combining marks, tag characters, U+3164) let a full card number past both `redact_card_numbers` and the owner registry's
+  `CARD_DIGITS` scrub, so it reaches the screen, the approval payload, stored steps and logs. Probes: gandalf-up's scratchpad
+  (probe.ts to probe4.ts; ask orch-gandalf-up for the paths).
+- Rule: before any digit counting, the shared normaliser removes every Unicode default-ignorable code point, every format character
+  (Cf), every combining mark (Mn and Me), the tag characters and the Hangul fillers, and folds all Unicode decimal digits to ASCII.
+  Fail closed: a string that cannot be normalised is treated as holding a card.
+- Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
+  `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.

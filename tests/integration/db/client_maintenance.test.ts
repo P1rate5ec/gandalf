@@ -72,8 +72,14 @@ type Migrate = (
 ) => Promise<void>;
 const migrate = client.migrate as unknown as Migrate;
 
+/**
+ * None of these tests provokes the connect deadline, so it is generous: on a slow machine
+ * it cannot fire before the maintenance or read deadline the tests do mean to measure.
+ */
+const LIMITS = { ...FAST_LIMITS, connectTimeoutMs: 30_000 };
+
 async function open(f: FakePgServer) {
-	const handle = await openPg(f.url());
+	const handle = await openPg(f.url(), { limits: LIMITS });
 	cleanups.push(() => handle.close().catch(() => undefined));
 	return handle;
 }
