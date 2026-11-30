@@ -12,6 +12,7 @@ import {
 	normaliseAddress,
 } from "../../domain/automations/engine/claim_normalise.js";
 import { classifyInbound } from "../../domain/automations/engine/stops.js";
+import { redactCardNumbers } from "../../domain/safety/redact_card_numbers.js";
 import { recordAudit } from "../audit.js";
 import { inTransaction, type ServiceDeps, type Tx } from "../deps.js";
 import { type FollowUpContext, loadContext } from "./context.js";
@@ -24,6 +25,11 @@ import { queueStopConfirmation } from "./stop_confirmation.js";
  * kind an inbound path may write): it is kept for good, cancels everything queued to that
  * person and is confirmed once if the wording is approved. An uncertain STOP holds them
  * until the owner clears it. The text is stored for the owner; no log or audit holds it.
+ *
+ * FL-98 (D-109): the body is stored with every card number replaced by the card mark, the
+ * whole body screened before it is cut (a card across the bound leaves no part behind). Its
+ * classification is read from the body as it came and stored with it: the engine trusts that
+ * stored reading where it holds more than the screened body would (stops.ts recordedReading).
  */
 
 const inputSchema = z.object({
@@ -113,6 +119,8 @@ export async function recordInboundMessage(
 	const said = classifyInbound(boundInboundText(input.body));
 	/* Words beyond the bound may hold anything: never ordinary (contract C2). */
 	const classification = long && said !== "stop" ? "stop_uncertain" : said;
+	/* FL-98: no card number is kept; screened whole, before the cut. */
+	const screened = redactCardNumbers(input.body).text;
 	const normal = normaliseAddress(input.channel, input.from);
 	const address = normal.ok ? normal.address : null;
 
@@ -135,7 +143,7 @@ export async function recordInboundMessage(
 				fromNormal: address,
 				contactId: contact_id,
 				/* One character past the bound keeps "too long" true for the engine. */
-				body: input.body.slice(0, MAX_INBOUND_TEXT_CHARS + 1),
+				body: screened.slice(0, MAX_INBOUND_TEXT_CHARS + 1),
 				classification,
 				receivedAt: now,
 				createdAt: now,

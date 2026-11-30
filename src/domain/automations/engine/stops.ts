@@ -7,7 +7,8 @@ import { triggerInfo } from "./switches.js";
  * (spec E-04, E-14, E-15; registry `stop_conditions`). The keywords are the
  * coordinator's rulings of 2026-11-16 (2, then S3), marked for the owner and counsel to
  * check: more opt-out words send less. The text of every inbound kind is read (S1). An
- * event is { kind, at, address?, subject_id?, text?, id?, clears_event_id? }; an owner
+ * event is { kind, at, address?, subject_id?, text?, classification?, id?, clears_event_id? };
+ * `classification` is the reading recorded with an inbound message (FL-98); an owner
  * clearing lifts only the uncertain STOP its clears_event_id names (N5).
  */
 
@@ -170,6 +171,22 @@ export function classifyInbound(text: unknown): Classification {
 	return "other";
 }
 
+/**
+ * FL-98: an inbound kind's reading. Its words as given, or the reading recorded with the message
+ * (`classification`, decided from the message as it came, before its card numbers were replaced
+ * by a mark), whichever holds more: the recorded reading only ever adds a hold, never lifts one.
+ */
+export function inboundReading(
+	text: unknown,
+	recorded: unknown,
+): Classification {
+	const words = classifyInbound(text);
+	if (words === "stop" || recorded === "stop") return "stop";
+	if (words === "stop_uncertain" || recorded === "stop_uncertain")
+		return "stop_uncertain";
+	return words;
+}
+
 function optionalText(value: unknown): string | null {
 	if (value === undefined || value === null) return null;
 	if (typeof value === "string") return value;
@@ -190,7 +207,10 @@ export function parseEvent(value: unknown): EngineEvent | undefined {
 		/* An unsafe or missing id is no id: such a message can never be cleared by name. */
 		const id = safeId(field(value, "id"));
 		const clears = safeId(field(value, "clears_event_id"));
-		const words = INBOUND_KINDS.has(kind) ? classifyInbound(text) : "other";
+		const recorded = optionalText(field(value, "classification"));
+		const words = INBOUND_KINDS.has(kind)
+			? inboundReading(text, recorded)
+			: "other";
 		return {
 			kind: kind as EventKind,
 			at,

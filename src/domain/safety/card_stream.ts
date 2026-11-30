@@ -1,4 +1,5 @@
 import { couldBeginCard, isCardShaped } from "./card_brands.js";
+import { completePhoneGroups } from "./complete_phone.js";
 import {
 	type DigitRun,
 	digitOnly,
@@ -44,6 +45,11 @@ export { type DigitRun, digitRuns } from "./digit_runs.js";
  * for no). The inputs are therefore joined twice: all of them, and without those of one or two
  * digits. S-4: unless it is about a card, a card's window never joins digits of one input across
  * ordinary words ("my number is ... and the address is ...").
+ *
+ * D-109: a complete phone said with phone words ("my number is 416 555 0101") closes the digit
+ * group (complete_phone.ts): its digits never enter the buffer, and what was live before it is
+ * cleared, so no later input (an address number, a ZIP, an extension, a card) joins it. Not
+ * when the call's live digits or the input are about a card: then it is screened as before.
  */
 
 const MIN_CARD_DIGITS = 13;
@@ -313,7 +319,8 @@ export class CardDigitTrail {
 	}
 
 	push(seq: number, text: string): TrailPush {
-		const runs = digitRuns(text).filter((run) => !isCount(text, run));
+		const { runs, phone } = this.runsOf(text);
+		if (phone) this.pieces = [];
 		const starts =
 			this.pieces.length > 0 || digitOnly(text) || aboutACard(text);
 		const kept = runs.filter(
@@ -420,9 +427,38 @@ export class CardDigitTrail {
 		return texts;
 	}
 
+	/**
+	 * The digit runs of an input that may enter the buffer, a run of a complete phone said with
+	 * phone words cut down to the digits after the phone; `phone` when one was cut.
+	 */
+	private runsOf(text: string): { runs: DigitRun[]; phone: boolean } {
+		const all = digitRuns(text).filter((run) => !isCount(text, run));
+		if (this.aboutCard || aboutACard(text)) return { runs: all, phone: false };
+		let phone = false;
+		const runs = all.flatMap((run) => {
+			const count = completePhoneGroups(text, run.tokens);
+			if (count === 0) return [run];
+			phone = true;
+			const rest = run.tokens.slice(count);
+			const first = rest[0];
+			const last = rest.at(-1);
+			return first === undefined || last === undefined
+				? []
+				: [
+						{
+							start: first.start,
+							end: last.end,
+							digits: rest.map((token) => token.digits).join(""),
+							tokens: rest,
+						},
+					];
+		});
+		return { runs, phone };
+	}
+
 	/** The two-turn redactor rewrote an input already stored here. */
 	noteRewrite(seq: number, text: string): void {
-		const piece = pieceOf(seq, text, digitRuns(text));
+		const piece = pieceOf(seq, text, this.runsOf(text).runs);
 		this.pieces = this.pieces.filter((p) => p.seq !== seq);
 		if (piece.digits.length >= START_RUN_DIGITS || this.pieces.length > 0)
 			this.pieces.push(piece);

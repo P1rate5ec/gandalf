@@ -1,3 +1,8 @@
+import {
+	completePhoneGroups,
+	hasCardWords,
+	splitAtPhone,
+} from "./complete_phone.js";
 import { normalizeSpokenText } from "./normalize_text.js";
 
 /**
@@ -13,6 +18,10 @@ import { normalizeSpokenText } from "./normalize_text.js";
  * joins two groups, both must be at most 6 digits (so a phone number "and" an order
  * number are not glued into a false card). A number split across two caller turns is
  * handled by detectCrossTurnCard. Known gap: digits split by other words.
+ *
+ * D-109: a complete phone said with phone words ("call me at 416 555 0101") closes its run
+ * (complete_phone.ts): the digits after it are a run of their own, so the phone is never joined
+ * to them into a chance card, and a card said right after it is found whole.
  */
 
 export const CARD_REDACTION_MARK = "[card number removed]";
@@ -90,6 +99,13 @@ function isGroupGap(gap: string, left: Group, right: Group): boolean {
 	return (
 		left.digits.length <= MAX_GROUP_DIGITS_ACROSS_WORD &&
 		right.digits.length <= MAX_GROUP_DIGITS_ACROSS_WORD
+	);
+}
+
+/** The runs of `text`, each cut after a complete phone said with phone words at its start. */
+function runsOf(text: string): Group[][] {
+	return splitIntoRuns(text, findGroups(text)).flatMap((run) =>
+		splitAtPhone(text, run),
 	);
 }
 
@@ -191,7 +207,7 @@ export function redactCardNumbers(input: string): {
 	redactions: number;
 } {
 	const text = normalizeSpokenText(input);
-	const spans = splitIntoRuns(text, findGroups(text)).flatMap(findCardSpans);
+	const spans = runsOf(text).flatMap(findCardSpans);
 	if (spans.length === 0) return { text, redactions: 0 };
 	spans.sort((a, b) => a.start - b.start);
 	let output = "";
@@ -208,7 +224,7 @@ export function redactCardNumbers(input: string): {
 /** The digits of each Luhn-valid card number `redactCardNumbers` removes from `input`. */
 export function cardNumbersIn(input: string): string[] {
 	const text = normalizeSpokenText(input);
-	return splitIntoRuns(text, findGroups(text)).flatMap((run) =>
+	return runsOf(text).flatMap((run) =>
 		findCardSpans(run).map((span) =>
 			run
 				.filter((g) => g.start >= span.start && g.end <= span.end)
@@ -249,7 +265,13 @@ export function splitCardAcross(
 ): { previous: string; current: string; digits: string } | undefined {
 	const before = normalizeSpokenText(previous);
 	const after = normalizeSpokenText(current);
-	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
+	const last = splitIntoRuns(before, findGroups(before)).at(-1);
+	// A complete phone closes its run: only digits after it may join the next turn's (D-109).
+	const phone =
+		last === undefined || hasCardWords(after)
+			? 0
+			: completePhoneGroups(before, last);
+	const tail = last?.slice(phone);
 	const head = splitIntoRuns(after, findGroups(after))[0];
 	if (!tail || !head) return undefined;
 	const tailEnd = tail[tail.length - 1];
