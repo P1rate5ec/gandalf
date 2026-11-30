@@ -1291,3 +1291,19 @@ Lane `lane/phone` from `origin/k1/kernel` `81d91d4`.
      come later if Bobby wants it.)
   3. Always: the owner agent's own Mac control never operates gandalf's approval surfaces (the inspection page's approve/decline
      controls, the `owner:pair` terminal, the phone tables). Tier 3 is never satisfied by the agent's own Mac control.
+
+## D-147 2026-11-30: terminal typing and unknown acts need the phone; the spoken-yes fallback ends once a phone has ever been paired (coordinator; FOR BOBBY TO CHECK)
+
+- Source: the fix-round security review (`/private/tmp/claude-501/phone-fix-security-review.md`): typing into Terminal is judged
+  `terminal` and stays tier 1 although the terminal is unsandboxed and holds the owner database address; `unknown` acts (Mail's send
+  shortcut) are tier 1; the agent can run `owner:unpair` by a spelling the word filter misses, and D-146 rule 2 then turns every tier-2
+  act into a spoken yes.
+- Ruling (amends D-146; defaults, Bobby may overrule):
+  1. A typed act the judge rates `terminal`, and any `unknown` act, is tier 2 (D-142 already said unknown is tier 2).
+  2. D-146 rule 2's spoken-yes fallback holds only while no phone has ever been paired (no row in `phone_devices`, removed or not).
+     After the first pairing, a tier-2 act with no active phone is done at the Mac (or after re-pairing), never by a spoken yes, so
+     removing the phone is never a downgrade.
+  3. The phone-table writer check also covers DELETE and TRUNCATE and runs in `owner:server` as well as `owner:phone`; locks are taken
+     in one order (approval, then device) everywhere.
+- Cost for Bobby: before any phone is paired nothing changes (voice approves, as he asked on 2026-11-24). After pairing, terminal
+  typing and unrecognised acts need a Face ID tap, and losing the phone means approving those at the Mac until a new phone is paired.
