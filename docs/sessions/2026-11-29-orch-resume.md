@@ -75,3 +75,8 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 - 23:13 D10 round 2 REDs (Opus test author) frozen `efb47dd`: 46 red of 439 (remainder.test.ts 18 of 27 new; flipped pins; glued 20+
   digit groups: `redactCardNumbers` and `detectCrossTurnCard` give them no mark today, on main too). Implementer (same Opus subagent) on
   round 2, the last. Coder: F01-R4; qa: F01-Q1.
+- 23:20 F01-R4 (coder) had finished at 22:41, but its report never reached the lead (about 30 minutes idle); found by reading its pane.
+  Committed `b21af24`: card acceptance 83 files 1087 passed; tsc, biome, boundaries 0; lead's F-01 pgtests 7 of 7. A card-shaped join of
+  number and extension still hides the number (D-116 pins), a Luhn-only join shows it without the extension (C-2). The coder's open point,
+  the 480-character cut re-joining digits, ruled: the sent text must pass the check (an Opus test author writes the RED). Coder: F01-DOC.
+  From now the lead reads idle workers' panes and report files at each wake, not only their prompts.
