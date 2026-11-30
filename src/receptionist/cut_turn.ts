@@ -57,8 +57,17 @@ export function settleCutTurn(core: SessionCore, turn: TurnState): void {
 		core.endReasonOverride = turn.before.endReasonOverride;
 	}
 	// P6b-1 fix round 1: the carrier never gets this transfer; its request must not stay "under way".
-	if (turn.actions.some((a) => a.kind === "transfer"))
+	// P6b-1c: the session itself knows which request rows it withdrew, whatever the database does.
+	if (
+		turn.actions.some((a) => a.kind === "transfer") ||
+		core.decidedTransfers.length > 0
+	) {
 		turn.transferWithdrawn = true;
+		for (const id of core.decidedTransfers.splice(0)) {
+			turn.withdrawnRequests.push(id);
+			core.withdrawnTransfers.add(id);
+		}
+	}
 	turn.actions.splice(0, turn.actions.length);
 	const text = turn.texts.join(" ");
 	if (
@@ -77,7 +86,14 @@ export function settleCutTurn(core: SessionCore, turn: TurnState): void {
  * P6b-1 fix round 1: a cut turn whose transfer action was dropped writes `transfer_withdrawn`
  * once, so the call's transfer guard (services/transfers.ts) no longer counts that request as
  * under way and a later transfer_to_human is decided afresh (invariant 7). An outage while
- * writing it is the next turn's (pending spool); any other failure is logged by class only.
+ * writing it is the next turn's (pending spool).
+ *
+ * P6b-1c: any other failure (a statement timeout, a read-only database) is logged by class
+ * only. This session already holds the withdrawn request rows (settleCutTurn), so its own
+ * later request is still decided afresh; another session of the call, which cannot know, keeps
+ * treating the row as under way. When the session does not know which request it withdrew
+ * (its transfer came from a stored tool result), nothing could clear the guard for it, so the
+ * call goes to the controlled fallback instead (pending spool), never to "already connecting".
  */
 export async function recordWithdrawnTransfer(
 	core: SessionCore,
@@ -100,5 +116,7 @@ export async function recordWithdrawnTransfer(
 			},
 			"a cut transfer could not be recorded as withdrawn",
 		);
+		if (turn.withdrawnRequests.length === 0 && !core.ended)
+			core.pendingSpool = true;
 	}
 }

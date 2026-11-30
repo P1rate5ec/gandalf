@@ -94,7 +94,12 @@ export const transferToHumanTool = defineTool({
 					ctx.deps.config.handoff.transfer_target_e164 !== undefined,
 			},
 			(txDeps) => decide(txDeps, ctx.call, input.reason),
+			ctx.transfers?.withdrawn(),
 		);
-		return requested.in_progress ? IN_PROGRESS : requested.result;
+		if (requested.in_progress) return IN_PROGRESS;
+		// P6b-1c: the session learns which request row its transfer is, so a cut can withdraw it.
+		if (requested.result.code === TRANSFERRING)
+			ctx.transfers?.decided(requested.request_id);
+		return requested.result;
 	},
 });

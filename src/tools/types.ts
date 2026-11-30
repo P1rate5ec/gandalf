@@ -61,4 +61,15 @@ export interface ToolContext {
 	 * reads it under the call's lock and refuses (`call_ended`); absent outside a session.
 	 */
 	call_ended?: () => boolean;
+	/**
+	 * P6b-1c: the session's own transfer requests (transfer_to_human). `decided` notes the id of
+	 * the `transfer_requested` row of a transfer decided in the running turn; `withdrawn` gives
+	 * the request rows whose transfer this session withdrew (its turn was cut before the carrier
+	 * got it), which the call's transfer guard does not count as under way for this session.
+	 * Absent outside a session.
+	 */
+	transfers?: {
+		decided: (request_id: number) => void;
+		withdrawn: () => ReadonlySet<number>;
+	};
 }

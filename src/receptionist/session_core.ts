@@ -80,6 +80,8 @@ export class TurnState {
 	 * `transfer_withdrawn` row is still to be written (cut_turn.ts).
 	 */
 	transferWithdrawn = false;
+	/** P6b-1c: the request rows (`transfer_requested`) whose transfer this cut turn withdrew. */
+	readonly withdrawnRequests: number[] = [];
 	/** BR-1: what a hang-up or transfer decided in this turn is undone to when it is cut. */
 	before: {
 		hungUp: boolean;
@@ -145,6 +147,17 @@ export class SessionCore {
 	isUrgent = false;
 	callerAskedForHuman = false;
 	awaitingTransfer = false;
+	/**
+	 * P6b-1c: the `transfer_requested` rows of transfers decided in the running turn (cleared
+	 * when a turn begins). A cut turn withdraws them (cut_turn.ts).
+	 */
+	readonly decidedTransfers: number[] = [];
+	/**
+	 * P6b-1c: request rows whose transfer this session withdrew (its turn was cut before the
+	 * carrier got it). Known here even when the `transfer_withdrawn` row could not be written,
+	 * so this session's transfer guard does not count them as under way (services/transfers.ts).
+	 */
+	readonly withdrawnTransfers = new Set<number>();
 	hungUp = false;
 	endReasonOverride: CallEndReason | undefined;
 	llmFailureKind: string | undefined;
@@ -265,6 +278,7 @@ export class SessionCore {
 	/** A new turn ends any wait: the awaited action moves into the turn's awaitingAtStart. */
 	beginTurn(signal?: AbortSignal): TurnState {
 		this.turnCounter++;
+		this.decidedTransfers.length = 0;
 		const turn = new TurnState(
 			`turn-${this.turnCounter}`,
 			this.deps.monotonic_ms,
@@ -374,6 +388,12 @@ export class SessionCore {
 			call,
 			ledger: this.ledger,
 			call_ended: () => this.ended,
+			transfers: {
+				decided: (request_id) => {
+					this.decidedTransfers.push(request_id);
+				},
+				withdrawn: () => this.withdrawnTransfers,
+			},
 		};
 	}
 
