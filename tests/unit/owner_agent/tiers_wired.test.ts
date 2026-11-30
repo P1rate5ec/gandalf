@@ -1,9 +1,11 @@
 // FROZEN (plan 2026-11-30 owner phone app, Task 7; security review MAJOR-1 and MAJOR-2; D-146 rule 1).
 // RED written by the test author; implementers may not edit this file. The tier follows the act,
 // not the tool: a per-act ask the act judge raises for spend, send, delete or permission (or, once
-// D-134 lands, for typed private text) is tier 2 whatever tool asked; terminal and unknown stay at
-// the tool's own tier; a verdict the table does not know is tier 2 (fail closed). admit_skill and
-// extend_specialist change the agent's own reach (a permission change): tier 2.
+// D-134 lands, for typed private text) is tier 2 whatever tool asked; a verdict the table does not
+// know is tier 2 (fail closed). admit_skill and extend_specialist change the agent's own reach (a
+// permission change): tier 2.
+// AMENDED by the test author for fix round 2 (D-147 rule 1, binding, amends D-146): `terminal` and
+// `unknown` are tier 2 too (they used to keep the tool's own tier). `routine` keeps the tool's.
 //
 // Interface assumed (pure, in the one tier table, src/domain/owner_agent/approval_tiers.ts):
 //   tierForAsk(action: string, verdict: string): ApprovalTier
@@ -48,11 +50,17 @@ describe("D-146 rule 1: an exact per-act ask is tiered by the judge's verdict", 
 		expect(tierForAsk("browser_open", "private")).toBe(2);
 	});
 
-	test("terminal and unknown keep the tool's tier (a spoken yes, as today)", () => {
+	test("D-147 rule 1: terminal and unknown are tier 2 (amended: they kept the tool's tier before)", () => {
 		for (const verdict of ["terminal", "unknown"]) {
-			expect(tierForAsk("computer_act", verdict), verdict).toBe(1);
-			expect(tierForAsk("browser_open", verdict), verdict).toBe(1);
+			expect(tierForAsk("computer_act", verdict), verdict).toBe(2);
+			expect(tierForAsk("browser_open", verdict), verdict).toBe(2);
+			expect(tierForAsk("run_command", verdict), verdict).toBe(2);
 		}
+	});
+
+	test("routine keeps the tool's own tier (control)", () => {
+		expect(tierForAsk("computer_act", "routine")).toBe(1);
+		expect(tierForAsk("browser_open", "routine")).toBe(1);
 	});
 
 	test("a verdict the table does not know is tier 2 (fail closed)", () => {

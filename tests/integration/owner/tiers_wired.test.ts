@@ -4,8 +4,10 @@
 // (nothing is clicked, typed or opened) and a fake shell.
 //
 // Rule 1: the tier follows the act. Under a live computer grant, an act the judge rates spend, send,
-//   delete or permission is asked exactly at tier 2 (120 s), whatever tool asked; terminal and
-//   unknown stay tier 1; run_command with network on is tier 2, without network it runs unasked.
+//   delete or permission is asked exactly at tier 2 (120 s), whatever tool asked; run_command with
+//   network on is tier 2, without network it runs unasked.
+//   AMENDED by the test author for fix round 2 (D-147 rule 1, binding): terminal and unknown are
+//   tier 2 as well (this file pinned them at tier 1; the two tests below now say tier 2).
 // Rule 2: with a phone paired, a spoken yes to a tier-2 ask is `needs_phone`; with none paired, a
 //   spoken yes for the exact act approves it, and the approval's audit records that no phone was
 //   paired (`phone_paired: false`).
@@ -263,19 +265,24 @@ describe("rule 1: under the grant, the exact ask is tiered by the act", () => {
 		},
 	);
 
-	test("unknown and terminal stay tier 1: a spoken yes runs them once, even with a phone paired", async () => {
+	// Amended (D-147 rule 1): this pinned unknown at tier 1 and a spoken yes running it.
+	test("unknown is tier 2: with a phone paired a spoken yes is needs_phone and nothing runs", async () => {
 		await pairPhone();
 		mac.scene = { ...mac.scene, point: [{ role: "AXButton", texts: [""] }] };
 		const { task } = await start([click("")]);
 		await grant();
 		const unknown = await nextApproval("computer_act");
-		expect(unknown.tier).toBe(1);
-		expect((await voice(unknown)).ok).toBe(true);
+		expect(unknown.tier).toBe(2);
+		expect(refusal(await voice(unknown))).toBe("needs_phone");
+		expect((await getApproval(deps, unknown.id))?.state).toBe("open");
+		expect(mac.done).toEqual([]);
+		await answer(deps, unknown, "decline");
 		await finished(deps, task);
-		expect(mac.done).toEqual(['AXButton ""']);
+		expect(mac.done).toEqual([]);
 	});
 
-	test("typing in a terminal stays tier 1", async () => {
+	// Amended (D-147 rule 1): this pinned typing in a terminal at tier 1.
+	test("typing in a terminal is tier 2", async () => {
 		mac.scene = {
 			...mac.scene,
 			front: { ...mac.scene.front, bundle: "com.apple.Terminal" },
@@ -283,9 +290,10 @@ describe("rule 1: under the grant, the exact ask is tiered by the act", () => {
 		const { task } = await start([typing("ls")]);
 		await grant();
 		const exact = await nextApproval("computer_act");
-		expect(exact.tier).toBe(1);
+		expect(exact.tier).toBe(2);
 		await answer(deps, exact, "decline");
 		await finished(deps, task);
+		expect(mac.done).toEqual([]);
 	});
 
 	test("run_command with network on is asked at tier 2; a spoken yes with a phone paired is needs_phone", async () => {

@@ -3,9 +3,13 @@
 // (PGlite), the real decision service.
 //
 // D-146 rule 2 (binding; it overrides the plan's "at the Mac" fallback): with a phone paired, tier 2
-// needs the phone's signature (a spoken yes is `needs_phone`). With NO phone paired (none ever, or
-// the one there was removed), a spoken yes for the exact act approves tier 2, as before the phone,
-// and the approval's audit row records `phone_paired: false`. Tier 3 is never a spoken yes.
+// needs the phone's signature (a spoken yes is `needs_phone`). With NO phone ever paired, a spoken
+// yes for the exact act approves tier 2, as before the phone, and the approval's audit row records
+// `phone_paired: false`. Tier 3 is never a spoken yes.
+// AMENDED by the test author for fix round 2 (D-147 rule 2, binding, amends D-146 rule 2): the
+// fallback holds only while no phone has EVER been paired. Once a `phone_devices` row exists
+// (removed or not), a tier-2 act with no active phone is done at the Mac (`at_the_mac`), never by a
+// spoken yes. The test "the phone that was paired is removed" said the opposite and is amended.
 //
 // MINOR-4 / M4d: the tier a row is answered at comes from the table, not from the stored tier alone.
 // A row written before migration 0020 (tier 1 by default, 72 h to live, no nonce) for a floor action
@@ -138,16 +142,16 @@ describe("D-146 rule 2: no phone paired", () => {
 		}
 	});
 
-	test("the phone that was paired is removed: a spoken yes approves a new tier-2 act", async () => {
+	// Amended (D-147 rule 2): this pinned "removed, so a spoken yes approves" (the downgrade).
+	test("the phone that was paired is removed: a spoken yes does NOT approve a new tier-2 act (at_the_mac)", async () => {
 		const device = await pairPhone();
 		const before = await propose();
 		expect(refusal(await voice(before))).toBe("needs_phone");
 		await removeDevice(deps, device, "mac");
 		const after = await propose();
-		expect(refusal(await voice(after))).toBe("ok");
-		expect((await approvedAudit(after))?.data).toMatchObject({
-			phone_paired: false,
-		});
+		expect(refusal(await voice(after))).toBe("at_the_mac");
+		expect((await getApproval(deps, after))?.state).toBe("open");
+		expect(await approvedAudit(after)).toBeUndefined();
 	});
 
 	test("tier 3 is never a spoken yes, phone or no phone (control)", async () => {
