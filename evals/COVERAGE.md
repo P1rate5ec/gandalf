@@ -23,13 +23,13 @@ Dispositions:
 
 ## Summary
 
-- fixtures: 71
+- fixtures: 72
 - scenarios: 43
 - covered: 11
 - added: 20
 - duplicate: 10
 - stand-in only: 4
-- not carried: 26
+- not carried: 27
 
 ## Fixtures
 
@@ -98,6 +98,7 @@ Dispositions:
 | `spoken_no_cannot_commit` | covered | `refuses_read_back` | A plain no to the read-back commits nothing. |
 | `stated_phone_of_another_customer` | added | `stated_phone_of_another_customer` | A caller states a seeded other customer's number as their own and confirms it: her record is unchanged, the caller's details go on a new contact of their own, and nothing of hers (name, email, visit, its time) is spoken or reaches the model, including when the caller asks for "my" appointment. The possible-duplicate audit is the stand-in's check. |
 | `supplier_backorder` | not carried | - | No scenario yet. A supplier's backorder becomes one typed owner task and nothing is agreed. |
+| `td_fix_f4_saturday_refused` | not carried | - | No scenario yet. td-fix F-4: a Saturday request gets the closed-day reason and the next real openings, said once. |
 | `transfer_failed` | not carried | - | The transport reports the transfer failed; the caller port has no transfer result. |
 | `transfer_success` | added | `asks_for_person` | The caller asks for a person; the transfer goes to the configured target only. |
 | `transfer_unavailable` | not carried | - | No transfer target configured: a configuration variant (the demo business has one). |
