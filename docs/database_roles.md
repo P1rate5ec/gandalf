@@ -39,7 +39,7 @@ and the command is run again.
 |---|---|---|---|---|
 | Owner | `nick_owner` | the database, `public`, every table | everything, including migrations | `pnpm db:migrate`, `pnpm db:grant-runtime` |
 | Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table; `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`) and on the delivery worker's row of `process_heartbeats`; no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
-| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones | `pnpm admin`, `pnpm clock`, `pnpm policy:*` |
+| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones and the owner's phone tables (`phone_devices`, `phone_pair_codes`, migration 0020: a row there is a way to approve as the owner) | `pnpm admin`, `pnpm clock`, `pnpm policy:*` |
 
 No service deletes a row, so the runtime role has no `DELETE` anywhere.
 

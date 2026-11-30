@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	check,
+	customType,
 	index,
 	jsonb,
 	pgTable,
@@ -8,6 +9,7 @@ import {
 	text,
 	timestamp,
 	unique,
+	uniqueIndex,
 	uuid,
 } from "drizzle-orm/pg-core";
 import {
@@ -169,5 +171,58 @@ export const factProposals = pgTable(
 			sql`(${t.state} = 'confirmed') = (${t.fileSha256} is not null)`,
 		),
 		index("fact_proposals_state_idx").on(t.state, t.createdAt),
+	],
+);
+
+/** Raw bytes: a SHA-256 or a public key. pg gives a Buffer, PGlite a Uint8Array; both read as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Uint8Array }>({
+	dataType: () => "bytea",
+	fromDriver: (value) => Buffer.from(value),
+});
+
+/**
+ * The owner's paired phone (plan 2026-11-30, Task 4; D-141). Only SHA-256 of the device secret is
+ * kept; the secret itself was shown once, in the pairing answer. One phone at a time: the partial
+ * unique index allows a single row without removed_at. Closed to the office role (runtime_role.ts).
+ */
+export const phoneDevices = pgTable(
+	"phone_devices",
+	{
+		id: uuid("id").primaryKey(),
+		name: text("name").notNull(),
+		secretSha256: bytea("secret_sha256").notNull(),
+		/** Hex of the first 8 bytes of SHA-256 of `pub`. */
+		keyId: text("key_id").notNull(),
+		/** The 65-byte X9.63 P-256 point of the phone's Secure Enclave key. */
+		pub: bytea("pub").notNull(),
+		createdAt: ts("created_at").notNull(),
+		removedAt: ts("removed_at"),
+	},
+	(t) => [
+		unique("phone_devices_secret_sha256_key").on(t.secretSha256),
+		uniqueIndex("phone_devices_one_active")
+			.on(sql`(true)`)
+			.where(sql`${t.removedAt} is null`),
+		check(
+			"phone_devices_secret_sha256_check",
+			sql`octet_length(${t.secretSha256}) = 32`,
+		),
+		check("phone_devices_pub_check", sql`octet_length(${t.pub}) = 65`),
+	],
+);
+
+/** A one-time pairing code: SHA-256 only, 600 s, used once (D-141). */
+export const phonePairCodes = pgTable(
+	"phone_pair_codes",
+	{
+		codeSha256: bytea("code_sha256").primaryKey(),
+		expiresAt: ts("expires_at").notNull(),
+		usedAt: ts("used_at"),
+	},
+	(t) => [
+		check(
+			"phone_pair_codes_code_sha256_check",
+			sql`octet_length(${t.codeSha256}) = 32`,
+		),
 	],
 );

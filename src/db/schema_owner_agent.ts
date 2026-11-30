@@ -6,6 +6,7 @@ import {
 	integer,
 	jsonb,
 	pgTable,
+	smallint,
 	text,
 	timestamp,
 	unique,
@@ -284,12 +285,20 @@ export const ownerAgentApprovals = pgTable(
 		resultCode: text("result_code"),
 		/** Set once, when the approved act starts. */
 		executedAt: ts("executed_at"),
+		/**
+		 * 0 auto, 1 spoken yes, 2 the paired phone's signature, 3 at the Mac only (D-142;
+		 * src/domain/owner_agent/approval_tiers.ts). Rows from before migration 0020 are 1.
+		 */
+		tier: smallint("tier").notNull().default(1),
+		/** 128-bit random hex; part of the bytes the phone signs (D-143). */
+		nonce: text("nonce"),
 	},
 	(t) => [
 		check(
 			"owner_agent_approvals_state_check",
 			sql`${t.state} in (${oneOf(OWNER_APPROVAL_STATES)})`,
 		),
+		check("owner_agent_approvals_tier_check", sql`${t.tier} between 0 and 3`),
 		unique("owner_agent_approvals_call_key").on(t.runId, t.toolCallId),
 		index("owner_agent_approvals_task_idx").on(t.taskId),
 	],

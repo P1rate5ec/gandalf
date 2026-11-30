@@ -116,6 +116,16 @@ export const OWNER_ONLY_TABLES: readonly string[] = Object.freeze(
 export const OWNER_AGENT_PREFIX = "owner_agent_";
 
 /**
+ * The owner's paired phone and its pairing codes (migration 0020). A row here is a way to approve
+ * as the owner, so the office role (the inspection UI) may not write one either: only the owner's
+ * own processes (`pnpm owner:pair`, `pnpm owner:phone`) do.
+ */
+export const OWNER_PHONE_TABLES: readonly string[] = Object.freeze([
+	"phone_devices",
+	"phone_pair_codes",
+]);
+
+/**
  * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
  * UI, which writes the owner's records but never the owner agent's, and which must not own the
  * tables either (an owner can switch the append-only triggers off).
@@ -125,7 +135,11 @@ export type RuntimeKind = "public" | "office";
 /** What the role of this kind reads and never writes: the eighth statement's list. */
 export function readOnlyTables(kind: RuntimeKind): readonly string[] {
 	return kind === "office"
-		? OWNER_ONLY_TABLES.filter((name) => name.startsWith(OWNER_AGENT_PREFIX))
+		? OWNER_ONLY_TABLES.filter(
+				(name) =>
+					name.startsWith(OWNER_AGENT_PREFIX) ||
+					OWNER_PHONE_TABLES.includes(name),
+			)
 		: OWNER_ONLY_TABLES;
 }
 

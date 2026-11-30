@@ -179,6 +179,11 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_approvals.decided_by",
 	"owner_agent_approvals.decided_via",
 	"owner_agent_approvals.result_code",
+	// A random value the phone signs with the approval (D-143).
+	"owner_agent_approvals.nonce",
+	// The owner's paired phone (migration 0020): the name he gave it and its key's id.
+	"phone_devices.name",
+	"phone_devices.key_id",
 	// The owner's day: states, codes, paths, days and times, hashes.
 	"owner_agent_schedules.kind",
 	"owner_agent_schedules.state",

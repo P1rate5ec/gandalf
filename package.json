@@ -35,6 +35,7 @@
     "mac:build": "mkdir -p var/bin && /usr/bin/swiftc -O -o var/bin/mac_computer native/mac_computer/main.swift native/mac_computer/tree.swift",
     "owner": "tsx src/cli/owner_chat.ts",
     "owner:server": "tsx src/cli/owner_server.ts",
+    "owner:pair": "tsx src/cli/owner_pair.ts",
     "chat": "tsx src/cli/chat.ts",
     "eval:live": "tsx src/cli/eval_live.ts",
     "contact:delete": "tsx src/cli/contact_delete.ts",
