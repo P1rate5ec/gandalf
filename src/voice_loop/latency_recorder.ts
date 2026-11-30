@@ -82,6 +82,11 @@ export interface RecorderData {
 	/** Each hang-up a script asked for mid-turn, and whether the turn was in fact cut. */
 	readonly hangups: readonly { mid_turn: boolean }[];
 	readonly contract_errors: readonly string[];
+	/**
+	 * Each turn's time to first audio, every kind of turn. Present only when a voice
+	 * synthesized something: a text run has none.
+	 */
+	readonly first_audio_ms?: readonly number[];
 }
 
 /** A duration is a finite number of milliseconds, zero or more: anything else is a broken clock. */
@@ -100,6 +105,13 @@ export class LatencyRecorder {
 	private readonly distortionsSkipped: string[] = [];
 	private readonly hangups: { mid_turn: boolean }[] = [];
 	private readonly contractErrors: string[] = [];
+	private readonly firstAudio: number[] = [];
+
+	/** Throws a RangeError for a duration that is negative or not finite; nothing is recorded. */
+	recordFirstAudio(ms: number): void {
+		duration(ms, "first_audio_ms");
+		this.firstAudio.push(ms);
+	}
 
 	recordCall(call: CallRecord): void {
 		this.calls.push({ ...call });
@@ -161,6 +173,9 @@ export class LatencyRecorder {
 			distortions_skipped: [...this.distortionsSkipped],
 			hangups: this.hangups.map((h) => ({ ...h })),
 			contract_errors: [...this.contractErrors],
+			...(this.firstAudio.length === 0
+				? {}
+				: { first_audio_ms: [...this.firstAudio] }),
 		};
 	}
 }
