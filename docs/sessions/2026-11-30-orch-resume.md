@@ -166,3 +166,10 @@
   after a card masked 100% (inv. 7); CardScreen.push quadratic, spec L (3x main) untested; F1/F2. Gates pass; 9,000-case fuzz on the spec's
   generator clean, 6,000 unbiased found 35/39 main masks. The checker rules 1, 2, 3, 6; then REDs, then round 2, the last under D-132; if the
   final review is not clean, RD-2 parks for Bobby with the table. Spec revision 7 `e8673ec`.
+- 05:00 m-1 round 2 `4fcb305` (coder: change-words box masked, no reveal; every approval_facts reader; no approve path takes a card in words
+  or a name; the delivery worker re-checks before sending; campaign drafts; FL-180..182; 154 files, 2205 passed). FL id clash: RD-2's spec used
+  FL-180 for "a second card's first key"; m-1 lands first, so RD-2's becomes the next free id (FL-183) when the spec is next touched. qa
+  reviews m-1 round 2 (M1-Q8). RD-2: qa's RD2-Q6 `5133f16` and RD2-Q7 `e825751` frozen; RD-2's last fix round goes to the coder (RD2-C2 part A
+  now: rule K answer_key, F1/F2, item 0, quadratic push, findings 7-9; part B after the checker rules on 1, 2, 3, 6); the earlier RD-2
+  implementer stands down so only one agent edits card_windows.ts. Spec L ("3x main") vs T1 on 5,000 zeros at 12x: lead's call, spec L
+  becomes the absolute CPU limits (a relative limit is not measurable under this load).
