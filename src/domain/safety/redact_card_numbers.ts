@@ -30,6 +30,11 @@ export { passesLuhn } from "./luhn.js";
  * ASCII digits (the rest of that group is screened again with the groups after it). A window that
  * starts inside the phone, or takes only part of it, is never taken. A run with no phone is
  * screened exactly as before.
+ *
+ * D-126 (round 2, fail closed): no digit is left beside a mark. A run with a window is masked from
+ * the window's start to the run's end under one mark (a glued group of 20 or more digits that
+ * holds a window, or of 14 or more with card words in the text, from the group's start), so `redactions` counts marks; across turns the current
+ * turn's leading run goes whole, and it also goes when the previous turn ends with a mark.
  */
 
 export const CARD_REDACTION_MARK = "[card number removed]";
@@ -104,13 +109,79 @@ export interface CardWindow {
 /** A span to redact, and the window it removes. */
 type Cut = Span & CardWindow;
 
-/** The cuts of every run of `text`, a complete phone at a run's start kept atomic. */
-function cutsOf(text: string): Cut[] {
+/**
+ * D-126: a glued group longer than any card that holds a window keeps no digit of it. A group of a
+ * card's length is searched inside only when card words are in the text: on its own, a number of
+ * 14 to 19 digits that fails Luhn is no card (as before).
+ */
+const GLUED_DIGITS = MAX_CARD_DIGITS + 1;
+
+function isGlued(group: Group, cardWords: boolean): boolean {
+	const { length } = group.digits;
+	return length >= GLUED_DIGITS || (cardWords && length > MIN_CARD_DIGITS);
+}
+
+/** One run's mark and the windows under it. */
+interface RunMask {
+	readonly span: Span;
+	readonly windows: readonly CardWindow[];
+}
+
+/**
+ * The longest Luhn window of 13 to 19 digits that starts earliest inside a glued group of ASCII
+ * digits; undefined when it holds none. Linear in the group's length.
+ */
+function gluedWindow(
+	text: string,
+	group: Group,
+	cardWords: boolean,
+): CardWindow | undefined {
+	const { digits } = group;
+	if (!isGlued(group, cardWords) || !isAscii(text, group)) return undefined;
+	for (let start = 0; start + MIN_CARD_DIGITS <= digits.length; start++)
+		for (
+			let end = Math.min(digits.length, start + MAX_CARD_DIGITS);
+			end >= start + MIN_CARD_DIGITS;
+			end--
+		) {
+			const window = digits.slice(start, end);
+			if (passesLuhn(window)) return { digits: window, whole: false };
+		}
+	return undefined;
+}
+
+/**
+ * The mark of every run of `text`, a complete phone at a run's start kept atomic. D-126 (fail
+ * closed): after a mark, the digits that continue the masked window are masked too. In one text
+ * they are the rest of its run (the groups the run finder joins: spaces, dashes, dots, commas,
+ * slashes, separator words, digit words, full-width digits once normalised), so a run with any
+ * window is masked from the first window's start (or the start of a glued group that holds one) to
+ * the run's end, under one mark. The digits of the run before that start (a phone kept whole) stay.
+ */
+function masksOf(text: string): RunMask[] {
 	const cardWords = hasCardWords(text);
-	return splitIntoRuns(text, findGroups(text)).flatMap((run) => {
+	const masks: RunMask[] = [];
+	for (const run of splitIntoRuns(text, findGroups(text))) {
 		const phone = phoneAt(text, run, cardWords);
-		return phone.groups === 0 ? groupCuts(run) : phoneCuts(text, run, phone);
-	});
+		const cuts: Cut[] =
+			phone.groups === 0 ? groupCuts(run) : phoneCuts(text, run, phone);
+		let start = cuts[0]?.start ?? Number.POSITIVE_INFINITY;
+		const windows: CardWindow[] = cuts.map(({ digits, whole }) => ({
+			digits,
+			whole,
+		}));
+		for (const group of run) {
+			if (group.start >= start) break;
+			const glued = gluedWindow(text, group, cardWords);
+			if (glued === undefined) continue;
+			start = group.start;
+			windows.push(glued);
+		}
+		const last = run[run.length - 1];
+		if (last !== undefined && windows.length > 0)
+			masks.push({ span: { start, end: last.end }, windows });
+	}
+	return masks;
 }
 
 function splitIntoRuns(text: string, groups: Group[]): Group[][] {
@@ -342,9 +413,8 @@ export function redactCardNumbers(input: string): {
 	redactions: number;
 } {
 	const text = normalizeSpokenText(input);
-	const spans = cutsOf(text);
+	const spans = masksOf(text).map((mask) => mask.span);
 	if (spans.length === 0) return { text, redactions: 0 };
-	spans.sort((a, b) => a.start - b.start);
 	let output = "";
 	let cursor = 0;
 	for (const span of spans) {
@@ -356,12 +426,9 @@ export function redactCardNumbers(input: string): {
 	return { text: codes.text, redactions: spans.length + codes.count };
 }
 
-/** Each Luhn-valid window `redactCardNumbers` removes from `input`. */
+/** Each Luhn-valid window under a mark `redactCardNumbers` puts in `input`. */
 export function cardNumbersIn(input: string): CardWindow[] {
-	return cutsOf(normalizeSpokenText(input)).map(({ digits, whole }) => ({
-		digits,
-		whole,
-	}));
+	return masksOf(normalizeSpokenText(input)).flatMap((mask) => mask.windows);
 }
 
 /** Text before the first group / after the last group that may only be separators. */
@@ -374,7 +441,9 @@ const EDGE_FILLER = new RegExp(
  * R-15 extended: a card number split across two consecutive caller turns. When the
  * trailing digit run of `previous` joined with the leading digit run of `current` holds
  * a Luhn-valid 13-19 digit window that uses groups from BOTH turns, both texts come back
- * normalised with their part replaced by CARD_REDACTION_MARK (redactions = 1).
+ * normalised with their part replaced by CARD_REDACTION_MARK (redactions = 1). D-126: the
+ * current turn's leading run is masked whole, and is masked too (previous unchanged) when the
+ * previous turn ends with a mark.
  * Otherwise both inputs come back unchanged with redactions 0. Run redactCardNumbers on
  * each turn first; this only adds the cross-turn case.
  */
@@ -397,34 +466,53 @@ export function splitCardAcross(
 	| undefined {
 	const before = normalizeSpokenText(previous);
 	const after = normalizeSpokenText(current);
-	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
 	const head = splitIntoRuns(after, findGroups(after))[0];
-	if (!tail || !head) return undefined;
-	const tailEnd = tail[tail.length - 1];
-	const headStart = head[0];
-	if (!tailEnd || !headStart) return undefined;
-	if (!EDGE_FILLER.test(before.slice(tailEnd.end))) return undefined;
+	const headStart = head?.[0];
+	const headEnd = head?.at(-1);
+	if (!head || !headStart || !headEnd) return undefined;
 	if (!EDGE_FILLER.test(after.slice(0, headStart.start))) return undefined;
+	// D-126: the current turn's leading run continues the masked run, so all of it goes.
+	const masked = `${after.slice(0, headStart.start)}${CARD_REDACTION_MARK}${after.slice(headEnd.end)}`;
+	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
+	const tailEnd = tail?.at(-1);
+	const cardWords = hasCardWords(before) || hasCardWords(after);
+	const window =
+		tail && tailEnd && EDGE_FILLER.test(before.slice(tailEnd.end))
+			? windowAcross(before, after, tail, head, cardWords)
+			: undefined;
+	if (window !== undefined) {
+		const cutFrom = tail?.[window.from];
+		if (!cutFrom || !tailEnd) return undefined;
+		return {
+			previous: `${before.slice(0, cutFrom.start + window.skip)}${CARD_REDACTION_MARK}${before.slice(tailEnd.end)}`,
+			current: masked,
+			digits: window.digits,
+			whole:
+				window.skip === 0 && window.take === head[window.to]?.digits.length,
+		};
+	}
+	// D-126: the previous turn ends with a mark, so the current turn's leading run continues it.
+	const mark = before.lastIndexOf(CARD_REDACTION_MARK);
+	if (
+		mark >= 0 &&
+		EDGE_FILLER.test(before.slice(mark + CARD_REDACTION_MARK.length))
+	)
+		return { previous: before, current: masked, digits: "", whole: false };
+	return undefined;
+}
+
+/** The Luhn window across the tail of `before` and the head of `after`; undefined when none is. */
+function windowAcross(
+	before: string,
+	after: string,
+	tail: readonly Group[],
+	head: readonly Group[],
+	cardWords: boolean,
+): Pick | undefined {
 	// A complete phone at the tail's start is atomic (D-109, D-118, D-119): a window starts at its
 	// first digit, right after its 1 / +cc, or after it; and may end inside an ASCII group.
-	const phone = phoneAt(
-		before,
-		tail,
-		hasCardWords(before) || hasCardWords(after),
-	);
-	const best = acrossFrom(after, head, tailStarts(tail, phone), phone);
-	if (!best) return undefined;
-	const cutFrom = tail[best.from];
-	const cutTo = head[best.to];
-	if (!cutFrom || !cutTo) return undefined;
-	const end =
-		best.take === cutTo.digits.length ? cutTo.end : cutTo.start + best.take;
-	return {
-		previous: `${before.slice(0, cutFrom.start + best.skip)}${CARD_REDACTION_MARK}${before.slice(tailEnd.end)}`,
-		current: `${after.slice(0, headStart.start)}${CARD_REDACTION_MARK}${after.slice(end)}`,
-		digits: best.digits,
-		whole: best.skip === 0 && best.take === cutTo.digits.length,
-	};
+	const phone = phoneAt(before, tail, cardWords);
+	return acrossFrom(after, head, tailStarts(tail, phone), phone, cardWords);
 }
 
 /** Where in the tail a window across turns may start, earliest first, with the tail's digits from there. */
@@ -462,6 +550,7 @@ function acrossFrom(
 	head: readonly Group[],
 	starts: readonly { from: number; skip: number; digits: string }[],
 	phone: PhoneShape,
+	cardWords: boolean,
 ): Pick | undefined {
 	let best: Pick | undefined;
 	for (const { from, skip, digits: tailDigits } of starts) {
@@ -471,7 +560,10 @@ function acrossFrom(
 			if (group === undefined) break;
 			const room = MAX_CARD_DIGITS - digits.length;
 			if (room <= 0) break;
-			const inside = phone.groups > 0 && isAscii(after, group);
+			// With a phone in the tail, or in a glued group, a window may end inside an ASCII group.
+			const inside =
+				(phone.groups > 0 || isGlued(group, cardWords)) &&
+				isAscii(after, group);
 			const most = Math.min(group.digits.length, room);
 			for (let take = inside ? 1 : group.digits.length; take <= most; take++) {
 				const count = digits.length + take;

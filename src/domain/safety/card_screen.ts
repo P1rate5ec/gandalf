@@ -74,13 +74,14 @@ export class CardScreen {
 			if (last !== undefined && split !== undefined) {
 				text = split.current;
 				redactions++;
-				windows.add(split.digits);
+				// A mark continued into this input (D-126) is no new window.
+				if (split.digits !== "") windows.add(split.digits);
 				if (namesACard(split)) cards.add(split.digits);
 				burned.set(last.seq, split.previous);
 				this.trail.noteRewrite(last.seq, split.previous);
 			}
 		}
-		const streamed = this.trail.push(seq, text);
+		const streamed = this.trail.push(seq, text, kind === "keypad");
 		text = streamed.text;
 		redactions += streamed.redactions;
 		for (const card of streamed.cards) {

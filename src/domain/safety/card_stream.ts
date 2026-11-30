@@ -11,6 +11,7 @@ import {
 	SEPARATOR,
 } from "./digit_runs.js";
 import { passesLuhn } from "./luhn.js";
+import { CARD_REDACTION_MARK } from "./redact_card_numbers.js";
 
 export { type DigitRun, digitRuns } from "./digit_runs.js";
 
@@ -405,16 +406,65 @@ function piecesUnder(
 /**
  * One call's rolling digit tail. `seq` is the caller's index for the input.
  */
+/** Only separators and fillers stand after a mark: the input ends with it. */
+const MARK_END = new RegExp(
+	String.raw`^(?:[\s.,/!?;:\-]|\b(?:${SEPARATOR}|${FILLER})\b)*$`,
+	"i",
+);
+
+/**
+ * "No, it's 416..." is a new number. Only a digit-only input, or one whose digits start the text,
+ * continues a card split across turns (and a mark, D-126).
+ */
+function leads(text: string, run: DigitRun): boolean {
+	const prefix = text.slice(0, run.start);
+	return (
+		digitOnly(text) ||
+		/^\[keypad:/i.test(text) ||
+		(prefix.length <= MAX_GAP_CHARS && new RegExp(`^${GAP}$`, "i").test(prefix))
+	);
+}
+
 export class CardDigitTrail {
 	private pieces: Piece[] = [];
 	private quiet = 0;
+	/** The last input ended with a card mark (D-126). */
+	private marked = false;
 
 	/** Live digits were given in a sentence about a card. */
 	get aboutCard(): boolean {
 		return this.pieces.some((piece) => aboutACard(piece.text));
 	}
 
-	push(seq: number, text: string): TrailPush {
+	/**
+	 * D-126 (fail closed): after a mark, the digits that continue it are masked too. A spoken input
+	 * that follows a spoken one ending with a mark, and whose digits start it (as a card's next part
+	 * would), has its leading run masked, whatever the windows found. A keypad entry (`keyed`) is a
+	 * key event of its own: its digits join a card only through the windows, as before.
+	 */
+	push(seq: number, text: string, keyed = false): TrailPush {
+		const marked = this.marked && !keyed;
+		const out = this.screen(seq, text);
+		const run = digitRuns(text)[0];
+		const continued =
+			marked && out.text === text && run !== undefined && leads(text, run);
+		const result = continued
+			? {
+					...out,
+					text: `${text.slice(0, run.start)}${CARD_REDACTION_MARK}${text.slice(run.end)}`,
+					redactions: out.redactions + 1,
+					digits: out.digits === "" ? run.digits : out.digits,
+				}
+			: out;
+		const mark = result.text.lastIndexOf(CARD_REDACTION_MARK);
+		this.marked =
+			!keyed &&
+			mark >= 0 &&
+			MARK_END.test(result.text.slice(mark + CARD_REDACTION_MARK.length));
+		return result;
+	}
+
+	private screen(seq: number, text: string): TrailPush {
 		const runs = digitRuns(text).filter((run) => !isCount(text, run));
 		const starts =
 			this.pieces.length > 0 || digitOnly(text) || aboutACard(text);
@@ -432,14 +482,7 @@ export class CardDigitTrail {
 		const first = kept[0];
 		if (first === undefined) return this.noDigits(untouched);
 		const fresh = pieceOf(seq, text, kept);
-		// "No, it's 416..." is a new number. Only a digit-only input, or one
-		// whose digits start the text, continues a card split across turns.
-		const prefix = text.slice(0, first.start);
-		const continues =
-			digitOnly(text) ||
-			/^\[keypad:/i.test(text) ||
-			(prefix.length <= MAX_GAP_CHARS &&
-				new RegExp(`^${GAP}$`, "i").test(prefix));
+		const continues = leads(text, first);
 		const ledIn = !continues && this.ledIn(fresh, kept);
 		if (!continues && !ledIn) {
 			// "I have 2 decks" is no new number: what was begun may still go on (S-1).
