@@ -1126,3 +1126,14 @@ still his to check.
   keeping committed; one ready-to-push for every branch with unpushed commits; the handoff in `docs/sessions/RESUME-PROMPT.md`.
   Merges into `main` only for work that is finished, reviewed and gated; tonight none is (the full gates broke on machine load), so every
   branch is a push only.
+- **D-118 D10's two-turn gap is closed, not a named limit (orch-gandalf, 2026-11-29 22:00; coordinator's ruling, not Bobby's).**
+  `["my number is 424 242 4242", "42424299"]` must be redacted as on `main`: a window that starts at a complete phone's first digit (or
+  right after its 1 / +cc group) and is a 13 to 19 digit Luhn number is redacted wherever it ends, inside a spoken group too, in one text,
+  across turns and in the live trail. A frozen pin that this rule breaks and that `main` also redacts is changed by the test author to
+  expect redaction (as D-1). Invariant 6 wins over keeping a phone.
+- **D-119 D10 m-2: a window that holds the whole phone is redacted on Luhn alone, as on `main` (orch-gandalf, 2026-11-29; coordinator's
+  ruling).** No brand-shape test decides that digits are kept (`card_brands.ts` header holds). The "ZIP whose joined digits pass Luhn" pin
+  of `1f2ab78` now expects redaction. Named limit: a phone followed by digits whose joined window passes Luhn is masked, as `main` does today.
+- **D-120 D10 m-3: inbound texts screened one message at a time is a named limit for now (orch-gandalf, 2026-11-29; coordinator's ruling).**
+  Recorded as an FL row when FL-98 closes; it must be fixed (screen a new body with the previous body from the same address in a short
+  window) before any carrier number takes texts. No carrier number takes texts today (invariant 8).

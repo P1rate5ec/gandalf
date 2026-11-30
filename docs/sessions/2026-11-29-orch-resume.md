@@ -1,0 +1,24 @@
+# 2026-11-29 (night) orch-gandalf: resume run after the clean handoff
+
+Orchestrator: orch-gandalf (Claude, auto mode, `~/Documents/agent-team/templates/ORCH-AUTO.md`). Run cap 8 h from 21:52 EST.
+Workers: coder-gandalf (Claude Opus; Kimi out until 2026-11-30T07:51Z), qa-gandalf (Grok). Start: `k1/kernel` at `48cf22f`
+(plus `792e53a`, the Kimi note). Everything is simulation only; nothing is sent, called or deployed. Standing rules: RESUME-PROMPT.
+
+## Lane table
+
+| Unit | Lane / worktree | Steps and owners | Gate |
+|---|---|---|---|
+| B-1 D10 D-1 + m-2, m-4 | `lane/d10-a`, `~/Documents/gandalf-lanes/d10` | fresh Opus review of `bcebd2a` (lead's subagent); REDs (qa): two-turn gap (D-118), Luhn-only phone windows (D-119), GIVEN cases (m-4); GREEN (coder or Opus subagent); neighbour sweep (Sonnet); fresh Opus re-review | lane files + `tests/unit/safety`, `tests/unit/receptionist`, tsc, biome, boundaries |
+| m-3, n-2 D10 docs | same | FL rows (D-120), FL-98 closing text with the NFKC note (Sonnet docs) | docs |
+| M-1 F-01 round 2 | `lane/w1-f01`, `var/wt/w1-f01` | GREEN (coder, Opus) on frozen `7735929`; fresh Opus check | `call_note_edge.test.ts` + lane acceptance, tsc, biome, boundaries |
+| m-1 F-01 deadline | same | RED pgtest (Opus test author or qa), GREEN (coder) | `pnpm test:pg` (lead) |
+| F-04 + k1 merge | `~/Documents/gandalf-lanes/f04`, main checkout | `lockf` `pnpm check` alone, each; ready-to-push; CTO APPROVED; gitleaks; merge into `main` | `pnpm check` exit 0 |
+| int2 rebuild, registry GREEN, F-03a REDs, then RESUME 7 | gandalf-lanes | as RESUME-PROMPT | as RESUME-PROMPT |
+
+Rulings at the start: D-118 (D10 two-turn gap closed), D-119 (Luhn-only phone windows), D-120 (one-message screening a named limit until a
+carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session's scratchpad to `~/Documents/gandalf-lanes/d10`;
+`~/Documents/gandalf-lanes/f04` added (detached at `lane/w1-f04` tip `ab0fd10`).
+
+## Log
+
+- 21:55 Bearings: load 22; agent-limits: kimi out; inbox empty. All lane tips equal origin; `k1/kernel` one docs commit ahead.
