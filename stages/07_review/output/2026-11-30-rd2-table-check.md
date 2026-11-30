@@ -601,3 +601,31 @@ On the reported inputs:
   - The digit is never stored (it is masked once the card completes), so invariant 6 holds.
   - The cost falls on invariant 3: a read-back may be confirmed or declined by a card digit. The card that completes later withdraws
     what it touches.
+
+## Round 2 rulings (qa report RD2-Q5, lane/rd2 at 5dfd289)
+
+**RD-118: table and test wrong; the build is also wrong.**
+- The row's "every item [M]" contradicts rule C.
+- I wrote an independent model (`rd2check/b1/rd118.mts`): the union of Luhn windows, starts at any digit, continuation back to `e − 19`
+  rounded to whole items. It finds 10 windows; the earliest is `[29, 46)`. So it masks items 27 to 46 and keeps items 0 to 26, 27 sevens
+  in all. That equals ref4.
+- The build's `screenItems` also masks item 0. That is a code bug: no window or continuation reaches it.
+- **Expected:** 27 × `7` unchanged, then 18 × `[M]`, then `[M]` for the card, `hmm` unchanged, and `[M]` for the key. Rule K makes the
+  key card entry.
+- **Input:** yes, put `hmm` (speech) before the `1`. Without it, the row does not catch F2.
+- **Summary:** "a key that completes a card is card entry; the 18 keys within 19 digits of the card's windows are masked, the 27 before
+  them are kept (rule C)".
+
+**F3's assertion: the test pins a field, not rule K.**
+- Drop `expect(last.windowed).toBe(false)`.
+- Observe path K through the session instead. After `my card is 4111 1111 1111 1111`, the read-back is heard again, then `2#`.
+- Assert: `LINES.no_payment_details` is not spoken, and the awaited action is declined. The fallback reads "no".
+- The stored text stays `[M]#` (RD-119).
+
+**The field for rule K.** Add `answer_key: "1" | "2" | undefined` to `Screened` on `CardScreen`. It is rule K's decision: set only when
+(a) and (b) hold, and `undefined` for card entry.
+- `input_handlers.ts` reads only this field.
+- RD-121's rate test counts `answer_key !== undefined` over its 2,000 draws.
+- If `windowed` is removed, F1 and F2 should be rewritten:
+  - F1: the card input reports `cards.length === 1`.
+  - F2: `answer_key === undefined` for the completing `1`.
