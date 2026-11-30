@@ -629,3 +629,82 @@ On the reported inputs:
 - If `windowed` is removed, F1 and F2 should be rewritten:
   - F1: the card input reports `cards.length === 1`.
   - F2: `answer_key === undefined` for the completing `1`.
+
+## Fresh review rulings (review be54a70, findings 1, 2, 3, 6)
+
+The spec model ref4 reproduces findings 1, 2, 3 and 6 exactly, so each is a table gap, not only code.
+- I measured with `rd2check/ref5.mts`, which is ref4 plus the option flags below, and `fr7.mts` / `fr10.mts` (section 5's LCG, seed 11,
+  N 2,000).
+- Leak means 8 or more contiguous card digits visible.
+- With all four rules on, every non-huge table sample is unchanged: 160 of 160 (`fr8b.mts`). Inputs over 3,000 characters were skipped
+  because ref is quadratic.
+
+**Finding 1 (blocker): table wrong. Add an item join, case 4, to section 2.**
+- Wording: "An item that holds 1 or 2 digits and a card word joins the run before it when card words were live before it and that run
+  holds no card-shaped window yet (the card is not complete). It is a short item for the second join." This is main's S-1
+  `aside && aboutACard`.
+- The "not complete" clause stops a later "the card fee is 25" from being masked. Without the clause that costs 100%.
+
+| Input | Leak now | Leak with the rule |
+|---|---|---|
+| head 14 → `my card is NN` | 75.6% | 0.0% |
+| head 15 → `the visa ends with N` | 54.8% | 0.0% |
+| 8 → `and the card is NN` → 6 | 100% | 0.0% |
+
+The cost (card → `the card fee is NN`) is 0.0% masked.
+
+Rows:
+- **RD-122** (TR, G): `visa 4111 1111` → `my card is 11` → `11 1111` gives `visa [M]` → `my card is [M]` → `[M]`.
+- **RD-123** (TR, G): `my card is 4111 1111 1111 1111` → `the card fee is 25` gives `my card is [M]` → unchanged.
+
+**Finding 2 (blocker): table wrong. Add B6, the end-side mirror of B2.**
+- Wording: "A card-shaped window that starts at a group's first digit outside every phone, and ends at a phone's last digit, is never
+  dropped against that phone."
+- The two conditions, the group start and the phone's last digit, are what make it cheap. The reviewer's broader form (any
+  card-shaped window into a phone) loses the phone in 9.2 to 10.6% of RD-06 and RD-07 shapes.
+
+| Input | Now | With B6 |
+|---|---|---|
+| 555 phone, then a card 6 + 10 with a NANP tail (leak) | 42.4% | 0.0% |
+| the same, card said 4-2-3-3-4 (leak) | 41.3% | 0.0% |
+| RD-06, RD-07, glued phone after a card (phone lost) | 0.0% | 0.0% |
+
+- The real phone in the reviewer's example goes because `5385550128547260` is itself a Mastercard-16 from the phone's first digit
+  (B2, FL-175(a)). That is not B4.
+
+Rows:
+- **RD-124** (T1, TR, G): `my number is 538 555 0128, my card is 547260 5749277608` gives `my number is [M], my card is [M]`.
+- **RD-125** (TR, G): `my number is 538 555 0128` → `it's 547260 5749277608` gives `my number is [M]` → `it's [M]`.
+
+**Finding 3 (major, invariant 7): table wrong. Extend "complete phone".**
+- Wording: "A separator-run's digits in one item that number exactly 10, or 1 then 10, include at least one single-digit group (digit
+  words or digits said one by one), and have NANP shape, form a complete phone. Its group starts are at its 1st, 4th and 7th digits
+  (after the lead)."
+- Measured (now / with the rule):
+  - card → phone in words: 100% / 1.1% lost;
+  - card → `it's` + words: 100% / 1.0% lost;
+  - T1 `card. my number is <words>`: 100% / 1.1% lost;
+  - card → mixed `416 five five five 0101`: 100% / 1.1% lost;
+  - the same phone said alone: 0.0% / 0.0% lost.
+- The 1.1% is B6's chance window. Add it to FL-175(a).
+- Leaks: 0.0% now and 0.0% with the rule, for a card's tail of 10 said in words or mixed, a card half in words, and all in words over
+  two turns.
+
+Rows:
+- **RD-126** (TR, G): `my card is 4111 1111 1111 1111` → `four one six five five five zero one zero one` gives `my card is [M]` →
+  unchanged.
+- **RD-127** (T1, TR, G): `my card is 4111 1111 1111 1111. my number is four one six five five five zero one zero one` gives `my card
+  is [M]. my number is four one six five five five zero one zero one`.
+- **RD-128** (TR, G): `my card is 4111 1111 1111 1111` → `416 five five five 0101` gives `my card is [M]` → unchanged.
+
+**Finding 6 (minor): the table is right; name the limit.**
+- Chk-1 limits windows that start inside a phone to card-shaped ones on purpose: any-offset starts raise phone + ZIP loss from 30.2%
+  to 49% (FL-174's note).
+- Measured: of random `NXX NXX XXXX-XXXXX-XX-XX` inputs, 13.8% are kept whole while they hold a Luhn-only window that starts inside the
+  phone. Every one is a Luhn-only number, not an issued card's shape.
+- Add **FL-181**: "A Luhn-only (not card-shaped) number of 13 to 19 digits that starts inside a complete phone shape is kept: 13.8% of
+  `NXX NXX XXXX` + 10 more digits."
+- Row **RD-129** (T1, TR, G): `call me at 290 824 6402-08482-64-41` → unchanged (FL-181).
+
+Findings 4, 5 and 7 to 9: code or test. I agree, no ruling. Also take the review's point on the LCG's low bits in section 10: draw from
+the high bits next time the generators change.
