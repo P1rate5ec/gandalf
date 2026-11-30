@@ -1,3 +1,4 @@
+import { gridForDate } from "./grid.js";
 import { weekdayName } from "./speech.js";
 import type { AvailabilityRules } from "./types.js";
 import { addLocalDays, localDateOf, weekdayOf } from "./zone.js";
@@ -17,17 +18,29 @@ export function askedDayReason(
 	now: Date,
 ): AskedDayReason | undefined {
 	const date = Temporal.PlainDate.from(day);
-	const last = localDateOf(
-		addLocalDays(now, rules.timezone, rules.max_days_ahead),
-		rules.timezone,
-	);
-	if (Temporal.PlainDate.compare(date, last) > 0)
-		return { reason: "beyond_window", max_days_ahead: rules.max_days_ahead };
+	// The window ends at now + max_days_ahead local days, at now's local time of day; judged in
+	// the business timezone (invariant 11), never by UTC dates.
+	const windowEnd = addLocalDays(now, rules.timezone, rules.max_days_ahead);
+	const last = localDateOf(windowEnd, rules.timezone);
+	const beyond = {
+		reason: "beyond_window",
+		max_days_ahead: rules.max_days_ahead,
+	} as const;
+	if (Temporal.PlainDate.compare(date, last) > 0) return beyond;
 	const weekday = weekdayName(date);
 	if (rules.closed_dates.includes(date.toString()))
 		return { reason: "closed_day", weekday, closed_date: true };
 	const open = rules.weekly.some((window) => window.day === weekdayOf(date));
 	if (!open) return { reason: "closed_day", weekday, closed_date: false };
+	// td-fix F-4 r2: the window's last day is inside it by date, but a slot starting after the
+	// window's end cannot be booked; a day with no slot before that end is past the window.
+	if (
+		date.equals(last) &&
+		!gridForDate(rules, date).some(
+			(slot) => slot.starts_at.getTime() <= windowEnd.getTime(),
+		)
+	)
+		return beyond;
 	return undefined;
 }
 
