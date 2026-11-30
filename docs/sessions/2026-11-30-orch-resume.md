@@ -84,3 +84,6 @@
   caught. One older frozen test (business_tools:149, start_campaign without a hash is "approve") conflicts: an Opus test author updates it
   and pins the spoken-line exemption no test covered. `pnpm boundaries` false-failed on the lane's symlinked node_modules (881 hits, all
   in node_modules): the lane now has its own offline install, boundaries ok. The same fix goes to m1 and rd2 when their workers stop.
+- 02:27 CTO (load 115): the gate lock only for a push or merge gate. `check:fast` is not on main yet (da2d1c7), so units run their targeted
+  vitest files plus typecheck, lint, boundaries; the full `pnpm check` and test:pg run on merge candidates only. Told the coder, qa (RD2-Q2's
+  full baseline dropped), the RD-2 implementer and the m-2 reviewer. m-2 follow-up tests `3dc3403`; independent Opus review of m-2 running.
