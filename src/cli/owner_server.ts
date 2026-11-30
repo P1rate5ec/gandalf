@@ -14,6 +14,8 @@ import { dayTimes, OwnerDay, sayBriefing } from "../owner/day.js";
 import { buildOwnerApp, MIN_TOKEN } from "../owner/http/app.js";
 import { seedReadyMade } from "../owner/ready_made.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
+import { catalogQuery } from "../services/owner/phone_devices.js";
+import { phoneWritersProblem } from "../services/owner/phone_writers.js";
 import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
@@ -89,6 +91,13 @@ async function main(): Promise<void> {
 		DATABASE_MIGRATE: "off",
 	});
 	const deps = serviceDeps(handle.db, config, settings.link_secret);
+	// D-147 rule 3: the spoken yes for tier 2 is decided here (src/owner/surface.ts), and a row in
+	// phone_devices is what ends it, so no role but the owner may write those tables.
+	const problem = await phoneWritersProblem(catalogQuery(deps), "owner:server");
+	if (problem !== undefined) {
+		await handle.close();
+		throw new EnvError([problem]);
+	}
 	const { surface, runner } = composeOwner({
 		deps,
 		env: process.env,

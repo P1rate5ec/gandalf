@@ -224,12 +224,25 @@ export const catalogQuery =
 		>[];
 	};
 
-/** Whether a phone is paired now (D-146 rule 2: with none, a spoken yes approves tier 2). */
+/** Whether a phone is paired now (with one, a spoken yes to tier 2 is `needs_phone`). */
 export async function phonePaired(deps: ServiceDeps): Promise<boolean> {
 	const [row] = await deps.db
 		.select({ id: phoneDevices.id })
 		.from(phoneDevices)
 		.where(isNull(phoneDevices.removedAt))
+		.limit(1);
+	return row !== undefined;
+}
+
+/**
+ * Whether a phone has ever been paired: any row in phone_devices, removed or not (D-147 rule 2).
+ * D-146 rule 2's spoken yes for tier 2 holds only while this is false, so removing the phone is
+ * never a downgrade.
+ */
+export async function phoneEverPaired(deps: ServiceDeps): Promise<boolean> {
+	const [row] = await deps.db
+		.select({ id: phoneDevices.id })
+		.from(phoneDevices)
 		.limit(1);
 	return row !== undefined;
 }
@@ -263,62 +276,77 @@ export async function removeDevice(
 	});
 }
 
+/** Thrown inside unpairPhone to undo its voiding when another removal won the race. */
+class AlreadyRemoved extends Error {}
+
 /**
  * `pnpm owner:unpair`, at the Mac: removes the paired phone (removeDevice) and, in the same
  * transaction, voids every open approval that waited on it, i.e. every open one of tier 2:
- * expired by the system with result `phone_removed`, so neither the old phone nor a spoken yes
- * (now that no phone is paired, D-146 rule 2) can approve it. Tier 1 and 3 stay open.
+ * expired by the system with result `phone_removed`, so the old phone cannot approve it. Tier 1
+ * and 3 stay open. (After any pairing a spoken yes never approves tier 2 either: D-147 rule 2.)
+ *
+ * Locks are taken in the one order every path uses (D-147 rule 3): every lock on the approvals
+ * (the open ones FOR UPDATE, then the voiding writes) before the first on the device (the
+ * removal's conditional UPDATE). decidePhoneApproval locks its approval, then the device, so
+ * the two never each hold what the other waits for. A removal that commits between the read and
+ * the removal makes removeDevice find nothing; the whole transaction is then undone.
  */
-export function unpairPhone(
+export async function unpairPhone(
 	deps: ServiceDeps,
 	by: "mac",
 ): Promise<{ removed: boolean; voided: number }> {
-	return inTransaction(deps, async (tx, txDeps) => {
-		const [active] = await tx
-			.select({ id: phoneDevices.id })
-			.from(phoneDevices)
-			.where(isNull(phoneDevices.removedAt))
-			.for("update");
-		if (active === undefined) return { removed: false, voided: 0 };
-		if (!(await removeDevice(txDeps, active.id, by)))
-			return { removed: false, voided: 0 };
-		const open = await tx
-			.select({
-				id: ownerAgentApprovals.id,
-				tier: ownerAgentApprovals.tier,
-				action: ownerAgentApprovals.action,
-			})
-			.from(ownerAgentApprovals)
-			.where(eq(ownerAgentApprovals.state, "open"))
-			.for("update");
-		const voided = open.filter((row) => effectiveTier(row) === 2);
-		const now = deps.clock.now();
-		for (const row of voided)
-			await tx
-				.update(ownerAgentApprovals)
-				.set({
-					state: "expired",
-					decidedAt: now,
-					decidedBy: "system",
-					resultCode: "phone_removed",
+	try {
+		return await inTransaction(deps, async (tx, txDeps) => {
+			const open = await tx
+				.select({
+					id: ownerAgentApprovals.id,
+					tier: ownerAgentApprovals.tier,
+					action: ownerAgentApprovals.action,
 				})
-				.where(
-					and(
-						eq(ownerAgentApprovals.id, row.id),
-						eq(ownerAgentApprovals.state, "open"),
-					),
-				);
-		if (voided.length > 0)
-			await recordAudit(tx, {
-				actor_type: "owner",
-				action: "owner_phone_approvals_voided",
-				entity_type: "phone_device",
-				entity_id: active.id,
-				data: { by, voided: voided.length },
-				at: now,
-			});
-		return { removed: true, voided: voided.length };
-	});
+				.from(ownerAgentApprovals)
+				.where(eq(ownerAgentApprovals.state, "open"))
+				.for("update");
+			// Read only: the device is locked by the removal below, after the approvals.
+			const [active] = await tx
+				.select({ id: phoneDevices.id })
+				.from(phoneDevices)
+				.where(isNull(phoneDevices.removedAt))
+				.limit(1);
+			if (active === undefined) return { removed: false, voided: 0 };
+			const voided = open.filter((row) => effectiveTier(row) === 2);
+			const now = deps.clock.now();
+			for (const row of voided)
+				await tx
+					.update(ownerAgentApprovals)
+					.set({
+						state: "expired",
+						decidedAt: now,
+						decidedBy: "system",
+						resultCode: "phone_removed",
+					})
+					.where(
+						and(
+							eq(ownerAgentApprovals.id, row.id),
+							eq(ownerAgentApprovals.state, "open"),
+						),
+					);
+			if (!(await removeDevice(txDeps, active.id, by)))
+				throw new AlreadyRemoved();
+			if (voided.length > 0)
+				await recordAudit(tx, {
+					actor_type: "owner",
+					action: "owner_phone_approvals_voided",
+					entity_type: "phone_device",
+					entity_id: active.id,
+					data: { by, voided: voided.length },
+					at: now,
+				});
+			return { removed: true, voided: voided.length };
+		});
+	} catch (error) {
+		if (error instanceof AlreadyRemoved) return { removed: false, voided: 0 };
+		throw error;
+	}
 }
 
 function toDevice(row: typeof phoneDevices.$inferSelect): PhoneDevice {

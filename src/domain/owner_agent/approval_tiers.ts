@@ -14,8 +14,9 @@
  *
  * D-146 rule 1: the tier follows the act, not the tool. An exact per-act ask is tiered by
  * tierForAsk from the act judge's verdict (or `network` for a command with the internet on):
- * spend, send, delete, permission, private and network are tier 2; terminal, unknown and routine
- * keep the tool's own tier; any other verdict is tier 2. Never lower than the tool's own tier.
+ * spend, send, delete, permission, private, network, terminal and unknown are tier 2 (D-147 rule
+ * 1 added terminal and unknown); routine keeps the tool's own tier; any other verdict is tier 2.
+ * Never lower than the tool's own tier.
  * The ask's row keeps the tool's name as its action and carries that tier.
  */
 
@@ -167,8 +168,11 @@ const ASK_TIERS: Readonly<Record<string, ApprovalTier | "tool">> =
 				private: 2,
 				// run_command with the internet on: data can leave and paid APIs can be called.
 				network: 2,
-				terminal: "tool",
-				unknown: "tool",
+				// Typing or keys in a terminal: unsandboxed, holds the owner database address (D-147 rule 1).
+				terminal: 2,
+				// An act the judge cannot place (Mail's send shortcut, Return on a default button):
+				// D-142 and D-147 rule 1.
+				unknown: 2,
 				routine: "tool",
 			},
 		),

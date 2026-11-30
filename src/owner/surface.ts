@@ -24,7 +24,7 @@ import {
 } from "../services/owner/agent_questions.js";
 import { getRun, listRuns, listSteps } from "../services/owner/agent_runs.js";
 import { getTask, listTasks } from "../services/owner/agent_tasks.js";
-import { phonePaired } from "../services/owner/phone_devices.js";
+import { phoneEverPaired } from "../services/owner/phone_devices.js";
 import { speakContext } from "../services/owner/spoken_records.js";
 import type { OwnerRunner } from "./runner.js";
 import { createVoiceDesk } from "./voice_desk.js";
@@ -78,12 +78,12 @@ export function createSurface(options: SurfaceOptions): AssistantSurface {
 	const voice: OwnerVoice = createVoiceDesk({
 		now: () => deps.clock.now().getTime(),
 		newId: () => deps.ids.uuid(),
-		// A spoken yes approves tier 0 and 1, and tier 2 only while no phone is paired (D-142,
-		// D-146 rule 2): an approval a yes cannot approve is not read out, so that it is never
-		// asked for again and again.
+		// A spoken yes approves tier 0 and 1, and tier 2 only while no phone was ever paired (D-142,
+		// D-146 rule 2, D-147 rule 2): an approval a yes cannot approve is not read out, so that it
+		// is never asked for again and again.
 		approvals: async () => {
 			const rows = await listApprovals(deps);
-			const voiceMax = (await phonePaired(deps)) ? 1 : 2;
+			const voiceMax = (await phoneEverPaired(deps)) ? 1 : 2;
 			return rows
 				.filter((row) => effectiveTier(row) <= voiceMax)
 				.map((row) => ({ ...row }));

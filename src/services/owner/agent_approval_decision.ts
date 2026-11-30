@@ -20,7 +20,7 @@ import {
 	signedRequestOf,
 } from "./agent_approvals.js";
 import { recordEvent } from "./agent_events.js";
-import { activeDevice, phonePaired } from "./phone_devices.js";
+import { activeDevice, phoneEverPaired, phonePaired } from "./phone_devices.js";
 
 /*
  * The one place an owner approval is answered. Only src/owner/surface.ts (the signed-in
@@ -28,10 +28,12 @@ import { activeDevice, phonePaired } from "./phone_devices.js";
  * (src/owner/phone, through its command) import it. No tool, adapter or loop file may
  * (tests/security/owner_agent_boundaries.test.ts).
  *
- * Tiers (D-142, D-146 rule 2): a spoken yes approves tier 0 and 1; tier 2 needs the paired
- * phone's signature (`needs_phone`) or the Mac while a phone is paired, and with no phone paired
- * a spoken yes for the exact act approves it (its audit says `phone_paired: false`); tier 3 is
- * the Mac only (`at_the_mac`). A no is always possible, from anywhere.
+ * Tiers (D-142, D-146 rule 2, D-147 rule 2): a spoken yes approves tier 0 and 1; tier 2 needs
+ * the paired phone's signature (`needs_phone`) or the Mac while a phone is paired; once a phone
+ * has ever been paired and none is now, tier 2 is the Mac's (`at_the_mac`, or pair again); only
+ * while no phone was ever paired does a spoken yes for the exact act approve tier 2 (its audit
+ * says `phone_paired: false`). Tier 3 is the Mac only (`at_the_mac`). A no is always possible,
+ * from anywhere.
  */
 
 export type DecisionError =
@@ -76,6 +78,7 @@ export function decideOwnerApproval(
 			if (input.via === "owner_voice" && tier === 3) return no("at_the_mac");
 			if (input.via === "owner_voice" && tier === 2) {
 				if (await phonePaired(txDeps)) return no("needs_phone");
+				if (await phoneEverPaired(txDeps)) return no("at_the_mac");
 				extra.phone_paired = false;
 			}
 			if (input.shown_sha256 !== sha256Hex(row.payloadText))

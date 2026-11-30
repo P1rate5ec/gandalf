@@ -73,7 +73,18 @@ const NAMES =
 /** In the title of every page that can approve (the assistant and the inspection UI). */
 export const OWN_NAME = "Nick AI OS";
 
-/** Browsers drop the port's leading zeros and odd spellings of this machine; so does URL. */
+/**
+ * This machine by any spelling a browser accepts: all of 127/8, 0.0.0.0, [::1], [::],
+ * IPv4-mapped IPv6, `localhost` and every `*.localhost` name (loopback, RFC 6761), and any
+ * `<name>.local` (the Mac's own Bonjour name; security review F5). URL lower-cases the host.
+ */
+const THIS_MACHINE =
+	/^(127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1?\]|\[::ffff:.*\]|([a-z0-9_-]+\.)*localhost|([a-z0-9_-]+\.)+local)\.?$/;
+
+/**
+ * Browsers drop the port's leading zeros and odd spellings of this machine; so does URL. Only
+ * the given ports count: a custom port is a named limit (docs/limitations.md).
+ */
 export function isOwnPage(
 	front: { readonly url: string; readonly title: string },
 	ports: readonly number[],
@@ -81,12 +92,7 @@ export function isOwnPage(
 	if (front.title.includes(OWN_NAME)) return true;
 	try {
 		const url = new URL(front.url);
-		return (
-			ports.includes(Number(url.port)) &&
-			/^(127\.\d+\.\d+\.\d+|localhost|0\.0\.0\.0|\[::1?\]|\[::ffff:.*\])\.?$/.test(
-				url.hostname,
-			)
-		);
+		return ports.includes(Number(url.port)) && THIS_MACHINE.test(url.hostname);
 	} catch {
 		return false;
 	}
