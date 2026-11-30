@@ -97,3 +97,7 @@
   ID (no NXX 555 01NN number is clean in every print order); an Opus test author edits it. m-1 fix `a20aca7` (coder: 9 of 9 frozen,
   acceptance 1274 passed; own install, boundaries ok); qa reviews the diff and writes REDs for its gaps (server-side refusal, follow-up
   card, past the 200-item list cap fail closed). The coder takes m-2 round 1 when its REDs land.
+- 02:51 m-2 round 1 REDs `a06805a` (Opus test author): F-3 drop re-checked inside the row lock (1 red), F-4 the assistant shows the campaign's
+  wording before the yes (3 red), F-1 / F-2 / M9 guards (the code is already right), F-5 deferred as todos (lead's ruling: the tool layer
+  refuses a missing hash; service-level refusal is campaign work under the freeze). The coder builds it (M2-C2). call_note_page fixture
+  `5d2be33` on lane/rd2 (no caller ID; 20 of 20).
