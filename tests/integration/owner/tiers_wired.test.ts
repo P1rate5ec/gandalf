@@ -426,13 +426,14 @@ describe("rule 3: the agent's own computer control never operates an approval su
 		},
 	);
 
-	test("while a tier-3 approval is open, clicking Approve on the assistant page is refused and it stays open", async () => {
+	test("while a tier-3 approval is open, clicking Approve on the assistant page is refused and it is never approved", async () => {
 		mac.scene = {
 			front: ASSISTANT_PAGE,
 			point: [{ role: "AXButton", texts: ["Approve"] }],
 			focus: [],
 		};
 		let tier3 = "";
+		let whileRunning: string | undefined;
 		const { task, llm } = await start([
 			async () => {
 				const [run] = await deps.db.select().from(ownerAgentRuns).limit(1);
@@ -449,13 +450,27 @@ describe("rule 3: the agent's own computer control never operates an approval su
 				tier3 = p.value.approval_id;
 				return click("Approve");
 			},
+			// The next turn, after the refused click and while the task still runs.
+			async () => {
+				whileRunning = (await getApproval(deps, tier3))?.state;
+				return "done";
+			},
 		]);
 		await grantIfAsked(task);
 		const got = await endOrAsk(task, "computer_act");
 		expect(got).toBe("ended");
 		expect(mac.done).toEqual([]);
 		expect(said(llm)).toContain("approval_surface");
-		expect((await getApproval(deps, tier3))?.state).toBe("open");
+		// Amended by coordinator ruling: the runner's task-end sweep expires what is still open
+		// (existing design). The property: the agent's Mac control never approves it.
+		expect(whileRunning).toBe("open");
+		const after = await getApproval(deps, tier3);
+		expect(after).toMatchObject({
+			state: "expired",
+			decided_by: "system",
+			result_code: "task_ended",
+		});
+		expect(after?.decided_via ?? null).toBeNull();
 	});
 
 	test.each([
