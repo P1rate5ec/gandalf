@@ -195,6 +195,8 @@ export class SessionCore {
 	cardCompleted = false;
 	/** Read-backs withdrawn as a card's: a spool record names them, for the import. */
 	readonly withdrawnActions = new Set<string>();
+	/** C3: the newest confirmed-state note added to the history (confirmed_note.ts). */
+	confirmedNote: string | undefined = undefined;
 	/** Withdrawals whose storage half has not been written. */
 	readonly owedWithdrawals: CardWithdrawal[] = [];
 	/** Task 9: the last persisted turn's prompt, if that turn ended on one. */
