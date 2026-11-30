@@ -110,3 +110,6 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   fix `7dd1861` (the exact `ui_preview_rows.ts` hunk of `6c03fc9`); merged into `k1/kernel` `5772ce4`. Merge candidate `lane/main-next`
   (`~/Documents/gandalf-lanes/mainnext`) = `k1/kernel` + `lane/w1-f04`, merged clean `18a5067`; tsc 0; no duplicate D or FL ids. Full
   `pnpm check` on it started under the gate lock (load 73).
+- 23:55 F01C-Q1 (qa): 14 red, 5 guards; frozen `397fded` on `lane/w1-f01c`. `lane/d10-a` merged into it `b330093` (limitations.md: two end
+  appends kept in order; no line lost). C-2's shape is judged after the unprinted 1 (the D-116 pin and R3-3 agree). Coder: F01C-C1 (round 1
+  of at most 2). qa: D10-Q3 (edge-case review of D-126, a new file only).
