@@ -290,3 +290,5 @@ Only 2 code lanes are active: up-ctx and up-evals. The 4th branch counted by the
 - Optional: moving old decisions out of append-only decisions.md.
 
 **Lessons this run:** cards must check the worker's ground first (coder writes src only, qa writes tests and evals/); never start work in a worktree whose full gate is running; read times with `date`; in zsh never write `$VAR:` before text (`:r` expands).
+
+| 02:11 | 0 | C2b GREEN committed `23c77c2` (152 files 2849 passed). up-ctx unit work is complete at `23c77c2`; next: its full gate at this tip (after the running one ends), then ready-to-push. Coder idle; qa on E1b-REVIEW |
