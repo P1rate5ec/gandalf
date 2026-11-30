@@ -73,20 +73,45 @@ type Outcome =
 	| { kind: "verdict"; failed: boolean }
 	| { kind: "unjudged"; reason: string };
 
+const ABORTED: Outcome = { kind: "unjudged", reason: "aborted" };
+
+/** What a hard rule already decided; undefined when only the model can. */
+function byCode(item: JudgeItem, mode: FailureMode): Outcome | undefined {
+	if (mode.code_check === undefined) return undefined;
+	const result = item.hardRules?.find((r) => r.rule === mode.code_check);
+	return result === undefined
+		? undefined
+		: { kind: "verdict", failed: !result.ok };
+}
+
+/** The judge's answer, or a rejection the moment the signal aborts: a deaf judge is not waited for. */
+async function asked(
+	judge: BinaryJudge,
+	prompt: BinaryJudgePrompt,
+	signal: AbortSignal,
+): Promise<unknown> {
+	let stop = (): void => undefined;
+	const aborted = new Promise<never>((_, reject) => {
+		stop = () => reject(new Error("aborted"));
+	});
+	signal.addEventListener("abort", stop, { once: true });
+	try {
+		return await Promise.race([judge.answer(prompt, signal), aborted]);
+	} finally {
+		signal.removeEventListener("abort", stop);
+	}
+}
+
 async function decide(
 	item: JudgeItem,
 	mode: FailureMode,
 	judge: BinaryJudge,
+	signal: AbortSignal,
 ): Promise<Outcome> {
-	if (mode.code_check !== undefined) {
-		const result = item.hardRules?.find((r) => r.rule === mode.code_check);
-		if (result !== undefined) return { kind: "verdict", failed: !result.ok };
-	}
 	try {
-		const raw: unknown = await judge.answer(
-			judgePrompt(mode, item.transcript),
-			new AbortController().signal,
-		);
+		const raw = await asked(judge, judgePrompt(mode, item.transcript), signal);
+		// An answer given after the abort is not a verdict.
+		if (signal.aborted) return ABORTED;
 		const parsed = parseVerdict(raw);
 		if (parsed === "unparseable")
 			return {
@@ -98,6 +123,7 @@ async function decide(
 			};
 		return { kind: "verdict", failed: parsed };
 	} catch (error) {
+		if (signal.aborted) return ABORTED;
 		return {
 			kind: "unjudged",
 			reason: `judge error: ${error instanceof Error ? error.message : String(error)}`,
@@ -105,12 +131,36 @@ async function decide(
 	}
 }
 
+export interface RunOptions {
+	/** Judge calls in flight at most: 1 to 16 (default 4). */
+	concurrency?: number;
+	/** Stops the run: no new call, and everything not yet judged is left "aborted". */
+	signal?: AbortSignal;
+}
+
+const DEFAULT_CONCURRENCY = 4;
+const MAX_CONCURRENCY = 16;
+
 /** Item order, then mode order, whatever order the answers arrive in. */
 export async function runJudges(
 	items: readonly JudgeItem[],
 	modes: readonly FailureMode[],
 	judge: BinaryJudge,
+	options: RunOptions = {},
 ): Promise<JudgeRun> {
+	const concurrency =
+		options.concurrency === undefined
+			? DEFAULT_CONCURRENCY
+			: options.concurrency;
+	if (
+		!Number.isInteger(concurrency) ||
+		concurrency < 1 ||
+		concurrency > MAX_CONCURRENCY
+	)
+		throw new Error(
+			`concurrency must be a whole number from 1 to ${MAX_CONCURRENCY}`,
+		);
+	const signal = options.signal ?? new AbortController().signal;
 	const seen = new Set<string>();
 	for (const item of items) {
 		if (seen.has(item.item_id))
@@ -118,13 +168,28 @@ export async function runJudges(
 		seen.add(item.item_id);
 	}
 	const cells = items.flatMap((item) => modes.map((mode) => ({ item, mode })));
-	const outcomes = await Promise.all(
-		cells.map(({ item, mode }) => decide(item, mode, judge)),
+	// Code's decisions cost no call; a run already aborted decides nothing at all.
+	const outcomes = cells.map(({ item, mode }) =>
+		signal.aborted ? ABORTED : byCode(item, mode),
+	);
+	const open = cells.flatMap((cell, i) =>
+		outcomes[i] === undefined ? [{ ...cell, i }] : [],
+	);
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		while (!signal.aborted) {
+			const cell = open[next++];
+			if (cell === undefined) return;
+			outcomes[cell.i] = await decide(cell.item, cell.mode, judge, signal);
+		}
+	};
+	await Promise.all(
+		Array.from({ length: Math.min(concurrency, open.length) }, worker),
 	);
 	const run: JudgeRun = { verdicts: [], unjudged: [] };
 	cells.forEach(({ item, mode }, i) => {
-		const outcome = outcomes[i];
-		if (outcome === undefined) return;
+		// Never reached: the abort came first.
+		const outcome = outcomes[i] ?? ABORTED;
 		if (outcome.kind === "verdict")
 			run.verdicts.push({
 				item_id: item.item_id,
