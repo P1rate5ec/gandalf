@@ -33,6 +33,9 @@ const VENV = "var/voice/.venv/bin/python";
 const TESTDRIVE_PHOTOS = "var/testdrive/photos";
 const MAC_HELPER = "var/bin/mac_computer";
 const BUSINESS_FILE = "var/testdrive/business.yaml";
+/** OpenRouter's OpenAI-compatible endpoint and the model the test drive uses there by default. */
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
+const OPENROUTER_DEFAULT_MODEL = "deepseek/deepseek-v4-flash";
 const PORTS = {
 	brain: 4300,
 	admin: 4301,
@@ -135,7 +138,20 @@ export function planEnvironments(
 		ANTHROPIC_API_KEY: source.ANTHROPIC_API_KEY,
 		...(standIn ? fromShell(source, ["ANTHROPIC_BASE_URL"]) : {}),
 	};
-	const model = source.TESTDRIVE_MODEL || "claude-sonnet-5-5";
+	// Bobby 2026-11-30: TESTDRIVE_PROVIDER=openrouter runs the brain (receptionist and reply
+	// check) on a model behind OpenRouter's OpenAI-compatible endpoint; its key reaches the brain
+	// only. The owner's assistant stays on Anthropic and starts only with an Anthropic key.
+	const routed = source.TESTDRIVE_PROVIDER === "openrouter";
+	const brain_model: Env = routed
+		? {
+				LLM_PROVIDER: "openai_compatible",
+				LOCAL_MODEL_BASE_URL: OPENROUTER_BASE_URL,
+				LOCAL_MODEL_API_KEY: source.OPENROUTER_API_KEY,
+			}
+		: { ...model_access, LLM_PROVIDER: "anthropic" };
+	const model =
+		source.TESTDRIVE_MODEL ||
+		(routed ? OPENROUTER_DEFAULT_MODEL : "claude-sonnet-5-5");
 	const base: Env = {
 		...fromShell(source, FROM_SHELL.everyone),
 		TESTDRIVE: "1",
@@ -156,10 +172,9 @@ export function planEnvironments(
 		brain: {
 			...base,
 			...fromShell(source, FROM_SHELL.brain),
-			...model_access,
+			...brain_model,
 			BRAIN_API_TOKEN: options.token,
 			BRAIN_SITE_TOKEN: options.site_token,
-			LLM_PROVIDER: "anthropic",
 			LLM_EFFORT: source.LLM_EFFORT || "low",
 			LLM_TIMEOUT_MS: source.LLM_TIMEOUT_MS || "15000",
 			REPLY_JUDGE_TIMEOUT_MS: source.REPLY_JUDGE_TIMEOUT_MS || "4000",
@@ -169,7 +184,11 @@ export function planEnvironments(
 			...base,
 			BRAIN_API_TOKEN: options.token,
 			PHONE_PORT: String(PORTS.phone),
-			PHONE_MODEL_LABEL: standIn ? "STAND-IN, not Claude" : model,
+			PHONE_MODEL_LABEL: standIn
+				? "STAND-IN, not Claude"
+				: routed
+					? `${model} (OpenRouter)`
+					: model,
 			...(options.admin
 				? { PHONE_INSPECTION_URL: `http://127.0.0.1:${PORTS.admin}/` }
 				: {}),
@@ -202,6 +221,15 @@ export function planEnvironments(
 		voice: {
 			...base,
 			...fromShell(source, FROM_SHELL.voice),
+			// Bobby 2026-11-30: an ElevenLabs voice for the test phone, only when chosen. The
+			// receptionist's lines then go to ElevenLabs; the caller's audio stays here.
+			...(source.VOICEBOX_TTS === "elevenlabs"
+				? fromShell(source, [
+						"ELEVENLABS_API_KEY",
+						"ELEVENLABS_VOICE_ID",
+						"VOICEBOX_ELEVENLABS_MODEL",
+					])
+				: {}),
 			DATABASE_URL: undefined,
 		},
 		// Its own token, its own connection setting; nothing of the brain's. Real drivers are on
@@ -338,10 +366,10 @@ const until = (url: string, child: ChildProcess, seconds: number) =>
 	childIsUp({ url, child, seconds, stopping: () => stopping });
 
 /** Reads one line without echoing it; undefined when there is no terminal to ask in. */
-async function askHidden(): Promise<string | undefined> {
+async function askHidden(label: string): Promise<string | undefined> {
 	const { stdin } = process;
 	if (!stdin.isTTY) return undefined;
-	process.stdout.write("Anthropic API key (hidden): ");
+	process.stdout.write(`${label} (hidden): `);
 	stdin.setRawMode(true);
 	stdin.resume();
 	stdin.setEncoding("utf8");
@@ -385,11 +413,23 @@ async function main(): Promise<void> {
 	if (process.env.NODE_ENV === "production")
 		return fail("refusing to start with NODE_ENV=production.");
 	// Held in this process's memory for the brain and the owner: never written, printed or logged.
-	const key = process.env.ANTHROPIC_API_KEY || (await askHidden());
+	// With TESTDRIVE_PROVIDER=openrouter the brain's key is OpenRouter's; an Anthropic key is then
+	// optional and serves the owner's assistant only.
+	const routed = process.env.TESTDRIVE_PROVIDER === "openrouter";
+	const keyName = routed ? "OPENROUTER_API_KEY" : "ANTHROPIC_API_KEY";
+	const key =
+		process.env[keyName] ||
+		(await askHidden(routed ? "OpenRouter API key" : "Anthropic API key"));
 	if (!key)
 		return fail(
-			"ANTHROPIC_API_KEY is not set. Run this in your own terminal and paste it when asked.",
+			`${keyName} is not set. Run this in your own terminal and paste it when asked.`,
 		);
+	const keys = routed
+		? {
+				OPENROUTER_API_KEY: key,
+				ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || undefined,
+			}
+		: { ANTHROPIC_API_KEY: key };
 	const voice = !values["no-voice"] && existsSync(VENV);
 	const admin = existsSync(
 		process.env.ADMIN_LOGIN_FILE || "var/admin_login.json",
@@ -410,7 +450,7 @@ async function main(): Promise<void> {
 	const plan = planEnvironments(
 		{
 			...process.env,
-			ANTHROPIC_API_KEY: key,
+			...keys,
 			OWNER_AGENT_COMPUTER: process.env.OWNER_AGENT_COMPUTER ?? readyMac(),
 		},
 		{

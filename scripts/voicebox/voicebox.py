@@ -1,8 +1,11 @@
-"""Local speech for the test phone: Parakeet hears, Kokoro speaks. Nothing leaves this machine.
+"""Local speech for the test phone: Parakeet hears, Kokoro speaks. Nothing leaves this machine,
+unless VOICEBOX_TTS=elevenlabs: then the receptionist's lines (never the caller's audio) go to
+ElevenLabs to be spoken (Bobby 2026-11-30), with ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID.
 
 Chosen by measurement on this Mac (docs/voice/2026-11-24-local-models.md). Hearing
 falls back to Whisper, with a printed line, when Parakeet is not downloaded or will not load.
-VOICEBOX_STT=whisper, VOICEBOX_TTS=phonon (falls back to Kokoro) choose others outright.
+VOICEBOX_STT=whisper, VOICEBOX_TTS=phonon (falls back to Kokoro) choose others outright;
+VOICEBOX_TTS=elevenlabs falls back to Phonon, then Kokoro, if ElevenLabs does not answer at start.
 
 Run by `pnpm testdrive` from var/voice/.venv. Listens on 127.0.0.1 only, answers only a caller
 that is not a browser (a request carrying an Origin header is refused, and the Host must be the
@@ -132,6 +135,39 @@ def whisper_listener():
     return run
 
 
+ELEVENLABS_TTS = "https://api.elevenlabs.io/v1/text-to-speech"
+
+
+def pcm16_to_float(raw: bytes) -> np.ndarray:
+    """ElevenLabs' pcm_24000: 16-bit little-endian mono samples, as floats in [-1, 1)."""
+    if len(raw) % 2:
+        raw = raw[:-1]
+    return np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+
+
+def elevenlabs_speaker():
+    import urllib.parse
+    import urllib.request
+
+    key = os.environ["ELEVENLABS_API_KEY"]
+    voice = os.environ["ELEVENLABS_VOICE_ID"]
+    model = os.environ.get("VOICEBOX_ELEVENLABS_MODEL", "eleven_flash_v2_5")
+    url = f"{ELEVENLABS_TTS}/{urllib.parse.quote(voice, safe='')}?output_format=pcm_{RATE}"
+
+    def run(text: str):
+        # The key is a header only; on failure only the error's class is ever printed.
+        request = urllib.request.Request(
+            url,
+            data=json.dumps({"text": text, "model_id": model}).encode(),
+            headers={"xi-api-key": key, "content-type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return pcm16_to_float(response.read()), RATE
+
+    return run
+
+
 def first(choice: str, makers: dict, warm):
     """The chosen one, or the next in order that loads and runs."""
     names = list(makers)
@@ -222,7 +258,7 @@ if __name__ == "__main__":
     # Both models are loaded and run once here, so the first caller does not wait for them.
     speaker = first(
         os.environ.get("VOICEBOX_TTS", "kokoro"),
-        {"phonon": phonon_speaker, "kokoro": kokoro_speaker},
+        {"elevenlabs": elevenlabs_speaker, "phonon": phonon_speaker, "kokoro": kokoro_speaker},
         lambda run: run("Ready."),
     )
     listener = first(

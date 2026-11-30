@@ -1,7 +1,7 @@
 // The processes of `pnpm testdrive` get only what they need.
 import { describe, expect, test } from "vitest";
 import { planEnvironments } from "../../../src/cli/testdrive.js";
-import { SECRET_KEYS } from "../../../src/config/env.js";
+import { loadEnv, SECRET_KEYS } from "../../../src/config/env.js";
 
 const OPTIONS = {
 	token: "brain-token",
@@ -128,5 +128,91 @@ describe("what the shell holds", () => {
 		expect(reached(made, "VOICEBOX_VOICE")).toEqual(["voice"]);
 		expect(reached(made, "OWNER_AGENT_WORKSPACE")).toEqual(["owner"]);
 		expect(reached(made, "OWNER_BRIEFING_AT")).toEqual(["owner"]);
+	});
+});
+
+// Bobby 2026-11-30: try the test drive on a model behind OpenRouter (DeepSeek V4 Flash).
+describe("the test drive on OpenRouter", () => {
+	const routed = (extra: Record<string, string> = {}) =>
+		planEnvironments(
+			{
+				TESTDRIVE_PROVIDER: "openrouter",
+				OPENROUTER_API_KEY: "router-key",
+				ANTHROPIC_API_KEY: "model-key",
+				...extra,
+			},
+			OPTIONS,
+		);
+	test("the brain talks to OpenRouter's OpenAI-compatible endpoint with DeepSeek V4 Flash", () => {
+		const { brain } = routed();
+		expect(brain.LLM_PROVIDER).toBe("openai_compatible");
+		expect(brain.LOCAL_MODEL_BASE_URL).toBe("https://openrouter.ai/api/v1");
+		expect(brain.LOCAL_MODEL_API_KEY).toBe("router-key");
+		expect(brain.LLM_MODEL).toBe("deepseek/deepseek-v4-flash");
+		expect(brain.ANTHROPIC_API_KEY).toBeUndefined();
+	});
+	test("TESTDRIVE_MODEL picks another OpenRouter model", () => {
+		expect(
+			routed({ TESTDRIVE_MODEL: "deepseek/deepseek-v4.1-flash" }).brain
+				.LLM_MODEL,
+		).toBe("deepseek/deepseek-v4.1-flash");
+	});
+	test("the router key reaches the brain only", () => {
+		const made = routed();
+		for (const [child, env] of Object.entries(made))
+			expect(Object.values(env).includes("router-key"), child).toBe(
+				child === "brain",
+			);
+	});
+	test("the brain's planned environment passes the brain's own settings check", () => {
+		const { brain } = planEnvironments(
+			{ TESTDRIVE_PROVIDER: "openrouter", OPENROUTER_API_KEY: "router-key" },
+			{ ...OPTIONS, token: "b".repeat(64), site_token: "s".repeat(64) },
+		);
+		const env = loadEnv(brain, { required: ["BRAIN_API_TOKEN"] });
+		expect(env.LLM_PROVIDER).toBe("openai_compatible");
+		expect(env.LLM_MODEL).toBe("deepseek/deepseek-v4-flash");
+	});
+	test("the test phone names the routed model", () => {
+		expect(routed().phone.PHONE_MODEL_LABEL).toBe(
+			"deepseek/deepseek-v4-flash (OpenRouter)",
+		);
+	});
+	test("without the switch the router key reaches nobody and the brain stays on Anthropic", () => {
+		const made = planEnvironments(
+			{ OPENROUTER_API_KEY: "router-key", ANTHROPIC_API_KEY: "model-key" },
+			OPTIONS,
+		);
+		expect(made.brain.LLM_PROVIDER).toBe("anthropic");
+		for (const env of Object.values(made))
+			expect(Object.values(env)).not.toContain("router-key");
+	});
+});
+
+// Bobby 2026-11-30: the test phone may speak with an ElevenLabs voice (VOICEBOX_TTS=elevenlabs).
+describe("the test phone's voice on ElevenLabs", () => {
+	const shell = {
+		ELEVENLABS_API_KEY: "voice-key",
+		ELEVENLABS_VOICE_ID: "voice-id",
+		VOICEBOX_ELEVENLABS_MODEL: "voice-model",
+	};
+	test("with VOICEBOX_TTS=elevenlabs the key, voice and model reach the voice box only", () => {
+		const made = planEnvironments(
+			{ ...shell, VOICEBOX_TTS: "elevenlabs" },
+			OPTIONS,
+		);
+		expect(made.voice.VOICEBOX_TTS).toBe("elevenlabs");
+		expect(made.voice.ELEVENLABS_API_KEY).toBe("voice-key");
+		expect(made.voice.ELEVENLABS_VOICE_ID).toBe("voice-id");
+		expect(made.voice.VOICEBOX_ELEVENLABS_MODEL).toBe("voice-model");
+		for (const [child, env] of Object.entries(made))
+			expect(Object.values(env).includes("voice-key"), child).toBe(
+				child === "voice",
+			);
+	});
+	test("without it the key reaches nobody", () => {
+		const made = planEnvironments(shell, OPTIONS);
+		for (const env of Object.values(made))
+			expect(Object.values(env)).not.toContain("voice-key");
 	});
 });
