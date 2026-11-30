@@ -13,6 +13,7 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "boundaries": "tsx scripts/check_import_boundaries.ts",
+    "state": "tsx scripts/gen_state.ts",
     "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate_cli.ts",
