@@ -1140,18 +1140,18 @@ still his to check.
 - **D-121 F-01 m-1: the reminder's note has one 500 ms deadline in total (orch-gandalf, 2026-11-29 22:00; coordinator's ruling).** Elapsed
   wall time from the start of `noteOf`; each read gets the time left; with none left the note is given up (savepoint rolled back,
   `call_note_unbuilt` logged, the emergency sent with its plain body). Rewording the ruling to "about N x 0.5 s" was not taken.
-- **D-122 D10 rulings on the fresh review of `bcebd2a` (orch-gandalf, 2026-11-29 22:35; Bobby via CTO, 22:45: the default stands).** Report and rulings on
+- **D-122 D10 rulings on the fresh review of `bcebd2a` (orch-gandalf, 2026-11-29 about 22:12; Bobby via CTO about 22:18: the default stands).** Report and rulings on
   `lane/d10-a` `72b4304`. Run-together `1`/`+cc` phones get the same start as spaced ones (R-3); card words in the held turns lift a phone's
   atomicity (R-4, the stricter reading); the live trail must be linear (R-5); a Luhn window that starts before the phone and holds all of
   it is redacted (R-7). With D-118 and D-119, D-109's second unit keeps only "a window that starts inside a phone or takes part of it is
   refused" (sent to Bobby; the brand-shape alternative is not taken unless he says so).
   Bobby via CTO adds: Luhn only, fail closed, as `main`; the over-masking (about 1 in 10 phone-plus-digits windows, e.g. a phone followed by
   a ZIP) is recorded as a named, measured limit in `docs/limitations.md` so the owner page can explain it later.
-- **D-123 F-01: the note's caller free text is checked as a whole (orch-gandalf, 2026-11-29 22:50; coordinator's ruling).** Per-field digit
+- **D-123 F-01: the note's caller free text is checked as a whole (orch-gandalf, 2026-11-29 about 22:20; coordinator's ruling).** Per-field digit
   counts (under 5 each) can still add up across lines of one text (three products and a name: 16 digits). The digits of all caller
   free-text fields one note shows (names, products, the request) are joined; when the joined digits reach 13, every such field reads "not
   shown". Built with m-1 in F-01 round 2 (still the last round: same unit, same rulings' intent). Also kept: 零 counted with 〇 to 九.
-- **D-124 F-01 round 2 check: one last pass, round 3 (orch-gandalf, 2026-11-29 23:45; coordinator's ruling).** Report and rulings on
+- **D-124 F-01 round 2 check: one last pass, round 3 (orch-gandalf, 2026-11-29 about 22:28; coordinator's ruling).** Report and rulings on
   `lane/w1-f01b` `a4cceb5`. The whole note text gets a final card check (caller free text hidden first, then numbers) (C-1); a number that
   passes alone but not with its extension is shown without the extension (C-2, invariant 7); the deadline gives up below 20 ms (C-4); the
   restore of `statement_timeout` is pinned (C-5); the call page's "Called from" gets the note's card check (C-6); C-3 and C-7 are named

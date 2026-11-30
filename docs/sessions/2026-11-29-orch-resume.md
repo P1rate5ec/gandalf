@@ -38,23 +38,28 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   `team-msg fyi` first; migrations one lane at a time across both teams (CTO rules); heavy gates under `lockf`, taking turns.
   Read here as: F-03a, F-03b, UI-03, the registry lane and the Q-66 lane are parked; this run finishes F-01, D10, F-04, the k1 + F-04 merge
   and the int2 rebuild. fyi sent (decisions.md touched; the freeze reading; migration 0019 is F-01's, none new).
-- 22:35 D10 fresh Opus review of `bcebd2a`: do not merge. R-1 (D-118's case, one text, turns, trail, inbound), R-2 (shape rule, D-119),
+- 22:12 D10 fresh Opus review of `bcebd2a`: do not merge. R-1 (D-118's case, one text, turns, trail, inbound), R-2 (shape rule, D-119),
   R-3 (run-together `+1` phones in the trail) blockers; R-4 major (card words after the phone); R-5 minor (trail not linear, 1.2 s on 64K vs
   41 ms on main); R-6 test flips; R-7, R-8 nits. Report and rulings D-122 committed on the lane `72b4304`. needs-bobby sent on D-109's
   narrowed second unit. Next: qa's D10-Q1, then D10-Q2 (R-3, R-4, R-5, R-7 tests), then the implementer.
-- 22:45 CTO (Bobby's delegation): D-122's default stands (Luhn only, as main); the over-masking goes into `docs/limitations.md` as a named,
+- 22:18 CTO (Bobby's delegation): D-122's default stands (Luhn only, as main); the over-masking goes into `docs/limitations.md` as a named,
   measured limit with an example (phone + ZIP). D-122 marked "Bobby via CTO".
-- 22:50 F01-R2 (coder, Opus): 9 of 9 edge tests; 20 files 523 passed; tsc, biome, boundaries 0. Carried to `lane/w1-f01b` `d4eaf1d`.
+- 22:20 F01-R2 (coder, Opus): 9 of 9 edge tests; 20 files 523 passed; tsc, biome, boundaries 0. Carried to `lane/w1-f01b` `d4eaf1d`.
   Coder's open point (digits add up across fields of one note) ruled D-123: a note-wide join, 13 or more hides all caller free text.
   Next: an Opus test author for D-123 in `gandalf-lanes/f01`, then the coder builds m-1 (D-121) and D-123 there (F01-R3).
-- 23:00 D-123 REDs (Opus test author): `tests/unit/call_note/joined_digits.test.ts` 12 of 14 red (a name and three products, 4 digits
+- 22:22 D-123 REDs (Opus test author): `tests/unit/call_note/joined_digits.test.ts` 12 of 14 red (a name and three products, 4 digits
   each, form a card; words and CJK too; 12-digit controls pass); `489bdcd` on `lane/w1-f01b`. The records hold no caller free-text request,
   so only names and products are counted. Coder on F01-R3a (m-1); F01-R3b (D-123) queued for it. qa still on D10-Q1.
-- 23:25 F01-R3a (m-1) `07cc062` (lead: F-01 pgtests 7 of 7) and F01-R3b (D-123) `2351325`, coder (Opus); card suites 538 passed; tsc, biome,
+- 22:25 F01-R3a (m-1) `07cc062` (lead: F-01 pgtests 7 of 7) and F01-R3b (D-123) `2351325`, coder (Opus); card suites 538 passed; tsc, biome,
   boundaries 0. Fresh Opus check of F-01 round 2 started (read only). An Opus test author writes `tests/unit/card_stream/trail_edges.test.ts`
   (R-1 three turns, R-3, R-4, R-5, R-7) beside qa's D10-Q1 (it takes Q2's scope; qa's Q2 shrinks to R-6 flips if any remain). Coder:
   D10-DOC1 (FL-157 measured over-masking, FL-158 one-message screening, FL-98 closing draft with the NFKC note).
-- 23:45 F-01 round 2 fresh Opus check: merge after fixes; the nine pass for the right reason. C-1 (name + shown number form a card) and C-2
+- 22:28 F-01 round 2 fresh Opus check: merge after fixes; the nine pass for the right reason. C-1 (name + shown number form a card) and C-2
   (domestic numbers with an extension hidden 10 to 44%) medium; C-3 to C-8 low. Rulings D-124 `a4cceb5`: round 3, the last. Opus test author
   on its REDs. D10 trail REDs (Opus test author): 39 of 43 red; R-5 being reworked to a self-contained 16K vs 64K scaling bound (it read
   `main` by `git archive` at test time, which breaks on a shallow CI checkout and after the merge).
+- 22:34 Clock check: the entries from 22:12 to 22:28 and D-122 to D-124 had been stamped ahead of the clock (22:35 to 23:45); corrected
+  to the real, approximate times. D10 trail REDs committed `1f9a7a8` (38 of 42; R-5 now 64K at most 6 x 16K + 100 ms). F-01 round 3 REDs
+  `4444699` (16 of 49; pgtest restore assertion 1 of 1 by the lead); the extra pin "two numbers that make a card together are not both
+  shown on the page" accepted under D-116 ("on the page"). D10-DOC1 `854b1c1` (FL-157 measured on main's redactor: 9.9 / 10.0 / 10.1 %).
+  Coder: F01-R4 (round 3). qa: D10-Q1 still running.
