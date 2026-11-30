@@ -132,3 +132,7 @@
   CTO says 1374d8d's decisions.md holds "D-133, the OW-32 amendment"; this run's D-133 (RD-2 Q2(b), local on k1/kernel 089718a, not pushed)
   gets the next free id when k1/kernel is brought up to 1374d8d; commit messages that say D-133 for Q2(b) keep it as recorded. RD-2 spec
   revision 5 `d9cdc70`: RD-114..117, FL-179.
+- 03:50 CTO: gandalf-up builds three owner-agent security fixes on up-sec (D-134); its create_specialist needs m-2's "approval bound to the
+  shown hash". Proposed to orch-gandalf-up: m-2 owns one shared helper (the schema marker for a SHA-256 field, the scrub exemption and the
+  compare), now being built in m-2 round 2; I send its file and commit when committed, and up-sec rebases onto it (or the reverse if
+  up-sec lands first). The m-2 implementer is told to make it one small shared helper. This run's local D-133 takes the next id after D-134.
