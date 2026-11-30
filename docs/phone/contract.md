@@ -49,21 +49,28 @@ Server-sent events, one JSON object per `data:` line, named by `event:`:
 |---|---|
 | `status` | `{turn_id, state, label?}`; `state` is one of `heard`, `thinking`, `working`, `didnt_catch`, `idle` |
 | `reply` | `{turn_id, text}` |
-| `approval` | the signed request `{v, approval_id, payload_sha256, summary, tier, nonce, expires_at, device_id}` plus what runs |
+| `approval` | `{request, what_runs}` (ruling R7): `request` is a string, the exact `canonicalJson` of `{v, approval_id, payload_sha256, summary, tier, nonce, expires_at, device_id}` that the phone signs; `what_runs` is plain text, the action's name, a newline and its exact payload (invisible characters written as `\u{...}`), outside the signed text and bound to it by `payload_sha256` |
 | `file` | `{id, name}` |
 | `stopped` | `{}` |
 | `resumed` | `{}` |
 
 A turn is `say` or `hear`, then `status` `thinking`, then `reply`; `GET /phone/speech/:turn_id`
-gives the reply as a WAV.
+gives the reply as a WAV. `status` `working` marks progress of the turn's task; `didnt_catch` a WAV
+in which nothing was heard; `idle` a turn whose task was refused. An `approval` event goes out for an
+open approval of tier 0 to 2 requested while the stream is open (tier 3 is the Mac's). A phone removed
+at the Mac stops hearing its stream within five seconds.
 
 ## Signed approvals (tier 2)
 
-The phone signs the UTF-8 bytes of `canonicalJson(request) + "\napprove"` with its Secure Enclave
+The phone signs the UTF-8 bytes of the event's `request` string followed by `"\napprove"`, verbatim
+(it parses `request` only to show it), with its Secure Enclave
 P-256 key (ECDSA over SHA-256, DER, base64 on the wire). `key_id` is the hex of the first 8 bytes of
 SHA-256 of the 65-byte X9.63 public key. The server builds `request` from the stored approval row,
-never from what the phone sends, and judges expiry by its own clock. A decline needs no signature.
-Fixed vector: `tests/fixtures/phone/approval_vector.json`.
+never from what the phone sends (no request text is ever read back), and judges expiry by its own
+clock. A decline needs no signature.
+Fixed vector: `tests/fixtures/phone/approval_vector.json` (its `signed_text` is a `request` string plus
+`"\napprove"`). Example event for that vector: `{"request": <signed_text without "\napprove">,
+"what_runs": "payment_record\n{\"amount_minor\":125000,...}"}`.
 
 ## Error codes
 
@@ -77,9 +84,14 @@ Every error body is `{code}`.
 | 404 | `not_found` | an unknown route, turn, file or approval |
 | 409 | `key_conflict` | `/phone/key` with a different key than the registered one |
 | 409 | pairing refusals | `bad_code`, `expired`, `used`, `already_paired`, `bad_key` |
-| 409 | decision refusals | `bad_signature`, `already_decided`, `expired`, `needs_phone`, `at_the_mac`, `no_device` |
+| 409 | decision refusals | `bad_signature`, `already_decided`, `expired`, `needs_phone`, `at_the_mac`, `no_device`, `tampered`, `run_not_live`, `not_permitted` |
+| 409 | turn refusals | `/phone/say` or `/phone/hear` when the assistant refuses the task (`off`, ...) |
 | 413 | `too_large` | a body over its limit |
+| 415 | `bad_request` | `/phone/hear` without `audio/wav`, or any body of a type the server does not read |
 | 421 | `wrong_host` | `Host` is not the configured host |
 | 429 | `rate_limited` | the sixth failed authentication in a minute from one address |
+| 429 | `too_many_streams` | a fifth open `GET /phone/events` |
+| 501 | `not_built` | `/phone/resume` until plan Task 10 |
 | 502 | `voice_failed` | speech to text or text to speech failed |
 | 503 | `no_voice` | no voice adapter is configured |
+| 503 | `pairing_off`, `approvals_off` | the process was built without pairing or approvals (tests only) |
