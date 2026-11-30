@@ -7,7 +7,11 @@ import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
 import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
-import { claimApproved } from "../../services/owner/agent_approvals.js";
+import {
+	claimApproved,
+	SAME_ACT_SAID,
+	sameActInRun,
+} from "../../services/owner/agent_approvals.js";
 import { scrub } from "../../services/owner/agent_redact.js";
 import {
 	CONTROL_ACTION,
@@ -166,9 +170,18 @@ export class OwnerToolRegistry {
 	async bind(ctx: OwnerToolContext, call: PreparedCall): Promise<Prepared> {
 		const held = this.#prepared.get(call);
 		if (held === undefined) return refused("not_prepared");
+		const { definition, args } = held;
+		// The model repeating a money record in the same request: refused before the owner is asked.
+		if (
+			await sameActInRun(ctx.deps, {
+				run_id: ctx.run_id,
+				action: definition.name,
+				args,
+			})
+		)
+			return refused("already_recorded", { message: SAME_ACT_SAID });
 		const read = await this.#read(ctx, held);
 		if (!read.ok) return read;
-		const { definition, args } = held;
 		const bound: PreparedCall = Object.freeze({
 			...call,
 			payload_text: read.payload_text,

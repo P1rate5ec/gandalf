@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
-import { and, asc, count, eq } from "drizzle-orm";
-import { ownerAgentApprovals, ownerAgentRuns } from "../../db/schema.js";
+import { and, asc, count, eq, gte, isNotNull, sql } from "drizzle-orm";
+import {
+	auditEvents,
+	ownerAgentApprovals,
+	ownerAgentRuns,
+} from "../../db/schema.js";
 import { approvalHash } from "../../domain/approvals/hash.js";
 import {
 	approvalExpiresAt,
 	isApprovalExpired,
 	isValidApprovalExpiry,
 } from "../../domain/approvals/states.js";
+import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { LIVE_RUN_STATES } from "../../domain/owner_agent/vocabulary.js";
 import { err, ok, type Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
@@ -242,6 +247,88 @@ export function claimApproved(
 		});
 		return { ok: true as const };
 	});
+}
+
+/**
+ * The owner's money records (P6b2, idempotency audit 2026-11-30 section 4 rows 1 and 2). The
+ * same one twice in one owner request, a short while apart, is the model repeating itself, not
+ * a second payment, sale, purchase or return: it is refused before the owner is asked again.
+ */
+export const ONCE_PER_REQUEST: ReadonlySet<string> = new Set([
+	"payment_record",
+	"sale_record",
+	"purchase_record",
+	"return_record",
+]);
+
+/**
+ * How long after the first act an equal one in the same run is the same act. A run's own work is
+ * capped at 15 minutes (DEFAULT_BUDGETS.run_ms), so a repeat the model makes by itself falls
+ * inside it; past it the run has been waiting on the owner, and an equal call is asked again.
+ */
+export const SAME_ACT_WINDOW_MS = 15 * 60_000;
+
+export const SAME_ACT_SAID = "That was already recorded in this request.";
+
+/**
+ * Whether this run already did this act: an approval for the same action, used within the
+ * window, whose approved bytes hold these same arguments. The bytes also carry what the record
+ * said when it was read (a balance, the stock on hand), and that changes with the first act, so
+ * only the stated arguments are compared. A use whose run is known to have ended not ok (its
+ * owner_tool_executed audit) does not count: nothing was recorded, and the same call may be
+ * tried again. A use with no outcome (cut off by a crash) counts: it may have run.
+ */
+export async function sameActInRun(
+	deps: ServiceDeps,
+	input: { run_id: string; action: string; args: unknown },
+): Promise<boolean> {
+	if (!ONCE_PER_REQUEST.has(input.action) || !isUuid(input.run_id))
+		return false;
+	const args = input.args as Record<string, unknown>;
+	const wanted = canonicalJson(args);
+	const since = new Date(deps.clock.now().getTime() - SAME_ACT_WINDOW_MS);
+	const used = await deps.db
+		.select({
+			id: ownerAgentApprovals.id,
+			task_id: ownerAgentApprovals.taskId,
+			payload_text: ownerAgentApprovals.payloadText,
+		})
+		.from(ownerAgentApprovals)
+		.where(
+			and(
+				eq(ownerAgentApprovals.runId, input.run_id),
+				eq(ownerAgentApprovals.action, input.action),
+				isNotNull(ownerAgentApprovals.executedAt),
+				gte(ownerAgentApprovals.executedAt, since),
+			),
+		);
+	for (const row of used) {
+		let stated: string;
+		try {
+			const payload = JSON.parse(row.payload_text) as Record<string, unknown>;
+			stated = canonicalJson(
+				Object.fromEntries(Object.keys(args).map((k) => [k, payload[k]])),
+			);
+		} catch {
+			return true; // Bytes that cannot be read: fail closed.
+		}
+		if (stated !== wanted) continue;
+		const [failed] = await deps.db
+			.select({ id: auditEvents.id })
+			.from(auditEvents)
+			.where(
+				and(
+					eq(auditEvents.action, "owner_tool_executed"),
+					eq(auditEvents.entityType, "owner_agent_task"),
+					eq(auditEvents.entityId, row.task_id),
+					sql`${auditEvents.data}->>'approval_id' = ${row.id}`,
+					sql`${auditEvents.data}->>'status' <> 'ok'`,
+				),
+			)
+			.limit(1);
+		if (failed === undefined) return true;
+	}
+	return false;
 }
 
 /** The system's sweep: a task's open approvals expire (it stopped or ended). */
