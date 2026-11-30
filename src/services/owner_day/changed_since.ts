@@ -5,7 +5,6 @@ import {
 	eq,
 	gt,
 	inArray,
-	isNotNull,
 	lte,
 	ne,
 	type SQL,
@@ -24,12 +23,14 @@ import {
 	webInquiries,
 } from "../../db/schema.js";
 import { redactSecrets } from "../../domain/owner_agent/redact_secrets.js";
+import { recordAudit } from "../audit.js";
 import type { ServiceDeps } from "../deps.js";
+import { DELETED } from "../retention_markers.js";
 import { redactDeepCounting } from "../tool_invocations.js";
 
 /*
- * "Since we last spoke": what happened between the owner's last finished conversation and now,
- * built by code from rows. Counts, kinds and ids only, as the briefing (briefing.ts): never a
+ * "Since we last spoke": what happened from the start of the owner's last conversation that ended
+ * done until now, built by code from rows. Counts, kinds and ids only, as the briefing (briefing.ts): never a
  * name, a number, an address, an email or a caller's or texter's words, and no clock time. Each
  * query reads ids, states, kinds and instants, never a text column. Seeded rows are left out;
  * simulated calls are counted and said. The window is two instants (UTC), not business days.
@@ -37,7 +38,7 @@ import { redactDeepCounting } from "../tool_invocations.js";
  */
 
 export interface ChangedSince {
-	/** The instant counted from, or null for the first conversation. */
+	/** The instant counted from, or null for the first conversation (and when unavailable). */
 	readonly since: string | null;
 	/** One line per kind of record that changed: `<Label>: <count>`, then kinds and ids. */
 	readonly lines: readonly string[];
@@ -59,24 +60,58 @@ const scrubbed = (text: string): string =>
 const FIRST =
 	"This is the first conversation the system has a record of, so there is nothing earlier to compare with.";
 const NOTHING = "Nothing new since we last spoke.";
+/** When a count cannot be read: this line alone, no figure beside it (invariant 7). */
+const UNAVAILABLE =
+	"The counts of what changed since we last spoke are unavailable just now; look a record up with a tool if it matters.";
+
+const errorClass = (error: unknown): string =>
+	error instanceof Error ? error.constructor.name : typeof error;
 
 /**
- * When the owner last spoke: the latest finished task the owner asked for. A standing task
- * (source `schedule`) is not the owner speaking, and a running task has not finished.
+ * When the owner last spoke: the start of the latest conversation the owner asked for that ended
+ * done, so what happened while it ran is reported. A standing task (source `schedule`) is not the
+ * owner speaking; a running, failed, over-budget or stopped task did not finish the conversation,
+ * and an erased one (retention) is no longer there.
  */
 export async function lastSpokeAt(deps: ServiceDeps): Promise<Date | null> {
 	const [row] = await deps.db
-		.select({ at: ownerAgentTasks.finishedAt })
+		.select({ at: ownerAgentTasks.createdAt })
 		.from(ownerAgentTasks)
 		.where(
 			and(
 				ne(ownerAgentTasks.source, "schedule"),
-				isNotNull(ownerAgentTasks.finishedAt),
+				eq(ownerAgentTasks.state, "done"),
+				ne(ownerAgentTasks.request, DELETED),
 			),
 		)
-		.orderBy(desc(ownerAgentTasks.finishedAt))
+		.orderBy(desc(ownerAgentTasks.createdAt), desc(ownerAgentTasks.id))
 		.limit(1);
 	return row?.at ?? null;
+}
+
+/**
+ * The digest for the first message of a root run; it never throws. A count that cannot be read
+ * gives the one UNAVAILABLE line, and one audit row with the error's class alone (no message, no
+ * value), so the owner's request still runs (invariant 7).
+ */
+export async function changedSinceForOpening(
+	deps: ServiceDeps,
+	task_id: string,
+): Promise<ChangedSince> {
+	const now = deps.clock.now();
+	try {
+		return await buildChangedSince(deps, await lastSpokeAt(deps), now);
+	} catch (error) {
+		await recordAudit(deps.db, {
+			actor_type: "system",
+			action: "owner_digest_unavailable",
+			entity_type: "owner_agent_task",
+			entity_id: task_id,
+			data: { error_class: errorClass(error) },
+			at: now,
+		}).catch(() => undefined);
+		return { since: null, lines: [UNAVAILABLE] };
+	}
 }
 
 export async function buildChangedSince(
@@ -220,8 +255,8 @@ export async function buildChangedSince(
 	line("New leads", newLeads.n, newLeads.ids);
 	line("New open tasks", openTasks.n, openTasks.ids);
 	line("Appointments booked", booked.n, booked.ids);
-	line("Approvals waiting", approvals.n, approvals.ids);
-	line("Questions waiting for you", questions.n, questions.ids);
+	line("New approvals waiting", approvals.n, approvals.ids);
+	line("New questions for you", questions.n, questions.ids);
 	line(
 		"Questions the receptionist could not answer",
 		unanswered.n,

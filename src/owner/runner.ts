@@ -23,10 +23,7 @@ import {
 	requestStop,
 	setTaskState,
 } from "../services/owner/agent_tasks.js";
-import {
-	buildChangedSince,
-	lastSpokeAt,
-} from "../services/owner_day/changed_since.js";
+import { changedSinceForOpening } from "../services/owner_day/changed_since.js";
 import { CONTROL_ACTION } from "../tools/owner/computer_grants.js";
 import {
 	ASK_OWNER,
@@ -222,11 +219,8 @@ export class OwnerRunner {
 		if (task === undefined) throw new Error("owner task is gone");
 		const earlier = await conversationSoFar(deps, task.conversation_id, 6);
 		// Code's counts since the owner last spoke; in the brief too, so a compaction keeps it.
-		const changed = await buildChangedSince(
-			deps,
-			await lastSpokeAt(deps),
-			deps.clock.now(),
-		);
+		// It never throws: a count that cannot be read is one "unavailable" line.
+		const changed = await changedSinceForOpening(deps, host.task_id);
 		const { run } = await createRun(deps, {
 			task_id: host.task_id,
 			title: "The assistant",
