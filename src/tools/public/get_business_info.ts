@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getBusinessInfo } from "../../config/business.js";
+import { formatMoneyForSpeech } from "../../domain/pricing/index.js";
 import { defineTool } from "../registry.js";
 import { describe } from "./common.js";
 
@@ -11,6 +12,16 @@ const args = z.strictObject({
 			"Topic id, for example hours, service_area, services, warranty, payment_methods.",
 		),
 });
+
+/** "Delivery fee" -> "The delivery fee"; a label in capitals ("HST") keeps them. */
+function feeName(label: string): string {
+	const second = label.charAt(1);
+	const first =
+		second !== "" && second === second.toLowerCase()
+			? label.charAt(0).toLowerCase()
+			: label.charAt(0);
+	return `The ${first}${label.slice(1)}`;
+}
 
 export const getBusinessInfoTool = defineTool({
 	name: "get_business_info",
@@ -33,10 +44,27 @@ export const getBusinessInfoTool = defineTool({
 		}
 		// td-fix F-1: the business's own fact may be repeated ("estimates are free").
 		ctx.ledger.allowTermsOfConfiguredFact(info.answer);
+		// td-fix F-3: a configured fee with the topic's id is part of its answer (delivery).
+		const fee = ctx.deps.config.pricing.fees.find((f) => f.id === input.topic);
+		if (fee === undefined)
+			return {
+				status: "ok",
+				data: { answer: info.answer },
+				speak: info.answer,
+			};
+		const said = `${feeName(fee.label)} is ${formatMoneyForSpeech(fee.amount_cents, fee.currency)} per ${fee.applies_to}.`;
 		return {
 			status: "ok",
-			data: { answer: info.answer },
-			speak: info.answer,
+			data: {
+				answer: info.answer,
+				fee: {
+					label: fee.label,
+					amount_cents: fee.amount_cents,
+					currency: fee.currency,
+					applies_to: fee.applies_to,
+				},
+			},
+			speak: `${info.answer} ${said}`,
 		};
 	},
 });
