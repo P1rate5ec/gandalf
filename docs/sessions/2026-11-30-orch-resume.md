@@ -38,3 +38,6 @@
   30.2%, FL-175 13.8% of phones said before a card masked). Open: Q1 (narrower one-text and inbound paths; default no), Q2(a) (a phone just
   before a card masked; default mask), Q2(b) (two adjacent phones crossed by a Luhn window: D-132 says invariant 6 wins, so the lead's
   default is mask, cost to be measured). The same independent checker re-checks, including FL-174 / FL-176 against main.
+- 01:08 CTO: BRANCHES APPROVED, MAIN ON HOLD (main's fast-forward waits for an independent Opus review of 48cf22f..da2d1c7; main-next not
+  to move). Pushed to GitHub and the wiki mirror after gitleaks: k1/kernel 40b69f0, w1-f04 06be0f8, k1-fix 7dd1861, d10-a a4b1882,
+  w1-f01b c3c3b8c, w1-f01c b330093, rd2 46085ad, main-next da2d1c7; tips equal; wiki `git/gandalf/` updated and synced; done sent.
