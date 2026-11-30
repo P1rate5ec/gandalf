@@ -19,7 +19,12 @@ export interface FenceInput {
 	readonly source: string;
 	/** Which one: a path, a record id. */
 	readonly id: string;
-	/** Random, fresh for every block (OW-32). */
+	/**
+	 * Random, fresh for every block (OW-32), except for a block in a cached prefix (a skill in a
+	 * system prompt): there it is derived from the block's own source, id and text, so the same
+	 * block gives the same bytes on every request. Text cannot hold its own fence's closer (that
+	 * needs a hash of a text containing that hash), and every tag inside the text is neutralised.
+	 */
 	readonly nonce: string;
 	readonly text: string;
 	readonly max_chars?: number;

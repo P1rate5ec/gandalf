@@ -18,17 +18,41 @@ const RULES = `Rules that always hold:
 
 /**
  * The instant and the business time zone. It is not in a system prompt: the system prompt and
- * the tool list are the provider's cached prefix and must not change between requests. The run
- * loop (agent.ts) adds this line at the end of every model request instead, and never stores it.
+ * the tool list are the provider's cached prefix and must not change between requests. It is
+ * appended once to each owner-side text message as that message enters the history (`withClock`),
+ * and stored with it: the history only grows, so the prefix the provider's reasoning is bound to
+ * stays the same (anthropic_body.ts, ME-7).
  */
 export function clockLine(now: Date, timezone: string | null): string {
 	return `It is ${now.toISOString()} (UTC). The business time zone is ${timezone ?? "unknown"}.`;
 }
 
-const CLOCK_NOTE =
-	"The system adds the current time (UTC) and the business time zone at the end of the newest message.";
+/** A text as it enters the history: the text, then the clock on its own line. */
+export function withClock(
+	text: string,
+	now: Date,
+	timezone: string | null,
+): string {
+	return `${text}\n\n${clockLine(now, timezone)}`;
+}
 
-/** `_now` and `_timezone` are kept for callers; the clock goes in `clockLine`, not here. */
+/** A whole line exactly as `clockLine` writes it, for any instant and any zone name. */
+const CLOCK_LINE =
+	/^It is \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z \(UTC\)\. The business time zone is [^\n]*\.$/;
+
+/** The text without the lines `clockLine` wrote (a summary needs no clock). */
+export function withoutClock(text: string): string {
+	return text
+		.split("\n")
+		.filter((line) => !CLOCK_LINE.test(line))
+		.join("\n")
+		.trimEnd();
+}
+
+const CLOCK_NOTE =
+	"The system adds the time it was written (UTC) and the business time zone to the end of each message from the owner, of each brief and of each handover; the last one is the newest time you know.";
+
+/** `_now` and `_timezone` are unused (the clock is in the messages, `withClock`). */
 export function orchestratorSystem(
 	grantable: readonly { name: string; description: string }[],
 	_now: Date,
@@ -47,7 +71,7 @@ ${grantable.map((tool) => `- ${tool.name}: ${tool.description}`).join("\n")}
 ${RULES}`;
 }
 
-/** `_now` and `_timezone` are kept for callers; the clock goes in `clockLine`, not here. */
+/** `_now` and `_timezone` are unused (the clock is in the messages, `withClock`). */
 export function specialistSystem(
 	input: { name: string; purpose: string; instructions: string },
 	skills: readonly { name: string; text: string }[],

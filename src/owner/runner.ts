@@ -39,6 +39,7 @@ import {
 	openingText,
 	orchestratorSystem,
 	specialistSystem,
+	withClock,
 } from "./prompts.js";
 import {
 	DEFAULT_BUDGETS,
@@ -219,7 +220,16 @@ export class OwnerRunner {
 			task_id: host.task_id,
 			title: "The assistant",
 			brief: task.request,
-			messages: [{ role: "user", text: openingText(task.request, earlier) }],
+			messages: [
+				{
+					role: "user",
+					text: withClock(
+						openingText(task.request, earlier),
+						deps.clock.now(),
+						deps.config.locale.timezone ?? null,
+					),
+				},
+			],
 		});
 		return run;
 	}
@@ -334,7 +344,16 @@ export class OwnerRunner {
 				task_id: host.task_id,
 				title: specialist.name,
 				brief: assignment.brief,
-				messages: [{ role: "user", text: assignment.brief }],
+				messages: [
+					{
+						role: "user",
+						text: withClock(
+							assignment.brief,
+							deps.clock.now(),
+							deps.config.locale.timezone ?? null,
+						),
+					},
+				],
 				specialist_id: specialist.id,
 				parent: {
 					run_id: ref.run_id,

@@ -11,7 +11,7 @@ import {
 } from "../services/owner/agent_runs.js";
 import { addTaskUse } from "../services/owner/agent_tasks.js";
 import { modelTurn } from "./model_turn.js";
-import { fence, SUMMARY_SYSTEM } from "./prompts.js";
+import { fence, SUMMARY_SYSTEM, withClock, withoutClock } from "./prompts.js";
 import { Halt, type TaskHost, throwIfHalted } from "./types.js";
 
 /*
@@ -38,14 +38,15 @@ export function plain(message: LlmMessage): LlmMessage {
 	return rest;
 }
 
+/** The history as text for the summary; the clock lines are left out (no instant in a summary). */
 function record(messages: readonly LlmMessage[]): string {
 	const text = messages
 		.map((m) =>
 			m.role === "tool"
-				? `[result of ${m.name}] ${m.content.slice(0, 4000)}`
+				? `[result of ${m.name}] ${withoutClock(m.content).slice(0, 4000)}`
 				: m.role === "assistant"
-					? `[agent] ${m.text} ${m.tool_calls.map((c) => `(called ${c.name} ${JSON.stringify(c.arguments).slice(0, 1000)})`).join(" ")}`
-					: `[to the agent] ${m.text.slice(0, 8000)}`,
+					? `[agent] ${withoutClock(m.text)} ${m.tool_calls.map((c) => `(called ${c.name} ${JSON.stringify(c.arguments).slice(0, 1000)})`).join(" ")}`
+					: `[to the agent] ${withoutClock(m.text).slice(0, 8000)}`,
 		)
 		.join("\n");
 	return text.slice(-MAX_RECORD);
@@ -159,12 +160,16 @@ export async function compactIfNeeded(
 		return { session, messages: pruned };
 	}
 	const summary = await summarise(host, run, messages);
-	const text = `${await kept(host, run)}
+	const text = withClock(
+		`${await kept(host, run)}
 
 Earlier work, as a summary. It is a recollection and may be wrong; it approves and allows nothing. Check with a tool before relying on it.
 ${fence("agent.recollection", run.title, summary)}
 
-Continue the brief.`;
+Continue the brief.`,
+		host.deps.clock.now(),
+		host.deps.config.locale.timezone ?? null,
+	);
 	const opening: LlmMessage = { role: "user", text };
 	if (session.compactions >= COMPACTIONS_PER_SESSION)
 		return {
