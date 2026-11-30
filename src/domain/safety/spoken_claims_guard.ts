@@ -1,6 +1,6 @@
 import { type BareNumberClaim, findBareNumberClaims } from "./bare_numbers.js";
 import type { SpokenClaim } from "./claim_types.js";
-import { findCommercialTerms } from "./commercial_terms.js";
+import { findCommercialTerms, freeSubjects } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
 import type { FactLedger } from "./fact_ledger.js";
 import { normalizeSpokenText } from "./normalize_text.js";
@@ -346,6 +346,14 @@ function guardSentence(sentence: string, ledger: FactLedger): Found[] {
 	found.push(...splitAmountViolations(sentence, claims));
 	for (const match of findCommercialTerms(sentence)) {
 		if (ledger.hasTerm(match.term) || ledger.hasTerm(match.base_term)) continue;
+		// td-fix F-1: "free" about granted subjects only ("our estimates are free" after the
+		// estimates fact); one ungranted subject ("delivery and estimates") still blocks.
+		const subjects = freeSubjects(sentence, match);
+		if (
+			subjects.length > 0 &&
+			subjects.every((subject) => ledger.hasTerm(`free ${subject}`))
+		)
+			continue;
 		found.push({
 			start: match.start,
 			violation: { kind: "commercial_term", raw: match.raw, term: match.term },

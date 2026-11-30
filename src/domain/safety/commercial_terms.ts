@@ -131,6 +131,89 @@ function isOrdinaryFree(text: string, start: number, end: number): boolean {
 	);
 }
 
+/** Words that are not what a "free" is about: links, determiners, fillers. */
+const NOT_A_SUBJECT = new Set([
+	"a",
+	"an",
+	"the",
+	"our",
+	"your",
+	"my",
+	"their",
+	"its",
+	"this",
+	"that",
+	"these",
+	"those",
+	"all",
+	"any",
+	"both",
+	"yes",
+	"so",
+	"also",
+	"always",
+	"of",
+	"for",
+	"to",
+	"with",
+	"and",
+	"or",
+	"in",
+	"on",
+	"at",
+	"if",
+	"as",
+	"too",
+	"now",
+	"today",
+	"here",
+]);
+/** "is free", "are always free", "'re free", "'s free": the copula right before a "free". */
+const COPULA_BEFORE =
+	/(?:\s(?:is|are)|(?<=[a-z])'(?:re|s))\s+(?:(?:always|completely|totally|also|still|all)\s+)*$/i;
+
+/** "estimates" and "estimate" are one subject; "glass" stays "glass". */
+function singular(word: string): string {
+	return word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
+		? word.slice(0, -1)
+		: word;
+}
+
+/**
+ * td-fix F-1: what a commercial "free" is about, so a grant is tied to its subject ("free
+ * estimate" granted by the business's estimates fact never grants "free delivery"):
+ * - "<subject> is/are free": every word of the subject in its clause, determiners dropped
+ *   ("Yes, our estimates are free" -> estimate; "Delivery and estimates are free" ->
+ *   delivery, estimate), each singular;
+ * - otherwise "free <word>": that next word ("a free estimate visit" -> estimate);
+ * - none when neither applies or the free reaches further ("... and so is delivery"); the
+ *   term can then only pass by an exact grant.
+ */
+export function freeSubjects(
+	text: string,
+	match: CommercialTermMatch,
+): string[] {
+	if (match.base_term !== "free") return [];
+	// "The visit is free and so is delivery": the free reaches past what can be told.
+	if (/\b(?:so|as|nor)\s+(?:is|are|does|do)\b/i.test(text.slice(match.end)))
+		return [];
+	const before = text.slice(0, match.start);
+	const copula = COPULA_BEFORE.exec(before);
+	if (copula !== null) {
+		const clause = before
+			.slice(0, copula.index)
+			.split(/[,;:.!?]/)
+			.at(-1);
+		return (clause ?? "")
+			.toLowerCase()
+			.split(/[^a-z0-9]+/)
+			.filter((word) => word !== "" && !NOT_A_SUBJECT.has(word))
+			.map(singular);
+	}
+	const next = wordAfterPosition(text, match.end);
+	return next !== "" && !NOT_A_SUBJECT.has(next) ? [singular(next)] : [];
+}
+
 export function findCommercialTerms(text: string): CommercialTermMatch[] {
 	const found: CommercialTermMatch[] = [];
 	for (const baseTerm of UNBACKED_COMMERCIAL_TERMS) {

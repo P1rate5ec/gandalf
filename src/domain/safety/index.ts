@@ -18,6 +18,7 @@ export { CardScreen, type Screened } from "./card_screen.js";
 export type { SpokenClaim } from "./claim_types.js";
 export {
 	findCommercialTerms,
+	freeSubjects,
 	UNBACKED_COMMERCIAL_TERMS,
 } from "./commercial_terms.js";
 export {

@@ -31,6 +31,8 @@ export const getBusinessInfoTool = defineTool({
 				data: { known_topics: Object.keys(ctx.deps.config.topics) },
 			};
 		}
+		// td-fix F-1: the business's own fact may be repeated ("estimates are free").
+		ctx.ledger.allowTermsOfConfiguredFact(info.answer);
 		return {
 			status: "ok",
 			data: { answer: info.answer },

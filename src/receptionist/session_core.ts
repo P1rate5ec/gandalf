@@ -44,6 +44,8 @@ export class TurnState {
 	readonly actions: CallAction[] = [];
 	/** SAFE_REPLACEMENT_LINE spoken in this turn (at most once). */
 	replaced = false;
+	/** td-fix F-1: the model's last sentence in this turn was blocked by the guard. */
+	afterBlocked = false;
 	readonly timer: TurnTimer;
 	/** Task 9: ids of the actions proposed in this turn (never decided by clock times). */
 	readonly proposed: string[] = [];

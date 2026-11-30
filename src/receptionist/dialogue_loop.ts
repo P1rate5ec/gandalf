@@ -88,6 +88,13 @@ type Attempt =
 			error_class: string;
 	  } & Unusable);
 
+/**
+ * td-fix F-1: a sentence that only follows on from the one before it ("If so, I can set that
+ * up."). After a blocked sentence it would dangle from the replacement line, so it is dropped.
+ */
+const LEANS_ON_PREVIOUS =
+	/^(?:if (?:so|yes|not|that(?:'s| is| works| suits)?|you do|you would|you'd|you are|you're)\b|in that case\b|otherwise\b)/i;
+
 /** Every sentence the model produces passes the spoken-claims guard before it is emitted (R-11). */
 async function* emitGuarded(
 	core: SessionCore,
@@ -99,7 +106,12 @@ async function* emitGuarded(
 		await core.audit("repeated_tool_words_dropped", { count: 1 });
 		return;
 	}
+	if (turn.afterBlocked && LEANS_ON_PREVIOUS.test(sentence.trim())) {
+		await core.audit("dangling_after_block_dropped", { count: 1 });
+		return;
+	}
 	const verdict = guardSpokenClaims(sentence, core.ledger);
+	turn.afterBlocked = !verdict.ok;
 	if (verdict.ok) {
 		emitted.push(sentence);
 		yield core.emit(turn, sentence);

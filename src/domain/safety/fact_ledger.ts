@@ -1,8 +1,14 @@
+import { findCommercialTerms, freeSubjects } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
+import { normalizeSpokenText } from "./normalize_text.js";
 
 const MAX_WALK_DEPTH = 24;
 const CENTS_ARRAY_KEYS = new Set(["allowed_amounts_cents", "facts"]);
 const BPS_ARRAY_KEYS = new Set(["allowed_percent_bps"]);
+
+/** td-fix F-1: a figure or a condition in a configured fact's sentence: it grants no term. */
+const CONDITIONAL =
+	/\d|\b(?:if|when|whenever|over|above|under|below|with|only|minimum|orders?|unless|except|after|before|until|first|within|per)\b/i;
 
 function normalizeTerm(term: string): string {
 	return term.toLowerCase().replace(/\s+/g, " ").trim();
@@ -71,6 +77,23 @@ export class FactLedger {
 
 	hasQuantity(quantity: number): boolean {
 		return this.quantities.has(quantity);
+	}
+
+	/**
+	 * td-fix F-1: a fact from the business file (code passes it, never the model or the caller)
+	 * grants the "free" terms it states, tied to their subjects: "Estimate visits are free."
+	 * grants "free estimate" and "free visit", never a bare "free" (so "free delivery" stays
+	 * blocked). Only a plain statement grants: a sentence with a figure or a condition ("Delivery
+	 * is free over $500", "free if you order today") grants nothing, so the condition cannot be
+	 * dropped. No other term and no figure is granted this way.
+	 */
+	allowTermsOfConfiguredFact(fact: string): void {
+		for (const sentence of normalizeSpokenText(fact).split(/(?<=[.!?])\s+/)) {
+			if (CONDITIONAL.test(sentence)) continue;
+			for (const match of findCommercialTerms(sentence))
+				for (const subject of freeSubjects(sentence, match))
+					this.allowTerm(`free ${subject}`);
+		}
 	}
 
 	allowTerm(term: string): void {
