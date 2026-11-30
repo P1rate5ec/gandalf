@@ -26,3 +26,8 @@
   check of the table against invariants 6 and 7 is running (FL-173 / FL-174 would keep cards main's trail removes: to be judged).
 - 00:45 `main-next` `da2d1c7` (k1/kernel + K1-FIX + F-04 + F04-C6): `pnpm check` exit 0 (741 files, 13348 passed, 2 skipped; 00:24 to
   00:35, load 88). `pnpm secrets` (gitleaks): 873 commits, no leaks. `pnpm test:pg` against the throwaway server running under the lock.
+- 01:00 RD-2 table check (independent Opus) `46085ad`: ready after changes. About 75 rows recomputed and matching the rules as written; four
+  invariant-6 defects in the rules (FL-173 a card glued after another digit kept, 59% with spaced groups; FL-174 a card split by a word
+  kept, reversing D-122's R-7; rule B drops a card's first ten digits; rule B can leave a 15-digit Luhn window); FL-176 against fixed rule 4;
+  the note's default hides the call-back number needlessly. Q1 Bobby's only for texts, Q2 default mask, Q3 not Bobby's. The spec author
+  revises the table (round 1 of the spec).
