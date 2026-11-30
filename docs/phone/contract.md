@@ -1,0 +1,85 @@
+# The owner phone contract (`owner:phone`)
+
+Plan: `docs/superpowers/plans/2026-11-30-owner-phone-app.md`, Task 3. Decisions D-139 to D-143.
+Pinned by `tests/contract/phone_contract.test.ts` (the route table below is parsed by that test: a
+route added to the code and not here, or here and not in the code, fails it).
+
+The server is `src/owner/phone/app.ts` (`buildPhoneApp(deps, { host })`), run by
+`pnpm owner:phone` (`src/cli/owner_phone_server.ts`). It is owner world only (invariant 1).
+
+## Routes
+
+All bodies are JSON unless noted. "Bearer" means `Authorization: Bearer <device secret>`.
+
+| Method | Path | Auth | Body / answer |
+|---|---|---|---|
+| POST | `/phone/pair` | code in body | `{code, device_name, key_id, pub}` -> `{device_id, secret, name}` |
+| POST | `/phone/key` | Bearer | `{key_id, pub}` -> `{ok}`; 409 if a different key is registered |
+| POST | `/phone/hear` | Bearer | `audio/wav` (16 kHz mono), at most `MAX_WAV` bytes -> `{turn_id, text}` |
+| POST | `/phone/say` | Bearer | `{text}`, 1 to 2000 characters -> `{turn_id}` |
+| GET | `/phone/events` | Bearer | SSE: `status`, `reply`, `approval`, `file`, `stopped`, `resumed` |
+| GET | `/phone/speech/:turn_id` | Bearer | `audio/wav`; 404 after 10 minutes |
+| GET | `/phone/files/:id` | Bearer | the file; only ids sent on this device's stream |
+| POST | `/phone/approvals/:id` | Bearer | `{decision: "approve" or "decline", key_id?, signature?}` |
+| POST | `/phone/stop` | Bearer | `{}` -> `{stopped: true}` |
+| POST | `/phone/resume` | Bearer | `{key_id, signature}` over the resume request |
+| GET | `/healthz` | none | `{status: "ok"}` |
+
+No other route exists. In particular there is no card route (invariant 6) and no LiveKit token route.
+
+## Auth rules (checked in this order, on every request)
+
+1. `Host` must equal the configured host (`OWNER_PHONE_HOST`) exactly, or the answer is 421
+   `wrong_host`. The process binds `127.0.0.1` by default; the phone reaches it through
+   `tailscale serve`.
+2. `/healthz` needs nothing more. `/phone/pair` needs the one-time pairing code in its body
+   (Task 4: 128-bit, 600 s, single use, stored only as SHA-256).
+3. Every other route needs `Authorization: Bearer <device secret>`. The secret is compared as
+   SHA-256, in constant time, against the one active device (Task 4 `deviceBySecret`). No header,
+   another secret, or the secret of a removed device: 401 `unauthorized`.
+4. Five failed authentications in one minute from one address: the sixth and every later request
+   from that address in that minute is 429 `rate_limited`. Another address is not affected.
+   (Behind `tailscale serve` every request comes from `127.0.0.1`; see the plan's open question.)
+
+## Events (`GET /phone/events`)
+
+Server-sent events, one JSON object per `data:` line, named by `event:`:
+
+| Event | Data |
+|---|---|
+| `status` | `{turn_id, state, label?}`; `state` is one of `heard`, `thinking`, `working`, `didnt_catch`, `idle` |
+| `reply` | `{turn_id, text}` |
+| `approval` | the signed request `{v, approval_id, payload_sha256, summary, tier, nonce, expires_at, device_id}` plus what runs |
+| `file` | `{id, name}` |
+| `stopped` | `{}` |
+| `resumed` | `{}` |
+
+A turn is `say` or `hear`, then `status` `thinking`, then `reply`; `GET /phone/speech/:turn_id`
+gives the reply as a WAV.
+
+## Signed approvals (tier 2)
+
+The phone signs the UTF-8 bytes of `canonicalJson(request) + "\napprove"` with its Secure Enclave
+P-256 key (ECDSA over SHA-256, DER, base64 on the wire). `key_id` is the hex of the first 8 bytes of
+SHA-256 of the 65-byte X9.63 public key. The server builds `request` from the stored approval row,
+never from what the phone sends, and judges expiry by its own clock. A decline needs no signature.
+Fixed vector: `tests/fixtures/phone/approval_vector.json`.
+
+## Error codes
+
+Every error body is `{code}`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `bad_request` | a body that does not match its schema |
+| 400 | `bad_audio` | a WAV that is not whole (header and data length disagree, or not RIFF/WAVE) |
+| 401 | `unauthorized` | no, wrong or removed device secret |
+| 404 | `not_found` | an unknown route, turn, file or approval |
+| 409 | `key_conflict` | `/phone/key` with a different key than the registered one |
+| 409 | pairing refusals | `bad_code`, `expired`, `used`, `already_paired`, `bad_key` |
+| 409 | decision refusals | `bad_signature`, `already_decided`, `expired`, `needs_phone`, `at_the_mac`, `no_device` |
+| 413 | `too_large` | a body over its limit |
+| 421 | `wrong_host` | `Host` is not the configured host |
+| 429 | `rate_limited` | the sixth failed authentication in a minute from one address |
+| 502 | `voice_failed` | speech to text or text to speech failed |
+| 503 | `no_voice` | no voice adapter is configured |

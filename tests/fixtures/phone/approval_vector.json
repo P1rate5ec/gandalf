@@ -1,0 +1,21 @@
+{
+	"about": "Owner phone app, plan Task 6 and Task 9: one fixed P-256 approval signature. Generated once by a throwaway script on 2026-11-30 and committed as data; the private key was never kept. Both the TypeScript and the iOS tests read this file.",
+	"scheme": "signed bytes = UTF-8 of canonicalJson(request) + \"\\napprove\"; ECDSA P-256 over SHA-256; DER signature; key_id = hex of the first 8 bytes of SHA-256(pub)",
+	"pub_x963_base64": "BPBXYHpJ3H0CozG9PaedypqFCoBAdQK9Vm+hbW1RYC/kxr6AGq3a5zyymCu6TrBOv7o5U4lpz5/6S7+Ba8dsSig=",
+	"pub_x963_hex": "04f057607a49dc7d02a331bd3da79dca9a850a80407502bd566fa16d6d51602fe4c6be801aaddae73cb2982bba4eb04ebfba39538969cf9ffa4bbf816bc76c4a28",
+	"key_id": "2a8a8032972aab9f",
+	"payload_text": "{\"amount_minor\":125000,\"currency\":\"CAD\",\"invoice_id\":\"00000000-0000-4000-8000-0000000000a1\",\"to\":\"Dana Example\"}",
+	"request": {
+		"v": 1,
+		"approval_id": "0b5e1c2a-7d4f-4e8a-9c3b-2f6d8e1a4b57",
+		"payload_sha256": "403f36e7e6d4d1906e1ad71c512d9b32d07ba2ae802d2a02b77b8741c8422c50",
+		"summary": "Pay Dana's invoice INV-104/2: $1,250.00 CAD — \"kitchen\"",
+		"tier": 2,
+		"nonce": "9f1c4e7a2b6d8053c1e4a7f0b2d5c8e3",
+		"expires_at": "2030-01-07T15:02:00.000Z",
+		"device_id": "5d2a8c1e-3b7f-4a6d-9e0c-1f4b7a2d8c63"
+	},
+	"signed_text": "{\"approval_id\":\"0b5e1c2a-7d4f-4e8a-9c3b-2f6d8e1a4b57\",\"device_id\":\"5d2a8c1e-3b7f-4a6d-9e0c-1f4b7a2d8c63\",\"expires_at\":\"2030-01-07T15:02:00.000Z\",\"nonce\":\"9f1c4e7a2b6d8053c1e4a7f0b2d5c8e3\",\"payload_sha256\":\"403f36e7e6d4d1906e1ad71c512d9b32d07ba2ae802d2a02b77b8741c8422c50\",\"summary\":\"Pay Dana's invoice INV-104/2: $1,250.00 CAD — \\\"kitchen\\\"\",\"tier\":2,\"v\":1}\napprove",
+	"signed_bytes_hex": "7b22617070726f76616c5f6964223a2230623565316332612d376434662d346538612d396333622d326636643865316134623537222c226465766963655f6964223a2235643261386331652d336237662d346136642d396530632d316634623761326438633633222c22657870697265735f6174223a22323033302d30312d30375431353a30323a30302e3030305a222c226e6f6e6365223a223966316334653761326236643830353363316534613766306232643563386533222c227061796c6f61645f736861323536223a2234303366333665376536643464313930366531616437316335313264396233326430376261326165383032643261303262373762383734316338343232633530222c2273756d6d617279223a225061792044616e61277320696e766f69636520494e562d3130342f323a2024312c3235302e30302043414420e28094205c226b69746368656e5c22222c2274696572223a322c2276223a317d0a617070726f7665",
+	"signature_der_base64": "MEYCIQClysG8IdRS9ElloCy5cj8IbORmMB4/usJswa4xGp6CrAIhAO7A+vBJPlvXUN1IYTtx840L5UbTY+OJj1SkMNmy1SSH"
+}
