@@ -1,3 +1,4 @@
+import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
 	type Running,
 	type Sending,
@@ -295,11 +296,15 @@ function waiting(list: Approvals, fmt: Formatter, sending: Sending): SafeHtml {
 function became(row: Answered, deliveries: Deliveries): SafeHtml {
 	if (!row.yes) return pill("Declined", "neutral");
 	const { key } = row;
-	if (key === null)
+	if (key === null) {
+		// "Sent" is the delivery record's word, never the queue's: with no record, "Prepared".
+		if (row.status === "sent")
+			return pill(shownDeliveryWords(undefined), "flag");
 		return pill(
 			row.status === "queued" ? "Waiting to go" : label(row.status),
 			"neutral",
 		);
+	}
 	return row.status === "cancelled" &&
 		deliveries !== "unreadable" &&
 		!deliveries.has(key)

@@ -157,7 +157,8 @@ export async function listPreparedCampaigns(
 			run_id: run.id,
 			trigger_id: run.triggerId,
 			subject,
-			audience_count: run.audienceCount,
+			// Who would be sent now, not the count stored when the run was prepared.
+			audience_count: contact_ids.length,
 			templates,
 			first_names: await firstNames(db, contact_ids),
 			created_at: run.createdAt,

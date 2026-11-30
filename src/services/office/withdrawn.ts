@@ -27,7 +27,11 @@ export async function withdrawalOf(
 ): Promise<Withdrawal | undefined> {
 	const { db } = deps;
 	const [message] = await db
-		.select({ status: outboundMessages.status, error: outboundMessages.error })
+		.select({
+			status: outboundMessages.status,
+			error: outboundMessages.error,
+			key: outboundMessages.idempotencyKey,
+		})
 		.from(outboundMessages)
 		.where(eq(outboundMessages.id, message_id));
 	if (message?.status !== "cancelled") return undefined;
@@ -50,6 +54,11 @@ export async function withdrawalOf(
 	if (yes !== undefined || no !== undefined) return undefined;
 	if (message.error === VISIT_CHANGED) return { why: "visit" };
 	if (seen?.kind !== "estimate") return { why: "other" };
+	/* The form's document is the client's word. Only the message's own estimate, as the server
+	 * stored it, can be the one that changed: a revision takes the link off the estimate, so the
+	 * message's own key (`office:estimate:<id>:v<n>:<message>`, estimates.ts, messages.ts) says. */
+	if (!message.key.startsWith(`office:estimate:${seen.id}:v`))
+		return { why: "other" };
 	const [estimate] = await db
 		.select({
 			id: estimates.id,
