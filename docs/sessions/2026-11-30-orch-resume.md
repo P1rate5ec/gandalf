@@ -79,3 +79,8 @@
   62 / 47, inbound 17 / 1) with the note REDs `a04029b`. Step 3 started: an Opus implementer builds RD-2 in `lane/rd2` (src and the named
   limits only, mutation check of about 15 mutants), while qa-gandalf (RD2-Q2) applies section 7's ruled changes to older frozen tests in
   their own commit (files absent on this branch skipped). A fresh Opus review after; at most 2 fix rounds, then park for Bobby (D-132).
+- 02:04 m-2 fix `2744fca` (Opus implementer): 40 of 40 frozen m-2 tests pass; start_campaign / cancel_campaign need content_sha256,
+  drop_message payload_sha256 through declineShownFollowUp; cancel of a started run with its hash; list_campaigns shows the hash. 8 mutants
+  caught. One older frozen test (business_tools:149, start_campaign without a hash is "approve") conflicts: an Opus test author updates it
+  and pins the spoken-line exemption no test covered. `pnpm boundaries` false-failed on the lane's symlinked node_modules (881 hits, all
+  in node_modules): the lane now has its own offline install, boundaries ok. The same fix goes to m1 and rd2 when their workers stop.
