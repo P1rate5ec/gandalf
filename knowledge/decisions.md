@@ -1275,3 +1275,19 @@ Lane `lane/phone` from `origin/k1/kernel` `81d91d4`.
   "Today"; removes card entry, handoff, learn, calls and the computer picker.
 - Coordinator ruling (no CTO session running): the phone lane's migration is written as `0020_phone_devices.sql` (0019 is F-01's) and
   renumbered to the next free number when it merges; only this lane writes a migration while it is open.
+
+## D-146 2026-11-30: which acts need the phone, and what happens with no phone paired (coordinator; FOR BOBBY TO CHECK)
+
+- Source: the phone server security review (`/private/tmp/claude-501/phone-srv-security-review.md`): under ruling R1 the Mac-control
+  tools (`computer_act`, `browser_open`, `run_command`) stayed tier 1, so with a phone paired a spoken yes could still click Pay, press
+  Send, or click Approve on an open tier-2 row in the inspection page; `type_private_text` was a name no tool used.
+- Conflict: the phone plan (Task 7) says tier 2 with no phone paired falls back to "at the Mac"; Bobby said on 2026-11-24 "voice answers
+  always approve actions" and "one spoken yes per task; sending, spending and deleting needs asking".
+- Ruling (defaults, Bobby may overrule):
+  1. Tier follows the act, not the tool: the act judge's verdict spend, send, delete or permission, typing text read from a private or
+     secure field, `run_command` with network on, `admit_skill` and `extend_specialist` are tier 2.
+  2. With a phone paired, tier 2 needs the phone's signature. With no phone paired, tier 2 is approved by a spoken yes for the exact
+     act, as today (Bobby's word), never silently; the plan's "at the Mac" fallback is not used. (A setting to require the phone can
+     come later if Bobby wants it.)
+  3. Always: the owner agent's own Mac control never operates gandalf's approval surfaces (the inspection page's approve/decline
+     controls, the `owner:pair` terminal, the phone tables). Tier 3 is never satisfied by the agent's own Mac control.
