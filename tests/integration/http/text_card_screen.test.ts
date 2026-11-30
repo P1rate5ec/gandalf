@@ -70,6 +70,26 @@ async function open(steps: ScriptedStep[]) {
 /** Everything the model was given, as text. */
 const given = (llm: ScriptedLlmClient) => JSON.stringify(llm.requests);
 
+/** The caller's texts in one request, in order (user messages only). */
+const userTextsOf = (request: ScriptedLlmClient["requests"][number]) =>
+	request.messages.flatMap((message) =>
+		message.role === "user" ? [message.text] : [],
+	);
+
+/** Every 13 to 19 digit window of `digits` that passes Luhn. */
+function luhnRunsIn(digits: string): string[] {
+	const found: string[] = [];
+	for (let at = 0; at < digits.length; at++)
+		for (
+			let length = 13;
+			length <= 19 && at + length <= digits.length;
+			length++
+		)
+			if (passesLuhn(digits.slice(at, at + length)))
+				found.push(digits.slice(at, at + length));
+	return found;
+}
+
 /** Eight-digit runs of the card found in the digits of what the model was given. */
 function cardRunsIn(llm: ScriptedLlmClient, card: string): string[] {
 	const digits = given(llm).replace(/\D/g, "");
@@ -165,13 +185,26 @@ describe("D-1 (fix round 1): a card whose first ten digits look like a phone nev
 	);
 
 	test("D-118: the card's end glued to more digits in the next text never reaches the model", async () => {
-		// 4242424242424242 is the longest Luhn prefix of 424242424242424299 (16, card-shaped).
+		// 4242424242424242 is the longest Luhn prefix of 424242424242424299 (16, card-shaped). The
+		// first request answers the first text, before the second arrives: it may hold the phone
+		// alone (ten digits, no card yet; D-126). No request may hold a card: the joined digits of
+		// the caller's texts in any one request hold no 13 to 19 digit Luhn window. And no digit of
+		// the second text ever reaches the model (its glued "99" included: D-126).
 		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
 		await text("my number is 424 242 4242");
 		await text("42424299");
-		const last = JSON.stringify(llm.requests.at(-1));
-		expect(last).toContain(MARK);
-		expect(cardRunsIn(llm, "4242424242424242")).toEqual([]);
+		expect(llm.requests.length).toBeGreaterThanOrEqual(2);
+		llm.requests.forEach((request, at) => {
+			const digits = userTextsOf(request).join(" ").replace(/\D/g, "");
+			expect(luhnRunsIn(digits), `request ${at}`).toEqual([]);
+			expect(digits, `request ${at}`).not.toContain("42424299");
+		});
+		const last = llm.requests.at(-1);
+		const texts = last === undefined ? [] : userTextsOf(last);
+		const second = texts.at(-1) ?? "";
+		expect(second).toContain(MARK);
+		expect(second.replace(/\D/g, "")).toBe("");
+		expect(JSON.stringify(last)).toContain(MARK);
 	});
 
 	test("over two texts: no later request holds the phone-shaped first part or the rest", async () => {
@@ -195,14 +228,24 @@ describe("ordinary numbers in an inbound text reach the model unchanged", () => 
 		await text(body);
 		expect(given(llm)).toContain(JSON.stringify(body).slice(1, -1));
 	});
+});
 
-	test("a phone with phone words, then an address number (unit 2): the model sees both", async () => {
-		// 416 555 0199 and 1600 join into fourteen digits that pass Luhn: today the call screen
-		// (CardScreen, which joins across words) redacts both before the model sees them.
+describe("D-119: a phone followed by digits whose joined window passes Luhn is masked (named limit)", () => {
+	test("a phone with phone words, then an address number: the model sees neither", async () => {
+		// 416 555 0199 and 1600 join into fourteen digits that pass Luhn. The call screen
+		// (CardScreen, which joins across words) redacts the window from the phone's first digit on
+		// Luhn alone (D-119, as on main; the over-masking is a named, measured limit, D-122).
 		expect(passesLuhn("41655501991600")).toBe(true);
 		const { llm, text } = await open([words("Sure.")]);
-		const body = "call me at 416 555 0199 about 1600 Main Street";
-		await text(body);
-		expect(given(llm)).toContain(body);
+		await text("call me at 416 555 0199 about 1600 Main Street");
+		const request = llm.requests.at(-1);
+		const caller = (request === undefined ? [] : userTextsOf(request)).join(
+			" ",
+		);
+		expect(caller).toContain(MARK);
+		expect(caller).toContain("Main Street");
+		expect(caller.replace(/\D/g, "")).toBe("");
+		expect(given(llm)).not.toContain("555 0199");
+		expect(given(llm)).not.toContain("1600");
 	});
 });

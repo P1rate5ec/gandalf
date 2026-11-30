@@ -2,7 +2,8 @@
 // in the tree at fba2d3c), kept here only as the reference the equivalence proofs compare against
 // (n1_redaction_equivalence.test.ts). Copied unchanged apart from the two renamed functions
 // (`referenceFindCardSpans`, `referenceRedactCardNumbers`), the dropped `export` of the rest and
-// the formatter's line breaks.
+// the formatter's line breaks. The models of the rulings that change it on purpose (D-109, D-118,
+// D-119, D-126) are added below the old code and never change it.
 // Its recursive `referenceFindCardSpans` is the step that took time with the square of a run's
 // length. Never import this from `src/`; never "fix" it: it must stay the old behaviour.
 import { normalizeSpokenText } from "../../../src/domain/safety/normalize_text.js";
@@ -344,9 +345,41 @@ export function referenceSpansByRuling(text: string, run: Group[]): Span[] {
 }
 
 /**
- * D-109 fix round 1: the old redaction with each run's spans found by `finder` (the test's own model
- * of the ruling). With `referenceFindCardSpans` as the finder this is referenceRedactCardNumbers.
- * With `referenceSpansByRuling`, it is D-118 and D-119.
+ * D-126 (fail closed): after a mark, any digit run the masked window touches or that continues it
+ * is masked too, so no digit is left beside the mark. In this model the digits that continue a
+ * window are the rest of its run: the groups `splitIntoRuns` joins to it (spaces, dashes, dots,
+ * commas, slashes, the separator words, digit words, and full-width digits once normalised). A run
+ * with any span is therefore masked from its first span's start to the run's end, under one mark.
+ * The digits of the run before that start (a phone the ruling keeps) stay.
+ */
+export function referenceContinued(
+	run: readonly Group[],
+	spans: readonly Span[],
+): Span[] {
+	const last = run[run.length - 1];
+	if (spans.length === 0 || last === undefined) return [];
+	const start = Math.min(...spans.map((span) => span.start));
+	return [{ start, end: last.end }];
+}
+
+/** The old finder on one run, as a `finder` for referenceRedactWithFinder (no phone ruling). */
+export function referenceOldFinder(_text: string, run: Group[]): Span[] {
+	return referenceFindCardSpans(run);
+}
+
+/** D-109's phone test of this model: the number of the run's leading groups that are a complete phone. */
+export function referencePhoneGroups(
+	text: string,
+	run: readonly Group[],
+): number {
+	return phoneGroups(text, run);
+}
+
+/**
+ * D-109 fix round 1, then D-126: the old redaction with each run's spans found by `finder` (the
+ * test's own model of the ruling), then continued to the end of the run (referenceContinued). With
+ * `referenceOldFinder` this is referenceRedactCardNumbers with D-126's continuation; with
+ * `referenceSpansByRuling`, it is D-118, D-119 and D-126.
  */
 export function referenceRedactWithFinder(
 	input: string,
@@ -354,7 +387,7 @@ export function referenceRedactWithFinder(
 ): { text: string; redactions: number } {
 	const text = normalizeSpokenText(input);
 	const spans = splitIntoRuns(text, findGroups(text)).flatMap((run) =>
-		finder(text, run),
+		referenceContinued(run, finder(text, run)),
 	);
 	if (spans.length === 0) return { text, redactions: 0 };
 	spans.sort((a, b) => a.start - b.start);

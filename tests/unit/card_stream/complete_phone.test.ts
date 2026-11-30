@@ -16,6 +16,11 @@
 // the phone, or is no card's shape, still never takes it. The cases whose window from the phone's
 // first digit is card-shaped moved from "kept" to "redacted as main" (expected outputs are main's).
 //
+// Round 2 (D-126, fail closed): after a mark, any digit run the masked window touches or that
+// continues it (spaces, dashes, dots, digit words, full-width digits; in one text, across turns and
+// in the trail) is masked too. No digit is left beside the mark: the pins that kept a card's
+// remainder there (main's "[mark] 1111 1111") now expect none.
+//
 // Layers: redactCardNumbers (one text: inbound texts and each caller turn), detectCrossTurnCard
 // (two turns), CardScreen (every input of a call). Guards (green today) say "guard:".
 // Made-up numbers only: 555 phone numbers, published test cards.
@@ -196,12 +201,14 @@ describe("one text: a complete phone with phone words is not joined to the digit
 
 describe("one text: a card said right after a complete phone is caught whole, and the phone kept", () => {
 	test.each([
-		// 416555010841111111 passes Luhn (18), is not card-shaped, and is longer than the card.
+		// 416555010841111111 passes Luhn (18), is not card-shaped, and is longer than the card. The
+		// card's last eight digits continue the window, so they go too (D-126: no digit is left
+		// beside the mark).
 		[
 			"416 555 0108",
 			"4111 1111 1111 1111",
 			"416555010841111111",
-			`call me at ${MARK} 1111 1111`,
+			`call me at ${MARK}`,
 		],
 		// The named window starts inside the phone. From the phone's first digit the 14-digit
 		// prefix passes Luhn and is not card-shaped, but the 16-digit card is longer, so the card
@@ -213,12 +220,13 @@ describe("one text: a card said right after a complete phone is caught whole, an
 			`call me at 416 555 0104 ${MARK}`,
 		],
 		// 4165550106424242424 (19) passes Luhn and is card-shaped, ending inside a group. It is
-		// longer than the card, so the phone and the first nine card digits go.
+		// longer than the card, so the phone and the first nine card digits go, and the card's
+		// last seven continue the window and go with them (D-126).
 		[
 			"416 555 0106",
 			"4242 4242 4242 4242",
 			"416555010642424242",
-			`call me at ${MARK}242 4242`,
+			`call me at ${MARK}`,
 		],
 	])("call me at %s, then %s", (phone, card, window, expected) => {
 		expectChanceCard(window);
@@ -460,7 +468,8 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 		(_how, first, second, kind) => {
 			// 416555010642424242 passes Luhn (18) and is not card-shaped. It is longer than any
 			// card-shaped window that is whole at this turn, so the phone is redacted with the
-			// first half. The second half is not part of that window.
+			// first half. The second half is not part of that window, but its digits continue the
+			// masked run in the next turn, so they go too (D-126: no digit is left beside the mark).
 			expectChanceCard("416555010642424242", false);
 			const out = screened([
 				["my number is 416 555 0106", "speech"],
@@ -469,33 +478,43 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 			]);
 			expect(out.kept.get(0)).toBe(`my number is ${MARK}`);
 			expect(out.kept.get(1)).toBe(MARK);
-			expect(out.kept.get(2)).toBe(second);
+			expect(out.kept.get(2)).toBe(MARK);
 			expect(out.cards).toEqual([]);
 		},
 	);
 
 	test("a card in one sentence after the phone: the 18-digit Luhn window from the phone is redacted (D-119)", () => {
-		// 416555010841111111 passes Luhn (18) and is not card-shaped.
+		// 416555010841111111 passes Luhn (18) and is not card-shaped. The card's last eight digits
+		// continue the window and go with it (D-126).
 		expectChanceCard("416555010841111111", false);
 		const out = screened([
 			["call me at 416 555 0108 4111 1111 1111 1111", "speech"],
 		]);
-		expect(out.kept.get(0)).toBe(`call me at ${MARK} 1111 1111`);
+		expect(out.kept.get(0)).toBe(`call me at ${MARK}`);
 		expect(out.cards).toEqual([]);
 	});
 
-	test("a whole card said after the phone: the 16-digit window from the phone, ending inside a group, is the card (D-118)", () => {
+	test("a whole card said after the phone: no digit of the card is left, and the phone is whole or masked whole (D-118, D-126)", () => {
 		// 4165550101411111 passes Luhn and is card-shaped (16). It starts at the phone and ends
-		// inside the card's second group, two digits in, so "11 1111 1111" stays.
+		// inside the card's second group, two digits in. The rest of the card ("11 1111 1111", ten
+		// digits of a real card) continues the window, so it goes too (D-126): no digit of the card
+		// is left.
 		expect(passesLuhn("4165550101411111")).toBe(true);
 		expect(isCardShaped("4165550101411111")).toBe(true);
 		const out = screened([
 			["my number is 416 555 0101", "speech"],
 			["4111 1111 1111 1111", "speech"],
 		]);
-		expect(out.kept.get(0)).toBe(`my number is ${MARK}`);
-		expect(out.kept.get(1)).toBe(`${MARK}11 1111 1111`);
-		expect(out.cards).toEqual(["4165550101411111"]);
+		// Which window wins does not matter for the card: the phone stays whole or is masked whole
+		// (never a fragment of it), and no digit of the card is left in either turn.
+		const first = out.kept.get(0) ?? "";
+		expect(["my number is 416 555 0101", `my number is ${MARK}`]).toContain(
+			first,
+		);
+		expect(out.kept.get(1)).toBe(MARK);
+		expect(digitsOf(out.kept.get(1) ?? "")).toBe("");
+		expect(out.cards).toHaveLength(1);
+		expect(["4165550101411111", "4111111111111111"]).toContain(out.cards[0]);
 	});
 
 	test.each([

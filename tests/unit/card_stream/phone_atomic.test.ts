@@ -4,7 +4,9 @@
 // and that main redacts (card-shaped, Luhn) is redacted, in one text, across two turns and in the
 // live trail (three turns included). A card whose first ten digits look like a North American
 // phone is therefore caught again, exactly as main catches it: every expected output below is
-// main's own output (4d0e7a0) for the same input, measured while writing these tests.
+// main's own output (4d0e7a0) for the same input, measured while writing these tests, except where
+// main leaves a card's remainder beside the mark: D-126 (fail closed) masks any digit run the
+// masked window touches or that continues it, so no digit is left there (the D-118 block below).
 //
 // Also here: D-2 (the screen is linear again: 200K characters within a bound set from main's time)
 // and the mutant kills M4 (a "phone" of 11 or more digits in one group) and M6b (the trail ignores
@@ -199,24 +201,20 @@ describe("M6b: card talk already live keeps a phone-shaped continuation in the c
 
 describe("D-118: a Luhn window from the phone may end inside a spoken group", () => {
 	// 424242424242424299: the 14- and 15-digit prefixes pass Luhn, and the 16-digit prefix is the
-	// Visa test number (Luhn, card-shaped). 16 is the longest, so it is the window, and the last
-	// two digits of the glued group stay. The lane keeps every digit: its finder stops at a group
-	// boundary, and the only boundary in range (18) fails Luhn.
+	// Visa test number (Luhn, card-shaped). 16 is the longest, so it is the window. The last two
+	// digits of the glued group continue it, so they go too (D-126: no digit is left beside the
+	// mark; main leaves "99").
 	test.each([
-		[
-			"one group",
-			"my number is 424 242 4242 42424299",
-			`my number is ${MARK}99`,
-		],
+		["one group", "my number is 424 242 4242 42424299", `my number is ${MARK}`],
 		[
 			"after 1",
 			"my number is 1 424 242 4242 42424299",
-			`my number is 1 ${MARK}99`,
+			`my number is 1 ${MARK}`,
 		],
 		[
 			"after +1",
 			"my number is +1 424 242 4242 42424299",
-			`my number is +1 ${MARK}99`,
+			`my number is +1 ${MARK}`,
 		],
 	])("one text, %s", (_what, text, expected) => {
 		expect(redactCardNumbers(text)).toEqual({ text: expected, redactions: 1 });
@@ -234,7 +232,7 @@ describe("D-118: a Luhn window from the phone may end inside a spoken group", ()
 				: "my number is ";
 		expect(detectCrossTurnCard(previous, current)).toEqual({
 			previous: `${lead}${MARK}`,
-			current: `${MARK}99`,
+			current: MARK,
 			redactions: 1,
 		});
 	});
@@ -245,17 +243,18 @@ describe("D-118: a Luhn window from the phone may end inside a spoken group", ()
 		["after +1", "my number is +1 424 242 4242", "my number is +1 "],
 	])("CardScreen, %s", (_what, first, lead) => {
 		expect(screened(speech(first, "42424299"))).toEqual({
-			kept: [`${lead}${MARK}`, `${MARK}99`],
+			kept: [`${lead}${MARK}`, MARK],
 			cards: ["4242424242424242"],
 		});
 	});
 
 	test("one text: a phone, then a card whose last group is glued to two digits", () => {
 		// 4165550123 + 424242424242424299: no 13–19 digit prefix from the phone passes Luhn.
-		// 424242424242424299: 14 and 15 pass Luhn, 16 is the card. The card is the window.
+		// 424242424242424299: 14 and 15 pass Luhn, 16 is the card. The card is the window; its
+		// glued "99" continues it and goes too (D-126). The phone before the mark is kept.
 		const text = "my number is 416 555 0123 4242 4242 4242 424299";
 		expect(redactCardNumbers(text)).toEqual({
-			text: `my number is 416 555 0123 ${MARK}99`,
+			text: `my number is 416 555 0123 ${MARK}`,
 			redactions: 1,
 		});
 	});
@@ -265,7 +264,7 @@ describe("D-118: a Luhn window from the phone may end inside a spoken group", ()
 			detectCrossTurnCard("my number is 416 555 0123 4242 4242 4242", "424299"),
 		).toEqual({
 			previous: `my number is 416 555 0123 ${MARK}`,
-			current: `${MARK}99`,
+			current: MARK,
 			redactions: 1,
 		});
 	});

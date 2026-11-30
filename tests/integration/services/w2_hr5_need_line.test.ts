@@ -3,7 +3,10 @@
 // joined by spaces, punctuation or the word "and", becomes "[number removed]"; ordinary numbers
 // stay as written. Card digits are built at run time.
 import { afterEach, describe, expect, test } from "vitest";
-import { NUMBER_REMOVED_MARK as M } from "../../../src/domain/safety/index.js";
+import {
+	CARD_REDACTION_MARK,
+	NUMBER_REMOVED_MARK as M,
+} from "../../../src/domain/safety/index.js";
 import { replaySpool } from "../../../src/services/spool_replay.js";
 import { createTestDeps, START, type TestDeps } from "./support.js";
 import { ListingSpool } from "./w2_13r_support.js";
@@ -84,11 +87,21 @@ describe("HR-5: the need line hides long numbers whatever joins their groups", (
 	});
 
 	test('HR-5e two numbers joined by "and" are one sequence and one mark', async () => {
+		// 4165550101 and 6475550199 join into a run whose window from the first phone's first digit
+		// passes Luhn, so the card redaction marks it first (D-119); the rest of the run continues
+		// that window and goes with it (D-126). Either mark is one mark; no digit of either number
+		// is left.
 		const line = await needLineFor(
 			3,
 			"my numbers are 416 555 0101 and 647 555 0199, thanks",
 		);
-		expect(line).toBe(`Need: my numbers are ${M}, thanks`);
+		expect([
+			`Need: my numbers are ${M}, thanks`,
+			`Need: my numbers are ${CARD_REDACTION_MARK}, thanks`,
+		]).toContain(line);
+		expect(line.replace(/\D/g, "")).toBe("");
+		expect(windowsIn(line, "4165550101")).toEqual([]);
+		expect(windowsIn(line, "6475550199")).toEqual([]);
 	});
 
 	test("HR-5e a number in parentheses and with colons: hidden, the text around it kept", async () => {

@@ -26,6 +26,14 @@
 // old rule picks: longest first, then earliest, then the same on each side. The model is
 // referenceSpansByRuling.
 //
+// D-126 (round 2, fail closed): after a mark, any digit run the masked window touches or that
+// continues it is masked too, so no digit is left beside the mark. The text-level model (both (a)
+// and (b)) is the old finder, or the ruling, with each run then masked from its first span to its
+// end under one mark (referenceContinued). The span finder (findCardSpans) is still proven equal to
+// the old one, so the continuation is a step after it. What the ruling still changes against the
+// old finder is that a window that starts inside a phone, or takes only part of it, is refused; the
+// guards check that this happens, so (b) is not the old rule under another name.
+//
 // No assertion here depends on time; n1_redaction_linear.test.ts counts operations.
 import { describe, expect, test } from "vitest";
 import {
@@ -35,7 +43,10 @@ import {
 	type Span,
 } from "../../../src/domain/safety/redact_card_numbers.js";
 import {
+	referenceContinued,
 	referenceFindCardSpans,
+	referenceOldFinder,
+	referencePhoneGroups,
 	referenceRedactCardNumbers,
 	referenceRedactWithFinder,
 	referenceRunsAndSpans,
@@ -165,30 +176,45 @@ function spansByRuling(text: string, run: Group[]): Span[] {
 	return referenceSpansByRuling(text, run);
 }
 
+/** What the property saw in one text: complete phones with phone words, and refusals. */
+type Seen = { phones: number; refused: number };
+
 /**
- * The D-109 property on one text. (a) With no phone words: the old text and count exactly. (b) With
- * phone words: exactly the old implementation run on the runs as ruling R4 cuts them (a complete
- * phone said with phone words is a run of its own; decided here by `phoneGroups`, not by
- * complete_phone.ts). So every redaction is the old span finder's, every old redaction no longer
- * made began with a complete phone, and the digits after that phone are still screened as a run
- * of their own (fail closed: a card said right after the phone is found whole). Returns how many
- * old redactions are no longer made.
+ * The D-109 property on one text, with D-126's continuation on both sides. (a) With no phone words:
+ * the old finder's text and count, each run continued to its end. (b) With phone words: the ruling
+ * (referenceSpansByRuling: a complete phone said with phone words is atomic, and a window that
+ * starts inside it or takes only part of it is refused; decided here, not by complete_phone.ts),
+ * each run continued the same way. Returns how many runs begin with a complete phone (`phones`)
+ * and in how many the ruling masks less than the old finder would (`refused`: it refused a window
+ * that started inside the phone or took part of it).
  */
-function expectAsReference(text: string, label: string): number {
-	const expected = referenceRedactCardNumbers(text);
+function expectAsReference(text: string, label: string): Seen {
 	const actual = redactCardNumbers(text);
 	if (!PHONE_WORDS.test(text)) {
-		expect(actual, `${label} (no phone words): ${text}`).toEqual(expected);
-		return 0;
+		expect(actual, `${label} (no phone words): ${text}`).toEqual(
+			referenceRedactWithFinder(text, referenceOldFinder),
+		);
+		return { phones: 0, refused: 0 };
 	}
 	expect(actual, `${label} (phone words): ${text}`).toEqual(
 		referenceRedactWithFinder(text, spansByRuling),
 	);
+	return seenIn(text);
+}
+
+/** The phones and refusals of one text with phone words, from the reference models alone. */
+function seenIn(text: string): Seen {
 	const ref = referenceRunsAndSpans(text);
-	const cut = ref.runs.flatMap((run) => spansByRuling(ref.text, run));
-	return ref.spans.filter(
-		(old) => !cut.some((now) => now.start === old.start && now.end === old.end),
-	).length;
+	const seen: Seen = { phones: 0, refused: 0 };
+	for (const run of ref.runs) {
+		if (referencePhoneGroups(ref.text, run) === 0) continue;
+		seen.phones++;
+		const old = referenceContinued(run, referenceFindCardSpans(run))[0];
+		const now = referenceContinued(run, spansByRuling(ref.text, run))[0];
+		if (old !== undefined && (now === undefined || now.start > old.start))
+			seen.refused++;
+	}
+	return seen;
 }
 
 const PHONE_LEADS = [
@@ -199,12 +225,12 @@ const PHONE_LEADS = [
 ];
 
 describe("N1: the whole redaction gives the old implementation's text and count", () => {
-	test(`${TEXT_CASES} seeded random texts: (a) no phone words, identical text and redactions; (b) phone words, only a complete phone is no longer redacted`, () => {
+	test(`${TEXT_CASES} seeded random texts: (a) no phone words, the old text continued (D-126); (b) phone words, the ruling continued`, () => {
 		let redacted = 0;
 		let several = 0;
 		let untouched = 0;
 		let withPhoneWords = 0;
-		let dropped = 0;
+		let continuedPast = 0;
 		for (let seed = 1; seed <= TEXT_CASES; seed++) {
 			const text = randomText(seeded(seed));
 			const expected = referenceRedactCardNumbers(text);
@@ -212,32 +238,39 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 			if (expected.redactions > 1) several++;
 			if (expected.redactions === 0) untouched++;
 			if (PHONE_WORDS.test(text)) withPhoneWords++;
-			dropped += expectAsReference(text, `seed ${seed}`);
+			if (
+				referenceRedactWithFinder(text, referenceOldFinder).text !==
+				expected.text
+			)
+				continuedPast++;
+			expectAsReference(text, `seed ${seed}`);
 		}
 		// Guards: cards, several per text, texts with nothing to redact, texts with phone words, and
-		// a phone that is no longer redacted all occur.
+		// texts where D-126's continuation masks digits the old finder left beside a mark all occur.
 		expect(redacted).toBeGreaterThan(TEXT_CASES / 4);
 		expect(several).toBeGreaterThan(TEXT_CASES / 20);
 		expect(untouched).toBeGreaterThan(TEXT_CASES / 20);
 		expect(withPhoneWords).toBeGreaterThan(TEXT_CASES / 20);
-		expect(dropped).toBeGreaterThan(0);
+		expect(continuedPast).toBeGreaterThan(TEXT_CASES / 20);
 	});
 
 	test(`${TEXT_CASES} seeded random texts led by phone words: (b) holds`, () => {
 		// The random texts begin with a card's digits in up to five pieces 40% of the time: led by
 		// phone words, these try the rule on a card's shapes (one group of 13 to 19, 4-4-4-4, ...).
 		let redacted = 0;
-		let dropped = 0;
+		let phones = 0;
 		for (let seed = 1; seed <= TEXT_CASES; seed++) {
 			const text = `${PHONE_LEADS[seed % PHONE_LEADS.length]}${randomText(seeded(100_000 + seed))}`;
 			if (referenceRedactCardNumbers(text).redactions > 0) redacted++;
-			dropped += expectAsReference(text, `led seed ${seed}`);
+			phones += expectAsReference(text, `led seed ${seed}`).phones;
 		}
+		// Guards: cards occur, and so do complete phones the ruling treats as atomic. (Refusals are
+		// rare in random texts; the directed set below carries them.)
 		expect(redacted).toBeGreaterThan(TEXT_CASES / 4);
-		expect(dropped).toBeGreaterThan(0);
+		expect(phones).toBeGreaterThan(0);
 	});
 
-	test.each([
+	const DIRECTED = [
 		["a 13-digit card in one group", "call me on 4222222222222", 0],
 		// A card cut after a group a phone never has (13 digits, then 3): cutting there would keep it.
 		["a card as 13 and 3", "call me on 4111111111111 111", 0],
@@ -250,13 +283,54 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 		// 4165550101742 is card-shaped from the phone's first digit: redacted as before.
 		["a phone, then an address number", "call me at 416 555 0101, 742 Elm", 0],
 		// D-119: 416555010390210 passes Luhn and is not card-shaped, so it is redacted as the old
-		// finder redacts it. Nothing is dropped.
+		// finder redacts it.
 		["a phone, then a ZIP", "my number is 416 555 0103, 90210", 0],
-		// D-119: the 18-digit Luhn window from the phone is longer than the card, and is redacted
-		// as the old finder redacts it.
+		// D-119: the 18-digit Luhn window from the phone is longer than the card; D-126: the card's
+		// last eight digits continue it, so the whole run goes (the CTO's example).
 		["a phone, then a card", "call me at 416 555 0108 4111 1111 1111 1111", 0],
-	])("directed: %s", (_what, text, drops) => {
-		expect(expectAsReference(text, "directed")).toBe(drops);
+		// The old finder's longest window, 5550104411111111111 (19), starts inside the phone. The
+		// ruling refuses it; the card (16) is longer than the 14-digit window from the phone's first
+		// digit, so the card is redacted and the phone kept.
+		[
+			"a phone, then a card, the old window inside the phone",
+			"call me at 416 555 0104 4111 1111 1111 1111",
+			1,
+		],
+		// D-126: a 24-digit run with no phone: one mark, no digit beside it.
+		[
+			"no phone, a card and eight more digits",
+			"it is 4111 1111 1111 1111 1111 1111",
+			0,
+		],
+	] as const;
+
+	test.each(DIRECTED)("directed: %s", (_what, text, refused) => {
+		expect(seenIn(text).refused).toBe(refused);
+		expectAsReference(text, "directed");
+	});
+
+	test("directed guard: the ruling refuses a window that starts inside a phone, so (b) is not vacuous", () => {
+		const refused = DIRECTED.filter(([, text]) => seenIn(text).refused > 0);
+		expect(refused.length).toBeGreaterThan(0);
+		for (const [, text] of refused)
+			expect(redactCardNumbers(text)).not.toEqual(
+				referenceRedactWithFinder(text, referenceOldFinder),
+			);
+	});
+
+	test("directed: the CTO's example and a 24-digit run leave no digit beside the mark", () => {
+		expect(
+			referenceRedactWithFinder(
+				"call me at 416 555 0108 4111 1111 1111 1111",
+				spansByRuling,
+			).text,
+		).toBe("call me at [card number removed]");
+		expect(
+			referenceRedactWithFinder(
+				"it is 4111 1111 1111 1111 1111 1111",
+				referenceOldFinder,
+			),
+		).toEqual({ text: "it is [card number removed]", redactions: 1 });
 	});
 
 	test("long runs the old implementation can still do: spaced zeros, spaced random digits, a number repeated", () => {
@@ -270,6 +344,8 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 			() => "4111 1111 1111 1111",
 		).join(" ");
 		for (const text of [zeros, digits, repeated, `${zeros}, ${repeated}`])
-			expect(redactCardNumbers(text)).toEqual(referenceRedactCardNumbers(text));
+			expect(redactCardNumbers(text)).toEqual(
+				referenceRedactWithFinder(text, referenceOldFinder),
+			);
 	});
 });
