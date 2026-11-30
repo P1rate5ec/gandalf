@@ -13,6 +13,7 @@ import { CARD_REDACTION_MARK } from "../../../src/domain/safety/index.js";
 import { recordAudit } from "../../../src/services/audit.js";
 import { buildCallNote } from "../../../src/services/call_note.js";
 import type { DeliverySettings } from "../../../src/services/delivery/settings.js";
+import { runPass } from "../../../src/services/delivery/worker.js";
 import { deleteContactData } from "../../../src/services/retention.js";
 import {
 	CARD_LIKE_A_PHONE,
@@ -311,4 +312,58 @@ test("the note of a reminder is as it is then", async () => {
 	d.w.advance(CHASE);
 	await d.pass();
 	expect(d.sender.sent.map((m) => m.body).join(" ")).not.toContain("Somebody");
+});
+
+// Security review S-6 (coordinator's ruling): the reminder carries the note only for a call whose
+// provider is one the note itself is texted for (CALL_NOTE_PROVIDERS). Any other emergency's
+// reminder goes as before, without it.
+test.each(["testphone", "text_web_chat", "something_new"])(
+	"S-6: a %s emergency's reminder goes as today, without the note",
+	async (provider) => {
+		await open();
+		const { id } = await endedAlert(d.w, { provider });
+		await chase(2);
+		expect(bodies(OWNER)).toEqual([TODAY(id), TODAY(id, 2)]);
+	},
+);
+
+// Security review S-7 (coordinator's ruling): a note that cannot be built is not swallowed in
+// silence. The reminder still goes, and the pass's log has one line of kind "call_note_unbuilt"
+// with nothing of the note, the name or a number in it.
+test("S-7: a reminder whose note cannot be built still goes, and says so in one log line", async () => {
+	await open({ alert: { ...ON.alert, second: undefined } });
+	const { id } = await endedAlert(d.w);
+	await d.pass();
+	d.w.advance(CHASE);
+	await rename("pending_actions", "pending_actions_gone");
+	const logs: [string, Record<string, unknown>][] = [];
+	const report = await runPass(
+		d.deps,
+		{ ...d.settings, alert: { ...ON.alert, second: undefined } },
+		{ sender: d.sender, log: (event, fields) => logs.push([event, fields]) },
+	);
+	await rename("pending_actions_gone", "pending_actions");
+	expect(report).toMatchObject({ sent: 1, errors: 0 });
+	expect(bodies(OWNER)).toEqual([TODAY(id), TODAY(id, 2)]);
+	const unbuilt = logs.filter(([event]) => event === "call_note_unbuilt");
+	expect(unbuilt).toHaveLength(1);
+	expect(JSON.stringify(logs)).not.toMatch(
+		/Maria|Lopez|0107|0199|confirmed|Urgent|request|pending_actions|relation/i,
+	);
+});
+
+// Security review S-8, Bobby's ruling (via the CTO, 2026-11-29): PAGE ONLY. The reminder's note is
+// the owner's text too: what the caller never agreed to is not in it.
+test("S-8: a reminder's note leaves out a proposal never agreed to", async () => {
+	await open();
+	const { id, callId } = await endedAlert(d.w);
+	await d.deps.db
+		.update(pendingActions)
+		.set({ status: "expired", result: null })
+		.where(eq(pendingActions.callId, callId));
+	await chase(2);
+	const reminder = bodies(OWNER)[1] ?? "";
+	expect(reminder.startsWith(`${TODAY(id, 2)} `)).toBe(true);
+	expect(reminder).toContain("Urgent.");
+	expect(reminder).not.toMatch(/Maria|Lopez|0107|Number given|not confirmed/);
 });

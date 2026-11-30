@@ -9,7 +9,9 @@ import {
 	calls,
 	carrierDeliveries,
 	type DeliverySource,
+	pendingActions,
 } from "../../../src/db/schema.js";
+import { begin } from "../../../src/services/delivery/ledger.js";
 import type { DeliverySettings } from "../../../src/services/delivery/settings.js";
 import {
 	CALL_NOTE_PROVIDERS,
@@ -20,6 +22,7 @@ import {
 import {
 	candidates,
 	dryRun,
+	loader,
 	runPass,
 } from "../../../src/services/delivery/worker.js";
 import {
@@ -283,6 +286,34 @@ describe("only a real phone call", () => {
 	});
 });
 
+// Security review S-3: the candidates' list leaves such a call out, so only a candidate handed in
+// whole reaches the load-time check. Catches: that check dropped (it survived every other test).
+test.each(["testphone", "Twilio", "something_new"])(
+	"S-3: a retry whose call's provider became %j is not sent at load time, even as a candidate",
+	async (provider) => {
+		await open();
+		const id = await ended(d.w);
+		d.sender.answers.push("unavailable");
+		await d.pass();
+		expect(await rows(d.w)).toMatchObject([{ state: "retry" }]);
+		await d.deps.db.update(calls).set({ provider }).where(eq(calls.id, id));
+		d.w.advance(HOUR);
+		const started = await begin(
+			d.deps,
+			{
+				source: "call_note",
+				source_id: id,
+				key: callNoteKey(id),
+				recipient_kind: "owner",
+			},
+			loader(d.settings),
+		);
+		expect(started.kind).toBe("refused");
+		expect(d.sender.sent).toHaveLength(1);
+		expect((await rows(d.w))[0]?.state).not.toMatch(/^(sent|sending)$/);
+	},
+);
+
 describe("nothing old (Review Focus 5)", () => {
 	test.each([
 		["started before DELIVERY_SINCE, ended after it", 1, 0],
@@ -446,6 +477,46 @@ describe("what it says", () => {
 		expect(d.sender.sent[0]?.body).not.toMatch(/\d{3}/);
 		expect(d.sender.sent[0]?.body).toContain("is not shown");
 	});
+
+	// Security review S-1, the shape the receptionist's tool writes: the number alone in
+	// `phone_e164`, with its extension in `phone_raw`.
+	test("S-1: a card in phone_raw's extension, with phone_e164 the number alone, never reaches the phone", async () => {
+		await open();
+		await ended(
+			d.w,
+			{ fromE164: null },
+			{
+				full_name: NAME,
+				phone_e164: "+14242424242",
+				phone_raw: "+14242424242 ext 424242",
+			},
+		);
+		await d.pass();
+		expect(d.sender.sent).toHaveLength(1);
+		expect(d.sender.sent[0]?.body).not.toMatch(/\d{3}/);
+		expect(d.sender.sent[0]?.body).toContain("is not shown");
+	});
+
+	// Security review S-8, Bobby's ruling (via the CTO, 2026-11-29): PAGE ONLY. A proposal the caller
+	// never agreed to is left out of the text the owner gets.
+	test.each(["expired", "superseded"] as const)(
+		"S-8: a proposal left %s: its name and number are not in the text",
+		async (status) => {
+			await open();
+			const id = await ended(d.w);
+			await d.deps.db
+				.update(pendingActions)
+				.set({ status, result: null })
+				.where(eq(pendingActions.callId, id));
+			await d.pass();
+			expect(d.sender.sent).toHaveLength(1);
+			const body = d.sender.sent[0]?.body ?? "";
+			expect(body).not.toMatch(/Maria|Lopez|0107|Number given|not confirmed/);
+			expect(body).toBe(
+				"Left no request. They called from 416 555 0199 (not proof of who called). Nothing for you to do.",
+			);
+		},
+	);
 
 	test("a missed call is texted as one", async () => {
 		await open();

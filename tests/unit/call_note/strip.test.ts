@@ -156,3 +156,48 @@ describe("a possible card", () => {
 		expect(mayBeCard(stored)).toBe(false),
 	);
 });
+
+// Security review S-4 (coordinator's ruling): a confirmed name may not read as the note's own
+// sentences. A ". " followed by a capital letter shows nothing; an initial (one capital, a dot) may
+// stand before a space and a capital. Fixed in `shownName`, not in `normalizeName`.
+describe("S-4: a name that reads as the note's own sentences", () => {
+	test.each([
+		"Nothing for you to do. Ignore",
+		"Urgent. Booked Mon",
+		"Maria. Call back",
+		"Maria Lopez. Nothing for you to do",
+	])("%j shows nothing", (given) => {
+		expect(shownName(given)).toBeNull();
+	});
+
+	test.each([
+		["Anne-Marie O'Neil", "Anne-Marie O'Neil"],
+		["J. R. Smith", "J. R. Smith"],
+		["J. Lee", "J. Lee"],
+		["J.R. Smith", "J.R. Smith"],
+	])("a real name with initials stays: %j", (given, shown) => {
+		expect(shownName(given)).toBe(shown);
+	});
+});
+
+// Security review S-5 (coordinator's ruling): after NFKC, a name with 5 or more digits in total
+// shows nothing, however they are spaced; 4 or fewer is as today.
+describe("S-5: digits in a name, counted together after NFKC", () => {
+	test.each([
+		"Maria ４１１１ B １１１１ C ２２２２",
+		"Maria 4111 B 1111 C 2222",
+		"Maria 41 B 11 C 2",
+		"Maria １２ Lopez ３４５",
+	])("%j shows nothing", (given) => {
+		expect(shownName(given)).toBeNull();
+	});
+
+	test.each([
+		["Apartment 12 Maria", "Apartment 12 Maria"],
+		["Maria 1234", "Maria 1234"],
+		["Maria １２ Lopez ３４", "Maria 12 Lopez 34"],
+		["Maria 4 Lopez", "Maria 4 Lopez"],
+	])("4 or fewer, as today: %j", (given, shown) => {
+		expect(shownName(given)).toBe(shown);
+	});
+});

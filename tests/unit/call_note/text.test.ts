@@ -1,5 +1,5 @@
 // F-01, Task 3: the text of a note. One message to a lock screen: whole lines, first and last kept.
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
 	callNoteOf,
 	MAX_NOTE_TEXT,
@@ -12,9 +12,13 @@ import {
 	FRI_11,
 	lines,
 	type Over,
+	proposed,
 	rec,
 	saved,
 	sentText,
+	T0,
+	T1,
+	T2,
 	THU_10,
 } from "./records_support.js";
 
@@ -89,4 +93,55 @@ test("one line: no line break and nothing invisible", () => {
 		lead_kinds: ["product"],
 	};
 	expect(sentText(over)).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+});
+
+// Security review S-8, Bobby's ruling (via the CTO, 2026-11-29): PAGE ONLY. A value the caller never
+// agreed to (an expired or superseded proposal: the model's own tool arguments) stays on the page,
+// marked "(not confirmed)", and is left out of the owner's text. The line they called from is the
+// carrier's, not the model's, and stays.
+describe("S-8: what the caller never agreed to is on the page only", () => {
+	const NUMBER = "+14165550107";
+	const LINE_SAID = "They called from 416 555 0199 (not proof of who called).";
+
+	test.each(["proposed", "expired", "superseded", "failed", "confirmed"])(
+		"a save that is %s and not committed: in the lines, not in the text",
+		(status) => {
+			const over: Over = {
+				details: [proposed({ status, name: "Maria Lopez", phone: NUMBER })],
+			};
+			// The page, as it is.
+			expect(lines(over)).toContain("Maria Lopez (not confirmed).");
+			expect(lines(over)).toContain(
+				"Number given 416 555 0107 (not confirmed).",
+			);
+			const said = sentText(over);
+			expect(said).not.toContain("Maria");
+			expect(said).not.toMatch(/0107|Number given|\(not confirmed\)/);
+			expect(said).toContain(LINE_SAID);
+			expect(said.endsWith("Nothing for you to do.")).toBe(true);
+		},
+	);
+
+	test("a confirmed name with a number never agreed to: the name goes, the number does not", () => {
+		const said = sentText({
+			details: [
+				saved({ name: "Maria Lopez", resolved_at: T1 }),
+				proposed({ phone: NUMBER, created_at: T2 }),
+			],
+		});
+		expect(said).toContain("Maria Lopez (confirmed on this call).");
+		expect(said).not.toMatch(/0107|Number given|\(not confirmed\)/);
+		expect(said).toContain(LINE_SAID);
+	});
+
+	test("a confirmed number with a name never agreed to: the number goes, the name does not", () => {
+		const said = sentText({
+			details: [
+				saved({ phone: NUMBER, resolved_at: T1 }),
+				proposed({ name: "Marla Lopez", created_at: T0 }),
+			],
+		});
+		expect(said).toContain("Call back 416 555 0107 (confirmed on this call).");
+		expect(said).not.toMatch(/Marla|\(not confirmed\)/);
+	});
 });

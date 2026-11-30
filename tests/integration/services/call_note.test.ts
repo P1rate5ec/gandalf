@@ -17,7 +17,7 @@ import {
 	products,
 	tasks,
 } from "../../../src/db/schema.js";
-import type { CallNote } from "../../../src/domain/call_note/note.js";
+import { type CallNote, noteText } from "../../../src/domain/call_note/note.js";
 import { CARD_REDACTION_MARK } from "../../../src/domain/safety/index.js";
 import type { LeadKind, TaskKind } from "../../../src/domain/shared/enums.js";
 import { recordAudit } from "../../../src/services/audit.js";
@@ -397,6 +397,76 @@ describe("card digits", () => {
 	});
 });
 
+// Security review S-1: the receptionist's own tool keeps a number with its extension in
+// `phone_raw` and the number alone in `phone_e164`. Card digits said as a number and its extension
+// must not reach the note by the number alone.
+describe("S-1: a card said as a number and its extension", () => {
+	const CARD = "4242424242424242";
+	const HIDDEN = "A number was given and is not shown";
+	async function judged(): Promise<void> {
+		const note = await noteOf();
+		const page = note.lines.join(" ");
+		const sent = noteText(note) ?? "";
+		for (const said of [JSON.stringify(note), page, sent]) {
+			expect(revealed(said, CARD)).toBeLessThan(LEAK);
+			expect(said).not.toMatch(/424/);
+		}
+		expect(page).toContain(HIDDEN);
+		expect(sent).toContain("is not shown");
+		expect(page).toContain(`Maria Lopez ${CONFIRMED}.`);
+	}
+
+	test("through the real save and yes", async () => {
+		await h.callerSays("Hello");
+		await h.saveContact("Maria Lopez", "424 242 4242 ext 424242");
+		await end();
+		// The control: the shape the tool writes, which the lane's own test did not use.
+		const [row] = await h.deps.db
+			.select()
+			.from(pendingActions)
+			.where(eq(pendingActions.callId, h.callId));
+		expect(row?.status).toBe("confirmed");
+		expect(row?.payload).toMatchObject({
+			phone_e164: "+14242424242",
+			phone_raw: expect.stringContaining("ext 424242"),
+		});
+		await judged();
+	});
+
+	test("a stored row: the extension in phone_raw only", async () => {
+		await h.callerSays("Hello");
+		await action({
+			payload: {
+				full_name: "Maria Lopez",
+				phone_e164: "+14242424242",
+				phone_raw: "+14242424242 ext 424242",
+			},
+		});
+		await end();
+		await judged();
+	});
+});
+
+// Security review S-8, Bobby's ruling (via the CTO, 2026-11-29): PAGE ONLY. What the caller never
+// agreed to stays in the note's lines, marked, and is left out of its text.
+test("S-8: a proposal not agreed to, through the real tool, is in the lines and not the text", async () => {
+	await h.callerSays("Hello");
+	const asked = await h.tool("save_caller_details", {
+		full_name: "Maria Lopez",
+		phone: "+1 416 555 0107",
+	});
+	expect(asked.status).toBe("needs_confirmation");
+	await end();
+	const note = await noteOf();
+	expect(note.lines).toContain("Maria Lopez (not confirmed).");
+	expect(note.lines).toContain("Number given 416 555 0107 (not confirmed).");
+	const sent = noteText(note) ?? "";
+	expect(sent).not.toMatch(/Maria|Lopez|0107|Number given|\(not confirmed\)/);
+	expect(sent).toContain(
+		"They called from 416 555 0199 (not proof of who called).",
+	);
+});
+
 describe("what they wanted and what came of it", () => {
 	const MODEL = "zebra-quartz";
 
@@ -446,8 +516,15 @@ describe("what they wanted and what came of it", () => {
 		await lead("construction", { jobType: "Roof repair" });
 		await end();
 		expect(await text()).toContain("Construction inquiry: Roof repair.");
-		await h.deps.db.update(leads).set({ jobType: "Roof repair today" });
-		expect(await text()).not.toMatch(/roof/i);
+		// Every note holds "(not proof of who called)": the word is looked for whole.
+		for (const jobType of [
+			"Roof repair today",
+			"roof repair",
+			" Roof repair ",
+		]) {
+			await h.deps.db.update(leads).set({ jobType });
+			expect(await text(), jobType).not.toMatch(/\broof\b/i);
+		}
 	});
 
 	test("what waits is this call's and still open", async () => {

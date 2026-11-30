@@ -175,14 +175,16 @@ describe("what they wanted", () => {
 			"Roof",
 			"",
 		])
-			expect(text({ ...s, job_types: [stored] }), stored).not.toMatch(/roof/i);
+			expect(text({ ...s, job_types: [stored] }), stored).not.toMatch(
+				/\broof\b/i,
+			);
 		expect(
 			text({
 				...s,
 				services: ["Roof repair", "Roof repair"],
 				job_types: ["Roof repair"],
 			}),
-		).not.toMatch(/roof/i);
+		).not.toMatch(/\broof\b/i);
 	});
 
 	test("products: three names at most, each through the same rule as a person's", () => {
