@@ -57,3 +57,10 @@
 - 01:22 M2-T1 blocked by the guard (coders never write tests): right; an Opus test author writes m-2's REDs from the coder's draft, and the
   coder implements m-2 afterwards. RD-2 revision 2 `b05faba` (146 rows) is with the independent checker (re-check 2: the caller ID hidden
   first so the call-back number stays). The coder takes N2-D1 (the review's n-2: test server addresses out of docs/sessions).
+- 01:27 N2-D1 committed on `lane/m1-approvals` `d4fa5d7` (13 session logs, 22 lines; hot-file fyi for RESUME-PROMPT). M1-Q1 (qa): 7 red, 2
+  guards, `15522a0`; the coder builds m-1 (M1-C1; main has no mayBeCard, so the check is built from main's safety functions, and the
+  approve action refuses server-side). RD-2: revision 3 `51f5375` (149 rows); `lane/rd2` brought to main (`0ffdb30`) and given the F-01 call
+  note without D10 (`d2ea6b7`; append-only docs kept from both sides, checked: no row lost, three rows updated by one side; tsc 0,
+  call_note and card_redaction 262 passed). REDs in parallel: qa RD-01..113 (RD2-Q1), an Opus test author RD-N01..N35; the checker
+  confirms the four edited rows. Lead's ruling on section 7: frozen tests keep their own subject (call_note_page's fixture pair gets a
+  caller ID with no Luhn window; the window case is RD-N23's own tests).
