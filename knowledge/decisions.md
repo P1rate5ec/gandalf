@@ -1140,3 +1140,8 @@ still his to check.
 - **D-121 F-01 m-1: the reminder's note has one 500 ms deadline in total (orch-gandalf, 2026-11-29 22:00; coordinator's ruling).** Elapsed
   wall time from the start of `noteOf`; each read gets the time left; with none left the note is given up (savepoint rolled back,
   `call_note_unbuilt` logged, the emergency sent with its plain body). Rewording the ruling to "about N x 0.5 s" was not taken.
+- **D-122 D10 rulings on the fresh review of `bcebd2a` (orch-gandalf, 2026-11-29 22:35; coordinator's ruling).** Report and rulings on
+  `lane/d10-a` `72b4304`. Run-together `1`/`+cc` phones get the same start as spaced ones (R-3); card words in the held turns lift a phone's
+  atomicity (R-4, the stricter reading); the live trail must be linear (R-5); a Luhn window that starts before the phone and holds all of
+  it is redacted (R-7). With D-118 and D-119, D-109's second unit keeps only "a window that starts inside a phone or takes part of it is
+  refused" (sent to Bobby; the brand-shape alternative is not taken unless he says so).

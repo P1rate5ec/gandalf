@@ -38,3 +38,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   `team-msg fyi` first; migrations one lane at a time across both teams (CTO rules); heavy gates under `lockf`, taking turns.
   Read here as: F-03a, F-03b, UI-03, the registry lane and the Q-66 lane are parked; this run finishes F-01, D10, F-04, the k1 + F-04 merge
   and the int2 rebuild. fyi sent (decisions.md touched; the freeze reading; migration 0019 is F-01's, none new).
+- 22:35 D10 fresh Opus review of `bcebd2a`: do not merge. R-1 (D-118's case, one text, turns, trail, inbound), R-2 (shape rule, D-119),
+  R-3 (run-together `+1` phones in the trail) blockers; R-4 major (card words after the phone); R-5 minor (trail not linear, 1.2 s on 64K vs
+  41 ms on main); R-6 test flips; R-7, R-8 nits. Report and rulings D-122 committed on the lane `72b4304`. needs-bobby sent on D-109's
+  narrowed second unit. Next: qa's D10-Q1, then D10-Q2 (R-3, R-4, R-5, R-7 tests), then the implementer.
