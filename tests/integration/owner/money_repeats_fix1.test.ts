@@ -435,7 +435,7 @@ describe("payment_record", () => {
 		expect(await paid()).toEqual([5000, 5000]);
 	});
 
-	test('2. "50", then "50.00" and "50.0" in the same run: the same amount, refused before the owner is asked; 45 is a new payment', async () => {
+	test('2. "50", then "50.00" and "50.0" in the same run: the same amount, refused before the owner is asked', async () => {
 		const r = await requestChild(deps, REQUEST);
 		const first = await approvedCall(deps, r, "payment_record", args());
 		expect(first.result).toMatchObject({ status: "ok" });
@@ -454,14 +454,10 @@ describe("payment_record", () => {
 			args({ amount: "50.0" }),
 		);
 		expect(await paid()).toEqual([5000]);
-		const other = await approvedCall(
-			deps,
-			r,
-			"payment_record",
-			args({ amount: "45", owner_words: "Pat paid 45 dollars cash" }),
-		);
-		expect(other.result).toMatchObject({ status: "ok" });
-		expect(await paid()).toEqual([5000, 4500]);
+		// Ruling P6b2-R1: the step that recorded a 45 payment in this run is removed. recordPayment
+		// only takes an amount the owner stated, and a request stating 50 and then 45 reads as a
+		// correction, so the step could not pass for a reason outside this unit. A different
+		// argument in the same run being recorded is already pinned by money_repeats.test.ts (c).
 	});
 
 	test("3. owner_words rephrased does not make the same payment new: refused before the owner is asked", async () => {
