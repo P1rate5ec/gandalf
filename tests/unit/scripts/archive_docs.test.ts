@@ -1,7 +1,7 @@
 // `pnpm docs:archive`: moves old dated sections of docs/limitations.md, verbatim, into
 // docs/archive/limitations-archive.md, but only a section whose every row is in a closed state;
 // limitations.md keeps an index of the archive. The fixtures below are synthetic, except
-// tests/fixtures/docs/limitations-48cf22f.md (a copy of `git show 48cf22f:docs/limitations.md`,
+// tests/fixtures/docs/limitations-48cf22f.txt (a copy of `git show 48cf22f:docs/limitations.md`,
 // the file before the first archive run). The last tests read the real docs (read only) and must
 // keep passing as people append to them.
 //
@@ -29,7 +29,7 @@ const OLD_FIXTURE = join(
 	"tests",
 	"fixtures",
 	"docs",
-	"limitations-48cf22f.md",
+	"limitations-48cf22f.txt",
 );
 
 const INDEX_HEADING = "## Archived sections";
