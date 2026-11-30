@@ -1993,3 +1993,18 @@ browser walk was done (that walk is Bobby's). Log: `docs/sessions/2026-11-25-lan
 | UP-7 | The since-we-last-spoke digest copies the storage scrub recipe (`src/services/owner_day/changed_since.ts`); no test pins it to the real one, so it must be compared again when RD-2 (D-132) lands. Erasure does not reach ids listed in a task's brief (opaque ids of gone rows). The digest has no instant of its own | open; RD-2 |
 | UP-8 | Tool-choice errors were never measured (C4, C5 need a key). The orchestrator grants tools from bare names unless it calls `find_tools`; each tool is still gated per call; `create_specialist` is not gated (older than these lanes) | open; the measurement is Bobby's |
 | UP-9 | Reviews in these lanes were Claude-only once qa became a Claude pane (2026-11-30): none counts as a different-family review | open; Bobby's |
+
+## 2026-11-30: m-1 round 2, card numbers on the approvals queue (lane `m1-approvals`), tested in simulation only
+
+Proof: `npx vitest run tests/integration/office/m1_round1_edge.test.ts tests/integration/office/m1_round2_rulings.test.ts
+tests/integration/office/m1_round2.test.ts tests/integration/http/m1_round2_change_words.test.ts
+tests/unit/http/admin_said.test.ts` (PGlite, fakes; 5 files, 147 passed, 2026-11-30, uncommitted on `lane/m1-approvals`
+at `175985c`). No yes is taken on any path for a message, follow-up or campaign whose address, words or name hold a card
+number (or a card split between the name and the words), and the delivery worker blocks one before it sends. Every check
+and every mask uses main's redactor, so they share its limits below. Nothing real was sent.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-180 | Two ordinary phone numbers joined by a comma ("Call 416 555 0105, 905 555 0100.") read as one card number to main's redactor (41.6% of such pairs): the page shows the mark in their place and offers no Approve until the words are changed (Change, then Approve) | open, named 2026-11-30; until RD-2 (D-132) |
+| FL-181 | Card forms main's redactor misses are shown and can be approved: groups separated by `_ : * \| ( ) +` or a middle dot, a card inside a glued run of 20 or more digits, and words inside a card. The approve check, the masks and the worker's re-check all use main's redactor, so they miss the same forms | open; until RD-2 (D-132) lands |
+| FL-182 | An extension joined to a number can make the whole read as a card-shaped address, which is then never shown and never approved. No current path stores such an address | open, named 2026-11-30; no current path |

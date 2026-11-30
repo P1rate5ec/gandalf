@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { CANNOT_APPROVE } from "../../domain/delivery/card_address.js";
+import {
+	CANNOT_APPROVE,
+	CANNOT_APPROVE_WORDS,
+} from "../../domain/delivery/card_address.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	approveCampaignRun,
@@ -168,6 +171,8 @@ async function message(
 			return refused("This cannot be answered here.");
 		case "card_address":
 			return CARD;
+		case "card_words":
+			return refused(CANNOT_APPROVE_WORDS);
 	}
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import {
+	cardlessPair,
 	shownAddress,
-	withoutCardNumbers,
 } from "../../domain/delivery/card_address.js";
 import { maskContactData } from "../../domain/safety/mask_contact_data.js";
 import { sendChangeOrder } from "../../services/office/change_orders.js";
@@ -81,15 +81,16 @@ async function message(
 ): Promise<Recorded> {
 	const row = await getWaitingMessage(ctx.deps, message_id);
 	if (row === undefined) return { ok: false, result: NOT_FOUND };
+	// A card number split between the name and the words is masked in both.
+	const shown = cardlessPair(row.recipient_name, row.body);
 	return {
 		ok: true,
 		record: {
-			recipient_name:
-				withoutCardNumbers(row.recipient_name) ?? "not on the contact list",
+			recipient_name: shown.name ?? "not on the contact list",
 			contact_id: row.contact_id ?? "",
 			channel: row.channel,
 			to_address: shownAddress(row.to),
-			body: withoutCardNumbers(row.body),
+			body: shown.words,
 			content_sha256: row.content_sha256,
 			template: row.template,
 		},

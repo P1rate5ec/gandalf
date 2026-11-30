@@ -30,6 +30,7 @@ import { isUuid, type ServiceDeps } from "../deps.js";
  * What an id stands for, for the owner who is asked to approve an act on it. Facts of the record
  * as it stands, read by code; undefined when there is no such record. A fact that is not known
  * is left out. The contact's id is in it wherever there is one, so an erasure finds the approval.
+ * Every reader returns through facts(), which takes card numbers out of every text in one place.
  */
 
 export type Fact = string | number | readonly string[];
@@ -37,6 +38,21 @@ export type Facts = Readonly<Record<string, Fact>>;
 type Reader = (deps: ServiceDeps, id: string) => Promise<Facts | undefined>;
 
 const MAX_TEXT = 1000;
+
+/** Numbers to call or text: D-116's line in place of one that may be a card number. */
+const ADDRESSES: ReadonlySet<string> = new Set(["called_from", "to_address"]);
+/** Ids and hashes are passed on as they are: their digits are not words, and a hash binds. */
+const kept = (name: string): boolean =>
+	name.endsWith("_id") || name.endsWith("_sha256");
+
+/**
+ * A text fact as the owner is shown it: no card number in it (invariant 6), whichever record it
+ * comes from. Masked before it is cut, so no part of a card is left at the cut.
+ */
+function cardless(name: string, value: string): string {
+	if (kept(name)) return value;
+	return ADDRESSES.has(name) ? shownAddress(value) : withoutCardNumbers(value);
+}
 
 const price = (minor: number | null, currency: string | null) =>
 	minor === null || currency === null ? null : moneyWithCode(minor, currency);
@@ -54,8 +70,10 @@ function facts(
 							value instanceof Date
 								? value.toISOString()
 								: typeof value === "string"
-									? value.slice(0, MAX_TEXT)
-									: value,
+									? cardless(name, value).slice(0, MAX_TEXT)
+									: typeof value === "number"
+										? value
+										: value.map((one) => cardless(name, one)),
 						],
 					],
 		),
@@ -212,12 +230,11 @@ export const queuedFacts: Reader = async (deps, id) => {
 	return (
 		row &&
 		facts({
-			// No card number in what the owner is asked (invariant 6).
-			recipient_name: withoutCardNumbers(row.name),
+			recipient_name: row.name,
 			contact_id: row.queued.contactId,
 			trigger_id: row.queued.triggerId,
 			channel: row.queued.channel,
-			to_address: shownAddress(row.queued.address),
+			to_address: row.queued.address,
 			due_at: row.queued.dueAt,
 			state_now: row.queued.state,
 		})

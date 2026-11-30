@@ -1,8 +1,10 @@
 import {
 	CANNOT_APPROVE,
+	CANNOT_APPROVE_WORDS,
+	cardlessPair,
+	holdsCardNumber,
 	mayBeCardAddress,
 	NOT_SHOWN,
-	withoutCardNumbers,
 } from "../../domain/delivery/card_address.js";
 import { shownDeliveryWords } from "../../domain/delivery/shown_words.js";
 import {
@@ -54,6 +56,9 @@ const LINES: Readonly<Record<Sending, string>> = {
 	on: `${sendingWords("on")}. This may go out.`,
 	not_known: sendingWords("not_known"),
 };
+/** Over the change-words box when the stored words hold a card number. */
+const CARD_IN_WORDS =
+	"A card number in these words is not shown, and it is not kept if you save them.";
 /** A visit's own message is made again by the program when the visit moves. */
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
@@ -104,15 +109,29 @@ const person = (name: string | null, contact_id: string | null): Fact[] =>
 				],
 			];
 
-/** The words and the name as the page shows them: a card number in them is the safety checks' mark. */
-const cardless = <
-	T extends { body: string | null; recipient_name: string | null },
->(
-	item: T,
-) => ({
-	body: withoutCardNumbers(item.body),
-	recipient_name: withoutCardNumbers(item.recipient_name),
-});
+/**
+ * The words and the name as the page shows them: a card number in them, or split between them, is
+ * the safety checks' mark. `refused`: why no yes is taken for it, if none is.
+ */
+function cardless<
+	T extends {
+		to: string | null;
+		body: string | null;
+		recipient_name: string | null;
+	},
+>(item: T) {
+	const shown = cardlessPair(item.recipient_name, item.body);
+	return {
+		body: shown.words,
+		recipient_name: shown.name,
+		hidden: mayBeCardAddress(item.to),
+		refused: mayBeCardAddress(item.to)
+			? CANNOT_APPROVE
+			: holdsCardNumber(item.recipient_name, item.body)
+				? CANNOT_APPROVE_WORDS
+				: undefined,
+	};
+}
 
 const ask = (
 	path: string,
@@ -127,8 +146,8 @@ const ask = (
 	);
 
 function message(item: MessageItem, fmt: Formatter): Shown {
-	const hidden = mayBeCardAddress(item.to);
 	const shown = cardless(item);
+	const { hidden, refused } = shown;
 	const fields = {
 		id: item.id,
 		content_sha256: item.content_sha256,
@@ -150,18 +169,19 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 			["Words", said(shown.body)],
 		],
 		notes: [
-			...(hidden ? [CANNOT_APPROVE] : []),
+			...(refused === undefined ? [] : [refused]),
 			...(item.about_visit && item.document === null ? [VISIT] : []),
 		],
-		answers: html`${hidden ? "" : ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
-		yes: !hidden,
+		answers: html`${refused === undefined ? ask("message/approve", "Approve", fields) : ""}${ask("message/drop", "Decline", fields)}${change}`,
+		yes: refused === undefined,
 	};
 }
 
 function followUp(item: FollowUpItem): Shown {
-	const hidden = mayBeCardAddress(item.to);
 	const shown = cardless(item);
-	const yes = !hidden && item.can_approve && item.payload_sha256 !== null;
+	const { hidden, refused } = shown;
+	const yes =
+		refused === undefined && item.can_approve && item.payload_sha256 !== null;
 	return {
 		title: label(item.trigger_id),
 		facts: [
@@ -172,8 +192,8 @@ function followUp(item: FollowUpItem): Shown {
 		],
 		notes: yes
 			? []
-			: hidden
-				? [CANNOT_APPROVE]
+			: refused !== undefined
+				? [refused]
 				: [
 						item.body === null
 							? "It cannot be made as it stands, so it cannot go."
@@ -414,7 +434,10 @@ export function changePage(
 	fmt: Formatter,
 ): SafeHtml {
 	const title = "Change the words";
-	const name = withoutCardNumbers(message.recipient_name);
+	// A card number in the stored words or the name, or split between them, is never served, not
+	// even in the box: the mark stands in its place, and saving keeps the mark (new words with a
+	// card number are refused anyway).
+	const { name, words } = cardlessPair(message.recipient_name, message.body);
 	const whom =
 		name !== null
 			? said(name)
@@ -430,13 +453,13 @@ export function changePage(
 		body: html`${pagehead({
 			title,
 			lede: html`${label(message.channel)} to ${whom}. It waits for your yes with the new words.`,
-		})}${about_visit ? note(VISIT, "neutral") : ""}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
+		})}${about_visit ? note(VISIT, "neutral") : ""}${words === message.body ? "" : note(CARD_IN_WORDS, "neutral")}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
 			["id", message.id] as const,
 			["content_sha256", message.content_sha256] as const,
 			["from", FROM.from] as const,
 		].map(
 			([name, value]) =>
 				html`<input type="hidden" name="${name}" value="${value}">`,
-		)}<label class="field"><span>Words</span><textarea name="body" rows="10" cols="60">${message.body}</textarea></label><button type="submit" class="btn-primary">Keep these words</button></form>${links(["/approvals", "Back without a change"])}`,
+		)}<label class="field"><span>Words</span><textarea name="body" rows="10" cols="60">${words}</textarea></label><button type="submit" class="btn-primary">Keep these words</button></form>${links(["/approvals", "Back without a change"])}`,
 	});
 }

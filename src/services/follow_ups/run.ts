@@ -7,6 +7,7 @@ import {
 	type RunnableTrigger,
 } from "../../domain/automations/run/runnable.js";
 import { STOP_CONFIRMATION } from "../../domain/automations/run/templates.js";
+import { mayBeCardAddress } from "../../domain/delivery/card_address.js";
 import { recordAudit } from "../audit.js";
 import { carryOutSafely } from "../automations/safe_dispatch.js";
 import type { ServiceDeps } from "../deps.js";
@@ -122,6 +123,8 @@ async function knownKeys(
 async function enqueueDraft(ctx: FollowUpContext, d: Draft): Promise<boolean> {
 	const to = addressFor(ctx, d);
 	if (to === undefined) return false;
+	// A campaign's one yes covers everyone in it, so it never covers an address that may be a card.
+	if (d.run !== null && mayBeCardAddress(to.address)) return false;
 	const { effects, decision } = await planDraft(ctx, d, to);
 	if (decision === null) return false;
 	const queued =
