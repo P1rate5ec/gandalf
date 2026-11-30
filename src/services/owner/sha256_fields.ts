@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { scrub, scrubText } from "./agent_redact.js";
+import { digitNormalText, scrub, scrubText } from "./agent_redact.js";
 
 /**
  * SHA-256 values, the one place they are declared and the one exception to the card scrub
@@ -163,8 +163,10 @@ export function scrubKeeping<T>(value: T, keep: ReadonlySet<string>): T {
 }
 
 function scrubAround(text: string, keep: ReadonlySet<string>): string {
-	// The scrub drops NUL; dropped first, it cannot make a hash whole or join two pieces.
-	const plain = text.replaceAll("\u0000", "");
+	// The scrub puts every piece in the digit normal form (D-137: it drops NUL, controls, marks
+	// and invisible characters); put in it first, none of them can make a hash whole or join two
+	// pieces after they were scrubbed apart.
+	const plain = digitNormalText(text);
 	const out: string[] = [];
 	let cursor = 0;
 	for (const match of plain.matchAll(SHA256_IN_TEXT)) {

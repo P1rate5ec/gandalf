@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type ActGuard, ComputerError } from "../../adapters/computer/port.js";
 import { isSecretPath } from "../../domain/owner_agent/paths.js";
 import { checkWebUrl } from "../../domain/owner_agent/web_url.js";
+import { digitNormalForm } from "../../domain/safety/digit_normal_form.js";
 import {
 	type AnyOwnerTool,
 	defineOwnerTool,
@@ -139,10 +140,11 @@ const act = defineOwnerTool({
 	effects: () => ["computer_input"],
 	summary: (a) => `use the computer (${a.name.replaceAll("_", " ")})`,
 	refuse(a) {
-		if (
-			CARD_DIGITS.test(`${a.text ?? ""} ${a.target ?? ""} ${a.element ?? ""}`)
-		)
-			return "card_digits";
+		// D-137: digits are counted in the digit normal form; one that cannot be made is refused.
+		const typed = digitNormalForm(
+			`${a.text ?? ""} ${a.target ?? ""} ${a.element ?? ""}`,
+		);
+		if (!typed.ok || CARD_DIGITS.test(typed.text)) return "card_digits";
 		return a.name === "open_file" && isSecretPath(a.target ?? "")
 			? "secret_path"
 			: undefined;
