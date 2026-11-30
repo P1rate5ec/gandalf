@@ -173,7 +173,19 @@ async function loop(host: TaskHost, start: RunRow): Promise<RunEnd> {
 			tokens: turn.input_tokens + turn.output_tokens,
 		});
 		run = { ...run, turnCount: run.turnCount + 1 };
-		await appendStep(deps, run, { kind: "model", text: turn.text });
+		await appendStep(deps, run, {
+			kind: "model",
+			text: turn.text,
+			// Counts only (cache_usage.ts reads them back).
+			result: {
+				usage: {
+					input_tokens: turn.input_tokens,
+					output_tokens: turn.output_tokens,
+					cache_read_tokens: turn.cache_read_tokens,
+					cache_write_tokens: turn.cache_write_tokens,
+				},
+			},
+		});
 		if (turn.calls.length > 0) continue;
 		if ((await openQuestions(deps, run.id)).length > 0) {
 			// It has nothing left to do but hear an answer.
