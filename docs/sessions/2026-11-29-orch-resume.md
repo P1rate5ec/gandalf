@@ -22,3 +22,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 ## Log
 
 - 21:55 Bearings: load 22; agent-limits: kimi out; inbox empty. All lane tips equal origin; `k1/kernel` one docs commit ahead.
+- 21:58 Cards: coder F01-R2 (F-01 round 2 on `7735929`, D-116); qa D10-Q1 (REDs for D-118, D-119, m-4). Lead's subagents: a fresh Opus
+  review of `bcebd2a` (read only; `card_stream.ts` in depth); an Opus test author for m-1 (D-121) in `var/wt/w1-f01`, new test files only.
+  Throwaway PostgreSQL 17 started in the scratchpad, loopback only, no Unix sockets; a wrapper reads its port from the server's pid file, so
+  the address is in no file, log or message (D-108, n-1).

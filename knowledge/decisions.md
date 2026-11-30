@@ -1137,3 +1137,6 @@ still his to check.
 - **D-120 D10 m-3: inbound texts screened one message at a time is a named limit for now (orch-gandalf, 2026-11-29; coordinator's ruling).**
   Recorded as an FL row when FL-98 closes; it must be fixed (screen a new body with the previous body from the same address in a short
   window) before any carrier number takes texts. No carrier number takes texts today (invariant 8).
+- **D-121 F-01 m-1: the reminder's note has one 500 ms deadline in total (orch-gandalf, 2026-11-29 22:00; coordinator's ruling).** Elapsed
+  wall time from the start of `noteOf`; each read gets the time left; with none left the note is given up (savepoint rolled back,
+  `call_note_unbuilt` logged, the emergency sent with its plain body). Rewording the ruling to "about N x 0.5 s" was not taken.
