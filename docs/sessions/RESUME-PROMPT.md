@@ -73,12 +73,12 @@ them after, so compaction and the earlier-answer opening still join a split card
    Shared helper `src/services/owner/sha256_fields.ts`: gandalf-up (lane up-sec, D-134) adopts it; they were told the fixed commit and the
    interface changes (array hashes, `Sha256Server`). Whoever lands first owns it; the other rebases. Not fixed (noted): a hash in a
    specialist's brief is cut, because `dispatch` scrubs its arguments before any run exists.
-3. **RD-2 last fix round** (D-132; coder-gandalf, card `RD2-C2` in the scratchpad, report `/tmp/coder-gandalf-RD2-C2.txt`): part A (rule K
-   `answer_key` on CardScreen's Screened; F1/F2 read before trim; RD-118 item 0 not masked; quadratic `CardScreen.push`; findings 7-9) and
-   part B (the checker's rulings on findings 1, 2, 3: short card-word item joins an incomplete live card, rule B6, the 10-digit complete-phone
-   rule; FL-183 and FL-184 into limitations.md). Frozen REDs: `tests/unit/redaction_v2/` (rule_k, edge_review_round1, fresh_review,
-   table.ts rows RD-118..129) and `tests/integration/http/fresh_review_note_page.test.ts`. Spec revision 8 is committed on lane/rd2 (rows RD-122..129; FL-183/FL-184; spec L absolute, TR and G 1 s CPU at 64K
-   characters: the author's number, confirm it; FL-184 13.8% (checker) vs 17.0% (author): reconcile in the final review). After the coder: a fresh Opus final review. If not clean, **park RD-2 for Bobby with the table**
+3. **RD-2 last fix round** (D-132): the coder's build is `e94c844` on lane/rd2 (wip): every part A and B frozen RED passes;
+   typecheck, lint, boundaries 0; full acceptance NOT finished; mutation skipped (cap). Report `/tmp/coder-gandalf-RD2-C2.txt`. Still red,
+   outside the card, need rulings: the n1 reference equivalence (frozen reference predates the ruled rules: refresh the reference from
+   the spec model?), cut_recheck control (a frozen test contradicts finding 8 / R2-2), D-137's REDs. Spec revision 8 `3f6512c` (spec L:
+   TR and G 1 s CPU at 64K, the author's number, confirm; FL-184 13.8% vs 17.0%; its FL-183/FL-184 clash with m-1's). First: acceptance
+   (lockf form) and mutants on `e94c844`. After the coder: a fresh Opus final review. If not clean, **park RD-2 for Bobby with the table**
    (`docs/design/2026-11-30-redaction-v2-rules.md`); no third round. If clean: merge k1/kernel, gate, ready-to-push.
 4. The coder's earlier RD-2 builds came from an Opus subagent; it stood down with nothing uncommitted.
 
