@@ -274,6 +274,7 @@ async function recordOverLimitOffer(
 			title: `Offer over the limit: ${product.sku}`,
 			body: `The caller offered ${offered} per unit for ${input.quantity}, which is more than the system can record. Please follow up with the caller.`,
 			match: "kind_and_title",
+			match_active_only: true,
 		});
 		await recordAudit(tx, {
 			actor_type: "receptionist",
@@ -398,6 +399,7 @@ export async function evaluateOffer(
 					offerDetails(input, product),
 				),
 				match: "kind_and_title",
+				match_active_only: true,
 			});
 		}
 		await recordAudit(tx, {
