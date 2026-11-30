@@ -126,10 +126,16 @@ describe("runtimeRoleStatements", () => {
 			expect(importersOf(`src/cli/${name}.ts`, RELEASE), name).toEqual([]);
 	});
 
-	test("the office role loses the owner agent's tables only", () => {
+	test("the office role loses the owner agent's tables and the owner's phone tables only", () => {
+		// Migration 0020: a phone_devices row is a way to approve as the owner (plan 2026-11-30 Task 4).
 		expect(revoked("office").sort()).toEqual(
 			declared()
-				.filter((name) => name.startsWith("owner_agent_"))
+				.filter(
+					(name) =>
+						name.startsWith("owner_agent_") ||
+						name === "phone_devices" ||
+						name === "phone_pair_codes",
+				)
 				.sort(),
 		);
 		expect(revoked("office").length).toBeGreaterThan(8);
