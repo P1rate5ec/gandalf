@@ -37,3 +37,18 @@ export function normalizeSpokenText(text: string): string {
 		.replace(EXOTIC_SPACE, " ")
 		.replace(EXOTIC_DASH, "-");
 }
+
+/** An invisible character between two letters, which step 1 would glue together. */
+const INVISIBLE_IN_WORDS = new RegExp(
+	String.raw`(?<=\p{L})(?:${INVISIBLE.source})+(?=\p{L})`,
+	"gu",
+);
+
+/**
+ * The card checks' normal form (RD-2 finding 7): as `normalizeSpokenText`, but an invisible
+ * character between two letters is a space, so digit words it joined ("one\u200Bone") are read
+ * as words. Card checks only: elsewhere a soft hyphen inside a word keeps the word whole.
+ */
+export function normalizeCardText(text: string): string {
+	return normalizeSpokenText(text.replace(INVISIBLE_IN_WORDS, " "));
+}

@@ -61,6 +61,16 @@ interface Group {
 	plain: boolean;
 }
 
+/**
+ * `/[a-z0-9][\s-]+$/i` on the text before `at`, read backward from `at` (spec L, finding 4: the
+ * regex on each prefix made a long text quadratic).
+ */
+function plainBefore(text: string, at: number): boolean {
+	let index = at - 1;
+	while (index >= 0 && /[\s-]/.test(text[index] ?? "")) index--;
+	return index < at - 1 && index >= 0 && /[a-z0-9]/i.test(text[index] ?? "");
+}
+
 function groupsIn(text: string): Group[] {
 	return [...text.matchAll(TOKEN)].map((match) => {
 		const [raw, tens, unit, teen, word, figures] = match.map((part) =>
@@ -79,7 +89,7 @@ function groupsIn(text: string): Group[] {
 			end: match.index + (raw?.length ?? 0),
 			digits,
 			pair: tens !== undefined || teen !== undefined,
-			plain: /[a-z0-9][\s-]+$/i.test(text.slice(0, match.index)),
+			plain: plainBefore(text, match.index),
 		};
 	});
 }

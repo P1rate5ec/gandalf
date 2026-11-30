@@ -66,6 +66,15 @@ export interface Screen {
 	readonly cards: readonly CardFound[];
 	/** The first item a later item can still join (the live trail drops those before it). */
 	readonly live_from: number;
+	/** Rule K's two facts about the last item (how a lone 1 or 2 key is read). */
+	readonly last: LastItem;
+}
+
+export interface LastItem {
+	/** (a) A card-shaped window taken here ends at the last digit of an earlier item. */
+	readonly card_before: boolean;
+	/** Not (b): a card-shaped window that ends at its last digit starts where a card may begin. */
+	readonly completes_card: boolean;
 }
 
 export interface ScreenOptions {
@@ -172,7 +181,9 @@ interface Token {
 /** Digit groups of one item; count words (rc-b) are no digits while card words are live. */
 function tokensOf(text: string, cardLive: boolean): Token[] {
 	const all: (Token & { word: boolean })[] = [];
-	for (const match of text.matchAll(TOKEN)) {
+	// "_" is a separator (section 2), so it ends a digit word as a space does (finding 7); the
+	// same length, so every index holds.
+	for (const match of text.replaceAll("_", " ").matchAll(TOKEN)) {
 		const digits = digitsOfToken(match[0]);
 		if (digits === "") continue;
 		all.push({
@@ -312,7 +323,14 @@ function runsOf(
 			current !== undefined &&
 			(item.kind !== "speech" ||
 				(prefix.length <= GAP_CHARS && EDGE_FILLER.test(prefix)) ||
-				(live && prefix.length <= LEAD_IN_CHARS && LEAD_IN.test(prefix)));
+				(live && prefix.length <= LEAD_IN_CHARS && LEAD_IN.test(prefix)) ||
+				// Item join, case 4 (finding 1, main's S-1 aside about a card): 1 or 2 digits with a
+				// card word join the run when card words were live before and its card is not
+				// complete (so "the card fee is 25" after a whole card stays its own).
+				(digits <= SHORT_DIGITS &&
+					own &&
+					(card || pending) &&
+					!holdsCardShaped(current.digits)));
 		if (!joins && current !== undefined && digits <= SHORT_DIGITS && !own) {
 			// rc-a: an aside neither joins the run nor breaks it.
 			for (const seg of segs) {
@@ -331,7 +349,6 @@ function runsOf(
 		if (joins && current !== undefined) {
 			run = current;
 			addSeg(run, index, head, "item");
-			if (digits <= SHORT_DIGITS) run.short.add(index);
 			card = live;
 		} else {
 			run = newRun();
@@ -358,6 +375,7 @@ function runsOf(
 		}
 		current = run;
 	});
+	for (const run of runs) shortItemsOf(run);
 	let liveFrom = current === undefined ? lastDigits + 1 : currentFirst;
 	// Digit-free items just before it may hold the card words still live.
 	while (liveFrom > 0 && current !== undefined) {
@@ -366,6 +384,35 @@ function runsOf(
 		liveFrom--;
 	}
 	return { runs, liveFrom: Math.max(0, liveFrom) };
+}
+
+/** A card-shaped window anywhere in these digits (finding 1: the run's card is complete). */
+function holdsCardShaped(digits: string): boolean {
+	for (let s = 0; s + MIN_WINDOW <= digits.length; s++)
+		for (
+			let e = s + MIN_WINDOW;
+			e <= Math.min(s + MAX_WINDOW, digits.length);
+			e++
+		)
+			if (isCardShaped(digits.slice(s, e))) return true;
+	return false;
+}
+
+/**
+ * rc-a's second join leaves out every item of the run that holds 1 or 2 of its digits, the first
+ * included (RD-118: a short item that started the run is not beside a card the others hid); none
+ * when every item is short.
+ */
+function shortItemsOf(run: Run): void {
+	const digits = new Map<number, number>();
+	for (const group of run.groups)
+		digits.set(
+			group.item,
+			(digits.get(group.item) ?? 0) + group.token.digits.length,
+		);
+	for (const [item, count] of digits)
+		if (count <= SHORT_DIGITS) run.short.add(item);
+	if (run.short.size === digits.size) run.short.clear();
 }
 
 const isN = (digit: string | undefined): boolean =>
@@ -393,7 +440,12 @@ function phonesOf(run: Run, seg: Seg, texts: readonly string[]): Phone[] {
 		if (a.length === 10 && isN(a[0]) && isN(a[3])) return 1;
 		return 0;
 	};
-	const add = (from: number, count: number, lead: number[]): void => {
+	const add = (
+		from: number,
+		count: number,
+		lead: number[],
+		at?: readonly number[],
+	): void => {
 		const indices: number[] = [];
 		for (let index = from; index < from + count; index++) indices.push(index);
 		const firstGroup = groups[from];
@@ -405,10 +457,37 @@ function phonesOf(run: Run, seg: Seg, texts: readonly string[]): Phone[] {
 			a,
 			b,
 			after: lead.map((offset) => a + offset),
-			starts: new Set(indices.map((index) => groups[index]?.at ?? a)),
+			starts: new Set(
+				at === undefined
+					? indices.map((index) => groups[index]?.at ?? a)
+					: at.map((offset) => a + offset),
+			),
 			groups: indices,
 		});
 	};
+	// Finding 3: the whole separator-run, exactly 10 digits (or 1 then 10) of NANP shape with a
+	// group of one digit (digit words, or digits said one by one), is a complete phone; its group
+	// starts are at its 1st, 4th and 7th digits after the lead.
+	const all = groups
+		.slice(seg.first, seg.last + 1)
+		.map((group) => group.token.digits);
+	const joined = all.join("");
+	if (all.some((digits) => digits.length === 1)) {
+		const count = seg.last - seg.first + 1;
+		if (joined.length === 10 && isN(joined[0]) && isN(joined[3])) {
+			add(seg.first, count, [], [0, 3, 6]);
+			return phones;
+		}
+		if (
+			joined.length === 11 &&
+			joined[0] === "1" &&
+			isN(joined[1]) &&
+			isN(joined[4])
+		) {
+			add(seg.first, count, [1], [0, 1, 4, 7]);
+			return phones;
+		}
+	}
 	let index = seg.first;
 	while (index <= seg.last) {
 		const group = groups[index];
@@ -578,6 +657,16 @@ function solve(run: Run, texts: readonly string[]): Solved {
 		for (const { p, last } of window.edges) {
 			const phone = phones[p];
 			if (phone === undefined) continue;
+			// B6 (finding 2): card-shaped from a group's first digit outside every phone, to this
+			// phone's last digit (the end-side mirror of B2).
+			if (
+				window.shaped &&
+				window.s < phone.a &&
+				window.e === phone.b + 1 &&
+				(phoneAt[window.s] ?? -1) === -1 &&
+				groups[groupIndexAt(run, window.s)]?.at === window.s
+			)
+				continue;
 			// B2: card-shaped from the phone's first digit, or right after its lead.
 			if (
 				window.shaped &&
@@ -861,6 +950,8 @@ export function screenItems(
 	const phoneMasked = items.map(() => false);
 	const phoneStarts = items.map(() => new Set<number>());
 	const cards: CardFound[] = [];
+	const lastIndex = items.length - 1;
+	let cardBefore = false;
 	const about =
 		options.card_live === true || items.some((item) => hasCardWord(item.text));
 	const itemDigits = items.map(() => "");
@@ -891,6 +982,15 @@ export function screenItems(
 				if (group !== undefined) holders.add(group.item);
 			}
 			for (const item of holders) windowed[item] = true;
+			const end = run.groups[g1];
+			if (
+				window.shaped &&
+				end !== undefined &&
+				end.item < lastIndex &&
+				window.e === end.at + end.token.digits.length &&
+				run.groups[g1 + 1]?.item !== end.item
+			)
+				cardBefore = true;
 			if (window.shaped) {
 				const digits = run.digits.slice(window.s, window.e);
 				const list = [...holders].sort((x, y) => x - y);
@@ -950,7 +1050,33 @@ export function screenItems(
 		}),
 		cards,
 		live_from: liveFrom,
+		last: {
+			card_before: cardBefore,
+			completes_card: runs.some((run) => completesCard(run, lastIndex)),
+		},
 	};
+}
+
+/**
+ * Rule K (b) fails: a card-shaped window that ends at the item's last digit in this run starts
+ * where a card may begin (an item's first digit, or a group of four or more: the named start).
+ */
+function completesCard(run: Run, item: number): boolean {
+	let last = -1;
+	for (const group of run.groups)
+		if (group.item === item) last = group.at + group.token.digits.length - 1;
+	if (last < 0) return false;
+	for (
+		let length = MIN_WINDOW;
+		length <= MAX_WINDOW && last + 1 - length >= 0;
+		length++
+	) {
+		const start = last + 1 - length;
+		const digits = run.digits.slice(start, last + 1);
+		if (passesLuhn(digits) && isCardShaped(digits) && mayBeginCard(run, start))
+			return true;
+	}
+	return false;
 }
 
 /** Spans joined only by separators are one mark. */

@@ -128,13 +128,10 @@ async function* keypad(
 			await noteNeverHeard(core, turn);
 		}
 	});
-	// Build 1 ruling 6(i): a lone 1 or 2 keyed after a card is masked by continuation only (no
-	// window digit of its own). The transcript keeps the mark; the key is read as received.
-	const keyedYes =
-		recorded.card_removed &&
-		recorded.windowed === false &&
-		recorded.phone_masked !== true &&
-		/^[12]#?$/.test(input.digits);
+	// Rule K (RD-2 revision 7): a lone 1 or 2 key after a complete card that completes no card is
+	// read as the key; the screen decides (answer_key) and nothing else here does. The transcript
+	// keeps the mark; the key is read as received.
+	const keyedYes = recorded.answer_key !== undefined;
 	const digits = recorded.text;
 	if (recorded.card_removed && !keyedYes) {
 		// H-2: a payment-card number typed on the keypad never reaches the model, the

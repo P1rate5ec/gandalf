@@ -9,7 +9,7 @@ import {
 	screenItems,
 	separatorRunsOf,
 } from "./card_windows.js";
-import { normalizeSpokenText } from "./normalize_text.js";
+import { normalizeCardText } from "./normalize_text.js";
 import { redactCodesBesideCard } from "./redact_card_numbers.js";
 
 /*
@@ -45,10 +45,19 @@ export interface Screened {
 	readonly phone_masked: boolean;
 	/**
 	 * This input's own digits hold a taken window's digit (or a card said in tens). False when it
-	 * was masked only by continuation, as a yes key keyed after a card is (build 1 ruling 6(i)).
+	 * was masked only by continuation. Not how a key is read: that is `answer_key`.
 	 */
 	readonly windowed: boolean;
+	/**
+	 * Rule K: a keypad entry of one key, 1 or 2 (a # or * may follow), read as that key: set only
+	 * when (a) a card was complete before it and (b) it completes no card. Undefined: card entry
+	 * (or not such a key). It decides only how the key is read, never what is masked.
+	 */
+	readonly answer_key: "1" | "2" | undefined;
 }
+
+/** One key, 1 or 2, and at most a # or * after it. */
+const LONE_KEY = /^([12])[#*]?$/;
 
 /** A thirteen-digit window names a card only when whole inputs make it (a phone and three keys). */
 const MIN_NAMED_CARD = 14;
@@ -84,11 +93,16 @@ function sameSpans(a: readonly Span[], b: readonly Span[]): boolean {
 	);
 }
 
+/** Spec L (finding 4): linear, keyed by start and end, not a search per span. */
 function union(a: readonly Span[], b: readonly Span[]): Span[] {
 	const out = [...a];
-	for (const span of b)
-		if (!out.some((s) => s.start === span.start && s.end === span.end))
-			out.push(span);
+	const seen = new Set(a.map((span) => `${span.start}:${span.end}`));
+	for (const span of b) {
+		const key = `${span.start}:${span.end}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(span);
+	}
 	return out.sort((x, y) => x.start - y.start);
 }
 
@@ -99,7 +113,7 @@ export class CardScreen {
 
 	/** `seq` is the caller's index for the input; a keypad entry is its keys. */
 	push(seq: number, raw: string, kind: "speech" | "keypad"): Screened {
-		const text = normalizeSpokenText(raw).replace(/\s+/g, " ").trim();
+		const text = normalizeCardText(raw).replace(/\s+/g, " ").trim();
 		const about =
 			kind === "speech" &&
 			(aboutACard(text) ||
@@ -138,9 +152,11 @@ export class CardScreen {
 					out.digits,
 					newCards.filter((card) => card.named),
 				)
-			)
+			) {
+				const starts = new Set(spans.map((span) => span.start));
 				for (const span of wholeSpans(input.text))
-					if (!spans.some((s) => s.start === span.start)) spans.push(span);
+					if (!starts.has(span.start)) spans.push(span);
+			}
 			const changed =
 				!sameSpans(spans, input.spans) || (out.windowed && !input.codes);
 			input.spans = spans.sort((x, y) => x.start - y.start);
@@ -176,6 +192,17 @@ export class CardScreen {
 		const marks = (kept.match(/\[card number removed\]/g) ?? []).length;
 		const codes = (kept.match(/\[security code removed\]/g) ?? []).length;
 		const digits = burnedDigits.join("");
+		// F1, F2: what belongs to this input is read by its index before the trail is trimmed.
+		const windowed =
+			(screen.items[this.live.indexOf(fresh)]?.windowed ?? false) ||
+			tens.length > 0;
+		const lone = kind === "keypad" ? LONE_KEY.exec(text)?.[1] : undefined;
+		const answer_key =
+			(lone === "1" || lone === "2") &&
+			screen.last.card_before &&
+			!screen.last.completes_card
+				? lone
+				: undefined;
 		this.trim(screen.live_from);
 		return {
 			text: kept,
@@ -187,9 +214,8 @@ export class CardScreen {
 				...new Set([...(digits === "" ? [] : [digits]), ...cards]),
 			],
 			phone_masked: phone,
-			windowed:
-				(screen.items[this.live.length - 1]?.windowed ?? false) ||
-				tens.length > 0,
+			windowed,
+			answer_key,
 		};
 	}
 

@@ -19,7 +19,8 @@ import { callNote } from "./view_call_note.js";
 import { isWords, SPEAKERS, type Turn } from "./view_call_words.js";
 
 /**
- * The caller ID: hidden when the note's one screening hid it (RD-2 rule G, R2-2), and with the
+ * The caller ID: hidden when the note's one screening hid it (RD-2 rule G, R2-2), or when the note
+ * could not be built (null: that screening is not known, so fail closed; finding 9), and with the
  * call page's own single-number check (D-116, D-124 C-6) beside it.
  */
 function calledFrom(
@@ -27,7 +28,11 @@ function calledFrom(
 	note: CallView["note"],
 ): SafeHtml | string {
 	if (from === null) return "Unknown";
-	if ((note?.state === "note" && note.line_hidden) || mayBeCard(from))
+	if (
+		note === null ||
+		(note.state === "note" && note.line_hidden) ||
+		mayBeCard(from)
+	)
 		return "a number not shown (it may be a card number)";
 	return html`<span class="mono">${from}</span>`;
 }

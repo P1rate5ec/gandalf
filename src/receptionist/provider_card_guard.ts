@@ -1,6 +1,6 @@
 import type { LlmMessage } from "../adapters/llm/port.js";
 import { renderMasked, screenItems } from "../domain/safety/card_windows.js";
-import { normalizeSpokenText } from "../domain/safety/normalize_text.js";
+import { normalizeCardText } from "../domain/safety/normalize_text.js";
 import { redactCodesBesideCard } from "../domain/safety/redact_card_numbers.js";
 
 /** A keypad event line: what stands before the keys, the keys, and the closing bracket. */
@@ -33,7 +33,7 @@ export function guardCallerCardTexts(
 		if (before !== undefined && keys !== undefined)
 			items.push({
 				index,
-				text: normalizeSpokenText(keys),
+				text: normalizeCardText(keys),
 				before,
 				after: after ?? "",
 				kind: "keypad",
@@ -41,7 +41,7 @@ export function guardCallerCardTexts(
 		else
 			items.push({
 				index,
-				text: normalizeSpokenText(message.text),
+				text: normalizeCardText(message.text),
 				before: "",
 				after: "",
 				kind: "speech",

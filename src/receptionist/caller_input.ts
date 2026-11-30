@@ -32,6 +32,8 @@ export interface NotedInput {
 	phone_masked?: boolean;
 	/** Its own digits hold a card window's digit; false when only continuation masked it. */
 	windowed?: boolean;
+	/** Rule K: a lone 1 or 2 key read as that key after a card; undefined for card entry. */
+	answer_key?: "1" | "2";
 }
 
 function sentencesOf(text: string): string[] {
@@ -84,6 +86,9 @@ export function noteCallerInput(
 		transcript_index,
 		...(screened.phone_masked ? { phone_masked: true } : {}),
 		windowed: screened.windowed,
+		...(screened.answer_key === undefined
+			? {}
+			: { answer_key: screened.answer_key }),
 	};
 }
 

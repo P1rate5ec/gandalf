@@ -9,7 +9,7 @@ import {
 	type Span as TextSpan,
 } from "./card_windows.js";
 import { passesLuhn } from "./luhn.js";
-import { normalizeSpokenText } from "./normalize_text.js";
+import { normalizeCardText, normalizeSpokenText } from "./normalize_text.js";
 
 export { passesLuhn } from "./luhn.js";
 
@@ -112,7 +112,7 @@ export function redactCardNumbers(input: string): {
 	text: string;
 	redactions: number;
 } {
-	const text = normalizeSpokenText(input);
+	const text = normalizeCardText(input);
 	const [item] = screenItems([{ text, kind: "speech" }]).items;
 	if (item === undefined || item.spans.length === 0)
 		return { text, redactions: 0 };

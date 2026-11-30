@@ -409,15 +409,13 @@ function everythingShown(built: Built): Hidden {
 /**
  * The text as sent: cut to fit, then rule G on the fields the text still prints (FL-164, RD-N25):
  * a dropped line may bring two fields' digits together. With more hidden, the text is rebuilt and
- * cut again. The page's own screening holds fields the text never prints (a number never agreed
- * to, the caller ID beside a confirmed call-back); its safety line is carried, never cut.
+ * cut again. It starts from what the page hides (R2-2, finding 8: one screen, one screening), so a
+ * field the page hides is never in the text, even when the cut drops the field that hid it; its
+ * safety line is carried, never cut.
  */
 function sentOf(records: NoteRecords, page: Built): string {
 	const { fields } = page;
-	let hidden: Hidden = {
-		...nothingHidden(fields),
-		removed: page.hidden.removed,
-	};
+	let hidden: Hidden = page.hidden;
 	for (;;) {
 		const built = linesOf(records, hidden, false);
 		const kept = cutToFit(textOf(built.lines));
