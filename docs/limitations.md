@@ -2013,7 +2013,7 @@ and every mask uses main's redactor, so they share its limits below. Nothing rea
 
 Proof, round 3: `npx vitest run tests/integration/office/m1_round2_edge.test.ts` (PGlite, fakes; 10 passed; the acceptance set 155 files, 2215 passed, 2026-11-30,
 committed on `lane/m1-approvals` as `27e0e0b`). Proof, round 4: `npx vitest run tests/integration/office/m1_round4.test.ts` and 32 neighbouring
-approvals, delivery, follow-up and office files (PGlite, fakes; 33 files, 797 passed, 2026-11-30, at `340f904`). Round 4: campaign cards on the
+approvals, delivery, follow-up and office files (PGlite, fakes; 33 files, 797 passed, 2026-11-30, at `340f904`; the Lately answered mask moved to the page in `6c7a4f0` and `2c12335`, its 3 files 80 passed). Round 4: campaign cards on the
 approvals page show the mark for a card number in the subject, the template words or a first name, and offer no Approve when the words
 hold one; "Lately answered" masks a follow-up's name; the follow-up approve looks at the approved template words when the message cannot
 be rebuilt; the worker's re-check reads a supplier's name. Saving the change-words box with a mark left in place never overwrites
