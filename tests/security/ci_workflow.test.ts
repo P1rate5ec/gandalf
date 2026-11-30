@@ -211,7 +211,7 @@ function expectedJobs(): Record<string, Obj> {
 		gate: {
 			name: "gate (pnpm check, pnpm sim:all)",
 			"runs-on": "ubuntu-latest",
-			"timeout-minutes": 30,
+			"timeout-minutes": 90,
 			steps: [
 				checkout(),
 				node,
