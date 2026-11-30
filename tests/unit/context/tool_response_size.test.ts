@@ -13,6 +13,10 @@
 //   `$last_confirmation_id` reads from the serialised result), and `answer` and `label` next to
 //   the spoken words, because `spoken_to_caller_by_system` is cut to the words heard on an
 //   interruption. find_appointment_slots and get_product_quote stay above 400 for that reason.
+// - R-C9 (fix round 1): no budget weakens an older security, negotiation or service test. Fields
+//   those tests read are required here (evaluate_offer decision, get_my_appointments starts_at,
+//   book commit appointment_id, create_lead lead_id, the cancel proposal's move-instead
+//   guidance), and those five budgets are re-set with the field kept, less only the other waste.
 
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { negotiationPolicies, products } from "../../../src/db/schema.js";
@@ -302,8 +306,8 @@ const BUDGETS: readonly { key: string; budget: number; waste: string }[] = [
 	{ key: "save_caller_details.commit", budget: 70, waste: "lean (66)" },
 	{
 		key: "create_lead.ok",
-		budget: 190,
-		waste: "data.lead_id, an internal id no tool takes (232 today)",
+		budget: 240,
+		waste: "lean: lead_id is required, R-C9 (232 at HEAD)",
 	},
 	{
 		key: "find_appointment_slots.ok",
@@ -313,14 +317,14 @@ const BUDGETS: readonly { key: string; budget: number; waste: string }[] = [
 	{ key: "book_appointment.propose", budget: 210, waste: "lean (207)" },
 	{
 		key: "book_appointment.commit",
-		budget: 70,
+		budget: 130,
 		waste:
-			"data.appointment_id (internal) and data.starts_at beside label (162 today)",
+			"data.starts_at beside label; appointment_id is required, R-C9 (162 at HEAD)",
 	},
 	{
 		key: "get_my_appointments.ok",
-		budget: 150,
-		waste: "data.starts_at beside label (185 today)",
+		budget: 190,
+		waste: "lean: starts_at is required, R-C9 (185 at HEAD)",
 	},
 	{ key: "reschedule_appointment.propose", budget: 250, waste: "lean (245)" },
 	{
@@ -330,8 +334,8 @@ const BUDGETS: readonly { key: string; budget: number; waste: string }[] = [
 	},
 	{
 		key: "cancel_appointment.propose",
-		budget: 220,
-		waste: "data.guidance repeats the tool description (317 today)",
+		budget: 320,
+		waste: "lean: the move-instead guidance is required, R-C9 (317 at HEAD)",
 	},
 	{ key: "cancel_appointment.commit", budget: 20, waste: "lean (15)" },
 	{
@@ -348,8 +352,8 @@ const BUDGETS: readonly { key: string; budget: number; waste: string }[] = [
 	{ key: "request_product_hold.commit", budget: 40, waste: "lean (39)" },
 	{
 		key: "evaluate_offer.ok",
-		budget: 380,
-		waste: "data.decision repeats code, allowed_percent_bps: [] (417 today)",
+		budget: 400,
+		waste: "allowed_percent_bps: []; decision is required, R-C9 (417 at HEAD)",
 	},
 	{ key: "request_callback.ok", budget: 120, waste: "lean (112)" },
 	{
@@ -601,5 +605,35 @@ describe("results stay valid JSON and keep what the prompt and later tools use",
 
 	test("record_request keeps whether the caller can be reached", () => {
 		expect(dataOf("record_request.ok").contact_confirmed).toBe(true);
+	});
+
+	// R-C9: fields older security, negotiation and service tests read; no budget may remove them.
+	test("evaluate_offer keeps data.decision (R-C9)", () => {
+		expect(dataOf("evaluate_offer.ok").decision).toBe("counter");
+	});
+
+	test("get_my_appointments keeps data.starts_at beside the label (R-C9)", () => {
+		expect(dataOf("get_my_appointments.ok").starts_at).toBe(
+			"2030-01-08T15:00:00.000Z",
+		);
+	});
+
+	test("a booking's commit keeps data.appointment_id (R-C9)", () => {
+		expect(dataOf("book_appointment.commit").appointment_id).toMatch(
+			/^[0-9a-f-]{36}$/,
+		);
+	});
+
+	test("create_lead keeps data.lead_id (R-C9)", () => {
+		expect(dataOf("create_lead.ok").lead_id).toMatch(/^[0-9a-f-]{36}$/);
+	});
+
+	test("the cancel proposal keeps one short sentence offering to move the visit instead (R-C9)", () => {
+		const guidance = dataOf("cancel_appointment.propose").guidance;
+		expect(typeof guidance).toBe("string");
+		const sentences = proseSentences(guidance);
+		expect(sentences, String(guidance)).toHaveLength(1);
+		expect(String(guidance).length).toBeLessThanOrEqual(100);
+		expect(String(guidance)).toMatch(/\bmove\b/i);
 	});
 });
