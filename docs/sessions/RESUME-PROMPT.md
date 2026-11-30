@@ -25,10 +25,16 @@ design `docs/superpowers/specs/2026-11-25-wave1-owner-workplace-design.md` (appr
 
 ## Handoff: orch-gandalf, 2026-11-29 21:50 (auto run 18:57 to 21:50, ended by Bobby for a fresh restart, D-117)
 
-Every claim is "implemented and tested in simulation" (PGlite, fakes, a throwaway PostgreSQL 17 on 127.0.0.1 for `tests/postgres`, D-108;
+Every claim is "implemented and tested in simulation" (PGlite, fakes, a throwaway loopback-only PostgreSQL 17 for `tests/postgres`, D-108;
 stopped and deleted at the end). Nothing real was sent, called or deployed. Session log: `docs/sessions/2026-11-29-orch-auto.md`.
 **No full `pnpm check` passed tonight**: the machine's load reached 280 and single tests took 800 s (time limits, not code). So nothing
-was merged into `main`; every branch below went up as a push only (if the CTO approved it; see `~/Documents/wiki/git/gandalf/log.md`).
+was merged into `main`; every branch below was pushed as a branch only, on the CTO's APPROVED (see `~/Documents/wiki/git/gandalf/log.md`).
+
+**Merge-ready: only `k1/kernel` and `lane/w1-f04`, and those only after a full `pnpm check` on a quiet machine.** `lane/w1-int2`,
+`lane/w1-reg`, `lane/w1-f03a` and `lane/w1-f01` are NOT merge-ready: they carry F-01, whose nine red tests (`7735929`) show card numbers
+reaching the owner's text (the caller ID is shown with no card check, `src/domain/call_note/details.ts:28,103`, `note.ts:104,191`; a saved
+number equal to the caller ID skips the card check, `details.ts:61`). `lane/d10-a` is NOT merge-ready: D-1 is still open (`bcebd2a` is
+unreviewed and has a known two-turn leak). The CTO's independent night review: `stages/07_review/output/2026-11-29-cto-night-review.md`.
 
 ### Lane table (tips at the handoff)
 
@@ -39,9 +45,9 @@ was merged into `main`; every branch below went up as a push only (if the CTO ap
 | `lane/w1-f04` (F-04 approvals queue, Origin check) | `ab0fd10` | reviewed (fresh Opus, merge after fixes), fix round 1 done: A-1 `238b982`, A-2 `716aae8`, A-3 `8de5aba`, page words `0d8d5b9`; docs `ab0fd10` | lane's 19 files 431 passed exit 0 (at `238b982`); `pnpm test:pg` 33 files 166 passed exit 0; `pnpm check` NOT completed (stopped at load 282) | `pnpm check` alone on a quiet machine, then merge into `main` (CTO-checked) |
 | `lane/w1-f01` (F-01 call note, migration 0019) | `69ac64b` | reviewed, fix round 1 done (`73b6874` tests, `870e6f9` S-1 to S-8, `93db763` labels); qa's 9 edge tests `7735929` RED (card digits reach the owner's text); round-2 rulings D-116 in the review file | acceptance 8 files 343 passed exit 0 (at `870e6f9`); `pnpm test:pg` 35 files 159 passed exit 0; `pnpm check` at `1cd5bba` exit 1: `admin_said` (fixed `93db763`) and `ui_preview` (the evening seed, fixed on F-04 `6c03fc9`) | fix round 2 (the last): coder (Opus) makes `tests/integration/delivery/call_note_edge.test.ts` pass under D-116; else park and leave F-01 out of `main` |
 | `lane/d10-a` (D10 option A, FL-98) | `6d846c1` | reviewed (D-1 blocker), round-1 REDs `1f2ab78`, round-1 source `bcebd2a` **wip, not reviewed**; state in `stages/07_review/output/2026-11-29-d10-a-security-review.md` "Fix round 1" | 7 lane files 212 passed exit 0; tsc, biome, boundaries 0; neighbour sweep 32 of 35 batches, 2 red at 800 s (load?) | rule on the gap `["my number is 424 242 4242","42424299"]`; finish the sweep; fresh Opus re-review; docs |
-| `lane/w1-int2` | `60d251b` | `k1/kernel` + F-04 (to `238b982`; its docs `ab0fd10` not yet in) + F-01 (to `93db763`) + test-day guide `7522181` + resume/progress `60d251b` | tsc, biome, boundaries 0 at `bbe86ca`; no full gate | rebuild after F-04's gate and F-01's round 2; then the merge into `main` |
+| `lane/w1-int2` | `60d251b` | **NOT merge-ready** (M-1: carries F-01's leaks). `k1/kernel` + F-04 (to `238b982`; its docs `ab0fd10` not yet in) + F-01 (to `93db763`) + test-day guide `7522181` + resume/progress `60d251b` | tsc, biome, boundaries 0 at `bbe86ca`; no full gate | rebuild after F-04's gate and F-01's round 2; then the merge into `main` |
 | `lane/w1-f03a` (F-03a tasks and leads) | `101924b` | plan rulings of 2026-11-29 and qa's map `stages/03_plan/output/2026-11-29-f03a-map.md` | docs only | REDs Tasks 1 to 3 (qa) |
-| `lane/w1-reg` (automation registry) | `d6eb468` | audit `95da63f` (22 entries wrongly `not_built`); REDs `d6eb468` (104 red, 1353 others green; 1 pin changed: entry 4's `max_sends` now a db setting) | `npx vitest run tests/unit/automations`: 104 failed (by design), 1353 passed | GREEN by the coder (Opus): registry.ts and needs.ts only |
+| `lane/w1-reg` (automation registry) | `d6eb468` | NOT merge-ready (red; sits on int2's F-01 code). Audit `95da63f` (22 entries wrongly `not_built`); REDs `d6eb468` (104 red, 1353 others green; 1 pin changed: entry 4's `max_sends` now a db setting) | `npx vitest run tests/unit/automations`: 104 failed (by design), 1353 passed | GREEN by the coder (Opus): registry.ts and needs.ts only |
 
 Worktrees: the main checkout is on `k1/kernel`. Lanes at `~/Documents/gandalf-lanes/{int2,f03a,reg}` and `var/wt/w1-f01`. The D10 lane's
 worktree and `f04r`, `k1` (detached) are in a session scratchpad and will vanish: run `git worktree prune`, then
@@ -49,19 +55,35 @@ worktree and `f04r`, `k1` (detached) are in a session scratchpad and will vanish
 
 ### Next units, in order (both workers carded at all times)
 
-1. **F-01 fix round 2** (coder, Opus; card: the rulings D-116 in `stages/07_review/output/2026-11-29-w1-f01-security-review.md`, last part;
-   files likely `src/domain/call_note/strip.ts`, `note.ts`, `src/services/call_note_records.ts`; acceptance the 9 edge tests plus the 8
-   acceptance files and neighbours).
-2. **Registry GREEN** (`lane/w1-reg`, coder or an Opus subagent; the test author's notes: 17 and 21 name `src/tools/public/appointment_type.ts`,
-   10 names `builders_calls.ts` and `src/services/delivery/source_alert.ts`, 14 names `sequence_tasks.ts`; `SERVICES_CATALOGUE` is shared with 7 and 22).
-3. **F-03a REDs** (qa, in `gandalf-lanes/f03a`): Tasks 1 to 3 from the map's RED list (`tests/unit/office/act_common.test.ts`,
+First, the CTO night review's findings (`stages/07_review/output/2026-11-29-cto-night-review.md`), each test first:
+
+1. **M-1 (major), F-01 fix round 2** (coder, Opus): make the nine tests in `tests/integration/delivery/call_note_edge.test.ts` pass under
+   D-116 (the rulings, last part of `stages/07_review/output/2026-11-29-w1-f01-security-review.md`): a card check on the caller ID
+   (`details.ts:28,103`) and on a saved number equal to it (`details.ts:61`), CJK numerals and digit words counted as digits. Then a fresh
+   Opus check, then rebuild int2 (`k1/kernel` + F-04 + F-01) or, if round 2 fails, park F-01 and rebuild int2 from `k1/kernel` + F-04 only.
+2. **m-1 (minor), F-01**: the reminder note's 500 ms is per statement, not per note (`source_alert.ts:97,180,191`; about 10 reads).
+   Enforce a deadline (the time left set before each read, refuse when none is left) with a pgtest of several slow reads, or reword the
+   ruling and the comment to "about N x 0.5 s".
+3. **B-1 (blocker), D10 D-1**: finish fix round 1 (`bcebd2a`): a ruling on the two-turn gap `["my number is 424 242 4242", "42424299"]`
+   (a red test and a rule change, or a named limit Bobby accepts); the last 3 neighbour batches and the 2 red receptionist files alone;
+   a fresh Opus re-review (incl. `card_stream.ts` in depth). With it:
+   - **m-2**: a window that holds the whole phone is kept unless card-shaped (`complete_phone.ts:113-121`), below main's Luhn-only rule
+     (`card_brands.ts:3-7`); rule Luhn-only for those windows (as main), or keep the shape rule with a named limit and widen 6-prefix
+     lengths to 16 to 19.
+   - **m-3**: inbound texts are screened one message at a time (a card split over two texts, or a security code in a second text, is
+     stored as it came): screen with the previous body from the same address in a short window, or a named FL row when FL-98 closes.
+   - **m-4**: add the `GIVEN` ("my number is <phone>") cases back beside `BARE` in `card_short_answers.test.ts` and `number_not_kept.test.ts`.
+   - **n-2**: say in FL-98's closing text that the stored body is the NFKC-normalised text.
+4. **F-04 merge**: `pnpm check` alone on a quiet machine on `lane/w1-f04`; then `ready-to-push` with the merge of `k1/kernel` and F-04 into `main`.
+5. **Registry GREEN** (`lane/w1-reg`; the test author's notes: 17 and 21 name `src/tools/public/appointment_type.ts`, 10 names
+   `builders_calls.ts` and `src/services/delivery/source_alert.ts`, 14 names `sequence_tasks.ts`; `SERVICES_CATALOGUE` is shared with 7 and 22).
+   Rebase or re-merge it onto whatever int2 becomes.
+6. **F-03a REDs** (qa, `gandalf-lanes/f03a`, Tasks 1 to 3 from the map's RED list: `tests/unit/office/act_common.test.ts`,
    `tests/integration/office/act_rows.test.ts`, `task_acts.test.ts`, `urgent_close.test.ts`); then the coder; then a fresh Opus review.
-4. **D10**: the gap ruling (accept as a named limit, or a red test and a different rule), the last 3 neighbour batches (the
-   `w2_r3*`, `tests/unit/safety/*`, `w2_13r6`/`w2_hr1r1`/`w2_hr5` files), the 2 red receptionist files alone, re-review, docs (FL-98 closed).
-5. On a quiet machine, one gate at a time under `lockf -k /tmp/agent-team-gate.lock`: `pnpm check` on F-04, then int2 rebuilt
-   (`k1/kernel` + F-04 + F-01 after round 2), `pnpm test:pg`, then `ready-to-push` with the merge into `main`; then `pnpm ci:local --record` on `main`.
-6. Q-66 lane (lift an unreadable STOP by hand, D-111), UI-03 Home, F-03b. Q-65 is inside F-03a Task 6.
-7. Bobby's test day (`docs/runbooks/test_day.md`, "What is new to try (2026-11-29)").
+7. Then: `pnpm test:pg` and `pnpm ci:local --record` on `main` (one gate at a time, `lockf -k /tmp/agent-team-gate.lock`); Q-66 lane;
+   UI-03 Home; F-03b; Bobby's test day (`docs/runbooks/test_day.md`, "What is new to try (2026-11-29)").
+8. Out of tonight's scope, noted by the CTO: the owner voice tools (`src/tools/owner/follow_up_tools.ts`) approve and cancel campaign runs
+   without a content hash (they have their own owner confirmation); judge it in a later review.
 
 ### Decisions taken tonight (all in `knowledge/decisions.md`)
 
@@ -89,7 +111,8 @@ Open: the rows Q-65 to Q-67 in `docs/decisions/open_questions.md` still read "op
 - coder-gandalf is a Claude agent on Opus: no `/model` lines on cards. qa-gandalf is Grok: word attack cards neutrally ("edge-case tests").
   Kimi (kimi-gandalf) is out until its window clears; it holds no card.
 - Every Agent call names a model (opus for code, tests and security review; sonnet for mechanical work). The implementer never verifies.
-- Only the lead may run `pnpm test:pg` and `ci:local --record` against its throwaway server; the address is never written down.
+- Only the lead may run `pnpm test:pg` and `ci:local --record` against its throwaway server; the address (interface and port) is never
+  written down, in a file, log, commit or message (n-1). Older 2026-11-25 lane logs still name one; history is not rewritten.
 
 ## How to run the test drive
 

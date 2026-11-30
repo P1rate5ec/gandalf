@@ -1087,8 +1087,8 @@ still his to check.
   `readRunning`, and only F-02's rule brings it up; their shell's foot and the line beside the button say the same thing. Every other
   page claims nothing ("Sending: not known").
 - **D-108 A throwaway PostgreSQL for this run's proofs (Bobby via CTO, 2026-11-29, relayed into orch-gandalf's pane at 19:10).** "PG: YES
-  for this run only": a throwaway server in the session scratchpad, bound to 127.0.0.1, its address only in the environment of `pnpm test:pg`
-  and `pnpm ci:local --record`, never in a file, log or commit; stopped and deleted at run end. Started on port 54331. The team guard still
+  for this run only": a throwaway server in the session scratchpad, bound to the loopback interface only, its address only in the environment of `pnpm test:pg`
+  and `pnpm ci:local --record`, never in a file, log or commit; stopped and deleted at run end (it was, at 21:50). The team guard still
   refuses those two commands to the orchestrator ("admin DB runs are Bobby's"), so the proofs wait for Bobby to run them or to allow them.
 - **D-109 D10 is option A (Bobby via CTO, 2026-11-29).** A small lane now: a complete phone number is not mixed with other digits, and
   inbound texts are screened for card numbers (FL-98, first). The full digit-withholding design
@@ -1110,7 +1110,7 @@ still his to check.
   test first proves the text leaves the unconfirmed number out.
 - **D-114 The team guard after Bobby's fix (Bobby via CTO, 2026-11-29).** Lane worktrees under `var/wt/<lane>` follow the repo's normal rules
   for every role, so lanes run in parallel again, one worktree each, and still one migration lane at a time. The orchestrator may run
-  `pnpm test:pg` and `pnpm ci:local --record` against its throwaway server on 127.0.0.1; workers may not; the address is never written down.
+  `pnpm test:pg` and `pnpm ci:local --record` against its throwaway loopback-only server; workers may not; the address is never written down.
   A worktree is taken away only when it is clean and all its commits are on a remote, with the plain command (never forced); no branch is
   deleted. Session logs, decision records and reviews are committed as they are written and go with each ready-to-push.
 - **D-115 Never wait on a block; lanes outside the repo for now (Bobby via CTO, 2026-11-29, 21:25).** When something blocks (a guard
