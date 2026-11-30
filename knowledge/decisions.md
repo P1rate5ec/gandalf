@@ -1252,3 +1252,16 @@ still his to check.
   Fail closed: a string that cannot be normalised is treated as holding a card.
 - Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
   `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.
+
+## D-145 2026-11-30: under `owner_required` (or no active owner-approved policy) the receptionist names no counter price; a haggle becomes a pending owner item (coordinator, per the test-fix brief; FOR BOBBY TO CHECK)
+
+- Finding F-7 (test day 2026-11-30, calls `450b66e8`, `6b770ea0`): "The best I can offer is $18.51 each", then $17.69, and "Great" on
+  "Deal", with no owner approval and no pending record.
+- Conflict: invariant 4, D-006, D-017, `docs/limitations.md` ("Negotiation is not live"), the phone plan card ("Negotiation is off") and
+  the test script say nothing is promised without the owner; spec R-10 (`2026-11-12-receptionist-core.md`) lets counters step from list
+  toward target under `owner_required`, and four fixtures pin that.
+- Ruling (the brief's "safer reading"): under `owner_required` or with no active owner-approved policy, the receptionist speaks only the
+  caller's offer or the list price, says the owner decides, and records a pending owner item (product, quantity, conditions, asked
+  price); same request, same answer. The four R-10 fixtures are re-pinned to this. R-10 is amended until Bobby says otherwise.
+- For Bobby: on 2026-11-13 he asked for a receptionist that negotiates. Re-enabling counters is a policy-mode change (for example an
+  `auto_within_band` mode the owner switches on), not a revert of this fix.
