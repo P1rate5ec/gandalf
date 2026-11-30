@@ -1191,3 +1191,9 @@ still his to check.
   frozen: pins R3-1 (a note with a booking keeps its call-back number; system digits never trip the card check) and R3-2 (digit-word cards
   are caught), and keeps the nine tests of `7735929`. Opus implementer, then a fresh Opus check. At most 2 rounds; if it still fails, it
   parks for Bobby with the findings and F-01 stays out of `main`. Meanwhile `lane/w1-int2` is rebuilt from `k1/kernel` + F-04 only.
+- **D-130 A glued group of 14 to 19 digits that holds a card is a named limit for now (orch-gandalf, 2026-11-29 23:50; coordinator's
+  ruling).** Found by the lead's probe after D10 round 2: "my code is 41111111111111111", "ref 42424242424242421" and
+  "my account 37828224631000512" (a whole card glued to one or two more digits) are kept on `main` and on `lane/d10-a` alike, unless the text
+  has card words. Masking every 14-19 digit glued group with a Luhn window inside would hide most order and tracking numbers. Named limit
+  (FL row with D10's docs) and its own unit after D10, test first (a narrower rule, such as windows that start at the group's first digit,
+  measured for over-masking first).
