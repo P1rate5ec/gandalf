@@ -67,3 +67,7 @@
 - 01:29 RD-2 table ready: re-check 3 `5a5d2f3` (invariant 6 holds for the edited rows), revision 4 `31fe286` (RD-N23(b) order and text).
   m-2 REDs `3e915fe` (Opus test author: 38 red, 2 guards); an Opus implementer builds m-2 (the coder drafted the tests, so it does not
   build them); an independent Opus review after.
+- 01:37 RD-2 note REDs `a04029b` (Opus test author): 43 red, 12 guards, 1 todo (RD-N32's safety line: nothing records that a caller
+  turn's phone was masked; the implementer adds that record, then the todo becomes a test by a test author). Frozen-test changes for the
+  implementer's own commit: call_note_page's caller ID +12295550184 (checked, no Luhn window); caller_digits' HIDDEN lives on w1-f01c only.
+  qa's RD-01..113 still being written.
