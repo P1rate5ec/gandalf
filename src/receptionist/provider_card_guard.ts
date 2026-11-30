@@ -32,11 +32,7 @@ export function guardCallerCardTexts(
 		const [, before, keys, after] = KEYPAD_EVENT.exec(message.text) ?? [];
 		if (before !== undefined) keypad.set(index, { before, after: after ?? "" });
 		const pushed = keys ?? message.text;
-		const result = trail.push(
-			index,
-			pushed,
-			keys === undefined ? "speech" : "keypad",
-		);
+		const result = trail.push(index, pushed);
 		if (result.text !== pushed) place(index, result.text);
 		for (const burned of result.burned) place(burned.seq, burned.text);
 	});

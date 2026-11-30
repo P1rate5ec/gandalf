@@ -1,21 +1,19 @@
-import { isCardShaped } from "./card_brands.js";
-import { passesLuhn } from "./luhn.js";
-
 /*
- * D-109 (D10 option A, unit 2), as amended by fix round 1 (review D-1, D-2): a complete phone
- * number said with phone words is ATOMIC. A card window may hold the whole phone, starting at its
- * first digit (or right after its leading 1 / +cc group), when it is of a card's shape and passes
- * Luhn: such a window is redacted exactly as without the rule. Any window after the phone is
- * judged as without the rule. Only a window that starts inside the phone, starts before it, or
- * takes part of it is refused, so the phone is never joined by chance to the digits after it (an
- * address number, a ZIP, an amount) into a Luhn run of no card's shape.
+ * D-109 (D10 option A, unit 2), as amended by fix round 1 (review D-1, D-2) and by D-118, D-119 and
+ * D-122: a complete phone number said with phone words is ATOMIC. A card window may hold the whole
+ * phone, starting at or before its first digit (or right after its leading 1 / +cc, spaced or run
+ * together), or none of it. Such a window is judged on Luhn alone, as without the rule, and it may
+ * end anywhere (inside a spoken group too). Only a window that starts inside the phone, or takes
+ * only part of it, is refused: so the phone is never cut into by a chance Luhn run, and a card
+ * said after it is still found whole.
  *
  * A complete phone is the first digit groups of a run, written as ASCII digits, of one of these
  * shapes (each North American: area code and exchange begin with 2 to 9, unless after "+"):
  *   3-3-4 ("416 555 0101"), 1-3-3-4 from 1 ("1 416 555 0101"),
  *   one group of ten digits, or of eleven from 1 ("4165550101", "14165550101"),
  *   "+" and a code of one or two digits, then 3-3-4 ("+1 416 555 0101"), or "+" and one group of
- *   8 to 12 digits ("+14165550101").
+ *   8 to 12 digits ("+14165550101"; its code is one to three digits, so a window may start after
+ *   any of them: fail closed).
  * No shape holds 13 or more digits, so a phone is never itself a card's length.
  *
  * It counts only when phone words ("my number is", "call me at", "phone", "cell", "text me at")
@@ -32,13 +30,16 @@ export interface DigitGroup {
 	readonly digits: string;
 }
 
-/** A complete phone at the start of a run: how many groups it takes, and whether its first is a 1 / +cc. */
+/**
+ * A complete phone at the start of a run: how many groups it takes, and the digit offsets (from
+ * its first digit) right after its 1 / +cc, where a window holding the rest of it may also start.
+ */
 export interface PhoneShape {
 	readonly groups: number;
-	readonly lead: 0 | 1;
+	readonly leads: readonly number[];
 }
 
-export const NO_PHONE: PhoneShape = { groups: 0, lead: 0 };
+export const NO_PHONE: PhoneShape = { groups: 0, leads: [] };
 
 const CARD_WORDS =
 	/\b(?:cards?|visa|master\s*card|amex|american\s+express|discover|credit|debit|cvv2?|cvc2?|cid|security\s+code|expir\w*)\b/i;
@@ -74,14 +75,16 @@ function nanp(...parts: string[]): boolean {
 function shapeOf(groups: readonly string[], plus: boolean): PhoneShape {
 	const [a = "", b = "", c = "", d = ""] = groups;
 	if (plus) {
-		if (a.length >= 8 && a.length <= 12) return { groups: 1, lead: 0 };
-		return a.length <= 2 && nanp(b, c, d) ? { groups: 4, lead: 1 } : NO_PHONE;
+		if (a.length >= 8 && a.length <= 12) return { groups: 1, leads: [1, 2, 3] };
+		return a.length <= 2 && nanp(b, c, d)
+			? { groups: 4, leads: [a.length] }
+			: NO_PHONE;
 	}
-	if (NANP.test(a)) return { groups: 1, lead: 0 };
+	if (NANP.test(a)) return { groups: 1, leads: [] };
 	if (a.length === 11 && a.startsWith("1") && NANP.test(a.slice(1)))
-		return { groups: 1, lead: 0 };
-	if (nanp(a, b, c)) return { groups: 3, lead: 0 };
-	return a === "1" && nanp(b, c, d) ? { groups: 4, lead: 1 } : NO_PHONE;
+		return { groups: 1, leads: [1] };
+	if (nanp(a, b, c)) return { groups: 3, leads: [] };
+	return a === "1" && nanp(b, c, d) ? { groups: 4, leads: [1] } : NO_PHONE;
 }
 
 /**
@@ -104,19 +107,7 @@ export function phoneAt(
 	return shapeOf(groups, text[head.start - 1] === "+");
 }
 
-/**
- * Whether a window of groups `from`..`to` (inclusive) of a run whose first `phone.groups` groups
- * are a complete phone may be redacted: after the phone, when it passes Luhn (as without the
- * rule); holding the whole phone from its first group (or the group after its 1 / +cc), when it
- * is of a card's shape; never otherwise.
- */
-export function phoneWindowAllowed(
-	phone: PhoneShape,
-	from: number,
-	to: number,
-	digits: string,
-): boolean {
-	if (from >= phone.groups) return passesLuhn(digits);
-	const holds = from === 0 || (phone.lead === 1 && from === 1);
-	return holds && to >= phone.groups - 1 && isCardShaped(digits);
+/** Where a window may start in a phone's digits: its first digit, or right after its 1 / +cc. */
+export function phoneStartAllowed(phone: PhoneShape, offset: number): boolean {
+	return offset === 0 || phone.leads.includes(offset);
 }
