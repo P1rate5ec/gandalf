@@ -10,8 +10,8 @@ import { inboundText } from "../../../src/http/carrier/texts.js";
 import { guardCallerCardTexts } from "../../../src/receptionist/provider_card_guard.js";
 
 /*
- * RD-2 revision 6, rows RD-01 to RD-114, RD-117 to RD-120 and RD-28r (RD-115 and
- * RD-116 are in edge_review.test.ts; rule K and RD-121 in rule_k.test.ts). [M] in an expected string is the
+ * RD-2 revision 8, rows RD-01 to RD-114, RD-117 to RD-120, RD-122 to RD-129 and RD-28r (RD-115
+ * and RD-116 are in edge_review.test.ts; rule K and RD-121 in rule_k.test.ts). [M] in an expected string is the
  * card mark. "unchanged" means that turn's own text. Call-note rows are not here.
  * A rate uses the section 5 generator: seed 11, x ← (1103515245·x + 12345) mod 2^31.
  */
@@ -1582,5 +1582,87 @@ export const ROWS: readonly Row[] = [
 		summary: "a last card digit said as 'next one' stays (FL-174)",
 		paths: ["TR", "G"],
 		samples: [two("my card is 4111 1111 1111 111", "next one", kept, kept)],
+	},
+	// RD-122 to RD-129: the checker's fresh-review rulings (3b50c41), inputs and outputs as
+	// written there.
+	{
+		id: "122",
+		summary:
+			"a 1 or 2 digit item with a card word joins a card that is not complete",
+		paths: ["TR", "G"],
+		samples: [
+			sample(
+				[speech("visa 4111 1111"), speech("my card is 11"), speech("11 1111")],
+				["visa [M]", "my card is [M]", mark],
+			),
+		],
+	},
+	{
+		id: "123",
+		summary: "after a complete card, 'the card fee is 25' stays",
+		paths: ["TR", "G"],
+		samples: [two(VISA, "the card fee is 25", "my card is [M]", kept)],
+	},
+	{
+		id: "124",
+		summary:
+			"rule B6: a card ending at a phone-shaped tail after a real phone goes whole",
+		paths: ["T1", "TR", "G"],
+		samples: [
+			one(
+				"my number is 538 555 0128, my card is 547260 5749277608",
+				"my number is [M], my card is [M]",
+			),
+		],
+	},
+	{
+		id: "125",
+		summary: "rule B6: the same card on the next turn",
+		paths: ["TR", "G"],
+		samples: [
+			two(
+				"my number is 538 555 0128",
+				"it's 547260 5749277608",
+				"my number is [M]",
+				"it's [M]",
+			),
+		],
+	},
+	{
+		id: "126",
+		summary: "a phone said in digit words after a card is kept",
+		paths: ["TR", "G"],
+		samples: [
+			two(
+				VISA,
+				"four one six five five five zero one zero one",
+				"my card is [M]",
+				kept,
+			),
+		],
+	},
+	{
+		id: "127",
+		summary: "a phone in digit words after a card in one text is kept",
+		paths: ["T1", "TR", "G"],
+		samples: [
+			one(
+				`${VISA}. my number is four one six five five five zero one zero one`,
+				"my card is [M]. my number is four one six five five five zero one zero one",
+			),
+		],
+	},
+	{
+		id: "128",
+		summary: "a phone in digits and words after a card is kept",
+		paths: ["TR", "G"],
+		samples: [two(VISA, "416 five five five 0101", "my card is [M]", kept)],
+	},
+	{
+		id: "129",
+		summary:
+			"a Luhn-only number starting inside a phone shape is kept (FL-181)",
+		paths: ["T1", "TR", "G"],
+		samples: [one("call me at 290 824 6402-08482-64-41", kept)],
 	},
 ];
