@@ -167,20 +167,25 @@ describe("who may talk to it", () => {
 		expect(submitted).toEqual(["what is on today"]);
 	});
 
-	test("the sixth failure in a minute from one address is 429, then even the right secret waits; another address is not held", async () => {
+	// Amended by the test author in the security-review fix round (MINOR-1): it pinned "then even the
+	// right secret waits", which let any local process keep the paired phone's Stop at 429. Only
+	// failures are held now; the right secret is let in. See owner_phone_lockout.test.ts.
+	test("the sixth failure in a minute from one address is 429, and the right secret is still let in; another address is not held", async () => {
 		const wrong = bearer("fixture-wrong-secret".padEnd(43, "C"));
 		for (let i = 1; i <= 5; i++)
 			expect((await say(wrong, "100.64.0.9")).statusCode, `try ${i}`).toBe(401);
 		const sixth = await say(wrong, "100.64.0.9");
 		expect(sixth.statusCode).toBe(429);
 		expect(sixth.json()).toEqual({ code: "rate_limited" });
-		expect((await say(bearer(), "100.64.0.9")).statusCode).toBe(429);
 		expect(submitted).toEqual([]);
+		expect((await say(bearer(), "100.64.0.9")).statusCode).toBe(200);
+		expect(submitted).toEqual(["what is on today"]);
 		// Another address in the same minute.
 		expect((await say(wrong, "100.64.0.10")).statusCode).toBe(401);
 		expect((await say(bearer(), "100.64.0.10")).statusCode).toBe(200);
-		// A minute later, the first address may try again.
+		// A minute later, the first address may fail again before it is held.
 		now += 61_000;
+		expect((await say(wrong, "100.64.0.9")).statusCode).toBe(401);
 		expect((await say(bearer(), "100.64.0.9")).statusCode).toBe(200);
 	});
 
