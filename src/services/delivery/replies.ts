@@ -7,6 +7,7 @@ import { carrierDeliveries, contacts } from "../../db/schema.js";
 import type { ServiceDeps } from "../deps.js";
 import type { FollowUpContext } from "../follow_ups/context.js";
 import { recipientsOf, strangerRecipient } from "../follow_ups/drafts.js";
+import { withoutCard } from "./card_check.js";
 import { begin, finish } from "./ledger.js";
 import { at, countsOf, optOutOf } from "./people.js";
 import type { Candidate, DeliverySettings, Loaded } from "./settings.js";
@@ -14,7 +15,8 @@ import type { Candidate, DeliverySettings, Loaded } from "./settings.js";
 /*
  * The receptionist's answer to someone who has just written: sent at once or not at all, never
  * tried again later. It needs no consent beyond the message it answers and no quiet hours, and it
- * has caps of its own; an opt-out stops it, except the one confirmation of that opt-out.
+ * has caps of its own; an opt-out stops it, except the one confirmation of that opt-out. A card
+ * number in its words, its address or the person's name stops it, as it stops every other send.
  */
 
 export interface ReplyRequest {
@@ -102,8 +104,9 @@ export async function sendReply(
 		key: `reply:${request.key}`,
 		recipient_kind: "customer",
 	};
-	const started = await begin(deps, candidate, (ctx) =>
-		loadReply(ctx, settings, candidate, request),
+	// Looked at for a card number as the worker's messages are (ruling (e)), fail closed.
+	const started = await begin(deps, candidate, async (ctx) =>
+		withoutCard(ctx.deps, await loadReply(ctx, settings, candidate, request)),
 	);
 	if (started.kind !== "begun") return undefined;
 	const { begun } = started;

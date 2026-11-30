@@ -32,7 +32,8 @@ import {
  */
 
 const LIMITS = {
-	connectTimeoutMs: 300,
+	// Generous: these tests provoke the read deadline (200 ms) and must never meet this one first.
+	connectTimeoutMs: 30_000,
 	statementTimeoutMs: 100,
 	lockTimeoutMs: 50,
 	readDeadlineMs: 200,

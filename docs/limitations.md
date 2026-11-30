@@ -2008,3 +2008,23 @@ and every mask uses main's redactor, so they share its limits below. Nothing rea
 | FL-180 | Two ordinary phone numbers joined by a comma ("Call 416 555 0105, 905 555 0100.") read as one card number to main's redactor (41.6% of such pairs): the page shows the mark in their place and offers no Approve until the words are changed (Change, then Approve) | open, named 2026-11-30; until RD-2 (D-132) |
 | FL-181 | Card forms main's redactor misses are shown and can be approved: groups separated by `_ : * \| ( ) +` or a middle dot, a card inside a glued run of 20 or more digits, and words inside a card. The approve check, the masks and the worker's re-check all use main's redactor, so they miss the same forms | open; until RD-2 (D-132) lands |
 | FL-182 | An extension joined to a number can make the whole read as a card-shaped address, which is then never shown and never approved. No current path stores such an address | open, named 2026-11-30; no current path |
+
+## 2026-11-30: m-1 rounds 3 and 4, the change-words box, text replies, office records and the approvals page (lane `m1-approvals`), tested in simulation only
+
+Proof, round 3: `npx vitest run tests/integration/office/m1_round2_edge.test.ts` (PGlite, fakes; 10 passed; the acceptance set 155 files, 2215 passed, 2026-11-30,
+committed on `lane/m1-approvals` as `27e0e0b`). Proof, round 4: `npx vitest run tests/integration/office/m1_round4.test.ts` and 32 neighbouring
+approvals, delivery, follow-up and office files (PGlite, fakes; 33 files, 797 passed, 2026-11-30, at `340f904`; the Lately answered mask moved to the page in `6c7a4f0` and `2c12335`, its 3 files 80 passed). Round 4: campaign cards on the
+approvals page show the mark for a card number in the subject, the template words or a first name, and offer no Approve when the words
+hold one; "Lately answered" masks a follow-up's name; the follow-up approve looks at the approved template words when the message cannot
+be rebuilt; the worker's re-check reads a supplier's name. Saving the change-words box with a mark left in place never overwrites
+the stored words with the mark when the redactor's match leaves digits of its own run over (FL-180's two phones): those
+digits are kept as stored, so Approve stays closed. The receptionist's text replies are looked at for a card number by the
+worker's check before they go, fail closed. Every office record an owner-agent approval carries is masked as
+approval_facts is. Nothing real was sent.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-183 | The change-words box keeps the stored digits behind a mark only when the match leaves digits of its run over; a real card followed by more digits in its run (an expiry joined by a slash or comma) is kept as stored too, so it cannot be approved until the owner takes the mark out. A card standing alone is dropped on save, which is wrong if that match was chance. A security code mark is never put back. Where stored digits stand behind a mark, the save is refused when a mark moves within the words around it (a mark moved to the very end, after all the other words, is still accepted: the card stays masked and cannot be approved, but its stored digits move with it; FL-193), some are taken out, the digits (or the spaces and commas between them) touching a mark differ from what the box showed, or the words kept would not show exactly as written; the stored words then stay, and the owner takes every mark out and writes those numbers again | open, named 2026-11-30; until RD-2 (D-132) |
+| FL-184 | A text reply to a number that may be a card number (a 13-19 digit Luhn number, some foreign mobiles among them), or to a contact whose name holds one, is not sent: the worker's rule, now on replies too. The opt-out confirmation is stopped by it as well | open, named 2026-11-30 |
+| FL-192 | A card split between a campaign's subject and its template words ("ref 4111 1111" in the template, "1111 1111" in the subject) is shown in halves on the approvals page and can be approved, because each text is checked on its own, never the template with the subject filled in; the message it makes holds the whole card and main's outbox page shows it unmasked. The delivery worker's re-check blocks the send, so nothing goes out | open, named 2026-11-30 (m-1 final review); fix: check each template with `{{announcement}}` filled in |
+| FL-193 | A mark moved to the very end of the change-words box (stored "Pay 4111 1111 1111 1111 and 12 thanks", saved as "Pay and 12 thanks [card number removed]") is accepted and the stored card digits move with it; nothing is shown or approvable, but a mark can move stored digits (invariant 7) | open, named 2026-11-30 (m-1 final review) |

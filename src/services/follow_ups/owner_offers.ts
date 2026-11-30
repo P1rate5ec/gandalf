@@ -20,7 +20,7 @@ import {
 import { checkFollowUpOffer } from "../../domain/pricing/follow_up_offer.js";
 import { inTransaction, isUuid, type ServiceDeps, type Tx } from "../deps.js";
 import { bodyOf } from "./assemble.js";
-import { loadContext } from "./context.js";
+import { loadContext, templateFor } from "./context.js";
 import {
 	auditOwner,
 	done,
@@ -158,7 +158,13 @@ async function holdsCard(
 		built === undefined || template === undefined
 			? null
 			: (bodyOf(ctx, built.draft, template) ?? null);
-	return holdsCardNumber(person?.name ?? null, words);
+	if (words !== null) return holdsCardNumber(person?.name ?? null, words);
+	// It cannot be rebuilt now (the record moved on after the look): the approved wording it was
+	// made from is looked at instead; with none to look at, no yes is taken (fail closed).
+	const approved = templateFor(ctx, row.triggerId, row.channel)?.body;
+	return (
+		approved === undefined || holdsCardNumber(person?.name ?? null, approved)
+	);
 }
 
 async function answer(

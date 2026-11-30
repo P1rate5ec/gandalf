@@ -218,6 +218,26 @@ export function cardNumbersIn(input: string): string[] {
 	);
 }
 
+/**
+ * Where each card number `redactCardNumbers` removes stands in the normal-form `text`, in text
+ * order. `alone`: it is every group of its run, so no other digits run on from it (two phone
+ * numbers read together leave digits over, FL-180).
+ */
+export function cardSpansIn(input: string): {
+	text: string;
+	spans: (Span & { alone: boolean })[];
+} {
+	const text = normalizeSpokenText(input);
+	const spans = splitIntoRuns(text, findGroups(text)).flatMap((run) =>
+		findCardSpans(run).map((span) => ({
+			...span,
+			alone:
+				span.start === run[0]?.start && span.end === run[run.length - 1]?.end,
+		})),
+	);
+	return { text, spans: spans.sort((a, b) => a.start - b.start) };
+}
+
 /** Text before the first group / after the last group that may only be separators. */
 const EDGE_FILLER = new RegExp(
 	String.raw`^(?:[\s.,/!?;:-]|\b(?:${SEPARATOR_WORDS}|um|uh|so|the rest is|rest is|it's|its|is)\b)*$`,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
 	CANNOT_APPROVE,
 	CANNOT_APPROVE_WORDS,
+	MARKS_MOVED,
 } from "../../domain/delivery/card_address.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
@@ -173,6 +174,8 @@ async function message(
 			return CARD;
 		case "card_words":
 			return refused(CANNOT_APPROVE_WORDS);
+		case "marks_moved":
+			return refused(MARKS_MOVED);
 	}
 }
 

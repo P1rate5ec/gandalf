@@ -3,6 +3,7 @@ import { describeFailure } from "../../db/describe_failure.js";
 import { ownerAgentApprovals } from "../../db/schema.js";
 import type { ServiceDeps } from "../deps.js";
 import {
+	campaignHoldsCard,
 	listPreparedCampaigns,
 	MAX_CAMPAIGNS,
 } from "../follow_ups/campaign_shown.js";
@@ -104,6 +105,10 @@ async function followUps(deps: ServiceDeps): Promise<Read> {
 
 async function campaigns(deps: ServiceDeps): Promise<Read> {
 	const rows = await listPreparedCampaigns(deps);
+	// No Approve for words that hold a card number; the approve checks again (owner_campaigns).
+	const holding = new Set<string>();
+	for (const row of rows)
+		if (await campaignHoldsCard(deps.db, row.run_id)) holding.add(row.run_id);
 	return {
 		full: rows.length >= MAX_CAMPAIGNS,
 		items: rows.map((row) => ({
@@ -121,6 +126,7 @@ async function campaigns(deps: ServiceDeps): Promise<Read> {
 			templates: row.templates,
 			first_names: row.first_names,
 			content_sha256: row.content_sha256,
+			can_approve: !holding.has(row.run_id),
 		})),
 	};
 }

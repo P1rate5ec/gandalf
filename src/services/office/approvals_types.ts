@@ -38,7 +38,8 @@ export type AnswerError =
 				| "bad_words"
 				| "has_document"
 				| "card_address"
-				| "card_words";
+				| "card_words"
+				| "marks_moved";
 	  }
 	| { readonly code: "document_refused"; readonly message: string };
 export type AnswerResult = Result<{ message_id: string }, AnswerError>;
@@ -103,6 +104,8 @@ export interface CampaignItem extends Item {
 	readonly templates: readonly { channel: string; body: string }[];
 	readonly first_names: readonly string[];
 	readonly content_sha256: string;
+	/** No card number in its words: a yes can be taken (the service checks again). */
+	readonly can_approve: boolean;
 }
 
 export interface BuyerRequestItem extends Item {

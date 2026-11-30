@@ -1,3 +1,7 @@
+import {
+	shownAddress,
+	withoutCardNumbers,
+} from "../../domain/delivery/card_address.js";
 import { moneyWithCode } from "../../domain/pricing/index.js";
 import * as views from "../../services/office/approval_views.js";
 import { getChangeOrder } from "../../services/office/change_orders.js";
@@ -5,15 +9,54 @@ import { getEstimate } from "../../services/office/estimate_views.js";
 import { getInvoice } from "../../services/office/invoices.js";
 import type { PricedLine } from "../../services/office/lines.js";
 import { NOT_FOUND } from "./results.js";
-import type { ApprovalRecord, OwnerToolContext, Recorded } from "./types.js";
+import type {
+	ApprovalRecord,
+	OwnerToolContext,
+	Recorded,
+	RecordValue,
+} from "./types.js";
 
 /**
  * What an office act is about, for the owner's yes (types.ts, `record`): the customer or the
- * supplier, the title, the lines and the total in the document's own currency.
+ * supplier, the title, the lines and the total in the document's own currency. Every reader
+ * returns through cardless(), as approval_facts does: no card number in any text (invariant 6).
  */
 
 type Ctx = Pick<OwnerToolContext, "deps">;
 const GONE: Recorded = { ok: false, result: NOT_FOUND };
+
+/** Ids and hashes are passed on as they are: their digits are not words, and a hash binds. */
+const kept = (name: string): boolean =>
+	name.endsWith("_id") || name.endsWith("_sha256");
+
+/** A value as the owner is shown it: card digits are the mark, an address D-116's line. */
+function cardlessValue(name: string, value: RecordValue): RecordValue {
+	if (typeof value === "string")
+		return kept(name)
+			? value
+			: name === "to_address"
+				? shownAddress(value)
+				: withoutCardNumbers(value);
+	if (Array.isArray(value))
+		return value.map((one: RecordValue) => cardlessValue(name, one));
+	if (value !== null && typeof value === "object")
+		return cardless(value as ApprovalRecord);
+	return value;
+}
+
+const cardless = (record: ApprovalRecord): ApprovalRecord =>
+	Object.fromEntries(
+		Object.entries(record).map(([name, value]) => [
+			name,
+			cardlessValue(name, value),
+		]),
+	);
+
+/** A record that was read, with no card number in it. */
+const found = (record: ApprovalRecord): Recorded => ({
+	ok: true,
+	record: cardless(record),
+});
 
 const MAX_LINES = 30;
 const lineWords = (lines: readonly PricedLine[], currency: string) => [
@@ -21,7 +64,7 @@ const lineWords = (lines: readonly PricedLine[], currency: string) => [
 		.slice(0, MAX_LINES)
 		.map(
 			(l) =>
-				`${l.description.slice(0, 120)}: ${l.quantity} ${l.unit}, ${moneyWithCode(l.amount_minor, currency)}${l.tax_class === "exempt" ? ", tax exempt" : ""}`,
+				`${withoutCardNumbers(l.description).slice(0, 120)}: ${l.quantity} ${l.unit}, ${moneyWithCode(l.amount_minor, currency)}${l.tax_class === "exempt" ? ", tax exempt" : ""}`,
 		),
 	...(lines.length > MAX_LINES
 		? [`and ${lines.length - MAX_LINES} more lines, on its page`]
@@ -59,14 +102,11 @@ export async function estimateRecord(
 	const view = await getEstimate(deps, a.estimate_id);
 	return view === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					...document(view),
-					version: view.version,
-					valid_until: view.valid_until?.toISOString() ?? "",
-				},
-			};
+		: found({
+				...document(view),
+				version: view.version,
+				valid_until: view.valid_until?.toISOString() ?? "",
+			});
 }
 
 export async function changeOrderRecord(
@@ -76,7 +116,7 @@ export async function changeOrderRecord(
 	const view = await getChangeOrder(deps, a.change_order_id);
 	return view === undefined
 		? GONE
-		: { ok: true, record: { ...document(view), job_id: view.job_id } };
+		: found({ ...document(view), job_id: view.job_id });
 }
 
 export async function invoiceRecord(
@@ -86,15 +126,12 @@ export async function invoiceRecord(
 	const view = await getInvoice(deps, a.invoice_id);
 	return view === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					...document(view),
-					kind: view.kind,
-					already_paid: moneyWithCode(view.paid_minor, view.currency),
-					taken_off: moneyWithCode(view.credited_minor, view.currency),
-				},
-			};
+		: found({
+				...document(view),
+				kind: view.kind,
+				already_paid: moneyWithCode(view.paid_minor, view.currency),
+				taken_off: moneyWithCode(view.credited_minor, view.currency),
+			});
 }
 
 export async function purchaseRequestRecord(
@@ -104,17 +141,14 @@ export async function purchaseRequestRecord(
 	const row = await views.purchaseRequestById(deps, a.purchase_request_id);
 	return row === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					number: row.number,
-					recipient_name: row.supplier_name,
-					supplier_id: row.supplier_id,
-					items: row.items,
-					needed_by: row.needed_by ?? "",
-					state_now: row.state,
-				},
-			};
+		: found({
+				number: row.number,
+				recipient_name: row.supplier_name,
+				supplier_id: row.supplier_id,
+				items: row.items,
+				needed_by: row.needed_by ?? "",
+				state_now: row.state,
+			});
 }
 
 /** With the address the message would carry. */
@@ -131,10 +165,10 @@ export async function withAddress(
 			: typeof supplier_id === "string"
 				? await views.supplierAddress(deps, supplier_id, channel)
 				: undefined;
-	return {
-		ok: true,
-		record: { ...read.record, to_address: held?.address ?? "none on record" },
-	};
+	return found({
+		...read.record,
+		to_address: held?.address ?? "none on record",
+	});
 }
 
 /** " total $1,130.00 CAD", once the document was read. */
@@ -149,18 +183,15 @@ export async function estimateBrief(
 	const view = await getEstimate(ctx.deps, a.estimate_id);
 	return view === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					number: view.number,
-					recipient_name: view.contact_name ?? "no name",
-					contact_id: view.contact_id,
-					version_now: view.version,
-					title_now: view.title,
-					total_now: moneyWithCode(view.total_minor, view.currency),
-					state_now: view.state,
-				},
-			};
+		: found({
+				number: view.number,
+				recipient_name: view.contact_name ?? "no name",
+				contact_id: view.contact_id,
+				version_now: view.version,
+				title_now: view.title,
+				total_now: moneyWithCode(view.total_minor, view.currency),
+				state_now: view.state,
+			});
 }
 
 export async function paymentRecord(
@@ -170,17 +201,14 @@ export async function paymentRecord(
 	const row = await views.paymentById(deps, a.payment_id);
 	return row === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					invoice_number: row.number,
-					recipient_name: row.recipient_name ?? "no name",
-					contact_id: row.contact_id,
-					amount: moneyWithCode(row.amount_minor, row.currency),
-					method: row.method,
-					received_at: row.received_at.toISOString(),
-				},
-			};
+		: found({
+				invoice_number: row.number,
+				recipient_name: row.recipient_name ?? "no name",
+				contact_id: row.contact_id,
+				amount: moneyWithCode(row.amount_minor, row.currency),
+				method: row.method,
+				received_at: row.received_at.toISOString(),
+			});
 }
 
 export async function supplierWordsRecord(
@@ -190,20 +218,17 @@ export async function supplierWordsRecord(
 	const row = await views.supplierRecordById(deps, a.supplier_record_id);
 	return row === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					recipient_name: row.supplier_name,
-					supplier_id: row.supplier_id,
-					kind: row.kind,
-					said: row.said,
-					amount:
-						row.amount_minor === null || row.currency === null
-							? "none"
-							: moneyWithCode(row.amount_minor, row.currency),
-					state_now: row.state,
-				},
-			};
+		: found({
+				recipient_name: row.supplier_name,
+				supplier_id: row.supplier_id,
+				kind: row.kind,
+				said: row.said,
+				amount:
+					row.amount_minor === null || row.currency === null
+						? "none"
+						: moneyWithCode(row.amount_minor, row.currency),
+				state_now: row.state,
+			});
 }
 
 export async function deliveryRecord(
@@ -213,16 +238,13 @@ export async function deliveryRecord(
 	const row = await views.deliveryById(deps, a.delivery_id);
 	return row === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					recipient_name: row.supplier_name,
-					items: row.items,
-					expected_from: row.expected_from.toISOString(),
-					expected_to: row.expected_to.toISOString(),
-					state_now: row.state,
-				},
-			};
+		: found({
+				recipient_name: row.supplier_name,
+				items: row.items,
+				expected_from: row.expected_from.toISOString(),
+				expected_to: row.expected_to.toISOString(),
+				state_now: row.state,
+			});
 }
 
 export async function photoRecord(
@@ -232,15 +254,12 @@ export async function photoRecord(
 	const row = await views.photoById(deps, a.photo_id);
 	return row === undefined
 		? GONE
-		: {
-				ok: true,
-				record: {
-					job_id: row.job_id,
-					recipient_name: row.recipient_name ?? "no name",
-					contact_id: row.contact_id,
-					stage_now: row.stage,
-					caption_now: row.caption ?? "",
-					taken_in: row.created_at.toISOString(),
-				},
-			};
+		: found({
+				job_id: row.job_id,
+				recipient_name: row.recipient_name ?? "no name",
+				contact_id: row.contact_id,
+				stage_now: row.stage,
+				caption_now: row.caption ?? "",
+				taken_in: row.created_at.toISOString(),
+			});
 }

@@ -442,10 +442,12 @@ describe("ending", () => {
 		c = await startCarrier({ settings: { max_calls: 1 } });
 		const { socket } = await c.call("CA1");
 		await until(() => c.brain.of("start").length === 1);
-		// Longer than a quiet call is kept, while the carrier answers each ping in real time.
+		// Longer than a quiet call is kept, while the carrier keeps talking: after each ping
+		// interval, wait until the server has read a frame from it (any frame resets the
+		// server's silence count), never for a fixed real-time pause.
 		for (let i = 0; i < 8; i++) {
 			await c.timer.advance(20_000);
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			await arrived(socket);
 		}
 		expect((await c.ring("CA2")).body).toContain("<Say>");
 		expect(socket.state.code).toBeUndefined();
