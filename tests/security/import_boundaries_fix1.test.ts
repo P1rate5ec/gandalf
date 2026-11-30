@@ -280,6 +280,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"http/site": ["fastify", "pino", "zod"],
 			// 2026-11-24: the owner's own server (src/owner/http).
 			"owner/http": ["fastify", "zod"],
+			// 2026-11-30, lane up-ops (P6a): the operations checks (the model lifecycle files).
+			ops: ["yaml", "zod"],
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],
 			simulator: ["yaml", "zod"],
 			tools: ["zod"],

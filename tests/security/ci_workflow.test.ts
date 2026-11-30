@@ -218,6 +218,8 @@ function expectedJobs(): Record<string, Obj> {
 				pnpm,
 				install,
 				{ run: "pnpm check" },
+				// 2026-11-30, lane up-ops (P6a): fails before a pinned model is retired.
+				{ run: "pnpm models:lifecycle" },
 				{ run: "pnpm sim:all" },
 			],
 		},
@@ -458,6 +460,7 @@ describe("CI workflow: the checks it runs", () => {
 
 	test.each([
 		"pnpm check",
+		"pnpm models:lifecycle",
 		"pnpm sim:all",
 		"pnpm audit --prod",
 		"pnpm audit --audit-level high",
