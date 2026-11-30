@@ -410,6 +410,26 @@ describe("FL-98: the engine, reading the stored body again, still holds (service
 		expect(await outbox(w)).toEqual([]);
 		expect((await ownerTasks(w)).map((task) => task.title)).toContain(HELD);
 	});
+
+	test("the stricter reading (fail closed): a long message that only mentions stop, stored as ordinary, is held by the engine as an uncertain STOP", async () => {
+		// Recorded as "other" (decided on the seventeen words as they came, R3); stored as
+		// "stop [card number removed]", which the engine reads as an uncertain STOP and holds.
+		const due = await dueReview();
+		w = due.world;
+		const { result, id } = await text(
+			w,
+			"stop 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+			{ from: due.phone },
+		);
+		expect(result.classification).toBe("other");
+		expect(await storedRows(w, id)).toEqual([
+			{ body: `stop ${MARK}`, classification: "other" },
+		]);
+		await on(w, 3);
+		await w.run();
+		expect(await outbox(w)).toEqual([]);
+		expect((await ownerTasks(w)).map((task) => task.title)).toContain(HELD);
+	});
 });
 
 describe("FL-98: ordinary numbers are stored as they came", () => {

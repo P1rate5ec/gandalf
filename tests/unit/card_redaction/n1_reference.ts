@@ -182,3 +182,46 @@ export function referenceRedactCardNumbers(input: string): {
 	const codes = redactSecurityCodes(output);
 	return { text: codes.text, redactions: spans.length + codes.count };
 }
+
+/**
+ * D-109: the old implementation's runs and card spans of `input`, on its normal form (the text
+ * the spans index). Only reads the functions above; it changes nothing they do.
+ */
+export function referenceRunsAndSpans(input: string): {
+	text: string;
+	runs: Group[][];
+	spans: Span[];
+} {
+	const text = normalizeSpokenText(input);
+	const runs = splitIntoRuns(text, findGroups(text));
+	const spans = runs
+		.flatMap(referenceFindCardSpans)
+		.sort((a, b) => a.start - b.start);
+	return { text, runs, spans };
+}
+
+/**
+ * D-109: the old redaction with each run first cut by `split` (the test's own reading of ruling R4:
+ * a complete phone said with phone words is a run of its own). With a `split` that returns the run
+ * whole, this is exactly referenceRedactCardNumbers.
+ */
+export function referenceRedactWithSplit(
+	input: string,
+	split: (text: string, run: Group[]) => Group[][],
+): { text: string; redactions: number } {
+	const text = normalizeSpokenText(input);
+	const spans = splitIntoRuns(text, findGroups(text))
+		.flatMap((run) => split(text, run))
+		.flatMap(referenceFindCardSpans);
+	if (spans.length === 0) return { text, redactions: 0 };
+	spans.sort((a, b) => a.start - b.start);
+	let output = "";
+	let cursor = 0;
+	for (const span of spans) {
+		output += text.slice(cursor, span.start) + CARD_REDACTION_MARK;
+		cursor = span.end;
+	}
+	output += text.slice(cursor);
+	const codes = redactSecurityCodes(output);
+	return { text: codes.text, redactions: spans.length + codes.count };
+}
