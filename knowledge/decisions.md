@@ -1212,3 +1212,16 @@ still his to check.
   implementer, mutation testing (surviving mutants killed), a fresh Opus review. At most 2 fix rounds, then it parks for Bobby with the
   table. F-04, the int2 rebuild from `k1/kernel` + F-04 and the two `k1` test fixes go first: they ship. F01C-C1 is stopped (its work kept
   on `lane/w1-f01c` as reference).
+
+## D-133 2026-11-30: RD-2 Q2(b), two adjacent phones crossed by a Luhn window, are masked; the note says a number was removed (Bobby via CTO)
+
+- When a Luhn-valid 13-19 digit window crosses two phone numbers said side by side, it is masked: invariant 6 first, Luhn only, no
+  brand-shape exception (D-119, D-122; a missing brand prefix would leak a real card). A named limit with its measured cost: 84-87% of
+  such pairs lose a number, and about 85% of those call notes hide the call-back number (main today: 98%).
+- New RD-2 row: when masking hides a whole phone number (said, caller ID or call-back), the call note says "A number was removed for
+  safety; please check the call recording or call back." so the owner knows to look (invariant 7's intent, no risk to 6).
+- Revisit on Bobby's morning list: mask only card-shaped windows there (38-41% of pairs lose a number; relaxes D-119).
+- Also from the CTO's main review (docs/reviews/2026-11-30-main-review-48cf22f-da2d1c7.md), must-fix before any carrier number takes
+  texts, as test-first units ahead of RD-2's code: m-1 the approvals page masks addresses as the follow-ups page does and applies D-116's
+  card-shaped caller-ID check; m-2 start_campaign, cancel_campaign and drop_message bind the approval to the shown-content hash, fail
+  closed. Session logs never carry the throwaway database server's address.

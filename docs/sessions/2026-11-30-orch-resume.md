@@ -46,3 +46,7 @@
   two adjacent phones loses 84-87% of phone pairs (main 98%), about 85% of call-back numbers in the note; card-shaped-only 38-41% but relaxes
   D-119. Lead's ruling under D-132: mask now (invariant 6 wins), named limit with its cost; card-shaped-only goes to Bobby as an open
   question. Spec revision 2 running.
+- 01:14 CTO: APPROVED da2d1c7 for main after an independent Opus review (0 blocker, 0 major, 2 minor, 2 nits; safe). gitleaks clean; `main`
+  fast-forwarded 4d0e7a0..da2d1c7 on GitHub and the wiki mirror (no force; local main too); wiki `git/gandalf/` recorded, synced; review in
+  `docs/reviews/`; done sent. D-133 (Q2(b) masked, the "number removed" note row; m-1 and m-2 must-fix before texts) recorded; the spec
+  author takes it into revision 2. Next: m-1 and m-2 test-first off main.
