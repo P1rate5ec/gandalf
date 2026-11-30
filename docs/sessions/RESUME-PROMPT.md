@@ -1,4 +1,18 @@
-# Resume prompt (updated 2026-11-30 05:15; Bobby types "resume" to start the next session)
+# Resume prompt (updated 2026-11-30 15:30; Bobby types "resume" to start the next session)
+
+## FIRST (Bobby, 2026-11-30): the owner phone app from Handby, before D-137
+
+- Bobby: "integrate these parts of handby into gandalf and we can duplicate and refine the ui my bro used"; iOS builds run on
+  Codemagic ("we can use codemagic ... dont need xcode"). Read the design `docs/superpowers/specs/2026-11-30-owner-phone-app-design.md`,
+  then the plan `docs/superpowers/plans/2026-11-30-owner-phone-app.md`, and run it from Task 0 with the team (qa RED, coder, fresh Opus review).
+- Read the iPhone app first: `~/Documents/handby-upstream/ios/` (Peeyush Meher's github.com/Peeyushmeher/handby, Apache-2.0, pinned `ddb3507`;
+  read-only reference, never edit it or run its installers). Also its `docs/approvals.md`, `relay/approvals.py`, `relay/pairing.py`, `codemagic.yaml`.
+- Lanes: `lane/phone` (and `lane/phone-<unit>`) cut from `origin/k1/kernel`, worktrees `~/Documents/gandalf-lanes/phone*`. Never edit the
+  main checkout while `pnpm testdrive` runs from it. Tasks 4 to 7 and 10 are auth and migrations: security review; migration number by CTO ruling.
+- Not this lane: the test-day receptionist fixes (`docs/sessions/2026-11-30-test-day.md`) run as `lane/td-fix` under the brief
+  `~/Documents/agent-team/templates/gandalf-testfix.md`; if that team is not running, they come right after Task 0 here.
+- Bobby-only (one `team-msg needs-bobby`, then keep working): ask Peeyush, connect the repo to Codemagic, Apple account and bundle id,
+  Tailscale and `tailscale serve`, running `pnpm owner:pair`, every push.
 
 Continue the Nick AI OS build (repo `gandalf`) as coordinator (orch-gandalf): you plan, dispatch, rule and commit; you write no code.
 Read, in order: `CLAUDE.md`, `CONTEXT.md`, this file, the session log `docs/sessions/2026-11-30-orch-resume.md` (the whole night),
