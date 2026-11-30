@@ -173,3 +173,10 @@
   now: rule K answer_key, F1/F2, item 0, quadratic push, findings 7-9; part B after the checker rules on 1, 2, 3, 6); the earlier RD-2
   implementer stands down so only one agent edits card_windows.ts. Spec L ("3x main") vs T1 on 5,000 zeros at 12x: lead's call, spec L
   becomes the absolute CPU limits (a relative limit is not measurable under this load).
+- 05:07 m-2 helper blocker fixed `e462d1f` (Opus implementer: no in-band markers; scrub pieces between whole server hashes, then again; NUL
+  first; outside text cleaned before the scrub; skills declared; a pruned answer keeps its hashes; 1974 passed); gandalf-up told the commit
+  and interface changes. m-2 merged m-1 (`28bb487`; owner_offers.ts kept both checks); on that tree m-2's and m-1's tests pass except two m-1
+  guards that call drop_message without the hash m-2 now requires: an Opus test author adds it. m-1: qa's M1-Q8 `88e863e` (6 red: Change on
+  the two-phone message destroys both numbers then offers Approve; sendReply has no re-check; office_records approvals): an Opus implementer
+  builds m-1 round 3. RD-2: the checker's fresh-review rulings `3b50c41` (rules for findings 1-3, B6; rows RD-122..129; FL renumbered to
+  FL-183 / FL-184 past m-1's FL-180..182); spec revision 8 and qa's REDs (RD2-Q8) underway; the coder is on RD-2 part A.
