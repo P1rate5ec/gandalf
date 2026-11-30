@@ -163,6 +163,9 @@ Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only B
 | 23:52 | 0 | C1b committed `923f322` (29/29; owner suites 1077 passed). My review of the diff: the replacement fires only when the text after the last blank line is exactly one clock line (CLOCK_LINE is anchored, no multiline flag), and tool results end with their fence's closing tag, so a caller cannot place a replaceable clock; the in-place edit stays the only one and precedes any assistant message. Accepted. Named limit: a waited result's arrival clock is replaced by the resume clock. Open for C2: src/context is not in the boundary layout table (gate config, lead's change after C2 GREEN) |
 | 23:57 | 0 | C2 GREEN blocked correctly at gate config and old tests. Lead: `context` added to the src layout table (pure measures, imports nothing; boundaries ok); the plain-text-stream done usage in tests/contract/llm/anthropic_contract.test.ts updated to carry the two zeros (it contradicted the frozen C2 test; 20/20). Ruling: the reply judge keeps its reported usage shape (two totals plus served_*), so its adapter drops the split and its two tests stay unedited; coder on it. Named limits from C2: only completed responses count; the OpenAI-compatible adapter reports no split (reads as cold); nothing calls the summary yet |
 | 23:58 | 1 | E5 committed `3a8dc83` (4 scenarios drafted by the coder, reviewed and tightened by qa; 43 scenarios; evals 801 passed). Part 3's keyless work (E1-E7) is complete on up-evals. Full `pnpm check` on up-evals running under the lock; fresh Opus review of the whole up-evals lane running. qa: C6 RED (names-only orchestrator list plus find_tools; granting unchanged) on up-ctx. Coder: C2 follow-up (reply judge keeps its usage shape) |
+| 01:10 | 1 | qa: E1b RED on up-evals (skeletons runnable: seeded appointment for reschedule/cancel, caller_must for every complication, name and number for read-back tuples). OW-32 decision entry drafted in plain words for Bobby (section "Draft decision entry for OW-32" below); it goes into knowledge/decisions.md on up-ctx at merge time with the next free D- id after the rebase (orch-gandalf is appending D-118 on, so no id is taken now) |
+| 01:09 | 1 | C3 RED by qa frozen `ce99720` (6 tests; 3 guards hold). Opus implementer on C3 GREEN (the other team's redaction files named off limits). Coder on C9-WORDING |
+| 01:09 | 0 | C9 fresh Opus review: **approve** with two minor guidance limits; no value, spoken text or server decision changed; no removed field is read anywhere; an omitted allowed_percent_bps fails closed (the claims guard rejects any spoken percent); dropping the UTC starts_at also removes a time the model could misspeak (invariant 11). **C9 accepted.** The two wording points (needs_contact covers "cannot" and "do not ask again"; not-matched speaks of the number, not of a visit) go to the coder as C9-WORDING |
 | 01:04 | 1 | C6 fresh Opus review: **approve** with two minor limits; no authority regression (find_tools filtered twice against #grantable; never grantable itself; granting, #allowed and extend's approval unchanged; a missing grantableSpecs fails closed; cache breaks only when a new runner has a different device set, as before). **C6 accepted.** Named limits: the all-devices prompt is about 150 chars under the test's 6,000 cap (a test cap, not a provider limit); a refused grant whose names all fail the name pattern returns an empty list; nothing says "look up before granting" and find_tools needs every query word (an extra round trip is likely; unmeasurable without a key); extend_specialist's description does not mention find_tools. Running: C9 review; qa on C3 |
 | 01:04 | 2 | C9 GREEN committed `b6d3119` (78/78; security 920; 275 files 3573 passed; the floor probes read a defined decision again). Finding for orch-gandalf: r2_sec_floor_bracket prints "disabled" for every probe on the untouched base too (it may never reach its branch; pre-existing). Fresh Opus reviews running: C6 and C9 |
 | 01:02 | 2 | C6 GREEN committed `b61cd62` (7/7; 62 files 1868 passed; prompt 19,434 to 5,604 chars). Fresh Opus review of C6 running. C9 implementer still finishing. qa on C3 RED |
@@ -215,3 +218,26 @@ check:fast and nightly; up-docs adds state and docs:archive: both kept) and `scr
 Each merge: a no-fast-forward merge of exactly the approved SHA, a full `pnpm check` (lockf) on the merged tree,
 gitleaks, push only on the CTO's APPROVED, wiki mirror and git records. No force push, no GitHub PR merge,
 nothing into main.
+
+### Draft decision entry for OW-32 (goes into knowledge/decisions.md on up-ctx at merge, next free D- id)
+
+## D-<next free id at merge time> (2026-11-30): owner skills may carry a fixed fence code, so the owner agent's instructions can be cached
+
+**What changed.** The owner agent reads its approved skills inside a fenced block. The fence has a code so that
+text inside a skill cannot close the fence and pose as an instruction. Until now that code was random on every
+request, which made the instructions different every time, so the AI provider could never reuse (cache) them.
+Now, for approved skills only, the code is worked out from the skill itself (a fingerprint of its name, source and
+text, 96 bits, with a fixed label so it cannot be confused with any other fingerprint). The instructions are then
+the same from one request to the next and can be cached, which makes the owner agent cheaper and faster.
+
+**What did not change.** Text inside a fence still cannot open or close a fence (it is escaped, and tests check it).
+Everything else that is fenced (tool results, caller words, web pages, files) keeps a fresh random code each time.
+The time of day is no longer inside the cached instructions; it rides on the messages instead, and it is refreshed
+after any wait.
+
+**Why it is safe.** A skill is text Bobby already approved; working its code out from its own content gives no one
+a way to guess a code for some other text, and escaping, not the code, is what stops a fence from being forged.
+
+**Where.** Spec OW-32 amendment in docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md (after
+lines 493-494); code in src/owner/prompts.ts and src/domain/owner_agent/fence.ts; lane/up-ctx (units C1, C1b);
+reviewed by three fresh Opus reviewers and the CTO.
