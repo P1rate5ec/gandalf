@@ -278,6 +278,8 @@ export const LAYOUT = {
 		"domain",
 		"evals",
 		"http",
+		// Added 2026-11-30 (lane up-ops, part 6): operations checks run in CI (the model lifecycle check).
+		"ops",
 		"owner",
 		"receptionist",
 		"services",
