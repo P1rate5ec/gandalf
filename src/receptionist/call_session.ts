@@ -5,7 +5,7 @@ import { requirePublicRegistry } from "../tools/registry.js";
 import { keepInputAfterEnd } from "./after_end.js";
 import { keepLateInput, keepUnhandledInput } from "./caller_input.js";
 import { settleCardWithdrawals } from "./card_withdrawal.js";
-import { settleCutTurn } from "./cut_turn.js";
+import { recordWithdrawnTransfer, settleCutTurn } from "./cut_turn.js";
 import {
 	DependencyUnavailableError,
 	isDatabaseUnavailable,
@@ -267,6 +267,7 @@ class ReceptionistSession implements CallSession {
 		}
 		// Cut while the row was written: every sentence was sent, but no action takes effect.
 		settleCutTurn(core, turn);
+		await recordWithdrawnTransfer(core, turn);
 		if (!turn.interrupted && turn.texts.length > 0) core.unanswered = false;
 		if (turn.texts.length > 0 || metrics.llm_calls > 0)
 			core.metrics.push(metrics);

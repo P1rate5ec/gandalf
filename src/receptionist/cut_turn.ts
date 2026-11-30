@@ -1,3 +1,5 @@
+import { TRANSFER_WITHDRAWN } from "../services/transfers.js";
+import { isDatabaseUnavailable } from "./dependency_error.js";
 import { EVENTS } from "./lines.js";
 import { type SessionCore, type TurnState, wordCount } from "./session_core.js";
 
@@ -54,6 +56,9 @@ export function settleCutTurn(core: SessionCore, turn: TurnState): void {
 		core.awaitingTransfer = turn.before.awaitingTransfer;
 		core.endReasonOverride = turn.before.endReasonOverride;
 	}
+	// P6b-1 fix round 1: the carrier never gets this transfer; its request must not stay "under way".
+	if (turn.actions.some((a) => a.kind === "transfer"))
+		turn.transferWithdrawn = true;
 	turn.actions.splice(0, turn.actions.length);
 	const text = turn.texts.join(" ");
 	if (
@@ -66,4 +71,34 @@ export function settleCutTurn(core: SessionCore, turn: TurnState): void {
 	if (core.mode !== "normal") return;
 	core.history.rewriteTurn(turn.id, text, true);
 	core.history.addEvent(EVENTS.cut_in);
+}
+
+/**
+ * P6b-1 fix round 1: a cut turn whose transfer action was dropped writes `transfer_withdrawn`
+ * once, so the call's transfer guard (services/transfers.ts) no longer counts that request as
+ * under way and a later transfer_to_human is decided afresh (invariant 7). An outage while
+ * writing it is the next turn's (pending spool); any other failure is logged by class only.
+ */
+export async function recordWithdrawnTransfer(
+	core: SessionCore,
+	turn: TurnState,
+): Promise<void> {
+	if (!turn.transferWithdrawn) return;
+	turn.transferWithdrawn = false;
+	try {
+		await core.audit(TRANSFER_WITHDRAWN, { cause: "turn_cut" });
+	} catch (error) {
+		if (isDatabaseUnavailable(error)) {
+			if (!core.ended) core.pendingSpool = true;
+			return;
+		}
+		core.deps.logger?.warn(
+			{
+				call_id: core.callId,
+				event: "transfer_withdrawn_unrecorded",
+				error_class: error instanceof Error ? error.name : typeof error,
+			},
+			"a cut transfer could not be recorded as withdrawn",
+		);
+	}
 }

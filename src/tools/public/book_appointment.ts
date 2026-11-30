@@ -59,18 +59,30 @@ async function slotProblem(
 	};
 }
 
+/**
+ * The data of a booking's result: the commit's and the repeat's (already_booked) share it, so
+ * both always give the model the same keys (P6b-1 fix round 1; when C9's shorter commit result
+ * is merged in, it changes here, for both).
+ */
+function bookedData(
+	ctx: ToolContext,
+	booked: Booked,
+): { appointment_id: string; starts_at: string; label: string } {
+	return {
+		appointment_id: booked.appointment_id,
+		starts_at: booked.starts_at.toISOString(),
+		label: slotLabel(ctx, booked),
+	};
+}
+
 /** P6b-1: the booking this call already made for the same caller, slot and type. */
 function alreadyBooked(ctx: ToolContext, booked: Booked): ToolResult {
-	const label = slotLabel(ctx, booked);
+	const data = bookedData(ctx, booked);
 	return {
 		status: "ok",
 		code: "already_booked",
-		data: {
-			appointment_id: booked.appointment_id,
-			starts_at: booked.starts_at.toISOString(),
-			label,
-		},
-		speak: `You're already booked for ${label}.${visitNumberLine(booked.visit_number)}`,
+		data,
+		speak: `You're already booked for ${data.label}.${visitNumberLine(booked.visit_number)}`,
 	};
 }
 
@@ -142,15 +154,11 @@ export const bookAppointmentTool = defineTool({
 		}
 		if (booked.value.already_booked === true)
 			return alreadyBooked(ctx, booked.value);
-		const label = slotLabel(ctx, booked.value);
+		const data = bookedData(ctx, booked.value);
 		return {
 			status: "ok",
-			data: {
-				appointment_id: booked.value.appointment_id,
-				starts_at: booked.value.starts_at.toISOString(),
-				label,
-			},
-			speak: `You're booked for ${label}.${visitNumberLine(booked.value.visit_number)}`,
+			data,
+			speak: `You're booked for ${data.label}.${visitNumberLine(booked.value.visit_number)}`,
 		};
 	},
 });

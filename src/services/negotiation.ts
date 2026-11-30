@@ -6,6 +6,7 @@ import {
 	productRequests,
 	toolInvocations,
 } from "../db/schema.js";
+import { stablePayloadHash } from "../domain/confirmation/index.js";
 import {
 	type Decision,
 	evaluateOffer as decideOffer,
@@ -198,6 +199,15 @@ const sameList = (a: unknown, b: readonly string[]): boolean =>
 	a.length === b.length &&
 	[...a].sort().join("\u0000") === [...b].sort().join("\u0000");
 
+/** P6b-1: the stored evaluation an offer may repeat, as its event and audit row hold it. */
+interface StoredEvaluation {
+	decision: string;
+	policy_version: number | null;
+	result: Record<string, unknown>;
+	/** The agreement this evaluation stored (an accept), as its audit row names it. */
+	product_request_id: string | undefined;
+}
+
 /**
  * P6b-1: the call's latest evaluation of this product when it is this same offer (quantity, unit
  * price, conditions and bundle as stored) and the caller has said nothing since (the
@@ -209,7 +219,7 @@ async function repeatedEvaluation(
 	product_id: string,
 	caller_seq: number,
 	policy: NegotiationPolicy | null,
-): Promise<{ decision: string } | undefined> {
+): Promise<StoredEvaluation | undefined> {
 	const [audit] = await deps.db
 		.select({ data: auditEvents.data })
 		.from(auditEvents)
@@ -222,9 +232,11 @@ async function repeatedEvaluation(
 		)
 		.orderBy(desc(auditEvents.id))
 		.limit(1);
-	const recorded = (audit?.data as { caller_seq?: unknown } | null | undefined)
-		?.caller_seq;
-	if (recorded !== caller_seq) return undefined;
+	const recorded = audit?.data as
+		| { caller_seq?: unknown; product_request_id?: unknown }
+		| null
+		| undefined;
+	if (recorded?.caller_seq !== caller_seq) return undefined;
 	const [event] = await deps.db
 		.select()
 		.from(negotiationEvents)
@@ -246,28 +258,71 @@ async function repeatedEvaluation(
 		sameList(stored.bundle_skus, terms.bundle_skus) &&
 		stored.unknown_conditions === terms.unknown_conditions &&
 		stored.unknown_bundle_skus === terms.unknown_bundle_skus;
-	return same ? { decision: event.decision } : undefined;
+	if (!same) return undefined;
+	const agreement = recorded.product_request_id;
+	return {
+		decision: event.decision,
+		policy_version: event.policyVersion,
+		result: stored,
+		product_request_id: typeof agreement === "string" ? agreement : undefined,
+	};
 }
 
-/** The latest proposed agreement this call's evaluations made for the product. */
-async function latestProposedAgreement(
+/**
+ * P6b-1 fix round 1 (R-10, invariant 4): a repeat answers with the earlier evaluation only when
+ * deciding again gives exactly what that evaluation stored: the kind, the policy version, the
+ * unit price, the total and the concessions. Anything else (the policy, the list price or a
+ * concession changed in between) is a fresh evaluation, stored and counted like any other.
+ */
+function sameAsStored(again: Decision, stored: StoredEvaluation): boolean {
+	return (
+		again.kind === stored.decision &&
+		again.policy_version === stored.policy_version &&
+		(again.unit_price_cents ?? null) === stored.result.unit_price_cents &&
+		(again.total_cents ?? null) === stored.result.total_cents &&
+		stablePayloadHash(again.concessions) ===
+			stablePayloadHash(stored.result.concessions ?? null)
+	);
+}
+
+/**
+ * The agreement the repeated accept stored (named by its evaluation's audit row, so the latest by
+ * event order, never by createdAt), when it still holds the decision's price, total, version and
+ * concessions. Undefined otherwise: the repeat is then evaluated afresh and stores its own.
+ */
+async function storedAgreement(
 	deps: ServiceDeps,
-	call_id: string,
+	input: OfferInput,
 	product_id: string,
+	stored: StoredEvaluation,
+	decision: Decision,
 ): Promise<string | undefined> {
+	const id = stored.product_request_id;
+	if (id === undefined) return undefined;
 	const [row] = await deps.db
-		.select({ id: productRequests.id })
+		.select()
 		.from(productRequests)
 		.where(
 			and(
-				eq(productRequests.callId, call_id),
+				eq(productRequests.id, id),
+				eq(productRequests.callId, input.call_id),
 				eq(productRequests.productId, product_id),
 				eq(productRequests.kind, "proposed_agreement"),
 			),
 		)
-		.orderBy(desc(productRequests.createdAt))
 		.limit(1);
-	return row?.id;
+	if (row === undefined) return undefined;
+	const terms = (row.terms ?? {}) as Record<string, unknown>;
+	const holds =
+		row.quantity === input.quantity &&
+		row.policyVersion === decision.policy_version &&
+		row.unitPriceCents === (decision.unit_price_cents ?? null) &&
+		terms.total_cents === (decision.total_cents ?? null) &&
+		stablePayloadHash(terms.concessions ?? null) ===
+			stablePayloadHash(decision.concessions) &&
+		stablePayloadHash(terms.required_terms ?? null) ===
+			stablePayloadHash(decision.required_terms);
+	return holds ? id : undefined;
 }
 
 /** Owner-only task text, from server data. Never returned to the model or the caller. */
@@ -421,27 +476,31 @@ export async function evaluateOffer(
 						policy,
 					);
 		if (repeat !== undefined) {
-			// The earlier evaluation decided again from the counts before it: same answer, no writes.
+			// The earlier evaluation decided again from the counts before it: when that gives what
+			// it stored, it is the same answer with no writes; otherwise a fresh evaluation below.
 			const again = decideOffer(
 				domainFor(
 					counters - (repeat.decision === "counter" ? 1 : 0),
 					evaluations - 1,
 				),
 			);
-			if (again.kind === repeat.decision) {
+			if (sameAsStored(again, repeat)) {
 				const outcome: OfferOutcome = {
 					decision: again,
 					product: { sku: product.sku, name: product.name },
 				};
-				if (again.kind === "accept") {
-					const id = await latestProposedAgreement(
-						txDeps,
-						input.call_id,
-						product.id,
-					);
-					if (id !== undefined) outcome.product_request_id = id;
+				if (again.kind !== "accept") return ok(outcome);
+				const agreement = await storedAgreement(
+					txDeps,
+					input,
+					product.id,
+					repeat,
+					again,
+				);
+				if (agreement !== undefined) {
+					outcome.product_request_id = agreement;
+					return ok(outcome);
 				}
-				return ok(outcome);
 			}
 		}
 		const domainInput = domainFor(counters, evaluations);
@@ -506,6 +565,9 @@ export async function evaluateOffer(
 				decision: decision.kind,
 				policy_version: decision.policy_version,
 				...(caller_seq === undefined ? {} : { caller_seq }),
+				...(outcome.product_request_id === undefined
+					? {}
+					: { product_request_id: outcome.product_request_id }),
 			},
 			at: now,
 		});

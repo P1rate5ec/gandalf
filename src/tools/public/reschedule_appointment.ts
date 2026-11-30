@@ -35,14 +35,26 @@ const payload = z.strictObject({
 	proof: proofSchema,
 });
 
+/**
+ * The data of a move's result: the commit's and the repeat's (already_rescheduled) share it, so
+ * both always give the model the same keys (P6b-1 fix round 1; when C9's shorter commit result
+ * is merged in, it changes here, for both).
+ */
+function movedData(
+	ctx: ToolContext,
+	at: Interval,
+): { starts_at: string; label: string } {
+	return { starts_at: at.starts_at.toISOString(), label: slotLabel(ctx, at) };
+}
+
 /** P6b-1: the visit is already where this call moved it. */
 function alreadyRescheduled(ctx: ToolContext, at: Interval): ToolResult {
-	const label = slotLabel(ctx, at);
+	const data = movedData(ctx, at);
 	return {
 		status: "ok",
 		code: "already_rescheduled",
-		data: { starts_at: at.starts_at.toISOString(), label },
-		speak: `Your appointment is already moved to ${label}.`,
+		data,
+		speak: `Your appointment is already moved to ${data.label}.`,
 	};
 }
 
@@ -101,11 +113,11 @@ export const rescheduleAppointmentTool = defineTool({
 		if (moved.value.status === "owner_will_handle") return OWNER_WILL_HANDLE;
 		if (moved.value.status === "already_rescheduled")
 			return alreadyRescheduled(ctx, moved.value);
-		const label = slotLabel(ctx, moved.value);
+		const data = movedData(ctx, moved.value);
 		return {
 			status: "ok",
-			data: { starts_at: moved.value.starts_at.toISOString(), label },
-			speak: `Done. Your appointment is now ${label}. Your visit number stays the same.`,
+			data,
+			speak: `Done. Your appointment is now ${data.label}. Your visit number stays the same.`,
 		};
 	},
 });

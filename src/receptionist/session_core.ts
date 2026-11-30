@@ -75,6 +75,11 @@ export class TurnState {
 	delivered = 0;
 	/** BR-1: the cut was settled (cut_turn.ts). */
 	settledCut = false;
+	/**
+	 * P6b-1 fix round 1: settling the cut dropped a transfer action the carrier never got; its
+	 * `transfer_withdrawn` row is still to be written (cut_turn.ts).
+	 */
+	transferWithdrawn = false;
 	/** BR-1: what a hang-up or transfer decided in this turn is undone to when it is cut. */
 	before: {
 		hungUp: boolean;
