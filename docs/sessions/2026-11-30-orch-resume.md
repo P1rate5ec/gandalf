@@ -161,3 +161,8 @@
   skills an undeclared hash list. orch-gandalf-up told not to adopt 0b0669d yet. An Opus implementer rebuilds the helper without in-band
   markers (scrub segments between server-issued hashes, then a second scrub). RD-2 spec revision 6 `7f04975` (rule K; RD-118..121; FL-180
   98.8% under rule K). RD-2's last round waits for the fresh review.
+- 04:55 RD-2 fresh Opus review `be54a70` (at 2a5fe91): fix first. Blockers: a 1-2 digit item holding a card word ends a live card (51-74% leak,
+  main 0%); rule B4 drops a card window whose last 10 digits are phone-shaped after an earlier phone (42%). Majors: a phone in digit words
+  after a card masked 100% (inv. 7); CardScreen.push quadratic, spec L (3x main) untested; F1/F2. Gates pass; 9,000-case fuzz on the spec's
+  generator clean, 6,000 unbiased found 35/39 main masks. The checker rules 1, 2, 3, 6; then REDs, then round 2, the last under D-132; if the
+  final review is not clean, RD-2 parks for Bobby with the table. Spec revision 7 `e8673ec`.
