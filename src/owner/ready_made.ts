@@ -242,6 +242,7 @@ export const READY_MADE: readonly SpecialistInput[] = [
 			"confirm_fact",
 			"drop_fact",
 			"list_unanswered",
+			"unknown_report",
 			"dismiss_unanswered",
 			"run_practice_calls",
 		],

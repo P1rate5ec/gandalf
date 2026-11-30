@@ -18,6 +18,10 @@ import {
 	harvestUnanswered,
 	listUnanswered,
 } from "../../services/owner_day/unanswered.js";
+import {
+	type UnknownReportRow,
+	weeklyUnknownReport,
+} from "../../services/owner_day/unknown_report.js";
 import { found, outside, settle, uuid, uuidOrNone } from "./results.js";
 import {
 	type AnyOwnerTool,
@@ -266,7 +270,62 @@ const dismiss = defineOwnerTool({
 	execute: (ctx, a) => settle(dismissUnanswered(ctx.deps, a.unanswered_id)),
 });
 
+const DAY_MS = 86_400_000;
+
+/**
+ * A topic id or code's own task title. A product, service or area label is what a caller named:
+ * it goes out fenced as untrusted, never in the row or the summary.
+ */
+const safeLabel = (row: UnknownReportRow): boolean =>
+	row.kind === "fact" || row.kind === "passed_to_team";
+
+/** One line in code's words, naming only a safe label. */
+function reportLine(rows: readonly UnknownReportRow[], days: number): string {
+	const [top] = rows;
+	if (top === undefined)
+		return `Nothing unanswered or passed to the team in the last ${days} day(s).`;
+	const name = safeLabel(top)
+		? `"${top.label.replace(/\s+/g, " ").slice(0, 80)}"`
+		: `a ${top.kind} question`;
+	return `Last ${days} day(s): ${rows.length} item(s) not answered or passed to the team; most often ${name}, ${top.hits} time(s).`;
+}
+
+const unknownReport = defineOwnerTool({
+	name: "unknown_report",
+	scope: "owner",
+	description:
+		"The week's gaps, ranked: what callers asked that had no answer and what was passed to the team, with how often and one next step each. Counts only.",
+	args: z.strictObject({ days: z.int().min(1).max(90).default(7) }),
+	effects: () => ["read"],
+	summary: () => "look at the report of unanswered questions",
+	async execute(ctx, a) {
+		const now = ctx.deps.clock.now();
+		const rows = await weeklyUnknownReport(ctx.deps, { now, days: a.days });
+		return found(
+			{
+				// Text, not a date: a result is rebuilt from its entries before the model sees it.
+				rows: rows.map((row) => ({
+					...row,
+					label: safeLabel(row) ? row.label : null,
+					last_at: row.last_at.toISOString(),
+				})),
+				window: {
+					from: new Date(now.getTime() - a.days * DAY_MS).toISOString(),
+					to: now.toISOString(),
+				},
+				summary: reportLine(rows, a.days),
+			},
+			rows
+				.filter((row) => !safeLabel(row))
+				.map((row) =>
+					outside("unknown_report.label", row.id, { asked_for: row.label }),
+				),
+		);
+	},
+});
+
 export const FACT_TOOLS: readonly AnyOwnerTool[] = [
+	unknownReport,
 	interview,
 	facts,
 	propose,
