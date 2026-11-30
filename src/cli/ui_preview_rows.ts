@@ -21,6 +21,7 @@ import {
 	unansweredHits,
 	unansweredQuestions,
 } from "../db/schema.js";
+import { dateKey, localDate } from "../domain/automations/run/local_days.js";
 import { STARTER_TEMPLATES } from "../domain/automations/run/templates.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createTemplateDraft } from "../services/follow_ups/owner_templates.js";
@@ -96,8 +97,14 @@ async function office(deps: ServiceDeps, clock: ManualClock): Promise<void> {
 	const now = clock.now();
 	const ago = (days: number) =>
 		clock.set(new Date(now.getTime() - days * DAY_MS));
-	const day = (days: number) =>
-		new Date(now.getTime() + days * DAY_MS).toISOString().slice(0, 10);
+	/* The services read a day in the business's zone, so the seed's days are of that zone too. */
+	const zone = deps.config.locale.timezone ?? "UTC";
+	const day = (days: number) => {
+		const date = localDate(now.getTime() + days * DAY_MS, zone);
+		if (date === undefined)
+			throw new Error(`preview rows: no such day in ${zone}`);
+		return dateKey(date);
+	};
 	ago(9);
 	for (const [code, description, unit, cost, price] of [
 		["DEMO-DECK", "Demo cedar decking", "sqft", "4.10", "12.50"],

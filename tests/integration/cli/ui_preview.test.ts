@@ -14,7 +14,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
 	MARKER_FILE,
 	prepareOutDir,
@@ -36,6 +36,19 @@ import { defineLayoutChecks } from "./preview_layout_checks.js";
  * page from that snapshot with the routes' own render functions and writes static files.
  * No server, no socket, no login anywhere.
  */
+
+/*
+ * Both steps read their "now" from `previewNow()`. It is pinned here to a fixed instant, noon
+ * in the preview's zone (America/Toronto, EST), so the output does not depend on the real
+ * hour: in the evening the UTC date is already tomorrow's. The evening and past-midnight
+ * hours are pinned on their own in ui_preview_days.test.ts.
+ */
+vi.mock("../../../src/cli/ui_preview_settings.js", async (importOriginal) => ({
+	...(await importOriginal<
+		typeof import("../../../src/cli/ui_preview_settings.js")
+	>()),
+	previewNow: () => new Date("2026-11-20T17:00:00.000Z"),
+}));
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 let dir: string;
