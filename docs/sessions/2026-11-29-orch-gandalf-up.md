@@ -68,6 +68,18 @@ D-, Q- and FL- id present before the archive still resolves after it. Ruling (sa
 get a generated index (D1's STATE.md) instead, and moving old decisions into dated files is asked of Bobby.
 Closed limitations are moved by the script into `docs/archive/limitations-closed.md`, with the id check.
 
+### Ruling R-C3 (23:18): how the pinned-facts block reaches the model
+
+From the C3 map: confirmed state lives in the database (verified-at stamps, `pending_actions`, visits), not in
+`SessionCore`; an unpersisted trailing block added in `streamOnce` would change the adapter's reasoning-replay
+digest every round and is skipped by the provider card guard. Ruling (safe default): the block is a
+**persisted history event written only when confirmed state changes** (cache-friendly, no adapter change),
+prefixed `[system:` (cannot be forged by the caller), built by code from verified values read back from the
+database, and it carries **no digits**: name, the request in words, the booked visit's label and time words,
+what is pending, and "phone confirmed: yes/no" (never the number or the address). Digits stay out because card
+and digit redaction is orch-gandalf's ground (F-01, D10). Values are flattened and stripped of brackets
+(caller-supplied text, invariant 3). An Opus subagent implements it and a fresh Opus reviews it.
+
 ### Parts 4 to 10: plan only (built after parts 1 to 3, on the CTO's word)
 
 Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only Bobby can unlock.
@@ -121,6 +133,7 @@ Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only B
 | 22:59 | 1 | G1 measured under the lock (load 21 to 44 on 10 cores): core plan (tsc 3.0 s, boundaries 1.6 s, `tests/security` 23 files 920 tests 28.4 s) total 33.0 s, exit 0. `vitest related` for two hub files (`src/receptionist/prompt.ts`, `src/tools/public/get_business_info.ts`) selected 268 files, 418 s, exit 1: only `tests/integration/cli/ui_preview.test.ts` ("That day has not come yet", the known date-seed failure fixed on F-04 `6c03fc9`, not this lane). So: under 5 min for leaf changes, about 7 min at this load for a hub file. Named limit, not hidden |
 | 23:05 | 1 | D3 RED frozen `e705e20` (34 tests). The author also wrote a scratch reference implementation; moved to an `.author-only-` folder the implementer is told not to open. Sonnet subagent: D3 GREEN (script only; the lead runs the real archive after the final rebase). Coder's D2 prompt had not landed (dialog); resent |
 | 23:10 | 2 | D2 GREEN committed `bd2dcd0` (CONTEXT.md 58 to 42 lines, 7/7; phases moved verbatim to docs/phases.md). Opus test author: G23 RED on up-gate (taken off qa's queue). Coder: C3-MAP (read-only). Running: D3 GREEN (Sonnet), G23 RED (Opus) |
+| 23:18 | 1 | D3 GREEN committed `fd2c64b` (34/34; open-state prefix fixed to "partly" on review). G23 RED frozen `fcef4b7` (49 tests, Opus author); Sonnet subagent: G23 GREEN. C3-MAP in (`scratchpad/maps/C3-map.md`) |
 | 22:58 | 1 | Opus test author: D3 RED on up-docs. Ruling: "closed" is not a clean state in limitations.md, so D3 moves whole dated sections before a cutoff verbatim to `docs/archive/limitations-archive.md` and keeps an index of every still-open id from them; id tokens checked before/after; decisions.md untouched (append-only) |
 
 ## Log
