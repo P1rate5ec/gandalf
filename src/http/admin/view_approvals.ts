@@ -1,6 +1,7 @@
 import {
 	boxKeepsDigits,
 	CANNOT_APPROVE,
+	CANNOT_APPROVE_CAMPAIGN,
 	CANNOT_APPROVE_WORDS,
 	cardlessPair,
 	holdsCardNumber,
@@ -243,8 +244,9 @@ function campaign(item: CampaignItem): Shown {
 					] as const,
 			),
 		],
-		answers: html`${ask("campaign/approve", "Approve", fields)}${ask("campaign/cancel", "Decline", fields)}`,
-		yes: true,
+		...(item.can_approve ? {} : { notes: [CANNOT_APPROVE_CAMPAIGN] }),
+		answers: html`${item.can_approve ? ask("campaign/approve", "Approve", fields) : ""}${ask("campaign/cancel", "Decline", fields)}`,
+		yes: item.can_approve,
 	};
 }
 

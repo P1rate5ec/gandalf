@@ -61,6 +61,7 @@ export const loader =
 				return withoutCard(
 					ctx.deps,
 					await loadOutbound(ctx, settings, candidate),
+					candidate.source_id,
 				);
 			case "follow_up":
 				return withoutCard(

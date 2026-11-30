@@ -5,6 +5,7 @@ import {
 	followUpQueue,
 	outboundMessages,
 } from "../../db/schema.js";
+import { withoutCardNumbers } from "../../domain/delivery/card_address.js";
 import { followUpKey, outboundKey } from "../delivery/shown.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
 import { masked } from "../follow_ups/console.js";
@@ -26,7 +27,7 @@ export interface Answered {
 	readonly yes: boolean;
 	/** A message's template, or what an automatic message is for. */
 	readonly what: string;
-	/** A message's address, masked as the console masks it; an automatic message's person. */
+	/** A message's address, masked as the console masks it; an automatic message's person, a card number in it masked. */
 	readonly to: string | null;
 	/** The message's status, or the state of the queue's row. */
 	readonly status: string;
@@ -102,7 +103,7 @@ export async function latelyAnswered(deps: ServiceDeps): Promise<Answered[]> {
 				at,
 				yes,
 				what: row.trigger_id,
-				to: row.name,
+				to: withoutCardNumbers(row.name),
 				status: row.state,
 				key: outbox === undefined ? null : followUpKey(outbox),
 			},

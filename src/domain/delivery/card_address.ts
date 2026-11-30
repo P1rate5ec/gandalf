@@ -24,6 +24,10 @@ export const CANNOT_APPROVE =
 export const CANNOT_APPROVE_WORDS =
 	"Its words or the person's name hold a card number, so it cannot be approved here.";
 
+/** The same for a campaign: its announcement or a template's words hold one. */
+export const CANNOT_APPROVE_CAMPAIGN =
+	"Its words hold a card number, so it cannot be approved: cancel it and prepare it again with other words.";
+
 /** Why the change-words box was not kept: its marks no longer say which numbers each stands for. */
 export const MARKS_MOVED =
 	"Some numbers in these words are not shown, and each [card number removed] stands for them. Leave each one where it is, or take every one out and write those numbers again.";
@@ -130,12 +134,36 @@ export const boxKeepsDigits = (name: string | null, stored: string): boolean =>
 	behindMarks(name, stored)?.some((is) => is !== CARD_REDACTION_MARK) ?? false;
 
 /**
+ * Digits and the separators between them that run on from the start of `text`, as the redactor
+ * reads a run. Anchored at the start and never made to fail, so it takes one pass.
+ */
+const runFrom = (text: string): string =>
+	/^(?:[\s.,/-]*\d+)*/.exec(text)?.[0] ?? "";
+/** The same, run back from the end of `text` (read reversed, so it is one pass too). */
+const runTo = (text: string): string =>
+	[...runFrom([...text].reverse().join(""))].reverse().join("");
+
+/**
+ * Where each mark sits: the digits (and the spaces or commas between them) that touch it on either
+ * side, mark by mark. Two texts whose marks sit alike give the same list.
+ */
+function markPlaces(text: string): string[] {
+	const parts = normalizeSpokenText(text).split(CARD_REDACTION_MARK);
+	return parts
+		.slice(1)
+		.map((after, index) => `${runTo(parts[index] ?? "")}|${runFrom(after)}`);
+}
+
+/**
  * The words the owner keeps from the change-words box (invariant 7: the box never overwrites the
  * stored words with the mark). Each mark left in place stands for what was behind it: a card
  * number stays out, and digits that may be ordinary numbers are kept as they are stored. Words
  * with no mark, or a box with only card numbers behind its marks, are kept as written.
- * undefined: the marks were moved or some taken out while digits stand behind one, so which
- * digits each stands for is not known; nothing is kept.
+ * undefined: nothing is kept, when digits stand behind a mark and
+ * - the marks were moved, some taken out, or a digit was written next to one (the digits each
+ *   touches are not the ones the box showed), so which digits each stands for is not known; or
+ * - the words kept would not show as written (the stored digits behind a mark, joined to what
+ *   was written, would no longer be hidden: invariant 6, fail closed).
  */
 export function keptFromBox(
 	name: string | null,
@@ -148,8 +176,16 @@ export function keptFromBox(
 	if (behind?.every((is) => is === CARD_REDACTION_MARK)) return submitted;
 	if (behind === undefined || behind.length !== parts.length - 1)
 		return undefined;
-	return parts.reduce(
+	// Where each mark sits, not only how many there are (FL-183).
+	const box = markPlaces(cardlessPair(name, stored).words);
+	const placed = markPlaces(submitted);
+	if (placed.some((at, index) => at !== box[index])) return undefined;
+	const kept = parts.reduce(
 		(kept, part, index) =>
 			`${kept}${behind[index - 1] ?? CARD_REDACTION_MARK}${part}`,
 	);
+	// What the page shows after the save is exactly what was written.
+	return cardlessPair(name, kept).words === normalizeSpokenText(submitted)
+		? kept
+		: undefined;
 }

@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { contacts } from "../../db/schema.js";
+import { contacts, purchaseRequests, suppliers } from "../../db/schema.js";
 import { mayHoldCard } from "../../domain/delivery/card_address.js";
 import type { ServiceDeps } from "../deps.js";
 import type { Loaded } from "./settings.js";
@@ -18,6 +18,7 @@ import type { Loaded } from "./settings.js";
 export async function withoutCard(
 	deps: ServiceDeps,
 	loaded: Loaded | undefined,
+	message_id?: string,
 ): Promise<Loaded | undefined> {
 	if (loaded === undefined) return undefined;
 	const [person] =
@@ -29,7 +30,9 @@ export async function withoutCard(
 					.where(eq(contacts.id, loaded.contact_id));
 	return mayHoldCard({
 		address: loaded.address,
-		name: person?.name ?? null,
+		name:
+			person?.name ??
+			(message_id === undefined ? null : await supplierOf(deps, message_id)),
 		words: loaded.body,
 	})
 		? {
@@ -37,4 +40,18 @@ export async function withoutCard(
 				facts: { ...loaded.facts, wanted: { block: "card_number" } },
 			}
 		: loaded;
+}
+
+/** The supplier a purchase request's message goes to, as the approve path reads it (nameOf). */
+async function supplierOf(
+	deps: ServiceDeps,
+	message_id: string,
+): Promise<string | null> {
+	const [found] = await deps.db
+		.select({ name: suppliers.name })
+		.from(purchaseRequests)
+		.innerJoin(suppliers, eq(suppliers.id, purchaseRequests.supplierId))
+		.where(eq(purchaseRequests.messageId, message_id))
+		.limit(1);
+	return found?.name ?? null;
 }

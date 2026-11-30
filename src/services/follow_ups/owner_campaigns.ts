@@ -8,6 +8,7 @@ import {
 import { keyOf } from "../../domain/automations/engine/idempotency.js";
 import { isCampaignTrigger } from "../../domain/automations/run/runnable.js";
 import { statesMoney } from "../../domain/automations/run/templates.js";
+import { CANNOT_APPROVE_CAMPAIGN } from "../../domain/delivery/card_address.js";
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { audienceOf, CAMPAIGN_NEEDS } from "./audiences.js";
 import { RUN_LIFE_MS } from "./builders_campaigns.js";
@@ -154,8 +155,7 @@ export async function prepareCampaignRun(
 	});
 }
 
-const CAMPAIGN_CARD =
-	"Its words hold a card number, so it cannot be approved: cancel it and prepare it again with other words.";
+const CAMPAIGN_CARD = CANNOT_APPROVE_CAMPAIGN;
 
 async function moveRun(
 	deps: ServiceDeps,

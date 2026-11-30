@@ -6,7 +6,10 @@ import {
 	contacts,
 	messageTemplates,
 } from "../../db/schema.js";
-import { holdsCardNumber } from "../../domain/delivery/card_address.js";
+import {
+	holdsCardNumber,
+	withoutCardNumbers,
+} from "../../domain/delivery/card_address.js";
 import { type DbOrTx, isUuid, type ServiceDeps } from "../deps.js";
 import { RUN_LIFE_MS } from "./builders_campaigns.js";
 import { sha256Hex } from "./drafts.js";
@@ -154,14 +157,21 @@ export async function listPreparedCampaigns(
 			db,
 			run,
 		);
+		// Invariant 6: what the page shows has each card number as the mark; the hash covers the
+		// words as stored.
 		out.push({
 			run_id: run.id,
 			trigger_id: run.triggerId,
-			subject,
+			subject: withoutCardNumbers(subject),
 			// Who would be sent now, not the count stored when the run was prepared.
 			audience_count: contact_ids.length,
-			templates,
-			first_names: await firstNames(db, contact_ids),
+			templates: templates.map((one) => ({
+				channel: one.channel,
+				body: withoutCardNumbers(one.body),
+			})),
+			first_names: (await firstNames(db, contact_ids)).map((name) =>
+				withoutCardNumbers(name),
+			),
 			created_at: run.createdAt,
 			lapses_at: new Date(run.createdAt.getTime() + RUN_LIFE_MS),
 			content_sha256: sha256,
