@@ -18,16 +18,16 @@
 // words (decided here, independently of src/domain/safety/complete_phone.ts) whose remaining digits
 // hold no card window left unredacted. The span finder itself is unchanged and still proven equal.
 //
-// Fix round 1 (review D-1, coordinator's ruling): the phone is atomic. The model of (b) is now: in a
+// Fix round 1 (review D-1), then D-118 and D-119: the phone is atomic. The model of (b) is now: in a
 // run that begins with a complete phone, a window may hold the whole phone, starting at its first
-// group (or right after its 1 / +cc group), when it is card-shaped and passes Luhn; or none of it,
-// as any Luhn window after the phone. Windows that start inside the phone or take only part of it
-// are refused. Among the windows allowed, the old rule picks: longest first, then earliest, then
-// the same on each side.
+// group (or right after its 1 / +cc group), when it passes Luhn, with no brand-shape test, and it
+// may end inside an ASCII digit group; or none of the phone, as any Luhn window after it. Windows
+// that start inside the phone or take only part of it are refused. Among the windows allowed, the
+// old rule picks: longest first, then earliest, then the same on each side. The model is
+// referenceSpansByRuling.
 //
 // No assertion here depends on time; n1_redaction_linear.test.ts counts operations.
 import { describe, expect, test } from "vitest";
-import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
 import {
 	findCardSpans,
 	type Group,
@@ -39,6 +39,7 @@ import {
 	referenceRedactCardNumbers,
 	referenceRedactWithFinder,
 	referenceRunsAndSpans,
+	referenceSpansByRuling,
 } from "./n1_reference.js";
 import {
 	groupsOf,
@@ -158,82 +159,10 @@ describe("N1: no card window is left outside the spans (needs no reference)", ()
 /** Phone words (R4; the words of complete_phone.ts). */
 const PHONE_WORDS =
 	/\b(?:numbers?|phone|cell(?:phone)?|mobile|call|text|reach|contact)\b/i;
-/** Phone words just before a run: no digit and no sentence end between, at most 24 characters. */
-const PHONE_LEAD =
-	/\b(?:numbers?|phone|cell(?:phone)?|mobile|call|text|reach|contact)\b[^\d.!?;]{0,24}$/i;
-/** Card words anywhere in the text: no phone closes (R4, card words win). */
-const CARD_WORDS =
-	/\b(?:cards?|visa|master\s*card|amex|american\s+express|discover|credit|debit|cvv2?|cvc2?|cid|security\s+code|expir\w*)\b/i;
-const NANP = /^[2-9]\d\d[2-9]\d{6}$/;
 
-/**
- * How many groups at the start of `run` are a complete phone by ruling R4, said with phone words in
- * `text`; 0 when none. Shapes: 3-3-4, 1-3-3-4, one group of ten or of eleven from 1 (North
- * American), "+" with a one- or two-digit code and 3-3-4, or "+" and one group of 8 to 12 digits.
- * No shape holds 13 digits or more.
- */
-function phoneGroups(text: string, run: readonly Group[]): number {
-	const head = run[0];
-	if (head === undefined || CARD_WORDS.test(text)) return 0;
-	const before = text.slice(0, head.start);
-	if (!PHONE_LEAD.test(before)) return 0;
-	const groups: string[] = [];
-	for (const group of run.slice(0, 4)) {
-		if (!/^\d+$/.test(text.slice(group.start, group.end))) break;
-		groups.push(group.digits);
-	}
-	const [a = "", b = "", c = "", d = ""] = groups;
-	const nanp = (...parts: string[]) =>
-		parts.map((part) => part.length).join("-") === "3-3-4" &&
-		NANP.test(parts.join(""));
-	if (before.endsWith("+")) {
-		if (a.length >= 8 && a.length <= 12) return 1;
-		return a.length <= 2 && nanp(b, c, d) ? 4 : 0;
-	}
-	if (NANP.test(a)) return 1;
-	if (a.length === 11 && a.startsWith("1") && NANP.test(a.slice(1))) return 1;
-	if (nanp(a, b, c)) return 3;
-	return a === "1" && nanp(b, c, d) ? 4 : 0;
-}
-
-/**
- * The spans of `run` when its first `phone` groups are a complete phone (atomic): the windows
- * allowed are any Luhn window after the phone, and a card-shaped one that holds the whole phone
- * from its first group (or from the group after its leading 1 / +cc group, `lead`).
- */
-function spansWithPhone(run: Group[], phone: number, lead: number): Span[] {
-	let best: { from: number; to: number; count: number } | undefined;
-	for (let from = 0; from < run.length; from++) {
-		const holdsPhone = from === 0 || (lead === 1 && from === 1);
-		if (!holdsPhone && from < phone) continue;
-		let digits = "";
-		for (let to = from; to < run.length; to++) {
-			digits += run[to]?.digits ?? "";
-			if (digits.length > 19) break;
-			if (digits.length < 13 || (best && digits.length <= best.count)) continue;
-			const allowed = from >= phone ? luhnValid(digits) : isCardShaped(digits);
-			if (allowed && to >= phone - 1) best = { from, to, count: digits.length };
-		}
-	}
-	if (best === undefined) return [];
-	const first = run[best.from];
-	const last = run[best.to];
-	if (first === undefined || last === undefined) return [];
-	return [
-		...(best.from >= phone
-			? spansWithPhone(run.slice(0, best.from), phone, lead)
-			: []),
-		{ start: first.start, end: last.end },
-		...referenceFindCardSpans(run.slice(best.to + 1)),
-	];
-}
-
-/** One run's spans under the ruling: the old finder, or the atomic phone's when one leads it. */
+/** One run's spans under the ruling (D-118, D-119): referenceSpansByRuling. */
 function spansByRuling(text: string, run: Group[]): Span[] {
-	const phone = phoneGroups(text, run);
-	if (phone === 0) return referenceFindCardSpans(run);
-	// The four-group shapes (1-3-3-4, +cc 3-3-4) are the ones with a leading 1 / +cc group.
-	return spansWithPhone(run, phone, phone === 4 ? 1 : 0);
+	return referenceSpansByRuling(text, run);
 }
 
 /**
@@ -318,10 +247,14 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 		["an Amex in 4-6-5", "my number is 3782 822463 10005", 0],
 		["4-4-2 then the rest", "my number is 4111 1111 11 11 1111", 0],
 		["E.164 led, a 16-digit group", "text me at +4111111111111111", 0],
-		// Fix round 1: 4165550101742 is card-shaped from the phone's first digit: redacted as before.
+		// 4165550101742 is card-shaped from the phone's first digit: redacted as before.
 		["a phone, then an address number", "call me at 416 555 0101, 742 Elm", 0],
-		["a phone, then a ZIP", "my number is 416 555 0103, 90210", 1],
-		["a phone, then a card", "call me at 416 555 0108 4111 1111 1111 1111", 1],
+		// D-119: 416555010390210 passes Luhn and is not card-shaped, so it is redacted as the old
+		// finder redacts it. Nothing is dropped.
+		["a phone, then a ZIP", "my number is 416 555 0103, 90210", 0],
+		// D-119: the 18-digit Luhn window from the phone is longer than the card, and is redacted
+		// as the old finder redacts it.
+		["a phone, then a card", "call me at 416 555 0108 4111 1111 1111 1111", 0],
 	])("directed: %s", (_what, text, drops) => {
 		expect(expectAsReference(text, "directed")).toBe(drops);
 	});

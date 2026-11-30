@@ -164,6 +164,16 @@ describe("D-1 (fix round 1): a card whose first ten digits look like a phone nev
 		},
 	);
 
+	test("D-118: the card's end glued to more digits in the next text never reaches the model", async () => {
+		// 4242424242424242 is the longest Luhn prefix of 424242424242424299 (16, card-shaped).
+		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
+		await text("my number is 424 242 4242");
+		await text("42424299");
+		const last = JSON.stringify(llm.requests.at(-1));
+		expect(last).toContain(MARK);
+		expect(cardRunsIn(llm, "4242424242424242")).toEqual([]);
+	});
+
 	test("over two texts: no later request holds the phone-shaped first part or the rest", async () => {
 		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
 		await text("my number is 424 242 4242");

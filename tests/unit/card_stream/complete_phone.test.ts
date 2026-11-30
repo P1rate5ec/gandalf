@@ -24,7 +24,6 @@ import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
 import {
 	CardScreen,
 	detectCrossTurnCard,
-	isMadeOfCard,
 	CARD_REDACTION_MARK as MARK,
 	passesLuhn,
 	redactCardNumbers,
@@ -64,43 +63,73 @@ function screened(inputs: readonly Input[]) {
 }
 
 describe("one text: a complete phone with phone words is not joined to the digits after it", () => {
+	// D-119: each joined window passes Luhn and is not card-shaped. It is redacted on Luhn alone.
 	test.each([
-		["a ZIP", "my number is 416 555 0103, 90210", "416555010390210", false],
+		[
+			"a ZIP",
+			"my number is 416 555 0103, 90210",
+			"416555010390210",
+			`my number is ${MARK}`,
+		],
 		[
 			"a ZIP after another area code",
 			"phone 212 555 0106, 10001",
 			"212555010610001",
-			false,
+			`phone ${MARK}`,
 		],
 		[
 			"an amount",
 			"call me at 416 555 0107, 2500 for the deck",
 			"41655501072500",
-			false,
+			`call me at ${MARK} for the deck`,
 		],
 		[
 			"an amount joined by and",
 			"my number is 416 555 0107 and 2500 is my budget",
 			"41655501072500",
-			false,
+			`my number is ${MARK} is my budget`,
 		],
 		[
 			"an address number after a 604 number",
 			"call me at 604 555 0103, 1200 Main Street",
 			"60455501031200",
-			false,
+			`call me at ${MARK} Main Street`,
 		],
 		[
 			"an address number after a cell number",
 			"my cell is 416 555 0102, 1200 Main Street",
 			"41655501021200",
-			false,
+			`my cell is ${MARK} Main Street`,
 		],
-	])("%s: the text is kept whole", (_what, text, joined, shaped) => {
-		expectChanceCard(joined, shaped);
+	])("%s: redacted on Luhn alone (D-119)", (_what, text, joined, expected) => {
+		// `joined` passes Luhn and is not a card's shape (checked here).
+		expectChanceCard(joined, false);
 		expect(digitsOf(text)).toBe(joined);
+		expect(redactCardNumbers(text)).toEqual({ text: expected, redactions: 1 });
+	});
+
+	test("a ZIP whose joined digits fail Luhn is kept", () => {
+		// 416555010390211 fails Luhn, so the phone and the ZIP stay.
+		const text = "my number is 416 555 0103, 90211";
+		expect(passesLuhn(digitsOf(text))).toBe(false);
 		expect(redactCardNumbers(text)).toEqual({ text, redactions: 0 });
 	});
+
+	test.each([
+		["17 digits", "call me at 604 555 0100 0000001", "60455501000000001"],
+		["18 digits", "call me at 604 555 0100 00000007", "604555010000000007"],
+	])(
+		"a %s 6-prefix Luhn window after call me at is redacted (D-119)",
+		(_what, text, joined) => {
+			// 6-prefix lengths in the brand table are 16 and 19, so this window is not card-shaped.
+			expectChanceCard(joined, false);
+			expect(digitsOf(text)).toBe(joined);
+			expect(redactCardNumbers(text)).toEqual({
+				text: `call me at ${MARK}`,
+				redactions: 1,
+			});
+		},
+	);
 
 	test.each([
 		[
@@ -167,23 +196,45 @@ describe("one text: a complete phone with phone words is not joined to the digit
 
 describe("one text: a card said right after a complete phone is caught whole, and the phone kept", () => {
 	test.each([
-		// Today the phone and the card's first groups make a longer Luhn window, which wins: the
-		// card's last eight or four digits are stored, and the phone is lost. `window` is that run.
-		["416 555 0108", "4111 1111 1111 1111", "416555010841111111"],
-		["416 555 0104", "4111 1111 1111 1111", "5550104411111111111"],
-		["416 555 0106", "4242 4242 4242 4242", "416555010642424242"],
-	])("call me at %s, then %s", (phone, card, window) => {
+		// 416555010841111111 passes Luhn (18), is not card-shaped, and is longer than the card.
+		[
+			"416 555 0108",
+			"4111 1111 1111 1111",
+			"416555010841111111",
+			`call me at ${MARK} 1111 1111`,
+		],
+		// The named window starts inside the phone. From the phone's first digit the 14-digit
+		// prefix passes Luhn and is not card-shaped, but the 16-digit card is longer, so the card
+		// wins and the phone stays.
+		[
+			"416 555 0104",
+			"4111 1111 1111 1111",
+			"5550104411111111111",
+			`call me at 416 555 0104 ${MARK}`,
+		],
+		// 4165550106424242424 (19) passes Luhn and is card-shaped, ending inside a group. It is
+		// longer than the card, so the phone and the first nine card digits go.
+		[
+			"416 555 0106",
+			"4242 4242 4242 4242",
+			"416555010642424242",
+			`call me at ${MARK}242 4242`,
+		],
+	])("call me at %s, then %s", (phone, card, window, expected) => {
 		expectChanceCard(window);
 		expect(digitsOf(`${phone} ${card}`)).toContain(window);
 		expect(passesLuhn(digitsOf(card))).toBe(true);
 		const text = `call me at ${phone} ${card}`;
 		expect(redactCardNumbers(text)).toEqual({
-			text: `call me at ${phone} ${MARK}`,
+			text: expected,
 			redactions: 1,
 		});
 	});
 
 	test("guard: a card after a phone that makes no longer window", () => {
+		// 4165550123 + 4111111111111111: no prefix of 13 to 19 digits passes Luhn, so the phone stays.
+		expect(passesLuhn("416555012341111111")).toBe(false);
+		expect(passesLuhn("4165550123411111111")).toBe(false);
 		expect(
 			redactCardNumbers("call me at 416 555 0123 4111 1111 1111 1111"),
 		).toEqual({ text: `call me at 416 555 0123 ${MARK}`, redactions: 1 });
@@ -232,10 +283,33 @@ describe("two turns: a complete phone with phone words is not joined to the next
 	});
 
 	test.each([
-		["a ZIP", "call me at 212 555 0106", "10001", false],
-		["an amount", "my number is 416 555 0107", "2500", false],
-	])("%s: both turns unchanged", (_what, previous, current, shaped) => {
-		expectChanceCard(digitsOf(previous + current), shaped);
+		// 212555010610001 passes Luhn (15) and is not card-shaped.
+		["a ZIP", "call me at 212 555 0106", "10001", `call me at ${MARK}`, MARK],
+		// 41655501072500 passes Luhn (14) and is not card-shaped.
+		[
+			"an amount",
+			"my number is 416 555 0107",
+			"2500",
+			`my number is ${MARK}`,
+			MARK,
+		],
+	])(
+		"%s: both turns redacted on Luhn alone (D-119)",
+		(_what, previous, current, previousKept, currentKept) => {
+			expectChanceCard(digitsOf(previous + current), false);
+			expect(detectCrossTurnCard(previous, current)).toEqual({
+				previous: previousKept,
+				current: currentKept,
+				redactions: 1,
+			});
+		},
+	);
+
+	test("a ZIP whose joined digits fail Luhn: both turns unchanged", () => {
+		// 416555010390211 fails Luhn.
+		const previous = "my number is 416 555 0103";
+		const current = "90211";
+		expect(passesLuhn(digitsOf(previous + current))).toBe(false);
 		expect(detectCrossTurnCard(previous, current)).toEqual({
 			previous,
 			current,
@@ -253,42 +327,63 @@ describe("two turns: a complete phone with phone words is not joined to the next
 
 describe("a call (CardScreen): a closed phone is never reopened by later digits", () => {
 	test.each([
+		// 416555010390210 passes Luhn (15), not card-shaped.
 		[
 			"a ZIP said next",
 			[
 				["my number is 416 555 0103", "speech"],
 				["90210", "speech"],
 			],
-			false,
+			"416555010390210",
+			[`my number is ${MARK}`, MARK],
 		],
+		// 41655501021200 passes Luhn (14), not card-shaped. The 13-digit prefix is card-shaped but
+		// ends inside "1200"; 14 is longer.
 		[
 			"an address number said next",
 			[
 				["my number is 416 555 0102", "speech"],
 				["1200 Main Street", "speech"],
 			],
-			false,
+			"41655501021200",
+			[`my number is ${MARK}`, `${MARK} Main Street`],
 		],
+		// 41655501072500 passes Luhn (14), not card-shaped.
 		[
 			"an amount said next",
 			[
 				["my number is 416 555 0107", "speech"],
 				["2500", "speech"],
 			],
-			false,
+			"41655501072500",
+			[`my number is ${MARK}`, MARK],
 		],
 	] as const)(
-		"%s: nothing is redacted, withdrawn or asked again",
-		(_what, inputs, shaped) => {
-			expectChanceCard(inputs.map(([text]) => digitsOf(text)).join(""), shaped);
+		"%s: the Luhn window is redacted (D-119)",
+		(_what, inputs, card, kept) => {
+			expectChanceCard(card, false);
 			const out = screened(inputs);
-			inputs.forEach(([text], seq) => {
-				expect(out.kept.get(seq)).toBe(text);
-			});
+			expect([...out.kept.values()]).toEqual(kept);
 			expect(out.cards).toEqual([]);
-			expect(out.burnedDigits).toEqual([]);
 		},
 	);
+
+	test("a ZIP whose joined digits fail Luhn: nothing is redacted", () => {
+		// 416555010390211 fails Luhn.
+		const inputs = [
+			["my number is 416 555 0103", "speech"],
+			["90211", "speech"],
+		] as const;
+		expect(passesLuhn(inputs.map(([text]) => digitsOf(text)).join(""))).toBe(
+			false,
+		);
+		const out = screened(inputs);
+		inputs.forEach(([text], seq) => {
+			expect(out.kept.get(seq)).toBe(text);
+		});
+		expect(out.cards).toEqual([]);
+		expect(out.burnedDigits).toEqual([]);
+	});
 
 	test.each([
 		[
@@ -337,12 +432,14 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 		},
 	);
 
-	test("an extension in the same sentence, after a word: nothing is redacted", () => {
+	test("an extension in the same sentence: the 14-digit Luhn window is redacted (D-119)", () => {
+		// 41655501231007 passes Luhn (14) and is not card-shaped. The 13-digit prefix is
+		// card-shaped but ends inside "1007"; 14 is longer and ends on the group.
 		const text = "call me at 416 555 0123 extension 1007";
 		expectChanceCard(digitsOf(text), false);
 		const out = screened([[text, "speech"]]);
-		expect(out.kept.get(0)).toBe(text);
-		expect(out.burnedDigits).toEqual([]);
+		expect(out.kept.get(0)).toBe(`call me at ${MARK} extension ${MARK}`);
+		expect(out.cards).toEqual([]);
 	});
 
 	test("a card in two keyed halves after the phone: the phone and the first half make a card-shaped window from the phone's first digit, so both are redacted as on main", () => {
@@ -359,42 +456,46 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 	});
 
 	test.each([["spoken", "4242 4242", "4242 4242", "speech"]] as const)(
-		"a card in two %s halves after the phone is caught whole; the phone is kept",
+		"a card in two %s halves after the phone: the 18-digit Luhn window takes the phone and the first half (D-119)",
 		(_how, first, second, kind) => {
-			// 416 555 0106 and the card's first half pass Luhn together (18 digits): today the phone
-			// is burned with the first half, and the second half is stored.
-			expectChanceCard("416555010642424242");
-			const card = "4242424242424242";
+			// 416555010642424242 passes Luhn (18) and is not card-shaped. It is longer than any
+			// card-shaped window that is whole at this turn, so the phone is redacted with the
+			// first half. The second half is not part of that window.
+			expectChanceCard("416555010642424242", false);
 			const out = screened([
 				["my number is 416 555 0106", "speech"],
 				[first, kind],
 				[second, kind],
 			]);
-			expect(out.kept.get(0)).toBe("my number is 416 555 0106");
-			expect(out.rewritten.has(0)).toBe(false);
-			expect(isMadeOfCard(card, out.cards)).toBe(true);
-			expect(isMadeOfCard("4165550106", out.cards)).toBe(false);
-			expect(digitsOf(out.kept.get(1) ?? "")).toBe("");
-			expect(digitsOf(out.kept.get(2) ?? "")).toBe("");
+			expect(out.kept.get(0)).toBe(`my number is ${MARK}`);
+			expect(out.kept.get(1)).toBe(MARK);
+			expect(out.kept.get(2)).toBe(second);
+			expect(out.cards).toEqual([]);
 		},
 	);
 
-	test("a card in one sentence after the phone: all of it is removed, the phone kept", () => {
+	test("a card in one sentence after the phone: the 18-digit Luhn window from the phone is redacted (D-119)", () => {
+		// 416555010841111111 passes Luhn (18) and is not card-shaped.
+		expectChanceCard("416555010841111111", false);
 		const out = screened([
 			["call me at 416 555 0108 4111 1111 1111 1111", "speech"],
 		]);
-		expect(out.kept.get(0)).toBe(`call me at 416 555 0108 ${MARK}`);
-		expect(out.cards).toEqual(["4111111111111111"]);
+		expect(out.kept.get(0)).toBe(`call me at ${MARK} 1111 1111`);
+		expect(out.cards).toEqual([]);
 	});
 
-	test("guard: a whole card said after the phone is caught and the phone kept", () => {
+	test("a whole card said after the phone: the 16-digit window from the phone, ending inside a group, is the card (D-118)", () => {
+		// 4165550101411111 passes Luhn and is card-shaped (16). It starts at the phone and ends
+		// inside the card's second group, two digits in, so "11 1111 1111" stays.
+		expect(passesLuhn("4165550101411111")).toBe(true);
+		expect(isCardShaped("4165550101411111")).toBe(true);
 		const out = screened([
 			["my number is 416 555 0101", "speech"],
 			["4111 1111 1111 1111", "speech"],
 		]);
-		expect(out.kept.get(0)).toBe("my number is 416 555 0101");
-		expect(out.kept.get(1)).toBe(MARK);
-		expect(out.cards).toEqual(["4111111111111111"]);
+		expect(out.kept.get(0)).toBe(`my number is ${MARK}`);
+		expect(out.kept.get(1)).toBe(`${MARK}11 1111 1111`);
+		expect(out.cards).toEqual(["4165550101411111"]);
 	});
 
 	test.each([

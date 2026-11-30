@@ -535,12 +535,12 @@ describe("FL-98: ordinary numbers are stored as they came", () => {
 		);
 	});
 
-	test("guard: a phone with phone words, then a ZIP whose joined digits pass Luhn but have no card's shape, is stored as it came", async () => {
+	test("a phone with phone words, then a ZIP whose joined digits pass Luhn but have no card's shape, is redacted (D-119)", async () => {
 		w = await createWorld();
+		// 416555010390210 passes Luhn (15) and is not card-shaped. D-119: redacted on Luhn alone.
 		expect(passesLuhn("416555010390210")).toBe(true);
-		const body = "my number is 416 555 0103, 90210";
-		const { id } = await text(w, body);
-		expect(await storedBody(w, id)).toBe(body);
+		const { id } = await text(w, "my number is 416 555 0103, 90210");
+		expect(await storedBody(w, id)).toBe(`my number is ${MARK}`);
 	});
 });
 

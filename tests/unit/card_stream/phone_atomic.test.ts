@@ -197,6 +197,80 @@ describe("M6b: card talk already live keeps a phone-shaped continuation in the c
 	});
 });
 
+describe("D-118: a Luhn window from the phone may end inside a spoken group", () => {
+	// 424242424242424299: the 14- and 15-digit prefixes pass Luhn, and the 16-digit prefix is the
+	// Visa test number (Luhn, card-shaped). 16 is the longest, so it is the window, and the last
+	// two digits of the glued group stay. The lane keeps every digit: its finder stops at a group
+	// boundary, and the only boundary in range (18) fails Luhn.
+	test.each([
+		[
+			"one group",
+			"my number is 424 242 4242 42424299",
+			`my number is ${MARK}99`,
+		],
+		[
+			"after 1",
+			"my number is 1 424 242 4242 42424299",
+			`my number is 1 ${MARK}99`,
+		],
+		[
+			"after +1",
+			"my number is +1 424 242 4242 42424299",
+			`my number is +1 ${MARK}99`,
+		],
+	])("one text, %s", (_what, text, expected) => {
+		expect(redactCardNumbers(text)).toEqual({ text: expected, redactions: 1 });
+	});
+
+	test.each([
+		["the card's end glued on", "my number is 424 242 4242", "42424299"],
+		["after 1", "my number is 1 424 242 4242", "42424299"],
+		["after +1", "my number is +1 424 242 4242", "42424299"],
+	])("detectCrossTurnCard, %s", (_what, previous, current) => {
+		const lead = previous.startsWith("my number is +1")
+			? "my number is +1 "
+			: previous.startsWith("my number is 1 ")
+				? "my number is 1 "
+				: "my number is ";
+		expect(detectCrossTurnCard(previous, current)).toEqual({
+			previous: `${lead}${MARK}`,
+			current: `${MARK}99`,
+			redactions: 1,
+		});
+	});
+
+	test.each([
+		["the card's end glued on", "my number is 424 242 4242", "my number is "],
+		["after 1", "my number is 1 424 242 4242", "my number is 1 "],
+		["after +1", "my number is +1 424 242 4242", "my number is +1 "],
+	])("CardScreen, %s", (_what, first, lead) => {
+		expect(screened(speech(first, "42424299"))).toEqual({
+			kept: [`${lead}${MARK}`, `${MARK}99`],
+			cards: ["4242424242424242"],
+		});
+	});
+
+	test("one text: a phone, then a card whose last group is glued to two digits", () => {
+		// 4165550123 + 424242424242424299: no 13–19 digit prefix from the phone passes Luhn.
+		// 424242424242424299: 14 and 15 pass Luhn, 16 is the card. The card is the window.
+		const text = "my number is 416 555 0123 4242 4242 4242 424299";
+		expect(redactCardNumbers(text)).toEqual({
+			text: `my number is 416 555 0123 ${MARK}99`,
+			redactions: 1,
+		});
+	});
+
+	test("across turns: the phone in one turn, the card's last group glued to two digits", () => {
+		expect(
+			detectCrossTurnCard("my number is 416 555 0123 4242 4242 4242", "424299"),
+		).toEqual({
+			previous: `my number is 416 555 0123 ${MARK}`,
+			current: `${MARK}99`,
+			redactions: 1,
+		});
+	});
+});
+
 describe("D-2: the screen takes time with the length of the text, not its square", () => {
 	// Measured on this Mac while writing (best of two): main redacts "1x" x 100,000 (200,000
 	// characters) in 31 to 45 ms; the lane at 39adbad took 8.9 s. The bound is about 20 times main.
