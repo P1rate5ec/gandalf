@@ -58,15 +58,62 @@ E3 judge validation plumbing (labelling page, TPR/TNR, held-out split). E4 voice
 paid TTS (🔑 parts parked). E5 red-team scenarios as plain tests. E6 known-bad receptionists (one per failure
 mode, must fail). E7 release-unit tags on every eval run and trace.
 
+### CTO sequencing rule for D3 and D4 (22:35)
+
+orch-gandalf appends D-118 onward to `knowledge/decisions.md` and rewrites `RESUME-PROMPT.md` at its run end.
+So D3 and D4 are a script and a test that run on whatever is current (`pnpm docs:archive`, the cap test), the
+lane rebases onto the newest `origin/k1/kernel` right before its ready-to-push, and a check proves every
+D-, Q- and FL- id present before the archive still resolves after it. Ruling (safe default):
+`knowledge/decisions.md` says "append-only ... never by editing", so D3 moves no decision out of it; decisions
+get a generated index (D1's STATE.md) instead, and moving old decisions into dated files is asked of Bobby.
+Closed limitations are moved by the script into `docs/archive/limitations-closed.md`, with the id check.
+
 ### Parts 4 to 10: plan only (built after parts 1 to 3, on the CTO's word)
 
-Written as units below once parts 1 to 3 are under way.
+Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only Bobby can unlock.
+
+| Unit | Part | What | First proof | 🔑 |
+|---|---|---|---|---|
+| T1 | 4 | Trace store: append-only, versioned, redacted transcript + tool calls + outcome + release unit + consent flag; card redaction in the write path; retention at least the review cycle | a test that a stored trace never holds a Luhn-valid card run, and rewrites are refused | migration needs a CTO ruling |
+| T2 | 4 | Weak outcome labels (booked and kept, note edited, override, lead lost, angry call-back) computed from records | label rules over fixture traces | |
+| T3 | 4 | Failure-to-scenario converter: one command freezes a trace into an eval scenario | round-trip test: trace → scenario → simulator run | |
+| T4 | 4 | Data-use clause draft for magnetic's MSA | doc review | counsel and Bobby |
+| T5 | 4 | Distilled small models for narrow decisions | plan only until thousands of labelled calls | data |
+| S1 | 5 | Unknown-fact mining: weekly ranked list of "unknown" answers, owner adds facts in one tap | report test over fixture traces | |
+| S2 | 5 | Offline prompt/tool optimiser: proposer, eval run, diff + pass^k + cost shown, approval by exact hash, ships as a release unit | a test that an unapproved proposal can never reach the prompt | model key |
+| S3 | 5 | Weekly failure-clustering draft, confirmed by a human | report shape test | model key |
+| S4 | 5 | Owner-agent memory: file-based, versioned, verifier-checked writes, only owner-sourced facts | a test that caller-sourced text can never become memory | |
+| S5 | 5 | Harness pruning on model upgrade: ablation runner per scaffold | ablation plan test with scripted model | model key |
+| O1 | 6 | OpenTelemetry GenAI spans with redaction before write and release-unit tags; exporter behind an adapter | span shape and redaction tests (in-memory exporter) | Langfuse host is Bobby's |
+| O2 | 6 | Agent SLOs and burn-rate rules over the spans | rule tests | |
+| O3 | 6 | Model lifecycle YAML + CI check (fail within 60 days of a pinned model's retirement without a replacement run) | check test with a fixed clock | touches `ci.yml` (hot) |
+| O4 | 6 | Provider fallback for STT, TTS and telephony behind the adapters | fallback tests with fakes | a second vendor account |
+| O5 | 6 | Idempotency audit of every side-effecting tool and outbox send | one test per tool: a replay sends once | |
+| O6 | 6 | Per-tenant spend caps | cap tests | |
+| X1 | 7 | Rule of Two for the owner agent: a tool-less reader turns caller text into typed fields; the privileged agent sees only fields | a test that no raw caller text reaches the owner model request | Opus design + review |
+| X2 | 7 | Mac driver isolation (separate user or VM) | design doc | Bobby's machine setup |
+| X3 | 7 | Hash-pin every tool definition, alert on change | a test that a changed definition fails | |
+| X4 | 7 | OWASP Agentic Top 10 control map | doc | |
+| V1 | 8 | Per-stage latency instrumentation (STT final → first token → first audio), partial TTS streaming | timing tests with fake clocks | |
+| V2 | 8 | Endpointing and barge-in tuning from real audio | needs real calls | Bobby's calls |
+| V3 | 8 | Pronunciation lexicon and number read-back formatting tests | formatting tests | |
+| V4 | 8 | Voice vendor from the blind listening test | | Bobby |
+| U1 | 9 | Owner inbox with reason code, evidence and exact action per item | page tests | |
+| U2 | 9 | Call review page with "this was wrong" → labelled trace + draft scenario | page + converter tests | |
+| U3 | 9 | Weekly results page in the owner's words | figures from fixture records | |
+| U4 | 9 | Autonomy ladder per action class; the UI's gate equals the code's | a test comparing the shown gate with the enforced one | Opus review (authority) |
+| U5 | 9 | Approval-fatigue guards (batching, diff view, never approve from a notification) | tests | |
+| U6 | 9 | PWA push for urgent items; facts editor showing "unknown" | page tests | push keys are Bobby's |
+| U7 | 9 | Customer side: same voice and answers on chat and phone, exact confirmation text, AI disclosure line | scenario tests | |
+| M1-M6 | 10 | Shared core, venue agent, billable outcome events, sales demo, contract kit, multi-tenant design | plan only: not before client 2 | Bobby |
 
 ## Subagents running
 
 | Time | Count | Who |
 |---|---|---|
 | 22:20 | 0 | none |
+| 22:30 | 1 | Opus test author: D1 RED on up-docs (CTO: keep author and coder on different models) |
+| 22:33 | 0 | D1 RED done (23 tests, frozen `c05abe9` on `lane/up-docs`); coder carded D1 GREEN |
 
 ## Log
 
