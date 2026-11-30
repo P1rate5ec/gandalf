@@ -202,7 +202,7 @@ describe("derivation from .github/workflows/ci.yml", () => {
 		);
 		expect(extra).not.toBe(WORKFLOW);
 		expect(() => derivePlan(extra)).toThrow(
-			/job gate step 6: run line "npm ci" has no command profile/,
+			/job gate step 7: run line "npm ci" has no command profile/,
 		);
 	});
 
@@ -364,6 +364,7 @@ const GITLEAKS_OK =
 
 const ALL_PASS: Script = {
 	"pnpm check": { out: VITEST_OK },
+	"pnpm models:lifecycle": { out: "" },
 	"pnpm sim:all": { out: SIM_OK },
 	"gitleaks detect --no-banner --redact": { out: GITLEAKS_OK },
 	"pnpm audit --prod": { out: "No known vulnerabilities found\n" },
@@ -496,6 +497,7 @@ describe("ciLocal with an injected runner", () => {
 		expect(await ciLocal([], h.deps)).toBe(0);
 		expect(h.ran).toEqual([
 			"pnpm check",
+			"pnpm models:lifecycle",
 			"pnpm sim:all",
 			"gitleaks detect --no-banner --redact",
 			"pnpm audit --prod",
@@ -513,7 +515,8 @@ describe("ciLocal with an injected runner", () => {
 			testFiles: { passed: 120, total: 120 },
 			tests: { passed: 1500, skipped: 2, total: 1502 },
 		});
-		expect(jobs.gate?.commands[1]?.counts).toEqual({
+		expect(jobs.gate?.commands[1]?.counts).toEqual({});
+		expect(jobs.gate?.commands[2]?.counts).toEqual({
 			fixtures: { passed: 40, failed: 0 },
 		});
 		expect(jobs.secrets?.commands[0]?.counts).toEqual({
@@ -597,13 +600,20 @@ describe("ciLocal with an injected runner", () => {
 			"pnpm check": { code: 1, out: "boom\n" },
 		});
 		expect(await ciLocal([], h.deps)).toBe(1);
+		expect(h.ran).not.toContain("pnpm models:lifecycle");
 		expect(h.ran).not.toContain("pnpm sim:all");
 		expect(h.ran).toContain("pnpm test:pg");
 		const gate = jobsOf(h).gate;
 		expect(gate?.verdict).toBe("failed");
-		expect(gate?.commands.map((c) => c.verdict)).toEqual(["failed", "skipped"]);
+		expect(gate?.commands.map((c) => c.verdict)).toEqual([
+			"failed",
+			"skipped",
+			"skipped",
+		]);
 		expect(gate?.commands[1]?.reason).toMatch(/earlier command/);
 		expect(gate?.commands[1]?.exitCode).toBeNull();
+		expect(gate?.commands[2]?.reason).toMatch(/earlier command/);
+		expect(gate?.commands[2]?.exitCode).toBeNull();
 	});
 
 	test("gitleaks not installed: secrets BLOCKED without running it, exit 3", async () => {
@@ -675,7 +685,7 @@ describe("ciLocal with an injected runner", () => {
 			{ gitleaks: false },
 		);
 		expect(await ciLocal([], h.deps)).toBe(1);
-		expect(jobsOf(h).gate?.commands[1]?.counts).toEqual({
+		expect(jobsOf(h).gate?.commands[2]?.counts).toEqual({
 			fixtures: { passed: 39, failed: 1 },
 		});
 	});
@@ -1099,7 +1109,7 @@ describe("F3: keys outside the real workflow's own are refused", () => {
 					"      - run: SIM_STRICT=1 pnpm sim:all\n",
 				),
 			),
-		).toThrow(/job gate step 5: .*plain command/);
+		).toThrow(/job gate step 6: .*plain command/);
 	});
 
 	test("the real workflow passes the allowlist (keys and defaults)", () => {
@@ -1424,7 +1434,7 @@ describe("N1: a run line with no command profile is refused", () => {
 			"      - run: pnpm sim:all\n      - run: npm ci\n",
 		);
 		expect(() => derivePlan(extra)).toThrow(
-			/job gate step 6: run line "npm ci" has no command profile/,
+			/job gate step 7: run line "npm ci" has no command profile/,
 		);
 		const h = harness(ALL_PASS, { workflow: extra });
 		expect(await ciLocal([], h.deps)).toBe(1);
