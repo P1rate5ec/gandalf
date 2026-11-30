@@ -43,6 +43,8 @@ const DATA_ROOTS = ["src/", "tests/", "config/", "evals/", "references/"];
 const LINT_EXTENSIONS = [".ts", ".js", ".mjs", ".cjs", ".json", ".jsonc"];
 const RELATED_ROOTS = ["src/", "tests/", "scripts/"];
 const DEFAULT_BASE = "origin/k1/kernel";
+/** More changed paths than this go to the full gate instead of onto an argv. */
+const MAX_PATHS = 2000;
 
 const TSC: Step = { name: "tsc", cmd: "tsc", args: ["--noEmit"] };
 const BOUNDARIES: Step = {
@@ -60,8 +62,15 @@ function hasExtension(path: string, extensions: readonly string[]): boolean {
 	return extensions.some((ext) => path.endsWith(ext));
 }
 
+/** Case is ignored: on a case-insensitive disk, another spelling is the same file. */
 function underAny(path: string, roots: readonly string[]): boolean {
-	return roots.some((root) => path.startsWith(root));
+	const lower = path.toLowerCase();
+	return roots.some((root) => lower.startsWith(root.toLowerCase()));
+}
+
+/** Drops leading "./" and trailing "/", which would otherwise slip past every rule. */
+function normalise(path: string): string {
+	return path.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
 }
 
 function assertTrusted(path: string): void {
@@ -76,8 +85,12 @@ function assertTrusted(path: string): void {
 }
 
 function triggerFor(path: string): boolean {
+	const lower = path.toLowerCase();
 	return FULL_TRIGGERS.some((t) =>
-		t.endsWith("/") ? path.startsWith(t) : path === t,
+		// A directory trigger also matches the directory's own name.
+		t.endsWith("/")
+			? `${lower}/`.startsWith(t.toLowerCase())
+			: lower === t.toLowerCase(),
 	);
 }
 
@@ -98,28 +111,33 @@ export function planFastGate(
 	changed: readonly string[],
 	exists: (path: string) => boolean = existsSync,
 ): Plan {
-	for (const path of changed) assertTrusted(path);
+	// Rules and tool args use the normalised path; reasons name it as it was given.
+	const given = new Map(changed.map((path) => [normalise(path), path]));
+	const paths = [...given.keys()];
+	for (const path of paths) assertTrusted(path);
+	if (paths.length > MAX_PATHS)
+		return fullPlan(`${paths.length} changed paths, more than ${MAX_PATHS}`);
 	const reasons: string[] = [];
-	for (const path of changed) {
+	for (const [path, name] of given) {
 		if (triggerFor(path)) {
-			reasons.push(`${path} is a full-suite trigger`);
+			reasons.push(`${name} is a full-suite trigger`);
 		} else if (
 			underAny(path, DATA_ROOTS) &&
 			!path.endsWith(".ts") &&
 			!path.endsWith(".md")
 		) {
-			reasons.push(`${path} is data outside the import graph`);
+			reasons.push(`${name} is data outside the import graph`);
 		} else if (
-			path.startsWith("src/") &&
+			underAny(path, ["src/"]) &&
 			path.endsWith(".ts") &&
 			!exists(path)
 		) {
-			reasons.push(`${path} was deleted from src/`);
+			reasons.push(`${name} was deleted from src/`);
 		}
 	}
 	if (reasons.length > 0) return fullPlan(reasons.join("; "));
 
-	const live = [...new Set(changed)].filter((p) => exists(p)).sort();
+	const live = paths.filter((p) => exists(p)).sort();
 	const lint = live.filter((p) => hasExtension(p, LINT_EXTENSIONS));
 	const related = live.filter(
 		(p) => p.endsWith(".ts") && underAny(p, RELATED_ROOTS),
@@ -170,20 +188,25 @@ function git(args: readonly string[]): string {
 	});
 }
 
-function lines(output: string): string[] {
-	return output.split("\n").filter((line) => line !== "");
-}
-
-function changedFiles(base: string): string[] {
-	const mergeBase = git(["merge-base", base, "HEAD"]).trim();
-	return [
-		...new Set([
-			...lines(git(["diff", "--name-only", `${mergeBase}...HEAD`])),
-			...lines(git(["diff", "--name-only"])),
-			...lines(git(["diff", "--name-only", "--cached"])),
-			...lines(git(["ls-files", "--others", "--exclude-standard"])),
-		]),
+/**
+ * Every path that differs from the merge base: committed, unstaged, staged and untracked.
+ * NUL-separated, so a name with spaces or quotes arrives as it is; without rename detection,
+ * so a file moved out of src/ still shows as deleted.
+ */
+export function collectChanged(
+	run: (args: readonly string[]) => string,
+	base: string,
+): string[] {
+	const mergeBase = run(["merge-base", base, "HEAD"]).trim();
+	const diff = ["diff", "--name-only", "--no-renames", "-z"];
+	const listings = [
+		[...diff, `${mergeBase}...HEAD`],
+		diff,
+		[...diff, "--cached"],
+		["ls-files", "--others", "--exclude-standard", "-z"],
 	];
+	const found = listings.flatMap((args) => run(args).split("\0"));
+	return [...new Set(found.filter((path) => path !== ""))].sort();
 }
 
 function seconds(ms: number): string {
@@ -202,7 +225,7 @@ function main(): void {
 	}
 	let plan: Plan;
 	try {
-		plan = planFastGate(changedFiles(args.base));
+		plan = planFastGate(collectChanged(git, args.base));
 	} catch (error) {
 		const why = (error as Error).message.split("\n")[0];
 		process.stderr.write(`check:fast: cannot plan (${why}); using full\n`);
