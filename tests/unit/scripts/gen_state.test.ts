@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { openIds } from "../../../scripts/archive_docs.js";
 import {
 	buildState,
 	parseArgs,
@@ -7,6 +8,10 @@ import {
 
 // Synthetic records only. Every fixture below is invented; none is copied from the real
 // docs/status, docs/limitations.md, knowledge/decisions.md or the questions register.
+//
+// One notion of closed, shared with `pnpm docs:archive` (scripts/archive_docs.ts): a row is open
+// unless the first word of its state cell (the column headed State, State here or Status), after
+// markdown emphasis, is closed, fixed, resolved, superseded, done, answered or default.
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const GENERATED_AT = "2030-05-06T07:08:09.000Z";
@@ -50,7 +55,7 @@ const LIMITATIONS = [
 	`| FL-2 | ${LONG_TEXT} | Open; with a note |`,
 	"| FL-10 | synthetic ten, see FL-99 | OPEN: later |",
 	"| FL-3 | synthetic three | by design |",
-	"| FL-4 | synthetic four | not open yet |",
+	"| FL-4 | synthetic four | fixed 2030-01-02 |",
 	"| L-5 | not an FL row | open |",
 	"",
 	"## Later section",
@@ -98,7 +103,7 @@ const OPEN_QUESTIONS = [
 	"| Q-01 | synthetic question one | a default | open |",
 	"| Q-10 | synthetic question ten | a default |  Open  |",
 	"| Q-2 | synthetic question two | a default | default |",
-	"| Q-03 | synthetic question three | a default | open: partly answered |",
+	"| Q-03 | synthetic question three | a default | partly answered (D-001); open |",
 	"| Q-9 | synthetic question nine | a default | OPEN |",
 	"",
 ].join("\n");
@@ -257,13 +262,79 @@ describe("buildState limitations", () => {
 			"| ID | Limitation | State |",
 			"|---|---|---|",
 			"| FL-1 | x | closed |",
-			"| FL-2 | y | by design |",
+			"| FL-2 | y | superseded by FL-1 |",
+			"| FL-3 | z | **Closed in the code on 2030-01-04.** *Earlier:* open |",
+			"| FL-4 | w | CLOSED 2030-01-05 (was OPEN, High) |",
+			"| FL-5 | v | resolved |",
+			"| FL-6 | u | done |",
 		].join("\n");
 		const text = section(
 			buildState(inputs({ limitations })),
 			"## Limitations",
 		).join("\n");
-		expect(text).toContain("open 0 of 2");
+		expect(text).toContain("open 0 of 6");
+	});
+});
+
+describe("buildState limitations: open unless closed", () => {
+	const limitations = [
+		"| ID | Limitation | State |",
+		"|---|---|---|",
+		"| FL-1 | a | unproven; needs Bobby's word |",
+		"| FL-2 | b | unobserved |",
+		"| FL-3 | c | FOR BOBBY TO CHECK (D-097) |",
+		"| FL-4 | d | accepted; FOR BOBBY TO CHECK |",
+		"| FL-5 | e | partly observed |",
+		"| FL-6 | f | by design |",
+		"| FL-7 | g |  |",
+		"| FL-8 | h | open |",
+		"| FL-9 | i | closed |",
+		"| FL-10 | j | **Fixed on this branch 2030-01-03** |",
+		"| FL-11 | k | superseded by FL-9 |",
+		"| FL-12 | l | resolved |",
+		"| FL-13 | m | done |",
+		"| FL-14 | n | CLOSED 2030-01-05 (was OPEN, High) |",
+		"| FL-15 | o | accepted limit |",
+		"| FL-16 | p | registered |",
+	].join("\n");
+
+	test("unproven, unobserved, FOR BOBBY TO CHECK, partly, by design, accepted, registered and blank rows count as open", () => {
+		const text = section(
+			buildState(inputs({ limitations })),
+			"## Limitations",
+		).join("\n");
+		expect(text).toContain("open 10 of 16");
+		expect(text).toContain(
+			"open ids: FL-1, FL-2, FL-3, FL-4, FL-5, FL-6, FL-7, FL-8, FL-15, FL-16",
+		);
+	});
+
+	test("the state column is found by its header, not by position", () => {
+		const byHeader = [
+			"| ID | State | Limitation | Recorded in |",
+			"|---|---|---|---|",
+			"| FL-1 | closed | a | open review, round 2 |",
+			"| FL-2 | open | b | closed review, round 3 |",
+		].join("\n");
+		const text = section(
+			buildState(inputs({ limitations: byHeader })),
+			"## Limitations",
+		).join("\n");
+		expect(text).toContain("open 1 of 2");
+		expect(text).toContain("open ids: FL-2");
+		expect(text).not.toMatch(/FL-1(?!\d)/);
+	});
+
+	test("agrees with the archive's openIds on the same rows (one shared notion of closed)", () => {
+		const text = section(
+			buildState(inputs({ limitations })),
+			"## Limitations",
+		).join("\n");
+		const fromArchive = openIds(limitations).filter((id) =>
+			id.startsWith("FL-"),
+		);
+		expect(text).toContain(`open ids: ${fromArchive.join(", ")}`);
+		expect(text).toContain(`open ${fromArchive.length} of 16`);
 	});
 });
 
@@ -297,12 +368,34 @@ describe("buildState decisions", () => {
 });
 
 describe("buildState open questions", () => {
-	test("lists ids whose status is exactly 'open', numerically sorted", () => {
+	test("lists ids whose status is not closed ('default' is closed), numerically sorted", () => {
 		const text = section(buildState(inputs()), "## Open questions").join("\n");
-		expect(text).toMatch(/Q-01,\s*Q-9,\s*Q-10(?!\d)/);
-		expect(text).not.toContain("Q-03");
+		expect(text).toMatch(/Q-01,\s*Q-03,\s*Q-9,\s*Q-10(?!\d)/);
 		expect(text).not.toMatch(/Q-2(?!\d)/);
 		expect(text).not.toContain("synthetic question");
+	});
+
+	test("'open; asked ...' and 'partly answered ...; open' are open; 'default ...' and 'answered ...' are not", () => {
+		const openQuestions = [
+			"| ID | Question | Default | Status |",
+			"|---|---|---|---|",
+			"| Q-2 | q | d | default |",
+			"| Q-9 | q | d | default (the negotiation part is partly answered by D-017; see Q-27) |",
+			"| Q-43 | q | d | partly answered (D-023, D-045); open for a deployed server |",
+			"| Q-50 | q | d | partly answered (D-017); open for the inspection UI |",
+			"| Q-51 | q | d | answered 2030-01-25 (D-100): yes, to the owner's number only |",
+			"| Q-64 | q | d | open; ask before the first real send |",
+			"| Q-65 | q | d | open; asked 2030-01-25 |",
+			"| Q-66 | q | d | open; asked 2030-01-25 |",
+			"| Q-67 | q | d | open; asked 2030-01-25 |",
+		].join("\n");
+		const text = section(
+			buildState(inputs({ openQuestions })),
+			"## Open questions",
+		).join("\n");
+		expect(text).toContain("open: Q-43, Q-50, Q-64, Q-65, Q-66, Q-67");
+		const fromArchive = openIds(openQuestions);
+		expect(text).toContain(`open: ${fromArchive.join(", ")}`);
 	});
 
 	test("says 'none' when no question is open", () => {
