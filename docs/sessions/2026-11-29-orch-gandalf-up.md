@@ -293,3 +293,30 @@ Only 2 code lanes are active: up-ctx and up-evals. The 4th branch counted by the
 
 | 02:11 | 0 | C2b GREEN committed `23c77c2` (152 files 2849 passed). up-ctx unit work is complete at `23c77c2`; next: its full gate at this tip (after the running one ends), then ready-to-push. Coder idle; qa on E1b-REVIEW |
 | 02:13 | 0 | qa E1b-REVIEW: no gaps (all 3,030 skeletons played offline: seeded visits valid and inside demo hours; every caller_must holds with its beat and fails without it; fictional data only; no duplicate names; 20 sampled skeletons run keyless as "not measured"). Ruling on its pre-existing observation (report.ts:559: a not-measured run's hard-rule failure still adds "hard rule failed"): keep it (fails closed); named limit. Workers idle: every unit of parts 1-3 is done or parked for a key; parts 4-10 stay plan-only. Waiting on: the up-ctx full gate (lock), then the up-evals gate, then two ready-to-push |
+
+### Plan from 02:15 (CTO, on Bobby's standing word "finish the upgrades, decide reasonably")
+
+**First, merges.** K1-FIX is on k1/kernel (40b69f0 or newer). Order: up-gate, up-docs, up-evals, up-ctx. Method (my
+choice, to avoid any force push of a pushed lane): per lane, a new branch `lane/up-merge-<slug>` in a new worktree
+`~/Documents/gandalf-lanes/up-merge-<slug>`, cut from the current origin/k1/kernel; a no-fast-forward merge of the
+lane's tip; for up-docs, re-run `pnpm docs:archive` and `pnpm state` on the merged tree plus the line and id proof as
+an extra commit; for up-ctx, the OW-32 decision entry (next free D- id) and the limitations entries as an extra
+commit and the C8 scrub copy re-compared after RD-2; full `pnpm check` under the lock; a fresh Opus review subagent
+of the lane; ready-to-push saying "merge into k1/kernel: fast-forward k1/kernel to <sha>". The next lane's merge
+branch is cut from the new k1 tip once the CTO approves and it is pushed.
+
+**Then build (test first; at most 2 code lanes, at most 4 subagents), in this order:**
+1. Part 6: model lifecycle check in CI (a YAML of pinned and fallback models with retirement dates; fail at 60 days
+   without a passing regression run; touches ci.yml: flag it); idempotency audit of every side-effecting tool and
+   outbox send, a test per tool; agent SLO definitions computed from local eval and latency records.
+2. Part 8: per-stage latency instrumentation (STT final, LLM first token, TTS first audio) on top of E4; a
+   pronunciation lexicon with number read-back format tests.
+3. Part 7: hash-pin every tool definition with a change alert (Opus implementer, Opus review); an OWASP Agentic
+   Top 10 control map (doc). Rule of Two reader: design note only, Opus review; built later.
+4. Part 5: unknown-fact mining report (read-only over existing data); harness-pruning ablation runner (keyless part;
+   the runs need a key).
+5. Part 4: only the failure-to-scenario converter working on transcript files.
+
+**Not now:** the trace store (needs a migration; sits on the card-redaction write path, which waits for RD-2); all
+of part 9 UI (orch-gandalf's owner workplace; the freeze); part 10 (not before client 2); the contract and data-use
+clause (Bobby and legal); Mac driver isolation (plan only); anything with a key.
