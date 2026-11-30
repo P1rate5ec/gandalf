@@ -64,7 +64,7 @@ const fakeUrl = (scheme: string, userinfo: string, rest: string): string =>
 const EXPECTED_PLAN = [
 	{
 		id: "gate",
-		commands: ["pnpm check", "pnpm sim:all"],
+		commands: ["pnpm check", "pnpm models:lifecycle", "pnpm sim:all"],
 		skipped: [
 			"0 uses actions/checkout",
 			"1 uses actions/setup-node",
