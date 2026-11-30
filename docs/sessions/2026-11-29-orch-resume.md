@@ -89,3 +89,6 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   ruling `c3c3b8c` on `lane/w1-f01b`; blocked sent. F01-Q2 (qa's guard trim) dropped: the guards stay in qa's worktree `f01-qa` for when
   F-01 resumes. Docs: F01-DOC2 `6585874`, D10-DOC2 `a0bef21`. Next: D10 round 2 GREEN (Opus implementer, running), qa's edge-case review of
   D-126, a fresh Opus re-review of D10; then the gates (k1, F-04, D10), int2 from k1 + F-04 (+ D10).
+- 23:35 CTO (Bobby's delegation): F-01 resumes as F-01c (D-129, Bobby via CTO), built after D10 round 2 on its shared digit counter; qa
+  writes its REDs; at most 2 rounds. Lane table: D10 round 2 -> qa D-126 review -> fresh Opus D10 review; F-01c REDs (qa) pipelined once
+  D10's counter is known; gates; int2 from k1 + F-04 only.

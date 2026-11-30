@@ -1184,3 +1184,10 @@ still his to check.
   whole-note check counts system-written digits (booking times, counts) and hides the call-back number in 16% of notes with one booking,
   42% with two; R3-2 (medium, invariant 6): it ignores digit words and CJK numerals; R3-3 (medium): C-2 only partly fixed. F-01 stays out of
   `main`; `lane/w1-int2` is rebuilt from `k1/kernel` + F-04 only. Resuming F-01 is Bobby's call, with the redesign in the report's ruling.
+- **D-129 F-01 resumes as a new unit, F-01c (Bobby via CTO, 2026-11-29 23:35: "anything that gets blocked just keep the agents working").**
+  Not a fourth round. Design: the whole-note card check judges only caller-spoken digits, joined across the caller's turns; system-written
+  text (booking times, dates, the call-back number) is left out of the count. One shared digit normaliser and counter for every check
+  (digit words, spaced, dashed, full-width digits), reusing D10's once its round 2 lands; F-01c is built on that result. RED first by qa,
+  frozen: pins R3-1 (a note with a booking keeps its call-back number; system digits never trip the card check) and R3-2 (digit-word cards
+  are caught), and keeps the nine tests of `7735929`. Opus implementer, then a fresh Opus check. At most 2 rounds; if it still fails, it
+  parks for Bobby with the findings and F-01 stays out of `main`. Meanwhile `lane/w1-int2` is rebuilt from `k1/kernel` + F-04 only.
