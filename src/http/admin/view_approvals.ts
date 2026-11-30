@@ -16,6 +16,7 @@ import type {
 import type { Answered } from "../../services/office/lately.js";
 import type { DocumentShown } from "../../services/office/release.js";
 import { documentField } from "./approval_actions.js";
+import { mayBeCardAddress, NOT_SHOWN } from "./card_address.js";
 import {
 	block,
 	col,
@@ -35,7 +36,8 @@ import { buttonForm } from "./view_functions.js";
 
 /*
  * What waits for the owner's yes, all of it on one page. Each card shows everything a yes would
- * cover: the exact words, the whole address, the document, who else it goes to.
+ * cover: the exact words, the whole address, the document, who else it goes to. An address that may
+ * be a card number is not shown, and then there is no yes to give here.
  */
 
 const TITLE = "Approvals";
@@ -47,6 +49,9 @@ const LINES: Readonly<Record<Sending, string>> = {
 	on: `${sendingWords("on")}. This may go out.`,
 	not_known: sendingWords("not_known"),
 };
+/** Over a card whose address is not shown. */
+const NO_YES =
+	"Its address may be a card number, so it cannot be approved here.";
 /** A visit's own message is made again by the program when the visit moves. */
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
@@ -110,6 +115,7 @@ const ask = (
 	);
 
 function message(item: MessageItem, fmt: Formatter): Shown {
+	const hidden = mayBeCardAddress(item.to);
 	const fields = {
 		id: item.id,
 		content_sha256: item.content_sha256,
@@ -123,38 +129,44 @@ function message(item: MessageItem, fmt: Formatter): Shown {
 		title: label(item.template),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(item.to)],
+			["To", hidden ? NOT_SHOWN : said(item.to)],
 			...person(item.recipient_name, item.contact_id),
 			...(item.document === null
 				? []
 				: [["Goes with", documentShown(item.document, fmt)] as const]),
 			["Words", said(item.body)],
 		],
-		notes: item.about_visit && item.document === null ? [VISIT] : [],
-		answers: html`${ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
-		yes: true,
+		notes: [
+			...(hidden ? [NO_YES] : []),
+			...(item.about_visit && item.document === null ? [VISIT] : []),
+		],
+		answers: html`${hidden ? "" : ask("message/approve", "Approve", fields)}${ask("message/drop", "Decline", fields)}${change}`,
+		yes: !hidden,
 	};
 }
 
 function followUp(item: FollowUpItem): Shown {
-	const yes = item.can_approve && item.payload_sha256 !== null;
+	const hidden = mayBeCardAddress(item.to);
+	const yes = !hidden && item.can_approve && item.payload_sha256 !== null;
 	return {
 		title: label(item.trigger_id),
 		facts: [
 			["By", label(item.channel)],
-			["To", said(item.to)],
+			["To", hidden ? NOT_SHOWN : said(item.to)],
 			...person(item.recipient_name, item.contact_id),
 			["Words", item.body === null ? "Cannot be made now" : said(item.body)],
 		],
 		notes: yes
 			? []
-			: [
-					item.body === null
-						? "It cannot be made as it stands, so it cannot go."
-						: item.shown_sha256 === item.payload_sha256
-							? "Its last moment has passed, so it cannot go."
-							: "Its words have changed since it was prepared, so it cannot go.",
-				],
+			: hidden
+				? [NO_YES]
+				: [
+						item.body === null
+							? "It cannot be made as it stands, so it cannot go."
+							: item.shown_sha256 === item.payload_sha256
+								? "Its last moment has passed, so it cannot go."
+								: "Its words have changed since it was prepared, so it cannot go.",
+					],
 		answers: html`${
 			yes
 				? ask("follow-up/approve", "Approve", {

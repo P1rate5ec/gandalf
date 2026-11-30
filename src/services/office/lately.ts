@@ -7,9 +7,10 @@ import {
 } from "../../db/schema.js";
 import { followUpKey, outboundKey } from "../delivery/shown.js";
 import { isUuid, type ServiceDeps } from "../deps.js";
+import { masked } from "../follow_ups/console.js";
 import { outboxIdsOf } from "../follow_ups/outbox_ids.js";
 
-/** The messages and the automatic messages that were answered last, by whom ever. Reads only. */
+/** The messages and the automatic messages that were answered last, by whom ever. Reads only; addresses are masked. */
 
 const YES: ReadonlyMap<string, boolean> = new Map([
 	["outbound_message_approved", true],
@@ -25,6 +26,7 @@ export interface Answered {
 	readonly yes: boolean;
 	/** A message's template, or what an automatic message is for. */
 	readonly what: string;
+	/** A message's address, masked as the console masks it; an automatic message's person. */
 	readonly to: string | null;
 	/** The message's status, or the state of the queue's row. */
 	readonly status: string;
@@ -52,6 +54,7 @@ export async function latelyAnswered(deps: ServiceDeps): Promise<Answered[]> {
 				.select({
 					id: outboundMessages.id,
 					template: outboundMessages.template,
+					channel: outboundMessages.channel,
 					to: outboundMessages.toAddress,
 					status: outboundMessages.status,
 				})
@@ -85,7 +88,7 @@ export async function latelyAnswered(deps: ServiceDeps): Promise<Answered[]> {
 					at,
 					yes,
 					what: message.template,
-					to: message.to,
+					to: masked(message.channel, message.to),
 					status: message.status,
 					key: outboundKey(message.id),
 				},

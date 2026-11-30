@@ -11,6 +11,7 @@ import {
 import {
 	approveShownFollowUp,
 	declineShownFollowUp,
+	listWaitingFollowUps,
 } from "../../services/follow_ups/waiting.js";
 import type {
 	AnswerResult,
@@ -21,6 +22,7 @@ import {
 	type DocumentSeen,
 } from "../../services/office/release.js";
 import { withdrawalOf } from "../../services/office/withdrawn.js";
+import { mayBeCardAddress } from "./card_address.js";
 
 /*
  * The seven answers of /approvals: which fields each form sends, which service answers, and what is
@@ -65,6 +67,11 @@ const refused = (words: string, status: 400 | 422 | 503 = 422): Said => ({
 	status,
 	words,
 });
+
+/** Its address is not shown on the page, so no yes to it is taken from a form either. */
+const CARD = refused(
+	"Its address may be a card number, so it cannot be approved here.",
+);
 
 /** Where an answer goes back to. No address of a form is followed. */
 const BACK = { home: "/", approvals: "/approvals" } as const;
@@ -181,15 +188,21 @@ const onMessage = z.strictObject({ id, content_sha256: sha, document, from });
 const onCampaign = z.strictObject({ id, content_sha256: sha, from });
 
 const messageAnswer = (which: "approve" | "drop") =>
-	answer(onMessage, (deps, input) =>
-		message(deps, input, (port) =>
+	answer(onMessage, async (deps, input) => {
+		if (which === "approve" && deps.messages !== undefined) {
+			const waiting = (await deps.messages.list()).find(
+				(one) => one.id === input.id,
+			);
+			if (waiting !== undefined && mayBeCardAddress(waiting.to)) return CARD;
+		}
+		return message(deps, input, (port) =>
 			port[which]({
 				message_id: input.id,
 				content_sha256: input.content_sha256,
 				document: input.document,
 			}),
-		),
-	);
+		);
+	});
 
 export const APPROVAL_ANSWERS: ReadonlyMap<string, ApprovalAnswer> = new Map([
 	["message/approve", messageAnswer("approve")],
@@ -212,13 +225,18 @@ export const APPROVAL_ANSWERS: ReadonlyMap<string, ApprovalAnswer> = new Map([
 		"follow-up/approve",
 		answer(
 			z.strictObject({ id, payload_sha256: sha, from }),
-			async ({ services }, input) =>
-				ofOwner(
+			async ({ services }, input) => {
+				const waiting = (await listWaitingFollowUps(services)).find(
+					(one) => one.queue_id === input.id,
+				);
+				if (waiting !== undefined && mayBeCardAddress(waiting.to)) return CARD;
+				return ofOwner(
 					await approveShownFollowUp(services, {
 						queue_id: input.id,
 						payload_sha256: input.payload_sha256,
 					}),
-				),
+				);
+			},
 		),
 	],
 	[
