@@ -82,6 +82,22 @@ async function seed(): Promise<void> {
 
 const data = (r: { data?: unknown }) => r.data as Record<string, unknown>;
 
+/**
+ * The rows as the tool sends them: every field unchanged except last_at, an ISO string (ruling
+ * P5a2-R2), and the label of a product, service or area row, which is what a caller asked for:
+ * it is null in the row and sent fenced as untrusted beside the data, as list_unanswered does
+ * (ruling P5a2-R3). A fact's label is a topic id and a passed-to-team label is a code title.
+ */
+const CALLER_WORDED = new Set(["product", "service", "area"]);
+const asSent = (
+	rows: readonly { kind: string; label: string; last_at: Date }[],
+) =>
+	rows.map((row) => ({
+		...row,
+		label: CALLER_WORDED.has(row.kind) ? null : row.label,
+		last_at: row.last_at.toISOString(),
+	}));
+
 describe("what the tool declares", () => {
 	test("it is registered, reads only, needs no yes and is repeatable", () => {
 		const registry = createOwnerRegistry();
@@ -123,7 +139,10 @@ describe("what the tool declares", () => {
 		await seed();
 		const result = await bench.run(NAME, { days: 0 });
 		expect(result).toMatchObject({ code: "invalid_arguments" });
-		expect(result.data).toBeUndefined();
+		// Ruling P5a2-R1: a schema refusal carries data.issues; what must be absent is the report.
+		expect(
+			(result.data as { rows?: unknown } | undefined)?.rows,
+		).toBeUndefined();
 	});
 });
 
@@ -135,7 +154,8 @@ describe("what it returns", () => {
 		const now = deps.clock.now();
 		const expected = await weeklyUnknownReport(deps, { now, days: 7 });
 		expect(expected.length).toBe(3);
-		expect(data(result).rows).toEqual(expected);
+		// Ruling P5a2-R2: last_at goes to the model as an ISO string (a Date would be scrubbed to {}).
+		expect(data(result).rows).toEqual(asSent(expected));
 		expect(data(result).window).toEqual({
 			from: new Date(now.getTime() - 7 * DAY).toISOString(),
 			to: now.toISOString(),
@@ -147,7 +167,7 @@ describe("what it returns", () => {
 		const result = await bench.run(NAME, { days: 30 });
 		const now = deps.clock.now();
 		expect(data(result).rows).toEqual(
-			await weeklyUnknownReport(deps, { now, days: 30 }),
+			asSent(await weeklyUnknownReport(deps, { now, days: 30 })),
 		);
 		expect(data(result).window).toEqual({
 			from: new Date(now.getTime() - 30 * DAY).toISOString(),
