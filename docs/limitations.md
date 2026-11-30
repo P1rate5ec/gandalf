@@ -52,6 +52,13 @@ other finding of the wave is closed, pinned or registered. The sentences above t
 closed" or "is still not called closed" were true when written and are kept. Nothing has met a real
 model, a real call, hosted CI or a deployed database.
 
+## Archived sections
+
+Older dated sections live verbatim in docs/archive/limitations-archive.md (moved by `pnpm docs:archive`).
+
+
+Still open in the archive: none
+
 ## Verdict at `e125ddd` (2026-11-12, end of the first build session)
 
 Phase 1a (the provider-independent core) is **not accepted yet**. The independent

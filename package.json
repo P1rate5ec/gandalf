@@ -13,6 +13,8 @@
     "format": "biome check --write .",
     "test": "vitest run",
     "boundaries": "tsx scripts/check_import_boundaries.ts",
+    "state": "tsx scripts/gen_state.ts",
+    "docs:archive": "tsx scripts/archive_docs.ts",
     "check": "biome check . && tsc --noEmit && tsx scripts/check_import_boundaries.ts && vitest run",
     "check:fast": "tsx scripts/check_fast.ts",
     "nightly": "tsx scripts/nightly.ts",
