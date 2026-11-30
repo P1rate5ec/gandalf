@@ -293,3 +293,31 @@ test("the list builds no note", async () => {
 		);
 	}
 });
+
+// D-124 (C-6): the call page's "Called from" gets the note's own card check (D-116, "on the page
+// and in the text"). The note already hides such a caller ID; the Who card beside it may not.
+describe("the caller ID in the Who card", () => {
+	/** The Who card of a call page, whole. */
+	async function whoCard(id: string): Promise<string> {
+		const page = await get(id);
+		expect(page.statusCode).toBe(200);
+		const m = /<section id="who"[^>]*>[\s\S]*?<\/section>/.exec(page.body);
+		if (m === null) throw new Error("no who section");
+		return m[0];
+	}
+
+	test("a caller ID that may be a card is not shown anywhere on the page", async () => {
+		const id = await call({ fromE164: "+378282246310005" });
+		const page = await get(id);
+		expect(page.body).not.toContain("378282246310005");
+		expect(await whoCard(id)).toContain(
+			"a number not shown (it may be a card number)",
+		);
+	});
+
+	test("an ordinary caller ID still shows", async () => {
+		const s = await whoCard(await call());
+		expect(s).toContain("+14165550199");
+		expect(s).not.toContain("not shown");
+	});
+});

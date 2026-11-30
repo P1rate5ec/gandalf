@@ -120,6 +120,8 @@ test("m-1 (D-121): five locked reads, each short: the note gives up near 500 ms 
 		`${TODAY(id, 2)} ${noteText(note as NonNullable<typeof note>)}`,
 	);
 	expect(logs).toEqual([]);
+	// D-124 (C-5): after a note that was built, the emergency's own timeout is back too.
+	expect(control.timeout).toBe("3s");
 
 	const holders = new Map<string, pg.Client>();
 	const watcher = await scratch.client("owner");
