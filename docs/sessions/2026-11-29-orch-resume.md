@@ -33,3 +33,8 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   expected under 1000; run by the lead). The guard refuses the lead's writes under `var/wt` (tests, commits), so F-01 work moves to a new
   branch `lane/w1-f01b` at `69ac64b` in `~/Documents/gandalf-lanes/f01` (D-115); the tests were copied there by reading and committed
   `2d6efc8`. The coder's F01-R2 diff in `var/wt/w1-f01` will be carried over the same way; `lane/w1-f01` then fast-forwards to `lane/w1-f01b`.
+- 22:15 CTO (Bobby's word, 22:05): a second team (orch-gandalf-up) runs the upgrade backlog on `lane/up-*` in `~/Documents/gandalf-lanes/up-*`;
+  never touched by this team. Feature freeze: no resale, back office, campaigns or website work until real calls. Hot shared files get a
+  `team-msg fyi` first; migrations one lane at a time across both teams (CTO rules); heavy gates under `lockf`, taking turns.
+  Read here as: F-03a, F-03b, UI-03, the registry lane and the Q-66 lane are parked; this run finishes F-01, D10, F-04, the k1 + F-04 merge
+  and the int2 rebuild. fyi sent (decisions.md touched; the freeze reading; migration 0019 is F-01's, none new).
