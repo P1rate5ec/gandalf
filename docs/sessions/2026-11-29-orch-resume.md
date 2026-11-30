@@ -72,6 +72,6 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 - 23:00 D10 GREEN (Opus implementer) `6b12c4b`: frozen REDs 394 of 403; neighbours green but HR-5e; tsc, biome, boundaries 0. The 9 and
   HR-5e conflict over the remainder beside the mark: D-126 folds D-125 into D10 round 2 (the last). Opus test author on the pin flips and
   the continuation pins; then the implementer; then qa's edge-case review of the rule; then a fresh Opus re-review. fyi sent to the CTO.
-- 23:30 D10 round 2 REDs (Opus test author) frozen `efb47dd`: 46 red of 439 (remainder.test.ts 18 of 27 new; flipped pins; glued 20+
+- 23:13 D10 round 2 REDs (Opus test author) frozen `efb47dd`: 46 red of 439 (remainder.test.ts 18 of 27 new; flipped pins; glued 20+
   digit groups: `redactCardNumbers` and `detectCrossTurnCard` give them no mark today, on main too). Implementer (same Opus subagent) on
   round 2, the last. Coder: F01-R4; qa: F01-Q1.
