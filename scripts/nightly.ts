@@ -1,18 +1,56 @@
 /**
  * Nightly jobs: `pnpm nightly <gate|evals>`. Each job runs under the shared machine
  * lock and skips (exit 3) when the Mac is overloaded or the input cannot be trusted.
- *   gate:  the recorded local CI (`pnpm ci:local --record`).
+ *   gate:  the local CI (`pnpm ci:local`). Not `--record`: that writes a tracked file
+ *          and refuses a dirty tree. Its result goes under the ignored var/ folder.
  *   evals: the live caller evals under a hard spend cap. Spends real money; needs
  *          NIGHTLY_EVAL_MAX_USD (a positive decimal, at most EVAL_USD_CEILING).
+ * A job waits a bounded time for the lock, then gives up and says so.
  * Usage: tsx scripts/nightly.ts <gate|evals> [--max-load-per-cpu <n>]
  */
 import { spawnSync } from "node:child_process";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { cpus, loadavg } from "node:os";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const NIGHTLY_LOCK = "/tmp/agent-team-gate.lock";
 export const EVAL_USD_CEILING = 10;
+export const NIGHTLY_LOCK_WAIT_SECONDS = 2 * 3600;
+export const NIGHTLY_GATE_RESULTS = "var/nightly/gate_runs.jsonl";
+/** lockf's exit when the wait for the lock ran out (EX_TEMPFAIL). */
+const LOCK_TIMEOUT_EXIT = 75;
+const LOCKED = ["-k", "-t", String(NIGHTLY_LOCK_WAIT_SECONDS), NIGHTLY_LOCK];
+
+export type GateResult = {
+	startedAt: string;
+	finishedAt: string;
+	exitCode: number;
+	reason: string;
+};
+
+/** Appends one night's result under var/ and returns the file's path. */
+export function appendGateResult(root: string, result: GateResult): string {
+	const path = join(root, NIGHTLY_GATE_RESULTS);
+	mkdirSync(dirname(path), { recursive: true });
+	appendFileSync(path, `${JSON.stringify(result)}\n`);
+	return path;
+}
+
+/** What a finished lockf run means: its exit code and one line saying so. */
+export function nightlyExit(
+	job: NightlyJob,
+	status: number | null,
+): { exitCode: number; line: string } {
+	if (status === LOCK_TIMEOUT_EXIT)
+		return {
+			exitCode: status,
+			line: `nightly ${job}: timed out after ${NIGHTLY_LOCK_WAIT_SECONDS}s waiting for the lock ${NIGHTLY_LOCK}`,
+		};
+	if (status === null)
+		return { exitCode: 1, line: `nightly ${job}: ended without an exit code` };
+	return { exitCode: status, line: `nightly ${job}: exit ${status}` };
+}
 
 export type NightlyJob = "gate" | "evals";
 
@@ -57,8 +95,8 @@ export function planNightly(input: NightlyInput): NightlyPlan {
 		return {
 			run: true,
 			cmd: "lockf",
-			args: ["-k", NIGHTLY_LOCK, "pnpm", "ci:local", "--record"],
-			reason: `${load}; running the recorded local CI`,
+			args: [...LOCKED, "pnpm", "ci:local"],
+			reason: `${load}; running the local CI`,
 		};
 	const budget = input.env[BUDGET_VAR];
 	if (
@@ -74,8 +112,7 @@ export function planNightly(input: NightlyInput): NightlyPlan {
 		run: true,
 		cmd: "lockf",
 		args: [
-			"-k",
-			NIGHTLY_LOCK,
+			...LOCKED,
 			"pnpm",
 			"eval:callers",
 			"--live",
@@ -130,8 +167,22 @@ function main(): void {
 	});
 	process.stdout.write(`nightly ${parsed.job}: ${plan.reason}\n`);
 	if (!plan.run) process.exit(plan.exitCode);
-	const result = spawnSync(plan.cmd, plan.args, { stdio: "inherit" });
-	process.exit(result.status ?? 1);
+	const root = resolve(join(dirname(fileURLToPath(import.meta.url)), ".."));
+	const startedAt = new Date().toISOString();
+	const result = spawnSync(plan.cmd, plan.args, {
+		cwd: root,
+		stdio: "inherit",
+	});
+	const outcome = nightlyExit(parsed.job, result.status);
+	process.stdout.write(`${outcome.line}\n`);
+	if (parsed.job === "gate")
+		appendGateResult(root, {
+			startedAt,
+			finishedAt: new Date().toISOString(),
+			exitCode: outcome.exitCode,
+			reason: plan.reason,
+		});
+	process.exit(outcome.exitCode);
 }
 
 if (

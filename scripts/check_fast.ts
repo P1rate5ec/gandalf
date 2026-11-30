@@ -1,9 +1,10 @@
 /**
  * Tiered gate: `pnpm check:fast`. It plans from the files changed on this branch.
- * A change that vitest's import graph cannot see (configuration, data, a deleted
- * source file) selects the full gate; anything else runs lint on the changed
- * files, tsc, the boundary check, the security tests, and the affected tests.
- * It fails closed: an unreadable base, or a path it cannot trust, selects full.
+ * Fast only when every change is a present .ts file under src/, tests/ or scripts/
+ * (each src/ and scripts/ one with a test that selects it) or markdown no test reads:
+ * lint on those files, tsc, the boundary check, the security tests, the affected tests.
+ * Anything else selects the full gate. It fails closed: an unreadable base, a path it
+ * cannot trust, or no answer about a file's tests selects full.
  * Usage: tsx scripts/check_fast.ts [--base <ref>] [--dry-run]
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -38,10 +39,20 @@ export const FULL_TRIGGERS: readonly string[] = [
 	"scripts/check_fast.ts",
 ];
 
-/** Roots whose non-TypeScript, non-markdown files are outside vitest's import graph. */
-const DATA_ROOTS = ["src/", "tests/", "config/", "evals/", "references/"];
-const LINT_EXTENSIONS = [".ts", ".js", ".mjs", ".cjs", ".json", ".jsonc"];
-const RELATED_ROOTS = ["src/", "tests/", "scripts/"];
+/** Where `vitest related` looks for a changed TypeScript file. */
+const CODE_ROOTS = ["src/", "tests/", "scripts/"];
+/** Roots whose files tests run or read as text; `related` must also select a test here. */
+const SOURCE_ROOTS = ["src/", "scripts/"];
+/** Markdown under these is (or may be) read by a test. */
+const READ_MARKDOWN_ROOTS = [
+	...CODE_ROOTS,
+	"config/",
+	"evals/",
+	"testdrive/",
+	"native/",
+	"docs/decisions/",
+	"docs/superpowers/",
+];
 const DEFAULT_BASE = "origin/k1/kernel";
 /** More changed paths than this go to the full gate instead of onto an argv. */
 const MAX_PATHS = 2000;
@@ -57,10 +68,6 @@ const SECURITY: Step = {
 	cmd: "vitest",
 	args: ["run", "tests/security"],
 };
-
-function hasExtension(path: string, extensions: readonly string[]): boolean {
-	return extensions.some((ext) => path.endsWith(ext));
-}
 
 /** Case is ignored: on a case-insensitive disk, another spelling is the same file. */
 function underAny(path: string, roots: readonly string[]): boolean {
@@ -107,9 +114,13 @@ export function fullPlan(reason: string): Plan {
 	};
 }
 
+/** The tests `vitest related` would select for a file. Unknown means none: the full gate. */
+export type TestsFor = (path: string) => readonly string[];
+
 export function planFastGate(
 	changed: readonly string[],
 	exists: (path: string) => boolean = existsSync,
+	testsFor: TestsFor = () => [],
 ): Plan {
 	// Rules and tool args use the normalised path; reasons name it as it was given.
 	const given = new Map(changed.map((path) => [normalise(path), path]));
@@ -118,47 +129,52 @@ export function planFastGate(
 	if (paths.length > MAX_PATHS)
 		return fullPlan(`${paths.length} changed paths, more than ${MAX_PATHS}`);
 	const reasons: string[] = [];
+	const code: string[] = [];
 	for (const [path, name] of given) {
 		if (triggerFor(path)) {
 			reasons.push(`${name} is a full-suite trigger`);
-		} else if (
-			underAny(path, DATA_ROOTS) &&
-			!path.endsWith(".ts") &&
-			!path.endsWith(".md")
-		) {
-			reasons.push(`${name} is data outside the import graph`);
-		} else if (
-			underAny(path, ["src/"]) &&
-			path.endsWith(".ts") &&
-			!exists(path)
-		) {
-			reasons.push(`${name} was deleted from src/`);
+		} else if (path.toLowerCase().endsWith(".md")) {
+			if (underAny(path, READ_MARKDOWN_ROOTS))
+				reasons.push(`${name} is markdown a test may read`);
+		} else if (!path.endsWith(".ts") || !underAny(path, CODE_ROOTS)) {
+			reasons.push(`${name} is outside what the import graph covers`);
+		} else if (!exists(path)) {
+			reasons.push(`${name} was deleted`);
+		} else code.push(path);
+	}
+	if (reasons.length > 0) return fullPlan(reasons.join("; "));
+
+	// A test can run a source as a child process or read it as text, which `related`
+	// cannot see: it would then select nothing and pass.
+	for (const path of code.filter((p) => underAny(p, SOURCE_ROOTS))) {
+		const name = given.get(path) ?? path;
+		try {
+			if (testsFor(path).length === 0)
+				reasons.push(`${name} has no test that related would select`);
+		} catch {
+			reasons.push(`the tests for ${name} could not be listed`);
 		}
 	}
 	if (reasons.length > 0) return fullPlan(reasons.join("; "));
 
-	const live = paths.filter((p) => exists(p)).sort();
-	const lint = live.filter((p) => hasExtension(p, LINT_EXTENSIONS));
-	const related = live.filter(
-		(p) => p.endsWith(".ts") && underAny(p, RELATED_ROOTS),
-	);
+	code.sort();
 	const steps: Step[] = [];
-	if (lint.length > 0)
+	if (code.length > 0)
 		steps.push({
 			name: "biome",
 			cmd: "biome",
-			args: ["check", "--no-errors-on-unmatched", ...lint],
+			args: ["check", "--no-errors-on-unmatched", ...code],
 		});
 	steps.push(TSC, BOUNDARIES, SECURITY);
-	if (related.length > 0)
+	if (code.length > 0)
 		steps.push({
 			name: "affected",
 			cmd: "vitest",
-			args: ["related", "--run", "--passWithNoTests", ...related],
+			args: ["related", "--run", "--passWithNoTests", ...code],
 		});
 	return {
 		mode: "fast",
-		reason: `${live.length} changed file(s) present, none force the full suite`,
+		reason: `${code.length} changed TypeScript file(s), none force the full suite`,
 		steps,
 	};
 }
@@ -213,7 +229,52 @@ function seconds(ms: number): string {
 	return (ms / 1000).toFixed(1);
 }
 
-function main(): void {
+/**
+ * Asks vitest which test files `related` would select for each file, without running any:
+ * one instance, its `related` setting changed per file. A file whose answer cannot be got
+ * is left out, and asking for it then throws.
+ */
+async function relatedTests(paths: readonly string[]): Promise<TestsFor> {
+	const found = new Map<string, readonly string[]>();
+	try {
+		const { createVitest } = await import("vitest/node");
+		const vitest = await createVitest("test", { watch: false });
+		try {
+			for (const path of paths) {
+				vitest.config.related = [resolve(path)];
+				const specs = await vitest.getRelevantTestSpecifications();
+				found.set(
+					path,
+					specs.map((spec) => spec.moduleId),
+				);
+			}
+		} finally {
+			await vitest.close();
+		}
+	} catch (error) {
+		const why = (error as Error).message.split("\n")[0];
+		process.stderr.write(`check:fast: cannot list related tests (${why})\n`);
+	}
+	return (path) => {
+		const tests = found.get(path);
+		if (tests === undefined) throw new Error(`no answer for ${path}`);
+		return tests;
+	};
+}
+
+/** Plans from git; vitest is asked only when nothing else already forces the full gate. */
+async function planFromGit(base: string): Promise<Plan> {
+	const changed = collectChanged(git, base);
+	const asked: string[] = [];
+	const first = planFastGate(changed, existsSync, (path) => {
+		asked.push(path);
+		return [path];
+	});
+	if (first.mode === "full" || asked.length === 0) return first;
+	return planFastGate(changed, existsSync, await relatedTests(asked));
+}
+
+async function main(): Promise<void> {
 	const root = resolve(join(dirname(fileURLToPath(import.meta.url)), ".."));
 	process.chdir(root);
 	let args: Args;
@@ -225,7 +286,7 @@ function main(): void {
 	}
 	let plan: Plan;
 	try {
-		plan = planFastGate(collectChanged(git, args.base));
+		plan = await planFromGit(args.base);
 	} catch (error) {
 		const why = (error as Error).message.split("\n")[0];
 		process.stderr.write(`check:fast: cannot plan (${why}); using full\n`);
@@ -258,5 +319,5 @@ if (
 	process.argv[1] !== undefined &&
 	resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-	main();
+	await main();
 }

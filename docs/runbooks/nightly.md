@@ -4,8 +4,10 @@
 
 ## Jobs
 
-- `gate`: runs `pnpm ci:local --record` (the full local CI, recorded) under
-  `lockf -k /tmp/agent-team-gate.lock`, the shared machine gate lock.
+- `gate`: runs `pnpm ci:local` (the full local CI) under `lockf -k -t 7200 /tmp/agent-team-gate.lock`,
+  the shared machine gate lock, waiting at most two hours for it (a timeout exits non-zero and says so).
+  It never writes a tracked file: each result is one JSON line in `var/nightly/gate_runs.jsonl`
+  (ignored by git), so the checkout stays clean night after night.
 - `evals`: runs `pnpm eval:callers --live --max-usd <budget> --repeats 5` under the same lock.
 
 ## Load guard
@@ -24,4 +26,6 @@ No agent installs the schedule. To schedule the gate job yourself: copy
 `scripts/launchd/gandalf-nightly.plist.example` to `~/Library/LaunchAgents/local.gandalf.nightly-gate.plist`,
 replace `/PATH/TO/gandalf` in the WorkingDirectory and log paths (create `var/nightly/`),
 then run `launchctl load ~/Library/LaunchAgents/local.gandalf.nightly-gate.plist`.
-The plist holds no secrets and no environment variables.
+The plist holds no secrets and no environment variables. launchd starts jobs with a minimal PATH, so
+`/usr/bin/env pnpm` may not find pnpm: add an `EnvironmentVariables` PATH entry that includes the folder
+`which pnpm` prints.
