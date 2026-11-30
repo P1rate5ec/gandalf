@@ -77,6 +77,7 @@ voicemail's audio stays at the phone company; what is kept here is its id and le
 | WhatsApp, in and out | `TWILIO_WHATSAPP_NUMBER` |
 | Follow-ups the engine made | `DELIVERY_FOLLOW_UPS` |
 | Emergency alerts to the owner | `DELIVERY_OWNER_ALERTS`, `OWNER_ALERT_TO`, `OWNER_ALERT_CHANNEL`, `OWNER_ALERT_SECOND_TO`, `OWNER_ALERT_CHASE_MINUTES`, `OWNER_ALERT_MAX_CHASES`; both numbers on `DELIVERY_ALLOW_LIST`; `pnpm deliver --loop` running; `pnpm alerts --ack` stops it |
+| A text to you after each call | `DELIVERY_CALL_NOTES`, `OWNER_ALERT_TO`; that number on `DELIVERY_ALLOW_LIST`; `pnpm deliver --loop` running. One text message (never WhatsApp) a minute or more after a phone call ends, to that number only: the call's note, as on its page. At most 50 in any 24 hours, then one line, "More calls came in. Open the app." It holds a name and a number: they stay on your phone and with the phone company after a person is erased here (Q-64). Not for website forms, chats, texts, the test phone or a simulated call. Needs migration 0019 |
 | Email | `RESEND_API_KEY`, `RESEND_FROM` (a domain verified with the provider), `RESEND_WEBHOOK_SECRET` for reports at `/email/status` |
 | Limits | `DELIVERY_MAX_AGE_HOURS`, `DELIVERY_DAILY_CAP`, `DELIVERY_DAILY_CAP_PER_RECIPIENT` |
 | Everyone, not a list | `DELIVERY_ALLOW_LIST=everyone`, the one word |

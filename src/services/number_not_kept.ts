@@ -1,6 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { pendingActions } from "../db/schema.js";
 import type { ServiceDeps } from "./deps.js";
+import { PHONE_NOT_KEPT } from "./details_marks.js";
 import { upsertTaskForCall } from "./intake.js";
 
 /*
@@ -15,8 +16,7 @@ export const NUMBER_NOT_KEPT = {
 	body: "A phone number was given on this call but not kept, because its digits may have been part of a payment card, and the caller did not give another. Read the call record; if the call came from a number, it is on the call and is not confirmed.",
 } as const;
 
-/** The mark in a read-back's `result`: the phone it held was withdrawn. */
-export const PHONE_NOT_KEPT = "phone_not_kept";
+export { PHONE_NOT_KEPT } from "./details_marks.js";
 
 const PHONE_FIELDS: readonly string[] = ["phone_e164", "phone_raw"];
 

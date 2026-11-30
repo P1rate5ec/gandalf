@@ -1,3 +1,4 @@
+import { mayBeCard } from "../../domain/call_note/strip.js";
 import type { CallView } from "../../services/inspection.js";
 import type { LeadPhoto } from "../../services/website/photos.js";
 import {
@@ -17,6 +18,13 @@ import { callDetails, notConfirmedHeard } from "./view_call_details.js";
 import { callNote } from "./view_call_note.js";
 import { isWords, SPEAKERS, type Turn } from "./view_call_words.js";
 
+/** The caller ID, with the note's own card check (D-116, D-124 C-6): it is on the page beside the note. */
+function calledFrom(from: string | null): SafeHtml | string {
+	if (from === null) return "Unknown";
+	if (mayBeCard(from)) return "a number not shown (it may be a card number)";
+	return html`<span class="mono">${from}</span>`;
+}
+
 /** Who the call is with, as far as the record goes. Nothing here is called confirmed. */
 function who(view: CallView, fmt: Formatter): SafeHtml {
 	const { call } = view;
@@ -27,7 +35,7 @@ function who(view: CallView, fmt: Formatter): SafeHtml {
 	return html`<section id="who" class="panel side-card" aria-label="Who"><h2>Who</h2>
 <dl class="facts">
 <dt>On file as</dt><dd>${contact}</dd>
-<dt>Called from</dt><dd>${call.fromE164 === null ? "Unknown" : html`<span class="mono">${call.fromE164}</span>`}<span class="cell-sub">The number the call came from. It does not prove who called.</span></dd>
+<dt>Called from</dt><dd>${calledFrom(call.fromE164)}<span class="cell-sub">The number the call came from. It does not prove who called.</span></dd>
 <dt>When</dt><dd class="when">${fmt.time(call.startedAt)}</dd>
 </dl>
 </section>`;

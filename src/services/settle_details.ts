@@ -11,6 +11,7 @@ import {
 	saveUnverifiedCallerDetails,
 } from "./contacts.js";
 import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
+import { DETAILS, resultOf } from "./details_marks.js";
 import { upsertTaskForCall } from "./intake.js";
 import type { PendingActionRow } from "./pending_actions.js";
 import { lockPhone } from "./phone_plan.js";
@@ -20,7 +21,7 @@ import { lockPhone } from "./phone_plan.js";
 // transaction, on that transaction's deps. Task bodies and audit data hold no caller data:
 // tool names, codes, booleans and fixed text only.
 
-export const DETAILS = "save_caller_details";
+export { DETAILS, rejectedByCaller, resultOf } from "./details_marks.js";
 export type OwnerTask = {
 	kind: "follow_up" | "review_unverified";
 	title: string;
@@ -80,25 +81,11 @@ const detailsSchema = z.strictObject({
 type Row = Pick<PendingActionRow, "toolName" | "status" | "result">;
 type Contact = typeof contacts.$inferSelect;
 
-export function resultOf(row: Row): Record<string, unknown> {
-	return row.result !== null && typeof row.result === "object"
-		? (row.result as Record<string, unknown>)
-		: {};
-}
-
 /** Closed unconfirmed (caller, newer proposal or system), or failed details (addition B). */
 export function settleable(row: Row): boolean {
 	return (
 		["expired", "declined", "superseded"].includes(row.status) ||
 		(row.toolName === DETAILS && row.status === "failed")
-	);
-}
-
-/** R3-W2-C1: reads only `status` and `result.closed_by`, never keys a settle merged in. */
-export function rejectedByCaller(row: Row): boolean {
-	return (
-		row.status === "declined" ||
-		(row.status === "superseded" && resultOf(row).closed_by === "caller")
 	);
 }
 

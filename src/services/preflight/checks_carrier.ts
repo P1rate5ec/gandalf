@@ -65,6 +65,7 @@ function delivery(env: CarrierEnv): CheckResult {
 		"DELIVERY_OUTBOUND_MESSAGES",
 		"DELIVERY_FOLLOW_UPS",
 		"DELIVERY_OWNER_ALERTS",
+		"DELIVERY_CALL_NOTES",
 		"CARRIER_TEXT_REPLIES",
 	]);
 	if (switches.length === 0)

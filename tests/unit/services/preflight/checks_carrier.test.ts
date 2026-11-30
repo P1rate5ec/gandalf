@@ -60,3 +60,24 @@ test("no line holds a value", () => {
 	for (const value of Object.values(VALUES)) expect(all).not.toContain(value);
 	expect(all).not.toContain("416-bad");
 });
+
+// F-01, Task 6. Catches: "delivery_off" said while the fifth switch is on.
+test("the call note's switch alone is judged like the others", () => {
+	const on = { ...VALUES, CARRIER_VOICE: "on", DELIVERY_CALL_NOTES: "on" };
+	expect(codes(on)).toEqual([
+		"pass carrier_settings_complete",
+		"warn delivery_nobody_allowed",
+	]);
+	expect(codes({ ...on, DELIVERY_ALLOW_LIST: "+14165550111" })).toEqual([
+		"pass carrier_settings_complete",
+		"pass delivery_limited_to_a_list",
+	]);
+	const lines = carrierChecks({
+		CARRIER_VOICE: "on",
+		DELIVERY_CALL_NOTES: "on",
+	});
+	expect(lines[1]?.status).toBe("fail");
+	expect(lines[1]?.details?.variables).toEqual(
+		expect.arrayContaining(["DELIVERY_SINCE", "OWNER_ALERT_TO"]),
+	);
+});
