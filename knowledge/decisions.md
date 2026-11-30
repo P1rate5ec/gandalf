@@ -1161,3 +1161,6 @@ still his to check.
   (`main`: "call me at [card number removed] 1111 1111"). D10's pins follow `main` (D-118 "as on main"). The fix (redact every digit of every
   Luhn window the rules allow, so no part of a card is left beside the mark) changes every caller of the redactor, so it is a unit of its
   own after D10 merges, test first; until then a named limit (FL row with D10's docs).
+  CTO (22:50): D-125's unit is the very next one after D10 merges, ahead of the int2 rebuild. Rule for its RED (fail closed): after a mark,
+  any digit run the masked window touches or that continues it (split by spaces, dashes, digit words, full-width digits) is masked too, so
+  nothing remains beside the mark (at most a last 4, if the design wants one). qa writes it as an edge-case review.

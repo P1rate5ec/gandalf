@@ -67,3 +67,5 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   "call me at 416 555 0108 4111 1111 1111 1111" -> "call me at [card number removed] 1111 1111" (a card's last 8 digits beside the mark):
   pre-existing on main, D-125 (named limit now; its own unit after D10). D10 GREEN: an Opus implementer subagent (the coder is on F01-R4).
   qa: F01-Q1 (edge-case and invariant review of the call note) in `~/Documents/gandalf-lanes/f01-qa`, detached at `4444699`.
+- 22:50 CTO on D-125: the next unit after D10 merges, before the int2 rebuild; the RED's rule: any digit run the mask touches or that
+  continues it is masked too (split runs, spaces, dashes, digit words, full-width). qa writes it. Lane table: D10 merge, then D-125, then int2.
