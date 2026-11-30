@@ -11,6 +11,14 @@ function driver(page: Record<string, unknown>) {
 	const chrome = new ChromeDriver(async () => ({
 		send: async (method, params) => {
 			sent.push({ method, params });
+			// Ruling SEC-1-R3 (D-134): the driver takes the page's address from the browser's own
+			// frame tree, never from the page's script, so the fake answers it with the page's address.
+			if (method === "Page.getFrameTree")
+				return typeof page.url === "string"
+					? {
+							frameTree: { frame: { id: "f1", loaderId: "l1", url: page.url } },
+						}
+					: { frameTree: {} };
 			return { result: { value: JSON.stringify(page) } };
 		},
 		close: async () => undefined,
@@ -82,7 +90,12 @@ test("the judge is asked before a page opens or anything is done in it", async (
 		"https://example.com/a",
 		...Array(4).fill("https://example.com/"),
 	]);
-	expect(page.sent.every((s) => s.method === "Runtime.evaluate")).toBe(true);
+	// Ruling SEC-1-R3: reading the page may ask the browser (the frame tree); nothing acts on it.
+	expect(
+		page.sent.some(
+			(s) => s.method.startsWith("Input.") || s.method === "Page.navigate",
+		),
+	).toBe(false);
 	const robot = driver({ url: "https://example.com/", title: "reCAPTCHA" });
 	await expect(
 		robot.chrome.act({ name: "click", x: 1, y: 2 }, none, allow),
