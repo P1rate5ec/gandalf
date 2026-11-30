@@ -35,6 +35,16 @@ const OWN = new Set([
 	"tests/integration/cli/preflight_git.test.ts",
 	"tests/integration/cli/preflight_gate.test.ts",
 ]);
+/**
+ * Files that name a document path without the gate reading it (added 2026-11-30, lanes up-gate
+ * and up-docs): each reason says why. Anything else that names a document still fails below.
+ */
+const NAMES_ONLY: Readonly<Record<string, string>> = {
+	"scripts/gen_state.ts":
+		"run by pnpm state, never by pnpm check or CI; it writes STATE.md from the decisions",
+	"tests/unit/scripts/check_fast.test.ts":
+		"sample changed paths handed to the fast-gate planner; the test reads no document",
+};
 const PATH_LITERAL = /(?:docs|knowledge|stages)\/[A-Za-z0-9_.*/-]+/g;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#)/;
 
@@ -58,7 +68,7 @@ function literals(): [string, string][] {
 	];
 	for (const file of all) {
 		const name = relative(ROOT, file);
-		if (OWN.has(name)) continue;
+		if (OWN.has(name) || name in NAMES_ONLY) continue;
 		for (const line of readFileSync(file, "utf8").split("\n")) {
 			if (COMMENT_LINE.test(line)) continue;
 			for (const match of line.matchAll(PATH_LITERAL))

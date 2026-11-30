@@ -17,7 +17,14 @@ export type LlmEvent =
 	| {
 			type: "done";
 			/** `output_tokens` includes any reasoning (thinking) tokens: it is the provider's billed total. */
-			usage?: { input_tokens: number; output_tokens: number };
+			usage?: {
+				/** The whole prompt, cached and uncached together (ME-12). */
+				input_tokens: number;
+				output_tokens: number;
+				/** Parts of input_tokens read from and written to the cache; absent: not reported. */
+				cache_read_tokens?: number;
+				cache_write_tokens?: number;
+			};
 			/** The response's own content, for the assistant message that records it (ME-7). */
 			content?: ProviderTurnContent;
 			/**

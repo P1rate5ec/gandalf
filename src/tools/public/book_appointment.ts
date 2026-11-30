@@ -114,11 +114,8 @@ export const bookAppointmentTool = defineTool({
 		const label = slotLabel(ctx, booked.value);
 		return {
 			status: "ok",
-			data: {
-				appointment_id: booked.value.appointment_id,
-				starts_at: booked.value.starts_at.toISOString(),
-				label,
-			},
+			// C9: the label carries the confirmed time (no starts_at); appointment_id kept (R-C9).
+			data: { appointment_id: booked.value.appointment_id, label },
 			speak: `You're booked for ${label}.${visitNumberLine(booked.value.visit_number)}`,
 		};
 	},

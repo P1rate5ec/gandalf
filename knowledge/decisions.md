@@ -1212,8 +1212,23 @@ still his to check.
   implementer, mutation testing (surviving mutants killed), a fresh Opus review. At most 2 fix rounds, then it parks for Bobby with the
   table. F-04, the int2 rebuild from `k1/kernel` + F-04 and the two `k1` test fixes go first: they ship. F01C-C1 is stopped (its work kept
   on `lane/w1-f01c` as reference).
+- **D-133 Owner skills carry a fence code worked out from the skill itself, so the owner agent's instructions can be cached
+  (orch-gandalf-up, 2026-11-30; spec OW-32 amended; units C1 and C1b on `lane/up-ctx`, reviewed by three fresh Opus reviewers
+  and the CTO).** What changed: the owner agent reads its approved skills inside a fenced block whose code stops text inside a
+  skill from closing the fence and posing as an instruction. That code was random on every request, so the instructions differed
+  every time and the provider could never reuse (cache) them. Now, for approved skills only, the code is a fingerprint of the
+  skill's name, source and text (96 bits, with a fixed label so it cannot be confused with any other fingerprint), and the
+  instructions stay the same from one request to the next: cheaper and faster. What did not change: text inside a fence still
+  cannot open or close one (it is escaped, and tests check it); everything else that is fenced (tool results, caller words, web
+  pages, files) keeps a fresh random code each time. The time of day left the cached instructions: it rides on the messages and is
+  refreshed after any wait. Why it is safe: a skill is text Bobby already approved; a code derived from its own content gives no one
+  a way to guess a code for other text, and escaping, not the code, is what stops a forged fence. Where: the OW-32 amendment in
+  `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`; code in `src/owner/prompts.ts` and
+  `src/domain/owner_agent/fence.ts`.
 
-## D-133 2026-11-30: RD-2 Q2(b), two adjacent phones crossed by a Luhn window, are masked; the note says a number was removed (Bobby via CTO)
+## D-135 2026-11-30: RD-2 Q2(b), two adjacent phones crossed by a Luhn window, are masked; the note says a number was removed (Bobby via CTO)
+
+- Recorded first as "D-133" in this run's commit messages and session log; renumbered because D-133 (OW-32 amendment) and D-134 (up-sec) were taken by gandalf-up.
 
 - When a Luhn-valid 13-19 digit window crosses two phone numbers said side by side, it is masked: invariant 6 first, Luhn only, no
   brand-shape exception (D-119, D-122; a missing brand prefix would leak a real card). A named limit with its measured cost: 84-87% of

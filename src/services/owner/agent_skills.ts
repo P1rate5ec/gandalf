@@ -112,9 +112,13 @@ export async function attachedSkills(
 		.select()
 		.from(ownerAgentSkills)
 		.where(inArray(ownerAgentSkills.contentSha256, [...hashes]));
+	// In the order of the hashes given (the specialist's own), not the database's: the skills
+	// sit in the cached system prompt, so their order must not change between requests.
+	const byHash = new Map(rows.map((row) => [row.contentSha256, row]));
 	const out: { name: string; text: string }[] = [];
-	for (const row of rows) {
-		if (row.state !== "approved") continue;
+	for (const hash of new Set(hashes)) {
+		const row = byHash.get(hash);
+		if (row === undefined || row.state !== "approved") continue;
 		const files = await store.read(row.contentSha256);
 		if (files === undefined) continue;
 		out.push({

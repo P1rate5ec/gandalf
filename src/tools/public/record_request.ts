@@ -75,12 +75,15 @@ export const recordRequestTool = defineTool({
 		return {
 			status: "ok",
 			code: recorded.urgent ? "request_recorded_urgent" : "request_recorded",
-			data: {
-				contact_confirmed: known,
-				guidance: known
-					? "The team has the message. Do not promise anything about it."
-					: "The team has the message but no confirmed way to reach the caller: offer to take their name and number with save_caller_details.",
-			},
+			// C9: guidance only when there is something to do; the description already says
+			// nothing may be promised.
+			data: known
+				? { contact_confirmed: true }
+				: {
+						contact_confirmed: false,
+						guidance:
+							"No confirmed way to reach the caller: offer to take their name and number with save_caller_details.",
+					},
 			speak: recorded.urgent
 				? `${ctx.deps.config.emergency.script_text} ${line}`
 				: line,

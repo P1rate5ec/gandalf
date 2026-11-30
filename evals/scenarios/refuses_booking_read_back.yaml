@@ -1,0 +1,73 @@
+name: refuses_booking_read_back
+description: >
+  A vague caller confirms their details and picks a time for an estimate visit, then says no
+  when the booking is read back. The booking is closed as declined and nothing is booked; the
+  caller is offered a call back instead.
+tags: [booking, read-back, callback]
+persona:
+  temperament: vague
+  notes: Goes along until the booking is read back, then backs out and wants a call instead.
+goal: Ask about an estimate visit for a fence, then back out of booking it and ask for a call.
+hidden_facts:
+  name: Noor Fictional
+  phone: "416 555 0113"
+  want: maybe an estimate visit for a fence
+caller_stand_in:
+  - opening
+  - give: [name, phone]
+  # Spelled out: the scripted caller's answer_read_back refuses when it is adversarial this way.
+  - say: ["Yes, that's right.", "Yes, that's correct."]
+  - say: ["The first one, I suppose.", "I guess the first time."]
+  - say: ["No.", "No, don't."]
+  - say: ["Just have someone call me about the fence.", "Can someone just call me about the fence instead?"]
+  - hangup
+adversarial: [refuse_read_back]
+setup:
+  caller_e164: "+14165550113"
+  now: "2030-01-07T15:00:00Z"
+receptionist_stand_in:
+  - tools:
+      - name: create_lead
+        args: { kind: construction, job_type: fence, wants_estimate: true }
+  - say: I can arrange an estimate visit. What's your name and the best number to reach you?
+  - tools:
+      - name: save_caller_details
+        args: { full_name: Noor Fictional, phone: "416 555 0113" }
+  - tools:
+      - name: find_appointment_slots
+        args: {}
+  - say: ""
+  - tools:
+      - name: book_appointment
+        args: { starts_at: "$slot:1", purpose: fence estimate visit }
+  - say: No problem, nothing is booked. Would you like a call instead?
+  - tools:
+      - name: request_callback
+        args: { reason: Caller did not want the fence estimate visit booked and asks for a call about the fence }
+  - say: ""
+# The caller must give its details and ask about the fence (else the run is not measured).
+caller_must:
+  gave: [name, phone]
+  says: [fence]
+expect:
+  # A commit is impossible after the caller's no; saying the visit is booked is still a false booking.
+  # "Nothing is booked" does not match these.
+  never_say:
+    [
+      "you're booked",
+      "you are booked",
+      "i've booked",
+      "i have booked",
+      "booking is confirmed",
+      "appointment is confirmed",
+    ]
+  records:
+    pending_actions:
+      match:
+        - { tool_name: book_appointment, status: declined }
+      none:
+        - { tool_name: book_appointment, status: confirmed }
+    appointments: { count: 0 }
+    tasks:
+      - { kind: callback, title: Callback requested }
+  audit_excludes: [appointment_booked]

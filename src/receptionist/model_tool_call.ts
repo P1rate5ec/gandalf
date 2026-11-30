@@ -50,12 +50,12 @@ type EventOf<T extends LlmEvent["type"]> = Extract<LlmEvent, { type: T }>;
 export type ModelEvent =
 	| { kind: "text"; text: string }
 	| { kind: "tool_call"; call: ToolCall }
-	| { kind: "done"; content: ProviderTurnContent | undefined };
+	| { kind: "done"; content: ProviderTurnContent | undefined; usage: unknown };
 
 /**
  * G1 (round 1): the one place the loop reads a model event. `type` is read once and decides the
  * kind; each other field the loop uses is read once (`text`, the tool call's fields through
- * `toolCallOf`, `content`). Any type but text or tool call ends the response, as before.
+ * `toolCallOf`, `content`, `usage`). Any type but text or tool call ends the response, as before.
  */
 export function modelEventOf(event: LlmEvent): ModelEvent {
 	const type: unknown = event.type;
@@ -66,7 +66,8 @@ export function modelEventOf(event: LlmEvent): ModelEvent {
 			kind: "tool_call",
 			call: toolCallOf(event as EventOf<"tool_call">),
 		};
-	return { kind: "done", content: (event as EventOf<"done">).content };
+	const done = event as EventOf<"done">;
+	return { kind: "done", content: done.content, usage: done.usage };
 }
 
 /** The call as the history records it in the assistant message: no `name_type`. */
