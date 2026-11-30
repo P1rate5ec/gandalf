@@ -1,8 +1,8 @@
-// F-01, D-124 (C-2): a number that passes on its own, but whose digits joined with its extension
-// may be a card, is shown without the extension: "416 555 0101 (extension not shown)". The lead is
-// kept (invariant 7) and the card's digits are never formed (invariant 6). A number whose own
-// digits may be a card is still hidden. Fictional 555-01xx numbers; the card is a published test
-// number.
+// F-01, D-124 (C-2), changed by RD-2 (RD-N16; D-132, D-133): digits are judged as printed, without
+// the unprinted 1 of a stored E.164. These two numbers with their extensions print no window, so
+// they are shown whole (before: "416 555 0101 (extension not shown)"). The lead is kept
+// (invariant 7) and no card's digits are formed (invariant 6). A number whose own digits may be a
+// card is still hidden. Fictional 555-01xx numbers; the card is a published test number.
 import { describe, expect, test } from "vitest";
 import { mayBeCard } from "../../../src/domain/call_note/strip.js";
 import {
@@ -38,22 +38,24 @@ describe.each(JOINED)(
 			expect(mayBeCard(phone)).toBe(true);
 		});
 
-		test("the number is shown, the extension is not", () => {
+		// RD-N16: was "the number is shown, the extension is not".
+		test("the number is shown whole, with the extension", () => {
 			const o = given(phone);
-			expect(lines(o).join(" ")).toContain(
-				`Call back ${shown} (extension not shown)`,
-			);
+			// RD-N16
+			expect(lines(o).join(" ")).toContain(`Call back ${shown} ext ${ext}`);
 			const sent = sentText(o);
-			expect(sent).toContain(`${shown} (extension not shown)`);
-			expect(sent).not.toContain(`ext ${ext}`);
+			// RD-N16
+			expect(sent).toContain(`${shown} ext ${ext}`);
+			expect(sent).not.toContain("extension not shown");
 			expect(sent).not.toContain(HIDDEN);
 			expect(mayBeCard(sent), sent).toBe(false);
 		});
 
 		test("never agreed to: the page shows it the same way, marked", () => {
 			const page = lines(given(phone, false)).join(" ");
-			expect(page).toContain(`${shown} (extension not shown)`);
-			expect(page).not.toContain(`ext ${ext}`);
+			// RD-N16: shown whole.
+			expect(page).toContain(`${shown} ext ${ext}`);
+			expect(page).not.toContain("extension not shown");
 			expect(mayBeCard(page), page).toBe(false);
 		});
 	},

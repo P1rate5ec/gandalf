@@ -10,6 +10,10 @@
 // inputs really hold cards. A second proof needs no reference: no Luhn-valid window of 13 to 19
 // digits on group boundaries is ever left outside the spans (the redaction fails closed).
 //
+// RD-2 (RD-45, RD-66; D-132, D-133; section 7 "The reference becomes RD-2's rules"): the text and
+// count of the whole redaction are now compared with RD-2's reference. The span-finder proofs
+// still compare with the old finder. One mark counts once.
+//
 // No assertion here depends on time; n1_redaction_linear.test.ts counts operations.
 import { describe, expect, test } from "vitest";
 import {
@@ -20,7 +24,7 @@ import {
 } from "../../../src/domain/safety/redact_card_numbers.js";
 import {
 	referenceFindCardSpans,
-	referenceRedactCardNumbers,
+	referenceRd2RedactCardNumbers,
 } from "./n1_reference.js";
 import {
 	groupsOf,
@@ -137,14 +141,16 @@ describe("N1: no card window is left outside the spans (needs no reference)", ()
 	});
 });
 
-describe("N1: the whole redaction gives the old implementation's text and count", () => {
+// RD-45, RD-66: was "the old implementation's text and count"; the reference is RD-2's.
+describe("N1: the whole redaction gives RD-2's reference text and count", () => {
 	test(`${TEXT_CASES} seeded random texts: identical text and redactions`, () => {
 		let redacted = 0;
 		let several = 0;
 		let untouched = 0;
 		for (let seed = 1; seed <= TEXT_CASES; seed++) {
 			const text = randomText(seeded(seed));
-			const expected = referenceRedactCardNumbers(text);
+			// RD-45, RD-66: RD-2's reference.
+			const expected = referenceRd2RedactCardNumbers(text);
 			expect(redactCardNumbers(text), `seed ${seed}: ${text}`).toEqual(
 				expected,
 			);
@@ -158,7 +164,7 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 		expect(untouched).toBeGreaterThan(TEXT_CASES / 20);
 	});
 
-	test("long runs the old implementation can still do: spaced zeros, spaced random digits, a number repeated", () => {
+	test("long runs the reference can still do: spaced zeros, spaced random digits, a number repeated", () => {
 		const random = seeded(9);
 		const zeros = Array.from({ length: 600 }, () => "0").join(" ");
 		const digits = Array.from({ length: 600 }, () =>
@@ -168,7 +174,10 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 			{ length: 40 },
 			() => "4111 1111 1111 1111",
 		).join(" ");
+		// RD-45, RD-66: RD-2's reference.
 		for (const text of [zeros, digits, repeated, `${zeros}, ${repeated}`])
-			expect(redactCardNumbers(text)).toEqual(referenceRedactCardNumbers(text));
+			expect(redactCardNumbers(text)).toEqual(
+				referenceRd2RedactCardNumbers(text),
+			);
 	});
 });
