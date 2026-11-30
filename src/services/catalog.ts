@@ -9,7 +9,7 @@ import {
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
 import { getReachableContactForCall } from "./contacts.js";
-import { inTransaction, type ServiceDeps } from "./deps.js";
+import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
 
 export type ProductRow = typeof products.$inferSelect;
@@ -179,13 +179,21 @@ export async function getQuote(
 	return ok({ quote: quote.value, product_name: product.name });
 }
 
-/** A hold is a request to the owner, never a reservation. */
+/**
+ * A hold is a request to the owner, never a reservation. P6b-1: a repeat on the same call (same
+ * contact, product and quantity, still awaiting the owner) adds nothing and returns that request
+ * with `already_requested`; the call's lock makes concurrent repeats see each other.
+ */
 export async function requestHold(
 	deps: ServiceDeps,
 	input: { call_id: string; contact_id: string; sku: string; quantity: number },
 ): Promise<
 	Result<
-		{ product_request_id: string; product_name: string },
+		{
+			product_request_id: string;
+			product_name: string;
+			already_requested?: true;
+		},
 		{ code: "unknown_product" | "contact_not_confirmed" }
 	>
 > {
@@ -197,6 +205,27 @@ export async function requestHold(
 	if (product === undefined) return err({ code: "unknown_product" });
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
+		await lockCall(tx, input.call_id);
+		const [existing] = await tx
+			.select({ id: productRequests.id })
+			.from(productRequests)
+			.where(
+				and(
+					eq(productRequests.callId, input.call_id),
+					eq(productRequests.contactId, input.contact_id),
+					eq(productRequests.productId, product.id),
+					eq(productRequests.quantity, input.quantity),
+					eq(productRequests.kind, "hold"),
+					eq(productRequests.status, "pending_owner_approval"),
+				),
+			)
+			.limit(1);
+		if (existing !== undefined)
+			return ok({
+				product_request_id: existing.id,
+				product_name: product.name,
+				already_requested: true as const,
+			});
 		const id = txDeps.ids.uuid();
 		await tx.insert(productRequests).values({
 			id,

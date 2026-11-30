@@ -1,5 +1,5 @@
-import { and, eq, gt } from "drizzle-orm";
-import { appointments } from "../db/schema.js";
+import { and, eq, gt, sql } from "drizzle-orm";
+import { appointments, auditEvents } from "../db/schema.js";
 import { canTransitionAppointment } from "../domain/lead/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
@@ -70,6 +70,83 @@ async function loadOwned(
 	return row;
 }
 
+/**
+ * P6b-1: this call itself cancelled the visit (its `appointment_cancelled` audit row): the one
+ * with this id, the one with this visit number, or, with neither, any visit. Only this call's
+ * own record counts, so on another call a cancelled number still answers like a wrong one.
+ */
+export async function cancelledOnCall(
+	deps: ServiceDeps,
+	input: { call_id: string; appointment_id?: string; visit_number?: string },
+): Promise<boolean> {
+	if (!isUuid(input.call_id)) return false;
+	if (input.appointment_id !== undefined && !isUuid(input.appointment_id))
+		return false;
+	const number =
+		input.visit_number === undefined
+			? undefined
+			: normalizeVisitNumber(input.visit_number);
+	if (input.visit_number !== undefined && number === undefined) return false;
+	const [row] = await deps.db
+		.select({ id: appointments.id })
+		.from(auditEvents)
+		.innerJoin(
+			appointments,
+			eq(auditEvents.entityId, sql`${appointments.id}::text`),
+		)
+		.where(
+			and(
+				eq(auditEvents.action, "appointment_cancelled"),
+				eq(auditEvents.callId, input.call_id),
+				eq(appointments.status, "cancelled"),
+				...(input.appointment_id === undefined
+					? []
+					: [eq(appointments.id, input.appointment_id)]),
+				...(number === undefined ? [] : [eq(appointments.visitNumber, number)]),
+			),
+		)
+		.limit(1);
+	return row !== undefined;
+}
+
+/**
+ * P6b-1: the live visit this call moved, by a reschedule, to `starts_at`: either `appointment_id`
+ * itself (already there) or the visit that replaced it. Undefined when this call made no such move.
+ */
+export async function movedHereOnCall(
+	deps: ServiceDeps,
+	input: { call_id: string; appointment_id: string; starts_at: Date },
+): Promise<
+	{ appointment_id: string; starts_at: Date; ends_at: Date } | undefined
+> {
+	if (!isUuid(input.call_id) || !isUuid(input.appointment_id)) return undefined;
+	const [row] = await deps.db
+		.select({
+			appointment_id: appointments.id,
+			starts_at: appointments.startsAt,
+			ends_at: appointments.endsAt,
+		})
+		.from(appointments)
+		.innerJoin(
+			auditEvents,
+			and(
+				eq(auditEvents.entityId, sql`${appointments.id}::text`),
+				eq(auditEvents.action, "appointment_rescheduled"),
+				eq(auditEvents.callId, input.call_id),
+			),
+		)
+		.where(
+			and(
+				eq(appointments.status, "booked"),
+				eq(appointments.createdByCallId, input.call_id),
+				eq(appointments.startsAt, input.starts_at),
+				sql`(${appointments.id} = ${input.appointment_id} or ${appointments.rescheduledFromId} = ${input.appointment_id})`,
+			),
+		)
+		.limit(1);
+	return row;
+}
+
 const NOT_YOURS = { code: "not_your_appointment" } as const;
 export type ChangeError = typeof NOT_YOURS | SlotError;
 
@@ -103,6 +180,12 @@ export async function rescheduleAppointment(
 				starts_at: Date;
 				ends_at: Date;
 		  }
+		| {
+				status: "already_rescheduled";
+				appointment_id: string;
+				starts_at: Date;
+				ends_at: Date;
+		  }
 		| { status: "owner_will_handle" },
 		ChangeError
 	>
@@ -111,7 +194,17 @@ export async function rescheduleAppointment(
 	try {
 		return await inTransaction(deps, async (tx, txDeps) => {
 			const old = await loadOwned(tx, input, now);
-			if (old === undefined) return err(NOT_YOURS);
+			if (old === undefined) {
+				// P6b-1: a repeat of the move this call already made (the row lock above waited for it).
+				const moved = await movedHereOnCall(txDeps, {
+					call_id: input.call_id,
+					appointment_id: input.appointment_id,
+					starts_at: input.new_starts_at,
+				});
+				return moved === undefined
+					? err(NOT_YOURS)
+					: ok({ status: "already_rescheduled" as const, ...moved });
+			}
 			if (deps.config.scheduling.self_service_changes === "owner_task_only") {
 				await changeNotice(
 					txDeps,
@@ -203,12 +296,22 @@ export async function cancelAppointment(
 	deps: ServiceDeps,
 	input: { call_id: string; appointment_id: string; proof: VisitProof },
 ): Promise<
-	Result<{ status: "cancelled" | "owner_will_handle" }, typeof NOT_YOURS>
+	Result<
+		{ status: "cancelled" | "already_cancelled" | "owner_will_handle" },
+		typeof NOT_YOURS
+	>
 > {
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
 		const old = await loadOwned(tx, input, now);
-		if (old === undefined) return err(NOT_YOURS);
+		if (old === undefined)
+			// P6b-1: a repeat of the cancel this call already made (the row lock above waited for it).
+			return (await cancelledOnCall(txDeps, {
+				call_id: input.call_id,
+				appointment_id: input.appointment_id,
+			}))
+				? ok({ status: "already_cancelled" as const })
+				: err(NOT_YOURS);
 		if (deps.config.scheduling.self_service_changes === "owner_task_only") {
 			await changeNotice(
 				txDeps,

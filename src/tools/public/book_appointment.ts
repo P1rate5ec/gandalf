@@ -1,7 +1,12 @@
 import { z } from "zod";
-import { bookAppointment, checkSlot } from "../../services/booking.js";
+import {
+	type Booked,
+	bookAppointment,
+	bookedOnCall,
+	checkSlot,
+} from "../../services/booking.js";
 import { findLeadForCall } from "../../services/intake.js";
-import { defineTool, type ToolResult } from "../registry.js";
+import { defineTool, type ToolContext, type ToolResult } from "../registry.js";
 import {
 	appointmentTypeArg,
 	appointmentTypePayload,
@@ -54,6 +59,21 @@ async function slotProblem(
 	};
 }
 
+/** P6b-1: the booking this call already made for the same caller, slot and type. */
+function alreadyBooked(ctx: ToolContext, booked: Booked): ToolResult {
+	const label = slotLabel(ctx, booked);
+	return {
+		status: "ok",
+		code: "already_booked",
+		data: {
+			appointment_id: booked.appointment_id,
+			starts_at: booked.starts_at.toISOString(),
+			label,
+		},
+		speak: `You're already booked for ${label}.${visitNumberLine(booked.visit_number)}`,
+	};
+}
+
 export const bookAppointmentTool = defineTool({
 	name: "book_appointment",
 	scope: "public",
@@ -65,11 +85,20 @@ export const bookAppointmentTool = defineTool({
 	tier: 2,
 	payload,
 	async execute(ctx, input) {
-		if ((await reachableContact(ctx)) === undefined) return NEEDS_CONTACT;
+		const contact = await reachableContact(ctx);
+		if (contact === undefined) return NEEDS_CONTACT;
 		const resolved = resolveType(ctx.deps.config, input.appointment_type);
 		if (!resolved.ok) return resolved.result;
 		const { type } = resolved;
 		const at = new Date(input.starts_at);
+		// A repeat (a regenerated turn): the slot is taken by this caller's own booking.
+		const existing = await bookedOnCall(ctx.deps, {
+			call_id: ctx.call.call_id,
+			contact_id: contact.contact_id,
+			starts_at: at,
+			...(type === undefined ? {} : { type }),
+		});
+		if (existing !== undefined) return alreadyBooked(ctx, existing);
 		const slot = await checkSlot(ctx.deps, at, undefined, type);
 		if (!slot.ok) return slotProblem(slot.error.code, ctx, type);
 		// K-02: the model's free-text purpose is stored in the payload, never spoken.
@@ -111,6 +140,8 @@ export const bookAppointmentTool = defineTool({
 			if (booked.error.code === "contact_not_confirmed") return NEEDS_CONTACT;
 			return slotProblem(booked.error.code, ctx, type);
 		}
+		if (booked.value.already_booked === true)
+			return alreadyBooked(ctx, booked.value);
 		const label = slotLabel(ctx, booked.value);
 		return {
 			status: "ok",

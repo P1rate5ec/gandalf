@@ -73,6 +73,8 @@ export const evaluateOfferTool = defineTool({
 			offered_unit_price_cents: cents.value,
 			claimed_conditions: input.claimed_conditions ?? [],
 			bundle_skus: input.bundle_skus ?? [],
+			// P6b-1: a repeat with no new caller turn (a regenerated turn) is not a new round.
+			once_per_caller_turn: true,
 		});
 		if (!outcome.ok) {
 			if (outcome.error.code === "amount_over_limit") {

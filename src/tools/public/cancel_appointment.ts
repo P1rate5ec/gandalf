@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { cancelAppointment } from "../../services/appointment_changes.js";
+import {
+	cancelAppointment,
+	cancelledOnCall,
+} from "../../services/appointment_changes.js";
 import { VISIT_REQUEST_TITLE } from "../../services/unproven_visit.js";
-import { defineTool } from "../registry.js";
+import { visitsOfCall } from "../../services/visit_number.js";
+import { defineTool, type ToolContext, type ToolResult } from "../registry.js";
 import { CONFIRM_RULE, describe, proposeAction, slotLabel } from "./common.js";
 import {
 	OWNER_WILL_HANDLE,
@@ -17,6 +21,35 @@ const payload = z.strictObject({
 	proof: proofSchema,
 });
 
+const ALREADY_CANCELLED: ToolResult = {
+	status: "ok",
+	code: "already_cancelled",
+	speak: "That appointment is already cancelled.",
+};
+
+/**
+ * P6b-1: a repeat of a cancel this call already made (a regenerated turn). Without a number it
+ * counts only when the call has no upcoming visit of its own left; with one, only the visit this
+ * call cancelled by that number. Checked before the number lookup, so a repeat is no wrong try.
+ */
+async function cancelledAlready(
+	ctx: ToolContext,
+	visit_number: string | undefined,
+): Promise<boolean> {
+	if (ctx.deps.config.scheduling.self_service_changes !== "visit_number")
+		return false;
+	if (visit_number === undefined) {
+		if ((await visitsOfCall(ctx.deps, ctx.call.call_id)).length > 0)
+			return false;
+		return cancelledOnCall(ctx.deps, { call_id: ctx.call.call_id });
+	}
+	if (/^none$/i.test(visit_number)) return false;
+	return cancelledOnCall(ctx.deps, {
+		call_id: ctx.call.call_id,
+		visit_number,
+	});
+}
+
 export const cancelAppointmentTool = defineTool({
 	name: "cancel_appointment",
 	scope: "public",
@@ -28,6 +61,8 @@ export const cancelAppointmentTool = defineTool({
 	tier: 3,
 	payload,
 	async execute(ctx, input) {
+		if (await cancelledAlready(ctx, input.visit_number))
+			return ALREADY_CANCELLED;
 		const owned = await provenVisit(
 			ctx,
 			input.visit_number,
@@ -58,6 +93,8 @@ export const cancelAppointmentTool = defineTool({
 		if (!cancelled.ok) return VISIT_GONE;
 		if (cancelled.value.status === "owner_will_handle")
 			return OWNER_WILL_HANDLE;
+		if (cancelled.value.status === "already_cancelled")
+			return ALREADY_CANCELLED;
 		return { status: "ok", speak: "Done. Your appointment is cancelled." };
 	},
 });

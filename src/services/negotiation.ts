@@ -1,5 +1,6 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import {
+	auditEvents,
 	negotiationEvents,
 	negotiationPolicies,
 	productRequests,
@@ -17,12 +18,13 @@ import {
 } from "../domain/pricing/index.js";
 import { err, ok, type Result } from "../domain/shared/result.js";
 import { recordAudit } from "./audit.js";
+import { latestCallerSeq } from "./calls.js";
 import {
 	findActiveProduct,
 	listActiveCatalogForPolicyCheck,
 	type ProductRow,
 } from "./catalog.js";
-import { inTransaction, type ServiceDeps } from "./deps.js";
+import { inTransaction, lockCall, type ServiceDeps } from "./deps.js";
 import { upsertTaskForCall } from "./intake.js";
 import { policyCheckCache } from "./policy_check_cache.js";
 
@@ -33,6 +35,12 @@ export interface OfferInput {
 	offered_unit_price_cents: number;
 	claimed_conditions: string[];
 	bundle_skus: string[];
+	/**
+	 * P6b-1 (the receptionist's tool): the same offer evaluated again with no caller turn since
+	 * the earlier identical evaluation is that evaluation repeated (a regenerated model turn), not
+	 * a new round. Left out, or before the caller has said anything, every evaluation is a round.
+	 */
+	once_per_caller_turn?: true;
 }
 
 export type OfferError =
@@ -154,20 +162,112 @@ export function structuredResult(
 	input: Pick<OfferInput, "claimed_conditions" | "bundle_skus">,
 	policy: NegotiationPolicy | null,
 ): Record<string, unknown> {
-	const known = knownPolicyIds(policy);
-	const claimed = [...new Set(input.claimed_conditions)];
-	const bundle = [...new Set(input.bundle_skus)];
 	return {
 		reasons: decision.reasons,
 		concessions: decision.concessions,
 		unit_price_cents: decision.unit_price_cents ?? null,
 		total_cents: decision.total_cents ?? null,
+		...structuredTerms(input, policy),
+	};
+}
+
+/** The offer's conditions and bundle as an event stores them (ids the policy defines, counts). */
+function structuredTerms(
+	input: Pick<OfferInput, "claimed_conditions" | "bundle_skus">,
+	policy: NegotiationPolicy | null,
+): {
+	claimed_conditions: string[];
+	unknown_conditions: number;
+	bundle_skus: string[];
+	unknown_bundle_skus: number;
+} {
+	const known = knownPolicyIds(policy);
+	const claimed = [...new Set(input.claimed_conditions)];
+	const bundle = [...new Set(input.bundle_skus)];
+	return {
 		claimed_conditions: claimed.filter((id) => known.conditions.has(id)),
 		unknown_conditions: claimed.filter((id) => !known.conditions.has(id))
 			.length,
 		bundle_skus: bundle.filter((sku) => known.skus.has(sku)),
 		unknown_bundle_skus: bundle.filter((sku) => !known.skus.has(sku)).length,
 	};
+}
+
+const sameList = (a: unknown, b: readonly string[]): boolean =>
+	Array.isArray(a) &&
+	a.length === b.length &&
+	[...a].sort().join("\u0000") === [...b].sort().join("\u0000");
+
+/**
+ * P6b-1: the call's latest evaluation of this product when it is this same offer (quantity, unit
+ * price, conditions and bundle as stored) and the caller has said nothing since (the
+ * `caller_seq` its audit row recorded is still the call's latest). Undefined otherwise.
+ */
+async function repeatedEvaluation(
+	deps: ServiceDeps,
+	input: OfferInput,
+	product_id: string,
+	caller_seq: number,
+	policy: NegotiationPolicy | null,
+): Promise<{ decision: string } | undefined> {
+	const [audit] = await deps.db
+		.select({ data: auditEvents.data })
+		.from(auditEvents)
+		.where(
+			and(
+				eq(auditEvents.callId, input.call_id),
+				eq(auditEvents.action, "negotiation_evaluated"),
+				eq(auditEvents.entityId, product_id),
+			),
+		)
+		.orderBy(desc(auditEvents.id))
+		.limit(1);
+	const recorded = (audit?.data as { caller_seq?: unknown } | null | undefined)
+		?.caller_seq;
+	if (recorded !== caller_seq) return undefined;
+	const [event] = await deps.db
+		.select()
+		.from(negotiationEvents)
+		.where(
+			and(
+				eq(negotiationEvents.callId, input.call_id),
+				eq(negotiationEvents.productId, product_id),
+			),
+		)
+		.orderBy(desc(negotiationEvents.id))
+		.limit(1);
+	if (event === undefined) return undefined;
+	const stored = event.result as Record<string, unknown>;
+	const terms = structuredTerms(input, policy);
+	const same =
+		event.quantity === input.quantity &&
+		event.offeredUnitPriceCents === input.offered_unit_price_cents &&
+		sameList(stored.claimed_conditions, terms.claimed_conditions) &&
+		sameList(stored.bundle_skus, terms.bundle_skus) &&
+		stored.unknown_conditions === terms.unknown_conditions &&
+		stored.unknown_bundle_skus === terms.unknown_bundle_skus;
+	return same ? { decision: event.decision } : undefined;
+}
+
+/** The latest proposed agreement this call's evaluations made for the product. */
+async function latestProposedAgreement(
+	deps: ServiceDeps,
+	call_id: string,
+	product_id: string,
+): Promise<string | undefined> {
+	const [row] = await deps.db
+		.select({ id: productRequests.id })
+		.from(productRequests)
+		.where(
+			and(
+				eq(productRequests.callId, call_id),
+				eq(productRequests.productId, product_id),
+				eq(productRequests.kind, "proposed_agreement"),
+			),
+		)
+		.orderBy(desc(productRequests.createdAt))
+		.limit(1);
+	return row?.id;
 }
 
 /** Owner-only task text, from server data. Never returned to the model or the caller. */
@@ -268,30 +368,84 @@ export async function evaluateOffer(
 		return err({ code: "amount_over_limit" });
 	}
 	const policy = await loadActivePolicy(deps, input.call_id);
-	const domainInput: EvaluateOfferInput = {
-		policy,
-		product: {
-			sku: product.sku,
-			category: product.category ?? "",
-			list_price_cents: product.listPriceCents,
-			currency: product.currency,
-		},
-		quantity: input.quantity,
-		offered_unit_price_cents: input.offered_unit_price_cents,
-		claimed_conditions: input.claimed_conditions,
-		bundle_skus: input.bundle_skus,
-		prior_rounds: await priorEventCount(deps, input.call_id, product.id, true),
-		prior_evaluations: await priorEventCount(
-			deps,
+	const now = deps.clock.now();
+	return inTransaction(deps, async (tx, txDeps) => {
+		// P6b-1: the call's lock, so two repeats of one offer cannot both count as a round.
+		let caller_seq: number | undefined;
+		if (input.once_per_caller_turn === true) {
+			await lockCall(tx, input.call_id);
+			caller_seq = await latestCallerSeq(txDeps, input.call_id);
+		}
+		const asked = await callerAskedForHuman(txDeps, input.call_id);
+		const counters = await priorEventCount(
+			txDeps,
+			input.call_id,
+			product.id,
+			true,
+		);
+		const evaluations = await priorEventCount(
+			txDeps,
 			input.call_id,
 			product.id,
 			false,
-		),
-		caller_asked_for_human: await callerAskedForHuman(deps, input.call_id),
-	};
-	const decision = decideOffer(domainInput);
-	const now = deps.clock.now();
-	return inTransaction(deps, async (tx, txDeps) => {
+		);
+		const domainFor = (
+			prior_rounds: number,
+			prior_evaluations: number,
+		): EvaluateOfferInput => ({
+			policy,
+			product: {
+				sku: product.sku,
+				category: product.category ?? "",
+				list_price_cents: product.listPriceCents,
+				currency: product.currency,
+			},
+			quantity: input.quantity,
+			offered_unit_price_cents: input.offered_unit_price_cents,
+			claimed_conditions: input.claimed_conditions,
+			bundle_skus: input.bundle_skus,
+			prior_rounds,
+			prior_evaluations,
+			caller_asked_for_human: asked,
+		});
+		// With no caller turn on record (0) there is no turn to key a repeat on: every evaluation
+		// counts as a round, the direction that never concedes more (fail closed).
+		const repeat =
+			caller_seq === undefined || caller_seq === 0
+				? undefined
+				: await repeatedEvaluation(
+						txDeps,
+						input,
+						product.id,
+						caller_seq,
+						policy,
+					);
+		if (repeat !== undefined) {
+			// The earlier evaluation decided again from the counts before it: same answer, no writes.
+			const again = decideOffer(
+				domainFor(
+					counters - (repeat.decision === "counter" ? 1 : 0),
+					evaluations - 1,
+				),
+			);
+			if (again.kind === repeat.decision) {
+				const outcome: OfferOutcome = {
+					decision: again,
+					product: { sku: product.sku, name: product.name },
+				};
+				if (again.kind === "accept") {
+					const id = await latestProposedAgreement(
+						txDeps,
+						input.call_id,
+						product.id,
+					);
+					if (id !== undefined) outcome.product_request_id = id;
+				}
+				return ok(outcome);
+			}
+		}
+		const domainInput = domainFor(counters, evaluations);
+		const decision = decideOffer(domainInput);
 		await tx.insert(negotiationEvents).values({
 			callId: input.call_id,
 			productId: product.id,
@@ -351,6 +505,7 @@ export async function evaluateOffer(
 				sku: product.sku,
 				decision: decision.kind,
 				policy_version: decision.policy_version,
+				...(caller_seq === undefined ? {} : { caller_seq }),
 			},
 			at: now,
 		});

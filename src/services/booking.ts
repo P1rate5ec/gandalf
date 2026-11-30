@@ -1,6 +1,6 @@
-import { and, eq, gt, lt, ne } from "drizzle-orm";
+import { and, desc, eq, gt, lt, ne, sql } from "drizzle-orm";
 import type { BusinessConfig } from "../config/business.js";
-import { appointments, leads } from "../db/schema.js";
+import { appointments, auditEvents, leads } from "../db/schema.js";
 import {
 	type AppointmentType,
 	type AvailabilityRules,
@@ -23,6 +23,7 @@ import {
 	type DbOrTx,
 	inTransaction,
 	isUuid,
+	lockCall,
 	type ServiceDeps,
 	SQLSTATE_EXCLUSION_VIOLATION,
 	sqlState,
@@ -221,6 +222,64 @@ export interface Booked {
 	/** Absent when the owner handles every change (self_service_changes: owner_task_only). */
 	visit_number?: string;
 	lead_transition?: { ok: true } | { ok: false; code: string };
+	/** P6b-1: this call had already booked this caller, slot and type; nothing new was written. */
+	already_booked?: true;
+}
+
+/**
+ * P6b-1: the live booking this call already made for this contact at this start and of this type
+ * (the type is read from the call's own `appointment_booked` audit row), or undefined. A model
+ * that repeats a booking under a new tool_call_id gets this one back instead of a second row or a
+ * false slot_taken. A visit moved here by a reschedule is not a booking and does not match.
+ */
+export async function bookedOnCall(
+	deps: ServiceDeps,
+	input: {
+		call_id: string;
+		contact_id: string;
+		starts_at: Date;
+		type?: AppointmentType;
+	},
+): Promise<Booked | undefined> {
+	if (!isUuid(input.call_id) || !isUuid(input.contact_id)) return undefined;
+	const typeOf = sql`${auditEvents.data}->>'type'`;
+	const [row] = await deps.db
+		.select({
+			id: appointments.id,
+			starts_at: appointments.startsAt,
+			ends_at: appointments.endsAt,
+			visit_number: appointments.visitNumber,
+		})
+		.from(appointments)
+		.innerJoin(
+			auditEvents,
+			and(
+				eq(auditEvents.entityId, sql`${appointments.id}::text`),
+				eq(auditEvents.action, "appointment_booked"),
+				eq(auditEvents.callId, input.call_id),
+			),
+		)
+		.where(
+			and(
+				eq(appointments.createdByCallId, input.call_id),
+				eq(appointments.contactId, input.contact_id),
+				eq(appointments.status, "booked"),
+				eq(appointments.startsAt, input.starts_at),
+				input.type === undefined
+					? sql`${typeOf} is null`
+					: sql`${typeOf} = ${input.type}`,
+			),
+		)
+		.orderBy(desc(appointments.createdAt))
+		.limit(1);
+	if (row === undefined) return undefined;
+	return {
+		appointment_id: row.id,
+		starts_at: row.starts_at,
+		ends_at: row.ends_at,
+		...(row.visit_number === null ? {} : { visit_number: row.visit_number }),
+		already_booked: true,
+	};
 }
 
 export async function bookAppointment(
@@ -248,6 +307,15 @@ export async function bookAppointment(
 	const now = deps.clock.now();
 	try {
 		return await inTransaction(deps, async (tx, txDeps) => {
+			// Serialized per call, so two repeats of one booking cannot both pass the check below.
+			await lockCall(tx, input.call_id);
+			const existing = await bookedOnCall(txDeps, {
+				call_id: input.call_id,
+				contact_id: input.contact_id,
+				starts_at: input.starts_at,
+				...(type === undefined ? {} : { type }),
+			});
+			if (existing !== undefined) return ok(existing);
 			const slot = await checkSlot(txDeps, input.starts_at, undefined, type);
 			if (!slot.ok) return slot;
 			if (input.lead_id !== undefined) {

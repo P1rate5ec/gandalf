@@ -51,6 +51,13 @@ export const requestProductHoldTool = defineTool({
 			return hold.error.code === "unknown_product"
 				? { status: "unknown", code: "unknown_product" }
 				: NEEDS_CONTACT;
+		if (hold.value.already_requested === true)
+			return {
+				status: "ok",
+				code: "hold_already_requested",
+				speak:
+					"I've already sent that hold request to the owner. It's a request, not a guaranteed reservation; someone will confirm with you.",
+			};
 		return {
 			status: "ok",
 			code: "hold_requested",

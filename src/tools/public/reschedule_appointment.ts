@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { rescheduleAppointment } from "../../services/appointment_changes.js";
+import type { Interval } from "../../domain/scheduling/index.js";
+import {
+	movedHereOnCall,
+	rescheduleAppointment,
+} from "../../services/appointment_changes.js";
 import { checkSlot } from "../../services/booking.js";
 import { VISIT_REQUEST_TITLE } from "../../services/unproven_visit.js";
-import { defineTool } from "../registry.js";
+import { defineTool, type ToolContext, type ToolResult } from "../registry.js";
 import {
 	CONFIRM_RULE,
 	describe,
@@ -31,6 +35,17 @@ const payload = z.strictObject({
 	proof: proofSchema,
 });
 
+/** P6b-1: the visit is already where this call moved it. */
+function alreadyRescheduled(ctx: ToolContext, at: Interval): ToolResult {
+	const label = slotLabel(ctx, at);
+	return {
+		status: "ok",
+		code: "already_rescheduled",
+		data: { starts_at: at.starts_at.toISOString(), label },
+		speak: `Your appointment is already moved to ${label}.`,
+	};
+}
+
 export const rescheduleAppointmentTool = defineTool({
 	name: "reschedule_appointment",
 	scope: "public",
@@ -48,6 +63,13 @@ export const rescheduleAppointmentTool = defineTool({
 			VISIT_REQUEST_TITLE.reschedule_appointment,
 		);
 		if (!owned.ok) return owned.result;
+		// A repeat of the move this call made (a regenerated turn): nothing to move.
+		const moved = await movedHereOnCall(ctx.deps, {
+			call_id: ctx.call.call_id,
+			appointment_id: owned.visit.id,
+			starts_at: new Date(input.new_starts_at),
+		});
+		if (moved !== undefined) return alreadyRescheduled(ctx, moved);
 		const slot = await checkSlot(
 			ctx.deps,
 			new Date(input.new_starts_at),
@@ -77,6 +99,8 @@ export const rescheduleAppointmentTool = defineTool({
 				? VISIT_GONE
 				: slotProblem(ctx, moved.error.code);
 		if (moved.value.status === "owner_will_handle") return OWNER_WILL_HANDLE;
+		if (moved.value.status === "already_rescheduled")
+			return alreadyRescheduled(ctx, moved.value);
 		const label = slotLabel(ctx, moved.value);
 		return {
 			status: "ok",
