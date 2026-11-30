@@ -21,6 +21,11 @@ export type CallNote =
 			readonly lines: readonly string[];
 			/** The text's: the lines less those values, which are the model's own words (D-113). */
 			readonly text_lines: readonly string[];
+			/**
+			 * The text's lines at each stricter step than `text_lines` (the caller's words gone, then
+			 * the numbers too), in order: for a cut that brings two lines' digits together into a card.
+			 */
+			readonly text_stricter: readonly (readonly string[])[];
 	  };
 
 /** One text message of a few parts. */
@@ -267,6 +272,11 @@ export function callNoteOf(records: NoteRecords): CallNote {
 	if (call.ended_at === null) return { state: "not_ended" };
 	if (records.erased) return { state: "not_kept" };
 	const sort = SORT_LABELS[call.sort];
+	const steps = STRICTNESS.map((strictness) => linesOf(records, strictness));
+	const page = holdingNoCard(steps.map((all) => all.map(({ line }) => line)));
+	const text = holdingNoCard(
+		steps.map((all) => all.filter((l) => !l.page_only).map(({ line }) => line)),
+	);
 	return {
 		state: "note",
 		labels: [
@@ -274,10 +284,9 @@ export function callNoteOf(records: NoteRecords): CallNote {
 			...(call.seeded ? ["Example"] : []),
 			...(sort === null ? [] : [sort]),
 		],
-		lines: holdingNoCard(records, (all) => all.map(({ line }) => line)),
-		text_lines: holdingNoCard(records, (all) =>
-			all.filter((l) => !l.page_only).map(({ line }) => line),
-		),
+		lines: page.lines,
+		text_lines: text.lines,
+		text_stricter: text.stricter,
 	};
 }
 
@@ -285,32 +294,43 @@ export function callNoteOf(records: NoteRecords): CallNote {
  * The lines, checked as a whole (D-124 C-1): each field and number passes its own check, but their
  * digits can still add up to a card across the lines. Then the caller's own words go; if the whole
  * may still be a card, the numbers go too. The page and the text are judged each on its own, so
- * the text keeps what only the page's lines make a card of.
+ * the text keeps what only the page's lines make a card of. `steps` are the lines at each
+ * strictness, from the least; `stricter` are those after the one taken.
  */
-function holdingNoCard(
-	records: NoteRecords,
-	pick: (all: readonly Line[]) => string[],
-): string[] {
-	let lines: string[] = [];
-	for (const strictness of STRICTNESS) {
-		lines = pick(linesOf(records, strictness));
-		if (!mayBeCard(lines.join(" "))) return lines;
-	}
-	// Nothing of the caller's is left to hide: what is left is the note's own words and dates.
-	return lines;
+function holdingNoCard(steps: readonly string[][]): {
+	lines: string[];
+	stricter: string[][];
+} {
+	const found = steps.findIndex((lines) => !mayBeCard(lines.join(" ")));
+	// None passes: nothing of the caller's is left to hide; what is left is the note's own words.
+	const at = found === -1 ? steps.length - 1 : found;
+	return { lines: steps[at] ?? [], stricter: steps.slice(at + 1) };
 }
 
-/**
- * Null when there is no note. Only the text's lines; whole lines go, the longest first, never the
- * first or the last.
- */
-export function noteText(note: CallNote): string | null {
-	if (note.state !== "note") return null;
-	const lines = [...note.text_lines];
+/** Whole lines go, the longest first, never the first or the last. */
+function cutToFit(given: readonly string[]): string {
+	const lines = [...given];
 	while (lines.length > 2 && lines.join(" ").length > MAX_NOTE_TEXT) {
 		const middle = lines.slice(1, -1);
 		const longest = Math.max(...middle.map((line) => line.length));
 		lines.splice(1 + middle.findLastIndex((l) => l.length === longest), 1);
 	}
 	return lines.join(" ");
+}
+
+/**
+ * Null when there is no note. Only the text's lines, cut to fit. A line cut out of the middle
+ * brings the digits either side of it together, so the text that is sent is checked again: when it
+ * may be a card, the next stricter step is cut and checked in its place (the caller's words go
+ * first, then the numbers).
+ */
+export function noteText(note: CallNote): string | null {
+	if (note.state !== "note") return null;
+	let text = "";
+	for (const lines of [note.text_lines, ...note.text_stricter]) {
+		text = cutToFit(lines);
+		if (!mayBeCard(text)) return text;
+	}
+	// None passes: the strictest, which holds nothing of the caller's to hide.
+	return text;
 }
