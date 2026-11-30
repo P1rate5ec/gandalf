@@ -34,7 +34,7 @@
 - 01:00 `pnpm test:pg` on `main-next` `da2d1c7`: 33 files, 166 passed, exit 0. ready-to-push sent: `main` fast-forwards 4d0e7a0 -> da2d1c7
   (76 commits) on the CTO's "APPROVED da2d1c7"; branches pushed as branches only: k1/kernel, w1-f04, k1-fix, and the parked d10-a,
   w1-f01b, w1-f01c, rd2.
-- 01:10 RD-2 table revision 1 `0e2e807` on `lane/rd2`: all 11 changes applied (138 rows; FL-173 withdrawn; limits re-measured: FL-171 phone + ZIP
+- 01:05 RD-2 table revision 1 `0e2e807` on `lane/rd2`: all 11 changes applied (138 rows; FL-173 withdrawn; limits re-measured: FL-171 phone + ZIP
   30.2%, FL-175 13.8% of phones said before a card masked). Open: Q1 (narrower one-text and inbound paths; default no), Q2(a) (a phone just
   before a card masked; default mask), Q2(b) (two adjacent phones crossed by a Luhn window: D-132 says invariant 6 wins, so the lead's
   default is mask, cost to be measured). The same independent checker re-checks, including FL-174 / FL-176 against main.
