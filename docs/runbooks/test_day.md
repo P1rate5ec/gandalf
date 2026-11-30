@@ -50,6 +50,36 @@ and the lane logs in `docs/sessions/2026-11-24-*.md`.
 
 **Your assistant (4320).** Ask for the morning briefing, what was left unanswered, a practice call, a reminder, a draft estimate. Say yes or no aloud to approvals: a spoken yes approves, no refuses, unclear is asked again. Sending, spending and deleting ask each time. With Mac control on, give one task and say yes once; it must refuse password fields and settings.
 
+## What is new to try (2026-11-29)
+
+Layer: tested in simulation only (PGlite, fakes); no signed-in browser walk has been done, so yours is the first. What was observed and what
+is still open: `docs/limitations.md`, sections "2026-11-29: the approvals queue and the Origin check" and "2026-11-25: the note of a call".
+
+**Approvals (4301, `/approvals`).** One queue of everything that waits for your yes: money first (a message with a document, an
+automatic message that carries money, a buyer request), then messages, then the Assistant; oldest first in each group. Each item says
+what happens if you do nothing. Should happen:
+- A yes covers exactly what you saw. Change something elsewhere (the words, the address, one person fewer in a campaign), then click
+  the old yes: "This changed since you saw it. Look again." and nothing is written.
+- Click the same answer twice: the second says "Already answered."
+- **Change** shows only on a message without a document; it edits the words while the message waits.
+- The button always reads "Approve"; the line beside it says what is known of sending (in test mode: "It may go out later if sending
+  is turned on."). Under the list, "Lately answered" shows the last ten answers.
+- Buyer requests, proposed facts and the Assistant's lines are links to their own pages, not answered here. A campaign waiting for
+  its yes is answered here only: the Follow-ups page's cancel refuses it.
+- Runbook: `docs/runbooks/operations.md`, section 13.
+
+**The call note (4301, a call's page).** After a call ends, its page has a **Note** panel: what the call left, in fixed words. Should
+happen: a name or number the caller never agreed to stays on the page marked "(not confirmed)"; card digits never show, even said
+as a number and its extension. The text of the note to your phone is off by default (the fifth delivery switch,
+`DELIVERY_CALL_NOTES`), and the test drive starts no delivery worker, so no text comes. When it is on, it leaves out anything not
+confirmed (D-113). Write down a note that says something the call did not, or misses something it did.
+
+**A tool that posts to the CRM.** It must send this server's own `Origin` header, or the write is refused with 403 and nothing is
+written (a plain `curl` POST gets 403). The pages' own forms send it. A posting tool and a signed-in page are yours to run, not an agent's.
+
+**Still not real.** No real call, message, carrier or payment; no agent handles the model key (you paste it into `pnpm testdrive`, in
+your own terminal). The CRM login is made by you with `pnpm admin:set-login`; no agent makes, reads or types it.
+
 ## Simulated and not sent
 
 All follow-ups, estimates, invoices, supplier messages, listing posts and form replies. No phone line, no SMS, WhatsApp or email, no payment, no posting. The carrier and delivery commands exist but are off and not started by the test drive.
