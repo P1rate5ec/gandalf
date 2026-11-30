@@ -50,3 +50,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
 - 23:00 D-123 REDs (Opus test author): `tests/unit/call_note/joined_digits.test.ts` 12 of 14 red (a name and three products, 4 digits
   each, form a card; words and CJK too; 12-digit controls pass); `489bdcd` on `lane/w1-f01b`. The records hold no caller free-text request,
   so only names and products are counted. Coder on F01-R3a (m-1); F01-R3b (D-123) queued for it. qa still on D10-Q1.
+- 23:25 F01-R3a (m-1) `07cc062` (lead: F-01 pgtests 7 of 7) and F01-R3b (D-123) `2351325`, coder (Opus); card suites 538 passed; tsc, biome,
+  boundaries 0. Fresh Opus check of F-01 round 2 started (read only). An Opus test author writes `tests/unit/card_stream/trail_edges.test.ts`
+  (R-1 three turns, R-3, R-4, R-5, R-7) beside qa's D10-Q1 (it takes Q2's scope; qa's Q2 shrinks to R-6 flips if any remain). Coder:
+  D10-DOC1 (FL-157 measured over-masking, FL-158 one-message screening, FL-98 closing draft with the NFKC note).
