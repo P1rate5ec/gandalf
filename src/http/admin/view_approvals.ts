@@ -1,4 +1,5 @@
 import {
+	boxKeepsDigits,
 	CANNOT_APPROVE,
 	CANNOT_APPROVE_WORDS,
 	cardlessPair,
@@ -59,6 +60,9 @@ const LINES: Readonly<Record<Sending, string>> = {
 /** Over the change-words box when the stored words hold a card number. */
 const CARD_IN_WORDS =
 	"A card number in these words is not shown, and it is not kept if you save them.";
+/** The same when a mark may stand for ordinary numbers (FL-180): saving keeps those as they are. */
+const KEPT_IN_WORDS =
+	"Numbers in these words that may be a card number are not shown. Saving keeps them as they are, so this cannot be approved until you take out the mark they stand behind and write what should be there.";
 /** A visit's own message is made again by the program when the visit moves. */
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
@@ -435,8 +439,9 @@ export function changePage(
 ): SafeHtml {
 	const title = "Change the words";
 	// A card number in the stored words or the name, or split between them, is never served, not
-	// even in the box: the mark stands in its place, and saving keeps the mark (new words with a
-	// card number are refused anyway).
+	// even in the box: the mark stands in its place. Saving keeps the mark for a card number, and
+	// the stored digits for numbers that may be ordinary ones (invariant 7); new words with a card
+	// number are refused anyway.
 	const { name, words } = cardlessPair(message.recipient_name, message.body);
 	const whom =
 		name !== null
@@ -453,7 +458,7 @@ export function changePage(
 		body: html`${pagehead({
 			title,
 			lede: html`${label(message.channel)} to ${whom}. It waits for your yes with the new words.`,
-		})}${about_visit ? note(VISIT, "neutral") : ""}${words === message.body ? "" : note(CARD_IN_WORDS, "neutral")}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
+		})}${about_visit ? note(VISIT, "neutral") : ""}${words === message.body ? "" : note(boxKeepsDigits(message.recipient_name, message.body) ? KEPT_IN_WORDS : CARD_IN_WORDS, "neutral")}<form class="desk-card desk-form" method="post" action="/approvals/message/change">${[
 			["id", message.id] as const,
 			["content_sha256", message.content_sha256] as const,
 			["from", FROM.from] as const,

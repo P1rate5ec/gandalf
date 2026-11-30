@@ -1,10 +1,8 @@
-import { eq } from "drizzle-orm";
 import type { DeliverySender } from "../../adapters/messaging/port.js";
-import { contacts } from "../../db/schema.js";
-import { mayHoldCard } from "../../domain/delivery/card_address.js";
 import type { ServiceDeps } from "../deps.js";
+import { withoutCard } from "./card_check.js";
 import { begin, finish, type Load, look, sweepExpired } from "./ledger.js";
-import type { Candidate, DeliverySettings, Loaded } from "./settings.js";
+import type { Candidate, DeliverySettings } from "./settings.js";
 import { alertCandidates, loadAlert } from "./source_alert.js";
 import { followUpCandidates, loadFollowUp } from "./source_follow_up.js";
 import { loadOutbound, outboundCandidates } from "./source_outbound.js";
@@ -51,36 +49,6 @@ export async function candidates(
 		...(await outboundCandidates(deps, settings, now)),
 		...(await followUpCandidates(deps, settings, now)),
 	];
-}
-
-/**
- * Ruling (e): a message to a customer is looked at once more before it goes, whatever its row
- * says: an address that may be a card number, or a card number in the words or the person's
- * name, blocks it for good. Fail closed: an approval stored before the check could hold sends
- * nothing.
- */
-async function withoutCard(
-	deps: ServiceDeps,
-	loaded: Loaded | undefined,
-): Promise<Loaded | undefined> {
-	if (loaded === undefined) return undefined;
-	const [person] =
-		loaded.contact_id === null
-			? []
-			: await deps.db
-					.select({ name: contacts.fullName })
-					.from(contacts)
-					.where(eq(contacts.id, loaded.contact_id));
-	return mayHoldCard({
-		address: loaded.address,
-		name: person?.name ?? null,
-		words: loaded.body,
-	})
-		? {
-				...loaded,
-				facts: { ...loaded.facts, wanted: { block: "card_number" } },
-			}
-		: loaded;
 }
 
 export const loader =

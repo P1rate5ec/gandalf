@@ -94,7 +94,10 @@ export function cardlessPair<W extends string | null>(
  * over, as two phones joined by a comma do, FL-180), else the mark. undefined: the box's marks
  * cannot be told apart, so none is put back.
  */
-function behindMarks(name: string | null, stored: string): string[] | undefined {
+function behindMarks(
+	name: string | null,
+	stored: string,
+): string[] | undefined {
 	const literal: { at: number; is: string }[] = [];
 	const { text, spans } = cardSpansIn(stored);
 	const shown = spans.length === 0 ? stored : text;
@@ -145,5 +148,8 @@ export function keptFromBox(
 	if (behind?.every((is) => is === CARD_REDACTION_MARK)) return submitted;
 	if (behind === undefined || behind.length !== parts.length - 1)
 		return undefined;
-	return parts.reduce((kept, part, index) => `${kept}${behind[index - 1] ?? CARD_REDACTION_MARK}${part}`);
+	return parts.reduce(
+		(kept, part, index) =>
+			`${kept}${behind[index - 1] ?? CARD_REDACTION_MARK}${part}`,
+	);
 }
