@@ -87,3 +87,8 @@
 - 02:27 CTO (load 115): the gate lock only for a push or merge gate. `check:fast` is not on main yet (da2d1c7), so units run their targeted
   vitest files plus typecheck, lint, boundaries; the full `pnpm check` and test:pg run on merge candidates only. Told the coder, qa (RD2-Q2's
   full baseline dropped), the RD-2 implementer and the m-2 reviewer. m-2 follow-up tests `3dc3403`; independent Opus review of m-2 running.
+- 02:35 m-2 independent Opus review `ebab8c9`: merge-safe, no blocker or major; vitest 2290 passed, typecheck, lint, boundaries 0. Mutants 6
+  of 9 caught; M2 and M4 survive (F-1 re-start of a started campaign, F-2 stale-hash cancel of a started one: untested). F-3 (on main) a
+  drop re-checks its hash outside the row lock; F-4 (on main) the assistant's campaign yes never shows the words. Round 1 of 2 (lead's
+  call: F-3 and F-4 are in m-2's purpose, "a yes covers only what was shown"): an Opus test author writes REDs for F-1..F-5; the coder
+  builds them after m-1.
