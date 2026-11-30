@@ -26,6 +26,7 @@ import {
 import { isUuid, type ServiceDeps } from "../deps.js";
 import { bodyOf } from "./assemble.js";
 import { loadContext } from "./context.js";
+import { outboxIdsOf } from "./outbox_ids.js";
 import { type PreviewReport, previewFollowUps } from "./preview.js";
 import { rebuild } from "./run.js";
 
@@ -133,6 +134,8 @@ export interface FollowUpsView {
 		function_number: number | null;
 		to: string;
 		state: string;
+		/** The message it made, where it made one. */
+		outbox_id: string | null;
 		reason: string | null;
 		due_at: Date;
 	}[];
@@ -197,6 +200,10 @@ export async function followUpsView(
 		.from(followUpQueue)
 		.orderBy(desc(followUpQueue.updatedAt))
 		.limit(LIMIT);
+	const made = await outboxIdsOf(
+		deps,
+		queueRows.filter((row) => row.state === "sent").map((row) => row.id),
+	);
 	const requests = await db
 		.select({
 			id: productRequests.id,
@@ -261,6 +268,7 @@ export async function followUpsView(
 			function_number: row.functionNumber,
 			to: masked(row.channel, row.address),
 			state: row.state,
+			outbox_id: made.get(row.id) ?? null,
 			reason: row.closedReason ?? row.lastErrorCode,
 			due_at: row.dueAt,
 		})),

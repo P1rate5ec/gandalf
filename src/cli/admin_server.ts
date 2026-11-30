@@ -14,6 +14,7 @@ import {
 	readLoginFile,
 } from "../http/admin/login_store.js";
 import { resaleDevices } from "../owner/resale_devices.js";
+import { messagePort } from "./message_port.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -65,8 +66,10 @@ async function main(): Promise<void> {
 		const config = loadBusinessConfig(
 			process.env.ADMIN_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		);
+		const services = serviceDeps(handle.db, config, env.SITE_LINK_SECRET);
 		const started = buildAdminApp({
-			services: serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
+			services,
+			messages: messagePort(services),
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),

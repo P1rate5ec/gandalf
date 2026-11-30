@@ -870,3 +870,29 @@ The delivery worker records `on` before it sends anything, or `off` when all fou
 says `deliver: refusing to send. Its state cannot be recorded; ...` and exits 1 without sending. **Give
 `pnpm carrier` and `pnpm deliver` the same settings**: text replies are sent by the carrier, and the worker can
 only speak for the settings it was started with.
+
+## 13. The approvals page (`/approvals`)
+
+Written 2026-11-29 from `src/services/office/approvals.ts`, `src/http/admin/routes_approvals.ts` and
+`src/http/admin/approval_actions.ts`. **Tested in simulation only** (PGlite, fakes); nothing real was sent.
+
+One queue of everything that waits for the owner's yes: **money first** (a message that carries a document, an
+automatic message that carries money, a buyer request), **then messages** (other drafts, automatic messages,
+campaigns, proposed facts), **then the Assistant**; oldest first inside each group. Each item says what happens
+if you do nothing, and its end where it has one. A source that cannot be read is named ("Could not load
+messages"), never shown as empty. Buyer requests, proposed facts and the Assistant's lines are links to their
+own pages; they are not answered here.
+
+A yes covers exactly what was shown: every form carries the hash of what is on the screen and, for a message
+with a document, the document's kind, id, version and write time. Anything that moved since — other words,
+another address, a new version, one person fewer in the audience — is refused with "This changed since you saw
+it. Look again." and nothing is written. Two clicks give one answer; the second says "Already answered." **Change**
+appears only for a message without a document: it edits the words while the message waits, and every older form
+of it is then refused as changed. The button always reads "Approve"; the line beside it says what is known of
+sending, and the foot says the same. Under the list, "Lately answered" shows the last ten answers, each with its
+own delivery record's words.
+
+**A tool that posts to the inspection server must send this server's own `Origin` header** (and, when it sends
+`Sec-Fetch-Site`, exactly `same-origin`), or the write is refused with 403, the body unread and nothing written
+(FL-74). The pages' own forms send it: the referrer policy is `same-origin`, so a browser names the page it
+posts from, and another site's page cannot forge that.

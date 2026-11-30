@@ -5,7 +5,7 @@ import { listEstimates } from "../../../src/services/office/estimate_views.js";
 import { listPriceBook } from "../../../src/services/office/price_book.js";
 import { CONFIG, customer, stockPriceBook } from "../office/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
-import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { buildFixtureLogin, GOOD_AUTH, OWN_ORIGIN } from "./support.js";
 import { watchWords } from "./words_watch.js";
 
 const watch = watchWords(25);
@@ -34,6 +34,7 @@ const post = (
 		url,
 		headers: {
 			authorization: GOOD_AUTH,
+			...OWN_ORIGIN,
 			"content-type": "application/x-www-form-urlencoded",
 			...headers,
 		},

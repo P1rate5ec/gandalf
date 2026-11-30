@@ -12,6 +12,7 @@ import {
 } from "../../db/schema.js";
 import { localDate } from "../../domain/automations/run/local_days.js";
 import { type MonthMoney, monthMoney } from "../../domain/pricing/index.js";
+import type { ServiceDeps } from "../deps.js";
 import type { ResaleDeps } from "./common.js";
 import { staleListings } from "./listings.js";
 
@@ -24,6 +25,8 @@ const DAY_MS = 86_400_000;
 /** A hold is listed when it ends within this many days, or has ended. */
 export const HOLD_NOTICE_DAYS = 3;
 const MAX_ROWS = 200;
+/** The most requests that are listed, the oldest. */
+export const MAX_REQUESTS = MAX_ROWS;
 
 export interface Desk {
 	readonly currency: string | null;
@@ -115,7 +118,9 @@ export async function resaleDesk(
 						.sort((a, b) => b.days - a.days)
 						.slice(0, MAX_ROWS),
 		holds: await holds(deps, now),
-		requests_waiting: await waiting(deps),
+		requests_waiting: (await requestsWaiting(deps)).map(
+			({ created_at: _asked, ...row }) => row,
+		),
 		offers_waiting: await offers(deps),
 		buy_leads_open: await deps.db.$count(buyLeads, eq(buyLeads.status, "open")),
 		stale_listings: (await staleListings(deps)).length,
@@ -156,14 +161,17 @@ async function holds(deps: ResaleDeps, now: Date): Promise<Desk["holds"]> {
 	}));
 }
 
-async function waiting(deps: ResaleDeps): Promise<Desk["requests_waiting"]> {
+/** The buyers' requests that wait for the owner, oldest first. */
+export async function requestsWaiting(
+	deps: ServiceDeps,
+): Promise<(Desk["requests_waiting"][number] & { created_at: Date })[]> {
 	const rows = await deps.db
 		.select({ request: productRequests, product: products.name })
 		.from(productRequests)
 		.innerJoin(products, eq(products.id, productRequests.productId))
 		.where(eq(productRequests.status, "pending_owner_approval"))
 		.orderBy(asc(productRequests.createdAt))
-		.limit(MAX_ROWS);
+		.limit(MAX_REQUESTS);
 	return rows.map(({ request, product }) => ({
 		product_request_id: request.id,
 		product,
@@ -171,6 +179,7 @@ async function waiting(deps: ResaleDeps): Promise<Desk["requests_waiting"]> {
 		kind: request.kind,
 		unit_price_minor: request.unitPriceCents,
 		currency: request.currency,
+		created_at: request.createdAt,
 	}));
 }
 

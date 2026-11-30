@@ -48,6 +48,13 @@ export function basic(user: string, password: string): string {
 }
 export const GOOD_AUTH = basic(FIXTURE_USER, FIXTURE_PASSWORD);
 
+/** What a browser sends with a form of these pages: every write needs it (FL-74). */
+export const OWN_ORIGIN = {
+	host: "127.0.0.1:4301",
+	origin: "http://127.0.0.1:4301",
+	"sec-fetch-site": "same-origin",
+} as const;
+
 export interface AdminFixture {
 	deps: TestDeps;
 	app: FastifyInstance;
@@ -275,9 +282,30 @@ export async function checksumAllTables(
 	return out;
 }
 
+/** The same of every table there is, so that a table added later cannot be forgotten. */
+export async function checksumDatabase(
+	deps: TestDeps,
+): Promise<Record<string, string>> {
+	const tables = await deps.db.execute(
+		sql`select tablename from pg_tables where schemaname = 'public' order by tablename`,
+	);
+	const out: Record<string, string> = {};
+	for (const { tablename } of tables.rows as { tablename: string }[]) {
+		const result = await deps.db.execute(
+			sql.raw(
+				`select count(*)::text as n, coalesce(md5(string_agg(t::text, '|' order by t::text)), '') as h from "${tablename}" t`,
+			),
+		);
+		const row = result.rows[0] as { n: string; h: string };
+		out[tablename] = `${row.n}:${row.h}`;
+	}
+	return out;
+}
+
 export function listRoutes(fx: AdminFixture): string[] {
 	return [
 		"/",
+		"/approvals",
 		"/calls",
 		`/calls/${fx.callId}`,
 		"/contacts",

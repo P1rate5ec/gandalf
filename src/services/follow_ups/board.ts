@@ -18,6 +18,7 @@ import {
 } from "../../domain/automations/run/runnable.js";
 import type { ServiceDeps } from "../deps.js";
 import { channelsOf, type FollowUpContext, loadContext } from "./context.js";
+import { outboxIdsOf } from "./outbox_ids.js";
 import { done, type OwnerResult, refuse } from "./owner_common.js";
 import { type PreviewReport, previewFollowUps } from "./preview.js";
 import { blockedBy, runFollowUps } from "./run.js";
@@ -42,6 +43,8 @@ export interface BoardRow {
 		readonly at: Date | null;
 		readonly outcome: string;
 		readonly reason: string | null;
+		/** The message the decision made, where it made one. */
+		readonly outbox_id: string | null;
 	} | null;
 	readonly outbox_id: string | null;
 	readonly call_id: string | null;
@@ -271,16 +274,26 @@ async function lastOf(
 		)
 		.orderBy(desc(followUpQueue.updatedAt))
 		.limit(1);
-	if (row !== undefined)
+	if (row !== undefined) {
+		const sent = row.state === "sent";
 		return {
 			at: row.updatedAt,
-			outcome: row.state === "sent" ? IN_OUTBOX : row.state,
+			outcome: sent ? IN_OUTBOX : row.state,
 			reason: row.closedReason ?? row.lastErrorCode,
+			outbox_id: sent
+				? ((await outboxIdsOf(deps, [row.id])).get(row.id) ?? null)
+				: null,
 		};
+	}
 	const entry = preview.entries.find((e) => triggers.includes(e.trigger_id));
 	return entry === undefined
 		? null
-		: { at: null, outcome: entry.outcome, reason: entry.reason };
+		: {
+				at: null,
+				outcome: entry.outcome,
+				reason: entry.reason,
+				outbox_id: null,
+			};
 }
 
 export async function functionsBoard(

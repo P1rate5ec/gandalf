@@ -10,7 +10,7 @@ import { createJob } from "../../../src/services/follow_ups/owner_jobs.js";
 import { must } from "../follow_ups/support.js";
 import { CONFIG, customer } from "../office/support.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
-import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { buildFixtureLogin, GOOD_AUTH, OWN_ORIGIN } from "./support.js";
 import { watchWords } from "./words_watch.js";
 
 const watch = watchWords(5);
@@ -59,7 +59,12 @@ const upload = (payload: Buffer, headers: Record<string, string> = {}) =>
 	app.inject({
 		method: "POST",
 		url: at,
-		headers: { authorization: GOOD_AUTH, "content-type": TYPE, ...headers },
+		headers: {
+			authorization: GOOD_AUTH,
+			...OWN_ORIGIN,
+			"content-type": TYPE,
+			...headers,
+		},
 		payload,
 	});
 
@@ -93,6 +98,7 @@ test("a photo goes up, shows on its own page only, and comes back as its bytes",
 			url: `${at}/${photo_id}/${name}`,
 			headers: {
 				authorization: GOOD_AUTH,
+				...OWN_ORIGIN,
 				"content-type": "application/x-www-form-urlencoded",
 			},
 			payload: new URLSearchParams(fields).toString(),
