@@ -1050,23 +1050,23 @@ describe("F3: keys outside the real workflow's own are refused", () => {
 		],
 		[
 			"job env",
-			"    timeout-minutes: 30\n",
-			"    timeout-minutes: 30\n    env:\n      SIM_STRICT: '1'\n",
+			"    timeout-minutes: 90\n",
+			"    timeout-minutes: 90\n    env:\n      SIM_STRICT: '1'\n",
 		],
 		[
 			"job strategy",
-			"    timeout-minutes: 30\n",
-			"    timeout-minutes: 30\n    strategy:\n      matrix:\n        node: [22, 24]\n",
+			"    timeout-minutes: 90\n",
+			"    timeout-minutes: 90\n    strategy:\n      matrix:\n        node: [22, 24]\n",
 		],
 		[
 			"job continue-on-error",
-			"    timeout-minutes: 30\n",
-			"    timeout-minutes: 30\n    continue-on-error: true\n",
+			"    timeout-minutes: 90\n",
+			"    timeout-minutes: 90\n    continue-on-error: true\n",
 		],
 		[
 			"job if",
-			"    timeout-minutes: 30\n",
-			"    timeout-minutes: 30\n    if: false\n",
+			"    timeout-minutes: 90\n",
+			"    timeout-minutes: 90\n    if: false\n",
 		],
 		["top-level env", "permissions:\n", "env:\n  X: '1'\npermissions:\n"],
 		[
