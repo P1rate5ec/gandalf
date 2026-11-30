@@ -50,10 +50,13 @@ and branches k1/kernel 40b69f0, w1-f04 06be0f8, k1-fix 7dd1861, d10-a a4b1882, w
 
 Separators that `normalizeSpokenText` keeps (U+034F, U+206A to U+206F, combining marks, tag characters, U+3164) let a full card past
 `redact_card_numbers` and the registry's `CARD_DIGITS` scrub (screen, approval payload, stored steps, logs). Proven by gandalf-up's Opus
-review; probes probe.ts to probe4.ts in gandalf-up's scratchpad (ask orch-gandalf-up for the paths). Rule (D-137): before any digit
+review; probes and review summary in `~/Documents/gandalf-lanes/up-probes/` (probe.ts, probe2.ts, probe2.mts, probe3.ts, probe4.ts,
+`sec1-round2-review.md`, residual limit 1; read only, gandalf-up's). Rule (D-137): before any digit
 counting, the shared normaliser removes every default-ignorable, every Cf, every Mn/Me, tag characters and Hangul fillers, and folds all
 Unicode digits to ASCII; fail closed. Unit: RD-2 table rows per class (spec author), then REDs per class in the speech path (rd2) AND the
-registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`) by a test author, then the build in each lane. Coordinate with gandalf-up.
+registry scrub (m2: `sha256_fields.ts`, `agent_redact.ts`), then the build in each lane. A first set of REDs was started at
+05:20 (new files `tests/unit/redaction_v2/d137_separators.test.ts` in rd2, `tests/integration/owner/d137_registry_scrub.test.ts` in m2):
+check git log on both lanes for a wip commit. Coordinate with gandalf-up.
 
 ### Open at the cap (check each first: what landed in its worktree, uncommitted)
 
