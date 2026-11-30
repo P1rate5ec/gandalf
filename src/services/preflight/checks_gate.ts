@@ -78,6 +78,9 @@ export const GATE_READ_PATHS = [
 	"docs/decisions/open_questions.md",
 	"docs/architecture.md",
 	"docs/superpowers/",
+	// Added 2026-11-30 (lane up-docs): tests/unit/docs/resume_cap.test.ts caps its length, so a handoff
+	// edit can fail the gate and is never a document-only change.
+	"docs/sessions/RESUME-PROMPT.md",
 ] as const;
 
 const matches = (pattern: string, path: string): boolean => {

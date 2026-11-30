@@ -80,7 +80,8 @@ export const rescheduleAppointmentTool = defineTool({
 		const label = slotLabel(ctx, moved.value);
 		return {
 			status: "ok",
-			data: { starts_at: moved.value.starts_at.toISOString(), label },
+			// C9: the label carries the confirmed time.
+			data: { label },
 			speak: `Done. Your appointment is now ${label}. Your visit number stays the same.`,
 		};
 	},

@@ -29,6 +29,14 @@ export interface TurnMetrics {
 	tool_ms: number;
 	llm_calls: number;
 	total_ms: number;
+	/**
+	 * Tokens over the turn's completed model requests; 0 when none, or none reported them. The
+	 * turn timer always sets them; optional for records made without them.
+	 */
+	input_tokens?: number | undefined;
+	output_tokens?: number | undefined;
+	cache_read_tokens?: number | undefined;
+	cache_write_tokens?: number | undefined;
 }
 
 export const EXPECTS = [

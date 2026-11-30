@@ -10,14 +10,22 @@ export interface ModelTurn {
 	readonly text: string;
 	readonly calls: { id: string; name: string; arguments: unknown }[];
 	readonly content?: ProviderTurnContent;
+	/** The whole prompt, cached and uncached together: what the budgets count. */
 	readonly input_tokens: number;
 	readonly output_tokens: number;
+	/** Parts of input_tokens read from and written to the cache; 0 when not reported. */
+	readonly cache_read_tokens: number;
+	readonly cache_write_tokens: number;
 }
 
 const RETRIES = 2;
 const MAX_CALLS = 12;
 const estimate = (value: unknown): number =>
 	Math.ceil(JSON.stringify(value).length / 4);
+const count = (value: unknown): number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+		? value
+		: 0;
 
 /** One whole model turn. Nothing of a turn that broke is used: it is asked again, twice. */
 export async function modelTurn(
@@ -52,7 +60,14 @@ async function once(
 	let text = "";
 	const calls: ModelTurn["calls"] = [];
 	let content: ProviderTurnContent | undefined;
-	let usage: { input_tokens: number; output_tokens: number } | undefined;
+	let usage:
+		| {
+				input_tokens: number;
+				output_tokens: number;
+				cache_read_tokens?: number;
+				cache_write_tokens?: number;
+		  }
+		| undefined;
 	let done = false;
 	try {
 		for await (const event of host.llm.stream(
@@ -89,5 +104,7 @@ async function once(
 		// A provider that reports no usage is still counted.
 		input_tokens: usage?.input_tokens ?? estimate(request.messages),
 		output_tokens: usage?.output_tokens ?? estimate([text, calls]),
+		cache_read_tokens: count(usage?.cache_read_tokens),
+		cache_write_tokens: count(usage?.cache_write_tokens),
 	};
 }

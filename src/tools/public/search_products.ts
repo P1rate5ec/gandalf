@@ -17,6 +17,10 @@ export const searchProductsTool = defineTool({
 		const found = await searchProducts(ctx.deps, input.query);
 		if (found.length === 0)
 			return { status: "unknown", code: "no_match", data: { products: [] } };
-		return { status: "ok", data: { products: found } };
+		// C9: a product with no category on file says nothing about one (no null field).
+		const products = found.map(({ category, ...product }) =>
+			category === null ? product : { ...product, category },
+		);
+		return { status: "ok", data: { products } };
 	},
 });

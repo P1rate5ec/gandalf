@@ -7,6 +7,7 @@ import {
 	checkImportBoundaries,
 	RULES,
 } from "../../scripts/check_import_boundaries.js";
+import { EVALS_CLIS, ruleById } from "../../scripts/import_boundaries/rules.js";
 import {
 	makeProject,
 	type ProjectSpec,
@@ -402,6 +403,12 @@ describe("BC-9 the rule table", () => {
 			expect(rule.summary.length).toBeGreaterThan(10);
 			expect(rule.remedy.length).toBeGreaterThan(10);
 		}
+	});
+
+	test("BC-9 evals-only-from-eval-cli: its summary names every command in EVALS_CLIS", () => {
+		const summary = ruleById("evals-only-from-eval-cli").summary;
+		expect(EVALS_CLIS.length).toBeGreaterThan(0);
+		for (const cli of EVALS_CLIS) expect(summary, cli).toContain(`src/${cli}`);
 	});
 
 	test("BC-9 every rule in the table has fixtures, and every fixture names a rule in the table", () => {

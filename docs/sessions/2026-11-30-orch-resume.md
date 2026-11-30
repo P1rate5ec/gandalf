@@ -1,0 +1,33 @@
+# 2026-11-30 orch-gandalf: resume run, after midnight (continues docs/sessions/2026-11-29-orch-resume.md)
+
+- 00:00 D10 fresh final review: merge after fixes; F-1 high (phone after a card masked by the continuation rule), F-2 lane-only leak, F-3
+  digits before a mark, F-4 prefix, F-6 three surviving mutants. Two rounds done: D10 parks (D-131), report and redesign `eacd522`; blocked
+  sent. qa's D10-Q3 continues (its edge tests feed the redesign). Coder told: F-01c uses only safety functions that exist on `main`.
+- 00:05 CTO (Bobby's delegation): D-132, one unit RD-2 replaces D10c and F-01c; spec table first, qa REDs, Opus table check, Opus
+  implementer with mutation testing, fresh Opus review; at most 2 rounds. The shipping work first: the `main-next` gate (k1 + F-04 + the
+  k1 fixes) is running; `main-next` is the int2 rebuild (k1 + F-04 only). F01C-C1 stopped.
+- 00:10 F01C-C1 had already stopped BLOCKED with nothing edited: a self-contradicting frozen test (the HIDDEN string "not shown" also
+  matches "(extension not shown)") and a card-shaped number + extension join that the seeded test wants shown and D-116 wants hidden. Both go
+  into RD-2's table. RD-2 lane `lane/rd2` (`~/Documents/gandalf-lanes/rd2`, from `main-next` `18a5067`); an Opus spec author writes
+  `docs/design/2026-11-30-redaction-v2-rules.md` (the rule table). qa: D10-Q3 continues (feeds the table's tests). Coder: no ready card.
+- 00:15 `main-next` `18a5067` full `pnpm check` (started 23:50 at load 139, ended 00:04): exit 1. 740 of 741 files, 13346 passed, 2 failed,
+  2 skipped. Both failures in `tests/unit/http/admin_said.test.ts` (the UI-02 house words rule), deterministic, and they fail on
+  `lane/w1-f04` alone too: F-04's `view_approvals.ts` puts fields in `said()` that the rule's list does not hold, and `approval_actions.ts`
+  passes a rewriter by name. The two k1 failures (ui_preview, uploads) are gone. An Opus test author triages each field (record or person
+  field: the list; program text: a code change for the coder) in `~/Documents/gandalf-lanes/f04`.
+- 00:12 F-04 house words: test `a61d10f` (Opus test author: to, recipient_name, subject, product, a person's name are record or person
+  fields, each with its source), fix `06be0f8` (coder: "No name" not set apart; a local renamed); admin_said 6 of 6, acceptance 1226 passed.
+  Merged into `main-next` `da2d1c7`; full `pnpm check` again under the lock; `pnpm test:pg` on it after (one gate at a time).
+- 00:20 D10-Q3 (qa): 6 red, 16 guards; committed on the parked lane `a4b1882` and sent to RD-2's spec author (underscores, middle dots,
+  keypad after a spoken card, "!" as a separator, a dot joining "12 boxes"). qa's next card is RD-2's REDs once the table is checked.
+- 00:29 RD-2 table (Opus spec author) `e9d460c` on `lane/rd2`: 126 rows (RD-01..96 voice, text, inbound; RD-N01..N30 the call note),
+  named limits FL-171 to FL-178, open questions Q1 (a window's reach), Q2 (keep a phone out of a window beside a whole card or phone;
+  without it F-1 returns), Q3 (a name's digits completing a card with the number). The F-01c HIDDEN test bug confirmed. An independent Opus
+  check of the table against invariants 6 and 7 is running (FL-173 / FL-174 would keep cards main's trail removes: to be judged).
+- 00:45 `main-next` `da2d1c7` (k1/kernel + K1-FIX + F-04 + F04-C6): `pnpm check` exit 0 (741 files, 13348 passed, 2 skipped; 00:24 to
+  00:35, load 88). `pnpm secrets` (gitleaks): 873 commits, no leaks. `pnpm test:pg` against the throwaway server running under the lock.
+- 00:54 RD-2 table check (independent Opus) `46085ad`: ready after changes. About 75 rows recomputed and matching the rules as written; four
+  invariant-6 defects in the rules (FL-173 a card glued after another digit kept, 59% with spaced groups; FL-174 a card split by a word
+  kept, reversing D-122's R-7; rule B drops a card's first ten digits; rule B can leave a 15-digit Luhn window); FL-176 against fixed rule 4;
+  the note's default hides the call-back number needlessly. Q1 Bobby's only for texts, Q2 default mask, Q3 not Bobby's. The spec author
+  revises the table (round 1 of the spec).
