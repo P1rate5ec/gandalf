@@ -52,8 +52,9 @@ export interface ToolContext {
 	deps: ServiceDeps;
 	call: CallContext;
 	/**
-	 * The call's fact ledger (the session's `core.ledger`). No tool reads it yet: read-back
-	 * fragments are guarded with an empty ledger (task 4 ruling).
+	 * The call's fact ledger (the session's `core.ledger`). Read-back fragments are guarded
+	 * with an empty ledger (task 4 ruling). `evaluate_offer` reads its caller-stated amounts
+	 * (F-7 S-1) and notes an offer left to the owner (F-7 S-2).
 	 */
 	ledger: FactLedger;
 	/**

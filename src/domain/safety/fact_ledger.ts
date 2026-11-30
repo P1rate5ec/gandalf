@@ -22,6 +22,20 @@ export class FactLedger {
 	private readonly callerBps = new Set<number>();
 	private readonly terms = new Set<string>();
 	private readonly quantities = new Set<number>();
+	private priceWithOwner = false;
+
+	/**
+	 * F-7 S-2 (D-145): an offer on this call was left to the owner (owner decides, negotiation
+	 * off, escalated or stopped). From then on the guard blocks agreement wording
+	 * (AGREEMENT_PHRASES), with or without a figure. Set by `evaluate_offer`; never cleared.
+	 */
+	notePriceLeftToOwner(): void {
+		this.priceWithOwner = true;
+	}
+
+	priceLeftToOwner(): boolean {
+		return this.priceWithOwner;
+	}
 
 	addCents(amount_cents: number): void {
 		if (Number.isSafeInteger(amount_cents))

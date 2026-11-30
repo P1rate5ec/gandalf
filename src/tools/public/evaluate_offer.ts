@@ -8,6 +8,7 @@ import {
 import { evaluateOffer } from "../../services/negotiation.js";
 import { withQuoteLine } from "../outcome_lines.js";
 import { defineTool, type ToolResult } from "../registry.js";
+import type { ToolContext } from "../types.js";
 import { describe, shortText } from "./common.js";
 import { parseMajorUnitsToCents } from "./money_input.js";
 
@@ -32,6 +33,17 @@ const args = z.strictObject({
 		.optional()
 		.describe("Other skus the caller would buy together with this one."),
 });
+
+/** The caller said this unit price, or a total equal to unit price x quantity (ledger, caller class). */
+function callerStated(
+	ctx: ToolContext,
+	unit_cents: number,
+	quantity: number,
+): boolean {
+	if (ctx.ledger.hasCallerCents(unit_cents)) return true;
+	const total = unit_cents * quantity;
+	return Number.isSafeInteger(total) && ctx.ledger.hasCallerCents(total);
+}
 
 function amounts(decision: Decision): { unit?: string; total?: string } {
 	const currency = decision.currency;
@@ -68,6 +80,20 @@ export const evaluateOfferTool = defineTool({
 				},
 			};
 		}
+		if (!callerStated(ctx, cents.value, input.quantity)) {
+			// F-7 S-1: only a figure the caller said is "the caller's offer". Refused before any
+			// negotiation write, with one answer whatever the figure: it is never named and no
+			// cents are returned, so it neither becomes tool-backed nor probes the target.
+			return {
+				status: "needs_correction",
+				code: "offer_not_stated_by_caller",
+				data: {
+					fields: ["offered_unit_price"],
+					guidance:
+						"Use only the price the caller said, exactly as they said it. If they have not named a price per unit or a total, ask them what they are offering.",
+				},
+			};
+		}
 		const outcome = await evaluateOffer(ctx.deps, {
 			call_id: ctx.call.call_id,
 			sku: input.sku,
@@ -89,6 +115,9 @@ export const evaluateOfferTool = defineTool({
 			return { status: "unknown", code: "unknown_product" };
 		}
 		const { decision, product } = outcome.value;
+		if (decision.kind !== "accept" && decision.kind !== "counter")
+			// F-7 S-2: nothing is agreed on this call; the guard now blocks agreement wording.
+			ctx.ledger.notePriceLeftToOwner();
 		const spoken = amounts(decision);
 		// C9: no null currency and no empty percent list; `decision` kept (R-C9). Every
 		// amount is the domain decision's, unchanged.

@@ -148,6 +148,38 @@ export const REFUSAL_PHRASES: readonly string[] = [
 	"cannot go",
 ];
 
+/**
+ * F-7 S-2 (D-145): wording that agrees to or ratifies a caller's offer. Once the call's
+ * ledger records that an offer was left to the owner (`priceLeftToOwner`), a sentence with
+ * any of these (after REFUSAL_PHRASES are removed) is blocked, with or without a figure.
+ * Before that they are not checked here (COMMITMENT_PHRASES still govern caller figures).
+ * Narrow on purpose: add a phrase only with a test.
+ */
+export const AGREEMENT_PHRASES: readonly string[] = [
+	"deal",
+	"agreed",
+	"agree",
+	"accepted",
+	"accept",
+	"sold",
+	"works",
+	"sounds good",
+	"sound good",
+	"go ahead",
+	"going ahead",
+	"order through",
+	"no problem",
+	"live with",
+	"you got it",
+	"you've got it",
+	"we can do",
+	"i can do",
+	"can do that",
+	"we'll do",
+	"let's do",
+	"approved",
+];
+
 function phrasePattern(phrases: readonly string[]): RegExp {
 	const body = [...phrases]
 		.sort((a, b) => b.length - a.length)
@@ -159,6 +191,7 @@ function phrasePattern(phrases: readonly string[]): RegExp {
 }
 const COMMITMENT = phrasePattern(COMMITMENT_PHRASES);
 const REFUSAL = phrasePattern(REFUSAL_PHRASES);
+const AGREEMENT = new RegExp(phrasePattern(AGREEMENT_PHRASES).source, "i");
 const FILLER = new Set(ATTRIBUTION_FILLER_WORDS);
 
 function withPlainApostrophes(text: string): string {
@@ -176,6 +209,15 @@ export function sentenceAttributesToCaller(sentence: string): boolean {
 export function sentenceStatesCommitment(sentence: string): boolean {
 	const text = withPlainApostrophes(sentence).replace(REFUSAL, " ");
 	return new RegExp(COMMITMENT.source, "i").test(text);
+}
+
+/** The first agreement phrase left after explicit refusals are removed, with its offset. */
+function agreementIn(sentence: string): { raw: string; start: number } | null {
+	const text = withPlainApostrophes(sentence).replace(REFUSAL, (refusal) =>
+		" ".repeat(refusal.length),
+	);
+	const match = AGREEMENT.exec(text);
+	return match === null ? null : { raw: match[0], start: match.index };
 }
 
 /** The figure at `start` follows an attribution phrase within the filler window. */
@@ -206,7 +248,8 @@ export type ClaimViolation =
 	  }
 	| { kind: "money"; raw: string; amount_cents?: number }
 	| { kind: "percent"; raw: string; bps?: number }
-	| { kind: "commercial_term"; raw: string; term: string };
+	| { kind: "commercial_term"; raw: string; term: string }
+	| { kind: "agreement_after_owner_decides"; raw: string };
 
 export type GuardResult =
 	| { ok: true }
@@ -344,6 +387,17 @@ function guardSentence(sentence: string, ledger: FactLedger): Found[] {
 		});
 	}
 	found.push(...splitAmountViolations(sentence, claims));
+	if (ledger.priceLeftToOwner()) {
+		const agreement = agreementIn(sentence);
+		if (agreement !== null)
+			found.push({
+				start: agreement.start,
+				violation: {
+					kind: "agreement_after_owner_decides",
+					raw: agreement.raw,
+				},
+			});
+	}
 	for (const match of findCommercialTerms(sentence)) {
 		if (ledger.hasTerm(match.term) || ledger.hasTerm(match.base_term)) continue;
 		found.push({
