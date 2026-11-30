@@ -106,3 +106,7 @@ carrier number takes texts). Worktrees: `lane/d10-a` moved from the dead session
   under load). Unit K1-FIX on `lane/k1-fix` (`~/Documents/gandalf-lanes/k1fix`): an Opus test author writes the injected-clock RED and checks
   the count-versus-limit order in the code before touching the upload test. The queued k1 gate was stopped (it would fail on these two);
   the gate will run on the merge candidate (k1 + F-04 + the fix). FL-170 `ea5c59d` on d10.
+- 23:48 K1-FIX done: tests `a947dcf` (injected-clock RED), `ef90a5d` (the upload test waits on server events; code order checked right),
+  fix `7dd1861` (the exact `ui_preview_rows.ts` hunk of `6c03fc9`); merged into `k1/kernel` `5772ce4`. Merge candidate `lane/main-next`
+  (`~/Documents/gandalf-lanes/mainnext`) = `k1/kernel` + `lane/w1-f04`, merged clean `18a5067`; tsc 0; no duplicate D or FL ids. Full
+  `pnpm check` on it started under the gate lock (load 73).
