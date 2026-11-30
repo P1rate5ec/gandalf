@@ -156,3 +156,8 @@
 - 04:42 m-2 round 2 `0b0669d` (Opus implementer): the shared helper src/services/owner/sha256_fields.ts (schema marker, scrub exemption for
   exact 64 lower-case hex, the server compare via a sha256.server hook, stored sessions keep only server-issued hashes); all frozen REDs pass,
   acceptance 1958 passed. Sent orch-gandalf-up the file, exports and commit (not pushed; m-2 takes m-1 and 1374d8d, then a review, first).
+- 04:50 M2-Q5 (qa edge review of m-2 round 2) `7f1efbd`: BLOCKER, the helper's in-band private-use markers let a split card be joined after
+  the scrub (full card to the model via renderResult, stored raw via scrubStored; reproduced through the real OwnerRunner); create_specialist's
+  skills an undeclared hash list. orch-gandalf-up told not to adopt 0b0669d yet. An Opus implementer rebuilds the helper without in-band
+  markers (scrub segments between server-issued hashes, then a second scrub). RD-2 spec revision 6 `7f04975` (rule K; RD-118..121; FL-180
+  98.8% under rule K). RD-2's last round waits for the fresh review.
