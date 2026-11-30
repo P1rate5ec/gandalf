@@ -203,6 +203,13 @@ describe("one yes for the task", () => {
 	});
 
 	test("typing in a terminal and an address that carries data ask", async () => {
+		// Ruling SEC-1-R1 (D-134): a page opens without a yes only on a listed host, so this test
+		// lists x.test; the long query to it is still asked, as before.
+		registry = (
+			createOwnerRegistry as unknown as (options: {
+				readonly allowed_hosts: readonly string[];
+			}) => OwnerToolRegistry
+		)({ allowed_hosts: ["x.test"] });
 		mac.scene = {
 			...mac.scene,
 			front: { ...mac.scene.front, bundle: "com.apple.Terminal" },
