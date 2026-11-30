@@ -54,3 +54,6 @@
   masked as console.ts; a card-shaped Luhn address on a card shows the D-116 line, no Approve). `lane/m2-hash` (`~/Documents/gandalf-lanes/m2`):
   the coder writes the REDs only (M2-T1: start_campaign, cancel_campaign, drop_message bound to the shown hash, fail closed); an Opus
   subagent implements m-2 and the coder implements m-1, so no one verifies their own code. Then independent Opus reviews.
+- 01:22 M2-T1 blocked by the guard (coders never write tests): right; an Opus test author writes m-2's REDs from the coder's draft, and the
+  coder implements m-2 afterwards. RD-2 revision 2 `b05faba` (146 rows) is with the independent checker (re-check 2: the caller ID hidden
+  first so the call-back number stays). The coder takes N2-D1 (the review's n-2: test server addresses out of docs/sessions).
