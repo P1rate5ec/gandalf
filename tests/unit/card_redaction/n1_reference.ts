@@ -189,8 +189,8 @@ export function referenceRedactCardNumbers(input: string): {
 }
 
 // ---------------------------------------------------------------------------------------------
-// RD-2 revision 3 (docs/design/2026-11-30-redaction-v2-rules.md, sections 2 and 3). A port of the
-// rule table's own reference model (the spec session's ref3.mts), written from the spec and not
+// RD-2 revision 5 (docs/design/2026-11-30-redaction-v2-rules.md, sections 2 and 3). A port of the
+// rule table's own reference model (the spec session's ref4.mts), written from the spec and not
 // from src/. The only things it takes from outside this file are the card-shape test
 // (isCardShaped) and the unchanged security-code rule above (rule H). The note rules (G) are not
 // here. Never import src's redaction into it.
@@ -263,7 +263,6 @@ const RD2_LEADIN = new RegExp(
 );
 const RD2_CARDWORDS = /\b(?:card|visa|mastercard|amex|credit|debit)\b/i;
 const RD2_DIGIT_WORD_ONLY = new RegExp(`^(?:${DIGIT_WORD})$`, "i");
-const RD2_LEAD_COUNT_ONLY = /^(?:two|three|four|five|six|eight)$/i;
 const RD2_LEAD_COUNT = /\b(?:two|three|four|five|six|eight)\b/gi;
 
 function rd2TokenDigits(raw: string): string {
@@ -367,7 +366,12 @@ function rd2Phones(gs: Rd2Group[], off: number[]): Rd2Phone[] {
 	return out;
 }
 
-/** The digit tokens of every item, count words left out (main's isCount and ledIn). */
+/**
+ * The digit tokens of every item, count words left out. Revision 5 (b1-7, qa E1 to E6): main's
+ * `isCount` only. While card words are live, a bare digit word is a count when it comes right
+ * after last, next, first, other or final (whitespace between) and its own separator-run holds
+ * just that one digit. Revision 3's lead-in count rule (b) is deleted.
+ */
 function rd2Tokens(
 	norm: readonly string[],
 	liveCard: (item: number) => boolean,
@@ -393,26 +397,15 @@ function rd2Tokens(
 	const drop = new Set<number>();
 	toks.forEach((tk, k) => {
 		if (!liveCard(tk.item) || !RD2_DIGIT_WORD_ONLY.test(said(k))) return;
-		const before = must(norm[tk.item]).slice(0, tk.start);
-		if (/\b(?:last|next|first|other|final)\s+$/i.test(before)) drop.add(k);
+		const text = must(norm[tk.item]);
+		if (!/\b(?:last|next|first|other|final)\s+$/i.test(text.slice(0, tk.start)))
+			return;
+		const next = toks[k + 1];
+		const gap = next?.item === tk.item ? text.slice(tk.end, next.start) : "";
+		const joinsNext =
+			next?.item === tk.item && gap.length <= 24 && RD2_GAP.test(gap);
+		if (!joinsNext) drop.add(k);
 	});
-	const byItem = new Map<number, number[]>();
-	toks.forEach((tk, k) => {
-		if (!drop.has(k)) byItem.set(tk.item, [...(byItem.get(tk.item) ?? []), k]);
-	});
-	for (const [item, ks] of byItem) {
-		if (!liveCard(item)) continue;
-		const firstReal = ks.find((k) => !RD2_LEAD_COUNT_ONLY.test(said(k)));
-		if (firstReal === undefined || firstReal === ks[0]) continue;
-		const before = must(norm[item])
-			.slice(0, must(toks[firstReal]).start)
-			.replace(RD2_LEAD_COUNT, "");
-		if (before.length <= 40 && RD2_LEADIN.test(before))
-			for (const k of ks) {
-				if (k === firstReal) break;
-				drop.add(k);
-			}
-	}
 	return toks.filter((_, k) => !drop.has(k));
 }
 
@@ -586,6 +579,18 @@ function rd2MaskedDigits(gs: Rd2Group[]): Set<number> {
 	}
 	const untouchedBy = (set: Rd2Window[]) => (p: Rd2Phone) =>
 		!set.some((x) => x[0] < p.last && x[1] > p.first);
+	// B4's addition (b1-6, RD-114): a window that starts before the phone and ends in the run's last
+	// item, of 1 or 2 digits and later than the phone's, needs no cover for that item's digits.
+	const lastItem = must(gs[gs.length - 1]).item;
+	const lastItemDigits = gs
+		.filter((g) => g.item === lastItem)
+		.reduce((sum, g) => sum + g.digits.length, 0);
+	const excused = (x: Rd2Window, p: Rd2Phone, z: number) =>
+		x[0] < p.first &&
+		digitGroup[x[1] - 1]?.item === lastItem &&
+		lastItemDigits <= 2 &&
+		lastItem > must(digitGroup[p.last - 1]).item &&
+		digitGroup[z]?.item === lastItem;
 	while (undecided.length > 0) {
 		let dropped = false;
 		for (let u = undecided.length - 1; u >= 0; u--) {
@@ -596,7 +601,12 @@ function rd2MaskedDigits(gs: Rd2Group[]): Set<number> {
 					if (!rd2Crosses(y, p))
 						for (const q of extent(y, untouchedBy(taken))) cover.add(q);
 				for (let z = x[0]; z < x[1]; z++)
-					if ((z < p.first || z >= p.last) && !cover.has(z)) return false;
+					if (
+						(z < p.first || z >= p.last) &&
+						!cover.has(z) &&
+						!excused(x, p, z)
+					)
+						return false;
 				return true;
 			});
 			if (drop) {

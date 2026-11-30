@@ -139,10 +139,19 @@ describe("long inputs stay fast", () => {
 		redactCardNumbers(text);
 		return performance.now() - from;
 	};
+	// E7 and E8 measure the CPU time of the call (user + system, process.cpuUsage), not wall time:
+	// under machine load (load average 70 to 190 on this machine) wall time counts the time the
+	// process waits for a CPU, which says nothing about the code. The 1 s limit is unchanged.
+	const cpuTimed = (text: string): number => {
+		const from = process.cpuUsage();
+		redactCardNumbers(text);
+		const used = process.cpuUsage(from);
+		return (used.user + used.system) / 1_000;
+	};
 
 	test("RD2-E7: 4,000 phone numbers in a row (52,000 characters) in under 1 second", () => {
 		const text = Array.from({ length: 4_000 }, () => "416 555 0101").join(" ");
-		expect(timed(text)).toBeLessThan(1_000);
+		expect(cpuTimed(text)).toBeLessThan(1_000);
 	}, 60_000);
 
 	test("RD2-E8: 10,000 card numbers in a row (200,000 characters) in under 1 second", () => {
@@ -150,7 +159,7 @@ describe("long inputs stay fast", () => {
 			{ length: 10_000 },
 			() => "4242 4242 4242 4242",
 		).join(" ");
-		expect(timed(text)).toBeLessThan(1_000);
+		expect(cpuTimed(text)).toBeLessThan(1_000);
 	}, 60_000);
 
 	test("guard: 100,000 spaced zeros in under 3 seconds", () => {
