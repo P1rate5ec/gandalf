@@ -10,6 +10,7 @@ import {
 	SECURITY_CODE_REDACTION_MARK,
 } from "../safety/redact_card_numbers.js";
 import { cleanUntrustedText } from "../safety/untrusted_text.js";
+import { digitCount } from "./digits.js";
 
 /*
  * What a note may show of a name, of a catalogue name and of a number. It reaches a lock screen,
@@ -61,8 +62,9 @@ export function shownName(stored: unknown): string | null {
 	const text = cleanUntrustedText(cleanUntrustedText(stored).normalize("NFKC"));
 	const lower = text.toLowerCase();
 	if (MARKS.some((mark) => lower.includes(mark))) return null;
-	// After NFKC: a full-width digit counts as the digit it is.
-	if ((text.match(/\p{Nd}/gu)?.length ?? 0) > MAX_NAME_DIGITS) return null;
+	// After NFKC, a full-width digit counts as the digit it is; a Chinese numeral and a digit said
+	// as a word count too (D-116).
+	if (digitCount(text) > MAX_NAME_DIGITS) return null;
 	const left = text
 		.split(/\s+/u)
 		.filter((word) => word !== "" && !isLink(word))
