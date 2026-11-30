@@ -150,3 +150,6 @@
   a name holding a card cannot be approved, like the address; (e) the delivery worker re-checks before sending, fail closed; (b) two phones
   joined by a comma masked 41.6% on main's redactor: such a message needs Change first, a named limit; (c) forms main misses: RD-2 covers
   them, a named limit until it lands; (d) an extension join: a one-line named limit. qa writes (a), (e), (b)'s guard (M1-Q7).
+- 04:31 RD-2 `2a5fe91`: the N-1 reference follows revision 5, E7 / E8 in CPU time (271 passed). Step 3's fresh Opus review of RD-2 started
+  (paths, fuzz against main, phones alone, the named limits, mutants); qa's edge review of round 1 (RD2-Q4) runs alongside. m-1: qa's M1-Q7
+  `175985c` (23 red: a card in words or a name on every approve path; the delivery worker's re-check) added to the coder's round 2.
