@@ -100,3 +100,9 @@ package, no push in this round.
 - Plans written with rulings: F-01 (`8b8117f`), F-04 and F-03a (`706801c`). Q-64 to Q-67 asked of Bobby.
 - F-02 re-check: merge (`f072a5b`). UI-02 round 2 done; both joined on `lane/w1-int` (`a1188c8`): 54 files 1,358 passed, preview 44, four pgtests 27. Third recorded
   gate started on it alone at 15:22. Ruling: the foot of the other pages reads the sending state in UI-03 (FL-111); it claims nothing false until then.
+- 17:30 Bobby: "ok pause and push and merge to github". Agents and the suite stopped; `lane/w1-f04` and `lane/w1-f01` saved as `wip:` commits;
+  gitleaks clean on all three branches; the partial suite's 15 failed files passed alone (310 of 310). `main` fast-forwarded to `lane/w1-int`
+  without a recorded gate pass, on his word. RESUME-PROMPT rewritten.
+- 2026-11-29 Bobby: standing word to push and merge to GitHub; keep the local repository and a wiki `git/` folder current; pause and
+  report. Pushed the 28 branches with no GitHub copy (all in `main`, gitleaks clean); fast-forwarded local `lane/f-final`; wrote
+  `~/Documents/wiki/git/` (added `git` to the wiki sync's allowlist; its 26 tests pass); progress report and resume prompt.
