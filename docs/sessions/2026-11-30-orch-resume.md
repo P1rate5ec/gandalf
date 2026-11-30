@@ -31,3 +31,6 @@
   kept, reversing D-122's R-7; rule B drops a card's first ten digits; rule B can leave a 15-digit Luhn window); FL-176 against fixed rule 4;
   the note's default hides the call-back number needlessly. Q1 Bobby's only for texts, Q2 default mask, Q3 not Bobby's. The spec author
   revises the table (round 1 of the spec).
+- 01:00 `pnpm test:pg` on `main-next` `da2d1c7`: 33 files, 166 passed, exit 0. ready-to-push sent: `main` fast-forwards 4d0e7a0 -> da2d1c7
+  (76 commits) on the CTO's "APPROVED da2d1c7"; branches pushed as branches only: k1/kernel, w1-f04, k1-fix, and the parked d10-a,
+  w1-f01b, w1-f01c, rd2.
