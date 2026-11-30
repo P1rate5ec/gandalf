@@ -385,16 +385,18 @@ function lately({ rows, deliveries }: Lately, fmt: Formatter): SafeHtml {
 				col("Answer", "label"),
 				col("Delivery", "status"),
 			],
-			rows.map((row) => ({
-				cells: [
-					fmt.time(row.at),
-					label(row.what),
-					// Invariant 6: a follow-up's person name as stored may hold a card number.
-					said(withoutCardNumbers(row.to)),
-					row.yes ? "Yes" : "No",
-					became(row, deliveries),
-				],
-			})),
+			// Invariant 6: a follow-up's person name as stored may hold a card number.
+			rows
+				.map((one) => ({ ...one, to: withoutCardNumbers(one.to) }))
+				.map((row) => ({
+					cells: [
+						fmt.time(row.at),
+						label(row.what),
+						said(row.to),
+						row.yes ? "Yes" : "No",
+						became(row, deliveries),
+					],
+				})),
 		),
 	);
 }
