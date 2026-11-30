@@ -352,7 +352,18 @@ export const businessConfigSchema = z
 			businessCurrency !== undefined
 				? "locale.currency"
 				: "pricing.fees.0.currency";
+		// td-fix F-3 r2: a topic's fee is found by its id, so two fees with one id are refused at
+		// the later one (never a silent pick of the first at call time).
+		const firstIndexOfId = new Map<string, number>();
 		config.pricing.fees.forEach((item, index) => {
+			const first = firstIndexOfId.get(item.id);
+			if (first === undefined) firstIndexOfId.set(item.id, index);
+			else
+				ctx.addIssue({
+					code: "custom",
+					path: ["pricing", "fees", index, "id"],
+					message: `"${item.id}" is already the id of pricing.fees.${first}; fee ids are unique`,
+				});
 			if (reference !== undefined && item.currency !== reference) {
 				ctx.addIssue({
 					code: "custom",
