@@ -57,7 +57,7 @@ package, no push in this round.
 - UI-01 done, hybrid holds (trial note committed). Wave 1 design drafted; builder check (opus) next.
 - Builder check back (opus): fifteen contradictions with the code and eight privacy or security holes; the main ones verified by the coordinator and all answered in the design; five questions left for Bobby (section 12).
 - Lane rest: tests committed (`97ecae3`): N-7 24 red (wider: a negation quoted in full is missed too), N-8 5 red, N-9 5 red, N-6 holds
-  as D-099 documents (2 passed on a throwaway local PostgreSQL 17; the shared cluster on 54329 did not answer in 20 s), FL-84 split
+  as D-099 documents (2 passed on a throwaway local PostgreSQL 17; the shared loopback test server did not answer in 20 s), FL-84 split
   (48 statements before and after). Implementer (opus) dispatched. Wave 1 design waits for Bobby.
 - Card lane implemented (`0ca1e22`): the four files 90 of 90; implementer's own wider runs 95 files 1,738 passed and 231 files 2,790 passed;
   tsc, biome, boundaries clean. Not the whole suite. Nine open limits CD-1 to CD-9; CD-2 (a true spoken phone can be withdrawn in 3 to 20% of
@@ -85,8 +85,8 @@ package, no push in this round.
   inbound SMS and WhatsApp bodies are stored unscreened. Coordinator's recommendation to Bobby (D10): a small lane now (a complete phone with phone evidence
   closes its group and is left out of card windows; screen inbound texts), the full vault after his test drive and before any live call.
 - `lane/f-int2` now holds the merged documents and the named limits (`c766d36`, FL-90 to FL-98, D-102). Recorded gate on it: **failed**, the suite ran past
-  the 30 minute limit under load from other work; secrets, audit and PostgreSQL (126) passed on a throwaway cluster in the scratchpad (port 54331: stop and remove
-  it). The usual cluster on 54329 hangs opening a file in its own folder; left as it is. The suite is running again without the limit.
+  the 30 minute limit under load from other work; secrets, audit and PostgreSQL (126) passed on a throwaway cluster in the scratchpad (a second loopback test server: stop and remove
+  it). The usual loopback test server hangs opening a file in its own folder; left as it is. The suite is running again without the limit.
 - Bobby: "approve" = the wave 1 design with Q1 to Q5 as answered (D-103). D10 (digits: split or all at once) is not answered. Build plans: UI-02 and F-02 first,
   the later steps when the interfaces they stand on exist.
 - Plans written: UI-02 (`737a130`), F-02 (`771142d`); rulings appended to each; Q-63 added. Building waits for the suite.

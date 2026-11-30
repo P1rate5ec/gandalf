@@ -8,7 +8,7 @@ then we can do real testing".
 - `origin/main` = 67166de was 4 commits ahead of `k1/kernel` (the Mac-control lane, already merged to main);
   `k1/kernel` fast-forwarded to it. Typecheck, lint, import boundaries: clean.
 - The whole suite had not run since bb9afd1 (2026-11-23). Started now, alone.
-- No key in the agent's shell. PostgreSQL test cluster answers on 54329. Disk 183 GB free.
+- No key in the agent's shell. PostgreSQL test cluster answers on the loopback test server. Disk 183 GB free.
 
 ## Work (appended as it happens)
 - Baseline suite at e049ce2 stopped at load 151 (another session was compiling); nine failures re-run alone were all

@@ -22,7 +22,7 @@ for the merge to main, given in advance this time).
 
 - Fetched; fast-forwarded local `main` and `k1/kernel` to `bb9afd1` (strict descendants, no
   divergence). The production round now sits on `k1/kernel`.
-- Verified this Mac's gate tooling: the pg17 cluster answers on 127.0.0.1:54329, gitleaks
+- Verified this Mac's gate tooling: the pg17 cluster answers on the loopback test server, gitleaks
   8.30.1 present, hc 0.1.19.
 - Launched the background worker: `hc run --bg --name kimi-gandalf --cwd ~/Documents/gandalf
   kimi --auto` → terminal t12, Never Ask mode, model K2.8 Preview, idle at a clean prompt.
@@ -30,7 +30,7 @@ for the merge to main, given in advance this time).
   headless turns are the driving pattern, as with grok on 2026-11-13. (t9 grok-gandalf is
   also still live, idle since 2026-11-13.)
 - Re-ran the recorded gate ALONE at `bb9afd1`:
-  `PG_TEST_ADMIN_URL="postgres://$(id -un)@127.0.0.1:54329/postgres" pnpm ci:local --record`
+  `PG_TEST_ADMIN_URL="postgres://$(id -un)@<loopback test server>/postgres" pnpm ci:local --record`
   — **PASSED**: gate 544 files / 9,877 tests (1 skipped), 65 fixtures; secrets 433 commits /
   0 leaks; audit prod 0 vulnerabilities (one High in the wider scan, recorded, not new);
   postgres 27 files / 121 proofs. Recorded in `docs/status/gate_runs.jsonl`
