@@ -26,7 +26,7 @@ import type {
 import { controlCall, gatedCall, INTERRUPTED } from "./approvals.js";
 import { compactIfNeeded, plain } from "./compaction.js";
 import { modelTurn } from "./model_turn.js";
-import { clockLine, withClock } from "./prompts.js";
+import { clockLine, withClock, withNewestClock } from "./prompts.js";
 import { pause, type RunEnd, type TaskHost, throwIfHalted } from "./types.js";
 
 /**
@@ -74,10 +74,16 @@ async function loop(host: TaskHost, start: RunRow): Promise<RunEnd> {
 	if (last?.role === "tool" && pendingCalls(messages).length === 0) {
 		// Resumed between a tool result and the next turn (a fresh run never ends in a result):
 		// that result was the newest thing the run saw, so the clock of the resume goes on it.
-		// Nothing was answered after it, so no captured reasoning depends on its bytes.
+		// Nothing was answered after it, so no captured reasoning depends on its bytes. The only
+		// in-place edit: a clock a previous resume (or the wait) put there is replaced, so halt and
+		// resume cycles leave exactly one clock on it, the newest.
 		messages[messages.length - 1] = {
 			...last,
-			content: `${last.content}\n\n${now()}`,
+			content: withNewestClock(
+				last.content,
+				deps.clock.now(),
+				deps.config.locale.timezone ?? null,
+			),
 		};
 		await save(session);
 	}
