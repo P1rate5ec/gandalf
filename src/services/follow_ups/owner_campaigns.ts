@@ -160,7 +160,13 @@ async function moveRun(
 		run_id,
 		content_sha256,
 		approved_only,
-	}: { run_id: string; content_sha256?: string; approved_only?: true },
+		started_too,
+	}: {
+		run_id: string;
+		content_sha256?: string;
+		approved_only?: true;
+		started_too?: true;
+	},
 	to: "approved" | "cancelled",
 ): Promise<OwnerResult<{ run_id: string }>> {
 	if (!isUuid(run_id)) return refuse("not_found", "There is no such run.");
@@ -174,7 +180,8 @@ async function moveRun(
 		if (run === undefined) return refuse("not_found", "There is no such run.");
 		if (
 			run.status === "cancelled" ||
-			((to === "approved" || content_sha256 !== undefined) &&
+			((to === "approved" ||
+				(content_sha256 !== undefined && started_too !== true)) &&
 				run.status !== "prepared")
 		)
 			return refuse("invalid_transition", `The run is already ${run.status}.`);
@@ -220,8 +227,16 @@ export const approveCampaignRun = (
 	input: { run_id: string; content_sha256?: string },
 ) => moveRun(deps, input, "approved");
 
-/** approved_only: the follow-up page's cancel, which may stop only a run that already has its yes. */
+/**
+ * approved_only: the follow-up page's cancel, which may stop only a run that already has its yes.
+ * started_too: the assistant's cancel, bound to the hash, which may also stop a run that has its yes.
+ */
 export const cancelCampaignRun = (
 	deps: ServiceDeps,
-	input: { run_id: string; content_sha256?: string; approved_only?: true },
+	input: {
+		run_id: string;
+		content_sha256?: string;
+		approved_only?: true;
+		started_too?: true;
+	},
 ) => moveRun(deps, input, "cancelled");

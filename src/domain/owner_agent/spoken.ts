@@ -83,6 +83,12 @@ export interface SpokenCall {
 	readonly payload_text: string;
 }
 
+/** A campaign's hash: the campaign is said by its id; the hash names nothing more. */
+const CAMPAIGN_HASH_IN: ReadonlySet<string> = new Set([
+	"start_campaign",
+	"cancel_campaign",
+]);
+
 /** Their line repeats the JSON of a field that is said in words after it. */
 const JSON_IN_LINE: ReadonlySet<string> = new Set([
 	"confirm_fact",
@@ -120,7 +126,11 @@ function fieldsOf(call: SpokenCall, ctx: SpeakContext): string[] {
 		const words = valueWords(key, value, ctx, currency);
 		if (words === undefined) {
 			// The fingerprint of words that are said themselves names nothing more.
-			if (key !== "payload_sha256") unnamed = true;
+			if (
+				key !== "payload_sha256" &&
+				!(key === "content_sha256" && CAMPAIGN_HASH_IN.has(call.action))
+			)
+				unnamed = true;
 			return;
 		}
 		if (/_(minor|cents)$/.test(key) && value !== null) money = true;

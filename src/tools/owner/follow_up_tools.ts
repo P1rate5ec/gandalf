@@ -6,6 +6,7 @@ import {
 	functionsBoard,
 	simulateFunction,
 } from "../../services/follow_ups/board.js";
+import { campaignSha } from "../../services/follow_ups/campaign_shown.js";
 import {
 	followUpsView,
 	getOutboxMessage,
@@ -17,10 +18,7 @@ import {
 	cancelCampaignRun,
 	prepareCampaignRun,
 } from "../../services/follow_ups/owner_campaigns.js";
-import {
-	approveSend,
-	declineSend,
-} from "../../services/follow_ups/owner_offers.js";
+import { approveSend } from "../../services/follow_ups/owner_offers.js";
 import {
 	setSetting,
 	setSwitch,
@@ -29,6 +27,7 @@ import {
 	approveTemplate,
 	createTemplateDraft,
 } from "../../services/follow_ups/owner_templates.js";
+import { declineShownFollowUp } from "../../services/follow_ups/waiting.js";
 import * as facts from "../../services/owner/approval_facts.js";
 import { templateById } from "../../services/owner/business_reads.js";
 import { about } from "./about.js";
@@ -58,6 +57,8 @@ const functionNumber = z.int().min(1).max(30);
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,60}$/);
 const body = z.string().min(1).max(600);
 const channel = z.enum(["sms", "email"]);
+/** The hash of what the owner was shown, as the list gave it. */
+const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const view = (ctx: OwnerToolContext) =>
 	followUpsView(ctx.deps, { now: ctx.deps.clock.now() });
 const nameOf = (number: number) =>
@@ -200,7 +201,7 @@ const release = defineOwnerTool({
 		"Let one waiting message go to the engine: its id, its hash and its exact words, as list_waiting_messages gave them. The owner is asked to approve it.",
 	args: z.strictObject({
 		queue_id: uuid,
-		payload_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+		payload_sha256: sha256,
 		to: z.string().max(100),
 		body,
 	}),
@@ -229,12 +230,19 @@ const drop = defineOwnerTool({
 	name: "drop_message",
 	scope: "owner",
 	description:
-		"Throw away one waiting message. The owner is asked to approve it.",
-	args: z.strictObject({ queue_id: uuid }),
+		"Throw away one waiting message: its id and its hash, as list_waiting_messages gave them. The owner is asked to approve it.",
+	args: z.strictObject({ queue_id: uuid, payload_sha256: sha256 }),
 	effects: () => ["owner_rule"],
 	summary: () => "throw away a waiting message",
 	record: about("queue_id", facts.queuedFacts),
-	execute: (ctx, a) => settle(declineSend(ctx.deps, a)),
+	// The no covers the words that stand now: a message whose words changed since stays.
+	execute: (ctx, a) =>
+		settle(
+			declineShownFollowUp(ctx.deps, {
+				queue_id: a.queue_id,
+				shown_sha256: a.payload_sha256,
+			}),
+		),
 });
 
 const wordings = defineOwnerTool({
@@ -343,24 +351,24 @@ const setFollowUp = defineOwnerTool({
 const campaigns = defineOwnerTool({
 	name: "list_campaigns",
 	scope: "owner",
-	description: "The campaign runs: which, how many people, and their state.",
+	description:
+		"The campaign runs: which, how many people, their state and the hash of what each would send.",
 	args: z.strictObject({}),
 	effects: () => ["read"],
 	summary: () => "look at the campaigns",
 	async execute(ctx) {
 		const rows = (await view(ctx)).runs;
-		return {
-			status: "ok",
-			data: {
-				campaigns: rows.map((r) => ({
-					campaign_id: r.id,
-					trigger_id: r.trigger_id,
-					status: r.status,
-					audience_count: r.audience,
-					expires_at: r.expires_at?.toISOString() ?? null,
-				})),
-			},
-		};
+		const campaigns = [];
+		for (const r of rows)
+			campaigns.push({
+				campaign_id: r.id,
+				trigger_id: r.trigger_id,
+				status: r.status,
+				audience_count: r.audience,
+				expires_at: r.expires_at?.toISOString() ?? null,
+				content_sha256: (await campaignSha(ctx.deps.db, r.id)) ?? null,
+			});
+		return { status: "ok", data: { campaigns } };
 	},
 });
 
@@ -401,11 +409,12 @@ const start = defineOwnerTool({
 	name: "start_campaign",
 	scope: "owner",
 	description:
-		"Start a prepared campaign: its id, its kind and the number of people. The owner is asked to approve it.",
+		"Start a prepared campaign: its id, its kind, the number of people and its hash, as list_campaigns gave them. The owner is asked to approve it.",
 	args: z.strictObject({
 		campaign_id: uuid,
 		trigger_id: z.enum(CAMPAIGN_TRIGGERS),
 		audience_count: z.int().positive(),
+		content_sha256: sha256,
 	}),
 	effects: () => ["send"],
 	summary: (a) => `start ${a.trigger_id} to ${a.audience_count} people`,
@@ -414,20 +423,32 @@ const start = defineOwnerTool({
 		if (row === undefined) return NOT_FOUND;
 		if (row.trigger_id !== a.trigger_id || row.audience !== a.audience_count)
 			return CHANGED;
-		return settle(approveCampaignRun(ctx.deps, { run_id: a.campaign_id }));
+		return settle(
+			approveCampaignRun(ctx.deps, {
+				run_id: a.campaign_id,
+				content_sha256: a.content_sha256,
+			}),
+		);
 	},
 });
 
 const cancel = defineOwnerTool({
 	name: "cancel_campaign",
 	scope: "owner",
-	description: "Cancel a campaign. The owner is asked to approve it.",
-	args: z.strictObject({ campaign_id: uuid }),
+	description:
+		"Cancel a campaign: its id and its hash, as list_campaigns gave them. The owner is asked to approve it.",
+	args: z.strictObject({ campaign_id: uuid, content_sha256: sha256 }),
 	effects: () => ["owner_rule"],
 	summary: () => "cancel a campaign",
 	record: about("campaign_id", facts.campaignFacts),
 	execute: (ctx, a) =>
-		settle(cancelCampaignRun(ctx.deps, { run_id: a.campaign_id })),
+		settle(
+			cancelCampaignRun(ctx.deps, {
+				run_id: a.campaign_id,
+				content_sha256: a.content_sha256,
+				started_too: true,
+			}),
+		),
 });
 
 export const FOLLOW_UP_TOOLS: readonly AnyOwnerTool[] = [
