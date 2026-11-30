@@ -1,8 +1,9 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
 	campaignRunMembers,
+	campaignRuns,
 	followUpOutbox,
 	followUpQueue,
 	outboundMessages,
@@ -178,5 +179,70 @@ describe("what the page says of a change", () => {
 		const lately = at < 0 ? "" : body.slice(at);
 		expect(lately).not.toContain(">Sent<");
 		expect(lately).toContain(">Prepared<");
+	});
+});
+
+describe("a cancel from the follow-up page", () => {
+	const runStatus = async (run_id: string) => {
+		const [run] = await w.deps.db
+			.select({ status: campaignRuns.status })
+			.from(campaignRuns)
+			.where(eq(campaignRuns.id, run_id));
+		return run?.status;
+	};
+
+	// A waiting campaign is answered on /approvals. run-cancel has no hash.
+	test("run-cancel refuses a campaign that is still waiting for its yes", async () => {
+		const run_id = await waitingCampaign(w);
+		expect(await runStatus(run_id)).toBe("prepared");
+		expect((await get("/approvals")).body).toContain(
+			`/approvals/campaign/approve`,
+		);
+		const before = await checksumDatabase(w.deps);
+		const refused = await post("/follow-ups/run-cancel", { run_id });
+		expect(await runStatus(run_id), String(refused.statusCode)).toBe(
+			"prepared",
+		);
+		expect(await checksumDatabase(w.deps)).toEqual(before);
+		const refusal =
+			(refused.statusCode >= 400 && refused.statusCode < 500) ||
+			(refused.statusCode === 303 && /refus/i.test(refused.body));
+		expect(refusal, String(refused.statusCode)).toBe(true);
+	});
+
+	test("run-cancel on an approved run still cancels it", async () => {
+		const run_id = await waitingCampaign(w);
+		const approved = await answer(
+			"campaign/approve",
+			await formOf("campaign/approve", run_id),
+		);
+		expect(approved.statusCode).toBe(303);
+		expect(await runStatus(run_id)).toBe("approved");
+		const done = await post("/follow-ups/run-cancel", { run_id });
+		expect(done.statusCode).toBe(303);
+		expect(await runStatus(run_id)).toBe("cancelled");
+	});
+});
+
+describe("lately answered when the records cannot be read", () => {
+	test("a No stays Declined when the delivery records cannot be read", async () => {
+		const who = await customer(w.deps);
+		const id = await plainDraft(w.deps, who.contact_id, "Declined one");
+		const dropped = await answer(
+			"message/drop",
+			await formOf("message/drop", id),
+		);
+		expect(dropped.statusCode).toBe(303);
+		await w.deps.db.execute(
+			sql.raw(
+				"alter table carrier_deliveries rename to carrier_deliveries_gone",
+			),
+		);
+		const { statusCode, body } = await get("/approvals");
+		expect(statusCode).toBe(200);
+		const at = body.indexOf("Lately answered");
+		const lately = at < 0 ? "" : body.slice(at);
+		expect(lately).toContain(">Declined<");
+		expect(lately).not.toContain("Not known whether it went out");
 	});
 });
