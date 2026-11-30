@@ -8,7 +8,7 @@ import {
 /**
  * The system prompt is built only from configuration and fixed policy text, and is
  * identical for every turn of a call (so a provider can cache it). It never carries
- * prices, fees, tax rates, negotiation rules, topic answers, the transfer number, other
+ * prices, fees, tax rates, negotiation rules, topic answers (only their ids), the transfer number, other
  * customers' data, the caller's number or secrets: those reach the model only as tool
  * results. Volatile facts (today's date) live in buildTurnContext(), which the session
  * puts once at the top of the history as a bracketed system-event message.
@@ -86,6 +86,22 @@ function spokenLanguages(config: BusinessConfig): string {
 	return `You speak only ${spoken.join(" and ")}. To anyone who needs another language, say so in ${spoken[0]} and offer a callback.`;
 }
 
+/** A topic id get_business_info accepts (its own argument rule). */
+const TOPIC_ID = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * td-fix F-2: the topic ids this business file has, so a question reaches the right fact (a
+ * material question went to `services` and got a wrong "no"). Ids only, never an answer.
+ */
+function topicsLine(config: BusinessConfig): string[] {
+	const ids = Object.keys(config.topics).filter((id) => TOPIC_ID.test(id));
+	return ids.length === 0
+		? []
+		: [
+				`Topics get_business_info has for this business: ${ids.join(", ")}. Look up the topic that best matches what was asked (for example, a question about a material goes to a topic about materials, not to services).`,
+			];
+}
+
 export function buildSystemPrompt(
 	config: BusinessConfig,
 	context: PromptContext,
@@ -115,6 +131,7 @@ export function buildSystemPrompt(
 		"Rules you always follow:",
 		...HARD_RULES.map((line) => `- ${line}`),
 		"",
+		...topicsLine(config),
 		context.text === true ? TEXT_EVENT_RULE : EVENT_RULE,
 		callerId,
 	].join("\n");
