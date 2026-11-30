@@ -63,12 +63,10 @@ them after, so compaction and the earlier-answer opening still join a split card
 
 ### Open at the cap (check each first: what landed in its worktree, uncommitted)
 
-1. **m-1 round 3** (an Opus subagent of this run; worktree `m1`, src only, uncommitted when the run ended): make
-   `tests/integration/office/m1_round2_edge.test.ts` pass: Change on the two-phone message (FL-180) submitted untouched must not replace the
-   stored digits with the mark nor then offer Approve; `sendReply` gets the card re-check (fail closed); `office_records` approvals masked.
-   Check `git -C ~/Documents/gandalf-lanes/m1 status`; if src changed, run the acceptance (`tests/integration/{http,office,owner,delivery}`,
-   `tests/unit/{http,cli}`, lockf form) and commit, or re-dispatch to the coder. Then an independent Opus review of m-1 (rounds 0-3), merge
-   k1/kernel (67a7474+), merge-candidate gate (`pnpm check` + `pnpm test:pg` under the gate lock), ready-to-push into main.
+1. **m-1 round 3** is built: `27e0e0b` on lane/m1-approvals (frozen REDs pass; acceptance 155 files, 2215 passed; mutants 4/4; on
+   top of the earlier wip snapshot `37ea396`). Not reviewed. Next: an independent Opus review of m-1 (rounds 0-3), merge k1/kernel
+   (74427ff+), merge-candidate gate (`pnpm check` + `pnpm test:pg` under the gate lock), ready-to-push into main. **FL id clash:** m-1
+   round 3 took FL-183 and FL-184; RD-2's spec revision 8 also uses FL-183/FL-184. m-1 lands first, so RD-2 renumbers to the next free ids.
 2. **m-2**: m-1's two drop_message guards now pass the shown hash (committed on lane/m2-hash after `28bb487`). qa card **M2-Q6** (edge review of the helper fix `7f1efbd..e462d1f`, new file
    `tests/integration/owner/hash_helper_edge2.test.ts`, report `/tmp/qa-gandalf-M2-Q6.txt`) may be in the worktree uncommitted: commit
    it frozen. Then: merge m-1's round 3 into m-2; an independent Opus review of m-2 (rounds 1-2 + `e462d1f`); gate; ready-to-push.
