@@ -50,3 +50,7 @@
   fast-forwarded 4d0e7a0..da2d1c7 on GitHub and the wiki mirror (no force; local main too); wiki `git/gandalf/` recorded, synced; review in
   `docs/reviews/`; done sent. D-133 (Q2(b) masked, the "number removed" note row; m-1 and m-2 must-fix before texts) recorded; the spec
   author takes it into revision 2. Next: m-1 and m-2 test-first off main.
+- 01:15 m-1 and m-2 opened off main `da2d1c7`: `lane/m1-approvals` (`~/Documents/gandalf-lanes/m1`): qa writes the REDs (M1-Q1: "Lately answered"
+  masked as console.ts; a card-shaped Luhn address on a card shows the D-116 line, no Approve). `lane/m2-hash` (`~/Documents/gandalf-lanes/m2`):
+  the coder writes the REDs only (M2-T1: start_campaign, cancel_campaign, drop_message bound to the shown hash, fail closed); an Opus
+  subagent implements m-2 and the coder implements m-1, so no one verifies their own code. Then independent Opus reviews.
