@@ -13,6 +13,7 @@ import {
 } from "../../../src/db/schema.js";
 import { buildAdminApp } from "../../../src/http/admin/app.js";
 import { APPROVAL_ANSWERS } from "../../../src/http/admin/approval_actions.js";
+import { inTransaction } from "../../../src/services/deps.js";
 import { RUN_LIFE_MS } from "../../../src/services/follow_ups/builders_campaigns.js";
 import { recordClock, recordWorker } from "../../../src/services/heartbeats.js";
 import type { MessagePort } from "../../../src/services/office/approvals_types.js";
@@ -23,7 +24,9 @@ import {
 	approveOutboundMessage,
 	dropOutboundMessage,
 } from "../../../src/services/owner/outbound_approval.js";
-import { must, outbox, type World } from "../follow_ups/support.js";
+import { refreshVisitMessages } from "../../../src/services/visit_messages.js";
+import { addCall, addVisit } from "../follow_ups/records.js";
+import { HOUR, must, outbox, type World } from "../follow_ups/support.js";
 import {
 	approvalsWorld,
 	assistantLine,
@@ -62,6 +65,7 @@ const CHANGED = "This changed since you saw it. Look again.";
 const ANSWERED = "Already answered.";
 const INCOMPLETE = "The form was not complete. Look again.";
 const WITHDRAWN = "The estimate was changed, so this message was withdrawn.";
+const VISIT_WITHDRAWN = "This message was withdrawn because the visit changed.";
 const VISIT =
 	"If the visit moves, this message is withdrawn and a new one is made, without your words.";
 const LINES = {
@@ -698,6 +702,71 @@ describe("a form that is old", () => {
 					new RegExp(`href="/[a-z/-]*${made.document_id}"`),
 				);
 				expect(refused.body, path).not.toContain(ANSWERED);
+			}
+		});
+	});
+
+	// A visit that moved is the same shape: nobody answered, so "Already answered." is not true.
+	test("a visit moved meanwhile: its message was withdrawn, and the page says so", async () => {
+		const call_id = await addCall(w, {});
+		const starts = new Date(w.now().getTime() + 2 * 86_400_000);
+		const visit_id = await addVisit(w, who.contact_id, starts, {
+			createdByCallId: call_id,
+			visitNumber: "20301129",
+		});
+		const message_id = randomUUID();
+		await w.deps.db.insert(outboundMessages).values({
+			id: message_id,
+			callId: call_id,
+			contactId: who.contact_id,
+			channel: "sms",
+			toAddress: "+14165550123",
+			template: "web_first_reply",
+			body: "Your visit is booked.",
+			idempotencyKey: randomUUID(),
+			createdAt: w.now(),
+		});
+		const forms = await both("message", "drop", message_id);
+		const moved = new Date(starts.getTime() + 86_400_000);
+		await inTransaction(w.deps, (_tx, txDeps) =>
+			refreshVisitMessages(txDeps, {
+				old: {
+					id: visit_id,
+					starts_at: starts,
+					ends_at: new Date(starts.getTime() + HOUR),
+				},
+				moved_to: {
+					id: randomUUID(),
+					starts_at: moved,
+					ends_at: new Date(moved.getTime() + HOUR),
+					visit_number: "20301129",
+				},
+				actor: "owner",
+			}),
+		);
+		const [fresh] = await w.deps.db
+			.select()
+			.from(outboundMessages)
+			.where(eq(outboundMessages.template, "visit_moved"));
+		if (fresh === undefined) throw new Error("no new message");
+		expect(fresh.id).not.toBe(message_id);
+		expect(fresh.body).toContain("your visit is now on");
+		await nothingMoves(async () => {
+			for (const [path, form] of forms) {
+				const refused = await answer(path, form);
+				expect(refused.statusCode, path).toBe(409);
+				expect(refused.body, path).toMatch(/<h1[^>]*>\s*Approvals/);
+				expect(refused.body, path).toContain(VISIT_WITHDRAWN);
+				expect(refused.body, path).not.toContain(ANSWERED);
+				expect(
+					formsOf(refused.body).map((one) => one.fields.id),
+					path,
+				).toContain(fresh.id);
+				expect(
+					formsOf(refused.body).map((one) => one.fields.id),
+					path,
+				).not.toContain(message_id);
+				expect(refused.body, path).toContain(fresh.body);
 			}
 		});
 	});

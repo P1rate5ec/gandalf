@@ -199,8 +199,12 @@ describe("what is shown", () => {
 	});
 
 	test("the hash is the planner's own, for both kinds; with no wording there is none", async () => {
+		// Each kind opens its own world. Close the earlier one here; afterEach closes the last.
+		let previous: World | undefined;
 		for (const make of [reminders, referral]) {
+			await previous?.close();
 			await make();
+			previous = w;
 			const [row] = await queue(w);
 			const ctx = await loadContext(w.deps, w.now());
 			const built = row === undefined ? undefined : await rebuild(ctx, row);
@@ -211,7 +215,6 @@ describe("what is shown", () => {
 			expect(
 				payloadShaNow(ctx, built.draft, { ...built.to, template: undefined }),
 			).not.toBe(row?.payloadSha256);
-			await w.close();
 		}
 	});
 });
