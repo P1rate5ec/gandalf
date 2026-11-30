@@ -148,6 +148,32 @@ describe("a card number in an inbound text never reaches the model", () => {
 	});
 });
 
+describe("D-1 (fix round 1): a card whose first ten digits look like a phone never reaches the model", () => {
+	test.each([
+		["spaced, after my number is", "my number is 424 242 4242 424242"],
+		["a Mastercard, after the number is", "the number is 555 555 5555 554444"],
+		["an Amex, after call me at", "call me at 378 282 2463 10005"],
+	])(
+		"%s: the model sees the mark and none of the digits",
+		async (_what, body) => {
+			const { llm, text } = await open([words("Thanks.")]);
+			await text(body);
+			const card = body.replace(/\D/g, "");
+			expect(cardRunsIn(llm, card)).toEqual([]);
+			expect(given(llm)).toContain(MARK);
+		},
+	);
+
+	test("over two texts: no later request holds the phone-shaped first part or the rest", async () => {
+		const { llm, text } = await open([words("Okay."), words("Thanks.")]);
+		await text("my number is 424 242 4242");
+		await text("424242");
+		const last = JSON.stringify(llm.requests.at(-1)).replace(/\D/g, "");
+		expect(last).not.toContain("4242424242");
+		expect(JSON.stringify(llm.requests.at(-1))).toContain(MARK);
+	});
+});
+
 describe("ordinary numbers in an inbound text reach the model unchanged", () => {
 	test.each([
 		["a phone number", "call me at 416 555 0199 tomorrow"],

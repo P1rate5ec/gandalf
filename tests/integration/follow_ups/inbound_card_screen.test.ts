@@ -25,6 +25,7 @@ import {
 	type InboundMessageInput,
 	recordInboundMessage,
 } from "../../../src/services/follow_ups/inbound_messages.js";
+import { clearUncertainStop } from "../../../src/services/follow_ups/owner_consent.js";
 import {
 	CALLER,
 	LINE,
@@ -336,18 +337,30 @@ describe("FL-98: reading for STOP is not changed by the screen", () => {
 		]);
 	});
 
-	test("a long message that only mentions stop is read as before (ordinary), though the mark makes it short", async () => {
+	test("a long message that only mentions stop: stored as the stricter reading (D-3), the engine's of the stored body", async () => {
 		w = await createWorld();
-		// Seventeen words as it came: ordinary today. Screened it would be four ("stop [card number
-		// removed]") and read as uncertain; the reading is of the message as it came (D-109 brief).
+		// Seventeen words as it came: ordinary. Stored as "stop [card number removed]", four words,
+		// which the engine reads as an uncertain STOP: fix round 1 (D-3) stores that stricter reading,
+		// so that what the database says is what the engine holds (was: stored "other", R3).
 		const { result, id } = await text(
 			w,
 			"stop 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
 		);
-		expect(result.classification).toBe("other");
 		expect(await storedRows(w, id)).toEqual([
-			{ body: `stop ${MARK}`, classification: "other" },
+			{ body: `stop ${MARK}`, classification: "stop_uncertain" },
 		]);
+		expect(result.classification).toBe("stop_uncertain");
+	});
+
+	test("D-3: a body that the mark makes longer than the bound is stored as uncertain, as the engine reads it", async () => {
+		w = await createWorld();
+		const body = `${"x ".repeat(1990)} 4111111111111111`;
+		expect(body.length).toBe(3997);
+		const { result, id } = await text(w, body);
+		const rows = await storedRows(w, id);
+		expect(rows[0]?.body.length).toBeGreaterThan(MAX_INBOUND_TEXT_CHARS);
+		expect(rows.map((row) => row.classification)).toEqual(["stop_uncertain"]);
+		expect(result.classification).toBe("stop_uncertain");
 	});
 
 	test("an over-long body is still held as uncertain though the screen makes it shorter than the bound", async () => {
@@ -411,24 +424,84 @@ describe("FL-98: the engine, reading the stored body again, still holds (service
 		expect((await ownerTasks(w)).map((task) => task.title)).toContain(HELD);
 	});
 
-	test("the stricter reading (fail closed): a long message that only mentions stop, stored as ordinary, is held by the engine as an uncertain STOP", async () => {
-		// Recorded as "other" (decided on the seventeen words as they came, R3); stored as
-		// "stop [card number removed]", which the engine reads as an uncertain STOP and holds.
+	test("the stricter reading (fail closed): a long message that only mentions stop is stored and held as an uncertain STOP", async () => {
+		// Seventeen words as they came (ordinary); stored as "stop [card number removed]", which the
+		// engine reads as an uncertain STOP and holds; D-3: the stored classification says so too.
 		const due = await dueReview();
 		w = due.world;
-		const { result, id } = await text(
-			w,
-			"stop 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
-			{ from: due.phone },
-		);
-		expect(result.classification).toBe("other");
+		const { id } = await text(w, "stop 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", {
+			from: due.phone,
+		});
 		expect(await storedRows(w, id)).toEqual([
-			{ body: `stop ${MARK}`, classification: "other" },
+			{ body: `stop ${MARK}`, classification: "stop_uncertain" },
 		]);
 		await on(w, 3);
 		await w.run();
 		expect(await outbox(w)).toEqual([]);
 		expect((await ownerTasks(w)).map((task) => task.title)).toContain(HELD);
+	});
+
+	test.each([
+		[
+			"the mark makes the body longer than the bound",
+			`${"x ".repeat(1990)} 4111111111111111`,
+		],
+		[
+			"the mark makes a long message that mentions stop short",
+			"stop 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1",
+		],
+	])(
+		"D-3: %s: the engine holds, and the owner can clear it by name",
+		async (_what, body) => {
+			const due = await dueReview();
+			w = due.world;
+			const { result } = await text(w, body, { from: due.phone });
+			await on(w, 3);
+			await w.run();
+			expect(await outbox(w)).toEqual([]);
+			expect((await ownerTasks(w)).map((task) => task.title)).toContain(HELD);
+			const cleared = await clearUncertainStop(w.deps, {
+				message_id: result.message_id,
+			});
+			expect(cleared.ok).toBe(true);
+		},
+	);
+
+	test("M3c: an uncertain STOP from an address that cannot be read holds every review by its recorded reading", async () => {
+		// Stored "please just stop it now [card number removed]": eight words, which the engine's
+		// words read as ordinary. Only the reading recorded with it (uncertain) keeps it among the
+		// unattributed events that hold a send (claim_attribution.ts): ignore it and the review goes.
+		const due = await dueReview();
+		w = due.world;
+		const { id } = await text(w, "please just stop it now 4111111111111111", {
+			from: "not a number",
+		});
+		expect(await storedRows(w, id)).toEqual([
+			{
+				body: `please just stop it now ${MARK}`,
+				classification: "stop_uncertain",
+			},
+		]);
+		await on(w, 3);
+		await w.run();
+		expect(await outbox(w)).toEqual([]);
+	});
+});
+
+describe("D-2: the inbound screen takes time with the length of the body", () => {
+	test("a 100,000-character body of digits and letters is recorded within a second of one with no digits", async () => {
+		// Measured while writing: main's screen on 100,000 such characters takes 12 to 14 ms; the
+		// lane at 39adbad took 2.1 s. Each body is timed through recordInboundMessage, database
+		// included; the bound is on the difference.
+		w = await createWorld();
+		await text(w, "warm up 1x1x1x");
+		let started = performance.now();
+		await text(w, "ax".repeat(50_000));
+		const plain = performance.now() - started;
+		started = performance.now();
+		await text(w, "1x".repeat(50_000));
+		const digits = performance.now() - started;
+		expect(digits - plain).toBeLessThan(1_000);
 	});
 });
 
@@ -448,11 +521,24 @@ describe("FL-98: ordinary numbers are stored as they came", () => {
 		expect(await storedBody(w, id)).toBe(body);
 	});
 
-	test("guard (needs unit 2 in the screen it uses): a phone with phone words, then an address number that makes a Luhn-valid run", async () => {
+	test("a phone with phone words, then an address number whose window from the phone's first digit is card-shaped: redacted as main redacts it (fix round 1, D-1)", async () => {
 		w = await createWorld();
-		// 416 555 0101 and 742 join into thirteen digits that pass Luhn and have a Visa's shape.
+		// 416 555 0101 and 742 join into thirteen digits that pass Luhn and have a Visa's shape:
+		// the phone is atomic, and a card-shaped window from its first digit is redacted.
 		expect(passesLuhn("4165550101742")).toBe(true);
-		const body = "call me at 416 555 0101, 742 Evergreen Terrace";
+		const { id } = await text(
+			w,
+			"call me at 416 555 0101, 742 Evergreen Terrace",
+		);
+		expect(await storedBody(w, id)).toBe(
+			`call me at ${MARK} Evergreen Terrace`,
+		);
+	});
+
+	test("guard: a phone with phone words, then a ZIP whose joined digits pass Luhn but have no card's shape, is stored as it came", async () => {
+		w = await createWorld();
+		expect(passesLuhn("416555010390210")).toBe(true);
+		const body = "my number is 416 555 0103, 90210";
 		const { id } = await text(w, body);
 		expect(await storedBody(w, id)).toBe(body);
 	});

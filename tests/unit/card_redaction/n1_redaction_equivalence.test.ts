@@ -18,8 +18,16 @@
 // words (decided here, independently of src/domain/safety/complete_phone.ts) whose remaining digits
 // hold no card window left unredacted. The span finder itself is unchanged and still proven equal.
 //
+// Fix round 1 (review D-1, coordinator's ruling): the phone is atomic. The model of (b) is now: in a
+// run that begins with a complete phone, a window may hold the whole phone, starting at its first
+// group (or right after its 1 / +cc group), when it is card-shaped and passes Luhn; or none of it,
+// as any Luhn window after the phone. Windows that start inside the phone or take only part of it
+// are refused. Among the windows allowed, the old rule picks: longest first, then earliest, then
+// the same on each side.
+//
 // No assertion here depends on time; n1_redaction_linear.test.ts counts operations.
 import { describe, expect, test } from "vitest";
+import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
 import {
 	findCardSpans,
 	type Group,
@@ -29,7 +37,7 @@ import {
 import {
 	referenceFindCardSpans,
 	referenceRedactCardNumbers,
-	referenceRedactWithSplit,
+	referenceRedactWithFinder,
 	referenceRunsAndSpans,
 } from "./n1_reference.js";
 import {
@@ -188,11 +196,44 @@ function phoneGroups(text: string, run: readonly Group[]): number {
 	return a === "1" && nanp(b, c, d) ? 4 : 0;
 }
 
-/** A run cut after a complete phone at its start (R4, by `phoneGroups`); else whole. */
-function splitByRuling(text: string, run: Group[]): Group[][] {
-	const count = phoneGroups(text, run);
-	if (count === 0) return [run];
-	return count >= run.length ? [run] : [run.slice(0, count), run.slice(count)];
+/**
+ * The spans of `run` when its first `phone` groups are a complete phone (atomic): the windows
+ * allowed are any Luhn window after the phone, and a card-shaped one that holds the whole phone
+ * from its first group (or from the group after its leading 1 / +cc group, `lead`).
+ */
+function spansWithPhone(run: Group[], phone: number, lead: number): Span[] {
+	let best: { from: number; to: number; count: number } | undefined;
+	for (let from = 0; from < run.length; from++) {
+		const holdsPhone = from === 0 || (lead === 1 && from === 1);
+		if (!holdsPhone && from < phone) continue;
+		let digits = "";
+		for (let to = from; to < run.length; to++) {
+			digits += run[to]?.digits ?? "";
+			if (digits.length > 19) break;
+			if (digits.length < 13 || (best && digits.length <= best.count)) continue;
+			const allowed = from >= phone ? luhnValid(digits) : isCardShaped(digits);
+			if (allowed && to >= phone - 1) best = { from, to, count: digits.length };
+		}
+	}
+	if (best === undefined) return [];
+	const first = run[best.from];
+	const last = run[best.to];
+	if (first === undefined || last === undefined) return [];
+	return [
+		...(best.from >= phone
+			? spansWithPhone(run.slice(0, best.from), phone, lead)
+			: []),
+		{ start: first.start, end: last.end },
+		...referenceFindCardSpans(run.slice(best.to + 1)),
+	];
+}
+
+/** One run's spans under the ruling: the old finder, or the atomic phone's when one leads it. */
+function spansByRuling(text: string, run: Group[]): Span[] {
+	const phone = phoneGroups(text, run);
+	if (phone === 0) return referenceFindCardSpans(run);
+	// The four-group shapes (1-3-3-4, +cc 3-3-4) are the ones with a leading 1 / +cc group.
+	return spansWithPhone(run, phone, phone === 4 ? 1 : 0);
 }
 
 /**
@@ -212,12 +253,10 @@ function expectAsReference(text: string, label: string): number {
 		return 0;
 	}
 	expect(actual, `${label} (phone words): ${text}`).toEqual(
-		referenceRedactWithSplit(text, splitByRuling),
+		referenceRedactWithFinder(text, spansByRuling),
 	);
 	const ref = referenceRunsAndSpans(text);
-	const cut = ref.runs
-		.flatMap((run) => splitByRuling(ref.text, run))
-		.flatMap(referenceFindCardSpans);
+	const cut = ref.runs.flatMap((run) => spansByRuling(ref.text, run));
 	return ref.spans.filter(
 		(old) => !cut.some((now) => now.start === old.start && now.end === old.end),
 	).length;
@@ -279,7 +318,9 @@ describe("N1: the whole redaction gives the old implementation's text and count"
 		["an Amex in 4-6-5", "my number is 3782 822463 10005", 0],
 		["4-4-2 then the rest", "my number is 4111 1111 11 11 1111", 0],
 		["E.164 led, a 16-digit group", "text me at +4111111111111111", 0],
-		["a phone, then an address number", "call me at 416 555 0101, 742 Elm", 1],
+		// Fix round 1: 4165550101742 is card-shaped from the phone's first digit: redacted as before.
+		["a phone, then an address number", "call me at 416 555 0101, 742 Elm", 0],
+		["a phone, then a ZIP", "my number is 416 555 0103, 90210", 1],
 		["a phone, then a card", "call me at 416 555 0108 4111 1111 1111 1111", 1],
 	])("directed: %s", (_what, text, drops) => {
 		expect(expectAsReference(text, "directed")).toBe(drops);

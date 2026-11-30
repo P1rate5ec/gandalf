@@ -10,6 +10,12 @@
 // 13 to 19 digits and pass Luhn (some also have a card brand's shape, so the phone would be
 // withdrawn as a card's). Without that check the test would prove nothing.
 //
+// Fix round 1 (review D-1, coordinator's ruling): a complete phone is atomic. A window that starts
+// at the phone's first digit (or right after its 1 / +cc group) and that main redacts as a card
+// (card-shaped, Luhn) is redacted, phone and all, exactly as main does; a window that starts inside
+// the phone, or is no card's shape, still never takes it. The cases whose window from the phone's
+// first digit is card-shaped moved from "kept" to "redacted as main" (expected outputs are main's).
+//
 // Layers: redactCardNumbers (one text: inbound texts and each caller turn), detectCrossTurnCard
 // (two turns), CardScreen (every input of a call). Guards (green today) say "guard:".
 // Made-up numbers only: 555 phone numbers, published test cards.
@@ -59,24 +65,6 @@ function screened(inputs: readonly Input[]) {
 
 describe("one text: a complete phone with phone words is not joined to the digits after it", () => {
 	test.each([
-		[
-			"an address number (13 digits, a Visa's shape)",
-			"my number is 416 555 0101, 742 Evergreen Terrace",
-			"4165550101742",
-			true,
-		],
-		[
-			"an extension after a comma (13, a Visa's shape)",
-			"call me at 416-555-0104, 456",
-			"4165550104456",
-			true,
-		],
-		[
-			"an extension with no comma",
-			"my phone is 416 555 0104 456",
-			"4165550104456",
-			true,
-		],
 		["a ZIP", "my number is 416 555 0103, 90210", "416555010390210", false],
 		[
 			"a ZIP after another area code",
@@ -108,29 +96,60 @@ describe("one text: a complete phone with phone words is not joined to the digit
 			"41655501021200",
 			false,
 		],
-		[
-			"the phone as one run of ten digits",
-			"text me at 4165550101, 742 Evergreen Terrace",
-			"4165550101742",
-			true,
-		],
-		[
-			"E.164 with a country code, spaced (15, a UATP card's shape)",
-			"my number is +1 416 555 0101, 1200 Main Street",
-			"141655501011200",
-			true,
-		],
-		[
-			"E.164 with a country code, run together",
-			"my number is +14165550101, 1200 Main Street",
-			"141655501011200",
-			true,
-		],
 	])("%s: the text is kept whole", (_what, text, joined, shaped) => {
 		expectChanceCard(joined, shaped);
 		expect(digitsOf(text)).toBe(joined);
 		expect(redactCardNumbers(text)).toEqual({ text, redactions: 0 });
 	});
+
+	test.each([
+		[
+			"an address number (13 digits, a Visa's shape)",
+			"my number is 416 555 0101, 742 Evergreen Terrace",
+			"4165550101742",
+			`my number is ${MARK} Evergreen Terrace`,
+		],
+		[
+			"an extension after a comma (13, a Visa's shape)",
+			"call me at 416-555-0104, 456",
+			"4165550104456",
+			`call me at ${MARK}`,
+		],
+		[
+			"an extension with no comma",
+			"my phone is 416 555 0104 456",
+			"4165550104456",
+			`my phone is ${MARK}`,
+		],
+		[
+			"the phone as one run of ten digits",
+			"text me at 4165550101, 742 Evergreen Terrace",
+			"4165550101742",
+			`text me at ${MARK} Evergreen Terrace`,
+		],
+		[
+			"E.164 with a country code, spaced (15 from the 1, a UATP card's shape)",
+			"my number is +1 416 555 0101, 1200 Main Street",
+			"141655501011200",
+			`my number is +${MARK} Main Street`,
+		],
+		[
+			"E.164 with a country code, run together",
+			"my number is +14165550101, 1200 Main Street",
+			"141655501011200",
+			`my number is +${MARK} Main Street`,
+		],
+	])(
+		"%s: the window from the phone's first digit is card-shaped, so it is redacted as main redacts it",
+		(_what, text, joined, expected) => {
+			expectChanceCard(joined, true);
+			expect(digitsOf(text)).toBe(joined);
+			expect(redactCardNumbers(text)).toEqual({
+				text: expected,
+				redactions: 1,
+			});
+		},
+	);
 
 	test("guard: without phone words the same digits are still redacted (fail closed)", () => {
 		const text = "416 555 0101, 742 Evergreen Terrace";
@@ -201,13 +220,18 @@ describe("one text: a card said with 'my number is' has no complete phone's shap
 });
 
 describe("two turns: a complete phone with phone words is not joined to the next turn's digits", () => {
+	test("an address number whose window from the phone's first digit is card-shaped: both turns redacted, as main", () => {
+		expectChanceCard("4165550101742", true);
+		expect(
+			detectCrossTurnCard("my number is 416 555 0101", "742 Evergreen Terrace"),
+		).toEqual({
+			previous: `my number is ${MARK}`,
+			current: `${MARK} Evergreen Terrace`,
+			redactions: 1,
+		});
+	});
+
 	test.each([
-		[
-			"an address number",
-			"my number is 416 555 0101",
-			"742 Evergreen Terrace",
-			true,
-		],
 		["a ZIP", "call me at 212 555 0106", "10001", false],
 		["an amount", "my number is 416 555 0107", "2500", false],
 	])("%s: both turns unchanged", (_what, previous, current, shaped) => {
@@ -229,30 +253,6 @@ describe("two turns: a complete phone with phone words is not joined to the next
 
 describe("a call (CardScreen): a closed phone is never reopened by later digits", () => {
 	test.each([
-		[
-			"an address said next",
-			[
-				["my number is 416 555 0101", "speech"],
-				["742 Evergreen Terrace", "speech"],
-			],
-			true,
-		],
-		[
-			"a short answer said next",
-			[
-				["my number is 416 555 0101", "speech"],
-				["742", "speech"],
-			],
-			true,
-		],
-		[
-			"an extension keyed next",
-			[
-				["call me at 416 555 0104", "speech"],
-				["456#", "keypad"],
-			],
-			true,
-		],
 		[
 			"a ZIP said next",
 			[
@@ -277,14 +277,6 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 			],
 			false,
 		],
-		[
-			"E.164, then an address",
-			[
-				["my number is +1 416 555 0101", "speech"],
-				["1200 Main Street", "speech"],
-			],
-			true,
-		],
 	] as const)(
 		"%s: nothing is redacted, withdrawn or asked again",
 		(_what, inputs, shaped) => {
@@ -298,6 +290,53 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 		},
 	);
 
+	test.each([
+		[
+			"an address said next",
+			[
+				["my number is 416 555 0101", "speech"],
+				["742 Evergreen Terrace", "speech"],
+			],
+			"4165550101742",
+			[`my number is ${MARK}`, `${MARK} Evergreen Terrace`],
+		],
+		[
+			"a short answer said next",
+			[
+				["my number is 416 555 0101", "speech"],
+				["742", "speech"],
+			],
+			"4165550101742",
+			[`my number is ${MARK}`, MARK],
+		],
+		[
+			"an extension keyed next",
+			[
+				["call me at 416 555 0104", "speech"],
+				["456#", "keypad"],
+			],
+			"4165550104456",
+			[`call me at ${MARK}`, `${MARK}#`],
+		],
+		[
+			"E.164, then an address",
+			[
+				["my number is +1 416 555 0101", "speech"],
+				["1200 Main Street", "speech"],
+			],
+			"141655501011200",
+			[`my number is +${MARK}`, `${MARK} Main Street`],
+		],
+	] as const)(
+		"%s: the window from the phone's first digit is card-shaped, so both are redacted as on main",
+		(_what, inputs, card, kept) => {
+			expectChanceCard(card, true);
+			const out = screened(inputs);
+			expect([...out.kept.values()]).toEqual(kept);
+			expect(out.cards).toEqual([card]);
+		},
+	);
+
 	test("an extension in the same sentence, after a word: nothing is redacted", () => {
 		const text = "call me at 416 555 0123 extension 1007";
 		expectChanceCard(digitsOf(text), false);
@@ -306,10 +345,20 @@ describe("a call (CardScreen): a closed phone is never reopened by later digits"
 		expect(out.burnedDigits).toEqual([]);
 	});
 
-	test.each([
-		["spoken", "4242 4242", "4242 4242", "speech"],
-		["keyed", "42424242#", "42424242#", "keypad"],
-	] as const)(
+	test("a card in two keyed halves after the phone: the phone and the first half make a card-shaped window from the phone's first digit, so both are redacted as on main", () => {
+		// main names 4165550106424242 a card here and redacts the phone's input and the first half;
+		// it keeps the second half (CD-2 (c)), which this test does not pin either way.
+		expect(isCardShaped("4165550106424242")).toBe(true);
+		const out = screened([
+			["my number is 416 555 0106", "speech"],
+			["42424242#", "keypad"],
+			["42424242#", "keypad"],
+		]);
+		expect(out.kept.get(0)).toBe(`my number is ${MARK}`);
+		expect(out.kept.get(1)).toBe(`${MARK}#`);
+	});
+
+	test.each([["spoken", "4242 4242", "4242 4242", "speech"]] as const)(
 		"a card in two %s halves after the phone is caught whole; the phone is kept",
 		(_how, first, second, kind) => {
 			// 416 555 0106 and the card's first half pass Luhn together (18 digits): today the phone

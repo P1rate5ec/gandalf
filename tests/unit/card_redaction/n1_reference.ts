@@ -225,3 +225,28 @@ export function referenceRedactWithSplit(
 	const codes = redactSecurityCodes(output);
 	return { text: codes.text, redactions: spans.length + codes.count };
 }
+
+/**
+ * D-109 fix round 1: the old redaction with each run's spans found by `finder` (the test's own model
+ * of the ruling). With `referenceFindCardSpans` as the finder this is referenceRedactCardNumbers.
+ */
+export function referenceRedactWithFinder(
+	input: string,
+	finder: (text: string, run: Group[]) => Span[],
+): { text: string; redactions: number } {
+	const text = normalizeSpokenText(input);
+	const spans = splitIntoRuns(text, findGroups(text)).flatMap((run) =>
+		finder(text, run),
+	);
+	if (spans.length === 0) return { text, redactions: 0 };
+	spans.sort((a, b) => a.start - b.start);
+	let output = "";
+	let cursor = 0;
+	for (const span of spans) {
+		output += text.slice(cursor, span.start) + CARD_REDACTION_MARK;
+		cursor = span.end;
+	}
+	output += text.slice(cursor);
+	const codes = redactSecurityCodes(output);
+	return { text: codes.text, redactions: spans.length + codes.count };
+}
