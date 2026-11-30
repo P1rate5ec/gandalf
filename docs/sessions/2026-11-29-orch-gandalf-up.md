@@ -320,3 +320,5 @@ branch is cut from the new k1 tip once the CTO approves and it is pushed.
 **Not now:** the trace store (needs a migration; sits on the card-redaction write path, which waits for RD-2); all
 of part 9 UI (orch-gandalf's owner workplace; the freeze); part 10 (not before client 2); the contract and data-use
 clause (Bobby and legal); Mac driver isolation (plan only); anything with a key.
+
+| 02:17 | 2 | Merge method: agent-guard refuses history rewriting, so each lane is merged with a no-fast-forward merge onto the current k1 tip in a new branch `lane/up-merge-<slug>` (k1/kernel then fast-forwards to it; no force push). The stale up-ctx gate at 620087c was stopped (moot: the lane is merged on the new tip). Merge 1: `lane/up-merge-gate` 512ede1 = up-gate merged onto k1 40b69f0, clean; full `pnpm check` running under the lock in the up-mergetrial worktree (reused: it has dependencies); fresh Opus review of the merge running. New lane `lane/up-ops` (part 6) cut from 40b69f0, worktree up-ops, installed offline. qa: P6a RED (model lifecycle check). Sonnet subagent: idempotency audit inventory (read-only). Coder idle until the P6a RED |
