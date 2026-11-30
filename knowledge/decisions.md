@@ -1086,3 +1086,20 @@ still his to check.
   new look. "Test mode: nothing is sent" is the one claim the pages' check lets through, whole, on the three pages that read
   `readRunning`, and only F-02's rule brings it up; their shell's foot and the line beside the button say the same thing. Every other
   page claims nothing ("Sending: not known").
+- **D-108 A throwaway PostgreSQL for this run's proofs (Bobby via CTO, 2026-11-29, relayed into orch-gandalf's pane at 19:10).** "PG: YES
+  for this run only": a throwaway server in the session scratchpad, bound to 127.0.0.1, its address only in the environment of `pnpm test:pg`
+  and `pnpm ci:local --record`, never in a file, log or commit; stopped and deleted at run end. Started on port 54331. The team guard still
+  refuses those two commands to the orchestrator ("admin DB runs are Bobby's"), so the proofs wait for Bobby to run them or to allow them.
+- **D-109 D10 is option A (Bobby via CTO, 2026-11-29).** A small lane now: a complete phone number is not mixed with other digits, and
+  inbound texts are screened for card numbers (FL-98, first). The full digit-withholding design
+  (`docs/superpowers/specs/2026-11-25-digit-withholding-design.md`) is built before any live call.
+- **D-110 D11 is option A (Bobby via CTO, 2026-11-29).** The gate job's limit goes from 30 to 90 minutes (`.github/workflows/ci.yml`, job
+  `gate`), so a loaded Mac no longer fails the recorded run on time alone. Gate config: the orchestrator changes it, the test is written by
+  another actor first.
+- **D-111 Q-65 yes, Q-66 yes, Q-67 later (Bobby via CTO, 2026-11-29).** Q-65: once the owner has closed an urgent item, the follow-up engine
+  does not raise it again. Q-66: the owner may lift by hand a clear STOP from a sender whose address cannot be read, in its own lane. Q-67:
+  the "Estimate sent today" button stays until estimates are used for real.
+- **D-112 Push and merge only on the CTO's word (Bobby via CTO, 2026-11-29, 19:15).** Within Bobby's push windows: `team-msg ready-to-push`
+  first, then push or merge exactly the commit the CTO answers "APPROVED <commit>", the secret scan right before. No pull request merged on
+  GitHub, no deploy, never a push of a branch whose push deploys. Also: work every remaining unit that needs no human, both workers carded,
+  until only items needing Bobby are left; the 8 hour cap holds.
