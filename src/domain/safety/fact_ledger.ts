@@ -1,4 +1,4 @@
-import { findCommercialTerms, freeSubjects } from "./commercial_terms.js";
+import { freeSubjectOfFact } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
 import { normalizeSpokenText } from "./normalize_text.js";
 
@@ -6,9 +6,16 @@ const MAX_WALK_DEPTH = 24;
 const CENTS_ARRAY_KEYS = new Set(["allowed_amounts_cents", "facts"]);
 const BPS_ARRAY_KEYS = new Set(["allowed_percent_bps"]);
 
-/** td-fix F-1: a figure or a condition in a configured fact's sentence: it grants no term. */
+/**
+ * td-fix F-1: a figure, a condition or scope, or a negation anywhere in a configured fact: the
+ * fact grants no term at all (a later "This applies only in the GTA." or "This is no longer
+ * offered." must not be dropped by repeating an earlier sentence on its own). Biased toward
+ * granting nothing.
+ */
 const CONDITIONAL =
-	/\d|\b(?:if|when|whenever|over|above|under|below|with|only|minimum|orders?|unless|except|after|before|until|first|within|per)\b/i;
+	/\d|\b(?:if|when|whenever|once|unless|except|provided|providing|as long as|subject to|depend(?:s|ing)?|appl(?:y|ies)|valid|eligible|qualif(?:y|ies|ying)|limited|promotion|promo|over|above|under|below|with|only|minimum|maximum|orders?|after|before|until|during|first|within|per|for new|some|certain|select)\b/i;
+const NEGATION =
+	/n't\b|n’t\b|\b(?:not|no|never|none|nobody|nothing|neither|nor|longer|unavailable|cannot|without|discontinued|stopped|ended)\b/i;
 
 function normalizeTerm(term: string): string {
 	return term.toLowerCase().replace(/\s+/g, " ").trim();
@@ -27,6 +34,8 @@ export class FactLedger {
 	private readonly callerCents = new Set<number>();
 	private readonly callerBps = new Set<number>();
 	private readonly terms = new Set<string>();
+	/** td-fix F-1: subject phrases a configured fact says are free (singular words, spaced). */
+	private readonly freeSubjects = new Set<string>();
 	private readonly quantities = new Set<number>();
 
 	addCents(amount_cents: number): void {
@@ -81,19 +90,38 @@ export class FactLedger {
 
 	/**
 	 * td-fix F-1: a fact from the business file (code passes it, never the model or the caller)
-	 * grants the "free" terms it states, tied to their subjects: "Estimate visits are free."
-	 * grants "free estimate" and "free visit", never a bare "free" (so "free delivery" stays
-	 * blocked). Only a plain statement grants: a sentence with a figure or a condition ("Delivery
-	 * is free over $500", "free if you order today") grants nothing, so the condition cannot be
-	 * dropped. No other term and no figure is granted this way.
+	 * grants the "free" subjects it states: only a plain "<subject> is/are free." sentence
+	 * grants, and it grants its whole subject phrase ("Estimate visits are free." grants
+	 * "estimate visit"; coversFreeSubject lets its leading words match, so "estimates" is
+	 * covered but "visits" is not). Never a bare "free". A fact with a negation, a condition or
+	 * scope, or a figure anywhere grants nothing, so the condition cannot be dropped. No other
+	 * term and no figure is granted this way.
 	 */
 	allowTermsOfConfiguredFact(fact: string): void {
-		for (const sentence of normalizeSpokenText(fact).split(/(?<=[.!?])\s+/)) {
-			if (CONDITIONAL.test(sentence)) continue;
-			for (const match of findCommercialTerms(sentence))
-				for (const subject of freeSubjects(sentence, match))
-					this.allowTerm(`free ${subject}`);
+		const normalized = normalizeSpokenText(fact);
+		if (CONDITIONAL.test(normalized) || NEGATION.test(normalized)) return;
+		for (const sentence of normalized.split(/(?<=[.!?])\s+/)) {
+			const subject = freeSubjectOfFact(sentence);
+			if (subject !== null) this.freeSubjects.add(subject.join(" "));
 		}
+	}
+
+	/**
+	 * td-fix F-1 r2: "free" about `subject` (singular words, in order) is backed when it is a
+	 * granted subject phrase or that phrase's leading words: "estimate" is covered by "estimate
+	 * visit", but plain "estimate" is not covered by "small repair estimate".
+	 */
+	coversFreeSubject(subject: readonly string[]): boolean {
+		if (subject.length === 0) return false;
+		for (const granted of this.freeSubjects) {
+			const words = granted.split(" ");
+			if (
+				subject.length <= words.length &&
+				subject.every((word, index) => words[index] === word)
+			)
+				return true;
+		}
+		return false;
 	}
 
 	allowTerm(term: string): void {

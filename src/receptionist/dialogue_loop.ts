@@ -91,9 +91,10 @@ type Attempt =
 /**
  * td-fix F-1: a sentence that only follows on from the one before it ("If so, I can set that
  * up."). After a blocked sentence it would dangle from the replacement line, so it is dropped.
+ * Only these four openings: "If you're in danger, call 911." or "Otherwise, call 911." stand on
+ * their own and are always said.
  */
-const LEANS_ON_PREVIOUS =
-	/^(?:if (?:so|yes|not|that(?:'s| is| works| suits)?|you do|you would|you'd|you are|you're)\b|in that case\b|otherwise\b)/i;
+const LEANS_ON_PREVIOUS = /^(?:if (?:so|yes|not)|in that case)\b/i;
 
 /** Every sentence the model produces passes the spoken-claims guard before it is emitted (R-11). */
 async function* emitGuarded(

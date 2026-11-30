@@ -172,6 +172,25 @@ const NOT_A_SUBJECT = new Set([
 const COPULA_BEFORE =
 	/(?:\s(?:is|are)|(?<=[a-z])'(?:re|s))\s+(?:(?:always|completely|totally|also|still|all)\s+)*$/i;
 
+/**
+ * td-fix F-1 r2: another noun joined to a "free" ("a free estimate and installation",
+ * "Estimates are free, plus delivery", "... delivery too", "... as well as delivery", "... with
+ * delivery", "... and so is delivery", "Delivery and estimates are both free"). Anywhere in the
+ * sentence: a "free" in such a sentence is never passed by a grant. Biased toward flagging.
+ */
+const JOINS_ANOTHER_NOUN =
+	/\b(?:and|or|nor|plus|too|both|either|included|including|includes|with|along\s+with|as\s+well(?:\s+as)?|(?:so|as)\s+(?:is|are|was|were|will|would|does|do|did|can))\b|[&+]/i;
+
+/** True when the sentence joins another noun to a commercial "free" (see JOINS_ANOTHER_NOUN). */
+export function joinsAnotherNoun(text: string): boolean {
+	return JOINS_ANOTHER_NOUN.test(text);
+}
+
+/** What may follow the free's subject phrase: a short scope ("for your deck"), then the end. */
+const FREE_TAIL = /^(?:\s+(?:for|at|on|in|from|by|to)\b[^,;:]*)?[\s.!?]*$/i;
+/** After "<subject> is/are free": nothing but "of charge" and the end of the sentence. */
+const COPULA_TAIL = /^(?:\s+of\s+charge)?[\s.!?]*$/i;
+
 /** "estimates" and "estimate" are one subject; "glass" stays "glass". */
 function singular(word: string): string {
 	return word.length > 3 && word.endsWith("s") && !word.endsWith("ss")
@@ -179,39 +198,88 @@ function singular(word: string): string {
 		: word;
 }
 
+function wordsOf(text: string): string[] {
+	return text
+		.toLowerCase()
+		.replace(/'/g, "")
+		.split(/[^a-z0-9]+/)
+		.filter((word) => word !== "");
+}
+
 /**
- * td-fix F-1: what a commercial "free" is about, so a grant is tied to its subject ("free
- * estimate" granted by the business's estimates fact never grants "free delivery"):
- * - "<subject> is/are free": every word of the subject in its clause, determiners dropped
- *   ("Yes, our estimates are free" -> estimate; "Delivery and estimates are free" ->
- *   delivery, estimate), each singular;
- * - otherwise "free <word>": that next word ("a free estimate visit" -> estimate);
- * - none when neither applies or the free reaches further ("... and so is delivery"); the
- *   term can then only pass by an exact grant.
+ * The subject phrase in `words`: leading links and determiners dropped ("yes the estimate visit"
+ * -> estimate visit), each word singular; empty when a link or filler sits inside the phrase
+ * ("estimates for decks"), so nothing is guessed.
+ */
+function subjectPhrase(words: readonly string[]): string[] {
+	let first = 0;
+	while (first < words.length && NOT_A_SUBJECT.has(words[first] ?? "")) first++;
+	const phrase = words.slice(first);
+	if (phrase.some((word) => NOT_A_SUBJECT.has(word))) return [];
+	return phrase.map(singular);
+}
+
+/**
+ * td-fix F-1: the subject phrase a commercial "free" is about, in order, each word singular, so a
+ * grant is tied to its subject ("estimate visit" granted by the business's estimates fact never
+ * grants "free delivery"):
+ * - "<subject> is/are free" with nothing after the free but "of charge": the subject in its
+ *   clause ("Yes, our estimates are free" -> estimate);
+ * - otherwise "free <subject>": the run of words after the free ("a free estimate visit" ->
+ *   estimate visit), followed by nothing or one short scope ("for your deck");
+ * - none (empty) when another noun is joined to it (joinsAnotherNoun), or when neither form fits;
+ *   the term can then only pass by an exact grant, and never when another noun is joined.
  */
 export function freeSubjects(
 	text: string,
 	match: CommercialTermMatch,
 ): string[] {
-	if (match.base_term !== "free") return [];
-	// "The visit is free and so is delivery": the free reaches past what can be told.
-	if (/\b(?:so|as|nor)\s+(?:is|are|does|do)\b/i.test(text.slice(match.end)))
-		return [];
+	if (match.base_term !== "free" || joinsAnotherNoun(text)) return [];
 	const before = text.slice(0, match.start);
+	const after = text.slice(match.end);
 	const copula = COPULA_BEFORE.exec(before);
 	if (copula !== null) {
+		if (!COPULA_TAIL.test(after)) return [];
 		const clause = before
 			.slice(0, copula.index)
 			.split(/[,;:.!?]/)
 			.at(-1);
-		return (clause ?? "")
-			.toLowerCase()
-			.split(/[^a-z0-9]+/)
-			.filter((word) => word !== "" && !NOT_A_SUBJECT.has(word))
-			.map(singular);
+		return subjectPhrase(wordsOf(clause ?? ""));
 	}
-	const next = wordAfterPosition(text, match.end);
-	return next !== "" && !NOT_A_SUBJECT.has(next) ? [singular(next)] : [];
+	const run = /^\s+([a-z0-9']+(?:\s+[a-z0-9']+)*)/i.exec(after);
+	if (run === null) return [];
+	const runText = run[1] ?? "";
+	const tokens = [...runText.matchAll(/[a-z0-9']+/gi)];
+	const link = tokens.findIndex((token) =>
+		NOT_A_SUBJECT.has(token[0].toLowerCase().replace(/'/g, "")),
+	);
+	const subject = link === -1 ? tokens : tokens.slice(0, link);
+	const last = subject.at(-1);
+	if (last === undefined) return [];
+	// After the subject words: a short scope or the end, never a further clause or noun.
+	const rest = after.slice(
+		run[0].length - runText.length + last.index + last[0].length,
+	);
+	if (!FREE_TAIL.test(rest)) return [];
+	return subject.map((token) => singular(wordsOf(token[0]).join("")));
+}
+
+const FACT_SUBJECT_FREE =
+	/^(.+?)\s+(?:is|are)\s+(?:(?:always|completely|totally|entirely|still|also)\s+)*free(?:\s+of\s+charge)?\s*[.!]?\s*$/i;
+
+/**
+ * td-fix F-1 r2: the subject phrase a configured fact's sentence says is free, only from the
+ * plain "<subject> is/are free." form with nothing after the free ("Estimate visits are free."
+ * -> estimate visit). Null for any other shape: a negation, a condition or scope ("... free in
+ * the GTA", "In the GTA, ..."), a figure, a joined noun, or a subject with a link inside it.
+ */
+export function freeSubjectOfFact(sentence: string): string[] | null {
+	const plain = FACT_SUBJECT_FREE.exec(sentence.trim());
+	if (plain === null) return null;
+	const subject = plain[1] ?? "";
+	if (/[^a-z\s'-]/i.test(subject) || joinsAnotherNoun(subject)) return null;
+	const phrase = subjectPhrase(wordsOf(subject));
+	return phrase.length > 0 ? phrase : null;
 }
 
 export function findCommercialTerms(text: string): CommercialTermMatch[] {
