@@ -1164,7 +1164,7 @@ still his to check.
   CTO (22:50): D-125's unit is the very next one after D10 merges, ahead of the int2 rebuild. Rule for its RED (fail closed): after a mark,
   any digit run the masked window touches or that continues it (split by spaces, dashes, digit words, full-width digits) is masked too, so
   nothing remains beside the mark (at most a last 4, if the design wants one). qa writes it as an edge-case review.
-- **D-126 D-125 folds into D10's round 2, the last (orch-gandalf, 2026-11-29 23:10; coordinator's ruling, changing the order the CTO set).**
+- **D-126 D-125 folds into D10's round 2, the last (orch-gandalf, 2026-11-29 23:00; coordinator's ruling, changing the order the CTO set).**
   The D10 implementer (`6b12c4b`) left 9 frozen tests red, and most conflict over the remainder beside the mark (`[mark]99`,
   `[mark]11 1111 1111` from "as on main" against trail pins that leave no digit). Keeping D-125 apart would flip those pins twice. Rule
   (the CTO's, fail closed): after a mark, any digit run the masked window touches or that continues it (spaces, dashes, dots, digit words,
