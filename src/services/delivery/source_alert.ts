@@ -4,7 +4,7 @@ import { noteText } from "../../domain/call_note/note.js";
 import { nextAlertStep } from "../../domain/delivery/alert_steps.js";
 import { type DeliveryFacts, judge } from "../../domain/delivery/judge.js";
 import { buildCallNote } from "../call_note.js";
-import { inTransaction, type ServiceDeps } from "../deps.js";
+import { inTransaction, type ServiceDeps, type Tx } from "../deps.js";
 import {
 	type Candidate,
 	type DeliverySettings,
@@ -93,8 +93,50 @@ export async function alertCandidates(
 	return out;
 }
 
-/** The longest the reminder's note may hold its emergency up, in milliseconds (security review S-2). */
-const NOTE_TIMEOUT_MS = 500;
+/**
+ * The longest the reminder's note may hold its emergency up, in milliseconds, in all: one deadline
+ * from the start of the note, not one for each read (security review S-2, ruling D-121).
+ */
+const NOTE_DEADLINE_MS = 500;
+
+/**
+ * The same transaction, every query of which first waits on `before`. Drizzle prepares every query
+ * through the session and runs it by the prepared query's `execute`, `all` or `values`, so every
+ * read of the note is held to it, those of helpers it calls and any added later too. Without a
+ * session to hold, it throws, and nothing is read.
+ */
+function eachQueryAfter(tx: Tx, before: () => Promise<void>): Tx {
+	const session: unknown = Reflect.get(tx, "session");
+	if (
+		typeof session !== "object" ||
+		session === null ||
+		typeof Reflect.get(session, "prepareQuery") !== "function"
+	)
+		throw new Error("no session to hold");
+	const held = (prepared: object): object =>
+		new Proxy(prepared, {
+			get(target, key, receiver) {
+				const value: unknown = Reflect.get(target, key, receiver);
+				if (
+					typeof value !== "function" ||
+					(key !== "execute" && key !== "all" && key !== "values")
+				)
+					return value;
+				return async (...args: unknown[]) => {
+					await before();
+					return Reflect.apply(value, receiver, args);
+				};
+			},
+		});
+	const holding = new Proxy(session, {
+		get(target, key, receiver) {
+			const value: unknown = Reflect.get(target, key, receiver);
+			if (key !== "prepareQuery" || typeof value !== "function") return value;
+			return (...args: unknown[]) => held(Reflect.apply(value, receiver, args));
+		},
+	});
+	return Object.create(tx, { session: { value: holding } }) as Tx;
+}
 
 export async function loadAlert(
 	deps: ServiceDeps,
@@ -155,18 +197,23 @@ export async function loadAlert(
 /**
  * The call's note, or null: the emergency goes whatever becomes of it. In a savepoint of its own,
  * because a query that fails aborts the transaction it is in, and that is the emergency's. Its
- * reads have half a second (S-2): `SET LOCAL` outlives a savepoint that is released, so the
- * timeout the emergency had is put back before it is; a savepoint rolled back undoes it itself.
- * Only a call whose note is itself texted has one here (S-6); its provider is read in the
- * savepoint too, so the emergency does not wait on it. A note that cannot be built is said in one
- * log line of its kind alone (S-7): no word of the note and no error text, which could quote what
- * was stored.
+ * reads have half a second in all, timed from the start of this function (S-2, D-121): before
+ * each read, the time left is that read's `statement_timeout`, so no one read outlasts the
+ * deadline, and the time is checked in this process too, so no read is even begun once it has
+ * passed. With no whole millisecond left (0 would be no limit at all) the note is given up: the
+ * savepoint is rolled back and the emergency goes with its plain body (invariant 7). `SET LOCAL`
+ * outlives a savepoint that is released, so the timeout the emergency had is put back before it
+ * is; a savepoint rolled back undoes it itself. Only a call whose note is itself texted has one
+ * here (S-6); its provider is read in the savepoint too, so the emergency does not wait on it. A
+ * note that cannot be built, or runs out of time, is said in one log line of its kind alone (S-7):
+ * no word of the note and no error text, which could quote what was stored.
  */
 async function noteOf(
 	deps: ServiceDeps,
 	call_id: string,
 	log: DeliveryPorts["log"],
 ): Promise<string | null> {
+	const started = performance.now();
 	try {
 		const note = await inTransaction(deps, async (tx, own) => {
 			const before = (
@@ -176,17 +223,24 @@ async function noteOf(
 			).rows[0]?.timeout;
 			// Thrown, the savepoint is rolled back and takes the timeout with it.
 			if (before === undefined) throw new Error("no statement_timeout");
-			await tx.execute(
-				sql.raw(`set local statement_timeout = ${NOTE_TIMEOUT_MS}`),
-			);
-			const [call] = await own.db
+			const timed: ServiceDeps = {
+				...own,
+				db: eachQueryAfter(tx, async () => {
+					const left = Math.floor(
+						NOTE_DEADLINE_MS - (performance.now() - started),
+					);
+					if (left < 1) throw new Error("the note is out of time");
+					await tx.execute(sql.raw(`set local statement_timeout = ${left}`));
+				}),
+			};
+			const [call] = await timed.db
 				.select({ provider: calls.provider })
 				.from(calls)
 				.where(eq(calls.id, call_id));
 			const texted = CALL_NOTE_PROVIDERS.some(
 				(provider) => provider === call?.provider,
 			);
-			const built = texted ? await buildCallNote(own, call_id) : undefined;
+			const built = texted ? await buildCallNote(timed, call_id) : undefined;
 			await tx.execute(
 				sql`select set_config('statement_timeout', ${before}, true)`,
 			);
