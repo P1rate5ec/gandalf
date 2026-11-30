@@ -1225,3 +1225,15 @@ still his to check.
   a way to guess a code for other text, and escaping, not the code, is what stops a forged fence. Where: the OW-32 amendment in
   `docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md`; code in `src/owner/prompts.ts` and
   `src/domain/owner_agent/fence.ts`.
+- **D-134 The owner agent's computer and specialist tools close three gaps, Rule of Two, built now (Bobby via CTO, 2026-11-30; lane up-sec).**
+  A review of the Rule of Two design note (`docs/design/rule_of_two_reader.md`) found three gaps open in the owner
+  agent. Bobby, through the CTO, ruled they are built now, before the rest of the upgrades, each unit test first with
+  an Opus test author, an Opus implementer and a fresh Opus review, failing closed. (1) Under a computer grant,
+  opening a page is allowed without a per-act yes only on an allowlisted host or the exact host the owner approved;
+  a made-up subdomain or a long path or query to a new host can carry data out, so it is asked; typing into a field
+  and pressing Return on a host off the list is asked too. (2) On the owner's own Mac, text read from his private
+  fields is never typed into a page without a per-act yes that shows the text and where it goes. (3) Creating a
+  specialist is gated like extending one, with the owner's yes bound to the hash of the exact tool set shown (the
+  same hash-bound approval helper as orch-gandalf's m-2, which owns it); a specialist holding untrusted reads,
+  private reads and an outward effect together is refused outright. The ready-made desks keep working, proven by
+  their existing tests.
