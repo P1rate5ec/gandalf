@@ -18,7 +18,13 @@ import {
 	requireLiveTask,
 	TaskEndedError,
 } from "./agent_live.js";
-import { scrub, scrubText } from "./agent_redact.js";
+import { scrubText } from "./agent_redact.js";
+import {
+	confirmedSha256In,
+	scrubKeeping,
+	scrubStored,
+	sha256UnderKeys,
+} from "./sha256_fields.js";
 
 /*
  * Agent runs (the orchestrator and the specialists it dispatched), their sessions (working
@@ -85,7 +91,7 @@ export async function createRun(
 			id: txDeps.ids.uuid(),
 			runId: run.id,
 			seq: 1,
-			messages: scrub(input.messages),
+			messages: scrubStored(input.messages),
 			createdAt: now,
 		});
 		if (input.parent !== undefined)
@@ -171,7 +177,7 @@ export async function saveSession(
 		await tx
 			.update(ownerAgentSessions)
 			.set({
-				messages: scrub(messages),
+				messages: scrubStored(messages),
 				...(options.compacted === true
 					? { compactions: sql`${ownerAgentSessions.compactions} + 1` }
 					: {}),
@@ -210,7 +216,7 @@ export async function openNextSession(
 				seq: prior.seq + 1,
 				priorSessionId: prior.id,
 				handover: scrubText(handover).slice(0, MAX_TEXT),
-				messages: scrub(messages),
+				messages: scrubStored(messages),
 				createdAt: now,
 			})
 			.returning();
@@ -338,6 +344,25 @@ export async function appendStep(
 			.where(eq(ownerAgentRuns.id, run.id))
 			.returning({ seq: ownerAgentRuns.stepCount });
 		if (row === undefined) return;
+		// A hash the server handed out in this run stays whole in the steps the owner reads.
+		const given =
+			step.args === undefined && step.result === undefined
+				? new Set<string>()
+				: confirmedSha256In(
+						(
+							await tx
+								.select({ messages: ownerAgentSessions.messages })
+								.from(ownerAgentSessions)
+								.where(
+									and(
+										eq(ownerAgentSessions.runId, run.id),
+										isNull(ownerAgentSessions.closedAt),
+									),
+								)
+								.orderBy(desc(ownerAgentSessions.seq))
+								.limit(1)
+						)[0]?.messages,
+					);
 		await tx.insert(ownerAgentSteps).values({
 			id: txDeps.ids.uuid(),
 			taskId: run.taskId,
@@ -350,8 +375,13 @@ export async function appendStep(
 				step.text === undefined
 					? null
 					: scrubText(step.text).slice(0, MAX_TEXT),
-			args: bounded(scrub(step.args)),
-			result: bounded(scrub(step.result)),
+			args: bounded(scrubKeeping(step.args, given)),
+			result: bounded(
+				scrubKeeping(
+					step.result,
+					new Set([...given, ...sha256UnderKeys(step.result)]),
+				),
+			),
 			createdAt: deps.clock.now(),
 		});
 	});

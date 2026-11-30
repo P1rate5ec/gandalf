@@ -9,6 +9,7 @@ import {
 	searchPriceBook,
 	setPriceBookItemActive,
 } from "../../services/office/price_book.js";
+import { SHA256_ARG } from "../../services/owner/sha256_fields.js";
 import {
 	amount,
 	found,
@@ -147,7 +148,7 @@ const importFile = defineOwnerTool({
 		"Import the price book CSV that price_book_check_file just read, with the sha256 and counts it gave. Every new or changed price has to be in the owner's own words in this conversation; a file of the owner's own goes in on the price book page. The owner is asked to approve each price.",
 	args: z.strictObject({
 		path,
-		sha256: z.string().regex(/^[0-9a-f]{64}$/),
+		sha256: SHA256_ARG,
 		added: z.number().int().min(0),
 		changed: z.number().int().min(0),
 	}),
@@ -155,6 +156,13 @@ const importFile = defineOwnerTool({
 	summary: (a) =>
 		`import the price book file: ${a.added} items added, ${a.changed} changed`,
 	refuse: (a) => refusePath(a),
+	sha256: {
+		server: async (ctx, args) => {
+			const csv = await readCsv(ctx, args.path);
+			return { sha256: csv === undefined ? undefined : sha256(csv) };
+		},
+		changed: FILE_CHANGED,
+	},
 	async record(ctx, args) {
 		const csv = await readCsv(ctx, args.path);
 		if (csv === undefined) return { ok: false, result: NO_WORKSPACE };

@@ -33,6 +33,7 @@ import {
 import { declineShownFollowUp } from "../../services/follow_ups/waiting.js";
 import * as facts from "../../services/owner/approval_facts.js";
 import { templateById } from "../../services/owner/business_reads.js";
+import { SHA256_ARG } from "../../services/owner/sha256_fields.js";
 import { about } from "./about.js";
 import {
 	CHANGED,
@@ -61,7 +62,21 @@ const key = z.string().regex(/^[a-z][a-z0-9_]{0,60}$/);
 const body = z.string().min(1).max(600);
 const channel = z.enum(["sms", "email"]);
 /** The hash of what the owner was shown, as the list gave it. */
-const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+const sha256 = SHA256_ARG;
+/** The server's own hashes: a waiting message's, as list_waiting_messages gives it. */
+const queuedSha256 = {
+	server: async (ctx: OwnerToolContext, a: { queue_id: string }) => ({
+		payload_sha256:
+			(await view(ctx)).waiting.find((w) => w.id === a.queue_id)
+				?.payload_sha256 ?? undefined,
+	}),
+};
+/** A campaign's, as list_campaigns gives it. */
+const campaignSha256 = {
+	server: async (ctx: OwnerToolContext, a: { campaign_id: string }) => ({
+		content_sha256: await campaignSha(ctx.deps.db, a.campaign_id),
+	}),
+};
 const view = (ctx: OwnerToolContext) =>
 	followUpsView(ctx.deps, { now: ctx.deps.clock.now() });
 const nameOf = (number: number) =>
@@ -210,6 +225,7 @@ const release = defineOwnerTool({
 	}),
 	effects: () => ["send"],
 	summary: (a) => `let a message to ${a.to} go`,
+	sha256: queuedSha256,
 	async execute(ctx, a) {
 		const row = (await view(ctx)).waiting.find((w) => w.id === a.queue_id);
 		if (row === undefined) return NOT_FOUND;
@@ -237,6 +253,7 @@ const drop = defineOwnerTool({
 	args: z.strictObject({ queue_id: uuid, payload_sha256: sha256 }),
 	effects: () => ["owner_rule"],
 	summary: () => "throw away a waiting message",
+	sha256: queuedSha256,
 	record: about("queue_id", facts.queuedFacts),
 	// The no covers the words that stand now: a message whose words changed since stays.
 	execute: (ctx, a) =>
@@ -434,6 +451,7 @@ const start = defineOwnerTool({
 	}),
 	effects: () => ["send"],
 	summary: (a) => `start ${a.trigger_id} to ${a.audience_count} people`,
+	sha256: campaignSha256,
 	async execute(ctx, a) {
 		const row = (await view(ctx)).runs.find((r) => r.id === a.campaign_id);
 		if (row === undefined) return NOT_FOUND;
@@ -456,6 +474,7 @@ const cancel = defineOwnerTool({
 	args: z.strictObject({ campaign_id: uuid, content_sha256: sha256 }),
 	effects: () => ["owner_rule"],
 	summary: () => "cancel a campaign",
+	sha256: campaignSha256,
 	record: about("campaign_id", facts.campaignFacts),
 	execute: (ctx, a) =>
 		settle(

@@ -106,6 +106,17 @@ export interface OwnerToolDefinition<Args> {
 	 * and nothing here goes to a model.
 	 */
 	record?(ctx: OwnerToolContext, args: NoInfer<Args>): Promise<Recorded>;
+	/**
+	 * Required for a tool with SHA256_ARG fields (sha256_fields.ts): the server's own hash now for
+	 * each of them, and what a hash that is not it is answered with ("changed" if not given).
+	 */
+	readonly sha256?: {
+		server(
+			ctx: OwnerToolContext,
+			args: NoInfer<Args>,
+		): Promise<Readonly<Record<string, string | undefined>>>;
+		readonly changed?: OwnerToolResult;
+	};
 	/** Refused outright (before any approval is asked), with a code. */
 	refuse?(args: Args): string | undefined;
 	/** `record` is what was read and approved, for a tool that has one. */

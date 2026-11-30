@@ -8,7 +8,13 @@ import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
 import { recordAudit } from "../../services/audit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import { claimApproved } from "../../services/owner/agent_approvals.js";
-import { scrub } from "../../services/owner/agent_redact.js";
+import {
+	scrubArgs,
+	scrubResult,
+	sha256ArgFields,
+	shownArgs,
+	unconfirmedSha256,
+} from "../../services/owner/sha256_fields.js";
 import {
 	CONTROL_ACTION,
 	CONTROLLED,
@@ -56,6 +62,8 @@ export type Prepared =
 interface Held {
 	readonly definition: AnyOwnerTool;
 	readonly args: unknown;
+	/** Hash fields that skipped the scrub: the server confirms them before they are shown. */
+	readonly exempt: readonly string[];
 }
 
 const refused = (code: string, data?: Record<string, unknown>) => ({
@@ -72,6 +80,7 @@ const MAX_RESULT = 40_000;
 
 export class OwnerToolRegistry {
 	readonly #tools = new Map<string, AnyOwnerTool>();
+	readonly #hashFields = new Map<string, readonly string[]>();
 	readonly #specs = new Map<string, LlmToolSpec>();
 	/** Only calls this registry prepared can run: a hand-made object is refused. */
 	readonly #prepared = new WeakMap<PreparedCall, Held>();
@@ -100,6 +109,15 @@ export class OwnerToolRegistry {
 				typeof definition.record !== "function"
 			)
 				throw new OwnerRegistryError(`tool ${name} has a bad record`);
+			const hashFields = sha256ArgFields(definition.args);
+			if (
+				hashFields.length > 0 &&
+				typeof definition.sha256?.server !== "function"
+			)
+				throw new OwnerRegistryError(
+					`tool ${name} has hash arguments and no server hash`,
+				);
+			this.#hashFields.set(name, hashFields);
 			this.#tools.set(name, definition);
 			this.#specs.set(
 				name,
@@ -136,8 +154,13 @@ export class OwnerToolRegistry {
 			return refused("unknown_tool");
 		const definition = this.#tools.get(name);
 		if (definition === undefined) return refused("unknown_tool");
-		// Card numbers and token shapes go before anything else sees the arguments.
-		const parsed = definition.args.safeParse(scrub(rawArgs ?? {}));
+		// Card numbers and token shapes go before anything else sees the arguments; a declared
+		// SHA-256 only waits to be compared with the server's (sha256_fields.ts).
+		const { args, exempt } = scrubArgs(
+			rawArgs ?? {},
+			this.#hashFields.get(name) ?? [],
+		);
+		const parsed = definition.args.safeParse(args);
 		if (!parsed.success)
 			return refused("invalid_arguments", {
 				issues: parsed.error.issues.slice(0, 10).map((issue) => ({
@@ -148,14 +171,16 @@ export class OwnerToolRegistry {
 		const no = definition.refuse?.(parsed.data);
 		if (no !== undefined) return refused(no);
 		const effects = definition.effects(parsed.data);
+		// Until the server confirms an exempt hash, what is made to be shown holds it scrubbed.
+		const shown = shownArgs(parsed.data, exempt);
 		const call: PreparedCall = Object.freeze({
 			name,
 			gate: decideGate(effects),
-			payload_text: canonicalJson(parsed.data),
-			summary: definition.summary(parsed.data),
+			payload_text: canonicalJson(shown),
+			summary: definition.summary(shown),
 			repeatable: effects.every((effect) => REPEATABLE.has(effect)),
 		});
-		this.#prepared.set(call, { definition, args: parsed.data });
+		this.#prepared.set(call, { definition, args: parsed.data, exempt });
 		return { ok: true, call };
 	}
 
@@ -180,11 +205,13 @@ export class OwnerToolRegistry {
 
 	async #read(
 		ctx: OwnerToolContext,
-		{ definition, args }: Held,
+		{ definition, args, exempt }: Held,
 	): Promise<
 		| { ok: true; payload_text: string; record: ApprovalRecord | undefined }
 		| { ok: false; result: OwnerToolResult }
 	> {
+		const unconfirmed = await this.#confirm(ctx, { definition, args, exempt });
+		if (unconfirmed !== undefined) return { ok: false, result: unconfirmed };
 		const gated = decideGate(definition.effects(args)) !== "run";
 		if (definition.record === undefined || !gated)
 			return { ok: true, payload_text: canonicalJson(args), record: undefined };
@@ -223,6 +250,37 @@ export class OwnerToolRegistry {
 		};
 	}
 
+	/**
+	 * Each hash that skipped the scrub against the server's own (sha256_fields.ts). A refusal if
+	 * one differs or cannot be read; the stated value is in none of it.
+	 */
+	async #confirm(
+		ctx: OwnerToolContext,
+		{ definition, args, exempt }: Held,
+	): Promise<OwnerToolResult | undefined> {
+		if (exempt.length === 0) return undefined;
+		const server = definition.sha256?.server;
+		let now: Readonly<Record<string, string | undefined>> = {};
+		if (server !== undefined)
+			try {
+				now = await server(ctx, args);
+			} catch (error) {
+				if (ctx.signal.aborted) throw error;
+				return { status: "error", code: "internal" };
+			}
+		const field = unconfirmedSha256(args, exempt, now);
+		if (field === undefined) return undefined;
+		return (
+			definition.sha256?.changed ?? {
+				status: "refused",
+				code: "changed",
+				data: {
+					message: `The record does not say that now (${field}). Read it again.`,
+				},
+			}
+		);
+	}
+
 	/** Runs a prepared call. A gated one must claim its approval first, or it is refused. */
 	async execute(
 		ctx: OwnerToolContext,
@@ -234,7 +292,10 @@ export class OwnerToolRegistry {
 		const { definition, args } = held;
 		// Decided again here, from the arguments that will run.
 		let record: ApprovalRecord | undefined;
-		if (decideGate(definition.effects(args)) !== "run") {
+		if (decideGate(definition.effects(args)) === "run") {
+			const unconfirmed = await this.#confirm(ctx, held);
+			if (unconfirmed !== undefined) return unconfirmed;
+		} else {
 			if (approval_id === undefined)
 				return { status: "refused", code: "needs_approval" };
 			// Read again: a yes covers what was read out and nothing that came after it.
@@ -448,7 +509,7 @@ export class OwnerToolRegistry {
  * a fence with a fresh random nonce, and one line saying the fence is data.
  */
 export function renderResult(result: OwnerToolResult): string {
-	const { status, code, data, untrusted } = scrub(result);
+	const { status, code, data, untrusted } = scrubResult(result);
 	const head = JSON.stringify({
 		status,
 		...(code === undefined ? {} : { code }),

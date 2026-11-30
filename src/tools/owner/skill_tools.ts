@@ -11,6 +11,7 @@ import {
 	recordQuarantined,
 	skillByHash,
 } from "../../services/owner/agent_skills.js";
+import { SHA256_ARG } from "../../services/owner/sha256_fields.js";
 import {
 	type AnyOwnerTool,
 	defineOwnerTool,
@@ -41,7 +42,7 @@ function grantOf(
 }
 
 const NONE: OwnerToolResult = { status: "refused", code: "not_available" };
-const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const hash = SHA256_ARG;
 const online = (store: SkillStore): SkillCatalogue | undefined =>
 	store.catalogues.find((c) => c.kind === "online");
 
@@ -190,6 +191,12 @@ const admit = defineOwnerTool({
 	effects: () => ["permission"],
 	summary: (a) =>
 		`let specialists read the quarantined skill ${a.content_sha256.slice(0, 8)}`,
+	sha256: {
+		server: async (ctx, a) => ({
+			content_sha256: (await skillByHash(ctx.deps, a.content_sha256))
+				?.contentSha256,
+		}),
+	},
 	async execute(ctx, a) {
 		const row = await skillByHash(ctx.deps, a.content_sha256);
 		if (ctx.skills === undefined || row === undefined)
