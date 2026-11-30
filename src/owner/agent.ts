@@ -26,6 +26,7 @@ import type {
 import { controlCall, gatedCall, INTERRUPTED } from "./approvals.js";
 import { compactIfNeeded, plain } from "./compaction.js";
 import { modelTurn } from "./model_turn.js";
+import { clockLine } from "./prompts.js";
 import { pause, type RunEnd, type TaskHost, throwIfHalted } from "./types.js";
 
 /**
@@ -129,7 +130,10 @@ async function loop(host: TaskHost, start: RunRow): Promise<RunEnd> {
 		const began = performance.now();
 		const turn = await modelTurn(host, {
 			system: await host.system(run),
-			messages,
+			messages: withClock(
+				messages,
+				clockLine(deps.clock.now(), deps.config.locale.timezone ?? null),
+			),
 			tools: host.registry.specs(allowed),
 		});
 		await addRunTime(deps, run.id, performance.now() - began);
@@ -170,6 +174,18 @@ const lastText = (messages: readonly LlmMessage[]): string =>
 				) as Extract<LlmMessage, { role: "assistant" }>
 			).text
 		: "";
+
+/**
+ * This request's messages with the clock at the end. A copy: the line is never stored, so the
+ * history does not grow by one line a turn, and the system prompt stays byte-stable (prompts.ts
+ * `clockLine`).
+ */
+function withClock(
+	messages: readonly LlmMessage[],
+	line: string,
+): LlmMessage[] {
+	return [...messages, { role: "user", text: line }];
+}
 
 function addUserText(messages: LlmMessage[], text: string): void {
 	const last = messages.at(-1);
