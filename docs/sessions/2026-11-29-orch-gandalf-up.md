@@ -163,6 +163,10 @@ Each unit is test first, in its own `lane/up-<slug>`; 🔑 marks the part only B
 | 23:52 | 0 | C1b committed `923f322` (29/29; owner suites 1077 passed). My review of the diff: the replacement fires only when the text after the last blank line is exactly one clock line (CLOCK_LINE is anchored, no multiline flag), and tool results end with their fence's closing tag, so a caller cannot place a replaceable clock; the in-place edit stays the only one and precedes any assistant message. Accepted. Named limit: a waited result's arrival clock is replaced by the resume clock. Open for C2: src/context is not in the boundary layout table (gate config, lead's change after C2 GREEN) |
 | 23:57 | 0 | C2 GREEN blocked correctly at gate config and old tests. Lead: `context` added to the src layout table (pure measures, imports nothing; boundaries ok); the plain-text-stream done usage in tests/contract/llm/anthropic_contract.test.ts updated to carry the two zeros (it contradicted the frozen C2 test; 20/20). Ruling: the reply judge keeps its reported usage shape (two totals plus served_*), so its adapter drops the split and its two tests stay unedited; coder on it. Named limits from C2: only completed responses count; the OpenAI-compatible adapter reports no split (reads as cold); nothing calls the summary yet |
 | 23:58 | 1 | E5 committed `3a8dc83` (4 scenarios drafted by the coder, reviewed and tightened by qa; 43 scenarios; evals 801 passed). Part 3's keyless work (E1-E7) is complete on up-evals. Full `pnpm check` on up-evals running under the lock; fresh Opus review of the whole up-evals lane running. qa: C6 RED (names-only orchestrator list plus find_tools; granting unchanged) on up-ctx. Coder: C2 follow-up (reply judge keeps its usage shape) |
+| 02:08 | 0 | CTO: keep qa busy. Every C unit has its RED and GREEN (C4, C5 wait for a key). qa: E1b-REVIEW (edge-case review of the coder's E1b diff, failing tests for real gaps). Waiting on: the up-ctx full gate (lock), then up-evals' gate; C2b GREEN (coder) |
+| 02:07 | 0 | C2b RED frozen `235c561` (seam: the model row of owner_agent_steps; a pure taskCacheSummary; no migration). Coder: C2b GREEN on up-ctx. My slip: I carded C2b into up-ctx while its full gate was still running there, so that gate run may see the new failing test or the coder's edits; its result is read with that in mind and the gate is rerun at the final tip before any ready-to-push. qa idle |
+| 02:04 | 0 | E2c GREEN committed `6c3f877` (evals unit 506 passed). up-evals now has E1b, E2b and E2c after its pushed tip f79460f: its full gate runs after up-ctx's releases the lock, then one ready-to-push. Coder idle; qa on C2b RED |
+| 02:04 | 0 | E2c RED frozen `1bad076` (15 failing); coder: E2c GREEN. qa: C2b RED on up-ctx (owner keeps the cache split per model turn in an existing seam; a per-task summary; no migration). Running: up-ctx full gate |
 | 02:03 | 1 | Whole-lane Opus review of up-ctx: **approve with named limits**, no blocker or major (1086 targeted tests pass; two worlds hold; C3 and C8 fail closed; system and tools byte-stable for receptionist and owner; C9 keeps every field the fact ledger reads; C2 adds numbers only to turn rows). Named for the merge: the C2 hit-rate functions are not wired (the owner side drops cache counts in model_turn.ts:57) - follow-up C2b; the C8 scrub copy must be re-compared with the scrub recipe after RD-2 (D-132, redaction v2) lands on k1, at the rebase; erasure does not reach the digest ids in a brief (opaque ids of gone rows); C3 adds up to seven reads after the outcome with no own timeout; src/context has no import rule of its own; the admin call page will show four token figures per turn; README layout omits src/context; a docs/limitations.md entry for caching (never measured against the real API) is due at merge |
 | 01:54 | 1 | E2b GREEN committed `c6ca922` (52/52; evals unit 491 passed). qa: E2c RED (judge calls bounded by a concurrency limit, and an abort signal that leaves the rest unjudged), so a later live run cannot fire every call at once. Running: up-ctx lane review; up-ctx full gate |
 | 01:53 | 2 | E1b GREEN committed `733be9a` (evals unit 491 passed). Fresh Opus review of the whole up-ctx lane running (interactions between units; required before its merge). Running: E2b Sonnet implementer; up-ctx full gate. Coder and qa idle |
@@ -251,3 +255,38 @@ a way to guess a code for some other text, and escaping, not the code, is what s
 **Where.** Spec OW-32 amendment in docs/superpowers/specs/2026-11-16-owner-tool-server-and-approvals.md (after
 lines 493-494); code in src/owner/prompts.ts and src/domain/owner_agent/fence.ts; lane/up-ctx (units C1, C1b);
 reviewed by three fresh Opus reviewers and the CTO.
+
+### State at 02:10 EST, 2026-11-30 (written before a context compaction; recontextualise from here)
+
+After compaction: re-read `~/Documents/agent-team/templates/gandalf-up.md` and this log before carding anything.
+
+**Branches (pushed: 3; tips may be ahead locally)**
+
+| Lane | Worktree | Pushed SHA | Local tip | State |
+|---|---|---|---|---|
+| lane/up-gate | ~/Documents/gandalf-lanes/up-gate | 84fef24 | session-log commits only after it | G1 check:fast, G2/G3 nightly. Done |
+| lane/up-docs | ~/Documents/gandalf-lanes/up-docs | 9114c8d | 9114c8d | D1-D4. Done |
+| lane/up-ctx | ~/Documents/gandalf-lanes/up-ctx | 16b3019 (C1) | 235c561 + coder's uncommitted C2b | Part 2 done: C1, C1b, C2, C3 (+fix), C6 (+wording), C7, C8 (+fix), C9 (+wording); whole-lane Opus review approved with named limits (02:03). Open: C2b GREEN (coder). Full pnpm check running at 620087c (may see the C2b RED/edits: rerun at the final tip). Then ready-to-push |
+| lane/up-evals | ~/Documents/gandalf-lanes/up-evals | f79460f | 6c3f877 | Part 3 done: E1-E7, E-fix; since the push: E1b, E2b, E2c (committed). Open: qa E1b-REVIEW. Needs a full gate (after up-ctx's), then ready-to-push |
+
+Only 2 code lanes are active: up-ctx and up-evals. The 4th branch counted by the CTO is up-gate/up-docs/up-ctx/up-evals (all four on origin; up-evals' and up-ctx's newer commits are not pushed yet).
+
+**Merge plan:** section "Merge plan" below (order up-gate, up-docs, up-evals, up-ctx; trial merge clean; up-ctx extra conditions: OW-32 decision entry worded for Bobby (draft below), re-compare the C8 scrub copy after RD-2 lands, limitations entries, the k1 failures fixed by orch-gandalf).
+
+**Open cards**
+- coder-gandalf-up (Sonnet): C2b-GREEN in up-ctx (src/owner/model_turn.ts, agent.ts model appendStep, new src/owner/cache_usage.ts; frozen RED 235c561).
+- qa-gandalf-up (Claude Opus): E1b-REVIEW in up-evals (edge review of 733be9a; failing tests only, in tests/unit/evals/synthetic_callers_edges.test.ts).
+- grok-gandalf-up: finished (E1b RED was its last card); the CTO closes it.
+- Background: up-ctx full pnpm check (lockf), log in the scratchpad up-ctx-check2.log.
+
+**Subagents running: 0 of 4.**
+
+**Parked for Bobby (needs-bobby sent)**
+- G3: the nightly evals job needs a model key and spend cap; launchd plist not installed (PATH note).
+- C4/C5: tool-choice measurement needs a real model key and a small cap.
+- E2/E3: binary judges may gate only after human labels (about 60 transcripts per mode) and a keyed judge run.
+- Reviews are no longer cross-family (qa is Claude now).
+- Leftover scratch worktree ~/Documents/gandalf-lanes/up-mergetrial (agent-guard refuses deleting it).
+- Optional: moving old decisions out of append-only decisions.md.
+
+**Lessons this run:** cards must check the worker's ground first (coder writes src only, qa writes tests and evals/); never start work in a worktree whose full gate is running; read times with `date`; in zsh never write `$VAR:` before text (`:r` expands).
