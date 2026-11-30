@@ -10,3 +10,8 @@
   matches "(extension not shown)") and a card-shaped number + extension join that the seeded test wants shown and D-116 wants hidden. Both go
   into RD-2's table. RD-2 lane `lane/rd2` (`~/Documents/gandalf-lanes/rd2`, from `main-next` `18a5067`); an Opus spec author writes
   `docs/design/2026-11-30-redaction-v2-rules.md` (the rule table). qa: D10-Q3 continues (feeds the table's tests). Coder: no ready card.
+- 00:15 `main-next` `18a5067` full `pnpm check` (started 23:50 at load 139, ended 00:04): exit 1. 740 of 741 files, 13346 passed, 2 failed,
+  2 skipped. Both failures in `tests/unit/http/admin_said.test.ts` (the UI-02 house words rule), deterministic, and they fail on
+  `lane/w1-f04` alone too: F-04's `view_approvals.ts` puts fields in `said()` that the rule's list does not hold, and `approval_actions.ts`
+  passes a rewriter by name. The two k1 failures (ui_preview, uploads) are gone. An Opus test author triages each field (record or person
+  field: the list; program text: a code change for the coder) in `~/Documents/gandalf-lanes/f04`.
