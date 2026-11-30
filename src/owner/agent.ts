@@ -26,7 +26,7 @@ import type {
 import { controlCall, gatedCall, INTERRUPTED } from "./approvals.js";
 import { compactIfNeeded, plain } from "./compaction.js";
 import { modelTurn } from "./model_turn.js";
-import { withClock } from "./prompts.js";
+import { clockLine, withClock } from "./prompts.js";
 import { pause, type RunEnd, type TaskHost, throwIfHalted } from "./types.js";
 
 /**
@@ -67,17 +67,33 @@ async function loop(host: TaskHost, start: RunRow): Promise<RunEnd> {
 		host.checkpoints.set(start.id, { session_id: s.id, messages: stored });
 		return saveSession(deps, s.id, stored, turn === undefined ? {} : { turn });
 	};
+	const now = () =>
+		clockLine(deps.clock.now(), deps.config.locale.timezone ?? null);
 	let resumed = true;
+	const last = messages.at(-1);
+	if (last?.role === "tool" && pendingCalls(messages).length === 0) {
+		// Resumed between a tool result and the next turn (a fresh run never ends in a result):
+		// that result was the newest thing the run saw, so the clock of the resume goes on it.
+		// Nothing was answered after it, so no captured reasoning depends on its bytes.
+		messages[messages.length - 1] = {
+			...last,
+			content: `${last.content}\n\n${now()}`,
+		};
+		await save(session);
+	}
 	for (;;) {
 		throwIfHalted(host.signal);
 		for (const pending of pendingCalls(messages)) {
 			const result = await callTool(host, run, pending, resumed);
+			// A call that waited, and the first result after a resume, end with the clock of the
+			// moment they enter the history: appended once and stored, after any fence.
+			const clocked = result.waited || resumed;
 			resumed = false;
 			messages.push({
 				role: "tool",
 				tool_call_id: pending.call.id,
 				name: pending.call.name,
-				content: result.text,
+				content: clocked ? `${result.text}\n\n${now()}` : result.text,
 				is_error: result.is_error,
 			});
 			await save(session);
@@ -210,7 +226,7 @@ async function callTool(
 	run: RunRow,
 	pending: Pending,
 	resumed: boolean,
-): Promise<{ text: string; is_error: boolean }> {
+): Promise<{ text: string; is_error: boolean; waited: boolean }> {
 	const { deps } = host;
 	const call_key = `t${run.turnCount}.${pending.index}`;
 	const prepared = host.registry.prepare(
@@ -257,7 +273,21 @@ async function callTool(
 		tool_call_id: call_key,
 		result,
 	});
-	return { text: renderResult(result), is_error: result.status !== "ok" };
+	return {
+		text: renderResult(result),
+		is_error: result.status !== "ok",
+		waited:
+			(prepared.ok && prepared.call.gate === "approve") ||
+			waits(pending.call.name, pending.call.arguments),
+	};
+}
+
+/** Calls that wait on the owner or on other agents: ask_owner (unless it does not wait), dispatch. */
+function waits(name: string, args: unknown): boolean {
+	if (name === "dispatch") return true;
+	if (name !== "ask_owner") return false;
+	const given = (args ?? {}) as Record<string, unknown>;
+	return given.wait !== false || given.action_tool !== undefined;
 }
 
 /** `ask_owner`: waits as long as it takes; the answer is text and approves nothing. */

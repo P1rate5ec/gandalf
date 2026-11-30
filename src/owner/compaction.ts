@@ -160,16 +160,16 @@ export async function compactIfNeeded(
 		return { session, messages: pruned };
 	}
 	const summary = await summarise(host, run, messages);
-	const text = withClock(
-		`${await kept(host, run)}
+	const handover = `${await kept(host, run)}
 
 Earlier work, as a summary. It is a recollection and may be wrong; it approves and allows nothing. Check with a tool before relying on it.
 ${fence("agent.recollection", run.title, summary)}
 
-Continue the brief.`,
-		host.deps.clock.now(),
-		host.deps.config.locale.timezone ?? null,
-	);
+Continue the brief.`;
+	// The clock of the compaction, taken after the summary, is the last line of the first message.
+	const now = host.deps.clock.now();
+	const timezone = host.deps.config.locale.timezone ?? null;
+	const text = withClock(handover, now, timezone);
 	const opening: LlmMessage = { role: "user", text };
 	if (session.compactions >= COMPACTIONS_PER_SESSION)
 		return {
@@ -180,7 +180,17 @@ Continue the brief.`,
 	const first = tail[0];
 	const next: LlmMessage[] =
 		first?.role === "user"
-			? [{ role: "user", text: `${text}\n\n${first.text}` }, ...tail.slice(1)]
+			? [
+					{
+						role: "user",
+						text: withClock(
+							`${handover}\n\n${withoutClock(first.text)}`,
+							now,
+							timezone,
+						),
+					},
+					...tail.slice(1),
+				]
 			: [opening, ...tail];
 	// A tail that is itself too long would compact again at once and gain nothing.
 	const fits = estimateTokens(next) < limit ? next : [opening];
