@@ -1197,3 +1197,8 @@ still his to check.
   has card words. Masking every 14-19 digit glued group with a Luhn window inside would hide most order and tracking numbers. Named limit
   (FL row with D10's docs) and its own unit after D10, test first (a narrower rule, such as windows that start at the group's first digit,
   measured for over-masking first).
+- **D-131 D10 parks after its two fix rounds (orch-gandalf, 2026-11-30 00:00; the stop rule).** The fresh final review (`lane/d10-a`
+  `eacd522`, `stages/07_review/output/2026-11-30-d10-a-final-review.md`): merge after fixes, with F-1 high (invariant 7: after any mark the
+  next turn's leading digits are masked, so a phone said after a card is lost where `main` keeps it) and F-2 (a lane-only leak: a card that
+  starts at a phone's last group is kept). D10 stays out of `main`; FL-98 stays open. The redesign for a new unit is in the report's ruling.
+  F-01c, built on D10's merge, uses only safety functions that exist on `main`, so it can be rebuilt without D10.
