@@ -274,6 +274,8 @@ export const LAYOUT = {
 		"adapters",
 		"cli",
 		"config",
+		// Added 2026-11-29 (C2): pure context-engineering measures (cache hit rate); imports nothing.
+		"context",
 		"db",
 		"domain",
 		"evals",

@@ -7,6 +7,7 @@
  */
 import { refusalCategoryOf } from "./anthropic_models.js";
 import {
+	cacheSplit,
 	isCount,
 	iterationsUsage,
 	promptTokens,
@@ -48,7 +49,12 @@ export class ResponseReader {
 	private stop: unknown;
 	private stopSeen = false;
 	private stopDetails: unknown;
-	private readonly totals: Usage = { input_tokens: 0, output_tokens: 0 };
+	private readonly totals: Usage = {
+		input_tokens: 0,
+		output_tokens: 0,
+		cache_read_tokens: 0,
+		cache_write_tokens: 0,
+	};
 	private iterationTotals: Usage | undefined;
 	/** The message's final usage (message_delta) was read: the bill is known (MR-5). */
 	private finalUsage = false;
@@ -68,8 +74,10 @@ export class ResponseReader {
 		reason: UnusableReason,
 		category?: RefusalCategory,
 	): LlmUnusableResponse {
+		// The bill only (what a meter charges): the cache split goes with a completed response.
+		const { input_tokens, output_tokens } = this.usage();
 		return new LlmUnusableResponse(reason, category, {
-			...(this.finalUsage ? { usage: this.usage() } : {}),
+			...(this.finalUsage ? { usage: { input_tokens, output_tokens } } : {}),
 			served_by_fallback: this.servedByFallback,
 			...(this.servedByFallback && this.servedModel !== undefined
 				? { served_model: this.servedModel }
@@ -274,7 +282,9 @@ export class ResponseReader {
 		if (isCount(usage.output_tokens))
 			this.totals.output_tokens = usage.output_tokens;
 		const input = promptTokens(usage);
-		if (input !== undefined) this.totals.input_tokens = input;
+		// The split goes with the input count it is part of: a record without one changes neither.
+		if (input !== undefined)
+			Object.assign(this.totals, cacheSplit(usage), { input_tokens: input });
 	}
 
 	/** Server-side fallbacks bill every attempt; top-level usage covers only the serving one (ME-12). */

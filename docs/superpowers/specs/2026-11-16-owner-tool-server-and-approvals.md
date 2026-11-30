@@ -492,6 +492,13 @@ role's password and its keychain item, and the server's OS user?
   the hashes are made equal.
 - **OW-32 The envelope's nonce** comes from a cryptographic random source, fresh for every
   rendered block; a fixed or guessable nonce is refused where the block is built.
+  *Amendment 2026-11-30 (ruling R-C1b, after two Opus reviews):* a content-derived nonce is
+  allowed ONLY for owner-approved text inside a cached system prompt (the skill fences in the
+  specialist's system prompt), so that the cached prefix is byte-stable across requests. It is
+  computed as SHA-256 of the domain tag `gandalf/skill-fence/v1\0` followed by the JSON array
+  `[source, id, text]`, and at least 96 bits of it are used (24 hexadecimal characters). The
+  neutralisation of `untrusted` tags inside the text stays mandatory and tested. Every other
+  block keeps a fresh random nonce.
 - **OW-33 Currency** in an owner action's payload is compared with the configured currency in the
   service; the schema only checks its shape.
 - **OW-34 The console refuses** `approve` for anything `canApproveInConsole` rejects, and refuses

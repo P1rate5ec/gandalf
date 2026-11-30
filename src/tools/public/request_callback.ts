@@ -49,7 +49,7 @@ export const requestCallbackTool = defineTool({
 				code: "callback_needs_number",
 				data: {
 					guidance:
-						"The team has the note but no number. The caller was just asked for one: take it with save_caller_details. Do not promise a call back yet.",
+						"No number yet: take the one the caller was just asked for with save_caller_details, and do not promise a call back.",
 				},
 				speak:
 					"I've left a note for the team. What's the best number to reach you on?",

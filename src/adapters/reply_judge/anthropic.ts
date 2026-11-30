@@ -281,8 +281,10 @@ function reportUsage(
 	const served_model =
 		(typeof named === "string" ? named : undefined) ?? billed.served_model;
 	try {
+		// The two billed totals only: the cache split is not part of what a check reports.
 		observer.usage({
-			...billed.usage,
+			input_tokens: billed.usage.input_tokens,
+			output_tokens: billed.usage.output_tokens,
 			served_by_fallback: fallback,
 			...(fallback && served_model !== undefined ? { served_model } : {}),
 		});

@@ -29,8 +29,8 @@ export const requestConfirmationMessageTool = defineTool({
 				data: {
 					guidance:
 						contact === undefined
-							? "Say that you cannot send a written message on this call. Do not ask for the number again; offer to leave the team a note with request_callback."
-							: "There is no confirmed address for that channel. Offer the other channel, or take the missing one once with save_caller_details.",
+							? "Do not ask for the number again: say no written message can go on this call, and offer a team note with request_callback."
+							: "No confirmed address for that channel: offer the other channel, or take the missing one once with save_caller_details.",
 				},
 			};
 		}

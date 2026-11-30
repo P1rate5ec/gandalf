@@ -14,6 +14,48 @@ const name = z
 	.describe("lower-case words joined by dashes, such as appointment-mover");
 
 export const MAX_PARALLEL = 4;
+/** The most tools one find_tools answer or one refused grant names. */
+export const MAX_FOUND = 10;
+
+/** Words of a query: runs of letters or digits, two or longer, lower case. */
+const wordsOf = (query: string): string[] =>
+	query
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter((word) => word.length >= 2);
+
+/**
+ * Grantable tools whose name or description holds every word of the query, in the runner's own
+ * order, at most MAX_FOUND. A query with no word finds nothing.
+ */
+export function findTools(
+	specs: readonly { name: string; description: string }[],
+	query: string,
+): { name: string; description: string }[] {
+	const words = wordsOf(query);
+	if (words.length === 0) return [];
+	return specs
+		.filter((spec) => {
+			const text = `${spec.name} ${spec.description}`.toLowerCase();
+			return words.every((word) => text.includes(word));
+		})
+		.slice(0, MAX_FOUND)
+		.map((spec) => ({ name: spec.name, description: spec.description }));
+}
+
+/** A refused grant: which names (that look like tool names) were not grantable, and where to look. */
+function notGrantable(names: readonly string[]) {
+	return {
+		status: "refused" as const,
+		code: "tool_not_grantable",
+		data: {
+			not_grantable: names
+				.filter((one) => /^[a-z][a-z0-9_]{1,49}$/.test(one))
+				.slice(0, MAX_FOUND),
+			look_up_with: "find_tools",
+		},
+	};
+}
 /** With ask_owner, the provider's limit of 20 strict tools in one request. */
 export const MAX_SPECIALIST_TOOLS = 19;
 
@@ -42,7 +84,7 @@ const create = defineOwnerTool({
 	name: "create_specialist",
 	scope: "owner",
 	description:
-		"Add a specialist to the stockpile when none fits. Give only the tools it needs, from the list in your instructions. An existing name is returned unchanged.",
+		"Add a specialist to the stockpile when none fits. Give only the tools it needs: their names are in your instructions; look up any you are unsure of with find_tools before granting. An existing name is returned unchanged.",
 	args: z.strictObject({
 		name,
 		purpose: z.string().min(1).max(500),
@@ -59,12 +101,7 @@ const create = defineOwnerTool({
 	async execute(ctx, args) {
 		const grantable = ctx.control.grantableTools();
 		const unknown = args.tools.filter((tool) => !grantable.includes(tool));
-		if (unknown.length > 0)
-			return {
-				status: "refused",
-				code: "tool_not_grantable",
-				data: { grantable },
-			};
+		if (unknown.length > 0) return notGrantable(unknown);
 		const made = await createSpecialist(ctx.deps, args, ctx.task_id);
 		if (made === undefined)
 			return { status: "refused", code: "stockpile_full" };
@@ -83,7 +120,7 @@ const extend = defineOwnerTool({
 	name: "extend_specialist",
 	scope: "owner",
 	description:
-		"Give a specialist in the stockpile more tools. The owner is asked to approve it.",
+		"Give a specialist in the stockpile more tools; look up any you are unsure of with find_tools first. The owner is asked to approve it.",
 	args: z.strictObject({
 		specialist: name,
 		add_tools: z.array(z.string().max(50)).min(1).max(MAX_SPECIALIST_TOOLS),
@@ -92,12 +129,8 @@ const extend = defineOwnerTool({
 	summary: (a) => `give ${a.specialist} the tools ${a.add_tools.join(", ")}`,
 	async execute(ctx, a) {
 		const grantable = ctx.control.grantableTools();
-		if (a.add_tools.some((tool) => !grantable.includes(tool)))
-			return {
-				status: "refused",
-				code: "tool_not_grantable",
-				data: { grantable },
-			};
+		const unknown = a.add_tools.filter((tool) => !grantable.includes(tool));
+		if (unknown.length > 0) return notGrantable(unknown);
 		const made = await extendSpecialist(
 			ctx.deps,
 			a,
@@ -139,6 +172,24 @@ const list = defineOwnerTool({
 				max_chars: 500,
 			})),
 		};
+	},
+});
+
+const find = defineOwnerTool({
+	name: "find_tools",
+	scope: "owner",
+	description:
+		"Look up the tools a specialist can be given: up to ten whose name or description holds every word of the query, each with what it does. It only reads; it grants nothing.",
+	args: z.strictObject({ query: z.string().min(2).max(100) }),
+	effects: () => ["read"],
+	summary: (args) => `look up tools for ${args.query}`,
+	async execute(ctx, args) {
+		// Only what the runner may grant now: never an orchestrator tool, never a withheld one.
+		const grantable = new Set(ctx.control.grantableTools());
+		const specs = (ctx.control.grantableSpecs?.() ?? []).filter((spec) =>
+			grantable.has(spec.name),
+		);
+		return { status: "ok", data: { tools: findTools(specs, args.query) } };
 	},
 });
 
@@ -193,5 +244,6 @@ export const ORCHESTRATOR_TOOLS: readonly AnyOwnerTool[] = [
 	create,
 	extend,
 	list,
+	find,
 	askOwnerTool,
 ];
