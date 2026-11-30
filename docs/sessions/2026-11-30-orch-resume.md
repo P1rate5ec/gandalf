@@ -153,3 +153,6 @@
 - 04:31 RD-2 `2a5fe91`: the N-1 reference follows revision 5, E7 / E8 in CPU time (271 passed). Step 3's fresh Opus review of RD-2 started
   (paths, fuzz against main, phones alone, the named limits, mutants); qa's edge review of round 1 (RD2-Q4) runs alongside. m-1: qa's M1-Q7
   `175985c` (23 red: a card in words or a name on every approve path; the delivery worker's re-check) added to the coder's round 2.
+- 04:42 m-2 round 2 `0b0669d` (Opus implementer): the shared helper src/services/owner/sha256_fields.ts (schema marker, scrub exemption for
+  exact 64 lower-case hex, the server compare via a sha256.server hook, stored sessions keep only server-issued hashes); all frozen REDs pass,
+  acceptance 1958 passed. Sent orch-gandalf-up the file, exports and commit (not pushed; m-2 takes m-1 and 1374d8d, then a review, first).
