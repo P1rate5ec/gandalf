@@ -166,7 +166,7 @@ export const RULES: readonly Rule[] = [
 		id: "evals-only-from-eval-cli",
 		invariant: "D-030 BC-8",
 		summary:
-			"only src/cli/eval_callers.ts (and src/evals itself) imports src/evals; named exception: src/adapters/eval_models may import the ports file src/evals/ports.ts it implements",
+			"only the eval commands src/cli/eval_callers.ts, src/cli/practice.ts and src/cli/judge_validation.ts (and src/evals itself) import src/evals; named exception: src/adapters/eval_models may import the ports file src/evals/ports.ts it implements",
 		remedy: "run evaluations through pnpm eval:callers",
 	},
 	{
