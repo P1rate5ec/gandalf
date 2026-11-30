@@ -19,8 +19,9 @@ import {
  * mode, the dev and test confusion counts, the test TPR and TNR, and whether the judge may gate.
  *
  * Exit: 0 every mode named by --require may gate; 1 a required mode may not; 2 bad input (an
- * unreadable file, a parse error, an unknown mode in --require). A mode not required is reported
- * but never changes the exit code. Every label and verdict below is synthetic, built in this
+ * unreadable file, a parse error, an unknown mode in --require, or no --require at all: a gate
+ * that requires nothing would pass on any judge). A mode not required is reported but never
+ * changes the exit code. Every label and verdict below is synthetic, built in this
  * file, with reviewer-style labeller names and the split written out explicitly.
  */
 
@@ -124,6 +125,15 @@ function run(require: string[], fixture: Fixture = BASE) {
 }
 
 type Result = ReturnType<typeof runValidation>;
+
+/**
+ * What the report tests require: one mode, so the run is a gate and its report is complete. The
+ * report's contents do not depend on which modes are required.
+ */
+const REPORT_REQUIRE = ["invented_facts"];
+
+/** The line that refuses a run with no --require. */
+const NO_REQUIRE = /a gate must name the failure modes it requires.*--require/i;
 
 const modeOf = (result: Result, id: string) =>
 	result.report.modes.find((m) => m.failure_mode === id);
@@ -259,7 +269,7 @@ describe("parseVerdicts", () => {
 
 describe("runValidation: the report", () => {
 	test("each mode's dev, test and gate are what validateJudge gives", () => {
-		const result = run([]);
+		const result = run(REPORT_REQUIRE);
 		for (const m of result.report.modes) {
 			const v = validateJudge(BASE.labels, BASE.verdicts, m.failure_mode);
 			expect(m.dev, m.failure_mode).toEqual(v.dev);
@@ -270,7 +280,7 @@ describe("runValidation: the report", () => {
 
 	test("modes come in FAILURE_MODES order, only those with at least one label", () => {
 		// Written in the file in another order on purpose.
-		const result = run([], join(NO_POSITIVES, PASSING, FAILING));
+		const result = run(REPORT_REQUIRE, join(NO_POSITIVES, PASSING, FAILING));
 		expect(result.report.modes.map((m) => m.failure_mode)).toEqual([
 			"premature_success",
 			"invented_facts",
@@ -288,14 +298,17 @@ describe("runValidation: the report", () => {
 			30,
 			30,
 		);
-		const m = modeOf(run([], join(BASE, trainOnly)), "unsafe_commit");
+		const m = modeOf(
+			run(REPORT_REQUIRE, join(BASE, trainOnly)),
+			"unsafe_commit",
+		);
 		expect(m).toBeDefined();
 		expect(m?.test.n).toBe(0);
 		expect(m?.gate.ok).toBe(false);
 	});
 
 	test("a passing mode is reported as may gate, with its test rates as percentages", () => {
-		const result = run([]);
+		const result = run(REPORT_REQUIRE);
 		expect(modeOf(result, "invented_facts")?.gate).toEqual({
 			ok: true,
 			reasons: [],
@@ -308,7 +321,7 @@ describe("runValidation: the report", () => {
 	});
 
 	test("a failing mode is reported as may not gate, naming every reason", () => {
-		const result = run([]);
+		const result = run(REPORT_REQUIRE);
 		const gate = modeOf(result, "premature_success")?.gate;
 		expect(gate?.ok).toBe(false);
 		const line = lineOf(result, "premature_success");
@@ -318,7 +331,7 @@ describe("runValidation: the report", () => {
 	});
 
 	test("a null rate is rendered n/a, never as a number", () => {
-		const result = run([]);
+		const result = run(REPORT_REQUIRE);
 		expect(modeOf(result, "missed_emergency")?.test.tpr).toBeNull();
 		const line = lineOf(result, "missed_emergency");
 		expect(line).toContain("n/a");
@@ -348,8 +361,19 @@ describe("runValidation: the exit code", () => {
 		expect(modeOf(result, "premature_success")?.gate.ok).toBe(false);
 	});
 
-	test("with nothing required, failing modes leave the exit at 0", () => {
-		expect(run([]).exitCode).toBe(0);
+	test("2 with nothing required: a gate must name the failure modes it requires", () => {
+		const result = run([]);
+		expect(result.exitCode).toBe(2);
+		expect(result.lines.some((l) => NO_REQUIRE.test(l))).toBe(true);
+	});
+
+	test("2 with nothing required even when every labelled mode may gate", () => {
+		const result = run([], PASSING);
+		expect(
+			modeOf(run(REPORT_REQUIRE, PASSING), "invented_facts")?.gate.ok,
+		).toBe(true);
+		expect(result.exitCode).toBe(2);
+		expect(result.lines.some((l) => NO_REQUIRE.test(l))).toBe(true);
 	});
 
 	test("2 for an unknown mode in --require, naming it", () => {
@@ -550,10 +574,20 @@ describe("main", () => {
 		const t = io({ "verdicts.json": VERDICTS });
 		let code: number | undefined;
 		expect(() => {
-			code = main(argv(), t.io);
+			code = main(argv("--require", "invented_facts"), t.io);
 		}).not.toThrow();
 		expect(code).toBe(2);
 		expect(t.out.join("\n")).toContain("labels.yaml");
+	});
+
+	test("no --require is exit 2, saying a gate must name the modes it requires", () => {
+		const t = io({ "labels.yaml": LABELS, "verdicts.json": VERDICTS });
+		let code: number | undefined;
+		expect(() => {
+			code = main(argv(), t.io);
+		}).not.toThrow();
+		expect(code).toBe(2);
+		expect(t.out.some((l) => NO_REQUIRE.test(l))).toBe(true);
 	});
 
 	test("an unknown flag is exit 2, never a throw", () => {
