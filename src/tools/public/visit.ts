@@ -49,7 +49,7 @@ const NEEDS_NUMBER: ToolResult = {
 	code: NEEDS_VISIT_NUMBER,
 	data: {
 		guidance:
-			"No visit was booked on this call. Ask for the eight-digit visit number they were given at booking. If they do not have it, call this tool again with visit_number none and the team will handle it. Do not say whether a visit exists.",
+			"Ask for the eight-digit visit number from their booking, or call again with visit_number none if they lack it; never say whether a visit exists.",
 	},
 };
 
@@ -58,7 +58,7 @@ const NOT_MATCHED: ToolResult = {
 	code: VISIT_NOT_MATCHED,
 	data: {
 		guidance:
-			"That number did not match an upcoming visit. Ask them to repeat it or key it in. If they do not have it, call this tool again with visit_number none.",
+			"No upcoming visit matched: ask them to repeat or key in the number, or call again with visit_number none if they do not have it.",
 	},
 };
 

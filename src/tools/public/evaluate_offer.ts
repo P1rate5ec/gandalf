@@ -88,13 +88,15 @@ export const evaluateOfferTool = defineTool({
 		}
 		const { decision, product } = outcome.value;
 		const spoken = amounts(decision);
+		// C9: no null currency and no empty percent list; `decision` kept (R-C9). Every
+		// amount is the domain decision's, unchanged.
 		const base = {
 			decision: decision.kind,
 			// The caller's own quantity, echoed so the guard can let the accept summary
 			// ("Proposed agreement: 10 ...") name it (R-11b tool-backed quantity).
 			quantity: input.quantity,
 			requires_owner_approval: decision.requires_owner_approval,
-			currency: decision.currency,
+			...(decision.currency !== null ? { currency: decision.currency } : {}),
 			...(decision.unit_price_cents !== undefined
 				? { unit_price_cents: decision.unit_price_cents }
 				: {}),
@@ -104,7 +106,9 @@ export const evaluateOfferTool = defineTool({
 			// Everything the server-built `speak` says (unit price, total, deposit amount and
 			// percentage, delivery fee), from the domain decision; never a floor or minimum.
 			allowed_amounts_cents: decision.speakable.allowed_amounts_cents,
-			allowed_percent_bps: decision.speakable.allowed_percent_bps,
+			...(decision.speakable.allowed_percent_bps.length > 0
+				? { allowed_percent_bps: decision.speakable.allowed_percent_bps }
+				: {}),
 			...(spoken.unit !== undefined ? { unit_price_spoken: spoken.unit } : {}),
 			...(spoken.total !== undefined ? { total_spoken: spoken.total } : {}),
 		};

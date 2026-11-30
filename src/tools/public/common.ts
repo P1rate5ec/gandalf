@@ -55,7 +55,7 @@ export const NEEDS_CONTACT: ToolResult = {
 	code: "needs_contact_details",
 	data: {
 		guidance:
-			"First collect and confirm the caller's name and phone number or email with save_caller_details. If they gave no number or email, or will not, say that the team needs a way to reach them, and file it with request_callback instead of asking again.",
+			"Confirm the caller's name and a phone or email with save_caller_details first; if they will not give one, file it with request_callback instead.",
 	},
 };
 
