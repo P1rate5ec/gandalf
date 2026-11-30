@@ -391,3 +391,44 @@ the safety line printed once.
 - They are row and text edits only. No rule changes, except R2-3's order for an unconfirmed number.
 - After them, only RD-N23 (both variants) and the new R2-4 row need a check before freezing.
 - Every other row is ready now.
+
+## Re-check 3 (`lane/rd2` `51f5375`; `d2ea6b7` merges code only)
+
+**Scope.** `git diff b05faba 51f5375 -- docs/design` holds only these changes:
+- the G3 text (R2-3), with its "one screen, one screening" rule (R2-2);
+- the safety line's third case (R2-4);
+- RD-N23 (both forms), RD-N33, RD-N34 and RD-N35;
+- the FL-174 and FL-175 texts;
+- the row count;
+- the section 7 test notes.
+
+The later merges (`0ffdb30`, `d2ea6b7`) change nothing under `docs/design`. The merged note (`lane/w1-f01b`) still prints `They called from`
+only when there is no confirmed call-back. The call page's "Called from" still uses C-6's own check alone. The rows below therefore need the
+one-screening code they describe.
+
+**Invariant 6, row by row.** I checked every shown remainder for a Luhn window from any start; none holds one.
+
+| Row | What stays shown | Window? |
+|---|---|---|
+| RD-N23(a) | `4165550123` on every surface; the caller ID is hidden in "Called from" and on the Who card | none (`41655501234165550199` holds a window; `4165550123` alone holds none) |
+| RD-N23(b) | `4165550199`; printed with its `+1` on the call page and the Who card it is `14165550199` | none |
+| RD-N33 | page body without `4165550199` | none |
+| RD-N34 (N23(a)) | as N23(a) | none |
+| RD-N34 (N24) | `424242424242` (12 digits) with the name hidden | none |
+| RD-N35 | no number shown | none |
+
+The `call_note_page.test.ts` pair `41655501074165550199` holds windows (1+13, 1+14, 2+17, 6+14, 7+13), so that test must change as section
+7 says.
+
+**Changes (small; they apply to the REDs being written):**
+- **R3-1, safety-line placement in RD-N23(b).** The rule says the line goes "right after the call-back line, or in its place when there is
+  none". RD-N31 puts it right after the hidden-number line and before `They called from`. RD-N23(b) puts it after `They called from`.
+  Make N23(b) read: hidden-number line, then the safety line, then `They called from 416 555 0199 (not proof of who called).`
+- **R3-2, the text (NT) of RD-N23(b).** Only the page is given. The unconfirmed number is page-only, so the text never showed it. State
+  what the text holds. I recommend `They called from 416 555 0199 (not proof of who called).` plus the safety line, once, in the same
+  place as on the page. Also state that `A number was given and is not shown (it may be a card number).` stays page-only, as the line it
+  replaces was.
+
+The safety line is placed correctly in every other row: N17, N18, N20, N21, N23(a), N31, N32 and N35.
+
+**Final verdict: the table is ready for REDs, with R3-1 and R3-2 applied to RD-N23(b).** Nothing else needs to change.
