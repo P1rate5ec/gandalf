@@ -14,6 +14,7 @@
  * mistake, not against someone with access to the files.
  * Usage: tsx src/cli/ui_preview.ts [--snapshot <file>] [--out <dir>]
  */
+import { createHash, randomUUID } from "node:crypto";
 import {
 	chmod,
 	lstat,
@@ -30,6 +31,7 @@ import { ManualClock } from "../adapters/clock/manual.js";
 import { RandomIdGenerator } from "../adapters/ids/random.js";
 import { SequentialIdGenerator } from "../adapters/ids/sequential.js";
 import { parseBusinessConfig } from "../config/business.js";
+import { contacts, followUpOutbox, followUpQueue } from "../db/schema.js";
 import { openSnapshotDatabase } from "../db/template.js";
 import { createFormatter } from "../http/admin/format.js";
 import type { SafeHtml } from "../http/admin/html.js";
@@ -264,6 +266,64 @@ async function recordPages(ctx: PageContext): Promise<RecordPage[]> {
 	return out;
 }
 
+/**
+ * One made-up automatic message that was made and has no delivery record, so the clock's
+ * pages show what such a row says ("Prepared", FL-119). Its key names the preview, and it
+ * was sent in the preview's world: nothing is waiting here for a worker to pick up.
+ */
+async function seedPreviewMessage(deps: ServiceDeps): Promise<void> {
+	const demo = (
+		await deps.db
+			.select({
+				id: contacts.id,
+				phone: contacts.phoneE164,
+				name: contacts.fullName,
+			})
+			.from(contacts)
+	).find((one) => one.name === "Demo Customer Four");
+	if (demo === undefined) throw new Error("preview rows: no demo contact");
+	const made = new Date(deps.clock.now().getTime() - 3 * 3_600_000);
+	const queueId = randomUUID();
+	const body =
+		"Demo message: the words a missed-call text-back would carry. Made up for the preview.";
+	const sha = createHash("sha256").update(body).digest("hex");
+	await deps.db.insert(followUpQueue).values({
+		id: queueId,
+		triggerId: "missed_call",
+		functionNumber: 1,
+		switchKey: "automations.f01_missed_call_text_back.enabled",
+		idempotencyKey: `preview:${queueId}`,
+		contactRef: demo.id,
+		contactId: demo.id,
+		sourceId: randomUUID(),
+		subjectId: randomUUID(),
+		occurrence: "1",
+		channel: "sms",
+		address: demo.phone ?? "+12025550104",
+		dueAt: made,
+		state: "sent",
+		attempts: 1,
+		claims: 1,
+		payloadSha256: sha,
+		sentAt: made,
+		createdAt: made,
+		updatedAt: made,
+	});
+	await deps.db.insert(followUpOutbox).values({
+		id: randomUUID(),
+		queueId,
+		triggerId: "missed_call",
+		contactId: demo.id,
+		channel: "sms",
+		toAddress: demo.phone ?? "+12025550104",
+		body,
+		payloadHash: sha,
+		idempotencyKey: `preview:${queueId}`,
+		simulated: true,
+		deliveredAt: made,
+	});
+}
+
 /** Renders every page; returns file name and content, in writing order. */
 async function renderPreviewPages(
 	services: ServiceDeps,
@@ -427,11 +487,14 @@ export async function runUiPreview(
 				);
 			const clock = new ManualClock(previewNow());
 			const config = parseBusinessConfig({ locale: PREVIEW_LOCALE });
-			await seedPreviewRows(
-				{ db: handle.db, clock, ids: new RandomIdGenerator(), config },
+			const deps: ServiceDeps = {
+				db: handle.db,
 				clock,
-				PREVIEW_LOCALE,
-			);
+				ids: new RandomIdGenerator(),
+				config,
+			};
+			await seedPreviewRows(deps, clock, PREVIEW_LOCALE);
+			await seedPreviewMessage(deps);
 			const pages = await renderPreviewPages(
 				{
 					db: handle.db,

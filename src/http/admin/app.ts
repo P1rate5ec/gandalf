@@ -92,6 +92,9 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		deps.desk ?? new ComputerDesk(() => services.clock.now().getTime());
 	const app = Fastify({
 		exposeHeadRoutes: false,
+		// Longer than Fastify's default 100, so an over-long id reaches a route's own
+		// check and is a plain 404, never a 414 from the router.
+		routerOptions: { maxParamLength: 512 },
 		...(deps.logger === undefined
 			? { logger: false }
 			: { loggerInstance: deps.logger }),
