@@ -2016,3 +2016,33 @@ The review and its rulings: `stages/07_review/output/2026-11-29-w1-f01-security-
 | FL-166 | *2026-11-29, D-127:* the request line ("Construction inquiry: ...") shows service names from the owner's configuration as they are, digits included. A service configured with card-like digits would be shown on the page and in the text: in qa's edge review (F01-Q1) catalogue codes "4111, 1111a, 1111b, 1111c" joined into one Visa, and so did a card in words and digits ("four 111 1111 1111 1111"), in Arabic-Indic digits, and in groups split by zero-width characters. These are owner data, not caller input (invariant 2); a job type the caller said that is not a configured service stays off the note | by design (D-127); tested in simulation, qa's run red as named (still red at `7ee8d8e`, D-127). The guard "an address, a time and a budget the caller said stay off the note" is kept in `call_note_invariants.test.ts` |
 | FL-167 | *2026-11-29, D-127:* the note's booking lines show days and clocks the system builds. Joined, their digits can read as a 13-digit Luhn run to the whole-note card check: three bookings "Fri 4 Jan 13:56", "Fri 4 Jan 07:44", "Mon 28 Jan 05:29" join to 4135640744280529, whose window 4135640744280 is Visa-shaped and passes Luhn. Not caller input; a visit's purpose (the caller's words) is never shown | by design (D-127); tested in simulation, qa's run red as named (D-127). The guard "a visit's purpose stays off the note" is kept in `call_note_invariants.test.ts` |
 | FL-168 | *2026-11-29, D-127:* a labelled security code with no card beside it, in a caller's name or a product name ("security code is 123", "cvv–123" with an en dash, "cvc is 12 3"), is shown on the page and in the text, as `main`'s redactor treats a code without a card. The call-back number beside it is still shown | open; hardening queued (caller words holding card words show nothing). Tested in simulation: qa's run red as named (D-127); the card guards (a card in the name in words, "double four", dots, an en dash, Arabic-Indic digits; a saved number with slashes) are kept in `call_note_invariants.test.ts` |
+
+## 2026-11-30: redaction v2 (lane `rd2`, RD-2, D-132, D-133), implemented and tested in simulation only
+
+One rule set for card digits in every path (`src/domain/safety/card_windows.ts`): one text, two turns, the live trail, the
+provider guard, keypad entries, inbound texts and the call note's fields. Spec: `docs/design/2026-11-30-redaction-v2-rules.md`
+(revision 4), section 5. Proving commands: `npx vitest run tests/unit/redaction_v2 tests/unit/call_note/redaction_v2_note.test.ts
+tests/integration/http/redaction_v2_note_page.test.ts`. Nothing here is verified in staging or production.
+
+| FL | Limit | Replaces |
+|---|---|---|
+| FL-171 | A phone in one run with other digits is masked whole when a window passes Luhn: in the same text, after a word join, or in a later item, a phone said alone in its own turn included. Measured: phone + ZIP 30.2% (RD-29), also ZIP said next turn; `unit NNNN, call me at <phone>` 28.0%. A rise from main T1's 10.8%, a fall from main TR/G's 47.7% (D-118, D-119). Rows RD-14 to RD-29, RD-39 to RD-43, RD-53, RD-54 | FL-157 |
+| FL-172 | A glued group that holds a Luhn window is masked whole: random 14 / 17 / 19 digit numbers 27.9% / 81.7% / 95.1% (RD-88), in every path, inbound texts included | FL-170 |
+| FL-173 | Withdrawn: a card glued after another digit is masked (RD-85, RD-108) | – |
+| FL-174 | A card split across items by words that are neither edge filler nor lead-in is kept ("wait 1111 1111", "sorry the rest is …", "hold on 1111", "the next ones are …"); main keeps these too. Residual (R2-1): after a phone earlier in the call, at most 0.44% of such splits that main masks by chance are kept. Row RD-104 | – |
+| FL-175 | (a) A phone said right before a card is masked when a card-shaped window starts at its first digit or after its lead (D-118): 13.8% of phone-then-card inputs. (b) D-133: a Luhn window across two adjacent complete phones is taken and both phones go: a number lost in 86.6% of 555 pairs (RD-28r), by comma, "or" or two turns. In the note G3 keeps the confirmed call-back (caller ID hidden 86.6%), or with an unconfirmed number keeps the caller ID; every such note carries the safety line. Rows RD-04, 05, 27, 28, 28r, 49, 51, 52, 59, N23 | – |
+| FL-176 | Digits no Luhn window holds are kept beside a mark after the 19th digit in a later item ("159" → "four five") or after a word join ("for 1111 boxes"). Rows RD-105, RD-106 | – |
+| FL-177 | Over-masking by continuation and word joins: the rest of a card's separator-run (`1111. 12 boxes`), a later item's digits up to the 19th (`4 boxes please`), and a 4+ digit number after a word when a window crosses the word (`<card> for NNNN boxes`: 93.7% measured here against the table's 90.7%, see the open item below). Fewer than 4 digits after a word are never masked. Rows RD-12, RD-13, RD-70, RD-107 | – |
+| FL-178 | The note: a caller's free-text field that completes a window with another field is hidden (`Unit NNNN` beside a number, RD-N30); an extension is dropped when the number with it holds a Luhn window; the whole number is hidden when a card-shaped window starts at its first printed digit (D-116; RD-N17, N18). Rows RD-N07 to N13, N17, N18, N24, N30 | FL-152's C-2 text; FL-161's step-down |
+
+Closed when RD-2 merges: FL-169 (a glued group of 20+ digits goes whole), FL-167 (system text is never read by the note), FL-98
+(inbound bodies are stored as screened). FL-159 now reads "a Luhn window". FL-158, FL-160, FL-161, FL-163, FL-166 and FL-168 are
+unchanged.
+
+Open on this lane (not limits; reported to the lead, no frozen test edited): RD-05 in the two-turn path (`detectCrossTurnCard` gets each
+turn already redacted, so the card digits behind a mark are gone and RD-05 and RD-47 cannot both pass there; TR and G pass both); RD-107's
+rate (93.7% against 90.7 ±2); RD-N11's "4242" case (`Call back +424242424242` contains `4242 (confirmed`). Guards section 7 does not list
+that RD-2's rules break: `safety/redact_card_numbers.test.ts` (7, rule 6 and the item join), the call-note tests on the default pair
+`+14165550107` / caller ID `+14165550199` (RD-N23: `details`, `text`, `note`), and seven receptionist guards where a key after a card
+is masked (RD-12, FL-177) or a phone keyed after a card is masked by a later key (RD-15, FL-171). The record behind RD-N32 is the audit event
+`caller_phone_masked` (no data, no digit), read as `NoteRecords.phone_masked`.

@@ -64,6 +64,8 @@ const VISIT_EVENTS: ReadonlyMap<string, VisitStep["kind"]> = new Map([
 	["appointment_change_requested", "change_requested"],
 ]);
 const UNVERIFIED = "contact_details_saved_unverified";
+/** RD-N32: a complete phone the caller said was masked (rule D). Its record holds no digit. */
+const PHONE_MASKED = "caller_phone_masked";
 const CONNECTED = "transfer_connected";
 
 type Row = Record<string, unknown>;
@@ -173,6 +175,7 @@ const eventsOf = ({ db }: ServiceDeps, call_id: string) =>
 					...VISIT_EVENTS.keys(),
 					UNVERIFIED,
 					CONNECTED,
+					PHONE_MASKED,
 				]),
 			),
 		)
@@ -328,6 +331,7 @@ export async function readNoteRecords(
 			events,
 			marked || details.some((action) => action.phone_withdrawn),
 		),
+		phone_masked: events.some(({ action }) => action === PHONE_MASKED),
 		lead_kinds: wanted.leads.map((lead) => lead.kind),
 		job_types: wanted.leads.flatMap(({ jobType }) =>
 			jobType === null ? [] : [jobType],

@@ -72,8 +72,26 @@ export function digitRunsOf(text: string): string[] {
 
 const WORD_CHAR = /[A-Za-z0-9_]/;
 const DIGIT_WORD_SET = new Set(DIGIT_WORDS.split("|"));
-const RUN_WORDS = [...DIGIT_WORDS.split("|"), ...SEPARATOR_WORDS.split("|")];
-const SEPARATOR_CHAR = /[\s.,/-]/;
+/**
+ * RD-2 (D-132): a mark may also stand for the separators, words and fillers of the one rule set
+ * (card_windows.ts), a `+` or `(` it takes in, and CJK numerals; only the check of a rewrite
+ * widens, `maskDigitRuns` is as it was.
+ */
+const RUN_WORDS = [
+	...DIGIT_WORDS.split("|"),
+	...SEPARATOR_WORDS.split("|"),
+	"point",
+	"extension",
+	"ext",
+	"x",
+	"uh",
+	"um",
+	"er",
+	"ah",
+	"hmm",
+].sort((a, b) => b.length - a.length);
+const SEPARATOR_CHAR = /[\s.,/\-_·:;()+]/;
+const CJK_DIGIT = /[〇零一二三四五六七八九]/;
 
 /** The run token (digit, separator character, digit or separator word) at `j`, if any. */
 function tokenAt(
@@ -83,14 +101,20 @@ function tokenAt(
 	const char = text[j];
 	if (char === undefined) return undefined;
 	if (char >= "0" && char <= "9") return { end: j + 1, digit: true };
+	if (CJK_DIGIT.test(char)) return { end: j + 1, digit: true };
 	if (SEPARATOR_CHAR.test(char)) return { end: j + 1, digit: false };
-	if (j > 0 && WORD_CHAR.test(text[j - 1] ?? "")) return undefined;
-	const lower = text.slice(j, j + 6).toLowerCase();
+	const before = text[j - 1] ?? "";
+	// A digit word may be glued to a digit ("four111"), never to a letter.
+	if (j > 0 && /[A-Za-z_]/.test(before)) return undefined;
+	const lower = text.slice(j, j + 10).toLowerCase();
 	for (const word of RUN_WORDS) {
 		if (!lower.startsWith(word)) continue;
+		const digit = DIGIT_WORD_SET.has(word);
+		if (!digit && j > 0 && WORD_CHAR.test(before)) continue;
 		const after = text[j + word.length];
-		if (after !== undefined && WORD_CHAR.test(after)) continue;
-		return { end: j + word.length, digit: DIGIT_WORD_SET.has(word) };
+		if (after !== undefined && /[A-Za-z_]/.test(after)) continue;
+		if (after !== undefined && !digit && WORD_CHAR.test(after)) continue;
+		return { end: j + word.length, digit };
 	}
 	return undefined;
 }

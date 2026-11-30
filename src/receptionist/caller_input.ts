@@ -28,6 +28,8 @@ export interface NotedInput {
 	redactions: number;
 	card_removed: boolean;
 	transcript_index: number;
+	/** RD-N32: the screen masked a complete phone the caller said (rule D). Holds no digit. */
+	phone_masked?: boolean;
 }
 
 function sentencesOf(text: string): string[] {
@@ -76,8 +78,9 @@ export function noteCallerInput(
 	return {
 		text,
 		redactions,
-		card_removed: redactions > 0,
+		card_removed: redactions > 0 || screened.phone_masked,
 		transcript_index,
+		...(screened.phone_masked ? { phone_masked: true } : {}),
 	};
 }
 
@@ -107,6 +110,9 @@ export async function persistCallerInput(
 	// already redacted, so the storage layer finds nothing and writes no second event.
 	if (noted.card_removed)
 		await core.audit("card_redacted", { count: noted.redactions });
+	// RD-N32: its own event, no digit and no count, tells the note a number the caller said was
+	// removed (the note's safety line), leaving card_redacted's count-only record as it is.
+	if (noted.phone_masked === true) await core.audit("caller_phone_masked", {});
 }
 
 /**

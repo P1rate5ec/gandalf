@@ -6,6 +6,7 @@ import {
 import { normalizeSpokenText } from "../safety/normalize_text.js";
 import {
 	CARD_REDACTION_MARK,
+	passesLuhn,
 	redactCardNumbers,
 	SECURITY_CODE_REDACTION_MARK,
 } from "../safety/redact_card_numbers.js";
@@ -82,12 +83,16 @@ export function shownPhone(stored: string): string {
 	return stored.replace(NORTH_AMERICAN, "$1 $2 $3$4");
 }
 
-/** The digits, number and extension together, may be a payment card's. */
+/**
+ * The digits, number and extension together, may be a payment card's: a card window in the text
+ * (RD-2's rules), all of its digits making one Luhn-valid card length, or a card-shaped run among
+ * them. The call page's own single-number check (C-6) beside the note's one screening (rule G).
+ */
 export function mayBeCard(stored: string): boolean {
 	const digits = normalizeSpokenText(stored).replace(/\D/g, "");
 	return (
 		redactCardNumbers(stored).redactions > 0 ||
-		redactCardNumbers(digits).redactions > 0 ||
+		(digits.length >= 13 && digits.length <= 19 && passesLuhn(digits)) ||
 		cardsWithin(digits).length > 0
 	);
 }

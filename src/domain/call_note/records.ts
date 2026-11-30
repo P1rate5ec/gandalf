@@ -57,6 +57,12 @@ export interface NoteRecords {
 		readonly undated: boolean;
 		readonly last_at: Date | null;
 	};
+	/**
+	 * RD-N32: a complete phone the caller said was masked whole on this call (rule D), so the
+	 * transcript lost a number: the note's safety line. From the `card_redacted` audit's
+	 * `phone_masked` flag; holds no digit. Absent: not recorded.
+	 */
+	readonly phone_masked?: boolean;
 	readonly lead_kinds: readonly LeadKind[];
 	readonly job_types: readonly string[];
 	readonly products: readonly string[];

@@ -1,115 +1,36 @@
+import {
+	CARD_MARK,
+	hasCardWord,
+	isEdgeFiller,
+	joinsBefore,
+	renderMasked,
+	screenItems,
+	separatorRunsOf,
+	type Span as TextSpan,
+} from "./card_windows.js";
+import { passesLuhn } from "./luhn.js";
 import { normalizeSpokenText } from "./normalize_text.js";
 
+export { passesLuhn } from "./luhn.js";
+
 /**
- * Card-number redaction (R-15, T-08). The text is first put in normal form
- * (normalizeSpokenText: full-width and other Unicode digits become ASCII) and the
- * RETURNED text is that normalised text with redactions applied, so what is stored is
- * exactly what was checked. A transcriber writes a spoken card number as digits or
- * digit words ("four", "oh", "double four", "triple two") separated by spaces,
- * punctuation (- . , /) or separator words ("dash", "hyphen", "slash", "dot", "and",
- * "then", "space", "comma"). We find runs of such groups, Luhn-check each candidate
- * window of 13-19 digits that starts and ends on a group boundary, and replace it.
- * Phone numbers (10-11 digits) and non-Luhn runs are left alone. When a separator WORD
- * joins two groups, both must be at most 6 digits (so a phone number "and" an order
- * number are not glued into a false card). A number split across two caller turns is
- * handled by detectCrossTurnCard. Known gap: digits split by other words.
+ * Card-number redaction (R-15, T-08; RD-2, D-132). The text is first put in normal form
+ * (normalizeSpokenText) and the RETURNED text is that normalised text with redactions applied, so
+ * what is stored is exactly what was checked. The rules are RD-2's one rule set
+ * (card_windows.ts): Luhn windows of 13 to 19 caller digits in one run, the phone barrier, the
+ * continuation within 19 digits, and the touched phone masked whole. A number split across two
+ * caller turns is handled by detectCrossTurnCard; across a whole call by CardScreen.
  */
 
-export const CARD_REDACTION_MARK = "[card number removed]";
+export const CARD_REDACTION_MARK = CARD_MARK;
 export const SECURITY_CODE_REDACTION_MARK = "[security code removed]";
 
 const MIN_CARD_DIGITS = 13;
 const MAX_CARD_DIGITS = 19;
-const DIGIT_WORD = "zero|oh|one|two|three|four|five|six|seven|eight|nine";
-const GROUP_PATTERN = new RegExp(
-	String.raw`\d+|\b(?:(double|triple)\s+)?(${DIGIT_WORD})\b`,
-	"gi",
-);
+/** Main's separator words, kept for the contact-data mask (mask_contact_data.ts). */
 export const SEPARATOR_WORDS = "dash|hyphen|slash|dot|and|then|space|comma";
-const GROUP_GAP = new RegExp(
-	String.raw`^(?:[\s.,/-]|\b(?:${SEPARATOR_WORDS})\b)*$`,
-	"i",
-);
-const WORD_IN_GAP = new RegExp(String.raw`\b(?:${SEPARATOR_WORDS})\b`, "i");
-const MAX_GAP_CHARS = 24;
-const MAX_GROUP_DIGITS_ACROSS_WORD = 6;
-
-const DIGIT_WORDS: Readonly<Record<string, string>> = {
-	zero: "0",
-	oh: "0",
-	one: "1",
-	two: "2",
-	three: "3",
-	four: "4",
-	five: "5",
-	six: "6",
-	seven: "7",
-	eight: "8",
-	nine: "9",
-};
-
 export type Group = { start: number; end: number; digits: string };
 export type Span = { start: number; end: number };
-
-export function passesLuhn(digits: string): boolean {
-	let sum = 0;
-	let shouldDouble = false;
-	for (let index = digits.length - 1; index >= 0; index--) {
-		let digit = digits.charCodeAt(index) - 48;
-		if (shouldDouble) {
-			digit *= 2;
-			if (digit > 9) digit -= 9;
-		}
-		sum += digit;
-		shouldDouble = !shouldDouble;
-	}
-	return digits.length > 0 && sum % 10 === 0;
-}
-
-function findGroups(text: string): Group[] {
-	const groups: Group[] = [];
-	for (const match of text.matchAll(GROUP_PATTERN)) {
-		const raw = match[0];
-		const [, repeat, word] = match;
-		const digit = word ? (DIGIT_WORDS[word.toLowerCase()] ?? "") : "";
-		const times =
-			repeat?.toLowerCase() === "triple" ? 3 : repeat !== undefined ? 2 : 1;
-		const digits = word ? digit.repeat(times) : raw;
-		groups.push({
-			start: match.index,
-			end: match.index + raw.length,
-			digits,
-		});
-	}
-	return groups;
-}
-
-function isGroupGap(gap: string, left: Group, right: Group): boolean {
-	if (gap.length > MAX_GAP_CHARS || !GROUP_GAP.test(gap)) return false;
-	if (!WORD_IN_GAP.test(gap)) return true;
-	return (
-		left.digits.length <= MAX_GROUP_DIGITS_ACROSS_WORD &&
-		right.digits.length <= MAX_GROUP_DIGITS_ACROSS_WORD
-	);
-}
-
-function splitIntoRuns(text: string, groups: Group[]): Group[][] {
-	const runs: Group[][] = [];
-	let current: Group[] = [];
-	for (const group of groups) {
-		const previous = current[current.length - 1];
-		if (
-			previous &&
-			!isGroupGap(text.slice(previous.end, group.start), previous, group)
-		) {
-			runs.push(current);
-			current = [];
-		}
-		current.push(group);
-	}
-	if (current.length > 0) runs.push(current);
-	return runs;
-}
 
 /**
  * The last group of the window that starts at group `from` and holds exactly `count` digits,
@@ -132,7 +53,8 @@ function windowEnd(run: readonly Group[], from: number, count: number): number {
  * window when none of its groups is already in a taken one. That picks the same windows as
  * scanning the run for its best window and then each side again, without scanning any group more
  * than once per length, so the work grows with the run's length and not with its square.
- * Exported for the proofs (tests/unit/card_redaction/).
+ * Exported for the proofs (tests/unit/card_redaction/); RD-2's rules (card_windows.ts) no longer
+ * use it.
  */
 export function findCardSpans(run: readonly Group[]): Span[] {
 	const taken = new Uint8Array(run.length); // 1: the group is inside a taken window
@@ -182,106 +104,121 @@ function redactSecurityCodes(text: string): { text: string; count: number } {
 }
 
 /**
- * Replace Luhn-valid card numbers with a marker. A labelled 3-4 digit security code is
- * redacted only when the same text also contained a card number. `redactions` counts
- * card numbers plus security codes.
+ * Replace card windows with a marker (RD-2's rules for one text). A labelled 3-4 digit security
+ * code is redacted only when the same text also held a card window. `redactions` counts marks plus
+ * security codes.
  */
 export function redactCardNumbers(input: string): {
 	text: string;
 	redactions: number;
 } {
 	const text = normalizeSpokenText(input);
-	const spans = splitIntoRuns(text, findGroups(text)).flatMap(findCardSpans);
-	if (spans.length === 0) return { text, redactions: 0 };
-	spans.sort((a, b) => a.start - b.start);
-	let output = "";
-	let cursor = 0;
-	for (const span of spans) {
-		output += text.slice(cursor, span.start) + CARD_REDACTION_MARK;
-		cursor = span.end;
-	}
-	output += text.slice(cursor);
+	const [item] = screenItems([{ text, kind: "speech" }]).items;
+	if (item === undefined || item.spans.length === 0)
+		return { text, redactions: 0 };
+	const output = renderMasked(text, item.spans);
+	const marks =
+		output.split(CARD_REDACTION_MARK).length -
+		text.split(CARD_REDACTION_MARK).length;
+	if (!item.windowed) return { text: output, redactions: marks };
 	const codes = redactSecurityCodes(output);
-	return { text: codes.text, redactions: spans.length + codes.count };
+	return { text: codes.text, redactions: marks + codes.count };
 }
 
-/** The digits of each Luhn-valid card number `redactCardNumbers` removes from `input`. */
-export function cardNumbersIn(input: string): string[] {
-	const text = normalizeSpokenText(input);
-	return splitIntoRuns(text, findGroups(text)).flatMap((run) =>
-		findCardSpans(run).map((span) =>
-			run
-				.filter((g) => g.start >= span.start && g.end <= span.end)
-				.map((g) => g.digits)
-				.join(""),
-		),
-	);
+/** A security code beside a card window in the same text. */
+export function redactCodesBesideCard(text: string): string {
+	return redactSecurityCodes(text).text;
 }
 
-/** Text before the first group / after the last group that may only be separators. */
-const EDGE_FILLER = new RegExp(
-	String.raw`^(?:[\s.,/!?;:-]|\b(?:${SEPARATOR_WORDS}|um|uh|so|the rest is|rest is|it's|its|is)\b)*$`,
-	"i",
-);
+/** How far a mark already in a text reaches into the next turn's digits: 19 less the shortest window. */
+const MARK_REACH = 19 - 13;
 
 /**
- * R-15 extended: a card number split across two consecutive caller turns. When the
- * trailing digit run of `previous` joined with the leading digit run of `current` holds
- * a Luhn-valid 13-19 digit window that uses groups from BOTH turns, both texts come back
- * normalised with their part replaced by CARD_REDACTION_MARK (redactions = 1).
- * Otherwise both inputs come back unchanged with redactions 0. Run redactCardNumbers on
- * each turn first; this only adds the cross-turn case.
+ * R-15 extended: a card number split across two consecutive caller turns, each already redacted
+ * on its own. The two turns are screened as one run (RD-2's item join), so both come back
+ * normalised with every masked part replaced by CARD_REDACTION_MARK (redactions = 1); otherwise
+ * both come back unchanged with redactions 0. A mark already in a turn stands for digits that are
+ * gone: the other turn's digits beside it are masked up to the reach a window would still have
+ * (6 digits), never into a complete phone.
  */
 export function detectCrossTurnCard(
 	previous: string,
 	current: string,
 ): { previous: string; current: string; redactions: number } {
-	const found = splitCardAcross(previous, current);
-	return found === undefined
-		? { previous, current, redactions: 0 }
-		: { previous: found.previous, current: found.current, redactions: 1 };
-}
-
-/** `detectCrossTurnCard`'s split card with its digits; undefined when there is none. */
-export function splitCardAcross(
-	previous: string,
-	current: string,
-): { previous: string; current: string; digits: string } | undefined {
 	const before = normalizeSpokenText(previous);
 	const after = normalizeSpokenText(current);
-	const tail = splitIntoRuns(before, findGroups(before)).at(-1);
-	const head = splitIntoRuns(after, findGroups(after))[0];
-	if (!tail || !head) return undefined;
-	const tailEnd = tail[tail.length - 1];
-	const headStart = head[0];
-	if (!tailEnd || !headStart) return undefined;
-	if (!EDGE_FILLER.test(before.slice(tailEnd.end))) return undefined;
-	if (!EDGE_FILLER.test(after.slice(0, headStart.start))) return undefined;
-	let best: { from: number; to: number; digits: string } | undefined;
-	for (let from = 0; from < tail.length; from++) {
-		const tailDigits = tail
-			.slice(from)
-			.map((group) => group.digits)
-			.join("");
-		let digits = tailDigits;
-		for (let to = 0; to < head.length; to++) {
-			digits += head[to]?.digits ?? "";
-			if (digits.length > MAX_CARD_DIGITS) break;
-			if (
-				digits.length >= MIN_CARD_DIGITS &&
-				passesLuhn(digits) &&
-				(!best || digits.length > best.digits.length)
-			)
-				best = { from, to, digits };
+	const screen = screenItems([
+		{ text: before, kind: "speech" },
+		{ text: after, kind: "speech" },
+	]);
+	const spansBefore = [...(screen.items[0]?.spans ?? [])];
+	const spansAfter = [...(screen.items[1]?.spans ?? [])];
+	spansAfter.push(...besideMark(before, after, "forward"));
+	spansBefore.push(...besideMark(before, after, "back"));
+	const outBefore = renderMasked(before, spansBefore);
+	const outAfter = renderMasked(after, spansAfter);
+	if (outBefore === before && outAfter === after)
+		return { previous, current, redactions: 0 };
+	return { previous: outBefore, current: outAfter, redactions: 1 };
+}
+
+/** The digits beside a mark in the other turn (see detectCrossTurnCard). */
+function besideMark(
+	before: string,
+	after: string,
+	direction: "forward" | "back",
+): TextSpan[] {
+	const runsBefore = separatorRunsOf(before);
+	const runsAfter = separatorRunsOf(after);
+	if (direction === "forward") {
+		const mark = before.lastIndexOf(CARD_REDACTION_MARK);
+		const head = runsAfter[0];
+		const lastGroup = runsBefore.at(-1)?.at(-1);
+		if (
+			mark < 0 ||
+			head === undefined ||
+			(lastGroup !== undefined && lastGroup.start > mark)
+		)
+			return [];
+		if (!isEdgeFiller(before.slice(mark + CARD_REDACTION_MARK.length)))
+			return [];
+		const firstGroup = head[0];
+		if (
+			firstGroup === undefined ||
+			!joinsBefore(after.slice(0, firstGroup.start), true)
+		)
+			return [];
+		const out: TextSpan[] = [];
+		let count = 0;
+		for (const group of head) {
+			if (group.phone || count >= MARK_REACH) break;
+			out.push({ start: group.start, end: group.end });
+			count += group.digits.length;
 		}
+		return out;
 	}
-	if (!best) return undefined;
-	const cutFrom = tail[best.from];
-	const cutTo = head[best.to];
-	if (!cutFrom || !cutTo) return undefined;
-	return {
-		previous: `${before.slice(0, cutFrom.start)}${CARD_REDACTION_MARK}${before.slice(tailEnd.end)}`,
-		current: `${after.slice(0, headStart.start)}${CARD_REDACTION_MARK}${after.slice(cutTo.end)}`,
-		digits: best.digits,
-	};
+	const mark = after.indexOf(CARD_REDACTION_MARK);
+	const tail = runsBefore.at(-1);
+	const firstAfter = runsAfter[0]?.[0];
+	if (
+		mark < 0 ||
+		tail === undefined ||
+		(firstAfter !== undefined && firstAfter.start < mark)
+	)
+		return [];
+	if (
+		!joinsBefore(
+			after.slice(0, mark),
+			hasCardWord(before) || hasCardWord(after),
+		)
+	)
+		return [];
+	const out: TextSpan[] = [];
+	let count = 0;
+	for (const group of [...tail].reverse()) {
+		if (group.phone || count >= MARK_REACH) break;
+		out.push({ start: group.start, end: group.end });
+		count += group.digits.length;
+	}
+	return out;
 }

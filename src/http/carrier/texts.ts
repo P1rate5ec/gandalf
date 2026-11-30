@@ -1,3 +1,4 @@
+import { redactCardNumbers } from "../../domain/safety/index.js";
 import { callerIdOrNull } from "../../services/caller_id.js";
 import type { BrainPort } from "./brain.js";
 import { type CarrierSettings, keepLead, type LeadDeps } from "./settings.js";
@@ -196,6 +197,8 @@ export function inboundText(
 		id,
 		channel: whatsapp ? "whatsapp" : "sms",
 		from: number,
-		body: form.body ?? "",
+		// FL-98, RD-94: the body is kept as screened (normal form, card windows masked), one
+		// message at a time (FL-158).
+		body: redactCardNumbers(form.body ?? "").text,
 	};
 }

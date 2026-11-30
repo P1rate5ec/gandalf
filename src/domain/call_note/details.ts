@@ -1,12 +1,10 @@
-import { cardsWithin } from "../safety/card_brands.js";
-import { normalizeSpokenText } from "../safety/normalize_text.js";
 import type { DetailsAction, NoteRecords } from "./records.js";
-import { mayBeCard, shownName, shownPhone } from "./strip.js";
+import { shownName, shownPhone } from "./strip.js";
 
 /*
- * Who called, and what of it was confirmed on this very call. A number that may be a card's is
- * never shown, and no other number takes its place: a true number may be hidden, never a card
- * shown.
+ * Who called, and what of it was confirmed on this very call, before rule G (screen.ts) judges
+ * the printed fields together: the note applies what it hides. A number hidden because card
+ * digits came later on the call is never shown, and no other number takes its place.
  */
 
 export interface Shown {
@@ -19,8 +17,10 @@ export interface Who {
 	readonly phone: Shown | null;
 	/** A number was given and is not shown. */
 	readonly phone_hidden: boolean;
-	/** Of that: its own digits may be a card's (D-116), not only the call's card digits. */
+	/** Of that: its own digits may be a card's (rule G), not only the call's card digits. */
 	readonly phone_may_be_card: boolean;
+	/** Of that: rule G hid a number the caller never agreed to (its line is the page's only). */
+	readonly phone_hidden_unconfirmed?: boolean;
 	/** The number they called from: not proof of who called. */
 	readonly line: string | null;
 	/** They called from a number whose digits may be a card's: it is not shown (D-116). */
@@ -62,40 +62,12 @@ function nameOf(rows: readonly DetailsAction[]): Shown | null {
 	return shown === null ? null : { shown, confirmed: agreed !== undefined };
 }
 
-/** An extension as the number is kept: " ext 123". */
-const EXTENSION = / ext \d{1,10}$/;
-
 /**
- * What of a number may be shown (D-116, D-124 C-2): all of it; the number without its extension,
- * when only the two joined may be a card and no card-shaped run crosses them; or nothing. A run of
- * a card's shape across the two ("+14242424242 ext 424242") holds most of the card in the number
- * itself, so none of it is shown; a join that is only Luhn-valid keeps the number, and the lead.
- */
-function showingOf(phone: string): "whole" | "without_extension" | "none" {
-	if (!mayBeCard(phone)) return "whole";
-	const base = phone.replace(EXTENSION, "");
-	if (base === phone || mayBeCard(base)) return "none";
-	const digits = normalizeSpokenText(phone).replace(/\D/g, "");
-	return cardsWithin(digits).length > 0 ? "none" : "without_extension";
-}
-
-/** Its own digits may be a card's: the line's own number too, since the carrier's is not proof. */
-const shapedLikeCard = (row: DetailsAction): boolean =>
-	row.phone !== undefined && showingOf(row.phone) === "none";
-
-function shownNumber(stored: string): string {
-	return showingOf(stored) === "without_extension"
-		? `${shownPhone(stored.replace(EXTENSION, ""))} (extension not shown)`
-		: shownPhone(stored);
-}
-
-/**
- * May be a card's digits. The line's own number is not made of card digits said on the call
- * (services/card_withdrawal.ts), but it is still hidden when it is shaped like a card (D-116).
+ * May be a card's digits said on the call (the line's own number is not made of them,
+ * services/card_withdrawal.ts). A number whose own digits hold a window is rule G's.
  */
 function isHidden(row: DetailsAction, { call, card }: NoteRecords): boolean {
-	if (row.phone_withdrawn || row.phone === undefined || shapedLikeCard(row))
-		return true;
+	if (row.phone_withdrawn || row.phone === undefined) return true;
 	if (row.phone === call.from_e164) return false;
 	if (!card.any && !card.undated) return false;
 	const afterAll =
@@ -121,15 +93,11 @@ function phoneOf(
 	// With none agreed to, a later number does not take the place of one that is hidden.
 	const judged = agreed === undefined ? open : [agreed];
 	if (judged.some((row) => isHidden(row, records)))
-		return {
-			phone: null,
-			phone_hidden: true,
-			phone_may_be_card: judged.some(shapedLikeCard),
-		};
+		return { phone: null, phone_hidden: true, phone_may_be_card: false };
 	const stored = one.phone ?? "";
 	return {
 		phone: A_NUMBER.test(stored)
-			? { shown: shownNumber(stored), confirmed: agreed !== undefined }
+			? { shown: shownPhone(stored), confirmed: agreed !== undefined }
 			: null,
 		phone_hidden: false,
 		phone_may_be_card: false,
@@ -154,15 +122,14 @@ export function whoOf(records: NoteRecords): Who {
 	const { phone, phone_hidden, phone_may_be_card } = phoneOf(records);
 	const from = records.call.from_e164;
 	const line = from !== null && A_LINE.test(from) ? from : null;
-	// Fail closed: a caller ID is a caller's own word too, and may be a card's digits (D-116).
-	const line_hidden = line !== null && mayBeCard(line);
+	// A caller ID is a caller's own word too (D-116): rule G screens it with the other fields.
 	return {
 		name,
 		phone,
 		phone_hidden,
 		phone_may_be_card,
-		line: line === null || line_hidden ? null : shownPhone(line),
-		line_hidden,
+		line: line === null ? null : shownPhone(line),
+		line_hidden: false,
 		unread:
 			name === null &&
 			phone === null &&
