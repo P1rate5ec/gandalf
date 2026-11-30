@@ -1237,3 +1237,13 @@ still his to check.
   same hash-bound approval helper as orch-gandalf's m-2, which owns it); a specialist holding untrusted reads,
   private reads and an outward effect together is refused outright. The ready-made desks keep working, proven by
   their existing tests.
+- **D-136 SEC-1c: the computer guard judges both the raw and the folded form of what is typed (Bobby via CTO, 2026-11-30; lane up-sec).**
+  SEC-1 round 2 kept the model's own characters in typed text when nothing was scrubbed, so what the owner is shown
+  is what is typed. A review found that this let non-Western digits slip past the private-data check and let a
+  full-width address be named as a search. Ruled: a small unit SEC-1c with one round, not folded into SEC-2, failing
+  closed. Every typing act is judged on both the raw text and its folded form (NFKC, every decimal digit to ASCII,
+  ideographic and full-width dots to '.'); if either form is private or off the list, the act is asked. In the
+  address bar the host is taken from the folded form, and if the raw and folded forms name different hosts, the
+  act is refused. If SEC-1c fails its one round, SEC-1 is parked for Bobby with the review. When orch-gandalf's
+  m-2 (lane/m2-hash e462d1f) meets this lane, the kept text is applied to `scrubArgs().args`, the second parse and
+  the card refusal run on the scrubbed arguments, and what is shown is built from the kept text.
