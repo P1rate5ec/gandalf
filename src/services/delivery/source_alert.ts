@@ -98,6 +98,11 @@ export async function alertCandidates(
  * from the start of the note, not one for each read (security review S-2, ruling D-121).
  */
 const NOTE_DEADLINE_MS = 500;
+/**
+ * Less time left than this and the note is given up before its next read (D-124 C-4): the
+ * savepoint's rollback runs under the last read's timeout, and never under one of a millisecond.
+ */
+const NOTE_FLOOR_MS = 20;
 
 /**
  * The same transaction, every query of which first waits on `before`. Drizzle prepares every query
@@ -200,8 +205,10 @@ export async function loadAlert(
  * reads have half a second in all, timed from the start of this function (S-2, D-121): before
  * each read, the time left is that read's `statement_timeout`, so no one read outlasts the
  * deadline, and the time is checked in this process too, so no read is even begun once it has
- * passed. With no whole millisecond left (0 would be no limit at all) the note is given up: the
- * savepoint is rolled back and the emergency goes with its plain body (invariant 7). `SET LOCAL`
+ * passed. With less than 20 ms left the note is given up (D-124 C-4: the savepoint's rollback runs
+ * under the last read's timeout, so that is never a millisecond or two, and 0, which would be no
+ * limit at all, is never set): the savepoint is rolled back and the emergency goes with its plain
+ * body (invariant 7). `SET LOCAL`
  * outlives a savepoint that is released, so the timeout the emergency had is put back before it
  * is; a savepoint rolled back undoes it itself. Only a call whose note is itself texted has one
  * here (S-6); its provider is read in the savepoint too, so the emergency does not wait on it. A
@@ -229,7 +236,7 @@ async function noteOf(
 					const left = Math.floor(
 						NOTE_DEADLINE_MS - (performance.now() - started),
 					);
-					if (left < 1) throw new Error("the note is out of time");
+					if (left < NOTE_FLOOR_MS) throw new Error("the note is out of time");
 					await tx.execute(sql.raw(`set local statement_timeout = ${left}`));
 				}),
 			};

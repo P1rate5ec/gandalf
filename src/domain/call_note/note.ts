@@ -1,10 +1,10 @@
 import { cleanUntrustedText } from "../safety/untrusted_text.js";
 import type { LeadKind, TaskKind } from "../shared/enums.js";
-import { type Who, whoOf } from "./details.js";
+import { type Who, whoOf, withoutNumbers } from "./details.js";
 import { digitCount } from "./digits.js";
 import { outcomesOf } from "./outcome.js";
 import type { CallSort, NoteRecords } from "./records.js";
-import { shownName } from "./strip.js";
+import { mayBeCard, shownName } from "./strip.js";
 
 /*
  * The note of one call: fixed words and what is on record, and nothing else. The lines, in order:
@@ -29,6 +29,13 @@ export const MAX_NOTE_TEXT = 480;
 const MAX_PRODUCTS = 3;
 /** The most digits the caller's own words in one note may hold together (D-123). */
 const MAX_JOINED_DIGITS = 12;
+
+/**
+ * How much of the caller's a note shows, from the most to the least (D-124 C-1): all that passes
+ * its own check; none of the caller's own words; and no number either.
+ */
+const STRICTNESS = ["as_is", "no_words", "no_numbers"] as const;
+type Strictness = (typeof STRICTNESS)[number];
 
 const SORT_LABELS: Readonly<Record<CallSort, string | null>> = {
 	phone: null,
@@ -146,14 +153,18 @@ interface CallerWords {
  * (D-123): four a field is under each field's limit, but a name and three products make sixteen,
  * a card. At 13 or more, none of them is shown. Numbers keep their own card check (details.ts).
  */
-function callerWordsOf(records: NoteRecords, found: Who): CallerWords {
+function callerWordsOf(
+	records: NoteRecords,
+	found: Who,
+	strictness: Strictness,
+): CallerWords {
 	const asked = [...new Set(records.products)];
 	const named = asked.slice(0, MAX_PRODUCTS).map(shownName);
 	const joined = [found.name?.shown ?? null, ...named].reduce(
 		(sum, shown) => sum + (shown === null ? 0 : digitCount(shown)),
 		0,
 	);
-	const hidden = joined > MAX_JOINED_DIGITS;
+	const hidden = strictness !== "as_is" || joined > MAX_JOINED_DIGITS;
 	return {
 		who: hidden ? { ...found, name: null } : found,
 		products: named.map((name) =>
@@ -216,9 +227,14 @@ function waitingLine({ waiting }: NoteRecords): string {
 		: `For you: ${parts.join(", ")}.`;
 }
 
-function linesOf(records: NoteRecords): Line[] {
+function linesOf(records: NoteRecords, strictness: Strictness): Line[] {
 	const { call } = records;
-	const words = callerWordsOf(records, whoOf(records));
+	const found = whoOf(records);
+	const words = callerWordsOf(
+		records,
+		strictness === "no_numbers" ? withoutNumbers(found) : found,
+		strictness,
+	);
 	const { who } = words;
 	const missed =
 		(call.sort === "phone" || call.sort === "test_phone") &&
@@ -251,7 +267,6 @@ export function callNoteOf(records: NoteRecords): CallNote {
 	if (call.ended_at === null) return { state: "not_ended" };
 	if (records.erased) return { state: "not_kept" };
 	const sort = SORT_LABELS[call.sort];
-	const all = linesOf(records);
 	return {
 		state: "note",
 		labels: [
@@ -259,9 +274,30 @@ export function callNoteOf(records: NoteRecords): CallNote {
 			...(call.seeded ? ["Example"] : []),
 			...(sort === null ? [] : [sort]),
 		],
-		lines: all.map(({ line }) => line),
-		text_lines: all.filter((l) => !l.page_only).map(({ line }) => line),
+		lines: holdingNoCard(records, (all) => all.map(({ line }) => line)),
+		text_lines: holdingNoCard(records, (all) =>
+			all.filter((l) => !l.page_only).map(({ line }) => line),
+		),
 	};
+}
+
+/**
+ * The lines, checked as a whole (D-124 C-1): each field and number passes its own check, but their
+ * digits can still add up to a card across the lines. Then the caller's own words go; if the whole
+ * may still be a card, the numbers go too. The page and the text are judged each on its own, so
+ * the text keeps what only the page's lines make a card of.
+ */
+function holdingNoCard(
+	records: NoteRecords,
+	pick: (all: readonly Line[]) => string[],
+): string[] {
+	let lines: string[] = [];
+	for (const strictness of STRICTNESS) {
+		lines = pick(linesOf(records, strictness));
+		if (!mayBeCard(lines.join(" "))) return lines;
+	}
+	// Nothing of the caller's is left to hide: what is left is the note's own words and dates.
+	return lines;
 }
 
 /**

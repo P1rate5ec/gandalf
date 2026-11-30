@@ -1,3 +1,5 @@
+import { cardsWithin } from "../safety/card_brands.js";
+import { normalizeSpokenText } from "../safety/normalize_text.js";
 import type { DetailsAction, NoteRecords } from "./records.js";
 import { mayBeCard, shownName, shownPhone } from "./strip.js";
 
@@ -60,9 +62,32 @@ function nameOf(rows: readonly DetailsAction[]): Shown | null {
 	return shown === null ? null : { shown, confirmed: agreed !== undefined };
 }
 
+/** An extension as the number is kept: " ext 123". */
+const EXTENSION = / ext \d{1,10}$/;
+
+/**
+ * What of a number may be shown (D-116, D-124 C-2): all of it; the number without its extension,
+ * when only the two joined may be a card and no card-shaped run crosses them; or nothing. A run of
+ * a card's shape across the two ("+14242424242 ext 424242") holds most of the card in the number
+ * itself, so none of it is shown; a join that is only Luhn-valid keeps the number, and the lead.
+ */
+function showingOf(phone: string): "whole" | "without_extension" | "none" {
+	if (!mayBeCard(phone)) return "whole";
+	const base = phone.replace(EXTENSION, "");
+	if (base === phone || mayBeCard(base)) return "none";
+	const digits = normalizeSpokenText(phone).replace(/\D/g, "");
+	return cardsWithin(digits).length > 0 ? "none" : "without_extension";
+}
+
 /** Its own digits may be a card's: the line's own number too, since the carrier's is not proof. */
 const shapedLikeCard = (row: DetailsAction): boolean =>
-	row.phone !== undefined && mayBeCard(row.phone);
+	row.phone !== undefined && showingOf(row.phone) === "none";
+
+function shownNumber(stored: string): string {
+	return showingOf(stored) === "without_extension"
+		? `${shownPhone(stored.replace(EXTENSION, ""))} (extension not shown)`
+		: shownPhone(stored);
+}
 
 /**
  * May be a card's digits. The line's own number is not made of card digits said on the call
@@ -104,10 +129,23 @@ function phoneOf(
 	const stored = one.phone ?? "";
 	return {
 		phone: A_NUMBER.test(stored)
-			? { shown: shownPhone(stored), confirmed: agreed !== undefined }
+			? { shown: shownNumber(stored), confirmed: agreed !== undefined }
 			: null,
 		phone_hidden: false,
 		phone_may_be_card: false,
+	};
+}
+
+/** The same, with no number shown: each that was reads "a number not shown" (D-124 C-1). */
+export function withoutNumbers(who: Who): Who {
+	const given = who.phone !== null || who.phone_hidden;
+	return {
+		...who,
+		phone: null,
+		phone_hidden: given,
+		phone_may_be_card: who.phone_may_be_card || who.phone !== null,
+		line: null,
+		line_hidden: who.line !== null || who.line_hidden,
 	};
 }
 
