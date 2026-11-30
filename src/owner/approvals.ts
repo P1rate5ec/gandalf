@@ -172,9 +172,13 @@ export async function controlCall(
 		if (why === undefined) return { result, waited_ms };
 		const words =
 			VERDICT_WORDS[why as keyof typeof VERDICT_WORDS] ?? VERDICT_WORDS.unknown;
+		// The registry's own words about where it goes and what was typed there (D-134).
+		const shown = result.data?.shown;
 		const exact = await approval(host, run, ctx.call_key, {
 			...call,
-			summary: `${call.summary}; ${words}`,
+			summary: [call.summary, typeof shown === "string" ? shown : [], words]
+				.flat()
+				.join("; "),
 		});
 		return {
 			result:

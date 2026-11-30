@@ -34,7 +34,16 @@ interface Grant {
 	readonly until: number;
 	acts: number;
 	recent: number[];
+	/** D-134: hosts the owner approved a page on exactly, under this grant. */
+	readonly hosts: Set<string>;
+	/** D-134: what was typed on each page (origin) under this grant, not yet shown and approved. */
+	readonly typed: Map<string, string>;
+	/** Which page's typed text an exact ask showed, by the call it was asked for. */
+	readonly shown: Map<string, string>;
 }
+
+/** The most typed text remembered per page: the latest part is kept. */
+const MAX_TYPED = 4000;
 
 export interface GrantView {
 	readonly grant_id: string;
@@ -60,7 +69,46 @@ export class ComputerGrants {
 			until: now + DEFAULT_SESSION_MS,
 			acts: 0,
 			recent: [],
+			hosts: new Set(),
+			typed: new Map(),
+			shown: new Map(),
 		});
+	}
+
+	/** The hosts approved exactly under the task's live grant; none without one. */
+	approvedHosts(task_id: string, now: number): string[] {
+		const grant = this.live(task_id, now);
+		return grant === undefined ? [] : [...(grant as Grant).hosts];
+	}
+
+	/** The owner approved a page on this host exactly: it is plain for the rest of this grant. */
+	approveHost(task_id: string, host: string, now: number): void {
+		(this.live(task_id, now) as Grant | undefined)?.hosts.add(host);
+	}
+
+	typedOn(task_id: string, page: string): string {
+		return this.#live.get(task_id)?.typed.get(page) ?? "";
+	}
+
+	remember(task_id: string, page: string, text: string): void {
+		const grant = this.#live.get(task_id);
+		if (grant === undefined || text === "") return;
+		const all = `${grant.typed.get(page) ?? ""}${text}`;
+		grant.typed.set(page, all.slice(-MAX_TYPED));
+	}
+
+	/** An exact ask for this call showed what was typed on this page. */
+	showed(task_id: string, call_key: string, page: string): void {
+		this.#live.get(task_id)?.shown.set(call_key, page);
+	}
+
+	/** The owner approved the call whose ask showed a page's typed text: that text is known. */
+	approvedShown(task_id: string, call_key: string): void {
+		const grant = this.#live.get(task_id);
+		const page = grant?.shown.get(call_key);
+		if (grant === undefined || page === undefined) return;
+		grant.shown.delete(call_key);
+		grant.typed.delete(page);
 	}
 
 	live(task_id: string, now: number): { id: string } | undefined {

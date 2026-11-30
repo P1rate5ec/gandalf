@@ -1,7 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { LlmToolSpec } from "../../adapters/llm/port.js";
-import { judgeAct, judgeUrl } from "../../domain/computer_use/act_judge.js";
+import type {
+	ActScene,
+	ActVerdict,
+} from "../../domain/computer_use/act_judge.js";
+import {
+	exactHost,
+	judgeActOn,
+	judgeOpen,
+	onList,
+	pageOf,
+	submitsTyped,
+	typedBy,
+} from "../../domain/computer_use/act_judge.js";
+import type { ComputerAction } from "../../domain/computer_use/policy.js";
 import { canonicalJson } from "../../domain/owner_agent/canonical.js";
 import { decideGate } from "../../domain/owner_agent/effects.js";
 import { FENCE_NOTE, fenceUntrusted } from "../../domain/owner_agent/fence.js";
@@ -76,8 +89,14 @@ export class OwnerToolRegistry {
 	/** Only calls this registry prepared can run: a hand-made object is refused. */
 	readonly #prepared = new WeakMap<PreparedCall, Held>();
 	readonly #grants = new ComputerGrants();
+	/** D-134: the fixed hosts a page opens on under the grant without a per-act yes. */
+	readonly #hosts: readonly string[];
 
-	constructor(definitions: readonly AnyOwnerTool[]) {
+	constructor(
+		definitions: readonly AnyOwnerTool[],
+		options: { readonly allowed_hosts?: readonly string[] } = {},
+	) {
+		this.#hosts = Object.freeze([...(options.allowed_hosts ?? [])]);
 		for (const original of definitions) {
 			const definition = Object.freeze({ ...original });
 			const { name } = definition;
@@ -256,7 +275,66 @@ export class OwnerToolRegistry {
 							: claimed.code,
 				};
 		}
-		return this.#run(ctx, held, { approval_id: approval_id ?? null }, record);
+		if (approval_id === undefined)
+			return this.#run(ctx, held, { approval_id: null }, record);
+		const watched = this.#approvedUnderGrant(ctx, held);
+		const result = await this.#run(watched.ctx, held, { approval_id }, record);
+		watched.after();
+		return result;
+	}
+
+	/**
+	 * D-134: an act the owner approved exactly, in a task whose grant is live. A page he approved
+	 * opening makes its exact host plain for the rest of this grant; what this act types is
+	 * remembered like any act under the grant; and once it submitted a page's typed text that
+	 * his ask showed him, that text is no longer held against the page.
+	 */
+	#approvedUnderGrant(
+		ctx: OwnerToolContext,
+		held: Held,
+	): { ctx: OwnerToolContext; after: () => void } {
+		const { task_id, call_key } = ctx;
+		const now = ctx.deps.clock.now().getTime();
+		const none = { ctx, after: () => undefined };
+		if (
+			!CONTROLLED.has(held.definition.name) ||
+			this.#grants.live(task_id, now) === undefined
+		)
+			return none;
+		if (held.definition.name === "browser_open") {
+			const { url } = held.args as { readonly url?: unknown };
+			const host = typeof url === "string" ? exactHost(url) : undefined;
+			if (host !== undefined) this.#grants.approveHost(task_id, host, now);
+			return none;
+		}
+		let submitted = false;
+		const { actGuard } = ctx;
+		return {
+			ctx: {
+				...ctx,
+				actGuard: (action, scene, url) => {
+					const no =
+						actGuard?.(action, scene, url) ??
+						(ctx.computerKilled?.() === true ? "killed" : undefined);
+					if (no === undefined && url === undefined) {
+						submitted = submitsTyped(action, scene);
+						this.#remember(task_id, action, scene);
+					}
+					return no;
+				},
+			},
+			after: () => {
+				if (submitted) this.#grants.approvedShown(task_id, call_key);
+			},
+		};
+	}
+
+	/** What this act types into a field of a page, kept with the page under the grant. */
+	#remember(task_id: string, action: ComputerAction, scene: ActScene): void {
+		const page = pageOf(scene);
+		const text = typedBy(action, scene);
+		if (page !== undefined && text !== undefined)
+			this.#grants.remember(task_id, page.key, text);
 	}
 
 	/** Whether the task's one yes can cover this call at all. */
@@ -313,6 +391,7 @@ export class OwnerToolRegistry {
 			},
 			at: ctx.deps.clock.now(),
 		});
+		let shown: string | undefined;
 		const result = await this.#run(
 			{
 				...ctx,
@@ -320,10 +399,13 @@ export class OwnerToolRegistry {
 					// Everything again: time passed, and the owner may have stopped it.
 					const late = refuse();
 					if (late !== undefined) return late;
-					const verdict =
-						url === undefined ? judgeAct(action, scene) : judgeUrl(url);
-					if (verdict !== "routine") return `ask_${verdict}`;
+					const judged = this.#judgeUnderGrant(ctx, action, scene, url);
+					if (judged.verdict !== "routine") {
+						shown = judged.shown;
+						return `ask_${judged.verdict}`;
+					}
 					this.#grants.count(task_id, now());
+					if (url === undefined) this.#remember(task_id, action, scene);
 					return undefined;
 				},
 			},
@@ -331,7 +413,51 @@ export class OwnerToolRegistry {
 			{ approval_id: null, grant_id: grant.id },
 		);
 		await this.auditEndedControl(ctx.deps);
-		return result;
+		// What the exact ask must show: code's words about the page and what was typed on it.
+		return shown !== undefined && /^ask_/.test(result.code ?? "")
+			? { ...result, data: { ...result.data, shown } }
+			: result;
+	}
+
+	/**
+	 * D-134: one act under the grant, knowing the list (the fixed hosts and the ones the owner
+	 * approved in this grant) and what was typed on the page. Off the list, an act that can
+	 * submit typed text is asked, and the ask shows the text and the host.
+	 */
+	#judgeUnderGrant(
+		ctx: OwnerToolContext,
+		action: ComputerAction,
+		scene: ActScene,
+		url: string | undefined,
+	): { verdict: ActVerdict; shown?: string } {
+		const { task_id } = ctx;
+		const hosts = [
+			...this.#hosts,
+			...this.#grants.approvedHosts(task_id, ctx.deps.clock.now().getTime()),
+		];
+		if (url !== undefined) {
+			const verdict = judgeOpen(url, hosts);
+			return verdict === "routine" || onList(url, hosts)
+				? { verdict }
+				: { verdict, shown: `on ${openedHost(url)}, a host not on the list` };
+		}
+		let verdict = judgeActOn(action, scene, hosts);
+		const page = pageOf(scene);
+		if (page === undefined || onList(scene.front.url, hosts))
+			return { verdict };
+		const text = `${this.#grants.typedOn(task_id, page.key)}${typedBy(action, scene) ?? ""}`;
+		const typed = text.trim() !== "";
+		if (verdict === "routine" && typed && submitsTyped(action, scene))
+			verdict = "send";
+		if (verdict === "routine") return { verdict };
+		if (!typed)
+			return { verdict, shown: `on ${page.host}, a host not on the list` };
+		this.#grants.showed(task_id, ctx.call_key, page.key);
+		// The host first: a long text is cut, the place it goes never.
+		return {
+			verdict,
+			shown: `on ${page.host}, a host not on the list, with ${quoted(text)} typed there`,
+		};
 	}
 
 	/** Opens the task's grant by claiming the owner's yes, once; or says why not. */
@@ -440,6 +566,23 @@ export class OwnerToolRegistry {
 			at: ctx.deps.clock.now(),
 		});
 		return result;
+	}
+}
+
+/** The typed text as the owner is shown it: whole when short, else its start and its length. */
+function quoted(text: string): string {
+	const flat = text.replace(/\s+/g, " ").trim();
+	return flat.length <= 120
+		? JSON.stringify(flat)
+		: `${JSON.stringify(flat.slice(0, 120))}... (${flat.length} characters)`;
+}
+
+/** The host an address opens, as the owner is shown it. */
+function openedHost(raw: string): string {
+	try {
+		return new URL(raw).host || raw.slice(0, 120);
+	} catch {
+		return raw.slice(0, 120);
 	}
 }
 

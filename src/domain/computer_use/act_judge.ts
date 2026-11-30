@@ -287,6 +287,156 @@ export function judgeUrl(raw: string): ActVerdict {
 		: "routine";
 }
 
+/*
+ * D-134 (1): under the task's one yes, where data may go. A page opens by itself only on a host
+ * on a list (the fixed one in config, plus the hosts the owner approved exactly in this task);
+ * any other host can receive data in its name, path or query, so opening it is asked. A field
+ * submitted on a page off the list is asked too. A list entry is one exact host name: no
+ * wildcard, no parent, no subdomain, no address literal, no punycode.
+ */
+
+/** A plain host name: lower-case letters, digits and hyphens, two labels or more. */
+const PLAIN_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+/** A last label that is a number in any spelling makes the name an address (WHATWG URL). */
+const NUMERIC_LABEL = /^(\d+|0x[0-9a-f]*)$/i;
+
+/** The exact host a list entry or an address names, or undefined if it is no plain name. */
+function plainHost(name: string): string | undefined {
+	const host = name.toLowerCase().replace(/\.$/, "");
+	if (!PLAIN_HOST.test(host)) return undefined;
+	const labels = host.split(".");
+	if (labels.some((label) => label === "" || label.startsWith("xn--")))
+		return undefined;
+	return NUMERIC_LABEL.test(labels.at(-1) ?? "") ? undefined : host;
+}
+
+/**
+ * The one host an address opens, when the address can be plain at all: https on its default
+ * port, no user name or password, a plain host name. Anything else (http, another port, an
+ * address literal in any spelling, punycode, a space, a back slash, an unreadable address) is
+ * undefined: never plain, whatever the list says.
+ */
+export function exactHost(raw: string): string | undefined {
+	// Parsers disagree on these; the one that opens the page may read another host.
+	if (
+		/[\s\\]/.test(raw) ||
+		[...raw].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)
+	)
+		return undefined;
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return undefined;
+	}
+	if (url.protocol !== "https:" || url.port !== "") return undefined;
+	if (url.username !== "" || url.password !== "") return undefined;
+	return plainHost(url.hostname);
+}
+
+/** The list as exact plain hosts; an entry that is no plain host name matches nothing. */
+const listed = (hosts: readonly string[]): ReadonlySet<string> =>
+	new Set(
+		hosts.flatMap((entry) => {
+			const host = typeof entry === "string" ? plainHost(entry) : undefined;
+			return host === undefined ? [] : [host];
+		}),
+	);
+
+/** Whether this address opens a host on the list, exactly. */
+export function onList(raw: string, hosts: readonly string[]): boolean {
+	const host = exactHost(raw);
+	return host !== undefined && listed(hosts).has(host);
+}
+
+/**
+ * Opening a page under the task's one yes: on a listed host, judged as judgeUrl judges it
+ * today; on any other host, or at an address that cannot be plain, asked.
+ */
+export function judgeOpen(raw: string, hosts: readonly string[]): ActVerdict {
+	if (typeof raw !== "string" || exactHost(raw) === undefined) return "unknown";
+	const verdict = judgeUrl(raw);
+	if (verdict !== "routine" || onList(raw, hosts)) return verdict;
+	return "send";
+}
+
+/** A browser, or a page with a web address: where a submitted field can leave the machine. */
+const inBrowser = (scene: ActScene): boolean =>
+	isWeb(scene) || BROWSERS.test(scene.front.bundle.toLowerCase());
+
+/** Return, or typed text with a line break in it: what submits a field. */
+function pressesReturn(action: ComputerAction): boolean {
+	if (action.name === "type") return /[\r\n]/.test(action.text ?? "");
+	if (action.name !== "key") return false;
+	return parseKey((action.key ?? "").replace(/arrow/i, ""))?.key === "enter";
+}
+
+/**
+ * One act under the task's one yes, knowing the list: Return or a line break in a field on a
+ * page whose host is off the list is asked; every other act is judged as judgeAct judges it.
+ */
+export function judgeActOn(
+	action: ComputerAction,
+	scene: ActScene,
+	hosts: readonly string[],
+): ActVerdict {
+	const verdict = judgeAct(action, scene);
+	if (verdict !== "routine" || !pressesReturn(action) || !inBrowser(scene))
+		return verdict;
+	return onList(scene.front.url, hosts) ? verdict : "send";
+}
+
+/**
+ * Whether this act can send what is already typed in a field of the page: Return, a line break,
+ * a click, or a space on a control that is not a text field.
+ */
+export function submitsTyped(action: ComputerAction, scene: ActScene): boolean {
+	if (action.name === "click" || pressesReturn(action)) return true;
+	if (action.name !== "key") return false;
+	const parsed = parseKey((action.key ?? "").replace(/arrow/i, ""));
+	return (
+		parsed === undefined ||
+		(parsed.key === "space" && !TEXT_ROLES.test(scene.focus[0]?.role ?? ""))
+	);
+}
+
+/** The text this act puts in a text field, if it does. */
+export function typedBy(
+	action: ComputerAction,
+	scene: ActScene,
+): string | undefined {
+	if (!TEXT_ROLES.test(scene.focus[0]?.role ?? "")) return undefined;
+	if (action.name === "type") return action.text ?? "";
+	if (action.name !== "key") return undefined;
+	const parsed = parseKey(action.key ?? "");
+	if (parsed === undefined || parsed.modifiers.some((m) => m !== "shift"))
+		return undefined;
+	if (parsed.key === "space") return " ";
+	return parsed.key.length === 1 ? parsed.key : undefined;
+}
+
+/**
+ * The page an act is on, for remembering what was typed there: its origin (scheme, host and
+ * port) and the host as shown to the owner. Undefined outside a browser.
+ */
+export function pageOf(
+	scene: ActScene,
+): { readonly key: string; readonly host: string } | undefined {
+	if (!inBrowser(scene)) return undefined;
+	const raw = scene.front.url;
+	try {
+		const url = new URL(raw);
+		if (/^https?:$/.test(url.protocol)) {
+			const host = url.host.toLowerCase().replace(/\.(?=:|$)/, "");
+			return { key: `${url.protocol}//${host}`, host };
+		}
+	} catch {
+		// Not a web address: the page is named by what the browser says.
+	}
+	const shown = raw.trim() === "" ? "a page with no web address" : raw;
+	return { key: `page:${raw}`, host: shown.slice(0, 120) };
+}
+
 const CAPTCHA =
 	/captcha|not a robot|no soy un robot|pas un robot|kein roboter|non sono un robot|geen robot|you are human|youre human|are you human|verify.{0,12}human|human verification|turnstile|arkose|funcaptcha/;
 

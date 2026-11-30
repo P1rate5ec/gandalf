@@ -1,3 +1,4 @@
+import { OWNER_ALLOWED_HOSTS } from "../../config/owner_hosts.js";
 import { BROWSER_TOOLS } from "./browser_tools.js";
 import { CRM_TOOLS } from "./crm_tools.js";
 import { DAY_TOOLS } from "./day_tools.js";
@@ -27,26 +28,37 @@ export const ORCHESTRATOR_TOOL_NAMES: readonly string[] = [
 	...names(SKILL_TOOLS),
 ];
 
-export function createOwnerRegistry(): OwnerToolRegistry {
-	return new OwnerToolRegistry([
-		...ORCHESTRATOR_TOOLS,
-		...SKILL_TOOLS,
-		...CRM_TOOLS,
-		...FOLLOW_UP_TOOLS,
-		...JOB_TOOLS,
-		...MONEY_TOOLS,
-		...DESK_TOOLS,
-		...FACT_TOOLS,
-		...DAY_TOOLS,
-		...PRACTICE_TOOLS,
-		...OFFICE_TOOLS,
-		...OUTBOX_TOOLS,
-		...WORKSPACE_TOOLS,
-		...SHELL_TOOLS,
-		...BROWSER_TOOLS,
-		...RESALE_TOOLS,
-		...RESALE_PHOTO_TOOLS,
-	]);
+export interface OwnerRegistryOptions {
+	/** Hosts a page opens on without a per-act yes (D-134); default: the fixed list in config. */
+	readonly allowed_hosts?: readonly string[];
+}
+
+export function createOwnerRegistry(
+	options: OwnerRegistryOptions = {},
+): OwnerToolRegistry {
+	const allowed_hosts = options.allowed_hosts ?? OWNER_ALLOWED_HOSTS;
+	return new OwnerToolRegistry(
+		[
+			...ORCHESTRATOR_TOOLS,
+			...SKILL_TOOLS,
+			...CRM_TOOLS,
+			...FOLLOW_UP_TOOLS,
+			...JOB_TOOLS,
+			...MONEY_TOOLS,
+			...DESK_TOOLS,
+			...FACT_TOOLS,
+			...DAY_TOOLS,
+			...PRACTICE_TOOLS,
+			...OFFICE_TOOLS,
+			...OUTBOX_TOOLS,
+			...WORKSPACE_TOOLS,
+			...SHELL_TOOLS,
+			...BROWSER_TOOLS,
+			...RESALE_TOOLS,
+			...RESALE_PHOTO_TOOLS,
+		],
+		{ allowed_hosts },
+	);
 }
 
 /** Tools with nothing behind them in this process: not offered, and refused if called. */
