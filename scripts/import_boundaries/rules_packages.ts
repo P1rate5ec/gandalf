@@ -43,6 +43,8 @@ export const PACKAGE_ALLOW_LIST: Readonly<Record<string, readonly string[]>> = {
 	"http/brain": ["fastify", "pino", "zod"],
 	// Added 2026-11-24: the owner's own server (src/owner/http).
 	"owner/http": ["fastify", "zod"],
+	// Added 2026-11-30: the owner's phone server (src/owner/phone, plan owner phone app Task 5).
+	"owner/phone": ["fastify", "zod"],
 	"http/phone": ["fastify", "zod"],
 	// Added 2026-11-24 (lane carrier): the carrier server.
 	"http/carrier": ["fastify", "pino", "zod"],
