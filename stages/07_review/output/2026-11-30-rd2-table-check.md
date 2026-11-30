@@ -304,3 +304,90 @@ What the table must say:
 Everything else in revision 2 is correct. Ready for REDs needs only these items:
 - Add the two FL-174 fixes above and their three rows.
 - Re-state Q2(b) with mask as the default, or get Bobby's ruling first, and flip RD-27, RD-28 and RD-N23 to match.
+
+## Re-check 2 (`lane/rd2` `b05faba`, 146 rows, `rd2/ref3.mts`, D-133)
+
+New probes are in `rd2check/`:
+- `r1.mts`: the fixed leak cases;
+- `r2.mts`: a random sweep with phones in some calls (20,000 draws, deduplicated);
+- `r5.mts`: the same sweep with no phones;
+- `r3.mts` and `r4.mts`: count-word lead-ins.
+
+I also read the note's print rules on `lane/w1-f01c` (`note.ts`, `details.ts`, `view_call.ts`).
+
+### 1. Leaks
+
+**Both FL-174 leaks are closed.** Revision 2 now masks the card exactly as main does in all of these:
+- the asides, "I have 2 decks", "hold on 1 second", "give me 2 minutes" and "about 3 of them" (RD-109, RD-110);
+- the count words, "the last eight are" and "the last eight digits are" (RD-111).
+
+Every earlier leak case is still masked:
+- RD-85, RD-100, RD-101, RD-102, RD-103, RD-108;
+- RD-99, where revision 2 masks more than main's guard.
+
+**Random sweep.** Each draw is a random Visa-16 split over 1 to 4 turns, with fillers, words, asides and count-word lead-ins.
+- **With no phone in the call: 0 of 20,000** draws leave a card piece that main's live trail or guard masks.
+  In 4,513 draws both main and revision 2 leave a piece. Those are FL-174's shared class.
+- **With a phone said in the same call: 88 of 20,000** draws are flagged. A few are false hits, where the phone shares four digits with
+  the card. The rest are FL-174-class splits: a lead-in such as "the last four are" with no card word, or a word across turns.
+  - Main catches those only by chance. Main starts windows at any digit inside a phone, so a window that happens to mix the phone and
+    the card's first half passes Luhn. The rest of the card is then masked with it.
+  - The same split with other phones is masked by main in 0 of 460 cases (`r4.mts`).
+  - Closing these would need main's any-offset starts inside phones. That would raise phone + ZIP loss from 30% back to 49%.
+  - **Change R2-1:** add one sentence to FL-174 that names this residual and its rate. No rule change is needed.
+
+### 2. The note's choice for two adjacent phones (G3, caller ID first; RD-N23)
+
+**Invariant 6.**
+- Hiding the caller ID does not cover every digit of the Luhn window. The 10 digits of the window that lie in the saved number stay shown.
+- What makes it safe is the re-screen. The shown fields are checked again as one run until no window is left, so nothing shown can
+  complete a card with anything else that is shown.
+- This is the same standard as G1 (free text first), which keeps a number's share of a name-plus-number window. It is also the same as
+  B4's kept phone.
+- It holds only if every surface the owner sees together hides the same field. Today it does not:
+  - The call page shows `Called from <caller ID>` beside the note (`view_call.ts`). It has only its own single-number card check (C-6).
+  - The Who card shows the caller ID too (RD-N24).
+  - With a confirmed call-back in the note and the caller ID on the call page, the window comes back on one screen.
+  - **Change R2-2:** RD-N23's entry must include CP and the Who card. Expected: `Called from a number not shown (it may be a card
+    number)` and the Who card hides the caller ID. The call page's check must use the same joined screen as the note, with the call-back
+    number in it.
+
+**Invariant 7.**
+- The shown "Call back X (confirmed on this call)" is the saved number the caller agreed on read-back (`phoneOf`: the last committed row).
+  It is a callable number in its own right, not the caller ID renamed. It can equal the caller ID when the caller says "this number"; then
+  nothing callable is lost.
+- But the note never prints `They called from` when a confirmed call-back exists (`note.ts` `numberLines`). So RD-N23's expected output,
+  which prints both lines, does not match the note's own print rules.
+- In the note itself, the pair only appears together on the page, with an **unconfirmed** number: `Number given X (not confirmed)` (a
+  page-only line) next to `They called from Y`. In that case, hiding the caller ID first keeps a number nobody confirmed and drops the line
+  that actually rang in.
+- **Change R2-3:** keep G3's order as "the confirmed call-back, then the caller ID, then an unconfirmed number". That means:
+  - With a confirmed call-back, hide the caller ID (on the call page and the Who card).
+  - With an unconfirmed number, hide the unconfirmed number and keep the caller ID.
+- Rewrite RD-N23 to match:
+  - (a) confirmed: note text `Call back 416 555 0123 (confirmed on this call).` plus the safety line; the call page and the Who card hide
+    the caller ID.
+  - (b) unconfirmed: the page hides `Number given …` and keeps `They called from 416 555 0199`, plus the safety line.
+- Re-measure its rate on the printed pairs.
+
+D-133 was ruled on "about 85% of those notes hide the call-back number". This design loses 0% with the same invariant-6 standard as G1, so
+it is within D-133. The coordinator should note in the session log that the cost turned out lower than ruled.
+
+### 3. The safety line
+
+The safety line is present wherever rule G or rule D hides a whole number: RD-N17, N18 (each of the 34), N20, N21, N23, N31 and N32.
+The 480-character cut never drops it.
+
+There is one gap. The note has a third way to hide a whole number. `details.ts` `isHidden` hides a number given before card digits on the
+call, and prints `A number was given and is not shown: card digits were given on this call.` That is a whole phone hidden, which D-133's
+wording ("said, caller ID or call-back") covers, but rule G's two cases do not.
+
+**Change R2-4:** add a third case to the safety line, and a row for it: a number given, then a card on the call, the number not shown, and
+the safety line printed once.
+
+### 4. Verdict
+
+**Ready for REDs once R2-1 to R2-4 land.**
+- They are row and text edits only. No rule changes, except R2-3's order for an unconfirmed number.
+- After them, only RD-N23 (both variants) and the new R2-4 row need a check before freezing.
+- Every other row is ready now.
