@@ -64,6 +64,11 @@ const TO_DO: readonly (readonly [TaskKind, string])[] = [
 	["message_approval", "a message to approve"],
 ];
 
+/** In place of a number whose digits may be a card's (D-116). */
+const NOT_SHOWN = "a number not shown (it may be a card number)";
+/** In place of a product's name that is not fit to show, digits enough to be a number among them (D-116). */
+const PRODUCT_NOT_SHOWN = "a product (name not shown)";
+
 const mark = (confirmed: boolean): string =>
 	confirmed ? "(confirmed on this call)" : "(not confirmed)";
 
@@ -93,6 +98,10 @@ function numberLines(who: Who): Line[] {
 			line: `${who.phone.confirmed ? "Call back" : "Number given"} ${who.phone.shown} ${mark(who.phone.confirmed)}.`,
 			page_only: !who.phone.confirmed,
 		});
+	else if (who.phone_may_be_card)
+		lines.push(
+			both("A number was given and is not shown (it may be a card number)."),
+		);
 	else if (who.phone_hidden)
 		lines.push(
 			both(
@@ -102,6 +111,10 @@ function numberLines(who: Who): Line[] {
 	// The carrier's, not the model's: in the text too.
 	if (who.phone?.confirmed !== true && who.line !== null)
 		lines.push(both(`They called from ${who.line} (not proof of who called).`));
+	else if (who.phone?.confirmed !== true && who.line_hidden)
+		lines.push(
+			both(`They called from ${NOT_SHOWN} (not proof of who called).`),
+		);
 	return lines.length === 0 ? [both("No number on record.")] : lines;
 }
 
@@ -116,11 +129,11 @@ function servicesOf({ job_types, services }: NoteRecords): string[] {
 	return [...found];
 }
 
+/** A name not fit to show still says a product was asked about: the lead is not lost. */
 function productsOf(records: NoteRecords): string {
 	const asked = new Set(records.products);
 	const names = [...asked]
-		.map(shownName)
-		.filter((name) => name !== null)
+		.map((name) => shownName(name) ?? PRODUCT_NOT_SHOWN)
 		.slice(0, MAX_PRODUCTS);
 	const more = asked.size - names.length;
 	return names.length === 0
@@ -186,9 +199,11 @@ function linesOf(records: NoteRecords): Line[] {
 		...(missed
 			? [
 					both(
-						who.line === null
-							? "Missed call. No number on record."
-							: `Missed call from ${who.line}.`,
+						who.line !== null
+							? `Missed call from ${who.line}.`
+							: who.line_hidden
+								? `Missed call from ${NOT_SHOWN}.`
+								: "Missed call. No number on record.",
 					),
 					...what.map(both),
 				]

@@ -17,8 +17,12 @@ export interface Who {
 	readonly phone: Shown | null;
 	/** A number was given and is not shown. */
 	readonly phone_hidden: boolean;
+	/** Of that: its own digits may be a card's (D-116), not only the call's card digits. */
+	readonly phone_may_be_card: boolean;
 	/** The number they called from: not proof of who called. */
 	readonly line: string | null;
+	/** They called from a number whose digits may be a card's: it is not shown (D-116). */
+	readonly line_hidden: boolean;
 	/** Details were saved without a read-back, and no value of them is this call's to show. */
 	readonly unread: boolean;
 }
@@ -56,11 +60,18 @@ function nameOf(rows: readonly DetailsAction[]): Shown | null {
 	return shown === null ? null : { shown, confirmed: agreed !== undefined };
 }
 
-/** May be a card's digits. The line's own number never is (services/card_withdrawal.ts). */
+/** Its own digits may be a card's: the line's own number too, since the carrier's is not proof. */
+const shapedLikeCard = (row: DetailsAction): boolean =>
+	row.phone !== undefined && mayBeCard(row.phone);
+
+/**
+ * May be a card's digits. The line's own number is not made of card digits said on the call
+ * (services/card_withdrawal.ts), but it is still hidden when it is shaped like a card (D-116).
+ */
 function isHidden(row: DetailsAction, { call, card }: NoteRecords): boolean {
-	if (row.phone !== undefined && row.phone === call.from_e164) return false;
-	if (row.phone_withdrawn || row.phone === undefined || mayBeCard(row.phone))
+	if (row.phone_withdrawn || row.phone === undefined || shapedLikeCard(row))
 		return true;
+	if (row.phone === call.from_e164) return false;
 	if (!card.any && !card.undated) return false;
 	const afterAll =
 		row.committed &&
@@ -71,36 +82,49 @@ function isHidden(row: DetailsAction, { call, card }: NoteRecords): boolean {
 	return !afterAll;
 }
 
-function phoneOf(records: NoteRecords): Pick<Who, "phone" | "phone_hidden"> {
+function phoneOf(
+	records: NoteRecords,
+): Pick<Who, "phone" | "phone_hidden" | "phone_may_be_card"> {
 	const rows = records.details.filter(
 		(row) => row.phone !== undefined || row.phone_withdrawn,
 	);
 	const agreed = lastAgreed(rows.filter((row) => row.committed));
 	const open = rows.filter((r) => !r.committed && !r.rejected_by_caller);
 	const one = agreed ?? lastGiven(open);
-	if (one === undefined) return { phone: null, phone_hidden: false };
+	if (one === undefined)
+		return { phone: null, phone_hidden: false, phone_may_be_card: false };
 	// With none agreed to, a later number does not take the place of one that is hidden.
 	const judged = agreed === undefined ? open : [agreed];
 	if (judged.some((row) => isHidden(row, records)))
-		return { phone: null, phone_hidden: true };
+		return {
+			phone: null,
+			phone_hidden: true,
+			phone_may_be_card: judged.some(shapedLikeCard),
+		};
 	const stored = one.phone ?? "";
 	return {
 		phone: A_NUMBER.test(stored)
 			? { shown: shownPhone(stored), confirmed: agreed !== undefined }
 			: null,
 		phone_hidden: false,
+		phone_may_be_card: false,
 	};
 }
 
 export function whoOf(records: NoteRecords): Who {
 	const name = nameOf(records.details);
-	const { phone, phone_hidden } = phoneOf(records);
-	const line = records.call.from_e164;
+	const { phone, phone_hidden, phone_may_be_card } = phoneOf(records);
+	const from = records.call.from_e164;
+	const line = from !== null && A_LINE.test(from) ? from : null;
+	// Fail closed: a caller ID is a caller's own word too, and may be a card's digits (D-116).
+	const line_hidden = line !== null && mayBeCard(line);
 	return {
 		name,
 		phone,
 		phone_hidden,
-		line: line !== null && A_LINE.test(line) ? shownPhone(line) : null,
+		phone_may_be_card,
+		line: line === null || line_hidden ? null : shownPhone(line),
+		line_hidden,
 		unread:
 			name === null &&
 			phone === null &&
