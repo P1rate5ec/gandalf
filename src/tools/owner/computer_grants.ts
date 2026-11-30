@@ -37,13 +37,27 @@ interface Grant {
 	/** D-134: hosts the owner approved a page on exactly, under this grant. */
 	readonly hosts: Set<string>;
 	/** D-134: what was typed on each page (origin) under this grant, not yet shown and approved. */
-	readonly typed: Map<string, string>;
+	readonly typed: Map<string, Typed>;
 	/** Which page's typed text an exact ask showed, by the call it was asked for. */
 	readonly shown: Map<string, string>;
 }
 
-/** The most typed text remembered per page: the latest part is kept. */
-const MAX_TYPED = 4000;
+/**
+ * What was typed on one page since the last approved ask that showed it. The text is capped and
+ * keeps its latest part; the count and the cut flag are never capped, so filler cannot launder
+ * what came before it out of the memory.
+ */
+export interface Typed {
+	/** The latest MAX_TYPED characters. */
+	readonly text: string;
+	/** Every character typed, counted before any cap, folding or trimming. */
+	readonly total: number;
+	/** The start of what was typed is no longer in `text`. */
+	readonly cut: boolean;
+}
+
+/** The most typed text remembered per page, in characters: the latest part is kept. */
+export const MAX_TYPED = 4000;
 
 export interface GrantView {
 	readonly grant_id: string;
@@ -86,15 +100,21 @@ export class ComputerGrants {
 		(this.live(task_id, now) as Grant | undefined)?.hosts.add(host);
 	}
 
-	typedOn(task_id: string, page: string): string {
-		return this.#live.get(task_id)?.typed.get(page) ?? "";
+	/** What was typed on this page under the task's grant; undefined if nothing was. */
+	typedOn(task_id: string, page: string): Typed | undefined {
+		return this.#live.get(task_id)?.typed.get(page);
 	}
 
 	remember(task_id: string, page: string, text: string): void {
 		const grant = this.#live.get(task_id);
 		if (grant === undefined || text === "") return;
-		const all = `${grant.typed.get(page) ?? ""}${text}`;
-		grant.typed.set(page, all.slice(-MAX_TYPED));
+		const was = grant.typed.get(page) ?? { text: "", total: 0, cut: false };
+		const all = [...`${was.text}${text}`];
+		grant.typed.set(page, {
+			text: all.slice(-MAX_TYPED).join(""),
+			total: was.total + [...text].length,
+			cut: was.cut || all.length > MAX_TYPED,
+		});
 	}
 
 	/** An exact ask for this call showed what was typed on this page. */

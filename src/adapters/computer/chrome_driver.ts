@@ -40,7 +40,7 @@ const READ = `(() => {
     seen.push(e.tagName.toLowerCase() + ' at ' + Math.round(r.x + r.width / 2) + ',' + Math.round(r.y + r.height / 2) + ': ' + (e.innerText || e.placeholder || e.name || '').slice(0, 80));
     if (seen.length >= 120) break;
   }
-  return JSON.stringify({ title: document.title, url: location.href, password: document.activeElement && document.activeElement.type === 'password', text: (document.body ? document.body.innerText : '').slice(0, 15000) + '\\n--- controls\\n' + seen.join('\\n') });
+  return JSON.stringify({ title: document.title, password: document.activeElement && document.activeElement.type === 'password', text: (document.body ? document.body.innerText : '').slice(0, 15000) + '\\n--- controls\\n' + seen.join('\\n') });
 })()`;
 
 /** What is under a point and what has the focus, in the same words the Mac helper uses. */
@@ -91,37 +91,76 @@ export class ChromeDriver implements ComputerDriver {
 		return this.#connection;
 	}
 
-	async #page(): Promise<{
-		title: string;
-		url: string;
-		text: string;
-		password: boolean;
-	}> {
-		const cdp = await this.#cdp();
-		const answer = (await cdp.send("Runtime.evaluate", {
-			expression: READ,
-			returnByValue: true,
-		})) as { result?: { value?: string } };
-		const page = JSON.parse(answer.result?.value ?? "{}") as {
-			title?: string;
-			url?: string;
-			text?: string;
-			password?: boolean;
+	/**
+	 * The document the tab shows now, as the browser itself says it (the main frame in the frame
+	 * tree): never what the page's own script reports, which it can fake. Undefined when the
+	 * browser does not say.
+	 */
+	async #document(
+		cdp: CdpConnection,
+	): Promise<{ readonly url: string; readonly id: string } | undefined> {
+		const answer = (await cdp.send("Page.getFrameTree")) as {
+			frameTree?: {
+				frame?: { id?: unknown; loaderId?: unknown; url?: unknown };
+			};
+		} | null;
+		const frame = answer?.frameTree?.frame;
+		const url = frame?.url;
+		if (typeof url !== "string" || url === "") return undefined;
+		return {
+			url,
+			id: `${String(frame?.id)} ${String(frame?.loaderId)} ${url}`,
 		};
-		const url = page.url ?? "about:blank";
-		// A redirect may have gone to this machine or the local network.
-		if (url !== "about:blank" && !checkWebUrl(url).ok) {
+	}
+
+	/**
+	 * The browser's own address for the page, checked: a page at a private address (a redirect
+	 * may have gone to this machine or the local network), or one whose address the browser does
+	 * not give, is left unread.
+	 */
+	async #address(
+		cdp: CdpConnection,
+	): Promise<{ readonly url: string; readonly id: string }> {
+		const document = await this.#document(cdp);
+		const url = document?.url;
+		if (
+			document === undefined ||
+			(url !== "about:blank" && !checkWebUrl(url ?? "").ok)
+		) {
 			await cdp.send("Page.navigate", { url: "about:blank" });
 			throw Object.assign(new Error("left a private page"), {
 				name: "WorkspaceError",
 				code: "private_host",
 			});
 		}
+		return document;
+	}
+
+	async #page(): Promise<{
+		title: string;
+		url: string;
+		text: string;
+		password: boolean;
+		id: string;
+	}> {
+		const cdp = await this.#cdp();
+		const { url, id } = await this.#address(cdp);
+		// What the page shows is the page's to say; where it is, is not.
+		const answer = (await cdp.send("Runtime.evaluate", {
+			expression: READ,
+			returnByValue: true,
+		})) as { result?: { value?: string } };
+		const page = JSON.parse(answer.result?.value ?? "{}") as {
+			title?: string;
+			text?: string;
+			password?: boolean;
+		};
 		return {
-			title: page.title ?? "",
+			title: typeof page.title === "string" ? page.title : "",
 			url,
-			text: page.text ?? "",
+			text: typeof page.text === "string" ? page.text : "",
 			password: page.password === true,
+			id,
 		};
 	}
 
@@ -141,7 +180,7 @@ export class ChromeDriver implements ComputerDriver {
 	}
 
 	async #scene(action: ComputerAction): Promise<ActScene> {
-		const { title, url } = await this.#page();
+		const { title, url, id } = await this.#page();
 		const cdp = await this.#cdp();
 		const answer = (await cdp.send("Runtime.evaluate", {
 			expression: sceneScript(action.x ?? -1, action.y ?? -1),
@@ -151,6 +190,8 @@ export class ChromeDriver implements ComputerDriver {
 			point?: SceneElement[];
 			focus?: SceneElement[];
 		};
+		// Another document came while the scene was read: what was read is not where it acts.
+		if ((await this.#address(cdp)).id !== id) throw refused("page_changed");
 		return {
 			front: { bundle: "browser", app: "Browser", title, url },
 			point: Array.isArray(seen.point) ? seen.point : [],

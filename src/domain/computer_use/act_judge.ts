@@ -349,31 +349,111 @@ export function onList(raw: string, hosts: readonly string[]): boolean {
 	return host !== undefined && listed(hosts).has(host);
 }
 
+/** At most this many rounds of percent-decoding are read; an address that needs more is asked. */
+const DECODE_ROUNDS = 6;
+
+/**
+ * Whether the path or query (not the fragment) of an address holds another address the page
+ * may forward to: "://", "//" or a back slash pair after the host, "scheme:/", "http:" or
+ * "https:", raw or percent-encoded any number of times (%3A%2F%2F, %2F%2F, %253A%252F%252F). An
+ * address that cannot be read counts as one.
+ */
+export function forwardsElsewhere(raw: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(raw);
+	} catch {
+		return true;
+	}
+	let text = `${url.pathname}${url.search}`;
+	for (let round = 0; round < DECODE_ROUNDS; round++) {
+		if (/[/\\]{2}|:[/\\]|\bhttps?:/i.test(text)) return true;
+		// Byte by byte: a malformed sequence must not hide the rest.
+		const next = text.replace(/%([0-9a-f]{2})/gi, (_all, hex: string) =>
+			String.fromCharCode(Number.parseInt(hex, 16)),
+		);
+		if (next === text) return false;
+		text = next;
+	}
+	return true;
+}
+
 /**
  * Opening a page under the task's one yes: on a listed host, judged as judgeUrl judges it
- * today; on any other host, or at an address that cannot be plain, asked.
+ * today; on any other host, at an address that cannot be plain, or at one that holds another
+ * address it may forward to (on any host, listed or approved), asked.
  */
 export function judgeOpen(raw: string, hosts: readonly string[]): ActVerdict {
 	if (typeof raw !== "string" || exactHost(raw) === undefined) return "unknown";
 	const verdict = judgeUrl(raw);
-	if (verdict !== "routine" || onList(raw, hosts)) return verdict;
-	return "send";
+	if (verdict !== "routine") return verdict;
+	if (forwardsElsewhere(raw)) return "send";
+	return onList(raw, hosts) ? "routine" : "send";
 }
 
 /** A browser, or a page with a web address: where a submitted field can leave the machine. */
 const inBrowser = (scene: ActScene): boolean =>
 	isWeb(scene) || BROWSERS.test(scene.front.bundle.toLowerCase());
 
-/** Return, or typed text with a line break in it: what submits a field. */
+/**
+ * A character that can end or submit a field as Return does, or that a page may read as one:
+ * C0 (line breaks and tab among them), DEL, C1, and the line and paragraph separators.
+ */
+const endsLikeReturn = (char: string): boolean => {
+	const code = char.codePointAt(0) ?? 0;
+	return (
+		code < 0x20 ||
+		(code >= 0x7f && code <= 0x9f) ||
+		code === 0x2028 ||
+		code === 0x2029
+	);
+};
+
+/** Return, or typed text with any character that ends a field like it: what submits a field. */
 function pressesReturn(action: ComputerAction): boolean {
-	if (action.name === "type") return /[\r\n]/.test(action.text ?? "");
+	if (action.name === "type")
+		return [...(action.text ?? "")].some(endsLikeReturn);
 	if (action.name !== "key") return false;
 	return parseKey((action.key ?? "").replace(/arrow/i, ""))?.key === "enter";
 }
 
+/** The addresses a click lands on: every link in the chain under the point (frames aside). */
+export function linkTargets(
+	action: ComputerAction,
+	scene: ActScene,
+): readonly string[] {
+	if (action.name !== "click") return [];
+	return scene.point.flatMap((element) =>
+		!FRAMES.test(element.role) &&
+		typeof element.url === "string" &&
+		element.url !== ""
+			? [element.url]
+			: [],
+	);
+}
+
+/** The keyboard is in the browser's own address bar, not in a page. */
+export const inAddressBar = (scene: ActScene): boolean => inBrowserBar(scene);
+
 /**
- * One act under the task's one yes, knowing the list: Return or a line break in a field on a
- * page whose host is off the list is asked; every other act is judged as judgeAct judges it.
+ * Where text typed in the address bar goes when it is submitted: the address it names (a bare
+ * host gets https), or undefined for words, which go to the browser's search engine.
+ */
+export function barDestination(text: string): string | undefined {
+	const typed = [...text]
+		.map((char) => (endsLikeReturn(char) ? " " : char))
+		.join("")
+		.trim();
+	if (typed === "" || /\s/.test(typed)) return undefined;
+	if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) return typed;
+	return /^[^/?#]+\.[^/?#]+/.test(typed) ? `https://${typed}` : undefined;
+}
+
+/**
+ * One act under the task's one yes, knowing the list; every act is first judged as judgeAct
+ * judges it. Then: a click on a link is judged as opening where the link goes; typing an address
+ * in the address bar is judged by where it goes; and Return, or any character that ends a field
+ * like it, typed in a field on a page whose host is off the list is asked.
  */
 export function judgeActOn(
 	action: ComputerAction,
@@ -381,8 +461,17 @@ export function judgeActOn(
 	hosts: readonly string[],
 ): ActVerdict {
 	const verdict = judgeAct(action, scene);
-	if (verdict !== "routine" || !pressesReturn(action) || !inBrowser(scene))
-		return verdict;
+	if (action.name === "type" && inBrowserBar(scene)) {
+		const to = barDestination(action.text ?? "");
+		const where = to === undefined ? "routine" : judgeOpen(to, hosts);
+		return where === "routine" ? verdict : where;
+	}
+	if (verdict !== "routine") return verdict;
+	for (const target of linkTargets(action, scene)) {
+		const where = judgeOpen(target, hosts);
+		if (where !== "routine") return where;
+	}
+	if (!pressesReturn(action) || !inBrowser(scene)) return verdict;
 	return onList(scene.front.url, hosts) ? verdict : "send";
 }
 

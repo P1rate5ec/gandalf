@@ -6,9 +6,13 @@ import type {
 	ActVerdict,
 } from "../../domain/computer_use/act_judge.js";
 import {
+	barDestination,
 	exactHost,
+	forwardsElsewhere,
+	inAddressBar,
 	judgeActOn,
 	judgeOpen,
+	linkTargets,
 	onList,
 	pageOf,
 	submitsTyped,
@@ -28,6 +32,7 @@ import {
 	ComputerGrants,
 	type GrantEnd,
 	type GrantView,
+	type Typed,
 } from "./computer_grants.js";
 import type {
 	AnyOwnerTool,
@@ -279,33 +284,42 @@ export class OwnerToolRegistry {
 			return this.#run(ctx, held, { approval_id: null }, record);
 		const watched = this.#approvedUnderGrant(ctx, held);
 		const result = await this.#run(watched.ctx, held, { approval_id }, record);
-		watched.after();
+		watched.after(result);
 		return result;
 	}
 
 	/**
 	 * D-134: an act the owner approved exactly, in a task whose grant is live. A page he approved
-	 * opening makes its exact host plain for the rest of this grant; what this act types is
-	 * remembered like any act under the grant; and once it submitted a page's typed text that
-	 * his ask showed him, that text is no longer held against the page.
+	 * opening makes its exact host plain for the rest of this grant, once it opened; what this
+	 * act types is remembered like any act under the grant; and once it submitted a page's typed
+	 * text that his ask showed him, that text is no longer held against the page.
 	 */
 	#approvedUnderGrant(
 		ctx: OwnerToolContext,
 		held: Held,
-	): { ctx: OwnerToolContext; after: () => void } {
+	): { ctx: OwnerToolContext; after: (result: OwnerToolResult) => void } {
 		const { task_id, call_key } = ctx;
-		const now = ctx.deps.clock.now().getTime();
 		const none = { ctx, after: () => undefined };
 		if (
 			!CONTROLLED.has(held.definition.name) ||
-			this.#grants.live(task_id, now) === undefined
+			this.#grants.live(task_id, ctx.deps.clock.now().getTime()) === undefined
 		)
 			return none;
 		if (held.definition.name === "browser_open") {
 			const { url } = held.args as { readonly url?: unknown };
 			const host = typeof url === "string" ? exactHost(url) : undefined;
-			if (host !== undefined) this.#grants.approveHost(task_id, host, now);
-			return none;
+			return {
+				ctx,
+				// Only an open that went through approves its host: a failed one approves nothing.
+				after: (result) => {
+					if (host !== undefined && result.status === "ok")
+						this.#grants.approveHost(
+							task_id,
+							host,
+							ctx.deps.clock.now().getTime(),
+						);
+				},
+			};
 		}
 		let submitted = false;
 		const { actGuard } = ctx;
@@ -329,12 +343,15 @@ export class OwnerToolRegistry {
 		};
 	}
 
-	/** What this act types into a field of a page, kept with the page under the grant. */
+	/**
+	 * What this act types into a field, kept under the grant: with the page (its origin), or, in
+	 * the browser's own address bar, with the bar.
+	 */
 	#remember(task_id: string, action: ComputerAction, scene: ActScene): void {
-		const page = pageOf(scene);
+		const key = inAddressBar(scene) ? ADDRESS_BAR : pageOf(scene)?.key;
 		const text = typedBy(action, scene);
-		if (page !== undefined && text !== undefined)
-			this.#grants.remember(task_id, page.key, text);
+		if (key !== undefined && text !== undefined)
+			this.#grants.remember(task_id, key, text);
 	}
 
 	/** Whether the task's one yes can cover this call at all. */
@@ -422,7 +439,8 @@ export class OwnerToolRegistry {
 	/**
 	 * D-134: one act under the grant, knowing the list (the fixed hosts and the ones the owner
 	 * approved in this grant) and what was typed on the page. Off the list, an act that can
-	 * submit typed text is asked, and the ask shows the text and the host.
+	 * submit typed text is asked, and the ask shows the host, how much was typed and what of it
+	 * is kept; a link is named by where it goes, the address bar by where its text goes.
 	 */
 	#judgeUnderGrant(
 		ctx: OwnerToolContext,
@@ -437,27 +455,55 @@ export class OwnerToolRegistry {
 		];
 		if (url !== undefined) {
 			const verdict = judgeOpen(url, hosts);
-			return verdict === "routine" || onList(url, hosts)
+			return verdict === "routine"
 				? { verdict }
-				: { verdict, shown: `on ${openedHost(url)}, a host not on the list` };
+				: { verdict, shown: aboutOpen(url, hosts, true) };
 		}
 		let verdict = judgeActOn(action, scene, hosts);
+		const said = linkTargets(action, scene).flatMap((target) =>
+			judgeOpen(target, hosts) === "routine"
+				? []
+				: [`the link goes ${aboutOpen(target, hosts, false)}`],
+		);
+		const now = typedBy(action, scene) ?? "";
+		// Keys in the browser's own bar go where its text names; a click still acts on the page.
+		if (
+			inAddressBar(scene) &&
+			(action.name === "type" || action.name === "key")
+		) {
+			const kept = this.#grants.typedOn(task_id, ADDRESS_BAR);
+			if (verdict === "routine") return { verdict };
+			const text = `${kept?.text ?? ""}${now}`;
+			const to = barDestination(text);
+			if ((kept?.total ?? 0) > 0 || now !== "")
+				this.#grants.showed(task_id, ctx.call_key, ADDRESS_BAR);
+			said.unshift(
+				to === undefined
+					? `in the browser's address bar, where words go to its search engine${text.trim() === "" ? "" : `, with ${describeTyped(kept, now)}`}`
+					: `in the browser's address bar, going ${aboutOpen(to, hosts, false)}`,
+			);
+			return { verdict, shown: said.join("; ") };
+		}
 		const page = pageOf(scene);
 		if (page === undefined || onList(scene.front.url, hosts))
-			return { verdict };
-		const text = `${this.#grants.typedOn(task_id, page.key)}${typedBy(action, scene) ?? ""}`;
-		const typed = text.trim() !== "";
+			return said.length === 0
+				? { verdict }
+				: { verdict, shown: said.join("; ") };
+		const kept = this.#grants.typedOn(task_id, page.key);
+		// Any typing at all, blank or not, cut or not: a later submit is asked.
+		const typed = (kept?.total ?? 0) > 0 || now !== "";
 		if (verdict === "routine" && typed && submitsTyped(action, scene))
 			verdict = "send";
 		if (verdict === "routine") return { verdict };
-		if (!typed)
-			return { verdict, shown: `on ${page.host}, a host not on the list` };
-		this.#grants.showed(task_id, ctx.call_key, page.key);
 		// The host first: a long text is cut, the place it goes never.
-		return {
-			verdict,
-			shown: `on ${page.host}, a host not on the list, with ${quoted(text)} typed there`,
-		};
+		if (!typed) said.unshift(`on ${page.host}, a host not on the list`);
+		else {
+			this.#grants.showed(task_id, ctx.call_key, page.key);
+			said.unshift(
+				`on ${page.host}, a host not on the list, with ${describeTyped(kept, now)}`,
+			);
+		}
+		return { verdict, shown: said.join("; ") };
 	}
 
 	/** Opens the task's grant by claiming the owner's yes, once; or says why not. */
@@ -569,20 +615,78 @@ export class OwnerToolRegistry {
 	}
 }
 
-/** The typed text as the owner is shown it: whole when short, else its start and its length. */
-function quoted(text: string): string {
-	const flat = text.replace(/\s+/g, " ").trim();
-	return flat.length <= 120
-		? JSON.stringify(flat)
-		: `${JSON.stringify(flat.slice(0, 120))}... (${flat.length} characters)`;
+/** The address bar's typed text is kept under this key, apart from every page's origin. */
+const ADDRESS_BAR = "bar:";
+/** How much of the typed text the owner is shown, at most. */
+const SHOWN_CHARS = 120;
+
+/** Characters that end a field, or cannot be seen, written so that the owner sees them. */
+function visible(text: string): string {
+	return [...text]
+		.map((char) => {
+			if (/[\t\n\r]/.test(char)) return " ";
+			const code = char.codePointAt(0) ?? 0;
+			return code < 0x20 ||
+				(code >= 0x7f && code <= 0x9f) ||
+				code === 0x2028 ||
+				code === 0x2029
+				? `[U+${code.toString(16).toUpperCase().padStart(4, "0")}]`
+				: char;
+		})
+		.join("")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/**
+ * What was typed on a page since the last approved ask that showed it, as the owner is shown it:
+ * the true count of every character typed (before any cap, folding or trimming), whether the
+ * start was cut from memory, and the text kept, whole when short.
+ */
+function describeTyped(kept: Typed | undefined, now: string): string {
+	const total = (kept?.total ?? 0) + [...now].length;
+	const shown = [...visible(`${kept?.text ?? ""}${now}`)];
+	const count = `${total.toLocaleString("en-US")} character${total === 1 ? "" : "s"} typed there`;
+	if (kept?.cut === true)
+		return `${count}; the start was cut from what is kept, which ends ${JSON.stringify(shown.slice(-SHOWN_CHARS).join(""))}`;
+	if (shown.length <= SHOWN_CHARS && shown.length === total)
+		return `${JSON.stringify(shown.join(""))} typed there`;
+	return shown.length <= SHOWN_CHARS
+		? `${count}: ${JSON.stringify(shown.join(""))}`
+		: `${count}, starting ${JSON.stringify(shown.slice(0, SHOWN_CHARS).join(""))}`;
+}
+
+/**
+ * Where an address goes, as the owner is shown it, and what a yes to opening it would do: a
+ * host not on the list joins it for the rest of this task once the page opens.
+ */
+function aboutOpen(
+	raw: string,
+	hosts: readonly string[],
+	opening: boolean,
+): string {
+	const host = `${opening ? "on" : "to"} ${openedHost(raw)}`;
+	const said: string[] = [];
+	if (onList(raw, hosts)) said.push(host);
+	else if (exactHost(raw) === undefined)
+		said.push(
+			`${host}, which can never be on the list${opening ? "; a yes opens this one page only" : ""}`,
+		);
+	else
+		said.push(
+			`${host}, a host not on the list${opening ? `; a yes keeps ${openedHost(raw)} allowed for the rest of this task, once the page opens` : ""}`,
+		);
+	if (forwardsElsewhere(raw))
+		said.push("its address holds another address it may forward to");
+	return said.join("; ");
 }
 
 /** The host an address opens, as the owner is shown it. */
 function openedHost(raw: string): string {
 	try {
-		return new URL(raw).host || raw.slice(0, 120);
+		return new URL(raw).host || raw.slice(0, SHOWN_CHARS);
 	} catch {
-		return raw.slice(0, 120);
+		return raw.slice(0, SHOWN_CHARS);
 	}
 }
 
