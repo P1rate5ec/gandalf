@@ -1895,7 +1895,7 @@ are counted in the memory of one process.
 | FL-95 | R2-6, Low, the owner's own text only: a crafted sentence makes one pattern of `price_statement.ts` very slow (`a flat` repeated) | open |
 | FL-96 | R2-7, Low: each amount cuts the message into statements again; an 8,000-character price list has not been timed | open, not measured |
 | FL-97 | R2-8, Low: erasing a contact no longer finds a `phone_raw` written "416:555:0123" | open |
-| FL-98 | The bodies of inbound text and WhatsApp messages are stored as they came (`recordInboundMessage`): a whole card number sent that way would be kept. Read in the code, not run. The carrier is off, so nothing real has arrived | open; a fix is proposed to Bobby (D10). It must be closed before any carrier number takes messages |
+| FL-98 | The bodies of inbound text and WhatsApp messages are stored as they came (`recordInboundMessage`): a whole card number sent that way would be kept. Read in the code, not run. The carrier is off, so nothing real has arrived | open; a fix is proposed to Bobby (D10). It must be closed before any carrier number takes messages. *Closing text, 2026-11-29 (draft, closes when lane/d10-a merges):* inbound text and WhatsApp bodies are screened by the card redactor before they are stored; the stored body is the NFKC-normalised text even when nothing is redacted (full-width characters become ASCII), so what is stored is what was checked (CTO n-2). Residual limits: FL-157, FL-158 |
 
 CD-2 also covers the task written at the end of a call: a false card masks a true phone there too.
 
@@ -1945,3 +1945,13 @@ tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaw
 | UI02-9 | On a phone long lists are still long, and Shop's tabs take two lines | open; a later lane |
 | UI02-10 | A draft invoice says "Still open: 0.00" until it is issued; older than the lane | open |
 | UI02-11 | A task's body shows addresses with ids ("/suppliers/11f6..."): text a service writes (R-6) | open; older than the lane |
+
+## 2026-11-29: D10, card digits in inbound texts (lane `d10-a`), named limits
+
+Not merged; D10 has not passed its review. FL-157 is measured on `main`'s redactor (`4d0e7a0`), not on the lane's code; FL-158
+is read in the lane's code (`src/services/follow_ups/inbound_messages.ts`), not run.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-157 | Over-masking of a phone said together with other digits. With D-119, a window of 13 to 19 digits that starts at a complete phone's first digit (or after its 1 or +cc) is redacted on Luhn alone, as `main` does, so about 1 in 10 such phones is masked. Measured 2026-11-29: a throwaway probe ran `main`'s `redactCardNumbers` over 10,000 seeded random fictional NANP phones (exchange 555, lines 0100 to 0199) said as "my number is 212 555 0123 90210", each followed by a random 5-digit ZIP, 4-digit house number or 3-digit extension, and counted the texts with a redaction. Masked: ZIP 9.88%, house number 9.96%, extension 10.13% (each ±0.6 points, 95%). Examples that are masked: "my number is 558 555 0194 50740" (ZIP), "my number is 944 555 0108 1775" (house number), "my number is 742 555 0127 213" (extension). What the owner sees: the phone and the digits after it replaced by the redaction mark ("my number is [card number removed]") | named limit, accepted (D-122, Bobby via CTO); the owner page may explain it later |
+| FL-158 | Inbound texts are screened one message at a time (D-120): a card split over two texts, or a security code or expiry date sent in a second text, is stored as it came. Read in the code, not run | open; must be fixed before any carrier number takes texts (screen a new body together with the previous body from the same address within a short window) |
