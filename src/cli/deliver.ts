@@ -81,10 +81,14 @@ const tally = (counts: Record<string, number>): string =>
 		.map(([reason, n]) => `${reason} ${n}`)
 		.join(", ") || "none";
 
-/** `off` only when all four are off, text replies included: `pnpm carrier` sends those. */
+/** `off` only when all five are off, text replies included: `pnpm carrier` sends those. */
 function stateOf(env: CarrierEnv): WorkerState {
 	const s = deliverySettings(env);
-	return s.outbound_messages || s.follow_ups || s.owner_alerts || s.text_replies
+	return s.outbound_messages ||
+		s.follow_ups ||
+		s.owner_alerts ||
+		s.call_notes ||
+		s.text_replies
 		? "on"
 		: "off";
 }

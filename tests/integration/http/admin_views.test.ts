@@ -129,20 +129,20 @@ describe("calls", () => {
 		expect(body.match(/<details class="more"/g)).toHaveLength(1);
 	});
 
-	test("until F-01 the note says there is none, and nothing is called confirmed", async () => {
+	test("the note is the call's own, and nothing is called confirmed that was not", async () => {
 		const { body } = await get(`/calls/${fx.callId}`);
 		const note = body.slice(
 			body.indexOf('id="note"'),
 			body.indexOf('id="who"'),
 		);
-		expect(note).toContain(
-			"There is no note for this call yet. The words are below.",
-		);
+		expect(note).not.toContain("There is no note for this call yet");
+		expect(note).toContain("Construction inquiry");
+		expect(note).toContain("<p>Urgent.</p>");
 		const head = body.slice(
 			body.indexOf('id="note"'),
 			body.indexOf('id="transcript"'),
 		);
-		expect(head).not.toMatch(/confirmed|verified|booked|Left no request/i);
+		expect(head).not.toMatch(/\(confirmed|verified|booked|Left no request/i);
 		expect(head).toContain("It does not prove who called.");
 		expect(head).toContain("+15550100123");
 		expect(head).toContain(`href="/contacts/${fx.contactId}"`);
@@ -159,14 +159,15 @@ describe("calls", () => {
 			})
 			.returning({ id: calls.id });
 		const { body } = await get(`/calls/${open?.id}`);
-		expect(body).toContain("This call has not ended.");
+		expect(body).toContain("<p>This call has not ended.</p>");
 		expect(body).not.toContain("There is no note for this call yet.");
+		expect(body).not.toContain("Nothing for you to do.");
 		expect(body).toContain("Nobody linked");
 		expect(body).toContain("No words on record.");
 		await fx.deps.db.delete(calls).where(eq(calls.id, open?.id ?? ""));
 	});
 
-	test("an ended call with no words on record does not point at any", async () => {
+	test("an ended call with no words on record has a note of what is on record", async () => {
 		const at = fx.deps.clock.now();
 		const [silent] = await fx.deps.db
 			.insert(calls)
@@ -187,7 +188,11 @@ describe("calls", () => {
 			text: "1",
 		});
 		const { body } = await get(`/calls/${silent?.id}`);
-		expect(body).toContain("<p>There is no note for this call yet.</p>");
+		expect(body).not.toContain("There is no note for this call yet");
+		// A key was pressed: somebody was there.
+		expect(body).toContain("<p>Left no request.</p>");
+		expect(body).toContain("<p>No number on record.</p>");
+		expect(body).not.toContain("Missed call");
 		expect(body).toContain("No words on record.");
 		expect(body).not.toContain("The words are below");
 		await fx.deps.db
@@ -195,9 +200,7 @@ describe("calls", () => {
 			.where(eq(callTurns.callId, silent?.id ?? ""));
 		await fx.deps.db.delete(calls).where(eq(calls.id, silent?.id ?? ""));
 		const spoken = (await get(`/calls/${fx.callId}`)).body;
-		expect(spoken).toContain(
-			"There is no note for this call yet. The words are below.",
-		);
+		expect(spoken).not.toContain("There is no note for this call yet");
 	});
 
 	test("the transcript is words; timings, steps and the record are in Details", async () => {

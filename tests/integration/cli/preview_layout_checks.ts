@@ -152,6 +152,12 @@ function hostileCall(): string {
 			urgent: true,
 		},
 		contact_name: HOSTILE,
+		// F-01: lines no note could be this long, laid out all the same.
+		note: {
+			state: "note",
+			labels: ["Test call", "Example", LONG],
+			lines: [HOSTILE, `Booked ${LONG}`, "Nothing for you to do."],
+		},
 		turns: ["caller", "assistant", "caller"].map((role, i) => ({
 			id: `t${i}`,
 			seq: i + 1,

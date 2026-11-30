@@ -1745,7 +1745,7 @@ Six builder lanes, one fix-up lane (`int`) and two fix lanes (`fixa`, `fixb`) fi
 | FL-16 | Calls live in one process's memory; after a restart a caller still on the line hears the fallback and is spooled | open (same as L-02) |
 | FL-17 | A person who texted STOP gets no replies until the owner records an opt-in, even after START (E-23); "cancel my visit" reads as an uncertain STOP and holds replies until the owner clears it | open |
 | FL-18 | A number the provider says does not exist is not marked on the contact; there is no admin page for approvals or deliveries (`pnpm deliver --list`, `--waiting`, `--approve <id> --by <name>`) | open |
-| FL-19 | The owner alert's text holds no number and no word of the call (ruling 12) | open question for Bobby (Q-51) |
+| FL-19 | The owner alert's text holds no number and no word of the call (ruling 12). *2026-11-25 (F-01, D4):* its reminders to the first person, by text message, carry the call's note; the first text and every text to the second person are as they were | closed for the note only (tested in simulation; FL-137) |
 | FL-20 | The runbook said the first call adds migration 0012; the carrier's migration is `0014_carrier` | corrected in `docs/runbooks/carrier.md` by the documents lane |
 
 ### Lane `website` (`docs/sessions/2026-11-24-lane-website.md`)
@@ -1945,6 +1945,41 @@ tests/integration/services/heartbeats.test.ts` (PGlite, fakes) and, on a throwaw
 | UI02-9 | On a phone long lists are still long, and Shop's tabs take two lines | open; a later lane |
 | UI02-10 | A draft invoice says "Still open: 0.00" until it is issued; older than the lane | open |
 | UI02-11 | A task's body shows addresses with ids ("/suppliers/11f6..."): text a service writes (R-6) | open; older than the lane |
+
+## 2026-11-25: the note of a call (lane `w1-f01`, F-01), implemented and tested in simulation only
+
+The note on the call page and the text are built and tested with PGlite, the fake sender and a throwaway PostgreSQL 17
+(`docs/sessions/2026-11-25-lane-w1-f01.md` has the runs). Migration 0019 is applied to no real database, the fifth switch is off, and
+nothing was sent. The recorded gate and the independent security review are not part of the lane's own work.
+
+Proof (2026-11-29, at `870e6f9`, after the security review's fix round): `npx vitest run --root . tests/unit/call_note
+tests/integration/services/call_note.test.ts tests/integration/delivery/call_notes.test.ts tests/integration/delivery/alert_note.test.ts
+tests/integration/http/call_note_page.test.ts`: 8 files, 343 passed; and `pnpm test:pg` on a throwaway PostgreSQL 17: 35 files, 159 passed.
+The review and its rulings: `stages/07_review/output/2026-11-29-w1-f01-security-review.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-130 | A text already sent stays on the owner's phone and with the phone company after the person is erased here. An erasure that commits between the judging of a note and the provider's answer cannot call it back | open by nature; Q-64 b, and for counsel |
+| FL-131 | Emails and WhatsApp carry no note; an emergency reminder by WhatsApp stays as it was (C8). The database refuses a note by anything but a text message | by design; `call_note_source.test.ts`, `alert_note.test.ts` |
+| FL-132 | `pnpm carrier` and `pnpm deliver` need the same settings (FL-104 again): the worker can only speak for its own | open |
+| FL-133 | A call over the cap (50 in a rolling 24 hours) is never texted, not even later; one line says more came in, and its words are only on its page. A line that failed is not repeated that day | by design (C9); `call_note_cap.test.ts`, `call_note_cap.pgtest.ts` |
+| FL-134 | A call imported after its text went, a task done or a confirmation made after it changes the page and not the text. What waits is as it stood at the sending | by design |
+| FL-135 | A name and a number on a lock screen are personal data in sight of whoever holds the phone | open; Q-64 b |
+| FL-136 | On a call with card digits a true number may be hidden: only one confirmed strictly after the last card event, or the line's own, is shown (C5). With none confirmed, one hidden number hides every later one not confirmed. The other way round, a run of digits no card rule knows (S-3), confirmed on a call with no card event, is shown. Short runs of digits in a name (under seven together) are shown | open; `details.test.ts`, `strip.test.ts` |
+| FL-137 | Everything is proved with a fake sender; nothing on a real phone, and what a phone makes a link of is judged by rule (a scheme, a path, an address, a host name of any script), not seen. A name that looks like a host ("J.Lee") loses that word, and one that says "confirmed" is not shown | unproven on a phone |
+| FL-138 | A retry that goes to a changed `OWNER_ALERT_TO` leaves the old number in its ledger row's `to_address`: the ledger does not rewrite it, for alerts as for notes (the message itself goes to the new one) | open; older than the lane (the coordinator's ruling: as it is) |
+| FL-139 | A slow read of the note holds an emergency's reminder for as long as the database lets one statement wait (a lock: `DATABASE_LOCK_TIMEOUT_MS`, 1 s unless set; a slow statement: the statement limit), and then the reminder goes without it. `audit_events` has no index on the call: the note's read of it grows with the table. A note being built holds the ledger's lock, so a second worker's emergency waits for it as it waits for any message. Not measured on a large database | open; `alert_note_lock.pgtest.ts` proves the lock |
+| FL-140 | Notes are listed after every other source and before the first message of a pass goes, like the customers' lists: a listing that waits holds that pass for the same limits. One that fails is counted as an error, logged by its kind, and stops nothing | open (C13); `call_notes.test.ts` |
+| FL-141 | A call linked to a person after its first failed try has no person on its ledger row, so an erasure does not close that retry; the retry is judged again and blocked (`erased`) | by design |
+| FL-142 | A note that can never be built (a record no query can read) is tried on every pass until it is too old, each an error in the report | open |
+| FL-143 | A business file with no time zone: visits are said with no time ("time zone not set") | by design |
+| FL-149 | Security review S-1: card digits given as a number and its extension ("424 242 4242 ext 424242") reached the text, because the note read `phone_e164` (the number alone) before `phone_raw` (the number with its extension). The raw number is now read first, and two that differ are judged together | fixed in `870e6f9`; `call_note.test.ts` "S-1: a card said as a number and its extension" (through the real save and yes), `call_notes.test.ts` "S-1: a card in phone_raw's extension ...", `strip.test.ts` |
+| FL-150 | A name holding a full stop, a space and a capital after a word of two or more letters shows nothing (S-4), so true names are lost too: "Mary St. Clair", "Dr. Smith" | by design (the coordinator's ruling); `strip.test.ts` "S-4: a name that reads as the note's own sentences" |
+| FL-151 | A name with 5 or more digits in all, counted after NFKC (full-width digits too), shows nothing (S-5) | by design (the coordinator's ruling); `strip.test.ts` "S-5: digits in a name, counted together after NFKC" |
+| FL-152 | A number stored with an extension is shown with it ("416 555 0107 ext 12"): the extension's digits are on the page and in the text, judged only by the card rules | by design; `strip.test.ts` |
+| FL-153 | When the call's provider cannot be read, the emergency's reminder goes without its note, like any note that cannot be built, and the pass logs one line of kind `call_note_unbuilt` with no word of the note (S-7). The reminder carries a note only for a call whose own note is texted (S-6) | by design; `alert_note.test.ts` "S-7: ...", "S-6: ..." |
+| FL-154 | The reminder's note has 500 ms (`SET LOCAL statement_timeout` in its savepoint), so an emergency is held about half a second at most by its note; FL-139's slow read now holds only the `call_note` pass. That pass's own build has no time limit of its own: under the ledger's lock it can make another worker's emergency wait one pass, about 15 s (S-2 ruling). Reasoned from code; the lock is proved, the wait is not measured | open (S-2 ruling); `alert_note_lock.pgtest.ts` |
+| FL-155 | S-8, decision D-113 (Bobby via the CTO, 2026-11-29): page only. A proposal never agreed to (expired or superseded) stays on the call-note page marked "(not confirmed)" and is left out of the owner's text. Those values are the model's tool arguments, shown to the owner on the page | by design (D-113); `call_note.test.ts`, `call_notes.test.ts`, `call_note_page.test.ts`, `alert_note.test.ts`, `text.test.ts` "S-8: ..." |
 
 ## 2026-11-29: the approvals queue and the Origin check (lane `w1-f04`, F-04), tested in simulation only
 

@@ -1,20 +1,26 @@
-import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { calls, carrierDeliveries, ownerAlerts } from "../../db/schema.js";
+import { noteText } from "../../domain/call_note/note.js";
 import { nextAlertStep } from "../../domain/delivery/alert_steps.js";
-import type { ServiceDeps } from "../deps.js";
+import { type DeliveryFacts, judge } from "../../domain/delivery/judge.js";
+import { buildCallNote } from "../call_note.js";
+import { inTransaction, type ServiceDeps } from "../deps.js";
 import {
 	type Candidate,
 	type DeliverySettings,
 	floorOf,
 	type Loaded,
 } from "./settings.js";
+import { CALL_NOTE_PROVIDERS } from "./source_call_note.js";
 import { MAX_CANDIDATES } from "./source_outbound.js";
+import type { DeliveryPorts } from "./worker.js";
 
 /*
  * An emergency nobody has acknowledged: the first person is told, then told again, then the
  * second, until somebody acknowledges it (`pnpm alerts --ack`). Day and night, and beside the
- * customers' daily cap; never past the switch or the allow-list. The text holds no word of the
- * call and no number.
+ * customers' daily cap; never past the switch or the allow-list. The first text, and every text
+ * to the second person, holds no word of the call and no number; a reminder to the first person by
+ * text message carries the call's note (D4, F-01), when there is one.
  */
 
 const KEY = /^alert:([0-9a-f-]{36}):([12]):(\d{1,2})$/;
@@ -87,10 +93,14 @@ export async function alertCandidates(
 	return out;
 }
 
+/** The longest the reminder's note may hold its emergency up, in milliseconds (security review S-2). */
+const NOTE_TIMEOUT_MS = 500;
+
 export async function loadAlert(
 	deps: ServiceDeps,
 	settings: DeliverySettings,
 	candidate: Candidate,
+	log?: DeliveryPorts["log"],
 ): Promise<Loaded | undefined> {
 	const step = KEY.exec(candidate.key);
 	const [row] = await deps.db
@@ -106,29 +116,85 @@ export async function loadAlert(
 	const { alert } = row;
 	const { channel, first, second } = settings.alert;
 	const address = step[2] === "2" ? second : first;
-	const again = step[3] === "1" ? "" : ` (reminder ${step[3]})`;
+	const first_time = step[3] === "1";
+	const again = first_time ? "" : ` (reminder ${step[3]})`;
+	const body = `Emergency call${again}: a caller reported something urgent and nobody has acknowledged it yet. Open the urgent task now. Alert ${alert.id.slice(0, 8)}.`;
+	const facts: DeliveryFacts = {
+		switch_on: settings.owner_alerts,
+		channel_configured: settings.channels.has(channel),
+		address: address ?? null,
+		allow_list: settings.allow_list,
+		simulated: row.simulated || row.seeded,
+		wanted: alert.acknowledgedAt === null ? true : { block: "acknowledged" },
+		opted_out: "no",
+		consent: true,
+		quiet: null,
+		sent_today: 0,
+		sent_today_to_address: 0,
+		complained: false,
+		daily_cap: 0,
+		daily_cap_per_recipient: 0,
+		// The people are the owner's own choice, by name, in the settings.
+		exempt: { opt_out: true, consent: true, quiet: true, caps: true },
+	};
+	const carries =
+		step[2] === "1" &&
+		!first_time &&
+		channel === "sms" &&
+		judge(facts).kind === "send";
+	const note = carries ? await noteOf(deps, alert.callId, log) : null;
 	return {
 		contact_id: null,
 		channel,
 		address: address ?? "",
-		body: `Emergency call${again}: a caller reported something urgent and nobody has acknowledged it yet. Open the urgent task now. Alert ${alert.id.slice(0, 8)}.`,
-		facts: {
-			switch_on: settings.owner_alerts,
-			channel_configured: settings.channels.has(channel),
-			address: address ?? null,
-			allow_list: settings.allow_list,
-			simulated: row.simulated || row.seeded,
-			wanted: alert.acknowledgedAt === null ? true : { block: "acknowledged" },
-			opted_out: "no",
-			consent: true,
-			quiet: null,
-			sent_today: 0,
-			sent_today_to_address: 0,
-			complained: false,
-			daily_cap: 0,
-			daily_cap_per_recipient: 0,
-			// The people are the owner's own choice, by name, in the settings.
-			exempt: { opt_out: true, consent: true, quiet: true, caps: true },
-		},
+		body: note === null ? body : `${body} ${note}`,
+		facts,
 	};
+}
+
+/**
+ * The call's note, or null: the emergency goes whatever becomes of it. In a savepoint of its own,
+ * because a query that fails aborts the transaction it is in, and that is the emergency's. Its
+ * reads have half a second (S-2): `SET LOCAL` outlives a savepoint that is released, so the
+ * timeout the emergency had is put back before it is; a savepoint rolled back undoes it itself.
+ * Only a call whose note is itself texted has one here (S-6); its provider is read in the
+ * savepoint too, so the emergency does not wait on it. A note that cannot be built is said in one
+ * log line of its kind alone (S-7): no word of the note and no error text, which could quote what
+ * was stored.
+ */
+async function noteOf(
+	deps: ServiceDeps,
+	call_id: string,
+	log: DeliveryPorts["log"],
+): Promise<string | null> {
+	try {
+		const note = await inTransaction(deps, async (tx, own) => {
+			const before = (
+				await tx.execute<{ timeout: string }>(
+					sql`select current_setting('statement_timeout') as timeout`,
+				)
+			).rows[0]?.timeout;
+			// Thrown, the savepoint is rolled back and takes the timeout with it.
+			if (before === undefined) throw new Error("no statement_timeout");
+			await tx.execute(
+				sql.raw(`set local statement_timeout = ${NOTE_TIMEOUT_MS}`),
+			);
+			const [call] = await own.db
+				.select({ provider: calls.provider })
+				.from(calls)
+				.where(eq(calls.id, call_id));
+			const texted = CALL_NOTE_PROVIDERS.some(
+				(provider) => provider === call?.provider,
+			);
+			const built = texted ? await buildCallNote(own, call_id) : undefined;
+			await tx.execute(
+				sql`select set_config('statement_timeout', ${before}, true)`,
+			);
+			return built;
+		});
+		return note === undefined ? null : noteText(note);
+	} catch {
+		log?.("call_note_unbuilt", { source: "owner_alert" });
+		return null;
+	}
 }

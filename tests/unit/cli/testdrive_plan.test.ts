@@ -101,6 +101,7 @@ describe("what the shell holds", () => {
 			"PGPASSWORD",
 			"CARRIER_VOICE",
 			"DELIVERY_OWNER_ALERTS",
+			"DELIVERY_CALL_NOTES",
 			"DELIVERY_ALLOW_LIST",
 			"OWNER_ALERT_TO",
 			"ANTHROPIC_BASE_URL",

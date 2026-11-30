@@ -28,6 +28,8 @@ export const ON: DeliverySettings = {
 	follow_ups: true,
 	owner_alerts: true,
 	text_replies: true,
+	// F-01: off here too, so that no other file's calls send a note; its own files turn it on.
+	call_notes: false,
 	allow_list: { kind: "everyone" },
 	since: new Date(START.getTime() - 3_600_000),
 	max_age_ms: 24 * 3_600_000,
@@ -50,6 +52,7 @@ export const OFF: DeliverySettings = {
 	follow_ups: false,
 	owner_alerts: false,
 	text_replies: false,
+	call_notes: false,
 	allow_list: { kind: "nobody" },
 	since: undefined,
 };
