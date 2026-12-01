@@ -1,6 +1,17 @@
 import { z } from "zod";
 import { CARD_REDACTION_MARK } from "../../domain/safety/index.js";
-import { digitNormalText, scrub, scrubText } from "./agent_redact.js";
+import {
+	cardSpansIn,
+	redactSecurityCodes,
+	type Span,
+} from "../../domain/safety/redact_card_numbers.js";
+import {
+	cardsOutText,
+	digitNormalText,
+	scrub,
+	scrubText,
+	secretsOutText,
+} from "./agent_redact.js";
 
 /**
  * SHA-256 values, the one place they are declared and the one exception to the card scrub
@@ -151,12 +162,16 @@ export function scrubStored<T>(messages: T): T {
 /**
  * Scrubbed as ever, except a whole hash in `keep`. There is no placeholder: each string is cut
  * at its kept hashes, every piece between them is scrubbed, and the pieces are joined again with
- * the hashes between them (64 hex characters keep two pieces apart). A piece is checked together
- * with the digits at the edge of each kept hash it touches (F-1: a card may start in a hash's
- * last digits or end in its first ones); when a card crosses an edge, the piece's side of it is
- * redacted and the hash stays whole. The joined text is then cut and scrubbed the same way once
- * more; a hash that is no longer whole then is scrubbed with the rest. When an edge cannot be
- * told apart from what the scrub made of it, no hash in that string is kept (fail closed).
+ * the hashes between them (64 hex characters keep two pieces apart). A piece's cards are looked
+ * for in its digit normal form both alone and together with the digits at the edge of each kept
+ * hash it touches (F-1, V-2: a card may start in a hash's last digits or end in its first ones);
+ * a card that takes in a digit of the piece is redacted on the piece's side and the hash stays
+ * whole, while a card made of nothing but a hash's own edge digits is the hash and is left alone
+ * (V-1). When any piece held a card, a labelled security code is redacted in every piece (V-4).
+ * Secret shapes are taken out of each piece alone, so a hash's edge never hides one (V-3). The
+ * joined text is then cut and scrubbed the same way once more; a hash that is no longer whole
+ * then is scrubbed with the rest. A piece whose edge cannot be read in the normal form becomes a
+ * card mark (fail closed).
  */
 export function scrubKeeping<T>(value: T, keep: ReadonlySet<string>): T {
 	if (keep.size === 0) return scrub(value);
@@ -173,65 +188,91 @@ function scrubAround(text: string, keep: ReadonlySet<string>): string {
 	const kept = [...plain.matchAll(SHA256_IN_TEXT)].filter((match) =>
 		keep.has(match[0]),
 	);
-	const out: string[] = [];
+	if (kept.length === 0) return scrubText(plain);
+	const pieces: { text: string; cards: boolean }[] = [];
 	let cursor = 0;
 	for (let at = 0; at <= kept.length; at++) {
 		const next = kept[at];
 		const end = next === undefined ? plain.length : next.index;
-		const piece = scrubBetween(
-			plain.slice(cursor, end),
-			kept[at - 1]?.[0],
-			next?.[0],
+		pieces.push(
+			cardsBetween(plain.slice(cursor, end), kept[at - 1]?.[0], next?.[0]),
 		);
-		if (piece === undefined) return scrubText(plain);
-		out.push(piece);
-		if (next !== undefined) {
-			out.push(next[0]);
-			cursor = next.index + next[0].length;
-		}
+		if (next !== undefined) cursor = next.index + next[0].length;
 	}
+	const anyCard = pieces.some((piece) => piece.cards);
+	const out: string[] = [];
+	pieces.forEach((piece, at) => {
+		const coded = anyCard ? redactSecurityCodes(piece.text).text : piece.text;
+		out.push(secretsOutText(coded));
+		const hash = kept[at]?.[0];
+		if (hash !== undefined) out.push(hash);
+	});
 	return out.join("");
 }
 
 const LEADING_DIGITS = /^[0-9]*/;
 const TRAILING_DIGITS = /[0-9]*$/;
+/** A digit group of the card check (a digit, or a digit word). */
+const HOLDS_GROUP =
+	/[0-9]|\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/i;
 
 /**
- * A piece between kept hashes, scrubbed as it reads next to them: with the last digits of the
- * hash before it and the first digits of the hash after it. When those edges change nothing, it
- * is the piece scrubbed alone. When a card (or anything the scrub takes) crosses an edge, it is
- * the scrub of the whole, less each edge the scrub left as it was; an edge that went into a card
- * mark is left inside the mark, so the hash's own digits stay whole beside it. Undefined: an edge
- * came out as neither (the caller then keeps no hash).
+ * A piece between kept hashes, in the digit normal form with its cards redacted: the cards it
+ * holds alone, and every card read across an edge, with the last digits of the hash before it and
+ * the first digits of the hash after it, that takes in a group of the piece (only the piece's
+ * part is redacted, so the hash stays whole). A card wholly inside a hash's edge digits is the
+ * hash's own and is not a card here (V-1). `cards`: the piece held one. An edge that does not read
+ * the same in the normal form makes the whole piece a card mark (fail closed).
  */
-function scrubBetween(
+function cardsBetween(
 	piece: string,
 	before: string | undefined,
 	after: string | undefined,
-): string | undefined {
+): { text: string; cards: boolean } {
 	const head =
 		before === undefined ? "" : (TRAILING_DIGITS.exec(before)?.[0] ?? "");
 	const tail =
 		after === undefined ? "" : (LEADING_DIGITS.exec(after)?.[0] ?? "");
-	const alone = scrubText(piece);
-	if (head === "" && tail === "") return alone;
-	const whole = scrubText(head + piece + tail);
-	if (whole === head + alone + tail) return alone;
-	let middle = whole;
-	if (head !== "") {
-		if (middle.startsWith(head)) middle = middle.slice(head.length);
-		else if (!middle.startsWith(CARD_REDACTION_MARK)) return undefined;
+	const own = cardSpansIn(digitNormalText(piece));
+	const normal = own.text;
+	if (head === "" && tail === "") return cardsOutText(normal);
+	const joined = head + normal + tail;
+	const across = cardSpansIn(joined);
+	if (across.text !== joined) return { text: CARD_REDACTION_MARK, cards: true };
+	const edges: Span[] = [];
+	for (const span of across.spans) {
+		const start = Math.max(span.start, head.length) - head.length;
+		const end = Math.min(span.end, head.length + normal.length) - head.length;
+		if (start < end && HOLDS_GROUP.test(normal.slice(start, end)))
+			edges.push({ start, end });
 	}
-	if (tail !== "") {
-		if (middle.endsWith(tail))
-			middle = middle.slice(0, middle.length - tail.length);
-		else if (!middle.endsWith(CARD_REDACTION_MARK)) return undefined;
+	if (edges.length === 0) return cardsOutText(normal);
+	const marked = markSpans(normal, [...edges, ...own.spans]);
+	return { text: cardsOutText(marked).text, cards: true };
+}
+
+/** The text with each span (overlapping or touching spans as one) replaced by a card mark. */
+function markSpans(text: string, spans: readonly Span[]): string {
+	const sorted = [...spans].sort((a, b) => a.start - b.start);
+	let out = "";
+	let cursor = 0;
+	let open: Span | undefined;
+	for (const span of sorted) {
+		if (open !== undefined && span.start <= open.end) {
+			open = { start: open.start, end: Math.max(open.end, span.end) };
+			continue;
+		}
+		if (open !== undefined) {
+			out += text.slice(cursor, open.start) + CARD_REDACTION_MARK;
+			cursor = open.end;
+		}
+		open = span;
 	}
-	// The hashes are put back on either side: a hex character left at an edge would make one
-	// no longer whole, so the next pass would scrub it; never let a piece run into a hash.
-	if (/^[0-9a-f]/.test(middle) && head !== "") return undefined;
-	if (/[0-9a-f]$/.test(middle) && tail !== "") return undefined;
-	return middle;
+	if (open !== undefined) {
+		out += text.slice(cursor, open.start) + CARD_REDACTION_MARK;
+		cursor = open.end;
+	}
+	return out + text.slice(cursor);
 }
 
 /** Every hash under SHA256_RESULT_KEYS in a value that code wrote. */

@@ -165,7 +165,11 @@ const CODE_BEFORE_LABEL = new RegExp(
 	"gi",
 );
 
-function redactSecurityCodes(text: string): { text: string; count: number } {
+/** A labelled 3-4 digit security code redacted (the caller decides that the text held a card). */
+export function redactSecurityCodes(text: string): {
+	text: string;
+	count: number;
+} {
 	let count = 0;
 	const afterLabel = text.replace(
 		CODE_AFTER_LABEL,

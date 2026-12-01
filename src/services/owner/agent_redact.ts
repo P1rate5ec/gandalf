@@ -38,6 +38,20 @@ export function scrubText(text: string): string {
 	return scrub(text);
 }
 
+/**
+ * scrub's card stage alone, on a text already in the digit normal form: cards (and, when the
+ * text held one, labelled security codes) out; `cards` says whether it held one.
+ */
+export function cardsOutText(text: string): { text: string; cards: boolean } {
+	const out = redactDeepCounting(text);
+	return { text: String(out.value), cards: out.redactions > 0 };
+}
+
+/** scrub's last stage alone: token and key shapes out. */
+export function secretsOutText(text: string): string {
+	return String(secretsOut(text, 0));
+}
+
 function secretsOut(value: unknown, depth: number): unknown {
 	if (depth > 32) return null;
 	if (typeof value === "string")

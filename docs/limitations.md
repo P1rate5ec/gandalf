@@ -2044,13 +2044,25 @@ counts digits in it. A server SHA-256 passes unchanged. Nothing real was run.
 |---|---|---|
 | FL-198 | D-137 holds only on the owner registry's path. The speech path (`normalizeSpokenText`, `redactCardNumbers`, lanes rd2 and gandalf-up's up-sec) and the receptionist registry's `redactDeep` (`src/services/tool_invocations.ts`) do not yet call `digitNormalForm`, so the separator classes there still keep a card from the redactor | open, named 2026-11-30; until those lanes adopt `digitNormalForm` |
 | FL-199 | The owner registry now stores and shows every string in the digit normal form: marks that do not compose under NFC (Devanagari vowel signs, Arabic vowel marks, Thai) are lost from the owner agent's stored and shown text, and a terminal escape sequence keeps its printable bytes ("[31m"). Object keys are not normalised or scrubbed (as before) | open, named 2026-11-30 (m-2 implementer) |
-| FL-200 | Characters that draw as blank or join visually are not stripped by the digit normal form: U+2800 (Braille pattern blank, drawn as a space), spacing marks (Mc, for example U+0903) and the tatweel U+0640 (Lm). The redactor does not count across them, and the owner console (`src/cli/owner_console_render.ts`) drops U+2800 after its cleaner, so a split card can be shown joined on the console (receptionist-side code, outside m-2) | open, named 2026-11-30 (m-2 security review F-3) |
+| FL-200 | Characters that draw as blank or join visually are not stripped by the digit normal form: U+2800 (Braille pattern blank, drawn as a space), spacing marks (Mc, for example U+0903) and the tatweel U+0640 (Lm). The redactor does not count across them, and the owner console (`src/cli/owner_console_render.ts`) drops U+2800 after its cleaner, so a split card can be shown joined on the console (owner console code, outside m-2) | open, named 2026-11-30 (m-2 security review F-3) |
 | FL-201 | 773 number-like characters that are not decimal digits (`\p{No}` with no digit under NFKC: ❶-❾ U+2776-277E, ⓵-⓽ U+24F5-24FD, ⓫-⓿ U+24EB-24FF and others) are never folded to ASCII, so a card written in them (`❹❶❶❶…`) is not redacted although a model reads it as one | open, named 2026-11-30 (m-2 security review F-3); fix: fold `\p{No}` digit look-alikes by numeric value |
 | FL-202 | The computer tool's card refusal (`CARD_DIGITS`, `src/tools/owner/browser_tools.ts:20`) counts only ASCII digits split by whitespace or `-`, so `4111_1111_1111_1111`, `4111·1111…` or `4111:1111…` pass both the scrub and the refusal and can be typed into a web page. Same root as FL-181 (visible separators the redactor never counts) | open, named 2026-11-30 (m-2 security review F-3) |
 | FL-203 | The digit normal form drops joiners and direction marks from owner text as stored and shown: a ZWJ emoji sequence (`👨‍👩‍👧`) comes apart into its emoji, VS16 is dropped, and RLM/LRM go from Hebrew and Arabic text. Display only | open, named 2026-11-30 (m-2 security review F-4) |
 | FL-204 | The owner's spoken yes to a campaign (`src/services/owner/spoken_records.ts`, ~280-300) is said from the wording as it stands, not checked against the hash that was shown: an edit and a revert between the look and the yes (ABA) runs content that was not spoken. It needs two template edits inside that window, and the in-transaction `content_sha256` compare still holds | open, named 2026-11-30 (m-2 security review F-5) |
 
 Round 3 (security review F-1): a card that straddles a kept server hash (its first digits the hash's last ones, or its last digits the
-hash's first ones) is redacted on the text's side and the hash stays whole (`scrubKeeping` checks each piece with the edge digits of the
-kept hashes it touches; an edge it cannot place keeps no hash, fail closed). Proof: `npx vitest run tests/integration/owner/m2_round3.test.ts`
+hash's first ones) is redacted on the text's side (`scrubKeeping` checks each piece with the edge digits of the kept hashes it
+touches). Corrected by the round-3 verification: a hash whose own edge digit run is a Luhn number got card marks glued on (V-1), and the
+fallback for an edge it could not place scrubbed the whole string plainly, which re-read a folded-digit card as part of the hash's
+digits (V-2); both are fixed in round 4 below. Proof: `npx vitest run tests/integration/owner/m2_round3.test.ts`
 (270 passed, 2026-11-30; frozen REDs by another author, unedited) at `21b903cf`, tested in simulation only.
+
+Round 4 (round-3 verification V-1..V-4, M6): `scrubKeeping` reads each piece's cards in the digit normal form, alone and with the edge
+digits of the kept hashes it touches; a card that takes in a digit group of the piece is redacted on the piece's side, and a card made
+only of a hash's own edge digits is the hash and is left alone, so a server hash comes back byte-identical and still binds (V-1, also
+folded superscript and circled digits, V-2). Secret shapes are taken out of each piece alone (V-3), and when any piece held a card a
+labelled security code is redacted in every piece of that string (V-4). An edge that does not read the same in the normal form makes
+that piece a card mark (fail closed); there is no whole-string plain fallback any more. Still true: a date or phone number written right
+after a digit-ending kept hash is replaced by a card mark when it and the hash's edge digits form a Luhn window (about 2-5% of such
+hashes; the hash stays whole). Proof: `npx vitest run tests/integration/owner tests/unit/owner_agent` (48 files, 1699 passed, 1 skipped,
+3 todo, 2026-11-30; includes the frozen `m2_round4.test.ts` and `m2_round3.test.ts`, unedited), tested in simulation only.
