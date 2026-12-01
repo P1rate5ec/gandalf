@@ -7,16 +7,21 @@
  */
 import { parseBusinessConfig } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { anyLiveTask } from "../services/owner/agent_tasks.js";
 import { PAIR_CODE_MS, startPairing } from "../services/owner/phone_devices.js";
+import {
+	type ComputerOffHoldDeps,
+	heldFlagForMain,
+	NOT_CONSULTED,
+	whileComputerOff,
+} from "./computer_off_hold.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { serviceDeps } from "./service_deps.js";
 
-export interface OwnerPairDeps {
+export interface OwnerPairDeps extends ComputerOffHoldDeps {
 	/** stdin and stdout are both a terminal. */
 	readonly isTty: boolean;
-	/** The terminal, and nothing else. */
-	readonly write: (text: string) => void;
 	readonly start: () => Promise<{
 		code: string;
 		expires_at: Date;
@@ -27,28 +32,38 @@ export interface OwnerPairDeps {
 const REFUSE_NO_TTY =
 	"owner:pair: only a person at a terminal pairs a phone (stdin and stdout must both be a terminal). Nothing was started.\n";
 
-/** Starts one pairing and shows it on the terminal. Returns the exit code. */
+/**
+ * Starts one pairing and shows it on the terminal, only while the agent's Mac control is off
+ * (D-148). Returns the exit code.
+ */
 export async function runOwnerPair(deps: OwnerPairDeps): Promise<number> {
 	if (!deps.isTty) {
 		deps.write(REFUSE_NO_TTY);
 		return 1;
 	}
-	const started = await deps.start();
-	const minutes = PAIR_CODE_MS / 60_000;
-	deps.write(
-		[
-			"Pair your phone: open this link on it, or type the code in the app.",
-			"",
-			`  ${started.qr_url}`,
-			"",
-			`  Code: ${started.code}`,
-			"",
-			`It works once, for ${minutes} minutes (until ${started.expires_at.toISOString()} UTC).`,
-			"A phone that is already paired must be removed at this Mac first.",
-			"",
-		].join("\n"),
+	return whileComputerOff(
+		"owner:pair",
+		{ title: "pairing a phone", nothing: "Nothing was started." },
+		deps,
+		async () => {
+			const started = await deps.start();
+			const minutes = PAIR_CODE_MS / 60_000;
+			deps.write(
+				[
+					"Pair your phone: open this link on it, or type the code in the app.",
+					"",
+					`  ${started.qr_url}`,
+					"",
+					`  Code: ${started.code}`,
+					"",
+					`It works once, for ${minutes} minutes (until ${started.expires_at.toISOString()} UTC).`,
+					"A phone that is already paired must be removed at this Mac first.",
+					"",
+				].join("\n"),
+			);
+			return 0;
+		},
 	);
-	return 0;
 }
 
 async function main(): Promise<void> {
@@ -58,10 +73,13 @@ async function main(): Promise<void> {
 		process.exitCode = await runOwnerPair({
 			isTty,
 			write,
+			computerOff: NOT_CONSULTED,
+			tasksRunning: () => Promise.reject(new Error("not consulted")),
 			start: () => Promise.reject(new Error("not started")),
 		});
 		return;
 	}
+	const computerOff = heldFlagForMain();
 	const database_url = process.env.OWNER_DATABASE_URL ?? "";
 	if (database_url === "")
 		throw new EnvError(["OWNER_DATABASE_URL is missing"]);
@@ -75,6 +93,8 @@ async function main(): Promise<void> {
 		process.exitCode = await runOwnerPair({
 			isTty,
 			write,
+			computerOff,
+			tasksRunning: () => anyLiveTask(deps),
 			start: () => startPairing(deps),
 		});
 	} finally {

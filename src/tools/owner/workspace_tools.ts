@@ -12,6 +12,8 @@ import {
 
 const path = z.string().min(1).max(1024).describe("relative to the workspace");
 const NONE: OwnerToolResult = { status: "refused", code: "not_available" };
+/** The computer-off switch is held (Stop, or a pairing at the Mac: D-148): no shell either. */
+const KILLED: OwnerToolResult = { status: "refused", code: "killed" };
 const refusePath =
 	(use: "read" | "write") =>
 	(args: { path?: string | undefined }): string | undefined => {
@@ -139,6 +141,7 @@ async function run(
 	command: string,
 	options: { timeout_s: number; cwd?: string | undefined; network: boolean },
 ): Promise<OwnerToolResult> {
+	if (ctx.computerKilled?.() === true) return KILLED;
 	if (ctx.shell === undefined) return NONE;
 	const result: ShellResult = await ctx.shell.run(
 		{
@@ -205,6 +208,7 @@ const runCode = defineOwnerTool({
 	effects: () => ["sandbox_exec", "workspace"],
 	summary: (a) => `run a ${a.language} program in the workspace`,
 	async execute(ctx, a) {
+		if (ctx.computerKilled?.() === true) return KILLED;
 		if (ctx.workspace === undefined || ctx.shell === undefined) return NONE;
 		const name = `${ctx.run_id.slice(0, 8)}-${ctx.call_key.replace(/\W/g, "_")}.${EXTENSIONS[a.language]}`;
 		const file = `.owner_code/${name}`;

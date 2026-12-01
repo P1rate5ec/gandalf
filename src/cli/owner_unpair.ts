@@ -7,46 +7,61 @@
  */
 import { parseBusinessConfig } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { anyLiveTask } from "../services/owner/agent_tasks.js";
 import { unpairPhone } from "../services/owner/phone_devices.js";
+import {
+	type ComputerOffHoldDeps,
+	heldFlagForMain,
+	NOT_CONSULTED,
+	whileComputerOff,
+} from "./computer_off_hold.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { runCli } from "./run_cli.js";
 import { serviceDeps } from "./service_deps.js";
 
-export interface OwnerUnpairDeps {
+export interface OwnerUnpairDeps extends ComputerOffHoldDeps {
 	/** stdin and stdout are both a terminal. */
 	readonly isTty: boolean;
-	/** The terminal, and nothing else. */
-	readonly write: (text: string) => void;
 	readonly unpair: () => Promise<{ removed: boolean; voided: number }>;
 }
 
 const REFUSE_NO_TTY =
 	"owner:unpair: only a person at a terminal removes the phone (stdin and stdout must both be a terminal). Nothing was removed.\n";
 
-/** Removes the paired phone once and says what it did. Returns the exit code. */
+/**
+ * Removes the paired phone once and says what it did, only while the agent's Mac control is off
+ * (D-148). Returns the exit code.
+ */
 export async function runOwnerUnpair(deps: OwnerUnpairDeps): Promise<number> {
 	if (!deps.isTty) {
 		deps.write(REFUSE_NO_TTY);
 		return 1;
 	}
-	const done = await deps.unpair();
-	if (!done.removed) {
-		deps.write("No phone is paired. Nothing was removed.\n");
-		return 0;
-	}
-	const voided =
-		done.voided === 1
-			? "1 open approval that waited on it was voided"
-			: `${done.voided} open approvals that waited on it were voided`;
-	deps.write(
-		[
-			"The phone was removed: its secret and its key no longer work.",
-			`${voided}; ask again for anything still needed.`,
-			"Pair a phone again with pnpm owner:pair.",
-			"",
-		].join("\n"),
+	return whileComputerOff(
+		"owner:unpair",
+		{ title: "removing the phone", nothing: "Nothing was removed." },
+		deps,
+		async () => {
+			const done = await deps.unpair();
+			if (!done.removed) {
+				deps.write("No phone is paired. Nothing was removed.\n");
+				return 0;
+			}
+			const voided =
+				done.voided === 1
+					? "1 open approval that waited on it was voided"
+					: `${done.voided} open approvals that waited on it were voided`;
+			deps.write(
+				[
+					"The phone was removed: its secret and its key no longer work.",
+					`${voided}; ask again for anything still needed.`,
+					"Pair a phone again with pnpm owner:pair.",
+					"",
+				].join("\n"),
+			);
+			return 0;
+		},
 	);
-	return 0;
 }
 
 async function main(): Promise<void> {
@@ -56,10 +71,13 @@ async function main(): Promise<void> {
 		process.exitCode = await runOwnerUnpair({
 			isTty,
 			write,
+			computerOff: NOT_CONSULTED,
+			tasksRunning: () => Promise.reject(new Error("not consulted")),
 			unpair: () => Promise.reject(new Error("not started")),
 		});
 		return;
 	}
+	const computerOff = heldFlagForMain();
 	const database_url = process.env.OWNER_DATABASE_URL ?? "";
 	if (database_url === "")
 		throw new EnvError(["OWNER_DATABASE_URL is missing"]);
@@ -73,6 +91,8 @@ async function main(): Promise<void> {
 		process.exitCode = await runOwnerUnpair({
 			isTty,
 			write,
+			computerOff,
+			tasksRunning: () => anyLiveTask(deps),
 			unpair: () => unpairPhone(deps, "mac"),
 		});
 	} finally {

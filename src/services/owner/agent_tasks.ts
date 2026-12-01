@@ -112,6 +112,19 @@ export async function getTask(
 	return row;
 }
 
+/**
+ * Whether any owner task is live (running, or waiting on an approval or the owner): `owner:pair`
+ * and `owner:unpair` refuse while one is (D-148). A database that cannot answer throws.
+ */
+export async function anyLiveTask(deps: ServiceDeps): Promise<boolean> {
+	const [row] = await deps.db
+		.select({ id: ownerAgentTasks.id })
+		.from(ownerAgentTasks)
+		.where(isLive)
+		.limit(1);
+	return row !== undefined;
+}
+
 export function listTasks(
 	deps: ServiceDeps,
 	limit: number,

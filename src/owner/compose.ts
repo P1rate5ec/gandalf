@@ -26,6 +26,7 @@ import type {
 } from "../domain/owner_agent/surface.js";
 import type { ServiceDeps } from "../services/deps.js";
 import { createOwnerRegistry } from "../tools/owner/index.js";
+import { computerOffFlag } from "./computer_off.js";
 import { resaleDevices } from "./resale_devices.js";
 import { OwnerRunner } from "./runner.js";
 import { createSurface } from "./surface.js";
@@ -168,8 +169,8 @@ export function composeOwner(options: ComposeOptions): ComposedOwner {
 	mkdirSync(quarantine, { recursive: true, mode: 0o700 });
 	const killed =
 		options.killed ??
-		// The owner's switch: while this file exists nothing touches the computer.
-		(() => existsSync(resolve(realRepo, "var/owner_computer_off")));
+		// The owner's switch: while var/owner_computer_off exists nothing touches the computer.
+		computerOffFlag(realRepo).isSet;
 	const skills = new DiskSkillStore(catalogues, quarantine);
 	drivers.push({
 		name: "Skill search online",
