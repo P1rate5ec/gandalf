@@ -1252,3 +1252,17 @@ still his to check.
   Fail closed: a string that cannot be normalised is treated as holding a card.
 - Proof first: RD-2 table rows and REDs for each class, in the speech path AND the registry scrub (m-2 ground: `sha256_fields.ts`,
   `agent_redact.ts`). It is the top of the next run's handoff, ahead of RD-2's remaining rows.
+
+## D-150 2026-11-30: the D-137 normal form finds cards; redaction edits the original text (coordinator)
+
+- Source: D137-REDEEP review (`/private/tmp/claude-501/d137r-review.md` F1): `digitNormalForm` strips every combining mark and
+  invisible character everywhere, and four paths (website `withoutCards`, resale `cleanText`, spool `redactedCapture`, registry tool
+  args) now store that stripped text: Hindi, Hebrew, Arabic and Thai text is damaged ("मेरा" → "मरा"), emoji lose joiners and
+  variation selectors. No card leaks.
+- Ruling: the normal form is for detection only. `digit_normal_form.ts` gains one shared function that returns the normal text and,
+  for each normal-text index, the original index range it came from. Redaction finds card spans (and security codes) in the normal
+  text, maps each span back to the smallest original range covering it (including the invisibles and marks inside the span), and
+  replaces only that range in the original text. Every character outside a redacted range is kept byte-identical. If the map cannot be
+  built, the whole value is redacted (fail closed, as D-137).
+- Applies to every D-137 user: lane d137-redeep (built here first), then lane m2-hash (`agent_redact` / `sha256_fields`) and lane rd2
+  (speech path), each bringing the shared file byte-identical.
