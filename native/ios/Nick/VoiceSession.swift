@@ -120,8 +120,14 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         link = initialLink(store)
         audio.onUtterance = { [weak self] wav in Task { await self?.sendUtterance(wav) } }
         approvals.decide = { [weak self] d in
-            try await self?.transport.decide(approvalID: d.approvalID, approve: d.approve, keyID: d.keyID,
-                                             signature: d.signature)
+            guard let self else { return }
+            do {
+                try await transport.decide(approvalID: d.approvalID, approve: d.approve, keyID: d.keyID,
+                                           signature: d.signature)
+            } catch {
+                await lostIfUnauthorized(error)
+                throw error
+            }
         }
         approvals.postKey = { [weak self] signer in await self?.registerKey(signer) }
         guard system else { return }
@@ -321,11 +327,22 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     }
 
     /// The computer no longer knows this phone: forgotten here too (by forgetIfUnauthorized), back to pairing.
+    /// Its approval cards go too (iOS review 2 m2); goIdle drops its speech.
     private func lostPairing() async {
         await goIdle()
+        approvals.clearAll()
         pairing = store.load()
         link = .needsPairing
         lastError = LinkStatus.needsPairing.message(pcName: "your computer")
+    }
+
+    /// iOS review 2 n2: a 401 from any call (decide, say, hear, key, stop) means what it means on the stream: the
+    /// computer no longer knows this phone. true when it was one (the pairing is then forgotten).
+    @discardableResult
+    private func lostIfUnauthorized(_ error: Error) async -> Bool {
+        guard forgetIfUnauthorized(error, store: store) else { return false }
+        await lostPairing()
+        return true
     }
 
     /// iOS has no "is Local Network allowed?" call; a denied app's connection reports it as the path's reason.
@@ -371,7 +388,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
                 guard !Task.isCancelled else { break }
                 do {
                     try await connect()
-                    lastError = nil
+                    if !Task.isCancelled { lastError = nil }  // a 401 on the key went idle meanwhile: keep its words
                     break
                 } catch {
                     await failed(error)
@@ -401,6 +418,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
             turnID = heard.turnID
         } catch {
             AppLog.record("utterance not sent: \(errorCodes(error))")
+            if await lostIfUnauthorized(error) { return }
             cue(.relay(RelayStatus(state: "didnt_catch")))
         }
     }
@@ -416,7 +434,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
             lastUpload = "Sent"
             return true
         } catch {
-            lastUpload = "Not sent. Try again."
+            lastUpload = await lostIfUnauthorized(error) ? nil : "Not sent. Try again."
             return false
         }
     }
@@ -500,6 +518,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         } catch let PairingError.http(status) {
             return status
         } catch {
+            if await lostIfUnauthorized(error) { return 401 }
             return nil
         }
     }
@@ -548,10 +567,12 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         guard let q = parsePairURL(raw) else {
             return "That isn't a pairing link for your Mac. At the Mac, run \(pairCommand) and scan the code it shows."
         }
-        let key = approvals.signer.map { PhoneKey(keyID: $0.keyID, pub: $0.publicKeyX963) }
+        let key = approvals.keyForPairing()  // a new key only if Face ID changed since the last one
         do {
             let p = try await transport.pair(q, deviceName: UIDevice.current.name, key: key)
             if state != .idle { await goIdle() } // a new pairing: drop the conversation with the old one
+            dropSpeech()
+            approvals.clearAll()  // iOS review 2 m2: nothing the old computer asked is signed for the new one
             try store.save(p)
             pairing = store.load()
             link = .ok
@@ -568,6 +589,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     /// Forgets the paired computer on this phone (the Mac removes the phone on its side).
     func forget() async {
         await goIdle()
+        approvals.clearAll()
         store.clear()
         pairing = nil
         lastReply = nil

@@ -294,6 +294,33 @@ final class SSEParserTests: XCTestCase {
         XCTAssertEqual(parse("event: x\ndata: 1\n"), [])  // not dispatched until the blank line
     }
 
+    /// iOS review 2 n1: one message is at most `maxMessage` bytes. Past that the rest of the event is skipped up to
+    /// its blank line (a later `event:` line in it brings nothing back), and the next event parses.
+    func testAnOverlongMessageIsDroppedWholeAndTheNextOneParses() {
+        let cap = SSEParser.maxMessage
+        XCTAssertEqual(cap, 256 << 10)
+        // Many short data lines that add up to more than the cap.
+        let line = Data(("data: " + String(repeating: "b", count: 1000) + "\n").utf8)
+        var p = SSEParser()
+        var out: [SSEMessage] = []
+        for _ in 0 ..< (cap / line.count + 2) { out += p.push(line) }
+        out += p.push(Data("event: reply\ndata: {}\n\n".utf8))  // still the overlong message, up to its blank line
+        XCTAssertEqual(out, [])
+        XCTAssertEqual(p.push(Data("event: reply\ndata: {\"ok\":1}\n\n".utf8)),
+                       [SSEMessage(event: "reply", data: "{\"ok\":1}")])
+        // One overlong line, then more lines of the same message: all of it dropped.
+        let huge = "data: " + String(repeating: "a", count: cap) + "\n"
+        XCTAssertEqual(parse("event: status\n" + huge + "event: reply\ndata: {}\n\nevent: x\ndata: 1\n\n"),
+                       [SSEMessage(event: "x", data: "1")])
+        // Just under the cap: delivered whole.
+        let fits = String(repeating: "c", count: cap - 64)
+        XCTAssertEqual(parse("event: reply\ndata: \(fits)\n\n"), [SSEMessage(event: "reply", data: fits)])
+        // Keep-alive comments are never kept, so however many come they never add up to the cap.
+        var k = SSEParser()
+        for _ in 0 ..< 40000 { _ = k.push(Data(": keep-alive\n".utf8)) }
+        XCTAssertEqual(k.push(Data("data: 1\n\n".utf8)), [SSEMessage(event: "message", data: "1")])
+    }
+
     func testEventsDecodeOrAreSkipped() {
         XCTAssertEqual(PhoneEvent(sse: SSEMessage(event: "status", data: #"{"turn_id":"t","state":"heard"}"#)),
                        .status(turnID: "t", state: "heard", label: nil))

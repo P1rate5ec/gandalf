@@ -25,6 +25,9 @@ final class FakeTransport: VoiceTransport {
     var connectError: Error?
     var utteranceError: Error?
     var pairError: Error?
+    var decideError: Error?
+    var textError: Error?
+    var keyError: Error?
     /// What the server "heard" in every utterance.
     var heardText = "heard you"
 
@@ -52,7 +55,10 @@ final class FakeTransport: VoiceTransport {
                        certSHA256: q.certSHA256)
     }
 
-    func registerKey(_ key: PhoneKey) async throws { keys.append(key) }
+    func registerKey(_ key: PhoneKey) async throws {
+        if let e = keyError { keyError = nil; throw e }
+        keys.append(key)
+    }
 
     func connect(base: URL, secret: String) async throws {
         connects += 1
@@ -68,6 +74,7 @@ final class FakeTransport: VoiceTransport {
     }
 
     func sendText(_ text: String) async throws -> String {
+        if let e = textError { textError = nil; throw e }
         texts.append(text)
         turns += 1
         return "turn-\(turns)"
@@ -96,6 +103,7 @@ final class FakeTransport: VoiceTransport {
     }
 
     func decide(approvalID: String, approve: Bool, keyID: String?, signature: Data?) async throws {
+        if let e = decideError { decideError = nil; throw e }
         decisions.append(Decision(approvalID: approvalID, approve: approve, keyID: keyID, signature: signature))
     }
 

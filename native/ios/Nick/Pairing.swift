@@ -15,7 +15,7 @@ struct PairPayload: Equatable {
     let certSHA256: String?
 }
 
-/// nil unless v == 1, a code is present, and the base URL is https on a Tailscale name (`*.ts.net`, which
+/// nil unless v == 1, a code is present, and the base URL is https on a Tailscale name (any port 1 to 65535) (`*.ts.net`, which
 /// `tailscale serve` covers with a publicly trusted certificate: system trust, ATS on, nothing pinned; spec D3).
 /// A LAN link (`m=lan`, a raw address with a self-signed certificate to pin) or any other host is refused.
 func parsePairURL(_ s: String) -> PairPayload? {
@@ -29,6 +29,7 @@ func parsePairURL(_ s: String) -> PairPayload? {
           q("m") == nil || q("m") == NetMode.tailscale.rawValue,
           let u = q("u"), let base = URL(string: u), base.scheme?.lowercased() == "https",
           base.user == nil, base.password == nil,
+          (base.port.map { (1 ... 65535).contains($0) } ?? true),  // iOS review 2 n2: no port past 65535
           let host = base.host?.lowercased(), isTailscaleName(host),
           let code = q("c") else { return nil }
     return PairPayload(mode: .tailscale, baseURL: base, code: code, pcName: q("n") ?? host, certSHA256: nil)

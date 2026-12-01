@@ -19,6 +19,7 @@ struct ApprovalSheet: View {
         .background(Pebble.bg.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .interactiveDismissDisabled()  // answer it: approve or refuse
+        .onAppear { center.reloadSigner() }  // iOS review 2 m1: a key not readable while locked loads now
     }
 
     private func content(now: Date) -> some View {

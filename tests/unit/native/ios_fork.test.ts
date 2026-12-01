@@ -272,6 +272,25 @@ describe("codemagic.yaml", () => {
 		expect(flight.triggering).toBeUndefined(); // manual only
 		expect(typeof flight.integrations?.app_store_connect).toBe("string");
 
+		// iOS review 2 n2: both workflows run one pinned XcodeGen, a release download checked against its
+		// SHA-256 before it runs, never whatever `brew install xcodegen` gives that day.
+		for (const name of ["ios-test", "ios-testflight"]) {
+			const s = scriptText(w[name] as Workflow);
+			expect(s, name).not.toMatch(/brew install xcodegen/);
+			expect(s, name).toContain("XCODEGEN_VERSION=2.46.0");
+			expect(s, name).toContain(
+				"XCODEGEN_SHA256=4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806",
+			);
+			expect(s, name).toContain(
+				"https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip",
+			);
+			expect(s, name).toMatch(/shasum -a 256 -c/);
+			expect(s.indexOf("shasum -a 256 -c"), name).toBeLessThan(
+				s.indexOf("xcodegen generate"),
+			);
+			expect(s, name).toContain("xcodegen generate");
+		}
+
 		// Nothing identifying or secret: no keys, no numeric app id, no Apple team id.
 		const text = read(CODEMAGIC);
 		expect(text).not.toMatch(/-----BEGIN/);

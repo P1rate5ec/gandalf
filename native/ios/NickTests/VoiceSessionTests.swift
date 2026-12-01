@@ -209,6 +209,104 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .idle)
     }
 
+    // MARK: iOS review 2 m2 and n2: nothing from a pairing outlives it, and any 401 ends it
+
+    /// Voice on, one approval card open, one reply playing and one queued.
+    private func cardAndSpeech() async {
+        await session.toggle()
+        transport.emit(.approval(request(id: "a1")))
+        transport.emit(.reply(turnID: "t1", text: "first"))
+        transport.emit(.reply(turnID: "t2", text: "second"))
+        await eventually("a card, a reply playing and one queued") {
+            approvals.cards.count == 1 && audio.isPlaying && session.queuedSpeech == 1
+        }
+    }
+
+    private func assertNothingLeft(_ what: String) {
+        XCTAssertTrue(approvals.cards.isEmpty, what)
+        XCTAssertEqual(session.queuedSpeech, 0, what)
+        XCTAssertFalse(audio.isPlaying, what)
+    }
+
+    func testForgetDropsCardsAndSpeech() async {
+        await cardAndSpeech()
+        await session.forget()
+        assertNothingLeft("forget")
+    }
+
+    func testPairingAnotherComputerDropsCardsAndSpeech() async {
+        await cardAndSpeech()
+        let err = await session.pair(link: "nick://pair?v=1&u=https%3A%2F%2Fother.tail1.ts.net&c=c0de&n=Other")
+        XCTAssertNil(err)
+        assertNothingLeft("pair")
+        XCTAssertEqual(store.load()?.pcName, "Other")
+    }
+
+    func testAFailedPairingKeepsTheCards() async {
+        await cardAndSpeech()
+        transport.pairError = PairingError.refused(409, code: "bad_code")
+        _ = await session.pair(link: "nick://pair?v=1&u=https%3A%2F%2Fother.tail1.ts.net&c=c0de&n=Other")
+        XCTAssertEqual(approvals.cards.count, 1)  // still paired with the Mac that asked
+        XCTAssertEqual(store.load()?.pcName, "Mac")
+    }
+
+    func testA401OnTheStreamDropsCardsAndSpeech() async {
+        await cardAndSpeech()
+        transport.fail(PairingError.unauthorized)
+        await eventually("back to pairing") { session.link == .needsPairing }
+        assertNothingLeft("401 on the stream")
+    }
+
+    private func assertForgotten(_ what: String) {
+        XCTAssertNil(store.load(), what)
+        XCTAssertNil(session.pairing, what)
+        XCTAssertEqual(session.state, .idle, what)
+        XCTAssertEqual(session.link, .needsPairing, what)
+        XCTAssertTrue(approvals.cards.isEmpty, what)
+    }
+
+    func testA401OnADecisionForgetsThePairing() async {
+        await session.toggle()
+        transport.emit(.approval(request(id: "a1")))
+        await eventually("the card") { !approvals.cards.isEmpty }
+        transport.decideError = PairingError.unauthorized
+        _ = await approvals.deny(approvals.cards[0])
+        assertForgotten("decide")
+    }
+
+    func testA401OnTypedTextForgetsThePairing() async {
+        await session.toggle()
+        transport.textError = PairingError.unauthorized
+        let sent = await session.sendText("call Dana")
+        XCTAssertFalse(sent)
+        assertForgotten("say")
+    }
+
+    func testA401OnAnUtteranceForgetsThePairing() async {
+        await session.toggle()
+        transport.utteranceError = PairingError.unauthorized
+        audio.utter(wav)
+        await eventually("back to pairing") { session.link == .needsPairing }
+        assertForgotten("hear")
+    }
+
+    func testA401OnTheKeyForgetsThePairing() async {
+        transport.keyError = PairingError.unauthorized
+        await session.toggle()  // every connect registers the key
+        assertForgotten("key")
+    }
+
+    func testOtherFailuresKeepThePairing() async {
+        await session.toggle()
+        transport.textError = PairingError.refused(429, code: "rate_limited")
+        _ = await session.sendText("x")
+        transport.utteranceError = URLError(.timedOut)
+        audio.utter(wav)
+        await eventually("say that again") { session.cues.cue == .didntCatch }
+        XCTAssertNotNil(store.load())
+        XCTAssertEqual(session.state, .listening)
+    }
+
     func testTheLinkEventMovesTheStatusLine() async {
         await session.toggle()
         XCTAssertEqual(session.shownRoom, .up)

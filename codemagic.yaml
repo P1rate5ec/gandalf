@@ -3,6 +3,7 @@
 # Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see native/ios/PROVENANCE.md.
 #
 # Nothing identifying or secret lives here. The app's names come from native/ios/naming.env.
+# Both workflows run one pinned XcodeGen release (version and SHA-256 below), never `brew install xcodegen`.
 # ios-testflight needs, in Bobby's Codemagic team (set up by him, never by an agent):
 #   - an App Store Connect API key integration named in `integrations.app_store_connect` below;
 #   - an environment group `nick_signing` holding the certificate private key that
@@ -38,7 +39,17 @@ workflows:
           for v in APP_NAME APP_SLUG BUNDLE_ID; do
             eval "val=\${$v:-}"; [ -n "$val" ] || { echo "missing $v in naming.env"; exit 1; }
           done
-          command -v xcodegen >/dev/null || brew install xcodegen
+          # XcodeGen pinned (iOS review 2 n2): this release's zip, checked against its SHA-256 before it runs.
+          XCODEGEN_VERSION=2.46.0
+          XCODEGEN_SHA256=4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+          XG_DIR="$HOME/xcodegen-$XCODEGEN_VERSION"
+          rm -rf "$XG_DIR" && mkdir -p "$XG_DIR"
+          curl -fsSL -o "$XG_DIR/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $XG_DIR/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$XG_DIR/xcodegen.zip" -d "$XG_DIR"
+          export PATH="$XG_DIR/xcodegen/bin:$PATH"
+          xcodegen --version | grep -qx "Version: $XCODEGEN_VERSION"
           xcodegen generate
       - name: Simulator (a fresh iPhone 16, booted by its UDID)
         script: |
@@ -96,7 +107,17 @@ workflows:
           for v in APP_NAME APP_SLUG BUNDLE_ID; do
             eval "val=\${$v:-}"; [ -n "$val" ] || { echo "missing $v in naming.env"; exit 1; }
           done
-          command -v xcodegen >/dev/null || brew install xcodegen
+          # XcodeGen pinned (iOS review 2 n2): this release's zip, checked against its SHA-256 before it runs.
+          XCODEGEN_VERSION=2.46.0
+          XCODEGEN_SHA256=4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+          XG_DIR="$HOME/xcodegen-$XCODEGEN_VERSION"
+          rm -rf "$XG_DIR" && mkdir -p "$XG_DIR"
+          curl -fsSL -o "$XG_DIR/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $XG_DIR/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$XG_DIR/xcodegen.zip" -d "$XG_DIR"
+          export PATH="$XG_DIR/xcodegen/bin:$PATH"
+          xcodegen --version | grep -qx "Version: $XCODEGEN_VERSION"
           xcodegen generate
       - name: Code signing
         script: |

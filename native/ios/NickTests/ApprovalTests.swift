@@ -67,6 +67,17 @@ final class RecordingSigner: ApprovalSigner {
     }
 }
 
+/// A key whose signature always fails: Face ID re-enrolled (`invalidated`), or Face ID cancelled.
+struct BrokenSigner: ApprovalSigner {
+    struct Failed: Error {}
+    var invalidated = true
+    let inner = SoftwareSigner()
+    var keyID: String { inner.keyID }
+    var publicKeyX963: Data { inner.publicKeyX963 }
+    func sign(_: Data, reason _: String) throws -> Data { throw Failed() }
+    func isInvalidated(by _: Error) -> Bool { invalidated }
+}
+
 /// Plan Task 9: the approval sheet on signed decisions (spec D6, contract ruling R7). Software keys: the simulator
 /// has no Secure Enclave.
 @MainActor
@@ -216,6 +227,95 @@ final class ApprovalTests: XCTestCase {
         c.close("a1")
         XCTAssertTrue(c.cards.isEmpty)
         XCTAssertNil(c.refusals["a1"])
+    }
+
+    // MARK: iOS review 2 m1: the key while the phone is locked, and after Face ID changed
+
+    func testOnlyAMissingKeyIsMadeAnyOtherKeychainErrorWaits() {
+        XCTAssertEqual(keyLoadStep(errSecSuccess), .use)
+        XCTAssertEqual(keyLoadStep(errSecItemNotFound), .create)
+        XCTAssertEqual(keyLoadStep(errSecInteractionNotAllowed), .retryLater)  // the phone is locked
+        XCTAssertEqual(keyLoadStep(errSecAuthFailed), .retryLater)
+        XCTAssertEqual(keyLoadStep(errSecNotAvailable), .retryLater)
+    }
+
+    func testOnlyAChangedFaceIDMakesAFailedSignatureABrokenKey() {
+        let a = Data([1]), b = Data([2])
+        XCTAssertTrue(biometryChanged(cancelled: false, stored: a, current: b))  // faces added or removed
+        XCTAssertTrue(biometryChanged(cancelled: false, stored: a, current: nil))  // Face ID turned off
+        XCTAssertFalse(biometryChanged(cancelled: false, stored: a, current: a))  // not him, or not now
+        XCTAssertFalse(biometryChanged(cancelled: true, stored: a, current: b))  // he cancelled
+        XCTAssertFalse(biometryChanged(cancelled: false, stored: nil, current: b))  // no record: can't tell
+    }
+
+    func testALockedPhoneLoadsTheKeyLaterAndNeverMakesANewOne() async {
+        let key = RecordingSigner()
+        var loads = 0, renews = 0
+        let c = ApprovalCenter(load: { loads += 1; return loads <= 2 ? .later : .ready(key) },
+                               renew: { renews += 1; return .ready(SoftwareSigner()) })
+        c.decide = { [weak self] in self?.decisions.append($0) }
+        XCTAssertNil(c.signer)  // made while locked (a Lock Screen control): no key in memory yet
+        XCTAssertNotNil(c.keyProblem)
+        c.reloadSigner()  // the app comes forward, still locked
+        XCTAssertNil(c.signer)
+        c.show(request(id: "a1"))
+        let err = await c.approve(c.cards[0])  // unlocked now: the key loads before signing
+        XCTAssertNil(err)
+        XCTAssertEqual(key.signed.count, 1)
+        XCTAssertEqual(decisions.first?.keyID, key.keyID)
+        XCTAssertNil(c.keyProblem)
+        c.reloadSigner()
+        XCTAssertEqual(loads, 3)  // loaded once it worked, not again
+        XCTAssertEqual(renews, 0)  // never a new key behind his back
+    }
+
+    func testAKeyFaceIDNoLongerOpensAsksToPairAgainAndOnlyPairingMakesANewOne() async throws {
+        let fresh = RecordingSigner()
+        var renews = 0
+        let c = ApprovalCenter(load: { .ready(BrokenSigner()) }, renew: { renews += 1; return .ready(fresh) })
+        c.decide = { [weak self] in self?.decisions.append($0) }
+        c.show(request(id: "a1"))
+        let err = await c.approve(c.cards[0])
+        XCTAssertEqual(err, ApprovalCenter.pairAgain)
+        XCTAssertEqual(c.keyProblem, ApprovalCenter.pairAgain)
+        XCTAssertNil(c.signer)
+        XCTAssertEqual(decisions, [])
+        c.reloadSigner()  // the broken key is not loaded again, and no new one is made
+        XCTAssertNil(c.signer)
+        XCTAssertEqual(renews, 0)
+        let key = c.keyForPairing()  // Pair again: only now a new key, sent with the pairing
+        XCTAssertEqual(renews, 1)
+        XCTAssertEqual(key, PhoneKey(keyID: fresh.keyID, pub: fresh.publicKeyX963))
+        XCTAssertNil(c.keyProblem)
+        // A stored key that no longer unwraps at load: the same "pair again", no new key.
+        let gone = ApprovalCenter(load: { .invalidated }, renew: { renews += 1; return .ready(fresh) })
+        XCTAssertEqual(gone.keyProblem, ApprovalCenter.pairAgain)
+        XCTAssertEqual(renews, 1)
+    }
+
+    func testACancelledFaceIDKeepsTheKey() async {
+        let c = ApprovalCenter(signer: BrokenSigner(invalidated: false))
+        c.decide = { [weak self] in self?.decisions.append($0) }
+        c.show(request(id: "a1"))
+        let err = await c.approve(c.cards[0])
+        XCTAssertEqual(err, "Face ID didn't confirm it, so nothing was approved.")
+        XCTAssertNotNil(c.signer)
+        XCTAssertNil(c.keyProblem)
+        XCTAssertEqual(c.cards.count, 1)  // he can try again
+    }
+
+    // MARK: iOS review 2 m2
+
+    func testClearAllDropsEveryCardAndSettledRefusal() async {
+        let c = center(RecordingSigner())
+        c.show(request(id: "a1"))
+        c.show(request(id: "a2"))
+        c.decide = { _ in throw PairingError.refused(409, code: "already_decided") }
+        _ = await c.approve(c.cards[0])
+        XCTAssertNotNil(c.refusals["a1"])
+        c.clearAll()
+        XCTAssertTrue(c.cards.isEmpty)
+        XCTAssertTrue(c.refusals.isEmpty)
     }
 
     func testKeyStatusAndConnectedRegistersEveryTime() async {

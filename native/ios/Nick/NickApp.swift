@@ -17,11 +17,14 @@ struct NickApp: App {
 struct RootView: View {
     @ObservedObject var session: VoiceSession
     @ObservedObject var approvals = ApprovalCenter.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
             if session.pairing == nil { PairView(session: session) } else { ContentView(session: session) }
         }
+        // iOS review 2 m1: started while the phone was locked (a Lock Screen control), the approval key loads now.
+        .onChange(of: scenePhase) { _, phase in if phase == .active { approvals.reloadSigner() } }
         // O-0139: the computer is asking (payment, risky action, computer control). Oldest first.
         .sheet(item: Binding(get: { approvals.cards.first }, set: { _ in })) { ApprovalSheet(center: approvals, card: $0) }
     }

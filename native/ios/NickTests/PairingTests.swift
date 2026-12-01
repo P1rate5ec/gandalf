@@ -43,6 +43,15 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(p.baseURL.port, 8443)
     }
 
+    /// iOS review 2 n2: a port is 1 to 65535.
+    func testParseRefusesAPortOutOfRange() throws {
+        XCTAssertNil(parsePairURL(link("v=1&u=https://pc.tail1.ts.net:99999&c=abc")))
+        XCTAssertNil(parsePairURL(link("v=1&u=https://pc.tail1.ts.net:65536&c=abc")))
+        XCTAssertNil(parsePairURL(link("v=1&u=https://pc.tail1.ts.net:0&c=abc")))
+        XCTAssertEqual(try XCTUnwrap(parsePairURL(link("v=1&u=https://pc.tail1.ts.net:65535&c=abc"))).baseURL.port, 65535)
+        XCTAssertEqual(try XCTUnwrap(parsePairURL(link("v=1&u=https://pc.tail1.ts.net&c=abc"))).baseURL.port, nil)
+    }
+
     func testParseRejectsWrongVersion() {
         XCTAssertNil(parsePairURL(link("v=2&m=tailscale&u=https://pc.ts.net&c=abc&n=pc")))
         XCTAssertNil(parsePairURL(link("m=tailscale&u=https://pc.ts.net&c=abc&n=pc")))

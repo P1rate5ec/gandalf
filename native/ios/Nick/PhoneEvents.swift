@@ -12,11 +12,19 @@ struct SSEMessage: Equatable, Sendable {
 /// `id` and `retry` are ignored; a message without data is not dispatched. Pure: fed bytes as they arrive, so a
 /// line (or a UTF-8 character) split across reads still parses.
 struct SSEParser {
-    /// A longer line is dropped (with the rest of its message), so a broken server can't grow memory without end.
-    static let maxLine = 1 << 20
+    /// The most one message may hold (its lines and their line ends; comments don't count). A longer message is
+    /// dropped whole: everything up to its blank line is skipped, so a broken server can't grow memory without
+    /// end and no tail of it is ever dispatched (iOS review 2 n1).
+    static let maxMessage = 256 << 10
 
     private var line: [UInt8] = []
-    private var overlong = false
+    /// Bytes on the current line, kept or not (0 at its end means a blank line).
+    private var lineLength = 0
+    private var inComment = false
+    /// Bytes of the message so far (its finished lines).
+    private var messageBytes = 0
+    /// Past `maxMessage`: skip to the next blank line.
+    private var skipping = false
     private var afterCR = false
     private var event = ""
     private var data: [String] = []
@@ -31,7 +39,10 @@ struct SSEParser {
         case 0x0A: return endLine()
         case 0x0D: afterCR = true; return endLine()
         default:
-            if line.count < Self.maxLine { line.append(byte) } else { overlong = true }
+            if lineLength == 0, byte == 0x3A { inComment = true }  // ":" first: a comment, never kept
+            lineLength += 1
+            if inComment || skipping { return nil }
+            if messageBytes + line.count + 1 > Self.maxMessage { skipRestOfMessage() } else { line.append(byte) }
             return nil
         }
     }
@@ -42,22 +53,28 @@ struct SSEParser {
         return out
     }
 
+    private mutating func skipRestOfMessage() {
+        skipping = true
+        line.removeAll()
+        data = []
+        event = ""
+        hasData = false
+    }
+
     private mutating func endLine() -> SSEMessage? {
-        defer { line.removeAll(keepingCapacity: true) }
-        if overlong {  // drop this line and the message it belongs to
-            overlong = false
-            hasData = false
-            data = []
-            event = ""
-            return nil
+        defer {
+            line.removeAll(keepingCapacity: true)
+            lineLength = 0
+            inComment = false
         }
-        if line.isEmpty {
-            defer { event = ""; data = []; hasData = false }
-            guard hasData else { return nil }
+        if lineLength == 0 {  // a blank line ends the message
+            defer { event = ""; data = []; hasData = false; messageBytes = 0; skipping = false }
+            guard !skipping, hasData else { return nil }
             return SSEMessage(event: event.isEmpty ? "message" : event, data: data.joined(separator: "\n"))
         }
+        if inComment || skipping { return nil }
+        messageBytes += line.count + 1
         let text = String(decoding: line, as: UTF8.self)
-        if text.hasPrefix(":") { return nil }
         var field = Substring(text)
         var value = Substring("")
         if let colon = text.firstIndex(of: ":") {
