@@ -144,17 +144,18 @@ describe("all 30: every outbound trigger decides from what it is given", () => {
 	});
 
 	it("E-02: a function whose needs are missing from the schema is still decided from the supplied facts (the engine does not query)", () => {
-		let withMissing = 0;
+		const stillMissing: string[] = [];
 		for (const e of OUTBOUND) {
-			if (!e.fn.needs.some((n) => n.state === "missing")) continue;
-			withMissing++;
+			const missing = e.fn.needs.filter((n) => n.state === "missing");
+			if (missing.length === 0) continue;
+			for (const n of missing) stillMissing.push(`${e.fn.number} ${n.value ?? n.field}`);
 			const value = input(e);
 			if (e.trigger.tier === 4) value.approval = approvalFor(value);
 			expect(run(value).outcome, label(e)).toBe("send");
 		}
 		/* REG-GREEN: the registry no longer claims the engine's own tables missing, so only the
 		 * entries still short of a field (1 and 26: an unanswered call; 16: a chat session) remain. */
-		expect(withMissing).toBeGreaterThan(0);
+		expect([...new Set(stillMissing)].sort()).toEqual(["1 not_answered", "16 a web chat session (phase 6)", "26 not_answered"]);
 	});
 
 	it("E-01: the same candidate with its switch off is not sent", () => {
