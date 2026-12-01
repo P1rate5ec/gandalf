@@ -272,10 +272,11 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, and the tasks and leads pages' five", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(13);
+		// F-03a: add, done or cancel, close, a hold's two answers, a lead's step.
+		expect(printed.match(/POST/g)).toHaveLength(18);
 		expect(printed).toContain("photo (POST)");
 		expect(printed).toContain("look (POST)");
 		expect(printed).toContain("propose (POST)");
@@ -305,6 +306,12 @@ describe("read-only", () => {
 			`/jobs/${id}/photos`,
 			`/jobs/${id}/photos/${id}/remove`,
 			"/approvals/message/approve",
+			// F-03a: one route each; cancel and the hold's stop are the same routes.
+			"/tasks/add",
+			`/tasks/${id}/done`,
+			`/urgent/task/${id}/close`,
+			`/tasks/${id}/hold/clear`,
+			`/leads/${id}/step`,
 		];
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed.match(/POST/g)).toHaveLength(writes.length);

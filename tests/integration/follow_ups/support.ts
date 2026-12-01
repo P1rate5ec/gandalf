@@ -8,6 +8,7 @@ import {
 import type { SettingKey } from "../../../src/domain/automations/run/settings.js";
 import type { TemplateTrigger } from "../../../src/domain/automations/run/templates.js";
 import { STARTER_TEMPLATES } from "../../../src/domain/automations/run/templates.js";
+import { recordInboundMessage } from "../../../src/services/follow_ups/inbound_messages.js";
 import {
 	recordConsent,
 	setContactTimezone,
@@ -167,3 +168,42 @@ export const sentFor = async (w: World, trigger: string) =>
 	(await outbox(w)).filter((row) => row.triggerId === trigger);
 export const ownerTasks = (w: World) =>
 	w.deps.db.select().from(tasks).where(eq(tasks.status, "open"));
+
+/*
+ * F-03a (map item 15): the review world, the due job and the inbound text of runner.test.ts,
+ * copied here so the office's hold tests can stand on the same world. runner.test.ts keeps its own.
+ */
+export const REVIEW = "review_after_completion";
+
+export async function reviewWorld(): Promise<World> {
+	const world = await createWorld({
+		review_wait_minutes: 60,
+		review_link: "https://reviews.example/leave",
+	});
+	await approved(world, REVIEW);
+	return world;
+}
+
+export async function dueJob(
+	world: World,
+): Promise<{ contact: { id: string; phone: string }; job: string }> {
+	const contact = await contactWith(world);
+	const job = await completedJob(world, contact.id);
+	world.advance(2 * HOUR);
+	return { contact, job };
+}
+
+export const text = (
+	world: World,
+	from: string,
+	body: string,
+	id: string = `m-${body}-${world.now().getTime()}`,
+	channel: "sms" | "email" = "sms",
+) =>
+	recordInboundMessage(world.deps, {
+		channel,
+		provider: "simulated",
+		provider_message_id: id,
+		from,
+		body,
+	});

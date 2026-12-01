@@ -105,6 +105,9 @@ describe("ui:preview output", () => {
 			"leads.html",
 			"appointments.html",
 			"tasks.html",
+			// F-03a: the second page of an urgent item and the page of a held STOP.
+			"urgent-1.html",
+			"hold-1.html",
 			"products.html",
 			"offers.html",
 			"more.html",
@@ -154,6 +157,11 @@ describe("ui:preview output", () => {
 							FORM_PAGE.test(name) ||
 							[
 								"approvals.html",
+								// F-03a: tasks and leads are acted on from their pages.
+								"tasks.html",
+								"leads.html",
+								"urgent-1.html",
+								"hold-1.html",
 								"desk.html",
 								"functions.html",
 								"follow-ups.html",
@@ -192,6 +200,14 @@ describe("ui:preview output", () => {
 		expect(read("contacts.html")).toContain("Deleted");
 		expect(read("offers.html")).not.toContain("No product requests yet.");
 		expect(read("index.html")).toContain("Simulated");
+	});
+
+	test("F-03a: an urgent row's Done opens its second page; a held STOP is settled on its own", () => {
+		expect(read("tasks.html")).toContain('href="urgent-1.html"');
+		expect(read("tasks.html")).toContain('href="hold-1.html"');
+		expect(read("urgent-1.html")).toContain("Close this urgent item?");
+		expect(read("urgent-1.html")).toContain("Yes, close it");
+		expect(read("hold-1.html")).toContain("It was not a stop");
 	});
 
 	test("a usage error is exit 2 and writes nothing", async () => {

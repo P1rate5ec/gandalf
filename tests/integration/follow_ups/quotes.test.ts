@@ -1,6 +1,13 @@
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterEach, describe, expect, test } from "vitest";
-import { leads, productRequests } from "../../../src/db/schema.js";
+import {
+	followUpOutbox,
+	followUpQueue,
+	followUpTaskKeys,
+	leads,
+	productRequests,
+	tasks,
+} from "../../../src/db/schema.js";
 import { recordInboundMessage } from "../../../src/services/follow_ups/inbound_messages.js";
 import { acknowledgeUrgentCall } from "../../../src/services/follow_ups/owner_consent.js";
 import {
@@ -11,6 +18,7 @@ import {
 	recordProductQuoteSent,
 	setHoldEnd,
 } from "../../../src/services/follow_ups/owner_jobs.js";
+import { runFollowUps } from "../../../src/services/follow_ups/run.js";
 import { addCall, addLead, addRequest } from "./records.js";
 import {
 	approved,
@@ -301,6 +309,144 @@ describe("10: the owner's emergency alert", () => {
 		const sent = await outbox(w);
 		expect(sent).toHaveLength(3);
 		for (const m of sent) expect(OWNER_NUMBERS).toContain(m.toAddress);
+	});
+
+	// F-03a, Task 6 (Q-65, D-111): once the owner has the emergency, the engine plans nothing more
+	// for that call, so a closed urgent item stays closed. The owner's close writes the same
+	// owner_acknowledged row as acknowledgeUrgentCall, once.
+	const alertWorld = async () => {
+		w = await createWorld({
+			owner_alert_addresses: OWNER_NUMBERS,
+			owner_alert_interval_minutes: 10,
+		});
+		await approved(w, "owner_alert");
+		w.deps.clock.set(new Date("2030-01-08T07:00:00Z")); // 02:00 in Toronto
+		await on(w, 10);
+	};
+	/** Tasks the engine raised about this call's emergency, any status. */
+	const alertTasks = async (call_id: string) =>
+		w.deps.db
+			.select({ id: tasks.id, status: tasks.status, title: tasks.title })
+			.from(tasks)
+			.innerJoin(followUpTaskKeys, eq(followUpTaskKeys.taskId, tasks.id))
+			.where(
+				eq(followUpTaskKeys.dedupeKey, `claim:owner_alert:subject:${call_id}`),
+			);
+	const alertRows = async (call_id: string) =>
+		w.deps.db
+			.select()
+			.from(followUpQueue)
+			.where(
+				and(
+					eq(followUpQueue.triggerId, "owner_alert"),
+					eq(followUpQueue.sourceId, call_id),
+				),
+			);
+	const alertsSentFor = async (call_id: string) => {
+		const ids = (await alertRows(call_id)).map((r) => r.id);
+		return ids.length === 0
+			? []
+			: w.deps.db
+					.select()
+					.from(followUpOutbox)
+					.where(inArray(followUpOutbox.queueId, ids));
+	};
+	const aDay = async () => {
+		for (let i = 0; i < 20; i++) {
+			w.advance(11 * MINUTE);
+			await w.run();
+		}
+	};
+
+	test("after the yes nothing is planned for that call: no alert and no task, for a day", async () => {
+		await alertWorld();
+		const id = await addCall(w, { urgent: true, endedAt: null });
+		await w.run();
+		await w.run();
+		expect(await outbox(w)).toHaveLength(1);
+		// The owner answers a minute later (an acknowledgement in the very millisecond the call
+		// began is not counted today: a separate finding).
+		w.advance(MINUTE);
+		await must(acknowledgeUrgentCall(w.deps, { call_id: id }));
+		await aDay();
+		expect(await outbox(w)).toHaveLength(1);
+		expect(await ownerTasks(w)).toEqual([]);
+		expect(await alertTasks(id)).toEqual([]);
+	});
+
+	test("an urgent item the owner closed is not raised again by the follow-up engine", async () => {
+		await alertWorld();
+		const id = await addCall(w, { urgent: true, endedAt: null });
+		await w.run();
+		await w.run();
+		// The owner answers a minute later (an acknowledgement in the very millisecond the call
+		// began is not counted today: a separate finding).
+		w.advance(MINUTE);
+		await must(acknowledgeUrgentCall(w.deps, { call_id: id }));
+		w.advance(11 * MINUTE);
+		await w.run();
+		// Whatever is open about it, the owner closes.
+		await w.deps.db
+			.update(tasks)
+			.set({ status: "done", updatedAt: w.now() })
+			.where(inArray(tasks.status, ["open", "in_progress"]));
+		await aDay();
+		expect(await ownerTasks(w)).toEqual([]);
+		expect((await alertTasks(id)).filter((t) => t.status !== "done")).toEqual(
+			[],
+		);
+		expect(await outbox(w)).toHaveLength(1);
+	});
+
+	test("another call's alert still goes; a call not acknowledged still repeats", async () => {
+		await alertWorld();
+		const quiet = await addCall(w, { urgent: true, endedAt: null });
+		await w.run();
+		await w.run();
+		// The owner answers a minute later (an acknowledgement in the very millisecond the call
+		// began is not counted today: a separate finding).
+		w.advance(MINUTE);
+		await must(acknowledgeUrgentCall(w.deps, { call_id: quiet }));
+		const loud = await addCall(w, {
+			urgent: true,
+			endedAt: null,
+			providerCallId: "p-loud",
+		});
+		await w.run();
+		await w.run();
+		await aDay();
+		expect(await alertsSentFor(quiet)).toHaveLength(1);
+		expect((await alertsSentFor(loud)).length).toBeGreaterThanOrEqual(2);
+		expect(await alertTasks(quiet)).toEqual([]);
+	});
+
+	test("an alert queued before the yes is closed, once, and nothing is raised each pass", async () => {
+		await alertWorld();
+		const id = await addCall(w, { urgent: true, endedAt: null });
+		await w.run();
+		await w.run();
+		w.advance(11 * MINUTE);
+		// Attempt 2 is planned, not yet claimed.
+		await runFollowUps(w.deps, { now: w.now(), max_claims: 0 });
+		const planned = await alertRows(id);
+		expect(planned.filter((r) => r.state === "queued")).toHaveLength(1);
+		// The owner answers a minute later (an acknowledgement in the very millisecond the call
+		// began is not counted today: a separate finding).
+		w.advance(MINUTE);
+		await must(acknowledgeUrgentCall(w.deps, { call_id: id }));
+		await w.run();
+		expect((await alertRows(id)).filter((r) => r.state === "queued")).toEqual(
+			[],
+		);
+		const afterFirst = {
+			rows: (await alertRows(id)).length,
+			tasks: (await alertTasks(id)).length,
+		};
+		expect(afterFirst.tasks).toBeLessThanOrEqual(1);
+		await aDay();
+		expect((await alertRows(id)).length).toBe(afterFirst.rows);
+		expect((await alertTasks(id)).length).toBe(afterFirst.tasks);
+		expect(await outbox(w)).toHaveLength(1);
 	});
 
 	test("with no number set nothing is sent, and the dry run says which setting", async () => {
