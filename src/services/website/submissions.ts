@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { webInquiries } from "../../db/schema.js";
 import {
 	type EmergencyLexicon,
-	redactCardNumbers,
+	redactCardsInNormalForm,
 	screenForEmergency,
 } from "../../domain/safety/index.js";
 import type { WebFormProvider } from "../../domain/shared/web_forms.js";
@@ -44,10 +44,14 @@ export function callerDetailsOf(v: VisitorDetails): CallerDetailsInput {
 	};
 }
 
-/** What a visitor typed, without card numbers (invariant 6). Text with none comes back as it was. */
+/**
+ * What a visitor typed, without card numbers (invariant 6), counted in the digit normal form
+ * (D-137). Text with none comes back in that form, which is the text itself when it holds no
+ * invisible character, mark or non-ASCII digit.
+ */
 export function withoutCards(text: string): string {
-	const cleaned = redactCardNumbers(text);
-	return cleaned.redactions === 0 ? text : cleaned.text;
+	const cleaned = redactCardsInNormalForm(text);
+	return cleaned.redactions === 0 ? cleaned.normal : cleaned.text;
 }
 
 export function isDangerous(

@@ -6,7 +6,7 @@ import {
 	normalizeName,
 	normalizePhone,
 } from "../domain/contact/index.js";
-import { redactCardNumbers } from "../domain/safety/index.js";
+import { redactCardsInNormalForm } from "../domain/safety/index.js";
 import type { CallerDetailsInput } from "./contacts.js";
 import type { ServiceDeps, Tx } from "./deps.js";
 
@@ -44,7 +44,8 @@ export function redactedCapture(record: SpoolRecord): SpoolRecord["captured"] {
 		else {
 			const kept =
 				key === "need_summary" ? prefix(value, NEED_SUMMARY_BOUND) : value;
-			out[key] = redactCardNumbers(kept).text;
+			// D-137: counted in the digit normal form (fail closed).
+			out[key] = redactCardsInNormalForm(kept).text;
 		}
 	}
 	return out as SpoolRecord["captured"];

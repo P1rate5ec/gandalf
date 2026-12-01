@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import type { PhotoStore } from "../../adapters/photo_store/port.js";
 import type { StockDescriber } from "../../adapters/stock_describer/port.js";
 import { stockItems } from "../../db/schema.js";
-import { redactCardNumbers } from "../../domain/safety/index.js";
+import { redactCardsInNormalForm } from "../../domain/safety/index.js";
 import type { Result } from "../../domain/shared/result.js";
 import { recordAudit } from "../audit.js";
 import { type DbOrTx, isUuid, type ServiceDeps, type Tx } from "../deps.js";
@@ -49,8 +49,9 @@ export function cleanText(
 	max: number,
 ): string | null {
 	if (text === null || text === undefined) return null;
-	const redacted = redactCardNumbers(text);
-	const kept = redacted.redactions > 0 ? redacted.text : text;
+	// D-137: counted in the digit normal form, and that form is what is kept.
+	const redacted = redactCardsInNormalForm(text);
+	const kept = redacted.redactions > 0 ? redacted.text : redacted.normal;
 	const out = kept
 		.replace(/[^\P{C}\n\t]/gu, " ")
 		.trim()

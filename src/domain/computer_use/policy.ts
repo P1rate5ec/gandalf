@@ -1,3 +1,4 @@
+import { digitNormalForm } from "../safety/digit_normal_form.js";
 import { cleanUntrustedText } from "../safety/untrusted_text.js";
 
 /**
@@ -131,8 +132,12 @@ export function decide(input: PolicyInput): PolicyDecision {
 	const path = input.action.path ?? "";
 	if (path !== "" && SECRET_PATH.test(path))
 		return { effect: "deny", reason: "secret_path" };
-	const typed = `${input.action.text ?? ""} ${input.action.key ?? ""}`;
-	if (CARD_DIGITS.test(typed)) return { effect: "deny", reason: "card_digits" };
+	// D-137: digits are counted in the digit normal form; one that cannot be formed is refused.
+	const typed = digitNormalForm(
+		`${input.action.text ?? ""} ${input.action.key ?? ""}`,
+	);
+	if (!typed.ok || CARD_DIGITS.test(typed.text))
+		return { effect: "deny", reason: "card_digits" };
 	if (tierOf(input.action.name) < 2) return { effect: "allow" };
 	const key = actionKey(input.action);
 	if (input.usedKeys.includes(key))

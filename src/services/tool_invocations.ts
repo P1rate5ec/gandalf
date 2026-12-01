@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { toolInvocations } from "../db/schema.js";
-import { redactCardNumbers } from "../domain/safety/index.js";
+import { redactCardsInNormalForm } from "../domain/safety/index.js";
 import { type ServiceDeps, ServiceError } from "./deps.js";
 
 export type InvocationStatus = "ok" | "refused" | "error";
@@ -15,9 +15,16 @@ export const IN_PROGRESS = { status: "in_progress" } as const;
 const WHOLE_UUID =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * D-137: the digit normal form first (redactCardsInNormalForm), so a card split by invisible
+ * characters or written in other digits is counted; one that cannot be normalised leaves only
+ * the card mark (fail closed, counted).
+ */
 function redactString(value: string): { text: string; redactions: number } {
-	if (WHOLE_UUID.test(value)) return { text: value, redactions: 0 };
-	return redactCardNumbers(value);
+	const redacted = redactCardsInNormalForm(value);
+	if (WHOLE_UUID.test(redacted.normal))
+		return { text: redacted.normal, redactions: 0 };
+	return { text: redacted.text, redactions: redacted.redactions };
 }
 
 /** Every string anywhere in the value passed through card redaction. */

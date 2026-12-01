@@ -37,6 +37,7 @@ export {
 	maskLongNumbers,
 	NUMBER_REMOVED_MARK,
 } from "./mask_long_numbers.js";
+export { redactCardsInNormalForm } from "./normal_card_redaction.js";
 export { normalizeSpokenText } from "./normalize_text.js";
 export { findSpelledNumbers, type SpelledNumber } from "./number_words.js";
 export {
