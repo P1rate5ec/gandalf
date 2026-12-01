@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CARD_REDACTION_MARK } from "../../domain/safety/index.js";
 import { digitNormalText, scrub, scrubText } from "./agent_redact.js";
 
 /**
@@ -149,11 +150,13 @@ export function scrubStored<T>(messages: T): T {
 
 /**
  * Scrubbed as ever, except a whole hash in `keep`. There is no placeholder: each string is cut
- * at its kept hashes, every piece between them is scrubbed on its own, and the pieces are joined
- * again with the hashes between them (64 hex characters keep two pieces apart). The joined text
- * is then cut and scrubbed the same way once more; a hash that is no longer whole then is
- * scrubbed with the rest. So nothing comes out next to anything it was not next to when it was
- * scrubbed, and no character anyone writes can bring back or join anything.
+ * at its kept hashes, every piece between them is scrubbed, and the pieces are joined again with
+ * the hashes between them (64 hex characters keep two pieces apart). A piece is checked together
+ * with the digits at the edge of each kept hash it touches (F-1: a card may start in a hash's
+ * last digits or end in its first ones); when a card crosses an edge, the piece's side of it is
+ * redacted and the hash stays whole. The joined text is then cut and scrubbed the same way once
+ * more; a hash that is no longer whole then is scrubbed with the rest. When an edge cannot be
+ * told apart from what the scrub made of it, no hash in that string is kept (fail closed).
  */
 export function scrubKeeping<T>(value: T, keep: ReadonlySet<string>): T {
 	if (keep.size === 0) return scrub(value);
@@ -167,15 +170,68 @@ function scrubAround(text: string, keep: ReadonlySet<string>): string {
 	// and invisible characters); put in it first, none of them can make a hash whole or join two
 	// pieces after they were scrubbed apart.
 	const plain = digitNormalText(text);
+	const kept = [...plain.matchAll(SHA256_IN_TEXT)].filter((match) =>
+		keep.has(match[0]),
+	);
 	const out: string[] = [];
 	let cursor = 0;
-	for (const match of plain.matchAll(SHA256_IN_TEXT)) {
-		if (!keep.has(match[0])) continue;
-		out.push(scrubText(plain.slice(cursor, match.index)), match[0]);
-		cursor = match.index + match[0].length;
+	for (let at = 0; at <= kept.length; at++) {
+		const next = kept[at];
+		const end = next === undefined ? plain.length : next.index;
+		const piece = scrubBetween(
+			plain.slice(cursor, end),
+			kept[at - 1]?.[0],
+			next?.[0],
+		);
+		if (piece === undefined) return scrubText(plain);
+		out.push(piece);
+		if (next !== undefined) {
+			out.push(next[0]);
+			cursor = next.index + next[0].length;
+		}
 	}
-	out.push(scrubText(plain.slice(cursor)));
 	return out.join("");
+}
+
+const LEADING_DIGITS = /^[0-9]*/;
+const TRAILING_DIGITS = /[0-9]*$/;
+
+/**
+ * A piece between kept hashes, scrubbed as it reads next to them: with the last digits of the
+ * hash before it and the first digits of the hash after it. When those edges change nothing, it
+ * is the piece scrubbed alone. When a card (or anything the scrub takes) crosses an edge, it is
+ * the scrub of the whole, less each edge the scrub left as it was; an edge that went into a card
+ * mark is left inside the mark, so the hash's own digits stay whole beside it. Undefined: an edge
+ * came out as neither (the caller then keeps no hash).
+ */
+function scrubBetween(
+	piece: string,
+	before: string | undefined,
+	after: string | undefined,
+): string | undefined {
+	const head =
+		before === undefined ? "" : (TRAILING_DIGITS.exec(before)?.[0] ?? "");
+	const tail =
+		after === undefined ? "" : (LEADING_DIGITS.exec(after)?.[0] ?? "");
+	const alone = scrubText(piece);
+	if (head === "" && tail === "") return alone;
+	const whole = scrubText(head + piece + tail);
+	if (whole === head + alone + tail) return alone;
+	let middle = whole;
+	if (head !== "") {
+		if (middle.startsWith(head)) middle = middle.slice(head.length);
+		else if (!middle.startsWith(CARD_REDACTION_MARK)) return undefined;
+	}
+	if (tail !== "") {
+		if (middle.endsWith(tail))
+			middle = middle.slice(0, middle.length - tail.length);
+		else if (!middle.endsWith(CARD_REDACTION_MARK)) return undefined;
+	}
+	// The hashes are put back on either side: a hex character left at an edge would make one
+	// no longer whole, so the next pass would scrub it; never let a piece run into a hash.
+	if (/^[0-9a-f]/.test(middle) && head !== "") return undefined;
+	if (/[0-9a-f]$/.test(middle) && tail !== "") return undefined;
+	return middle;
 }
 
 /** Every hash under SHA256_RESULT_KEYS in a value that code wrote. */
