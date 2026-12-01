@@ -9,6 +9,9 @@ protocol VoiceTransport: AnyObject {
     /// `POST /phone/pair` with the one-time code (no Bearer): the pairing to keep in the Keychain.
     func pair(_ q: PairPayload, deviceName: String, key: PhoneKey?) async throws -> Pairing
     func connect(base: URL, secret: String) async throws
+    /// Where and with which secret every Bearer call goes, without opening the event stream (nil: forgotten).
+    /// Set from the stored pairing at start, so Stop reaches the server with voice off (plan Task 10).
+    func setCredentials(base: URL?, secret: String?)
     /// `POST /phone/key`: this phone's approval key (idempotent for the same key; 409 for another one).
     func registerKey(_ key: PhoneKey) async throws
     func sendUtterance(wav: Data) async throws -> Heard              // the turn id and what the server heard

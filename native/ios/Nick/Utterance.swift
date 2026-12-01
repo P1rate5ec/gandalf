@@ -1,5 +1,11 @@
 import Foundation
 
+/// Plan Task 10: "stop stop stop" halts everything. Three times the word "stop" in one heard text, in any case,
+/// with any punctuation or none between ("Stop, stop, STOP!"); "stopping" or "non-stop" are other words.
+func isStopPhrase(_ heard: String) -> Bool {
+    heard.lowercased().split { !$0.isLetter }.filter { $0 == "stop" }.count >= 3
+}
+
 /// The microphone and the speaker, as VoiceSession sees them. The device's is DeviceAudio; tests use FakeAudio.
 @MainActor
 protocol VoiceAudio: AnyObject {

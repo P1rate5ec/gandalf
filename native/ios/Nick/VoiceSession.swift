@@ -117,6 +117,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         self.system = system
         super.init()
         pairing = store.load()
+        if let p = pairing { transport.setCredentials(base: p.baseURL, secret: p.secret) }  // Stop works with voice off
         link = initialLink(store)
         audio.onUtterance = { [weak self] wav in Task { await self?.sendUtterance(wav) } }
         approvals.decide = { [weak self] d in
@@ -331,6 +332,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     private func lostPairing() async {
         await goIdle()
         approvals.clearAll()
+        transport.setCredentials(base: nil, secret: nil)
         pairing = store.load()
         link = .needsPairing
         lastError = LinkStatus.needsPairing.message(pcName: "your computer")
@@ -414,6 +416,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         guard state == .listening else { return }
         do {
             let heard = try await transport.sendUtterance(wav: wav)
+            if isStopPhrase(heard.text) { await sendControl(.stop) }  // plan Task 10: before anything else
             lastHeard = heard.text
             turnID = heard.turnID
         } catch {
@@ -525,10 +528,16 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // MARK: - Stop / Resume
 
-    /// Stop goes straight to the server (it halts everything there, Mac control included).
+    /// Plan Task 10: Stop is on screen whenever a computer is paired and nothing is stopped yet. The phone can't see
+    /// a task start while voice is off, so it is never hidden while one could run.
+    var showsStop: Bool { pairing != nil && !agentStopped }
+
+    /// Stop goes straight to the server (`POST /phone/stop`; it halts everything there, Mac control included). It
+    /// needs only the stored pairing: it works with voice off and with the event stream down.
     func sendControl(_ cmd: ControlCommand) async {
         switch cmd {
         case .stop:
+            let name = pairing?.pcName ?? "your computer"
             do {
                 try await transport.stop()
                 agentStopped = true
@@ -536,7 +545,9 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
                 updateActivity()
                 AppLog.record("stop sent")
             } catch {
-                lastError = "Stop didn't reach \(pairing?.pcName ?? "your computer"). Press Stop at the Mac."
+                AppLog.record("stop not sent: \(errorCodes(error))")
+                await lostIfUnauthorized(error)  // iOS review 2 n2: a 401 here too forgets the pairing
+                lastError = "Stop didn't reach \(name). Press Stop at the Mac."
             }
         case .resume:
             // Resume needs a Face ID signature over the resume request (spec D6, plan Task 10).
@@ -575,6 +586,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
             approvals.clearAll()  // iOS review 2 m2: nothing the old computer asked is signed for the new one
             try store.save(p)
             pairing = store.load()
+            transport.setCredentials(base: p.baseURL, secret: p.secret)
             link = .ok
             lastError = nil
             return nil
@@ -591,6 +603,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         await goIdle()
         approvals.clearAll()
         store.clear()
+        transport.setCredentials(base: nil, secret: nil)
         pairing = nil
         lastReply = nil
         link = initialLink(store)

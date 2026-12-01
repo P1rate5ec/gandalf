@@ -7,9 +7,9 @@ import Foundation
 /// refusal is `PairingError.refused(status, code:)` from the contract's `{code}` body.
 ///
 /// The event stream: `connect` opens `GET /phone/events`, so a wrong secret or an unreachable Mac shows there.
-/// `events()` reads it; when it drops it says `.link(up: false)`, opens it again after 1, 2, 4 … 30 s
-/// (`reconnectDelay`; back to 1 s after a good open) and says `.link(up: true)`. It ends only on a 401 (thrown)
-/// or when the reader stops.
+/// `setCredentials` alone is enough for every other call (Stop with voice off). `events()` reads the stream;
+/// when it drops it says `.link(up: false)`, opens it again after 1, 2, 4 … 30 s (`reconnectDelay`; back to 1 s
+/// after a good open) and says `.link(up: true)`. It ends only on a 401 (thrown) or when the reader stops.
 final class HTTPSTransport: VoiceTransport, @unchecked Sendable {
     typealias Sleep = @Sendable (TimeInterval) async throws -> Void
 
@@ -84,6 +84,17 @@ final class HTTPSTransport: VoiceTransport, @unchecked Sendable {
             return opened
         }
         old?.task.cancel()
+    }
+
+    func setCredentials(base: URL?, secret: String?) {
+        let dropped: URLSession.AsyncBytes? = lock.withLock {
+            self.base = base
+            self.secret = secret
+            guard base == nil || secret == nil else { return nil }
+            defer { opened = nil }  // forgotten: a stream opened with the old secret goes too
+            return opened
+        }
+        dropped?.task.cancel()
     }
 
     func registerKey(_ key: PhoneKey) async throws {

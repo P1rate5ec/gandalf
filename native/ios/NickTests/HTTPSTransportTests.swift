@@ -136,6 +136,21 @@ final class HTTPSTransportTests: XCTestCase {
         XCTAssertEqual(object(seen[9].body), ["key_id": key.keyID, "signature": Data([0x30]).base64EncodedString()])
     }
 
+    /// Plan Task 10: Stop goes out with the stored pairing alone, no event stream needed (voice off, or the stream
+    /// down): `POST /phone/stop`, Bearer, `{}`.
+    func testStopNeedsNoOpenStream() async throws {
+        StubProtocol.answer(happyServer)
+        let t = transport()
+        t.setCredentials(base: base, secret: secret)
+        try await t.stop()
+        XCTAssertEqual(StubProtocol.seen.map { "\($0.request.httpMethod ?? "") \($0.request.url!.path)" }, ["POST /phone/stop"])
+        XCTAssertEqual(StubProtocol.seen[0].request.value(forHTTPHeaderField: "Authorization"), "Bearer s3cret")
+        XCTAssertEqual(object(StubProtocol.seen[0].body), [:])
+        t.setCredentials(base: nil, secret: nil)  // forgotten: nothing goes out
+        do { try await t.stop(); XCTFail("sent") } catch {}
+        XCTAssertEqual(StubProtocol.seen.count, 1)
+    }
+
     func testUtteranceIsUploadedAsWAVAndWhatWasHeardComesBack() async throws {
         StubProtocol.answer(happyServer)
         let t = transport()

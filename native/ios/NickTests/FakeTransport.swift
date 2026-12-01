@@ -21,6 +21,8 @@ final class FakeTransport: VoiceTransport {
     private(set) var texts: [String] = []
     private(set) var decisions: [Decision] = []
     private(set) var stops = 0
+    /// What `setCredentials` was last given (nil: forgotten).
+    private(set) var credentials: (base: URL, secret: String)?
     /// Set to make the next call of that kind fail.
     var connectError: Error?
     var utteranceError: Error?
@@ -28,6 +30,7 @@ final class FakeTransport: VoiceTransport {
     var decideError: Error?
     var textError: Error?
     var keyError: Error?
+    var stopError: Error?
     /// What the server "heard" in every utterance.
     var heardText = "heard you"
 
@@ -58,6 +61,10 @@ final class FakeTransport: VoiceTransport {
     func registerKey(_ key: PhoneKey) async throws {
         if let e = keyError { keyError = nil; throw e }
         keys.append(key)
+    }
+
+    func setCredentials(base: URL?, secret: String?) {
+        if let base, let secret { credentials = (base, secret) } else { credentials = nil }
     }
 
     func connect(base: URL, secret: String) async throws {
@@ -107,7 +114,10 @@ final class FakeTransport: VoiceTransport {
         decisions.append(Decision(approvalID: approvalID, approve: approve, keyID: keyID, signature: signature))
     }
 
-    func stop() async throws { stops += 1 }
+    func stop() async throws {
+        if let e = stopError { stopError = nil; throw e }
+        stops += 1
+    }
 
     func resume(keyID _: String, signature _: Data) async throws {}
 }

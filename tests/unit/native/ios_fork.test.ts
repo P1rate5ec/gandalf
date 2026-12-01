@@ -177,6 +177,7 @@ describe("the iOS fork (native/ios)", () => {
 		for (const line of [
 			"protocol VoiceTransport: AnyObject {",
 			"func connect(base: URL, secret: String) async throws",
+			"func setCredentials(base: URL?, secret: String?)",
 			"func pair(_ q: PairPayload, deviceName: String, key: PhoneKey?) async throws -> Pairing",
 			"func registerKey(_ key: PhoneKey) async throws",
 			"func sendUtterance(wav: Data) async throws -> Heard",
@@ -195,6 +196,13 @@ describe("the iOS fork (native/ios)", () => {
 		);
 		expect(read(join(IOS, "NickTests", "VoiceSessionTests.swift"))).toContain(
 			"FakeTransport()",
+		);
+		// Task 10: the Stop button and "stop stop stop" are tested against the fake.
+		const stop = read(join(IOS, "NickTests", "StopTests.swift"));
+		expect(stop).toContain("FakeTransport()");
+		expect(stop).toContain("isStopPhrase");
+		expect(read(join(IOS, "Nick", "NickApp.swift"))).toContain(
+			"session.showsStop",
 		);
 		// Task 8: the app's transport is HTTPSTransport, tested against URLProtocol stubs.
 		expect(read(join(IOS, "Nick", "HTTPSTransport.swift"))).toMatch(

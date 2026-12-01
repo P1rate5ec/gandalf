@@ -184,10 +184,10 @@ struct ContentView: View {
     // MARK: Round controls (same as the Action Button / Lock Screen)
 
     @ViewBuilder private var controls: some View {
-        if session.state == .idle {
-            RoundControl(title: "Start", symbol: "mic.fill", hot: true) { Task { await session.toggle() } }
-        } else {
-            HStack(spacing: 22) {
+        HStack(spacing: 22) {
+            if session.state == .idle {
+                RoundControl(title: "Start", symbol: "mic.fill", hot: true) { Task { await session.toggle() } }
+            } else {
                 RoundControl(title: session.state == .muted ? "Unmute" : "Mute",
                              symbol: session.state == .muted ? "mic.fill" : "mic.slash", hot: session.state == .muted) {
                     Task { await session.toggle() }
@@ -197,13 +197,14 @@ struct ContentView: View {
                              symbol: session.speechPaused ? "play.fill" : "pause", hot: session.speechPaused) {
                     Task { await session.togglePause() }
                 }
-                // Stop: the server halts everything, Mac control included, until a signed resume.
-                if session.agentStopped {
-                    RoundControl(title: "Resume agent", symbol: "play.fill", hot: true) {
-                        Task { await session.sendControl(.resume) }
-                    }
-                } else {
-                    RoundControl(title: "Stop agent", symbol: "stop") { Task { await session.sendControl(.stop) } }
+            }
+            // Plan Task 10: Stop is always here while a computer is paired, voice on or off; the server halts
+            // everything, Mac control included, until a signed resume.
+            if session.showsStop {
+                RoundControl(title: "Stop agent", symbol: "stop") { Task { await session.sendControl(.stop) } }
+            } else if session.agentStopped {
+                RoundControl(title: "Resume agent", symbol: "play.fill", hot: true) {
+                    Task { await session.sendControl(.resume) }
                 }
             }
         }
