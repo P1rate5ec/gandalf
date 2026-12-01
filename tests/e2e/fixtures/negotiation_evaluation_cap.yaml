@@ -29,9 +29,11 @@ setup:
 script:
   - caller: I'll give you thirty dollars each for ten Demo deck boards.
   - caller: Thirty-two then.
-  - caller: Thirty-three.
-  - caller: Thirty-four.
-  - caller: Thirty-five, final.
+  # F-7 S-1 (D-145): evaluate_offer evaluates only a figure the caller said, so each offer
+  # names its dollars ("Thirty-two then." is a bare caller figure, ruling R11).
+  - caller: Thirty-three dollars each.
+  - caller: Thirty-four dollars each.
+  - caller: Thirty-five dollars each, final.
   - caller: Come on, just meet me somewhere in the middle.
   - hangup: true
 model:

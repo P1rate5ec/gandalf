@@ -55,16 +55,21 @@ async function offerReviewTasks() {
 		.where(and(eq(tasks.callId, h.callId), eq(tasks.kind, "offer_review")));
 }
 
-const overLimit = () =>
-	h.tool("evaluate_offer", {
+// F-7 S-1 (D-145): `evaluate_offer` evaluates only a figure the caller said, so the caller
+// says each offer first.
+async function overLimit() {
+	await h.callerSays(`I'll pay $${OVER_LIMIT} each.`);
+	return h.tool("evaluate_offer", {
 		sku: "TILE-01",
 		quantity: 3,
 		offered_unit_price: OVER_LIMIT,
 	});
+}
 
 describe("a pending agreement is not hidden by a later over-limit offer", () => {
 	test("the agreement's owner task keeps its title and body exactly", async () => {
 		await open();
+		await h.callerSays("I'll take three at $100 each.");
 		const accepted = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 3,
@@ -81,6 +86,7 @@ describe("a pending agreement is not hidden by a later over-limit offer", () => 
 
 	test("the over-limit offer is recorded in a separate owner task with its own title", async () => {
 		await open();
+		await h.callerSays("I'll take three at $100 each.");
 		await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 3,

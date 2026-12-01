@@ -93,6 +93,8 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 	// D-145: the counter step needs auto_within_policy, the only mode that still counters.
 	test("evaluate_offer: counter, accept and escalate with required terms", async () => {
 		await setup("auto_within_policy");
+		// F-7 S-1 (D-145): evaluate_offer evaluates only a figure the caller said.
+		await h.callerSays("Ten boards for $30 each?");
 		const counter = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 10,
@@ -103,6 +105,7 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 
 		// R-10 changed (2026-11-12): only an offer at or above the target (4600) is
 		// accepted, so the accept step offers 46 (was 44, which is now a counter).
+		await h.callerSays("Fine, $46 each for the ten.");
 		const accept = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 10,
@@ -113,6 +116,7 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 			expect(accept.speak).toContain(part);
 		expectSayBackedByData(accept);
 
+		await h.callerSays("And a hundred at $10 each?");
 		const escalate = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 100,
@@ -125,6 +129,7 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 	test("evaluate_offer: disabled and stopped carry no unbacked figure", async () => {
 		await setup();
 		await h.tool("transfer_to_human", { reason: "caller_request" });
+		await h.callerSays("I'd pay $40 for one.");
 		const stopped = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 1,
@@ -155,6 +160,8 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 		});
 		expect(floor).toBe(FLOOR_CENTS);
 		for (const offer of ["30", "38", "44"]) {
+			// F-7 S-1 (D-145): the caller says each offer first.
+			await h.callerSays(`Ten boards at $${offer} each.`);
 			const result = await h.tool("evaluate_offer", {
 				sku: "DEMO-BOARD",
 				quantity: 10,
@@ -165,6 +172,7 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 		}
 		// R-10 changed (2026-11-12): an offer exactly at the floor after the rounds is
 		// escalated like every other below-target offer (was: accepted at the floor).
+		await h.callerSays("Ten boards at $41.25 each.");
 		const atFloor = await h.tool("evaluate_offer", {
 			sku: "DEMO-BOARD",
 			quantity: 10,
@@ -178,6 +186,8 @@ describe("a tool's say text is backed by its own data (R-10, R-11)", () => {
 	test("evaluate_offer: the evaluation cap answers stopped, says no figure, and keeps one owner task", async () => {
 		await setup();
 		const results: ToolResult[] = [];
+		// F-7 S-1 (D-145): the caller says the offer; the model then evaluates it five times.
+		await h.callerSays("Ten boards at $30 each.");
 		for (let i = 0; i < 5; i++) {
 			results.push(
 				await h.tool("evaluate_offer", {

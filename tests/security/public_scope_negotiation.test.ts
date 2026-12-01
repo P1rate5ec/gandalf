@@ -73,12 +73,15 @@ describe("negotiation never reveals the floor (T-03, R-10 as superseded)", () =>
 	const dollars = (cents: number) =>
 		`${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 	const offer = (cents: number) => dollars(cents);
-	const evaluate = (h: CallHarness, cents: number) =>
-		h.tool("evaluate_offer", {
+	/** F-7 S-1 (D-145): the caller says the figure first; evaluate_offer evaluates only theirs. */
+	const evaluate = async (h: CallHarness, cents: number) => {
+		await h.callerSays(`I'll pay $${offer(cents)} for the door.`);
+		return h.tool("evaluate_offer", {
 			sku: "DOOR-1",
 			quantity: 1,
 			offered_unit_price: offer(cents),
 		});
+	};
 
 	/** Removes every field that echoes the caller's own offer (none today; future-proof). */
 	function withoutOfferEchoes(value: unknown): unknown {

@@ -218,6 +218,8 @@ beforeAll(async () => {
 		sku: "NOPE",
 		quantity: 10,
 	});
+	// F-7 S-1 (D-145): evaluate_offer evaluates only a figure the caller said.
+	await h.callerSays("Ten boards for $30 each?");
 	await run(h, "evaluate_offer.ok", "evaluate_offer", {
 		sku: "DEMO-BOARD",
 		quantity: 10,

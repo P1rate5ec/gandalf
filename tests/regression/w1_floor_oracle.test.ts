@@ -60,13 +60,17 @@ async function negotiation(
 			approvedAt: h.deps.clock.now(),
 		});
 	}
-	const offer = (price: string, extra: Record<string, unknown> = {}) =>
-		h.tool("evaluate_offer", {
+	// F-7 S-1 (D-145): the caller says the figure first; evaluate_offer evaluates only theirs
+	// (without this every offer here is refused alike and the oracle check is vacuous).
+	const offer = async (price: string, extra: Record<string, unknown> = {}) => {
+		await h.callerSays(`I'll pay $${price} each for the two.`);
+		return h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 2,
 			offered_unit_price: price,
 			...extra,
 		});
+	};
 	return { h, offer };
 }
 

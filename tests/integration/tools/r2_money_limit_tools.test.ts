@@ -94,6 +94,14 @@ async function taskKinds(): Promise<string[]> {
 	return rows.map((row) => row.kind);
 }
 
+/**
+ * F-7 S-1 (D-145): `evaluate_offer` evaluates only a figure the caller said, so every offer
+ * here is said by the caller first, as a caller would say it.
+ */
+async function callerOffers(price: string): Promise<void> {
+	await h.callerSays(`I'll pay $${price} each.`);
+}
+
 const OVER = [
 	["limit + 1 cent, active policy", OVER_LIMIT, true],
 	["limit + 1 cent, no policy", OVER_LIMIT, false],
@@ -106,6 +114,7 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 		"%s: a typed refusal with the follow-up wording, not an error",
 		async (_n, price, withPolicy) => {
 			await open(withPolicy);
+			await callerOffers(price);
 			const result = await h.tool("evaluate_offer", {
 				sku: "TILE-01",
 				quantity: 1,
@@ -123,6 +132,7 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 		async (_n, price, withPolicy) => {
 			await open(withPolicy);
 			const before = await counts();
+			await callerOffers(price);
 			await h.tool("evaluate_offer", {
 				sku: "TILE-01",
 				quantity: 1,
@@ -138,6 +148,7 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 		"%s: an owner task and an audit record exist for the call",
 		async (_n, price, withPolicy) => {
 			await open(withPolicy);
+			await callerOffers(price);
 			await h.tool("evaluate_offer", {
 				sku: "TILE-01",
 				quantity: 1,
@@ -164,6 +175,7 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 
 	test("guard (lookup order): an over-limit offer for an unknown sku is unknown_product and writes nothing", async () => {
 		await open(true);
+		await callerOffers(OVER_LIMIT);
 		const result = await h.tool("evaluate_offer", {
 			sku: "NOPE-99",
 			quantity: 1,
@@ -179,6 +191,7 @@ describe("$1 evaluate_offer: an over-limit offer is refused and never lost", () 
 
 	test("guard: an offer exactly at the limit is evaluated and recorded", async () => {
 		await open(true);
+		await callerOffers(AT_LIMIT);
 		const result = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 1,
@@ -194,6 +207,7 @@ describe("$1 a line total above the limit is refused while each factor is in ran
 	test("evaluate_offer: $100,000 x 1,000 at list escalates; no proposed agreement is stored", async () => {
 		await open(true);
 		const before = await counts();
+		await callerOffers("100,000");
 		const result = await h.tool("evaluate_offer", {
 			sku: "SLAB-01",
 			quantity: 1_000,
@@ -240,6 +254,7 @@ describe("$1 guard: a quantity above the limit is refused by every quantity tool
 		],
 	] as const)("%s", async (name, args) => {
 		await open(true);
+		await callerOffers("90");
 		const result = await h.tool(name, args);
 		expect(result.status).toBe("needs_correction");
 		expect(await counts()).toEqual({ events: 0, requests: 0 });
