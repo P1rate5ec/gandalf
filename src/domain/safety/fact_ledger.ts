@@ -1,4 +1,6 @@
+import { findCallerBareFigures } from "./caller_bare_figures.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
+import { normalizeSpokenText } from "./normalize_text.js";
 
 const MAX_WALK_DEPTH = 24;
 const CENTS_ARRAY_KEYS = new Set(["allowed_amounts_cents", "facts"]);
@@ -23,6 +25,7 @@ export class FactLedger {
 	private readonly terms = new Set<string>();
 	private readonly quantities = new Set<number>();
 	private priceWithOwner = false;
+	private proposalWithOwner = false;
 
 	/**
 	 * F-7 S-2 (D-145): an offer on this call was left to the owner (owner decides, negotiation
@@ -37,6 +40,20 @@ export class FactLedger {
 		return this.priceWithOwner;
 	}
 
+	/**
+	 * F-7 R11 (b): an offer on this call became a proposed agreement the owner must confirm.
+	 * Nothing is agreed yet, so from then on the guard blocks agreement wording
+	 * (AGREEMENT_PHRASES) and finality wording (FINALITY_PHRASES). Set by `evaluate_offer`;
+	 * never cleared.
+	 */
+	noteProposalLeftToOwner(): void {
+		this.proposalWithOwner = true;
+	}
+
+	proposalLeftToOwner(): boolean {
+		return this.proposalWithOwner;
+	}
+
 	addCents(amount_cents: number): void {
 		if (Number.isSafeInteger(amount_cents))
 			this.cents.add(Math.abs(amount_cents));
@@ -49,10 +66,13 @@ export class FactLedger {
 	/**
 	 * Amounts the caller said. They go to the caller-stated class only: they may be
 	 * repeated back as the caller's own figure, never as a price. Commercial terms are
-	 * never granted this way.
+	 * never granted this way. A bare number counts only in a haggling position (R11,
+	 * caller_bare_figures.ts).
 	 */
 	addFromCallerText(text: string): void {
-		for (const claim of extractMoneyAndPercentClaims(text)) {
+		const normalized = normalizeSpokenText(text);
+		const claims = extractMoneyAndPercentClaims(normalized);
+		for (const claim of claims) {
 			if (claim.kind === "money" && claim.amount_cents !== null) {
 				if (Number.isSafeInteger(claim.amount_cents))
 					this.callerCents.add(Math.abs(claim.amount_cents));
@@ -62,6 +82,10 @@ export class FactLedger {
 					this.callerBps.add(Math.abs(claim.bps));
 			}
 		}
+		// F-7 R11 (a): a bare number in a haggling position ("twenty-five each", "how about
+		// 25?", "32 then") is the caller's figure too; quantities, dates and the like are not.
+		for (const cents of findCallerBareFigures(normalized, claims))
+			this.callerCents.add(cents);
 	}
 
 	/**

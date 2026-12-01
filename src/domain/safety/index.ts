@@ -2,6 +2,11 @@ export {
 	type BareNumberClaim,
 	findBareNumberClaims,
 } from "./bare_numbers.js";
+export {
+	CALLER_FIGURE_CUES_AFTER,
+	CALLER_FIGURE_CUES_BEFORE,
+	findCallerBareFigures,
+} from "./caller_bare_figures.js";
 export { cardsWithin } from "./card_brands.js";
 export {
 	isMadeOfCard,
@@ -59,6 +64,7 @@ export {
 	CALLER_ATTRIBUTION_PATTERNS,
 	type ClaimViolation,
 	COMMITMENT_PHRASES,
+	FINALITY_PHRASES,
 	type GuardResult,
 	guardSpokenClaims,
 	REFUSAL_PHRASES,

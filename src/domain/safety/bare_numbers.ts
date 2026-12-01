@@ -26,7 +26,7 @@ export type BareNumberClaim = {
 	is_terminal_or_cued: boolean;
 };
 
-type Span = { start: number; end: number };
+export type Span = { start: number; end: number };
 
 const MONTHS =
 	"jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december";
@@ -65,9 +65,9 @@ const ADDRESS_AFTER = new RegExp(
 );
 const DIGIT_TOKEN = /\d+(?:,\d{3})*(?:\.\d+)?/g;
 
-type Candidate = BareNumberClaim & { digits: number };
+export type Candidate = BareNumberClaim & { digits: number };
 
-function digitCandidates(text: string): Candidate[] {
+export function digitCandidates(text: string): Candidate[] {
 	const found: Candidate[] = [];
 	for (const m of text.matchAll(DIGIT_TOKEN)) {
 		let raw = m[0];
@@ -106,7 +106,7 @@ function digitCandidates(text: string): Candidate[] {
 	return found;
 }
 
-function spelledCandidates(text: string): Candidate[] {
+export function spelledCandidates(text: string): Candidate[] {
 	const pieces = findSpelledNumbers(text);
 	const found: Candidate[] = [];
 	for (let index = 0; index < pieces.length; index++) {
@@ -150,7 +150,7 @@ function spelledCandidates(text: string): Candidate[] {
 }
 
 /** Runs of 3+ numbers separated only by spaces or punctuation, or 7+ digits: phone-like. */
-function phoneLikeSpans(text: string, candidates: Candidate[]): Span[] {
+export function phoneLikeSpans(text: string, candidates: Candidate[]): Span[] {
 	const sorted = [...candidates].sort((a, b) => a.start - b.start);
 	const spans: Span[] = [];
 	let run: Candidate[] = [];
@@ -172,7 +172,7 @@ function phoneLikeSpans(text: string, candidates: Candidate[]): Span[] {
 	return spans;
 }
 
-function isNotMoney(text: string, item: Candidate): boolean {
+export function isNotMoney(text: string, item: Candidate): boolean {
 	const before = text.slice(0, item.start);
 	const after = text.slice(item.end);
 	if (MONEY_CUES_AFTER_NUMBER.test(after)) return false;
@@ -196,7 +196,7 @@ function isNotMoney(text: string, item: Candidate): boolean {
 	return false;
 }
 
-function overlaps(item: Span, spans: readonly Span[]): boolean {
+export function overlaps(item: Span, spans: readonly Span[]): boolean {
 	return spans.some((span) => item.start < span.end && span.start < item.end);
 }
 

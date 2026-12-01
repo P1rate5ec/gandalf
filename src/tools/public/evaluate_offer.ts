@@ -118,6 +118,9 @@ export const evaluateOfferTool = defineTool({
 		if (decision.kind !== "accept" && decision.kind !== "counter")
 			// F-7 S-2: nothing is agreed on this call; the guard now blocks agreement wording.
 			ctx.ledger.notePriceLeftToOwner();
+		// F-7 R11 (b): an accept is only a proposal the owner confirms; the guard now blocks
+		// agreement and finality wording ("it's a deal", "we're all set", "done").
+		if (decision.kind === "accept") ctx.ledger.noteProposalLeftToOwner();
 		const spoken = amounts(decision);
 		// C9: no null currency and no empty percent list; `decision` kept (R-C9). Every
 		// amount is the domain decision's, unchanged.

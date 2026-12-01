@@ -180,6 +180,15 @@ export const AGREEMENT_PHRASES: readonly string[] = [
 	"approved",
 ];
 
+/**
+ * F-7 R11 (b): wording that says a sale is settled. After a proposed agreement (the owner
+ * still has to confirm it, `proposalLeftToOwner`), a sentence with any of these or any
+ * AGREEMENT_PHRASES entry (after REFUSAL_PHRASES are removed) is blocked, with or without a
+ * figure. The system's own proposal line ("a proposal only; the owner needs to confirm it
+ * before it's final") has none of them. Narrow on purpose: add a phrase only with a test.
+ */
+export const FINALITY_PHRASES: readonly string[] = ["all set", "done"];
+
 function phrasePattern(phrases: readonly string[]): RegExp {
 	const body = [...phrases]
 		.sort((a, b) => b.length - a.length)
@@ -192,6 +201,10 @@ function phrasePattern(phrases: readonly string[]): RegExp {
 const COMMITMENT = phrasePattern(COMMITMENT_PHRASES);
 const REFUSAL = phrasePattern(REFUSAL_PHRASES);
 const AGREEMENT = new RegExp(phrasePattern(AGREEMENT_PHRASES).source, "i");
+const AGREEMENT_OR_FINALITY = new RegExp(
+	phrasePattern([...AGREEMENT_PHRASES, ...FINALITY_PHRASES]).source,
+	"i",
+);
 const FILLER = new Set(ATTRIBUTION_FILLER_WORDS);
 
 function withPlainApostrophes(text: string): string {
@@ -212,11 +225,14 @@ export function sentenceStatesCommitment(sentence: string): boolean {
 }
 
 /** The first agreement phrase left after explicit refusals are removed, with its offset. */
-function agreementIn(sentence: string): { raw: string; start: number } | null {
+function agreementIn(
+	sentence: string,
+	pattern: RegExp,
+): { raw: string; start: number } | null {
 	const text = withPlainApostrophes(sentence).replace(REFUSAL, (refusal) =>
 		" ".repeat(refusal.length),
 	);
-	const match = AGREEMENT.exec(text);
+	const match = pattern.exec(text);
 	return match === null ? null : { raw: match[0], start: match.index };
 }
 
@@ -249,7 +265,8 @@ export type ClaimViolation =
 	| { kind: "money"; raw: string; amount_cents?: number }
 	| { kind: "percent"; raw: string; bps?: number }
 	| { kind: "commercial_term"; raw: string; term: string }
-	| { kind: "agreement_after_owner_decides"; raw: string };
+	| { kind: "agreement_after_owner_decides"; raw: string }
+	| { kind: "agreement_before_owner_confirms"; raw: string };
 
 export type GuardResult =
 	| { ok: true }
@@ -387,13 +404,21 @@ function guardSentence(sentence: string, ledger: FactLedger): Found[] {
 		});
 	}
 	found.push(...splitAmountViolations(sentence, claims));
-	if (ledger.priceLeftToOwner()) {
-		const agreement = agreementIn(sentence);
+	// After a proposed agreement, agreement and finality wording; after an owner-decides
+	// outcome, agreement wording. Nothing is agreed on the call either way.
+	const proposal = ledger.proposalLeftToOwner();
+	if (proposal || ledger.priceLeftToOwner()) {
+		const agreement = agreementIn(
+			sentence,
+			proposal ? AGREEMENT_OR_FINALITY : AGREEMENT,
+		);
 		if (agreement !== null)
 			found.push({
 				start: agreement.start,
 				violation: {
-					kind: "agreement_after_owner_decides",
+					kind: proposal
+						? "agreement_before_owner_confirms"
+						: "agreement_after_owner_decides",
 					raw: agreement.raw,
 				},
 			});
