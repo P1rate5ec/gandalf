@@ -11,3 +11,5 @@ var/
 *.tsbuildinfo
 # the inspection login (salted hash); created by `pnpm admin:set-login`, never committed
 admin_login.json
+# XcodeGen output for the phone app (generated from native/ios/project.yml, never committed)
+native/ios/*.xcodeproj/

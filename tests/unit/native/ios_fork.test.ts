@@ -4,7 +4,7 @@
 // builds unsigned on a lane push and holds no ids or secrets. The Swift itself is tested by XCTest on
 // Codemagic (`ios-test`).
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -15,12 +15,34 @@ const CODEMAGIC = join(ROOT, "codemagic.yaml");
 /** The only files that may name the upstream project. */
 const PROVENANCE_FILES = new Set(["LICENSE", "NOTICE", "PROVENANCE.md"]);
 
+/** The app's files as git sees them (tracked, or new and not ignored): a locally generated `.xcodeproj`
+ * (ignored in `.gitignore`) is neither checked nor counted. */
 function filesUnder(dir: string): string[] {
 	if (!existsSync(dir)) return [];
-	return readdirSync(dir, { recursive: true, encoding: "utf8" })
-		.map((name) => join(dir, name))
-		.filter((path) => statSync(path).isFile());
+	const listed = spawnSync(
+		"git",
+		[
+			"ls-files",
+			"-z",
+			"--cached",
+			"--others",
+			"--exclude-standard",
+			"--",
+			relative(ROOT, dir),
+		],
+		{ cwd: ROOT, encoding: "utf8" },
+	);
+	expect(listed.status, listed.stderr).toBe(0);
+	return listed.stdout
+		.split("\0")
+		.filter((name) => name !== "")
+		.map((name) => join(ROOT, name))
+		.filter((path) => existsSync(path) && statSync(path).isFile());
 }
+
+/** `import LiveKit` in any form: attributes (`@preconcurrency`, `@_exported`) and kinds (`import struct LiveKit.X`). */
+const LIVEKIT_IMPORT =
+	/^\s*(@\w+\s+)*import\s+((typealias|struct|class|enum|protocol|let|var|func)\s+)?LiveKit\b/m;
 
 const rel = (path: string) => relative(IOS, path);
 const read = (path: string) => readFileSync(path, "utf8");
@@ -29,6 +51,8 @@ const projectYml = () => read(join(IOS, "project.yml"));
 
 type Workflow = {
 	triggering?: { events?: string[]; branch_patterns?: { pattern: string }[] };
+	when?: { changeset?: { includes?: string[] } };
+	artifacts?: string[];
 	integrations?: { app_store_connect?: unknown };
 	environment?: Record<string, unknown>;
 	scripts?: { name?: string; script?: string }[];
@@ -76,6 +100,28 @@ describe("the iOS fork (native/ios)", () => {
 		expect(bundleElsewhere.map(rel)).toEqual([]);
 	});
 
+	it("marks every changed upstream file (Apache-2.0 section 4(b))", () => {
+		// PROVENANCE.md's "Files taken" table: every file here that is not "Unchanged" says it was modified.
+		const rows = read(join(IOS, "PROVENANCE.md"))
+			.split("\n")
+			.map((line) => /^\| `[^`]+` \| `([^`]+)` \| (.+) \|$/.exec(line))
+			.filter((m): m is RegExpExecArray => m !== null);
+		const changed = rows
+			.filter(
+				([, here, change]) =>
+					!here.endsWith("/") && !change.startsWith("Unchanged"),
+			)
+			.map(([, here]) => here);
+		expect(changed.length).toBeGreaterThan(20);
+		const unmarked = [...changed, "../../codemagic.yaml"].filter(
+			(here) =>
+				!read(join(IOS, here)).includes(
+					"Modified by gandalf contributors, 2026-11-30",
+				),
+		);
+		expect(unmarked).toEqual([]);
+	});
+
 	it("produces the Nick targets and the nick:// scheme", () => {
 		const spec = parse(projectYml()) as {
 			targets: Record<string, unknown>;
@@ -108,10 +154,22 @@ describe("the iOS fork (native/ios)", () => {
 	it("has no LiveKit", () => {
 		// Spec D2: HTTPS turns through one VoiceTransport, not LiveKit.
 		expect(projectYml()).not.toMatch(/livekit/i);
-		const imports = swiftFiles().filter((f) =>
-			/^\s*import\s+LiveKit\b/m.test(read(f)),
-		);
+		for (const form of [
+			"import LiveKit",
+			"@preconcurrency import LiveKit",
+			"  @_exported import LiveKit",
+			"import struct LiveKit.Room",
+		])
+			expect(LIVEKIT_IMPORT.test(form), form).toBe(true);
+		expect(LIVEKIT_IMPORT.test("import LiveKitten")).toBe(false);
+		const imports = swiftFiles().filter((f) => LIVEKIT_IMPORT.test(read(f)));
 		expect(imports.map(rel)).toEqual([]);
+		// No Swift package pulls it (or anything) in behind project.yml's back.
+		expect(
+			filesUnder(IOS)
+				.filter((f) => /(^|\/)Package\.(swift|resolved)$/.test(f))
+				.map(rel),
+		).toEqual([]);
 	});
 
 	it("talks to the server through one VoiceTransport, with a fake for tests", () => {
@@ -162,8 +220,11 @@ describe("the iOS fork (native/ios)", () => {
 		expect(spec.options.deploymentTarget.iOS).toBe("18.0");
 		expect(spec.settings.base.TARGETED_DEVICE_FAMILY).toBe("1");
 		expect(spec.settings.base.SWIFT_VERSION).toBe("5.0");
-		// XcodeGen makes the project; none is committed.
+		// XcodeGen makes the project; none is committed, and a local one is ignored.
 		expect(filesUnder(IOS).filter((f) => f.includes(".xcodeproj"))).toEqual([]);
+		expect(read(join(ROOT, ".gitignore"))).toMatch(
+			/^native\/ios\/\*\.xcodeproj\/?$/m,
+		);
 	});
 });
 
@@ -177,13 +238,28 @@ describe("codemagic.yaml", () => {
 		expect(test.triggering?.branch_patterns?.map((b) => b.pattern)).toEqual([
 			"lane/phone*",
 		]);
+		// Only a push that changes the app or this file runs it (lane/phone-srv pushes run nothing).
+		expect(test.when?.changeset?.includes).toEqual([
+			"native/ios/**",
+			"codemagic.yaml",
+		]);
 		const testScript = scriptText(test);
 		expect(testScript).toContain("cd native/ios");
 		expect(testScript).toContain("naming.env");
 		expect(testScript).toContain("xcodegen generate");
+		// One simulator, named by the UDID `simctl create` prints, for the boot, the wait and the run.
+		expect(testScript).toMatch(/UDID=\$\(xcrun simctl create /);
+		expect(testScript).toContain('xcrun simctl boot "$UDID"');
+		expect(testScript).toContain('xcrun simctl bootstatus "$UDID" -b');
 		expect(testScript).toContain(
-			"xcodebuild test -scheme Nick -destination 'platform=iOS Simulator,name=iPhone 16'",
+			'xcodebuild test -scheme Nick -destination "id=$SIM_UDID"',
 		);
+		expect(testScript).not.toContain("name=iPhone 16");
+		// The logs it writes are the artifacts it keeps.
+		expect(testScript).toContain("-resultBundlePath");
+		expect(testScript).toContain("build/logs/xcodebuild-test.log");
+		expect(testScript).toContain("build/logs/Nick.xcresult.zip");
+		expect(test.artifacts).toEqual(["build/logs/*.log", "build/logs/*.zip"]);
 		expect(testScript).toContain("CODE_SIGNING_ALLOWED=NO");
 		// Unsigned: no signing step, no integration, no publishing.
 		expect(test.integrations).toBeUndefined();

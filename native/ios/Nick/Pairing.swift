@@ -1,10 +1,10 @@
-import CryptoKit
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 import Foundation
 import Security
 
-/// Runtime pairing with the user's PC. The QR / link is
-/// `<app scheme>://pair?v=1&m=<tailscale|lan>&u=<https base url>&c=<code>&n=<pc name>[&fp=<sha256 hex>]`.
-/// The scheme isn't checked here, so the product name stays out of the code.
+/// Pairing with the owner's Mac. The QR / link is `<app scheme>://pair?v=1[&m=tailscale]&u=<https base url>&c=<code>&n=<name>`.
+/// The scheme isn't checked here, so the product name stays out of the code. `lan` is kept only so an older stored
+/// pairing still decodes; no new LAN pairing is accepted (review m3).
 enum NetMode: String, Codable { case tailscale, lan }
 
 struct PairPayload: Equatable {
@@ -15,7 +15,9 @@ struct PairPayload: Equatable {
     let certSHA256: String?
 }
 
-/// nil unless v == 1, the base URL is https with a host, a code is present, and LAN carries a fingerprint.
+/// nil unless v == 1, a code is present, and the base URL is https on a Tailscale name (`*.ts.net`, which
+/// `tailscale serve` covers with a publicly trusted certificate: system trust, ATS on, nothing pinned; spec D3).
+/// A LAN link (`m=lan`, a raw address with a self-signed certificate to pin) or any other host is refused.
 func parsePairURL(_ s: String) -> PairPayload? {
     guard let c = URLComponents(string: s.trimmingCharacters(in: .whitespacesAndNewlines)),
           c.host == "pair", let items = c.queryItems else { return nil }
@@ -24,24 +26,21 @@ func parsePairURL(_ s: String) -> PairPayload? {
         return v
     }
     guard q("v") == "1",
-          let mode = q("m").flatMap(NetMode.init(rawValue:)),
+          q("m") == nil || q("m") == NetMode.tailscale.rawValue,
           let u = q("u"), let base = URL(string: u), base.scheme?.lowercased() == "https",
-          let host = base.host, !host.isEmpty,
+          base.user == nil, base.password == nil,
+          let host = base.host?.lowercased(), isTailscaleName(host),
           let code = q("c") else { return nil }
-    var fp: String?
-    if let raw = q("fp") {
-        guard let f = normalisedFingerprint(raw) else { return nil }
-        fp = f
-    }
-    if mode == .lan && fp == nil { return nil }
-    return PairPayload(mode: mode, baseURL: base, code: code, pcName: q("n") ?? host, certSHA256: fp)
+    return PairPayload(mode: .tailscale, baseURL: base, code: code, pcName: q("n") ?? host, certSHA256: nil)
 }
 
-/// 64 ASCII hex chars, lower-cased; nil otherwise.
-private func normalisedFingerprint(_ s: String) -> String? {
-    let f = s.lowercased()
-    let hex = f.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
-    return f.utf8.count == 64 && hex ? f : nil
+/// `<machine>.<tailnet>.ts.net`: at least one label before `.ts.net`, letters, digits and hyphens only.
+func isTailscaleName(_ host: String) -> Bool {
+    guard host.hasSuffix(".ts.net") else { return false }
+    let labels = host.dropLast(".ts.net".count).split(separator: ".", omittingEmptySubsequences: false)
+    return !labels.isEmpty && labels.allSatisfy { l in
+        !l.isEmpty && l.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-") }
+    }
 }
 
 struct Pairing: Codable, Equatable {
@@ -116,14 +115,9 @@ func readKeyStatus(_ status: Int?) -> KeyRegistration {
 }
 
 /// "(-1200/-9802)": NSURLError code / CFNetwork stream code, so a screenshot of a failed pairing says which TLS
-/// layer refused (-999 = our pin check cancelled, -9802/-9813 = trust or ATS, -98xx else = handshake).
+/// layer refused (-9802/-9813 = trust or ATS, -98xx else = handshake).
 func errorCodes(_ error: Error) -> String {
     let e = error as NSError
     let stream = e.userInfo["_kCFStreamErrorCodeKey"].map { "/\($0)" } ?? ""
     return "(\(e.code)\(stream))"
-}
-
-/// True if the certificate's DER SHA-256 equals the fingerprint from the QR (hex, any case).
-func certMatches(_ der: Data, sha256Hex: String) -> Bool {
-    SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined() == sha256Hex.lowercased()
 }

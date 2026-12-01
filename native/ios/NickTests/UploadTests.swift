@@ -1,3 +1,4 @@
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 @testable import Nick
 import UIKit
 import XCTest

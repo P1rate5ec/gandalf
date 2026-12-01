@@ -1,3 +1,4 @@
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 import SwiftUI
 
 /// What the orb is doing; the Live Activity carries it as a string, so it is Codable.

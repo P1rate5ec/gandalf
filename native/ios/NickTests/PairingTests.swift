@@ -1,5 +1,5 @@
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 @testable import Nick
-import CryptoKit
 import XCTest
 
 /// Keychain stand-in for tests.
@@ -27,14 +27,20 @@ final class PairingTests: XCTestCase {
                                       code: "abc123", pcName: "Office PC", certSHA256: nil))
     }
 
-    func testParseLanNeedsFingerprint() throws {
-        XCTAssertNil(parsePairURL(link("v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=pc")))
-        XCTAssertNil(parsePairURL(link("v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=pc&fp=abcd")))
-        XCTAssertNil(parsePairURL(link("v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=pc&fp=" + String(repeating: "zz", count: 32))))
-        let p = try XCTUnwrap(parsePairURL(link("v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=pc&fp=" + fp.uppercased())))
-        XCTAssertEqual(p.mode, .lan)
-        XCTAssertEqual(p.certSHA256, fp)  // normalised to lower case
-        XCTAssertEqual(p.baseURL.port, 18788)
+    /// Review m3: ATS is on and nothing is pinned, so only https on a Tailscale name pairs.
+    func testParseRefusesLANAndAnyHostButTailscale() throws {
+        XCTAssertNil(parsePairURL(link("v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=pc&fp=" + fp)))
+        XCTAssertNil(parsePairURL(link("v=1&m=lan&u=https://pc.tail1.ts.net&c=abc&n=pc")))  // LAN mode at all
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=https://192.168.1.20:18788&c=abc&n=pc")))
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=https://evil.example&c=abc&n=pc")))
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=https://ts.net&c=abc&n=pc")))
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=https://pc.ts.net.evil.example&c=abc&n=pc")))
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=https://me@pc.tail1.ts.net&c=abc&n=pc")))
+        XCTAssertNil(parsePairURL(link("v=1&m=tailscale&u=http://pc.tail1.ts.net&c=abc&n=pc")))
+        let p = try XCTUnwrap(parsePairURL(link("v=1&u=https://Mac.Tail1.ts.net:8443&c=abc&n=pc&fp=" + fp)))
+        XCTAssertEqual(p.mode, .tailscale)  // no m: Tailscale; a stray fingerprint is not used
+        XCTAssertNil(p.certSHA256)
+        XCTAssertEqual(p.baseURL.port, 8443)
     }
 
     func testParseRejectsWrongVersion() {
@@ -61,15 +67,6 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(p.pcName, "pc.ts.net")
     }
 
-    func testCertMatches() {
-        let der = Data([0x30, 0x82, 0x01, 0x0A])
-        let hex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        XCTAssertTrue(certMatches(der, sha256Hex: hex))
-        XCTAssertTrue(certMatches(der, sha256Hex: hex.uppercased()))
-        XCTAssertFalse(certMatches(der + Data([0]), sha256Hex: hex))
-        XCTAssertFalse(certMatches(der, sha256Hex: ""))
-    }
-
     func testInMemoryStoreRoundTrip() throws {
         let store: SecretStore = MemoryStore()
         XCTAssertNil(store.load())
@@ -84,20 +81,7 @@ final class PairingTests: XCTestCase {
     }
 }
 
-// MARK: - Task 15: pairing in the app, pinned TLS, off-LAN message, Stop
-
-/// Two throwaway self-signed P-256 certs (no private keys kept); only their DER bytes matter here.
-private let pinnedDER = Data(base64Encoded: "MIIBEzCBuaADAgECAgEBMAoGCCqGSM49BAMCMBMxETAPBgNVBAMMCHBpbm5lZC1hMB4XDTI2MDEwMTAwMDAwMFoXDTM1MTIzMDAwMDAwMFowEzERMA8GA1UEAwwIcGlubmVkLWEwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAASnbgCJn3bvcCBMhiJa+2U1/KQCh/swJIeu4+eF7TlJ58hvqCawgTuh2GtHd8b5+18+Fa6kYNHAvbARb4VtsQ+3MAoGCCqGSM49BAMCA0kAMEYCIQCtDSacCLQn8DkYbXT8pNp6rQE7SouJGiaZcbgRmeWTuAIhAMY/EfS3Eie6nhqExwmcQVfSWehC3WVfYR8vnSeuki8n")!
-private let otherDER = Data(base64Encoded: "MIIBDzCBt6ADAgECAgEBMAoGCCqGSM49BAMCMBIxEDAOBgNVBAMMB290aGVyLWIwHhcNMjYwMTAxMDAwMDAwWhcNMzUxMjMwMDAwMDAwWjASMRAwDgYDVQQDDAdvdGhlci1iMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEMV3FXr61kKJ0VgZuf76tjy2xrgQJQwqosSnnQucAODpzHzf/6tOH7bvJc3V3Pk6fIJRNp0AXnlVvXSMpLNvVhTAKBggqhkjOPQQDAgNHADBEAiAWGCBhGPuOV+omBnjCijHjjJp8NibALzeW1wd3US9XRwIgZi6MhZ/HLz+zidbEB1IvtM/rHRR8V9R2Lu3Ot6w615c=")!
-
-private func trust(_ der: Data) throws -> SecTrust {
-    let cert = try XCTUnwrap(SecCertificateCreateWithData(nil, der as CFData))
-    var t: SecTrust?
-    XCTAssertEqual(SecTrustCreateWithCertificates(cert, SecPolicyCreateBasicX509(), &t), errSecSuccess)
-    return try XCTUnwrap(t)
-}
-
-private func hex(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+// MARK: - Task 15: pairing in the app, off-LAN message, Stop
 
 final class AppPairingTests: XCTestCase {
     let lan = Pairing(mode: .lan, baseURL: URL(string: "https://192.168.1.20:18788")!, deviceID: "d1",
@@ -138,18 +122,12 @@ final class AppPairingTests: XCTestCase {
         }
     }
 
-    func testPinnedTrustRejectsOtherCert() throws {
-        let pin = PinnedTrust(certSHA256: hex(pinnedDER).uppercased())
-        XCTAssertTrue(pin.accepts(try trust(pinnedDER)))
-        XCTAssertFalse(pin.accepts(try trust(otherDER)))
-    }
-
     func testPairResponseMakesPairing() throws {
-        let q = try XCTUnwrap(parsePairURL("app://pair?v=1&m=lan&u=https://192.168.1.20:18788&c=abc&n=Desk&fp=" + hex(pinnedDER)))
-        let body = Data(#"{"device_id":"d9","secret":"x","pc_name":"DESK-PC","identity":"phone-d9"}"#.utf8)
+        let q = try XCTUnwrap(parsePairURL("app://pair?v=1&m=tailscale&u=https://desk.tail1.ts.net&c=abc&n=Desk"))
+        let body = Data(#"{"device_id":"d9","secret":"x","name":"DESK-PC"}"#.utf8)
         let p = try readPairResponse(q, status: 200, data: body)
-        XCTAssertEqual(p, Pairing(mode: .lan, baseURL: q.baseURL, deviceID: "d9", secret: "x",
-                                  pcName: "Desk", certSHA256: hex(pinnedDER)))
+        XCTAssertEqual(p, Pairing(mode: .tailscale, baseURL: q.baseURL, deviceID: "d9", secret: "x",
+                                  pcName: "Desk", certSHA256: nil))
         XCTAssertThrowsError(try readPairResponse(q, status: 401, data: Data()))  // code used, late, or wrong
     }
 }

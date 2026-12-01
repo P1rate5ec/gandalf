@@ -1,5 +1,6 @@
 # The owner phone app (native/ios) on Codemagic. Codemagic reads only this file, at the repo root.
 # Adapted from Handby's codemagic.yaml at ddb3507 (shared-testflight split in two; see native/ios/PROVENANCE.md).
+# Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see native/ios/PROVENANCE.md.
 #
 # Nothing identifying or secret lives here. The app's names come from native/ios/naming.env.
 # ios-testflight needs, in Bobby's Codemagic team (set up by him, never by an agent):
@@ -7,8 +8,9 @@
 #   - an environment group `nick_signing` holding the certificate private key that
 #     `app-store-connect fetch-signing-files --create` reads.
 workflows:
-  # Every push of a lane/phone* branch: generate the project, run the XCTest suite on the simulator.
-  # Unsigned: no signing step, no integration, nothing published.
+  # A push of a lane/phone* branch that changes the app or this file (a server-only push runs nothing):
+  # generate the project, run the XCTest suite on a fresh simulator. Unsigned: no signing, no integration,
+  # nothing published.
   ios-test:
     name: Nick iOS tests (simulator, unsigned)
     instance_type: mac_mini_m2
@@ -20,6 +22,11 @@ workflows:
         - pattern: lane/phone*
           include: true
           source: true
+    when:
+      changeset:
+        includes:
+          - native/ios/**
+          - codemagic.yaml
     environment:
       xcode: latest
     scripts:
@@ -33,24 +40,38 @@ workflows:
           done
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
-      - name: Simulator
+      - name: Simulator (a fresh iPhone 16, booted by its UDID)
         script: |
-          # An "iPhone 16" simulator, created if this Xcode has none by that name; booted before the run
-          # (a cold boot once hung silently upstream).
-          xcrun simctl list devices available | grep -q "iPhone 16 (" \
-            || xcrun simctl create "iPhone 16" com.apple.CoreSimulator.SimDeviceType.iPhone-16
-          xcrun simctl boot "iPhone 16" 2>/dev/null || true
-          perl -e 'alarm shift; exec @ARGV' 600 xcrun simctl bootstatus "iPhone 16" -b
+          # Several runtimes can each have an "iPhone 16": a new one is created on this Xcode's newest iOS
+          # runtime and named by its UDID from here on, so the boot, the wait and xcodebuild use one device.
+          set -e
+          mkdir -p "$CM_BUILD_DIR/build/logs"
+          UDID=$(xcrun simctl create "Nick tests" com.apple.CoreSimulator.SimDeviceType.iPhone-16)
+          [ -n "$UDID" ] || { echo "no simulator created"; exit 1; }
+          echo "SIM_UDID=$UDID" >> "$CM_ENV"
+          xcrun simctl list devices > "$CM_BUILD_DIR/build/logs/simulators.log"
+          xcrun simctl boot "$UDID"
+          perl -e 'alarm shift; exec @ARGV' 600 xcrun simctl bootstatus "$UDID" -b \
+            > "$CM_BUILD_DIR/build/logs/simulator-boot.log" 2>&1
       - name: Unit tests (XCTest)
         script: |
-          set -e
+          # The log and the result bundle are kept whether the tests pass or fail.
+          set -o pipefail
           cd native/ios
+          status=0
           perl -e 'alarm shift; exec @ARGV' 1200 \
-            xcodebuild test -scheme Nick -destination 'platform=iOS Simulator,name=iPhone 16' \
+            xcodebuild test -scheme Nick -destination "id=$SIM_UDID" \
+            -resultBundlePath "$CM_BUILD_DIR/build/Nick.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
-            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 180 \
+            2>&1 | tee "$CM_BUILD_DIR/build/logs/xcodebuild-test.log" || status=$?
+          if [ -d "$CM_BUILD_DIR/build/Nick.xcresult" ]; then
+            ditto -c -k --keepParent "$CM_BUILD_DIR/build/Nick.xcresult" "$CM_BUILD_DIR/build/logs/Nick.xcresult.zip"
+          fi
+          exit $status
     artifacts:
-      - /tmp/xcodebuild_logs/*.log
+      - build/logs/*.log
+      - build/logs/*.zip
 
   # Manual only (no triggering): Bobby starts it once his Apple account and the integration exist.
   ios-testflight:

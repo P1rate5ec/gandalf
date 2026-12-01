@@ -94,6 +94,55 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(audio.played, [])
     }
 
+    /// Review M2: a reply's speech download that hangs must not hold up the event stream; a Stop is handled at once.
+    func testAHungSpeechDownloadNeverHoldsUpTheStream() async {
+        transport.holdSpeech = ["t1"]
+        await session.toggle()
+        transport.emit(.reply(turnID: "t1", text: "first"))
+        await eventually("its download hangs") { transport.isHolding("t1") }
+        transport.emit(.status(turnID: "t2", state: "thinking", label: nil))
+        await eventually("a later status is still read") { session.turnID == "t2" }
+        transport.emit(.approval(request()))
+        await eventually("a later approval still shows") { !approvals.cards.isEmpty }
+        transport.emit(.stopped)
+        await eventually("Stop is handled at once") { session.agentStopped && session.orb == .stopped }
+        transport.release("t1")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(audio.played, [])  // asked for before the Stop: never plays
+        XCTAssertEqual(session.queuedSpeech, 0)
+    }
+
+    func testRepliesPlayInArrivalOrderWhateverOrderTheirDownloadsFinish() async {
+        transport.holdSpeech = ["t1"]
+        await session.toggle()
+        transport.emit(.reply(turnID: "t1", text: "first"))
+        transport.emit(.reply(turnID: "t2", text: "second"))
+        await eventually("both texts read") { session.lastReply == "second" }
+        await eventually("the first download hangs") { transport.isHolding("t1") }
+        try? await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(audio.played, [])  // the second is downloaded but waits its turn
+        transport.release("t1")
+        await eventually("the first plays first") { audio.played == [FakeTransport.speech("t1")] }
+        audio.finishPlaying()
+        await eventually("then the second") { audio.played == [FakeTransport.speech("t1"), FakeTransport.speech("t2")] }
+    }
+
+    func testACutInDropsADownloadStillInFlight() async {
+        transport.holdSpeech = ["t2"]
+        await session.toggle()
+        transport.emit(.reply(turnID: "t1", text: "a long answer"))
+        await eventually("it talks") { audio.isPlaying }
+        transport.emit(.reply(turnID: "t2", text: "and more"))
+        await eventually("the next download hangs") { transport.isHolding("t2") }
+        await session.tapOrb()  // cut in
+        transport.release("t2")
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(audio.played, [FakeTransport.speech("t1")])
+        XCTAssertFalse(session.agentStopped)
+        transport.emit(.reply(turnID: "t3", text: "new"))  // later replies still play
+        await eventually("a later reply plays") { audio.played.last == FakeTransport.speech("t3") }
+    }
+
     func testAnApprovalEventShowsTheSheet() async throws {
         await session.toggle()
         transport.emit(.approval(request()))

@@ -1,3 +1,4 @@
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 import Foundation
 
 /// One file the computer sent to the phone. `id` is its unique name = the file name in `dir`.

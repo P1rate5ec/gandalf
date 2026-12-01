@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md. -->
 <plist version="1.0">
 <dict>
 	<!-- O-0108 Pebble fonts on the Lock Screen bar (files come from Nick/Fonts, project.yml). -->

@@ -75,7 +75,17 @@ final class FakeTransport: VoiceTransport {
 
     nonisolated func events() -> AsyncThrowingStream<PhoneEvent, Error> { stream }
 
-    func fetchSpeech(turnID: String) async throws -> Data { Self.speech(turnID) }
+    /// Turn ids whose speech download hangs until `release(_:)`: a stalled `GET /phone/speech/:turn_id`, which
+    /// (like a stuck URLSession task) ignores cancellation.
+    var holdSpeech: Set<String> = []
+    private var held: [String: CheckedContinuation<Void, Never>] = [:]
+    func isHolding(_ turnID: String) -> Bool { held[turnID] != nil }
+    func release(_ turnID: String) { held.removeValue(forKey: turnID)?.resume() }
+
+    func fetchSpeech(turnID: String) async throws -> Data {
+        if holdSpeech.contains(turnID) { await withCheckedContinuation { held[turnID] = $0 } }
+        return Self.speech(turnID)
+    }
 
     /// The bytes the fake serves for a file.
     nonisolated static func file(_ id: String) -> Data { Data("file-\(id)".utf8) }

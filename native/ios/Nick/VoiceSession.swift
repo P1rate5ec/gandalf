@@ -1,3 +1,4 @@
+// Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 import ActivityKit
 import AVFoundation
 import CallKit
@@ -90,6 +91,11 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     /// Reply WAVs waiting their turn. `speechEpoch` moves on every drop, so audio fetched before a Stop never plays.
     private var speechQueue: [Data] = []
     private var speechEpoch = 0
+    /// Review M2: reply speech still downloading, in arrival order. Each download runs beside the event stream, so a
+    /// slow or hung `GET /phone/speech` never holds up a later event (a Stop, an approval, a status).
+    private var downloads: [Task<Data?, Never>] = []
+    /// Moves finished downloads, in arrival order, onto `speechQueue`.
+    private var drainTask: Task<Void, Never>?
     private var playTask: Task<Void, Never>?
     private var playing: Data?
     var queuedSpeech: Int { speechQueue.count }
@@ -244,7 +250,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     private func read(_ stream: AsyncThrowingStream<PhoneEvent, Error>) async {
         var dropped: Error?
         do {
-            for try await event in stream { await handle(event) }
+            for try await event in stream { handle(event) }  // never waits on the network (review M2)
         } catch {
             dropped = error
         }
@@ -256,7 +262,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         scheduleReconnect()
     }
 
-    func handle(_ event: PhoneEvent) async {
+    func handle(_ event: PhoneEvent) {
         switch event {
         case let .status(turn, s, label):
             turnID = turn
@@ -264,7 +270,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         case let .reply(turnID, text):
             lastReply = text
             cue(.replyText)  // its speech follows
-            await queueSpeech(turnID)
+            queueSpeech(turnID)
         case let .approval(request):
             approvals.show(request)
         case let .file(id, name):
@@ -417,17 +423,35 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // MARK: - Speech (replies)
 
-    private func queueSpeech(_ turnID: String) async {
-        let epoch = speechEpoch
+    /// Starts the reply's download now and returns: the stream reads on. Plays in arrival order (drainSpeech).
+    private func queueSpeech(_ turnID: String) {
         guard !agentStopped else { return }
-        do {
-            let wav = try await transport.fetchSpeech(turnID: turnID)
-            guard epoch == speechEpoch, !agentStopped else { return }  // a Stop or a cut-in came first
+        let transport = transport
+        downloads.append(Task {
+            do {
+                return try await transport.fetchSpeech(turnID: turnID)
+            } catch {
+                AppLog.record("speech \(turnID) not fetched: \(errorCodes(error))")
+                return nil
+            }
+        })
+        guard drainTask == nil else { return }
+        let epoch = speechEpoch
+        drainTask = Task { [weak self] in await self?.drainSpeech(epoch) }
+    }
+
+    /// Waits on each download in arrival order and queues its WAV. A Stop or a cut-in moves the epoch: this drain
+    /// then ends without queueing anything, even when its download comes back later.
+    private func drainSpeech(_ epoch: Int) async {
+        while epoch == speechEpoch, !downloads.isEmpty {
+            let next = downloads.removeFirst()
+            let wav = await next.value
+            guard epoch == speechEpoch, !Task.isCancelled else { return }  // dropped meanwhile: a newer drain owns the rest
+            guard let wav, !agentStopped else { continue }
             speechQueue.append(wav)
             pumpSpeech()
-        } catch {
-            AppLog.record("speech \(turnID) not fetched: \(errorCodes(error))")
         }
+        if epoch == speechEpoch { drainTask = nil }
     }
 
     /// Plays the queue one reply at a time; the mic is closed meanwhile (half duplex).
@@ -453,9 +477,13 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         }
     }
 
-    /// Stop, a cut-in, or going idle: nothing queued or fetched before this plays.
+    /// Stop, a cut-in, or going idle: nothing queued, or still downloading, before this plays.
     private func dropSpeech() {
         speechEpoch += 1
+        downloads.forEach { $0.cancel() }
+        downloads.removeAll()
+        drainTask?.cancel()
+        drainTask = nil
         speechQueue.removeAll()
         audio.stopPlayback()
     }

@@ -1,3 +1,4 @@
+# Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md.
 # XcodeGen spec for the owner phone app (forked from upstream ios/project.yml at ddb3507; see PROVENANCE.md).
 # No .xcodeproj is committed: Codemagic generates it (codemagic.yaml, workflows ios-test and ios-testflight).
 #
@@ -44,8 +45,6 @@ targets:
         # The camera only scans the pairing QR code shown at the Mac.
         INFOPLIST_KEY_NSCameraUsageDescription: "Scan the pairing code shown on your computer."
         INFOPLIST_KEY_NSFaceIDUsageDescription: "Face ID confirms payments and risky actions your assistant asks you to approve."
-        # LAN mode talks to the owner's own computer on the home network (iOS Local Network prompt).
-        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Connect to ${APP_NAME} on your own computer on this network."
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     scheme:
       testTargets:

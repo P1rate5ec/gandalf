@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Merged with Xcode's generated keys (GENERATE_INFOPLIST_FILE = YES in project.yml). -->
+<!-- Modified by gandalf contributors, 2026-11-30 (Apache-2.0 §4(b)); see PROVENANCE.md. -->
 <plist version="1.0">
 <dict>
 	<key>UIBackgroundModes</key>
@@ -16,15 +17,8 @@
 	<string>$(FEEDBACK_EMAIL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- O-0051 (upstream): LAN mode reaches the computer at a raw LAN IP with a self-signed cert the app pins
-	     (PinnedTrust: the QR's SHA-256 is the real check); a real iPhone refused pinned https to an IP with only
-	     NSAllowsLocalNetworking (-1200), so ATS is off. Upstream's other reason (LiveKit's plain ws) is gone.
-	     Over Tailscale serve (*.ts.net, publicly trusted) ATS could be on again: plan Task 8 decides. -->
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
-	</dict>
+	<!-- No NSAppTransportSecurity exception (review m3): the Mac is reached only over Tailscale serve, an https
+	     *.ts.net name with a publicly trusted certificate (spec D3), so ATS stays on and nothing is pinned. -->
 	<!-- O-0076: pairing links (<app slug>://pair?...) open the app. APP_URL_SCHEME = APP_NAME (project.yml); URL schemes match case-insensitively,
 	     so APP_NAME "Foo" serves foo://; APP_SLUG is the scheme the PC's QR uses (both registered) and the product name stays out of the code. Without this, tapping the link in another app did nothing. -->
 	<key>AppSlug</key>
