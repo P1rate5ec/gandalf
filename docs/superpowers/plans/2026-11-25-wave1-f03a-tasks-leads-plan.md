@@ -344,3 +344,15 @@ Coverage: Done, Cancel, no Reopen (2, 7); Add a task (2, 7); urgent second page,
 - C4 (Task 6): not ruled by the coordinator. The design's non-goals say no change to the 30 functions, and this one is a safety alert: Bobby's (Q-65).
   Build Tasks 1 to 5, 7 and 8 without it; until he says yes the page says the engine may raise the emergency again.
 - B1 and B2 are Bobby's (Q-66, Q-67). Nothing is built for either. The rest stands as recommended.
+
+## Coordinator's rulings (orch-gandalf, 2026-11-29; these govern over the earlier blocks where they differ)
+
+- The lane starts from `lane/w1-int2` (`bbe86ca`: `main` with F-04 and F-01 merged), not from `lane/w1-ui02` and `lane/w1-f02`.
+- Q-65 yes (D-111): Task 6 is in this lane; once the owner closes an urgent item the follow-up engine does not raise it again.
+  Q-66 yes, in its own lane (D-111): B1 is not built here; the hold stays shown with no button; FL-123 stays open for that lane.
+  Q-67 (D-111): "Estimate sent today" stays; the red test "no page has a button named quoted" leaves that button in place.
+- Every name, file, route and FL number in this plan is read as corrected by the test author's map,
+  `stages/03_plan/output/2026-11-29-f03a-map.md` (sections "What the plan must say instead" and "RED tests"). Its RED list is the one built.
+  FL numbers: check the highest in `docs/limitations.md` at the lane's tip; F-04 holds FL-144 to FL-148 and FL-156, F-01 FL-149 to FL-155.
+- Roles (risk: authority, personal data, safety): qa (Grok) writes the REDs, the coder (Claude, Opus) implements, a fresh Opus reviewer
+  reviews; at most two fix rounds.
