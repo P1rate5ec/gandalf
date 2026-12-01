@@ -94,41 +94,16 @@ final class KeychainStore: SecretStore {
     func clear() { SecItemDelete(query as CFDictionary) }
 }
 
-/// POST <base>/pair {code, device_name[, key_id, pub]}: trades the one-time code for a device secret.
-/// P6: the approval key rides along, so it reaches the computer's safety helper over the pinned HTTPS and never
-/// passes through the relay (which could swap it).
-func pairRequest(_ q: PairPayload, deviceName: String, signer: ApprovalSigner? = nil) -> URLRequest {
-    var body: [String: Any] = ["code": q.code, "device_name": deviceName]
-    if let signer {
-        body["key_id"] = signer.keyID
-        body["pub"] = signer.publicKeyX963.base64EncodedString()
-    }
-    var r = URLRequest(url: q.baseURL.appendingPathComponent("pair"))
-    r.httpMethod = "POST"
-    r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-    return r
+/// `POST /phone/pair` answer -> what goes in the Keychain. The link's name wins: it's what the owner saw at the Mac.
+func readPairResponse(_ q: PairPayload, status: Int, data: Data) throws -> Pairing {
+    struct Body: Decodable { let device_id: String; let secret: String }
+    guard status == 200 else { throw PairingError.http(status) }
+    let b = try JSONDecoder().decode(Body.self, from: data)
+    return Pairing(mode: q.mode, baseURL: q.baseURL, deviceID: b.device_id, secret: b.secret,
+                   pcName: q.pcName, certSHA256: q.certSHA256)
 }
 
-/// P6: POST <base>/<path> with the device secret, straight to the safety helper (the relay never sees it).
-func bearerPost(_ p: Pairing, _ path: String, body: [String: Any] = [:]) -> URLRequest {
-    var r = URLRequest(url: p.baseURL.appendingPathComponent(path))
-    r.httpMethod = "POST"
-    r.setValue("Bearer \(p.secret)", forHTTPHeaderField: "Authorization")
-    r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    r.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
-    return r
-}
-
-/// POST /key {key_id, pub}: registers this phone's approval key (trust on first use; idempotent for the same key).
-func keyRequest(_ p: Pairing, signer: ApprovalSigner) -> URLRequest {
-    bearerPost(p, "key", body: ["key_id": signer.keyID, "pub": signer.publicKeyX963.base64EncodedString()])
-}
-
-/// POST /stop or /resume (upstream's routes; plan Task 8 moves Stop to the transport's /phone/stop).
-func controlRequest(_ p: Pairing, _ cmd: ControlCommand) -> URLRequest { bearerPost(p, cmd.rawValue) }
-
-/// What a /key answer means. `old` = a computer without the safety helper (404/405): the data message is the way.
+/// What a `/phone/key` answer means. `old` = a server without the route (404/405).
 enum KeyRegistration: Equatable { case ok, conflict, old, failed }
 
 func readKeyStatus(_ status: Int?) -> KeyRegistration {

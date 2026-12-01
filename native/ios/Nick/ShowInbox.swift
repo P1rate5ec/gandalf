@@ -48,3 +48,13 @@ final class ShowInbox: ObservableObject {
         try? data.write(to: index, options: .atomic)
     }
 }
+
+/// The inbox's file name for a file the Mac sent (`GET /phone/files/:id`): its id, already a plain name
+/// (HTTPSTransport.isPlainID), plus the extension of the name it was sent with when that is short letters and
+/// digits, so Quick Look knows the type. Nothing else from the sent name reaches the file system.
+func inboxFileName(id: String, name: String) -> String {
+    let ext = (name as NSString).pathExtension
+    let plain = !ext.isEmpty && ext.count <= 10
+        && ext.unicodeScalars.allSatisfy { $0.isASCII && CharacterSet.alphanumerics.contains($0) }
+    return plain ? "\(id).\(ext.lowercased())" : id
+}

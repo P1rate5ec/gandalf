@@ -61,18 +61,6 @@ final class PairingTests: XCTestCase {
         XCTAssertEqual(p.pcName, "pc.ts.net")
     }
 
-    func testPairRequestBody() throws {
-        let q = PairPayload(mode: .lan, baseURL: URL(string: "https://192.168.1.20:18788")!, code: "c0de",
-                            pcName: "pc", certSHA256: fp)
-        let r = pairRequest(q, deviceName: "Sam's iPhone \"✓\"")
-        XCTAssertEqual(r.url?.absoluteString, "https://192.168.1.20:18788/pair")
-        XCTAssertEqual(r.httpMethod, "POST")
-        XCTAssertEqual(r.value(forHTTPHeaderField: "Content-Type"), "application/json")
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(r.httpBody)) as? [String: String])
-        XCTAssertEqual(body, ["code": "c0de", "device_name": "Sam's iPhone \"✓\""])
-        XCTAssertNil(r.value(forHTTPHeaderField: "Authorization"))
-    }
-
     func testCertMatches() {
         let der = Data([0x30, 0x82, 0x01, 0x0A])
         let hex = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()

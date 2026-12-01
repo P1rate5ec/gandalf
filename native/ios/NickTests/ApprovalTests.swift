@@ -97,41 +97,6 @@ final class ApprovalTests: XCTestCase {
         XCTAssertNotNil(late)
         XCTAssertTrue(sent.isEmpty)
     }
-    // P6: the key goes to the safety helper over the pinned HTTPS, not only through the relay.
-    private func pairing() -> Pairing {
-        Pairing(mode: .lan, baseURL: URL(string: "https://192.168.1.20:18788")!, deviceID: "d1", secret: "s3cret",
-                pcName: "pc", certSHA256: String(repeating: "ab", count: 32))
-    }
-
-    func testPairRequestCarriesTheKey() throws {
-        let s = SoftwareSigner()
-        let q = PairPayload(mode: .lan, baseURL: URL(string: "https://192.168.1.20:18788")!, code: "c1", pcName: "pc",
-                            certSHA256: String(repeating: "ab", count: 32))
-        let m = json(try XCTUnwrap(pairRequest(q, deviceName: "iPhone", signer: s).httpBody))
-        XCTAssertEqual(m["code"] as? String, "c1")
-        XCTAssertEqual(m["key_id"] as? String, s.keyID)
-        XCTAssertEqual(Data(base64Encoded: m["pub"] as! String), s.publicKeyX963)
-        let old = json(try XCTUnwrap(pairRequest(q, deviceName: "iPhone").httpBody))  // no Face ID: no key
-        XCTAssertNil(old["pub"])
-    }
-
-    func testKeyStopResumeAreBearerPostsToTheHelper() throws {
-        let s = SoftwareSigner()
-        let k = keyRequest(pairing(), signer: s)
-        XCTAssertEqual(k.httpMethod, "POST")
-        XCTAssertEqual(k.url?.path, "/key")
-        XCTAssertEqual(k.value(forHTTPHeaderField: "Authorization"), "Bearer s3cret")
-        let m = json(try XCTUnwrap(k.httpBody))
-        XCTAssertEqual(m["key_id"] as? String, s.keyID)
-        XCTAssertEqual(Data(base64Encoded: m["pub"] as! String), s.publicKeyX963)
-        for (cmd, path) in [(ControlCommand.stop, "/stop"), (.resume, "/resume")] {
-            let r = controlRequest(pairing(), cmd)
-            XCTAssertEqual(r.httpMethod, "POST")
-            XCTAssertEqual(r.url?.path, path)
-            XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer s3cret")
-        }
-    }
-
     func testKeyStatusAndConnectedRetriesEveryTime() async {
         XCTAssertEqual(readKeyStatus(200), .ok)
         XCTAssertEqual(readKeyStatus(409), .conflict)

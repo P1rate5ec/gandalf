@@ -117,7 +117,7 @@ struct ApprovalCard: Identifiable, Equatable {
     /// ponytail: no params yet; "what exactly runs" joins the payload with the approval sheet (plan Task 9).
     init(request r: ApprovalRequest) {
         id = r.approvalID
-        payload = r.payload
+        payload = r.request
         action = "approval"
         summary = r.summary
         params = []

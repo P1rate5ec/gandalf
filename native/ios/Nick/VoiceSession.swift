@@ -15,8 +15,8 @@ import UserNotifications
 /// observers) runs only for the app's own session (`system: true`); tests build one without them.
 @MainActor
 final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDelegate, CXCallObserverDelegate {
-    static let shared = VoiceSession(transport: OfflineTransport(), audio: DeviceAudio(), store: KeychainStore(),
-                                     approvals: .shared, system: true)
+    static let shared = VoiceSession(transport: HTTPSTransport(), audio: DeviceAudio(), store: KeychainStore(),
+                                     approvals: .shared, inbox: .shared, system: true)
 
     @Published private(set) var state: MicState = .idle { didSet { if state != oldValue { AppLog.record("mic \(state)") } } }
     @Published private(set) var lastError: String? {
@@ -57,6 +57,8 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     private let audio: VoiceAudio
     private let store: SecretStore
     private let approvals: ApprovalCenter
+    /// Where files the Mac sends are kept (nil in tests that don't look).
+    private let inbox: ShowInbox?
     private let system: Bool
 
     private let mute = MuteController()
@@ -77,6 +79,10 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     @Published private(set) var roomState: RoomLink = .down { didSet { if roomState != oldValue { AppLog.record("link \(roomState)") } } }
     /// The words of the last reply.
     @Published private(set) var lastReply: String?
+    /// What the server heard in the last utterance (`/phone/hear`), shown above the reply.
+    @Published private(set) var lastHeard: String?
+    /// The turn the server last spoke about (its `status` events carry it).
+    @Published private(set) var turnID: String?
     @Published private(set) var link: LinkStatus = .ok { didSet { if link != oldValue { AppLog.record("link \(link)") } } }
     /// Stop was pressed (here or at the Mac): everything is halted until a signed resume.
     @Published private(set) var agentStopped = false
@@ -95,18 +101,20 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     /// The orb: the conversation's cue, or Stopped while everything is halted.
     var orb: OrbMode { agentStopped ? .stopped : cues.orb }
 
-    init(transport: VoiceTransport, audio: VoiceAudio, store: SecretStore, approvals: ApprovalCenter, system: Bool = false) {
+    init(transport: VoiceTransport, audio: VoiceAudio, store: SecretStore, approvals: ApprovalCenter,
+         inbox: ShowInbox? = nil, system: Bool = false) {
         self.transport = transport
         self.audio = audio
         self.store = store
         self.approvals = approvals
+        self.inbox = inbox
         self.system = system
         super.init()
         pairing = store.load()
         link = initialLink(store)
         audio.onUtterance = { [weak self] wav in Task { await self?.sendUtterance(wav) } }
         approvals.send = { [weak self] data in await self?.sendDecision(data) }
-        approvals.postKey = { _ in nil }  // plan Task 8: POST /phone/key through the transport
+        approvals.postKey = { [weak self] signer in await self?.registerKey(signer) }
         guard system else { return }
 
         pathMonitor.pathUpdateHandler = { path in
@@ -247,7 +255,8 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     func handle(_ event: PhoneEvent) async {
         switch event {
-        case let .status(s, label):
+        case let .status(turn, s, label):
+            turnID = turn
             cue(.relay(RelayStatus(state: s, label: label)))
         case let .reply(turnID, text):
             lastReply = text
@@ -256,8 +265,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         case let .approval(request):
             approvals.show(request)
         case let .file(id, name):
-            // ponytail: the protocol has no download yet (HTTPSTransport, plan Task 8, adds GET /phone/files/:id).
-            AppLog.record("file offered: \(id) \(name)")
+            Task { await saveFile(id: id, name: name) }  // fetched beside the stream, never in its way
         case .stopped:
             agentStopped = true
             dropSpeech()
@@ -265,6 +273,22 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         case .resumed:
             agentStopped = false
             updateActivity()
+        case let .link(up):
+            roomState = up ? .up : .down
+            cue(.room(up ? .up : .down))
+        }
+    }
+
+    /// `GET /phone/files/:id` into the inbox (ShowInbox), under a name built from the id.
+    private func saveFile(id: String, name: String) async {
+        guard let inbox else { return AppLog.record("file offered: \(id)") }
+        do {
+            let data = try await transport.fetchFile(id: id)
+            let local = inboxFileName(id: id, name: name)
+            try data.write(to: inbox.dir.appendingPathComponent(local), options: .atomic)
+            inbox.add(id: local, caption: name)
+        } catch {
+            AppLog.record("file \(id) not fetched: \(errorCodes(error))")
         }
     }
 
@@ -363,7 +387,9 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
     func sendUtterance(_ wav: Data) async {
         guard state == .listening else { return }
         do {
-            _ = try await transport.sendUtterance(wav: wav)
+            let heard = try await transport.sendUtterance(wav: wav)
+            lastHeard = heard.text
+            turnID = heard.turnID
         } catch {
             AppLog.record("utterance not sent: \(errorCodes(error))")
             cue(.relay(RelayStatus(state: "didnt_catch")))
@@ -433,6 +459,20 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // MARK: - Approvals (O-0139): decisions go out through the transport
 
+    /// `POST /phone/key` for ApprovalCenter: the HTTP status, or nil when the Mac didn't answer.
+    private func registerKey(_ signer: ApprovalSigner) async -> Int? {
+        do {
+            try await transport.registerKey(PhoneKey(keyID: signer.keyID, pub: signer.publicKeyX963))
+            return 200
+        } catch let PairingError.refused(status, _) {
+            return status
+        } catch let PairingError.http(status) {
+            return status
+        } catch {
+            return nil
+        }
+    }
+
     func sendDecision(_ data: Data) async {
         guard let d = TransportDecision(message: data) else { return }  // a key message: plan Task 8
         do {
@@ -481,28 +521,22 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
 
     // Store for the pairing (Task 15): base URL + secret live in the Keychain, set by PairView.
 
-    /// Scanned, pasted, or tapped link -> POST /pair -> Keychain. Returns an error message, nil on success.
-    /// ponytail: still upstream's /pair request; HTTPSTransport (plan Task 8) moves it to /phone/pair.
+    /// Scanned, pasted, or tapped link -> `POST /phone/pair` -> Keychain. Returns an error message, nil on success.
     func pair(link raw: String) async -> String? {
         guard let q = parsePairURL(raw) else {
-            return "That isn't a pairing code. At the Mac, run \(pairCommand) and scan the code it shows."
+            return "That isn't a pairing link for your Mac. At the Mac, run \(pairCommand) and scan the code it shows."
         }
-        let http = PinnedTrust.session(certSHA256: q.certSHA256)
-        defer { if http !== URLSession.shared { http.finishTasksAndInvalidate() } }
+        let key = approvals.signer.map { PhoneKey(keyID: $0.keyID, pub: $0.publicKeyX963) }
         do {
-            let (data, resp) = try await http.data(for: pairRequest(q, deviceName: UIDevice.current.name,
-                                                                 signer: approvals.signer))
-            let p = try readPairResponse(q, status: (resp as? HTTPURLResponse)?.statusCode ?? 0, data: data)
+            let p = try await transport.pair(q, deviceName: UIDevice.current.name, key: key)
             if state != .idle { await goIdle() } // a new pairing: drop the conversation with the old one
             try store.save(p)
             pairing = store.load()
             link = .ok
             lastError = nil
             return nil
-        } catch PairingError.http(401) {
-            return "That code was already used or has expired. Run \(pairCommand) again and scan the new code."
-        } catch PairingError.http(429) {
-            return "Too many tries. Wait a minute, then scan again."
+        } catch let PairingError.refused(_, code) {
+            return pairRefusal(code, pcName: q.pcName)
         } catch {
             let status = classifyFailure(error, mode: q.mode, onLocalLink: onLocalLink, localNetworkDenied: false)
             return status?.message(pcName: q.pcName) ?? plainMessage(error, pcName: q.pcName) + " \(errorCodes(error))"
@@ -696,8 +730,6 @@ enum LinkStatus: Equatable {
     }
 }
 
-enum PairingError: Error, Equatable { case unauthorized, http(Int) }
-
 func initialLink(_ store: SecretStore) -> LinkStatus { store.load() == nil ? .needsPairing : .ok }
 
 /// A 401 from the computer means the pairing is revoked or stale: forget it so the app shows the pair screen and
@@ -706,15 +738,6 @@ func forgetIfUnauthorized(_ error: Error, store: SecretStore) -> Bool {
     guard error as? PairingError == .unauthorized else { return false }
     store.clear()
     return true
-}
-
-/// POST /pair answer -> what goes in the Keychain. The QR's name wins: it's what the user saw on the Mac.
-func readPairResponse(_ q: PairPayload, status: Int, data: Data) throws -> Pairing {
-    struct Body: Decodable { let device_id: String; let secret: String }
-    guard status == 200 else { throw PairingError.http(status) }
-    let b = try JSONDecoder().decode(Body.self, from: data)
-    return Pairing(mode: q.mode, baseURL: q.baseURL, deviceID: b.device_id, secret: b.secret,
-                   pcName: q.pcName, certSHA256: q.certSHA256)
 }
 
 /// nil = nothing specific to say (show the raw error). LAN reachability errors are split into
@@ -740,8 +763,24 @@ func pairLinkConfirmation(_ raw: String) -> String? {
         + "computer right now and it shows this name. Your next conversations will go to it."
 }
 
+/// Words for a `/phone/pair` refusal (`docs/phone/contract.md`, Error codes).
+func pairRefusal(_ code: String, pcName: String) -> String {
+    switch code {
+    case "bad_code", "expired", "used":
+        return "That code was already used or has expired. At \(pcName), run the pairing command again and scan the new code."
+    case "already_paired": return "\(pcName) already has a phone paired. Remove it at \(pcName) first, then pair again."
+    case "bad_key": return "\(pcName) didn't accept this phone's Face ID key. Check Face ID is set up, then pair again."
+    case "rate_limited": return "Too many tries. Wait a minute, then scan again."
+    default: return "\(pcName) said no (\(code)). Try pairing again."
+    }
+}
+
 /// Plain words for errors classifyFailure has nothing specific for. Codes go to the footer, not here.
 func plainMessage(_ error: Error, pcName: String) -> String {
+    if case let PairingError.refused(status, _) = error {
+        return status >= 500 ? "\(pcName) had a problem. Restart \(appName) on it and try again."
+            : "\(pcName) said no (error \(status)). Try pairing again."
+    }
     if case let PairingError.http(status) = error {
         return status >= 500 ? "\(pcName) had a problem. Restart \(appName) on it and try again."
             : "\(pcName) said no (error \(status)). Try pairing again."

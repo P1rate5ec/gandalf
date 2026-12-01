@@ -154,6 +154,15 @@ struct ContentView: View {
             .padding(.horizontal, 24)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.updatesFrequently)
+            if let heard = session.lastHeard, session.state != .idle {
+                Text("You: \(heard)")
+                    .font(Pebble.body(14, .callout))
+                    .foregroundStyle(Pebble.soft)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 32)
+                    .accessibilityLabel("Heard: \(heard)")
+            }
             if let reply = session.lastReply, session.state != .idle {
                 Text(reply)
                     .font(Pebble.body(16))

@@ -36,7 +36,7 @@ final class VoiceSessionTests: XCTestCase {
 
     private func request(id: String = "ap1", tier: Int = 2, expires: Date = Date().addingTimeInterval(120)) -> ApprovalRequest {
         let payload = #"{"approval_id":"\#(id)","device_id":"d1","expires_at":\#(Int(expires.timeIntervalSince1970)),"nonce":"n1","payload_sha256":"\#(String(repeating: "ab", count: 32))","summary":"Send the estimate to Dana","tier":\#(tier),"v":1}"#
-        return ApprovalRequest(payload: payload)!
+        return ApprovalRequest(request: payload, whatRuns: "send_estimate\n{\"to\":\"Dana\"}")!
     }
 
     func testStartConnectsWithTheStoredSecretAndListens() async {
@@ -53,7 +53,9 @@ final class VoiceSessionTests: XCTestCase {
         await session.toggle()
         audio.utter(wav)
         await eventually("the WAV went to the server") { transport.utterances == [wav] }
-        transport.emit(.status("thinking", label: nil))
+        await eventually("what the server heard") { session.lastHeard == "heard you" }
+        XCTAssertEqual(session.turnID, "turn-1")
+        transport.emit(.status(turnID: "turn-1", state: "thinking", label: nil))
         await eventually("thinking") { session.cues.cue == .thinking }
         XCTAssertNil(session.lastReply)
         transport.emit(.reply(turnID: "turn-1", text: "Booked Dana for nine."))
@@ -118,7 +120,7 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(d.keyID, signer.keyID)
         let sig = try P256.Signing.ECDSASignature(derRepresentation: XCTUnwrap(d.signature))
         let pub = try P256.Signing.PublicKey(x963Representation: signer.publicKeyX963)
-        XCTAssertTrue(pub.isValidSignature(sig, for: Data((req.payload + "\napprove").utf8)))
+        XCTAssertTrue(pub.isValidSignature(sig, for: Data((req.request + "\napprove").utf8)))
     }
 
     func testDeclineSendsNoSignature() async {
@@ -146,6 +148,60 @@ final class VoiceSessionTests: XCTestCase {
         XCTAssertEqual(session.state, .idle)
         XCTAssertEqual(session.link, .needsPairing)
         XCTAssertFalse(audio.started)
+    }
+
+    func testA401OnTheStreamForgetsThePairingAndShowsPairing() async {
+        await session.toggle()
+        transport.fail(PairingError.unauthorized)  // the phone was removed at the Mac
+        await eventually("back to pairing") { session.link == .needsPairing }
+        XCTAssertNil(store.load())
+        XCTAssertNil(session.pairing)
+        XCTAssertEqual(session.state, .idle)
+    }
+
+    func testTheLinkEventMovesTheStatusLine() async {
+        await session.toggle()
+        XCTAssertEqual(session.shownRoom, .up)
+        transport.emit(.link(up: false))
+        await eventually("down") { session.shownRoom == .down }
+        transport.emit(.link(up: true))
+        await eventually("up again") { session.shownRoom == .up }
+        XCTAssertEqual(session.state, .listening)  // the transport reconnects; the conversation carries on
+    }
+
+    func testAFileIsFetchedIntoTheInbox() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let inbox = ShowInbox(dir: dir)
+        session = VoiceSession(transport: transport, audio: audio, store: store, approvals: approvals, inbox: inbox)
+        await session.toggle()
+        transport.emit(.file(id: "f1", name: "Estimate 104.PDF"))
+        await eventually("in the inbox") { inbox.items.first?.id == "f1.pdf" }
+        XCTAssertEqual(transport.files, ["f1"])
+        XCTAssertEqual(inbox.items.first?.caption, "Estimate 104.PDF")
+        XCTAssertEqual(try Data(contentsOf: inbox.url(for: XCTUnwrap(inbox.items.first))), FakeTransport.file("f1"))
+        XCTAssertEqual(inboxFileName(id: "f2", name: "../../evil"), "f2")  // nothing but a short extension is kept
+        XCTAssertEqual(inboxFileName(id: "f3", name: "a.tar.gz"), "f3.gz")
+        XCTAssertEqual(inboxFileName(id: "f4", name: "x.p/df"), "f4")
+    }
+
+    func testPairingGoesThroughTheTransportWithTheKey() async throws {
+        store.clear()
+        session = VoiceSession(transport: transport, audio: audio, store: store, approvals: approvals)
+        let link = "nick://pair?v=1&m=tailscale&u=https%3A%2F%2Fmac.tail1.ts.net&c=c0de&n=Mac"
+        let err = await session.pair(link: link)
+        XCTAssertNil(err)
+        XCTAssertEqual(transport.pairs.first?.link.code, "c0de")
+        XCTAssertEqual(transport.pairs.first?.key, PhoneKey(keyID: signer.keyID, pub: signer.publicKeyX963))
+        XCTAssertEqual(store.load()?.secret, "s-new")
+        XCTAssertEqual(session.link, .ok)
+        transport.pairError = PairingError.refused(409, code: "already_paired")
+        let refused = await session.pair(link: link)
+        XCTAssertTrue(refused?.contains("already has a phone paired") ?? false)
+    }
+
+    func testConnectRegistersTheApprovalKey() async {
+        await session.toggle()
+        await eventually("key sent") { transport.keys == [PhoneKey(keyID: signer.keyID, pub: signer.publicKeyX963)] }
     }
 
     func testTappingTheOrbWhileItTalksCutsIn() async {
@@ -192,24 +248,26 @@ final class PhoneMessageTests: XCTestCase {
 
     func testRequestParsesAndKeepsThePayloadExactly() throws {
         let p = payload(#""expires_at":1893456000"#)
-        let r = try XCTUnwrap(ApprovalRequest(payload: p))
-        XCTAssertEqual(r.payload, p)  // signed as sent, never re-serialised
+        let r = try XCTUnwrap(ApprovalRequest(request: p, whatRuns: "x"))
+        XCTAssertEqual(r.request, p)  // signed as sent, never re-serialised
         XCTAssertEqual(r.approvalID, "a1")
         XCTAssertEqual(r.tier, 2)
         XCTAssertEqual(r.summary, "Pay $22.50")
         XCTAssertEqual(r.expiresAt, Date(timeIntervalSince1970: 1_893_456_000))
-        XCTAssertEqual(try XCTUnwrap(ApprovalRequest(payload: payload(#""expires_at":"2030-01-01T00:00:00Z""#))).expiresAt,
+        XCTAssertEqual(try XCTUnwrap(ApprovalRequest(request: payload(#""expires_at":"2030-01-01T00:00:00Z""#), whatRuns: "x")).expiresAt,
                        Date(timeIntervalSince1970: 1_893_456_000))
     }
 
     func testRequestRefusesAnythingIncomplete() {
-        XCTAssertNil(ApprovalRequest(payload: "not json"))
-        XCTAssertNil(ApprovalRequest(payload: payload(#""expires_at":"soon""#)))
-        XCTAssertNil(ApprovalRequest(payload: #"{"approval_id":"a1","v":1}"#))
+        XCTAssertNil(ApprovalRequest(request: "not json", whatRuns: "x"))
+        XCTAssertNil(ApprovalRequest(request: payload(#""expires_at":"soon""#), whatRuns: "x"))
+        XCTAssertNil(ApprovalRequest(request: #"{"approval_id":"a1","v":1}"#, whatRuns: "x"))
         let v2 = payload(#""expires_at":1"#).replacingOccurrences(of: #""v":1"#, with: #""v":2"#)
-        XCTAssertNil(ApprovalRequest(payload: v2))
+        XCTAssertNil(ApprovalRequest(request: v2, whatRuns: "x"))
         let boolTier = payload(#""expires_at":1"#).replacingOccurrences(of: #""tier":2"#, with: #""tier":true"#)
-        XCTAssertNil(ApprovalRequest(payload: boolTier))
+        XCTAssertNil(ApprovalRequest(request: boolTier, whatRuns: "x"))
+        let halfTier = payload(#""expires_at":1"#).replacingOccurrences(of: #""tier":2"#, with: #""tier":2.5"#)
+        XCTAssertNil(ApprovalRequest(request: halfTier, whatRuns: "x"))  // a tier is a whole number
     }
 
     func testDecisionFromTheApprovalCentersMessages() throws {

@@ -1,5 +1,5 @@
 // The owner phone app, forked from Handby's iOS app (docs/superpowers/plans/2026-11-30-owner-phone-app.md,
-// Tasks 1 and 2). This Mac cannot build iOS (Command Line Tools only), so these checks read the files:
+// Tasks 1, 2, 8 and 9). This Mac cannot build iOS (Command Line Tools only), so these checks read the files:
 // provenance, one naming file, no card entry, no LiveKit, the pinned platform, and a Codemagic file that
 // builds unsigned on a lane push and holds no ids or secrets. The Swift itself is tested by XCTest on
 // Codemagic (`ios-test`).
@@ -119,10 +119,13 @@ describe("the iOS fork (native/ios)", () => {
 		for (const line of [
 			"protocol VoiceTransport: AnyObject {",
 			"func connect(base: URL, secret: String) async throws",
-			"func sendUtterance(wav: Data) async throws -> String",
+			"func pair(_ q: PairPayload, deviceName: String, key: PhoneKey?) async throws -> Pairing",
+			"func registerKey(_ key: PhoneKey) async throws",
+			"func sendUtterance(wav: Data) async throws -> Heard",
 			"func sendText(_ text: String) async throws -> String",
 			"func events() -> AsyncThrowingStream<PhoneEvent, Error>",
 			"func fetchSpeech(turnID: String) async throws -> Data",
+			"func fetchFile(id: String) async throws -> Data",
 			"func decide(approvalID: String, approve: Bool, keyID: String?, signature: Data?) async throws",
 			"func stop() async throws",
 			"func resume(keyID: String, signature: Data) async throws",
@@ -135,9 +138,17 @@ describe("the iOS fork (native/ios)", () => {
 		expect(read(join(IOS, "NickTests", "VoiceSessionTests.swift"))).toContain(
 			"FakeTransport()",
 		);
+		// Task 8: the app's transport is HTTPSTransport, tested against URLProtocol stubs.
+		expect(read(join(IOS, "Nick", "HTTPSTransport.swift"))).toMatch(
+			/final class HTTPSTransport: VoiceTransport\b/,
+		);
+		expect(read(join(IOS, "NickTests", "HTTPSTransportTests.swift"))).toContain(
+			"URLProtocol",
+		);
 		// The session reaches the network only through the transport.
 		const session = read(join(IOS, "Nick", "VoiceSession.swift"));
 		expect(session).toContain("transport: VoiceTransport");
+		expect(session).toContain("transport: HTTPSTransport()");
 		expect(session).not.toMatch(
 			/\bRoom\(|localParticipant|URLSession\.shared\.data/,
 		);
