@@ -1865,7 +1865,7 @@ says 8 and is wrong); card digits in a phone number the model proposes are not w
 | Id | What | State |
 |---|---|---|
 | FL-79 | The independent review did not look at the turns lane (receptionist, brain), `evals` and practice content, admin page rendering, `office_actions` and `resale_actions` bodies, `money.ts`, the voice box, the Mac driver, the shell, describer prompts, `carrier/keypad.ts`, `heard.ts`, `documents.ts`, `brain.ts`, `twilio/protocol.ts`, or card redaction on every office and resale field | not reviewed; no real PostgreSQL run, concurrency test or browser walk either |
-| FL-80 | The registry (`src/domain/automations/registry.ts`) still says `not_built` for 19 entries and `partly_built` for 9 while the engine runs 26 triggers (`run/runnable.ts`) | open: its `status` and `status_note` fields were not updated by any lane; the code wins |
+| FL-80 | The registry (`src/domain/automations/registry.ts`) still says `not_built` for 19 entries and `partly_built` for 9 while the engine runs 26 triggers (`run/runnable.ts`) | open: its `status` and `status_note` fields were not updated by any lane; the code wins. Superseded 2026-11-30 by REG-GREEN (lane/reg2 c67aa49c): the registry now marks 20 entries built and 1, 26 partly built; FL-80's count of 19 not_built is historical. |
 | FL-81 | `docs/status/gate_runs.jsonl` ends at `bb9afd1` (2026-11-23). No gate has been recorded for any 2026-11-24 commit | open; RESUME-PROMPT has a place for the result |
 
 ## 2026-11-24: fixes after the independent drive (lane `f-fixc`), tested in simulation only
