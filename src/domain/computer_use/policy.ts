@@ -16,6 +16,7 @@ export const COMPUTER_ACTIONS = [
 	"mouse_move",
 	"scroll",
 	"click",
+	"double_click",
 	"type",
 	"key",
 	"open_app",
@@ -25,6 +26,7 @@ export type ComputerActionName = (typeof COMPUTER_ACTIONS)[number];
 
 export const TIER2_ACTIONS = [
 	"click",
+	"double_click",
 	"type",
 	"key",
 	"open_app",

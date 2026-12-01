@@ -5,6 +5,7 @@ import { realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import {
 	type ActScene,
+	type LastClick,
 	type SceneElement,
 	showsCaptcha,
 } from "../../domain/computer_use/act_judge.js";
@@ -96,13 +97,77 @@ export interface MacOptions {
 	/** Ports of pages that approve: the assistant's own and the inspection UI's. */
 	readonly own_ports: readonly number[];
 	readonly return_ms?: number;
+	/** The clock for the time between two clicks (default: Date.now). */
+	readonly now?: () => number;
+	/** The system's double-click interval in ms, or undefined (default: `defaults read`). */
+	readonly double_click_ms?: () => number | undefined;
+}
+
+/** A click the driver made, kept so the next one can be judged as a possible double-click. */
+export interface MadeClick {
+	readonly x: number;
+	readonly y: number;
+	readonly element: string;
+	readonly point: readonly SceneElement[];
+	readonly at_ms: number;
+}
+
+/** `defaults read -g com.apple.mouse.doubleClickThreshold` (seconds) in ms; anything odd is unset. */
+export function doubleClickMs(stdout: string): number | undefined {
+	const text = stdout.trim();
+	if (!/^\d{1,3}(\.\d{1,6})?$/.test(text)) return undefined;
+	const ms = Math.round(Number(text) * 1000);
+	return ms > 0 && ms <= 60_000 ? ms : undefined;
+}
+
+/** The Mac's own setting; unreadable, it stays unset and every repeated click counts as double. */
+export function systemDoubleClickMs(): number | undefined {
+	const run = spawnSync(
+		"/usr/bin/defaults",
+		["read", "-g", "com.apple.mouse.doubleClickThreshold"],
+		{ env: { ...ENVIRONMENT }, encoding: "utf8", timeout: 3000 },
+	);
+	return run.status === 0 && typeof run.stdout === "string"
+		? doubleClickMs(run.stdout)
+		: undefined;
+}
+
+/** The scene with the previous click and the interval, for the act judge (D-149 follow-up). */
+export function withClicks(
+	scene: ActScene,
+	last: MadeClick | undefined,
+	nowMs: number,
+	interval: number | undefined,
+): ActScene {
+	const last_click: LastClick | undefined =
+		last === undefined
+			? undefined
+			: {
+					x: last.x,
+					y: last.y,
+					element: last.element,
+					point: last.point,
+					// A clock that went back is no gap at all.
+					ms_ago: Math.max(0, nowMs - last.at_ms),
+				};
+	return {
+		...scene,
+		...(last_click === undefined ? {} : { last_click }),
+		...(interval === undefined ? {} : { double_click_ms: interval }),
+	};
 }
 
 type Answer = Record<string, unknown> & { ok?: boolean; code?: string };
 
 export class MacComputer implements ComputerDriver {
 	readonly kind = "mac" as const;
+	/** The last click made (on any screen: macOS counts a double-click by place and time only). */
+	#last: MadeClick | undefined;
 	constructor(private readonly options: MacOptions) {}
+
+	#now(): number {
+		return (this.options.now ?? Date.now)();
+	}
 
 	async open(url: string, signal: AbortSignal, guard: ActGuard): Promise<void> {
 		const checked = checkWebUrl(url);
@@ -139,16 +204,41 @@ export class MacComputer implements ComputerDriver {
 		guard: ActGuard,
 	): Promise<string> {
 		const request = await requestOf(action);
-		const { front, scene, raw } = await this.#ready(
+		const {
+			front,
+			scene: seen,
+			raw,
+		} = await this.#ready(
 			signal,
 			"x" in request ? { x: request.x, y: request.y } : {},
 		);
 		if (action.screen !== screenId(front)) throw refused("screen_changed");
-		if (showsCaptcha(scene)) throw refused("captcha");
+		if (showsCaptcha(seen)) throw refused("captcha");
+		const clicking = action.name === "click" || action.name === "double_click";
+		const scene = clicking
+			? withClicks(
+					seen,
+					this.#last,
+					this.#now(),
+					(this.options.double_click_ms ?? systemDoubleClickMs)(),
+				)
+			: seen;
 		// Judged on what is there now; the helper acts only while that is still there.
 		const no = guard(action, scene);
 		if (no !== undefined) throw refused(no);
-		await this.#ask({ ...request, expect: front, seen: raw }, signal);
+		try {
+			await this.#ask({ ...request, expect: front, seen: raw }, signal);
+		} finally {
+			// Kept even when the helper fails: it may have clicked; a later click then asks sooner.
+			if (clicking)
+				this.#last = {
+					x: action.x ?? 0,
+					y: action.y ?? 0,
+					element: action.element ?? "",
+					point: seen.point,
+					at_ms: this.#now(),
+				};
+		}
 		return "done; read the screen to see the result";
 	}
 
@@ -241,16 +331,31 @@ export class MacComputer implements ComputerDriver {
 const refused = (code: string): ComputerError =>
 	new ComputerError(code, MAC_HELP[code] ?? "");
 
-/** What the helper saw; a shape it should not have is nothing at all, which is never plain. */
-function chainOf(raw: unknown): SceneElement[] {
+const FILE_ADDRESS = /^file:\/\//i;
+
+/**
+ * What the helper saw; a shape it should not have is nothing at all, which is never plain. An
+ * item's file:// address (AXURL, or AXDocument as `file`) is its `file`, not a link's `url`; a
+ * link keeps its address as `url` whatever it is (a link that is no web address still acts).
+ */
+export function chainOf(raw: unknown): SceneElement[] {
 	if (!Array.isArray(raw)) return [];
 	const chain: SceneElement[] = [];
 	for (const item of raw as Record<string, unknown>[]) {
 		if (typeof item?.role !== "string" || !Array.isArray(item.texts)) return [];
+		const url = typeof item.url === "string" ? item.url : undefined;
+		const itemUrl =
+			url !== undefined && item.role !== "AXLink" && FILE_ADDRESS.test(url);
+		const file = itemUrl
+			? url
+			: typeof item.file === "string" && FILE_ADDRESS.test(item.file)
+				? item.file
+				: undefined;
 		chain.push({
 			role: item.role,
 			texts: item.texts.filter((t): t is string => typeof t === "string"),
-			...(typeof item.url === "string" ? { url: item.url } : {}),
+			...(url === undefined || itemUrl ? {} : { url }),
+			...(file === undefined ? {} : { file }),
 		});
 	}
 	return chain;

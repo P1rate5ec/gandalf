@@ -226,6 +226,7 @@ export class ComputerDesk {
 function tierNeedsUse(action: ComputerAction): boolean {
 	return (
 		action.name === "click" ||
+		action.name === "double_click" ||
 		action.name === "type" ||
 		action.name === "key" ||
 		action.name === "open_app" ||

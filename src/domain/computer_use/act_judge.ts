@@ -22,6 +22,17 @@ export interface SceneElement {
 	/** Title, description, help, placeholder, identifier, inner text. */
 	readonly texts: readonly string[];
 	readonly url?: string;
+	/** A file-system item's own file:// address (AXURL), as Finder, the Dock and file browsers give it. */
+	readonly file?: string;
+}
+
+/** The previous click the driver made, with what was under it then (D-149, opening by double-click). */
+export interface LastClick {
+	readonly x: number;
+	readonly y: number;
+	readonly element: string;
+	readonly point: readonly SceneElement[];
+	readonly ms_ago: number;
 }
 
 export interface ActScene {
@@ -35,6 +46,10 @@ export interface ActScene {
 	readonly point: readonly SceneElement[];
 	/** What has the keyboard, then what contains it. */
 	readonly focus: readonly SceneElement[];
+	/** The driver's previous click; with the next one inside the interval it is a double-click. */
+	readonly last_click?: LastClick;
+	/** The system's double-click interval in ms; missing, a repeated click counts as double. */
+	readonly double_click_ms?: number;
 }
 
 export type ActVerdict = "routine" | RiskClass | "terminal" | "unknown";
@@ -91,6 +106,75 @@ const LAUNCH_MENUS =
  */
 const LAUNCHER_APPS =
 	/\b(terminal|i ?term ?2?|script editor|automator|shortcuts|visual studio|vs ?code|vscodium|cursor|python|launcher|xcode|warp|ghostty|alacritty|kitty|hyper|wez ?term|tabby|console|shell|bash|zsh|sublime|zed|py ?charm|intelli ?j|webstorm|android studio|emacs|vim|nova|bb ?edit|text ?mate|jupyter)\b/;
+
+/**
+ * D-149 follow-up: apps whose lists open files (a double-click, or File > Open on the selection).
+ * Finder hands an executable with no extension to Terminal, which runs it unsandboxed.
+ */
+const FILE_BROWSERS =
+	/^(com\.apple\.finder$|com\.apple\.dock$|com\.binarynights\.forklift|com\.cocoatech\.pathfinder|com\.eltima\.cmd1|org\.yanex\.marta|com\.jinghaoshe\.qspace|info\.filesmanager\.|com\.mucommander\.|com\.fiplab\.)/;
+/** A menu item that opens the selection. */
+const OPEN_WORDS = /^(open|abrir|ouvrir|offnen|apri|openen)\b/;
+/** Where an item ends and the list that holds it begins. */
+const LISTS =
+	/^AX(Outline|Table|List|Browser|ScrollArea|SplitGroup|Window|Sheet|Drawer|WebArea|Application|Menu|MenuBar|Toolbar)$/;
+/** Directories Finder launches or hands to an app rather than showing as a folder. */
+const PACKAGES =
+	/\.(app|workflow|scptd|action|bundle|framework|plugin|prefpane|saver|appex|xpc|kext|mpkg|pkg|qlgenerator|mdimporter|wdgt|component|service|osax|systemextension|playground|xcodeproj|xcworkspace|command|terminal|tool)$/i;
+/** macOS counts a second click as a double-click only near the first; a few points is near. */
+const SAME_PLACE_PX = 4;
+
+/** The file addresses the item itself carries, not the list or the folder around it. */
+function itemFiles(point: readonly SceneElement[]): string[] {
+	const end = point.findIndex((element) => LISTS.test(element.role));
+	return (end === -1 ? point : point.slice(0, end)).flatMap((element) =>
+		element.file === undefined ? [] : [element.file],
+	);
+}
+
+const isFolderAddress = (file: string): boolean => {
+	if (!/^file:\/\/[^?#]*\/$/i.test(file)) return false;
+	const name = decoded(file.slice(0, -1)).split("/").pop() ?? "";
+	return !PACKAGES.test(name.trim());
+};
+
+/** Known to be a folder only by its own address, never by its name or icon. */
+const isKnownFolder = (point: readonly SceneElement[]): boolean => {
+	const files = itemFiles(point);
+	return files.length > 0 && files.every(isFolderAddress);
+};
+
+/** A double-click here may open a file: a file browser, the Dock, or an item with a file address. */
+const opensItems = (scene: ActScene): boolean =>
+	FILE_BROWSERS.test(scene.front.bundle.toLowerCase()) ||
+	scene.point.some((element) => element.role === "AXDockItem") ||
+	itemFiles(scene.point).length > 0;
+
+/** Opening what is under the point: `unknown` unless it is known to be a folder (D-149). */
+const judgeOpen = (scene: ActScene): ActVerdict | undefined =>
+	opensItems(scene) && !isKnownFolder(scene.point) ? "unknown" : undefined;
+
+/** This click and the driver's previous one make a double-click (fail closed when unsure). */
+function repeatsClick(action: ComputerAction, scene: ActScene): boolean {
+	const last = scene.last_click;
+	if (last === undefined) return false;
+	const interval = scene.double_click_ms;
+	if (
+		typeof interval === "number" &&
+		Number.isFinite(interval) &&
+		interval > 0 &&
+		Number.isFinite(last.ms_ago) &&
+		last.ms_ago >= interval
+	)
+		return false;
+	const near =
+		Math.abs(last.x - (action.x ?? Number.NaN)) <= SAME_PLACE_PX &&
+		Math.abs(last.y - (action.y ?? Number.NaN)) <= SAME_PLACE_PX;
+	const before = itemFiles(last.point);
+	const now = itemFiles(scene.point);
+	const sameFile = before.some((file) => now.includes(file));
+	return last.element === (action.element ?? "") || near || sameFile;
+}
 
 /** The clicked menu item opens through a launch submenu or names a launcher app (D-149). */
 function launchesFromMenu(inside: readonly SceneElement[]): boolean {
@@ -189,6 +273,13 @@ function judgeControl(
 	if (!TEXT_ROLES.test(control.role) && atSpendingPlace(scene)) return "spend";
 	// D-149 rule 1: what opens a file in a terminal, script runner or editor asks.
 	if (control.role === "AXMenuItem" && launchesFromMenu(inside))
+		return "unknown";
+	// D-149 follow-up: File > Open (or the context menu's Open) on a file browser's selection.
+	if (
+		control.role === "AXMenuItem" &&
+		FILE_BROWSERS.test(scene.front.bundle.toLowerCase()) &&
+		control.texts.some((text) => OPEN_WORDS.test(foldLabel(text).text))
+	)
 		return "unknown";
 	return "routine";
 }
@@ -292,10 +383,18 @@ export function judgeAct(action: ComputerAction, scene: ActScene): ActVerdict {
 				? "unknown"
 				: "routine";
 		case "click":
+		case "double_click": {
 			if ((action.element ?? "").trim() === "") return "unknown";
 			// A click in a terminal may paste or run.
 			if (CONSOLES.has(scene.front.bundle.toLowerCase())) return "terminal";
-			return judgeControl(scene.point, scene);
+			// D-149 follow-up: a double-click, or a click that makes one, opens the item.
+			const opening =
+				action.name === "double_click" || repeatsClick(action, scene);
+			return (
+				(opening ? judgeOpen(scene) : undefined) ??
+				judgeControl(scene.point, scene)
+			);
+		}
 		case "type":
 			return judgeTyped(action.text ?? "", scene);
 		case "key":
