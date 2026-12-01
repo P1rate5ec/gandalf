@@ -15,6 +15,7 @@ import {
 	calls,
 	callTurns,
 	contacts,
+	followUpTaskKeys,
 	jobSites,
 	leads,
 	negotiationEvents,
@@ -193,6 +194,8 @@ export interface LeadRow {
 	is_seeded: boolean;
 	contact_name: string | null;
 	call_id: string | null;
+	/** When the row last changed: a form carries it back (F-03a). */
+	updated_at: Date;
 }
 
 export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
@@ -211,6 +214,7 @@ export async function listLeadRows(deps: ServiceDeps): Promise<LeadRow[]> {
 			is_seeded: leads.isSeeded,
 			contact_name: contacts.fullName,
 			call_id: leads.callId,
+			updated_at: leads.updatedAt,
 		})
 		.from(leads)
 		.leftJoin(contacts, eq(contacts.id, leads.contactId))
@@ -273,7 +277,20 @@ export interface TaskRow {
 	created_at: Date;
 	is_seeded: boolean;
 	call_id: string | null;
+	/** When the row last changed: a form carries it back (F-03a). */
+	updated_at: Date;
+	due_at: Date | null;
+	/**
+	 * Why the follow-up engine raised it, from the reason under its key; a hold reason first when
+	 * two keys name one task (the key column is not unique per task). Null for a task of no key.
+	 */
+	hold_reason: string | null;
 }
+
+/** One reason per task, never a second row: a hold first, then the first by name. */
+const keyReason = sql<
+	string | null
+>`(select ${followUpTaskKeys.reason} from ${followUpTaskKeys} where ${followUpTaskKeys.taskId} = ${tasks.id} order by case when ${followUpTaskKeys.reason} in ('opt_out_uncertain', 'opt_out_unattributed') then 0 else 1 end, ${followUpTaskKeys.reason} limit 1)`;
 
 /** Open work first, urgent kind on top, then priority, then newest. */
 export async function listTaskRows(deps: ServiceDeps): Promise<TaskRow[]> {
@@ -288,6 +305,9 @@ export async function listTaskRows(deps: ServiceDeps): Promise<TaskRow[]> {
 			created_at: tasks.createdAt,
 			is_seeded: tasks.isSeeded,
 			call_id: tasks.callId,
+			updated_at: tasks.updatedAt,
+			due_at: tasks.dueAt,
+			hold_reason: keyReason,
 		})
 		.from(tasks)
 		.orderBy(
@@ -633,6 +653,7 @@ export async function getContactView(
 					is_seeded: leads.isSeeded,
 					contact_name: contacts.fullName,
 					call_id: leads.callId,
+					updated_at: leads.updatedAt,
 				})
 				.from(leads)
 				.leftJoin(contacts, eq(contacts.id, leads.contactId))
@@ -666,6 +687,9 @@ export async function getContactView(
 					created_at: tasks.createdAt,
 					is_seeded: tasks.isSeeded,
 					call_id: tasks.callId,
+					updated_at: tasks.updatedAt,
+					due_at: tasks.dueAt,
+					hold_reason: keyReason,
 				})
 				.from(tasks)
 				.where(eq(tasks.contactId, contact_id))

@@ -12,6 +12,7 @@ import {
 import {
 	calls,
 	contacts,
+	followUpOwnerEvents,
 	followUpQueue,
 	inboundMessages,
 	jobEvents,
@@ -249,7 +250,10 @@ export const firstReplyWritten: Builder = {
 /** The registry's cap (one alert and two retries); the engine enforces it again. */
 const MAX_ALERTS = 3;
 
-/** 10's alert: to the owner's own numbers, again at the interval until he acknowledges. */
+/**
+ * 10's alert: to the owner's own numbers, again at the interval until he acknowledges. A call
+ * named by an owner_acknowledged event makes no draft at all.
+ */
 export const ownerAlert: Builder = {
 	needs: ["owner_alert_addresses"],
 	async drafts(ctx, source_id) {
@@ -269,8 +273,28 @@ export const ownerAlert: Builder = {
 			)
 			.orderBy(calls.startedAt)
 			.limit(MAX_SOURCES);
+		/* Q-65 (D-111): once the owner has the emergency, nothing more is planned for that call. */
+		const acknowledged = new Set(
+			rows.length === 0
+				? []
+				: (
+						await db
+							.select({ id: followUpOwnerEvents.sourceId })
+							.from(followUpOwnerEvents)
+							.where(
+								and(
+									eq(followUpOwnerEvents.kind, "owner_acknowledged"),
+									inArray(
+										followUpOwnerEvents.sourceId,
+										rows.map((row) => row.id),
+									),
+								),
+							)
+					).map((event) => event.id),
+		);
 		const out = [];
 		for (const row of rows) {
+			if (acknowledged.has(row.id)) continue;
 			const sent = await db
 				.select({ at: followUpQueue.sentAt, n: followUpQueue.occurrence })
 				.from(followUpQueue)

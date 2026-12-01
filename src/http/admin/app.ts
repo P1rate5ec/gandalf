@@ -10,6 +10,7 @@ import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import { readLeadPhoto } from "../../services/website/photos.js";
 import { AdminAuth } from "./auth.js";
+import { parseFormBody } from "./form_body.js";
 import { createFormatter } from "./format.js";
 import type { SafeHtml } from "./html.js";
 import { type AdminLogin, adminLoginSchema } from "./login_store.js";
@@ -35,6 +36,7 @@ import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
+import { registerTaskRoutes } from "./routes_tasks.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -73,8 +75,8 @@ const callsQuery = z.object({ before: z.iso.datetime().optional() });
 
 /**
  * Inspection UI (R-20). Every route, including unknown paths, sits behind HTTP
- * Basic authentication. The desk, the approvals, the follow-up, the resale, the office and the unanswered pages
- * are the only ones with POST handlers; every other is a GET. Whatever is not a read needs this
+ * Basic authentication. The desk, the approvals, the follow-up, the resale, the office, the tasks and leads
+ * and the unanswered pages are the only ones with POST handlers; every other is a GET. Whatever is not a read needs this
  * server's own Origin, decided here once, after the login and before a body is read (FL-74).
  * /healthz is also behind authentication (nothing is public); it answers liveness only.
  */
@@ -103,12 +105,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	app.addContentTypeParser(
 		"application/x-www-form-urlencoded",
 		{ parseAs: "string" },
-		(_request, body, done) => {
-			const params = new URLSearchParams(String(body));
-			const fields: Record<string, string> = {};
-			for (const [key, value] of params) fields[key] = value;
-			done(null, fields);
-		},
+		(_request, body, done) => done(null, parseFormBody(String(body))),
 	);
 
 	app.addHook("onRequest", async (request, reply) => {
@@ -278,6 +275,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 		deps.owner_port ?? DEFAULT_OWNER_PORT,
 	);
 	registerOfficeRoutes(app as unknown as FastifyInstance, ctx);
+	registerTaskRoutes(app as unknown as FastifyInstance, ctx);
 	registerPhotoRoutes(app as unknown as FastifyInstance, ctx, deps.job_photos);
 	const deskView = (): DeskView => desk.view();
 	app.get("/desk", async (_request, reply) =>

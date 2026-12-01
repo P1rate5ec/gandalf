@@ -124,6 +124,8 @@ export interface Row {
 	readonly cells: readonly Cell[];
 	/** Extra row classes (is-urgent, is-deleted). */
 	readonly cls?: string;
+	/** The row's own anchor, such as task-<id>: a page can point at one row. */
+	readonly id?: string;
 }
 
 /** Two lines in one cell: the main value, and a related one muted beneath. */
@@ -160,7 +162,7 @@ export function table(
 	if (rows.length === 0) return emptyState(caption, emptyText);
 	const body = rows.map(
 		(r) =>
-			html`<tr role="row"${r.cls === undefined || r.cls === "" ? "" : html` class="${r.cls}"`}>${columns.map((c, i) => bodyCell(c, r.cells[i] ?? "-"))}</tr>`,
+			html`<tr role="row"${r.id === undefined ? "" : html` id="${r.id}"`}${r.cls === undefined || r.cls === "" ? "" : html` class="${r.cls}"`}>${columns.map((c, i) => bodyCell(c, r.cells[i] ?? "-"))}</tr>`,
 	);
 	return html`<div class="panel table-panel"><div class="scroll" tabindex="0" role="region" aria-label="${caption}"><table role="table">
 <caption>${caption}<span class="count">${rows.length}</span></caption>

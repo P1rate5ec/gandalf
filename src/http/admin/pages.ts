@@ -20,6 +20,11 @@ import {
 	listProductRows,
 	listTaskRows,
 } from "../../services/inspection.js";
+import { getHold } from "../../services/office/holds.js";
+import {
+	getUrgent,
+	type UrgentRef,
+} from "../../services/office/urgent_close.js";
 import { getAssistantView } from "../../services/owner_day/assistant_view.js";
 import { listProposals } from "../../services/owner_day/facts.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
@@ -32,6 +37,7 @@ import { contactPage, contactsPage } from "./view_contacts.js";
 import { followUpsPage, outboxMessagePage } from "./view_follow_ups.js";
 import { functionsPage } from "./view_functions.js";
 import { morePage, settingsPage } from "./view_more.js";
+import { holdPage, urgentPage } from "./view_tasks.js";
 import { unansweredPage } from "./view_unanswered.js";
 import {
 	appointmentsPage,
@@ -96,16 +102,49 @@ export async function renderContact(
 	return contactPage(found.value, ctx.fmt);
 }
 
-export async function renderLeads(ctx: PageContext): Promise<SafeHtml> {
-	return leadsPage(await listLeadRows(ctx.services), ctx.fmt);
+/** The leads, each with its single steps; a notice over them when an answer is shown again. */
+export async function renderLeads(
+	ctx: PageContext,
+	notice?: string,
+): Promise<SafeHtml> {
+	return leadsPage(await listLeadRows(ctx.services), ctx.fmt, notice);
 }
 
 export async function renderAppointments(ctx: PageContext): Promise<SafeHtml> {
 	return appointmentsPage(await listAppointmentRows(ctx.services), ctx.fmt);
 }
 
-export async function renderTasks(ctx: PageContext): Promise<SafeHtml> {
-	return tasksPage(await listTaskRows(ctx.services), ctx.fmt);
+/** The tasks, with their answers and "Add a task" (a fresh form id each time the page is made). */
+export async function renderTasks(
+	ctx: PageContext,
+	notice?: string,
+): Promise<SafeHtml> {
+	return tasksPage(await listTaskRows(ctx.services), ctx.fmt, {
+		form_id: ctx.services.ids.uuid(),
+		...(notice === undefined ? {} : { notice }),
+	});
+}
+
+/** The second page of an urgent item; undefined when nothing urgent is there (404). */
+export async function renderUrgent(
+	ctx: PageContext,
+	ref: UrgentRef,
+	notice?: string,
+): Promise<SafeHtml | undefined> {
+	const item = isUuid(ref.id) ? await getUrgent(ctx.services, ref) : undefined;
+	return item === undefined ? undefined : urgentPage(item, ctx.fmt, notice);
+}
+
+/** The page of a held STOP; undefined when the task is no open hold (404). */
+export async function renderHold(
+	ctx: PageContext,
+	task_id: string,
+	notice?: string,
+): Promise<SafeHtml | undefined> {
+	const hold = isUuid(task_id)
+		? await getHold(ctx.services, task_id)
+		: undefined;
+	return hold === undefined ? undefined : holdPage(hold, ctx.fmt, notice);
 }
 
 export async function renderProducts(ctx: PageContext): Promise<SafeHtml> {

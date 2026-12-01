@@ -47,6 +47,7 @@ import {
 	renderContacts,
 	renderFollowUps,
 	renderFunctions,
+	renderHold,
 	renderLeads,
 	renderMessage,
 	renderMore,
@@ -56,6 +57,7 @@ import {
 	renderSettings,
 	renderTasks,
 	renderUnanswered,
+	renderUrgent,
 } from "../http/admin/pages.js";
 import { renderApprovals } from "../http/admin/pages_approvals.js";
 import {
@@ -74,12 +76,20 @@ import {
 } from "../http/admin/pages_resale.js";
 import { deskPage } from "../http/admin/view_desk.js";
 import type { ServiceDeps } from "../services/deps.js";
-import { listCallRows, listContactRows } from "../services/inspection.js";
+import { recordInboundMessage } from "../services/follow_ups/inbound_messages.js";
+import { raiseFollowUpTask } from "../services/follow_ups/owner_tasks.js";
+import {
+	listCallRows,
+	listContactRows,
+	listTaskRows,
+} from "../services/inspection.js";
 import { changeOrdersOf } from "../services/office/change_orders.js";
 import { listEstimates } from "../services/office/estimate_views.js";
 import { listInvoices } from "../services/office/invoices.js";
 import { listJobs } from "../services/office/job_views.js";
 import { listSuppliers } from "../services/office/suppliers.js";
+import { HOLD_REASONS } from "../services/office/task_acts.js";
+import { listUrgent } from "../services/office/urgent_close.js";
 import { listConversations } from "../services/resale/conversations.js";
 import { listStock } from "../services/resale/stock.js";
 import { messagePort } from "./message_port.js";
@@ -123,7 +133,7 @@ const LIST_FILES: Readonly<Record<string, string>> = {
 };
 /** Only files this command writes are ever replaced or removed in the output folder. */
 const OWN_FILE =
-	/^(?:index|approvals|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|(?:functions|follow-ups)(?:-(?:test-mode|sending-on|late))?|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|price-book-import|(?:estimates|suppliers|invoices)-new|(?:estimate|job|change-order|invoice|supplier|stock|inquiry)-\d+(?:-[a-z]+(?:-[a-z]+)?)?|not-found)\.html$/;
+	/^(?:index|approvals|calls|call-\d+|contacts|contact-\d+|leads|appointments|tasks|products|offers|desk|(?:functions|follow-ups)(?:-(?:test-mode|sending-on|late))?|resale|resale-(?:stock|inquiries|buying|sales)|assistant|unanswered|more|settings|money|estimates|jobs|invoices|suppliers|price-book|price-book-import|(?:estimates|suppliers|invoices)-new|(?:estimate|job|change-order|invoice|supplier|stock|inquiry|urgent|hold)-\d+(?:-[a-z]+(?:-[a-z]+)?)?|not-found)\.html$/;
 
 /** Rewrites every server path in an href to the file that holds that page. */
 function rewriteLinks(
@@ -326,6 +336,40 @@ async function seedPreviewMessage(deps: ServiceDeps): Promise<void> {
 	});
 }
 
+/**
+ * F-03a: one made-up message that may be a STOP, and the hold the follow-ups would raise over it,
+ * so the hold's page (hold-1.html) shows what it says. Written in memory, as the rows above.
+ */
+async function seedPreviewHold(deps: ServiceDeps): Promise<void> {
+	const demo = (
+		await deps.db
+			.select({
+				id: contacts.id,
+				phone: contacts.phoneE164,
+				name: contacts.fullName,
+			})
+			.from(contacts)
+	).find((one) => one.name === "Demo Customer Four");
+	if (demo === undefined || demo.phone === null)
+		throw new Error("preview rows: no demo contact with a number");
+	await recordInboundMessage(deps, {
+		channel: "sms",
+		provider: "simulated",
+		provider_message_id: "preview-hold",
+		from: demo.phone,
+		body: "Can you stop by Friday?",
+	});
+	await raiseFollowUpTask(deps, {
+		dedupe_key:
+			"claim:review_after_completion:subject:preview:opt_out_uncertain",
+		reason: "opt_out_uncertain",
+		title: "Follow-up held: a message may be a STOP. Clear it or opt them out",
+		detail: "opt_out_uncertain",
+		urgent: false,
+		contact_id: demo.id,
+	});
+}
+
 /** Renders every page; returns file name and content, in writing order. */
 async function renderPreviewPages(
 	services: ServiceDeps,
@@ -344,6 +388,22 @@ async function renderPreviewPages(
 		files.set(`/contacts/${c.id}`, `contact-${i + 1}.html`);
 	const records = await recordPages(ctx);
 	for (const { path, file } of records) files.set(path, file);
+	// F-03a: the second page of each urgent item, and the page of each held STOP.
+	const urgent = (await listUrgent(services)).map((item, i) => ({
+		ref: item.ref,
+		file: `urgent-${i + 1}.html`,
+	}));
+	for (const { ref, file } of urgent)
+		files.set(`/urgent/${ref.kind}/${ref.id}`, file);
+	const holds = (await listTaskRows(services))
+		.filter(
+			(row) =>
+				(row.status === "open" || row.status === "in_progress") &&
+				row.hold_reason !== null &&
+				(HOLD_REASONS as readonly string[]).includes(row.hold_reason),
+		)
+		.map((row, i) => ({ id: row.id, file: `hold-${i + 1}.html` }));
+	for (const { id, file } of holds) files.set(`/tasks/${id}/hold`, file);
 	const pages: [string, SafeHtml | undefined][] = [
 		["index.html", await renderOverview(ctx)],
 		["calls.html", await renderCalls(ctx)],
@@ -401,6 +461,10 @@ async function renderPreviewPages(
 	for (const { file, render } of OFFICE_LIST_PAGES)
 		pages.push([file, await render(ctx)]);
 	for (const { file, render } of records) pages.push([file, await render()]);
+	for (const { ref, file } of urgent)
+		pages.push([file, await renderUrgent(ctx, ref)]);
+	for (const { id, file } of holds)
+		pages.push([file, await renderHold(ctx, id)]);
 	for (const [i, c] of callRows.entries())
 		pages.push([`call-${i + 1}.html`, await renderCall(ctx, c.id)]);
 	for (const [i, c] of contactRows.entries())
@@ -497,6 +561,7 @@ export async function runUiPreview(
 			};
 			await seedPreviewRows(deps, clock, PREVIEW_LOCALE);
 			await seedPreviewMessage(deps);
+			await seedPreviewHold(deps);
 			const pages = await renderPreviewPages(
 				{
 					db: handle.db,
