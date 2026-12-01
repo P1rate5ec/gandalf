@@ -99,6 +99,7 @@ describe("ui:preview output", () => {
 		const files = readdirSync(out).sort();
 		for (const name of [
 			"index.html",
+			"approvals.html",
 			"calls.html",
 			"contacts.html",
 			"leads.html",
@@ -152,6 +153,7 @@ describe("ui:preview output", () => {
 						!(
 							FORM_PAGE.test(name) ||
 							[
+								"approvals.html",
 								"desk.html",
 								"functions.html",
 								"follow-ups.html",

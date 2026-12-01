@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { simulateFunction } from "../../services/follow_ups/board.js";
 import type { OwnerResult } from "../../services/follow_ups/owner_common.js";
@@ -22,7 +22,6 @@ const HTML_TYPE = "text/html; charset=utf-8";
 export function registerFollowUpRoutes(
 	app: Pick<FastifyInstance, "get" | "post">,
 	ctx: PageContext,
-	sameOriginWrite: (header: string | string[] | undefined) => boolean,
 ): void {
 	const { services } = ctx;
 	const message = (
@@ -50,8 +49,6 @@ export function registerFollowUpRoutes(
 					"Refused",
 					result.error.message,
 				);
-	const crossSite = (request: FastifyRequest) =>
-		!sameOriginWrite(request.headers["sec-fetch-site"]);
 
 	app.get("/functions", async (_request, reply) =>
 		reply.type(HTML_TYPE).send((await renderFunctions(ctx)).value),
@@ -74,7 +71,6 @@ export function registerFollowUpRoutes(
 			.object({ number: z.coerce.number().int().min(1).max(30) })
 			.safeParse(params);
 	app.post("/functions/:number/switch", async (request, reply) => {
-		if (crossSite(request)) return reply.code(403).send("");
 		const params = numberOf(request.params);
 		if (!params.success) return missing(reply);
 		const body = z
@@ -91,7 +87,6 @@ export function registerFollowUpRoutes(
 		);
 	});
 	app.post("/functions/:number/simulate", async (request, reply) => {
-		if (crossSite(request)) return reply.code(403).send("");
 		const params = numberOf(request.params);
 		if (!params.success) return missing(reply);
 		return answer(
@@ -105,7 +100,6 @@ export function registerFollowUpRoutes(
 	app.post<{ Params: { action: string } }>(
 		"/follow-ups/:action",
 		async (request, reply) => {
-			if (crossSite(request)) return reply.code(403).send("");
 			const action = FOLLOW_UP_ACTIONS.get(request.params.action);
 			if (action === undefined) return missing(reply);
 			const result = action(services, request.body);

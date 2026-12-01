@@ -30,7 +30,6 @@ export function registerPhotoRoutes(
 	app: FastifyInstance,
 	ctx: PageContext,
 	store: PhotoStore | undefined,
-	sameOriginWrite: (header: string | string[] | undefined) => boolean,
 ): void {
 	const { services } = ctx;
 	const message = (reply: FastifyReply, status: number, text: string) =>
@@ -95,8 +94,6 @@ export function registerPhotoRoutes(
 		"/jobs/:id/photos",
 		{ bodyLimit: BODY_LIMIT },
 		async (request, reply) => {
-			if (!sameOriginWrite(request.headers["sec-fetch-site"]))
-				return reply.code(403).send("");
 			if (store === undefined)
 				return message(reply, 422, "No photo folder is set up.");
 			const form = Buffer.isBuffer(request.body)
@@ -120,8 +117,6 @@ export function registerPhotoRoutes(
 	app.post<{ Params: { id: string; photo: string; act: string } }>(
 		"/jobs/:id/photos/:photo/:act",
 		async (request, reply) => {
-			if (!sameOriginWrite(request.headers["sec-fetch-site"]))
-				return reply.code(403).send("");
 			const { id, photo, act } = request.params;
 			const own = (await photosOfJob(services, id)).some((p) => p.id === photo);
 			if (!own || (act !== "remove" && act !== "describe"))

@@ -16,7 +16,7 @@ import {
 import { createRun } from "../../../src/services/owner/agent_runs.js";
 import { createTask } from "../../../src/services/owner/agent_tasks.js";
 import { createTestDeps, type TestDeps } from "../services/support.js";
-import { buildFixtureLogin, GOOD_AUTH } from "./support.js";
+import { buildFixtureLogin, GOOD_AUTH, OWN_ORIGIN } from "./support.js";
 import { watchWords } from "./words_watch.js";
 
 const watch = watchWords(5);
@@ -49,6 +49,7 @@ const post = (
 		url,
 		headers: {
 			...headers,
+			...OWN_ORIGIN,
 			"sec-fetch-site": site,
 			"content-type": "application/x-www-form-urlencoded",
 		},

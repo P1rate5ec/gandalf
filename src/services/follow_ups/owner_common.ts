@@ -9,6 +9,12 @@ import type { DbOrTx, ServiceDeps } from "../deps.js";
 
 export const OWNER = "owner";
 
+/** What was shown is no longer what stands: the owner looks again. */
+export const SEEN_CHANGED = {
+	message: "The message has changed since you saw it.",
+	campaign: "The campaign has changed since you saw it.",
+} as const;
+
 export interface OwnerActionError {
 	readonly code:
 		| "invalid_input"

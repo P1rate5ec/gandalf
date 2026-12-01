@@ -17,7 +17,6 @@ const HTML_TYPE = "text/html; charset=utf-8";
 export function registerOfficeRoutes(
 	app: Pick<FastifyInstance, "get" | "post">,
 	ctx: PageContext,
-	sameOriginWrite: (header: string | string[] | undefined) => boolean,
 ): void {
 	const { services } = ctx;
 	const message = (
@@ -52,8 +51,6 @@ export function registerOfficeRoutes(
 	app.post<{ Params: { action: string } }>(
 		"/office/:action",
 		async (request, reply) => {
-			if (!sameOriginWrite(request.headers["sec-fetch-site"]))
-				return reply.code(403).send("");
 			const action = OFFICE_ACTIONS.get(request.params.action);
 			if (action === undefined) return missing(reply);
 			const result = await action.run(services, request.body);

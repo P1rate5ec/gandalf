@@ -309,7 +309,8 @@ describe("the stylesheet's required rules", () => {
 });
 
 describe("security headers", () => {
-	test("the header set is byte-identical to the one before the redesign", () => {
+	// FL-74: with no-referrer a browser sends "Origin: null" with these pages' own forms.
+	test("the header set is the one before the redesign, but for the referrer policy", () => {
 		expect(JSON.stringify(SECURITY_HEADERS)).toBe(
 			JSON.stringify({
 				"content-security-policy":
@@ -317,7 +318,7 @@ describe("security headers", () => {
 				"permissions-policy": "camera=(), microphone=(), geolocation=()",
 				"cross-origin-resource-policy": "same-origin",
 				"x-content-type-options": "nosniff",
-				"referrer-policy": "no-referrer",
+				"referrer-policy": "same-origin",
 				"cache-control": "no-store",
 				"x-frame-options": "DENY",
 			}),

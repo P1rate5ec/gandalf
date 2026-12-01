@@ -23,6 +23,7 @@ import { claimsAboutSending } from "./page_claims.js";
 import {
 	buildFixtureLogin,
 	GOOD_AUTH,
+	OWN_ORIGIN,
 	XSS_IMG,
 	XSS_SCRIPT,
 } from "./support.js";
@@ -64,7 +65,7 @@ const post = (
 		headers: {
 			...headers,
 			"content-type": "application/x-www-form-urlencoded",
-			"sec-fetch-site": "same-origin",
+			...OWN_ORIGIN,
 			...extra,
 		},
 		payload: new URLSearchParams(fields).toString(),
@@ -83,7 +84,7 @@ async function upload(
 		url: "/resale/photo",
 		headers: {
 			...headers,
-			"sec-fetch-site": "same-origin",
+			...OWN_ORIGIN,
 			"content-type": request.headers.get("content-type") ?? "",
 			...extra,
 		},

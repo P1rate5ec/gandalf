@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	addAnnouncement,
-	approveCampaignRun,
 	cancelCampaignRun,
 	prepareCampaignRun,
 } from "../../services/follow_ups/owner_campaigns.js";
@@ -32,9 +31,7 @@ import {
 } from "../../services/follow_ups/owner_jobs.js";
 import {
 	activateOfferPolicy,
-	approveSend,
 	createOfferPolicy,
-	declineSend,
 } from "../../services/follow_ups/owner_offers.js";
 import { setSetting } from "../../services/follow_ups/owner_switches.js";
 import {
@@ -44,7 +41,7 @@ import {
 import { runFollowUps } from "../../services/follow_ups/run.js";
 
 /*
- * The owner's follow-up actions, by name: which fields a form sends and which service
+ * The owner's follow-up actions, by name (an answer to what waits is on /approvals only): which fields a form sends and which service
  * answers. The services validate again and decide; nothing is decided here.
  */
 
@@ -91,9 +88,7 @@ const minor = z
 	.regex(/^\d{1,9}$/)
 	.transform(Number);
 
-const queueId = z.strictObject({ queue_id: text });
 const jobId = z.strictObject({ job_id: text });
-const runId = z.strictObject({ run_id: text });
 const onChannel = z.strictObject({ contact_id: text, channel });
 
 export const FOLLOW_UP_ACTIONS: ReadonlyMap<string, Action> = new Map<
@@ -135,8 +130,12 @@ export const FOLLOW_UP_ACTIONS: ReadonlyMap<string, Action> = new Map<
 		"run-prepare",
 		action(z.strictObject({ trigger_id: text }), prepareCampaignRun),
 	],
-	["run-approve", action(runId, approveCampaignRun)],
-	["run-cancel", action(runId, cancelCampaignRun)],
+	[
+		"run-cancel",
+		action(z.strictObject({ run_id: text }), (services, { run_id }) =>
+			cancelCampaignRun(services, { run_id, approved_only: true }),
+		),
+	],
 	[
 		"offer-draft",
 		action(
@@ -152,11 +151,6 @@ export const FOLLOW_UP_ACTIONS: ReadonlyMap<string, Action> = new Map<
 		"offer-activate",
 		action(z.strictObject({ policy_id: text }), activateOfferPolicy),
 	],
-	[
-		"send-approve",
-		action(queueId.extend({ payload_sha256: text }), approveSend),
-	],
-	["send-decline", action(queueId, declineSend)],
 	[
 		"job-create",
 		action(

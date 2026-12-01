@@ -32,7 +32,7 @@ export const withoutTestMode = (page: string): string =>
 
 /** The pages that read it. */
 export const CLOCK_PAGES =
-	/^\/(?:functions|follow-ups(?:\/outbox\/[0-9a-f-]+)?)$/;
+	/^\/(?:functions|follow-ups(?:\/outbox\/[0-9a-f-]+)?|approvals(?:\/[a-z0-9/-]+)?)$/;
 
 /** Every list page of the navigation. */
 export const listPages = (): string[] => [

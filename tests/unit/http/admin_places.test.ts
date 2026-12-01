@@ -18,6 +18,7 @@ const nav = (body: string, cls: string) =>
 
 const OLD = [
 	"/",
+	"/approvals",
 	"/calls",
 	"/contacts",
 	"/leads",
@@ -66,6 +67,15 @@ describe("places (UI-02)", () => {
 			expect(placeOf(href)?.tabs.length).toBeGreaterThan(0);
 		expect(placeOf("/nope")).toBeUndefined();
 		expect(placeOf("")).toBeUndefined();
+	});
+
+	test("Approvals is the second tab of Home (F-04)", () => {
+		expect(placeOf("/approvals")?.id).toBe("home");
+		expect(PLACES[0]?.tabs[1]).toMatchObject({
+			href: "/approvals",
+			label: "Approvals",
+			about: "What waits for your yes",
+		});
 	});
 
 	test("a place's own address is one of its tabs, and every tab says what it holds", () => {
