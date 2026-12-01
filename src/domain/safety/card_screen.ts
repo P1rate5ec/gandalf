@@ -2,6 +2,7 @@ import { isCardShaped } from "./card_brands.js";
 import { aboutACard } from "./card_stream.js";
 import { redactTensCards } from "./card_tens.js";
 import {
+	CARD_MARK,
 	type CardFound,
 	type ItemKind,
 	renderMasked,
@@ -9,7 +10,7 @@ import {
 	screenItems,
 	separatorRunsOf,
 } from "./card_windows.js";
-import { normalizeCardText } from "./normalize_text.js";
+import { cardNormalForm } from "./normalize_text.js";
 import { redactCodesBesideCard } from "./redact_card_numbers.js";
 
 /*
@@ -55,6 +56,18 @@ export interface Screened {
 	 */
 	readonly answer_key: "1" | "2" | undefined;
 }
+
+/** What an input with no digit normal form is kept as (D-137). */
+const FAIL_CLOSED: Screened = {
+	text: CARD_MARK,
+	redactions: 1,
+	burned: [],
+	cards: [],
+	burned_digits: [],
+	phone_masked: false,
+	windowed: true,
+	answer_key: undefined,
+};
 
 /** One key, 1 or 2, and at most a # or * after it. */
 const LONE_KEY = /^([12])[#*]?$/;
@@ -113,7 +126,11 @@ export class CardScreen {
 
 	/** `seq` is the caller's index for the input; a keypad entry is its keys. */
 	push(seq: number, raw: string, kind: "speech" | "keypad"): Screened {
-		const text = normalizeCardText(raw).replace(/\s+/g, " ").trim();
+		const form = cardNormalForm(raw);
+		// D-137, fail closed: an input with no digit normal form is kept as the mark alone, read
+		// as holding a card, and never joins the trail (its digits are unknown).
+		if (!form.ok) return FAIL_CLOSED;
+		const text = form.text.replace(/\s+/g, " ").trim();
 		const about =
 			kind === "speech" &&
 			(aboutACard(text) ||

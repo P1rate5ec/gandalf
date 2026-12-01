@@ -9,13 +9,14 @@ import {
 	type Span as TextSpan,
 } from "./card_windows.js";
 import { passesLuhn } from "./luhn.js";
-import { normalizeCardText, normalizeSpokenText } from "./normalize_text.js";
+import { cardNormalForm } from "./normalize_text.js";
 
 export { passesLuhn } from "./luhn.js";
 
 /**
  * Card-number redaction (R-15, T-08; RD-2, D-132). The text is first put in normal form
- * (normalizeSpokenText) and the RETURNED text is that normalised text with redactions applied, so
+ * (normalizeCardText: D-137 digitNormalForm, then normalizeSpokenText) and the RETURNED text is that
+ * normalised text with redactions applied, so
  * what is stored is exactly what was checked. The rules are RD-2's one rule set
  * (card_windows.ts): Luhn windows of 13 to 19 caller digits in one run, the phone barrier, the
  * continuation within 19 digits, and the touched phone masked whole. A number split across two
@@ -106,13 +107,16 @@ function redactSecurityCodes(text: string): { text: string; count: number } {
 /**
  * Replace card windows with a marker (RD-2's rules for one text). A labelled 3-4 digit security
  * code is redacted only when the same text also held a card window. `redactions` counts marks plus
- * security codes.
+ * security codes. D-137: the text is first put in digitNormalForm (through cardNormalForm); a text
+ * that has no such form is replaced, whole, by the mark (fail closed, one redaction).
  */
 export function redactCardNumbers(input: string): {
 	text: string;
 	redactions: number;
 } {
-	const text = normalizeCardText(input);
+	const form = cardNormalForm(input);
+	if (!form.ok) return { text: CARD_REDACTION_MARK, redactions: 1 };
+	const text = form.text;
 	const [item] = screenItems([{ text, kind: "speech" }]).items;
 	if (item === undefined || item.spans.length === 0)
 		return { text, redactions: 0 };
@@ -145,8 +149,17 @@ export function detectCrossTurnCard(
 	previous: string,
 	current: string,
 ): { previous: string; current: string; redactions: number } {
-	const before = normalizeSpokenText(previous);
-	const after = normalizeSpokenText(current);
+	const formBefore = cardNormalForm(previous);
+	const formAfter = cardNormalForm(current);
+	// D-137, fail closed: a turn with no digit normal form goes whole.
+	if (!formBefore.ok || !formAfter.ok)
+		return {
+			previous: formBefore.ok ? previous : CARD_REDACTION_MARK,
+			current: formAfter.ok ? current : CARD_REDACTION_MARK,
+			redactions: 1,
+		};
+	const before = formBefore.text;
+	const after = formAfter.text;
 	const screen = screenItems([
 		{ text: before, kind: "speech" },
 		{ text: after, kind: "speech" },

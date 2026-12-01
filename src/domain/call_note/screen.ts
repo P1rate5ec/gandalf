@@ -1,6 +1,9 @@
 import { isCardShaped } from "../safety/card_brands.js";
 import { screenItems } from "../safety/card_windows.js";
-import { normalizeSpokenText } from "../safety/normalize_text.js";
+import {
+	cardNormalForm,
+	normalizeSpokenText,
+} from "../safety/normalize_text.js";
 
 /*
  * Rule G of RD-2 (D-132, D-133; spec section 3): the caller's fields a note shows are screened
@@ -79,15 +82,17 @@ function shownFields(fields: NoteFields, hidden: Hidden): Field[] {
 
 /** Which of the fields hold a masked digit when screened together, in print order. */
 function maskedOf(fields: readonly Field[]): boolean[] {
+	// D-137: the card checks' normal form (digitNormalForm first); a field with none is masked.
+	const forms = fields.map((field) => cardNormalForm(field.text));
 	const screen = screenItems(
-		fields.map((field) => ({
-			text: normalizeSpokenText(field.text),
+		forms.map((form) => ({
+			text: form.ok ? form.text : "",
 			kind: "field" as const,
 		})),
 		{ second_join: false },
 	);
-	return fields.map(
-		(_field, index) => (screen.items[index]?.spans.length ?? 0) > 0,
+	return forms.map(
+		(form, index) => !form.ok || (screen.items[index]?.spans.length ?? 0) > 0,
 	);
 }
 

@@ -1,6 +1,10 @@
 import type { LlmMessage } from "../adapters/llm/port.js";
-import { renderMasked, screenItems } from "../domain/safety/card_windows.js";
-import { normalizeCardText } from "../domain/safety/normalize_text.js";
+import {
+	CARD_MARK,
+	renderMasked,
+	screenItems,
+} from "../domain/safety/card_windows.js";
+import { cardNormalForm } from "../domain/safety/normalize_text.js";
 import { redactCodesBesideCard } from "../domain/safety/redact_card_numbers.js";
 
 /** A keypad event line: what stands before the keys, the keys, and the closing bracket. */
@@ -25,30 +29,28 @@ export function guardCallerCardTexts(
 		after: string;
 		kind: "speech" | "keypad";
 	}[] = [];
+	// D-137, fail closed: a message with no digit normal form is sent as the mark alone.
+	const replaced = new Map<number, string>();
 	messages.forEach((message, index) => {
 		if (message.role !== "user") return;
 		if (message.text.startsWith("[") && !message.text.startsWith("[keypad:"))
 			return;
 		const [, before, keys, after] = KEYPAD_EVENT.exec(message.text) ?? [];
-		if (before !== undefined && keys !== undefined)
-			items.push({
-				index,
-				text: normalizeCardText(keys),
-				before,
-				after: after ?? "",
-				kind: "keypad",
-			});
-		else
-			items.push({
-				index,
-				text: normalizeCardText(message.text),
-				before: "",
-				after: "",
-				kind: "speech",
-			});
+		const keyed = before !== undefined && keys !== undefined;
+		const form = cardNormalForm(keyed ? keys : message.text);
+		if (!form.ok) {
+			replaced.set(index, CARD_MARK);
+			return;
+		}
+		items.push({
+			index,
+			text: form.text,
+			before: keyed ? before : "",
+			after: keyed ? (after ?? "") : "",
+			kind: keyed ? "keypad" : "speech",
+		});
 	});
 	const screen = screenItems(items.map(({ text, kind }) => ({ text, kind })));
-	const replaced = new Map<number, string>();
 	items.forEach((item, at) => {
 		const out = screen.items[at];
 		if (out === undefined || out.spans.length === 0) return;
