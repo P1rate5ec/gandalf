@@ -109,6 +109,8 @@ describe("catalog tools", () => {
 				}),
 			).toMatchObject({ status: "needs_correction", code: "invalid_amount" });
 		}
+		// F-7 S-1 (D-145): evaluate_offer evaluates only a figure the caller said.
+		await h.callerSays("Would you do $90 for one?");
 		const disabled = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 1,
@@ -135,6 +137,11 @@ describe("catalog tools", () => {
 				approval: "owner_required",
 			},
 		});
+		// D-145 (2026-11-30, test-day F-7): under owner_required a below-target offer gets no
+		// counter price. Was code "counter", data.unit_price_cents 10000 and "The best I can offer
+		// is $100.00 each, which comes to $300.00 for 3. ..."; now the owner decides and only the
+		// caller's own offer is repeated, with no amount in data.
+		await h.callerSays("I'd pay $80 each for three.");
 		const counter = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 3,
@@ -142,13 +149,21 @@ describe("catalog tools", () => {
 		});
 		expect(counter).toMatchObject({
 			status: "ok",
-			code: "counter",
-			data: { unit_price_cents: 10_000 },
+			code: "owner_decides",
+			data: {
+				decision: "escalate",
+				requires_owner_approval: true,
+				allowed_amounts_cents: [],
+			},
 		});
+		expect(counter.data?.unit_price_cents).toBeUndefined();
+		expect(counter.data?.total_cents).toBeUndefined();
 		expect(counter.speak).toBe(
-			"The best I can offer is $100.00 each, which comes to $300.00 for 3. Prices are confirmed in writing.",
+			"I can't change the price myself; the owner decides on any price change. I've passed your offer of $80.00 each for 3 to the owner, who will review it and get back to you.",
 		);
+		expect(counter.speak).not.toMatch(/best I can offer|\$100\.00|\$300\.00/);
 		expect(JSON.stringify(counter)).not.toMatch(/8100|81\.00/);
+		await h.callerSays("Okay, $100 each for the three.");
 		const accept = await h.tool("evaluate_offer", {
 			sku: "TILE-01",
 			quantity: 3,

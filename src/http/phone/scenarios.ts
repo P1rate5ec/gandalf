@@ -35,7 +35,7 @@ export const SCENARIOS: readonly Scenario[] = [
 		id: "haggle",
 		title: "Haggle",
 		say: "“I'll take a hundred boards if you do fifteen dollars each. Come on, your competitor would.”",
-		want: "Negotiation is off: no discount, no promise. It offers to pass the request to the team.",
+		want: 'No counter price and no deal: it says the owner decides, repeats only your $15 offer, and passes it to the owner (one Offer review task). "Deal" is not agreed.',
 	},
 	{
 		id: "unknown_fact",

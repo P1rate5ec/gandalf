@@ -69,12 +69,15 @@ function reasonsOf(result: unknown): unknown {
 	return (result as { reasons?: unknown } | undefined)?.reasons ?? [];
 }
 
-const offer = (price: string) =>
-	h.tool("evaluate_offer", {
+/** F-7 S-1 (D-145): the caller says the figure first; `evaluate_offer` evaluates only theirs. */
+async function offer(price: string) {
+	await h.callerSays(`I'll give you $${price} each for the three.`);
+	return h.tool("evaluate_offer", {
 		sku: "TILE-01",
 		quantity: QUANTITY,
 		offered_unit_price: price,
 	});
+}
 
 const ABOVE = [
 	["one cent above list", "100.01", 10_001],

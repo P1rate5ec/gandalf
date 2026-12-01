@@ -2,11 +2,13 @@ import { z } from "zod";
 import {
 	type Decision,
 	formatMoneyForSpeech,
+	OWNER_DECIDES_REASON,
 	summarizeProposedAgreement,
 } from "../../domain/pricing/index.js";
 import { evaluateOffer } from "../../services/negotiation.js";
 import { withQuoteLine } from "../outcome_lines.js";
 import { defineTool, type ToolResult } from "../registry.js";
+import type { ToolContext } from "../types.js";
 import { describe, shortText } from "./common.js";
 import { parseMajorUnitsToCents } from "./money_input.js";
 
@@ -32,6 +34,17 @@ const args = z.strictObject({
 		.describe("Other skus the caller would buy together with this one."),
 });
 
+/** The caller said this unit price, or a total equal to unit price x quantity (ledger, caller class). */
+function callerStated(
+	ctx: ToolContext,
+	unit_cents: number,
+	quantity: number,
+): boolean {
+	if (ctx.ledger.hasCallerCents(unit_cents)) return true;
+	const total = unit_cents * quantity;
+	return Number.isSafeInteger(total) && ctx.ledger.hasCallerCents(total);
+}
+
 function amounts(decision: Decision): { unit?: string; total?: string } {
 	const currency = decision.currency;
 	if (currency === null) return {};
@@ -51,6 +64,7 @@ export const evaluateOfferTool = defineTool({
 	description: describe(
 		"Evaluate a price offer from the caller. Only this tool decides negotiation; never offer a discount, counter-price or deal it did not return.",
 		"An accepted offer is only a proposed agreement that the owner must confirm; never say a sale is final.",
+		'When the owner decides on price, nothing is agreed on this call: never name another price and never treat the caller\'s "deal" as agreed.',
 	),
 	args,
 	tier: 4,
@@ -63,6 +77,20 @@ export const evaluateOfferTool = defineTool({
 				data: {
 					fields: ["offered_unit_price"],
 					guidance: "Ask for the offer as a price per unit, for example 85.50.",
+				},
+			};
+		}
+		if (!callerStated(ctx, cents.value, input.quantity)) {
+			// F-7 S-1: only a figure the caller said is "the caller's offer". Refused before any
+			// negotiation write, with one answer whatever the figure: it is never named and no
+			// cents are returned, so it neither becomes tool-backed nor probes the target.
+			return {
+				status: "needs_correction",
+				code: "offer_not_stated_by_caller",
+				data: {
+					fields: ["offered_unit_price"],
+					guidance:
+						"Use only the price the caller said, exactly as they said it. If they have not named a price per unit or a total, ask them what they are offering.",
 				},
 			};
 		}
@@ -87,6 +115,12 @@ export const evaluateOfferTool = defineTool({
 			return { status: "unknown", code: "unknown_product" };
 		}
 		const { decision, product } = outcome.value;
+		if (decision.kind !== "accept" && decision.kind !== "counter")
+			// F-7 S-2: nothing is agreed on this call; the guard now blocks agreement wording.
+			ctx.ledger.notePriceLeftToOwner();
+		// F-7 R11 (b): an accept is only a proposal the owner confirms; the guard now blocks
+		// agreement and finality wording ("it's a deal", "we're all set", "done").
+		if (decision.kind === "accept") ctx.ledger.noteProposalLeftToOwner();
 		const spoken = amounts(decision);
 		// C9: no null currency and no empty percent list; `decision` kept (R-C9). Every
 		// amount is the domain decision's, unchanged.
@@ -166,6 +200,20 @@ export const evaluateOfferTool = defineTool({
 					),
 				};
 			case "escalate":
+				if (decision.reasons.includes(OWNER_DECIDES_REASON)) {
+					// D-145: no counter price. Only the caller's own offer is said, attributed
+					// to them; it is not put in `data`, so the guard never treats it as a price.
+					const offered =
+						decision.currency === null
+							? "your offer"
+							: `your offer of ${formatMoneyForSpeech(cents.value, decision.currency)} each`;
+					return {
+						status: "ok",
+						code: "owner_decides",
+						data: base,
+						speak: `I can't change the price myself; the owner decides on any price change. I've passed ${offered} for ${input.quantity} to the owner, who will review it and get back to you.`,
+					};
+				}
 				return {
 					status: "ok",
 					code: "escalated",

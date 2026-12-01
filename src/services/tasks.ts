@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { tasks } from "../db/schema.js";
 import type { Actor } from "../domain/lead/index.js";
 import type { TaskKind } from "../domain/shared/enums.js";
@@ -32,6 +32,11 @@ export interface TaskInput {
 	contact_id?: string;
 	/** "kind" (default): one per call and kind; "kind_and_title": one per call, kind and title; "none": always new. */
 	match?: "kind" | "kind_and_title" | "none";
+	/**
+	 * F-7 S-6: match only an `open` or `in_progress` task. A task the owner closed (done,
+	 * cancelled) is left untouched and a new one is created (tasks have no reopen).
+	 */
+	match_active_only?: boolean;
 	actor?: Actor;
 }
 
@@ -54,6 +59,8 @@ export async function upsertTaskForCall(
 				eq(tasks.kind, input.kind),
 			];
 			if (match === "kind_and_title") conditions.push(eq(tasks.title, title));
+			if (input.match_active_only === true)
+				conditions.push(inArray(tasks.status, ["open", "in_progress"]));
 			[existing] = await tx
 				.select({ id: tasks.id })
 				.from(tasks)

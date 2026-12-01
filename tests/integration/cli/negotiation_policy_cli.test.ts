@@ -226,24 +226,30 @@ describe("the whole call, in the simulator", () => {
 			expect: expect_,
 		});
 
-	test("activated by the command: a counter, then a proposed agreement waiting for the owner; the floor never appears", async () => {
+	// D-145 (2026-11-30, test-day F-7): the command activates an owner_required policy, so the
+	// below-target offer gets no counter price (was "The best I can offer is $48.00 each"); it is
+	// an owner decision with one offer_review task. The at-target offer is still only a proposal.
+	test("activated by the command: an owner decision with no counter, then a proposed agreement waiting for the owner; the floor never appears", async () => {
 		let seen: unknown[] = [];
 		const result = await runFixture(
 			call({
 				spoken_includes: [
-					"The best I can offer is $48.00 each",
+					"I can't change the price myself; the owner decides on any price change.",
+					"I've passed your offer of $30.00 each for 10 to the owner",
 					"the owner needs to confirm it before it's final",
 				],
-				spoken_excludes: ["41.25"],
+				spoken_excludes: ["41.25", "best I can offer"],
 				llm_requests_exclude: ["4125", "41.25"],
 				records: {
 					negotiation_events: {
 						count: 2,
 						match: [
-							{ decision: "counter", policy_version: 1 },
+							{ decision: "escalate", policy_version: 1 },
 							{ decision: "accept", policy_version: 1 },
 						],
+						none: [{ decision: "counter" }],
 					},
+					tasks: { count: 1, match: [{ kind: "offer_review" }] },
 				},
 			}),
 			{

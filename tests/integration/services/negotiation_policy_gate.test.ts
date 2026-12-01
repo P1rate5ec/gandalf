@@ -62,6 +62,19 @@ afterEach(async () => {
 	await deps.close();
 });
 
+/**
+ * What a below-target offer gets while the owner_required policy is ACTIVE (not disabled by
+ * the gate). D-145 (2026-11-30, test-day F-7): no counter price under owner_required (was
+ * `{ kind: "counter" }`); the offer is an owner decision with no price.
+ */
+const ACTIVE_OWNER_REQUIRED = {
+	kind: "escalate",
+	policy_version: 1,
+	reasons: ["offer_below_target", "owner_decides"],
+	requires_owner_approval: true,
+	speakable: { allowed_amounts_cents: [], allowed_percent_bps: [] },
+};
+
 const offer = (q: number) => ({
 	call_id,
 	sku: "DOOR-1",
@@ -95,7 +108,7 @@ test("catalog drift disables an active policy", async () => {
 	await seed({ target_discount_bps: 1_000, minimum_price_cents: 8_600 });
 	expect(await evaluateOffer(deps, offer(1))).toMatchObject({
 		ok: true,
-		value: { decision: { kind: "counter" } },
+		value: { decision: ACTIVE_OWNER_REQUIRED },
 	});
 	await deps.db
 		.update(products)
@@ -133,7 +146,7 @@ test("a valid policy with concessions still negotiates; inactive products are no
 	);
 	expect(
 		await evaluateOffer(deps, { ...offer(1), claimed_conditions: ["pickup"] }),
-	).toMatchObject({ ok: true, value: { decision: { kind: "counter" } } });
+	).toMatchObject({ ok: true, value: { decision: ACTIVE_OWNER_REQUIRED } });
 });
 
 test("a floor above one product's list price disables that product only", async () => {
@@ -154,7 +167,7 @@ test("a floor above one product's list price disables that product only", async 
 		},
 	});
 	expect(await evaluateOffer(deps, offer(1))).toMatchObject({
-		value: { decision: { kind: "counter" } },
+		value: { decision: ACTIVE_OWNER_REQUIRED },
 	});
 });
 

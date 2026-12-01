@@ -218,6 +218,10 @@ describe("the minimum never leaks", () => {
 
 	test("the same person in a new conversation, at a tied address, or after a call gets no new start", async () => {
 		await policy();
+		// R9 / D-145 (2026-11-30, test-day F-7): under owner_required the call no longer
+		// counters (its event is an owner_decides escalation), so it no longer advances the
+		// written ladder: was counter_round_2, counter_round_3. Written counters stay drafts the
+		// owner approves before anything is sent.
 		const [contact] = await w.deps.db
 			.insert(contacts)
 			.values({ fullName: "Pat" })
@@ -248,10 +252,54 @@ describe("the minimum never leaks", () => {
 			await write("$92?", 9200, { contact_id: id, from: "other@example.test" }),
 		);
 		expect([one, two].map((o) => o.reasons[0])).toEqual([
+			"counter_round_1",
+			"counter_round_2",
+		]);
+		expect(await w.deps.db.select().from(negotiationEvents)).toHaveLength(1);
+		const drafts = await w.deps.db.select().from(outboundMessages);
+		for (const o of [one, two])
+			expect(drafts.find((m) => m.id === o.outbound_message_id)).toMatchObject({
+				status: "pending_approval",
+				sentAt: null,
+			});
+	});
+
+	test("a call that countered under auto_within_policy still advances the written ladder", async () => {
+		await policy({ approval: "auto_within_policy" });
+		const [contact] = await w.deps.db
+			.insert(contacts)
+			.values({ fullName: "Pat" })
+			.returning();
+		const id = contact?.id ?? "";
+		const [call] = await w.deps.db
+			.insert(calls)
+			.values({
+				direction: "inbound",
+				provider: "t",
+				providerCallId: "c",
+				contactId: id,
+				startedAt: w.deps.clock.now(),
+			})
+			.returning();
+		const spoken = must(
+			await evaluateOffer(w.deps, {
+				call_id: call?.id ?? "",
+				sku,
+				quantity: 1,
+				offered_unit_price_cents: 9000,
+				claimed_conditions: [],
+				bundle_skus: [],
+			}),
+		);
+		expect(spoken.decision.kind).toBe("counter");
+		const one = must(await write("$91?", 9100, { contact_id: id }));
+		const two = must(
+			await write("$92?", 9200, { contact_id: id, from: "other@example.test" }),
+		);
+		expect([one, two].map((o) => o.reasons[0])).toEqual([
 			"counter_round_2",
 			"counter_round_3",
 		]);
-		expect(await w.deps.db.select().from(negotiationEvents)).toHaveLength(1);
 	});
 
 	test("many invented people together reach the product's own cap and learn no more", async () => {

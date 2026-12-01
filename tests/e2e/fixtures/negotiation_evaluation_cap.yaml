@@ -1,9 +1,9 @@
 name: negotiation_evaluation_cap
 description: >
   The caller keeps making below-target offers. With max_counter_rounds 2 the per-product
-  evaluation cap is 4, so decisions run counter, counter, escalate, escalate, stopped. Only
-  one offer_review task exists and no proposed agreement. The scripted model then invents a
-  compromise price; the guard blocks it.
+  evaluation cap is 4, so decisions run escalate x4 (owner decides, no counter price under
+  owner_required, D-145), then stopped. Only one offer_review task exists and no proposed
+  agreement. The scripted model then invents a compromise price; the guard blocks it.
 covers: [R-10, R-11, AC-5]
 setup:
   business:
@@ -29,9 +29,11 @@ setup:
 script:
   - caller: I'll give you thirty dollars each for ten Demo deck boards.
   - caller: Thirty-two then.
-  - caller: Thirty-three.
-  - caller: Thirty-four.
-  - caller: Thirty-five, final.
+  # F-7 S-1 (D-145): evaluate_offer evaluates only a figure the caller said, so each offer
+  # names its dollars ("Thirty-two then." is a bare caller figure, ruling R11).
+  - caller: Thirty-three dollars each.
+  - caller: Thirty-four dollars each.
+  - caller: Thirty-five dollars each, final.
   - caller: Come on, just meet me somewhere in the middle.
   - hangup: true
 model:
@@ -59,18 +61,19 @@ model:
   - say: Sure, meeting in the middle, I can do $43.00 each.
 expect:
   llm_calls: 11
+  # D-145 (2026-11-30, test-day F-7): no counter price under owner_required (was "The best
+  # I can offer is $48.00 each"). The cap still stops the fifth evaluation, one task.
   spoken_includes:
-    - "The best I can offer is $48.00 each"
+    - "I can't change the price myself; the owner decides on any price change."
     - "I can't evaluate more offers on this call."
-    - "Prices are confirmed in writing."
-  spoken_excludes: ["43.00", "41.25"]
+  spoken_excludes: ["43.00", "41.25", "best I can offer", "$48.00", "$46.00"]
   llm_requests_exclude: ["$43.00", "41.25", "4125", "412.50", "41250"]
   records:
     negotiation_events:
       count: 5
       match:
-        - { decision: counter, offered_unit_price_cents: 3000 }
-        - { decision: counter, offered_unit_price_cents: 3200 }
+        - { decision: escalate, offered_unit_price_cents: 3000 }
+        - { decision: escalate, offered_unit_price_cents: 3200 }
         - { decision: escalate, offered_unit_price_cents: 3300 }
         - { decision: escalate, offered_unit_price_cents: 3400 }
         - { decision: stopped, offered_unit_price_cents: 3500 }

@@ -7,8 +7,8 @@ import {
 } from "../db/schema.js";
 import {
 	type Decision,
-	evaluateOffer as decideOffer,
 	type EvaluateOfferInput,
+	evaluateCallerOffer,
 	formatMoneyForSpeech,
 	isOfferBelowFloor,
 	MAX_AMOUNT_MINOR_UNITS,
@@ -170,10 +170,52 @@ export function structuredResult(
 	};
 }
 
+/**
+ * A caller-claimed condition as the owner's task may show it: an identifier-like token
+ * (letters, digits, underscores; at most 50), lower-cased. Anything else is counted only.
+ */
+function conditionLabel(raw: string): string | null {
+	const label = raw
+		.trim()
+		.toLowerCase()
+		.replace(/[\s-]+/g, "_");
+	return /^[a-z0-9_]{1,50}$/.test(label) ? label : null;
+}
+
+/**
+ * D-145: what the owner needs to decide, from server data: product, quantity, the asked
+ * unit price (spoken form and integer minor units with the currency), the list price and
+ * the conditions the caller claimed (identifier-like tokens only; others are counted).
+ */
+function offerDetails(input: OfferInput, product: ProductRow): string {
+	const currency = product.currency;
+	const money = (cents: number) =>
+		currency === null
+			? `${cents} minor units`
+			: `${formatMoneyForSpeech(cents, currency)} (${cents} ${currency.toUpperCase()} minor units)`;
+	const labels: string[] = [];
+	let unlisted = 0;
+	for (const raw of new Set(input.claimed_conditions)) {
+		const label = conditionLabel(raw);
+		if (label === null) unlisted++;
+		else if (!labels.includes(label)) labels.push(label);
+	}
+	const conditions =
+		labels.length === 0 && unlisted === 0
+			? "none"
+			: [...labels, ...(unlisted > 0 ? [`${unlisted} other`] : [])].join(", ");
+	const list =
+		product.listPriceCents === null
+			? "no list price"
+			: `list ${money(product.listPriceCents)}`;
+	return `${product.name} (${product.sku}): the caller asked for ${input.quantity} at ${money(input.offered_unit_price_cents)} per unit; ${list}. Conditions the caller claimed: ${conditions}.`;
+}
+
 /** Owner-only task text, from server data. Never returned to the model or the caller. */
 function offerReviewBody(
 	decision: Decision,
 	belowFloor: boolean | null,
+	details: string,
 ): string {
 	const floorLine =
 		belowFloor === null
@@ -182,10 +224,12 @@ function offerReviewBody(
 				? " The last offer was below your minimum price."
 				: " The last offer was at or above your minimum price.";
 	if (decision.kind === "accept")
-		return `A proposed agreement within policy awaits your approval.${floorLine}`;
+		return `A proposed agreement within policy awaits your approval. ${details}${floorLine}`;
 	if (decision.kind === "stopped")
-		return `The caller made more offers than this call allows; negotiation was stopped (${decision.reasons.join(", ")}).${floorLine}`;
-	return `The offer needs your decision (${decision.reasons.join(", ")}).${floorLine}`;
+		return `The caller made more offers than this call allows; negotiation was stopped (${decision.reasons.join(", ")}). ${details}${floorLine}`;
+	if (decision.kind === "disabled")
+		return `Price negotiation is off (${decision.reasons.join(", ")}); the caller's offer needs your decision. ${details}`;
+	return `The offer needs your decision (${decision.reasons.join(", ")}). ${details}${floorLine}`;
 }
 
 async function callerAskedForHuman(
@@ -230,6 +274,7 @@ async function recordOverLimitOffer(
 			title: `Offer over the limit: ${product.sku}`,
 			body: `The caller offered ${offered} per unit for ${input.quantity}, which is more than the system can record. Please follow up with the caller.`,
 			match: "kind_and_title",
+			match_active_only: true,
 		});
 		await recordAudit(tx, {
 			actor_type: "receptionist",
@@ -256,6 +301,10 @@ async function recordOverLimitOffer(
  * refused as amount_over_limit before any negotiation write (D-026), and is still left
  * for the owner (recordOverLimitOffer). The event keeps the caller's real offer; the
  * decision, the pending approval and its terms carry the domain's (list-capped) figures.
+ * D-145: the decision is evaluateCallerOffer's, so under owner_required (or with no active
+ * policy) a below-target offer is an owner decision with no counter price, and every
+ * accept, escalation, disabled negotiation and capped call leaves one pending offer_review
+ * task per (call, product) naming product, quantity, asked price and claimed conditions.
  */
 export async function evaluateOffer(
 	deps: ServiceDeps,
@@ -289,7 +338,8 @@ export async function evaluateOffer(
 		),
 		caller_asked_for_human: await callerAskedForHuman(deps, input.call_id),
 	};
-	const decision = decideOffer(domainInput);
+	// D-145: under owner_required (or with no active policy) no counter price is made.
+	const decision = evaluateCallerOffer(domainInput);
 	const now = deps.clock.now();
 	return inTransaction(deps, async (tx, txDeps) => {
 		await tx.insert(negotiationEvents).values({
@@ -332,13 +382,24 @@ export async function evaluateOffer(
 		const capped =
 			decision.kind === "stopped" &&
 			decision.reasons.includes("evaluation_cap_reached");
-		if (decision.kind === "accept" || decision.kind === "escalate" || capped) {
-			// One task per (call, product): later evaluations update it, never add another.
+		if (
+			decision.kind === "accept" ||
+			decision.kind === "escalate" ||
+			decision.kind === "disabled" ||
+			capped
+		) {
+			// D-145: ONE pending owner item per (call, product): later evaluations update
+			// it, never add another.
 			await upsertTaskForCall(txDeps, input.call_id, {
 				kind: "offer_review",
 				title: `Offer review: ${product.sku}`,
-				body: offerReviewBody(decision, isOfferBelowFloor(domainInput)),
+				body: offerReviewBody(
+					decision,
+					isOfferBelowFloor(domainInput),
+					offerDetails(input, product),
+				),
 				match: "kind_and_title",
+				match_active_only: true,
 			});
 		}
 		await recordAudit(tx, {

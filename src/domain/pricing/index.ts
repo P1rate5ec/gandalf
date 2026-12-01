@@ -6,6 +6,7 @@ export {
 	type PurchaseJudgement,
 	parseBuyingLimits,
 } from "./buying.js";
+export { evaluateCallerOffer, OWNER_DECIDES_REASON } from "./caller_offer.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
 	type DocumentTotals,
