@@ -5,9 +5,9 @@ import Security
 import UIKit
 import UserNotifications
 
-/// O-0139: the phone side of P4a tier 2 (docs/approvals.md "Phone yes"). The computer asks before a payment or a
-/// risky action; this shows a card built ONLY from the payload the computer sent, and a yes is that payload signed
-/// by a Secure Enclave key that needs Face ID for every signature. Topic `approval`, both directions.
+/// The phone side of tier-2 approvals (spec D6, plan Task 9). The server asks before a payment or a risky action;
+/// this shows a card built only from the request it sent (and what runs), and a yes is that request's exact bytes
+/// signed by a Secure Enclave key that needs Face ID for every signature.
 
 /// What signs. Real phone: Secure Enclave. Tests: a software P-256 key (the simulator has no Secure Enclave).
 protocol ApprovalSigner {
@@ -80,101 +80,69 @@ struct EnclaveSigner: ApprovalSigner {
     }
 }
 
-/// One card. Every field shown comes from `payload` (what is signed), never from the outer message.
+/// One card: a request from the server's `approval` event (spec D6, contract ruling R7). Everything shown comes from
+/// the request (summary, tier, expiry) or `what_runs` (the action and its exact payload); nothing else.
 struct ApprovalCard: Identifiable, Equatable {
-    let id: String
-    let payload: String
-    let action: String
-    let summary: String
-    let params: [(String, String)]
-    let pc: String
-    let expiresAt: Date
-    /// 1 = a plain Yes tap (low risk, e.g. "do you mean this?"); 2 = Face ID signs the payload.
-    let tier: Int
+    let request: ApprovalRequest
+
+    init(request: ApprovalRequest) { self.request = request }
+
+    var id: String { request.approvalID }
+    var summary: String { request.summary }
+    var tier: Int { request.tier }
+    var expiresAt: Date { request.expiresAt }
+    var action: String { request.action }
+    var runs: String { request.runs }
+    /// 0 and 1: a plain tap; 2: Face ID signs `request.signedBytes`; 3 is the Mac's and never approved here.
     var needsFaceID: Bool { tier >= 2 }
 
-    static func == (a: ApprovalCard, b: ApprovalCard) -> Bool { a.payload == b.payload }
-
-    /// An `approval_request` message, or nil if it isn't one or its payload doesn't match its id.
-    init?(message: Data) {
-        guard let m = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
-              m["type"] as? String == "approval_request", let id = m["id"] as? String,
-              let payload = m["payload"] as? String,
-              let p = try? JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any],
-              p["id"] as? String == id, let action = p["action"] as? String,
-              let exp = (p["expires_at"] as? NSNumber)?.doubleValue else { return nil }
-        self.id = id
-        self.payload = payload
-        self.action = action
-        summary = p["summary"] as? String ?? ""
-        params = ((p["params"] as? [String: Any]) ?? [:]).map { ($0.key, "\($0.value)") }.sorted { $0.0 < $1.0 }
-        pc = p["pc"] as? String ?? ""
-        expiresAt = Date(timeIntervalSince1970: exp)
-        tier = (p["tier"] as? NSNumber)?.intValue ?? 2  // unknown = the safe side
-    }
-
-    /// A request from the gandalf server (spec D6). Shown fields come only from its payload, which is what is signed.
-    /// ponytail: no params yet; "what exactly runs" joins the payload with the approval sheet (plan Task 9).
-    init(request r: ApprovalRequest) {
-        id = r.approvalID
-        payload = r.request
-        action = "approval"
-        summary = r.summary
-        params = []
-        pc = ""
-        expiresAt = r.expiresAt
-        tier = r.tier
-    }
-
-    /// "send email" from "send_email"; payments say so plainly.
-    var title: String {
-        if action.hasPrefix("payment") {  // review edit 2: the website the card may be typed into, in the big line
-            if let site = params.first(where: { $0.0 == "site" })?.1, !site.isEmpty { return "Payment on \(site)" }
-            return "Payment"
+    var tierLabel: String {
+        switch tier {
+        case ...1: "A tap is enough"
+        case 2: "Needs Face ID"
+        default: "Only at the Mac"
         }
-        if action == "confirm_item" { return "Do you mean this?" }
+    }
+
+    /// Whether Approve is offered. The phone's clock only greys the button out; the server judges expiry.
+    func canApprove(now: Date, hasSigner: Bool) -> Bool {
+        !request.isExpired(now: now) && tier <= 2 && (!needsFaceID || hasSigner)
+    }
+
+    /// "send estimate" from "send_estimate"; payments say so plainly.
+    var title: String {
+        if action.hasPrefix("payment") { return "Payment" }
+        if action.isEmpty { return "Approval" }
         return action.replacingOccurrences(of: "_", with: " ").capitalized
     }
 }
 
-/// The messages this phone sends (docs/approvals.md tables). JSON with sorted keys, `"v": 1`.
-enum ApprovalMessage {
-    static func signedMessage(_ payload: String) -> Data { Data((payload + "\napprove").utf8) }
-
-    static func key(_ s: ApprovalSigner) -> Data {
-        encode(["type": "approval_key", "v": 1, "key_id": s.keyID, "pub": s.publicKeyX963.base64EncodedString()])
-    }
-
-    static func approve(_ card: ApprovalCard, signer: ApprovalSigner, signature: Data) -> Data {
-        encode(["type": "approval_response", "v": 1, "id": card.id, "decision": "approve", "key_id": signer.keyID,
-                "sig": signature.base64EncodedString()])
-    }
-
-    /// Tier 1 only: the computer accepts an unsigned yes from the paired phone for low-risk asks.
-    static func tap(_ id: String) -> Data {
-        encode(["type": "approval_response", "v": 1, "id": id, "decision": "approve"])
-    }
-
-    static func deny(_ id: String) -> Data {
-        encode(["type": "approval_response", "v": 1, "id": id, "decision": "deny"])
-    }
-
-    private static func encode(_ d: [String: Any]) -> Data {
-        (try? JSONSerialization.data(withJSONObject: d, options: [.sortedKeys])) ?? Data()
+/// Words for a decision the server refused (`docs/phone/contract.md`, decision refusals).
+func decisionRefusal(_ code: String) -> String {
+    switch code {
+    case "already_decided": return "This was already answered."
+    case "expired": return "Too late: the request expired."
+    case "bad_signature": return "Your computer didn't accept this phone's signature. Pair again."
+    case "needs_phone", "no_device": return "Your computer doesn't know this phone's key. Pair again."
+    case "at_the_mac": return "This one can only be approved at the Mac."
+    case "tampered": return "What would run changed after you were asked, so nothing runs."
+    case "run_not_live": return "The task this was for has ended."
+    default: return "Your computer said no (\(code))."
     }
 }
 
 @MainActor
 final class ApprovalCenter: ObservableObject {
     static let shared = ApprovalCenter(signer: EnclaveSigner.load())
-    static let topic = "approval"
 
     @Published private(set) var cards: [ApprovalCard] = []
     @Published private(set) var keyProblem: String?
+    /// Requests the server already settled (answered, expired, refused): the sheet offers only Close.
+    @Published private(set) var refusals: [String: String] = [:]
     let signer: ApprovalSigner?
-    /// Set by VoiceSession: an approval_response goes out as a decision through the VoiceTransport.
-    var send: (Data) async -> Void = { _ in }
-    /// Set by VoiceSession: registers this phone's key with the server; the HTTP status, or nil (plan Task 8).
+    /// Set by VoiceSession: the decision goes to the server (`VoiceTransport.decide`).
+    var decide: (TransportDecision) async throws -> Void = { _ in }
+    /// Set by VoiceSession: registers this phone's key with the server; the HTTP status, or nil.
     var postKey: (ApprovalSigner) async -> Int? = { _ in nil }
 
     init(signer: ApprovalSigner?) {
@@ -182,72 +150,73 @@ final class ApprovalCenter: ObservableObject {
         keyProblem = signer == nil ? "Face ID isn't set up on this phone, so it can only refuse." : nil
     }
 
-    /// After every connect (idempotent on the computer). P6: the key goes to the safety helper over HTTPS first;
-    /// the data message stays for computers without the helper (a helper ignores the relay's copy).
+    /// After every connect (idempotent on the server).
     func connected() async {
         guard let signer else { return }
         if readKeyStatus(await postKey(signer)) == .conflict {
             keyProblem = "This computer already has a different key for this phone. Pair again."
             AppLog.record("approval key refused: conflict")
         }
-        await send(ApprovalMessage.key(signer))
     }
 
     /// A request on the server's event stream (VoiceSession): the sheet shows it.
-    func show(_ request: ApprovalRequest) { add(ApprovalCard(request: request)) }
-
-    private func add(_ card: ApprovalCard) {
-        guard !cards.contains(where: { $0.id == card.id }) else { return }  // resent on rejoin
+    func show(_ request: ApprovalRequest) {
+        let card = ApprovalCard(request: request)
+        guard !cards.contains(where: { $0.id == card.id }) else { return }  // sent again after a reconnect
         cards.append(card)
         AppLog.record("approval asked: \(card.action)")
         if UIApplication.shared.applicationState != .active { notify(card) }
     }
 
-    func handle(_ data: Data) {
-        if let card = ApprovalCard(message: data) { return add(card) }
-        guard let m = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        switch m["type"] as? String {
-        case "approval_done":
-            if let id = m["id"] as? String { close(id) }
-        case "approval_key_ack":
-            if m["ok"] as? Bool == false {
-                keyProblem = "The computer didn't accept this phone's key: \(m["reason"] as? String ?? "unknown"). Pair again."
+    /// Face ID over exactly `request.signedBytes` (tier 2), or a plain tap (tier 0-1), then the decision.
+    /// Returns words to show, or nil when the server took it.
+    func approve(_ card: ApprovalCard, now: Date = Date()) async -> String? {
+        if let settled = refusals[card.id] { return settled }
+        guard card.canApprove(now: now, hasSigner: signer != nil) else {
+            if card.request.isExpired(now: now) { return "This request has expired, so it can't be approved. You can still refuse it." }
+            if card.tier > 2 { return "This one can only be approved at the Mac." }
+            return keyProblem ?? "Face ID isn't set up on this phone, so it can only refuse."
+        }
+        var keyID: String?
+        var signature: Data?
+        if card.needsFaceID, let signer {
+            let bytes = card.request.signedBytes
+            let reason = "Approve: \(card.summary.isEmpty ? card.title : card.summary)"
+            do {
+                signature = try await Task.detached { try signer.sign(bytes, reason: reason) }.value
+                keyID = signer.keyID
+            } catch {
+                return "Face ID didn't confirm it, so nothing was approved."
             }
-        default: break
         }
+        return await send(TransportDecision(approvalID: card.id, approve: true, keyID: keyID, signature: signature), card)
     }
 
-    /// Face ID, then the signed yes. Returns an error to show, or nil when sent.
-    func approve(_ card: ApprovalCard) async -> String? {
-        guard card.expiresAt > Date() else { close(card.id); return "Too late: the request expired." }
-        if !card.needsFaceID {
-            await send(ApprovalMessage.tap(card.id))
-            AppLog.record("approval tapped yes: \(card.action)")
-            close(card.id)
-            return nil
-        }
-        guard let signer else { return keyProblem }
-        let msg = ApprovalMessage.signedMessage(card.payload)
-        let reason = "Approve: \(card.summary.isEmpty ? card.title : card.summary)"
+    /// No signature, no Face ID.
+    func deny(_ card: ApprovalCard) async -> String? {
+        if refusals[card.id] != nil { close(card.id); return nil }
+        return await send(TransportDecision(approvalID: card.id, approve: false, keyID: nil, signature: nil), card)
+    }
+
+    private func send(_ d: TransportDecision, _ card: ApprovalCard) async -> String? {
         do {
-            let sig = try await Task.detached { try signer.sign(msg, reason: reason) }.value
-            await send(ApprovalMessage.approve(card, signer: signer, signature: sig))
-            AppLog.record("approval approved: \(card.action)")
-            close(card.id)
-            return nil
+            try await decide(d)
+        } catch let PairingError.refused(_, code) {
+            let words = decisionRefusal(code)
+            refusals[card.id] = words
+            AppLog.record("approval refused by the server: \(code)")
+            return words
         } catch {
-            return "Face ID didn't confirm it, so nothing was approved."
+            return "That answer didn't reach your computer. Try again."
         }
-    }
-
-    func deny(_ card: ApprovalCard) async {
-        await send(ApprovalMessage.deny(card.id))
-        AppLog.record("approval denied: \(card.action)")
+        AppLog.record("approval \(d.approve ? "approved" : "declined"): \(card.action)")
         close(card.id)
+        return nil
     }
 
     func close(_ id: String) {
         cards.removeAll { $0.id == id }
+        refusals[id] = nil
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["approval-\(id)"])
     }
 

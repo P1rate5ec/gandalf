@@ -92,9 +92,23 @@ struct ApprovalRequest: Equatable, Sendable {
         expiresAt = expires
         deviceID = device
     }
+    /// What a yes signs: the UTF-8 bytes of `request` followed by "\napprove", verbatim (contract, Signed approvals).
+    var signedBytes: Data { Data((request + "\napprove").utf8) }
+
+    /// `what_runs`, first line: the action's name.
+    var action: String { String(whatRuns.prefix { $0 != "\n" }) }
+
+    /// `what_runs` after the first line: the exact payload that runs (invisible characters written as `\u{...}`).
+    var runs: String {
+        guard let nl = whatRuns.firstIndex(of: "\n") else { return "" }
+        return String(whatRuns[whatRuns.index(after: nl)...])
+    }
+
+    /// By this phone's clock, which only greys out the Approve button: the server judges expiry by its own.
+    func isExpired(now: Date) -> Bool { expiresAt <= now }
 }
 
-/// An answer to an approval, read from ApprovalCenter's `approval_response` message. Decline carries no signature.
+/// An answer to an approval, from ApprovalCenter to `VoiceTransport.decide`. A decline carries no signature.
 struct TransportDecision: Equatable {
     let approvalID: String
     let approve: Bool
@@ -106,20 +120,6 @@ struct TransportDecision: Equatable {
         self.approve = approve
         self.keyID = keyID
         self.signature = signature
-    }
-
-    /// nil for anything that is not a well-formed decision (a key message, a garbled signature): nothing is sent.
-    init?(message: Data) {
-        guard let m = try? JSONSerialization.jsonObject(with: message) as? [String: Any],
-              m["type"] as? String == "approval_response",
-              let id = m["id"] as? String,
-              let decision = m["decision"] as? String, decision == "approve" || decision == "deny" else { return nil }
-        var signature: Data?
-        if let raw = m["sig"] {
-            guard let s = raw as? String, let d = Data(base64Encoded: s) else { return nil }
-            signature = d
-        }
-        self.init(approvalID: id, approve: decision == "approve", keyID: m["key_id"] as? String, signature: signature)
     }
 }
 

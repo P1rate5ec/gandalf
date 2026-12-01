@@ -2,117 +2,235 @@ import CryptoKit
 import XCTest
 @testable import Nick
 
-/// O-0139: the phone side of the signed yes (docs/approvals.md). Software key: the simulator has no Secure Enclave.
+/// The shared approval vector (`tests/fixtures/phone/approval_vector.json`), read by the server's tests too.
+struct ApprovalVector {
+    let pub: Data
+    let keyID: String
+    let request: String
+    let signedText: String
+    let signedBytes: Data
+    let signature: Data
+    let payloadText: String
+    let summary: String
+
+    static func load(file: StaticString = #filePath) throws -> ApprovalVector {
+        let root = URL(fileURLWithPath: "\(file)").deletingLastPathComponent()  // NickTests
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()  // repo root
+        let data = try Data(contentsOf: root.appendingPathComponent("tests/fixtures/phone/approval_vector.json"))
+        let o = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let signedText = try XCTUnwrap(o["signed_text"] as? String)
+        XCTAssertTrue(signedText.hasSuffix("\napprove"))
+        let hex = try XCTUnwrap(o["signed_bytes_hex"] as? String)
+        let req = try XCTUnwrap(o["request"] as? [String: Any])
+        return ApprovalVector(
+            pub: try XCTUnwrap(Data(base64Encoded: XCTUnwrap(o["pub_x963_base64"] as? String))),
+            keyID: try XCTUnwrap(o["key_id"] as? String),
+            request: String(signedText.dropLast("\napprove".count)),
+            signedText: signedText,
+            signedBytes: try XCTUnwrap(Data(hexString: hex)),
+            signature: try XCTUnwrap(Data(base64Encoded: XCTUnwrap(o["signature_der_base64"] as? String))),
+            payloadText: try XCTUnwrap(o["payload_text"] as? String),
+            summary: try XCTUnwrap(req["summary"] as? String))
+    }
+
+    /// The `approval` event's two fields for this vector (contract: `what_runs` = action, newline, payload).
+    func approvalRequest() throws -> ApprovalRequest {
+        try XCTUnwrap(ApprovalRequest(request: request, whatRuns: "payment_record\n" + payloadText))
+    }
+}
+
+extension Data {
+    init?(hexString s: String) {
+        guard s.count % 2 == 0 else { return nil }
+        var out = Data()
+        var i = s.startIndex
+        while i < s.endIndex {
+            let j = s.index(i, offsetBy: 2)
+            guard let b = UInt8(s[i ..< j], radix: 16) else { return nil }
+            out.append(b)
+            i = j
+        }
+        self = out
+    }
+}
+
+/// A software key that also records every message it was asked to sign.
+final class RecordingSigner: ApprovalSigner {
+    let inner = SoftwareSigner()
+    private(set) var signed: [Data] = []
+    var keyID: String { inner.keyID }
+    var publicKeyX963: Data { inner.publicKeyX963 }
+    func sign(_ message: Data, reason: String) throws -> Data {
+        signed.append(message)
+        return try inner.sign(message, reason: reason)
+    }
+}
+
+/// Plan Task 9: the approval sheet on signed decisions (spec D6, contract ruling R7). Software keys: the simulator
+/// has no Secure Enclave.
 @MainActor
 final class ApprovalTests: XCTestCase {
-    private func request(id: String = "abc123", payloadID: String? = nil, expires: Double = Date().timeIntervalSince1970 + 120) -> Data {
-        let payload = #"{"action":"payment","expires_at":\#(Int(expires)),"id":"\#(payloadID ?? id)","nonce":"n1","params":{"total":"$22.50","card":"5705"},"pc":"Mac","summary":"Kleenex on Amazon","tier":2,"v":1}"#
-        return try! JSONSerialization.data(withJSONObject: ["type": "approval_request", "v": 1, "id": id,
-                                                            "payload": payload, "expires_at": Int(expires)])
+    private var decisions: [TransportDecision] = []
+
+    private func center(_ signer: ApprovalSigner?) -> ApprovalCenter {
+        let c = ApprovalCenter(signer: signer)
+        c.decide = { [weak self] in self?.decisions.append($0) }
+        return c
     }
 
-    private func json(_ d: Data) -> [String: Any] { try! JSONSerialization.jsonObject(with: d) as! [String: Any] }
-
-    func testCardComesOnlyFromThePayload() throws {
-        let c = try XCTUnwrap(ApprovalCard(message: request()))
-        XCTAssertEqual(c.action, "payment")
-        XCTAssertEqual(c.title, "Payment")
-        XCTAssertEqual(c.summary, "Kleenex on Amazon")
-        XCTAssertEqual(c.params.map(\.0), ["card", "total"])
-        XCTAssertEqual(c.pc, "Mac")
-        XCTAssertNil(ApprovalCard(message: request(id: "abc123", payloadID: "other")))  // id must match the payload
-        XCTAssertNil(ApprovalCard(message: Data(#"{"type":"approval_done","id":"x"}"#.utf8)))
+    private func request(id: String = "a1", tier: Int = 2, expires: Date = Date().addingTimeInterval(120),
+                         runs: String = "send_estimate\n{\"to\":\"Dana\"}") -> ApprovalRequest {
+        let iso = ISO8601DateFormatter().string(from: expires)
+        let r = #"{"approval_id":"\#(id)","device_id":"d1","expires_at":"\#(iso)","nonce":"n1","payload_sha256":"\#(String(repeating: "ab", count: 32))","summary":"Send the estimate to Dana","tier":\#(tier),"v":1}"#
+        return ApprovalRequest(request: r, whatRuns: runs)!
     }
 
-    func testKeyMessageIsAnX963PointTheComputerAccepts() throws {
-        let s = SoftwareSigner()
-        let m = json(ApprovalMessage.key(s))
-        XCTAssertEqual(m["type"] as? String, "approval_key")
-        let pub = try XCTUnwrap(Data(base64Encoded: m["pub"] as! String))
-        XCTAssertEqual(pub.count, 65)
-        XCTAssertEqual(pub.first, 4)
-        XCTAssertEqual((m["key_id"] as! String).count, 16)
+    // MARK: The shared vector
+
+    func testSignedBytesAreExactlyTheSharedVector() throws {
+        let v = try ApprovalVector.load()
+        let r = try v.approvalRequest()
+        XCTAssertEqual(r.signedBytes, v.signedBytes)  // UTF-8 of request + "\napprove", verbatim
+        XCTAssertEqual(r.signedBytes, Data(v.signedText.utf8))
+        XCTAssertEqual(r.request, v.request)  // kept as sent, never re-serialised
+        XCTAssertEqual(r.summary, v.summary)  // incl. the em dash and the quotes, read from the request
+        XCTAssertEqual(r.tier, 2)
+        XCTAssertEqual(r.approvalID, "0b5e1c2a-7d4f-4e8a-9c3b-2f6d8e1a4b57")
     }
 
-    func testApproveSignsExactlyPayloadNewlineApprove() async throws {
-        let s = SoftwareSigner()
-        let center = ApprovalCenter(signer: s)
-        var sent: [Data] = []
-        center.send = { sent.append($0) }
-        center.handle(request())
-        center.handle(request())  // resent on rejoin: still one card
-        XCTAssertEqual(center.cards.count, 1)
-        let card = center.cards[0]
-        let err = await center.approve(card)
+    func testTheVectorsSignatureVerifiesWithItsKey() throws {
+        let v = try ApprovalVector.load()
+        let pub = try P256.Signing.PublicKey(x963Representation: v.pub)
+        XCTAssertEqual(SoftwareSigner.keyID(for: v.pub), v.keyID)
+        let sig = try P256.Signing.ECDSASignature(derRepresentation: v.signature)
+        XCTAssertTrue(pub.isValidSignature(sig, for: try v.approvalRequest().signedBytes))
+        XCTAssertFalse(pub.isValidSignature(sig, for: Data(v.request.utf8)))  // the request alone is not a yes
+        XCTAssertFalse(pub.isValidSignature(sig, for: Data((v.request + "\ndecline").utf8)))
+    }
+
+    // MARK: The sheet
+
+    func testTheCardShowsOnlyWhatTheRequestAndWhatRunsSay() throws {
+        let v = try ApprovalVector.load()
+        let card = ApprovalCard(request: try v.approvalRequest())
+        XCTAssertEqual(card.id, "0b5e1c2a-7d4f-4e8a-9c3b-2f6d8e1a4b57")
+        XCTAssertEqual(card.summary, v.summary)
+        XCTAssertEqual(card.tier, 2)
+        XCTAssertEqual(card.tierLabel, "Needs Face ID")
+        XCTAssertEqual(card.action, "payment_record")
+        XCTAssertEqual(card.title, "Payment")
+        XCTAssertEqual(card.runs, v.payloadText)  // exactly what runs, outside the signed bytes
+        XCTAssertTrue(card.needsFaceID)
+        let send = ApprovalCard(request: request(tier: 1))
+        XCTAssertEqual(send.title, "Send Estimate")
+        XCTAssertEqual(send.runs, "{\"to\":\"Dana\"}")
+        XCTAssertEqual(ApprovalCard(request: request(runs: "no_payload")).runs, "")
+    }
+
+    func testApproveSignsExactlyTheSignedBytes() async throws {
+        let v = try ApprovalVector.load()
+        let signer = RecordingSigner()
+        let c = center(signer)
+        c.show(try v.approvalRequest())
+        c.show(try v.approvalRequest())  // sent again after a reconnect: still one card
+        XCTAssertEqual(c.cards.count, 1)
+        let err = await c.approve(c.cards[0], now: Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertNil(err)
-        XCTAssertTrue(center.cards.isEmpty)
-        let m = json(try XCTUnwrap(sent.last))
-        XCTAssertEqual(m["decision"] as? String, "approve")
-        XCTAssertEqual(m["id"] as? String, card.id)
-        XCTAssertEqual(m["key_id"] as? String, s.keyID)
-        let sig = try P256.Signing.ECDSASignature(derRepresentation: Data(base64Encoded: m["sig"] as! String)!)
-        let pub = try P256.Signing.PublicKey(x963Representation: s.publicKeyX963)
-        XCTAssertTrue(pub.isValidSignature(sig, for: Data((card.payload + "\napprove").utf8)))
-        XCTAssertFalse(pub.isValidSignature(sig, for: Data((card.payload + "\ndeny").utf8)))
+        XCTAssertEqual(signer.signed, [v.signedBytes])  // the only thing Face ID signed
+        let d = try XCTUnwrap(decisions.first)
+        XCTAssertEqual(d.approvalID, "0b5e1c2a-7d4f-4e8a-9c3b-2f6d8e1a4b57")
+        XCTAssertTrue(d.approve)
+        XCTAssertEqual(d.keyID, signer.keyID)
+        let pub = try P256.Signing.PublicKey(x963Representation: signer.publicKeyX963)
+        let sig = try P256.Signing.ECDSASignature(derRepresentation: XCTUnwrap(d.signature))
+        XCTAssertTrue(pub.isValidSignature(sig, for: v.signedBytes))
+        XCTAssertTrue(c.cards.isEmpty)
     }
 
-    func testDenyNeedsNoSignatureAndDoneClosesTheCard() async {
-        let center = ApprovalCenter(signer: nil)  // no Face ID: can still refuse
-        var sent: [Data] = []
-        center.send = { sent.append($0) }
-        XCTAssertNotNil(center.keyProblem)
-        center.handle(request(id: "a1"))
-        center.handle(request(id: "a2"))
-        await center.deny(center.cards[0])
-        XCTAssertEqual(json(sent[0]) as NSDictionary, ["type": "approval_response", "v": 1, "id": "a1", "decision": "deny"])
-        let noSigner = await center.approve(center.cards[0])
-        XCTAssertNotNil(noSigner)  // no signer: nothing approved
-        center.handle(Data(#"{"type":"approval_done","v":1,"id":"a2","decision":"timeout"}"#.utf8))
-        XCTAssertTrue(center.cards.isEmpty)
-        XCTAssertEqual(sent.count, 1)
-    }
-
-    func testTier1IsAPlainTapWithNoSignature() async throws {
-        let center = ApprovalCenter(signer: nil)  // no Face ID needed for a tier-1 tap
-        var sent: [Data] = []
-        center.send = { sent.append($0) }
-        let payload = #"{"action":"confirm_item","expires_at":\#(Int(Date().timeIntervalSince1970 + 60)),"id":"t1","nonce":"n","params":{"item":"Kleenex"},"pc":"Mac","summary":"Is this the right item: Kleenex?","tier":1,"v":1}"#
-        center.handle(try JSONSerialization.data(withJSONObject: ["type": "approval_request", "v": 1, "id": "t1",
-                                                                  "payload": payload, "expires_at": 0]))
-        let card = try XCTUnwrap(center.cards.first)
-        XCTAssertFalse(card.needsFaceID)
-        XCTAssertEqual(card.title, "Do you mean this?")
-        let err = await center.approve(card)
+    func testDeclineSendsNoSignature() async {
+        let signer = RecordingSigner()
+        let c = center(signer)
+        c.show(request(id: "a1"))
+        let err = await c.deny(c.cards[0])
         XCTAssertNil(err)
-        XCTAssertEqual(json(sent[0]) as NSDictionary, ["type": "approval_response", "v": 1, "id": "t1", "decision": "approve"])
-        XCTAssertTrue(try XCTUnwrap(ApprovalCard(message: request())).needsFaceID)  // the payment card still needs it
+        XCTAssertEqual(decisions, [TransportDecision(approvalID: "a1", approve: false, keyID: nil, signature: nil)])
+        XCTAssertEqual(signer.signed, [])  // no Face ID for a no
+        XCTAssertTrue(c.cards.isEmpty)
+        let noKey = center(nil)  // no Face ID on the phone: it can still refuse
+        noKey.show(request(id: "a2"))
+        XCTAssertNotNil(noKey.keyProblem)
+        XCTAssertFalse(noKey.cards[0].canApprove(now: Date(), hasSigner: false))
+        let refused = await noKey.approve(noKey.cards[0])
+        XCTAssertNotNil(refused)
+        _ = await noKey.deny(noKey.cards[0])
+        XCTAssertEqual(decisions.last, TransportDecision(approvalID: "a2", approve: false, keyID: nil, signature: nil))
     }
 
-    func testExpiredCardIsNotApproved() async {
-        let center = ApprovalCenter(signer: SoftwareSigner())
-        var sent: [Data] = []
-        center.send = { sent.append($0) }
-        center.handle(request(expires: Date().timeIntervalSince1970 - 1))
-        let late = await center.approve(center.cards[0])
+    func testAnExpiredRequestCannotBeApprovedFromTheUI() async {
+        let signer = RecordingSigner()
+        let c = center(signer)
+        let expires = Date(timeIntervalSince1970: 1_900_000_000)
+        c.show(request(expires: expires))
+        let card = c.cards[0]
+        XCTAssertTrue(card.canApprove(now: expires.addingTimeInterval(-1), hasSigner: true))
+        XCTAssertFalse(card.canApprove(now: expires, hasSigner: true))  // the button greys out
+        let late = await c.approve(card, now: expires.addingTimeInterval(1))
         XCTAssertNotNil(late)
-        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(signer.signed, [])
+        XCTAssertEqual(decisions, [])
+        XCTAssertEqual(c.cards.count, 1)  // kept: the server decides expiry; he can still decline
     }
-    func testKeyStatusAndConnectedRetriesEveryTime() async {
+
+    func testTier1IsAPlainTapAndTier3IsNeverApprovedHere() async throws {
+        let c = center(nil)  // no Face ID needed for a tier-1 tap
+        c.show(request(id: "t1", tier: 1))
+        let card = try XCTUnwrap(c.cards.first)
+        XCTAssertFalse(card.needsFaceID)
+        XCTAssertTrue(card.canApprove(now: Date(), hasSigner: false))
+        let err = await c.approve(card)
+        XCTAssertNil(err)
+        XCTAssertEqual(decisions, [TransportDecision(approvalID: "t1", approve: true, keyID: nil, signature: nil)])
+        let mac = ApprovalCard(request: request(id: "t3", tier: 3))
+        XCTAssertFalse(mac.canApprove(now: Date(), hasSigner: true))  // tier 3 is the Mac's
+        XCTAssertEqual(mac.tierLabel, "Only at the Mac")
+    }
+
+    func testARefusalLeavesOnlyCloseAndANetworkFailureKeepsTheCard() async throws {
+        let signer = RecordingSigner()
+        let c = ApprovalCenter(signer: signer)
+        c.decide = { _ in throw URLError(.timedOut) }
+        c.show(request(id: "a1"))
+        let lost = await c.approve(c.cards[0])
+        XCTAssertNotNil(lost)
+        XCTAssertEqual(c.cards.count, 1)  // didn't reach the Mac: try again
+        XCTAssertNil(c.refusals["a1"])
+        c.decide = { _ in throw PairingError.refused(409, code: "already_decided") }
+        let done = await c.approve(c.cards[0])
+        XCTAssertNotNil(done)
+        XCTAssertNotNil(c.refusals["a1"])  // the sheet now offers only Close
+        let signs = signer.signed.count
+        let again = await c.approve(c.cards[0])
+        XCTAssertNotNil(again)
+        XCTAssertEqual(signer.signed.count, signs)  // nothing more is signed for a settled request
+        c.close("a1")
+        XCTAssertTrue(c.cards.isEmpty)
+        XCTAssertNil(c.refusals["a1"])
+    }
+
+    func testKeyStatusAndConnectedRegistersEveryTime() async {
         XCTAssertEqual(readKeyStatus(200), .ok)
         XCTAssertEqual(readKeyStatus(409), .conflict)
         XCTAssertEqual(readKeyStatus(404), .old)
         XCTAssertEqual(readKeyStatus(nil), .failed)
-        let center = ApprovalCenter(signer: SoftwareSigner())
-        var posts = 0, sent: [Data] = []
-        center.send = { sent.append($0) }
-        center.postKey = { _ in posts += 1; return posts == 1 ? nil : 200 }  // first try: computer not answering
-        await center.connected()
-        await center.connected()  // the next connect posts again (idempotent on the computer)
+        let c = ApprovalCenter(signer: SoftwareSigner())
+        var posts = 0
+        c.postKey = { _ in posts += 1; return posts == 1 ? nil : 200 }  // first try: the Mac not answering
+        await c.connected()
+        await c.connected()  // the next connect posts again (idempotent on the Mac)
         XCTAssertEqual(posts, 2)
-        XCTAssertNil(center.keyProblem)
-        XCTAssertEqual(sent.count, 2)  // the data message stays for computers without the helper
-        center.postKey = { _ in 409 }
-        await center.connected()
-        XCTAssertNotNil(center.keyProblem)  // a different key on file: pair again
+        XCTAssertNil(c.keyProblem)
+        c.postKey = { _ in 409 }
+        await c.connected()
+        XCTAssertNotNil(c.keyProblem)  // a different key on file: pair again
     }
 }

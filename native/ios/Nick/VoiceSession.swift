@@ -113,7 +113,10 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         pairing = store.load()
         link = initialLink(store)
         audio.onUtterance = { [weak self] wav in Task { await self?.sendUtterance(wav) } }
-        approvals.send = { [weak self] data in await self?.sendDecision(data) }
+        approvals.decide = { [weak self] d in
+            try await self?.transport.decide(approvalID: d.approvalID, approve: d.approve, keyID: d.keyID,
+                                             signature: d.signature)
+        }
         approvals.postKey = { [weak self] signer in await self?.registerKey(signer) }
         guard system else { return }
 
@@ -457,7 +460,7 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
         audio.stopPlayback()
     }
 
-    // MARK: - Approvals (O-0139): decisions go out through the transport
+    // MARK: - Approvals: decisions go out through the transport (ApprovalCenter.decide, set in init)
 
     /// `POST /phone/key` for ApprovalCenter: the HTTP status, or nil when the Mac didn't answer.
     private func registerKey(_ signer: ApprovalSigner) async -> Int? {
@@ -470,15 +473,6 @@ final class VoiceSession: NSObject, ObservableObject, UNUserNotificationCenterDe
             return status
         } catch {
             return nil
-        }
-    }
-
-    func sendDecision(_ data: Data) async {
-        guard let d = TransportDecision(message: data) else { return }  // a key message: plan Task 8
-        do {
-            try await transport.decide(approvalID: d.approvalID, approve: d.approve, keyID: d.keyID, signature: d.signature)
-        } catch {
-            lastError = "That answer didn't reach \(pairing?.pcName ?? "your computer"). Try again."
         }
     }
 

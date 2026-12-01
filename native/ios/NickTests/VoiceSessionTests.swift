@@ -121,13 +121,14 @@ final class VoiceSessionTests: XCTestCase {
         let sig = try P256.Signing.ECDSASignature(derRepresentation: XCTUnwrap(d.signature))
         let pub = try P256.Signing.PublicKey(x963Representation: signer.publicKeyX963)
         XCTAssertTrue(pub.isValidSignature(sig, for: Data((req.request + "\napprove").utf8)))
+        XCTAssertEqual(req.signedBytes, Data((req.request + "\napprove").utf8))
     }
 
     func testDeclineSendsNoSignature() async {
         await session.toggle()
         transport.emit(.approval(request()))
         await eventually("the card") { !approvals.cards.isEmpty }
-        await approvals.deny(approvals.cards[0])
+        _ = await approvals.deny(approvals.cards[0])
         await eventually("decided") { transport.decisions.count == 1 }
         XCTAssertEqual(transport.decisions[0], .init(approvalID: "ap1", approve: false, keyID: nil, signature: nil))
     }
@@ -268,17 +269,5 @@ final class PhoneMessageTests: XCTestCase {
         XCTAssertNil(ApprovalRequest(request: boolTier, whatRuns: "x"))
         let halfTier = payload(#""expires_at":1"#).replacingOccurrences(of: #""tier":2"#, with: #""tier":2.5"#)
         XCTAssertNil(ApprovalRequest(request: halfTier, whatRuns: "x"))  // a tier is a whole number
-    }
-
-    func testDecisionFromTheApprovalCentersMessages() throws {
-        let sig = Data([0x30, 0x44, 0x02])
-        let yes = try XCTUnwrap(TransportDecision(message: Data(
-            #"{"decision":"approve","id":"a1","key_id":"k1","sig":"\#(sig.base64EncodedString())","type":"approval_response","v":1}"#.utf8)))
-        XCTAssertEqual(yes, TransportDecision(approvalID: "a1", approve: true, keyID: "k1", signature: sig))
-        let no = try XCTUnwrap(TransportDecision(message: Data(#"{"decision":"deny","id":"a1","type":"approval_response","v":1}"#.utf8)))
-        XCTAssertEqual(no, TransportDecision(approvalID: "a1", approve: false, keyID: nil, signature: nil))
-        XCTAssertNil(TransportDecision(message: Data(#"{"type":"approval_key","v":1}"#.utf8)))
-        XCTAssertNil(TransportDecision(message: Data(#"{"decision":"maybe","id":"a1","type":"approval_response"}"#.utf8)))
-        XCTAssertNil(TransportDecision(message: Data(#"{"decision":"approve","id":"a1","sig":"%%%","type":"approval_response"}"#.utf8)))
     }
 }
