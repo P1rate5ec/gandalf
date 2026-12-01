@@ -19,3 +19,5 @@ fd8692af0733f8ae06d9431d9abdc895de70d001:tests/integration/services/w3_config_co
 # a public constant used by the handshake tests of the carrier's WebSocket server.
 243c7e05b4824e716b11494140c2a7025472b253:tests/unit/http/carrier/websocket.test.ts:generic-api-key:46
 243c7e05b4824e716b11494140c2a7025472b253:tests/unit/http/carrier/websocket.test.ts:generic-api-key:73
+# a made-up _API_KEY fixture ("abcdefghijklmnop") in m-2 round-4 tests, checking that secret shapes are scrubbed (coordinator, 2026-11-30).
+4cc09b9dc8d04de552049dba7b2da042bd3c7f0a:tests/integration/owner/m2_round4.test.ts:generic-api-key:271
