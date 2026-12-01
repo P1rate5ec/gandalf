@@ -70,7 +70,8 @@ export interface PhoneAppDeps {
 		key_id: string;
 		pub: string;
 	}) => Promise<
-		{ device_id: string; secret: string; name: string } | { refused: string }
+		| { device_id: string; secret: string; name: string; key_id: string }
+		| { refused: string }
 	>;
 	/** Task 6's decidePhoneApproval. Absent: the phone answers nothing. */
 	readonly decide?: (
@@ -261,6 +262,8 @@ export function buildPhoneApp(
 			device_id: done.device_id,
 			secret: done.secret,
 			name: done.name,
+			// D-149: the key fingerprint stored for this phone, which the phone shows to compare.
+			key_id: done.key_id,
 		};
 	});
 

@@ -78,6 +78,38 @@ const DOCUMENT_APPS = lower([
 const SPENDING_PLACE =
 	/\b(check ?out|cart|basket|payments?|billing|pay|wire|transfer|purchase|carrito|pago|panier|paiement|kasse|warenkorb|carrello|winkelwagen)\b/;
 
+/**
+ * D-149 rule 1a: the submenus that open a file in another app or run a service or workflow on it.
+ * Finder's Open With > Terminal runs a script written in the workspace, unsandboxed. Any item in
+ * them, whatever it is called, asks.
+ */
+const LAUNCH_MENUS =
+	/^(open with|open in|services|quick actions|abrir con|ouvrir avec|offnen mit|apri con|openen met|servicios|dienste|servizi|diensten|acciones rapidas|actions rapides|schnellaktionen|azioni rapide|snelle taken)\b/;
+/**
+ * D-149 rule 1b: a menu item naming an app that runs what it opens: a terminal, a script runner or
+ * a code editor (folded, so "iTerm2" is "i term2").
+ */
+const LAUNCHER_APPS =
+	/\b(terminal|i ?term ?2?|script editor|automator|shortcuts|visual studio|vs ?code|vscodium|cursor|python|launcher|xcode|warp|ghostty|alacritty|kitty|hyper|wez ?term|tabby|console|shell|bash|zsh|sublime|zed|py ?charm|intelli ?j|webstorm|android studio|emacs|vim|nova|bb ?edit|text ?mate|jupyter)\b/;
+
+/** The clicked menu item opens through a launch submenu or names a launcher app (D-149). */
+function launchesFromMenu(inside: readonly SceneElement[]): boolean {
+	const item = inside.findIndex((element) => element.role === "AXMenuItem");
+	if (item === -1) return false;
+	const folded = (element: SceneElement) =>
+		element.texts.map((text) => foldLabel(text).text);
+	if (folded(inside[item] as SceneElement).some((t) => LAUNCHER_APPS.test(t)))
+		return true;
+	// Every menu item above the clicked one, up to the menu bar.
+	return inside
+		.slice(item + 1)
+		.some(
+			(element) =>
+				element.role === "AXMenuItem" &&
+				folded(element).some((t) => LAUNCH_MENUS.test(t)),
+		);
+}
+
 const isWeb = (scene: ActScene): boolean => /^https?:/i.test(scene.front.url);
 /** The keyboard is in a page, not in the browser's own address bar. */
 const inPage = (scene: ActScene): boolean =>
@@ -155,6 +187,9 @@ function judgeControl(
 	if (shown.some((element) => element.texts.some(isAmbiguous)))
 		return "unknown";
 	if (!TEXT_ROLES.test(control.role) && atSpendingPlace(scene)) return "spend";
+	// D-149 rule 1: what opens a file in a terminal, script runner or editor asks.
+	if (control.role === "AXMenuItem" && launchesFromMenu(inside))
+		return "unknown";
 	return "routine";
 }
 

@@ -13,6 +13,7 @@ import {
 	type ComputerOffHoldDeps,
 	heldFlagForMain,
 	NOT_CONSULTED,
+	sudoPresence,
 	whileComputerOff,
 } from "./computer_off_hold.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
@@ -73,6 +74,7 @@ async function main(): Promise<void> {
 			write,
 			computerOff: NOT_CONSULTED,
 			tasksRunning: () => Promise.reject(new Error("not consulted")),
+			presence: () => Promise.reject(new Error("not consulted")),
 			unpair: () => Promise.reject(new Error("not started")),
 		});
 		return;
@@ -93,6 +95,7 @@ async function main(): Promise<void> {
 			write,
 			computerOff,
 			tasksRunning: () => anyLiveTask(deps),
+			presence: sudoPresence("owner:unpair"),
 			unpair: () => unpairPhone(deps, "mac"),
 		});
 	} finally {

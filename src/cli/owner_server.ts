@@ -9,6 +9,7 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import type { DatabaseHandle } from "../db/handle.js";
 import { composeOwner } from "../owner/compose.js";
 import { dayTimes, OwnerDay, sayBriefing } from "../owner/day.js";
 import { buildOwnerApp, MIN_TOKEN } from "../owner/http/app.js";
@@ -80,12 +81,23 @@ export function ownerServerSettings(
 	};
 }
 
-async function main(): Promise<void> {
+/** What a test may put in place of the real thing (F3); `runCli` passes none. */
+export interface OwnerServerSeams {
+	readonly openDatabase?: (
+		env: Readonly<Record<string, string | undefined>>,
+	) => Promise<DatabaseHandle>;
+}
+
+/**
+ * Starts the owner server. It refuses to start (EnvError, the database closed, nothing listening)
+ * when a role other than the owner can write the phone tables, or when that cannot be checked.
+ */
+export async function main(seams: OwnerServerSeams = {}): Promise<void> {
 	const settings = ownerServerSettings(process.env);
 	const config = loadBusinessConfig(settings.business_path);
 	const models = resolveOwnerModels(process.env);
 	// The brain (or pnpm db:migrate) migrates; this process refuses a schema that is behind.
-	const handle = await openDatabase({
+	const handle = await (seams.openDatabase ?? openDatabase)({
 		...process.env,
 		DATABASE_URL: settings.database_url,
 		DATABASE_MIGRATE: "off",
@@ -161,4 +173,4 @@ async function main(): Promise<void> {
 	);
 }
 
-if (isDirectRun(import.meta.url)) await runCli("owner server", main);
+if (isDirectRun(import.meta.url)) await runCli("owner server", () => main());

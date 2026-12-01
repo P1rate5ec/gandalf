@@ -13,7 +13,7 @@ All bodies are JSON unless noted. "Bearer" means `Authorization: Bearer <device 
 
 | Method | Path | Auth | Body / answer |
 |---|---|---|---|
-| POST | `/phone/pair` | code in body | `{code, device_name, key_id, pub}` -> `{device_id, secret, name}` |
+| POST | `/phone/pair` | code in body | `{code, device_name, key_id, pub}` -> `{device_id, secret, name, key_id}` (D-149: the stored key fingerprint, shown on the phone to compare with the Mac) |
 | POST | `/phone/key` | Bearer | `{key_id, pub}` -> `{ok}`; 409 if a different key is registered |
 | POST | `/phone/hear` | Bearer | `audio/wav` (16 kHz mono), at most `MAX_WAV` bytes -> `{turn_id, text}` |
 | POST | `/phone/say` | Bearer | `{text}`, 1 to 2000 characters -> `{turn_id}` |

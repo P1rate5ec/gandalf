@@ -13,6 +13,7 @@ import {
 	type ComputerOffHoldDeps,
 	heldFlagForMain,
 	NOT_CONSULTED,
+	sudoPresence,
 	whileComputerOff,
 } from "./computer_off_hold.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
@@ -59,6 +60,8 @@ export async function runOwnerPair(deps: OwnerPairDeps): Promise<number> {
 					`It works once, for ${minutes} minutes (until ${started.expires_at.toISOString()} UTC).`,
 					"A phone that is already paired must be removed at this Mac first.",
 					"",
+					"Once paired, the phone shows its key's fingerprint; this Mac records the fingerprint it stored (key_id, in the owner_phone_paired audit line). They must match: if they do not, run pnpm owner:unpair at once.",
+					"",
 				].join("\n"),
 			);
 			return 0;
@@ -75,6 +78,7 @@ async function main(): Promise<void> {
 			write,
 			computerOff: NOT_CONSULTED,
 			tasksRunning: () => Promise.reject(new Error("not consulted")),
+			presence: () => Promise.reject(new Error("not consulted")),
 			start: () => Promise.reject(new Error("not started")),
 		});
 		return;
@@ -95,6 +99,7 @@ async function main(): Promise<void> {
 			write,
 			computerOff,
 			tasksRunning: () => anyLiveTask(deps),
+			presence: sudoPresence("owner:pair"),
 			start: () => startPairing(deps),
 		});
 	} finally {

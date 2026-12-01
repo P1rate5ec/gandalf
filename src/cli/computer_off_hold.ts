@@ -5,8 +5,11 @@
  * computer-off flag is absent or an owner task is live (a check that cannot answer refuses), hold
  * the flag while they work (putting it back if it went missing after the check, and removing it at
  * exit only because they set it), and title their terminal as an approval surface (OWN_NAME, which
- * `isOwnPage` and `touchesApprovalSurface` refuse to the agent).
+ * `isOwnPage` and `touchesApprovalSurface` refuse to the agent). D-149: before they act they also
+ * need Bobby's presence at the Mac (Touch ID or the Mac password, through `sudo`), since a process
+ * planted earlier passes every other check.
  */
+import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { OWN_NAME } from "../domain/computer_use/mac_policy.js";
 import {
@@ -22,6 +25,12 @@ export interface ComputerOffHoldDeps {
 	readonly computerOff: ComputerOffFlag;
 	/** Whether any owner task is live; a rejection refuses (fail closed). */
 	readonly tasksRunning: () => Promise<boolean>;
+	/**
+	 * D-149 rule 2: whether Bobby proved he is at the Mac (Touch ID or his Mac password, through
+	 * `sudo`). Asked last, after the checks above and before anything is done; false or a rejection
+	 * refuses (fail closed).
+	 */
+	readonly presence: () => Promise<boolean>;
 }
 
 /** For the no-terminal path, which refuses before the flag is consulted: it never touches a file. */
@@ -73,6 +82,18 @@ export async function whileComputerOff(
 		return refuse(
 			`an owner task is running. Say "stop" to the assistant (or let the task finish), then run this again.`,
 		);
+	// D-149 rule 2: the TTY, the flag and the task check cannot tell Bobby from a process the agent
+	// planted earlier; only he has his finger and his Mac password.
+	let present: boolean;
+	try {
+		present = await deps.presence();
+	} catch {
+		present = false;
+	}
+	if (!present)
+		return refuse(
+			"Bobby's presence at this Mac was not confirmed (Touch ID or the Mac password, asked by sudo).",
+		);
 	// Read again when taking the hold: a flag removed after the check is put back, and only a
 	// flag this run set is removed at exit.
 	const setHere = !deps.computerOff.isSet();
@@ -112,4 +133,42 @@ export function heldFlagForMain(): ComputerOffFlag {
 	process.once("SIGTERM", leave(143));
 	process.once("SIGHUP", leave(129));
 	return flag;
+}
+
+/** The real sudo, by its full path: a PATH set by someone else cannot put another one first. */
+export const SUDO = "/usr/bin/sudo";
+
+/**
+ * The real presence check for a command's `main` (D-149 rule 2): `sudo -v -k`, with the terminal
+ * handed to sudo, so Bobby answers Touch ID or types his Mac password to sudo itself. `-k` ignores
+ * a cached sudo ticket, so an earlier sudo in this terminal does not count. Nothing is read,
+ * captured or stored here; only sudo's exit status is used (0 is yes). `spawnSudo` is a seam.
+ */
+export function sudoPresence(
+	command: string,
+	spawnSudo: (
+		file: string,
+		args: readonly string[],
+	) => Promise<number | null> = runInherited,
+): () => Promise<boolean> {
+	return async () => {
+		const code = await spawnSudo(SUDO, [
+			"-v",
+			"-k",
+			"-p",
+			`${command}: to confirm you are at this Mac, your Mac password (or use Touch ID): `,
+		]);
+		return code === 0;
+	};
+}
+
+function runInherited(
+	file: string,
+	args: readonly string[],
+): Promise<number | null> {
+	return new Promise((resolve, reject) => {
+		const child = spawn(file, args, { stdio: "inherit", shell: false });
+		child.once("error", reject);
+		child.once("exit", (code) => resolve(code));
+	});
 }

@@ -99,7 +99,8 @@ export async function completePairing(
 	deps: ServiceDeps,
 	input: { code: string; device_name: string; key_id: string; pub: string },
 ): Promise<
-	{ device_id: string; secret: string; name: string } | { refused: PairRefusal }
+	| { device_id: string; secret: string; name: string; key_id: string }
+	| { refused: PairRefusal }
 > {
 	if (typeof input.code !== "string" || !CODE_TEXT.test(input.code))
 		return { refused: "bad_code" };
@@ -158,7 +159,8 @@ export async function completePairing(
 				data: { key_id: input.key_id },
 				at: now,
 			});
-			return { device_id: id, secret, name };
+			// D-149: the fingerprint stored, which the phone shows for Bobby to compare.
+			return { device_id: id, secret, name, key_id: input.key_id };
 		});
 	} catch (error) {
 		// Two pairings at once: the one-active index lets one through.
