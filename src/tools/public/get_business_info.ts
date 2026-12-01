@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getBusinessInfo } from "../../config/business.js";
 import { formatMoneyForSpeech } from "../../domain/pricing/index.js";
+import { billableItemsOf } from "../../domain/safety/index.js";
 import { defineTool } from "../registry.js";
 import { describe } from "./common.js";
 
@@ -42,6 +43,8 @@ export const getBusinessInfoTool = defineTool({
 				data: { known_topics: Object.keys(ctx.deps.config.topics) },
 			};
 		}
+		// td-fix r4: the file's billable items come first, so a granted free never covers them.
+		ctx.ledger.addBillableItems(billableItemsOf(ctx.deps.config));
 		// td-fix F-1: the business's own fact may be repeated ("estimates are free").
 		ctx.ledger.allowTermsOfConfiguredFact(info.answer);
 		// td-fix F-3: a configured fee with the topic's id is part of its answer (delivery).

@@ -189,11 +189,12 @@ export function joinsAnotherNoun(text: string): boolean {
 /**
  * td-fix O-1: words that add something to a "free" wherever they sit in its sentence, before or
  * after it ("plus delivery", "delivery too", "and so is delivery", "delivery is included").
- * Every word here is also in JOINS_ANOTHER_NOUN, so nothing round 2 passed is now blocked.
- * Never "and" / "or" / "with" alone (see freeTail).
+ * td-fix r4 (N-5): words that carry the free over to another thing ("it's the same for
+ * delivery", "it applies to delivery", "it extends to installation", "delivery bundled in",
+ * "likewise"). Never "and" / "or" / "with" alone (see freeTail).
  */
 const ADDS_TO_FREE =
-	/\b(?:nor|plus|too|both|either|included|including|includes|along\s+with|as\s+well(?:\s+as)?|(?:so|as)\s+(?:is|are|was|were|will|would|does|do|did|can))\b|[&+]/i;
+	/\b(?:nor|plus|too|both|either|included|including|includes|along\s+with|together\s+with|as\s+well(?:\s+as)?|(?:so|as)\s+(?:is|are|was|were|will|would|does|do|did|can)|same|likewise|appl(?:y|ies|ied)|extends?|extended|bundled?)\b|[&+]/i;
 /** A clause of its own that brings another thing in ("and we include delivery"). */
 const CLAUSE_ADDS = /\b(?:include|covers?|covered)\b/i;
 /** Who a free estimate is "with": a person, never a thing ("with us", "with our estimator"). */
@@ -204,6 +205,12 @@ const PERSON_START =
 	/^(?:someone|somebody|(?:one\s+of\s+)?(?:our|the|an?)\s+(?:own\s+)?(?:estimators?|team|crew|staff|technicians?|specialists?|experts?))\b/i;
 /** A scope after "free <subject>": "for your deck, fence or porch", "by our estimator". */
 const SCOPE_START = /^\s*,?\s*(?:for|at|on|in|from|by|to)\b/i;
+/** td-fix r4 (N-1): where a scope ends: a comma, semicolon, colon or a spaced dash. */
+const SEPARATOR = /[,;:]|\s-|-\s/;
+/** td-fix r4 (N-4): where a clause of its own ends: a separator or a coordinator. */
+const CLAUSE_END = /[,;:]|\s-|-\s|\b(?:and|or|but|so|then|nor|plus)\b/i;
+/** Words a scope's "or" alternatives may not hold ("for your deck, fence or porch" may). */
+const NOT_AN_ALTERNATIVE = /\b(?:and|but|so|then|nor|plus|with)\b/i;
 /** A spoken yes after the phrase: "Free estimates, yes." */
 const FILLER =
 	/^(?:yes|sure|absolutely|definitely|certainly|of\s+course)\s*(?=[,;:.!?-]|$)/i;
@@ -292,8 +299,87 @@ const MODIFIER = new Set([
 	"no-obligation",
 ]);
 
-const firstWord = (text: string): string =>
-	/^([a-z0-9'’]+)/i.exec(text)?.[1]?.toLowerCase().replace(/['’]/g, "") ?? "";
+/**
+ * The first token of `text`, hyphenated words whole ("set-up"), lower case with "'" for any
+ * apostrophe ("it's", "its" stay apart).
+ */
+const firstToken = (text: string): string =>
+	/^([a-z0-9'’]+(?:-[a-z0-9'’]+)*)/i
+		.exec(text)?.[1]
+		?.toLowerCase()
+		.replace(/’/g, "'") ?? "";
+
+/**
+ * Verbs that are nouns too ("schedule changes", "call-outs"): after "and / or" they open a
+ * clause of their own only when something before the free carries the sentence ("We can set up
+ * a free estimate visit and take measurements"), never in "Free estimates and schedule changes."
+ */
+const NOUN_TOO = new Set([
+	"have",
+	"take",
+	"book",
+	"schedule",
+	"set",
+	"call",
+	"measure",
+	"see",
+	"check",
+	"talk",
+	"speak",
+	"discuss",
+	"let",
+	"leave",
+	"need",
+	"want",
+]);
+
+/** True when a token opens a clause of its own (see freeTail). */
+function opensOwnClause(
+	clause: string,
+	link: string,
+	headless: boolean,
+): boolean {
+	const token = firstToken(clause);
+	// td-fix r4 (N-2): a hyphenated word is a noun ("set-up"); "its" is not "it's".
+	if (token.includes("-") || token === "its") return false;
+	const word = token.replace(/'/g, "");
+	if (link.trim() === "") return DIRECT_VERB.has(word);
+	if (PRONOUN_START.has(word) || PERSON_START.test(clause)) return true;
+	if (!CLAUSE_VERB.has(word)) return false;
+	return !(headless && /\b(?:and|or)\b/i.test(link) && NOUN_TOO.has(word));
+}
+
+/** Every "with" in `text` is a person ("with us", "with our estimator"). */
+function withsArePeople(text: string): boolean {
+	return [...text.matchAll(/\bwith\b/gi)].every((w) =>
+		WITH_PERSON.test(text.slice(w.index)),
+	);
+}
+
+/** Index of the first match of `pattern` in `text` at or after `from`; else text.length. */
+function indexFrom(text: string, pattern: RegExp, from: number): number {
+	const found = pattern.exec(text.slice(from));
+	return found === null ? text.length : from + found.index;
+}
+
+/**
+ * td-fix r4 (N-1): after a scope's comma, a run of alternatives joined by "or" only and opened by
+ * no link, pronoun or verb is still the scope ("for your deck, fence or porch"). What follows it.
+ */
+function afterAlternatives(text: string): string {
+	const run = /^\s*,\s*([^,;:.!?]*)/.exec(text);
+	const body = run?.[1] ?? "";
+	if (
+		run === null ||
+		/\s-|-\s/.test(body) ||
+		!/\bor\b/i.test(body) ||
+		NOT_AN_ALTERNATIVE.test(body) ||
+		(LINK.exec(body)?.[0] ?? "").trim() !== "" ||
+		opensOwnClause(body, ",", false)
+	)
+		return text;
+	return text.slice(run[0].length);
+}
 
 type Tail = "ok" | "joined" | "shape";
 
@@ -304,7 +390,7 @@ type Tail = "ok" | "joined" | "shape";
  * ("and installation", ", then delivery", "with delivery") or a word that adds to the free.
  * "shape": anything else (the free cannot be tied to its subject).
  */
-function freeTail(rest: string, freeForm: boolean): Tail {
+function freeTail(rest: string, freeForm: boolean, headless: boolean): Tail {
 	if (ADDS_TO_FREE.test(rest)) return "joined";
 	let text = rest;
 	for (;;) {
@@ -316,11 +402,12 @@ function freeTail(rest: string, freeForm: boolean): Tail {
 			continue;
 		}
 		if (freeForm && SCOPE_START.test(text)) {
-			// The scope runs to the end; a "with" in it must still be a person.
-			const withs = [...text.matchAll(/\bwith\b/gi)];
-			return withs.every((w) => WITH_PERSON.test(text.slice(w.index)))
-				? "ok"
-				: "joined";
+			// td-fix r4 (N-1): the scope ends at a separator; a "with" in it must be a person.
+			const body = text.replace(/^\s*,?\s*/, "");
+			const end = indexFrom(body, SEPARATOR, 1);
+			if (!withsArePeople(body.slice(0, end))) return "joined";
+			text = afterAlternatives(body.slice(end));
+			continue;
 		}
 		const link = LINK.exec(text)?.[0] ?? "";
 		const clause = text.slice(link.length);
@@ -330,18 +417,14 @@ function freeTail(rest: string, freeForm: boolean): Tail {
 			text = clause.slice(filler[0].length);
 			continue;
 		}
-		const word = firstWord(clause);
-		const opensClause = linked
-			? PRONOUN_START.has(word) ||
-				CLAUSE_VERB.has(word) ||
-				PERSON_START.test(clause)
-			: DIRECT_VERB.has(word);
-		if (opensClause) {
-			if (CLAUSE_ADDS.test(clause)) return "joined";
-			const withs = [...clause.matchAll(/\bwith\b/gi)];
-			return withs.every((w) => WITH_PERSON.test(clause.slice(w.index)))
-				? "ok"
-				: "joined";
+		if (opensOwnClause(clause, link, headless)) {
+			// td-fix r4 (N-4): the clause ends at a separator or coordinator; what follows it is
+			// checked again ("A free estimate is available, and delivery." is joined).
+			const end = indexFrom(clause, CLAUSE_END, 1);
+			const own = clause.slice(0, end);
+			if (CLAUSE_ADDS.test(own) || !withsArePeople(own)) return "joined";
+			text = clause.slice(end);
+			continue;
 		}
 		return linked ? "joined" : "shape";
 	}
@@ -395,6 +478,10 @@ const SUBJECT_STOP = new Set([
 
 type FreeAnalysis = { subject: string[]; joined: boolean };
 
+/** What may stand alone before "<subject> is/are free" ("Yes, ...", "Of course, ..."), or nothing. */
+const LEAD_FILLER =
+	/^(?:|yes|yeah|yep|sure|absolutely|definitely|certainly|of\s+course|good\s+news|great(?:\s+question)?|okay|ok|well|so|oh)$/i;
+
 /**
  * td-fix F-1 / O-1: the subject phrase a commercial "free" is about, in order, each word
  * singular, so a grant is tied to its subject ("estimate visit" granted by the business's
@@ -419,13 +506,26 @@ function analyseFree(text: string, match: CommercialTermMatch): FreeAnalysis {
 	const after = text.slice(match.end);
 	const copula = COPULA_BEFORE.exec(before);
 	if (copula !== null) {
-		const tail = freeTail(after.replace(/^\s+of\s+charge\b/i, ""), false);
+		const head = before.slice(0, copula.index);
+		// td-fix r4 (N-3, the list with no "and"): before "<subject> is/are free", only a spoken
+		// yes may stand in its own part; an "and / or / with" anywhere before it is joined
+		// ("Delivery and, of course, estimates are free.", "Delivery, estimates are all free.").
+		const parts = head.split(/[,;:.!?]|\s-|-\s/);
+		if (
+			/\b(?:and|or|nor|with)\b/i.test(head) ||
+			parts.slice(0, -1).some((part) => !LEAD_FILLER.test(part.trim()))
+		)
+			return none(true);
+		const tail = freeTail(
+			after.replace(/^\s+of\s+charge\b/i, ""),
+			false,
+			false,
+		);
 		if (tail !== "ok") return none(tail === "joined");
-		const clause = before
-			.slice(0, copula.index)
-			.split(/[,;:.!?]/)
-			.at(-1);
-		return { subject: subjectPhrase(wordsOf(clause ?? "")), joined: false };
+		return {
+			subject: subjectPhrase(wordsOf(parts.at(-1) ?? "")),
+			joined: false,
+		};
 	}
 	const words: string[] = [];
 	let at = 0;
@@ -442,7 +542,8 @@ function analyseFree(text: string, match: CommercialTermMatch): FreeAnalysis {
 		at += token[0].length;
 	}
 	if (words.length === 0) return none(false);
-	const tail = freeTail(after.slice(at), true);
+	const headless = wordsOf(before).every((word) => NOT_A_SUBJECT.has(word));
+	const tail = freeTail(after.slice(at), true, headless);
 	if (tail !== "ok") return none(tail === "joined");
 	return {
 		subject: words.map((word) => singular(wordsOf(word).join(""))),
@@ -517,4 +618,121 @@ export function findCommercialTerms(text: string): CommercialTermMatch[] {
 		}
 	}
 	return found.sort((a, b) => a.start - b.start);
+}
+
+/**
+ * td-fix r4: one word in the form billable items are matched in: lower case, plural to singular
+ * ("deliveries" -> delivery, "porches" -> porch, "permits" -> permit, "glass" stays).
+ */
+export function itemWord(word: string): string {
+	const w = word.toLowerCase();
+	if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
+	if (/(?:ch|sh|x|zz)es$/.test(w)) return w.slice(0, -2);
+	return singular(w);
+}
+
+/** `text` as item words (apostrophes dropped, split on anything else that is not a letter). */
+export function itemWords(text: string): string[] {
+	return wordsOf(text).map(itemWord);
+}
+
+/** The parts of a business file that name what a caller pays for (a structural view). */
+export type BillableSource = {
+	readonly business?: {
+		readonly name?: string | undefined;
+		readonly spoken_name?: string | undefined;
+	};
+	readonly topics: Readonly<Record<string, { readonly answer: string }>>;
+	readonly pricing: {
+		readonly fees: readonly { readonly id: string; readonly label: string }[];
+	};
+	readonly website?: {
+		readonly services: readonly { readonly name: string }[];
+	};
+};
+
+/** Topics that are not something a caller pays for (td-fix r4). */
+const NOT_BILLED_TOPICS = new Set([
+	"hours",
+	"service_area",
+	"payment_methods",
+	"services",
+]);
+/** Words that open a list item in the services topic ("... builds decks", "sells cedar ..."). */
+const SERVICES_LEAD = new Set([
+	"we",
+	"our",
+	"they",
+	"also",
+	"both",
+	"the",
+	"a",
+	"an",
+	"build",
+	"sell",
+	"install",
+	"offer",
+	"provide",
+	"supply",
+	"repair",
+	"make",
+	"do",
+	"doe",
+	"carry",
+	"stock",
+	"design",
+	"fix",
+	"replace",
+]);
+
+const billableCache = new WeakMap<object, readonly string[]>();
+
+/**
+ * td-fix r4: the billable items a business file names, each as item words joined by a space,
+ * computed once per file: every fee's id and label ("delivery", "delivery fee"), every topic id
+ * except hours / service_area / payment_methods / services ("permits", "pickup", "warranty"), and
+ * every product the services topic lists: a list item of two or more words once the business's
+ * name and a leading verb are dropped ("sells cedar deck boards" -> cedar deck board). A one-word
+ * item there, or a website service name ("Decks"), is a service, never billable: a service is
+ * blocked only where it is joined to the free (freeJoinsAnotherNoun).
+ */
+export function billableItemsOf(source: BillableSource): readonly string[] {
+	const cached = billableCache.get(source);
+	if (cached !== undefined) return cached;
+	const items = new Set<string>();
+	const add = (text: string): void => {
+		const words = itemWords(text);
+		if (words.length > 0) items.add(words.join(" "));
+	};
+	for (const fee of source.pricing.fees) {
+		add(fee.id.replace(/_/g, " "));
+		add(fee.label);
+	}
+	for (const id of Object.keys(source.topics))
+		if (!NOT_BILLED_TOPICS.has(id)) add(id.replace(/_/g, " "));
+	const services = new Set(
+		(source.website?.services ?? []).map((s) => itemWords(s.name).join(" ")),
+	);
+	const nameWords = new Set(
+		itemWords(
+			`${source.business?.name ?? ""} ${source.business?.spoken_name ?? ""}`,
+		),
+	);
+	const listed = source.topics.services?.answer ?? "";
+	for (const part of listed.split(/[,;:.!?()]|\band\b|\bor\b/i)) {
+		const words = itemWords(part);
+		let first = 0;
+		while (
+			first < words.length &&
+			(nameWords.has(words[first] ?? "") ||
+				SERVICES_LEAD.has(words[first] ?? ""))
+		)
+			first++;
+		const item = words.slice(first);
+		if (item.length >= 2 && !services.has(item.join(" ")))
+			items.add(item.join(" "));
+	}
+	const result = [...items];
+	billableCache.set(source, result);
+	return result;
 }

@@ -1,4 +1,4 @@
-import { freeSubjectOfFact } from "./commercial_terms.js";
+import { freeSubjectOfFact, itemWords } from "./commercial_terms.js";
 import { extractMoneyAndPercentClaims } from "./extract_claims.js";
 import { normalizeSpokenText } from "./normalize_text.js";
 
@@ -37,6 +37,8 @@ export class FactLedger {
 	/** td-fix F-1: subject phrases a configured fact says are free (singular words, spaced). */
 	private readonly freeSubjects = new Set<string>();
 	private readonly quantities = new Set<number>();
+	/** td-fix r4: the business file's billable items (item words, spaced; billableItemsOf). */
+	private readonly billableItems = new Set<string>();
 
 	addCents(amount_cents: number): void {
 		if (Number.isSafeInteger(amount_cents))
@@ -120,6 +122,35 @@ export class FactLedger {
 				subject.every((word, index) => words[index] === word)
 			)
 				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * td-fix r4: the business file's billable items (billableItemsOf); code passes them with a
+	 * configured fact, never the model or the caller. A sentence naming one of them is never
+	 * passed by a "free" grant (namesBillableItem).
+	 */
+	addBillableItems(items: readonly string[]): void {
+		for (const item of items) {
+			const words = itemWords(item);
+			if (words.length > 0) this.billableItems.add(words.join(" "));
+		}
+	}
+
+	/**
+	 * td-fix r4: true when `sentence` names a billable item anywhere ("Free estimates for the
+	 * delivery fee.", "Delivery, estimates are all free."), unless every word of that item is
+	 * part of a granted free subject (the estimates topic, when "Estimate visits are free.").
+	 */
+	namesBillableItem(sentence: string): boolean {
+		const said = ` ${itemWords(sentence).join(" ")} `;
+		const granted = new Set(
+			[...this.freeSubjects].flatMap((subject) => subject.split(" ")),
+		);
+		for (const item of this.billableItems) {
+			if (item.split(" ").every((word) => granted.has(word))) continue;
+			if (said.includes(` ${item} `)) return true;
 		}
 		return false;
 	}

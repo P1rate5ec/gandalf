@@ -352,8 +352,13 @@ function guardSentence(sentence: string, ledger: FactLedger): Found[] {
 		// td-fix F-1 r2 / O-1: a "free" with another noun joined to its own noun phrase ("a free
 		// estimate and installation", "Estimates are free, plus delivery") is never passed by any
 		// grant; a later clause of its own ("..., and we can book one") is not a joined noun.
+		// td-fix r4: a "free" in a sentence that names one of the business's billable items
+		// ("Free estimates for the delivery fee.", "Estimates are free, and we can talk about
+		// permits.") is never passed by any grant either, wherever the item sits.
 		const joined =
-			match.base_term === "free" && freeJoinsAnotherNoun(sentence, match);
+			match.base_term === "free" &&
+			(freeJoinsAnotherNoun(sentence, match) ||
+				ledger.namesBillableItem(sentence));
 		if (
 			!joined &&
 			(ledger.hasTerm(match.term) || ledger.hasTerm(match.base_term))
