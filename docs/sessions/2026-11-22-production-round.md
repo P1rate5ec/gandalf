@@ -35,7 +35,7 @@ BLOCKED, not failed: the machine had been rebooted and neither gitleaks nor a
 PostgreSQL server existed on it. gitleaks 8.16.0 was installed from Ubuntu
 noble, and PostgreSQL 17.12 from apt.postgresql.org, with the throwaway
 cluster re-created per the 2026-11-15 recipe (`initdb -D var/pg17
---auth=trust`, on the loopback test server, test data only). The re-run is recorded
+--auth=trust`, on `(throwaway local server; address not recorded, D-114)`, test data only). The re-run is recorded
 in `docs/status/gate_runs.jsonl`. Push to GitHub is still waiting on a fresh
 token: the one in the remote URL expired 2026-11-22 23:59 UTC and the `gh`
 token is invalid; agents do not touch credentials, so Bobby refreshes it.

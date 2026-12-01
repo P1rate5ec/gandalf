@@ -208,10 +208,10 @@ full in D-045. What follows from them:
 - `brew install postgresql@17` (17.11, exit 0). Homebrew also made its own default data folder
   outside the repository; it was never started and is not used.
 - Cluster: `initdb -D var/pg17 --auth=trust --encoding=UTF8 --locale=en_US.UTF-8` (`var/` is
-  git-ignored). Started with `pg_ctl` on the loopback test server, no Unix socket. No password exists and
+  git-ignored). Started with `pg_ctl` on `(throwaway local server; address not recorded, D-114)`, no Unix socket. No password exists and
   no role was created by an agent: the only login is the one `initdb` makes for the OS user
   (invariant 12 not touched).
-- `PG_TEST_ADMIN_URL=postgres://<os user>@<loopback test server>/postgres pnpm test:pg` at `bf18418`:
+- `PG_TEST_ADMIN_URL=postgres://<os user>@(throwaway local server; address not recorded, D-114)/postgres pnpm test:pg` at `bf18418`:
   exit 0, `Test Files 9 passed (9)`, `Tests 46 passed (46)`. Same counts as the second computer.
 - The server was stopped after the run (`pg_ctl -D var/pg17 -m fast stop`). It is not a service
   and does not start at login. While it runs, any local process can connect as a superuser
