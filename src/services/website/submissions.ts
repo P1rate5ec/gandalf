@@ -46,12 +46,11 @@ export function callerDetailsOf(v: VisitorDetails): CallerDetailsInput {
 
 /**
  * What a visitor typed, without card numbers (invariant 6), counted in the digit normal form
- * (D-137). Text with none comes back in that form, which is the text itself when it holds no
- * invisible character, mark or non-ASCII digit.
+ * (D-137). D-150: only each card's range of the original text is replaced; text with none comes
+ * back as typed.
  */
 export function withoutCards(text: string): string {
-	const cleaned = redactCardsInNormalForm(text);
-	return cleaned.redactions === 0 ? cleaned.normal : cleaned.text;
+	return redactCardsInNormalForm(text).text;
 }
 
 export function isDangerous(

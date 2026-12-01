@@ -205,6 +205,83 @@ export function redactCardNumbers(input: string): {
 	return { text: codes.text, redactions: spans.length + codes.count };
 }
 
+/** One replacement: [start, end) of the redactor's normal text, and the mark put there. */
+export type CardEdit = { start: number; end: number; mark: string };
+
+/** `text` with each edit's range replaced by its mark; edits ordered and disjoint. */
+export function applyCardEdits(
+	text: string,
+	edits: readonly CardEdit[],
+): string {
+	let output = "";
+	let cursor = 0;
+	for (const edit of edits) {
+		output += text.slice(cursor, edit.start) + edit.mark;
+		cursor = edit.end;
+	}
+	return output + text.slice(cursor);
+}
+
+/** Where position `at` of the edited text stands in the text before the edits. */
+function positionBefore(at: number, edits: readonly CardEdit[]): number {
+	let shift = 0;
+	for (const edit of edits) {
+		const markStart = edit.start + shift;
+		if (at <= markStart) break;
+		const markEnd = markStart + edit.mark.length;
+		if (at < markEnd) throw new Error("a match inside a redaction mark");
+		shift += edit.mark.length - (edit.end - edit.start);
+	}
+	return at - shift;
+}
+
+/**
+ * D-150: what `redactCardNumbers` replaces, as edits of its normal text (normalizeSpokenText of
+ * `input`, returned as `text`) instead of the rewritten string: card spans first, then the
+ * security codes found exactly as redactSecurityCodes finds them (after the card marks are in,
+ * the labelled-before pass after the labelled-after one). applyCardEdits(text, edits) is
+ * redactCardNumbers(input).text and edits.length its `redactions`.
+ */
+export function cardRedactionEdits(input: string): {
+	text: string;
+	edits: CardEdit[];
+} {
+	const text = normalizeSpokenText(input);
+	const spans = splitIntoRuns(text, findGroups(text)).flatMap(findCardSpans);
+	if (spans.length === 0) return { text, edits: [] };
+	spans.sort((a, b) => a.start - b.start);
+	let edits: CardEdit[] = spans.map((span) => ({
+		start: span.start,
+		end: span.end,
+		mark: CARD_REDACTION_MARK,
+	}));
+	const passes: readonly ((match: RegExpMatchArray) => [number, number])[] = [
+		(match) => {
+			const at =
+				(match.index ?? 0) + (match[1]?.length ?? 0) + (match[2]?.length ?? 0);
+			return [at, at + (match[3]?.length ?? 0)];
+		},
+		(match) => [match.index ?? 0, (match.index ?? 0) + match[0].length],
+	];
+	for (const [index, pattern] of [
+		CODE_AFTER_LABEL,
+		CODE_BEFORE_LABEL,
+	].entries()) {
+		const edited = applyCardEdits(text, edits);
+		const found: CardEdit[] = [];
+		for (const match of edited.matchAll(pattern)) {
+			const [from, to] = passes[index]?.(match) ?? [0, 0];
+			found.push({
+				start: positionBefore(from, edits),
+				end: positionBefore(to, edits),
+				mark: SECURITY_CODE_REDACTION_MARK,
+			});
+		}
+		edits = [...edits, ...found].sort((a, b) => a.start - b.start);
+	}
+	return { text, edits };
+}
+
 /** The digits of each Luhn-valid card number `redactCardNumbers` removes from `input`. */
 export function cardNumbersIn(input: string): string[] {
 	const text = normalizeSpokenText(input);

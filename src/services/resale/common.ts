@@ -49,11 +49,9 @@ export function cleanText(
 	max: number,
 ): string | null {
 	if (text === null || text === undefined) return null;
-	// D-137: counted in the digit normal form, and that form is what is kept.
-	const redacted = redactCardsInNormalForm(text);
-	const kept = redacted.redactions > 0 ? redacted.text : redacted.normal;
-	const out = kept
-		.replace(/[^\P{C}\n\t]/gu, " ")
+	// D-137: counted in the digit normal form; D-150: only the card's range of the original goes.
+	const out = redactCardsInNormalForm(text)
+		.text.replace(/[^\P{C}\n\t]/gu, " ")
 		.trim()
 		.slice(0, max);
 	return out === "" ? null : out;

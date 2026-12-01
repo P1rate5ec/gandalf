@@ -18,12 +18,11 @@ const WHOLE_UUID =
 /**
  * D-137: the digit normal form first (redactCardsInNormalForm), so a card split by invisible
  * characters or written in other digits is counted; one that cannot be normalised leaves only
- * the card mark (fail closed, counted).
+ * the card mark (fail closed, counted). D-150: only the card's range of the original is replaced.
  */
 function redactString(value: string): { text: string; redactions: number } {
 	const redacted = redactCardsInNormalForm(value);
-	if (WHOLE_UUID.test(redacted.normal))
-		return { text: redacted.normal, redactions: 0 };
+	if (WHOLE_UUID.test(redacted.normal)) return { text: value, redactions: 0 };
 	return { text: redacted.text, redactions: redacted.redactions };
 }
 
