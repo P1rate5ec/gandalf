@@ -26,6 +26,7 @@ interface UnpairDeps {
 	unpair(): Promise<{ removed: boolean; voided: number }>;
 	computerOff?: { isSet(): boolean; set(): void; clear(): void };
 	tasksRunning?: () => Promise<boolean>;
+	presence?: () => Promise<boolean>;
 }
 async function runOwnerUnpair(deps: UnpairDeps): Promise<number> {
 	const module = (await import("../../../src/cli/owner_unpair.js")) as {
@@ -47,6 +48,8 @@ function harness(
 		write: (text) => void out.push(text),
 		computerOff: { isSet: () => true, set: () => {}, clear: () => {} },
 		tasksRunning: async () => false,
+		// D-149 rule 2 (amended by the test author): Bobby is present (pair_presence_d149.test.ts).
+		presence: async () => true,
 		unpair: async () => {
 			calls++;
 			return answer;

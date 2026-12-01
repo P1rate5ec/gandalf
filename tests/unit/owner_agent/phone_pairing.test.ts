@@ -30,6 +30,8 @@ function harness(isTty: boolean) {
 		write: (text: string) => void out.push(text),
 		computerOff: { isSet: () => true, set: () => {}, clear: () => {} },
 		tasksRunning: async () => false,
+		// D-149 rule 2 (amended by the test author): Bobby is present (pair_presence_d149.test.ts).
+		presence: async () => true,
 		start: async () => {
 			started++;
 			return {
