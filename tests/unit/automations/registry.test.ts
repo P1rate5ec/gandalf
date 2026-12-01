@@ -407,12 +407,14 @@ describe("automation registry: triggers and switches", () => {
 
 	it("makes 4's number of sends an owner setting with default 1", () => {
 		expect(fn(4).triggers[0]?.caps.max_sends_per_trigger).toBe(1);
+		/* REG-C2: the owner sets it in follow_up_settings (lead_follow_up_max_sends; unset is 1). */
 		expect(
 			fn(4).needs.some(
 				(n) =>
-					n.state === "missing" &&
-					n.source === "config" &&
-					n.would_live_in === "lead_follow_up.max_sends",
+					n.state === "exists" &&
+					n.source === "db" &&
+					n.at === "follow_up_settings.key" &&
+					n.value === "lead_follow_up_max_sends",
 			),
 		).toBe(true);
 	});
