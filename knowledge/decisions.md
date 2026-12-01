@@ -1317,3 +1317,19 @@ Lane `lane/phone` from `origin/k1/kernel` `81d91d4`.
   owner task is running; while they run they hold the computer-off flag (Mac control and `run_command` refuse, as after Stop) and
   release it only if they set it; they set a terminal title that marks them as an approval surface. Turning Mac control back on stays
   a tier-2 act (D-142). Bobby's steps become: say "stop" (or touch the flag), run `pnpm owner:pair`, scan, done.
+
+## D-149 2026-11-30: pairing needs Bobby's presence at the Mac; Finder's Open With is not routine (coordinator; FOR BOBBY TO CHECK)
+
+- Source: third security review (`/private/tmp/claude-501/phone-r2-security-review.md`): F1 a script written by sandboxed
+  `run_command` can be launched via Finder > Open With > Terminal by clicks judged routine (tier 1); F2 before the first pairing a
+  spoken yes on terminal typing (D-146 rule 2) can plant a process that later runs `owner:pair` under `script` (passing the TTY check),
+  sets the computer-off flag itself, and pairs its own key or rewrites Bobby's phone row.
+- Ruling:
+  1. The act judge rates clicks in Finder's or the Dock's Open With, Services and Quick Actions menus, and any menu item naming a
+     terminal, script editor or code editor app, as `unknown` (tier 2 with a phone; a spoken yes for the exact act before pairing).
+  2. `owner:pair` and `owner:unpair` require a macOS user-presence check before they act: `sudo -v` (Touch ID if enabled, else the
+     account password, typed by Bobby; the agent never has it; nothing is stored). On success the Mac prints the new key's fingerprint
+     (`key_id`) and the phone shows the same, for Bobby to compare.
+  3. Not closed, for Bobby to choose: before the first phone is paired, a spoken yes on terminal typing gives the agent Bobby's own
+     shell (as today, by his 2026-11-24 rule), which can write the database directly. Option A (default kept): keep it, pair the phone
+     early. Option B: terminal typing is Mac-only (tier 3) until a phone is paired.
