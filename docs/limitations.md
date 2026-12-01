@@ -142,7 +142,7 @@ this computer. `brew install postgresql@17` (17.11); a throwaway cluster under t
 `var/pg17` made with `initdb --auth=trust` (the local OS user is its only login; no password
 exists; no agent created a role), started with `pg_ctl` on loopback port 54329 with no Unix
 socket, not registered as a service, stopped after the run. Command and result at `bf18418`:
-`PG_TEST_ADMIN_URL=postgres://<os user>@127.0.0.1:54329/postgres pnpm test:pg` printed
+`PG_TEST_ADMIN_URL=postgres://<os user>@(throwaway local server; address not recorded, D-114)/postgres pnpm test:pg` printed
 `test:pg: PostgreSQL 17 reachable; running tests/postgres`, `Test Files  9 passed (9)`,
 `Tests  46 passed (46)`, exit 0. Layer: the proofs pass on a local PostgreSQL 17; this is not a
 claim about a deployed server, a managed service or a non-superuser test login. While the cluster
