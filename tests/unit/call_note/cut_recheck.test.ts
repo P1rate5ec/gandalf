@@ -58,6 +58,11 @@ interface Case {
 	readonly over: (ext: string) => Over;
 	/** The line the cut drops: its digits sat between the name's and the number's. */
 	readonly dropped: string;
+	/**
+	 * The control (PLAIN_EXT): whether rule G on the page hides the name. Finding 8 / R2-2 (one
+	 * screen, one screening; frozen RD2-R8): the text that is sent never shows a field the page hides.
+	 */
+	readonly control_page_hides_name: boolean;
 }
 
 const CASES: readonly Case[] = [
@@ -72,6 +77,8 @@ const CASES: readonly Case[] = [
 			products: [pad("Bolt 9", 60), pad("Nut", 60), pad("Pipe", 60)],
 		}),
 		dropped: "Product inquiry: Bolt 9",
+		// 4242 (name) + 9 (product) + 4165550123 + 0X: the page hides the name and the product's name.
+		control_page_hides_name: true,
 	},
 	{
 		label: "the service's line, a 9 in it, goes",
@@ -84,6 +91,7 @@ const CASES: readonly Case[] = [
 			products: [pad("Nut", 60), pad("Pipe", 60), pad("Hinge", 60)],
 		}),
 		dropped: "Construction inquiry: Roof and gutter repair 9",
+		control_page_hides_name: false,
 	},
 ];
 
@@ -91,6 +99,13 @@ function textLines(over: Over): readonly string[] {
 	const note = callNoteOf(rec(over));
 	if (note.state !== "note") throw new Error(`no note: ${note.state}`);
 	return note.text_lines;
+}
+
+/** The note page's lines (rule G applied). */
+function pageLines(over: Over): readonly string[] {
+	const note = callNoteOf(rec(over));
+	if (note.state !== "note") throw new Error(`no note: ${note.state}`);
+	return note.lines;
 }
 
 test("the run the cut makes is a Visa-shaped, Luhn-valid 16 (the test's own arithmetic)", () => {
@@ -133,21 +148,32 @@ describe.each(CASES)(
 	},
 );
 
+// Coordinator ruling (RD-2, 2026-11-30): finding 8 / R2-2 (one screen, one screening; frozen
+// RD2-R8) wins over this control's old expectation. The text is cut from the page's lines (rule G
+// applied), not from `text_lines` (before rule G), so a field the page hides is never sent. Where
+// the page hides nothing, this is the old expectation unchanged.
 describe.each(CASES)(
 	"a control: a cut that makes no card is cut as today: $label",
-	({ over, dropped }) => {
+	({ over, dropped, control_page_hides_name }) => {
 		const o = over(PLAIN_EXT);
 
-		test("the longest middle line goes and nothing else changes", () => {
+		test("the longest middle line goes and nothing else changes; no field the page hides is sent", () => {
 			const all = textLines(o);
 			expect(all.join(" ").length).toBeGreaterThan(MAX_NOTE_TEXT);
 			expect(mayBeCard(all.join(" "))).toBe(false);
+			const page = pageLines(o);
+			expect(page.includes(`${NAME} (confirmed on this call).`)).toBe(
+				!control_page_hides_name,
+			);
 			const sent = sentText(o);
 			expect(mayBeCard(sent), sent).toBe(false);
 			expect(sent).toBe(
-				all.filter((line) => !line.startsWith(dropped)).join(" "),
+				page.filter((line) => !line.startsWith(dropped)).join(" "),
 			);
-			expect(sent).toContain(`${NAME} (confirmed on this call).`);
+			if (control_page_hides_name) {
+				expect(sent).toContain("A name was given (not shown).");
+				expect(sent).not.toContain(NAME);
+			} else expect(sent).toContain(`${NAME} (confirmed on this call).`);
 			expect(sent.length).toBeLessThanOrEqual(MAX_NOTE_TEXT);
 		});
 	},

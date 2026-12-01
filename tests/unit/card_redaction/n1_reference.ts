@@ -9,6 +9,10 @@
 // RD-2 (rows RD-45, RD-66; D-132, D-133; section 7 "The reference becomes RD-2's rules"): the
 // whole-text reference is now `referenceRd2RedactCardNumbers`, at the end of this file. The old
 // functions stay unchanged: the span-finder proofs still compare against them.
+// Revision 8 (fresh review rulings, 3b50c41): the RD-2 part follows the ruled rules: item join
+// case 4 (finding 1), B6 (finding 2) and the finding-3 complete phone. RD-118's short items were
+// already as ref4/ref5 here (every item of the run holding 1 or 2 of its digits, the first
+// included; none when all are short).
 import { isCardShaped } from "../../../src/domain/safety/card_brands.js";
 import { normalizeSpokenText } from "../../../src/domain/safety/normalize_text.js";
 
@@ -189,7 +193,7 @@ export function referenceRedactCardNumbers(input: string): {
 }
 
 // ---------------------------------------------------------------------------------------------
-// RD-2 revision 5 (docs/design/2026-11-30-redaction-v2-rules.md, sections 2 and 3). A port of the
+// RD-2 revision 8 (docs/design/2026-11-30-redaction-v2-rules.md, sections 2 and 3). A port of the
 // rule table's own reference model (the spec session's ref4.mts), written from the spec and not
 // from src/. The only things it takes from outside this file are the card-shape test
 // (isCardShaped) and the unchanged security-code rule above (rule H). The note rules (G) are not
@@ -299,6 +303,50 @@ function rd2Phones(gs: Rd2Group[], off: number[]): Rd2Phone[] {
 	const out: Rd2Phone[] = [];
 	let i = 0;
 	while (i < gs.length) {
+		// Finding 3 (revision 8): the digits of one separator-run in one item, exactly 10 (or `1`
+		// then 10), with a group of one digit, of NANP shape, are a complete phone. Its group
+		// starts are at its 1st, 4th and 7th digits after the lead (RD-126 to RD-128).
+		const head = must(gs[i]);
+		const before = gs[i - 1];
+		if (
+			before === undefined ||
+			before.srun !== head.srun ||
+			before.item !== head.item
+		) {
+			let j = i;
+			while (gs[j + 1]?.srun === head.srun && gs[j + 1]?.item === head.item)
+				j++;
+			const seg = gs.slice(i, j + 1);
+			const all = seg.map((x) => x.digits).join("");
+			const first = must(off[i]);
+			if (seg.some((x) => x.digits.length === 1)) {
+				if (all.length === 10 && rd2Nxx(all[0]) && rd2Nxx(all[3])) {
+					out.push({
+						first,
+						last: first + 10,
+						lead: first,
+						starts: [first, first + 3, first + 6],
+					});
+					i = j + 1;
+					continue;
+				}
+				if (
+					all.length === 11 &&
+					all[0] === "1" &&
+					rd2Nxx(all[1]) &&
+					rd2Nxx(all[4])
+				) {
+					out.push({
+						first,
+						last: first + 11,
+						lead: first + 1,
+						starts: [first, first + 1, first + 4, first + 7],
+					});
+					i = j + 1;
+					continue;
+				}
+			}
+		}
 		const g = (k: number) =>
 			gs[i + k]?.srun === gs[i]?.srun ? gs[i + k] : undefined;
 		const len = (k: number) => g(k)?.digits.length ?? -1;
@@ -426,7 +474,40 @@ function rd2Groups(
 	let asideId = 100_000;
 	let asideItem = -1;
 	let prev: Rd2Token | undefined;
-	for (const tk of toks) {
+	let prevAt = -1;
+	const srunDigits = (run: number, upTo: number) => {
+		let digits = "";
+		for (let k = 0; k < upTo; k++)
+			if (sOf[k] === run && !aside[k]) digits += must(toks[k]).digits;
+		return digits;
+	};
+	/** The digits of the run `at` ends: its separator-run, with the word joins before it. */
+	const runBefore = (at: number): string => {
+		let run = must(sOf[at]);
+		let digits = srunDigits(run, at + 1);
+		for (;;) {
+			const firstOf = sOf.findIndex((x, k) => x === run && !aside[k]);
+			let back = firstOf - 1;
+			while (back >= 0 && aside[back]) back--;
+			if (back < 0) return digits;
+			const earlier = must(sOf[back]);
+			const earlierDigits = srunDigits(earlier, back + 1);
+			const wordJoin =
+				must(toks[back]).item === must(toks[firstOf]).item &&
+				earlierDigits.length >= 4 &&
+				digits.length >= 4;
+			if (!wordJoin) return digits;
+			digits = earlierDigits + digits;
+			run = earlier;
+		}
+	};
+	const holdsCardShaped = (digits: string) => {
+		for (let a = 0; a + 13 <= digits.length; a++)
+			for (let b = a + 13; b <= Math.min(a + 19, digits.length); b++)
+				if (isCardShaped(digits.slice(a, b))) return true;
+		return false;
+	};
+	for (const [at, tk] of toks.entries()) {
 		if (asideItem === tk.item) {
 			sOf.push(asideId);
 			aside.push(true);
@@ -444,7 +525,13 @@ function rd2Groups(
 			joins =
 				item.kind === "keypad" ||
 				(prefix.length <= 24 && RD2_EDGE.test(prefix)) ||
-				(about && prefix.length <= 40 && RD2_LEADIN.test(prefix));
+				(about && prefix.length <= 40 && RD2_LEADIN.test(prefix)) ||
+				// Item join case 4 (finding 1, revision 8): 1 or 2 digits and a card word, card words
+				// live before it, and the run before it holds no card-shaped window yet (RD-122, RD-123).
+				((itemDigits.get(tk.item) ?? 0) <= 2 &&
+					RD2_CARDWORDS.test(item.text) &&
+					items.slice(0, tk.item).some((it) => RD2_CARDWORDS.test(it.text)) &&
+					!holdsCardShaped(runBefore(prevAt)));
 			if (
 				!joins &&
 				(itemDigits.get(tk.item) ?? 0) <= 2 &&
@@ -462,6 +549,7 @@ function rd2Groups(
 		sOf.push(s);
 		aside.push(false);
 		prev = tk;
+		prevAt = at;
 	}
 	const sDigits = new Map<number, number>();
 	toks.forEach((tk, k) => {
@@ -573,6 +661,15 @@ function rd2MaskedDigits(gs: Rd2Group[]): Set<number> {
 				if (cardAfter) continue;
 				against = crossed.filter((p) => p !== inside);
 			}
+			// B6 (finding 2, revision 8; the end-side mirror of B2): a card-shaped window that starts
+			// at a group's first digit outside every phone and ends at a phone's last digit is never
+			// dropped against that phone (RD-124, RD-125).
+			const atGroupStart = off.includes(x[0]);
+			const outsidePhones = phones.every(
+				(p) => x[0] < p.first || x[0] >= p.last,
+			);
+			if (atGroupStart && outsidePhones)
+				against = against.filter((p) => !(x[0] < p.first && x[1] === p.last));
 		}
 		if (against.length === 0) taken.push(x);
 		else undecided.push({ x, against });
