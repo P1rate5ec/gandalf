@@ -38,6 +38,24 @@ export function switchNeed(key: string): Need {
 	});
 }
 
+/**
+ * The function's own switch as the follow-up engine reads it: one row of follow_up_switches
+ * whose switch_key is the registry's switch.key (read in services/follow_ups/context.ts);
+ * no row is off.
+ */
+export function engineSwitch(key: string): Need {
+	return inDb(
+		"owner setting",
+		`this function's switch (${key})`,
+		"follow_up_switches.enabled",
+	);
+}
+
+/** An owner setting the engine reads: one follow_up_settings row (run/settings.ts SETTING_SCHEMAS). */
+export function setting(entity: string, field: string, key: string): Need {
+	return inDb(entity, field, "follow_up_settings.key", key);
+}
+
 /** Every outbound function reads these (engine rules 4, 7, 8 and 11). */
 export const OUTBOUND_BASE: readonly Need[] = [
 	inDb("contact", "phone number", "contacts.phone_e164"),
@@ -60,24 +78,17 @@ export const OUTBOUND_BASE: readonly Need[] = [
 		"outbound_messages.idempotency_key",
 	),
 	inDb("outbound message", "status", "outbound_messages.status"),
-	missing(
-		"db",
-		"outbound message",
+	inDb(
+		"follow-up queue",
 		"which function sent it",
-		"outbound_messages.automation_build",
+		"follow_up_queue.function_number",
 	),
-	missing(
-		"db",
-		"outbound message",
+	inDb(
+		"delivery",
 		"provider message id",
-		"outbound_messages.provider_message_id",
+		"carrier_deliveries.provider_message_id",
 	),
-	missing(
-		"db",
-		"outbound message",
-		"delivery receipt or bounce",
-		"outbound_messages.delivered_at",
-	),
+	inDb("delivery", "delivery receipt or bounce", "carrier_deliveries.state"),
 	inDb(
 		"inbound message",
 		"a reply, STOP or HELP and its sender",
@@ -122,10 +133,13 @@ export const MARKETING_CONSENT: readonly Need[] = [
 	inDb("consent", "when consent was withdrawn", "message_consents.revoked_at"),
 ];
 
-export const SERVICES_CATALOGUE: Need = missing(
-	"config",
+/**
+ * The owner's service list as the follow-up engine reads it (a follow_up_settings row, with
+ * each service's warranty, maintenance and season days). config/business still has topics
+ * for spoken facts, not a service list.
+ */
+export const SERVICES_CATALOGUE: Need = setting(
 	"service",
-	"the list of services offered (Q-02)",
+	"the list of services offered (Q-02), with warranty and maintenance days",
 	"services",
-	{ note: "config/business has topics for spoken facts, not a service list" },
 );
