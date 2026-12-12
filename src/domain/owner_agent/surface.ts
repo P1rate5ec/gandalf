@@ -3,7 +3,7 @@
  * admin page is given an implementation (src/owner/surface.ts) and never imports the owner side.
  */
 
-export type ClickVia = "inspection_ui" | "owner_terminal";
+export type ClickVia = "inspection_ui" | "owner_terminal" | "owner_phone";
 
 export interface DriverState {
 	readonly name: string;

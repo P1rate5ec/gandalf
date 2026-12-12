@@ -1,0 +1,347 @@
+import { createHash } from "node:crypto";
+import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
+import type { ServiceDeps } from "../../services/deps.js";
+import {
+	approveCampaignRun,
+	cancelCampaignRun,
+} from "../../services/follow_ups/owner_campaigns.js";
+import {
+	type OwnerResult,
+	SEEN_CHANGED,
+} from "../../services/follow_ups/owner_common.js";
+import {
+	approveShownFollowUp,
+	declineShownFollowUp,
+} from "../../services/follow_ups/waiting.js";
+import { listApprovals } from "../../services/office/approvals.js";
+import type {
+	AnswerResult,
+	ApprovalItem,
+	MessagePort,
+} from "../../services/office/approvals_types.js";
+import {
+	amountWords,
+	clean,
+	holdsCard,
+	iso,
+	isoOrNull,
+	type Money,
+	moneyOrNull,
+} from "./shapes.js";
+
+/*
+ * GET /approvals and POST /approvals/:id: everything that waits for the owner's yes, as one list,
+ * each with the exact words that a yes covers (`payload`) and their SHA-256. A yes is decided by
+ * each queue's own function, and only when what is there now is byte for byte what the phone
+ * showed: otherwise the answer is `changed` and nothing is done (invariant 3).
+ *
+ * Kinds: `assistant` (the owner agent's proposals, decided through the surface as `owner_phone`),
+ * `message` (an outgoing message, with the document it carries), `follow_up` (an automatic
+ * message), `campaign` (a prepared campaign run). Buyer requests and proposed facts are listed by
+ * the record pages; they are answered on the computer, or through v2 (`/stock/requests`).
+ */
+
+export interface PhoneApproval {
+	readonly id: string;
+	readonly kind: "assistant" | "message" | "follow_up" | "campaign";
+	readonly title: string;
+	readonly summary: string;
+	readonly payload: string;
+	readonly payload_sha256: string;
+	readonly expires_at: string | null;
+	readonly money?: Money;
+	readonly needs_face_id: boolean;
+}
+
+export interface ApprovalSources {
+	readonly services: ServiceDeps;
+	readonly surface: AssistantSurface;
+	readonly messages: MessagePort | undefined;
+}
+
+const sha256 = (text: string): string =>
+	createHash("sha256").update(text, "utf8").digest("hex");
+
+const who = (name: string | null, to: string | null): string =>
+	name === null ? (to ?? "no address") : `${name} (${to ?? "no address"})`;
+
+/** The exact words a yes covers, made the same way each time from what is on record now. */
+function payloadOf(
+	item: ApprovalItem,
+): { payload: string; money?: Money } | undefined {
+	switch (item.kind) {
+		case "message": {
+			const doc = item.document;
+			const money =
+				doc === null
+					? undefined
+					: (moneyOrNull(doc.total_minor, doc.currency) ?? undefined);
+			const lines = [
+				`Send by ${item.channel} to ${who(item.recipient_name, item.to)}`,
+				`Template: ${item.template}`,
+				...(doc === null
+					? []
+					: [
+							`With ${doc.kind.replace("_", " ")} ${doc.number}, version ${doc.version}${
+								money === undefined
+									? ""
+									: `, total ${amountWords(money.minor, money.currency)}`
+							}`,
+						]),
+				"",
+				item.body,
+			];
+			return {
+				payload: lines.join("\n"),
+				...(money === undefined ? {} : { money }),
+			};
+		}
+		case "follow_up":
+			if (item.body === null) return undefined;
+			return {
+				payload: [
+					`Send by ${item.channel} to ${who(item.recipient_name, item.to)}`,
+					`Automation: ${item.trigger_id}`,
+					"",
+					item.body,
+				].join("\n"),
+			};
+		case "campaign":
+			return {
+				payload: [
+					`Campaign ${item.trigger_id} to ${item.audience_count} people${
+						item.first_names.length === 0
+							? ""
+							: ` (${item.first_names.join(", ")})`
+					}`,
+					...(item.subject === null ? [] : [`Subject: ${item.subject}`]),
+					...item.templates.flatMap((t) => ["", `By ${t.channel}:`, t.body]),
+				].join("\n"),
+			};
+		default:
+			return undefined;
+	}
+}
+
+const TITLES = {
+	message: "Send this message?",
+	follow_up: "Send this automatic message?",
+	campaign: "Start this campaign?",
+	assistant: "Your assistant asks",
+} as const;
+
+/** The merged list; a source that cannot be read is left out and named in `failed`. */
+export async function phoneApprovals(
+	sources: ApprovalSources,
+): Promise<{ approvals: PhoneApproval[]; failed: readonly string[] }> {
+	const { services, surface, messages } = sources;
+	const read = await listApprovals(services, { messages });
+	const out: PhoneApproval[] = [];
+	const failed = [...read.failed];
+	for (const item of read.items) {
+		if (
+			item.kind !== "message" &&
+			item.kind !== "follow_up" &&
+			item.kind !== "campaign"
+		)
+			continue;
+		const made = payloadOf(item);
+		if (made === undefined) continue;
+		const payload = clean(made.payload);
+		out.push({
+			id: `${item.kind}:${item.id}`,
+			kind: item.kind,
+			title: TITLES[item.kind],
+			summary: clean(
+				item.kind === "campaign"
+					? `${item.audience_count} people, ${item.templates.length} message(s)`
+					: `${item.channel} to ${item.recipient_name ?? "someone without a name"}`,
+			),
+			payload,
+			payload_sha256: sha256(payload),
+			expires_at: isoOrNull(item.expires_at),
+			...(made.money === undefined ? {} : { money: made.money }),
+			// Each sends to a customer.
+			needs_face_id: true,
+		});
+	}
+	// The office list leaves out an assistant line that asks about an item it already shows.
+	const shown = new Set(
+		read.items.filter((i) => i.kind === "assistant").map((i) => i.id),
+	);
+	const all = read.failed.includes("the assistant");
+	try {
+		for (const row of await surface.approvals())
+			if (all || shown.has(row.id))
+				out.push({
+					id: `assistant:${row.id}`,
+					kind: "assistant",
+					title: TITLES.assistant,
+					summary: clean(row.summary),
+					// The bytes the owner page shows; the hash is the stored one, as on that page.
+					payload: clean(row.payload),
+					payload_sha256: row.payload_sha256,
+					expires_at: iso(row.expires_at),
+					// Money, deletes, sends and the computer: every act the assistant asks about.
+					needs_face_id: true,
+				});
+	} catch {
+		failed.push("the assistant");
+	}
+	return { approvals: out, failed };
+}
+
+export type Decision =
+	| { readonly outcome: "approved" | "declined" | "changed" | "expired" }
+	| {
+			readonly refused:
+				| "not_found"
+				| "already_answered"
+				| "unavailable"
+				| "holds_card";
+	  };
+
+const ofOwner = (
+	result: OwnerResult<unknown>,
+	answer: "approve" | "decline",
+): Decision => {
+	if (result.ok)
+		return { outcome: answer === "approve" ? "approved" : "declined" };
+	const { code, message } = result.error;
+	if (code === "not_found") return { refused: "not_found" };
+	if (code === "invalid_transition") return { refused: "already_answered" };
+	if ((Object.values(SEEN_CHANGED) as string[]).includes(message))
+		return { outcome: "changed" };
+	if (/expired|lapsed|too late/i.test(message)) return { outcome: "expired" };
+	return { outcome: "changed" };
+};
+
+const ofMessage = (
+	result: AnswerResult,
+	answer: "approve" | "decline",
+): Decision => {
+	if (result.ok)
+		return { outcome: answer === "approve" ? "approved" : "declined" };
+	switch (result.error.code) {
+		case "not_found":
+			return { refused: "not_found" };
+		case "not_waiting":
+			return { refused: "already_answered" };
+		default:
+			return { outcome: "changed" };
+	}
+};
+
+const ID = /^(message|follow_up|campaign|assistant):([0-9a-f-]{36})$/;
+
+/** One answer, by the hash of what the phone showed. */
+export async function decidePhoneApproval(
+	sources: ApprovalSources,
+	input: { id: string; answer: "approve" | "decline"; shown_sha256: string },
+): Promise<Decision> {
+	const parsed = ID.exec(input.id);
+	if (parsed === null) return { refused: "not_found" };
+	const [, kind, id] = parsed as unknown as [
+		string,
+		PhoneApproval["kind"],
+		string,
+	];
+	const { services, surface, messages } = sources;
+	const { answer, shown_sha256 } = input;
+	if (kind === "assistant") {
+		const done = await surface.decide({
+			approval_id: id,
+			shown_sha256,
+			answer,
+			via: "owner_phone",
+		});
+		if (done.ok)
+			return { outcome: answer === "approve" ? "approved" : "declined" };
+		switch (done.code) {
+			case "not_found":
+				return { refused: "not_found" };
+			case "expired":
+				return { outcome: "expired" };
+			case "already_answered":
+			case "run_not_live":
+				return { refused: "already_answered" };
+			default:
+				return { outcome: "changed" };
+		}
+	}
+	// What is there now, made into words the same way as the list did.
+	const read = await listApprovals(services, { messages });
+	const item = read.items.find((one) => one.kind === kind && one.id === id);
+	if (item === undefined)
+		return read.failed.length > 0
+			? { refused: "unavailable" }
+			: { refused: "not_found" };
+	const made = payloadOf(item);
+	if (made === undefined) return { outcome: "changed" };
+	if (sha256(clean(made.payload)) !== shown_sha256)
+		return { outcome: "changed" };
+	// A yes never covers words the phone could not show whole.
+	if (answer === "approve" && holdsCard(made.payload))
+		return { refused: "holds_card" };
+	switch (item.kind) {
+		case "message": {
+			if (messages === undefined) return { refused: "unavailable" };
+			const seen = {
+				message_id: item.id,
+				content_sha256: item.content_sha256,
+				document:
+					item.document === null
+						? null
+						: {
+								kind: item.document.kind,
+								id: item.document.id,
+								version: item.document.version,
+								updated_at_ms: item.document.updated_at_ms,
+							},
+			};
+			return ofMessage(
+				answer === "approve"
+					? await messages.approve(seen)
+					: await messages.drop(seen),
+				answer,
+			);
+		}
+		case "follow_up":
+			if (item.expires_at !== null && item.expires_at <= services.clock.now())
+				return { outcome: "expired" };
+			return ofOwner(
+				answer === "approve"
+					? item.shown_sha256 === null
+						? {
+								ok: false,
+								error: { code: "not_allowed", message: SEEN_CHANGED.message },
+							}
+						: await approveShownFollowUp(services, {
+								queue_id: item.id,
+								payload_sha256: item.shown_sha256,
+							})
+					: await declineShownFollowUp(services, {
+							queue_id: item.id,
+							shown_sha256: item.shown_sha256,
+						}),
+				answer,
+			);
+		case "campaign":
+			if (item.expires_at !== null && item.expires_at <= services.clock.now())
+				return { outcome: "expired" };
+			return ofOwner(
+				answer === "approve"
+					? await approveCampaignRun(services, {
+							run_id: item.id,
+							content_sha256: item.content_sha256,
+						})
+					: await cancelCampaignRun(services, {
+							run_id: item.id,
+							content_sha256: item.content_sha256,
+						}),
+				answer,
+			);
+		default:
+			return { refused: "not_found" };
+	}
+}
