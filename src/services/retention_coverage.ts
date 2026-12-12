@@ -281,6 +281,10 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"process_heartbeats.name",
 	"process_heartbeats.last_error_kind",
 	"process_heartbeats.state",
+	// The owner's paired phones: his own device's name, and digests that cannot be read back.
+	"owner_agent_phone_devices.name",
+	"owner_agent_phone_devices.token_sha256",
+	"owner_agent_phone_pairing_codes.code_sha256",
 	// The resale desk: what a thing is (the listing says it), states, codes and the owner's numbers.
 	"stock_items.state",
 	"stock_items.title",

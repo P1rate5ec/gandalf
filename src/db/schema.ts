@@ -492,3 +492,5 @@ export * from "./schema_resale.js";
 
 /** The public website (migration 0012). */
 export * from "./schema_website.js";
+/** The owner's paired phones and their pairing codes (migration 0019, the phone API). */
+export * from "./schema_phone.js";
