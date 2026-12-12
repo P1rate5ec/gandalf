@@ -134,7 +134,8 @@ async function formPage(
 		path: "/book",
 		// Opened by a link of somebody's own: for no index.
 		...(link === "" ? {} : { personal: true }),
-		body: html`<section><h1>${kind.times ? "Book" : "Ask for"}: ${kind.label.toLowerCase()}</h1>
+		// The one generic kind reads as the page's own title; a named kind is the heading itself.
+		body: html`<section><h1>${kind.type === undefined ? (kind.times ? "Book a visit" : "Ask for a visit") : kind.label}</h1>
 ${isDraft ? html`<p class="lede">Choose a time. The team confirms it before it is set.</p>` : kind.times ? html`<p class="lede">Choose a time, check the details on the next page, and confirm.</p>` : html`<p class="lede">Tell us when suits you. The team will agree a time with you.</p>`}</section>
 ${errorSummary(errors, options.words)}
 <form method="post" action="/book">

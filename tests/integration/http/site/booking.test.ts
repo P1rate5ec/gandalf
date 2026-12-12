@@ -74,6 +74,7 @@ async function booked(
 describe("booking a visit", () => {
 	test("real openings, a written read-back, a yes, then the visit and its number", async () => {
 		const s = await site();
+		expect((await opened(s)).body).toContain("<h1>Book a visit</h1>");
 		const { v, starts_at } = await readBack(s);
 		expect(v.status).toBe(200);
 		expect(v.body).toContain("Nothing is booked yet");
@@ -207,6 +208,7 @@ describe("booking a visit", () => {
 		const s = await site({ ...SITE_CONFIG, scheduling: { enabled: false } });
 		const v = await opened(s);
 		expect(slotsOf(v)).toEqual([]);
+		expect(v.body).toContain("<h1>Ask for a visit</h1>");
 		await readBack(s, { preferred: "Tuesday morning", phone: "" }, v);
 		expect(v.body).toContain("Nothing is sent yet");
 		expect((await rows(s)).calls).toEqual([]);
@@ -232,6 +234,7 @@ describe("booking a visit", () => {
 		const v = await opened(s);
 		expect(v.body).toContain("What would you like to book?");
 		await v.get("/book?type=delivery_slot");
+		expect(v.body).toContain("<h1>Delivery slot</h1>");
 		s.services.clock.advance(10_000);
 		await readBack(s, {}, v);
 		await confirm(v);
