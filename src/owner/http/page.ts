@@ -82,6 +82,9 @@ body[data-state=listening] #orb, body[data-state=hearing] #orb { border-color: v
 body[data-state=speaking] #orb { background: var(--color-background-gray); border-color: var(--color-accent); color: var(--color-text-gray); }
 #live { color: var(--color-text-secondary); overflow-wrap: anywhere; }
 #live:empty, #control:empty, #drivers:empty { display: none; }
+#log:empty::before { content: "Nothing said yet."; }
+#steps:empty::before { content: "No steps yet."; }
+#log:empty::before, #steps:empty::before { display: block; color: var(--color-text-secondary); }
 form { display: flex; gap: var(--spacing-2); width: 100%; }
 form button { flex: none; }
 #control { overflow-wrap: anywhere; font-weight: var(--font-weight-medium); }
