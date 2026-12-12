@@ -15,6 +15,7 @@ import {
 	statusPill,
 	table,
 } from "./components.js";
+import { type DocChoices, withNone } from "./doc_choices.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -27,6 +28,7 @@ import {
 	SENT_HOW,
 } from "./view_office_common.js";
 import {
+	LINES_EXAMPLE,
 	LINES_HELP,
 	linesTable,
 	printPage,
@@ -82,6 +84,7 @@ ${table(
 export function estimateFormPage(
 	fmt: Formatter,
 	current?: EstimateView,
+	choices?: DocChoices,
 ): SafeHtml {
 	const lineText = (current?.lines ?? [])
 		.map((l) =>
@@ -117,11 +120,29 @@ ${
 		? officeTextForm(
 				"estimate-draft",
 				"Save the draft",
-				{ name: "lines", hint: "lines" },
+				{ name: "lines", hint: "lines", example: LINES_EXAMPLE },
 				[
-					["contact_id", "contact id"],
-					["lead_id", "lead id, or empty"],
-					["product_request_id", "product request id, or empty"],
+					...(choices === undefined
+						? ([
+								["contact_id", "contact id"],
+								["lead_id", "lead id, or empty"],
+								["product_request_id", "product request id, or empty"],
+							] as const)
+						: ([
+								["contact_id", "customer", choices.contact, choices.contacts],
+								[
+									"lead_id",
+									"the lead it answers, if any",
+									"",
+									withNone(choices.leads),
+								],
+								[
+									"product_request_id",
+									"the product request it answers, if any",
+									"",
+									withNone(choices.requests),
+								],
+							] as const)),
 					...common,
 				],
 			)

@@ -53,7 +53,12 @@ ${table(
 		cells: [
 			fmt.time(l.created_at),
 			html`${statusPill(l.status)}${l.is_verified ? pill("Verified", "mint", " pill-check") : pill("Unverified")}${flags(l)}`,
-			stack(text(l.contact_name), label(l.kind)),
+			stack(
+				l.contact_id === null
+					? text(l.contact_name)
+					: html`<a href="/contacts/${l.contact_id}">${l.contact_name === null || l.contact_name === "" ? "Name not on file" : text(l.contact_name)}</a>`,
+				label(l.kind),
+			),
 			stack(said(l.job_type), said(l.location_text)),
 			stack(said(l.timing_text), said(l.budget_text)),
 			said(l.details),

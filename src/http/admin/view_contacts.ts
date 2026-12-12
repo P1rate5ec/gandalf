@@ -4,6 +4,7 @@ import {
 	col,
 	flags,
 	label,
+	links,
 	note,
 	pagehead,
 	pill,
@@ -124,6 +125,14 @@ export function contactPage(view: ContactView, fmt: Formatter): SafeHtml {
 		})}
 ${deleted ? note(html`Personal data for this contact was deleted ${fmt.timeInText(contact.deletedAt)}. Only the id and counts remain.`, "neutral") : ""}
 ${identity(view, fmt)}
+${
+	deleted
+		? ""
+		: links(
+				[`/estimates/new?contact=${contact.id}`, "New estimate"],
+				[`/invoices/new?contact=${contact.id}`, "New invoice"],
+			)
+}
 ${block(
 	"Job sites",
 	table(
@@ -171,7 +180,7 @@ ${block(
 			col("Kind", "label"),
 			col("Status", "status"),
 			col("Job", "label"),
-			col("Call", "code"),
+			col("Call", "label"),
 		],
 		view.leads.map((l) => ({
 			cells: [
@@ -179,7 +188,9 @@ ${block(
 				label(l.kind),
 				statusPill(l.status),
 				said(l.job_type),
-				l.call_id === null ? "-" : html`<a href="/calls/${l.call_id}">Call</a>`,
+				l.call_id === null
+					? "-"
+					: html`<a href="/calls/${l.call_id}">Open the call</a>`,
 			],
 		})),
 		"No leads.",

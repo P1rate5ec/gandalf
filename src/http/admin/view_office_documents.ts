@@ -15,6 +15,10 @@ import { percent } from "./view_office_common.js";
 export const LINES_HELP =
 	"One line each. From the price book: CODE | quantity | markup percent. Your own price: what | quantity | unit | price | standard or exempt | markup percent.";
 
+/** What two lines look like, in the empty box: one from the price book, one of the owner's own. */
+export const LINES_EXAMPLE =
+	"DECK | 120\nLabour | 10 | hour | 85.00 | standard";
+
 /** Lines and totals, as every priced document shows them. */
 
 export interface DocumentAmounts {

@@ -35,8 +35,21 @@ export function registerOfficeRoutes(
 			reply.type(HTML_TYPE).send((await render(ctx)).value),
 		);
 	for (const { path, render } of OFFICE_FORM_PAGES)
-		app.get(path, async (_request, reply) =>
-			reply.type(HTML_TYPE).send(render(ctx).value),
+		app.get<{ Querystring: { contact?: unknown } }>(
+			path,
+			async (request, reply) => {
+				const { contact } = request.query;
+				return reply
+					.type(HTML_TYPE)
+					.send(
+						(
+							await render(
+								ctx,
+								typeof contact === "string" ? contact : undefined,
+							)
+						).value,
+					);
+			},
 		);
 	const missing = (reply: FastifyReply) =>
 		message(reply, 404, "Not found", "There is nothing at this address.");
