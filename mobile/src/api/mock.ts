@@ -168,7 +168,8 @@ export class MockGandalf implements GandalfApi {
 
 	async inbox(): Promise<{ threads: ThreadSummary[] }> {
 		const threads = this.state.threads.map((t): ThreadSummary => {
-			const last = t.items[t.items.length - 1];
+			const said = t.items.filter((i) => i.direction !== "note");
+			const last = said[said.length - 1];
 			return {
 				contact_id: t.contact.id,
 				name: t.contact.name,
