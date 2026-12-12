@@ -97,13 +97,13 @@ function identity(view: ContactView, fmt: Formatter): SafeHtml {
 <div class="identity-main">
 <p class="identity-verified">${verifiedPill("name", contact.nameVerifiedAt !== null)}${verifiedPill("phone", contact.phoneVerifiedAt !== null)}${verifiedPill("email", contact.emailVerifiedAt !== null)}</p>
 <dl class="facts">
-<dt>Contact id</dt><dd class="mono copy">${contact.id}</dd>
 <dt>Name</dt><dd>${text(contact.fullName)}</dd>
 <dt>Phone</dt><dd class="mono">${text(contact.phoneE164)}</dd>
 <dt>Email</dt><dd>${text(contact.email)}</dd>
 <dt>Preferred contact</dt><dd>${contact.preferredContactMethod === null ? "-" : label(contact.preferredContactMethod)}</dd>
 <dt>Created</dt><dd class="when">${fmt.time(contact.createdAt)}</dd>
 <dt>Notes</dt><dd>${said(contact.notes)}</dd>
+<dt>Contact id</dt><dd class="mono copy">${contact.id}</dd>
 </dl>
 </div>
 </section>`;
