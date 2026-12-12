@@ -1,0 +1,453 @@
+// The v2 routes: calls, contacts, leads, visits, tasks, questions, alerts, messages, office, stock, automations.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { FsPhotoStore } from "../../../src/adapters/photo_store/fs.js";
+import {
+	callTurns,
+	contacts,
+	outboundMessages,
+	ownerAlerts,
+	productRequests,
+	stockItems,
+	stockPhotos,
+	tasks,
+	unansweredQuestions,
+} from "../../../src/db/schema.js";
+import { PNG } from "../../support/photos.js";
+import { TEST_CARD } from "../services/support.js";
+import {
+	CALL,
+	CONTACT,
+	ESTIMATE,
+	type Harness,
+	harness,
+	INVOICE,
+	ITEM,
+	PRODUCT,
+	seed,
+} from "./support.js";
+
+const TASK = "00000000-0000-4000-8000-000000000201";
+let h: Harness;
+let folder = "";
+beforeEach(async () => {
+	folder = mkdtempSync(join(tmpdir(), "phone-api-"));
+	h = await harness({ photos: new FsPhotoStore(folder) });
+	await seed(h.deps);
+});
+afterEach(async () => {
+	await h.close();
+	rmSync(folder, { recursive: true, force: true });
+});
+
+describe("calls", () => {
+	test("list and detail with the call note; card numbers never leave", async () => {
+		const now = h.deps.clock.now();
+		await h.deps.db.insert(callTurns).values([
+			{
+				callId: CALL,
+				seq: 1,
+				role: "caller",
+				kind: "speech",
+				text: `my card is ${TEST_CARD}`,
+				createdAt: now,
+			},
+			{
+				callId: CALL,
+				seq: 2,
+				role: "assistant",
+				kind: "speech",
+				text: "I cannot take a card.",
+				createdAt: now,
+			},
+			{
+				callId: CALL,
+				seq: 3,
+				role: "system",
+				kind: "event",
+				text: "tool",
+				createdAt: now,
+			},
+		]);
+		const list = (await h.get("/calls")).body;
+		expect(list.calls).toEqual([
+			expect.objectContaining({
+				id: CALL,
+				direction: "in",
+				contact: "Pat Example",
+				urgent: false,
+				from: "+14165550101",
+			}),
+		]);
+		expect(list.next_before).toBeNull();
+		const { body } = await h.get(`/calls/${CALL}`);
+		expect(body.note).toEqual({
+			left: expect.any(String),
+			summary: expect.stringContaining("[card number removed]"),
+			ended: false,
+		});
+		expect(body.turns.map((t: { role: string }) => t.role)).toEqual([
+			"caller",
+			"assistant",
+		]);
+		expect(JSON.stringify(body)).not.toContain(TEST_CARD);
+		expect(
+			(await h.get("/calls/00000000-0000-4000-8000-000000000999")).status,
+		).toBe(404);
+		expect((await h.get("/calls?before=yesterday")).status).toBe(400);
+	});
+});
+
+describe("contacts", () => {
+	test("list, search, detail, edit name and notes", async () => {
+		expect((await h.get("/contacts")).body.contacts).toHaveLength(2);
+		expect(
+			(await h.get("/contacts?q=pat")).body.contacts.map(
+				(c: { id: string }) => c.id,
+			),
+		).toEqual([CONTACT]);
+		const detail = (await h.get(`/contacts/${CONTACT}`)).body;
+		expect(detail).toMatchObject({
+			id: CONTACT,
+			name: "Pat Example",
+			address: "12 Cedar Lane",
+			notes: null,
+		});
+		expect(detail.jobs).toHaveLength(1);
+		const edited = await h.post(`/contacts/${CONTACT}`, {
+			name: "Pat Exampleton",
+			notes: "Gate code at the side.",
+		});
+		expect(edited.body).toMatchObject({
+			name: "Pat Exampleton",
+			notes: "Gate code at the side.",
+		});
+		const [row] = await h.deps.db
+			.select()
+			.from(contacts)
+			.where(eq(contacts.id, CONTACT));
+		expect(row?.nameVerifiedAt).toBeNull();
+		expect(
+			(await h.post(`/contacts/${CONTACT}`, { notes: `pay with ${TEST_CARD}` }))
+				.status,
+		).toBe(422);
+		expect((await h.post(`/contacts/${CONTACT}`, {})).status).toBe(400);
+		expect(
+			(
+				await h.post("/contacts/00000000-0000-4000-8000-000000000999", {
+					notes: "x",
+				})
+			).status,
+		).toBe(404);
+	});
+});
+
+test("leads, appointments, unanswered questions", async () => {
+	expect((await h.get("/leads")).body.leads).toEqual([
+		expect.objectContaining({
+			kind: "construction",
+			call_id: CALL,
+			contact: "Pat Example",
+		}),
+	]);
+	expect((await h.get("/appointments")).body.appointments).toEqual([
+		expect.objectContaining({
+			status: "booked",
+			what: "Measure the deck",
+			contact: "Pat Example",
+		}),
+	]);
+	const now = h.deps.clock.now();
+	await h.deps.db.insert(unansweredQuestions).values({
+		id: "00000000-0000-4000-8000-000000000301",
+		kind: "service",
+		dedupeKey: "hot tubs",
+		label: "hot tubs",
+		firstAt: now,
+		lastAt: now,
+	});
+	expect((await h.get("/unanswered")).body.questions).toEqual([
+		expect.objectContaining({ kind: "service", label: "hot tubs" }),
+	]);
+});
+
+test("tasks: list and close; owner alerts: list and acknowledge", async () => {
+	await h.deps.db.insert(tasks).values({
+		id: TASK,
+		kind: "urgent",
+		title: "Water coming in",
+		callId: CALL,
+		createdAt: h.deps.clock.now(),
+	});
+	const list = (await h.get("/tasks")).body.tasks;
+	expect(list[0]).toMatchObject({ id: TASK, kind: "urgent", status: "open" });
+	await h.deps.db
+		.insert(ownerAlerts)
+		.values({ kind: "emergency", callId: CALL, taskId: TASK });
+	const alerts = (await h.get("/alerts")).body.alerts;
+	expect(alerts).toEqual([
+		expect.objectContaining({ kind: "emergency", acknowledged_at: null }),
+	]);
+	expect((await h.post(`/alerts/${alerts[0].id}/ack`)).body).toEqual({
+		acknowledged: true,
+		first: true,
+	});
+	expect((await h.post(`/tasks/${TASK}/close`)).body).toEqual({ closed: true });
+	expect((await h.post(`/tasks/${TASK}/close`)).status).toBe(409);
+});
+
+describe("messages the owner writes", () => {
+	test("draft waits for a yes; change its words by what was shown", async () => {
+		const made = await h.post(`/inbox/${CONTACT}/draft`, {
+			channel: "sms",
+			body: "On our way.",
+		});
+		expect(made.body).toEqual({
+			approval_id: expect.stringMatching(/^message:/),
+			state: "awaiting_approval",
+		});
+		const id = made.body.approval_id.slice("message:".length);
+		const [shown] = (await h.get("/approvals")).body.approvals;
+		expect(
+			(
+				await h.post(`/messages/${id}/change`, {
+					shown_sha256: "0".repeat(64),
+					body: "x",
+				})
+			).body,
+		).toEqual({ outcome: "changed" });
+		const changed = await h.post(`/messages/${id}/change`, {
+			shown_sha256: shown.payload_sha256,
+			body: "Running ten minutes late.",
+		});
+		expect(changed.body).toMatchObject({ outcome: "changed_words" });
+		const [row] = await h.deps.db
+			.select()
+			.from(outboundMessages)
+			.where(eq(outboundMessages.id, id));
+		expect(row?.body).toBe("Running ten minutes late.");
+		expect(row?.status).toBe("pending_approval");
+		expect(
+			(
+				await h.post(`/inbox/${CONTACT}/draft`, {
+					channel: "sms",
+					body: `card ${TEST_CARD}`,
+				})
+			).status,
+		).toBe(422);
+	});
+	test("a draft to a contact without an email is refused", async () => {
+		expect(
+			(
+				await h.post("/inbox/00000000-0000-4000-8000-0000000000c2/draft", {
+					channel: "email",
+					body: "Hi",
+				})
+			).body.error,
+		).toBe("no_address");
+	});
+});
+
+describe("office", () => {
+	test("estimates: list, detail, a step refused when the version shown is old", async () => {
+		const list = (await h.get("/estimates")).body.estimates;
+		expect(list[0]).toMatchObject({
+			id: ESTIMATE,
+			total: { minor: 1_250_000, currency: "CAD" },
+		});
+		const detail = (await h.get(`/estimates/${ESTIMATE}`)).body;
+		expect(detail).toMatchObject({ id: ESTIMATE, version: 1, lines: [] });
+		const stale = await h.post(`/estimates/${ESTIMATE}/step`, {
+			to: "declined",
+			version: 2,
+			total_minor: 1_250_000,
+			number: detail.number,
+		});
+		expect(stale).toMatchObject({ status: 409, body: { error: "changed" } });
+		expect(
+			(
+				await h.post(`/estimates/${ESTIMATE}/step`, {
+					to: "declined",
+					version: 1,
+					total_minor: 1_250_000,
+					number: detail.number,
+				})
+			).status,
+		).toBe(409);
+	});
+	test("invoices: detail, a payment in integer minor units, a void refused on a stale total", async () => {
+		const inv = (await h.get(`/invoices/${INVOICE}`)).body;
+		expect(inv).toMatchObject({
+			total: { minor: 250_001, currency: "CAD" },
+			balance: { minor: 250_001, currency: "CAD" },
+			payments: [],
+		});
+		expect(
+			(
+				await h.post(`/invoices/${INVOICE}/payment`, {
+					amount: { minor: 10.5, currency: "CAD" },
+					method: "cash",
+					received_on: "2030-01-07",
+					total_minor: 250_001,
+					number: inv.number,
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await h.post(`/invoices/${INVOICE}/payment`, {
+					amount: { minor: 1000, currency: "CAD" },
+					method: "card",
+					received_on: "2030-01-07",
+					total_minor: 250_001,
+					number: inv.number,
+				})
+			).status,
+		).toBe(400);
+		const paid = await h.post(`/invoices/${INVOICE}/payment`, {
+			amount: { minor: 1_001, currency: "CAD" },
+			method: "cash",
+			received_on: "2030-01-07",
+			total_minor: 250_001,
+			number: inv.number,
+		});
+		expect(paid.status).toBe(200);
+		expect(paid.body.due).toEqual({ minor: 249_000, currency: "CAD" });
+		expect((await h.get(`/invoices/${INVOICE}`)).body.payments).toEqual([
+			expect.objectContaining({
+				amount: { minor: 1_001, currency: "CAD" },
+				method: "cash",
+			}),
+		]);
+		expect(
+			(
+				await h.post(`/invoices/${INVOICE}/void`, {
+					total_minor: 1,
+					number: inv.number,
+				})
+			).body.error,
+		).toBe("changed");
+		expect(
+			(await h.post(`/invoices/${INVOICE}/dispute`, { disputed: true })).body,
+		).toEqual({ invoice_id: INVOICE });
+		expect((await h.get("/invoices")).body.invoices[0]).toMatchObject({
+			id: INVOICE,
+			disputed: true,
+		});
+	});
+});
+
+describe("stock", () => {
+	test("an item, with its photos", async () => {
+		expect((await h.get(`/stock/${ITEM}`)).body).toMatchObject({
+			id: ITEM,
+			quantity: { on_hand: 20, held: 0 },
+			asking: { minor: 4_599, currency: "CAD" },
+			photos: [],
+		});
+	});
+	test("intake from a photo (multipart) makes a proposal with the photo", async () => {
+		const form = new FormData();
+		form.append("words", "Old cedar door");
+		form.append(
+			"photo",
+			new Blob([new Uint8Array(PNG)], { type: "image/png" }),
+			"door.png",
+		);
+		const req = new Request("http://x/", { method: "POST", body: form });
+		const res = await h.app.inject({
+			method: "POST",
+			url: "/m/v1/stock/intake",
+			headers: {
+				authorization: `Bearer ${h.token}`,
+				"content-type": req.headers.get("content-type") ?? "",
+			},
+			payload: Buffer.from(await req.arrayBuffer()),
+		});
+		expect(res.statusCode).toBe(200);
+		const body = res.json();
+		expect(body).toMatchObject({
+			item_id: expect.any(String),
+			photo_id: expect.any(String),
+			state: "proposed",
+		});
+		const [item] = await h.deps.db
+			.select()
+			.from(stockItems)
+			.where(eq(stockItems.id, body.item_id));
+		expect(item?.ownerWords).toBe("Old cedar door");
+		expect(
+			await h.deps.db
+				.select()
+				.from(stockPhotos)
+				.where(eq(stockPhotos.itemId, body.item_id)),
+		).toHaveLength(1);
+		const bad = await h.app.inject({
+			method: "POST",
+			url: "/m/v1/stock/intake",
+			headers: {
+				authorization: `Bearer ${h.token}`,
+				"content-type": "application/json",
+			},
+			payload: "{}",
+		});
+		expect(bad.statusCode).toBe(400);
+	});
+	test("an offer: refused when it changed since it was shown, then held on a yes", async () => {
+		const id = "00000000-0000-4000-8000-000000000401";
+		await h.deps.db.insert(productRequests).values({
+			id,
+			productId: PRODUCT,
+			quantity: 2,
+			kind: "hold",
+			unitPriceCents: 4_599,
+			currency: "CAD",
+			contactId: CONTACT,
+		});
+		const [req] = (await h.get("/stock/requests")).body.requests;
+		expect(req).toMatchObject({
+			id,
+			quantity: 2,
+			unit_price: { minor: 4_599, currency: "CAD" },
+			needs_face_id: true,
+		});
+		const hold_until = new Date(
+			h.deps.clock.now().getTime() + 86_400_000,
+		).toISOString();
+		const stale = await h.post(`/stock/requests/${id}`, {
+			answer: "approve",
+			hold_until,
+			seen: { quantity: 3, unit_price_minor: 4_599, currency: "CAD" },
+		});
+		expect(stale).toMatchObject({ status: 409, body: { error: "changed" } });
+		const yes = await h.post(`/stock/requests/${id}`, {
+			answer: "approve",
+			hold_until,
+			seen: { quantity: 2, unit_price_minor: 4_599, currency: "CAD" },
+		});
+		expect(yes.body).toEqual({ outcome: "approved", held: 2 });
+		expect(
+			(
+				await h.post(`/stock/requests/${id}/cancel`, {
+					seen: { quantity: 2, unit_price_minor: 4_599, currency: "CAD" },
+				})
+			).body,
+		).toEqual({ outcome: "cancelled", released: 2 });
+	});
+});
+
+test("automations: try one and run all, into the simulated outbox only", async () => {
+	const tried = await h.post("/automations/1/try");
+	expect([200, 409]).toContain(tried.status);
+	if (tried.status === 200)
+		expect(tried.body.note).toContain("nothing was sent");
+	const run = await h.post("/automations/run");
+	expect(run.body).toMatchObject({
+		simulated: expect.any(Number),
+		note: "Into the simulated outbox: nothing was sent.",
+	});
+	expect((await h.post("/automations/99/try")).status).toBe(404);
+});

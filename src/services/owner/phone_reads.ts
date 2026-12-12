@@ -7,6 +7,7 @@ import {
 	gte,
 	inArray,
 	isNotNull,
+	isNull,
 	lt,
 	sql,
 } from "drizzle-orm";
@@ -524,3 +525,91 @@ export function estimatesOfJob(deps: ServiceDeps, job_id: string) {
 /** Issued invoices not yet paid in full, newest first. */
 export const owedInvoices = (deps: ServiceDeps) =>
 	listInvoices(deps, inArray(invoices.state, [...OWED]));
+
+export interface CallSummary {
+	readonly id: string;
+	readonly started_at: Date;
+	readonly ended_at: Date | null;
+	readonly direction: string;
+	readonly from: string | null;
+	readonly contact_id: string | null;
+	readonly contact: string | null;
+	readonly urgent: boolean;
+	readonly simulated: boolean;
+	readonly end_reason: string | null;
+	readonly summary: string | null;
+}
+
+/** Calls, newest first, a page at a time (`before` an instant). */
+export async function callList(
+	deps: ServiceDeps,
+	options: { limit?: number; before?: Date; contact_id?: string } = {},
+): Promise<CallSummary[]> {
+	const limit = Math.min(Math.max(1, options.limit ?? 50), 200);
+	return deps.db
+		.select({
+			id: calls.id,
+			started_at: calls.startedAt,
+			ended_at: calls.endedAt,
+			direction: calls.direction,
+			from: calls.fromE164,
+			contact_id: calls.contactId,
+			contact: contacts.fullName,
+			urgent: calls.urgent,
+			simulated: calls.isSimulated,
+			end_reason: calls.endReason,
+			summary: calls.summary,
+		})
+		.from(calls)
+		.leftJoin(contacts, eq(contacts.id, calls.contactId))
+		.where(
+			and(
+				options.before === undefined
+					? undefined
+					: lt(calls.startedAt, options.before),
+				options.contact_id === undefined
+					? undefined
+					: eq(calls.contactId, options.contact_id),
+			),
+		)
+		.orderBy(desc(calls.startedAt), desc(calls.id))
+		.limit(limit);
+}
+
+/** Live contacts, newest first; a search matches name, number or email. */
+export async function contactList(
+	deps: ServiceDeps,
+	query?: string,
+): Promise<
+	{
+		id: string;
+		name: string | null;
+		phone: string | null;
+		email: string | null;
+		created_at: Date;
+	}[]
+> {
+	const like =
+		query === undefined || query === ""
+			? undefined
+			: `%${query.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+	return deps.db
+		.select({
+			id: contacts.id,
+			name: contacts.fullName,
+			phone: contacts.phoneE164,
+			email: contacts.email,
+			created_at: contacts.createdAt,
+		})
+		.from(contacts)
+		.where(
+			and(
+				isNull(contacts.deletedAt),
+				like === undefined
+					? undefined
+					: sql`(${contacts.fullName} ilike ${like} or ${contacts.phoneE164} ilike ${like} or ${contacts.email} ilike ${like})`,
+			),
+		)
+		.orderBy(desc(contacts.createdAt), desc(contacts.id))
+		.limit(200);
+}

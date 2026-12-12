@@ -70,12 +70,6 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 		bodyLimit: 64 * 1024,
 	});
 	app.removeContentTypeParser("text/plain");
-	for (const type of ["image/jpeg", "image/png", "image/webp", "image/heic"])
-		app.addContentTypeParser(
-			type,
-			{ parseAs: "buffer", bodyLimit: MAX_PHOTO_BYTES },
-			(_req, body, done) => done(null, body),
-		);
 	const OPEN = new Set([`${PREFIX}/healthz`, `${PREFIX}/pair`]);
 	app.addHook("onRequest", async (req, reply) => {
 		for (const [name, value] of Object.entries(HEADERS))

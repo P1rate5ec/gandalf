@@ -345,3 +345,23 @@ export async function decidePhoneApproval(
 			return { refused: "not_found" };
 	}
 }
+
+/** A waiting message as the approvals list shows it now: the hash shown, and its own hash. */
+export async function messageNow(
+	sources: ApprovalSources,
+	message_id: string,
+): Promise<{ payload_sha256: string; content_sha256: string } | undefined> {
+	const read = await listApprovals(sources.services, {
+		messages: sources.messages,
+	});
+	const item = read.items.find(
+		(one) => one.kind === "message" && one.id === message_id,
+	);
+	if (item === undefined || item.kind !== "message") return undefined;
+	const made = payloadOf(item);
+	if (made === undefined) return undefined;
+	return {
+		payload_sha256: sha256(clean(made.payload)),
+		content_sha256: item.content_sha256,
+	};
+}

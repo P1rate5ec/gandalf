@@ -64,6 +64,7 @@ test("pair prints a QR and the code once; the code is stored as a digest", async
 		1,
 	);
 	expect(await runPhoneDevices("unpair", [], ctx())).toBe(2);
+	expect(err).toContain("usage: pnpm phone:unpair");
 });
 
 test("the pairing address: https, or http only on this machine or a private network", () => {
