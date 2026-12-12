@@ -1,6 +1,6 @@
 // The processes of `pnpm testdrive` get only what they need.
 import { describe, expect, test } from "vitest";
-import { planEnvironments } from "../../../src/cli/testdrive.js";
+import { phoneHelp, planEnvironments } from "../../../src/cli/testdrive.js";
 import { SECRET_KEYS } from "../../../src/config/env.js";
 
 const OPTIONS = {
@@ -82,12 +82,12 @@ describe("what the shell holds", () => {
 			.map(([child]) => child)
 			.sort();
 
-	test("no secret the code knows reaches a child, but the model key its two", () => {
+	test("no secret the code knows reaches a child, but the model key its three", () => {
 		const made = given(SECRET_KEYS);
 		expect(SECRET_KEYS.length).toBeGreaterThan(8);
 		for (const name of SECRET_KEYS)
 			expect(reached(made, name), name).toEqual(
-				name === "ANTHROPIC_API_KEY" ? ["brain", "owner"] : [],
+				name === "ANTHROPIC_API_KEY" ? ["brain", "owner", "phone_api"] : [],
 			);
 	});
 	test("nor one it does not know, nor a switch of real sending", () => {
@@ -109,7 +109,7 @@ describe("what the shell holds", () => {
 		for (const name of names) expect(reached(made, name), name).toEqual([]);
 		expect(
 			reached(given(["ANTHROPIC_BASE_URL"], true), "ANTHROPIC_BASE_URL"),
-		).toEqual(["brain", "owner"]);
+		).toEqual(["brain", "owner", "phone_api"]);
 	});
 	test("what a child needs it has", () => {
 		const made = given([
@@ -121,12 +121,46 @@ describe("what the shell holds", () => {
 			"OWNER_AGENT_WORKSPACE",
 			"OWNER_BRIEFING_AT",
 		]);
-		expect(reached(made, "PATH")).toHaveLength(7);
-		expect(reached(made, "HOME")).toHaveLength(7);
+		expect(reached(made, "PATH")).toHaveLength(8);
+		expect(reached(made, "HOME")).toHaveLength(8);
 		expect(reached(made, "ADMIN_LOGIN_FILE")).toEqual(["admin"]);
 		expect(reached(made, "REPLY_JUDGE_MODEL")).toEqual(["brain"]);
 		expect(reached(made, "VOICEBOX_VOICE")).toEqual(["voice"]);
-		expect(reached(made, "OWNER_AGENT_WORKSPACE")).toEqual(["owner"]);
+		expect(reached(made, "OWNER_AGENT_WORKSPACE")).toEqual([
+			"owner",
+			"phone_api",
+		]);
 		expect(reached(made, "OWNER_BRIEFING_AT")).toEqual(["owner"]);
+	});
+});
+
+// The phone API (2026-12-12): the owner world's, its own port, no page token, no link to the brain.
+describe("the phone API's process in the test drive", () => {
+	test("has the owner's database and its own port, and no token of another process", () => {
+		expect(plan.phone_api.PHONE_API_PORT).toBe("4340");
+		expect(plan.phone_api.OWNER_DATABASE_URL).toBe(
+			plan.owner.OWNER_DATABASE_URL,
+		);
+		expect(plan.phone_api.DATABASE_URL).toBeUndefined();
+		expect(plan.phone_api.OWNER_API_TOKEN).toBeUndefined();
+		for (const value of ["brain-token", "owner-token", "site-token", "stray"])
+			expect(Object.values(plan.phone_api)).not.toContain(value);
+	});
+	test("listens where the owner says, and on this machine otherwise", () => {
+		expect(plan.phone_api.PHONE_API_HOST).toBeUndefined();
+		expect(
+			planEnvironments({ PHONE_API_HOST: "192.168.1.20" }, OPTIONS).phone_api
+				.PHONE_API_HOST,
+		).toBe("192.168.1.20");
+	});
+	test("the help prints the command to pair, never a code", () => {
+		const help = phoneHelp(
+			"127.0.0.1",
+			"postgres://u@127.0.0.1:54329/gandalf_testdrive",
+		);
+		expect(help).toContain("pnpm phone:pair --url http://127.0.0.1:4340/m/v1");
+		expect(help).toContain(
+			"OWNER_DATABASE_URL=postgres://u@127.0.0.1:54329/gandalf_testdrive",
+		);
 	});
 });

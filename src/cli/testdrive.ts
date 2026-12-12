@@ -10,6 +10,7 @@
  *   the follow-ups  the engine's clock and SIMULATED outbox            127.0.0.1:4311
  *   the owner       the owner's assistant, by voice, real model        127.0.0.1:4320
  *   the website     the public site of the fictional business          127.0.0.1:4330
+ *   the phone API   the owner's phone app's server (pair: pnpm phone:pair) 127.0.0.1:4340
  * over its own database `gandalf_testdrive` on the local test PostgreSQL (port 54329).
  * The model key is handed to the brain and the owner process only. Each has its own token, made
  * here, at random, for this run, and never printed. Ctrl-C stops everything. `--fresh` drops and re-creates
@@ -41,6 +42,7 @@ const PORTS = {
 	voice: 4399,
 	owner: 4320,
 	site: 4330,
+	phone_api: 4340,
 } as const;
 /**
  * What a child may take from the shell, by exact name: anything else there, every secret and
@@ -92,6 +94,14 @@ const FROM_SHELL = {
 		"OWNER_BRIEFING_AT",
 		"OWNER_DEBRIEF_AT",
 	],
+	// The owner's own choice of where the phone API listens (docs/runbooks/phone.md).
+	phone_api: [
+		"OWNER_AGENT_LLM_TIMEOUT_MS",
+		"OWNER_AGENT_SKILLS_DIR",
+		"OWNER_AGENT_WORKSPACE",
+		"OWNER_STOCK_DESCRIBER_MODEL",
+		"PHONE_API_HOST",
+	],
 } as const;
 
 function fromShell(source: Env, names: readonly string[]): Env {
@@ -112,9 +122,13 @@ export interface TestdrivePlan {
 	readonly voice: Env;
 	readonly owner: Env;
 	readonly site: Env;
+	readonly phone_api: Env;
 }
 
-/** The environment of each process. Only the brain's and the owner's hold the model key. Pure. */
+/**
+ * The environment of each process. Only the brain's and the owner's two (the assistant and the
+ * phone API, which answers the phone's Ask) hold the model key. Pure.
+ */
 export function planEnvironments(
 	source: Env,
 	options: {
@@ -229,7 +243,46 @@ export function planEnvironments(
 			OWNER_STOCK_DESCRIBER: source.OWNER_STOCK_DESCRIBER ?? "",
 			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
 		},
+		// The owner's phone API: the owner's assistant as above, no page token, its own port.
+		phone_api: {
+			...base,
+			...fromShell(source, FROM_SHELL.phone_api),
+			...model_access,
+			DATABASE_URL: undefined,
+			LLM_MODEL: undefined,
+			OWNER_DATABASE_URL: base.DATABASE_URL,
+			PHONE_API_PORT: String(PORTS.phone_api),
+			SITE_LINK_SECRET: options.link_secret,
+			OWNER_BUSINESS_CONFIG: BUSINESS_FILE,
+			OWNER_AGENT_MODEL: source.OWNER_AGENT_MODEL || "claude-sonnet-5-5",
+			OWNER_AGENT_CHEAP_MODEL:
+				source.OWNER_AGENT_CHEAP_MODEL || "claude-haiku-5-5",
+			OWNER_AGENT_SHELL: source.OWNER_AGENT_SHELL ?? "sandbox",
+			OWNER_AGENT_BROWSER: source.OWNER_AGENT_BROWSER ?? "chrome",
+			OWNER_AGENT_COMPUTER: source.OWNER_AGENT_COMPUTER ?? "",
+			RESALE_DIR,
+			OWNER_STOCK_DESCRIBER: source.OWNER_STOCK_DESCRIBER ?? "",
+			OWNER_AGENT_SKILL_SEARCH: source.OWNER_AGENT_SKILL_SEARCH ?? "github",
+		},
 	};
+}
+
+/**
+ * How to pair the phone app with this test drive. The pairing code is Bobby's to make (CLAUDE.md
+ * invariant 12): the test drive prints the command, it never makes one.
+ */
+export function phoneHelp(host: string, database_url: string): string {
+	const base = `http://${host}:${PORTS.phone_api}/m/v1`;
+	return [
+		`  The phone API (SIMULATED, nothing real is sent): ${base}`,
+		"  To pair the Gandalf app, run this in another terminal and scan the code:",
+		`    OWNER_DATABASE_URL=${database_url} pnpm phone:pair --url ${base}`,
+		host === "127.0.0.1"
+			? "  (127.0.0.1 reaches it from a simulator on this computer; for a real phone see docs/runbooks/phone.md.)"
+			: "",
+	]
+		.filter((line) => line !== "")
+		.join("\n");
 }
 
 /** The fictional desk's photos, apart from the real one's folder. */
@@ -489,6 +542,13 @@ async function main(): Promise<void> {
 		plan.owner,
 		false,
 	);
+	const phoneApi = start(
+		"the phone API",
+		tsx,
+		["src/cli/phone_api_server.ts"],
+		plan.phone_api,
+		false,
+	);
 	const site = start(
 		"the website",
 		tsx,
@@ -528,6 +588,16 @@ async function main(): Promise<void> {
 		(await until(`${siteUrl}healthz`, site, 60))
 			? `  The website: ${siteUrl}`
 			: "testdrive: the website did not come up; everything else runs.",
+	);
+	const phoneHost = plan.phone_api.PHONE_API_HOST || "127.0.0.1";
+	out(
+		(await until(
+			`http://${phoneHost}:${PORTS.phone_api}/m/v1/healthz`,
+			phoneApi,
+			60,
+		))
+			? phoneHelp(phoneHost, plan.phone_api.OWNER_DATABASE_URL ?? "")
+			: "testdrive: the phone API did not come up; everything else runs.",
 	);
 	out("  Ctrl-C stops everything.\n");
 	const owner = `http://127.0.0.1:${PORTS.owner}/`;
