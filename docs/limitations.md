@@ -1972,3 +1972,24 @@ browser walk was done (that walk is Bobby's). Log: `docs/sessions/2026-11-25-lan
 | FL-147 | The Origin check accepts any name that resolves to this server as its own origin: it compares host and port, not who answers. The browser's Basic login is kept per origin, so such a name has none there (the named limit of Task 1) | open, accepted limit, named 2026-11-29 |
 | FL-148 | `tests/postgres/approvals_race.pgtest.ts` (eight approvals of one message at once, Approve against Change and against Drop, eight campaign approvals, the office role's grants) needed a PostgreSQL server | closed 2026-11-29: `pnpm test:pg` on a throwaway PostgreSQL 17, 33 files, 166 passed |
 | FL-156 | Security review A-1: the follow-up page's cancel (`/follow-ups/run-cancel`) said No to a campaign still waiting for its yes, outside `/approvals` and with no hash. It now acts only on a run that already has its yes; a waiting run is refused and nothing is written. The assistant's tools and `/approvals` cancel as before | fixed in `238b982`; `admin_approvals_edge.test.ts` "run-cancel refuses a campaign that is still waiting for its yes", "run-cancel on an approved run still cancels it" |
+
+## 2026-12-12: the phone API (lane `wt/phone-api`), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/integration/phone_api tests/security/phone_api_owner_only.test.ts` (PGlite, a
+scripted model, fakes; see the session log for the counts at the lane's last commit), plus `pnpm lint`,
+`pnpm typecheck` and `pnpm boundaries`. What it is: `pnpm phone:api` (`src/owner/phone_api/`), the v1 and
+v2 routes of `docs/mobile/api-contract.md`, pairing (`pnpm phone:pair|devices|unpair`, migration 0019) and
+the test drive's phone API. Nothing was run against a real phone, a real PostgreSQL, Tailscale, a real
+model, or a real send. Runbook: `docs/runbooks/phone.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-157 | No real phone has paired or called the API; the mobile app is built in its own lane. Only in-process requests (`app.inject`) prove the routes | open, named 2026-12-12 |
+| FL-158 | Never run on a real PostgreSQL: migration 0019 and the pairing transactions (the lockout's counting under concurrent wrong codes) are proven on PGlite only. `pnpm test:pg` has no phone test yet | open, named 2026-12-12 |
+| FL-159 | Face ID is the app's check: the server cannot see it. The server decides by what the phone saw (hashes, versions, totals, quantities), as the record pages do; a stolen unlocked phone with the app open can approve | open by design, named 2026-12-12 |
+| FL-160 | The phone API and `pnpm owner:server` each run their own assistant runner on one database. Tasks are taken over across runners (silent for 60 s) and a stop is a database flag, but "stop everything" ends the computer control of this process's runner at once and of the other only when its next heartbeat reads the stop | open, named 2026-12-12 |
+| FL-161 | Tailscale `serve` is documented, never run here; the API does not check the Host header (a bearer token, no cookies, and requests with Origin or a cross-site Sec-Fetch-Site are refused) | open, named 2026-12-12 |
+| FL-162 | No rate limit on authenticated routes; `POST /pair` is limited only by the lockout (five wrong codes lock every open code) | open, named 2026-12-12 |
+| FL-163 | Inbox threads read the newest 300 rows of each source (calls, inbound, outbound, simulated outbox): an older contact's thread is missing from the list until a new item comes. No read marks: `unread` equals `needs_reply` | open, named 2026-12-12 |
+| FL-164 | Money in `/money` is the business currency's only (or the first one found); a business with two currencies sees one in the summary (each invoice keeps its own) | open, named 2026-12-12 |
+| FL-165 | Photos sent for stock intake keep their metadata (as FL-42); payments are written from minor units as two-decimal amounts (the office's parser), so a currency with other decimals is not handled | open, named 2026-12-12 |

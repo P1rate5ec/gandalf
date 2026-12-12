@@ -1197,3 +1197,14 @@ still his to check.
   has card words. Masking every 14-19 digit glued group with a Luhn window inside would hide most order and tracking numbers. Named limit
   (FL row with D10's docs) and its own unit after D10, test first (a narrower rule, such as windows that start at the group's first digit,
   measured for over-masking first).
+- **D-131 The phone API is an owner-world server of its own, paired by digest (lane `wt/phone-api`, 2026-12-12).**
+  `pnpm phone:api` composes the owner's assistant as `pnpm owner:server` does, on its own port (127.0.0.1 by
+  default), and is not importable from public code (`owner/phone_api` is under the owner folder; a security test
+  checks it). Paired phones and pairing codes live in `owner_agent_phone_devices` and
+  `owner_agent_phone_pairing_codes` (migration 0019): named `owner_agent_...` so neither the public nor the office
+  role may write them; only SHA-256 digests of codes and tokens are stored; a code lasts 10 minutes, is used
+  once, and five wrong codes lock every open code. Codes are made only by `pnpm phone:pair`, which Bobby runs
+  (invariant 12). Approvals from the phone are decided by each queue's own function, only when the bytes shown
+  are the bytes there now, and the owner agent records them as `owner_phone` (a new `DECIDED_VIA` value; no
+  database check names that column's values). Tasks typed on the phone are stored with source `assistant_page`
+  (the source column has a check; no migration for a new value).

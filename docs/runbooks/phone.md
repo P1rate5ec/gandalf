@@ -1,0 +1,101 @@
+# Runbook: the phone API and pairing the Gandalf phone app
+
+The phone app talks to one server on the owner's computer: `pnpm phone:api`
+(`src/cli/phone_api_server.ts`, contract `docs/mobile/api-contract.md`). It is the owner's world
+only (invariant 1): it has its own port, its own database connection and the owner's assistant,
+and nothing of the public receptionist. Everything it can do is **simulation only** today: no real
+message, call or payment goes out from it (`docs/limitations.md`, section "2026-12-12: the phone API").
+
+Every step below is Bobby's. No agent runs `pnpm phone:pair` against a running instance or reads a
+pairing code or a device token (invariant 12).
+
+## 1. Start it
+
+```sh
+OWNER_DATABASE_URL=postgres://<owner role>@127.0.0.1:5432/<database> pnpm phone:api
+```
+
+| Setting | Default | What it does |
+|---|---|---|
+| `PHONE_API_HOST` | `127.0.0.1` | Where it listens. Leave it unless you mean to: `0.0.0.0` opens it to every network the computer is on. |
+| `PHONE_API_PORT` | `4340` | Its port. |
+| `OWNER_DATABASE_URL` | none (required) | As for `pnpm owner:server`. |
+| `OWNER_BUSINESS_CONFIG`, `SITE_LINK_SECRET`, `RESALE_DIR`, `OWNER_AGENT_*`, `ANTHROPIC_API_KEY` | as `pnpm owner:server` | The assistant behind Ask. Without a model key Ask answers "the assistant is off"; everything else works. |
+
+It refuses to start with `NODE_ENV=production`, and the database must already be migrated
+(`pnpm db:migrate`, migration 0019 adds the paired phones).
+
+In the test drive (`pnpm testdrive`) it starts by itself on `127.0.0.1:4340` over the fictional
+business, and the test drive prints the pairing command to run.
+
+## 2. Pair a phone
+
+```sh
+OWNER_DATABASE_URL=... pnpm phone:pair --url <base url>
+```
+
+- It prints a QR code and an 8-character code (`ABCD-EFGH`). Open the Gandalf app, choose Pair, and
+  scan the QR (or type the address and the code).
+- The code works **once**, for **10 minutes**. **Five wrong codes** lock every open code: run
+  `pnpm phone:pair` again for a new one.
+- The phone gets its own device token, kept in the phone's Keychain / Keystore. The computer keeps
+  only the token's SHA-256, so no one can read it back from the database.
+- `--url` is the address the phone will use, ending in `/m/v1`. It must be `https://`, or `http://` on
+  this computer or a private network (`127.x`, `10.x`, `192.168.x`, `172.16-31.x`, `100.x`). Without
+  `--url` it is `http://127.0.0.1:4340/m/v1` (a simulator on this computer).
+
+Which address to give:
+
+| Where the phone is | `--url` |
+|---|---|
+| A simulator or emulator on this computer | default (iOS simulator); Android emulator: `http://10.0.2.2:4340/m/v1` (start with `PHONE_API_HOST=127.0.0.1`) |
+| On the same Wi-Fi, for a test | `http://<computer's LAN address>:4340/m/v1`, with `PHONE_API_HOST=<that address>` |
+| Anywhere (recommended) | `https://<computer>.<tailnet>.ts.net/m/v1` through Tailscale, section 3 |
+
+## 3. Reach the computer away from home: Tailscale
+
+Tailscale makes a private network of your own devices; nothing is opened to the internet.
+
+1. Install Tailscale on the computer and on the phone, and sign in to the same account on both
+   (an account is Bobby's to create: invariant 8).
+2. Keep the phone API on `127.0.0.1` (the default) and let Tailscale carry it, with HTTPS:
+
+   ```sh
+   tailscale serve --bg --https=443 http://127.0.0.1:4340
+   ```
+
+   This serves `https://<computer>.<tailnet>.ts.net/` to your tailnet only (not `tailscale funnel`,
+   which would open it to the internet: do not use funnel for this).
+3. Pair with that address: `pnpm phone:pair --url https://<computer>.<tailnet>.ts.net/m/v1`.
+4. Check from the phone's browser: `https://<computer>.<tailnet>.ts.net/m/v1/healthz` shows
+   `{"ok":true,"version":1}`. Every other address needs the app's token.
+
+To stop sharing: `tailscale serve --https=443 off` (or `tailscale serve reset`).
+
+## 4. See and unpair phones
+
+```sh
+pnpm phone:devices          # id, name, when paired, last seen, active or unpaired
+pnpm phone:unpair <id>      # that phone's token stops working at once
+```
+
+Unpair a phone that is lost, sold or replaced. The app then shows the pairing screen. Pair again with
+`pnpm phone:pair`.
+
+## 5. What the phone cannot do
+
+Pairing, unpairing, carrier accounts and numbers, the business file, the price book import, the
+negotiation policy, deleting a contact, and the computer-control setup stay on the computer
+(`docs/mobile/feature-inventory.md`, section 10). Every act that moves money or sends to a customer
+asks the phone's Face ID first, and the computer acts only if what the phone showed is still what is
+on record.
+
+## 6. If something is wrong
+
+| Sign | Cause and fix |
+|---|---|
+| The app shows the pairing screen | The token was unpaired, or this is another database. Pair again. |
+| `pair_refused` | Wrong, used, expired or locked code. Run `pnpm phone:pair` again. |
+| Ask says the assistant is off | No model key in the phone API's shell. |
+| `phone API: OWNER_DATABASE_URL is missing` | Set it, as for `pnpm owner:server`. |
+| `schema is behind` | Run `pnpm db:migrate` (as the owner role). |
