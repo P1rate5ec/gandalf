@@ -153,3 +153,36 @@ test("pair over HTTP: the code once, a token that works", async () => {
 	});
 	expect(again.statusCode).toBe(403);
 });
+
+test("the assistant's question, answered from the phone", async () => {
+	const llm = new RoleLlm({
+		orchestrator: [
+			{ calls: [{ name: "ask_owner", args: { question: "Which gate?" } }] },
+			"Thanks.",
+		],
+	});
+	h = await harness({ runner: (deps) => createRunner(deps, llm) });
+	const p = h;
+	const asked = await p.post("/ask", { text: "Plan the visit" });
+	const q = await until(
+		"a question",
+		async () => (await p.get("/ask/questions")).body.questions[0],
+	);
+	expect(q).toMatchObject({ question: "Which gate?" });
+	expect((await p.get("/today")).body.needs_you).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({ kind: "question", detail: "Which gate?" }),
+		]),
+	);
+	expect(
+		(await p.post(`/ask/questions/${q.id}`, { answer: "The side gate." })).body,
+	).toEqual({ answered: true });
+	expect(
+		(await p.post(`/ask/questions/${q.id}`, { answer: "again" })).status,
+	).toBe(409);
+	await until(
+		"done",
+		async () =>
+			(await p.get(`/ask/${asked.body.task_id}`)).body.state === "done",
+	);
+});

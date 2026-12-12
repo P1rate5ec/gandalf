@@ -51,6 +51,9 @@ const draftBody = z.strictObject({
 	channel: z.enum(["sms", "email"]),
 	body: z.string().trim().min(1).max(4000),
 });
+const answerBody = z.strictObject({
+	answer: z.string().trim().min(1).max(4000),
+});
 const changeBody = z.strictObject({
 	shown_sha256: sha,
 	body: z.string().min(1).max(4000),
@@ -379,6 +382,48 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 				default:
 					return { outcome: "changed" };
 			}
+		},
+	);
+
+	// --- the assistant's questions to the owner ---------------------------------------------
+	app.get("/ask/questions", async () => ({
+		questions: (await ctx.surface.questions()).map((q) => ({
+			id: q.id,
+			from: clean(q.run),
+			question: clean(q.question),
+		})),
+	}));
+	app.post<{ Params: { id: string } }>(
+		"/ask/questions/:id",
+		async (req, reply) => {
+			const body = answerBody.safeParse(req.body);
+			if (!body.success)
+				return send(
+					reply,
+					400,
+					"bad_request",
+					"Type an answer, up to 4000 characters.",
+				);
+			if (clean(body.data.answer) !== body.data.answer)
+				return send(
+					reply,
+					422,
+					"bad_words",
+					"A card number is never given to the assistant.",
+				);
+			const done = await ctx.surface.answer({
+				question_id: req.params.id,
+				answer: body.data.answer,
+				via: "owner_phone",
+			});
+			return done.ok
+				? { answered: true }
+				: send(
+						reply,
+						done.code === "not_found" ? 404 : 409,
+						done.code,
+						"This question is not waiting.",
+					);
 		},
 	);
 

@@ -265,7 +265,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"adapters/reply_judge": ["@anthropic-ai/sdk"],
 			"adapters/spool": ["zod"],
 			"adapters/stock_describer": ["@anthropic-ai/sdk"],
-			cli: ["yaml"],
+			// 2026-12-12: the terminal QR of pnpm phone:pair.
+			cli: ["uqr", "yaml"],
 			config: ["yaml", "zod"],
 			db: ["@electric-sql/pglite", "drizzle-orm", "pg"],
 			domain: ["libphonenumber-js", "yaml", "zod"],
@@ -280,6 +281,8 @@ describe("BR-3 each folder imports only the packages its row of the allow-list n
 			"http/site": ["fastify", "pino", "zod"],
 			// 2026-11-24: the owner's own server (src/owner/http).
 			"owner/http": ["fastify", "zod"],
+			// 2026-12-12: the phone API (src/owner/phone_api).
+			"owner/phone_api": ["fastify", "zod"],
 			services: ["drizzle-orm", "libphonenumber-js", "zod"],
 			simulator: ["yaml", "zod"],
 			tools: ["zod"],
