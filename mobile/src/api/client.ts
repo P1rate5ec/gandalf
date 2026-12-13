@@ -188,6 +188,9 @@ export class GandalfClient implements GandalfApi {
 			res = await this.doFetch(`${this.baseUrl}${path}`, init);
 		} catch {
 			// No detail from the network layer is shown or logged: it can carry the URL and headers.
+			// A change that timed out may have reached the computer and been done (D-159): say so.
+			if (method === "POST" && controller?.signal.aborted === true)
+				throw new ApiError("offline", "no_answer", "The computer didn't answer in time.", null);
 			throw new ApiError("offline", "offline", PLAIN.offline, null);
 		} finally {
 			if (timer) clearTimeout(timer);

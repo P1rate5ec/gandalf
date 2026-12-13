@@ -26,6 +26,7 @@ export const REFUSAL_WORDS: Record<string, string> = {
 	no_hold_end: "Say until when it is held: a time still to come.",
 	not_enough: "There aren't that many for sale.",
 	offline: "Can't reach your computer. Nothing was sent.",
+	no_answer: "The computer didn't answer in time, so the phone can't tell whether it was done. Look again before trying it again.",
 	rate_limited: "The computer is getting too many requests from this phone. Wait a few seconds and try again. Nothing was done.",
 	wrong_host: "The computer doesn't answer to the name this phone uses. Pair again with the address pnpm phone:pair shows. Nothing was done.",
 };
@@ -35,7 +36,7 @@ const SERVER_SAYS = new Set(["invalid_transition", "not_allowed", "invalid_input
 
 export function refusalWords(e: unknown): string {
 	if (isApiError(e)) {
-		if (e.kind === "offline") return REFUSAL_WORDS.offline!;
+		if (e.kind === "offline") return e.code === "no_answer" ? REFUSAL_WORDS.no_answer! : REFUSAL_WORDS.offline!;
 		if (SERVER_SAYS.has(e.code) && e.message) return `${e.message} Nothing was done.`;
 		const ours = REFUSAL_WORDS[e.code];
 		if (ours) return ours;

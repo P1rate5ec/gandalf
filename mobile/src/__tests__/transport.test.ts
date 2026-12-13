@@ -73,3 +73,37 @@ describe("the computer's new refusals in plain words (D-159)", () => {
 		);
 	});
 });
+
+describe("offline: what the phone can honestly say (D-159)", () => {
+	const hang = () => (_url: string, init?: RequestInit) =>
+		new Promise<Response>((_resolve, reject) => {
+			init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+		});
+
+	it("a change that got no answer in time may have been done: the phone says so, not 'nothing was sent'", async () => {
+		const c = new GandalfClient({ baseUrl: "https://office.tail1234.ts.net", token: "t", fetch: hang() as never, timeoutMs: 10 });
+		const err = await c.stopEverything().catch((e) => e);
+		expect(err).toMatchObject({ kind: "offline", code: "no_answer" });
+		expect(refusalWords(err)).toBe(
+			"The computer didn't answer in time, so the phone can't tell whether it was done. Look again before trying it again.",
+		);
+	});
+
+	it("a read that got no answer in time is plainly offline", async () => {
+		const c = new GandalfClient({ baseUrl: "https://office.tail1234.ts.net", token: "t", fetch: hang() as never, timeoutMs: 10 });
+		const err = await c.inbox().catch((e) => e);
+		expect(err).toMatchObject({ kind: "offline", code: "offline" });
+	});
+
+	it("a change that could not be sent at all is 'nothing was sent'", async () => {
+		const c = new GandalfClient({
+			baseUrl: "https://office.tail1234.ts.net",
+			token: "t",
+			fetch: async () => {
+				throw new TypeError("Network request failed");
+			},
+		});
+		const err = await c.stopEverything().catch((e) => e);
+		expect(refusalWords(err)).toBe("Can't reach your computer. Nothing was sent.");
+	});
+});

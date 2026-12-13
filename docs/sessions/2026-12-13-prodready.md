@@ -68,3 +68,9 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   `--coverage` (the istanbul path that uses glob) ran; `expo export --platform web` (offline) exit 0;
   `@expo/fingerprint` created a fingerprint. Then applied to the worktree: same results. Lockfile
   resolves only from registry.npmjs.org (1109 entries, 0 elsewhere).
+- Offline review (mobile): loads show `ErrorView` (offline: "Can't reach your computer", retry);
+  the events poll and badges stay quiet offline; nothing stale is shown as current (no cache, by
+  design). One wording was not honest: a POST that timed out said "Nothing was sent", though the
+  computer may have done it. Tests first (`transport.test.ts`, 1 red), then code `no_answer`:
+  "The computer didn't answer in time, so the phone can't tell whether it was done. Look again
+  before trying it again." jest 258 passed.
