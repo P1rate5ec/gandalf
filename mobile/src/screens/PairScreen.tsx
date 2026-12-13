@@ -168,7 +168,7 @@ export default function PairScreen() {
 				{mock ? (
 					<Card tone="accent">
 						<Txt variant="heading">Practice mode</Txt>
-						<Txt muted>This build has no computer behind it. Use any address and any 8-character code to look around with made-up data.</Txt>
+						<Txt muted>This build has no computer behind it. Use any name as the address (like office.ts.net) and any 8-character code to look around with made-up data.</Txt>
 					</Card>
 				) : null}
 

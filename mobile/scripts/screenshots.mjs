@@ -209,6 +209,14 @@ for (const scheme of ["light", "dark"]) {
 	await shot(page, `${p}28-stock-intake`);
 	await open(page, "/stock/requests");
 	await shot(page, `${p}29-stock-requests`);
+	if (scheme === "light") {
+		// Approved holds, with when they end and Let it go.
+		await page.getByTestId("requests-view-approved").click();
+		await settle(page, 700);
+		await shot(page, `${p}29b-stock-holds`);
+		// A job's photo form after picking a photo is not reachable without a file chooser; the job
+		// screen's end shows the photos (fetched with the header) and the add buttons.
+	}
 
 	if (scheme === "light") {
 		// The thread's draft: edit, send, drop.

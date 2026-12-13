@@ -79,7 +79,7 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 
 	return (
 		<Screen>
-			<ScreenHeader title="Buyer requests" back subtitle="Holds and purchases waiting for your yes, and holds you approved" />
+			<ScreenHeader title="Buyer requests" back subtitle="Holds and purchases buyers asked for" />
 			<View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>
 				<Chips value={view} onChange={setView} options={VIEWS} testID="requests-view" />
 			</View>
@@ -106,7 +106,7 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 									<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
 										<Pill label={plainWord(q.kind)} tone="primary" />
 										{held ? <Pill label={q.hold_ends ? `Held until ${formatWhen(q.hold_ends, tz)}` : "Held"} tone="good" /> : <Pill label="Face ID needed" tone="accent" />}
-										<Pill label={formatShort(q.at, tz)} />
+										<Pill label={`Asked ${formatShort(q.at, tz)}`} />
 									</View>
 									<Txt variant="heading">{q.product}</Txt>
 									<Txt>{`${q.quantity} × ${q.unit_price ? formatMoney(q.unit_price) : "no price set"}`}</Txt>
