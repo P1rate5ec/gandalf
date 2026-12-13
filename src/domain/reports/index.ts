@@ -83,12 +83,28 @@ export function percent(part: number, whole: number): number | null {
 	return Math.floor((part * 200 + whole) / (whole * 2));
 }
 
-/** "Week of Mon 8 Dec" or "December 2026", for a bucket's first day. */
+const MONTHS = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+] as const;
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+
+/** "Week of Mon 8 Dec" or "December 2026", for a bucket's first day; the same on every machine. */
 export function bucketLabel(period: ReportPeriod, key: string): string {
 	const date = Temporal.PlainDate.from(key);
-	if (period === "month")
-		return date.toLocaleString("en-CA", { month: "long", year: "numeric" });
-	return `Week of ${date.toLocaleString("en-CA", { weekday: "short", day: "numeric", month: "short" })}`;
+	const month = MONTHS[date.month - 1] ?? "";
+	if (period === "month") return `${month} ${date.year}`;
+	return `Week of ${DAYS[date.dayOfWeek - 1]} ${date.day} ${month.slice(0, 3)}`;
 }
 
 /** Minutes in plain words: "12 min", "3 h 5 min", "2 days 4 h". */

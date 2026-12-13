@@ -41,6 +41,7 @@ import {
 } from "../owner/phone_api/pairing_key.js";
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
+import { weeklyBriefTick } from "../services/owner/weekly_brief_send.js";
 import { checkDatabase } from "../services/readiness.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
@@ -59,6 +60,8 @@ import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
 const RESUME_MS = 60_000;
+/** How often the phone server looks whether the weekly brief is due (D-167). */
+const WEEKLY_BRIEF_EVERY_MS = 60_000;
 
 export interface PhoneApiSettings {
 	readonly host: string;
@@ -194,6 +197,7 @@ async function main(): Promise<void> {
 		allowed_hosts: settings.allowed_hosts,
 	});
 	let resumer: ReturnType<typeof setInterval> | undefined;
+	let weekly: ReturnType<typeof setInterval> | undefined;
 	stopOnSignals({
 		signals: process,
 		timeout_ms: SHUTDOWN_TIMEOUT_MS,
@@ -204,6 +208,7 @@ async function main(): Promise<void> {
 				name: "the listener",
 				run: async () => {
 					if (resumer !== undefined) clearInterval(resumer);
+					if (weekly !== undefined) clearInterval(weekly);
 					await push?.stop();
 					await app.close();
 				},
@@ -220,6 +225,12 @@ async function main(): Promise<void> {
 		RESUME_MS,
 	);
 	resumer.unref();
+	// The weekly brief (D-167): sent when due, once across every process; off until the owner picks a day.
+	weekly = setInterval(
+		() => void weeklyBriefTick(deps).catch(() => null),
+		WEEKLY_BRIEF_EVERY_MS,
+	);
+	weekly.unref();
 	process.stdout.write(
 		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
