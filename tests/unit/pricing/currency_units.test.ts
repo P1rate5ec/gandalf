@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import {
 	minorDigits,
 	minorToDecimal,
+	OFFICE_LEDGER_DIGITS,
+	officeLedgerDecimal,
 } from "../../../src/domain/pricing/currency_units.js";
 
 describe("minor digits", () => {
@@ -41,5 +43,25 @@ describe("minor units as decimal words, exact", () => {
 		expect(minorToDecimal(Number.NaN, "CAD")).toBeUndefined();
 		expect(minorToDecimal(Number.MAX_SAFE_INTEGER + 2, "CAD")).toBeUndefined();
 		expect(minorToDecimal(100, "nope")).toBeUndefined();
+	});
+});
+
+// Review n3 (2026-12-13): the office ledger's words are decided here, not in a route.
+describe("officeLedgerDecimal", () => {
+	test("hundredths only, exactly, by integer arithmetic", () => {
+		expect(OFFICE_LEDGER_DIGITS).toBe(2);
+		expect(officeLedgerDecimal(250001, "CAD")).toBe("2500.01");
+		expect(officeLedgerDecimal(5, "USD")).toBe("0.05");
+		expect(officeLedgerDecimal(0, "CAD")).toBe("0.00");
+	});
+
+	test("refuses a currency whose minor unit is not a hundredth, or what is not money", () => {
+		expect(officeLedgerDecimal(500, "JPY")).toBeUndefined();
+		expect(officeLedgerDecimal(1234, "KWD")).toBeUndefined();
+		expect(officeLedgerDecimal(100, "XYZ")).toBeUndefined();
+		expect(officeLedgerDecimal(1.5, "CAD")).toBeUndefined();
+		expect(
+			officeLedgerDecimal(Number.MAX_SAFE_INTEGER + 2, "CAD"),
+		).toBeUndefined();
 	});
 });
