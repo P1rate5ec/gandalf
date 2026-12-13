@@ -328,8 +328,16 @@ describe("Idempotency-Key", () => {
 		const body = { channel: "sms", body: "On my way, ten minutes." };
 		const one = await keyed(`/inbox/${CONTACT}/draft`, KEY_A, body);
 		const two = await keyed(`/inbox/${CONTACT}/draft`, KEY_A, body);
-		expect(one.body).toMatchObject({ state: "awaiting_approval" });
-		expect(two.body).toEqual(one.body);
+		expect(one.body).toMatchObject({
+			state: "awaiting_approval",
+			body: "On my way, ten minutes.",
+		});
+		// The replay record keeps no words: the replayed answer is the same but for them.
+		const { body: _words, ...rest } = one.body as Record<string, unknown>;
+		expect(two.body).toEqual(rest);
+		expect(two.replay).toBe(true);
+		const [kept] = await h.deps.db.select().from(ownerAgentPhoneIdempotency);
+		expect(kept?.response).not.toContain("ten minutes");
 		expect(await rows(outboundMessages)).toBe(before + 1);
 		const [row] = await h.deps.db
 			.select()

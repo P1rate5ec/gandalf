@@ -176,10 +176,7 @@ export function registerField(app: FastifyInstance, ctx: PhoneContext): void {
 			await finishKey(services, {
 				...claimed,
 				status: reply.statusCode,
-				body:
-					typeof payload === "string"
-						? payload
-						: JSON.stringify({ done: true }),
+				body: replayRecord(payload),
 			});
 		} catch (error) {
 			// The claim stays "running": a retry is told the computer is unsure, never done twice.
@@ -245,6 +242,35 @@ export function registerField(app: FastifyInstance, ctx: PhoneContext): void {
 			}
 		},
 	);
+}
+
+/**
+ * Answer fields that carry words the owner or a customer wrote (a draft's text, a caption, a note).
+ * The replay record keeps none of them, so it holds no personal words for its seven days; a replayed
+ * answer is the first one without these fields.
+ */
+export const WORD_FIELDS = [
+	"body",
+	"text",
+	"caption",
+	"words",
+	"owner_words",
+] as const;
+
+/** What the replay record keeps of an answer: the JSON with the word fields left out. */
+export function replayRecord(payload: unknown): string {
+	if (typeof payload !== "string") return JSON.stringify({ done: true });
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(payload);
+	} catch {
+		return JSON.stringify({ done: true });
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+		return JSON.stringify({ done: true });
+	const kept: Record<string, unknown> = { ...parsed };
+	for (const field of WORD_FIELDS) delete kept[field];
+	return JSON.stringify(kept);
 }
 
 const noteShape = (n: {
