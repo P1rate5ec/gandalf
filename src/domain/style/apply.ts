@@ -133,7 +133,7 @@ function joinAfterGreeting(
 		/[,—-]$/.test(greeting) &&
 		first !== "I" &&
 		!first.startsWith("I'") &&
-		/^\p{Lu}\p{Ll}*$/u.test(first) &&
+		/^\p{Lu}[\p{Ll}']*$/u.test(first) &&
 		inVocabulary(first.toLowerCase()) &&
 		rest.startsWith(first);
 	return `${greeting} ${lowerable ? first.toLowerCase() + rest.slice(first.length) : rest}`;

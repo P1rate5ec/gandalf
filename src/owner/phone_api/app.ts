@@ -11,6 +11,7 @@ import {
 	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -232,6 +233,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 		async (scoped) => {
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
+			registerStyle(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);
