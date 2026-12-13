@@ -133,7 +133,7 @@ describe("GandalfClient v1 as built and v2", () => {
 		["leads", (c: GandalfClient) => c.leads(), "GET", "/leads", undefined],
 		["appointments", (c: GandalfClient) => c.appointments(), "GET", "/appointments", undefined],
 		["tasks", (c: GandalfClient) => c.tasks(), "GET", "/tasks", undefined],
-		["closeTask", (c: GandalfClient) => c.closeTask("t1"), "POST", "/tasks/t1/close", undefined],
+		["closeTask", (c: GandalfClient) => c.closeTask("t1", { updated_at: "2026-12-13T10:00:00.000Z" }), "POST", "/tasks/t1/close", { seen: { updated_at: "2026-12-13T10:00:00.000Z" } }],
 		["unanswered", (c: GandalfClient) => c.unanswered(), "GET", "/unanswered", undefined],
 		["alerts", (c: GandalfClient) => c.alerts(), "GET", "/alerts", undefined],
 		["ackAlert", (c: GandalfClient) => c.ackAlert("a1"), "POST", "/alerts/a1/ack", undefined],
@@ -151,6 +151,7 @@ describe("GandalfClient v1 as built and v2", () => {
 		["disputeInvoice", (c: GandalfClient) => c.disputeInvoice("i1", true), "POST", "/invoices/i1/dispute", { disputed: true }],
 		["stockItem", (c: GandalfClient) => c.stockItem("s1"), "GET", "/stock/s1", undefined],
 		["stockRequests", (c: GandalfClient) => c.stockRequests(), "GET", "/stock/requests", undefined],
+		["stockRequests(approved)", (c: GandalfClient) => c.stockRequests("approved"), "GET", "/stock/requests?status=approved", undefined],
 		["decideStockRequest approve", (c: GandalfClient) => c.decideStockRequest("r1", "approve", { quantity: 1, unit_price_minor: 38000, currency: "CAD" }, "2026-12-16T12:00:00.000Z"), "POST", "/stock/requests/r1", { answer: "approve", seen: { quantity: 1, unit_price_minor: 38000, currency: "CAD" }, hold_until: "2026-12-16T12:00:00.000Z" }],
 		["decideStockRequest decline", (c: GandalfClient) => c.decideStockRequest("r1", "decline", { quantity: 1, unit_price_minor: null, currency: null }), "POST", "/stock/requests/r1", { answer: "decline", seen: { quantity: 1, unit_price_minor: null, currency: null } }],
 		["cancelStockRequest", (c: GandalfClient) => c.cancelStockRequest("r1", { quantity: 2, unit_price_minor: 100, currency: "CAD" }), "POST", "/stock/requests/r1/cancel", { seen: { quantity: 2, unit_price_minor: 100, currency: "CAD" } }],
@@ -199,5 +200,96 @@ describe("GandalfClient v1 as built and v2", () => {
 	it.each(["not_found", "already_answered", "holds_card", "unavailable"])("passes the approval refusal %s on as its code", async (code) => {
 		const { c } = client({ error: code, message: "x" }, code === "not_found" ? 404 : code === "unavailable" ? 503 : 409);
 		await expect(c.answerApproval("message:m1", "approve", "ab")).rejects.toMatchObject({ code });
+	});
+});
+
+describe("the address rule (review m1/m2)", () => {
+	it.each([
+		["http://127.0.0.1:4340/m/v1", "http://127.0.0.1:4340/m/v1"],
+		["http://localhost:4340", "http://localhost:4340/m/v1"],
+		["http://10.0.0.5:4340", "http://10.0.0.5:4340/m/v1"],
+		["http://172.16.0.1", "http://172.16.0.1/m/v1"],
+		["http://172.31.255.254", "http://172.31.255.254/m/v1"],
+		["http://192.168.1.20:4340/", "http://192.168.1.20:4340/m/v1"],
+		["http://100.64.0.1:4340", "http://100.64.0.1:4340/m/v1"],
+		["http://100.127.255.255", "http://100.127.255.255/m/v1"],
+		["https://office.tailnet.ts.net", "https://office.tailnet.ts.net/m/v1"],
+		["office.tailnet.ts.net", "https://office.tailnet.ts.net/m/v1"],
+		["https://8.8.8.8:4340/m/v1", "https://8.8.8.8:4340/m/v1"],
+	])("accepts %s", (raw, url) => {
+		expect(normalizeBaseUrl(raw)).toBe(url);
+	});
+
+	it.each([
+		"http://10.evil.example/m/v1",
+		"http://127.attacker.example/m/v1",
+		"http://100.1.2.3:4340/m/v1",
+		"http://100.128.0.1/m/v1",
+		"http://172.32.0.1/m/v1",
+		"http://172.15.0.1/m/v1",
+		"http://192.169.1.1/m/v1",
+		"http://8.8.8.8/m/v1",
+		"http://office.ts.net/m/v1",
+		"http://localhost.evil.example/m/v1",
+		"http://010.0.0.1/m/v1",
+		"http://[::1]:4340/m/v1",
+		"https://user:pw@office.ts.net/m/v1",
+		"https://user@office.ts.net/m/v1",
+		"http://bobby@127.0.0.1/m/v1",
+		"https://office.ts.net/m/v1?x=1",
+		"https://office.ts.net/m/v1#frag",
+		"https://office.ts.net/../m/v1",
+		"ftp://office.ts.net",
+		"javascript:alert(1)",
+		"",
+	])("refuses %s", (raw) => {
+		expect(() => normalizeBaseUrl(raw)).toThrow(ApiError);
+	});
+
+	it("the pairing QR keeps the same rule", () => {
+		const qr = (u: string) => `gandalf-pair:v1?url=${encodeURIComponent(u)}&code=ABCD2345`;
+		expect(parsePairingQr(qr("http://192.168.1.20:4340/m/v1"))).toEqual({ url: "http://192.168.1.20:4340/m/v1", code: "ABCD2345" });
+		expect(parsePairingQr(qr("http://10.evil.example/m/v1"))).toBeNull();
+		expect(parsePairingQr(qr("http://100.1.2.3:4340/m/v1"))).toBeNull();
+		expect(parsePairingQr(qr("https://u:p@office.ts.net/m/v1"))).toBeNull();
+		expect(parsePairingQr(qr("office.ts.net"))).toBeNull();
+	});
+
+	it("a client with a stored address that breaks the rule sends nothing", async () => {
+		const calls: Call[] = [];
+		const c = new GandalfClient({ baseUrl: "http://office.example/m/v1", token: "t", fetch: fakeFetch(200, {}, calls) });
+		await expect(c.me()).rejects.toMatchObject({ kind: "local", code: "bad_address" });
+		expect(calls).toHaveLength(0);
+	});
+});
+
+describe("redirects and 401s (review m2, n5)", () => {
+	it("asks fetch to refuse redirects on every call", async () => {
+		const calls: Call[] = [];
+		const c = new GandalfClient({ baseUrl: "https://x.example", token: "t", fetch: fakeFetch(200, { threads: [] }, calls) });
+		await c.inbox();
+		expect(calls[0]?.init?.redirect).toBe("error");
+	});
+
+	it("refuses an answer that was redirected anyway", async () => {
+		const c = new GandalfClient({
+			baseUrl: "https://x.example",
+			token: "t",
+			fetch: async () => {
+				const r = new Response(JSON.stringify({ threads: [] }), { status: 200 });
+				Object.defineProperty(r, "redirected", { value: true });
+				return r;
+			},
+		});
+		await expect(c.inbox()).rejects.toMatchObject({ code: "redirected" });
+	});
+
+	it("a 401 without {error: unpaired} keeps the pairing", async () => {
+		const onUnpaired = jest.fn();
+		const c = new GandalfClient({ baseUrl: "https://x.example", token: "t", onUnpaired, fetch: fakeFetch(401, { error: "proxy_auth" }) });
+		await expect(c.me()).rejects.toMatchObject({ kind: "server", status: 401, code: "proxy_auth" });
+		const bare = new GandalfClient({ baseUrl: "https://x.example", token: "t", onUnpaired, fetch: async () => new Response("<html>401</html>", { status: 401 }) });
+		await expect(bare.me()).rejects.toMatchObject({ kind: "server", status: 401 });
+		expect(onUnpaired).not.toHaveBeenCalled();
 	});
 });

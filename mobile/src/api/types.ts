@@ -10,19 +10,28 @@ export type Me = {
 	device_id: string;
 	device_name: string;
 	business: { name: string | null; timezone: string; phone: string | null };
-	/** True while nothing real can be sent. */
+	/**
+	 * True while nothing real can be sent. Since 2026-12-13 the computer says true unless sending is
+	 * positively on (review m3); the app treats anything but `false` as simulation.
+	 */
 	simulation: boolean;
+	/** Whether sending is on, when the computer says (review m3). `not_known`: a stale or unreadable heartbeat. */
+	sending?: "on" | "off" | "not_known";
 	drivers: { name: string; state: DriverState }[];
 };
 
+/**
+ * Where a link points. Since 2026-12-13 every `/today` link carries an `id`, and `tasks`, `alerts`
+ * and `unanswered` are tabs too. A tab the app doesn't know falls back to Today.
+ */
 export type TabLink = {
-	tab: "approve" | "inbox" | "jobs" | "money" | "ask";
+	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | (string & {});
 	id?: string;
 };
 
 export type NeedsYou = {
 	id: string;
-	kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task";
+	kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task" | "alert" | "unanswered";
 	title: string;
 	detail: string;
 	at: string;
@@ -47,6 +56,10 @@ export type Today = {
 		new_leads: number;
 		approvals: number;
 		unpaid_invoices: number;
+		/** Unacknowledged owner alerts (since 2026-12-13; absent from an older computer). */
+		alerts?: number;
+		/** Open unanswered caller questions (since 2026-12-13). */
+		unanswered?: number;
 	};
 };
 
@@ -108,9 +121,13 @@ export type Approval = {
 };
 
 export type ApprovalAnswer = "approve" | "decline";
-export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired";
-/** The computer's refusals of `POST /approvals/:id` (4xx/5xx with these error codes). */
-export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card";
+/** `refused` is accepted too, in case the computer answers a refusal as an outcome (nothing was done). */
+export type ApprovalOutcome = "approved" | "declined" | "changed" | "expired" | "refused";
+/**
+ * The computer's refusals of `POST /approvals/:id` (4xx/5xx with these error codes). `refused`: the
+ * computer would not do it for another reason (review m7; it no longer reports those as `changed`).
+ */
+export type ApprovalRefusal = "not_found" | "already_answered" | "unavailable" | "holds_card" | "refused";
 
 export type AskState =
 	| "running"
@@ -190,6 +207,16 @@ export type Automation = {
 	last_run_at: string | null;
 };
 
+/** `GET /healthz`: the highest version served, and (since 2026-12-13) every version served. */
+export type Health = { ok: boolean; version: number; versions?: number[] };
+
+/**
+ * `POST /stop-everything`. As first built `{ stopped: true }`; after review m4 it also counts what
+ * stopped in the API's own process (`stopped_here`) and what another process will stop at its next
+ * beat (`pending_elsewhere`). Read defensively: any count may be missing.
+ */
+export type StopResult = { stopped: boolean | number; stopped_here?: number; pending_elsewhere?: number };
+
 export type GandalfEvent = { id: number; kind: string; speak: string; link?: TabLink };
 
 export type ApiErrorBody = { error: string; message?: string };
@@ -253,8 +280,13 @@ export type Task = {
 	title: string;
 	body: string | null;
 	created_at: string;
+	/** Sent back as `seen.updated_at` when closing: the computer answers `409 changed` if it moved. */
+	updated_at: string;
 	call_id: string | null;
 };
+
+/** What the phone saw of a task when closing it (required since 2026-12-13). */
+export type SeenTask = { updated_at: string };
 
 export type UnansweredQuestion = {
 	id: string;
@@ -380,8 +412,15 @@ export type StockDetail = {
 	movements: { kind: string; at: string }[];
 };
 
+/** `GET /stock/requests?status=` (2026-12-13). Without `status` the computer lists `pending_owner_approval`. */
+export type StockRequestStatus = "pending_owner_approval" | "approved" | "rejected" | "cancelled" | "fulfilled" | "open" | "all";
+
 export type StockRequest = {
 	id: string;
+	/** Each row's own status (`pending_owner_approval`, `approved`, …); absent from an older computer. */
+	status?: string;
+	/** When an approved hold ends, else null. */
+	hold_ends?: string | null;
 	product: string;
 	quantity: number;
 	kind: string;
@@ -404,6 +443,14 @@ export type PhotoUpload = {
 	blob?: Blob;
 };
 
+/** Where a photo belongs: a stock item's or a job's. */
+export type PhotoOwner = "stock" | "jobs";
+
+/** A photo's bytes as a `data:` URI the image component can show (fetched with the bearer header). */
+export type LoadedPhoto = { uri: string; type: "image/jpeg" | "image/png" | "image/webp"; bytes: number };
+
+export type JobPhotoStage = "before" | "during" | "after" | "issue" | "delivery";
+
 export type AssistantQuestion = { id: string; from: string; question: string };
 
 export type TryResult = { simulated: number; awaiting_approval: number; owner_tasks: number; note: string };
@@ -411,7 +458,7 @@ export type RunResult = { simulated: number; awaiting_approval: number; skipped:
 
 /** Every call the app makes. The real client and the mock both implement it. */
 export interface GandalfApi {
-	healthz(): Promise<{ ok: boolean; version: number }>;
+	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
 	today(): Promise<Today>;
@@ -430,7 +477,9 @@ export interface GandalfApi {
 	switchAutomation(num: number, on: boolean): Promise<Automation>;
 	/** Without `after`: no events, and the id to start from (as built). */
 	events(after?: number): Promise<{ events: GandalfEvent[]; last_id: number }>;
-	stopEverything(): Promise<{ stopped: true }>;
+	stopEverything(): Promise<StopResult>;
+	/** `POST /unpair`: revokes this phone's own token on the computer (review n4). */
+	unpairSelf(): Promise<{ unpaired: boolean }>;
 
 	// v2
 	calls(before?: string): Promise<{ calls: CallSummary[]; next_before: string | null }>;
@@ -441,7 +490,7 @@ export interface GandalfApi {
 	leads(): Promise<{ leads: Lead[] }>;
 	appointments(): Promise<{ appointments: Visit[] }>;
 	tasks(): Promise<{ tasks: Task[] }>;
-	closeTask(id: string): Promise<{ closed: true }>;
+	closeTask(id: string, seen: SeenTask): Promise<{ closed: true }>;
 	unanswered(): Promise<{ questions: UnansweredQuestion[] }>;
 	alerts(): Promise<{ alerts: OwnerAlert[] }>;
 	ackAlert(id: string): Promise<{ acknowledged: true; first: boolean }>;
@@ -458,9 +507,13 @@ export interface GandalfApi {
 	voidInvoice(id: string, seen: SeenInvoice): Promise<{ invoice_id: string }>;
 	disputeInvoice(id: string, disputed: boolean): Promise<{ invoice_id: string }>;
 	stockItem(id: string): Promise<StockDetail>;
+	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */
+	photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto>;
+	/** `POST /jobs/:id/photos` (multipart `photo`, `stage`, `caption`). */
+	addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string): Promise<{ job_id: string; photo_id: string }>;
 	stockIntake(photo: PhotoUpload, words: string): Promise<{ item_id: string; photo_id: string; state: "proposed"; note: string }>;
 	addStockPhoto(id: string, photo: PhotoUpload): Promise<{ item_id: string; photo_id: string }>;
-	stockRequests(): Promise<{ requests: StockRequest[] }>;
+	stockRequests(status?: StockRequestStatus): Promise<{ requests: StockRequest[] }>;
 	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string): Promise<{ outcome: "approved" | "declined"; held: number }>;
 	cancelStockRequest(id: string, seen: SeenRequest): Promise<{ outcome: "cancelled"; released: number }>;
 	askQuestions(): Promise<{ questions: AssistantQuestion[] }>;

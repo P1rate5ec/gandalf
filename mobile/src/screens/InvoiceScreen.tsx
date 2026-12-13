@@ -5,9 +5,9 @@ import type { DocChannel, Invoice, PaymentMethod, SeenInvoice } from "../api/typ
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import type { BiometricResult } from "../lib/biometric";
-import { addDays, amountText, formatDay, formatMoney, formatYmd, parseAmount, plainWord, todayIn } from "../lib/format";
+import { addDays, amountText, formatDay, formatMoney, formatYmd, minorDigits, parseAmount, plainWord, todayIn } from "../lib/format";
 import { afterSheet, useAct } from "../lib/guard";
-import { refusalWords } from "../lib/refusals";
+import { REFUSAL_WORDS, refusalWords } from "../lib/refusals";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
 import { Button, Card, Chips, Field, Loaded, Notice, Pill, Row, RowCard, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
@@ -54,6 +54,12 @@ export default function InvoiceScreen({ confirm }: { confirm?: (p: string) => Pr
 	const facts = (x: Invoice) => `Invoice ${x.number} · ${x.contact ?? "No customer named"}\nTotal ${formatMoney(x.total)} · owed ${formatMoney(x.balance)}`;
 
 	const openPay = (x: Invoice) => {
+		// The office ledger keeps hundredths: a currency with other minor units is recorded on the
+		// computer (the computer refuses it too, 422 unsupported_currency).
+		if (minorDigits(x.total.currency) !== 2) {
+			act.setNotice({ text: REFUSAL_WORDS.unsupported_currency!, tone: "danger" });
+			return;
+		}
 		setAmount(amountText(x.balance));
 		setMethod("e_transfer");
 		setSheet("pay");

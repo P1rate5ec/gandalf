@@ -8,7 +8,8 @@ import { formatDay, formatMoney, orNotSet, plainWord, redactCards } from "../lib
 import { type PickResult, pickPhoto } from "../lib/photo";
 import { refusalWords } from "../lib/refusals";
 import { useSession } from "../session/SessionContext";
-import { Card, Fact, Icon, Loaded, Notice, Pill, Row, RowCard, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { AuthPhoto } from "../ui/AuthPhoto";
+import { Card, Fact, Loaded, Notice, Pill, Row, RowCard, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { stageTone } from "./JobsScreen";
 import { PhotoButtons } from "./parts/PhotoPicker";
@@ -79,8 +80,8 @@ export default function StockItemScreen({ pick = pickPhoto }: { pick?: (source: 
 							{s.photos.length > 0 ? (
 								<View style={styles.photos}>
 									{s.photos.map((p) => (
-										<View key={p.id} style={[styles.photo, { backgroundColor: t.cardAlt, borderColor: t.border }]} accessible accessibilityLabel={`Photo from ${formatDay(p.at, tz)}`}>
-											<Icon name="image-outline" size={28} color={t.muted} />
+										<View key={p.id} style={styles.photo}>
+											<AuthPhoto owner="stock" ownerId={s.id} photoId={p.id} label={`Photo from ${formatDay(p.at, tz)}`} style={styles.picture} testID={`stock-photo-${p.id}`} />
 											<Txt variant="tiny" muted>
 												{formatDay(p.at, tz)}
 											</Txt>
@@ -109,5 +110,6 @@ export default function StockItemScreen({ pick = pickPhoto }: { pick?: (source: 
 
 const styles = StyleSheet.create({
 	photos: { flexDirection: "row", flexWrap: "wrap", gap: space.s },
-	photo: { width: "31.5%", aspectRatio: 1, borderRadius: radius.s, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center", gap: 4 },
+	photo: { width: "31.5%", gap: 2 },
+	picture: { width: "100%", aspectRatio: 1, borderRadius: radius.s },
 });

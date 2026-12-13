@@ -18,8 +18,9 @@ function hostOf(url: string): string {
 
 export default function SettingsScreen() {
 	const t = useTheme();
-	const { me, meError, reloadMe, pairing, unpair, mock } = useSession();
+	const { me, meError, reloadMe, pairing, forget, mock, versions } = useSession();
 	const [confirm, setConfirm] = useState(false);
+	const [busy, setBusy] = useState(false);
 	return (
 		<Screen>
 			<ScreenHeader title="Settings" back />
@@ -42,11 +43,13 @@ export default function SettingsScreen() {
 
 					<SectionTitle>Simulation</SectionTitle>
 					<View style={{ paddingHorizontal: space.l }}>
-						<Card tone={me.simulation ? "accent" : "plain"}>
-							<Txt variant="heading">{me.simulation ? "Simulation is on" : "Simulation is off"}</Txt>
+						<Card tone={me.simulation !== false ? "accent" : "plain"}>
+							<Txt variant="heading">{me.simulation !== false ? "Simulation is on" : "Simulation is off"}</Txt>
 							<Txt muted>
-								{me.simulation
-									? "Nothing real is sent: no texts, emails, calls or payments leave the computer. Messages show as \"Simulated, not sent\". Turning this off is done on the computer."
+								{me.simulation !== false
+									? me.sending === "not_known"
+										? "The computer can't tell right now whether sending is on, so the phone treats it as simulation: nothing is called sent. Check the computer."
+										: "Nothing real is sent: no texts, emails, calls or payments leave the computer. Messages show as \"Simulated, not sent\". Turning this off is done on the computer."
 									: "Approved messages and payments are real. Gandalf still asks before anything goes out."}
 							</Txt>
 						</Card>
@@ -70,12 +73,12 @@ export default function SettingsScreen() {
 
 					<SectionTitle>This phone</SectionTitle>
 					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
-						<Button label="Unpair this phone" kind="danger" icon="unlink" onPress={() => setConfirm(true)} testID="unpair" />
+						<Button label="Unpair this phone" kind="danger" icon="unlink" onPress={() => setConfirm(true)} busy={busy} testID="unpair" />
 						<Txt variant="small" muted>
-							Unpairing forgets the computer on this phone. To cut the phone off from the computer side too, run pnpm phone:unpair on the computer.
+							Unpairing tells the computer to stop accepting this phone's key, then forgets the computer on this phone. If the computer can't be reached, the phone says so: then run pnpm phone:unpair on the computer.
 						</Txt>
-						<Txt variant="tiny" muted style={{ paddingTop: space.l, color: t.muted }}>
-							Gandalf app 1.1.0 · phone contract v1 (as built) and v2
+						<Txt variant="tiny" muted style={{ paddingTop: space.l, color: t.muted }} testID="settings-version">
+							{`Gandalf app 1.2.0 · phone contract v1 and v2 · computer serves ${versions ? versions.map((v) => `v${v}`).join(", ") : "versions not known"}`}
 						</Txt>
 					</View>
 				</ScrollView>
@@ -83,13 +86,14 @@ export default function SettingsScreen() {
 			<ConfirmSheet
 				visible={confirm}
 				title="Unpair this phone?"
-				detail="You'll need a new pairing code from the computer to connect again."
+				detail="The computer stops accepting this phone. You'll need a new pairing code from the computer to connect again."
 				confirmLabel="Unpair"
 				danger
 				onCancel={() => setConfirm(false)}
 				onConfirm={() => {
 					setConfirm(false);
-					void unpair();
+					setBusy(true);
+					void forget().finally(() => setBusy(false));
 				}}
 			/>
 		</Screen>

@@ -136,26 +136,42 @@ describe("Today's needs-you list", () => {
 			{ id: "invoice:i", kind: "invoice", title: "Invoice 1043 is overdue", detail: "", at: "2026-12-12T10:00:00Z", link: { tab: "money", id: "i" } },
 		],
 	};
-	it("folds approvals into one card and adds alerts and unanswered questions", () => {
-		const needs = needsOf(
-			today,
-			[
-				{ id: "al", kind: "urgent_call", status: "queued", call_id: "c", task_id: null, at: "2026-12-12T09:00:00Z", acknowledged_at: null },
-				{ id: "seen", kind: "urgent_call", status: "queued", call_id: "c", task_id: null, at: "2026-12-12T09:00:00Z", acknowledged_at: "2026-12-12T09:05:00Z" },
+	it("puts alerts first, folds approvals, keeps the computer's order, and needs no other call", () => {
+		const one: Today = {
+			...today,
+			needs_you: [
+				...today.needs_you.slice(0, 2),
+				{ id: "alert:al", kind: "alert", title: "Urgent call", detail: "Leak", at: "2026-12-12T09:00:00Z", link: { tab: "alerts", id: "al" } },
+				{ id: "task:t", kind: "callback", title: "Call back Priya", detail: "", at: "2026-12-12T10:00:00Z", link: { tab: "tasks", id: "t" } },
+				{ id: "unanswered:q", kind: "unanswered", title: "Heated floors?", detail: "Heated floors? (asked 3 times)", at: "2026-12-12T00:00:00Z", link: { tab: "unanswered", id: "q" } },
+				today.needs_you[3]!,
 			],
-			[{ id: "q", kind: "fact", label: "Heated floors?", count: 3, first_at: "2026-12-01T00:00:00Z", last_at: "2026-12-12T00:00:00Z", example_call_id: null }],
-		);
-		expect(needs.map((n) => n.href)).toEqual(["/alerts", "/approve", "/tasks", "/invoices/i", "/unanswered"]);
-		expect(needs[0]!.title).toBe("Urgent call alert");
+		};
+		const needs = needsOf(one);
+		expect(needs.map((n) => n.href)).toEqual(["/alerts", "/approve", "/tasks", "/unanswered", "/invoices/i"]);
+		expect(needs[0]).toMatchObject({ id: "alert:al", title: "Urgent call", urgent: true });
 		expect(needs[1]!.title).toBe("2 waiting for your OK");
 	});
-	it("still works when the v2 lists can't be read", () => {
-		expect(needsOf(today, null, null).map((n) => n.id)).toEqual(["approvals", "task:t", "invoice:i"]);
+	it("folds several alerts and several unanswered questions into one card each", () => {
+		const al = (n: number) => ({ id: `alert:${n}`, kind: "alert" as const, title: `Alert ${n}`, detail: "", at: "2026-12-12T09:00:00Z", link: { tab: "alerts", id: String(n) } });
+		const q = (n: number) => ({ id: `unanswered:${n}`, kind: "unanswered" as const, title: `Q${n}`, detail: "", at: "2026-12-12T09:00:00Z", link: { tab: "unanswered", id: String(n) } });
+		const needs = needsOf({ ...today, needs_you: [al(1), al(2), q(1), q(2)] });
+		expect(needs.map((n) => [n.id, n.title])).toEqual([
+			["alerts", "2 urgent alerts"],
+			["unanswered", "Callers asked 2 things Gandalf couldn't answer"],
+		]);
 	});
-	it("sends a task with no id to Tasks and a linked thread to it", () => {
+	it("works with an older computer's list", () => {
+		expect(needsOf(today).map((n) => n.id)).toEqual(["approvals", "task:t", "invoice:i"]);
+	});
+	it("sends tasks, alerts and unanswered links to their lists, and an unknown tab to Today", () => {
 		expect(needHref({ kind: "task", link: { tab: "inbox" } })).toBe("/tasks");
+		expect(needHref({ kind: "task", link: { tab: "tasks", id: "t1" } })).toBe("/tasks");
+		expect(needHref({ kind: "alert", link: { tab: "alerts", id: "a1" } })).toBe("/alerts");
+		expect(needHref({ kind: "unanswered", link: { tab: "unanswered", id: "q1" } })).toBe("/unanswered");
 		expect(needHref({ kind: "callback", link: { tab: "inbox", id: "c 1" } })).toBe("/thread/c%201");
-		expect(needHref({ kind: "question", link: { tab: "ask" } })).toBe("/ask");
+		expect(needHref({ kind: "question", link: { tab: "ask", id: "q" } })).toBe("/ask");
+		expect(needHref({ kind: "task", link: { tab: "somewhere_new", id: "x" } })).toBe("/");
 	});
 });
 

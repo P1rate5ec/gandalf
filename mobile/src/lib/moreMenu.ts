@@ -2,8 +2,9 @@ import type { IconName } from "../ui/components";
 
 /**
  * The More tab's places, in groups. `needs` names the contract version a place requires. The
- * computer's `/healthz` still answers `version: 1` although it serves v2, so the app cannot tell a
- * v1 computer from a v2 one yet; a v2 place on an older computer shows "There is nothing here".
+ * computer's `/healthz` answers `versions`, every contract version it serves on the same base
+ * (`[1, 2]` since 2026-12-13); a place is listed only when its version is in that list. When the
+ * computer can't be asked, every place is listed and an older computer answers what it lacks itself.
  */
 export type MorePlace = { key: string; title: string; detail: string; icon: IconName; href: string; needs: 1 | 2 };
 export type MoreGroup = { title: string; places: MorePlace[] };
@@ -54,12 +55,35 @@ export const MORE_GROUPS: MoreGroup[] = [
 
 export const MORE_PLACES: MorePlace[] = MORE_GROUPS.flatMap((g) => g.places);
 
+/** The contract versions this app speaks. */
+export const CONTRACT_VERSIONS: readonly number[] = [1, 2];
 export const CONTRACT_VERSION = 2;
 
-export function groupsFor(version: number = CONTRACT_VERSION): MoreGroup[] {
-	return MORE_GROUPS.map((g) => ({ ...g, places: g.places.filter((p) => p.needs <= version) })).filter((g) => g.places.length > 0);
+/**
+ * The versions a `/healthz` answer says the computer serves. As built since 2026-12-13 that is
+ * `versions`; an answer without it names only `version` (before that date the computer said `1`
+ * while serving v2, so such a computer gets only its v1 places: fail closed). Null when unreadable.
+ */
+export function servedVersions(h: { version?: unknown; versions?: unknown } | null | undefined): number[] | null {
+	if (!h) return null;
+	if (Array.isArray(h.versions)) {
+		const vs = h.versions.filter((v): v is number => Number.isSafeInteger(v));
+		return vs.length > 0 ? vs : null;
+	}
+	return Number.isSafeInteger(h.version) ? [h.version as number] : null;
 }
 
-export function placesFor(version: number = CONTRACT_VERSION): MorePlace[] {
-	return MORE_PLACES.filter((p) => p.needs <= version);
+/** True when the computer serves v1, the version the app's core (Today, Inbox, Approve, Ask) needs. */
+export function speaksCore(versions: number[] | null): boolean {
+	return versions === null || versions.includes(1);
+}
+
+export function groupsFor(versions: readonly number[] | null = CONTRACT_VERSIONS): MoreGroup[] {
+	const vs = versions ?? CONTRACT_VERSIONS;
+	return MORE_GROUPS.map((g) => ({ ...g, places: g.places.filter((p) => vs.includes(p.needs)) })).filter((g) => g.places.length > 0);
+}
+
+export function placesFor(versions: readonly number[] | null = CONTRACT_VERSIONS): MorePlace[] {
+	const vs = versions ?? CONTRACT_VERSIONS;
+	return MORE_PLACES.filter((p) => vs.includes(p.needs));
 }

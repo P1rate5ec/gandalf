@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Animated, PanResponder, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import type { Approval, ApprovalAnswer } from "../api/types";
 import { useResource } from "../hooks/useResource";
-import { approvalKindLabel, decide, OUTCOME_WORDS } from "../lib/approve";
+import { approvalKindLabel, decide, holdsCard, OUTCOME_WORDS } from "../lib/approve";
 import { type BiometricResult, confirmWithBiometrics } from "../lib/biometric";
 import { formatExpires, formatMoney } from "../lib/format";
 import { useLive } from "../session/LiveContext";
@@ -33,6 +33,7 @@ function SwipeCard({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer
 	const rotate = x.interpolate({ inputRange: [-300, 0, 300], outputRange: ["-4deg", "0deg", "4deg"] });
 	const approveOpacity = x.interpolate({ inputRange: [0, SWIPE], outputRange: [0, 1], extrapolate: "clamp" });
 	const declineOpacity = x.interpolate({ inputRange: [-SWIPE, 0], outputRange: [1, 0], extrapolate: "clamp" });
+	const card = holdsCard(a);
 
 	return (
 		<View testID={`approval-${a.id}`}>
@@ -90,6 +91,11 @@ function SwipeCard({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer
 							{a.payload}
 						</Txt>
 					</View>
+					{card ? (
+						<View style={[styles.money, { backgroundColor: t.dangerSoft }]} testID={`approval-card-${a.id}`}>
+							<Txt color={t.danger}>These words hold a card number, so the phone can't approve them. Approve on the computer, or decline here.</Txt>
+						</View>
+					) : null}
 					<View style={{ flexDirection: "row", gap: space.s }}>
 						<Button
 							label="Decline"
@@ -107,6 +113,7 @@ function SwipeCard({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer
 							icon={a.needs_face_id ? "scan" : "checkmark"}
 							onPress={() => onAnswer("approve")}
 							busy={busy}
+							disabled={card}
 							style={{ flex: 1.4 }}
 							accessibilityLabel={`Approve: ${a.title}`}
 							testID={`approve-${a.id}`}
@@ -152,9 +159,11 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 			}
 			if (Platform.OS !== "web") void Haptics.notificationAsync(res.outcome === "approved" ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
 			const sim = res.outcome === "approved" && me?.simulation ? " Simulation: nothing real was sent." : "";
-			setNotice({ text: `${OUTCOME_WORDS[res.outcome]}${sim}`, tone: res.outcome === "approved" ? "good" : "plain" });
+			const nothingDone = res.outcome === "changed" || res.outcome === "refused";
+			setNotice({ text: `${OUTCOME_WORDS[res.outcome] ?? OUTCOME_WORDS.refused}${sim}`, tone: res.outcome === "approved" ? "good" : nothingDone ? "danger" : "plain" });
 			r.setData((prev) => (prev ? { ...prev, approvals: prev.approvals.filter((x) => x.id !== a.id) } : prev));
-			if (res.outcome === "changed") void r.refresh();
+			// It changed or was refused: read the list again (the words, and so the hash, may be new).
+			if (nothingDone) void r.refresh();
 			void live.refreshApprovals();
 		} catch (e) {
 			const message = e instanceof Error ? e.message : "Something went wrong.";

@@ -10,22 +10,25 @@ export type DecideResult =
 	| { done: false; why: "refused"; refusal: ApprovalRefusal; message: string }
 	| { done: false; why: "biometric" | "card_number" | "not_what_was_shown"; message: string; unavailable?: boolean };
 
-const REFUSALS: ApprovalRefusal[] = ["not_found", "already_answered", "unavailable", "holds_card"];
+const REFUSALS: ApprovalRefusal[] = ["not_found", "already_answered", "unavailable", "holds_card", "refused"];
 
 /**
  * The digest to send for what this phone showed, or null when the computer's `payload_sha256` is
  * not the digest of those bytes.
  *
- * As built (src/owner/phone_api/approvals.ts) the computer checks `shown_sha256` against the SHA-256
- * of the UTF-8 payload it lists: for `message`, `follow_up` and `campaign` that is exactly the
- * `payload` string; for `assistant` it is the stored hash of the proposal's raw text, which equals
- * the shown text unless the computer had to write invisible characters or hide a card number. The
- * phone hashes the bytes it showed and sends that digest only when it matches: it never approves
- * bytes it did not show.
+ * The hash rule (contract, v1 as built 17, every kind): `payload_sha256` is the SHA-256 (lowercase
+ * hex) of exactly the UTF-8 bytes of `payload` as returned, and the app displays exactly `payload`.
+ * The phone hashes the bytes it shows and sends the computer's digest back as `shown_sha256` only
+ * when the two are equal; otherwise it sends nothing. It never answers bytes it did not show.
  */
 export async function shownDigest(a: Approval): Promise<string | null> {
 	const shown = await sha256Hex(a.payload);
 	return shown === a.payload_sha256.toLowerCase() ? shown : null;
+}
+
+/** True when the shown words hold a card number: approve only on the computer, decline works. */
+export function holdsCard(a: Pick<Approval, "payload">): boolean {
+	return containsCardNumber(a.payload);
 }
 
 /** Answers one approval, by the digest of the payload this phone actually showed. */
@@ -35,7 +38,9 @@ export async function decide(
 	answer: ApprovalAnswer,
 	confirm: (prompt: string) => Promise<BiometricResult>,
 ): Promise<DecideResult> {
-	if (answer === "approve" && containsCardNumber(a.payload)) {
+	// A card number blocks approving from the phone (the computer refuses it too, `holds_card`);
+	// declining stays possible.
+	if (answer === "approve" && holdsCard(a)) {
 		return { done: false, why: "card_number", message: REFUSAL_WORDS.holds_card! };
 	}
 	const digest = await shownDigest(a);
@@ -67,6 +72,7 @@ export const OUTCOME_WORDS: Record<ApprovalOutcome, string> = {
 	declined: "Declined. Nothing was done.",
 	changed: REFUSAL_WORDS.changed!,
 	expired: REFUSAL_WORDS.expired!,
+	refused: REFUSAL_WORDS.refused!,
 };
 
 const KIND_LABEL: Record<string, string> = {

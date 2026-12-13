@@ -15,7 +15,7 @@ import MoreScreen from "../screens/MoreScreen";
 import StockIntakeScreen from "../screens/StockIntakeScreen";
 import StockItemScreen from "../screens/StockItemScreen";
 import StockRequestsScreen from "../screens/StockRequestsScreen";
-import TasksScreen from "../screens/TasksScreen";
+import TasksScreen, { TASK_CHANGED } from "../screens/TasksScreen";
 import ThreadScreen from "../screens/ThreadScreen";
 import { renderScreen, router, setParams } from "./helpers";
 
@@ -140,9 +140,22 @@ describe("Tasks and alerts", () => {
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent("Not approved.");
 		expect(close).not.toHaveBeenCalled();
 		await fireEvent.press(screen.getByTestId(`close-${U(602)}`));
-		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602)));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602), { updated_at: expect.any(String) }));
 		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(/Closed/);
+	});
+
+	it("sends the task's updated_at as shown; on 409 changed says so plainly and reloads", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const { tasks } = await api.tasks();
+		const shown = tasks.find((x) => x.id === U(603))!.updated_at;
+		const list = jest.spyOn(api, "tasks");
+		const close = jest.spyOn(api, "closeTask").mockRejectedValueOnce(new ApiError("server", "changed", "This task changed since you saw it.", 409));
+		await renderScreen(<TasksScreen confirm={yes()} />, api);
+		await fireEvent.press(await screen.findByTestId(`close-${U(603)}`));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(603), { updated_at: shown }));
+		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(TASK_CHANGED);
+		await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(2));
 	});
 
 	it("marks an alert seen", async () => {
@@ -304,6 +317,27 @@ describe("Stock", () => {
 		await waitFor(() => expect(decide).toHaveBeenCalledWith(U(1302), "approve", { quantity: 1, unit_price_minor: 38_000, currency: "CAD" }, expect.any(String)));
 		expect(confirm).toHaveBeenCalled();
 		expect(await screen.findByTestId("requests-notice")).toHaveTextContent(/Approved/);
+	});
+
+	it("asks for what waits, then shows approved holds with their end and lets one go (Face ID)", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const list = jest.spyOn(api, "stockRequests");
+		const cancel = jest.spyOn(api, "cancelStockRequest");
+		const confirm = yes();
+		await renderScreen(<StockRequestsScreen confirm={confirm} />, api);
+		expect(await screen.findByTestId(`approve-${U(1302)}`)).toBeTruthy();
+		expect(list).toHaveBeenCalledWith("pending_owner_approval");
+		expect(screen.queryByTestId(`cancel-${U(1303)}`)).toBeNull();
+		await fireEvent.press(screen.getByTestId("requests-view-approved"));
+		expect(await screen.findByTestId(`cancel-${U(1303)}`)).toBeTruthy();
+		expect(list).toHaveBeenLastCalledWith("approved");
+		expect(screen.getByText(/^Held until /)).toBeTruthy();
+		await fireEvent.press(screen.getByTestId(`cancel-${U(1303)}`));
+		await fireEvent.press(await screen.findByTestId("confirm-sheet-yes"));
+		await tick();
+		await waitFor(() => expect(cancel).toHaveBeenCalledWith(U(1303), { quantity: 1, unit_price_minor: 32_500, currency: "CAD" }));
+		expect(confirm).toHaveBeenCalled();
+		expect(await screen.findByTestId("requests-notice")).toHaveTextContent("Cancelled. 1 back on sale.");
 	});
 });
 

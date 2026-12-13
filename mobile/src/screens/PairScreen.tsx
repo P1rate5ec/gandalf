@@ -4,7 +4,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { isApiError } from "../api/client";
 import { cleanCode, isValidCode, parsePairingQr } from "../api/pairing";
-import { useSession } from "../session/SessionContext";
+import { DEVICE_NAME_MAX, useSession } from "../session/SessionContext";
 import { Button, Card, Icon, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 
@@ -14,6 +14,8 @@ function pairErrorWords(e: unknown): string {
 	if (isApiError(e)) {
 		if (e.kind === "offline") return "Can't reach that computer. Check the address, and that this phone can reach it (same Wi-Fi or Tailscale).";
 		if (e.code === "refused") return "That computer only answers the Gandalf phone app. The web preview can't pair with a real computer.";
+		if (e.kind === "local") return e.message;
+		if (e.code === "bad_request") return `The computer didn't accept that. Check the code, and keep the phone's name to ${DEVICE_NAME_MAX} letters or fewer.`;
 		if (e.kind === "server" && e.status && e.status < 500) return "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.";
 		return e.message;
 	}
@@ -23,7 +25,7 @@ function pairErrorWords(e: unknown): string {
 export default function PairScreen() {
 	const t = useTheme();
 	const insets = useSafeAreaInsets();
-	const { pair, mock } = useSession();
+	const { pair, mock, unpairNote } = useSession();
 	const [mode, setMode] = useState<"choose" | "scan" | "type">("choose");
 	const [url, setUrl] = useState("");
 	const [code, setCode] = useState("");
@@ -40,7 +42,7 @@ export default function PairScreen() {
 		if (!isValidCode(cleaned)) return setError("The code is 8 letters or numbers, like ABCD-EFGH, as shown on the computer. It never has I, O, 0 or 1.");
 		setBusy(true);
 		try {
-			await pair(u, cleaned, name.trim() || DEFAULT_NAME);
+			await pair(u, cleaned, name.trim().slice(0, DEVICE_NAME_MAX) || DEFAULT_NAME);
 		} catch (e) {
 			setError(pairErrorWords(e));
 			scanned.current = false;
@@ -76,6 +78,12 @@ export default function PairScreen() {
 				<Txt muted>
 					Gandalf runs on your computer. This phone is its remote control. On the computer, run <Txt style={{ fontWeight: "700" }}>pnpm phone:pair</Txt> and it shows a code that works once, for 10 minutes.
 				</Txt>
+
+				{unpairNote ? (
+					<View style={[styles.error, { backgroundColor: t.accentSoft }]} accessibilityRole="alert" testID="unpair-note">
+						<Txt>{unpairNote}</Txt>
+					</View>
+				) : null}
 
 				{error ? (
 					<View style={[styles.error, { backgroundColor: t.dangerSoft }]} accessibilityRole="alert" testID="pair-error">
@@ -151,7 +159,7 @@ export default function PairScreen() {
 						<Txt variant="small" muted>
 							Name for this phone
 						</Txt>
-						<TextInput value={name} onChangeText={setName} style={inputStyle} accessibilityLabel="Name for this phone" placeholderTextColor={t.muted} />
+						<TextInput value={name} onChangeText={(v) => setName(v.slice(0, DEVICE_NAME_MAX))} maxLength={DEVICE_NAME_MAX} style={inputStyle} accessibilityLabel="Name for this phone" placeholderTextColor={t.muted} testID="pair-name" />
 						<Button label="Connect" icon="link" onPress={() => void go(url, code)} busy={busy} testID="pair-connect" />
 						<Button label="Scan instead" kind="ghost" onPress={() => setMode("scan")} />
 					</View>
@@ -160,7 +168,7 @@ export default function PairScreen() {
 				{mock ? (
 					<Card tone="accent">
 						<Txt variant="heading">Practice mode</Txt>
-						<Txt muted>This build has no computer behind it. Use any address and any 8-character code to look around with made-up data.</Txt>
+						<Txt muted>This build has no computer behind it. Use any name as the address (like office.ts.net) and any 8-character code to look around with made-up data.</Txt>
 					</Card>
 				) : null}
 

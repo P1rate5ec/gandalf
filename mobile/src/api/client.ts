@@ -18,24 +18,31 @@ import type {
 	EstimateSummary,
 	GandalfApi,
 	GandalfEvent,
+	Health,
 	Invoice,
 	InvoiceSummary,
 	Job,
+	JobPhotoStage,
 	JobSummary,
 	Lead,
+	LoadedPhoto,
 	Me,
 	Money,
 	MoneyView,
 	OwnerAlert,
 	PaymentMethod,
+	PhotoOwner,
 	PhotoUpload,
 	RunResult,
 	SeenEstimate,
 	SeenInvoice,
 	SeenRequest,
+	SeenTask,
 	StockDetail,
 	StockItem,
 	StockRequest,
+	StockRequestStatus,
+	StopResult,
 	Task,
 	Thread,
 	ThreadSummary,
@@ -45,9 +52,22 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import { bytesToBase64 } from "../lib/base64";
+import { checkAddress } from "./address";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+/** A caption the computer keeps: at most 300 characters. */
+export const MAX_CAPTION = 300;
+
+/** The picture's own first bytes say what it is; the phone shows only JPEG, PNG or WebP. */
+export function sniffImage(b: Uint8Array): LoadedPhoto["type"] | null {
+	if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+	if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "image/png";
+	if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP") return "image/webp";
+	return null;
+}
 
 /** Why a call failed, in a form the screens can act on. */
 export type ApiErrorKind = "unpaired" | "offline" | "server" | "bad_answer" | "local";
@@ -84,11 +104,15 @@ export type ClientOptions = {
 	timeoutMs?: number;
 };
 
+/**
+ * The computer's address as `<scheme>://<host>[:port]/…/m/v1`, by the one address rule
+ * (`./address.ts`): https, or http only to the computer itself or a private IPv4 address; no user
+ * name, query or fragment. Throws a `local` ApiError (`bad_address`) otherwise.
+ */
 export function normalizeBaseUrl(raw: string): string {
-	let url = raw.trim().replace(/\/+$/, "");
-	if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
-	if (!/\/m\/v1$/.test(url)) url = `${url}/m/v1`;
-	return url;
+	const c = checkAddress(raw);
+	if (!c.ok) throw new ApiError("local", "bad_address", c.why, null);
+	return c.url;
 }
 
 const PLAIN: Record<ApiErrorKind, string> = {
@@ -106,14 +130,21 @@ const enc = encodeURIComponent;
  * sends no `Origin` and no `Sec-Fetch-Site`, which the computer requires (it refuses browsers).
  */
 export class GandalfClient implements GandalfApi {
-	private readonly baseUrl: string;
+	/** Null when the stored address breaks the address rule: every call is then refused on the phone. */
+	private readonly baseUrl: string | null;
 	private readonly token: string | null;
 	private readonly onUnpaired: (() => void) | undefined;
 	private readonly doFetch: FetchLike;
 	private readonly timeoutMs: number;
 
 	constructor(opts: ClientOptions) {
-		this.baseUrl = normalizeBaseUrl(opts.baseUrl);
+		let base: string | null;
+		try {
+			base = normalizeBaseUrl(opts.baseUrl);
+		} catch {
+			base = null;
+		}
+		this.baseUrl = base;
 		this.token = opts.token;
 		this.onUnpaired = opts.onUnpaired;
 		this.doFetch = opts.fetch ?? ((input, init) => fetch(input, init));
@@ -121,7 +152,22 @@ export class GandalfClient implements GandalfApi {
 	}
 
 	private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-		const headers: Record<string, string> = { Accept: "application/json" };
+		const res = await this.send(method, path, body, "application/json");
+		const parsed = await readJson(res);
+		if (!res.ok) throw this.refusal(res, parsed);
+		if (parsed === null || typeof parsed !== "object") {
+			throw new ApiError("bad_answer", "bad_answer", PLAIN.bad_answer, res.status);
+		}
+		return parsed as T;
+	}
+
+	/**
+	 * One call. Redirects are refused (`redirect: "error"`, and a redirected answer is refused too),
+	 * so the token never follows a 30x to another host (review m2).
+	 */
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string): Promise<Response> {
+		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
+		const headers: Record<string, string> = { Accept: accept };
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
 		// A form sets its own multipart boundary.
 		if (body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -131,7 +177,7 @@ export class GandalfClient implements GandalfApi {
 		const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
 		let res: Response;
 		try {
-			const init: RequestInit = { method, headers };
+			const init: RequestInit = { method, headers, redirect: "error" };
 			if (body !== undefined) init.body = form ? (body as FormData) : JSON.stringify(body);
 			if (controller) init.signal = controller.signal;
 			res = await this.doFetch(`${this.baseUrl}${path}`, init);
@@ -142,35 +188,30 @@ export class GandalfClient implements GandalfApi {
 			if (timer) clearTimeout(timer);
 		}
 
-		if (res.status === 401) {
+		if (res.redirected || (res.status >= 300 && res.status < 400)) {
+			throw new ApiError("bad_answer", "redirected", "That address sent the phone somewhere else. The phone did not follow. Check the computer's address.", res.status);
+		}
+		return res;
+	}
+
+	/**
+	 * A refusal as an ApiError. Only a 401 whose body is `{"error":"unpaired"}` means the token is
+	 * gone and drops the pairing (review n5): a 401 from a proxy or another device on the way is an
+	 * ordinary error.
+	 */
+	private refusal(res: Response, parsed: unknown): ApiError {
+		const b = (parsed ?? {}) as Partial<ApiErrorBody>;
+		const code = typeof b.error === "string" ? b.error : `http_${res.status}`;
+		if (res.status === 401 && code === "unpaired") {
 			this.onUnpaired?.();
-			throw new ApiError("unpaired", "unpaired", PLAIN.unpaired, 401);
+			return new ApiError("unpaired", "unpaired", PLAIN.unpaired, 401);
 		}
-
-		let parsed: unknown = null;
-		const text = await res.text().catch(() => "");
-		if (text) {
-			try {
-				parsed = JSON.parse(text);
-			} catch {
-				parsed = null;
-			}
-		}
-
-		if (!res.ok) {
-			const b = (parsed ?? {}) as Partial<ApiErrorBody>;
-			const code = typeof b.error === "string" ? b.error : `http_${res.status}`;
-			const message = typeof b.message === "string" && b.message ? b.message : PLAIN.server;
-			throw new ApiError("server", code, message, res.status);
-		}
-		if (parsed === null || typeof parsed !== "object") {
-			throw new ApiError("bad_answer", "bad_answer", PLAIN.bad_answer, res.status);
-		}
-		return parsed as T;
+		const message = typeof b.message === "string" && b.message ? b.message : PLAIN.server;
+		return new ApiError("server", code, message, res.status);
 	}
 
 	healthz() {
-		return this.request<{ ok: boolean; version: number }>("GET", "/healthz");
+		return this.request<Health>("GET", "/healthz");
 	}
 	pair(code: string, deviceName: string) {
 		return this.request<{ device_id: string; token: string }>("POST", "/pair", {
@@ -234,7 +275,10 @@ export class GandalfClient implements GandalfApi {
 		return this.request<{ events: GandalfEvent[]; last_id: number }>("GET", `/events${q}`);
 	}
 	stopEverything() {
-		return this.request<{ stopped: true }>("POST", "/stop-everything");
+		return this.request<StopResult>("POST", "/stop-everything");
+	}
+	unpairSelf() {
+		return this.request<{ unpaired: boolean }>("POST", "/unpair");
 	}
 
 	// --- v2 ---------------------------------------------------------------------------------
@@ -267,8 +311,8 @@ export class GandalfClient implements GandalfApi {
 	tasks() {
 		return this.request<{ tasks: Task[] }>("GET", "/tasks");
 	}
-	closeTask(id: string) {
-		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`);
+	closeTask(id: string, seen: SeenTask) {
+		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } });
 	}
 	unanswered() {
 		return this.request<{ questions: UnansweredQuestion[] }>("GET", "/unanswered");
@@ -352,8 +396,35 @@ export class GandalfClient implements GandalfApi {
 	async addStockPhoto(id: string, photo: PhotoUpload) {
 		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
 	}
-	stockRequests() {
-		return this.request<{ requests: StockRequest[] }>("GET", "/stock/requests");
+	/**
+	 * A photo's bytes, fetched with the bearer header like every route, and handed to the image
+	 * component as a `data:` URI. The token never goes into a URL (an image given the URL alone gets
+	 * 401 anyway). Only JPEG, PNG or WebP bytes are shown, by their own first bytes.
+	 */
+	async photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto> {
+		const res = await this.send("GET", `/${owner}/${enc(ownerId)}/photos/${enc(photoId)}`, undefined, "image/jpeg, image/png, image/webp");
+		if (!res.ok) throw this.refusal(res, await readJson(res));
+		let bytes: Uint8Array;
+		try {
+			bytes = new Uint8Array(await res.arrayBuffer());
+		} catch {
+			throw new ApiError("offline", "offline", PLAIN.offline, null);
+		}
+		if (bytes.length > MAX_PHOTO_BYTES + 1024 * 1024) throw new ApiError("bad_answer", "not_a_photo", "That photo is too big for the phone to show.", res.status);
+		const type = sniffImage(bytes);
+		if (!type) throw new ApiError("bad_answer", "not_a_photo", "The computer sent something that isn't a photo.", res.status);
+		return { uri: `data:${type};base64,${bytesToBase64(bytes)}`, type, bytes: bytes.length };
+	}
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+		const form = photoForm(photo);
+		form.append("stage", stage);
+		const words = caption.trim();
+		if (words) form.append("caption", words.slice(0, MAX_CAPTION));
+		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form);
+	}
+	stockRequests(status?: StockRequestStatus) {
+		const q = status ? `?status=${enc(status)}` : "";
+		return this.request<{ requests: StockRequest[] }>("GET", `/stock/requests${q}`);
 	}
 	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
 		const body: { answer: ApprovalAnswer; seen: SeenRequest; hold_until?: string } = { answer, seen };
@@ -374,6 +445,16 @@ export class GandalfClient implements GandalfApi {
 	}
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
+	}
+}
+
+async function readJson(res: Response): Promise<unknown> {
+	const text = await res.text().catch(() => "");
+	if (!text) return null;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
 	}
 }
 

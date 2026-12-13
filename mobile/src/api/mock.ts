@@ -3,8 +3,10 @@
 // It answers like the real API as built (same shapes, same refusals, same rules): simulation is
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
+import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
-import { ApiError, MAX_PHOTO_BYTES } from "./client";
+import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
+import { MOCK_PHOTOS } from "./mockPhotos";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -19,22 +21,28 @@ import type {
 	EstimateStep,
 	GandalfApi,
 	GandalfEvent,
+	Health,
 	Invoice,
 	Job,
+	JobPhotoStage,
 	Lead,
+	LoadedPhoto,
 	Me,
 	Money,
 	MoneyView,
 	NeedsYou,
 	OwnerAlert,
 	PaymentMethod,
+	PhotoOwner,
 	PhotoUpload,
 	SeenEstimate,
 	SeenInvoice,
 	SeenRequest,
+	SeenTask,
 	StockDetail,
 	StockItem,
 	StockRequest,
+	StockRequestStatus,
 	Task,
 	Thread,
 	ThreadItem,
@@ -101,7 +109,11 @@ type MockState = {
 	requests: StockRequest[];
 	seq: number;
 	lastEvent: number;
+	jobPhotos: Map<string, Job["photos"]>;
 };
+
+/** Which practice picture each fictional photo id shows; a photo added in practice shows the tile. */
+const PICTURE_OF: Record<string, string> = { p1: "room", p2: "tile", p3: "wood", p4: "stone", ph1: "wood", ph2: "room" };
 
 export type MockOptions = { now?: () => Date; delayMs?: number; startPaired?: boolean };
 
@@ -112,7 +124,7 @@ function messagePayload(m: MockMessage): string {
 	return [
 		`Send by ${m.channel} to ${who}`,
 		`Template: ${m.template}`,
-		...(doc ? [`With ${doc.kind} ${doc.number}, version ${doc.version}, total ${doc.total.currency} ${Math.trunc(doc.total.minor / 100)}.${String(doc.total.minor % 100).padStart(2, "0")}`] : []),
+		...(doc ? [`With ${doc.kind} ${doc.number}, version ${doc.version}, total ${doc.total.currency} ${amountText(doc.total)}`] : []),
 		"",
 		m.body,
 	].join("\n");
@@ -138,11 +150,12 @@ export class MockGandalf implements GandalfApi {
 		this.state.lastEvent += 1;
 	}
 
-	async healthz() {
-		return this.wait({ ok: true, version: 1 });
+	async healthz(): Promise<Health> {
+		return this.wait({ ok: true, version: 2, versions: [1, 2] });
 	}
 
-	async pair(code: string, _deviceName: string) {
+	async pair(code: string, deviceName: string) {
+		if (deviceName.length > 60) refuse(400, "bad_request", "The phone's name is too long.");
 		if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) {
 			refuse(403, "pair_refused", "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.");
 		}
@@ -192,17 +205,23 @@ export class MockGandalf implements GandalfApi {
 		const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Toronto", hour: "numeric", hourCycle: "h23" }).format(now));
 		const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 		const open = this.state.ownerTasks.filter((t) => t.status === "open" || t.status === "in_progress");
+		const alerts = this.state.alerts.filter((a) => a.acknowledged_at === null);
+		const unanswered = this.unansweredList();
+		// As built since 2026-12-13 (contract v1 as built 19): approvals, alerts, questions, tasks,
+		// unanswered caller questions, overdue invoices; every link with an id.
 		const needs: NeedsYou[] = [
 			...approvals.map((a) => ({ id: a.id, kind: "approval" as const, title: a.title, detail: a.summary, at: a.expires_at ?? now.toISOString(), link: { tab: "approve" as const, id: a.id } })),
-			...this.state.questions.map((q) => ({ id: `question:${q.id}`, kind: "question" as const, title: "Your assistant asks", detail: q.question, at: now.toISOString(), link: { tab: "ask" as const } })),
+			...alerts.map((a) => ({ id: `alert:${a.id}`, kind: "alert" as const, title: "Urgent call", detail: "A caller said it can't wait. Tap to see the call and mark it seen.", at: a.at, link: { tab: "alerts" as const, id: a.id } })),
+			...this.state.questions.map((q) => ({ id: `question:${q.id}`, kind: "question" as const, title: "Your assistant asks", detail: q.question, at: now.toISOString(), link: { tab: "ask" as const, id: q.id } })),
 			...open.map((t) => ({
 				id: `task:${t.id}`,
 				kind: t.kind === "callback" || t.kind === "urgent" ? ("callback" as const) : ("task" as const),
 				title: t.title,
 				detail: t.body ?? "",
 				at: t.created_at,
-				link: { tab: "inbox" as const },
+				link: { tab: "tasks" as const, id: t.id },
 			})),
+			...unanswered.map((q) => ({ id: `unanswered:${q.id}`, kind: "unanswered" as const, title: q.label, detail: `${q.label} (asked ${q.count} ${q.count === 1 ? "time" : "times"})`, at: q.last_at, link: { tab: "unanswered" as const, id: q.id } })),
 			...this.state.invoices
 				.filter((i) => i.overdue && i.balance.minor > 0)
 				.map((i) => ({ id: `invoice:${i.id}`, kind: "invoice" as const, title: `Invoice ${i.number} is overdue`, detail: i.contact ?? "", at: i.due_at ?? now.toISOString(), link: { tab: "money" as const, id: i.id } })),
@@ -218,7 +237,7 @@ export class MockGandalf implements GandalfApi {
 				{ id: U(302), contact: "Priya Raman", what: "Leak inspection", starts_at: torontoToday(now, 13, 30), address: "112 Ferncliff Road" },
 				{ id: U(303), contact: "Marco Bellini", what: "Basement estimate visit", starts_at: torontoToday(now, 16), address: null },
 			],
-			counts: { calls_today: 6, new_leads: 2, approvals: approvals.length, unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length },
+			counts: { calls_today: 6, new_leads: 2, approvals: approvals.length, unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length, alerts: alerts.length, unanswered: unanswered.length },
 		};
 		return this.wait(t);
 	}
@@ -316,6 +335,7 @@ export class MockGandalf implements GandalfApi {
 	async job(id: string): Promise<Job> {
 		const j = JOBS(this.now()).find((x) => x.id === id);
 		if (!j) refuse(404, "not_found", "There is no such job.");
+		j.photos = [...j.photos, ...(this.state.jobPhotos.get(id) ?? [])];
 		return this.wait(j);
 	}
 
@@ -350,17 +370,25 @@ export class MockGandalf implements GandalfApi {
 	async events(after?: number): Promise<{ events: GandalfEvent[]; last_id: number }> {
 		if (after === undefined) return this.wait({ events: [], last_id: this.state.lastEvent });
 		const fresh: GandalfEvent[] = after < this.state.lastEvent ? [{ id: this.state.lastEvent, kind: "changed", speak: "Something changed on the computer." }] : [];
-		return this.wait({ events: fresh, last_id: Math.max(after, this.state.lastEvent) });
+		// As built: an `after` past the newest id (a replaced database) answers the newest: continue from there.
+		return this.wait({ events: fresh, last_id: this.state.lastEvent });
 	}
 
 	async stopEverything() {
+		let here = 0;
 		for (const entry of this.state.tasks.values()) {
 			if (entry.task.state === "running") {
 				entry.stopped = true;
 				entry.task.state = "stopped";
+				here += 1;
 			}
 		}
-		return this.wait({ stopped: true as const });
+		// The practice computer pretends one task runs in its other process (FL-160).
+		return this.wait({ stopped: true, stopped_here: here, pending_elsewhere: 1 });
+	}
+
+	async unpairSelf() {
+		return this.wait({ unpaired: true });
 	}
 
 	// --- v2 -------------------------------------------------------------------------------
@@ -447,24 +475,29 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ tasks: [...this.state.ownerTasks].sort((a, b) => order(a) - order(b)) });
 	}
 
-	async closeTask(id: string) {
+	async closeTask(id: string, seen: SeenTask) {
+		if (!seen || typeof seen.updated_at !== "string") refuse(400, "bad_request", "Say which version of the task you saw.");
 		const t = this.state.ownerTasks.find((x) => x.id === id);
 		if (!t) refuse(404, "not_found", "There is no such task.");
+		if (t.updated_at !== seen.updated_at) refuse(409, "changed", "This task changed since you saw it.");
 		if (t.status !== "open" && t.status !== "in_progress") refuse(409, "not_open", "This task is not open.");
 		t.status = "done";
+		t.updated_at = this.now().toISOString();
 		this.event();
 		return this.wait({ closed: true as const });
 	}
 
-	async unanswered(): Promise<{ questions: UnansweredQuestion[] }> {
+	private unansweredList(): UnansweredQuestion[] {
 		const now = this.now();
-		return this.wait({
-			questions: [
-				{ id: U(701), kind: "fact", label: "Do you do heated floors?", count: 3, first_at: iso(now, -9 * 1440), last_at: iso(now, -200), example_call_id: U(502) },
-				{ id: U(702), kind: "fact", label: "Are you open on Saturdays?", count: 2, first_at: iso(now, -4 * 1440), last_at: iso(now, -1500), example_call_id: U(503) },
-				{ id: U(703), kind: "price", label: "How much is a deck per square foot?", count: 1, first_at: iso(now, -2 * 1440), last_at: iso(now, -2 * 1440), example_call_id: null },
-			],
-		});
+		return [
+			{ id: U(701), kind: "fact", label: "Do you do heated floors?", count: 3, first_at: iso(now, -9 * 1440), last_at: iso(now, -200), example_call_id: U(502) },
+			{ id: U(702), kind: "fact", label: "Are you open on Saturdays?", count: 2, first_at: iso(now, -4 * 1440), last_at: iso(now, -1500), example_call_id: U(503) },
+			{ id: U(703), kind: "price", label: "How much is a deck per square foot?", count: 1, first_at: iso(now, -2 * 1440), last_at: iso(now, -2 * 1440), example_call_id: null },
+		];
+	}
+
+	async unanswered(): Promise<{ questions: UnansweredQuestion[] }> {
+		return this.wait({ questions: this.unansweredList() });
 	}
 
 	async alerts() {
@@ -642,6 +675,8 @@ export class MockGandalf implements GandalfApi {
 	}
 
 	async recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string) {
+		// As built since 2026-12-13: the office ledger keeps hundredths; other minor units are refused.
+		if (minorDigits(amount.currency) !== 2) refuse(422, "unsupported_currency", "Record a payment in this currency on the computer.");
 		const i = this.seenInvoice(id, seen);
 		if (amount.currency !== i.total.currency) refuse(422, "invalid_input", "The payment is not in the invoice's currency.");
 		if (i.state !== "issued" && i.state !== "part_paid") refuse(409, "invalid_transition", `An invoice that is ${i.state} takes no payment.`);
@@ -682,6 +717,29 @@ export class MockGandalf implements GandalfApi {
 
 	private checkPhoto(photo: PhotoUpload) {
 		if (photo.size !== null && photo.size > MAX_PHOTO_BYTES) refuse(400, "bad_request", "Send one photo, and a few words of what it is.");
+		if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type)) refuse(422, "not_a_photo", "That isn't a JPEG, PNG or WebP photo.");
+	}
+
+	async photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto> {
+		const mine =
+			owner === "stock"
+				? this.state.stock.find((s) => s.id === ownerId)?.photos.some((p) => p.id === photoId)
+				: [...(JOBS(this.now()).find((j) => j.id === ownerId)?.photos ?? []), ...(this.state.jobPhotos.get(ownerId) ?? [])].some((p) => p.id === photoId);
+		if (!mine) refuse(404, "not_found", "There is no such photo.");
+		const b64 = MOCK_PHOTOS[PICTURE_OF[photoId] ?? "tile"]!;
+		return this.wait({ uri: `data:image/png;base64,${b64}`, type: "image/png" as const, bytes: Math.floor((b64.length * 3) / 4) });
+	}
+
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+		this.checkPhoto(photo);
+		if (!JOBS(this.now()).some((j) => j.id === id)) refuse(404, "not_found", "There is no such job.");
+		if (!["before", "during", "after", "issue", "delivery"].includes(stage) || caption.length > MAX_CAPTION) refuse(422, "invalid_input", "Say before, during, after, issue or delivery, and keep the caption to 300 characters.");
+		const photo_id = U(1400 + ++this.state.seq);
+		const list = this.state.jobPhotos.get(id) ?? [];
+		list.push({ id: photo_id, caption: caption.trim() || null, at: this.now().toISOString() });
+		this.state.jobPhotos.set(id, list);
+		this.event();
+		return this.wait({ job_id: id, photo_id });
 	}
 
 	async stockIntake(photo: PhotoUpload, words: string) {
@@ -719,8 +777,10 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ item_id: id, photo_id });
 	}
 
-	async stockRequests() {
-		return this.wait({ requests: this.state.requests });
+	async stockRequests(status: StockRequestStatus = "pending_owner_approval") {
+		const ok = (r: StockRequest) =>
+			status === "all" || r.status === status || (status === "open" && (r.status === "pending_owner_approval" || r.status === "approved"));
+		return this.wait({ requests: this.state.requests.filter(ok) });
 	}
 
 	private seenRequest(id: string, seen: SeenRequest): StockRequest {
@@ -734,17 +794,22 @@ export class MockGandalf implements GandalfApi {
 
 	async decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
 		const r = this.seenRequest(id, seen);
+		if (r.status !== "pending_owner_approval") refuse(409, "invalid_transition", "This request is not waiting for a yes.");
 		if (answer === "approve" && (!holdUntil || holdUntil <= this.now().toISOString())) refuse(422, "no_hold_end", "Say until when it is held: a time that is still to come.");
-		this.state.requests = this.state.requests.filter((x) => x.id !== r.id);
+		r.status = answer === "approve" ? "approved" : "rejected";
+		r.hold_ends = answer === "approve" ? holdUntil! : null;
 		this.event();
 		return this.wait({ outcome: answer === "approve" ? ("approved" as const) : ("declined" as const), held: answer === "approve" ? r.quantity : 0 });
 	}
 
 	async cancelStockRequest(id: string, seen: SeenRequest) {
 		const r = this.seenRequest(id, seen);
-		this.state.requests = this.state.requests.filter((x) => x.id !== r.id);
+		if (r.status !== "approved" && r.status !== "pending_owner_approval") refuse(409, "invalid_transition", "This request is already closed.");
+		const released = r.status === "approved" ? r.quantity : 0;
+		r.status = "cancelled";
+		r.hold_ends = null;
 		this.event();
-		return this.wait({ outcome: "cancelled" as const, released: 0 });
+		return this.wait({ outcome: "cancelled" as const, released });
 	}
 
 	async askQuestions() {
@@ -987,10 +1052,10 @@ function seed(now: Date): MockState {
 		A(5, "Past customer reactivation", "A note to past customers. You approve who gets it.", "Campaigns", false),
 	];
 	const ownerTasks: Task[] = [
-		{ id: U(601), kind: "urgent", status: "open", priority: "high", title: "Call back Priya Raman", body: "Water stain spreading on the ceiling. She asked for a call before noon.", created_at: ago(95), call_id: U(501) },
-		{ id: U(602), kind: "callback", status: "open", priority: "normal", title: "Call back the 905 number", body: "Missed call, no message. The text-back didn't go through.", created_at: ago(2890), call_id: U(506) },
-		{ id: U(603), kind: "follow_up", status: "open", priority: "normal", title: "Send Marco Bellini the basement estimate", body: "After today's 4 pm visit.", created_at: ago(180), call_id: null },
-		{ id: U(604), kind: "follow_up", status: "done", priority: "normal", title: "Order soft-close hinges for Okafor", body: null, created_at: ago(1400), call_id: null },
+		{ id: U(601), kind: "urgent", status: "open", priority: "high", title: "Call back Priya Raman", body: "Water stain spreading on the ceiling. She asked for a call before noon.", created_at: ago(95), updated_at: ago(95), call_id: U(501) },
+		{ id: U(602), kind: "callback", status: "open", priority: "normal", title: "Call back the 905 number", body: "Missed call, no message. The text-back didn't go through.", created_at: ago(2890), updated_at: ago(2890), call_id: U(506) },
+		{ id: U(603), kind: "follow_up", status: "open", priority: "normal", title: "Send Marco Bellini the basement estimate", body: "After today's 4 pm visit.", created_at: ago(180), updated_at: ago(60), call_id: null },
+		{ id: U(604), kind: "follow_up", status: "done", priority: "normal", title: "Order soft-close hinges for Okafor", body: null, created_at: ago(1400), updated_at: ago(1300), call_id: null },
 	];
 	const alerts: OwnerAlert[] = [
 		{ id: U(651), kind: "urgent_call", status: "queued", call_id: U(501), task_id: U(601), at: ago(99), acknowledged_at: null },
@@ -1129,8 +1194,9 @@ function seed(now: Date): MockState {
 		S(1105, "Vanity with vessel sink, 900 mm", "sold", 55_000, { quantity: { on_hand: 0, held: 0, sold: 1, returned: 0 }, movements: [{ kind: "received", at: day(-40) }, { kind: "sale", at: day(-5) }] }),
 	];
 	const requests: StockRequest[] = [
-		{ id: U(1301), product: "Shaker cabinet set, white, 10 pieces", quantity: 1, kind: "hold", unit_price: CAD(225_000), at: ago(240), needs_face_id: true },
-		{ id: U(1302), product: "Cordless mitre saw, 254 mm", quantity: 1, kind: "purchase", unit_price: CAD(38_000), at: ago(30), needs_face_id: true },
+		{ id: U(1301), status: "pending_owner_approval", hold_ends: null, product: "Shaker cabinet set, white, 10 pieces", quantity: 1, kind: "hold", unit_price: CAD(225_000), at: ago(240), needs_face_id: true },
+		{ id: U(1302), status: "pending_owner_approval", hold_ends: null, product: "Cordless mitre saw, 254 mm", quantity: 1, kind: "purchase", unit_price: CAD(38_000), at: ago(30), needs_face_id: true },
+		{ id: U(1303), status: "approved", hold_ends: day(2), product: "Quartz offcut, 1.2 m, grey veined", quantity: 1, kind: "hold", unit_price: CAD(32_500), at: day(-2), needs_face_id: true },
 	];
 	return {
 		threads,
@@ -1153,6 +1219,7 @@ function seed(now: Date): MockState {
 		requests,
 		seq: 0,
 		lastEvent: 1,
+		jobPhotos: new Map(),
 	};
 }
 

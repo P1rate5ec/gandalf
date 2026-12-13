@@ -1,27 +1,33 @@
 import { useRouter } from "expo-router";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import type { NeedsYou, OwnerAlert, Today, UnansweredQuestion } from "../api/types";
+import type { NeedsYou, Today } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { formatShort, formatTime, redactCards } from "../lib/format";
-import { needHref } from "../lib/links";
+import { hrefFor, needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 
-/** One "needs you" card as the screen shows it: the computer's, merged with alerts and questions. */
+/** One "needs you" card as the screen shows it. */
 export type Need = { id: string; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
 
 /**
- * The computer's list (as built: one card per approval, then questions, tasks, overdue invoices),
- * with approvals folded into one card, plus what v2 adds that `/today` doesn't carry yet: alerts not
- * yet seen and questions callers asked that Gandalf couldn't answer.
+ * The computer's `/today` list (since 2026-12-13 it carries alerts and unanswered caller questions
+ * too, each with an id), shown with alerts first. Approvals fold into one card, and so do alerts
+ * and unanswered questions when there is more than one; everything else is one card each, in the
+ * computer's order.
  */
-export function needsOf(d: Today, alerts: OwnerAlert[] | null, unanswered: UnansweredQuestion[] | null): Need[] {
-	const approvals = d.needs_you.filter((n) => n.kind === "approval");
+export function needsOf(d: Today): Need[] {
+	const of = (k: NeedsYou["kind"]) => d.needs_you.filter((n) => n.kind === k);
+	const alerts = of("alert");
+	const approvals = of("approval");
+	const unanswered = of("unanswered");
 	const out: Need[] = [];
-	const open = (alerts ?? []).filter((a) => a.acknowledged_at === null);
-	if (open.length > 0) {
-		out.push({ id: "alerts", icon: "alert-circle", title: open.length === 1 ? "Urgent call alert" : `${open.length} urgent call alerts`, detail: "Tap to see the call and mark it seen.", at: open[0]!.at, href: "/alerts", urgent: true });
+	if (alerts.length === 1) {
+		const a = alerts[0]!;
+		out.push({ id: a.id, icon: "alert-circle", title: a.title, detail: a.detail, at: a.at, href: hrefFor(a.link), urgent: true });
+	} else if (alerts.length > 1) {
+		out.push({ id: "alerts", icon: "alert-circle", title: `${alerts.length} urgent alerts`, detail: alerts.slice(0, 3).map((a) => a.title).join(" · "), at: alerts[0]!.at, href: "/alerts", urgent: true });
 	}
 	if (approvals.length > 0) {
 		out.push({
@@ -36,13 +42,18 @@ export function needsOf(d: Today, alerts: OwnerAlert[] | null, unanswered: Unans
 			href: "/approve",
 		});
 	}
+	let unansweredShown = false;
 	for (const n of d.needs_you) {
-		if (n.kind === "approval") continue;
+		if (n.kind === "approval" || n.kind === "alert") continue;
+		if (n.kind === "unanswered") {
+			if (unansweredShown) continue;
+			unansweredShown = true;
+			if (unanswered.length > 1) {
+				out.push({ id: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length} things Gandalf couldn't answer`, detail: unanswered.slice(0, 3).map((q) => q.title).join(" · "), at: n.at, href: "/unanswered" });
+				continue;
+			}
+		}
 		out.push({ id: n.id, icon: KIND_ICON[n.kind] ?? "alert-circle", title: n.title, detail: n.detail, at: n.at, href: needHref(n) });
-	}
-	if (unanswered && unanswered.length > 0) {
-		const asked = unanswered.reduce((x, q) => x + q.count, 0);
-		out.push({ id: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length === 1 ? "1 thing" : `${unanswered.length} things`} Gandalf couldn't answer`, detail: `${unanswered[0]!.label}${asked > 1 ? ` (asked ${asked} times in all)` : ""}`, at: unanswered[0]!.last_at, href: "/unanswered" });
 	}
 	return out;
 }
@@ -55,6 +66,8 @@ const KIND_ICON: Record<NeedsYou["kind"], IconName> = {
 	estimate: "document-text",
 	invoice: "cash",
 	task: "list",
+	alert: "alert-circle",
+	unanswered: "help-buoy",
 };
 
 export function AskBar({ onPress, onMic }: { onPress: () => void; onMic: () => void }) {
@@ -109,8 +122,8 @@ export default function TodayScreen() {
 	const t = useTheme();
 	const tz = useBusinessTz();
 	const r = useResource(async (api) => {
-		const [today, alerts, unanswered] = await Promise.all([api.today(), api.alerts().catch(() => null), api.unanswered().catch(() => null)]);
-		return { today, needs: needsOf(today, alerts?.alerts ?? null, unanswered?.questions ?? null) };
+		const today = await api.today();
+		return { today, needs: needsOf(today) };
 	});
 	const go = (href: string) => router.push(href as never);
 
@@ -232,6 +245,8 @@ export default function TodayScreen() {
 					<CountTile label="New leads" value={d.counts.new_leads} onPress={() => go("/leads")} />
 					<CountTile label="Waiting for OK" value={d.counts.approvals} onPress={() => go("/approve")} />
 					<CountTile label="Unpaid invoices" value={d.counts.unpaid_invoices} onPress={() => go("/invoices")} />
+					{typeof d.counts.alerts === "number" ? <CountTile label="Alerts not seen" value={d.counts.alerts} onPress={() => go("/alerts")} /> : null}
+					{typeof d.counts.unanswered === "number" ? <CountTile label="Unanswered questions" value={d.counts.unanswered} onPress={() => go("/unanswered")} /> : null}
 				</View>
 			</ScrollView>
 		</Screen>
