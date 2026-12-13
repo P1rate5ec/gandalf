@@ -350,6 +350,8 @@ describe("screens in the field", () => {
 		await fireEvent.press(await screen.findByTestId(`close-${U(602)}`));
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(`${QUEUED_WORDS} Close: Call back the 905 number`);
 		expect(kit.queue.items.map((i) => i.kind)).toEqual(["task_close"]);
+		// Still what the phone kept: the line stays after the change made on the phone.
+		expect(screen.getByTestId("offline-note")).toHaveTextContent(/Offline, last updated/);
 		await fireEvent.press(await screen.findByTestId(`close-${U(601)}`));
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(URGENT_NEEDS_COMPUTER);
 		expect(kit.queue.items).toHaveLength(1);

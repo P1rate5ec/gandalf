@@ -15,7 +15,7 @@ import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
 import { OfflineNote, QueueBar } from "../offline/ui";
 import { QUEUED_WORDS, useField } from "../offline/FieldContext";
-import { unreachable } from "../offline/offlineApi";
+import { stillKept, unreachable } from "../offline/offlineApi";
 
 export const TASK_CHANGED = "This task changed since you looked, so it wasn't closed. Here is the new version: check it, then close it again if it's done.";
 
@@ -54,7 +54,7 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 			const out = urgent
 				? { sent: true as const, result: await api.closeTask(task.id, { updated_at: task.updated_at }) }
 				: await field.run({ kind: "task_close", task_id: task.id, title: task.title, updated_at: task.updated_at, urgent: false });
-			r.setData((prev) => (prev ? { tasks: prev.tasks.map((x) => (x.id === task.id ? { ...x, status: "done" } : x)) } : prev));
+			r.setData((prev) => (prev ? stillKept(prev, { tasks: prev.tasks.map((x) => (x.id === task.id ? { ...x, status: "done" as const } : x)) }) : prev));
 			setNotice(out.sent ? { text: `Closed: ${task.title}`, tone: "good" } : { text: `${QUEUED_WORDS} Close: ${task.title}`, tone: "good" });
 		} catch (e) {
 			const changed = isApiError(e) && e.code === "changed";

@@ -34,6 +34,16 @@ function mark(data: object, at: string) {
 	for (const part of Object.values(data)) if (part !== null && typeof part === "object") kept.set(part, at);
 }
 
+/**
+ * A screen's own copy of a kept answer after a change it made on the phone (a task closed, an alert
+ * acknowledged): it is still what the phone kept, so it keeps the "Offline, last updated" time.
+ */
+export function stillKept<T>(from: unknown, next: T): T {
+	const at = cachedAt(from);
+	if (at !== undefined && next !== null && typeof next === "object") mark(next, at);
+	return next;
+}
+
 /** The cache name for a read call, or undefined when that call is not kept. */
 export function readName(method: string, args: readonly unknown[]): string | undefined {
 	const id = typeof args[0] === "string" ? args[0] : undefined;
