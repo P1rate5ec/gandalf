@@ -1,6 +1,7 @@
 // The CI workflow's security posture (.github/workflows/ci.yml): what can trigger it,
-// what its token may do, what code it runs (pinned actions, a checksum-verified gitleaks)
-// and that the real-PostgreSQL proofs run against a passwordless, trust-auth service.
+// what its token may do, what code it runs (pinned actions, a checksum-verified gitleaks,
+// the phone app's lockfile with install scripts off) and that the real-PostgreSQL proofs
+// run against a passwordless, trust-auth service.
 //
 // The core check is an allowlist: every job must equal EXPECTED_JOBS exactly (its keys,
 // its ordered steps, each step's `uses` and `with` or its exact `run` text). The named
@@ -88,6 +89,12 @@ const FORBIDDEN_JOB_KEYS = [
 	"run_install",
 	"working-directory",
 ];
+
+/**
+ * The phone app's install: exactly its lockfile (npm ci), into mobile/, with no install scripts
+ * (no package runs code at install time). The typecheck and tests are the app's own scripts.
+ */
+const MOBILE_INSTALL = "npm ci --prefix mobile --ignore-scripts";
 
 type Obj = Record<string, unknown>;
 
@@ -248,6 +255,18 @@ function expectedJobs(): Record<string, Obj> {
 				{ run: "pnpm audit --prod\npnpm audit --audit-level high\n" },
 			],
 		},
+		mobile: {
+			name: "mobile (npm ci, tsc, jest)",
+			"runs-on": "ubuntu-latest",
+			"timeout-minutes": 20,
+			steps: [
+				checkout(),
+				node,
+				{ run: MOBILE_INSTALL },
+				{ run: "npm --prefix mobile run typecheck" },
+				{ run: "npm --prefix mobile test" },
+			],
+		},
 		postgres: {
 			name: "postgres (pnpm test:pg)",
 			"runs-on": "ubuntu-latest",
@@ -290,11 +309,18 @@ describe("CI workflow: exact shape (allowlist)", () => {
 		]);
 	});
 
-	test("has exactly the jobs gate, secrets, audit, postgres", () => {
+	test("has exactly the jobs gate, secrets, audit, mobile, postgres", () => {
 		expect(jobs().map(([id]) => id)).toEqual(Object.keys(expectedJobs()));
+		expect(Object.keys(expectedJobs())).toEqual([
+			"gate",
+			"secrets",
+			"audit",
+			"mobile",
+			"postgres",
+		]);
 	});
 
-	test.each(["gate", "secrets", "audit", "postgres"])(
+	test.each(["gate", "secrets", "audit", "mobile", "postgres"])(
 		"job %s equals the allowlisted job exactly (keys, steps, uses, with, run)",
 		(id) => {
 			expect(job(id)).toEqual(expectedJobs()[id]);
@@ -431,6 +457,45 @@ describe("CI workflow: what code it runs", () => {
 		}
 	});
 
+	test("every npm install is exactly the mobile lockfile install, scripts off", () => {
+		const npm = allSteps()
+			.flatMap((step) => logicalLines(runText(step)))
+			.filter((line) => /\bnpm\b|\bnpx\b|\byarn\b/.test(line));
+		expect(npm).toEqual([
+			MOBILE_INSTALL,
+			"npm --prefix mobile run typecheck",
+			"npm --prefix mobile test",
+		]);
+	});
+
+	test("the mobile scripts CI runs are the typecheck and jest, and its lockfile is committed", () => {
+		const mobile = asObj(
+			JSON.parse(readFileSync(join(ROOT, "mobile", "package.json"), "utf8")),
+			"mobile/package.json",
+		);
+		const scripts = asObj(mobile.scripts, "mobile scripts");
+		expect(scripts.typecheck).toBe("tsc --noEmit");
+		expect(scripts.test).toBe("jest");
+		for (const hook of [
+			"preinstall",
+			"install",
+			"postinstall",
+			"prepare",
+			"pretest",
+			"posttest",
+			"pretypecheck",
+			"posttypecheck",
+		])
+			expect(scripts[hook], hook).toBeUndefined();
+		const lock = asObj(
+			JSON.parse(
+				readFileSync(join(ROOT, "mobile", "package-lock.json"), "utf8"),
+			),
+			"mobile/package-lock.json",
+		);
+		expect(lock.lockfileVersion).toBe(3);
+	});
+
 	test("only the gitleaks install step downloads anything, and nothing pipes into a shell", () => {
 		for (const step of allSteps()) {
 			for (const line of logicalLines(runText(step))) {
@@ -462,6 +527,9 @@ describe("CI workflow: the checks it runs", () => {
 		"pnpm audit --prod",
 		"pnpm audit --audit-level high",
 		"pnpm test:pg",
+		MOBILE_INSTALL,
+		"npm --prefix mobile run typecheck",
+		"npm --prefix mobile test",
 	])("runs %s as a whole line", (command) => {
 		expect(commandLines()).toContain(command);
 	});
