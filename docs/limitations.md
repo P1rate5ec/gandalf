@@ -2015,4 +2015,5 @@ PostgreSQL, a real phone, or a running `pnpm clock` and `pnpm owner:server` pair
 | FL-185 | A run waiting for an approval keeps the routine's one live run: later due times are folded into it (`missed`) until the approval is answered or expires, so a weekly report can be skipped while a draft waits | open by design, named 2026-12-13 |
 | FL-186 | The phone screens are proven with jest and the mock only (the mock's reader is a small stand-in for the computer's); no real phone ran them and no screenshot walk was made in this lane | open, named 2026-12-13 |
 | FL-187 | Two ways to repeat something remain: the older standing tasks (`set_standing_task`, `owner_agent_schedules`, fired by the owner server, days and a time only, no pause or history) and routines. The assistant's routines desk prefers routines; folding the old ones in is not done | open, named 2026-12-13 |
+| FL-188 | Erasing a contact blanks a routine that names them and stops it for good; the owner is not told which routine went (the audit counts only). A routine's own owner-agent tasks are erased by the owner agent's retention, not this one | open, named 2026-12-13 |
 

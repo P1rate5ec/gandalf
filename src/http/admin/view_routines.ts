@@ -99,7 +99,7 @@ export function routinesPage(
 		fmt,
 		body: html`${pagehead({
 			title: "Routines",
-			lede: "Say it once; it's done on its schedule. Each run is a task for your assistant: what it would send to a customer, or any payment, waits for your approval. Nothing goes out by itself.",
+			lede: "Say it once; it's done on its schedule. Each run is a task for your assistant: what it would send to a customer, and any payment, waits for your approval first, like every other task.",
 		})}
 ${block("Add a routine", addForm(view.adding), "Read on this computer; you confirm the words before it is saved")}
 ${block(

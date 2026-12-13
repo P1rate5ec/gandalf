@@ -1282,4 +1282,8 @@ still his to check.
   gated steps still ask (FL-182). (6) Surfaces: assistant tools `read_routine_words`, `save_routine`,
   `list_routines`, `routine_history`, `change_routine` and a ready-made `routines-desk`; phone contract section
   "recurring" and More > Routines; the computer's page `/routines` under Assistant. The older standing tasks
-  (`set_standing_task`, `owner_agent_schedules`) stay as they were.
+  (`set_standing_task`, `owner_agent_schedules`) stay as they were. (7) Retention: a routine's instruction and read-back and a
+  run's answer are personal data (`retention_coverage.ts`, 91 columns). Erasing a contact blanks the routines
+  that name them (whole name, number, email), deletes them and cancels their due runs, and blanks answers that
+  name them; the age purge blanks routines deleted, and answers finished, before the call-data cutoff
+  (`retention_owner_day.ts`).
