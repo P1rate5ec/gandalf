@@ -49,6 +49,15 @@
           "microphonePermission": false
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F5F2EA"
+        }
+      ],
       "expo-asset",
       "expo-font"
     ],
