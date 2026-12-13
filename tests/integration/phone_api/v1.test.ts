@@ -112,6 +112,8 @@ test("GET /today", async () => {
 		new_leads: 1,
 		approvals: 0,
 		unpaid_invoices: 1,
+		alerts: 0,
+		unanswered: 0,
 	});
 	expect(body.appointments).toEqual([
 		{
@@ -126,9 +128,18 @@ test("GET /today", async () => {
 	expect(kinds).toEqual(["callback", "invoice"]);
 	for (const item of body.needs_you) {
 		expect(item.at).toMatch(ISO);
-		expect(["approve", "inbox", "jobs", "money", "ask"]).toContain(
-			item.link.tab,
-		);
+		expect([
+			"approve",
+			"inbox",
+			"jobs",
+			"money",
+			"ask",
+			"tasks",
+			"alerts",
+			"unanswered",
+		]).toContain(item.link.tab);
+		// Every item names the record it opens.
+		expect(typeof item.link.id).toBe("string");
 	}
 });
 

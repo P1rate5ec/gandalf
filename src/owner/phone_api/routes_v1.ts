@@ -8,6 +8,7 @@ import { listTaskRows } from "../../services/inspection.js";
 import { invoicesOfJob } from "../../services/office/invoices.js";
 import { type CurrencyMoney, moneyView } from "../../services/office/money.js";
 import { photosOfJob } from "../../services/office/photos.js";
+import { listOwnerAlerts } from "../../services/owner/owner_alerts.js";
 import {
 	businessDay,
 	contactThread,
@@ -21,6 +22,7 @@ import {
 	waitingOffersByProduct,
 } from "../../services/owner/phone_reads.js";
 import { buildBriefing } from "../../services/owner_day/briefing.js";
+import { listUnanswered } from "../../services/owner_day/unanswered.js";
 import { listStock } from "../../services/resale/stock.js";
 import { type PhoneContext, send } from "./app.js";
 import { decidePhoneApproval, phoneApprovals } from "./approvals.js";
@@ -46,7 +48,15 @@ import {
 /* The v1 routes of docs/mobile/api-contract.md, in its order. Each reads through an existing service. */
 
 type Link = {
-	tab: "approve" | "inbox" | "jobs" | "money" | "ask";
+	tab:
+		| "approve"
+		| "inbox"
+		| "jobs"
+		| "money"
+		| "ask"
+		| "tasks"
+		| "alerts"
+		| "unanswered";
 	id?: string;
 };
 interface NeedsYou {
@@ -58,7 +68,9 @@ interface NeedsYou {
 		| "lead"
 		| "estimate"
 		| "invoice"
-		| "task";
+		| "task"
+		| "alert"
+		| "unanswered";
 	title: string;
 	detail: string;
 	at: string;
@@ -170,16 +182,27 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			start: new Date(now.getTime() - (now.getTime() % 86_400_000)),
 			end: new Date(now.getTime() - (now.getTime() % 86_400_000) + 86_400_000),
 		};
-		const [brief, { approvals }, questions, tasks, visits, counts, owed] =
-			await Promise.all([
-				buildBriefing(services, "briefing"),
-				phoneApprovals(sources),
-				surface.questions().catch(() => []),
-				listTaskRows(services),
-				visitsBetween(services, day.start, day.end),
-				dayCounts(services, day),
-				owedInvoices(services),
-			]);
+		const [
+			brief,
+			{ approvals },
+			questions,
+			tasks,
+			visits,
+			counts,
+			owed,
+			alerts,
+			unanswered,
+		] = await Promise.all([
+			buildBriefing(services, "briefing"),
+			phoneApprovals(sources),
+			surface.questions().catch(() => []),
+			listTaskRows(services),
+			visitsBetween(services, day.start, day.end),
+			dayCounts(services, day),
+			owedInvoices(services),
+			listOwnerAlerts(services, { unacknowledged: true }),
+			listUnanswered(services),
+		]);
 		const needs: NeedsYou[] = [
 			...approvals.map((a) => ({
 				id: a.id,
@@ -189,13 +212,24 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 				at: a.expires_at ?? iso(now),
 				link: { tab: "approve" as const, id: a.id },
 			})),
+			...alerts.map((a) => ({
+				id: `alert:${a.id}`,
+				kind: "alert" as const,
+				title:
+					a.kind === "emergency"
+						? "An urgent call needs you"
+						: "An alert needs you",
+				detail: "Not acknowledged yet.",
+				at: iso(a.createdAt),
+				link: { tab: "alerts" as const, id: a.id },
+			})),
 			...questions.map((q) => ({
 				id: `question:${q.id}`,
 				kind: "question" as const,
 				title: "Your assistant asks",
 				detail: clean(q.question),
 				at: iso(now),
-				link: { tab: "ask" as const },
+				link: { tab: "ask" as const, id: q.id },
 			})),
 			...tasks
 				.filter((t) => t.status === "open" || t.status === "in_progress")
@@ -208,8 +242,18 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 					title: clean(t.title),
 					detail: cleanOrNull(t.body) ?? "",
 					at: iso(t.created_at),
-					link: { tab: "inbox" as const },
+					link: { tab: "tasks" as const, id: t.id },
 				})),
+			...unanswered.map((q) => ({
+				id: `unanswered:${q.id}`,
+				kind: "unanswered" as const,
+				title: "Callers asked what nobody has answered",
+				detail: clean(
+					`${q.label} (${q.count} ${q.count === 1 ? "time" : "times"})`,
+				),
+				at: iso(q.last_at),
+				link: { tab: "unanswered" as const, id: q.id },
+			})),
 			...owed
 				.filter((i) => i.overdue)
 				.map((i) => ({
@@ -239,6 +283,8 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 				new_leads: counts.new_leads,
 				approvals: approvals.length,
 				unpaid_invoices: counts.unpaid_invoices,
+				alerts: alerts.length,
+				unanswered: unanswered.length,
 			},
 		};
 	});

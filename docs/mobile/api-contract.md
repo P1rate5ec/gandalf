@@ -61,16 +61,20 @@ type Me = {
 };
 type NeedsYou = {
   id: string;
-  kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task";
+  kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task"
+      | "alert" | "unanswered";                                  // the last two since 2026-12-13
   title: string; detail: string; at: string;
-  link: { tab: "approve" | "inbox" | "jobs" | "money" | "ask"; id?: string };
+  link: { tab: "approve" | "inbox" | "jobs" | "money" | "ask"
+             | "tasks" | "alerts" | "unanswered";                // the last three since 2026-12-13
+          id?: string };
 };
 type Today = {
   greeting: string;               // e.g. "Good morning" in the business's zone
   brief: string;                  // the daily briefing, plain words, made by code
   needs_you: NeedsYou[];
   appointments: { id: string; contact: string; what: string; starts_at: string; address: string | null }[];
-  counts: { calls_today: number; new_leads: number; approvals: number; unpaid_invoices: number };
+  counts: { calls_today: number; new_leads: number; approvals: number; unpaid_invoices: number;
+            alerts: number; unanswered: number };                // the last two since 2026-12-13
 };
 type ThreadSummary = {
   contact_id: string; name: string | null; phone: string | null;
@@ -173,6 +177,15 @@ mobile app follows this list.
 18. `GET /healthz` (2026-12-13) answers `version`: the highest version served (now `2`), and
     `versions`: every version served on the same base (`[1, 2]`). An app checks that the version it
     needs is in `versions`; before this date the server said `1` while serving v2.
+19. `/today` `needs_you` (2026-12-13): every item's `link` carries an `id`. In order: approvals
+    (`approve`, the approval id), unacknowledged owner alerts (kind `alert`, tab `alerts`, the alert
+    id; `id` is `alert:<uuid>`), the assistant's questions (`ask`, the question id), open tasks (kind
+    `callback` for callback and urgent tasks, else `task`; tab `tasks`, the task id; before this date
+    they linked to `inbox` with no id), callers' unanswered questions (kind `unanswered`, tab
+    `unanswered`, the question id; `detail` is the label and how often it was asked), overdue invoices
+    (`money`, the invoice id). At most 100. `counts.alerts` is the unacknowledged alerts,
+    `counts.unanswered` the open unanswered questions. Old tab values stay; an app that does not know
+    a tab falls back to Today.
 
 ## v2 (2026-12-12)
 

@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FsPhotoStore } from "../../../src/adapters/photo_store/fs.js";
 import {
+	calls,
 	callTurns,
 	contacts,
 	outboundMessages,
@@ -197,6 +198,94 @@ test("tasks: list and close; owner alerts: list and acknowledge", async () => {
 	});
 	expect((await h.post(`/tasks/${TASK}/close`)).body).toEqual({ closed: true });
 	expect((await h.post(`/tasks/${TASK}/close`)).status).toBe(409);
+});
+
+test("today: tasks, alerts and callers' unanswered questions, each linked by id, with counts", async () => {
+	const now = h.deps.clock.now();
+	await h.deps.db.insert(tasks).values({
+		id: TASK,
+		kind: "urgent",
+		title: "Water coming in",
+		callId: CALL,
+		createdAt: now,
+	});
+	const [alert] = await h.deps.db
+		.insert(ownerAlerts)
+		.values({ kind: "emergency", callId: CALL, taskId: TASK })
+		.returning();
+	const SEEN_TASK = "00000000-0000-4000-8000-000000000202";
+	const SEEN_CALL = "00000000-0000-4000-8000-0000000000a2";
+	await h.deps.db.insert(calls).values({
+		id: SEEN_CALL,
+		direction: "inbound",
+		provider: "sim",
+		providerCallId: "sim-2",
+		startedAt: now,
+	});
+	await h.deps.db.insert(tasks).values({
+		id: SEEN_TASK,
+		kind: "urgent",
+		title: "Gas smell",
+		status: "done",
+		callId: SEEN_CALL,
+		createdAt: now,
+	});
+	const acked = (
+		await h.deps.db
+			.insert(ownerAlerts)
+			.values({
+				kind: "emergency",
+				callId: SEEN_CALL,
+				taskId: SEEN_TASK,
+				acknowledgedAt: now,
+				acknowledgedBy: "owner",
+			})
+			.returning()
+	)[0];
+	const QUESTION = "00000000-0000-4000-8000-000000000302";
+	await h.deps.db.insert(unansweredQuestions).values({
+		id: QUESTION,
+		kind: "service",
+		dedupeKey: "hot tubs",
+		label: "hot tubs",
+		firstAt: now,
+		lastAt: now,
+	});
+	const today = (await h.get("/today")).body;
+	expect(today.counts).toMatchObject({ alerts: 1, unanswered: 1 });
+	const byId = new Map(
+		today.needs_you.map((n: { id: string }) => [n.id, n] as const),
+	);
+	expect(byId.get(`task:${TASK}`)).toMatchObject({
+		kind: "callback",
+		title: "Water coming in",
+		link: { tab: "tasks", id: TASK },
+	});
+	const callback = (
+		today.needs_you as {
+			kind: string;
+			id: string;
+			link: { tab: string; id?: string };
+		}[]
+	).find((n) => n.kind === "callback" && n.id !== `task:${TASK}`);
+	expect(callback?.link).toEqual({
+		tab: "tasks",
+		id: callback?.id.slice("task:".length),
+	});
+	expect(byId.get(`alert:${alert?.id}`)).toMatchObject({
+		kind: "alert",
+		link: { tab: "alerts", id: alert?.id },
+		at: expect.stringMatching(/Z$/),
+	});
+	// An acknowledged alert no longer needs him.
+	expect(byId.has(`alert:${acked?.id}`)).toBe(false);
+	expect(byId.get(`unanswered:${QUESTION}`)).toMatchObject({
+		kind: "unanswered",
+		detail: expect.stringContaining("hot tubs"),
+		link: { tab: "unanswered", id: QUESTION },
+	});
+	for (const item of today.needs_you)
+		expect(item.link.id).toEqual(expect.any(String));
 });
 
 describe("messages the owner writes", () => {

@@ -181,7 +181,12 @@ test("the assistant's question, answered from the phone", async () => {
 	expect(q).toMatchObject({ question: "Which gate?" });
 	expect((await p.get("/today")).body.needs_you).toEqual(
 		expect.arrayContaining([
-			expect.objectContaining({ kind: "question", detail: "Which gate?" }),
+			expect.objectContaining({
+				id: `question:${q.id}`,
+				kind: "question",
+				detail: "Which gate?",
+				link: { tab: "ask", id: q.id },
+			}),
 		]),
 	);
 	expect(
