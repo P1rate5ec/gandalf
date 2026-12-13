@@ -33,13 +33,9 @@ export async function request(
 	} catch {
 		return { ok: false, code: "unreachable" };
 	}
-	let text: string;
-	try {
-		text = await res.text();
-	} catch {
-		return { ok: false, code: "unreachable" };
-	}
-	if (text.length > MAX_ANSWER) return { ok: false, code: "bad_answer" };
+	const read = await readCapped(res, MAX_ANSWER);
+	if (!read.ok) return read;
+	const text = read.text;
 	if (text.trim() === "") return { ok: true, status: res.status, json: null };
 	try {
 		return { ok: true, status: res.status, json: JSON.parse(text) as unknown };
@@ -49,6 +45,42 @@ export async function request(
 			? { ok: false, code: "bad_answer" }
 			: { ok: true, status: res.status, json: null };
 	}
+}
+
+/**
+ * The body as text, at most `max` bytes (review F-9, D-161): a declared length over it is refused
+ * before reading, and a stream is cancelled as soon as it passes it, so a huge answer is never held.
+ */
+async function readCapped(
+	res: Response,
+	max: number,
+): Promise<
+	{ ok: true; text: string } | { ok: false; code: "unreachable" | "bad_answer" }
+> {
+	const declared = Number(res.headers.get("content-length") ?? "");
+	if (Number.isFinite(declared) && declared > max) {
+		await res.body?.cancel().catch(() => undefined);
+		return { ok: false, code: "bad_answer" };
+	}
+	if (res.body === null) return { ok: true, text: "" };
+	const reader = res.body.getReader();
+	const parts: Uint8Array[] = [];
+	let size = 0;
+	try {
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			size += value.byteLength;
+			if (size > max) {
+				await reader.cancel().catch(() => undefined);
+				return { ok: false, code: "bad_answer" };
+			}
+			parts.push(value);
+		}
+	} catch {
+		return { ok: false, code: "unreachable" };
+	}
+	return { ok: true, text: Buffer.concat(parts).toString("utf8") };
 }
 
 export const form = (fields: Record<string, string>): string =>

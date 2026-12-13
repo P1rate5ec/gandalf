@@ -7,6 +7,7 @@ import {
 	parseMessage,
 	rawDraft,
 } from "../../../src/adapters/google_gmail/http.js";
+import { request } from "../../../src/adapters/oauth/http.js";
 import { FakeQuickBooks } from "../../../src/adapters/quickbooks/fake.js";
 import {
 	HttpQuickBooks,
@@ -331,5 +332,66 @@ describe("QuickBooks Online", () => {
 			ok: true,
 			value: [],
 		});
+	});
+});
+
+// Review F-9 (2026-12-13, D-161): a huge answer is refused while it streams, not after it is held.
+describe("an answer is read up to 2 MB and no further", () => {
+	const MB2 = 2 * 1024 * 1024;
+	test("a stream that never ends is cut off just past the cap", async () => {
+		let pulled = 0;
+		const chunk = new Uint8Array(64 * 1024).fill(32);
+		const impl = (async () =>
+			new Response(
+				new ReadableStream<Uint8Array>({
+					pull(controller) {
+						pulled += chunk.length;
+						controller.enqueue(chunk);
+					},
+				}),
+				{ status: 200 },
+			)) as unknown as typeof fetch;
+		expect(
+			await request(impl, "https://x.example.test", { method: "GET" }),
+		).toEqual({ ok: false, code: "bad_answer" });
+		expect(pulled).toBeLessThanOrEqual(MB2 + 4 * chunk.length);
+	});
+
+	test("a declared length over the cap is refused before any of it is read", async () => {
+		let pulled = 0;
+		const impl = (async () =>
+			new Response(
+				new ReadableStream<Uint8Array>({
+					pull(controller) {
+						pulled++;
+						controller.enqueue(new TextEncoder().encode("{}"));
+						controller.close();
+					},
+				}),
+				{ status: 200, headers: { "content-length": String(MB2 + 1) } },
+			)) as unknown as typeof fetch;
+		expect(
+			await request(impl, "https://x.example.test", { method: "GET" }),
+		).toEqual({ ok: false, code: "bad_answer" });
+		expect(pulled).toBeLessThanOrEqual(1);
+	});
+
+	test("an answer under the cap, in many pieces and multi-byte words, reads whole", async () => {
+		const text = JSON.stringify({ name: "Zoë Café ".repeat(5000) });
+		const bytes = new TextEncoder().encode(text);
+		const impl = (async () =>
+			new Response(
+				new ReadableStream<Uint8Array>({
+					start(controller) {
+						for (let i = 0; i < bytes.length; i += 7)
+							controller.enqueue(bytes.slice(i, i + 7));
+						controller.close();
+					},
+				}),
+				{ status: 200 },
+			)) as unknown as typeof fetch;
+		expect(
+			await request(impl, "https://x.example.test", { method: "GET" }),
+		).toEqual({ ok: true, status: 200, json: JSON.parse(text) });
 	});
 });
