@@ -81,6 +81,8 @@ describe("Connections screen", () => {
 		await renderScreen(<ConnectionsScreen confirm={confirm} />, api);
 		await fireEvent.press(await screen.findByTestId("disconnect-gmail"));
 		await tick();
+		// Review F-5 (D-161): said before the yes, since Google's revocation would end both.
+		expect(screen.getByText(/Gmail and Google Calendar share one Google permission/)).toBeTruthy();
 		await fireEvent.press(screen.getByTestId("confirm-sheet-yes"));
 		await tick();
 		expect(confirm).toHaveBeenCalled();

@@ -2,10 +2,12 @@ import { createCipheriv, createDecipheriv } from "node:crypto";
 import {
 	closeSync,
 	fstatSync,
+	linkSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
 	renameSync,
+	statSync,
 	unlinkSync,
 	writeSync,
 } from "node:fs";
@@ -178,6 +180,28 @@ export interface FileVaultOptions {
 	readonly dir: string;
 	readonly key_path: string;
 	readonly random: RandomBytes;
+	/** How long `exclusive` waits for another process's lock before refusing (default 30 s). */
+	readonly lock_wait_ms?: number;
+	/** A lock older than this is a crashed holder's and is taken over (default 2 minutes). */
+	readonly lock_stale_ms?: number;
+}
+
+const LOCK_WAIT_MS = 30_000;
+// Longer than one refresh or revoke can take (adapters/oauth/http.ts: 20 s per request).
+const LOCK_STALE_MS = 120_000;
+const LOCK_POLL_MS = 25;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** True when the process is known not to run on this computer (ESRCH); unsure is alive. */
+function deadProcess(pid: number): boolean {
+	if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+	try {
+		process.kill(pid, 0);
+		return false;
+	} catch (error) {
+		return (error as { code?: unknown }).code === "ESRCH";
+	}
 }
 
 export class FileGrantVault implements GrantVault {
@@ -224,6 +248,89 @@ export class FileGrantVault implements GrantVault {
 		renameSync(temp, target);
 	}
 
+	/**
+	 * Runs `work` while holding `<name>.lock` (review F-5, D-161): made with O_CREAT|O_EXCL, so
+	 * one process at a time refreshes, writes or removes a connection's grant, across the phone API,
+	 * the admin pages and `pnpm connect`. A lock whose holder is not running here, or that is older
+	 * than the stale age, is moved aside and checked before it is deleted, so two waiters cannot
+	 * both take it. Waiting longer than lock_wait_ms refuses with "busy".
+	 */
+	async exclusive<T>(name: string, work: () => Promise<T>): Promise<T> {
+		const lock = `${this.path(name).slice(0, -".grant".length)}.lock`;
+		const wait = this.options.lock_wait_ms ?? LOCK_WAIT_MS;
+		const stale = this.options.lock_stale_ms ?? LOCK_STALE_MS;
+		mkdirSync(this.options.dir, { recursive: true, mode: DIR_MODE });
+		const mine = `${process.pid}\n${Buffer.from(this.options.random(12)).toString("hex")}\n${Date.now()}\n`;
+		const deadline = Date.now() + wait;
+		for (;;) {
+			try {
+				const fd = openSync(lock, "wx", FILE_MODE);
+				try {
+					writeSync(fd, mine);
+				} finally {
+					closeSync(fd);
+				}
+				break;
+			} catch (error) {
+				if ((error as { code?: unknown }).code !== "EEXIST")
+					throw new Error("vault: the lock file could not be made");
+			}
+			this.clearStale(lock, stale);
+			if (Date.now() >= deadline)
+				throw new Error(
+					"vault: busy (another Gandalf program is using this connection's sign-in)",
+				);
+			await sleep(LOCK_POLL_MS);
+		}
+		try {
+			return await work();
+		} finally {
+			try {
+				if (readFileSync(lock, "utf8") === mine) unlinkSync(lock);
+			} catch {
+				// Already gone (taken over as stale): nothing of ours to remove.
+			}
+		}
+	}
+
+	/** Moves a dead or too-old lock aside, and deletes it only if it is still the one judged. */
+	private clearStale(lock: string, staleMs: number): void {
+		let text: string;
+		let since: number;
+		try {
+			text = readFileSync(lock, "utf8");
+			since = statSync(lock).mtimeMs;
+		} catch {
+			return;
+		}
+		const [pid, , at] = text.split("\n");
+		const written = Number(at);
+		const age = Date.now() - (Number.isFinite(written) ? written : since);
+		if (!(age >= staleMs || deadProcess(Number(pid)))) return;
+		const aside = `${lock}.${Buffer.from(this.options.random(6)).toString("hex")}.stale`;
+		try {
+			renameSync(lock, aside);
+		} catch {
+			return;
+		}
+		try {
+			if (readFileSync(aside, "utf8") !== text) {
+				// Another waiter replaced it in between: put the live one back if the place is free.
+				try {
+					linkSync(aside, lock);
+				} catch {
+					// Someone holds the place again; the next turn judges that one.
+				}
+			}
+		} finally {
+			try {
+				unlinkSync(aside);
+			} catch {
+				// Nothing left to tidy.
+			}
+		}
+	}
+
 	async remove(name: string): Promise<boolean> {
 		try {
 			unlinkSync(this.path(name));
@@ -249,5 +356,18 @@ export class MemoryGrantVault implements GrantVault {
 	}
 	async remove(name: string): Promise<boolean> {
 		return this.grants.delete(name);
+	}
+	private readonly locks = new Map<string, Promise<unknown>>();
+	/** One at a time per name, in this process (the file vault's lock, without a file). */
+	async exclusive<T>(name: string, work: () => Promise<T>): Promise<T> {
+		const before = this.locks.get(name) ?? Promise.resolve();
+		const run = before.then(work, work);
+		const settled = run.catch(() => undefined);
+		this.locks.set(name, settled);
+		try {
+			return await run;
+		} finally {
+			if (this.locks.get(name) === settled) this.locks.delete(name);
+		}
 	}
 }

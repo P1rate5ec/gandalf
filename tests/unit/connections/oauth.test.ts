@@ -187,6 +187,78 @@ describe("the encrypted vault", () => {
 		expect(() => readFileSync(join(dir, "none.key"))).toThrow();
 	});
 
+	// Review F-5 (2026-12-13, D-161): the phone API, the admin pages and `pnpm connect` are separate
+	// processes, each with its own vault object; one lock file per connection serializes them.
+	test("exclusive: two vaults on one folder take turns, and the lock is gone after, even on a throw", async () => {
+		const key_path = join(dir, "connections.key");
+		ensureVaultKey(key_path, random);
+		const a = new FileGrantVault({ dir, key_path, random });
+		const b = new FileGrantVault({ dir, key_path, random });
+		const order: string[] = [];
+		const slow = (who: string) => async () => {
+			order.push(`${who} in`);
+			await new Promise((r) => setTimeout(r, 60));
+			order.push(`${who} out`);
+			return who;
+		};
+		const [x, y] = await Promise.all([
+			a.exclusive("gmail", slow("a")),
+			b.exclusive("gmail", slow("b")),
+		]);
+		expect([x, y]).toEqual(["a", "b"]);
+		expect(order).toEqual(["a in", "a out", "b in", "b out"]);
+		expect(() => statSync(join(dir, "gmail.lock"))).toThrow();
+		// Another connection is not held up by this one's lock.
+		await a.exclusive("gmail", async () => {
+			expect(await b.exclusive("calendar", async () => "free")).toBe("free");
+			expect(statSync(join(dir, "gmail.lock")).mode & 0o777).toBe(0o600);
+		});
+		await expect(
+			a.exclusive("gmail", async () => {
+				throw new Error("boom");
+			}),
+		).rejects.toThrow("boom");
+		expect(() => statSync(join(dir, "gmail.lock"))).toThrow();
+	});
+
+	test("exclusive: a lock left by a process that died, or older than the stale age, is taken over; a live one makes it wait, then refuse", async () => {
+		const key_path = join(dir, "connections.key");
+		ensureVaultKey(key_path, random);
+		const lock = join(dir, "gmail.lock");
+		// A pid that is not running (beyond the usual pid range).
+		writeFileSync(lock, `999999999\ndead-one\n${Date.now()}\n`, {
+			mode: 0o600,
+		});
+		const vault = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 60_000,
+		});
+		expect(await vault.exclusive("gmail", async () => "took over")).toBe(
+			"took over",
+		);
+		// This very process holds it, freshly: wait, then refuse in plain words.
+		writeFileSync(lock, `${process.pid}\nlive-one\n${Date.now()}\n`, {
+			mode: 0o600,
+		});
+		await expect(vault.exclusive("gmail", async () => "no")).rejects.toThrow(
+			/busy/,
+		);
+		expect(readFileSync(lock, "utf8")).toContain("live-one");
+		// The same lock, older than the stale age: taken over.
+		const old = new FileGrantVault({
+			dir,
+			key_path,
+			random,
+			lock_wait_ms: 300,
+			lock_stale_ms: 0,
+		});
+		expect(await old.exclusive("gmail", async () => "stale")).toBe("stale");
+		expect(() => statSync(lock)).toThrow();
+	});
+
 	test("seal and open are bound to the key", () => {
 		const k1 = random(32);
 		const k2 = random(32);

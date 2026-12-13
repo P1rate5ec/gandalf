@@ -153,6 +153,21 @@ describe("the Connections page", () => {
 		expect(w.google.revoked).toHaveLength(1);
 	});
 
+	// Review F-5 (2026-12-13, D-161): said plainly before the button is pressed.
+	test("Gmail and Calendar say they share one Google permission; disconnecting one keeps the other working", async () => {
+		await connectNow(deps, w, "gmail", ["read_inquiries"]);
+		await connectNow(deps, w, "calendar", ["busy_times"]);
+		const page = await get("/connections");
+		expect(page.body).toContain(
+			"Gmail and Google Calendar share one Google permission",
+		);
+		const gone = await post("/connections/gmail/disconnect");
+		expect(gone.statusCode).toBe(200);
+		expect(gone.body).toContain("same Google permission");
+		expect(w.google.revoked).toEqual([]);
+		expect((await connectionRow(deps.db, "calendar"))?.state).toBe("connected");
+	});
+
 	test("without the kit: shown and switched, never read or disconnected", async () => {
 		await app.close();
 		await build(false);

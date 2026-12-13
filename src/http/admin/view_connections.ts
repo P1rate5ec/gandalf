@@ -26,6 +26,10 @@ import { buttonForm } from "./view_functions.js";
  * open invoices. No token, secret or client id is ever on this page.
  */
 
+/** Review F-5 (D-161): Google's revocation ends the whole permission, for both Google connections. */
+const SHARED_GOOGLE =
+	"Gmail and Google Calendar share one Google permission. While the other one is connected, disconnecting this one deletes its sign-in and what was read here but does not tell Google, so the other keeps working. Disconnecting the last of the two ends Google's permission.";
+
 const STATE: Record<
 	ConnectionView["state"],
 	{ words: string; tone: "mint" | "copper" | "danger" | "neutral" }
@@ -90,7 +94,11 @@ ${v.state === "needs_reconnect" ? "" : usesForm(v)}
 					? buttonForm(`/connections/${v.name}/disconnect`, "Disconnect")
 					: ""
 			}</div>
-<p class="hint">Scopes granted: ${v.scopes.length === 0 ? "none" : v.scopes.join(", ")}</p>`
+<p class="hint">Scopes granted: ${v.scopes.length === 0 ? "none" : v.scopes.join(", ")}</p>${
+				v.name === "quickbooks"
+					? ""
+					: html`<p class="hint">${SHARED_GOOGLE}</p>`
+			}`
 		: ""
 }
 ${details(

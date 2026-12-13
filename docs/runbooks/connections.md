@@ -97,6 +97,12 @@ QuickBooks (Settings > Manage apps / connected apps).
 - `var/connections.key` (0600, folder 0700): the key that seals the stored sign-ins, made by the first
   `pnpm connect`. `CONNECTIONS_KEY_FILE` moves it. Deleting it makes every connection need connecting again.
 - `var/connections/<name>.grant` (0600): the sealed sign-in. `CONNECTIONS_DIR` moves the folder.
+- `var/connections/<name>.lock` (0600, only while in use): one program at a time refreshes, writes or
+  disconnects a connection's sign-in (D-161). A lock left by a program that is no longer running, or older
+  than two minutes, is taken over; a program that waits more than 30 seconds says the connection is busy and
+  tries again on its next read. It is safe to delete a `.lock` file when no Gandalf program is running.
+- Gmail and Google Calendar share one Google permission (Google ends the whole permission on revoke): while
+  the other is connected, disconnecting one does not tell Google; disconnecting the last one does.
 - Never in the database, logs, pages or the phone: refresh tokens, access tokens, client secrets.
 - The database keeps the connection's state, uses, account name, granted scopes, busy times, open invoices
   and the drafts waiting for your yes.

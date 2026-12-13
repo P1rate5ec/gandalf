@@ -486,7 +486,7 @@ export type Connection = {
 };
 export type ConnectionsList = { connections: Connection[]; how_to_connect: string; can_reach_providers: boolean };
 export type ConnectionSync = { outcome: "ok" | "failed" | "skipped"; note: string; connection: Connection };
-export type ConnectionGone = { disconnected: true; revoked: "revoked" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
+export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */

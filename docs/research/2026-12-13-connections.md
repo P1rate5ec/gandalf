@@ -85,3 +85,24 @@ or Intuit account (FL-190).
   connection's name; only owner processes read it. Tokens never enter the database, logs or pages.
 - Nothing goes out unapproved: Gmail replies and QuickBooks reminders become Gmail **drafts** after the
   owner's yes on the exact shown words; calendar visits are added after the yes.
+
+## Addendum 2026-12-13 (review F-5, D-161): one Google permission for Gmail and Calendar
+
+Google's "OAuth 2.0 for iOS & Desktop Apps" page
+(https://developers.google.com/identity/protocols/oauth2/native-app, section "Token revocation", read
+2026-12-13 through a stored copy) says: "Revocation removes all OAuth 2.0 scopes previously granted to a
+project", and "If the token is an access token and it has a corresponding refresh token, the refresh token
+will also be revoked." The same page says incremental authorization is not supported for installed apps.
+
+So when Gmail and Google Calendar are connected with the owner's one OAuth client (one Google Cloud
+project) and the same Google account, revoking either grant ends the other: its next refresh gets
+`invalid_grant` and it shows "needs reconnecting". Not checked against a live Google account (nothing is
+connected here); if the two were connected with different Google accounts, revoking one would not touch
+the other, and Gandalf cannot tell which (it keeps no account id beyond the shown address).
+
+What Gandalf does (src/services/connections/disconnect.ts): while the other Google connection is still
+connected (any state but disconnected), disconnecting one deletes its saved sign-in and what was read
+here but does not call Google's revoke endpoint (`revoked: "shared_grant_kept"`), and says so; the last
+of the two to be disconnected revokes, which ends the whole permission. A connect that ends with nothing
+granted likewise does not revoke while the other is connected. The admin page and the phone's confirm
+sheet say plainly before the button that the two share one Google permission.

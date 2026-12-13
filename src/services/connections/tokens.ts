@@ -7,7 +7,7 @@ import type {
 import type { ConnectionName } from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
 import { authOf, type ConnectionsKit } from "./kit.js";
-import { markNeedsReconnect } from "./records.js";
+import { connectionRow, markNeedsReconnect } from "./records.js";
 
 /*
  * A usable access token for one connection (D-157): the stored one while it has a minute left,
@@ -60,36 +60,61 @@ async function fresh(
 	const auth = authOf(kit, name);
 	const client = auth.client();
 	if (client === undefined) throw new TokenUnavailable("not_set_up");
-	const read = await grantOf(kit, name);
-	if (!read.ok) throw new TokenUnavailable(read.code);
-	const { grant } = read;
-	const now = deps.clock.now().getTime();
-	if (
-		!force &&
+	const usable = (grant: OAuthGrant) =>
 		grant.access_token !== null &&
 		grant.access_expires_at !== null &&
-		grant.access_expires_at - MARGIN_MS > now
-	)
-		return grant.access_token;
-	const answer = await auth.provider.refresh(client, grant.refresh_token);
-	if (!answer.ok) {
-		if (answer.code === "invalid_grant") {
-			await markNeedsReconnect(deps, name);
-			throw new TokenUnavailable("needs_reconnect");
-		}
-		throw new TokenUnavailable(
-			answer.code === "unreachable" ? "unreachable" : "refused",
-		);
+		grant.access_expires_at - MARGIN_MS > deps.clock.now().getTime();
+	const first = await grantOf(kit, name);
+	if (!first.ok) throw new TokenUnavailable(first.code);
+	if (!force && usable(first.grant) && first.grant.access_token !== null)
+		return first.grant.access_token;
+	// Review F-5 (D-161): read, refresh and write under the connection's lock, so two programs never
+	// refresh at once (Intuit hands out a new refresh token each time and ends the old one), and a
+	// disconnect never runs in the middle of one.
+	let locked: string;
+	try {
+		locked = await kit.vault.exclusive(name, async () => {
+			const read = await grantOf(kit, name);
+			if (!read.ok) throw new TokenUnavailable(read.code);
+			const { grant } = read;
+			// Another program refreshed while this one waited: its token is used, not a second refresh.
+			if (
+				usable(grant) &&
+				grant.access_token !== null &&
+				(!force || grant.access_token !== first.grant.access_token)
+			)
+				return grant.access_token;
+			const answer = await auth.provider.refresh(client, grant.refresh_token);
+			if (!answer.ok) {
+				if (answer.code === "invalid_grant") {
+					await markNeedsReconnect(deps, name);
+					throw new TokenUnavailable("needs_reconnect");
+				}
+				throw new TokenUnavailable(
+					answer.code === "unreachable" ? "unreachable" : "refused",
+				);
+			}
+			// A grant is written back only while its connection is still connected here.
+			const row = await connectionRow(deps.db, name);
+			if (row === undefined || row.state !== "connected")
+				throw new TokenUnavailable("no_grant");
+			const now = deps.clock.now().getTime();
+			await kit.vault.write(name, {
+				...grant,
+				access_token: answer.access_token,
+				access_expires_at:
+					answer.expires_in === null ? null : now + answer.expires_in * 1000,
+				refresh_token: answer.refresh_token ?? grant.refresh_token,
+				scopes: answer.scopes ?? grant.scopes,
+			});
+			return answer.access_token;
+		});
+	} catch (error) {
+		if (error instanceof TokenUnavailable) throw error;
+		// The lock could not be had in time, or the vault refused the write.
+		throw new TokenUnavailable("vault_problem");
 	}
-	await kit.vault.write(name, {
-		...grant,
-		access_token: answer.access_token,
-		access_expires_at:
-			answer.expires_in === null ? null : now + answer.expires_in * 1000,
-		refresh_token: answer.refresh_token ?? grant.refresh_token,
-		scopes: answer.scopes ?? grant.scopes,
-	});
-	return answer.access_token;
+	return locked;
 }
 
 /**

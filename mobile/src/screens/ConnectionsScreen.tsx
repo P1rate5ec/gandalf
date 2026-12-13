@@ -79,7 +79,10 @@ export default function ConnectionsScreen({ confirm }: { confirm?: (p: string) =
 	const disconnect = (c: Connection) =>
 		act.ask({
 			title: `Disconnect ${c.title}?`,
-			detail: `Gandalf's access is taken back at ${c.name === "quickbooks" ? "Intuit" : "Google"}, and what was read through it is deleted from the computer. To use it again, connect it on the computer: ${c.connect_command}`,
+			detail:
+				c.name === "quickbooks"
+					? `Gandalf's access is taken back at Intuit, and what was read through it is deleted from the computer. To use it again, connect it on the computer: ${c.connect_command}`
+					: `What was read through it is deleted from the computer. Gmail and Google Calendar share one Google permission: while the other one is connected, Google is not told, so the other keeps working; the last of the two to go ends Google's permission. To use it again, connect it on the computer: ${c.connect_command}`,
 			confirmLabel: "Disconnect",
 			faceId: true,
 			danger: true,

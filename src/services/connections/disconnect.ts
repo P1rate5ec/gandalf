@@ -11,6 +11,8 @@ import { connectionRow, recordDisconnected } from "./records.js";
 
 export type Revoked =
 	| "revoked"
+	/** Gmail or Calendar while the other is still connected: Google's permission is shared (F-5). */
+	| "shared_grant_kept"
 	| "already_gone"
 	| "failed"
 	| "no_grant"
@@ -26,6 +28,28 @@ const WHERE: Record<"google" | "intuit", string> = {
 	intuit: "your Intuit account, under connected apps",
 };
 
+/**
+ * The other Google connection that is still connected, if any. Google's revocation "removes all
+ * OAuth 2.0 scopes previously granted to a project" (developers.google.com/identity/protocols/oauth2/
+ * native-app, Token revocation, read 2026-12-13), so revoking Gmail's grant would end Calendar's as
+ * well when both were given by one Google account to the owner's one OAuth client (review F-5).
+ */
+export async function googleSibling(
+	deps: ServiceDeps,
+	name: ConnectionName,
+): Promise<ConnectionName | undefined> {
+	if (vendorOf(name) !== "google") return undefined;
+	const other: ConnectionName = name === "gmail" ? "calendar" : "gmail";
+	const row = await connectionRow(deps.db, other);
+	return row !== undefined && row.state !== "disconnected" ? other : undefined;
+}
+
+const LABEL: Record<ConnectionName, string> = {
+	gmail: "Gmail",
+	calendar: "Google Calendar",
+	quickbooks: "QuickBooks",
+};
+
 export async function disconnectConnection(
 	deps: ServiceDeps,
 	kit: ConnectionsKit | undefined,
@@ -37,27 +61,42 @@ export async function disconnectConnection(
 	if (kit === undefined) return { ok: false, code: "no_kit" };
 	const auth = authOf(kit, name);
 	const client = auth.client();
-	const read = await kit.vault.read(name);
-	let revoked: Revoked;
-	if (!read.ok) revoked = "no_grant";
-	else if (client === undefined) revoked = "not_set_up";
-	else {
-		try {
-			revoked = await auth.provider.revoke(client, read.grant.refresh_token);
-		} catch {
-			revoked = "failed";
-		}
-	}
-	try {
-		await kit.vault.remove(name);
-	} catch {
-		// The grant file stays only if the disk refuses; the row still says disconnected, and nothing reads it.
-	}
-	await recordDisconnected(deps, name, revoked);
+	const sibling = await googleSibling(deps, name);
+	// Under the connection's lock (review F-5, D-161): a refresh under way finishes first, and one
+	// that starts after finds no grant and writes none.
+	const revoked = await kit.vault.exclusive(
+		name,
+		async (): Promise<Revoked> => {
+			const read = await kit.vault.read(name);
+			let outcome: Revoked;
+			if (!read.ok) outcome = "no_grant";
+			else if (sibling !== undefined) outcome = "shared_grant_kept";
+			else if (client === undefined) outcome = "not_set_up";
+			else {
+				try {
+					outcome = await auth.provider.revoke(
+						client,
+						read.grant.refresh_token,
+					);
+				} catch {
+					outcome = "failed";
+				}
+			}
+			try {
+				await kit.vault.remove(name);
+			} catch {
+				// The grant file stays only if the disk refuses; the row still says disconnected, and nothing reads it.
+			}
+			await recordDisconnected(deps, name, outcome);
+			return outcome;
+		},
+	);
 	const where = WHERE[vendorOf(name)];
 	const note =
 		revoked === "revoked" || revoked === "already_gone"
 			? "Disconnected. The provider no longer lets Gandalf in, and what was read through it is deleted here."
-			: `Disconnected here: the saved sign-in and what was read are deleted, but the provider could not be told. To be sure, remove Gandalf in ${where}.`;
+			: revoked === "shared_grant_kept" && sibling !== undefined
+				? `Disconnected here: the saved sign-in for ${LABEL[name]} and what was read through it are deleted. Google was not told, because ${LABEL[sibling]} uses the same Google permission and would stop working too. Gandalf no longer reads ${LABEL[name]}. To end Google's permission completely, disconnect ${LABEL[sibling]} as well, or remove Gandalf in ${where}.`
+				: `Disconnected here: the saved sign-in and what was read are deleted, but the provider could not be told. To be sure, remove Gandalf in ${where}.`;
 	return { ok: true, revoked, note };
 }

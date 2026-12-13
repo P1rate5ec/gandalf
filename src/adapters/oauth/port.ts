@@ -37,6 +37,12 @@ export interface GrantVault {
 	write(name: string, grant: OAuthGrant): Promise<void>;
 	/** True when there was something to remove. */
 	remove(name: string): Promise<boolean>;
+	/**
+	 * Runs `work` alone for this name, across every process that shares the vault (review F-5,
+	 * D-161): a refresh's read, refresh and write, a connect's write, and a disconnect's revoke and
+	 * remove never interleave. Throws when the wait is too long.
+	 */
+	exclusive<T>(name: string, work: () => Promise<T>): Promise<T>;
 }
 
 /** The owner's own OAuth client, which he made at the provider and gave in a file or the environment. */

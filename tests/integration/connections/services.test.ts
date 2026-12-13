@@ -7,6 +7,7 @@ import {
 	connectionBusy,
 	connectionDrafts,
 	connectionInvoices,
+	connections as connectionsTable,
 	contacts,
 	inboundMessages,
 	leads,
@@ -26,6 +27,7 @@ import {
 	switchConnection,
 } from "../../../src/services/connections/records.js";
 import { syncConnection } from "../../../src/services/connections/sync.js";
+import { withToken } from "../../../src/services/connections/tokens.js";
 import {
 	connectionViews,
 	quickBooksInvoices,
@@ -451,6 +453,114 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 			ok: false,
 			code: "not_connected",
 		});
+	});
+
+	// Review F-5 (2026-12-13, D-161): Google's revocation "removes all OAuth 2.0 scopes previously
+	// granted to a project", so revoking Gmail's grant would end Calendar's too.
+	test("disconnecting Gmail while Calendar is connected keeps the shared Google permission and says so; the last one revokes", async () => {
+		await connectNow(deps, w, "calendar", ["busy_times"]);
+		await switchConnection(deps, "calendar", true);
+		const out = await disconnectConnection(deps, w.kit, "gmail");
+		expect(out).toMatchObject({ ok: true, revoked: "shared_grant_kept" });
+		expect(out.ok && out.note).toContain("Google Calendar");
+		expect(out.ok && out.note).toContain("same Google permission");
+		expect(w.google.revoked).toEqual([]);
+		expect((await w.vault.read("gmail")).ok).toBe(false);
+		expect(await connectionRow(deps.db, "gmail")).toMatchObject({
+			state: "disconnected",
+		});
+		// Calendar goes on working.
+		expect(await connectionRow(deps.db, "calendar")).toMatchObject({
+			state: "connected",
+			switched_on: true,
+		});
+		expect((await syncConnection(deps, w.kit, "calendar")).outcome).toBe("ok");
+		const cal = await w.vault.read("calendar");
+		const last = await disconnectConnection(deps, w.kit, "calendar");
+		expect(last).toMatchObject({ ok: true, revoked: "revoked" });
+		expect(cal.ok && w.google.revoked).toEqual(
+			cal.ok ? [cal.grant.refresh_token] : [],
+		);
+	});
+
+	test("two programs that find the token expired at once refresh it once", async () => {
+		const before = await w.vault.read("gmail");
+		if (!before.ok) throw new Error("no grant");
+		await w.vault.write("gmail", { ...before.grant, access_expires_at: 0 });
+		let refreshes = 0;
+		const refresh = w.google.refresh.bind(w.google);
+		w.google.refresh = async (client, token) => {
+			refreshes++;
+			await new Promise((r) => setTimeout(r, 30));
+			return refresh(client, token);
+		};
+		const seen: string[] = [];
+		const call = () =>
+			withToken(deps, w.kit, "gmail", async (token) => {
+				seen.push(await token());
+				return { ok: true as const, value: 1 };
+			});
+		const [a, b] = await Promise.all([call(), call()]);
+		expect(a.ok && b.ok).toBe(true);
+		expect(refreshes).toBe(1);
+		expect(seen[0]).toBe(seen[1]);
+	});
+
+	test("a disconnect while a refresh is under way waits for it, and no grant comes back after", async () => {
+		const before = await w.vault.read("gmail");
+		if (!before.ok) throw new Error("no grant");
+		await w.vault.write("gmail", { ...before.grant, access_expires_at: 0 });
+		let release: () => void = () => undefined;
+		const held = new Promise<void>((r) => {
+			release = r;
+		});
+		let started: () => void = () => undefined;
+		const inRefresh = new Promise<void>((r) => {
+			started = r;
+		});
+		const refresh = w.google.refresh.bind(w.google);
+		w.google.refresh = async (client, token) => {
+			started();
+			await held;
+			return refresh(client, token);
+		};
+		const using = withToken(deps, w.kit, "gmail", async (token) => {
+			await token();
+			return { ok: true as const, value: 1 };
+		});
+		await inRefresh;
+		const gone = disconnectConnection(deps, w.kit, "gmail");
+		await new Promise((r) => setTimeout(r, 20));
+		release();
+		const [used, out] = await Promise.all([using, gone]);
+		expect(used.ok).toBe(true);
+		expect(out).toMatchObject({ ok: true, revoked: "revoked" });
+		expect((await w.vault.read("gmail")).ok).toBe(false);
+		// A refresh that starts after the disconnect finds nothing and writes nothing.
+		const after = await withToken(deps, w.kit, "gmail", async (token) => {
+			await token();
+			return { ok: true as const, value: 1 };
+		});
+		expect(after).toEqual({ ok: false, code: "no_grant" });
+		expect((await w.vault.read("gmail")).ok).toBe(false);
+	});
+
+	test("a refresh never writes a grant back for a connection that is no longer connected", async () => {
+		const before = await w.vault.read("gmail");
+		if (!before.ok) throw new Error("no grant");
+		await w.vault.write("gmail", { ...before.grant, access_expires_at: 0 });
+		await deps.db
+			.update(connectionsTable)
+			.set({ state: "disconnected", switchedOn: false })
+			.where(eq(connectionsTable.name, "gmail"));
+		await w.vault.write("gmail", { ...before.grant, access_expires_at: 0 });
+		const out = await withToken(deps, w.kit, "gmail", async (token) => {
+			await token();
+			return { ok: true as const, value: 1 };
+		});
+		expect(out).toEqual({ ok: false, code: "no_grant" });
+		const kept = await w.vault.read("gmail");
+		expect(kept.ok && kept.grant.access_expires_at).toBe(0);
 	});
 
 	test("disconnect when Google cannot be reached still deletes here, and says where to finish", async () => {

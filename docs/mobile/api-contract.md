@@ -605,7 +605,7 @@ Rules:
 | `POST /connections/:name/switch` | `{ "on": boolean }` | `Connection`; `409 not_connected`, `409 needs_reconnect` (switching on), `409 no_uses` (switching on with every use off) |
 | `POST /connections/:name/uses` | `{ "uses": string[] }` (the keys to leave on) | `Connection`; `422 unknown_use`, `422 not_granted` (the sign-in did not allow it: connect again on the computer), `409 not_connected`. An empty list switches the connection off. Turning a use off deletes what it read (busy times, invoices) and withdraws its waiting drafts |
 | `POST /connections/:name/sync` | | `{ outcome: "ok" \| "failed" \| "skipped", note: string, connection: Connection }`; `503 connections_off`. Off is `skipped`, nothing read |
-| `POST /connections/:name/disconnect` | | `{ disconnected: true, revoked: "revoked" \| "already_gone" \| "failed" \| "no_grant" \| "not_set_up", note }`; `409 not_connected`, `503 connections_off`. The stored sign-in is deleted either way; when the provider could not be told, `note` says where to remove the access by hand. **Face ID** |
+| `POST /connections/:name/disconnect` | | `{ disconnected: true, revoked: "revoked" \| "shared_grant_kept" \| "already_gone" \| "failed" \| "no_grant" \| "not_set_up", note }`; `409 not_connected`, `503 connections_off`. The stored sign-in is deleted either way; when the provider could not be told, `note` says where to remove the access by hand. `shared_grant_kept` (2026-12-13, D-161): Gmail or Calendar while the other is still connected; Google's revocation would end both, so Google is not told and `note` says so. **Face ID** |
 
 ### Approvals of kind `connection`
 

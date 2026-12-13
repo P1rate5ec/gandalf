@@ -11,6 +11,7 @@ import {
 	scopesFor,
 } from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
+import { googleSibling } from "./disconnect.js";
 import { authOf, type ConnectionsKit } from "./kit.js";
 import {
 	type ConnectionRow,
@@ -117,9 +118,11 @@ export async function connect(
 		checked.uses.includes(u),
 	);
 	if (allowed.length === 0) {
-		await auth.provider
-			.revoke(client, answer.refresh_token)
-			.catch(() => "failed");
+		// Not when the other Google connection is on: Google's revocation ends the whole permission (F-5).
+		if ((await googleSibling(deps, run.name)) === undefined)
+			await auth.provider
+				.revoke(client, answer.refresh_token)
+				.catch(() => "failed");
 		return { ok: false, code: "nothing_granted" };
 	}
 	const now = deps.clock.now().getTime();
@@ -133,7 +136,8 @@ export async function connect(
 			? { realm_id: back.realm_id, environment: run.environment ?? "sandbox" }
 			: {}),
 	};
-	await kit.vault.write(run.name, grant);
+	// Under the connection's lock, so a refresh of the old grant cannot write over the new one (F-5).
+	await kit.vault.exclusive(run.name, () => kit.vault.write(run.name, grant));
 	const token: AccessToken = async () => answer.access_token;
 	const { account, settings } = await firstLook(
 		kit,
