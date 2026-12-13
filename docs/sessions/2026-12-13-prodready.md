@@ -24,3 +24,11 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   and broke `ask.test.ts` "pair over HTTP with a bad name" (20 malformed bodies): it now costs a token
   only when a code is about to be compared. The v1 log test's exact field list gained `request_id`
   (extended, not loosened). `tests/integration/phone_api` + `tests/unit/phone_api`: 88 passed.
+- Live run (throwaway PostgreSQL 16 under /tmp, trust auth, no password, user `claude`, port 54377,
+  deleted after): `pnpm db:migrate` exit 0 (20 rows); one migration row deleted, `pnpm phone:api`
+  printed "the database has not had every migration (missing: 0020_owner_phone_task_source) ..." and
+  exited 1; after `pnpm db:migrate` it started. `curl` Host `localhost:54378` 200,
+  `gandalf.tail1234.ts.net` (configured) 200, `evil.example` 421; `x-request-id` present; 32 wrong
+  tokens: 30 x 401 then 429 with `retry-after: 2`, each logged as one JSON warn line with request id,
+  no token; SIGTERM printed "stopping (finishing requests in flight)", the process ended and the port
+  closed. Not observed: a request in flight at SIGTERM, a real Tailscale serve in front.

@@ -165,9 +165,11 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			reply,
 			429,
 			"rate_limited",
-			bucket === "pair"
-				? "Too many pairing tries. Wait a moment and try again."
-				: "Too many requests from this phone. Wait a moment and try again.",
+			bucket === "device"
+				? "Too many requests from this phone. Wait a moment and try again."
+				: bucket === "pair"
+					? "Too many pairing tries. Wait a moment and try again."
+					: "Too many tries without a paired phone's key. Wait a moment and try again.",
 		);
 	};
 	app.addHook("onRequest", async (req, reply) => {
