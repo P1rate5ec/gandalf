@@ -15,7 +15,7 @@ export function PhotoButtons({ onPick, busy, preview }: { onPick: (source: "came
 				<Button label="From photos" kind="secondary" icon="images-outline" onPress={() => onPick("library")} disabled={busy} style={{ flex: 1 }} testID="photo-library" />
 			</View>
 			<Txt variant="small" muted>
-				The phone makes the photo smaller (under 8 MB) and leaves out where it was taken before it sends it.
+				The phone makes the photo smaller (under 8 MB) and re-saves it without where it was taken; the computer strips what is left before keeping it.
 			</Txt>
 		</View>
 	);

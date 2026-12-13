@@ -4,7 +4,8 @@
 // on, nothing is "sent", every yes is checked against what the phone saw.
 
 import { sha256Hex } from "../lib/sha";
-import { ApiError, MAX_PHOTO_BYTES } from "./client";
+import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
+import { MOCK_PHOTOS } from "./mockPhotos";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -22,13 +23,16 @@ import type {
 	Health,
 	Invoice,
 	Job,
+	JobPhotoStage,
 	Lead,
+	LoadedPhoto,
 	Me,
 	Money,
 	MoneyView,
 	NeedsYou,
 	OwnerAlert,
 	PaymentMethod,
+	PhotoOwner,
 	PhotoUpload,
 	SeenEstimate,
 	SeenInvoice,
@@ -104,7 +108,11 @@ type MockState = {
 	requests: StockRequest[];
 	seq: number;
 	lastEvent: number;
+	jobPhotos: Map<string, Job["photos"]>;
 };
+
+/** Which practice picture each fictional photo id shows; a photo added in practice shows the tile. */
+const PICTURE_OF: Record<string, string> = { p1: "room", p2: "tile", p3: "wood", p4: "stone", ph1: "wood", ph2: "room" };
 
 export type MockOptions = { now?: () => Date; delayMs?: number; startPaired?: boolean };
 
@@ -326,6 +334,7 @@ export class MockGandalf implements GandalfApi {
 	async job(id: string): Promise<Job> {
 		const j = JOBS(this.now()).find((x) => x.id === id);
 		if (!j) refuse(404, "not_found", "There is no such job.");
+		j.photos = [...j.photos, ...(this.state.jobPhotos.get(id) ?? [])];
 		return this.wait(j);
 	}
 
@@ -704,6 +713,29 @@ export class MockGandalf implements GandalfApi {
 
 	private checkPhoto(photo: PhotoUpload) {
 		if (photo.size !== null && photo.size > MAX_PHOTO_BYTES) refuse(400, "bad_request", "Send one photo, and a few words of what it is.");
+		if (!["image/jpeg", "image/png", "image/webp"].includes(photo.type)) refuse(422, "not_a_photo", "That isn't a JPEG, PNG or WebP photo.");
+	}
+
+	async photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto> {
+		const mine =
+			owner === "stock"
+				? this.state.stock.find((s) => s.id === ownerId)?.photos.some((p) => p.id === photoId)
+				: [...(JOBS(this.now()).find((j) => j.id === ownerId)?.photos ?? []), ...(this.state.jobPhotos.get(ownerId) ?? [])].some((p) => p.id === photoId);
+		if (!mine) refuse(404, "not_found", "There is no such photo.");
+		const b64 = MOCK_PHOTOS[PICTURE_OF[photoId] ?? "tile"]!;
+		return this.wait({ uri: `data:image/png;base64,${b64}`, type: "image/png" as const, bytes: Math.floor((b64.length * 3) / 4) });
+	}
+
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+		this.checkPhoto(photo);
+		if (!JOBS(this.now()).some((j) => j.id === id)) refuse(404, "not_found", "There is no such job.");
+		if (!["before", "during", "after", "issue", "delivery"].includes(stage) || caption.length > MAX_CAPTION) refuse(422, "invalid_input", "Say before, during, after, issue or delivery, and keep the caption to 300 characters.");
+		const photo_id = U(1400 + ++this.state.seq);
+		const list = this.state.jobPhotos.get(id) ?? [];
+		list.push({ id: photo_id, caption: caption.trim() || null, at: this.now().toISOString() });
+		this.state.jobPhotos.set(id, list);
+		this.event();
+		return this.wait({ job_id: id, photo_id });
 	}
 
 	async stockIntake(photo: PhotoUpload, words: string) {
@@ -1183,6 +1215,7 @@ function seed(now: Date): MockState {
 		requests,
 		seq: 0,
 		lastEvent: 1,
+		jobPhotos: new Map(),
 	};
 }
 

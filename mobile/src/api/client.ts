@@ -22,13 +22,16 @@ import type {
 	Invoice,
 	InvoiceSummary,
 	Job,
+	JobPhotoStage,
 	JobSummary,
 	Lead,
+	LoadedPhoto,
 	Me,
 	Money,
 	MoneyView,
 	OwnerAlert,
 	PaymentMethod,
+	PhotoOwner,
 	PhotoUpload,
 	RunResult,
 	SeenEstimate,
@@ -49,10 +52,22 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import { bytesToBase64 } from "../lib/base64";
 import { checkAddress } from "./address";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
+/** A caption the computer keeps: at most 300 characters. */
+export const MAX_CAPTION = 300;
+
+/** The picture's own first bytes say what it is; the phone shows only JPEG, PNG or WebP. */
+export function sniffImage(b: Uint8Array): LoadedPhoto["type"] | null {
+	if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+	if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 && b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a) return "image/png";
+	if (b.length >= 12 && String.fromCharCode(b[0]!, b[1]!, b[2]!, b[3]!) === "RIFF" && String.fromCharCode(b[8]!, b[9]!, b[10]!, b[11]!) === "WEBP") return "image/webp";
+	return null;
+}
 
 /** Why a call failed, in a form the screens can act on. */
 export type ApiErrorKind = "unpaired" | "offline" | "server" | "bad_answer" | "local";
@@ -380,6 +395,32 @@ export class GandalfClient implements GandalfApi {
 	}
 	async addStockPhoto(id: string, photo: PhotoUpload) {
 		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
+	}
+	/**
+	 * A photo's bytes, fetched with the bearer header like every route, and handed to the image
+	 * component as a `data:` URI. The token never goes into a URL (an image given the URL alone gets
+	 * 401 anyway). Only JPEG, PNG or WebP bytes are shown, by their own first bytes.
+	 */
+	async photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto> {
+		const res = await this.send("GET", `/${owner}/${enc(ownerId)}/photos/${enc(photoId)}`, undefined, "image/jpeg, image/png, image/webp");
+		if (!res.ok) throw this.refusal(res, await readJson(res));
+		let bytes: Uint8Array;
+		try {
+			bytes = new Uint8Array(await res.arrayBuffer());
+		} catch {
+			throw new ApiError("offline", "offline", PLAIN.offline, null);
+		}
+		if (bytes.length > MAX_PHOTO_BYTES + 1024 * 1024) throw new ApiError("bad_answer", "not_a_photo", "That photo is too big for the phone to show.", res.status);
+		const type = sniffImage(bytes);
+		if (!type) throw new ApiError("bad_answer", "not_a_photo", "The computer sent something that isn't a photo.", res.status);
+		return { uri: `data:${type};base64,${bytesToBase64(bytes)}`, type, bytes: bytes.length };
+	}
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+		const form = photoForm(photo);
+		form.append("stage", stage);
+		const words = caption.trim();
+		if (words) form.append("caption", words.slice(0, MAX_CAPTION));
+		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form);
 	}
 	stockRequests(status?: StockRequestStatus) {
 		const q = status ? `?status=${enc(status)}` : "";

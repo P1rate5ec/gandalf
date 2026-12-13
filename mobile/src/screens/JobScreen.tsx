@@ -1,11 +1,27 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { MAX_CAPTION } from "../api/client";
+import type { JobPhotoStage, PhotoUpload } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { formatDay, formatMoney, formatWhen, plainWord, redactCards } from "../lib/format";
-import { Card, ErrorView, Icon, LoadingView, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { containsCardNumber, formatDay, formatMoney, formatWhen, plainWord, redactCards } from "../lib/format";
+import { type PickResult, pickPhoto } from "../lib/photo";
+import { refusalWords } from "../lib/refusals";
+import { useSession } from "../session/SessionContext";
+import { AuthPhoto } from "../ui/AuthPhoto";
+import { Button, Card, Chips, ErrorView, Field, LoadingView, Notice, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { stageTone } from "./JobsScreen";
+import { PhotoButtons } from "./parts/PhotoPicker";
+
+const STAGES: { value: JobPhotoStage; label: string }[] = [
+	{ value: "before", label: "Before" },
+	{ value: "during", label: "During" },
+	{ value: "after", label: "After" },
+	{ value: "issue", label: "Issue" },
+	{ value: "delivery", label: "Delivery" },
+];
 
 /** As built, a job note is "<event kind> <ISO time>": shown as "Job started · Fri, Dec 12, 9:00 a.m.". */
 export function noteWords(note: string, tz: string): string {
@@ -15,17 +31,56 @@ export function noteWords(note: string, tz: string): string {
 	return `${kind ? kind[0]!.toUpperCase() + kind.slice(1) : "Event"} · ${formatWhen(m[2]!, tz)}`;
 }
 
-export default function JobScreen() {
+export default function JobScreen({ pick = pickPhoto }: { pick?: (source: "camera" | "library") => Promise<PickResult> }) {
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const jobId = String(id ?? "");
 	const t = useTheme();
 	const router = useRouter();
 	const tz = useBusinessTz();
-	const r = useResource((api) => api.job(jobId), jobId);
+	const { api } = useSession();
+	const r = useResource((x) => x.job(jobId), jobId);
 	const j = r.data;
+	const [photo, setPhoto] = useState<PhotoUpload | null>(null);
+	const [preview, setPreview] = useState<string | null>(null);
+	const [stage, setStage] = useState<JobPhotoStage>("during");
+	const [caption, setCaption] = useState("");
+	const [busy, setBusy] = useState(false);
+	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
+	const card = containsCardNumber(caption);
+
+	const choose = async (source: "camera" | "library") => {
+		setNotice(null);
+		const got = await pick(source);
+		if (!got.ok) {
+			if (!got.cancelled) setNotice({ text: got.message, tone: "danger" });
+			return;
+		}
+		setPhoto(got.photo);
+		setPreview(got.preview);
+	};
+
+	const send = async () => {
+		if (!photo) return;
+		setBusy(true);
+		setNotice(null);
+		try {
+			await api.addJobPhoto(jobId, photo, stage, caption);
+			setNotice({ text: "Photo added to the job.", tone: "good" });
+			setPhoto(null);
+			setPreview(null);
+			setCaption("");
+			void r.refresh();
+		} catch (e) {
+			setNotice({ text: refusalWords(e), tone: "danger" });
+		} finally {
+			setBusy(false);
+		}
+	};
+
 	return (
 		<Screen>
 			<ScreenHeader title={j?.title ?? "Job"} back subtitle={j?.contact ?? undefined} />
+			{notice ? <Notice text={notice.text} tone={notice.tone} testID="job-notice" /> : null}
 			{r.loading ? (
 				<LoadingView />
 			) : !j ? (
@@ -105,10 +160,10 @@ export default function JobScreen() {
 							<Txt muted>No photos yet.</Txt>
 						) : (
 							j.photos.map((p) => (
-								<View key={p.id} style={[styles.photo, { backgroundColor: t.cardAlt, borderColor: t.border }]} accessible accessibilityLabel={`Photo: ${p.caption ?? "no caption"}, ${formatDay(p.at, tz)}`}>
-									<Icon name="image-outline" size={30} color={t.muted} />
-									<Txt variant="small" numberOfLines={2} style={{ textAlign: "center" }}>
-										{p.caption ?? "No caption"}
+								<View key={p.id} style={styles.photo}>
+									<AuthPhoto owner="jobs" ownerId={j.id} photoId={p.id} label={`Photo: ${p.caption ?? "no caption"}, ${formatDay(p.at, tz)}`} style={styles.picture} testID={`job-photo-${p.id}`} />
+									<Txt variant="small" numberOfLines={1}>
+										{p.caption ? redactCards(p.caption) : "No caption"}
 									</Txt>
 									<Txt variant="tiny" muted>
 										{formatDay(p.at, tz)}
@@ -116,6 +171,19 @@ export default function JobScreen() {
 								</View>
 							))
 						)}
+					</View>
+
+					<SectionTitle>Add a photo</SectionTitle>
+					<View style={{ paddingHorizontal: space.l, gap: space.m }}>
+						<PhotoButtons onPick={(src) => void choose(src)} preview={preview} busy={busy} />
+						{photo ? (
+							<>
+								<Chips label="When" value={stage} onChange={setStage} options={STAGES} testID="job-photo-stage" />
+								<Field label="Caption (optional)" value={caption} onChangeText={setCaption} placeholder="e.g. Tile in, grout tomorrow" maxLength={MAX_CAPTION} testID="job-photo-caption" />
+								{card ? <Txt color={t.danger}>A card number is never kept.</Txt> : null}
+								<Button label="Add to this job" icon="cloud-upload-outline" onPress={() => void send()} busy={busy} disabled={card} testID="job-photo-send" />
+							</>
+						) : null}
 					</View>
 				</ScrollView>
 			)}
@@ -125,5 +193,6 @@ export default function JobScreen() {
 
 const styles = StyleSheet.create({
 	photos: { flexDirection: "row", flexWrap: "wrap", gap: space.s, paddingHorizontal: space.l },
-	photo: { width: "31.5%", aspectRatio: 1, borderRadius: radius.s, borderWidth: StyleSheet.hairlineWidth, alignItems: "center", justifyContent: "center", padding: space.s, gap: 4 },
+	photo: { width: "31.5%", gap: 2 },
+	picture: { width: "100%", aspectRatio: 1, borderRadius: radius.s },
 });

@@ -443,6 +443,14 @@ export type PhotoUpload = {
 	blob?: Blob;
 };
 
+/** Where a photo belongs: a stock item's or a job's. */
+export type PhotoOwner = "stock" | "jobs";
+
+/** A photo's bytes as a `data:` URI the image component can show (fetched with the bearer header). */
+export type LoadedPhoto = { uri: string; type: "image/jpeg" | "image/png" | "image/webp"; bytes: number };
+
+export type JobPhotoStage = "before" | "during" | "after" | "issue" | "delivery";
+
 export type AssistantQuestion = { id: string; from: string; question: string };
 
 export type TryResult = { simulated: number; awaiting_approval: number; owner_tasks: number; note: string };
@@ -499,6 +507,10 @@ export interface GandalfApi {
 	voidInvoice(id: string, seen: SeenInvoice): Promise<{ invoice_id: string }>;
 	disputeInvoice(id: string, disputed: boolean): Promise<{ invoice_id: string }>;
 	stockItem(id: string): Promise<StockDetail>;
+	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */
+	photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto>;
+	/** `POST /jobs/:id/photos` (multipart `photo`, `stage`, `caption`). */
+	addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string): Promise<{ job_id: string; photo_id: string }>;
 	stockIntake(photo: PhotoUpload, words: string): Promise<{ item_id: string; photo_id: string; state: "proposed"; note: string }>;
 	addStockPhoto(id: string, photo: PhotoUpload): Promise<{ item_id: string; photo_id: string }>;
 	stockRequests(status?: StockRequestStatus): Promise<{ requests: StockRequest[] }>;

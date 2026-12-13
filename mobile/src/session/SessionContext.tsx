@@ -3,6 +3,7 @@ import { GandalfClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { MockGandalf } from "../api/mock";
 import type { GandalfApi, Me } from "../api/types";
 import { servedVersions } from "../lib/moreMenu";
+import { forgetPhotos } from "../lib/photoCache";
 import { clearPairing, loadPairing, type StoredPairing, savePairing } from "./storage";
 
 export const MOCK_MODE = process.env.EXPO_PUBLIC_GANDALF_MOCK === "1";
@@ -71,6 +72,7 @@ export function SessionProvider({ children, api: injected, initialPairing, mock 
 
 	const unpair = useCallback(async () => {
 		await clearPairing();
+		forgetPhotos();
 		setPairing(null);
 		setMe(null);
 		setVersions(null);
