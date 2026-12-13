@@ -39,20 +39,23 @@ describe("app.config", () => {
 		expect(() => variantOf("prod")).toThrow(/APP_VARIANT/);
 	});
 
-	it("permissions are the few the app uses: no microphone, no storage, no overlay", () => {
+	it("permissions are the few the app uses: microphone only for hold-to-talk, no storage, no overlay", () => {
 		const c = config({ config: base, projectRoot: ".", staticConfigPath: null, packageJsonPath: null } as never);
 		const blocked = c.android?.blockedPermissions ?? [];
-		for (const p of ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"]) expect(blocked).toContain(p);
+		for (const p of ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"]) expect(blocked).toContain(p);
+		expect(blocked).not.toContain("android.permission.RECORD_AUDIO");
 		expect(blocked).not.toContain("android.permission.CAMERA");
 		expect(blocked).not.toContain("android.permission.USE_BIOMETRIC");
 		expect(blocked).not.toContain("android.permission.VIBRATE");
 		expect([...BLOCKED_ANDROID_PERMISSIONS].sort()).toEqual([...new Set(blocked)].sort());
-		// The plugins never ask for the microphone.
+		// Every plugin that asks for the microphone gives the same hold-to-talk reason (D-158).
 		const plugins = JSON.stringify(base.plugins);
-		expect(plugins).toContain('"microphonePermission":false');
-		expect(plugins).not.toMatch(/"microphonePermission":"/);
+		expect(plugins).not.toContain('"microphonePermission":false');
+		const mics = plugins.match(/"microphonePermission":"([^"]+)"/g) ?? [];
+		expect(mics.length).toBeGreaterThan(0);
+		for (const m of mics) expect(m).toContain("only while you hold the mic button");
 		// Every permission sentence says why, in plain words, naming the app.
-		for (const sentence of plugins.match(/"(?:camera|photos|faceID)Permission":"([^"]+)"/g) ?? []) expect(sentence).toContain("Gandalf");
+		for (const sentence of plugins.match(/"(?:camera|photos|faceID|microphone)Permission":"([^"]+)"/g) ?? []) expect(sentence).toContain("Gandalf");
 	});
 });
 

@@ -137,12 +137,8 @@
 					"name": "appointments_contact_id_contacts_id_fk",
 					"tableFrom": "appointments",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -150,12 +146,8 @@
 					"name": "appointments_lead_id_leads_id_fk",
 					"tableFrom": "appointments",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -163,12 +155,8 @@
 					"name": "appointments_rescheduled_from_id_appointments_id_fk",
 					"tableFrom": "appointments",
 					"tableTo": "appointments",
-					"columnsFrom": [
-						"rescheduled_from_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["rescheduled_from_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -176,12 +164,8 @@
 					"name": "appointments_created_by_call_id_calls_id_fk",
 					"tableFrom": "appointments",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"created_by_call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["created_by_call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -357,12 +341,8 @@
 					"name": "call_turns_call_id_calls_id_fk",
 					"tableFrom": "call_turns",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -372,10 +352,7 @@
 				"call_turns_call_id_seq_key": {
 					"name": "call_turns_call_id_seq_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"call_id",
-						"seq"
-					]
+					"columns": ["call_id", "seq"]
 				}
 			},
 			"policies": {},
@@ -547,12 +524,8 @@
 					"name": "calls_contact_id_contacts_id_fk",
 					"tableFrom": "calls",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -562,10 +535,7 @@
 				"calls_provider_call_id_key": {
 					"name": "calls_provider_call_id_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"provider",
-						"provider_call_id"
-					]
+					"columns": ["provider", "provider_call_id"]
 				}
 			},
 			"policies": {},
@@ -633,12 +603,8 @@
 					"name": "consent_records_call_id_calls_id_fk",
 					"tableFrom": "consent_records",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -646,12 +612,8 @@
 					"name": "consent_records_contact_id_contacts_id_fk",
 					"tableFrom": "consent_records",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -780,9 +742,7 @@
 				"contacts_phone_e164_key": {
 					"name": "contacts_phone_e164_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"phone_e164"
-					]
+					"columns": ["phone_e164"]
 				}
 			},
 			"policies": {},
@@ -843,12 +803,8 @@
 					"name": "job_sites_contact_id_contacts_id_fk",
 					"tableFrom": "job_sites",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -968,12 +924,8 @@
 					"name": "leads_contact_id_contacts_id_fk",
 					"tableFrom": "leads",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -981,12 +933,8 @@
 					"name": "leads_call_id_calls_id_fk",
 					"tableFrom": "leads",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -994,12 +942,8 @@
 					"name": "leads_job_site_id_job_sites_id_fk",
 					"tableFrom": "leads",
 					"tableTo": "job_sites",
-					"columnsFrom": [
-						"job_site_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_site_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1088,12 +1032,8 @@
 					"name": "negotiation_events_product_id_products_id_fk",
 					"tableFrom": "negotiation_events",
 					"tableTo": "products",
-					"columnsFrom": [
-						"product_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1179,9 +1119,7 @@
 				"negotiation_policies_version_key": {
 					"name": "negotiation_policies_version_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"version"
-					]
+					"columns": ["version"]
 				}
 			},
 			"policies": {},
@@ -1275,12 +1213,8 @@
 					"name": "outbound_messages_call_id_calls_id_fk",
 					"tableFrom": "outbound_messages",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1288,12 +1222,8 @@
 					"name": "outbound_messages_contact_id_contacts_id_fk",
 					"tableFrom": "outbound_messages",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1303,9 +1233,7 @@
 				"outbound_messages_idempotency_key_key": {
 					"name": "outbound_messages_idempotency_key_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"idempotency_key"
-					]
+					"columns": ["idempotency_key"]
 				}
 			},
 			"policies": {},
@@ -1386,12 +1314,8 @@
 					"name": "owner_alerts_call_id_calls_id_fk",
 					"tableFrom": "owner_alerts",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1399,12 +1323,8 @@
 					"name": "owner_alerts_task_id_tasks_id_fk",
 					"tableFrom": "owner_alerts",
 					"tableTo": "tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1414,10 +1334,7 @@
 				"owner_alerts_call_id_kind_key": {
 					"name": "owner_alerts_call_id_kind_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"call_id",
-						"kind"
-					]
+					"columns": ["call_id", "kind"]
 				}
 			},
 			"policies": {},
@@ -1543,12 +1460,8 @@
 					"name": "pending_actions_call_id_calls_id_fk",
 					"tableFrom": "pending_actions",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1661,12 +1574,8 @@
 					"name": "product_requests_contact_id_contacts_id_fk",
 					"tableFrom": "product_requests",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1674,12 +1583,8 @@
 					"name": "product_requests_call_id_calls_id_fk",
 					"tableFrom": "product_requests",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1687,12 +1592,8 @@
 					"name": "product_requests_product_id_products_id_fk",
 					"tableFrom": "product_requests",
 					"tableTo": "products",
-					"columnsFrom": [
-						"product_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -1796,9 +1697,7 @@
 				"products_sku_key": {
 					"name": "products_sku_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"sku"
-					]
+					"columns": ["sku"]
 				}
 			},
 			"policies": {},
@@ -1907,12 +1806,8 @@
 					"name": "tasks_contact_id_contacts_id_fk",
 					"tableFrom": "tasks",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1920,12 +1815,8 @@
 					"name": "tasks_call_id_calls_id_fk",
 					"tableFrom": "tasks",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -1933,12 +1824,8 @@
 					"name": "tasks_lead_id_leads_id_fk",
 					"tableFrom": "tasks",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2010,12 +1897,8 @@
 					"name": "tool_invocations_call_id_calls_id_fk",
 					"tableFrom": "tool_invocations",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2025,10 +1908,7 @@
 				"tool_invocations_call_id_tool_call_id_key": {
 					"name": "tool_invocations_call_id_tool_call_id_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"call_id",
-						"tool_call_id"
-					]
+					"columns": ["call_id", "tool_call_id"]
 				}
 			},
 			"policies": {},
@@ -2248,12 +2128,8 @@
 					"name": "carrier_deliveries_contact_id_contacts_id_fk",
 					"tableFrom": "carrier_deliveries",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2263,17 +2139,12 @@
 				"carrier_deliveries_idempotency_key_key": {
 					"name": "carrier_deliveries_idempotency_key_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"idempotency_key"
-					]
+					"columns": ["idempotency_key"]
 				},
 				"carrier_deliveries_provider_key": {
 					"name": "carrier_deliveries_provider_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"provider",
-						"provider_message_id"
-					]
+					"columns": ["provider", "provider_message_id"]
 				}
 			},
 			"policies": {},
@@ -2344,12 +2215,8 @@
 					"name": "outbound_approvals_message_id_outbound_messages_id_fk",
 					"tableFrom": "outbound_approvals",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2408,12 +2275,8 @@
 					"name": "campaign_run_members_run_id_campaign_runs_id_fk",
 					"tableFrom": "campaign_run_members",
 					"tableTo": "campaign_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -2421,12 +2284,8 @@
 					"name": "campaign_run_members_contact_id_contacts_id_fk",
 					"tableFrom": "campaign_run_members",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2436,11 +2295,7 @@
 				"campaign_run_members_key": {
 					"name": "campaign_run_members_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"run_id",
-						"subject_id",
-						"occurrence"
-					]
+					"columns": ["run_id", "subject_id", "occurrence"]
 				}
 			},
 			"policies": {},
@@ -2521,12 +2376,8 @@
 					"name": "campaign_runs_announcement_id_announcements_id_fk",
 					"tableFrom": "campaign_runs",
 					"tableTo": "announcements",
-					"columnsFrom": [
-						"announcement_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["announcement_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2625,12 +2476,8 @@
 					"name": "follow_up_outbox_queue_id_follow_up_queue_id_fk",
 					"tableFrom": "follow_up_outbox",
 					"tableTo": "follow_up_queue",
-					"columnsFrom": [
-						"queue_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["queue_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -2638,12 +2485,8 @@
 					"name": "follow_up_outbox_contact_id_contacts_id_fk",
 					"tableFrom": "follow_up_outbox",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -2653,9 +2496,7 @@
 				"follow_up_outbox_idempotency_key_key": {
 					"name": "follow_up_outbox_idempotency_key_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"idempotency_key"
-					]
+					"columns": ["idempotency_key"]
 				}
 			},
 			"policies": {},
@@ -2750,12 +2591,8 @@
 					"name": "follow_up_owner_events_contact_id_contacts_id_fk",
 					"tableFrom": "follow_up_owner_events",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -3002,12 +2839,8 @@
 					"name": "follow_up_queue_contact_id_contacts_id_fk",
 					"tableFrom": "follow_up_queue",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -3015,12 +2848,8 @@
 					"name": "follow_up_queue_run_id_campaign_runs_id_fk",
 					"tableFrom": "follow_up_queue",
 					"tableTo": "campaign_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -3030,9 +2859,7 @@
 				"follow_up_queue_idempotency_key_key": {
 					"name": "follow_up_queue_idempotency_key_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"idempotency_key"
-					]
+					"columns": ["idempotency_key"]
 				}
 			},
 			"policies": {},
@@ -3305,12 +3132,8 @@
 					"name": "inbound_messages_contact_id_contacts_id_fk",
 					"tableFrom": "inbound_messages",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -3320,10 +3143,7 @@
 				"inbound_messages_provider_key": {
 					"name": "inbound_messages_provider_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"provider",
-						"provider_message_id"
-					]
+					"columns": ["provider", "provider_message_id"]
 				}
 			},
 			"policies": {},
@@ -3439,12 +3259,8 @@
 					"name": "message_consents_contact_id_contacts_id_fk",
 					"tableFrom": "message_consents",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -3649,11 +3465,7 @@
 				"message_templates_version_key": {
 					"name": "message_templates_version_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"trigger_id",
-						"channel",
-						"version"
-					]
+					"columns": ["trigger_id", "channel", "version"]
 				}
 			},
 			"policies": {},
@@ -3768,12 +3580,8 @@
 					"name": "send_approvals_queue_id_follow_up_queue_id_fk",
 					"tableFrom": "send_approvals",
 					"tableTo": "follow_up_queue",
-					"columnsFrom": [
-						"queue_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["queue_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -3837,27 +3645,21 @@
 					"name": "heartbeats_read",
 					"as": "PERMISSIVE",
 					"for": "SELECT",
-					"to": [
-						"public"
-					],
+					"to": ["public"],
 					"using": "true"
 				},
 				"heartbeats_insert": {
 					"name": "heartbeats_insert",
 					"as": "PERMISSIVE",
 					"for": "INSERT",
-					"to": [
-						"public"
-					],
+					"to": ["public"],
 					"withCheck": "\"name\" = 'delivery_worker' or pg_catalog.has_table_privilege(current_user, 'public.follow_up_switches', 'UPDATE')"
 				},
 				"heartbeats_update": {
 					"name": "heartbeats_update",
 					"as": "PERMISSIVE",
 					"for": "UPDATE",
-					"to": [
-						"public"
-					],
+					"to": ["public"],
 					"using": "\"name\" = 'delivery_worker' or pg_catalog.has_table_privilege(current_user, 'public.follow_up_switches', 'UPDATE')",
 					"withCheck": "\"name\" = 'delivery_worker' or pg_catalog.has_table_privilege(current_user, 'public.follow_up_switches', 'UPDATE')"
 				}
@@ -3952,12 +3754,8 @@
 					"name": "appointment_types_appointment_id_appointments_id_fk",
 					"tableFrom": "appointment_types",
 					"tableTo": "appointments",
-					"columnsFrom": [
-						"appointment_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["appointment_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4038,12 +3836,8 @@
 					"name": "complaints_contact_id_contacts_id_fk",
 					"tableFrom": "complaints",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4051,12 +3845,8 @@
 					"name": "complaints_job_id_jobs_id_fk",
 					"tableFrom": "complaints",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4111,12 +3901,8 @@
 					"name": "contact_timezones_contact_id_contacts_id_fk",
 					"tableFrom": "contact_timezones",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4200,12 +3986,8 @@
 					"name": "job_events_job_id_jobs_id_fk",
 					"tableFrom": "job_events",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4351,12 +4133,8 @@
 					"name": "jobs_contact_id_contacts_id_fk",
 					"tableFrom": "jobs",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4364,12 +4142,8 @@
 					"name": "jobs_lead_id_leads_id_fk",
 					"tableFrom": "jobs",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4377,12 +4151,8 @@
 					"name": "jobs_job_site_id_job_sites_id_fk",
 					"tableFrom": "jobs",
 					"tableTo": "job_sites",
-					"columnsFrom": [
-						"job_site_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_site_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4492,10 +4262,7 @@
 				"offer_policies_version_key": {
 					"name": "offer_policies_version_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"kind",
-						"version"
-					]
+					"columns": ["kind", "version"]
 				}
 			},
 			"policies": {},
@@ -4554,12 +4321,8 @@
 					"name": "product_holds_product_request_id_product_requests_id_fk",
 					"tableFrom": "product_holds",
 					"tableTo": "product_requests",
-					"columnsFrom": [
-						"product_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4668,12 +4431,8 @@
 					"name": "quote_sent_events_lead_id_leads_id_fk",
 					"tableFrom": "quote_sent_events",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4681,12 +4440,8 @@
 					"name": "quote_sent_events_product_request_id_product_requests_id_fk",
 					"tableFrom": "quote_sent_events",
 					"tableTo": "product_requests",
-					"columnsFrom": [
-						"product_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4879,12 +4634,8 @@
 					"name": "change_orders_job_id_jobs_id_fk",
 					"tableFrom": "change_orders",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4892,12 +4643,8 @@
 					"name": "change_orders_message_id_outbound_messages_id_fk",
 					"tableFrom": "change_orders",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -4905,12 +4652,8 @@
 					"name": "change_orders_invoice_id_invoices_id_fk",
 					"tableFrom": "change_orders",
 					"tableTo": "invoices",
-					"columnsFrom": [
-						"invoice_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["invoice_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -4920,9 +4663,7 @@
 				"change_orders_number_key": {
 					"name": "change_orders_number_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"number"
-					]
+					"columns": ["number"]
 				}
 			},
 			"policies": {},
@@ -5071,12 +4812,8 @@
 					"name": "deliveries_supplier_id_suppliers_id_fk",
 					"tableFrom": "deliveries",
 					"tableTo": "suppliers",
-					"columnsFrom": [
-						"supplier_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["supplier_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5084,12 +4821,8 @@
 					"name": "deliveries_job_id_jobs_id_fk",
 					"tableFrom": "deliveries",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5097,12 +4830,8 @@
 					"name": "deliveries_purchase_request_id_purchase_requests_id_fk",
 					"tableFrom": "deliveries",
 					"tableTo": "purchase_requests",
-					"columnsFrom": [
-						"purchase_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["purchase_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -5207,12 +4936,8 @@
 					"name": "estimate_versions_estimate_id_estimates_id_fk",
 					"tableFrom": "estimate_versions",
 					"tableTo": "estimates",
-					"columnsFrom": [
-						"estimate_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["estimate_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -5222,10 +4947,7 @@
 				"estimate_versions_key": {
 					"name": "estimate_versions_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"estimate_id",
-						"version"
-					]
+					"columns": ["estimate_id", "version"]
 				}
 			},
 			"policies": {},
@@ -5446,12 +5168,8 @@
 					"name": "estimates_contact_id_contacts_id_fk",
 					"tableFrom": "estimates",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5459,12 +5177,8 @@
 					"name": "estimates_lead_id_leads_id_fk",
 					"tableFrom": "estimates",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5472,12 +5186,8 @@
 					"name": "estimates_product_request_id_product_requests_id_fk",
 					"tableFrom": "estimates",
 					"tableTo": "product_requests",
-					"columnsFrom": [
-						"product_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5485,12 +5195,8 @@
 					"name": "estimates_job_id_jobs_id_fk",
 					"tableFrom": "estimates",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5498,12 +5204,8 @@
 					"name": "estimates_message_id_outbound_messages_id_fk",
 					"tableFrom": "estimates",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -5513,9 +5215,7 @@
 				"estimates_number_key": {
 					"name": "estimates_number_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"number"
-					]
+					"columns": ["number"]
 				}
 			},
 			"policies": {},
@@ -5770,12 +5470,8 @@
 					"name": "invoices_contact_id_contacts_id_fk",
 					"tableFrom": "invoices",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5783,12 +5479,8 @@
 					"name": "invoices_job_id_jobs_id_fk",
 					"tableFrom": "invoices",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5796,12 +5488,8 @@
 					"name": "invoices_estimate_id_estimates_id_fk",
 					"tableFrom": "invoices",
 					"tableTo": "estimates",
-					"columnsFrom": [
-						"estimate_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["estimate_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -5809,12 +5497,8 @@
 					"name": "invoices_message_id_outbound_messages_id_fk",
 					"tableFrom": "invoices",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -5824,9 +5508,7 @@
 				"invoices_number_key": {
 					"name": "invoices_number_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"number"
-					]
+					"columns": ["number"]
 				}
 			},
 			"policies": {},
@@ -5956,12 +5638,8 @@
 					"name": "job_photos_job_id_jobs_id_fk",
 					"tableFrom": "job_photos",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -5971,9 +5649,7 @@
 				"job_photos_file_name_key": {
 					"name": "job_photos_file_name_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"file_name"
-					]
+					"columns": ["file_name"]
 				}
 			},
 			"policies": {},
@@ -6158,12 +5834,8 @@
 					"name": "office_lines_estimate_id_estimates_id_fk",
 					"tableFrom": "office_lines",
 					"tableTo": "estimates",
-					"columnsFrom": [
-						"estimate_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["estimate_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6171,12 +5843,8 @@
 					"name": "office_lines_change_order_id_change_orders_id_fk",
 					"tableFrom": "office_lines",
 					"tableTo": "change_orders",
-					"columnsFrom": [
-						"change_order_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["change_order_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6184,12 +5852,8 @@
 					"name": "office_lines_invoice_id_invoices_id_fk",
 					"tableFrom": "office_lines",
 					"tableTo": "invoices",
-					"columnsFrom": [
-						"invoice_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["invoice_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6197,12 +5861,8 @@
 					"name": "office_lines_price_book_item_id_price_book_items_id_fk",
 					"tableFrom": "office_lines",
 					"tableTo": "price_book_items",
-					"columnsFrom": [
-						"price_book_item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["price_book_item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -6335,12 +5995,8 @@
 					"name": "payments_invoice_id_invoices_id_fk",
 					"tableFrom": "payments",
 					"tableTo": "invoices",
-					"columnsFrom": [
-						"invoice_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["invoice_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -6350,9 +6006,7 @@
 				"payments_reverses_key": {
 					"name": "payments_reverses_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"reverses_id"
-					]
+					"columns": ["reverses_id"]
 				}
 			},
 			"policies": {},
@@ -6467,9 +6121,7 @@
 				"price_book_items_code_key": {
 					"name": "price_book_items_code_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"code"
-					]
+					"columns": ["code"]
 				}
 			},
 			"policies": {},
@@ -6619,12 +6271,8 @@
 					"name": "purchase_requests_supplier_id_suppliers_id_fk",
 					"tableFrom": "purchase_requests",
 					"tableTo": "suppliers",
-					"columnsFrom": [
-						"supplier_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["supplier_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6632,12 +6280,8 @@
 					"name": "purchase_requests_job_id_jobs_id_fk",
 					"tableFrom": "purchase_requests",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6645,12 +6289,8 @@
 					"name": "purchase_requests_message_id_outbound_messages_id_fk",
 					"tableFrom": "purchase_requests",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -6660,9 +6300,7 @@
 				"purchase_requests_number_key": {
 					"name": "purchase_requests_number_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"number"
-					]
+					"columns": ["number"]
 				}
 			},
 			"policies": {},
@@ -6810,12 +6448,8 @@
 					"name": "supplier_records_supplier_id_suppliers_id_fk",
 					"tableFrom": "supplier_records",
 					"tableTo": "suppliers",
-					"columnsFrom": [
-						"supplier_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["supplier_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6823,12 +6457,8 @@
 					"name": "supplier_records_job_id_jobs_id_fk",
 					"tableFrom": "supplier_records",
 					"tableTo": "jobs",
-					"columnsFrom": [
-						"job_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["job_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6836,12 +6466,8 @@
 					"name": "supplier_records_purchase_request_id_purchase_requests_id_fk",
 					"tableFrom": "supplier_records",
 					"tableTo": "purchase_requests",
-					"columnsFrom": [
-						"purchase_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["purchase_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6849,12 +6475,8 @@
 					"name": "supplier_records_call_task_id_tasks_id_fk",
 					"tableFrom": "supplier_records",
 					"tableTo": "tasks",
-					"columnsFrom": [
-						"call_task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -6862,12 +6484,8 @@
 					"name": "supplier_records_flag_task_id_tasks_id_fk",
 					"tableFrom": "supplier_records",
 					"tableTo": "tasks",
-					"columnsFrom": [
-						"flag_task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["flag_task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -6967,12 +6585,8 @@
 					"name": "suppliers_contact_id_contacts_id_fk",
 					"tableFrom": "suppliers",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -6982,9 +6596,7 @@
 				"suppliers_name_key": {
 					"name": "suppliers_name_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"name"
-					]
+					"columns": ["name"]
 				}
 			},
 			"policies": {},
@@ -7127,12 +6739,8 @@
 					"name": "owner_agent_approvals_task_id_owner_agent_tasks_id_fk",
 					"tableFrom": "owner_agent_approvals",
 					"tableTo": "owner_agent_tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -7140,12 +6748,8 @@
 					"name": "owner_agent_approvals_run_id_owner_agent_runs_id_fk",
 					"tableFrom": "owner_agent_approvals",
 					"tableTo": "owner_agent_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -7155,10 +6759,7 @@
 				"owner_agent_approvals_call_key": {
 					"name": "owner_agent_approvals_call_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"run_id",
-						"tool_call_id"
-					]
+					"columns": ["run_id", "tool_call_id"]
 				}
 			},
 			"policies": {},
@@ -7319,12 +6920,8 @@
 					"name": "owner_agent_questions_task_id_owner_agent_tasks_id_fk",
 					"tableFrom": "owner_agent_questions",
 					"tableTo": "owner_agent_tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -7332,12 +6929,8 @@
 					"name": "owner_agent_questions_run_id_owner_agent_runs_id_fk",
 					"tableFrom": "owner_agent_questions",
 					"tableTo": "owner_agent_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -7347,10 +6940,7 @@
 				"owner_agent_questions_call_key": {
 					"name": "owner_agent_questions_call_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"run_id",
-						"tool_call_id"
-					]
+					"columns": ["run_id", "tool_call_id"]
 				}
 			},
 			"policies": {},
@@ -7496,12 +7086,8 @@
 					"name": "owner_agent_runs_task_id_owner_agent_tasks_id_fk",
 					"tableFrom": "owner_agent_runs",
 					"tableTo": "owner_agent_tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -7509,12 +7095,8 @@
 					"name": "owner_agent_runs_specialist_id_owner_agent_specialists_id_fk",
 					"tableFrom": "owner_agent_runs",
 					"tableTo": "owner_agent_specialists",
-					"columnsFrom": [
-						"specialist_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["specialist_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -7524,11 +7106,7 @@
 				"owner_agent_runs_dispatch_key": {
 					"name": "owner_agent_runs_dispatch_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"parent_run_id",
-						"parent_tool_call_id",
-						"parent_index"
-					]
+					"columns": ["parent_run_id", "parent_tool_call_id", "parent_index"]
 				}
 			},
 			"policies": {},
@@ -7606,12 +7184,8 @@
 					"name": "owner_agent_sessions_run_id_owner_agent_runs_id_fk",
 					"tableFrom": "owner_agent_sessions",
 					"tableTo": "owner_agent_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -7621,10 +7195,7 @@
 				"owner_agent_sessions_run_seq_key": {
 					"name": "owner_agent_sessions_run_seq_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"run_id",
-						"seq"
-					]
+					"columns": ["run_id", "seq"]
 				}
 			},
 			"policies": {},
@@ -7698,9 +7269,7 @@
 				"owner_agent_skills_hash_key": {
 					"name": "owner_agent_skills_hash_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"content_sha256"
-					]
+					"columns": ["content_sha256"]
 				}
 			},
 			"policies": {},
@@ -7785,9 +7354,7 @@
 				"owner_agent_specialists_name_key": {
 					"name": "owner_agent_specialists_name_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"name"
-					]
+					"columns": ["name"]
 				}
 			},
 			"policies": {},
@@ -7887,12 +7454,8 @@
 					"name": "owner_agent_steps_task_id_owner_agent_tasks_id_fk",
 					"tableFrom": "owner_agent_steps",
 					"tableTo": "owner_agent_tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -7900,12 +7463,8 @@
 					"name": "owner_agent_steps_run_id_owner_agent_runs_id_fk",
 					"tableFrom": "owner_agent_steps",
 					"tableTo": "owner_agent_runs",
-					"columnsFrom": [
-						"run_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["run_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -7915,10 +7474,7 @@
 				"owner_agent_steps_run_seq_key": {
 					"name": "owner_agent_steps_run_seq_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"run_id",
-						"seq"
-					]
+					"columns": ["run_id", "seq"]
 				}
 			},
 			"policies": {},
@@ -8162,12 +7718,8 @@
 					"name": "fact_proposals_unanswered_id_unanswered_questions_id_fk",
 					"tableFrom": "fact_proposals",
 					"tableTo": "unanswered_questions",
-					"columnsFrom": [
-						"unanswered_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["unanswered_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -8219,10 +7771,7 @@
 			"compositePrimaryKeys": {
 				"owner_agent_schedule_fires_schedule_key_due_key_pk": {
 					"name": "owner_agent_schedule_fires_schedule_key_due_key_pk",
-					"columns": [
-						"schedule_key",
-						"due_key"
-					]
+					"columns": ["schedule_key", "due_key"]
 				}
 			},
 			"uniqueConstraints": {},
@@ -8412,12 +7961,8 @@
 					"name": "unanswered_hits_question_id_unanswered_questions_id_fk",
 					"tableFrom": "unanswered_hits",
 					"tableTo": "unanswered_questions",
-					"columnsFrom": [
-						"question_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["question_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -8425,12 +7970,8 @@
 					"name": "unanswered_hits_call_id_calls_id_fk",
 					"tableFrom": "unanswered_hits",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -8438,10 +7979,7 @@
 			"compositePrimaryKeys": {
 				"unanswered_hits_source_kind_source_id_pk": {
 					"name": "unanswered_hits_source_kind_source_id_pk",
-					"columns": [
-						"source_kind",
-						"source_id"
-					]
+					"columns": ["source_kind", "source_id"]
 				}
 			},
 			"uniqueConstraints": {},
@@ -8515,10 +8053,7 @@
 				"unanswered_questions_key": {
 					"name": "unanswered_questions_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"kind",
-						"dedupe_key"
-					]
+					"columns": ["kind", "dedupe_key"]
 				}
 			},
 			"policies": {},
@@ -8582,9 +8117,7 @@
 				"owner_agent_phone_devices_token_key": {
 					"name": "owner_agent_phone_devices_token_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"token_sha256"
-					]
+					"columns": ["token_sha256"]
 				}
 			},
 			"policies": {},
@@ -8688,12 +8221,8 @@
 					"name": "owner_agent_phone_pairing_codes_device_id_owner_agent_phone_devices_id_fk",
 					"tableFrom": "owner_agent_phone_pairing_codes",
 					"tableTo": "owner_agent_phone_devices",
-					"columnsFrom": [
-						"device_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["device_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -8703,9 +8232,7 @@
 				"owner_agent_phone_pairing_codes_code_key": {
 					"name": "owner_agent_phone_pairing_codes_code_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"code_sha256"
-					]
+					"columns": ["code_sha256"]
 				}
 			},
 			"policies": {},
@@ -8813,12 +8340,8 @@
 					"name": "buy_judgements_buy_lead_id_buy_leads_id_fk",
 					"tableFrom": "buy_judgements",
 					"tableTo": "buy_leads",
-					"columnsFrom": [
-						"buy_lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["buy_lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -8974,12 +8497,8 @@
 					"name": "buy_leads_contact_id_contacts_id_fk",
 					"tableFrom": "buy_leads",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -8987,12 +8506,8 @@
 					"name": "buy_leads_call_id_calls_id_fk",
 					"tableFrom": "buy_leads",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -9000,12 +8515,8 @@
 					"name": "buy_leads_task_id_tasks_id_fk",
 					"tableFrom": "buy_leads",
 					"tableTo": "tasks",
-					"columnsFrom": [
-						"task_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["task_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9103,9 +8614,7 @@
 				"buying_limits_version_key": {
 					"name": "buying_limits_version_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"version"
-					]
+					"columns": ["version"]
 				}
 			},
 			"policies": {},
@@ -9224,12 +8733,8 @@
 					"name": "listing_drafts_item_id_stock_items_id_fk",
 					"tableFrom": "listing_drafts",
 					"tableTo": "stock_items",
-					"columnsFrom": [
-						"item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9354,12 +8859,8 @@
 					"name": "resale_conversations_product_id_products_id_fk",
 					"tableFrom": "resale_conversations",
 					"tableTo": "products",
-					"columnsFrom": [
-						"product_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -9367,12 +8868,8 @@
 					"name": "resale_conversations_contact_id_contacts_id_fk",
 					"tableFrom": "resale_conversations",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9443,12 +8940,8 @@
 					"name": "resale_handovers_appointment_id_appointments_id_fk",
 					"tableFrom": "resale_handovers",
 					"tableTo": "appointments",
-					"columnsFrom": [
-						"appointment_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["appointment_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -9456,12 +8949,8 @@
 					"name": "resale_handovers_product_request_id_product_requests_id_fk",
 					"tableFrom": "resale_handovers",
 					"tableTo": "product_requests",
-					"columnsFrom": [
-						"product_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9547,12 +9036,8 @@
 					"name": "resale_messages_conversation_id_resale_conversations_id_fk",
 					"tableFrom": "resale_messages",
 					"tableTo": "resale_conversations",
-					"columnsFrom": [
-						"conversation_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["conversation_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -9560,12 +9045,8 @@
 					"name": "resale_messages_outbound_message_id_outbound_messages_id_fk",
 					"tableFrom": "resale_messages",
 					"tableTo": "outbound_messages",
-					"columnsFrom": [
-						"outbound_message_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["outbound_message_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9690,12 +9171,8 @@
 					"name": "resale_offer_events_product_id_products_id_fk",
 					"tableFrom": "resale_offer_events",
 					"tableTo": "products",
-					"columnsFrom": [
-						"product_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9880,12 +9357,8 @@
 					"name": "stock_items_product_id_products_id_fk",
 					"tableFrom": "stock_items",
 					"tableTo": "products",
-					"columnsFrom": [
-						"product_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -9895,9 +9368,7 @@
 				"stock_items_product_key": {
 					"name": "stock_items_product_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"product_id"
-					]
+					"columns": ["product_id"]
 				}
 			},
 			"policies": {},
@@ -10019,12 +9490,8 @@
 					"name": "stock_movements_item_id_stock_items_id_fk",
 					"tableFrom": "stock_movements",
 					"tableTo": "stock_items",
-					"columnsFrom": [
-						"item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10104,12 +9571,8 @@
 					"name": "stock_photos_item_id_stock_items_id_fk",
 					"tableFrom": "stock_photos",
 					"tableTo": "stock_items",
-					"columnsFrom": [
-						"item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10119,17 +9582,12 @@
 				"stock_photos_stored_name_key": {
 					"name": "stock_photos_stored_name_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"stored_name"
-					]
+					"columns": ["stored_name"]
 				},
 				"stock_photos_item_sha_key": {
 					"name": "stock_photos_item_sha_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"item_id",
-						"sha256"
-					]
+					"columns": ["item_id", "sha256"]
 				}
 			},
 			"policies": {},
@@ -10217,12 +9675,8 @@
 					"name": "stock_purchases_buy_lead_id_buy_leads_id_fk",
 					"tableFrom": "stock_purchases",
 					"tableTo": "buy_leads",
-					"columnsFrom": [
-						"buy_lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["buy_lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -10230,12 +9684,8 @@
 					"name": "stock_purchases_item_id_stock_items_id_fk",
 					"tableFrom": "stock_purchases",
 					"tableTo": "stock_items",
-					"columnsFrom": [
-						"item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10331,12 +9781,8 @@
 					"name": "stock_returns_sale_id_stock_sales_id_fk",
 					"tableFrom": "stock_returns",
 					"tableTo": "stock_sales",
-					"columnsFrom": [
-						"sale_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["sale_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10526,12 +9972,8 @@
 					"name": "stock_sales_item_id_stock_items_id_fk",
 					"tableFrom": "stock_sales",
 					"tableTo": "stock_items",
-					"columnsFrom": [
-						"item_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["item_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -10539,12 +9981,8 @@
 					"name": "stock_sales_product_request_id_product_requests_id_fk",
 					"tableFrom": "stock_sales",
 					"tableTo": "product_requests",
-					"columnsFrom": [
-						"product_request_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["product_request_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -10552,12 +9990,8 @@
 					"name": "stock_sales_contact_id_contacts_id_fk",
 					"tableFrom": "stock_sales",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10628,9 +10062,7 @@
 				"calendar_feeds_token_hash_key": {
 					"name": "calendar_feeds_token_hash_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"token_hash"
-					]
+					"columns": ["token_hash"]
 				}
 			},
 			"policies": {},
@@ -10707,12 +10139,8 @@
 					"name": "lead_photos_lead_id_leads_id_fk",
 					"tableFrom": "lead_photos",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10722,9 +10150,7 @@
 				"lead_photos_file_name_key": {
 					"name": "lead_photos_file_name_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"file_name"
-					]
+					"columns": ["file_name"]
 				}
 			},
 			"policies": {},
@@ -10815,12 +10241,8 @@
 					"name": "web_inquiries_call_id_calls_id_fk",
 					"tableFrom": "web_inquiries",
 					"tableTo": "calls",
-					"columnsFrom": [
-						"call_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["call_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -10828,12 +10250,8 @@
 					"name": "web_inquiries_lead_id_leads_id_fk",
 					"tableFrom": "web_inquiries",
 					"tableTo": "leads",
-					"columnsFrom": [
-						"lead_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["lead_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				},
@@ -10841,12 +10259,8 @@
 					"name": "web_inquiries_contact_id_contacts_id_fk",
 					"tableFrom": "web_inquiries",
 					"tableTo": "contacts",
-					"columnsFrom": [
-						"contact_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["contact_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -10856,9 +10270,7 @@
 				"web_inquiries_call_id_key": {
 					"name": "web_inquiries_call_id_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"call_id"
-					]
+					"columns": ["call_id"]
 				}
 			},
 			"policies": {},
@@ -11118,12 +10530,8 @@
 					"name": "owner_routine_runs_routine_id_owner_routines_id_fk",
 					"tableFrom": "owner_routine_runs",
 					"tableTo": "owner_routines",
-					"columnsFrom": [
-						"routine_id"
-					],
-					"columnsTo": [
-						"id"
-					],
+					"columnsFrom": ["routine_id"],
+					"columnsTo": ["id"],
 					"onDelete": "no action",
 					"onUpdate": "no action"
 				}
@@ -11133,11 +10541,7 @@
 				"owner_routine_runs_due_key": {
 					"name": "owner_routine_runs_due_key",
 					"nullsNotDistinct": false,
-					"columns": [
-						"routine_id",
-						"trigger",
-						"due_at"
-					]
+					"columns": ["routine_id", "trigger", "due_at"]
 				}
 			},
 			"policies": {},
@@ -11295,22 +10699,12 @@
 		"public.actor_type": {
 			"name": "actor_type",
 			"schema": "public",
-			"values": [
-				"receptionist",
-				"owner",
-				"admin",
-				"system"
-			]
+			"values": ["receptionist", "owner", "admin", "system"]
 		},
 		"public.appointment_status": {
 			"name": "appointment_status",
 			"schema": "public",
-			"values": [
-				"booked",
-				"cancelled",
-				"completed",
-				"no_show"
-			]
+			"values": ["booked", "cancelled", "completed", "no_show"]
 		},
 		"public.call_end_reason": {
 			"name": "call_end_reason",
@@ -11328,21 +10722,12 @@
 		"public.consent_kind": {
 			"name": "consent_kind",
 			"schema": "public",
-			"values": [
-				"ai_disclosure",
-				"recording",
-				"sms",
-				"email"
-			]
+			"values": ["ai_disclosure", "recording", "sms", "email"]
 		},
 		"public.lead_kind": {
 			"name": "lead_kind",
 			"schema": "public",
-			"values": [
-				"construction",
-				"product",
-				"general"
-			]
+			"values": ["construction", "product", "general"]
 		},
 		"public.lead_status": {
 			"name": "lead_status",
@@ -11372,22 +10757,12 @@
 		"public.negotiation_policy_status": {
 			"name": "negotiation_policy_status",
 			"schema": "public",
-			"values": [
-				"draft",
-				"active",
-				"retired"
-			]
+			"values": ["draft", "active", "retired"]
 		},
 		"public.outbound_message_status": {
 			"name": "outbound_message_status",
 			"schema": "public",
-			"values": [
-				"pending_approval",
-				"approved",
-				"sent",
-				"failed",
-				"cancelled"
-			]
+			"values": ["pending_approval", "approved", "sent", "failed", "cancelled"]
 		},
 		"public.pending_action_status": {
 			"name": "pending_action_status",
@@ -11404,20 +10779,12 @@
 		"public.phone_ownership": {
 			"name": "phone_ownership",
 			"schema": "public",
-			"values": [
-				"caller_id",
-				"stated"
-			]
+			"values": ["caller_id", "stated"]
 		},
 		"public.product_request_kind": {
 			"name": "product_request_kind",
 			"schema": "public",
-			"values": [
-				"hold",
-				"quote",
-				"order_inquiry",
-				"proposed_agreement"
-			]
+			"values": ["hold", "quote", "order_inquiry", "proposed_agreement"]
 		},
 		"public.product_request_status": {
 			"name": "product_request_status",
@@ -11433,12 +10800,7 @@
 		"public.recording_consent": {
 			"name": "recording_consent",
 			"schema": "public",
-			"values": [
-				"not_applicable",
-				"not_asked",
-				"granted",
-				"declined"
-			]
+			"values": ["not_applicable", "not_asked", "granted", "declined"]
 		},
 		"public.task_kind": {
 			"name": "task_kind",
@@ -11458,31 +10820,17 @@
 		"public.task_status": {
 			"name": "task_status",
 			"schema": "public",
-			"values": [
-				"open",
-				"in_progress",
-				"done",
-				"cancelled"
-			]
+			"values": ["open", "in_progress", "done", "cancelled"]
 		},
 		"public.turn_kind": {
 			"name": "turn_kind",
 			"schema": "public",
-			"values": [
-				"speech",
-				"dtmf",
-				"silence",
-				"event"
-			]
+			"values": ["speech", "dtmf", "silence", "event"]
 		},
 		"public.turn_role": {
 			"name": "turn_role",
 			"schema": "public",
-			"values": [
-				"caller",
-				"assistant",
-				"system"
-			]
+			"values": ["caller", "assistant", "system"]
 		}
 	},
 	"schemas": {},

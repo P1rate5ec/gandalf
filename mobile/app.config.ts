@@ -29,10 +29,10 @@ const VARIANTS: Record<Variant, { suffix: string; name_suffix: string }> = {
 /**
  * Android permissions the libraries would add that this app never uses. The camera (pairing QR,
  * stock photos) and biometrics (Face ID before approving) and vibration (haptics after an approval) are kept. A picked photo comes through
- * the system photo picker, which needs no storage permission. Nothing records sound.
+ * the system photo picker, which needs no storage permission. The microphone is kept for hold-to-talk
+ * (D-158): it records only while the owner holds the mic button.
  */
 export const BLOCKED_ANDROID_PERMISSIONS = [
-	"android.permission.RECORD_AUDIO",
 	"android.permission.READ_EXTERNAL_STORAGE",
 	"android.permission.WRITE_EXTERNAL_STORAGE",
 	"android.permission.READ_MEDIA_IMAGES",
