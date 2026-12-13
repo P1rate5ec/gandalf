@@ -1,12 +1,51 @@
 import { useRouter } from "expo-router";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import type { NeedsYou } from "../api/types";
+import type { NeedsYou, OwnerAlert, Today, UnansweredQuestion } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { formatShort, formatTime, redactCards } from "../lib/format";
-import { hrefFor } from "../lib/links";
+import { needHref } from "../lib/links";
 import { Card, ErrorView, Icon, type IconName, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
+
+/** One "needs you" card as the screen shows it: the computer's, merged with alerts and questions. */
+export type Need = { id: string; icon: IconName; title: string; detail: string; at: string | null; href: string; urgent?: boolean };
+
+/**
+ * The computer's list (as built: one card per approval, then questions, tasks, overdue invoices),
+ * with approvals folded into one card, plus what v2 adds that `/today` doesn't carry yet: alerts not
+ * yet seen and questions callers asked that Gandalf couldn't answer.
+ */
+export function needsOf(d: Today, alerts: OwnerAlert[] | null, unanswered: UnansweredQuestion[] | null): Need[] {
+	const approvals = d.needs_you.filter((n) => n.kind === "approval");
+	const out: Need[] = [];
+	const open = (alerts ?? []).filter((a) => a.acknowledged_at === null);
+	if (open.length > 0) {
+		out.push({ id: "alerts", icon: "alert-circle", title: open.length === 1 ? "Urgent call alert" : `${open.length} urgent call alerts`, detail: "Tap to see the call and mark it seen.", at: open[0]!.at, href: "/alerts", urgent: true });
+	}
+	if (approvals.length > 0) {
+		out.push({
+			id: "approvals",
+			icon: "checkmark-circle",
+			title: approvals.length === 1 ? "1 waiting for your OK" : `${approvals.length} waiting for your OK`,
+			detail: approvals
+				.slice(0, 3)
+				.map((a) => a.detail || a.title)
+				.join(" · "),
+			at: null,
+			href: "/approve",
+		});
+	}
+	for (const n of d.needs_you) {
+		if (n.kind === "approval") continue;
+		out.push({ id: n.id, icon: KIND_ICON[n.kind] ?? "alert-circle", title: n.title, detail: n.detail, at: n.at, href: needHref(n) });
+	}
+	if (unanswered && unanswered.length > 0) {
+		const asked = unanswered.reduce((x, q) => x + q.count, 0);
+		out.push({ id: "unanswered", icon: "help-buoy", title: `Callers asked ${unanswered.length === 1 ? "1 thing" : `${unanswered.length} things`} Gandalf couldn't answer`, detail: `${unanswered[0]!.label}${asked > 1 ? ` (asked ${asked} times in all)` : ""}`, at: unanswered[0]!.last_at, href: "/unanswered" });
+	}
+	return out;
+}
 
 const KIND_ICON: Record<NeedsYou["kind"], IconName> = {
 	approval: "checkmark-circle",
@@ -69,7 +108,10 @@ export default function TodayScreen() {
 	const router = useRouter();
 	const t = useTheme();
 	const tz = useBusinessTz();
-	const r = useResource((api) => api.today());
+	const r = useResource(async (api) => {
+		const [today, alerts, unanswered] = await Promise.all([api.today(), api.alerts().catch(() => null), api.unanswered().catch(() => null)]);
+		return { today, needs: needsOf(today, alerts?.alerts ?? null, unanswered?.questions ?? null) };
+	});
 	const go = (href: string) => router.push(href as never);
 
 	if (r.loading) {
@@ -88,7 +130,8 @@ export default function TodayScreen() {
 			</Screen>
 		);
 	}
-	const d = r.data;
+	const d = r.data.today;
+	const needs = r.data.needs;
 	return (
 		<Screen>
 			<ScreenHeader title={d.greeting} />
@@ -109,27 +152,27 @@ export default function TodayScreen() {
 					</Card>
 				</View>
 
-				<SectionTitle>{d.needs_you.length > 0 ? `Needs you (${d.needs_you.length})` : "Needs you"}</SectionTitle>
+				<SectionTitle>{needs.length > 0 ? `Needs you (${needs.length})` : "Needs you"}</SectionTitle>
 				<View style={{ paddingHorizontal: space.l, gap: space.s }}>
-					{d.needs_you.length === 0 ? (
+					{needs.length === 0 ? (
 						<Card>
 							<Txt muted>Nothing needs you right now.</Txt>
 						</Card>
 					) : (
-						d.needs_you.map((n) => (
+						needs.map((n) => (
 							<Pressable
 								key={n.id}
-								onPress={() => go(hrefFor(n.link))}
+								onPress={() => go(n.href)}
 								accessibilityRole="button"
 								accessibilityLabel={`${n.title}. ${n.detail}`}
 								testID={`needs-${n.id}`}
 								style={({ pressed }) => [
 									styles.need,
-									{ backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.border, borderLeftColor: t.accent },
+									{ backgroundColor: pressed ? t.cardAlt : t.card, borderColor: t.border, borderLeftColor: n.urgent ? t.danger : t.accent },
 								]}
 							>
-								<View style={[styles.needIcon, { backgroundColor: t.accentSoft }]}>
-									<Icon name={KIND_ICON[n.kind] ?? "alert-circle"} size={22} color={t.scheme === "dark" ? t.accent : "#7A5300"} />
+								<View style={[styles.needIcon, { backgroundColor: n.urgent ? t.dangerSoft : t.accentSoft }]}>
+									<Icon name={n.icon} size={22} color={n.urgent ? t.danger : t.scheme === "dark" ? t.accent : "#7A5300"} />
 								</View>
 								<View style={{ flex: 1, gap: 2 }}>
 									<Txt variant="heading">{n.title}</Txt>
@@ -139,7 +182,7 @@ export default function TodayScreen() {
 								</View>
 								<View style={{ alignItems: "flex-end", gap: 4 }}>
 									<Txt variant="tiny" muted>
-										{formatShort(n.at, tz)}
+										{n.at ? formatShort(n.at, tz) : ""}
 									</Txt>
 									<Icon name="chevron-forward" size={20} color={t.muted} />
 								</View>
@@ -148,7 +191,7 @@ export default function TodayScreen() {
 					)}
 				</View>
 
-				<SectionTitle>Today's visits</SectionTitle>
+				<SectionTitle right={<Pressable onPress={() => go("/appointments")} accessibilityRole="button" hitSlop={10} testID="all-visits"><Txt variant="small" color={t.primary} style={{ fontWeight: "700" }}>All visits</Txt></Pressable>}>Today's visits</SectionTitle>
 				<View style={{ paddingHorizontal: space.l }}>
 					<Card style={{ padding: 0, gap: 0 }}>
 						{d.appointments.length === 0 ? (
@@ -185,10 +228,10 @@ export default function TodayScreen() {
 
 				<SectionTitle>At a glance</SectionTitle>
 				<View style={styles.tiles}>
-					<CountTile label="Calls today" value={d.counts.calls_today} onPress={() => go("/inbox")} />
-					<CountTile label="New leads" value={d.counts.new_leads} onPress={() => go("/inbox")} />
+					<CountTile label="Calls today" value={d.counts.calls_today} onPress={() => go("/calls")} />
+					<CountTile label="New leads" value={d.counts.new_leads} onPress={() => go("/leads")} />
 					<CountTile label="Waiting for OK" value={d.counts.approvals} onPress={() => go("/approve")} />
-					<CountTile label="Unpaid invoices" value={d.counts.unpaid_invoices} onPress={() => go("/money")} />
+					<CountTile label="Unpaid invoices" value={d.counts.unpaid_invoices} onPress={() => go("/invoices")} />
 				</View>
 			</ScrollView>
 		</Screen>

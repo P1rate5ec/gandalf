@@ -3,19 +3,79 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, type ScrollViewInstance, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { isApiError } from "../api/client";
 import type { AskState, AskTask } from "../api/types";
-import { redactCards } from "../lib/format";
+import { containsCardNumber, redactCards } from "../lib/format";
+import { refusalWords } from "../lib/refusals";
+import { useResource } from "../hooks/useResource";
 import { useSession } from "../session/SessionContext";
-import { Button, ConfirmSheet, Icon, Screen, ScreenHeader, Txt } from "../ui/components";
+import { Button, Card, ConfirmSheet, Field, Icon, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 
 export const ASK_POLL_MS = 1_000;
 const ACTIVE: AskState[] = ["running"];
+/** Still live on the computer: keep polling, so an answer or an approval lets it carry on here. */
+const LIVE: AskState[] = ["running", "waiting_owner", "waiting_approval"];
 
 type Msg = { id: string; who: "me" | "gandalf" | "system"; text: string; state?: AskState };
 
 const SUGGESTIONS = ["Who owes me money?", "What's on tomorrow?", "Any new leads this week?"];
 
 export const VOICE_NOTE = "Voice arrives in the next update. For now, type your question.";
+
+/** What the assistant is waiting to hear from the owner (contract v2, `GET /ask/questions`). */
+export function AssistantQuestions() {
+	const t = useTheme();
+	const { api } = useSession();
+	const r = useResource((x) => x.askQuestions());
+	const [answers, setAnswers] = useState<Record<string, string>>({});
+	const [busy, setBusy] = useState<string | null>(null);
+	const [said, setSaid] = useState<Record<string, { text: string; ok: boolean }>>({});
+	const list = r.data?.questions ?? [];
+	if (list.length === 0 && Object.keys(said).length === 0) return null;
+
+	const reply = async (id: string) => {
+		const text = (answers[id] ?? "").trim();
+		if (!text) return;
+		setBusy(id);
+		try {
+			await api.answerAskQuestion(id, text);
+			setSaid((p) => ({ ...p, [id]: { text: "Answered. Gandalf carries on.", ok: true } }));
+			r.setData((prev) => (prev ? { questions: prev.questions.filter((q) => q.id !== id) } : prev));
+		} catch (e) {
+			setSaid((p) => ({ ...p, [id]: { text: refusalWords(e), ok: false } }));
+		} finally {
+			setBusy(null);
+		}
+	};
+
+	return (
+		<View style={{ gap: space.s }} testID="assistant-questions">
+			{Object.entries(said)
+				.filter(([, v]) => v.ok)
+				.map(([id, v]) => (
+					<Txt key={id} color={t.good} testID="question-answered">
+						{v.text}
+					</Txt>
+				))}
+			{list.map((q) => {
+				const text = answers[q.id] ?? "";
+				const card = containsCardNumber(text);
+				return (
+					<Card key={q.id} tone="accent">
+						<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
+							<Icon name="help-circle" size={20} color={t.scheme === "dark" ? t.accent : "#7A5300"} />
+							<Pill label={`${q.from} asks`} tone="accent" />
+						</View>
+						<Txt variant="heading">{redactCards(q.question)}</Txt>
+						<Field label="Your answer" value={text} onChangeText={(v) => setAnswers((p) => ({ ...p, [q.id]: v }))} multiline maxLength={4000} testID={`answer-${q.id}`} />
+						{card ? <Txt color={t.danger}>A card number is never given to the assistant.</Txt> : null}
+						{said[q.id] && !said[q.id]!.ok ? <Txt color={t.danger}>{said[q.id]!.text}</Txt> : null}
+						<Button label="Answer" icon="send" onPress={() => void reply(q.id)} busy={busy === q.id} disabled={!text.trim() || card} testID={`answer-send-${q.id}`} />
+					</Card>
+				);
+			})}
+		</View>
+	);
+}
 
 export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number }) {
 	const t = useTheme();
@@ -41,25 +101,26 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 
 	const settle = useCallback(
 		(tk: AskTask) => {
-			if (finished.current.has(tk.task_id)) return;
+			const key = `${tk.task_id}:${tk.state}`;
+			if (finished.current.has(tk.task_id) || finished.current.has(key)) return;
 			if (ACTIVE.includes(tk.state)) return;
-			finished.current.add(tk.task_id);
+			finished.current.add(key);
 			const words: Record<AskState, string> = {
 				running: "",
 				done: tk.reply ?? "Done.",
-				waiting_owner: tk.reply ?? "Gandalf has a question for you.",
+				waiting_owner: tk.reply ?? "Gandalf has a question for you. Answer it at the top of this screen.",
 				waiting_approval: "This needs your OK first. It's waiting in Approve.",
 				failed: tk.reply ?? "Gandalf couldn't finish that. Nothing was changed.",
 				stopped: "Stopped. Nothing more will be done.",
 			};
-			push({ id: `r_${tk.task_id}`, who: tk.state === "done" || tk.state === "waiting_owner" ? "gandalf" : "system", text: words[tk.state], state: tk.state });
+			push({ id: `r_${key}`, who: tk.state === "done" || tk.state === "waiting_owner" ? "gandalf" : "system", text: words[tk.state], state: tk.state });
 		},
 		[push],
 	);
 
 	// Poll the running task.
 	useEffect(() => {
-		if (!task || !ACTIVE.includes(task.state)) return;
+		if (!task || !LIVE.includes(task.state)) return;
 		let alive = true;
 		const id = setInterval(async () => {
 			try {
@@ -93,7 +154,7 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 		push({ id: `q_${Date.now()}`, who: "me", text: q });
 		try {
 			const r = await api.ask(q, conversationId);
-			setConversationId(r.conversation_id);
+			setConversationId(r.conversation_id ?? undefined);
 			setTask({ task_id: r.task_id, conversation_id: r.conversation_id, state: "running", reply: null, steps: [] });
 		} catch (e) {
 			const offline = isApiError(e) && e.kind === "offline";
@@ -160,6 +221,7 @@ export default function AskScreen({ pollMs = ASK_POLL_MS }: { pollMs?: number })
 			/>
 			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
 				<ScrollView ref={scroll} contentContainerStyle={{ padding: space.l, gap: space.m, flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+					<AssistantQuestions />
 					{msgs.length === 0 && !running ? (
 						<View style={{ gap: space.m, paddingTop: space.l }}>
 							<Txt variant="heading">Ask anything about the business.</Txt>

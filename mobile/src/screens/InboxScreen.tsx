@@ -60,7 +60,30 @@ export default function InboxScreen() {
 	const r = useResource((api) => api.inbox());
 	return (
 		<Screen>
-			<ScreenHeader title="Inbox" subtitle="Calls, texts, WhatsApp, email and web chat" />
+			<ScreenHeader title="Inbox" subtitle="Calls, texts and email, by person" />
+			<View style={styles.chips}>
+				{(
+					[
+						["Calls", "call-outline", "/calls"],
+						["Contacts", "people-outline", "/contacts"],
+						["Leads", "person-add-outline", "/leads"],
+					] as const
+				).map(([label, icon, href]) => (
+					<Pressable
+						key={href}
+						onPress={() => router.push(href as never)}
+						accessibilityRole="button"
+						accessibilityLabel={label}
+						testID={`inbox-${label.toLowerCase()}`}
+						style={({ pressed }) => [styles.chip, { borderColor: t.border, backgroundColor: pressed ? t.cardAlt : t.card }]}
+					>
+						<Icon name={icon} size={18} color={t.primary} />
+						<Txt variant="small" style={{ fontWeight: "700" }}>
+							{label}
+						</Txt>
+					</Pressable>
+				))}
+			</View>
 			{r.loading ? (
 				<LoadingView />
 			) : !r.data ? (
@@ -79,6 +102,8 @@ export default function InboxScreen() {
 }
 
 const styles = StyleSheet.create({
+	chips: { flexDirection: "row", gap: space.s, paddingHorizontal: space.l, paddingBottom: space.s },
+	chip: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, borderWidth: 1, borderRadius: 999, minHeight: 44 },
 	row: { flexDirection: "row", gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m, borderBottomWidth: StyleSheet.hairlineWidth, minHeight: TAP + 20 },
 	avatar: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
 	dot: { position: "absolute", top: 0, right: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },

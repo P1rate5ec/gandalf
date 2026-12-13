@@ -30,3 +30,22 @@ jest.mock("expo-local-authentication", () => ({
 	isEnrolledAsync: async () => true,
 	authenticateAsync: async () => ({ success: true }),
 }));
+
+jest.mock("expo-image-picker", () => ({
+	requestCameraPermissionsAsync: async () => ({ granted: true }),
+	launchCameraAsync: async () => ({ canceled: true, assets: null }),
+	launchImageLibraryAsync: async () => ({ canceled: true, assets: null }),
+}));
+
+jest.mock("expo-image-manipulator", () => ({
+	SaveFormat: { JPEG: "jpeg", PNG: "png" },
+	ImageManipulator: {
+		manipulate: () => {
+			const ctx = {
+				resize: () => ctx,
+				renderAsync: async () => ({ saveAsync: async () => ({ uri: "file:///tmp/photo.jpg", width: 2048, height: 1536 }) }),
+			};
+			return ctx;
+		},
+	},
+}));

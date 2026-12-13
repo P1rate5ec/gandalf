@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E5E4E"/><stop offset="1" stop-color="#164638"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#bg)"/><g transform="translate(40.95999999999998 40.95999999999998) scale(0.92)"><g transform="translate(0 40)">
+	<defs><clipPath id="hat"><path d="M300 700 C 395 590 452 452 520 300 C 548 236 586 186 640 168 C 690 152 742 170 770 206 C 726 200 690 214 668 246 C 640 290 640 360 660 440 C 684 540 712 630 724 700 Z"/></clipPath></defs>
+	<path d="M300 700 C 395 590 452 452 520 300 C 548 236 586 186 640 168 C 690 152 742 170 770 206 C 726 200 690 214 668 246 C 640 290 640 360 660 440 C 684 540 712 630 724 700 Z" fill="#F5F2EA"/>
+	<rect x="250" y="612" width="520" height="46" fill="#F2B544" clip-path="url(#hat)"/>
+	<rect x="214" y="690" width="596" height="78" rx="39" fill="#F5F2EA"/>
+	<path d="M528 410 C 535 452 548 465 590 472 C 548 479 535 492 528 534 C 521 492 508 479 466 472 C 508 465 521 452 528 410 Z" fill="#F2B544"/>
+	<path d="M626 528 C 629 546 635 552 653 555 C 635 558 629 564 626 582 C 623 564 617 558 599 555 C 617 552 623 546 626 528 Z" fill="#F2B544" opacity="0.85"/></g></g></svg>

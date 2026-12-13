@@ -26,6 +26,7 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
+const U = (n) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
 const browser = await chromium.launch();
 const problems = [];
 
@@ -86,8 +87,11 @@ for (const scheme of ["light", "dark"]) {
 	await shot(page, `${p}04-approve`);
 
 	if (scheme === "light") {
-		// Approve one without Face ID (the supplier order) and show the result.
-		await page.getByTestId("approve-ap3").click();
+		// Approve the automatic message: the web preview has no Face ID, so the practice sheet stands in.
+		await page.getByTestId(`approve-follow_up:${U(804)}`).click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}04c-approve-faceid-practice`);
+		await page.getByTestId("confirm-sheet-yes").click();
 		await settle(page, 900);
 		await shot(page, `${p}04b-approve-after`);
 	}
@@ -111,6 +115,7 @@ for (const scheme of ["light", "dark"]) {
 
 	await open(page, "/more");
 	await shot(page, `${p}06-more`);
+	if (scheme === "light") await shot(page, `${p}06-more-end`, true);
 
 	await open(page, "/jobs");
 	await shot(page, `${p}07-jobs`);
@@ -132,7 +137,97 @@ for (const scheme of ["light", "dark"]) {
 	await shot(page, `${p}12-settings`);
 	if (scheme === "light") await shot(page, `${p}12-settings-end`, true);
 
+	// --- v2 places ---------------------------------------------------------------------
+	await open(page, "/calls");
+	await shot(page, `${p}14-calls`);
+	await open(page, `/calls/${U(501)}`);
+	await shot(page, `${p}15-call`);
+	if (scheme === "light") await shot(page, `${p}15-call-end`, true);
+
+	await open(page, "/contacts");
+	await shot(page, `${p}16-contacts`);
+	await open(page, "/contacts/c_raman");
+	await shot(page, `${p}17-contact`);
+	if (scheme === "light") {
+		await page.getByTestId("contact-message").click();
+		await page.waitForTimeout(600);
+		await page.getByTestId("compose-body").fill("Running ten minutes late, see you at 1:40.");
+		await shot(page, `${p}17b-contact-compose`);
+		await page.getByTestId("compose-save").click();
+		await settle(page, 800);
+		await shot(page, `${p}17c-contact-drafted`);
+	}
+
+	await open(page, "/leads");
+	await shot(page, `${p}18-leads`);
+	await open(page, "/appointments");
+	await shot(page, `${p}19-visits`);
+	await open(page, "/tasks");
+	await shot(page, `${p}20-tasks`);
+	await open(page, "/unanswered");
+	await shot(page, `${p}21-unanswered`);
+	await open(page, "/alerts");
+	await shot(page, `${p}22-alerts`);
+
+	await open(page, "/estimates");
+	await shot(page, `${p}23-estimates`);
+	await open(page, `/estimates/${U(203)}`);
+	await shot(page, `${p}24-estimate`);
+	if (scheme === "light") {
+		await shot(page, `${p}24-estimate-end`, true);
+		await open(page, `/estimates/${U(203)}`);
+		await page.getByTestId("estimate-approve").click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}24b-estimate-confirm`);
+	}
+
+	await open(page, "/invoices");
+	await shot(page, `${p}25-invoices`);
+	await open(page, `/invoices/${U(100)}`);
+	await shot(page, `${p}26-invoice`);
+	if (scheme === "light") {
+		await shot(page, `${p}26-invoice-end`, true);
+		await open(page, `/invoices/${U(100)}`);
+		await page.getByTestId("invoice-pay").click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}26b-invoice-payment`);
+		await page.getByTestId("pay-next").click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}26c-invoice-payment-confirm`);
+		await page.getByTestId("confirm-sheet-yes").click();
+		await page.waitForTimeout(800);
+		await shot(page, `${p}26d-invoice-faceid-practice`);
+		await page.getByTestId("confirm-sheet-yes").click();
+		await settle(page, 900);
+		await shot(page, `${p}26e-invoice-paid`);
+	}
+
+	await open(page, `/stock/${U(1101)}`);
+	await shot(page, `${p}27-stock-item`);
+	if (scheme === "light") await shot(page, `${p}27-stock-item-end`, true);
+	await open(page, "/stock/intake");
+	await shot(page, `${p}28-stock-intake`);
+	await open(page, "/stock/requests");
+	await shot(page, `${p}29-stock-requests`);
+
+	if (scheme === "light") {
+		// The thread's draft: edit, send, drop.
+		await open(page, "/thread/c_raman");
+		await shot(page, `${p}30-thread-draft`, true);
+		await page.getByTestId(`edit-${U(801)}`).click();
+		await page.waitForTimeout(700);
+		await shot(page, `${p}30b-thread-edit`);
+		// Ask shows the assistant's question; automations can be tried.
+		await open(page, "/ask");
+		await shot(page, `${p}31-ask-question`);
+		await open(page, "/automations");
+		await page.getByTestId("try-8").click();
+		await settle(page, 900);
+		await shot(page, `${p}32-automation-tried`);
+	}
+
 	// Unpair (practice computer only) to reach the pairing screen.
+	await open(page, "/settings", 1300);
 	await page.getByTestId("unpair").click();
 	await page.waitForTimeout(600);
 	if (scheme === "light") await shot(page, `${p}12b-unpair-sheet`);

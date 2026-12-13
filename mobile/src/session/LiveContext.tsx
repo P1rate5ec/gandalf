@@ -59,7 +59,8 @@ export function LiveProvider({ children, pollMs = EVENTS_POLL_MS }: { children: 
 		let stopped = false;
 		const poll = async () => {
 			try {
-				const r = await api.events(lastId.current ?? 0);
+				// As built: the first poll, without `after`, only says where to start (no backlog).
+				const r = await api.events(lastId.current ?? undefined);
 				if (stopped) return;
 				const first = lastId.current === null;
 				lastId.current = r.last_id;

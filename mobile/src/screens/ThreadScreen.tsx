@@ -1,16 +1,26 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import type { ThreadItem } from "../api/types";
+import { useState } from "react";
+import { Linking, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import type { Approval, ThreadItem } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { CHANNEL_LABEL, deliveryLabel, displayName, formatMoney, formatWhen, redactCards, telUrl } from "../lib/format";
-import { Card, ErrorView, Icon, LoadingView, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { decide, OUTCOME_WORDS, shownDigest } from "../lib/approve";
+import type { BiometricResult } from "../lib/biometric";
+import { afterSheet, useFaceId } from "../lib/guard";
+import { refusalWords } from "../lib/refusals";
+import { useLive } from "../session/LiveContext";
+import { useSession } from "../session/SessionContext";
+import { Button, Card, ConfirmSheet, ErrorView, Field, Icon, LoadingView, Notice, Pill, Row, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
+import { ComposeSheet } from "./parts/ComposeSheet";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 import { CHANNEL_ICON } from "./InboxScreen";
 
 const STATE_TONE = { draft: "plain", awaiting_approval: "accent", sent: "good", simulated: "sim", failed: "danger" } as const;
 
-export function Bubble({ item, onApprove }: { item: ThreadItem; onApprove: () => void }) {
+type DraftActs = { approval: Approval | undefined; onEdit: () => void; onRelease: () => void; onDrop: () => void; busy: boolean };
+
+export function Bubble({ item, onApprove, draft }: { item: ThreadItem; onApprove: () => void; draft?: DraftActs }) {
 	const t = useTheme();
 	const tz = useBusinessTz();
 	const label = deliveryLabel(item.state);
@@ -50,7 +60,7 @@ export function Bubble({ item, onApprove }: { item: ThreadItem; onApprove: () =>
 			{label ? (
 				<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>
 					<Pill label={label} tone={item.state ? STATE_TONE[item.state] : "plain"} />
-					{item.state === "awaiting_approval" ? (
+					{item.state === "awaiting_approval" && !draft?.approval ? (
 						<Pressable onPress={onApprove} accessibilityRole="button" accessibilityLabel="Open in Approve" hitSlop={12}>
 							<Txt variant="small" color={t.primary} style={{ fontWeight: "700" }}>
 								Review
@@ -59,16 +69,79 @@ export function Bubble({ item, onApprove }: { item: ThreadItem; onApprove: () =>
 					) : null}
 				</View>
 			) : null}
+			{item.state === "awaiting_approval" && draft?.approval ? (
+				<View style={{ flexDirection: "row", gap: space.s }} testID={`draft-${item.id}`}>
+					<Button label="Edit" kind="secondary" icon="pencil" onPress={draft.onEdit} disabled={draft.busy} style={styles.small} testID={`edit-${item.id}`} />
+					<Button label="Drop" kind="secondary" icon="trash-outline" onPress={draft.onDrop} disabled={draft.busy} style={styles.small} testID={`drop-${item.id}`} />
+					<Button label="Send" kind="good" icon="scan" onPress={draft.onRelease} busy={draft.busy} style={styles.small} testID={`release-${item.id}`} />
+				</View>
+			) : null}
 		</View>
 	);
 }
 
-export default function ThreadScreen() {
+const mono = Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" });
+
+export default function ThreadScreen({ confirm }: { confirm?: (p: string) => Promise<BiometricResult> }) {
 	const { contactId } = useLocalSearchParams<{ contactId: string }>();
 	const router = useRouter();
 	const t = useTheme();
 	const id = String(contactId ?? "");
-	const r = useResource((api) => api.thread(id), id);
+	const { api, me } = useSession();
+	const live = useLive();
+	const face = useFaceId(confirm);
+	const r = useResource(async (x) => {
+		const [thread, waiting] = await Promise.all([x.thread(id), x.approvals().catch(() => null)]);
+		return { ...thread, waiting: waiting?.approvals ?? [] };
+	}, id);
+	const [composing, setComposing] = useState(false);
+	const [editing, setEditing] = useState<{ item: ThreadItem; approval: Approval } | null>(null);
+	const [words, setWords] = useState("");
+	const [asking, setAsking] = useState<{ item: ThreadItem; approval: Approval; answer: "approve" | "decline" } | null>(null);
+	const [busy, setBusy] = useState<string | null>(null);
+	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
+	const approvalOf = (item: ThreadItem) => r.data?.waiting.find((a) => a.id === `message:${item.id}`);
+
+	const answer = async (item: ThreadItem, a: Approval, ans: "approve" | "decline") => {
+		setBusy(item.id);
+		setNotice(null);
+		try {
+			// Release and drop both go to a customer's message: Face ID for both (contract v2).
+			if (ans === "decline") {
+				const b = await face.check(`Drop the message to ${title}`);
+				if (!b.ok) return setNotice({ text: b.message, tone: "danger" });
+			}
+			const res = await decide(api, a, ans, face.check);
+			if (!res.done) return setNotice({ text: res.message, tone: "danger" });
+			const sim = res.outcome === "approved" && me?.simulation ? " Simulation: nothing real was sent." : "";
+			setNotice({ text: res.outcome === "approved" ? `Approved to send.${sim}` : ans === "decline" && res.outcome === "declined" ? "Dropped. It won't go out." : OUTCOME_WORDS[res.outcome], tone: res.outcome === "approved" || res.outcome === "declined" ? "good" : "danger" });
+		} catch (e) {
+			setNotice({ text: refusalWords(e), tone: "danger" });
+		} finally {
+			setBusy(null);
+			void r.refresh();
+			void live.refreshApprovals();
+		}
+	};
+
+	const saveEdit = async () => {
+		if (!editing) return;
+		const { item, approval } = editing;
+		setEditing(null);
+		setBusy(item.id);
+		setNotice(null);
+		try {
+			const digest = await shownDigest(approval);
+			if (!digest) return setNotice({ text: "What the computer sent doesn't match its own fingerprint, so the phone can't change it. Change it on the computer.", tone: "danger" });
+			const res = await api.changeMessage(item.id, digest, words.trim());
+			setNotice(res.outcome === "changed_words" ? { text: "Changed. The new words wait in Approve.", tone: "good" } : { text: OUTCOME_WORDS.changed, tone: "danger" });
+		} catch (e) {
+			setNotice({ text: refusalWords(e), tone: "danger" });
+		} finally {
+			setBusy(null);
+			void r.refresh();
+		}
+	};
 	const title = r.data ? displayName(r.data.contact.name, r.data.contact.phone) : "Conversation";
 	const phone = r.data?.contact.phone ?? null;
 	const tel = phone ? telUrl(phone) : null;
@@ -91,6 +164,7 @@ export default function ThreadScreen() {
 					) : null
 				}
 			/>
+			{notice ? <Notice text={notice.text} tone={notice.tone} testID="thread-notice" /> : null}
 			{r.loading ? (
 				<LoadingView />
 			) : !r.data ? (
@@ -141,16 +215,84 @@ export default function ThreadScreen() {
 						{r.data.items.length === 0 ? (
 							<Txt muted>Nothing here yet.</Txt>
 						) : (
-							r.data.items.map((it) => <Bubble key={it.id} item={it} onApprove={() => router.push("/approve" as never)} />)
+							r.data.items.map((it) => {
+								const a = it.state === "awaiting_approval" ? approvalOf(it) : undefined;
+								return (
+									<Bubble
+										key={it.id}
+										item={it}
+										onApprove={() => router.push("/approve" as never)}
+										draft={
+											a
+												? {
+														approval: a,
+														busy: busy === it.id,
+														onEdit: () => {
+															setWords(it.text);
+															setEditing({ item: it, approval: a });
+														},
+														onRelease: () => setAsking({ item: it, approval: a, answer: "approve" }),
+														onDrop: () => setAsking({ item: it, approval: a, answer: "decline" }),
+													}
+												: undefined
+										}
+									/>
+								);
+							})
 						)}
+					</View>
+					<View style={{ padding: space.l }}>
+						<Button label="Write a message" kind="secondary" icon="create-outline" onPress={() => setComposing(true)} testID="thread-compose" />
 					</View>
 				</ScrollView>
 			)}
+			{r.data ? (
+				<ComposeSheet
+					visible={composing}
+					contactId={r.data.contact.id}
+					name={title}
+					hasPhone={!!r.data.contact.phone}
+					hasEmail={!!r.data.contact.email}
+					onClose={() => setComposing(false)}
+					onDrafted={() => {
+						setComposing(false);
+						setNotice({ text: "Draft saved. Send it from here or from Approve; nothing goes out until you do.", tone: "good" });
+						void r.refresh();
+						void live.refreshApprovals();
+					}}
+				/>
+			) : null}
+			<Sheet visible={editing !== null} title="Change the words" detail="Now waiting to go out, exactly:" onClose={() => setEditing(null)}>
+				<View style={[styles.payload, { backgroundColor: t.cardAlt, borderColor: t.border }]}>
+					<Txt variant="small" style={{ fontFamily: mono }} testID="edit-shown">
+						{editing?.approval.payload ?? ""}
+					</Txt>
+				</View>
+				<Field label="New words" value={words} onChangeText={setWords} multiline maxLength={4000} testID="edit-words" />
+				<Button label="Save the new words" icon="checkmark" onPress={() => void saveEdit()} disabled={!words.trim() || words.trim() === editing?.item.text} testID="edit-save" />
+				<Button label="Cancel" kind="secondary" onPress={() => setEditing(null)} />
+			</Sheet>
+			<ConfirmSheet
+				visible={asking !== null}
+				title={asking?.answer === "approve" ? "Send this message?" : "Drop this message?"}
+				detail={asking?.approval.payload ?? ""}
+				confirmLabel={asking?.answer === "approve" ? "Send it" : "Drop it"}
+				danger={asking?.answer === "decline"}
+				onCancel={() => setAsking(null)}
+				onConfirm={() => {
+					const x = asking;
+					setAsking(null);
+					if (x) afterSheet(() => void answer(x.item, x.approval, x.answer));
+				}}
+			/>
+			{face.sheet}
 		</Screen>
 	);
 }
 
 const styles = StyleSheet.create({
+	small: { flex: 1, minHeight: 44, paddingHorizontal: space.s },
+	payload: { borderRadius: radius.s, borderWidth: StyleSheet.hairlineWidth, padding: space.m },
 	bubble: { maxWidth: "88%", borderRadius: radius.m, padding: space.m, borderWidth: 1.5, gap: 4 },
 	note: { flexDirection: "row", gap: space.s, padding: space.m, borderRadius: radius.s, alignItems: "flex-start" },
 	callBtn: { width: TAP, height: TAP, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },

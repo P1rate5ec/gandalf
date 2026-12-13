@@ -5,7 +5,8 @@ import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import { formatWhen } from "../lib/format";
 import { useSession } from "../session/SessionContext";
-import { Card, ErrorView, LoadingView, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
+import { refusalWords } from "../lib/refusals";
+import { Button, Card, ErrorView, LoadingView, Notice, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { space, TAP, useTheme } from "../ui/theme";
 
 // react-native-web colours the "on" thumb itself; keep it white like the phones.
@@ -27,6 +28,34 @@ export default function AutomationsScreen() {
 	const r = useResource(async (x) => (await x.automations()).automations);
 	const [busy, setBusy] = useState<number | null>(null);
 	const [problem, setProblem] = useState<string | null>(null);
+	const [result, setResult] = useState<{ text: string; tone: "good" | "danger" } | null>(null);
+	const [trying, setTrying] = useState<number | "all" | null>(null);
+
+	const tryOne = async (a: Automation) => {
+		setTrying(a.number);
+		setResult(null);
+		try {
+			const res = await api.tryAutomation(a.number);
+			setResult({ text: `${a.name}: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.owner_tasks} tasks for you. Nothing was sent.`, tone: "good" });
+		} catch (e) {
+			setResult({ text: `${a.name}: ${refusalWords(e)}`, tone: "danger" });
+		} finally {
+			setTrying(null);
+		}
+	};
+	const runAll = async () => {
+		setTrying("all");
+		setResult(null);
+		try {
+			const res = await api.runAutomations();
+			setResult({ text: `Ran everything that's due: ${res.simulated} written to the practice outbox, ${res.awaiting_approval} waiting in Approve, ${res.skipped} skipped, ${res.failed} failed. Nothing was sent.`, tone: res.failed > 0 ? "danger" : "good" });
+			void r.refresh();
+		} catch (e) {
+			setResult({ text: refusalWords(e), tone: "danger" });
+		} finally {
+			setTrying(null);
+		}
+	};
 
 	const flip = async (a: Automation, on: boolean) => {
 		setBusy(a.number);
@@ -51,6 +80,7 @@ export default function AutomationsScreen() {
 					<Txt color={t.danger}>{problem}</Txt>
 				</View>
 			) : null}
+			{result ? <Notice text={result.text} tone={result.tone} testID="automations-result" /> : null}
 			{r.loading ? (
 				<LoadingView />
 			) : !r.data ? (
@@ -60,6 +90,12 @@ export default function AutomationsScreen() {
 					contentContainerStyle={{ paddingBottom: space.xxl }}
 					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
 				>
+					<View style={{ paddingHorizontal: space.l, gap: space.s }}>
+						<Button label="Run what's due now" kind="secondary" icon="play-outline" onPress={() => void runAll()} busy={trying === "all"} testID="automations-run" />
+						<Txt variant="small" muted>
+							Running and trying write to the practice outbox only. Nothing goes to a customer from here.
+						</Txt>
+					</View>
 					{groupAutomations(r.data).map(([group, items]) => (
 						<View key={group}>
 							<SectionTitle>{group}</SectionTitle>
@@ -75,6 +111,19 @@ export default function AutomationsScreen() {
 												<Txt variant="tiny" muted>
 													{!a.runnable ? "Runs during calls" : a.last_run_at ? `Last ran ${formatWhen(a.last_run_at, tz)}` : "Hasn't run yet"}
 												</Txt>
+												{a.runnable ? (
+													<Button
+														label={a.on ? "Try it" : "Turn on to try"}
+														kind="ghost"
+														icon="flask-outline"
+														onPress={() => void tryOne(a)}
+														disabled={!a.on}
+														busy={trying === a.number}
+														style={{ alignSelf: "flex-start", minHeight: 40, paddingHorizontal: 0 }}
+														accessibilityLabel={`Try ${a.name}`}
+														testID={`try-${a.number}`}
+													/>
+												) : null}
 											</View>
 											<Switch
 												value={a.on}

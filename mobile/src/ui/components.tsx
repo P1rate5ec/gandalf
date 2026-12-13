@@ -3,7 +3,12 @@ import { useRouter } from "expo-router";
 import type { ComponentProps, ReactNode } from "react";
 import {
 	ActivityIndicator,
+	KeyboardAvoidingView,
 	Modal,
+	Platform,
+	ScrollView,
+	TextInput,
+	type TextInputProps,
 	Pressable,
 	type StyleProp,
 	StyleSheet,
@@ -357,7 +362,126 @@ export function ConfirmSheet({
 	);
 }
 
+/** Loading, then an error with retry, then the content. */
+export function Loaded<T>({ r, children }: { r: { loading: boolean; data: T | null; error: unknown; reload: () => Promise<void> }; children: (data: T) => ReactNode }) {
+	if (r.loading) return <LoadingView />;
+	if (r.data === null) return <ErrorView error={r.error} onRetry={() => void r.reload()} />;
+	return <>{children(r.data)}</>;
+}
+
+/** A card of rows (the usual list look). */
+export function RowCard({ children }: { children: ReactNode }) {
+	return (
+		<View style={{ paddingHorizontal: space.l }}>
+			<Card style={{ padding: 0, gap: 0, overflow: "hidden" }}>{children}</Card>
+		</View>
+	);
+}
+
+/** A bottom sheet holding a small form (amount, channel, words). */
+export function Sheet({ visible, title, detail, children, onClose }: { visible: boolean; title: string; detail?: string; children: ReactNode; onClose: () => void }) {
+	const t = useTheme();
+	const insets = useSafeAreaInsets();
+	return (
+		<Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+			<KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+				<Pressable style={styles.scrim} onPress={onClose} accessibilityLabel="Close" accessibilityRole="button" />
+				<View style={[styles.sheet, { backgroundColor: t.card, paddingBottom: insets.bottom + space.l, borderColor: t.border, maxHeight: "88%" }]} accessibilityViewIsModal>
+					<View style={[styles.grabber, { backgroundColor: t.border }]} />
+					<Txt variant="title" accessibilityRole="header">
+						{title}
+					</Txt>
+					{detail ? <Txt muted>{detail}</Txt> : null}
+					<ScrollView contentContainerStyle={{ gap: space.m }} keyboardShouldPersistTaps="handled">
+						{children}
+					</ScrollView>
+				</View>
+			</KeyboardAvoidingView>
+		</Modal>
+	);
+}
+
+/** A labelled text field. */
+export function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
+	const t = useTheme();
+	return (
+		<View style={{ gap: 4 }}>
+			<Txt variant="small" muted>
+				{label}
+			</Txt>
+			<TextInput
+				placeholderTextColor={t.muted}
+				accessibilityLabel={label}
+				{...rest}
+				style={[styles.field, { color: t.text, backgroundColor: t.bg, borderColor: t.border }, rest.multiline ? { minHeight: 96, textAlignVertical: "top", paddingTop: 12 } : null, style]}
+			/>
+		</View>
+	);
+}
+
+/** Pick one of a few choices: big chips that wrap. */
+export function Chips<T extends string>({ label, options, value, onChange, testID }: { label?: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; testID?: string }) {
+	const t = useTheme();
+	return (
+		<View style={{ gap: 4 }}>
+			{label ? (
+				<Txt variant="small" muted>
+					{label}
+				</Txt>
+			) : null}
+			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.s }} accessibilityRole="radiogroup">
+				{options.map((o) => {
+					const on = o.value === value;
+					return (
+						<Pressable
+							key={o.value}
+							onPress={() => onChange(o.value)}
+							accessibilityRole="radio"
+							accessibilityState={{ selected: on }}
+							accessibilityLabel={o.label}
+							testID={testID ? `${testID}-${o.value}` : undefined}
+							style={[styles.chip, { backgroundColor: on ? t.primary : t.card, borderColor: on ? t.primary : t.border }]}
+						>
+							<Txt variant="small" color={on ? t.onPrimary : t.text} style={{ fontWeight: "700" }}>
+								{o.label}
+							</Txt>
+						</Pressable>
+					);
+				})}
+			</View>
+		</View>
+	);
+}
+
+/** A one-line result or refusal under the header. */
+export function Notice({ text, tone, testID }: { text: string; tone: "good" | "danger" | "plain"; testID?: string }) {
+	const t = useTheme();
+	return (
+		<View
+			accessibilityRole="alert"
+			accessibilityLiveRegion="polite"
+			style={[styles.notice, { backgroundColor: tone === "good" ? t.goodSoft : tone === "danger" ? t.dangerSoft : t.cardAlt }]}
+			testID={testID ?? "notice"}
+		>
+			<Txt color={tone === "good" ? t.good : tone === "danger" ? t.danger : t.text}>{text}</Txt>
+		</View>
+	);
+}
+
+/** Label and value on one line, for facts on a detail screen. */
+export function Fact({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+	return (
+		<View style={{ flexDirection: "row", justifyContent: "space-between", gap: space.m }} accessible accessibilityLabel={`${label}: ${value}`}>
+			<Txt muted>{label}</Txt>
+			<Txt style={[{ flexShrink: 1, textAlign: "right" }, strong ? { fontWeight: "700" } : null]}>{value}</Txt>
+		</View>
+	);
+}
+
 export const styles = StyleSheet.create({
+	field: { minHeight: TAP, borderRadius: radius.s, borderWidth: 1, paddingHorizontal: space.m, fontSize: 17 },
+	chip: { minHeight: 44, borderRadius: radius.pill, borderWidth: 1.5, paddingHorizontal: space.l, alignItems: "center", justifyContent: "center" },
+	notice: { marginHorizontal: space.l, marginBottom: space.s, padding: space.m, borderRadius: radius.s },
 	sim: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 6, paddingHorizontal: space.l },
 	header: { flexDirection: "row", alignItems: "center", gap: space.s, paddingHorizontal: space.l, paddingTop: space.m, paddingBottom: space.m, minHeight: TAP + space.m },
 	back: { width: TAP - 8, height: TAP - 8, borderRadius: radius.pill, alignItems: "center", justifyContent: "center", marginLeft: -space.s },

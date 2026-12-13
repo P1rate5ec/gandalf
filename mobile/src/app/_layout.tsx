@@ -25,7 +25,23 @@ function Navigator() {
 				<Stack.Screen name="jobs/index" />
 				<Stack.Screen name="jobs/[id]" />
 				<Stack.Screen name="money" />
-				<Stack.Screen name="stock" />
+				<Stack.Screen name="stock/index" />
+				<Stack.Screen name="stock/[id]" />
+				<Stack.Screen name="stock/intake" />
+				<Stack.Screen name="stock/requests" />
+				<Stack.Screen name="calls/index" />
+				<Stack.Screen name="calls/[id]" />
+				<Stack.Screen name="contacts/index" />
+				<Stack.Screen name="contacts/[id]" />
+				<Stack.Screen name="estimates/index" />
+				<Stack.Screen name="estimates/[id]" />
+				<Stack.Screen name="invoices/index" />
+				<Stack.Screen name="invoices/[id]" />
+				<Stack.Screen name="leads" />
+				<Stack.Screen name="appointments" />
+				<Stack.Screen name="tasks" />
+				<Stack.Screen name="unanswered" />
+				<Stack.Screen name="alerts" />
 				<Stack.Screen name="automations" />
 				<Stack.Screen name="settings" />
 			</Stack.Protected>

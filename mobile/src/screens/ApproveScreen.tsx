@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Animated, PanResponder, Platform, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import type { Approval, ApprovalAnswer } from "../api/types";
 import { useResource } from "../hooks/useResource";
-import { decide, OUTCOME_WORDS } from "../lib/approve";
+import { approvalKindLabel, decide, OUTCOME_WORDS } from "../lib/approve";
 import { type BiometricResult, confirmWithBiometrics } from "../lib/biometric";
 import { formatExpires, formatMoney } from "../lib/format";
 import { useLive } from "../session/LiveContext";
@@ -12,11 +12,6 @@ import { Button, Card, ConfirmSheet, EmptyView, ErrorView, Icon, LoadingView, Pi
 import { radius, space, useTheme } from "../ui/theme";
 
 const SWIPE = 110;
-
-function kindLabel(kind: string): string {
-	const words = kind.replace(/_/g, " ").trim();
-	return words ? words[0]!.toUpperCase() + words.slice(1) : "Request";
-}
 
 function SwipeCard({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer: (answer: ApprovalAnswer) => void }) {
 	const t = useTheme();
@@ -66,7 +61,7 @@ function SwipeCard({ a, busy, onAnswer }: { a: Approval; busy: boolean; onAnswer
 			>
 				<Card style={{ gap: space.m }}>
 					<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
-						<Pill label={kindLabel(a.kind)} tone="primary" />
+						<Pill label={approvalKindLabel(a.kind)} tone="primary" />
 						{a.needs_face_id ? <Pill label="Face ID needed" tone="accent" /> : null}
 						<Pill label={formatExpires(a.expires_at)} />
 					</View>
@@ -132,7 +127,7 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 	const t = useTheme();
 	const { api, me, mock } = useSession();
 	const live = useLive();
-	const r = useResource(async (x) => (await x.approvals()).approvals);
+	const r = useResource(async (x) => x.approvals());
 	const [busy, setBusy] = useState<string | null>(null);
 	const [notice, setNotice] = useState<{ text: string; tone: "good" | "danger" | "plain" } | null>(null);
 	const [practice, setPractice] = useState<Approval | null>(null);
@@ -148,12 +143,17 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 					return;
 				}
 				setNotice({ text: res.message, tone: "danger" });
+				// Gone or answered elsewhere: take it off this list.
+				if (res.why === "refused" && (res.refusal === "not_found" || res.refusal === "already_answered")) {
+					r.setData((prev) => (prev ? { ...prev, approvals: prev.approvals.filter((x) => x.id !== a.id) } : prev));
+					void live.refreshApprovals();
+				}
 				return;
 			}
 			if (Platform.OS !== "web") void Haptics.notificationAsync(res.outcome === "approved" ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning);
 			const sim = res.outcome === "approved" && me?.simulation ? " Simulation: nothing real was sent." : "";
 			setNotice({ text: `${OUTCOME_WORDS[res.outcome]}${sim}`, tone: res.outcome === "approved" ? "good" : "plain" });
-			r.setData((prev) => (prev ? prev.filter((x) => x.id !== a.id) : prev));
+			r.setData((prev) => (prev ? { ...prev, approvals: prev.approvals.filter((x) => x.id !== a.id) } : prev));
 			if (res.outcome === "changed") void r.refresh();
 			void live.refreshApprovals();
 		} catch (e) {
@@ -164,7 +164,8 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 		}
 	};
 
-	const list = r.data ?? [];
+	const list = r.data?.approvals ?? [];
+	const unreadable = r.data?.unreadable ?? [];
 	return (
 		<Screen>
 			<ScreenHeader title="Approve" subtitle={list.length > 0 ? `${list.length} waiting for your OK` : undefined} />
@@ -187,7 +188,12 @@ export default function ApproveScreen({ confirm = confirmWithBiometrics }: Props
 					contentContainerStyle={{ padding: space.l, gap: space.l, paddingBottom: space.xxl, flexGrow: 1 }}
 					refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
 				>
-					{list.length === 0 ? (
+					{unreadable.length > 0 ? (
+						<Card tone="danger">
+							<Txt testID="approvals-unreadable">{`Couldn't read ${unreadable.join(", ")} on the computer, so this list may be missing some. Check on the computer.`}</Txt>
+						</Card>
+					) : null}
+					{list.length === 0 && unreadable.length === 0 ? (
 						<EmptyView title="All clear" detail="Nothing is waiting for your OK. Gandalf asks here before anything goes out." />
 					) : (
 						list.map((a) => <SwipeCard key={a.id} a={a} busy={busy === a.id} onAnswer={(ans) => void run(a, ans, confirm)} />)

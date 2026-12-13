@@ -3,7 +3,7 @@
     "name": "Gandalf",
     "slug": "gandalf",
     "scheme": "gandalf",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -30,7 +30,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Gandalf uses the camera only to scan the pairing code shown on your computer.",
+          "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -39,6 +39,23 @@
         "expo-local-authentication",
         {
           "faceIDPermission": "Gandalf asks for Face ID before you approve money, deletions or messages to customers."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Gandalf lets you pick a photo of an item to add it to your stock.",
+          "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F5F2EA"
         }
       ],
       "expo-asset",

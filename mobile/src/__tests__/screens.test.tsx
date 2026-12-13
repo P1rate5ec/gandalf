@@ -29,8 +29,14 @@ describe("Today", () => {
 		await renderScreen(<TodayScreen />);
 		expect(await screen.findByTestId("brief")).toHaveTextContent(/Okafor kitchen/);
 		expect(await screen.findByText("Simulation: nothing real is sent")).toBeTruthy();
-		await fireEvent.press(screen.getByTestId("needs-ny2"));
-		expect(router.push).toHaveBeenCalledWith("/thread/c_raman");
+		// Approvals fold into one card; a task goes to Tasks; an alert not yet seen comes first.
+		await fireEvent.press(await screen.findByTestId("needs-approvals"));
+		expect(router.push).toHaveBeenCalledWith("/approve");
+		await fireEvent.press(screen.getByTestId("needs-task:7c0f2a1e-5b3d-4e6f-8a9b-000000000601"));
+		expect(router.push).toHaveBeenCalledWith("/tasks");
+		await fireEvent.press(screen.getByTestId("needs-alerts"));
+		expect(router.push).toHaveBeenCalledWith("/alerts");
+		expect(screen.getByTestId("needs-unanswered")).toHaveTextContent(/couldn't answer/);
 		await fireEvent.press(screen.getByTestId("ask-mic"));
 		expect(router.push).toHaveBeenCalledWith("/ask?voice=1");
 	});
@@ -59,23 +65,29 @@ describe("Inbox thread", () => {
 	it("shows Sent only for real sends", async () => {
 		setParams({ contactId: "c_okafor" });
 		await renderScreen(<ThreadScreen />);
-		expect(await screen.findByText("Sent")).toBeTruthy();
+		expect((await screen.findAllByText("Sent")).length).toBeGreaterThan(0);
 		expect(screen.queryByText("Simulated, not sent")).toBeNull();
 	});
 });
 
+const U = (n: number) => `7c0f2a1e-5b3d-4e6f-8a9b-${String(n).padStart(12, "0")}`;
+const FOLLOW_UP = `follow_up:${U(804)}`;
+const DEPOSIT = `message:${U(802)}`;
+
 describe("Approve", () => {
-	it("approves with the digest of the payload it showed", async () => {
+	it("approves with the digest of the payload it showed, after Face ID", async () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const spy = jest.spyOn(api, "answerApproval");
-		await renderScreen(<ApproveScreen confirm={async () => ({ ok: true })} />, api);
-		const payload = await screen.findByTestId("approval-payload-ap3");
+		const confirm = jest.fn(async () => ({ ok: true as const }));
+		await renderScreen(<ApproveScreen confirm={confirm} />, api);
+		const payload = await screen.findByTestId(`approval-payload-${FOLLOW_UP}`);
 		const text = String(payload.props.children);
-		await fireEvent.press(screen.getByTestId("approve-ap3"));
+		await fireEvent.press(screen.getByTestId(`approve-${FOLLOW_UP}`));
 		await waitFor(() => expect(spy).toHaveBeenCalled());
-		expect(spy).toHaveBeenCalledWith("ap3", "approve", createHash("sha256").update(text, "utf8").digest("hex"));
+		expect(confirm).toHaveBeenCalled();
+		expect(spy).toHaveBeenCalledWith(FOLLOW_UP, "approve", createHash("sha256").update(text, "utf8").digest("hex"));
 		expect(await screen.findByTestId("approve-notice")).toHaveTextContent(/Approved\. Simulation: nothing real was sent\./);
-		await waitFor(() => expect(screen.queryByTestId("approval-ap3")).toBeNull());
+		await waitFor(() => expect(screen.queryByTestId(`approval-${FOLLOW_UP}`)).toBeNull());
 	});
 
 	it("does not approve money without the biometric check", async () => {
@@ -83,8 +95,8 @@ describe("Approve", () => {
 		const spy = jest.spyOn(api, "answerApproval");
 		const confirm = jest.fn(async () => ({ ok: false as const, reason: "cancelled" as const, message: "Not approved." }));
 		await renderScreen(<ApproveScreen confirm={confirm} />, api);
-		expect(await screen.findByTestId("approval-money-ap1")).toHaveTextContent("$11,526.00");
-		await fireEvent.press(screen.getByTestId("approve-ap1"));
+		expect(await screen.findByTestId(`approval-money-${DEPOSIT}`)).toHaveTextContent("$11,526.00");
+		await fireEvent.press(screen.getByTestId(`approve-${DEPOSIT}`));
 		expect(await screen.findByTestId("approve-notice")).toHaveTextContent("Not approved.");
 		expect(confirm).toHaveBeenCalled();
 		expect(spy).not.toHaveBeenCalled();
@@ -94,9 +106,23 @@ describe("Approve", () => {
 		const api = new MockGandalf({ delayMs: 0 });
 		const confirm = jest.fn();
 		await renderScreen(<ApproveScreen confirm={confirm} />, api);
-		await fireEvent.press(await screen.findByTestId("decline-ap1"));
+		await fireEvent.press(await screen.findByTestId(`decline-${DEPOSIT}`));
 		expect(await screen.findByTestId("approve-notice")).toHaveTextContent(/Declined/);
 		expect(confirm).not.toHaveBeenCalled();
+	});
+
+	it("shows a refusal in plain words and takes an answered one off the list", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		jest.spyOn(api, "answerApproval").mockRejectedValue(new (jest.requireActual("../api/client").ApiError)("server", "already_answered", "x", 409));
+		await renderScreen(<ApproveScreen confirm={async () => ({ ok: true })} />, api);
+		await fireEvent.press(await screen.findByTestId(`decline-${FOLLOW_UP}`));
+		expect(await screen.findByTestId("approve-notice")).toHaveTextContent(/already answered/);
+		await waitFor(() => expect(screen.queryByTestId(`approval-${FOLLOW_UP}`)).toBeNull());
+	});
+
+	it("says an approval waits for you when it has no expiry", async () => {
+		await renderScreen(<ApproveScreen confirm={async () => ({ ok: true })} />);
+		expect((await screen.findAllByText("Waits for you")).length).toBeGreaterThan(0);
 	});
 });
 
