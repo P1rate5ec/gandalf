@@ -273,6 +273,8 @@ export interface TaskRow {
 	title: string;
 	body: string | null;
 	created_at: Date;
+	/** The task's version, as a stale check compares it. */
+	updated_at: Date;
 	is_seeded: boolean;
 	call_id: string | null;
 }
@@ -288,6 +290,7 @@ export async function listTaskRows(deps: ServiceDeps): Promise<TaskRow[]> {
 			title: tasks.title,
 			body: tasks.body,
 			created_at: tasks.createdAt,
+			updated_at: tasks.updatedAt,
 			is_seeded: tasks.isSeeded,
 			call_id: tasks.callId,
 		})
@@ -667,6 +670,7 @@ export async function getContactView(
 					title: tasks.title,
 					body: tasks.body,
 					created_at: tasks.createdAt,
+					updated_at: tasks.updatedAt,
 					is_seeded: tasks.isSeeded,
 					call_id: tasks.callId,
 				})

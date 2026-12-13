@@ -35,6 +35,7 @@ import {
 	parseArgs,
 	parseAuditCounts,
 	parseGitleaksCounts,
+	parseJestCounts,
 	parseSimCounts,
 	parseVitestCounts,
 	realExec,
@@ -90,6 +91,16 @@ const EXPECTED_PLAN = [
 		services: [],
 	},
 	{
+		id: "mobile",
+		commands: ["npm --prefix mobile run typecheck", "npm --prefix mobile test"],
+		skipped: [
+			"0 uses actions/checkout",
+			"1 uses actions/setup-node",
+			"2 rule dependency-install",
+		],
+		services: [],
+	},
+	{
 		id: "postgres",
 		commands: ["pnpm test:pg"],
 		skipped: [
@@ -110,6 +121,36 @@ function summarise(text: string) {
 		services: job.services,
 	}));
 }
+
+describe("the phone app's jest counts", () => {
+	test("suites and tests, as jest prints them", () => {
+		expect(
+			parseJestCounts(
+				"Test Suites: 1 failed, 4 passed, 5 total\nTests:       2 failed, 121 passed, 123 total\nSnapshots:   0 total\n",
+			),
+		).toEqual({
+			testFiles: { failed: 1, passed: 4, total: 5 },
+			tests: { failed: 2, passed: 121, total: 123 },
+		});
+		expect(parseJestCounts("nothing ran")).toEqual({});
+	});
+	test("the mobile install is skipped as a dependency install; only that exact form", () => {
+		const rule = SETUP_RULES.find((r) => r.id === "dependency-install");
+		expect(rule?.claims(["npm ci --prefix mobile --ignore-scripts"])).toBe(
+			true,
+		);
+		expect(
+			rule?.forms.some((f) =>
+				f.test("npm ci --prefix mobile --ignore-scripts"),
+			),
+		).toBe(true);
+		expect(rule?.forms.some((f) => f.test("npm ci --prefix mobile"))).toBe(
+			false,
+		);
+		// Any other npm install is not a setup step: it has no command profile, so it is refused.
+		expect(rule?.claims(["npm install left-pad"])).toBe(false);
+	});
+});
 
 describe("derivation from .github/workflows/ci.yml", () => {
 	test("the real workflow yields exactly the expected jobs, commands and skipped steps", () => {
@@ -359,6 +400,8 @@ type Script = Record<
 const VITEST_OK =
 	" Test Files  120 passed (120)\n      Tests  1500 passed | 2 skipped (1502)\n";
 const SIM_OK = "fixtures: 40 passed, 0 failed\n";
+const JEST_OK =
+	"Test Suites: 5 passed, 5 total\nTests:       123 passed, 123 total\n";
 const GITLEAKS_OK =
 	"\u001b[90m11:47PM\u001b[0m \u001b[32mINF\u001b[0m \u001b[1m198 commits scanned.\u001b[0m\n11:47PM INF no leaks found\n";
 
@@ -369,6 +412,8 @@ const ALL_PASS: Script = {
 	"pnpm audit --prod": { out: "No known vulnerabilities found\n" },
 	"pnpm audit --audit-level high": { out: "No known vulnerabilities found\n" },
 	"pnpm test:pg": { out: VITEST_OK },
+	"npm --prefix mobile run typecheck": { out: "> tsc --noEmit\n" },
+	"npm --prefix mobile test": { out: JEST_OK },
 };
 
 interface Harness {
@@ -500,6 +545,8 @@ describe("ciLocal with an injected runner", () => {
 			"gitleaks detect --no-banner --redact",
 			"pnpm audit --prod",
 			"pnpm audit --audit-level high",
+			"npm --prefix mobile run typecheck",
+			"npm --prefix mobile test",
 			"pnpm test:pg",
 		]);
 		const jobs = jobsOf(h);
@@ -508,7 +555,12 @@ describe("ciLocal with an injected runner", () => {
 			"passed",
 			"passed",
 			"passed",
+			"passed",
 		]);
+		expect(jobs.mobile?.commands[1]?.counts).toEqual({
+			testFiles: { passed: 5, total: 5 },
+			tests: { passed: 123, total: 123 },
+		});
 		expect(jobs.gate?.commands[0]?.counts).toEqual({
 			testFiles: { passed: 120, total: 120 },
 			tests: { passed: 1500, skipped: 2, total: 1502 },

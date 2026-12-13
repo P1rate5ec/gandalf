@@ -12,6 +12,7 @@ import {
 } from "../../db/schema.js";
 import { localDate } from "../../domain/automations/run/local_days.js";
 import { type MonthMoney, monthMoney } from "../../domain/pricing/index.js";
+import type { ProductRequestStatus } from "../../domain/shared/enums.js";
 import type { ServiceDeps } from "../deps.js";
 import type { ResaleDeps } from "./common.js";
 import { staleListings } from "./listings.js";
@@ -179,6 +180,49 @@ export async function requestsWaiting(
 		kind: request.kind,
 		unit_price_minor: request.unitPriceCents,
 		currency: request.currency,
+		created_at: request.createdAt,
+	}));
+}
+
+/**
+ * Buyers' requests in the given statuses, oldest first, each with its status and, for a hold,
+ * when the hold ends. For the owner's phone, which lists approved holds to cancel them.
+ */
+export async function requestsWithStatus(
+	deps: ServiceDeps,
+	statuses: readonly ProductRequestStatus[],
+): Promise<
+	(Desk["requests_waiting"][number] & {
+		status: ProductRequestStatus;
+		hold_ends: Date | null;
+		created_at: Date;
+	})[]
+> {
+	if (statuses.length === 0) return [];
+	const rows = await deps.db
+		.select({
+			request: productRequests,
+			product: products.name,
+			hold_ends: productHolds.expiresAt,
+		})
+		.from(productRequests)
+		.innerJoin(products, eq(products.id, productRequests.productId))
+		.leftJoin(
+			productHolds,
+			eq(productHolds.productRequestId, productRequests.id),
+		)
+		.where(inArray(productRequests.status, [...statuses]))
+		.orderBy(asc(productRequests.createdAt), asc(productRequests.id))
+		.limit(MAX_REQUESTS);
+	return rows.map(({ request, product, hold_ends }) => ({
+		product_request_id: request.id,
+		product,
+		quantity: request.quantity,
+		kind: request.kind,
+		unit_price_minor: request.unitPriceCents,
+		currency: request.currency,
+		status: request.status,
+		hold_ends,
 		created_at: request.createdAt,
 	}));
 }

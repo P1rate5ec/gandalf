@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { PAYMENT_METHODS } from "../../domain/office/vocabulary.js";
+import { minorDigits, minorToDecimal } from "../../domain/pricing/index.js";
 import type { OwnerResult } from "../../services/follow_ups/owner_common.js";
 import {
 	getEstimate,
@@ -17,7 +18,13 @@ import {
 } from "../../services/office/invoices.js";
 import type { PricedLine } from "../../services/office/lines.js";
 import { CHANNELS } from "../../services/office/messages.js";
+import {
+	addPhoto as addJobPhoto,
+	photosOfJob,
+	readPhoto as readJobPhoto,
+} from "../../services/office/photos.js";
 import { type PhoneContext, send } from "./app.js";
+import { formOf, sendPhoto } from "./routes_v2_stock.js";
 import {
 	clean,
 	cleanOrNull,
@@ -90,15 +97,77 @@ function answer(
 	return send(reply, code === "invalid_input" ? 422 : 409, code, message);
 }
 
-/** Minor units as the decimal words the office's own parser reads (two-decimal currencies only). */
-const decimal = (value: number): string =>
-	`${Math.trunc(value / 100)}.${String(value % 100).padStart(2, "0")}`;
+/**
+ * The office's payment parser reads an amount as decimal words with at most two decimals and keeps
+ * hundredths (parseDecimalMoney): only a currency whose minor unit is a hundredth can be recorded
+ * from the phone without being rescaled. Others are refused (FL-165).
+ */
+const OFFICE_DIGITS = 2;
 
 export function registerV2Office(
 	app: FastifyInstance,
 	ctx: PhoneContext,
 ): void {
 	const { services } = ctx;
+
+	// --- job photos: upload from the phone (cleaned first), bytes of one photo ------------------
+	app.post<{ Params: { id: string } }>(
+		"/jobs/:id/photos",
+		async (req, reply) => {
+			const form = await formOf(req, ["stage", "caption"]);
+			if (form === undefined)
+				return send(
+					reply,
+					400,
+					"bad_request",
+					"Send one photo, and if you like a stage and a caption.",
+				);
+			if (ctx.job_photos === undefined)
+				return send(
+					reply,
+					503,
+					"photos_off",
+					"There is no job photo folder on the computer.",
+				);
+			if (form.photo === undefined)
+				return send(
+					reply,
+					422,
+					"not_a_photo",
+					"The file is not a JPEG, PNG or WebP photo that can be read.",
+				);
+			const caption = form.fields.caption ?? "";
+			if (clean(caption) !== caption)
+				return send(reply, 422, "bad_words", "A card number is never kept.");
+			const done = await addJobPhoto(services, ctx.job_photos, {
+				job_id: req.params.id,
+				stage: form.fields.stage ?? "during",
+				caption,
+				bytes: form.photo.bytes,
+			});
+			return answer(reply, done, done.ok ? { ...done.value } : {});
+		},
+	);
+	app.get<{ Params: { id: string; photo_id: string } }>(
+		"/jobs/:id/photos/:photo_id",
+		async (req, reply) => {
+			if (ctx.job_photos === undefined)
+				return send(
+					reply,
+					503,
+					"photos_off",
+					"There is no job photo folder on the computer.",
+				);
+			// Only a photo of this job, still shown.
+			const shown = await photosOfJob(services, req.params.id);
+			if (!shown.some((p) => p.id === req.params.photo_id))
+				return send(reply, 404, "not_found", "There is no such photo.");
+			return sendPhoto(
+				reply,
+				await readJobPhoto(services, ctx.job_photos, req.params.photo_id),
+			);
+		},
+	);
 
 	app.get("/estimates", async () => ({
 		estimates: (await listEstimates(services)).map((e) => ({
@@ -268,10 +337,21 @@ export function registerV2Office(
 					"invalid_input",
 					"The payment is not in the invoice's currency.",
 				);
+			const amount =
+				minorDigits(invoice.currency) === OFFICE_DIGITS
+					? minorToDecimal(body.data.amount.minor, invoice.currency)
+					: undefined;
+			if (amount === undefined)
+				return send(
+					reply,
+					422,
+					"unsupported_currency",
+					`Payments in ${invoice.currency} are recorded on the computer: the office keeps amounts in hundredths.`,
+				);
 			const done = await recordPayment(services, {
 				invoice_id: req.params.id,
 				number: invoice.number,
-				amount: decimal(body.data.amount.minor),
+				amount,
 				method: body.data.method,
 				received_on: body.data.received_on,
 			});

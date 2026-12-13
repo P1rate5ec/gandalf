@@ -29,7 +29,7 @@ both.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /healthz` | | `{ "ok": true, "version": 1 }` |
+| `GET /healthz` | | `{ "ok": true, "version": 2, "versions": [1, 2] }` (highest served, and all served; see v1 as built 18) |
 | `POST /pair` | `{ "code": string, "device_name": string }` | `{ "device_id": string, "token": string }` |
 | `GET /me` | | `Me` |
 | `GET /today` | | `Today` |
@@ -61,16 +61,20 @@ type Me = {
 };
 type NeedsYou = {
   id: string;
-  kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task";
+  kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task"
+      | "alert" | "unanswered";                                  // the last two since 2026-12-13
   title: string; detail: string; at: string;
-  link: { tab: "approve" | "inbox" | "jobs" | "money" | "ask"; id?: string };
+  link: { tab: "approve" | "inbox" | "jobs" | "money" | "ask"
+             | "tasks" | "alerts" | "unanswered";                // the last three since 2026-12-13
+          id?: string };
 };
 type Today = {
   greeting: string;               // e.g. "Good morning" in the business's zone
   brief: string;                  // the daily briefing, plain words, made by code
   needs_you: NeedsYou[];
   appointments: { id: string; contact: string; what: string; starts_at: string; address: string | null }[];
-  counts: { calls_today: number; new_leads: number; approvals: number; unpaid_invoices: number };
+  counts: { calls_today: number; new_leads: number; approvals: number; unpaid_invoices: number;
+            alerts: number; unanswered: number };                // the last two since 2026-12-13
 };
 type ThreadSummary = {
   contact_id: string; name: string | null; phone: string | null;
@@ -141,6 +145,11 @@ mobile app follows this list.
 6. `POST /ask` answers `503 assistant_off` when no model is configured on the computer, and
    `conversation_id` may be `null` only if the task vanished at once. Steps are the last 100.
 7. `GET /events` without `after` returns `{ "events": [], "last_id": <now> }`: start polling from there.
+   Since 2026-12-13: `after=0` returns only the recent window, the events whose ids are among the last
+   50 (oldest first, `last_id` the newest), never the whole backlog. `after=<id>` returns at most 100
+   events after it, oldest first; `last_id` is the last one returned (poll again from it), or `<id>`
+   when there are none. An `after` past the newest id (the computer's database was replaced) returns
+   `{ "events": [], "last_id": <newest> }`: continue from there.
 8. `MoneyView` amounts are `Money | null`: `null` when a sum is not known (a row the office cannot
    total) or no currency is configured. The screen shows "Not known".
 9. `ThreadSummary.unread` equals `needs_reply` (the last word is the customer's); no read marks are kept.
@@ -161,6 +170,27 @@ mobile app follows this list.
     is for the native app only. Every answer is `cache-control: no-store`.
 16. `Automation.name` comes from the plan's construction wording (not the registry's stale
     `owner_name`), `plain` from `BUILDS`, `group` is the build id, `runnable` means it can be tried.
+17. **The hash rule** (2026-12-13, every kind): `payload_sha256` is the SHA-256 (lowercase hex) of
+    exactly the UTF-8 bytes of `payload` as returned. The phone may check it with its own hash and
+    sends it back unchanged as `shown_sha256`. For `assistant` approvals `payload` is the surface's
+    words with invisible characters spelled out (`\u{200b}`), a skill's files after a blank line, and
+    card numbers removed; the server checks the phone's hash against those bytes as they are now and
+    only then decides the approval by its own stored hash. A hash of anything else is `changed`. A
+    `holds_card` refusal still comes after a matching hash (approve on the computer); decline works.
+    An approval no longer in the open list is never approved from the phone (`404 not_found` or
+    `changed`).
+18. `GET /healthz` (2026-12-13) answers `version`: the highest version served (now `2`), and
+    `versions`: every version served on the same base (`[1, 2]`). An app checks that the version it
+    needs is in `versions`; before this date the server said `1` while serving v2.
+19. `/today` `needs_you` (2026-12-13): every item's `link` carries an `id`. In order: approvals
+    (`approve`, the approval id), unacknowledged owner alerts (kind `alert`, tab `alerts`, the alert
+    id; `id` is `alert:<uuid>`), the assistant's questions (`ask`, the question id), open tasks (kind
+    `callback` for callback and urgent tasks, else `task`; tab `tasks`, the task id; before this date
+    they linked to `inbox` with no id), callers' unanswered questions (kind `unanswered`, tab
+    `unanswered`, the question id; `detail` is the label and how often it was asked), overdue invoices
+    (`money`, the invoice id). At most 100. `counts.alerts` is the unacknowledged alerts,
+    `counts.unanswered` the open unanswered questions. Old tab values stay; an app that does not know
+    a tab falls back to Today.
 
 ## v2 (2026-12-12)
 
@@ -198,8 +228,8 @@ type Call = CallSummary & {
 | `POST /contacts/:id` | `{ "name"?: string, "notes"?: string }` (at least one) | `Contact`; `422 bad_words` (control characters, too long, a card number) |
 | `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id }[] }` |
 | `GET /appointments` | | `{ "appointments": { id, starts_at, ends_at, status, what, contact }[] }` (upcoming soonest first, then past) |
-| `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, call_id }[] }` (open first) |
-| `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | | `{ "closed": true }`; `409 not_open` |
+| `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, updated_at, call_id }[] }` (open first) |
+| `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | `{ "seen": { "updated_at": ISO } }` (required since 2026-12-13: the task's `updated_at` as shown) | `{ "closed": true }`; `400 bad_request` (no `seen`), `409 changed` (the task changed since it was shown; nothing done), `409 not_open` |
 | `GET /unanswered` | | `{ "questions": { id, kind, label, count, first_at, last_at, example_call_id }[] }` |
 | `GET /alerts` | | `{ "alerts": { id, kind, status, call_id, task_id, at, acknowledged_at }[] }` |
 | `POST /alerts/:id/ack` | | `{ "acknowledged": true, "first": boolean }` |
@@ -255,6 +285,14 @@ Refusals: `404 not_found`, `409 changed` (version, number or total not those sho
 invalid_transition` / `not_allowed` (with the office's plain sentence), `422 invalid_input`. A payment's
 amount is integer minor units in the invoice's currency; a card is never a method.
 
+**Minor units** (2026-12-13). Every `Money.minor` is in the currency's own minor unit (ISO 4217 as the
+platform's currency data has it: CAD and USD 2 decimals, JPY 0, KWD 3), never a float; the app formats
+with the currency's own digits (`Intl.NumberFormat(..., { style: "currency", currency })`), never by
+dividing by 100. Words the server writes (an approval's `payload`, for example `total CAD 12.34`) use
+the same digits (`src/domain/pricing/currency_units.ts`). The office ledger keeps hundredths, so a
+payment in a currency whose minor unit is not a hundredth is refused `422 unsupported_currency` (record
+it on the computer); it is never rescaled.
+
 ### Stock desk
 
 | Method and path | Body | Answer |
@@ -262,7 +300,8 @@ amount is integer minor units in the invoice's currency; a card is never a metho
 | `GET /stock/:id` | | `StockDetail` |
 | `POST /stock/intake` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), `words` (what it is) | `{ item_id, photo_id, state: "proposed", note }` |
 | `POST /stock/:id/photos` | `multipart/form-data`: `photo` | `{ item_id, photo_id }` |
-| `GET /stock/requests` | | `{ "requests": { id, product, quantity, kind, unit_price: Money \| null, at, needs_face_id: true }[] }` |
+| `GET /stock/:id/photos/:photo_id` | | the photo's bytes (`image/jpeg`, `image/png` or `image/webp`), metadata removed; `404 not_found` (not this item's, or removed), `422 not_a_photo` |
+| `GET /stock/requests?status=<status>` | | `{ "requests": { id, status, product, quantity, kind, unit_price: Money \| null, hold_ends: string \| null, at, needs_face_id: true }[] }` (oldest first, at most 200) |
 | `POST /stock/requests/:id` (Face ID) | `{ "answer": "approve" \| "decline", "hold_until"?: ISO, "seen": { "quantity", "unit_price_minor", "currency" } }` | `{ outcome: "approved" \| "declined", held }` |
 | `POST /stock/requests/:id/cancel` (Face ID) | `{ "seen": {...} }` | `{ outcome: "cancelled", released }` |
 
@@ -274,8 +313,32 @@ type StockDetail = { id: string; title: string; state: string; category: string 
   photos: { id: string; media_type: string; at: string }[]; movements: { kind: string; at: string }[] };
 ```
 
+`status` (2026-12-13) is one of `pending_owner_approval` (the default when absent: what waits for a
+yes, as before), `approved` (holds, which `POST /stock/requests/:id/cancel` lets go), `rejected`,
+`cancelled`, `fulfilled`, or `open` (waiting and approved) or `all`; anything else is `400
+bad_request`. Each request carries its `status`, and `hold_ends` (when an approved hold ends, else
+`null`). A cancel sends `seen` from the same row.
+
 Intake makes a proposal only; it reaches the catalogue when the owner confirms its facts (on the
-computer today). Photo metadata is not stripped yet (FL-42). An approval needs `hold_until` in the future.
+computer today). An approval needs `hold_until` in the future.
+
+**Photos** (2026-12-13). A photo the phone sends (intake, `POST /stock/:id/photos`, `POST
+/jobs/:id/photos`) is cleaned before it is kept: only the parts that hold the picture
+(`src/domain/images`), so EXIF (place, time, camera), XMP, comments, thumbnails and colour profiles are
+dropped; bytes that cannot be read through as a JPEG, PNG or WebP are refused `422 not_a_photo`. A
+photo's bytes are served the same way, cleaned again on the way out (photos kept from the computer's
+inbox folder or page before this date may hold metadata on disk; none of it is served). Byte routes
+need the token like every route, answer `cache-control: no-store`, `content-disposition: inline`.
+The app fetches them with the bearer header (an image component given the URL alone gets `401`).
+
+### Job photos
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `POST /jobs/:id/photos` | `multipart/form-data`: `photo` (one JPEG, PNG or WebP, at most 8 MB), optional `stage` (`before`, `during`, `after`, `issue`, `delivery`; default `during`), optional `caption` (at most 300 characters) | `{ job_id, photo_id }`; `404 not_found`, `422 invalid_input` (stage or caption), `422 not_a_photo`, `422 bad_words`, `503 photos_off` |
+| `GET /jobs/:id/photos/:photo_id` | | the photo's bytes, cleaned, as above; `404 not_found` (not this job's, or removed) |
+
+`GET /jobs/:id` lists the job's photos (`photos: { id, caption, at }[]`).
 
 ### The assistant's questions
 
@@ -297,7 +360,7 @@ Both go into the SIMULATED outbox only; `simulated` counts messages written ther
 
 ### Not in v2 (still computer only, or later)
 
-Appointment book/move/cancel, job create/complete, change orders, job photos upload, suppliers and
+Appointment book/move/cancel, job create/complete, change orders, job photo describe and remove, suppliers and
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
 policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.

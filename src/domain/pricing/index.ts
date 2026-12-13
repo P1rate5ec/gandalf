@@ -6,6 +6,7 @@ export {
 	type PurchaseJudgement,
 	parseBuyingLimits,
 } from "./buying.js";
+export { minorDigits, minorToDecimal } from "./currency_units.js";
 export type { Decision, RequiredTermsView } from "./decision.js";
 export {
 	type DocumentTotals,

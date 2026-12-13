@@ -2,6 +2,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { carrierDeliveries, outboundMessages } from "../../../src/db/schema.js";
+import { recordEvent } from "../../../src/services/owner/agent_events.js";
 import { draftMessage } from "../../../src/services/owner/crm_acts.js";
 import { revokeDevice } from "../../../src/services/owner/phone_pairing.js";
 import { TEST_CARD } from "../services/support.js";
@@ -41,7 +42,8 @@ describe("identity", () => {
 		h.token = "";
 		expect(await h.get("/healthz")).toEqual({
 			status: 200,
-			body: { ok: true, version: 1 },
+			// The highest version served, and every version served (v1 and v2 share one base).
+			body: { ok: true, version: 2, versions: [1, 2] },
 		});
 		expect(await h.get("/me")).toMatchObject({
 			status: 401,
@@ -111,6 +113,8 @@ test("GET /today", async () => {
 		new_leads: 1,
 		approvals: 0,
 		unpaid_invoices: 1,
+		alerts: 0,
+		unanswered: 0,
 	});
 	expect(body.appointments).toEqual([
 		{
@@ -125,9 +129,18 @@ test("GET /today", async () => {
 	expect(kinds).toEqual(["callback", "invoice"]);
 	for (const item of body.needs_you) {
 		expect(item.at).toMatch(ISO);
-		expect(["approve", "inbox", "jobs", "money", "ask"]).toContain(
-			item.link.tab,
-		);
+		expect([
+			"approve",
+			"inbox",
+			"jobs",
+			"money",
+			"ask",
+			"tasks",
+			"alerts",
+			"unanswered",
+		]).toContain(item.link.tab);
+		// Every item names the record it opens.
+		expect(typeof item.link.id).toBe("string");
 	}
 });
 
@@ -443,6 +456,38 @@ describe("automations", () => {
 		expect((await h.post("/automations/2/switch", { on: "yes" })).status).toBe(
 			400,
 		);
+	});
+});
+
+test("events: no backlog without after; after=0 is the recent window; a cursor past the end restarts", async () => {
+	for (let i = 1; i <= 120; i++)
+		await recordEvent(h.deps.db, h.deps, {
+			kind: "reminder",
+			speak: `Reminder ${i}`,
+		});
+	const now = (await h.get("/events")).body;
+	expect(now.events).toEqual([]);
+	const last = now.last_id;
+	expect(last).toBeGreaterThan(0);
+	// after=0: only the most recent window (the last 50 ids), oldest first, never the whole backlog.
+	const recent = (await h.get("/events?after=0")).body;
+	expect(recent.events).toHaveLength(50);
+	expect(recent.events[0].id).toBe(last - 49);
+	expect(recent.events.at(-1).id).toBe(last);
+	expect(recent.events.at(-1).speak).toBe("Reminder 120");
+	expect(recent.last_id).toBe(last);
+	// A cursor is followed in pages of at most 100.
+	const page = (await h.get(`/events?after=${last - 119}`)).body;
+	expect(page.events).toHaveLength(100);
+	expect(page.last_id).toBe(last - 19);
+	expect(
+		(await h.get(`/events?after=${page.last_id}`)).body.events,
+	).toHaveLength(19);
+	// A cursor past the newest id (the computer's database was replaced): no events, and the
+	// newest id to start again from.
+	expect((await h.get(`/events?after=${last + 1000}`)).body).toEqual({
+		events: [],
+		last_id: last,
 	});
 });
 

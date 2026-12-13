@@ -1,10 +1,20 @@
 // Ask, the assistant's approvals from the phone (decided as owner_phone), stop, events, and pairing over HTTP.
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
 import { appointments, ownerAgentApprovals } from "../../../src/db/schema.js";
+import { proposeApproval } from "../../../src/services/owner/agent_approvals.js";
 import { createPairingCode } from "../../../src/services/owner/phone_pairing.js";
 import { createRunner, delegate, RoleLlm, until } from "../owner/support.js";
-import { CONTACT, type Harness, harness, random, seed } from "./support.js";
+import { TEST_CARD } from "../services/support.js";
+import {
+	CONTACT,
+	type Harness,
+	harness,
+	type Json,
+	random,
+	seed,
+} from "./support.js";
 
 let h: Harness | undefined;
 afterEach(async () => {
@@ -171,7 +181,12 @@ test("the assistant's question, answered from the phone", async () => {
 	expect(q).toMatchObject({ question: "Which gate?" });
 	expect((await p.get("/today")).body.needs_you).toEqual(
 		expect.arrayContaining([
-			expect.objectContaining({ kind: "question", detail: "Which gate?" }),
+			expect.objectContaining({
+				id: `question:${q.id}`,
+				kind: "question",
+				detail: "Which gate?",
+				link: { tab: "ask", id: q.id },
+			}),
 		]),
 	);
 	expect(
@@ -185,4 +200,117 @@ test("the assistant's question, answered from the phone", async () => {
 		async () =>
 			(await p.get(`/ask/${asked.body.task_id}`)).body.state === "done",
 	);
+});
+
+/** The phone's hash rule: SHA-256 of exactly the bytes in `payload`, as UTF-8. */
+const shaOf = (text: string) =>
+	createHash("sha256").update(text, "utf8").digest("hex");
+
+/**
+ * A live request waiting on one approval, then a second approval proposed in the same run with
+ * the given words (the agent's tools clean their arguments; this puts awkward bytes on record).
+ */
+async function awkwardApproval(payload_text: string): Promise<{
+	p: Harness;
+	id: string;
+	shown: Json;
+}> {
+	const llm = new RoleLlm({
+		orchestrator: [...delegate("booker", ["book_appointment"]), "Booked."],
+		booker: [{ calls: [{ name: "book_appointment", args }] }, "ok"],
+	});
+	h = await harness({ runner: (deps) => createRunner(deps, llm) });
+	const p = h;
+	await seed(p.deps);
+	await p.post("/ask", { text: "Book Pat" });
+	await until("an approval", async () =>
+		((await p.get("/approvals")).body.approvals as Json[]).find(
+			(a) => a.kind === "assistant",
+		),
+	);
+	const [first] = await p.deps.db.select().from(ownerAgentApprovals);
+	if (first === undefined) throw new Error("no approval");
+	const made = await proposeApproval(p.deps, {
+		task_id: first.taskId,
+		run_id: first.runId,
+		tool_call_id: "awkward-1",
+		action: first.action,
+		payload_text,
+		summary: "book a visit",
+	});
+	if (!made.ok) throw new Error(made.error.code);
+	const id = made.value.approval_id;
+	const shown = ((await p.get("/approvals")).body.approvals as Json[]).find(
+		(a) => a.id === `assistant:${id}`,
+	);
+	return { p, id, shown };
+}
+
+const stateOf = async (p: Harness, id: string) =>
+	(
+		await p.deps.db
+			.select()
+			.from(ownerAgentApprovals)
+			.where(eq(ownerAgentApprovals.id, id))
+	)[0]?.state;
+
+test("assistant approval: the hash is of the bytes shown, with invisible characters made visible", async () => {
+	const raw = JSON.stringify({ ...args, purpose: "vi\u200bsit" });
+	const { p, id, shown } = await awkwardApproval(raw);
+	// Shown with the invisible character spelled out; the hash is of exactly those bytes.
+	expect(shown.payload).toContain("\\u{200b}");
+	expect(shown.payload).not.toContain("\u200b");
+	expect(shown.payload_sha256).toBe(shaOf(shown.payload));
+	expect(shown.payload_sha256).not.toBe(shaOf(raw));
+	// The hash of the raw words (never shown to the phone) decides nothing.
+	expect(
+		(
+			await p.post(`/approvals/${shown.id}`, {
+				answer: "approve",
+				shown_sha256: shaOf(raw),
+			})
+		).body,
+	).toEqual({ outcome: "changed" });
+	expect(await stateOf(p, id)).toBe("open");
+	expect(
+		(
+			await p.post(`/approvals/${shown.id}`, {
+				answer: "approve",
+				shown_sha256: shown.payload_sha256,
+			})
+		).body,
+	).toEqual({ outcome: "approved" });
+	expect(await stateOf(p, id)).toBe("approved");
+});
+
+test("assistant approval holding a card number: shown redacted, hashed as shown, never approved from the phone", async () => {
+	const raw = JSON.stringify({ ...args, purpose: `visit, card ${TEST_CARD}` });
+	const { p, id, shown } = await awkwardApproval(raw);
+	expect(shown.payload).not.toContain(TEST_CARD);
+	expect(shown.payload_sha256).toBe(shaOf(shown.payload));
+	const yes = await p.post(`/approvals/${shown.id}`, {
+		answer: "approve",
+		shown_sha256: shown.payload_sha256,
+	});
+	expect(yes).toMatchObject({ status: 409, body: { error: "holds_card" } });
+	expect(await stateOf(p, id)).toBe("open");
+	// A stale hash is `changed`, and nothing is decided.
+	expect(
+		(
+			await p.post(`/approvals/${shown.id}`, {
+				answer: "decline",
+				shown_sha256: "f".repeat(64),
+			})
+		).body,
+	).toEqual({ outcome: "changed" });
+	expect(await stateOf(p, id)).toBe("open");
+	expect(
+		(
+			await p.post(`/approvals/${shown.id}`, {
+				answer: "decline",
+				shown_sha256: shown.payload_sha256,
+			})
+		).body,
+	).toEqual({ outcome: "declined" });
+	expect(await stateOf(p, id)).toBe("declined");
 });

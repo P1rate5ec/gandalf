@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
@@ -21,7 +22,9 @@ import { problem } from "./shapes.js";
  * sends from another site (Origin, Sec-Fetch-Site) is refused, so no page can drive it.
  */
 
-export const API_VERSION = 1;
+/** Every version this server answers, on the one base; `/healthz` names the highest. */
+export const API_VERSIONS = [1, 2] as const;
+export const API_VERSION = Math.max(...API_VERSIONS);
 export const PREFIX = "/m/v1";
 
 export interface PhoneApiDeps {
@@ -31,6 +34,8 @@ export interface PhoneApiDeps {
 	/** The owner's own service of waiting messages (src/cli/message_port.ts). */
 	readonly messages: MessagePort | undefined;
 	readonly random: RandomBytes;
+	/** Where job photos are kept (JOB_PHOTO_DIR); absent: the job photo routes answer photos_off. */
+	readonly job_photos?: JobPhotoStore;
 	readonly ready?: () => Promise<boolean>;
 }
 
@@ -121,6 +126,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 	app.get(`${PREFIX}/healthz`, async () => ({
 		ok: true,
 		version: API_VERSION,
+		versions: API_VERSIONS,
 	}));
 	app.post(`${PREFIX}/pair`, async (req, reply) => {
 		const body = pairBody.safeParse(req.body);

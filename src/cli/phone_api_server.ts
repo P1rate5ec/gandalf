@@ -7,10 +7,15 @@
  *   PHONE_API_PORT       default 4340
  *   OWNER_DATABASE_URL   the owner's database connection (as pnpm owner:server)
  *   OWNER_BUSINESS_CONFIG, SITE_LINK_SECRET, RESALE_DIR and the OWNER_AGENT_* switches as there.
+ *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
+import {
+	DEFAULT_PHOTO_DIR,
+	FolderPhotoStore,
+} from "../adapters/photos/folder.js";
 import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
@@ -104,6 +109,9 @@ async function main(): Promise<void> {
 		surface,
 		messages: messagePort(deps),
 		random: (size) => new Uint8Array(randomBytes(size)),
+		job_photos: new FolderPhotoStore(
+			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
+		),
 		ready: async () => (await checkDatabase(handle.db)).ok,
 	});
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
