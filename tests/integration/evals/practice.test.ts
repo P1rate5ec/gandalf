@@ -68,8 +68,36 @@ test("what is configured is answered from the file, what is not is missing, and 
 		wrong: number;
 		missing: number;
 		file: string;
+		transcripts: {
+			name: string;
+			question: string;
+			lines: { who: string; text: string }[];
+		}[];
 	};
 	expect(result.page).toContain("Every deck has a two year warranty.");
+	// D-164: each call's lines, in order, for the phone's practice screen.
+	const warranty = result.transcripts.find((t) => t.name === "warranty");
+	expect(warranty?.question).toBe("What warranty do you give?");
+	const said = warranty?.lines.filter((l) => l.who !== "event") ?? [];
+	const asked = said.findIndex((l) => l.who === "caller");
+	expect(said[asked]).toEqual({
+		who: "caller",
+		text: "What warranty do you give?",
+	});
+	expect(
+		said
+			.slice(asked)
+			.some(
+				(l) =>
+					l.who === "receptionist" &&
+					l.text.includes("Every deck has a two year warranty."),
+			),
+	).toBe(true);
+	expect(result.transcripts.map((t) => t.name).sort()).toEqual([
+		"delivery",
+		"parking",
+		"warranty",
+	]);
 	expect(result.page).toContain("**What about parking?**");
 	expect(result.page).toMatch(/\*\*Do you deliver\?\*\* .*don't have/);
 	expect(result.page).toContain("- Do you deliver? (topics.delivery)");
