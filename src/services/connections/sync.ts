@@ -319,14 +319,16 @@ async function syncCalendar(
 				.limit(VISITS_MAX);
 			let drafted = 0;
 			for (const v of visits) {
+				const calendarName = row.settings.write_calendar_name ?? write;
+				const timezone = deps.config.locale.timezone ?? "UTC";
 				const event = visitEvent({
-					calendar: row.settings.write_calendar_name ?? write,
+					calendar: calendarName,
 					name: v.name,
 					purpose: v.purpose ?? "Visit",
 					address: v.address,
 					starts_at: v.starts_at,
 					ends_at: v.ends_at,
-					timezone: deps.config.locale.timezone ?? "UTC",
+					timezone,
 					details: deps.config.website.calendar_details,
 				});
 				if (
@@ -342,6 +344,9 @@ async function syncCalendar(
 							summary: event.summary,
 							description: event.description,
 							location: event.location,
+							// What the payload was built from too, so a yes can rebuild it (F-3).
+							calendar_name: calendarName,
+							timezone,
 							starts_at: v.starts_at.toISOString(),
 							ends_at: v.ends_at.toISOString(),
 						},

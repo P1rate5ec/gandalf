@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { appointments, connectionDrafts } from "../../db/schema.js";
-import { draftPayload, useIsOn } from "../../domain/connections/index.js";
+import {
+	draftPayload,
+	useIsOn,
+	visitPayload,
+} from "../../domain/connections/index.js";
 import { recordAudit } from "../audit.js";
 import type { ServiceDeps } from "../deps.js";
 import type { ConnectionsKit } from "./kit.js";
@@ -128,6 +132,18 @@ export type DraftDecision =
 	| { readonly outcome: "failed"; readonly note: string };
 
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
+
+/** The visit's words rebuilt from its target equal what was shown; a zone that is not one is not. */
+function sameVisitPayload(
+	shown: string,
+	from: Parameters<typeof visitPayload>[0],
+): boolean {
+	try {
+		return visitPayload(from) === shown;
+	} catch {
+		return false;
+	}
+}
 
 async function settle(
 	deps: ServiceDeps,
@@ -285,12 +301,32 @@ export async function decideDraft(
 		return { outcome: "changed" };
 	}
 	if (str(target.calendar_id) !== calendar_id) return { outcome: "changed" };
+	// The event is made from the target only when it is exactly the words shown (review F-3,
+	// D-161), as for Gmail: the payload is rebuilt from the stored target and compared.
+	const location = str(target.location);
+	const calendarName = str(target.calendar_name);
+	const timezone = str(target.timezone);
+	if (
+		(target.location !== null && location === null) ||
+		calendarName === null ||
+		timezone === null ||
+		!sameVisitPayload(row.payload, {
+			calendar: calendarName,
+			summary,
+			description,
+			location,
+			starts_at: visit.starts_at,
+			ends_at: visit.ends_at,
+			timezone,
+		})
+	)
+		return { outcome: "changed" };
 	if (!(await claim(deps, row.id))) return { outcome: "already_answered" };
 	const made = await withToken(deps, kit, "calendar", (token) =>
 		kit.calendar(token).insertEvent(calendar_id, {
 			summary,
 			description,
-			location: str(target.location),
+			location,
 			starts_at: visit.starts_at,
 			ends_at: visit.ends_at,
 		}),

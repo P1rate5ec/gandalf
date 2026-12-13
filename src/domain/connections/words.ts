@@ -177,18 +177,43 @@ export function visitEvent(input: {
 		input.details === "full" && input.address !== null
 			? oneLine(input.address, 200)
 			: null;
+	const payload = visitPayload({
+		calendar: input.calendar,
+		summary,
+		description,
+		location,
+		starts_at: input.starts_at,
+		ends_at: input.ends_at,
+		timezone: input.timezone,
+	});
+	return { summary, description, location, payload };
+}
+
+/**
+ * What a yes on a calendar visit covers: the calendar's name, when (in the business timezone),
+ * the title, the details and the place. Built from the stored target again when the owner says
+ * yes, so the event made is exactly the words shown (review F-3, D-161).
+ */
+export function visitPayload(input: {
+	readonly calendar: string;
+	readonly summary: string;
+	readonly description: string;
+	readonly location: string | null;
+	readonly starts_at: Date;
+	readonly ends_at: Date;
+	readonly timezone: string;
+}): string {
 	const local = (at: Date) =>
 		new Intl.DateTimeFormat("en-CA", {
 			timeZone: input.timezone,
 			dateStyle: "full",
 			timeStyle: "short",
 		}).format(at);
-	const payload = [
+	return [
 		`Add this visit to your Google Calendar "${oneLine(input.calendar, 100)}".`,
 		`When: ${local(input.starts_at)} to ${local(input.ends_at)} (${input.timezone})`,
-		`Title: ${summary}`,
-		`Details: ${description}`,
-		...(location === null ? [] : [`Where: ${location}`]),
+		`Title: ${input.summary}`,
+		`Details: ${input.description}`,
+		...(input.location === null ? [] : [`Where: ${input.location}`]),
 	].join("\n");
-	return { summary, description, location, payload };
 }

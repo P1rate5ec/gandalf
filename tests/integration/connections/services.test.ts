@@ -573,6 +573,68 @@ describe("Calendar: busy times feed booking; visits added after a yes", () => {
 		expect(w.calendar.events).toHaveLength(1);
 	});
 
+	// Review F-3 (2026-12-13, D-161): a yes acts only on the exact words shown, as for Gmail. A
+	// stored title, details or place that differ from the approved payload make nothing.
+	test.each([
+		["summary", "Visit: Mallory"],
+		["description", "Bring the keys to the side door"],
+		["location", "1 Elsewhere Road"],
+		["calendar_name", "Someone else's"],
+		["timezone", "Asia/Tokyo"],
+	] as const)(
+		"a visit whose stored %s differs from the words shown is refused and nothing is written",
+		async (field, value) => {
+			await deps.db.insert(contacts).values({
+				id: CONTACT,
+				fullName: "Jane Doe",
+				createdAt: START,
+				updatedAt: START,
+			});
+			const starts = new Date(START.getTime() + 2 * 86_400_000);
+			await deps.db.insert(appointments).values({
+				id: "00000000-0000-4000-8000-0000000000f3",
+				contactId: CONTACT,
+				resourceId: "estimator",
+				startsAt: starts,
+				endsAt: new Date(starts.getTime() + 3_600_000),
+				purpose: "Measure kitchen",
+			});
+			await syncConnection(deps, w.kit, "calendar");
+			const [draft] = await waitingDrafts(deps);
+			if (draft === undefined) throw new Error("no draft");
+			const [row] = await deps.db
+				.select({ target: connectionDrafts.target })
+				.from(connectionDrafts)
+				.where(eq(connectionDrafts.id, draft.id));
+			if (row === undefined) throw new Error("no row");
+			await deps.db
+				.update(connectionDrafts)
+				.set({ target: { ...row.target, [field]: value } })
+				.where(eq(connectionDrafts.id, draft.id));
+			expect(
+				await decideDraft(deps, w.kit, {
+					id: draft.id,
+					answer: "approve",
+					shown_sha256: draft.payload_sha256,
+				}),
+			).toEqual({ outcome: "changed" });
+			expect(w.calendar.events).toEqual([]);
+			// Put back as shown, the same yes goes through.
+			await deps.db
+				.update(connectionDrafts)
+				.set({ target: row.target })
+				.where(eq(connectionDrafts.id, draft.id));
+			expect(
+				await decideDraft(deps, w.kit, {
+					id: draft.id,
+					answer: "approve",
+					shown_sha256: draft.payload_sha256,
+				}),
+			).toMatchObject({ outcome: "approved" });
+			expect(w.calendar.events).toHaveLength(1);
+		},
+	);
+
 	test("a calendar that answers with an error keeps the busy times already read", async () => {
 		w.calendar.blocks.set("primary-cal", [
 			{
