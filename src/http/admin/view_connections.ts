@@ -56,7 +56,13 @@ function card(v: ConnectionView, fmt: Formatter, reachable: boolean): SafeHtml {
 			: html`Last read ${fmt.time(v.last_sync_at)}: ${v.last_sync === "failed" ? "it did not work. " : ""}${v.last_sync_note ?? ""}`;
 	const settings: string[] = [];
 	if (v.name === "gmail" && v.settings.gmail_label !== null)
-		settings.push(`Label read: ${v.settings.gmail_label}`);
+		settings.push(
+			`Label read: ${v.settings.gmail_label} (only mail with this label is read)`,
+		);
+	else if (v.name === "gmail" && (v.state === "on" || v.state === "off"))
+		settings.push(
+			'Label read: none chosen, so no mail is read. Make a Gmail label named "Gandalf" and put inquiries in it, or run: pnpm connect label <name>',
+		);
 	if (v.name === "calendar") {
 		settings.push(
 			`Calendars for busy times: ${v.settings.calendars.length === 0 ? "none picked" : v.settings.calendars.join(", ")}`,

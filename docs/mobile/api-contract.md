@@ -482,6 +482,9 @@ type Connection = {
   scopes: string[];                // what the provider granted, for display only
   settings: { gmail_label: string | null; calendars: number; write_calendar: string | null;
               environment: "sandbox" | "production" | null };
+                                   // gmail_label: the name of the one label read; null = none chosen,
+                                   // so nothing is read (2026-12-13, D-161: never the whole inbox by
+                                   // default; a label named "Gandalf" is used when there is one)
   connected_at: string | null; last_sync_at: string | null;
   last_sync: "never" | "ok" | "failed"; last_sync_note: string | null;
   connect_command: string;         // e.g. "pnpm connect gmail"; shown, never run by the phone

@@ -281,7 +281,10 @@ export async function runConnect(
 			);
 			return 1;
 		}
-		await setSettings(ctx.deps, "gmail", { gmail_label: found.id });
+		await setSettings(ctx.deps, "gmail", {
+			gmail_label: found.id,
+			gmail_label_name: found.name,
+		});
 		ctx.stdout(`Gmail: only mail labelled "${found.name}" is read.\n`);
 		return 0;
 	}

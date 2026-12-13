@@ -25,12 +25,14 @@ import { recordAudit } from "../audit.js";
 import { inTransaction, type ServiceDeps } from "../deps.js";
 import { recordInboundMessage } from "../follow_ups/inbound_messages.js";
 import { addDraft } from "./drafts.js";
+import { gandalfLabel, NO_LABEL_NOTE } from "./gmail_label.js";
 import type { ConnectionsKit } from "./kit.js";
 import {
 	type ConnectionRow,
 	connectionRow,
 	markSynced,
 	purgeOldConnectionRecords,
+	setSettings,
 } from "./records.js";
 import { problemWords, withToken } from "./tokens.js";
 
@@ -136,13 +138,18 @@ async function importMessage(
 		});
 		return true;
 	});
-	const recorded = await recordInboundMessage(deps, {
-		channel: "email",
-		provider: "gmail",
-		provider_message_id: message.id,
-		from: from.address,
-		body: text,
-	});
+	// Anyone can write a From line: a STOP counts only from a contact's exact stored address (F-6).
+	const recorded = await recordInboundMessage(
+		deps,
+		{
+			channel: "email",
+			provider: "gmail",
+			provider_message_id: message.id,
+			from: from.address,
+			body: text,
+		},
+		{ stop_needs_exact_contact: true },
+	);
 	return {
 		classification: recorded.classification,
 		new_contact,
@@ -162,10 +169,26 @@ async function syncGmail(
 			note: "Reading mail is off; nothing was read.",
 			counts: {},
 		};
-	const label = row.settings.gmail_label ?? "INBOX";
+	let label = row.settings.gmail_label;
+	if (label === undefined) {
+		const found = await withToken(deps, kit, "gmail", async (token) => ({
+			ok: true as const,
+			value: await gandalfLabel(kit.gmail(token)),
+		}));
+		if (!found.ok)
+			return { outcome: "failed", note: problemWords(found.code), counts: {} };
+		if (found.value === undefined)
+			return { outcome: "ok", note: NO_LABEL_NOTE, counts: {} };
+		label = found.value.id;
+		await setSettings(deps, "gmail", {
+			gmail_label: found.value.id,
+			gmail_label_name: found.value.name,
+		});
+	}
+	const label_id = label;
 	const listed = await withToken(deps, kit, "gmail", (token) =>
 		kit.gmail(token).messageIds({
-			label_id: label,
+			label_id,
 			newer_than_days: GMAIL_DAYS,
 			max: GMAIL_MAX,
 		}),

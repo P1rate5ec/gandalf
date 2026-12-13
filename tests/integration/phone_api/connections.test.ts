@@ -65,7 +65,7 @@ describe("GET /connections", () => {
 		expect(gmail).toMatchObject({
 			state: "off",
 			account: "owner@example.test",
-			settings: { gmail_label: "INBOX" },
+			settings: { gmail_label: "Gandalf" },
 		});
 		expect(gmail.scopes).toEqual([
 			"https://www.googleapis.com/auth/gmail.compose",

@@ -117,7 +117,7 @@ describe("the Connections page", () => {
 	test("a draft's exact words, a yes by their hash into Gmail drafts, then disconnect", async () => {
 		await connectNow(deps, w, "gmail", ["read_inquiries", "draft_replies"]);
 		await post("/connections/gmail/switch", { on: "on" });
-		w.gmail.add("INBOX", {
+		w.gmail.add("Label_1", {
 			id: "m1",
 			thread_id: "t1",
 			from: `"${XSS_SCRIPT}" <jane@example.test>`,

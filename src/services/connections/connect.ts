@@ -12,6 +12,7 @@ import {
 } from "../../domain/connections/index.js";
 import type { ServiceDeps } from "../deps.js";
 import { googleSibling } from "./disconnect.js";
+import { gandalfLabel } from "./gmail_label.js";
 import { authOf, type ConnectionsKit } from "./kit.js";
 import {
 	type ConnectionRow,
@@ -170,10 +171,16 @@ async function firstLook(
 ): Promise<{ account: string | null; settings: ConnectionSettings }> {
 	try {
 		if (run.name === "gmail") {
-			const profile = await kit.gmail(token).profile();
+			const gmail = kit.gmail(token);
+			const profile = await gmail.profile();
+			// Review F-6 (D-161): never the whole inbox; the label named "Gandalf" when there is one.
+			const label = await gandalfLabel(gmail);
 			return {
 				account: profile.ok ? profile.value.email : null,
-				settings: { gmail_label: "INBOX" },
+				settings:
+					label === undefined
+						? {}
+						: { gmail_label: label.id, gmail_label_name: label.name },
 			};
 		}
 		if (run.name === "calendar") {

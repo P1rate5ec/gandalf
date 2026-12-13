@@ -62,7 +62,7 @@ export class MockConnections {
 			account: "office@birchline.example",
 			uses: (USES.gmail ?? []).map((u) => ({ ...u, on: true, granted: true })),
 			scopes: ["https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.readonly"],
-			settings: { gmail_label: "INBOX", calendars: 0, write_calendar: null, environment: null },
+			settings: { gmail_label: "Gandalf", calendars: 0, write_calendar: null, environment: null },
 			connected_at: at(30),
 		};
 		const calendar: Connection = {

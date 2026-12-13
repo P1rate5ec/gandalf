@@ -85,7 +85,7 @@ export async function connectionViews(
 			scopes: live ? [...row.granted_scopes] : [],
 			settings: {
 				gmail_label: live
-					? (row.settings.gmail_label ?? (name === "gmail" ? "INBOX" : null))
+					? (row.settings.gmail_label_name ?? row.settings.gmail_label ?? null)
 					: null,
 				calendars: live ? [...(row.settings.calendars ?? [])] : [],
 				write_calendar: live

@@ -24,8 +24,10 @@ import { type DbOrTx, inTransaction, type ServiceDeps } from "../deps.js";
  */
 
 export interface ConnectionSettings {
-	/** Gmail: the label whose mail is read (default INBOX). */
+	/** Gmail: the label whose mail is read; none chosen reads nothing (review F-6, D-161). */
 	readonly gmail_label?: string;
+	/** Gmail: that label's name as shown. */
+	readonly gmail_label_name?: string;
 	/** Calendar: the calendars whose busy times are read. */
 	readonly calendars?: readonly string[];
 	/** Calendar: where approved visits are added, and its name as shown. */
@@ -56,6 +58,8 @@ function settingsOf(value: unknown): ConnectionSettings {
 	const v = value as Record<string, unknown>;
 	const out: Record<string, unknown> = {};
 	if (typeof v.gmail_label === "string") out.gmail_label = v.gmail_label;
+	if (typeof v.gmail_label_name === "string")
+		out.gmail_label_name = v.gmail_label_name;
 	if (Array.isArray(v.calendars)) out.calendars = strings(v.calendars);
 	if (typeof v.write_calendar === "string")
 		out.write_calendar = v.write_calendar;

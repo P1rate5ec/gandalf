@@ -60,7 +60,7 @@ five minutes. The connection is then recorded **off**.
 
 | Use | Scopes asked | What it does |
 |---|---|---|
-| Gmail: Read new inquiries | `gmail.readonly` | Reads new mail (last 14 days, at most 25 a read) in one label; unknown senders become leads, every message joins the inbox |
+| Gmail: Read new inquiries | `gmail.readonly` | Reads new mail (last 14 days, at most 25 a read) in one label you choose, never the whole inbox by default: a label named "Gandalf" if you make one (a Gmail filter can file inquiries there), else nothing until you pick one with `pnpm connect label`. Unknown senders become leads, every message joins the inbox. A STOP by email opts out only an address that is exactly a contact's stored one; any other STOP is held for you to clear (anyone can forge a From line; Gmail's SPF and DKIM verdicts are not read, FL-224) |
 | Gmail: Draft replies | `gmail.compose` | Puts replies and QuickBooks reminders you approve into Gmail drafts. The program has no send |
 | Calendar: See when you're busy | `calendar.calendarlist.readonly`, `calendar.events.freebusy` | Busy times on the calendars you pick (next 60 days) keep callers from being booked then. Event names are not read |
 | Calendar: Add visits | `calendar.calendarlist.readonly`, `calendar.events.owned` | Adds booked visits to the calendar you pick, each after your yes |
@@ -70,7 +70,7 @@ five minutes. The connection is then recorded **off**.
 ## 3. Choose and switch
 
 ```sh
-pnpm connect label "Website inquiries"            # the one Gmail label read (default INBOX)
+pnpm connect label "Website inquiries"            # the one Gmail label read (default: a label named "Gandalf"; none, nothing is read)
 pnpm connect calendars                            # list your calendars
 pnpm connect calendars <id>,<id> --visits <id>    # busy-time calendars, and where visits go
 pnpm connect uses gmail read_inquiries            # narrow ("none" turns it off)

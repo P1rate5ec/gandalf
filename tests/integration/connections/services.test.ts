@@ -11,6 +11,7 @@ import {
 	contacts,
 	inboundMessages,
 	leads,
+	messageOptOuts,
 	tasks,
 } from "../../../src/db/schema.js";
 import { findSlots } from "../../../src/services/booking.js";
@@ -61,6 +62,9 @@ afterEach(async () => {
 	await deps.close();
 });
 
+/** The fake Gmail's label named "Gandalf" (src/adapters/google_gmail/fake.ts). */
+const GANDALF = "Label_1";
+
 const inquiry = (
 	id: string,
 	from: string,
@@ -93,7 +97,8 @@ describe("connecting (PKCE, state, loopback) leaves it OFF", () => {
 			account: "owner@example.test",
 			uses: ["read_inquiries"],
 		});
-		expect(row?.settings.gmail_label).toBe("INBOX");
+		// Review F-6 (D-161): the owner's "Gandalf" label, never the whole inbox by default.
+		expect(row?.settings.gmail_label).toBe("Label_1");
 		expect((await w.vault.read("gmail")).ok).toBe(true);
 		const [view] = await connectionViews(deps);
 		expect(view).toMatchObject({
@@ -105,7 +110,8 @@ describe("connecting (PKCE, state, loopback) leaves it OFF", () => {
 		expect(await syncConnection(deps, w.kit, "gmail")).toMatchObject({
 			outcome: "skipped",
 		});
-		expect(w.gmail.calls).toEqual(["profile"]);
+		// Connecting looked at the account and the label names (F-6); the sync read nothing more.
+		expect(w.gmail.calls).toEqual(["profile", "labels"]);
 	});
 
 	test("a code exchanged with another verifier is refused (PKCE), and nothing is stored", async () => {
@@ -222,7 +228,7 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 
 	test("a stranger's mail becomes a contact, a lead, an inbound email and a waiting reply; card numbers removed", async () => {
 		w.gmail.add(
-			"INBOX",
+			GANDALF,
 			inquiry(
 				"m1",
 				'"Jane Doe" <Jane@Example.test>',
@@ -281,8 +287,8 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 			createdAt: START,
 			updatedAt: START,
 		});
-		w.gmail.add("INBOX", inquiry("m2", "sam@example.test", "Any news?"));
-		w.gmail.add("INBOX", inquiry("m3", "stopper@example.test", "STOP"));
+		w.gmail.add(GANDALF, inquiry("m2", "sam@example.test", "Any news?"));
+		w.gmail.add(GANDALF, inquiry("m3", "stopper@example.test", "STOP"));
 		await syncConnection(deps, w.kit, "gmail");
 		expect(await deps.db.select().from(contacts)).toHaveLength(2);
 		const inbound = await deps.db.select().from(inboundMessages);
@@ -297,11 +303,11 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 	});
 
 	test("the owner's own mail and the picked label are respected", async () => {
-		w.gmail.add("INBOX", inquiry("m4", "owner@example.test", "note to self"));
-		w.gmail.add("Label_1", inquiry("m5", "lee@example.test", "quote?"));
+		w.gmail.add(GANDALF, inquiry("m4", "owner@example.test", "note to self"));
+		w.gmail.add("Label_2", inquiry("m5", "lee@example.test", "quote?"));
 		await syncConnection(deps, w.kit, "gmail");
 		expect(await deps.db.select().from(inboundMessages)).toHaveLength(0);
-		await setSettings(deps, "gmail", { gmail_label: "Label_1" });
+		await setSettings(deps, "gmail", { gmail_label: "Label_2" });
 		await syncConnection(deps, w.kit, "gmail");
 		expect(
 			(await deps.db.select().from(inboundMessages)).map(
@@ -310,8 +316,70 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 		).toEqual(["m5"]);
 	});
 
+	// Review F-6 (2026-12-13, D-161): newsletters, bank notices and suppliers in the inbox are not
+	// inquiries; only the label the owner chose (by default one named "Gandalf") is read.
+	test("the whole inbox is never read by default; without a Gandalf label nothing is read and he is told how", async () => {
+		w.gmail.add("INBOX", inquiry("m6", "bank@example.test", "Your statement"));
+		w.gmail.add(GANDALF, inquiry("m7", "kim@example.test", "fence quote"));
+		await syncConnection(deps, w.kit, "gmail");
+		expect(
+			(await deps.db.select().from(inboundMessages)).map(
+				(m) => m.providerMessageId,
+			),
+		).toEqual(["m7"]);
+		// No label chosen and none named Gandalf: nothing is read, and the note says what to do.
+		await deps.db
+			.update(connectionsTable)
+			.set({ settings: {} })
+			.where(eq(connectionsTable.name, "gmail"));
+		w.gmail.labelList = [{ id: "INBOX", name: "INBOX" }];
+		w.gmail.add("INBOX", inquiry("m8", "promo@example.test", "Sale!"));
+		const out = await syncConnection(deps, w.kit, "gmail");
+		expect(out.outcome).toBe("ok");
+		expect(out.note).toContain('label named "Gandalf"');
+		expect(await deps.db.select().from(inboundMessages)).toHaveLength(1);
+		// Made later, it is found and kept.
+		w.gmail.labelList.push({ id: "Label_9", name: "gandalf" });
+		w.gmail.add("Label_9", inquiry("m9", "ann@example.test", "roof"));
+		await syncConnection(deps, w.kit, "gmail");
+		expect((await connectionRow(deps.db, "gmail"))?.settings.gmail_label).toBe(
+			"Label_9",
+		);
+		expect(await deps.db.select().from(inboundMessages)).toHaveLength(2);
+	});
+
+	// Review F-6: a STOP by email opts out only an address that is exactly a contact's stored one;
+	// anything else is held for the owner (stop_uncertain). A forged From is still possible: Gmail's
+	// SPF/DKIM verdicts are not read (FL-224).
+	test("a STOP from an address that is not exactly the contact's stored one is held for the owner, not an opt-out", async () => {
+		await deps.db.insert(contacts).values({
+			id: "00000000-0000-4000-8000-0000000000d1",
+			fullName: "Pat Mixed",
+			email: "Pat.Mixed@Example.test",
+			createdAt: START,
+			updatedAt: START,
+		});
+		w.gmail.add(GANDALF, inquiry("s1", "pat.mixed@example.test", "STOP"));
+		await syncConnection(deps, w.kit, "gmail");
+		const [held] = await deps.db.select().from(inboundMessages);
+		expect(held?.classification).toBe("stop_uncertain");
+		expect(await deps.db.select().from(messageOptOuts)).toEqual([]);
+		const asked = await deps.db.select().from(tasks);
+		expect(asked.map((t) => t.title)).toContain(
+			"A STOP came from an address that is not exactly one on file",
+		);
+		// The exact stored address: an opt-out at once.
+		await deps.db
+			.update(contacts)
+			.set({ email: "pat.mixed@example.test" })
+			.where(eq(contacts.id, "00000000-0000-4000-8000-0000000000d1"));
+		w.gmail.add(GANDALF, inquiry("s2", "pat.mixed@example.test", "STOP"));
+		await syncConnection(deps, w.kit, "gmail");
+		expect(await deps.db.select().from(messageOptOuts)).toHaveLength(1);
+	});
+
 	test("a yes to the exact words makes a Gmail draft (not a send); a changed hash, a no and a second answer do nothing", async () => {
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
 		await syncConnection(deps, w.kit, "gmail");
 		const [draft] = await waitingDrafts(deps);
 		if (draft === undefined) throw new Error("no draft");
@@ -352,8 +420,8 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 	});
 
 	test("a yes while drafting is off is refused; a no needs no connection", async () => {
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
-		w.gmail.add("INBOX", inquiry("m2", "kim@example.test", "fence"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m2", "kim@example.test", "fence"));
 		await syncConnection(deps, w.kit, "gmail");
 		const [first, second] = await waitingDrafts(deps);
 		if (first === undefined || second === undefined)
@@ -372,7 +440,7 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 	});
 
 	test("a no is recorded and nothing is made", async () => {
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
 		await syncConnection(deps, w.kit, "gmail");
 		const [draft] = await waitingDrafts(deps);
 		if (draft === undefined) throw new Error("no draft");
@@ -393,7 +461,7 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 			...before.grant,
 			access_expires_at: START.getTime() - 1,
 		});
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
 		await syncConnection(deps, w.kit, "gmail");
 		const after = await w.vault.read("gmail");
 		expect(after.ok && after.grant.access_token).not.toBe(
@@ -422,7 +490,7 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 
 	test("an 'unauthorized' answer is tried once more with a fresh token", async () => {
 		w.gmail.failNext = ["unauthorized"];
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
 		const result = await syncConnection(deps, w.kit, "gmail");
 		expect(result.counts.imported).toBe(1);
 		const listed = w.gmail.calls.filter((c) => c === "messageIds");
@@ -430,7 +498,7 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 	});
 
 	test("disconnect revokes at Google, deletes the grant and what waits", async () => {
-		w.gmail.add("INBOX", inquiry("m1", "jane@example.test", "deck"));
+		w.gmail.add(GANDALF, inquiry("m1", "jane@example.test", "deck"));
 		await syncConnection(deps, w.kit, "gmail");
 		const grant = await w.vault.read("gmail");
 		const out = await disconnectConnection(deps, w.kit, "gmail");
