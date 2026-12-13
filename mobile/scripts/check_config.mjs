@@ -1,7 +1,8 @@
 // `npm run config:check`: what `expo config --type public` resolves, for each build variant, with
 // the network off (EXPO_OFFLINE=1). It fails when the config does not load, or when a store build
 // would lack an identifier, a version or a build number, or would ask for a permission the app
-// never uses (D-159). Prints one line per variant; nothing secret is in the public config.
+// never uses (D-159), or would block the microphone that hold-to-talk needs (D-158, D-163).
+// Prints one line per variant; nothing secret is in the public config.
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -11,7 +12,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(join(root, "package.json"));
 const cli = join(dirname(require.resolve("expo/package.json")), "bin", "cli");
 const ID = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/;
-const MUST_BLOCK = ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"];
+const MUST_BLOCK = ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"];
+// Hold-to-talk (D-158) records only while the owner holds the mic button: the microphone must not be blocked (D-163).
+const MUST_ALLOW = ["android.permission.RECORD_AUDIO"];
 
 let failed = false;
 for (const variant of ["development", "preview", "production"]) {
@@ -37,6 +40,7 @@ for (const variant of ["development", "preview", "production"]) {
 		if (c.android?.allowBackup !== false) problems.push("android.allowBackup");
 		for (const p of MUST_BLOCK) if (!(c.android?.blockedPermissions ?? []).includes(p)) problems.push(`not blocked: ${p}`);
 		for (const p of c.android?.permissions ?? []) if (MUST_BLOCK.includes(p)) problems.push(`asks for ${p}`);
+		for (const p of MUST_ALLOW) if ((c.android?.blockedPermissions ?? []).includes(p)) problems.push(`blocked: ${p}`);
 		if (c.extra?.variant !== variant) problems.push("extra.variant");
 	}
 	if (problems.length > 0) failed = true;

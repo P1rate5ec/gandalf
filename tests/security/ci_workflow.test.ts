@@ -492,6 +492,18 @@ describe("CI workflow: what code it runs", () => {
 		);
 		expect(check).toContain('EXPO_OFFLINE: "1"');
 		expect(check).not.toMatch(/\bfetch\(|https?:\/\/|\bnpx\b|\bcurl\b/);
+		// Hold-to-talk (D-158) needs the microphone: the check requires RECORD_AUDIO to stay
+		// allowed, and still requires storage and overlay permissions to be blocked (D-163).
+		const listed = (name: string) =>
+			(new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(check)?.[1] ?? "")
+				.split(",")
+				.map((p) => p.trim().replace(/^"|"$/g, ""))
+				.filter((p) => p !== "");
+		expect(listed("MUST_BLOCK").sort()).toEqual([
+			"android.permission.READ_EXTERNAL_STORAGE",
+			"android.permission.SYSTEM_ALERT_WINDOW",
+		]);
+		expect(listed("MUST_ALLOW")).toEqual(["android.permission.RECORD_AUDIO"]);
 		for (const hook of [
 			"preinstall",
 			"install",
