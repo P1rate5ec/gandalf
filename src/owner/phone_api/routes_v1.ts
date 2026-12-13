@@ -155,7 +155,12 @@ function overdueOf(c: CurrencyMoney): number | null {
 export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 	const { services, surface } = ctx;
 	const timezone = () => services.config.locale.timezone ?? "UTC";
-	const sources = { services, surface, messages: ctx.messages };
+	const sources = {
+		services,
+		surface,
+		messages: ctx.messages,
+		connections: ctx.connections,
+	};
 
 	app.get("/me", async (req) => {
 		const now = services.clock.now();

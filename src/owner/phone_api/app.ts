@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
+import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
 	deviceByToken,
@@ -11,6 +12,7 @@ import {
 	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import { registerConnections } from "./routes_connections.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -50,6 +52,11 @@ export interface PhoneApiDeps {
 	 * a header, a token, a body or a message.
 	 */
 	readonly logger?: PhoneApiLogger;
+	/**
+	 * The owner's connections (D-157): the vault and the providers. Absent: they are listed and
+	 * switched, but nothing is read, revoked or drafted from here.
+	 */
+	readonly connections?: ConnectionsKit;
 }
 
 /** The one call of the logger (pino's, from src/adapters/logging) the phone API makes. */
@@ -232,6 +239,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 		async (scoped) => {
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
+			registerConnections(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

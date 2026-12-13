@@ -63,6 +63,8 @@ export async function harness(
 		runner?: (deps: TestDeps) => OwnerRunner;
 		photos?: unknown;
 		job_photos?: unknown;
+		/** The connections' kit (D-157), fakes in tests. */
+		connections?: unknown;
 	} = {},
 ): Promise<Harness> {
 	const deps = await createTestDeps({
@@ -89,6 +91,9 @@ export async function harness(
 		...(options.job_photos === undefined
 			? {}
 			: { job_photos: options.job_photos as never }),
+		...(options.connections === undefined
+			? {}
+			: { connections: options.connections as never }),
 	});
 	const h: Harness = {
 		deps,

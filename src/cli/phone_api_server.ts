@@ -10,6 +10,8 @@
  *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
  *   PHONE_PAIRING_KEY_FILE  default var/phone_pairing.key (made by the first pnpm phone:pair)
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
+ *   CONNECTIONS_DIR, CONNECTIONS_KEY_FILE, GOOGLE_OAUTH_CLIENT_FILE, QUICKBOOKS_CLIENT_FILE  the
+ *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -33,6 +35,7 @@ import {
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
+import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
@@ -122,6 +125,7 @@ async function main(): Promise<void> {
 		ready: async () => (await checkDatabase(handle.db)).ok,
 		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
 		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
+		connections: connectionsKit(process.env),
 	});
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.once(signal, () => {
