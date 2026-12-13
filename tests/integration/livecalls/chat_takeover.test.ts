@@ -13,7 +13,7 @@ import {
 	askSay,
 	listLiveCalls,
 	liveCallView,
-} from "../../../src/services/owner/live_feed.js";
+} from "../../../src/services/office/live_feed.js";
 import { createBrainFixture } from "../http/brain_support.js";
 import {
 	closeLater,

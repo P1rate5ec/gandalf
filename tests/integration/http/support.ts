@@ -327,6 +327,7 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/assistant",
 		"/unanswered",
 		"/routines",
+		"/live",
 		"/more",
 		"/settings",
 		"/settings/style",

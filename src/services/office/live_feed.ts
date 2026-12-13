@@ -28,7 +28,8 @@ import {
 import { upsertTaskForCall } from "../tasks.js";
 
 /*
- * OWNER ONLY (D-165). The live call feed: the calls and chats the receptionist is in right now,
+ * OWNER ONLY (D-165; services/office is an owner folder, read by the phone API and the inspection
+ * pages, never by public code). The live call feed: the calls and chats the receptionist is in right now,
  * their words so far, what the caller seems to want (made by code from what the call has stored:
  * leads, read-backs waiting, tasks, stock asked about; never by a model), and the owner's word
  * into them. His word is a row in live_call_requests (src/db/schema_live.ts), which the brain reads
@@ -187,7 +188,14 @@ async function requestsOf(
 	deps: ServiceDeps,
 	call_id: string,
 	ended: boolean,
-): Promise<{ views: LiveRequestView[]; held: boolean; wrapUp: boolean }> {
+): Promise<{
+	views: LiveRequestView[];
+	/** The brain has put the owner in the chat (a take-over it carried out, not handed back). */
+	held: boolean;
+	/** The owner asked to hold it: his last take-over or hand-back not refused, said or waiting. */
+	holding: boolean;
+	wrapUp: boolean;
+}> {
 	const rows = await deps.db
 		.select({
 			id: liveCallRequests.id,
@@ -206,6 +214,7 @@ async function requestsOf(
 		.orderBy(asc(liveCallRequests.createdAt), asc(liveCallRequests.id))
 		.limit(100);
 	let held = false;
+	let holding = false;
 	let wrapUp = false;
 	const views = rows.map((row): LiveRequestView => {
 		const state =
@@ -218,6 +227,10 @@ async function requestsOf(
 						: "waiting";
 		if (state === "said" && row.kind === "take_over") held = true;
 		if (state === "said" && row.kind === "hand_back") held = false;
+		if (state === "said" || state === "waiting") {
+			if (row.kind === "take_over") holding = true;
+			if (row.kind === "hand_back") holding = false;
+		}
 		if (row.kind === "wrap_up") wrapUp = true;
 		return {
 			id: row.id,
@@ -228,7 +241,7 @@ async function requestsOf(
 			reason: row.reason,
 		};
 	});
-	return { views, held, wrapUp };
+	return { views, held, holding, wrapUp };
 }
 
 interface CallRow {
@@ -378,7 +391,11 @@ export async function liveCallView(
 			: [],
 	);
 	const last_seq = turnRows.reduce((m, t) => Math.max(m, t.seq), after);
-	const { views, held, wrapUp } = await requestsOf(deps, row.id, !live);
+	const { views, held, holding, wrapUp } = await requestsOf(
+		deps,
+		row.id,
+		!live,
+	);
 	const chat = summary.channel === "web_chat";
 	return {
 		...summary,
@@ -391,8 +408,8 @@ export async function liveCallView(
 		can: {
 			callback: live && !wrapUp && row.fromE164 !== null,
 			say: live && !wrapUp,
-			take_over: live && !wrapUp && chat && !held,
-			hand_back: live && !wrapUp && chat && held,
+			take_over: live && !wrapUp && chat && !holding,
+			hand_back: live && !wrapUp && chat && holding,
 		},
 	};
 }
@@ -500,10 +517,10 @@ export async function askHold(
 	if (!found.ok) return found;
 	if (channelOf(found.value.provider) !== "web_chat")
 		return err({ code: "not_chat" });
-	const { held, wrapUp } = await requestsOf(deps, call_id, false);
+	const { holding, wrapUp } = await requestsOf(deps, call_id, false);
 	if (wrapUp) return err({ code: "not_live" });
-	if (kind === "take_over" && held) return err({ code: "already_asked" });
-	if (kind === "hand_back" && !held) return err({ code: "not_held" });
+	if (kind === "take_over" && holding) return err({ code: "already_asked" });
+	if (kind === "hand_back" && !holding) return err({ code: "not_held" });
 	return insertRequest(deps, found.value, kind, via, null);
 }
 

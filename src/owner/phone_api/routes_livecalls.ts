@@ -11,7 +11,7 @@ import {
 	type LiveRefusal,
 	listLiveCalls,
 	liveCallView,
-} from "../../services/owner/live_feed.js";
+} from "../../services/office/live_feed.js";
 import {
 	replyByText,
 	saveTextBackWords,
@@ -25,7 +25,7 @@ import { clean, iso, isoOrNull } from "./shapes.js";
  * Section "livecalls" of docs/mobile/api-contract.md (D-165): the live call feed and the owner's
  * word into a call or chat, missed-call text-back, and a reply by text from a thread. Everything
  * is the owner's world; a request reaches a live call only as a row the brain reads at its next
- * turn (src/services/owner/live_feed.ts), never by calling it.
+ * turn (src/services/office/live_feed.ts), never by calling it.
  */
 
 const afterQuery = z.strictObject({

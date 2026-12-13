@@ -15,7 +15,7 @@ import { transitiveImporters } from "../support/import_graph.js";
  */
 
 const OWNER_FILES = [
-	"src/services/owner/live_feed.ts",
+	"src/services/office/live_feed.ts",
 	"src/services/owner/text_back.ts",
 	"src/owner/phone_api/routes_livecalls.ts",
 ];
@@ -69,7 +69,7 @@ describe("the owner's word into a live call stays narrow", () => {
 	});
 
 	test("a request's words never reach a log or an audit row", () => {
-		const feed = readFileSync("src/services/owner/live_feed.ts", "utf8");
+		const feed = readFileSync("src/services/office/live_feed.ts", "utf8");
 		const audit = feed.slice(feed.indexOf("await recordAudit("));
 		expect(audit.slice(0, audit.indexOf("});"))).not.toContain("text");
 		for (const file of [...OWNER_FILES, ...BRAIN_FILES])

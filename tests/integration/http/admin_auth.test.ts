@@ -275,10 +275,10 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six, the connections' five (D-157) and the style page's five (D-155, review F-4)", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six, the connections' five (D-157), the style page's five (D-155, review F-4) and Live now's four (D-165)", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(29);
+		expect(printed.match(/POST/g)).toHaveLength(33);
 		for (const style of ["reset", "sample", "preview"])
 			expect(printed).toContain(`${style} (POST)`);
 		expect(printed).toContain("photo (POST)");
@@ -298,6 +298,8 @@ describe("read-only", () => {
 		expect(printed).toContain(":answer (POST)");
 		for (const routine of ["save", "pause", "resume", "run", "delete"])
 			expect(printed).toContain(`${routine} (POST)`);
+		for (const live of ["callback", "say", "take-over", "hand-back"])
+			expect(printed).toContain(`${live} (POST)`);
 	});
 
 	test("every one of them is behind the login and refuses another site's form", async () => {
@@ -332,6 +334,10 @@ describe("read-only", () => {
 			"/settings/style/reset",
 			"/settings/style/sample",
 			"/settings/style/preview",
+			`/live/${id}/callback`,
+			`/live/${id}/say`,
+			`/live/${id}/take-over`,
+			`/live/${id}/hand-back`,
 		];
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed.match(/POST/g)).toHaveLength(writes.length);
