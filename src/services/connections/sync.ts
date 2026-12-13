@@ -83,14 +83,17 @@ async function importMessage(
 	classification: string;
 	new_contact: boolean;
 	duplicate: boolean;
+	name: string | null;
 }> {
 	const now = deps.clock.now();
 	const subject = cardless(message.subject);
 	const text = cardless(message.text);
-	const body = subject === "" ? text : `Subject: ${subject}\n\n${text}`;
+	// The text alone goes to the follow-up engine, as every inbound email does (a STOP is read from it).
+	const details = subject === "" ? text : `Subject: ${subject}\n\n${text}`;
+	let name = from.name;
 	const new_contact = await inTransaction(deps, async (tx, txDeps) => {
 		const known = await tx
-			.select({ id: contacts.id })
+			.select({ id: contacts.id, name: contacts.fullName })
 			.from(contacts)
 			.where(
 				and(
@@ -99,7 +102,11 @@ async function importMessage(
 				),
 			)
 			.limit(1);
-		if (known.length > 0) return false;
+		const found = known[0];
+		if (found !== undefined) {
+			name = found.name ?? name;
+			return false;
+		}
 		const contact_id = txDeps.ids.uuid();
 		const lead_id = txDeps.ids.uuid();
 		await tx.insert(contacts).values({
@@ -115,7 +122,7 @@ async function importMessage(
 			contactId: contact_id,
 			kind: "general",
 			status: "new",
-			details: `From Gmail. ${body}`.slice(0, LEAD_DETAILS_MAX),
+			details: `From Gmail. ${details}`.slice(0, LEAD_DETAILS_MAX),
 			createdAt: now,
 			updatedAt: now,
 		});
@@ -134,12 +141,13 @@ async function importMessage(
 		provider: "gmail",
 		provider_message_id: message.id,
 		from: from.address,
-		body,
+		body: text,
 	});
 	return {
 		classification: recorded.classification,
 		new_contact,
 		duplicate: recorded.duplicate,
+		name,
 	};
 }
 
@@ -200,7 +208,7 @@ async function syncGmail(
 			) {
 				const reply = inquiryReply({
 					to: from.address,
-					name: from.name,
+					name: done.name,
 					subject: got.value.subject,
 					business_name: deps.config.business.name ?? null,
 				});
@@ -208,7 +216,7 @@ async function syncGmail(
 					connection: "gmail",
 					kind: "gmail_reply",
 					source_key: `reply:${got.value.id}`,
-					title: `Reply to ${from.name ?? from.address}`,
+					title: `Reply to ${done.name ?? from.address}`,
 					payload: reply.payload,
 					target: {
 						to: reply.to,
