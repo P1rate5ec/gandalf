@@ -6,6 +6,14 @@ import { inVocabulary } from "./vocabulary.js";
  * through here first; what comes out holds placeholders where a name, a number, an address, an
  * email, a link or a card number was. Learning then keeps only greeting and closing shapes,
  * counts, and phrases made of common words (vocabulary.ts), so even what this misses is dropped.
+ *
+ * Review F-10 (2026-12-13, D-161): the privacy guarantee rests on that vocabulary filter, not on
+ * this function. This catches what is cheap to catch: names given or capitalised mid-sentence,
+ * digits, postal codes, street addresses with a number, emails, links, cards, phone numbers spelled
+ * out as seven or more number words ("four one six five five five ..."), and emails said aloud
+ * ("bob dot smith at gmail dot com"). It does not catch lower-case names ("hi bob", "mary jones")
+ * or a street named without a number ("elm street"); tests/unit/style/personal.test.ts holds those
+ * cases against extractFeatures so a wider vocabulary or greeting cannot let them through.
  */
 
 export const PLACEHOLDERS = [
@@ -49,6 +57,16 @@ const KEEP_CAPITALISED = new Set([
 const STREET =
 	/\{number\}(?:\s+[\p{L}'.-]+){1,4}?\s+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|crescent|cres|boulevard|blvd|way|place|pl|terrace|circle|cir|highway|hwy|parkway|pkwy|trail|row)\b\.?/giu;
 
+/** Seven or more number words in a row: a phone number read out. */
+const SPELLED_NUMBER =
+	/\b(?:(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|\{number\})(?:[\s,.-]+|$)){7,}/giu;
+const NUMBER_WORDS =
+	/\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple)\b/iu;
+
+/** An email said aloud: name (dot name...) at domain dot tld. */
+const SPOKEN_EMAIL =
+	/\b[\p{L}\p{N}_-]+(?:\s+dot\s+[\p{L}\p{N}_-]+)*\s+at\s+[\p{L}\p{N}-]+(?:\s+dot\s+[\p{L}\p{N}-]+)+\b/giu;
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The name parts worth looking for: letters only, two or more. */
@@ -88,12 +106,20 @@ export function stripPersonal(
 		)
 		// Canadian and UK style postal codes, then every run of digits (prices, times, phones).
 		.replace(/\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b/giu, "{number}")
+		.replace(SPOKEN_EMAIL, "{email}")
+		// A currency sign may stand apart from its number; the space before a number is kept.
 		.replace(
-			/[$€£¥]?\s?\p{N}[\p{N},.:/()\s-]*\p{N}(?:\s?(?:am|pm|%))?/giu,
+			/(?:[$€£¥]\s?)?\p{N}[\p{N},.:/()\s-]*\p{N}(?:\s?(?:am|pm|%))?/giu,
 			"{number}",
 		)
-		.replace(/[$€£¥]?\p{N}(?:\s?(?:am|pm|%))?/giu, "{number}")
+		.replace(/(?:[$€£¥]\s?)?\p{N}(?:\s?(?:am|pm|%))?/giu, "{number}")
 		.replace(/\+\{number\}/g, "{number}")
+		.replace(SPELLED_NUMBER, (run: string) => {
+			const trailing = /[\s,.-]+$/u.exec(run)?.[0] ?? "";
+			// Only a run that has number words in it (not seven numbers apart: those are already gone).
+			return NUMBER_WORDS.test(run) ? `{number}${trailing}` : run;
+		})
+		.replace(/\{number\}(?:\s+\{number\})+/g, "{number}")
 		.replace(STREET, "{address}");
 	for (const part of nameParts(names))
 		text = text.replace(

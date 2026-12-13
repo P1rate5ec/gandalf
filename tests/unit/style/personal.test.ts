@@ -57,3 +57,55 @@ describe("customer data is stripped before anything is learned (D-155)", () => {
 		expect(holdsPersonal("Thanks, Bobby")).toBe(false);
 	});
 });
+
+// Review F-10 (2026-12-13, D-161): the reviewer's adversarial cases. stripPersonal catches spelled
+// phone numbers and spoken emails where it is cheap; lower-case names are out of its scope, so the
+// guarantee rests on what extractFeatures keeps (greeting shapes, fixed closings, counts, and words
+// of the fixed vocabulary). A later widening of either must keep every case here out of features.
+describe("what a style learns never holds the customer's data (review F-10)", () => {
+	const cases: [string, string[]][] = [
+		["hi bob, the deck is done. talk soon", ["bob"]],
+		["mary jones called about the fence", ["mary", "jones"]],
+		["mrs o'brien wants the quote by friday", ["brien", "o'brien"]],
+		[
+			"call me at four one six five five five zero one four two",
+			["four", "five", "zero", "one", "two", "six"],
+		],
+		[
+			"or 416 five five five oh one four two works too",
+			["five", "oh", "four", "two"],
+		],
+		[
+			"write to bob dot smith at gmail dot com please",
+			["bob", "smith", "gmail", "dot com"],
+		],
+		["it is on elm street near the school", ["elm"]],
+		["Hi Priya, card 4111 1111 1111 1111 cvv 123", ["priya", "4111", "123"]],
+	];
+	test.each(cases)("%s", (text, leaks) => {
+		const f = extractFeatures(stripPersonal(text));
+		// Every word kept, as text: the greeting, the closing, the phrases and the words used.
+		const kept = [f.greeting ?? "", f.sign_off ?? "", ...f.phrases, ...f.used]
+			.join(" | ")
+			.toLowerCase();
+		const words = new Set(kept.split(/[^\p{L}'{}]+/u).filter((w) => w !== ""));
+		for (const leak of leaks)
+			if (leak.includes(" ")) expect(kept, leak).not.toContain(leak);
+			else expect(words.has(leak), leak).toBe(false);
+		expect(kept).not.toMatch(/\d/);
+	});
+
+	test("spelled phone numbers and spoken emails are replaced, and a number keeps the space before it", () => {
+		expect(
+			stripPersonal("call four one six five five five zero one four two today"),
+		).toBe("call {number} today");
+		expect(stripPersonal("write bob dot smith at gmail dot com")).toBe(
+			"write {email}",
+		);
+		expect(stripPersonal("it is at 18 Birch Lane")).toBe("it is at {address}");
+		// Ordinary words stay: a short count, "at" before a place.
+		expect(stripPersonal("one or two coats, see you at noon")).toBe(
+			"one or two coats, see you at noon",
+		);
+	});
+});
