@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { PAYMENT_METHODS } from "../../domain/office/vocabulary.js";
+import { minorDigits, minorToDecimal } from "../../domain/pricing/index.js";
 import type { OwnerResult } from "../../services/follow_ups/owner_common.js";
 import {
 	getEstimate,
@@ -96,9 +97,12 @@ function answer(
 	return send(reply, code === "invalid_input" ? 422 : 409, code, message);
 }
 
-/** Minor units as the decimal words the office's own parser reads (two-decimal currencies only). */
-const decimal = (value: number): string =>
-	`${Math.trunc(value / 100)}.${String(value % 100).padStart(2, "0")}`;
+/**
+ * The office's payment parser reads an amount as decimal words with at most two decimals and keeps
+ * hundredths (parseDecimalMoney): only a currency whose minor unit is a hundredth can be recorded
+ * from the phone without being rescaled. Others are refused (FL-165).
+ */
+const OFFICE_DIGITS = 2;
 
 export function registerV2Office(
 	app: FastifyInstance,
@@ -333,10 +337,21 @@ export function registerV2Office(
 					"invalid_input",
 					"The payment is not in the invoice's currency.",
 				);
+			const amount =
+				minorDigits(invoice.currency) === OFFICE_DIGITS
+					? minorToDecimal(body.data.amount.minor, invoice.currency)
+					: undefined;
+			if (amount === undefined)
+				return send(
+					reply,
+					422,
+					"unsupported_currency",
+					`Payments in ${invoice.currency} are recorded on the computer: the office keeps amounts in hundredths.`,
+				);
 			const done = await recordPayment(services, {
 				invoice_id: req.params.id,
 				number: invoice.number,
-				amount: decimal(body.data.amount.minor),
+				amount,
 				method: body.data.method,
 				received_on: body.data.received_on,
 			});

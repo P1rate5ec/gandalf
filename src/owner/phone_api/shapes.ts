@@ -1,3 +1,4 @@
+import { minorToDecimal } from "../../domain/pricing/index.js";
 import { redactCardNumbers } from "../../domain/safety/index.js";
 
 /*
@@ -45,11 +46,16 @@ export const cleanOrNull = (text: string | null | undefined): string | null =>
 export const holdsCard = (text: string): boolean =>
 	redactCardNumbers(text).redactions > 0;
 
-/** "12.34" for minor units of a two-decimal currency; only ever for words, never for sums. */
+/**
+ * "CAD 12.34", "JPY 500", "KWD 1.234": minor units in the currency's own minor unit
+ * (src/domain/pricing); only ever for words, never for sums. A currency the platform does not
+ * know is shown as its minor units, named so.
+ */
 export function amountWords(minor: number, currency: string): string {
-	const sign = minor < 0 ? "-" : "";
-	const abs = Math.abs(minor);
-	return `${currency} ${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+	const words = minorToDecimal(minor, currency);
+	return words === undefined
+		? `${currency} ${minor} (minor units)`
+		: `${currency} ${words}`;
 }
 
 /** The error shape of the contract. */

@@ -280,6 +280,14 @@ Refusals: `404 not_found`, `409 changed` (version, number or total not those sho
 invalid_transition` / `not_allowed` (with the office's plain sentence), `422 invalid_input`. A payment's
 amount is integer minor units in the invoice's currency; a card is never a method.
 
+**Minor units** (2026-12-13). Every `Money.minor` is in the currency's own minor unit (ISO 4217 as the
+platform's currency data has it: CAD and USD 2 decimals, JPY 0, KWD 3), never a float; the app formats
+with the currency's own digits (`Intl.NumberFormat(..., { style: "currency", currency })`), never by
+dividing by 100. Words the server writes (an approval's `payload`, for example `total CAD 12.34`) use
+the same digits (`src/domain/pricing/currency_units.ts`). The office ledger keeps hundredths, so a
+payment in a currency whose minor unit is not a hundredth is refused `422 unsupported_currency` (record
+it on the computer); it is never rescaled.
+
 ### Stock desk
 
 | Method and path | Body | Answer |

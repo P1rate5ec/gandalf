@@ -10,6 +10,7 @@ import {
 	calls,
 	callTurns,
 	contacts,
+	invoices,
 	outboundMessages,
 	ownerAlerts,
 	productRequests,
@@ -487,6 +488,18 @@ describe("office", () => {
 				method: "cash",
 			}),
 		]);
+		// Wrong currency for this invoice.
+		expect(
+			(
+				await h.post(`/invoices/${INVOICE}/payment`, {
+					amount: { minor: 1_001, currency: "JPY" },
+					method: "cash",
+					received_on: "2030-01-07",
+					total_minor: 249_000 + 1_001,
+					number: inv.number,
+				})
+			).status,
+		).toBe(422);
 		expect(
 			(
 				await h.post(`/invoices/${INVOICE}/void`, {
@@ -503,6 +516,38 @@ describe("office", () => {
 			disputed: true,
 		});
 	});
+});
+
+test("a payment in a currency whose minor unit is not hundredths is refused, never rescaled", async () => {
+	const YEN = "00000000-0000-4000-8000-0000000000d2";
+	await h.deps.db.insert(invoices).values({
+		id: YEN,
+		contactId: CONTACT,
+		kind: "final",
+		state: "issued",
+		title: "Yen invoice",
+		currency: "JPY",
+		subtotalMinor: 50_000,
+		taxStatus: "unknown",
+		totalMinor: 50_000,
+		dueOn: "2030-02-01",
+		dueAt: new Date("2030-02-02T05:00:00Z"),
+		issuedAt: new Date("2029-12-20T15:00:00Z"),
+	});
+	const inv = (await h.get(`/invoices/${YEN}`)).body;
+	expect(inv.total).toEqual({ minor: 50_000, currency: "JPY" });
+	const paid = await h.post(`/invoices/${YEN}/payment`, {
+		amount: { minor: 500, currency: "JPY" },
+		method: "cash",
+		received_on: "2030-01-07",
+		total_minor: 50_000,
+		number: inv.number,
+	});
+	expect(paid).toMatchObject({
+		status: 422,
+		body: { error: "unsupported_currency" },
+	});
+	expect((await h.get(`/invoices/${YEN}`)).body.payments).toEqual([]);
 });
 
 describe("stock", () => {
