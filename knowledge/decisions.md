@@ -1384,3 +1384,25 @@ still his to check.
   answer for a voice ask when the owner turned "Read answers aloud" on. Contract:
   docs/mobile/api-contract.md, section "pushvoice". Bobby's steps (Expo project, Apple Developer
   Program and APNs key, Firebase FCM V1 key, Expo access token, voice key): mobile/README.md.
+- **D-161 Review fixes for the five 2026-12-13 lanes (review `stages/07_review/output/2026-12-13-myco-gaps-review.md`,
+  2026-12-13).** F-1: a test holds the migration journal's times strictly increasing with `idx` and the tags in
+  order (drizzle skips an older time for good). F-2: the public runtime role holds nothing on the owner's
+  records (`connection_drafts`, `connection_invoices`, `connection_seen`, `owner_routines`, `owner_routine_runs`,
+  `writing_style_...`): statement 9 of the public kind revokes them with the phone tables, the checker reports
+  `reads_owner_records` (`checkRuntimeRole(query, roles, kind)`, default public), preflight and the schema gate
+  skip them as they do the phone tables; `connections` and `connection_busy` stay readable for booking; no
+  migration (grants are statements). F-3: a yes to a calendar visit rebuilds its words from the stored target
+  (title, details, place, calendar name, time zone) and refuses any difference, as Gmail's do. F-4: the admin
+  write inventory counts the style page's writes (29) and checks every table untouched. F-5: one lock file per
+  connection (`var/connections/<name>.lock`, O_EXCL, stale after 2 minutes or a dead pid) around refresh,
+  connect's write and disconnect; a refresh writes back only while the row is connected. Google's revocation
+  ends the whole project permission, so while Gmail or Calendar is still connected the other's disconnect
+  deletes its sign-in here but does not revoke (`revoked: "shared_grant_kept"`, contract addition), and both
+  pages say they share one Google permission. F-6: Gmail reads one chosen label, by default one named
+  "Gandalf", never the whole inbox; an emailed STOP opts out only from a contact's exact stored address, else
+  it is held as uncertain with a task. F-7: erasure deletes the person's connection drafts and invoices;
+  `pnpm retention:purge` ages the connection tables out. F-8 to F-11: the push beat is awaited on stop; answers
+  are capped at 2 MB while streaming; spelled phone numbers and spoken emails are stripped before style
+  learning; the routine reader asks about days in two places and today/tomorrow beside a repeat, and reads
+  "every 15th". Found on a real PostgreSQL 16 and left for a decision (FL-227): the office role cannot DELETE,
+  but the admin's connection and style paths delete rows. Limits FL-220 to FL-229.
