@@ -9,6 +9,7 @@ import { ManualClock } from "../../../src/adapters/clock/manual.js";
 import { SystemClock } from "../../../src/adapters/clock/system.js";
 import {
 	applyRuntimeGrants,
+	NO_ACCESS_TABLES,
 	OWNER_ONLY_TABLES,
 } from "../../../src/db/runtime_role.js";
 import { sqlState } from "../../../src/services/deps.js";
@@ -162,7 +163,7 @@ describe("readRoleFacts", () => {
 				},
 				roles,
 			);
-			expect(outcome).toEqual({ ok: true, statements: 8 });
+			expect(outcome).toEqual({ ok: true, statements: 9 });
 		});
 		afterEach(async () => {
 			await raw(t).query("reset role");
@@ -217,12 +218,15 @@ describe("readRoleFacts", () => {
 			).toEqual(await identityColumns());
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
-			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables, and less
-			// INSERT and UPDATE on the owner-only ones.
+			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables, less
+			// INSERT and UPDATE on the owner-only ones, and less the SELECT the phone tables no
+			// longer give (statement 9, review M1; none of it is missing either).
 			const owners = OWNER_ONLY_TABLES;
 			expect(facts.grants_held).toBe(
-				declared.length * 3 - 2 - owners.length * 2,
+				declared.length * 3 - 2 - owners.length * 2 - NO_ACCESS_TABLES.length,
 			);
+			expect(NO_ACCESS_TABLES.length).toBe(2);
+			expect(facts.grants_missing).toEqual([]);
 		});
 
 		test("sequence privileges taken away are named as table.column.PRIVILEGE (DR2-16)", async () => {
