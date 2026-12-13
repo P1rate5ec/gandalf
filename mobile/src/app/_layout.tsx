@@ -4,6 +4,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LiveProvider } from "../session/LiveContext";
 import { SessionProvider, useSession } from "../session/SessionContext";
 import { LoadingView, Screen } from "../ui/components";
+import { AppErrorBoundary, RouteErrorBoundary } from "../ui/Recovery";
 import { DARK, LIGHT, useTheme } from "../ui/theme";
 
 function Navigator() {
@@ -52,12 +53,16 @@ function Navigator() {
 	);
 }
 
+/** A screen that throws shows the recovery screen, not a blank one (D-159). */
+export const ErrorBoundary = RouteErrorBoundary;
+
 export default function RootLayout() {
 	const t = useTheme();
 	const navTheme = t.scheme === "dark" ? DarkTheme : DefaultTheme;
 	const p = t.scheme === "dark" ? DARK : LIGHT;
 	return (
 		<SafeAreaProvider>
+			<AppErrorBoundary>
 			<ThemeProvider value={{ ...navTheme, colors: { ...navTheme.colors, background: p.bg, card: p.card, text: p.text, primary: p.primary, border: p.border } }}>
 				<SessionProvider>
 					<LiveProvider>
@@ -66,6 +71,7 @@ export default function RootLayout() {
 					</LiveProvider>
 				</SessionProvider>
 			</ThemeProvider>
+			</AppErrorBoundary>
 		</SafeAreaProvider>
 	);
 }

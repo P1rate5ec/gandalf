@@ -47,3 +47,15 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   check (branch protection is Bobby's, on GitHub).
 - BR-9/BC-9: left as they are. `test.skipIf(isRoot)` exists in `preflight_spool.test.ts`, but
   `knowledge/decisions.md` records no decision accepting it, and the brief says never to skip a test.
+- Error boundary: `mobile/src/__tests__/recovery.test.tsx` first (module absent: red), then
+  `mobile/src/ui/Recovery.tsx` (RN parts only; never shows or logs the error's text), wrapped around
+  the providers in `src/app/_layout.tsx` and exported as expo-router's `ErrorBoundary`. 3 passed.
+- Accessibility: `mobile/src/__tests__/a11y.test.tsx` walks 30 screens (all 29 in `src/screens` plus
+  the recovery screen) on the mock computer: tappables need a role and a name, text fields a label,
+  text must follow the font size setting (no `allowFontScaling={false}`, no cap below 2x; icon glyphs,
+  hidden from screen readers, excepted); WCAG AA 4.5:1 for 20 text pairs in each palette. First run
+  found only icon glyphs (excepted, they are hidden) and the Approve card's swipe area (pan handlers,
+  not focusable, Approve and Decline buttons beside it; not counted). No screen needed a change.
+  Not checked by jest: the swipe card's `accessibilityActions` sit on a view that is not focusable,
+  so VoiceOver cannot reach them (the buttons do the same job); real screen-reader use on a phone.
+  Mobile tsc exit 0; jest 12 suites, 255 passed.
