@@ -59,3 +59,12 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   Not checked by jest: the swipe card's `accessibilityActions` sit on a view that is not focusable,
   so VoiceOver cannot reach them (the buttons do the same job); real screen-reader use on a phone.
   Mobile tsc exit 0; jest 12 suites, 255 passed.
+- `npm audit` (mobile): 22 moderate, 0 high, 0 critical before; all from `glob` (<=14.0.5: three
+  advisories) and `minimatch` (7.0.0 to 11.0.7: two), pulled in by jest's tooling and by
+  `@expo/fingerprint` (a build-time tool, not in the app bundle). npm's own fix was a downgrade to
+  expo 52 / jest-expo 56 (breaks SDK 58). Fixed instead with two `overrides` in `mobile/package.json`
+  (`glob@<14.0.6` -> 15.0.3, `minimatch@>=7 <11.0.8` -> 11.0.13), tried first in a copy under /tmp:
+  `npm audit` "found 0 vulnerabilities"; `npm ci --ignore-scripts` 0; tsc 0; jest 255 passed; jest
+  `--coverage` (the istanbul path that uses glob) ran; `expo export --platform web` (offline) exit 0;
+  `@expo/fingerprint` created a fingerprint. Then applied to the worktree: same results. Lockfile
+  resolves only from registry.npmjs.org (1109 entries, 0 elsewhere).
