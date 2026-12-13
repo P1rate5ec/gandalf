@@ -63,9 +63,21 @@ const SPELLED_NUMBER =
 const NUMBER_WORDS =
 	/\b(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple)\b/iu;
 
-/** An email said aloud: name (dot name...) at domain dot tld. */
+/**
+ * An email said aloud: name (dot name...) at domain dot tld. The "dot" chains are bounded (at most
+ * eight on either side): unbounded, a long "x dot y dot ..." run with no "at" was rescanned from
+ * every word, quadratic in the length (re-review N-6, D-163); bounded, each start looks at a few
+ * words only.
+ */
 const SPOKEN_EMAIL =
-	/\b[\p{L}\p{N}_-]+(?:\s+dot\s+[\p{L}\p{N}_-]+)*\s+at\s+[\p{L}\p{N}-]+(?:\s+dot\s+[\p{L}\p{N}-]+)+\b/giu;
+	/\b[\p{L}\p{N}_-]{1,64}(?:\s+dot\s+[\p{L}\p{N}_-]{1,64}){0,8}\s+at\s+[\p{L}\p{N}-]{1,64}(?:\s+dot\s+[\p{L}\p{N}-]{1,64}){1,8}\b/giu;
+
+/**
+ * The longest text stripped (re-review N-6, D-163). Learned text is shorter today (samples 2000
+ * characters, message bodies 4000); anything longer is not learned from at all: the result is
+ * empty, so no caller can block the process on a huge input.
+ */
+export const PERSONAL_TEXT_MAX = 8000;
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -84,11 +96,13 @@ export function nameParts(
  * The text with customer data replaced by placeholders. `names` are the people the message is to
  * or about (their parts are removed wherever they appear, any case); any other capitalised word in
  * the middle of a sentence is taken for a name too, unless it is a common word ("Cheers").
+ * Text longer than PERSONAL_TEXT_MAX gives "" (nothing to learn from).
  */
 export function stripPersonal(
 	input: string,
 	names: readonly (string | null | undefined)[] = [],
 ): string {
+	if (input.length > PERSONAL_TEXT_MAX) return "";
 	let text = input.normalize("NFC").replace(/\r\n?/g, "\n");
 	const card = redactCardNumbers(text);
 	if (card.redactions > 0)

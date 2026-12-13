@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
 	extractFeatures,
 	holdsPersonal,
+	PERSONAL_TEXT_MAX,
 	stripPersonal,
 } from "../../../src/domain/style/index.js";
 
@@ -107,5 +108,42 @@ describe("what a style learns never holds the customer's data (review F-10)", ()
 		expect(stripPersonal("one or two coats, see you at noon")).toBe(
 			"one or two coats, see you at noon",
 		);
+	});
+});
+
+// Re-review N-6 (2026-12-13, D-163): the spoken-email pattern was quadratic on a long run of
+// "x dot y dot ..." with no "at" (200 KB took 6.6 s). The input is capped inside stripPersonal
+// (nothing is learned from text over the cap), and the pattern is bounded, so it stays linear.
+describe("stripPersonal stays fast on any input", () => {
+	test("200 KB of a spoken-email lookalike finishes fast, and nothing of it is kept", () => {
+		const big = `${"bob dot ".repeat(25_000)}at x`;
+		expect(big.length).toBeGreaterThan(200_000);
+		const started = performance.now();
+		const out = stripPersonal(big);
+		expect(performance.now() - started).toBeLessThan(250);
+		expect(out).toBe("");
+	});
+
+	test("just under the cap, the same lookalike is linear (fast), and a real spoken email is still caught", () => {
+		const near = `${"bob dot ".repeat(PERSONAL_TEXT_MAX / 8 - 1)}at x`;
+		expect(near.length).toBeLessThanOrEqual(PERSONAL_TEXT_MAX);
+		const started = performance.now();
+		stripPersonal(near);
+		expect(performance.now() - started).toBeLessThan(100);
+		expect(stripPersonal("write to bob dot smith at gmail dot com today")).toBe(
+			"write to {email} today",
+		);
+		expect(
+			stripPersonal(
+				"it is a dot b dot c dot d dot e at mail dot example dot com",
+			),
+		).toBe("it is {email}");
+	});
+
+	test("the cap is on the text as given, and text at the cap is still stripped", () => {
+		const at = `Call 416 555 0142. ${"a".repeat(PERSONAL_TEXT_MAX - 19)}`;
+		expect(at.length).toBe(PERSONAL_TEXT_MAX);
+		expect(stripPersonal(at).startsWith("Call {number}.")).toBe(true);
+		expect(stripPersonal(`${at}a`)).toBe("");
 	});
 });
