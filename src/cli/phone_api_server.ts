@@ -10,6 +10,8 @@
  *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
  *   PHONE_PAIRING_KEY_FILE  default var/phone_pairing.key (made by the first pnpm phone:pair)
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
+ *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
+ *                        default (src/cli/phone_pushvoice.ts, D-158)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -37,6 +39,12 @@ import { messagePort } from "./message_port.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
+import {
+	notifierOf,
+	type PushVoiceSettings,
+	pushVoiceSettings,
+	voiceOf,
+} from "./phone_pushvoice.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
@@ -48,6 +56,7 @@ export interface PhoneApiSettings {
 	readonly database_url: string;
 	readonly business_path: string;
 	readonly link_secret: string | undefined;
+	readonly pushvoice: PushVoiceSettings;
 }
 
 const portOf = (value: string | undefined): number | undefined =>
@@ -79,6 +88,8 @@ export function phoneApiSettings(
 	if (database_url === "") problems.push("OWNER_DATABASE_URL is missing");
 	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
 	problems.push(...ownerSwitchProblems(env));
+	const pushvoice = pushVoiceSettings(env);
+	problems.push(...pushvoice.problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {
 		host,
@@ -86,6 +97,7 @@ export function phoneApiSettings(
 		database_url,
 		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		link_secret: env.SITE_LINK_SECRET || undefined,
+		pushvoice: pushvoice.settings,
 	};
 }
 
@@ -111,20 +123,30 @@ async function main(): Promise<void> {
 			: { off_reason: models.off_reason }),
 	});
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
+	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
+	const messages = messagePort(deps);
+	const push = notifierOf(
+		settings.pushvoice,
+		{ services: deps, surface, messages },
+		logger,
+	);
 	const app = buildPhoneApi({
 		services: { ...deps, ...resale.devices },
 		surface,
-		messages: messagePort(deps),
+		messages,
 		random: (size) => new Uint8Array(randomBytes(size)),
 		job_photos: new FolderPhotoStore(
 			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
 		),
 		ready: async () => (await checkDatabase(handle.db)).ok,
 		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
-		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
+		logger,
+		push,
+		voice: voiceOf(settings.pushvoice),
 	});
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.once(signal, () => {
+			push?.stop();
 			void app
 				.close()
 				.then(() => surface.close())
@@ -133,12 +155,13 @@ async function main(): Promise<void> {
 		});
 	await app.listen({ host: settings.host, port: settings.port });
 	await runner?.resume();
+	push?.start(settings.pushvoice.push_every_ms);
 	setInterval(
 		() => void runner?.resume().catch(() => undefined),
 		RESUME_MS,
 	).unref();
 	process.stdout.write(
-		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}). Pair a phone with: pnpm phone:pair\n`,
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
 }
 

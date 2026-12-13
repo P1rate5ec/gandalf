@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
+import type { VoiceAdapter } from "../../adapters/voice/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
@@ -11,6 +12,8 @@ import {
 	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import type { PushNotifier } from "../push/notifier.js";
+import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -50,6 +53,10 @@ export interface PhoneApiDeps {
 	 * a header, a token, a body or a message.
 	 */
 	readonly logger?: PhoneApiLogger;
+	/** Push alerts (PHONE_PUSH=expo); absent: tokens are kept but nothing is sent (D-158). */
+	readonly push?: PushNotifier | undefined;
+	/** Speech for the phone's hold-to-talk (PHONE_VOICE); absent: voice is off (D-158). */
+	readonly voice?: VoiceAdapter | undefined;
 }
 
 /** The one call of the logger (pino's, from src/adapters/logging) the phone API makes. */
@@ -232,6 +239,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 		async (scoped) => {
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
+			registerPushVoice(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

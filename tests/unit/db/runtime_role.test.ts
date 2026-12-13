@@ -28,7 +28,7 @@ const OWNER_REVOKE =
 const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
 /** The ninth: nothing at all on the owner's phones and pairing codes. */
 const NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
 const revoked = (kind?: "public" | "office") =>
 	[
 		...(runtimeRoleStatements(ROLES, kind)[7] ?? "").matchAll(
@@ -59,6 +59,10 @@ describe("runtimeRoleStatements", () => {
 		expect([...NO_ACCESS_TABLES].sort()).toEqual([
 			"owner_agent_phone_devices",
 			"owner_agent_phone_pairing_codes",
+			// Lane pushvoice (D-158): the push tokens, messages and told things.
+			"owner_agent_phone_push_items",
+			"owner_agent_phone_push_messages",
+			"owner_agent_phone_push_tokens",
 		]);
 		// Every declared phone table, a new one too.
 		expect([...NO_ACCESS_TABLES].sort()).toEqual(
