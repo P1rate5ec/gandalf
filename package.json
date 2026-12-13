@@ -28,6 +28,7 @@
     "clock": "tsx src/cli/clock.ts",
     "site": "tsx src/cli/site_server.ts",
     "calendar:link": "tsx src/cli/calendar_link.ts",
+    "connect": "tsx src/cli/connect.ts",
     "mac:build": "mkdir -p var/bin && /usr/bin/swiftc -O -o var/bin/mac_computer native/mac_computer/main.swift native/mac_computer/tree.swift",
     "owner": "tsx src/cli/owner_chat.ts",
     "owner:server": "tsx src/cli/owner_server.ts",
