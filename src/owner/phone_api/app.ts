@@ -28,6 +28,7 @@ import {
 	RateLimiter,
 } from "./guard.js";
 import { registerConnections } from "./routes_connections.js";
+import { registerField } from "./routes_field.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
 import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
@@ -343,6 +344,8 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 	const ctx: PhoneContext = deps;
 	app.register(
 		async (scoped) => {
+			// First: its replay hooks cover the safe actions registered below (lane field, D-168).
+			registerField(scoped, ctx);
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
 			registerStyle(scoped, ctx);
