@@ -151,6 +151,11 @@ export function registerConnectionRoutes(
 			if (name === undefined)
 				return message(reply, 404, "Not found", "There is no such connection.");
 			const done = await disconnectConnection(services, kit, name);
+			// V-3 (D-168): another program holds the sign-in; nothing changed. Try again later.
+			if (!done.ok && done.code === "busy") {
+				reply.header("retry-after", "60");
+				return message(reply, 409, "Busy, try again", done.message);
+			}
 			if (!done.ok)
 				return done.code === "not_connected"
 					? message(reply, 409, "Refused", "It is not connected.")
