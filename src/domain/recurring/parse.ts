@@ -252,6 +252,12 @@ const MATCHERS: readonly Matcher[] = [
 		source: `(?:(?:on\\s+)?day\\s+(\\d{1,2})\\s+of\\s+${MONTH}|(?:(?:every|each)\\s+month|monthly)\\s+on\\s+day\\s+(\\d{1,2}))`,
 		make: (m) => monthDay(m[1] ?? m[2] ?? ""),
 	},
+	// every 15th (review F-11, D-161): a day of the month, when no unit follows ("every 2nd week" is
+	// refused above as a repeat that is not supported)
+	{
+		source: `(?:every|each)\\s+(\\d{1,2}(?:st|nd|rd|th))(?!\\s+(?:days?|weeks?|months?|years?|hours?|minutes?|${SING_DAY}s?)\\b)`,
+		make: (m) => monthDay(m[1] ?? ""),
+	},
 	// weekdays and weekends
 	{
 		source: `(?:(?:every|each)\\s+(?:weekday|work\\s?day|business\\s+day)|(?:on\\s+)?(?:weekdays|workdays|business\\s+days))${PART}`,
@@ -427,12 +433,16 @@ function firstMatch(
 // --- checks -------------------------------------------------------------------------------
 
 const UNSUPPORTED =
-	/\bevery\s+other\b|\bevery\s+(?:\d+|two|three|four|five|six|few|couple(?:\s+of)?)\s+(?:days|weeks|months|hours|minutes|years)\b|\bbi-?weekly\b|\bbi-?monthly\b|\bfortnight(?:ly)?\b|\bhourly\b|\bevery\s+(?:hour|minute|year|quarter)\b|\btwice\b|\bquarterly\b|\byearly\b|\bannually\b|\bexcept\b/i;
+	/\bevery\s+other\b|\bevery\s+(?:second|third|fourth|\d{1,2}(?:st|nd|rd|th))\s+(?:days?|weeks?|months?|years?)\b|\bevery\s+(?:\d+|two|three|four|five|six|few|couple(?:\s+of)?)\s+(?:days|weeks|months|hours|minutes|years)\b|\bbi-?weekly\b|\bbi-?monthly\b|\bfortnight(?:ly)?\b|\bhourly\b|\bevery\s+(?:hour|minute|year|quarter)\b|\btwice\b|\bquarterly\b|\byearly\b|\bannually\b|\bexcept\b/i;
 
 const ONE_TIME = new RegExp(
 	`\\b(?:tomorrow|tonight|today|this\\s+(?:${SING_DAY}|morning|afternoon|evening|week|month)|next\\s+(?:${SING_DAY}|week|month)|in\\s+\\d+\\s+(?:minutes|hours|days))\\b`,
 	"i",
 );
+
+/** "today", "tonight" or "tomorrow" (not "tomorrow's") at either end of the instruction (F-11). */
+const ONE_TIME_EDGE =
+	/^(?:today|tonight|tomorrow)(?!')\b|\b(?:today|tonight|tomorrow)$/i;
 
 /** A day or a time still in the instruction: the schedule was said in two places. */
 const LEFT_OVER = new RegExp(
@@ -487,11 +497,13 @@ function repeatOf(
 ): Result<Repeat, ParseProblem> | undefined {
 	if (repeats.length === 0) return undefined;
 	if (repeats.length === 1 && repeats[0] !== undefined) return ok(repeats[0]);
+	// Days said in two places ("every Monday at 9 on Tuesdays") are asked about, not merged: one
+	// of them may be a slip (review F-11, D-161).
 	if (repeats.every((r) => r.kind === "weekly"))
-		return ok({
-			kind: "weekly",
-			days: repeats.flatMap((r) => (r.kind === "weekly" ? r.days : [])),
-		});
+		return refuse(
+			"say_once",
+			"I found days in two places. Say the days once, together, like: every Monday and Tuesday at 9 AM.",
+		);
 	return refuse("two_schedules");
 }
 
@@ -545,6 +557,11 @@ export function parseRoutine(
 	if (instruction === "") return refuse("no_instruction");
 	if (instruction.length > MAX_INSTRUCTION) return refuse("too_long");
 	if (LEFT_OVER.test(instruction)) return refuse("say_once");
+	if (ONE_TIME_EDGE.test(instruction))
+		return refuse(
+			"every_or_once",
+			'That has a repeat and a "today", "tonight" or "tomorrow" in it. Should it happen every time, or only once? For a routine, say it without that word.',
+		);
 	const checked = checkSchedule(scheduleOf(r, at.value));
 	if (!checked.ok) return refuse(checked.error.code, checked.error.question);
 	return ok({ schedule: checked.value, instruction });

@@ -101,6 +101,13 @@ const UNDERSTOOD: readonly [string, RoutineSchedule, string, string][] = [
 		"remind me to pay the supplier",
 		"On the 15th of every month at 10:00 AM Toronto time: remind me to pay the supplier.",
 	],
+	// Review F-11 (2026-12-13, D-161): "every 15th" alone is a day of the month.
+	[
+		"every 15th at 9am pay the supplier",
+		{ kind: "monthly_day", day: 15, time: "09:00" },
+		"pay the supplier",
+		"On the 15th of every month at 9:00 AM Toronto time: pay the supplier.",
+	],
 	[
 		"monthly on the 1st at 9am, list unpaid invoices",
 		{ kind: "monthly_day", day: 1, time: "09:00" },
@@ -177,6 +184,15 @@ const ASKED: readonly [string, ParseRefusal][] = [
 	["every Monday at 8am check invoices and every Friday too", "say_once"],
 	["every Monday at 8am check what is due daily", "two_schedules"],
 	[`every Monday at 8, ${"x".repeat(700)}`, "too_long"],
+	// Review F-11 (2026-12-13, D-161): days said in two places are asked about, never merged; a
+	// "tomorrow" beside a repeat is asked about; "every 31st" gets the month-length question.
+	["check stock every monday at 9am on tuesdays", "say_once"],
+	["every Monday at 9am check stock, on Tuesdays", "say_once"],
+	["every Monday at 8 tomorrow check stock", "every_or_once"],
+	["every Monday at 8 check stock today", "every_or_once"],
+	["every 31st at 9am pay rent", "day_not_in_every_month"],
+	["every 30th at 9am pay rent", "day_not_in_every_month"],
+	["every 2nd week at 9am check", "unsupported_repeat"],
 ];
 
 describe("asked about, never guessed", () => {
