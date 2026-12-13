@@ -74,3 +74,7 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   computer may have done it. Tests first (`transport.test.ts`, 1 red), then code `no_answer`:
   "The computer didn't answer in time, so the phone can't tell whether it was done. Look again
   before trying it again." jest 258 passed.
+- `tests/unit/cli/ci_local.test.ts` (the local CI stand-in derives its plan from ci.yml): 41 red after the
+  new CI step, as its drift tests intend. The stand-in gained a profile for
+  `npm --prefix mobile run config:check` (`src/cli/ci_local.ts`) and the test's expected plan, script and
+  run order gained the line. 118 passed.

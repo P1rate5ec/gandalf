@@ -447,6 +447,8 @@ export const COMMAND_PROFILES: Readonly<Record<string, CommandProfile>> = {
 	},
 	"npm --prefix mobile run typecheck": { requires: "npm" },
 	"npm --prefix mobile test": { requires: "npm", counts: parseJestCounts },
+	// The app's resolved store config, network off (D-159).
+	"npm --prefix mobile run config:check": { requires: "npm" },
 };
 
 const NETWORK_ERROR =
