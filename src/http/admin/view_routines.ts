@@ -1,3 +1,4 @@
+import { whenWords } from "../../domain/recurring/read_back.js";
 import {
 	ATTENTION_WORDS,
 	type Proposal,
@@ -45,6 +46,14 @@ function runPill(state: string): SafeHtml {
 	return pill(RUN_WORDS[state] ?? state, tone);
 }
 
+/** The schedule in code's words, the instruction set apart as the owner's own. */
+const routineWords = (r: {
+	schedule: RoutineView["schedule"];
+	timezone: string;
+	instruction: string;
+}): SafeHtml =>
+	html`${whenWords(r.schedule, r.timezone)}: ${said(r.instruction)}.`;
+
 const stateWords = (r: RoutineView) =>
 	r.state === "active" ? pill("On", "mint") : pill("Paused");
 
@@ -68,7 +77,7 @@ function addForm(proposed: AddState | undefined): SafeHtml {
 	if ("question" in proposed && proposed.proposal === undefined)
 		return html`${form}<p class="hint" role="alert">${proposed.question}</p>`;
 	const p = proposed.proposal as Proposal;
-	return html`${form}<div class="desk-card" role="group" aria-label="Confirm the routine"><p><b>${said(p.question)}</b></p>
+	return html`${form}<div class="desk-card" role="group" aria-label="Confirm the routine"><p><b>${routineWords(p)} Save?</b></p>
 <form class="desk-actions" method="post" action="/routines/save"><input type="hidden" name="schedule" value="${JSON.stringify(p.schedule)}"><input type="hidden" name="instruction" value="${p.instruction}"><input type="hidden" name="read_back_sha256" value="${p.read_back_sha256}"><button type="submit" class="btn-primary">Save</button> <a class="btn" href="/routines">Cancel</a></form></div>`;
 }
 
@@ -102,7 +111,7 @@ ${block(
 			)
 		: html`<ul class="desk-list">${view.rows.map((r) => {
 				const attention = routineAttention(r, view.now);
-				return html`<li class="desk-card"><p>${stateWords(r)} <a href="/routines/${r.id}"><b>${said(r.read_back)}</b></a></p>
+				return html`<li class="desk-card"><p>${stateWords(r)} <a href="/routines/${r.id}"><b>${routineWords(r)}</b></a></p>
 <p class="hint">${r.next_run_at === null ? "Not scheduled while paused" : html`Next: ${fmt.timeInText(r.next_run_at)}`} · Last: ${lastWords(r, fmt)}</p>
 ${attention === null ? "" : html`<p class="hint" role="status">${ATTENTION_WORDS[attention]}</p>`}
 ${buttons(r)}</li>`;
@@ -125,7 +134,7 @@ export function routinePage(
 		title: "Routine",
 		active: "/routines",
 		fmt,
-		body: html`${pagehead({ title: "Routine", tags: stateWords(r), lede: said(r.read_back) })}
+		body: html`${pagehead({ title: "Routine", tags: stateWords(r), lede: routineWords(r) })}
 ${attention === null ? "" : html`<p class="hint" role="status">${ATTENTION_WORDS[attention]}</p>`}
 <p class="hint">${r.next_run_at === null ? "Not scheduled while paused" : html`Next run: ${fmt.timeInText(r.next_run_at)}`}</p>
 ${buttons(r)}

@@ -49,7 +49,7 @@ test("add by a sentence: read, confirm, saved", async () => {
 		words: "every weekday at 4pm send me tomorrow's visits",
 	});
 	expect(read.statusCode).toBe(200);
-	expect(decode(read.body)).toContain(
+	expect(decode(read.body.replace(/<[^>]+>/g, ""))).toContain(
 		"Every weekday (Monday to Friday) at 4:00 PM Toronto time: send me tomorrow's visits. Save?",
 	);
 	expect(await listRoutines(fx.deps)).toEqual([]);
