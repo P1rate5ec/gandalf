@@ -1208,3 +1208,11 @@ still his to check.
   are the bytes there now, and the owner agent records them as `owner_phone` (a new `DECIDED_VIA` value; no
   database check names that column's values). Tasks typed on the phone are stored with source `assistant_page`
   (the source column has a check; no migration for a new value).
+- **D-151 The product is named Gandalf, permanently (Bobby, 2026-12-12; lane `wt/rename`).** "Nick AI OS" is retired.
+  Renamed where the name is shown or identifies the product: package name `gandalf`, page titles and headers,
+  the test phone page, the owner page, the calendar feed PRODID, the Mac policy's own-page name and the native
+  helper's matching check, the CLI window title, `ui:preview` data-step text, README, CLAUDE.md, CONTEXT.md.
+  Left on purpose: dated records (`docs/sessions/*`, earlier decisions, stages output, plans), "Nick" as the
+  owner's first name in fixtures, the database role names `nick_runtime`, `nick_owner`, `nick_office` and the
+  Dockerfile user `nick` (a role or account rename needs a migration or a deploy step; own decision), and
+  temp-directory prefixes in tests. (D-132 to D-150 are used on other lanes; D-151 was the next free number seen.)

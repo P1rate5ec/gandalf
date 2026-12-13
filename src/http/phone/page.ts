@@ -41,7 +41,7 @@ export function phonePage(businessName: string): string {
 </head>
 <body data-state="idle">
 <header class="bar">
-<p class="brand"><span class="mark" aria-hidden="true"></span><span><b>Nick AI OS</b><small>Test phone · fictional business</small></span></p>
+<p class="brand"><span class="mark" aria-hidden="true"></span><span><b>Gandalf</b><small>Test phone · fictional business</small></span></p>
 <p class="meta"><span class="pill" id="model">model</span><span class="pill" id="voice">voice</span><a class="pill link" id="inspection" target="_blank" rel="noreferrer" hidden>Open the CRM ↗</a></p>
 </header>
 <main class="grid">

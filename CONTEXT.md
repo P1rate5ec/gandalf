@@ -1,4 +1,4 @@
-# Nick AI OS — workspace routing (Layer 1)
+# Gandalf — workspace routing (Layer 1)
 
 Read `CLAUDE.md` first. Stable references live in `references/` (today only the emergency
 lexicon), `config/business/`, `src/config/business.ts` and the documents named in the table

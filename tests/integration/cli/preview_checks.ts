@@ -289,7 +289,7 @@ export function definePreviewChecks(
 					)?.[1];
 				if (tab === undefined || !/<nav class="tabs"/.test(page)) continue;
 				expect(/<h1>([^<]+)</.exec(page)?.[1], file).toBe(tab);
-				expect(/<title>([^<]+) - Nick AI OS</.exec(page)?.[1], file).toBe(tab);
+				expect(/<title>([^<]+) - Gandalf</.exec(page)?.[1], file).toBe(tab);
 			}
 		});
 

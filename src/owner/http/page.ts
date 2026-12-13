@@ -10,12 +10,12 @@ export function ownerPage(): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex, nofollow">
-<title>Assistant - Nick AI OS</title>
+<title>Assistant - Gandalf</title>
 <link rel="stylesheet" href="/owner.css">
 <script src="/owner.js" defer></script>
 </head>
 <body data-state="locked">
-<header><p class="brand">Nick AI OS <small>Assistant</small></p><p class="meta"><span id="model"></span><span id="voice"></span></p></header>
+<header><p class="brand">Gandalf <small>Assistant</small></p><p class="meta"><span id="model"></span><span id="voice"></span></p></header>
 <main>
 <section class="talk" aria-label="Talk">
 <p id="state" role="status">Open this page from the link the test drive gives you.</p>

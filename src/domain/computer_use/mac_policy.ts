@@ -71,7 +71,7 @@ const NAMES =
 	/^(system settings|system preferences|keychain access|passwords|securityagent|1password.*|bitwarden|keepassxc|lastpass|dashlane)$/i;
 
 /** In the title of every page that can approve (the assistant and the inspection UI). */
-export const OWN_NAME = "Nick AI OS";
+export const OWN_NAME = "Gandalf";
 
 /** Browsers drop the port's leading zeros and odd spellings of this machine; so does URL. */
 export function isOwnPage(
