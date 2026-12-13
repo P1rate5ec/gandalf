@@ -92,7 +92,11 @@ const EXPECTED_PLAN = [
 	},
 	{
 		id: "mobile",
-		commands: ["npm --prefix mobile run typecheck", "npm --prefix mobile test"],
+		commands: [
+			"npm --prefix mobile run typecheck",
+			"npm --prefix mobile test",
+			"npm --prefix mobile run config:check",
+		],
 		skipped: [
 			"0 uses actions/checkout",
 			"1 uses actions/setup-node",
@@ -414,6 +418,9 @@ const ALL_PASS: Script = {
 	"pnpm test:pg": { out: VITEST_OK },
 	"npm --prefix mobile run typecheck": { out: "> tsc --noEmit\n" },
 	"npm --prefix mobile test": { out: JEST_OK },
+	"npm --prefix mobile run config:check": {
+		out: "config production: ok (app.gandalf.owner, app.gandalf.owner, 1.2.0 build 1/1)\n",
+	},
 };
 
 interface Harness {
@@ -547,6 +554,7 @@ describe("ciLocal with an injected runner", () => {
 			"pnpm audit --audit-level high",
 			"npm --prefix mobile run typecheck",
 			"npm --prefix mobile test",
+			"npm --prefix mobile run config:check",
 			"pnpm test:pg",
 		]);
 		const jobs = jobsOf(h);

@@ -5,11 +5,18 @@
  * the owner sets PHONE_API_HOST himself; to reach it from away, see docs/runbooks/phone.md.
  *   PHONE_API_HOST       default 127.0.0.1
  *   PHONE_API_PORT       default 4340
+ *   PHONE_API_ALLOWED_HOSTS  comma-separated names the Host header may carry besides the loopback
+ *                        names and a named bind address (FL-161), e.g. the Tailscale name
+ *                        <machine>.<tailnet>.ts.net; required when PHONE_API_HOST is 0.0.0.0
  *   OWNER_DATABASE_URL   the owner's database connection (as pnpm owner:server)
  *   OWNER_BUSINESS_CONFIG, SITE_LINK_SECRET, RESALE_DIR and the OWNER_AGENT_* switches as there.
  *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
  *   PHONE_PAIRING_KEY_FILE  default var/phone_pairing.key (made by the first pnpm phone:pair)
  *   LOG_LEVEL            default info; a failed request is logged by route and error class only
+ *   CONNECTIONS_DIR, CONNECTIONS_KEY_FILE, GOOGLE_OAUTH_CLIENT_FILE, QUICKBOOKS_CLIENT_FILE  the
+ *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
+ *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
+ *                        default (src/cli/phone_pushvoice.ts, D-158)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -24,8 +31,10 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
 import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
+import { allowedHostName, LOOPBACK_HOSTS } from "../owner/phone_api/guard.js";
 import {
 	pairingKeyPath,
 	pairingKeySource,
@@ -33,10 +42,19 @@ import {
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
+import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
+import { SHUTDOWN_TIMEOUT_MS, stopOnSignals } from "./phone_api_shutdown.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
+import {
+	notifierOf,
+	type PushVoiceSettings,
+	pushVoiceSettings,
+	voiceOf,
+} from "./phone_pushvoice.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
 
@@ -48,7 +66,13 @@ export interface PhoneApiSettings {
 	readonly database_url: string;
 	readonly business_path: string;
 	readonly link_secret: string | undefined;
+	/** The names the Host header may carry (FL-161). */
+	readonly allowed_hosts: readonly string[];
+	readonly pushvoice: PushVoiceSettings;
 }
+
+/** Addresses that mean "every interface": no Host name follows from them. */
+const EVERY_ADDRESS = new Set(["0.0.0.0", "::"]);
 
 const portOf = (value: string | undefined): number | undefined =>
 	value !== undefined &&
@@ -75,10 +99,35 @@ export function phoneApiSettings(
 	if (!HOST.test(host)) problems.push("PHONE_API_HOST is not an address");
 	const port = portOf(env.PHONE_API_PORT || String(DEFAULT_PHONE_API_PORT));
 	if (port === undefined) problems.push("PHONE_API_PORT is not a port");
+	const allowed_hosts: string[] = [...LOOPBACK_HOSTS];
+	const named = (env.PHONE_API_ALLOWED_HOSTS ?? "").trim();
+	if (named !== "")
+		for (const part of named.split(",")) {
+			const name = allowedHostName(part);
+			if (name === undefined) {
+				problems.push(
+					"PHONE_API_ALLOWED_HOSTS has a name that is not a host name (comma-separated names, no scheme, port or path)",
+				);
+				break;
+			}
+			if (!allowed_hosts.includes(name)) allowed_hosts.push(name);
+		}
+	if (EVERY_ADDRESS.has(host)) {
+		if (named === "")
+			problems.push(
+				"PHONE_API_ALLOWED_HOSTS is needed when PHONE_API_HOST is 0.0.0.0: name the host the phone uses",
+			);
+	} else if (HOST.test(host)) {
+		const own = allowedHostName(host);
+		if (own !== undefined && !allowed_hosts.includes(own))
+			allowed_hosts.push(own);
+	}
 	const database_url = env.OWNER_DATABASE_URL ?? "";
 	if (database_url === "") problems.push("OWNER_DATABASE_URL is missing");
 	problems.push(...linkSecretProblem(env.SITE_LINK_SECRET));
 	problems.push(...ownerSwitchProblems(env));
+	const pushvoice = pushVoiceSettings(env);
+	problems.push(...pushvoice.problems);
 	if (problems.length > 0 || port === undefined) throw new EnvError(problems);
 	return {
 		host,
@@ -86,6 +135,8 @@ export function phoneApiSettings(
 		database_url,
 		business_path: env.OWNER_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		link_secret: env.SITE_LINK_SECRET || undefined,
+		allowed_hosts,
+		pushvoice: pushvoice.settings,
 	};
 }
 
@@ -98,7 +149,15 @@ async function main(): Promise<void> {
 		DATABASE_URL: settings.database_url,
 		DATABASE_MIGRATE: "off",
 	});
-	const deps = serviceDeps(handle.db, config, settings.link_secret);
+	// Re-review R5: a migration that changes only a constraint is invisible to the column gate.
+	const behind = await migrationProblems(handle.db);
+	if (behind.length > 0) {
+		await handle.close();
+		throw new EnvError(behind);
+	}
+	const deps = withOwnerStyle(
+		serviceDeps(handle.db, config, settings.link_secret),
+	);
 	const { surface, runner } = composeOwner({
 		deps,
 		env: process.env,
@@ -111,34 +170,58 @@ async function main(): Promise<void> {
 			: { off_reason: models.off_reason }),
 	});
 	const resale = resaleDevices(process.env, resolve(process.cwd()));
+	const logger = createLogger({ level: process.env.LOG_LEVEL || "info" });
+	const messages = messagePort(deps);
+	const push = notifierOf(
+		settings.pushvoice,
+		{ services: deps, surface, messages },
+		logger,
+	);
 	const app = buildPhoneApi({
 		services: { ...deps, ...resale.devices },
 		surface,
-		messages: messagePort(deps),
+		messages,
 		random: (size) => new Uint8Array(randomBytes(size)),
 		job_photos: new FolderPhotoStore(
 			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
 		),
 		ready: async () => (await checkDatabase(handle.db)).ok,
 		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
-		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
+		logger,
+		push,
+		voice: voiceOf(settings.pushvoice),
+		connections: connectionsKit(process.env),
+		allowed_hosts: settings.allowed_hosts,
 	});
-	for (const signal of ["SIGINT", "SIGTERM"] as const)
-		process.once(signal, () => {
-			void app
-				.close()
-				.then(() => surface.close())
-				.then(() => handle.close())
-				.finally(() => process.exit(0));
-		});
+	let resumer: ReturnType<typeof setInterval> | undefined;
+	stopOnSignals({
+		signals: process,
+		timeout_ms: SHUTDOWN_TIMEOUT_MS,
+		exit: (code) => process.exit(code),
+		stderr: (text) => process.stderr.write(text),
+		steps: [
+			{
+				name: "the listener",
+				run: async () => {
+					if (resumer !== undefined) clearInterval(resumer);
+					await push?.stop();
+					await app.close();
+				},
+			},
+			{ name: "the assistant", run: () => surface.close() },
+			{ name: "the database", run: () => handle.close() },
+		],
+	});
 	await app.listen({ host: settings.host, port: settings.port });
 	await runner?.resume();
-	setInterval(
+	push?.start(settings.pushvoice.push_every_ms);
+	resumer = setInterval(
 		() => void runner?.resume().catch(() => undefined),
 		RESUME_MS,
-	).unref();
+	);
+	resumer.unref();
 	process.stdout.write(
-		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}). Pair a phone with: pnpm phone:pair\n`,
+		`phone API: http://${settings.host}:${settings.port}${PREFIX} (${models.off_reason ?? models.model}); push alerts ${push === undefined ? "off" : "on"}, voice ${settings.pushvoice.voice.kind}. Pair a phone with: pnpm phone:pair\n`,
 	);
 }
 

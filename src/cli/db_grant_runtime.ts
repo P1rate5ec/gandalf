@@ -83,9 +83,9 @@ function describeError(error: unknown): string {
 }
 
 /**
- * `pnpm db:grant-runtime --runtime <role> --owner <role> [--office]`: applies the nine grant
+ * `pnpm db:grant-runtime --runtime <role> --owner <role> [--office]`: applies the ten grant
  * statements for the runtime role (`--office`: the inspection UI's role, which may also write
- * the owner's records), as the owner (DATABASE_URL), in one transaction,
+ * the owner's records and delete from its five tables, D-162), as the owner (DATABASE_URL), in one transaction,
  * refusing a runtime role that is secretly privileged. Never prints DATABASE_URL and
  * never creates a role or a password. Returns the exit code.
  */

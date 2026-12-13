@@ -36,6 +36,16 @@ const inputSchema = z.object({
 });
 export type InboundMessageInput = z.input<typeof inputSchema>;
 
+export interface InboundOptions {
+	/**
+	 * A STOP is an opt-out only when exactly one contact's stored address is the sender's, in full
+	 * (after trimming, letter case aside: re-review N-4, D-163); otherwise it is held as uncertain
+	 * for the owner (review F-6, D-161). For mail read from Gmail, whose From line anyone can write
+	 * (FL-224: no sender authentication is read).
+	 */
+	readonly stop_needs_exact_contact?: boolean;
+}
+
 export interface RecordedInbound {
 	readonly message_id: string;
 	readonly duplicate: boolean;
@@ -79,16 +89,19 @@ async function contactsAt(
 	tx: Tx,
 	channel: "sms" | "email",
 	address: string,
-): Promise<string[]> {
+): Promise<{ id: string; stored: string | null }[]> {
 	const rows = await tx
-		.select({ id: contacts.id })
+		.select({
+			id: contacts.id,
+			stored: channel === "sms" ? contacts.phoneE164 : contacts.email,
+		})
 		.from(contacts)
 		.where(
 			channel === "sms"
 				? eq(contacts.phoneE164, address)
 				: sql`lower(trim(${contacts.email})) = ${address}`,
 		);
-	return rows.map((row) => row.id);
+	return rows;
 }
 
 /** Read before the write begins: a confirmation that cannot be prepared loses no STOP. */
@@ -106,24 +119,38 @@ async function contextOrNone(
 export async function recordInboundMessage(
 	deps: ServiceDeps,
 	raw: InboundMessageInput,
+	options: InboundOptions = {},
 ): Promise<RecordedInbound> {
 	const input = inputSchema.parse(raw);
 	const now = deps.clock.now();
 	const long = input.body.length > MAX_INBOUND_TEXT_CHARS;
 	const said = classifyInbound(boundInboundText(input.body));
 	/* Words beyond the bound may hold anything: never ordinary (contract C2). */
-	const classification = long && said !== "stop" ? "stop_uncertain" : said;
+	const first = long && said !== "stop" ? "stop_uncertain" : said;
 	const normal = normaliseAddress(input.channel, input.from);
 	const address = normal.ok ? normal.address : null;
 
-	const base =
-		classification === "stop" ? await contextOrNone(deps, now) : undefined;
+	const base = first === "stop" ? await contextOrNone(deps, now) : undefined;
 
 	return inTransaction(deps, async (tx, txDeps) => {
 		const message_id = txDeps.ids.uuid();
-		const matches =
+		const found =
 			address === null ? [] : await contactsAt(tx, input.channel, address);
+		const matches = found.map((row) => row.id);
 		const contact_id = matches.length === 1 ? (matches[0] ?? null) : null;
+		// F-6, re-review N-4 (D-163): held, not honoured, unless the sender is exactly one contact's
+		// stored address: the full address, compared without regard to letter case (the sender is
+		// lower-cased, the stored one may be as typed), and nothing else loosened. This proves only
+		// that the From header names that address, not who sent it (FL-224).
+		const unproven =
+			first === "stop" &&
+			options.stop_needs_exact_contact === true &&
+			!(
+				found.length === 1 &&
+				address !== null &&
+				found[0]?.stored?.trim().toLowerCase() === address.toLowerCase()
+			);
+		const classification = unproven ? "stop_uncertain" : first;
 		const inserted = await tx
 			.insert(inboundMessages)
 			.values({
@@ -199,6 +226,15 @@ export async function recordInboundMessage(
 				title: "A STOP came from an address that cannot be read",
 				detail: "opt_out_uncertain",
 				urgent: false,
+			});
+		else if (unproven)
+			await raiseFollowUpTask(txDeps, {
+				dedupe_key: `inbound:unproven:${message_id}`,
+				reason: "opt_out_uncertain",
+				title: "A STOP came from an address that is not exactly one on file",
+				detail: "opt_out_uncertain",
+				urgent: false,
+				contact_id,
 			});
 		else if (classification === "other")
 			await raiseFollowUpTask(txDeps, {

@@ -27,6 +27,7 @@ import { callLines } from "../../services/owner_day/briefing.js";
 import { listUnanswered } from "../../services/owner_day/unanswered.js";
 import { type PhoneContext, send } from "./app.js";
 import { messageNow } from "./approvals.js";
+import { registerRecurring } from "./routes_recurring.js";
 import { jobSummary } from "./routes_v1.js";
 import { registerV2Office } from "./routes_v2_office.js";
 import { registerV2Stock } from "./routes_v2_stock.js";
@@ -50,6 +51,8 @@ const contactEdit = z
 const draftBody = z.strictObject({
 	channel: z.enum(["sms", "email"]),
 	body: z.string().trim().min(1).max(4000),
+	// false: the words exactly as typed; otherwise his writing style when it is on (D-155).
+	style: z.boolean().optional(),
 });
 const answerBody = z.strictObject({
 	answer: z.string().trim().min(1).max(4000),
@@ -335,6 +338,7 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 				channel: body.data.channel,
 				body: body.data.body,
 				idempotency_key: `phone:${services.ids.uuid()}`,
+				...(body.data.style === undefined ? {} : { style: body.data.style }),
 			});
 			if (!made.ok)
 				return made.error.code === "not_found"
@@ -349,6 +353,9 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 			return {
 				approval_id: `message:${made.value.message_id}`,
 				state: "awaiting_approval",
+				// The words that wait (the style section): what he approves is exactly these.
+				body: clean(made.value.body),
+				styled: made.value.body !== body.data.body,
 			};
 		},
 	);
@@ -487,4 +494,5 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 
 	registerV2Office(app, ctx);
 	registerV2Stock(app, ctx);
+	registerRecurring(app, ctx);
 }

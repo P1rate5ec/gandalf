@@ -59,7 +59,7 @@ async function world(kind: RuntimeKind): Promise<World> {
 				{ runtime_role: scratch.runtime_role, owner_role: scratch.owner_role },
 				kind,
 			);
-			expect(granted).toEqual({ ok: true, statements: 9 });
+			expect(granted).toEqual({ ok: true, statements: 10 });
 		} finally {
 			await c.end();
 		}

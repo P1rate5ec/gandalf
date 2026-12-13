@@ -14,15 +14,18 @@ import {
 	readLoginFile,
 } from "../http/admin/login_store.js";
 import { resaleDevices } from "../owner/resale_devices.js";
+import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
 import {
 	isDirectRun,
 	openDatabase,
 	refuseSchemaBehind,
 } from "./open_database.js";
+import { withOwnerStyle } from "./owner_deps.js";
 import { runCli } from "./run_cli.js";
 import { closeAfterFailedStart } from "./server_start.js";
 import { serviceDeps } from "./service_deps.js";
+import { stylePort } from "./style_port.js";
 
 const LOGIN_PROBLEMS: Readonly<Record<LoginReadFailure, string>> = {
 	missing:
@@ -66,10 +69,14 @@ async function main(): Promise<void> {
 		const config = loadBusinessConfig(
 			process.env.ADMIN_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		);
-		const services = serviceDeps(handle.db, config, env.SITE_LINK_SECRET);
+		const services = withOwnerStyle(
+			serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
+		);
 		const started = buildAdminApp({
 			services,
 			messages: messagePort(services),
+			style: stylePort(services),
+			connections: connectionsKit(process.env),
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),

@@ -1260,3 +1260,184 @@ still his to check.
   exact value) for three non-secrets gitleaks' generic-api-key rule flags: the planted probe value quoted in the
   re-review report, the phone app's storage key name `gandalf.prefs.v1`, and the made-up Tailscale host
   `tail1234.ts.net` in a phone API test. Any other value in those files is still scanned.
+- **D-159 Phone API, app and computer side made production ready (lane prodready, 2026-12-13).** Re-review leftovers:
+  R1 the running server re-reads the pairing key whenever the file's device, inode, size, times or mode change,
+  checked at every pairing before a code is compared (FL-168 closed); R6 the key is written to a temporary 0600
+  file, fsynced, then hard-linked into place (`EEXIST`: another made it, use that); R5 `pnpm phone:api` refuses
+  to start unless every migration in the journal is recorded in `drizzle.__drizzle_migrations` (by `created_at`,
+  as drizzle decides), and refuses when that table cannot be read (`src/db/migration_check.ts`; phone:api only,
+  as the owner role reads it); R2 the app refuses any answer whose `Response.url` is not on the paired origin
+  (FL-169 kept for the platform's header handling). Hardening: a Host header allowlist (loopback names, a named
+  bind address, `PHONE_API_ALLOWED_HOSTS`; `421 wrong_host`; `0.0.0.0` requires the list); in-memory token
+  buckets per device (120, 4/s), per address for codes compared by `/pair` (10, 1/6 s, after the body is
+  validated so a bad name costs nothing), and per address for wrong tokens (30, 1/2 s, after the lookup so the
+  paired phone behind Tailscale's single address is never slowed), `429 rate_limited` + `Retry-After`; a
+  server-made `X-Request-Id` on every answer (a caller's is ignored) and in every log line; warn lines for
+  limits, error lines for 5xx, never a token, body, query or message; graceful shutdown on SIGTERM/SIGINT
+  (finish requests, close the assistant, then the database; 15 s deadline; a second signal stops at once).
+  App: `app.config.ts` over `app.json` (variants by `APP_VARIANT` with `.dev`/`.preview` suffixes, build
+  numbers, `allowBackup: false`, blocked Android permissions for microphone, storage, media and overlay;
+  identifiers stay the placeholder `app.gandalf.owner` for Bobby to replace), `eas.json` with development,
+  preview and production profiles and no account fields, a recovery screen for a screen that throws (never
+  shows the error's text), an accessibility walk of every screen in Jest, a `no_answer` wording for a timed-out
+  change, and `npm audit` at zero by two overrides that keep SDK 58. CI's mobile job also runs
+  `npm --prefix mobile run config:check` (`expo config --type public`, EXPO_OFFLINE=1, per variant), allowlisted
+  in `tests/security/ci_workflow.test.ts`. BR-9/BC-9 left unskipped (no recorded decision for `skipIf(isRoot)`).
+  Runbook: `docs/runbooks/phone_production.md`. Limitations FL-210 to FL-219.
+- **D-155 The owner's writing style (lane `style`, 2026-12-13; Myco parity "it sounds like you").** A style is
+  plain features learned by code, never a model-written blob: greeting shape ("Hi {name},"), closing phrase,
+  tone (contractions and casual words against full forms and stiff words), length (weighted median words),
+  emoji share, phrases of two or three common words seen in two or more messages, and words to avoid (common
+  words he removed in two or more edits and never used himself). Sources and weights: his change to a waiting
+  message 3 (the edit diff), a pasted sample 2, his own `owner_draft` approved as written 1; a code-written
+  message approved unchanged teaches nothing; nothing is said from fewer than three. Customer data is stripped
+  first (`src/domain/style/personal.ts`: contact names, capitalised mid-sentence words that are not common
+  words, all digits, emails, links, street addresses, card numbers) and only features are stored
+  (`writing_style_settings`, `writing_style_observations`, migration 0021, at most 200 kept); phrases and
+  words come only from a fixed vocabulary, so a name or product that slips the stripping is still not kept.
+  His own settings override each part and are refused if they hold a digit, link, card or stray brace. Off by
+  default; off means nothing learned and nothing changed. Applying: models (a specialist granted
+  `draft_message`) get bounded guidance that says facts and prices never come from it; code applies only
+  additive, meaning-preserving transforms (greeting, sign-off before the STOP line, contractions made or
+  spelled out), refuses any result whose digits, `{{placeholders}}` or STOP count changed, and drops additions
+  to keep a short writer's text in one SMS. Where: the phone's and assistant's `draftMessage`, the office's
+  outbox writer through `ServiceDeps.style_drafts` (set only by owner-side start-up, `src/cli/owner_deps.ts`),
+  an explicit restyle of any waiting message (as the owner's change by the hash shown), and a styled **draft**
+  version of a follow-up wording that he approves like any other. The public receptionist's drafts and
+  automatic follow-up sends are never styled by code. Every styled draft waits for his yes to its exact
+  bytes. Learning runs after the yes or change is committed, in a savepoint, and never fails his answer.
+  Desktop: Settings > Your writing style (`src/http/admin/view_style.ts`, through `StylePort`). Phone: contract
+  section "style", More > Your writing style.
+- **D-156 Routines: "Say it once. It's done every week." (lane `recurring`, 2026-12-13).** The owner says or types
+  "every Monday at 8, check unpaid invoices and tell me" and it runs on schedule. (1) A schedule is a strict
+  structure, never free text (`src/domain/recurring/schedule.ts`): daily, weekly days (weekdays = Monday to
+  Friday), day 1 to 28 of every month, the last day of every month, or the first to fourth or last weekday of
+  every month, at one HH:MM in the business zone, stored with the zone; the next run is computed in UTC
+  (Temporal's "compatible" rule: a wall time skipped by spring-forward runs an hour later, one that happens twice
+  runs once, the first time). (2) Plain words are read by deterministic code (`parse.ts`), at the start or the
+  end of the sentence; anything not understood or that could mean two things (1 to 6 without AM/PM, midnight,
+  "every other", one-time words, two times, the 29th to 31st) gets one plain question, never a guess. A bare 7 to
+  11 is the morning and 12 is noon: it is shown in the read-back. A model may propose a structure, but it passes
+  the same gate (`checkSchedule`) and code writes the read-back. (3) Stored only when the owner confirms the exact
+  read-back: the phone and the computer's page send back the read-back's SHA-256, the assistant's `save_routine`
+  is a gated `owner_rule` step whose approval shows the read-back code wrote. (4) Runs: the clock's pass
+  (`pnpm clock`, office role) marks due runs and moves the next run to the first after now, so runs missed while
+  nothing ran are one run with a `missed` count, never N; a due time while the last run still waits or runs is
+  folded into it (a partial unique index allows one live run per routine). The owner server (`OwnerDay` tick,
+  owner role, the only process with a model) starts a due run as an owner-agent task of source `recurring` and,
+  when it ends, stores its words as the run's result and records an owner event `routine_result` (migration 0022
+  widens both checks). Every gate of the owner agent applies, so a routine that would message a customer or move
+  money leaves a draft or an approval that waits; it never sends. (5) The tables are `owner_routines` and
+  `owner_routine_runs`, deliberately not `owner_agent_*`: the clock and the inspection UI connect as the office
+  role, which writes them and never the owner agent's own record; the public role only reads them. Accepted
+  consequence: the office role can write a routine's instruction, which becomes an owner-agent request whose
+  gated steps still ask (FL-182). (6) Surfaces: assistant tools `read_routine_words`, `save_routine`,
+  `list_routines`, `routine_history`, `change_routine` and a ready-made `routines-desk`; phone contract section
+  "recurring" and More > Routines; the computer's page `/routines` under Assistant. The older standing tasks
+  (`set_standing_task`, `owner_agent_schedules`) stay as they were. (7) Retention: a routine's instruction and read-back and a
+  run's answer are personal data (`retention_coverage.ts`, 91 columns). Erasing a contact blanks the routines
+  that name them (whole name, number, email), deletes them and cancels their due runs, and blanks answers that
+  name them; the age purge blanks routines deleted, and answers finished, before the call-data cutoff
+  (`retention_owner_day.ts`).
+- **D-157 (2026-12-13, lane `connections`):** Gandalf connects to Gmail, Google Calendar and QuickBooks Online
+  ("use what you already have; you choose what it sees"), simulation only until Bobby connects. Each is a
+  separate connection with its own grant, recorded **off** when connected, switched on and off, narrowed to
+  the uses Bobby ticks (each use asks only its own scopes: Gmail `gmail.readonly` / `gmail.compose`;
+  Calendar `calendar.calendarlist.readonly` with `calendar.events.freebusy` for busy times or
+  `calendar.events.owned` for visits; QuickBooks `com.intuit.quickbooks.accounting`), and disconnected
+  (revoked at the provider, deleted here either way). Connecting is only `pnpm connect <name>`, run by Bobby:
+  OAuth 2.0 with PKCE S256 and a constant-time `state` check, on a loopback listener (127.0.0.1, random port
+  for Google; `localhost` and a fixed registered port for Intuit), with his own client from
+  `GOOGLE_OAUTH_CLIENT_FILE` / `QUICKBOOKS_CLIENT_FILE` (0600, or the matching environment variables); no
+  agent creates or types them. Refresh tokens are sealed with AES-256-GCM under `var/connections.key` (0600,
+  folder 0700, made only by `pnpm connect`) in `var/connections/<name>.grant`, bound to the name; they never
+  reach the database, logs, pages or the phone. Vendors only behind `src/adapters/{oauth,google_gmail,
+  google_calendar,quickbooks}` with fakes. Uses: Gmail mail in one label becomes inbox items and leads
+  (through the inbound path, card numbers removed, STOP kept), replies are drafted for approval; Calendar
+  busy times join booking's busy intervals, booked visits are drafted for approval; QuickBooks open invoices
+  are listed next to Money (not in its totals; amounts to minor units in `src/domain/pricing` only when
+  exact), overdue ones get a reminder drafted for approval. **Nothing is sent**: the Gmail port has no send;
+  an approved reply or reminder becomes a Gmail draft, an approved visit a calendar event, each decided by
+  the SHA-256 of the exact shown words and only while the connection and its use are on. Turning a use off
+  deletes what it read and withdraws its drafts. Phone: section "connections" of the contract and approval
+  kind `connection` (Face ID except calendar visits); mobile More > Connections; desktop Settings >
+  Connections. Migration 0023 (tables `connections`, `connection_busy`, `connection_invoices`,
+  `connection_seen`, `connection_drafts`). Limits FL-190 to FL-199; runbook docs/runbooks/connections.md.
+- **D-158 Push alerts and hold-to-talk on the phone (lane `pushvoice`, 2026-12-13).** Push goes through the
+  Expo push service (one adapter for APNs and FCM, `src/adapters/push/` with a port and a fake; Expo's
+  current docs read 2026-12-13), off unless `pnpm phone:api` runs with `PHONE_PUSH=expo`; the optional
+  `EXPO_ACCESS_TOKEN` (enhanced push security) is Bobby's and is sent only as a header. The phone sends
+  its Expo push token only after the owner turns alerts on (`POST /push/token`); tokens are kept per
+  device in migration 0024 (`owner_agent_phone_push_tokens`, `_messages`, `_items`; the `owner_agent_phone_`
+  prefix closes them to both runtime roles by statement 9), dropped on unpair, on `DeviceNotRegistered`
+  (ticket or receipt read 15 minutes later) and on turning off. A beat (default 20 s) in the phone API
+  pushes what is new since the phone opted in (alerts, approvals, assistant questions, reminders,
+  briefs, answers to phone asks), once per phone (keyed SHA-256 digests, no ids kept in the clear), in
+  fixed words with no customer data, money or model text; urgent owner alerts only are time-sensitive.
+  Limits per phone: ordinary every 2 minutes and 12 an hour, urgent every 15 s and 30 an hour; several
+  things go as one. Voice: `POST /voice/hear` takes one WAV (iPhone, linear PCM 16 kHz) or M4A (Android,
+  AAC) of at most 60 s and 2.5 MB, its length read from the file, heard through the existing voice port
+  (`PHONE_VOICE=voicebox|elevenlabs`, off by default; the port gains an optional `media_type`, and the
+  voice box refuses M4A unsent) and returns only the words, which the app puts in the Ask box for the
+  owner to check before `POST /ask`. No spoken approvals from the phone: the route never reaches the
+  owner voice desk, and approvals stay a tap and Face ID. `GET /voice/reply/:task_id` speaks a finished
+  answer for a voice ask when the owner turned "Read answers aloud" on. Contract:
+  docs/mobile/api-contract.md, section "pushvoice". Bobby's steps (Expo project, Apple Developer
+  Program and APNs key, Firebase FCM V1 key, Expo access token, voice key): mobile/README.md.
+- **D-161 Review fixes for the five 2026-12-13 lanes (review `stages/07_review/output/2026-12-13-myco-gaps-review.md`,
+  2026-12-13).** F-1: a test holds the migration journal's times strictly increasing with `idx` and the tags in
+  order (drizzle skips an older time for good). F-2: the public runtime role holds nothing on the owner's
+  records (`connection_drafts`, `connection_invoices`, `connection_seen`, `owner_routines`, `owner_routine_runs`,
+  `writing_style_...`): statement 9 of the public kind revokes them with the phone tables, the checker reports
+  `reads_owner_records` (`checkRuntimeRole(query, roles, kind)`, default public), preflight and the schema gate
+  skip them as they do the phone tables; `connections` and `connection_busy` stay readable for booking; no
+  migration (grants are statements). F-3: a yes to a calendar visit rebuilds its words from the stored target
+  (title, details, place, calendar name, time zone) and refuses any difference, as Gmail's do. F-4: the admin
+  write inventory counts the style page's writes (29) and checks every table untouched. F-5: one lock file per
+  connection (`var/connections/<name>.lock`, O_EXCL, stale after 2 minutes or a dead pid) around refresh,
+  connect's write and disconnect; a refresh writes back only while the row is connected. Google's revocation
+  ends the whole project permission, so while Gmail or Calendar is still connected the other's disconnect
+  deletes its sign-in here but does not revoke (`revoked: "shared_grant_kept"`, contract addition), and both
+  pages say they share one Google permission. F-6: Gmail reads one chosen label, by default one named
+  "Gandalf", never the whole inbox; an emailed STOP opts out only from a contact's exact stored address, else
+  it is held as uncertain with a task. F-7: erasure deletes the person's connection drafts and invoices;
+  `pnpm retention:purge` ages the connection tables out. F-8 to F-11: the push beat is awaited on stop; answers
+  are capped at 2 MB while streaming; spelled phone numbers and spoken emails are stripped before style
+  learning; the routine reader asks about days in two places and today/tomorrow beside a repeat, and reads
+  "every 15th". Found on a real PostgreSQL 16 and left for a decision (FL-227): the office role cannot DELETE,
+  but the admin's connection and style paths delete rows. Limits FL-220 to FL-229.
+
+- **D-162 The office role deletes from five tables of its own (FL-227, orchestrator, 2026-12-13).** On a real
+  PostgreSQL the office role (`pnpm admin`, `pnpm clock`, `pnpm deliver --approve`) could not run the admin's
+  Read now, Turn off, narrowing, Disconnect, or the style page's reset and learning: each deletes rows. Chosen
+  over moving these to the owner role: the office role gets `DELETE` on exactly `OFFICE_DELETE_TABLES`
+  (`connection_busy`, `connection_drafts`, `connection_invoices`, `connection_seen`,
+  `writing_style_observations`, by exact name, found by an import walk from the office role's commands) and
+  nowhere else. A tenth grant statement grants it for the office kind and revokes it for the public kind, so a
+  role that was the office's loses it when given the public grants; `STATEMENT_COUNT` is 10 for both kinds and
+  no default privilege carries `DELETE`. The checker keeps `excess_table_privileges` for `DELETE` on every other
+  table and for `TRUNCATE`, `TRIGGER` and `REFERENCES` on all of them; a public role holding `DELETE` on one of
+  the five is the new problem `deletes_office_records` (fixed by statement 10, so ignored before applying). The
+  public runtime role gets nothing new. `officeDeleteTables()` refuses a list naming an undeclared,
+  append-only, phone or owner-agent table. Proof: PGlite role tests and `tests/postgres/office_delete_role.pgtest.ts`
+  on a throwaway PostgreSQL 16. Existing databases need `pnpm db:grant-runtime --office` re-run (FL-230).
+  Limits FL-230 to FL-234.
+
+- **D-163 Re-review fixes N-1 to N-6, and the mobile config check allows the microphone (orchestrator lane,
+  2026-12-13).** From `stages/07_review/output/2026-12-13-myco-gaps-re-review.md`. N-1: both Google
+  disconnects take one Google-wide vault lock (`google`, always before the connection's own lock; nothing
+  takes them the other way round) around the sibling check, revoke, remove and record; only a sibling that is
+  `connected` and whose saved sign-in reads back keeps the shared grant, so the second of two simultaneous
+  disconnects, or one beside a `needs_reconnect` sibling, revokes. N-2: a stale vault lock is removed only by
+  the waiter holding an O_EXCL breaker file named for that lock's exact text (the scheme of the spool's
+  `lock_file.ts`, synchronous here), after reading that it is unchanged; nothing is renamed or put back, and a
+  holder releases through the same path. Locks record host and pid namespace; one written elsewhere is judged
+  by age only, and an empty lock or breaker file by age only. N-3: erasing a contact deletes a connection draft
+  tied to their appointment always, and a draft or invoice found by address only when no other contact that is
+  not erased holds that address; otherwise the rows stay and are counted as kept. The four counts are in
+  `DeletionCounts`, the `contact_deleted` tombstone and the dry run. N-4: an emailed STOP matches one contact's
+  stored address in full, letter case aside; forgery stays FL-224. N-5: `pnpm connect` help names the
+  "Gandalf" label default. N-6: `stripPersonal` returns "" for text over 8000 characters (nothing learned)
+  and bounds the spoken-email pattern's "dot" chains. Mobile (CI on PR 2): `config:check` requires
+  `RECORD_AUDIO` to stay unblocked for hold-to-talk (D-158) and still requires storage and overlay to be
+  blocked. N-7 not changed. Limits FL-235 to FL-239.

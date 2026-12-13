@@ -85,9 +85,10 @@ jobs:
           pnpm audit --audit-level high
 
   # The phone app (mobile/): its own lockfile, installed with no install scripts, then its
-  # typecheck and its tests. No working-directory (not allowlisted): --prefix instead.
+  # typecheck, its tests, and its resolved store config for each build variant (expo config,
+  # network off; D-159). No working-directory (not allowlisted): --prefix instead.
   mobile:
-    name: mobile (npm ci, tsc, jest)
+    name: mobile (npm ci, tsc, jest, expo config)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -101,6 +102,7 @@ jobs:
       - run: npm ci --prefix mobile --ignore-scripts
       - run: npm --prefix mobile run typecheck
       - run: npm --prefix mobile test
+      - run: npm --prefix mobile run config:check
 
   postgres:
     name: postgres (pnpm test:pg)

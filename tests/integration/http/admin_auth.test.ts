@@ -6,6 +6,7 @@ import {
 	basic,
 	buildFixtureLogin,
 	checksumAllTables,
+	checksumDatabase,
 	createAdminFixture,
 	FIXTURE_PASSWORD,
 	FIXTURE_USER,
@@ -261,6 +262,7 @@ describe("read-only", () => {
 
 	test("every route leaves every table untouched", async () => {
 		const before = await checksumAllTables(fx.deps);
+		const everything = await checksumDatabase(fx.deps);
 		for (const url of listRoutes(fx)) {
 			await fx.app.inject({
 				method: "GET",
@@ -269,14 +271,21 @@ describe("read-only", () => {
 			});
 		}
 		expect(await checksumAllTables(fx.deps)).toEqual(before);
+		expect(await checksumDatabase(fx.deps)).toEqual(everything);
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six, the connections' five (D-157) and the style page's five (D-155, review F-4)", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(13);
+		expect(printed.match(/POST/g)).toHaveLength(29);
+		for (const style of ["reset", "sample", "preview"])
+			expect(printed).toContain(`${style} (POST)`);
 		expect(printed).toContain("photo (POST)");
+		expect(printed).toContain("uses (POST)");
+		expect(printed).toContain("sync (POST)");
+		expect(printed).toContain("disconnect (POST)");
+		expect(printed).toContain("drafts/:id (POST)");
 		expect(printed).toContain("look (POST)");
 		expect(printed).toContain("propose (POST)");
 		expect(printed).toContain("kill (POST)");
@@ -287,6 +296,8 @@ describe("read-only", () => {
 		expect(printed).toContain("photos (GET, POST)");
 		expect(printed).toContain(":act (POST)");
 		expect(printed).toContain(":answer (POST)");
+		for (const routine of ["save", "pause", "resume", "run", "delete"])
+			expect(printed).toContain(`${routine} (POST)`);
 	});
 
 	test("every one of them is behind the login and refuses another site's form", async () => {
@@ -305,10 +316,27 @@ describe("read-only", () => {
 			`/jobs/${id}/photos`,
 			`/jobs/${id}/photos/${id}/remove`,
 			"/approvals/message/approve",
+			"/routines/propose",
+			"/routines/save",
+			`/routines/${id}/pause`,
+			`/routines/${id}/resume`,
+			`/routines/${id}/run`,
+			`/routines/${id}/delete`,
+			"/connections/gmail/switch",
+			"/connections/gmail/uses",
+			"/connections/gmail/sync",
+			"/connections/gmail/disconnect",
+			`/connections/drafts/${id}`,
+			"/settings/style/switch",
+			"/settings/style/save",
+			"/settings/style/reset",
+			"/settings/style/sample",
+			"/settings/style/preview",
 		];
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed.match(/POST/g)).toHaveLength(writes.length);
-		const before = await checksumAllTables(fx.deps);
+		// Every table there is, the style and connection tables included (review F-4).
+		const before = await checksumDatabase(fx.deps);
 		for (const [i, url] of writes.entries()) {
 			const post = (headers: Record<string, string>) =>
 				fx.app.inject({
@@ -340,6 +368,6 @@ describe("read-only", () => {
 				expect(res.statusCode, `${url} ${JSON.stringify(headers)}`).toBe(403);
 			}
 		}
-		expect(await checksumAllTables(fx.deps)).toEqual(before);
+		expect(await checksumDatabase(fx.deps)).toEqual(before);
 	});
 });

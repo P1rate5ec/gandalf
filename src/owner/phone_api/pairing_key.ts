@@ -1,12 +1,17 @@
+import { randomBytes } from "node:crypto";
 import {
 	closeSync,
 	fstatSync,
+	fsyncSync,
+	linkSync,
 	mkdirSync,
 	openSync,
 	readFileSync,
+	statSync,
+	unlinkSync,
 	writeSync,
 } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { RandomBytes } from "../../services/owner/phone_pairing.js";
 
 /*
@@ -62,7 +67,13 @@ export function readPairingKey(path: string): PairingKeyRead {
 	}
 }
 
-/** The key; made first when there is none (`pnpm phone:pair`). Never replaces a file that exists. */
+/**
+ * The key; made first when there is none (`pnpm phone:pair`). Never replaces a file that exists.
+ * Re-review R6: the key is written whole to a temporary file (0600, `wx`), flushed to disk, then
+ * hard-linked to its name, so the name only ever points at a complete key. `EEXIST` on the link
+ * means another `phone:pair` made it first: that one is used. The temporary name is removed either
+ * way; a crash leaves at most a stray `.phone_pairing.key.<random>.tmp`, never a half key.
+ */
 export function ensurePairingKey(
 	path: string,
 	random: RandomBytes,
@@ -72,35 +83,65 @@ export function ensurePairingKey(
 	const bytes = random(PAIRING_KEY_BYTES);
 	if (bytes.length !== PAIRING_KEY_BYTES)
 		throw new Error("ensurePairingKey: not enough random bytes");
-	mkdirSync(dirname(path), { recursive: true, mode: DIR_MODE });
+	const folder = dirname(path);
+	mkdirSync(folder, { recursive: true, mode: DIR_MODE });
+	const temp = join(
+		folder,
+		`.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
+	);
 	let fd: number;
 	try {
-		fd = openSync(path, "wx", FILE_MODE);
-	} catch (error) {
-		// Made by another phone:pair at the same moment: use that one.
-		if ((error as { code?: unknown }).code === "EEXIST")
-			return readPairingKey(path);
+		fd = openSync(temp, "wx", FILE_MODE);
+	} catch {
 		return { ok: false, reason: "unreadable" };
 	}
 	try {
-		writeSync(fd, `${Buffer.from(bytes).toString("hex")}\n`);
+		try {
+			writeSync(fd, `${Buffer.from(bytes).toString("hex")}\n`);
+			fsyncSync(fd);
+		} finally {
+			closeSync(fd);
+		}
+		try {
+			linkSync(temp, path);
+		} catch (error) {
+			// Made by another phone:pair at the same moment: use that one.
+			if ((error as { code?: unknown }).code !== "EEXIST")
+				return { ok: false, reason: "unreadable" };
+		}
 	} finally {
-		closeSync(fd);
+		try {
+			unlinkSync(temp);
+		} catch {
+			// Already gone: nothing to clean.
+		}
 	}
 	return readPairingKey(path);
 }
 
 /**
- * For `pnpm phone:api`: the key as it is when a phone pairs. The server may start before the
- * first `pnpm phone:pair` makes the key, so it is read at each pairing until found, then kept.
- * Undefined (no key, or one that is not safe to use): no code can match, and pairing is refused.
+ * For `pnpm phone:api`: the key as it is when a phone pairs (re-review R1). The file is looked at
+ * on every pairing, before any code is compared: while its inode, size, modification and change
+ * times are those of the read kept, the kept key is used; otherwise it is read again. So a key
+ * moved away, replaced, restored from backup or made readable by others is followed at once, and
+ * a right code under a new key is never counted as a wrong try.
+ * Undefined (no key, or one that is not safe to use): no code can match, and pairing is refused
+ * without counting.
  */
 export function pairingKeySource(path: string): () => Uint8Array | undefined {
-	let found: Uint8Array | undefined;
+	let kept: { readonly mark: string; readonly key: Uint8Array } | undefined;
 	return () => {
-		if (found !== undefined) return found;
+		let mark: string;
+		try {
+			const s = statSync(path, { bigint: true });
+			mark = `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}:${s.mode}`;
+		} catch {
+			kept = undefined;
+			return undefined;
+		}
+		if (kept !== undefined && kept.mark === mark) return kept.key;
 		const read = readPairingKey(path);
-		if (read.ok) found = read.key;
-		return found;
+		kept = read.ok ? { mark, key: read.key } : undefined;
+		return kept?.key;
 	};
 }

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import {
+	APPEND_ONLY_TABLES,
 	NO_ACCESS_TABLES,
+	noAccessTables,
+	OFFICE_DELETE_TABLES,
+	PUBLIC_NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
 	WORKER_WRITE_TABLES,
@@ -28,7 +32,15 @@ const OWNER_REVOKE =
 const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
 /** The ninth: nothing at all on the owner's phones and pairing codes. */
 const NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
+/** The public kind's ninth (review F-2, D-161): the phone tables and the owner's records. */
+const PUBLIC_NO_ACCESS_REVOKE =
+	'REVOKE ALL ON TABLE public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_routine_runs", public."owner_routines", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
+/** The tenth (FL-227, D-162): DELETE on the office's five tables, given to the office and taken from public. */
+const OFFICE_DELETE_LIST =
+	'public."connection_busy", public."connection_drafts", public."connection_invoices", public."connection_seen", public."writing_style_observations"';
+const OFFICE_DELETE_GRANT = `GRANT DELETE ON TABLE ${OFFICE_DELETE_LIST} TO "nick_runtime";`;
+const PUBLIC_DELETE_REVOKE = `REVOKE DELETE ON TABLE ${OFFICE_DELETE_LIST} FROM "nick_runtime";`;
 const revoked = (kind?: "public" | "office") =>
 	[
 		...(runtimeRoleStatements(ROLES, kind)[7] ?? "").matchAll(
@@ -43,22 +55,102 @@ const RELEASE = "src/services/owner/outbound_approval.ts";
 const BAD_NAMES = ["Nick", "a;drop", "", "a".repeat(64)];
 
 describe("runtimeRoleStatements", () => {
-	test("builds exactly the nine grant statements for nick_runtime and nick_owner", () => {
+	test("builds exactly the ten grant statements for nick_runtime and nick_owner", () => {
 		const built = runtimeRoleStatements({
 			runtime_role: "nick_runtime",
 			owner_role: "nick_owner",
 		});
 		expect(built.slice(0, 7)).toEqual(EXPECTED);
-		expect(built).toHaveLength(9);
+		expect(built).toHaveLength(10);
 		expect(built[7]).toMatch(OWNER_REVOKE);
-		expect(built[8]).toBe(NO_ACCESS_REVOKE);
+		// The default kind is public.
+		expect(built[8]).toBe(PUBLIC_NO_ACCESS_REVOKE);
+		expect(built[9]).toBe(PUBLIC_DELETE_REVOKE);
+		const office = runtimeRoleStatements(ROLES, "office");
+		expect(office).toHaveLength(10);
+		expect(office.slice(0, 7)).toEqual(EXPECTED);
+		expect(office[8]).toBe(NO_ACCESS_REVOKE);
+		expect(office[9]).toBe(OFFICE_DELETE_GRANT);
+	});
+
+	// FL-227 (D-162): the admin's Read now, Turn off, Disconnect and style page delete rows as the
+	// office role; exactly these five tables, by name, and never an audit, phone or agent table.
+	test("the tenth gives the office DELETE on its five tables only, and takes it from public", () => {
+		expect([...OFFICE_DELETE_TABLES]).toEqual([
+			"connection_busy",
+			"connection_drafts",
+			"connection_invoices",
+			"connection_seen",
+			"writing_style_observations",
+		]);
+		for (const table of OFFICE_DELETE_TABLES) {
+			expect(declared()).toContain(table);
+			expect(APPEND_ONLY_TABLES as readonly string[]).not.toContain(table);
+			expect(NO_ACCESS_TABLES).not.toContain(table);
+			expect(table.startsWith("owner_agent_")).toBe(false);
+			// The public processes never delete, so they never needed it.
+			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
+		}
+		for (const kind of ["public", "office"] as const) {
+			const built = runtimeRoleStatements(ROLES, kind);
+			// Only the tenth names DELETE, and no statement grants TRUNCATE, TRIGGER or REFERENCES.
+			for (const [i, statement] of built.entries()) {
+				if (i !== 9) expect(statement, `${kind} ${i}`).not.toMatch(/DELETE/);
+				expect(statement, `${kind} ${i}`).not.toMatch(
+					/TRUNCATE|TRIGGER|REFERENCES|\bALL PRIVILEGES\b/,
+				);
+			}
+			// No default privilege carries DELETE: a new table gets none.
+			for (const statement of built.filter((s) =>
+				s.startsWith("ALTER DEFAULT"),
+			))
+				expect(statement).not.toMatch(/DELETE/);
+		}
+	});
+
+	// Review F-2 (2026-12-13, D-161): drafts, customer invoices, mailbox ids, routines and the
+	// learned style are the owner's; the processes a stranger reaches read none of them.
+	test("the public kind's ninth also takes the owner's records; the office keeps them; booking keeps the calendar", () => {
+		expect([...PUBLIC_NO_ACCESS_TABLES].sort()).toEqual([
+			"connection_drafts",
+			"connection_invoices",
+			"connection_seen",
+			"owner_routine_runs",
+			"owner_routines",
+			"writing_style_observations",
+			"writing_style_settings",
+		]);
+		// Every declared style table, a new one too.
+		for (const name of declared().filter((n) => n.startsWith("writing_style_")))
+			expect(PUBLIC_NO_ACCESS_TABLES).toContain(name);
+		// Booking reads the calendar's busy times (src/services/booking.ts calendarBusy).
+		for (const name of ["connections", "connection_busy"]) {
+			expect(declared()).toContain(name);
+			expect(noAccessTables("public")).not.toContain(name);
+		}
+		expect([...noAccessTables("public")].sort()).toEqual(
+			[...NO_ACCESS_TABLES, ...PUBLIC_NO_ACCESS_TABLES].sort(),
+		);
+		expect(noAccessTables("office")).toEqual(NO_ACCESS_TABLES);
+		for (const table of PUBLIC_NO_ACCESS_TABLES) {
+			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
+			expect(WORKER_WRITE_TABLES as readonly string[]).not.toContain(table);
+		}
+		const built = runtimeRoleStatements(ROLES, "public");
+		expect(built[8]).toBe(PUBLIC_NO_ACCESS_REVOKE);
+		// After it only the tenth, which takes DELETE away and grants nothing.
+		expect(built.slice(9)).toEqual([PUBLIC_DELETE_REVOKE]);
 	});
 
 	// Review M1 (2026-12-13): a public process read pairing-code digests and broke them offline.
-	test("the ninth takes every privilege on the phone tables from both kinds, last", () => {
+	test("the ninth takes every privilege on the phone tables from both kinds, and nothing after grants them back", () => {
 		expect([...NO_ACCESS_TABLES].sort()).toEqual([
 			"owner_agent_phone_devices",
 			"owner_agent_phone_pairing_codes",
+			// Lane pushvoice (D-158): the push tokens, messages and told things.
+			"owner_agent_phone_push_items",
+			"owner_agent_phone_push_messages",
+			"owner_agent_phone_push_tokens",
 		]);
 		// Every declared phone table, a new one too.
 		expect([...NO_ACCESS_TABLES].sort()).toEqual(
@@ -68,10 +160,19 @@ describe("runtimeRoleStatements", () => {
 		);
 		for (const kind of ["public", "office"] as const) {
 			const built = runtimeRoleStatements(ROLES, kind);
-			expect(built.at(-1), kind).toBe(NO_ACCESS_REVOKE);
-			// Nothing after it grants them back.
-			expect(built.indexOf(NO_ACCESS_REVOKE), kind).toBe(built.length - 1);
+			const ninth = built[8] ?? "";
+			for (const table of NO_ACCESS_TABLES)
+				expect(ninth, `${kind} ${table}`).toContain(`public."${table}"`);
+			expect(ninth, kind).toMatch(/^REVOKE ALL ON TABLE /);
+			// Nothing after it grants them back: the tenth names none of this kind's tables, or
+			// only revokes.
+			for (const after of built.slice(9)) {
+				if (after.startsWith("REVOKE ")) continue;
+				for (const table of noAccessTables(kind))
+					expect(after, `${kind} ${table}`).not.toContain(`public."${table}"`);
+			}
 		}
+		expect(runtimeRoleStatements(ROLES, "office")[8]).toBe(NO_ACCESS_REVOKE);
 		for (const table of NO_ACCESS_TABLES) {
 			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
 			expect(WORKER_WRITE_TABLES as readonly string[]).not.toContain(table);

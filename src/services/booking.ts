@@ -1,6 +1,11 @@
-import { and, eq, gt, lt, ne } from "drizzle-orm";
+import { and, eq, gt, lt, ne, sql } from "drizzle-orm";
 import type { BusinessConfig } from "../config/business.js";
-import { appointments, leads } from "../db/schema.js";
+import {
+	appointments,
+	connectionBusy,
+	connections,
+	leads,
+} from "../db/schema.js";
 import {
 	type AppointmentType,
 	type AvailabilityRules,
@@ -110,7 +115,39 @@ async function bookedIntervals(
 		.select({ starts_at: appointments.startsAt, ends_at: appointments.endsAt })
 		.from(appointments)
 		.where(and(...conditions));
-	return rows;
+	return [...rows, ...(await calendarBusy(db, range, pad))];
+}
+
+/**
+ * Busy times read from the owner's Google Calendar (D-157), only while that connection is on with
+ * "See when you're busy": they block a slot exactly as a booked visit does.
+ */
+async function calendarBusy(
+	db: DbOrTx,
+	range: Interval,
+	pad: number,
+): Promise<Interval[]> {
+	return db
+		.select({
+			starts_at: connectionBusy.startsAt,
+			ends_at: connectionBusy.endsAt,
+		})
+		.from(connectionBusy)
+		.innerJoin(
+			connections,
+			and(
+				eq(connections.name, "calendar"),
+				eq(connections.state, "connected"),
+				eq(connections.switchedOn, true),
+				sql`${connections.uses} ? 'busy_times'`,
+			),
+		)
+		.where(
+			and(
+				gt(connectionBusy.endsAt, new Date(range.starts_at.getTime() - pad)),
+				lt(connectionBusy.startsAt, new Date(range.ends_at.getTime() + pad)),
+			),
+		);
 }
 
 export type FindSlotsResult =

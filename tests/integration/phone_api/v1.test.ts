@@ -171,6 +171,7 @@ describe("identity", () => {
 				route: "/m/v1/ask/:id",
 				method: "GET",
 				error_class: "TypeError",
+				request_id: failed.headers["x-request-id"],
 			},
 		]);
 		const text = JSON.stringify(lines);

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import { stylePort } from "../../../src/cli/style_port.js";
 import {
 	appointments,
 	calls,
@@ -227,8 +228,10 @@ export async function createAdminFixture(
 		decision: "counter",
 		result: {},
 	});
+	// The style port as `pnpm admin` passes it (review F-4, D-161), so every real write is counted.
 	const app = buildAdminApp({
 		services: deps,
+		style: stylePort(deps),
 		login: await buildFixtureLogin(),
 	});
 	prepare?.(app);
@@ -323,8 +326,11 @@ export function listRoutes(fx: AdminFixture): string[] {
 		"/resale/sales",
 		"/assistant",
 		"/unanswered",
+		"/routines",
 		"/more",
 		"/settings",
+		"/settings/style",
+		"/connections",
 		...OFFICE_LIST_PAGES.map((page) => page.path),
 		...OFFICE_FORM_PAGES.map((page) => page.path),
 		"/healthz",

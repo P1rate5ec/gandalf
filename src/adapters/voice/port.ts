@@ -12,7 +12,15 @@ export interface SpeechSynthesisRequest {
 export interface SpeechTranscriptionRequest {
 	readonly audio: Uint8Array;
 	readonly signal: AbortSignal;
+	/**
+	 * What the bytes are. Absent: WAV (the owner page and the voice loop send WAV). The phone sends
+	 * WAV from an iPhone and M4A (AAC) from Android (D-158); an adapter that cannot read a type
+	 * refuses it with `bad_audio` before sending anything.
+	 */
+	readonly media_type?: SpeechMediaType;
 }
+
+export type SpeechMediaType = "audio/wav" | "audio/mp4";
 
 export interface VoiceAdapter {
 	synthesize(request: SpeechSynthesisRequest): Promise<Uint8Array>;

@@ -19,11 +19,18 @@ OWNER_DATABASE_URL=postgres://<owner role>@127.0.0.1:5432/<database> pnpm phone:
 |---|---|---|
 | `PHONE_API_HOST` | `127.0.0.1` | Where it listens. Leave it unless you mean to: `0.0.0.0` opens it to every network the computer is on. |
 | `PHONE_API_PORT` | `4340` | Its port. |
+| `PHONE_API_ALLOWED_HOSTS` | none | Comma-separated names the phone may use for this computer, such as `<computer>.<tailnet>.ts.net`. The loopback names (`localhost`, `127.0.0.1`, `::1`) and a named `PHONE_API_HOST` are always allowed; any other name gets `421 wrong_host` (FL-161). Required when `PHONE_API_HOST` is `0.0.0.0`. |
+| `LOG_LEVEL` | `info` | One JSON line per refused-as-too-many request (`warn`) and per failed request (`error`), each with its request id; never a token, body or query. |
 | `OWNER_DATABASE_URL` | none (required) | As for `pnpm owner:server`. |
 | `OWNER_BUSINESS_CONFIG`, `SITE_LINK_SECRET`, `RESALE_DIR`, `OWNER_AGENT_*`, `ANTHROPIC_API_KEY` | as `pnpm owner:server` | The assistant behind Ask. Without a model key Ask answers "the assistant is off"; everything else works. |
 
 It refuses to start with `NODE_ENV=production`, and the database must already be migrated
-(`pnpm db:migrate`, migration 0019 adds the paired phones).
+(`pnpm db:migrate`, migration 0019 adds the paired phones). At start it compares the migrations the
+code ships with the ones the database has had, and refuses with the missing names (re-review R5).
+It stops cleanly on Ctrl-C or SIGTERM: requests in flight finish (at most 15 s), then the assistant
+and the database close; a second Ctrl-C stops at once. Each phone may send 120 requests at once and 4
+a second after that; past that it gets `429` with `Retry-After` (FL-162). For production use, see
+`docs/runbooks/phone_production.md`.
 
 In the test drive (`pnpm testdrive`) it starts by itself on `127.0.0.1:4340` over the fictional
 business, and the test drive prints the pairing command to run.
@@ -44,8 +51,10 @@ OWNER_DATABASE_URL=... pnpm phone:pair --url <base url>
   `PHONE_PAIRING_KEY_FILE`). The first `pnpm phone:pair` makes it (mode 0600, its folder 0700);
   `pnpm phone:api` reads it when a phone pairs. Never copy, commit or share it. If it is ever readable by
   others, `pnpm phone:pair` refuses until `chmod 600` is run on it. Deleting it only stops codes not yet
-  used; phones already paired keep working. If you delete or replace it, restart `pnpm phone:api`
-  before the next `pnpm phone:pair`, or the new code is refused as wrong (FL-168).
+  used; phones already paired keep working. A running `pnpm phone:api` notices a key file that was
+  replaced, removed or made readable by others at the next pairing, before it compares the code, so
+  no restart is needed (FL-168, closed by re-review R1). The key is written whole and then linked into
+  place, so no one ever reads half a key (R6).
 - The public and office database roles cannot read the phone tables at all: re-run
   `pnpm db:grant-runtime` for both roles after this change (docs/database_roles.md, statement 9).
 - `--url` is the address the phone will use, ending in `/m/v1`. It must be `https://`, or `http://` to
@@ -74,7 +83,8 @@ Tailscale makes a private network of your own devices; nothing is opened to the 
    ```
 
    This serves `https://<computer>.<tailnet>.ts.net/` to your tailnet only (not `tailscale funnel`,
-   which would open it to the internet: do not use funnel for this).
+   which would open it to the internet: do not use funnel for this). Start `pnpm phone:api` with
+   `PHONE_API_ALLOWED_HOSTS=<computer>.<tailnet>.ts.net` so the Host check accepts that name.
 3. Pair with that address: `pnpm phone:pair --url https://<computer>.<tailnet>.ts.net/m/v1`.
 4. Check from the phone's browser: `https://<computer>.<tailnet>.ts.net/m/v1/healthz` shows
    `{"ok":true,"version":1}`. Every other address needs the app's token.
@@ -100,6 +110,18 @@ negotiation policy, deleting a contact, and the computer-control setup stay on t
 asks the phone's Face ID first, and the computer acts only if what the phone showed is still what is
 on record.
 
+## 5a. Push alerts and voice (off until you turn them on)
+
+Both are off by default (D-158). The accounts and keys are yours to make; the steps are in
+`mobile/README.md` ("Turning on real push", "Turning on voice"). On the computer, start the phone API
+with, for example:
+
+    PHONE_PUSH=expo EXPO_ACCESS_TOKEN=<your token> PHONE_VOICE=voicebox VOICEBOX_PORT=4399 pnpm phone:api
+
+Its first line says `push alerts on|off, voice off|voicebox|elevenlabs`. A wrong setting stops it with
+the setting's name (never its value). Run `pnpm db:migrate` first (migration 0024), then re-run
+`pnpm db:grant-runtime` for both roles so the new push tables are closed to them.
+
 ## 6. If something is wrong
 
 | Sign | Cause and fix |
@@ -109,3 +131,12 @@ on record.
 | Ask says the assistant is off | No model key in the phone API's shell. |
 | `phone API: OWNER_DATABASE_URL is missing` | Set it, as for `pnpm owner:server`. |
 | `schema is behind` | Run `pnpm db:migrate` (as the owner role). |
+| `the database has not had every migration (missing: ...)` | Run `pnpm db:migrate` (as the owner role), then start again. |
+| `wrong_host` (421) | The phone used a name not in `PHONE_API_ALLOWED_HOSTS`. Add the name `pnpm phone:pair --url` used, restart `pnpm phone:api`. |
+| `rate_limited` (429) | Too many requests at once; the app waits and tries again. Many in a row from a paired phone means something on it is looping: look at the log lines `phone_api_rate_limited`. |
+| Settings: "no Expo project yet" | `eas init` has not been run for the app build (mobile/README.md, push step 1). |
+| Settings: "isn't sending alerts yet" | The phone API runs without `PHONE_PUSH=expo`. |
+| Settings: "alert address stopped working" | Apple or Google dropped the token (app deleted, restored phone). Turn alerts off and on. |
+| Test alert `push_failed` | The push service refused: check the access token and the APNs or FCM key in `eas credentials`. |
+| Hold-to-talk says voice is off | `PHONE_VOICE` is not set for the phone API. |
+| Android: "could not hear that recording" | `PHONE_VOICE=voicebox` reads WAV only; use ElevenLabs for Android, or an iPhone. |

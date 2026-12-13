@@ -398,5 +398,274 @@ Both go into the SIMULATED outbox only; `simulated` counts messages written ther
 
 Appointment book/move/cancel, job create/complete, change orders, job photo describe and remove, suppliers and
 purchase requests, price book, listings, buying leads and limits, sales and returns, campaigns and offer
-policies, consent and complaints, voice (`/api/hear`, `/api/speak`), business facts. All of these remain reachable through Ask (the assistant's tools, each
+policies, consent and complaints, the owner page's voice desk (`/api/hear`, `/api/speak`, which can decide approvals by voice; the phone has its own hold-to-talk without that, see pushvoice), business facts. All of these remain reachable through Ask (the assistant's tools, each
 gated act still asking for the owner's yes) and on the computer.
+
+## prodready (2026-12-13, D-159)
+
+Additions to every route of v1 and v2. No route, request or answer shape changes; an older app keeps
+working, and shows the two new refusals by their `message`.
+
+1. **Host check (FL-161).** The server answers only when the `Host` header names one of its allowed
+   names: `localhost`, `127.0.0.1`, `::1`, a named `PHONE_API_HOST`, and each name in
+   `PHONE_API_ALLOWED_HOSTS` (case ignored, port ignored). Otherwise, on every route including
+   `/healthz` and `/pair`, before the token is read: `421 {"error":"wrong_host","message":...}`.
+2. **Rate limits (FL-162),** token buckets in the server's memory (a restart refills them):
+   - each paired phone, every signed-in route: 120 at once, 4 a second after;
+   - `POST /pair`: each code about to be compared, by caller address: 10 at once, 1 every 6 s (a body
+     with a bad name is `400` and costs nothing; the five-wrong-codes lockout still applies);
+   - a missing or wrong token, by caller address: 30 at once, 1 every 2 s. The lookup runs first, so a
+     paired phone behind the same address (Tailscale serve) is never slowed by it.
+   Past a bucket: `429 {"error":"rate_limited","message":...}` with `Retry-After: <seconds>` (at least 1).
+3. **Request id.** Every answer carries `X-Request-Id` (a UUID the server makes; one the phone sends is
+   ignored). The server's log lines for a refusal-as-too-many and for a failed request carry the same id.
+4. **The app** refuses an answer whose final address (`Response.url`, when the platform reports it) is
+   not on the paired base's origin (re-review R2), shows `rate_limited` and `wrong_host` in plain words,
+   and says a change that got no answer in time may have been done (`no_answer`, never "nothing was
+   sent").
+## style (2026-12-13, lane style, D-155)
+
+The owner's writing style: drafts Gandalf writes to customers can sound like him. Same base, token, error
+shape and rules as v1 and v2; served by the same `pnpm phone:api` (`src/owner/phone_api/routes_style.ts`).
+Built and tested in simulation (`tests/integration/phone_api/style.test.ts`). `/healthz` versions are
+unchanged (`[1, 2]`): a computer from before this section answers these routes `404 not_found`, and the app
+shows that as an error with a retry.
+
+The style is **off** until the owner turns it on. While off, nothing is learned from his messages and no
+draft is changed. It is learned only from: a message of his own (`owner_draft`: written on the phone, on the
+computer's pages or by his assistant at his asking) that he approved as written (weight 1); his change to any
+waiting message's words (weight 3, the strongest sign: the common words he took out and put in are counted);
+and a message he pastes (weight 2). Nothing is learned from fewer than three. No message is kept: customer
+names, numbers, addresses, emails, links and card numbers are taken out first, and only greeting and sign-off
+shapes, counts, and phrases of common words (a fixed vocabulary) are stored. Business facts and prices never
+come from a style.
+
+```ts
+type StyleParts = {
+  greeting: string | null;      // "Hi {name}," ({name}: the customer's first name); null: none
+  sign_off: string | null;      // "Thanks," ; null: none
+  formality: "casual" | "neutral" | "formal";
+  length: "short" | "medium" | "long";
+  emoji: "never" | "sometimes" | "often";
+  phrases: string[];            // at most 12 when set, 8 when learned
+  avoid: string[];              // words he never uses; at most 20
+};
+type StyleView = {
+  enabled: boolean; ready: boolean;                     // ready: three or more messages
+  evidence: { approved: number; edited: number; samples: number };
+  learned: Partial<StyleParts>;                         // a part is missing while there is not enough
+  overrides: Partial<StyleParts>;                       // what he set; it wins over learned
+  effective: StyleParts;                                // what is used
+  updated_at: string | null;
+};
+type StyleChange = { code: "greeting" | "sign_off" | "contractions" | "full_forms"; words: string };
+## connections (2026-12-13, D-157)
+
+Same base, token, error shape, time and money rules as v1. Built and tested in simulation only
+(`tests/integration/phone_api/connections.test.ts`, fakes for Google and Intuit). Gmail, Google
+Calendar and QuickBooks Online. **Connecting is never done from the phone**: the owner runs
+`pnpm connect <name>` on the computer and signs in in his own browser; the phone only shows that
+command. No token, client id, secret or scope grant crosses this API. Everything starts off. A server
+older than this section answers `404` for these routes; the app then hides More > Connections' data
+and shows its error view.
+
+`name` is `gmail`, `calendar` or `quickbooks`; anything else is `404 not_found`.
+
+```ts
+type ConnectionState = "not_connected" | "off" | "on" | "needs_reconnect";
+type ConnectionUse = { key: string; title: string; plain: string; on: boolean; granted: boolean };
+type Connection = {
+  name: "gmail" | "calendar" | "quickbooks"; title: string; about: string;
+  state: ConnectionState;
+  account: string | null;          // the Gmail address, the primary calendar's name, or the QuickBooks company
+  uses: ConnectionUse[];           // granted: the sign-in allowed it; only a granted use can be on
+  scopes: string[];                // what the provider granted, for display only
+  settings: { gmail_label: string | null; calendars: number; write_calendar: string | null;
+              environment: "sandbox" | "production" | null };
+                                   // gmail_label: the name of the one label read; null = none chosen,
+                                   // so nothing is read (2026-12-13, D-161: never the whole inbox by
+                                   // default; a label named "Gandalf" is used when there is one)
+  connected_at: string | null; last_sync_at: string | null;
+  last_sync: "never" | "ok" | "failed"; last_sync_note: string | null;
+  connect_command: string;         // e.g. "pnpm connect gmail"; shown, never run by the phone
+  waiting: number;                 // drafts of this connection waiting in Approve
+};
+```
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /style` | | `StyleView` |
+| `POST /style` | `{ "overrides": Partial<StyleParts> }` (all at once; a part left out is learned) | `StyleView`; `422 bad_style` (a number, link, address, card, stray brace, or unknown key) |
+| `POST /style/switch` | `{ "on": boolean }` | `StyleView` |
+| `POST /style/reset` | `{ "confirm": true }` | `StyleView` (learned and set both forgotten; on or off stays) |
+| `POST /style/samples` | `{ "text": string }` (1 to 2000) | `StyleView`; `422 bad_words` (a card number) |
+| `POST /style/preview` | `{ "text": string, "channel"?: "sms" \| "email" }` | `{ enabled, before, after, changes: StyleChange[], avoided: string[] }`; changes nothing, works while off |
+| `POST /style/messages/:id` (Face ID not needed: nothing is sent) | `{ "shown_sha256": string }` | `{ "outcome": "restyled", "approval_id", "changes" }`, `{ "outcome": "unchanged" }` or `{ "outcome": "changed" }`; `409 style_off`, `409 has_document`, `404 not_found` |
+| `POST /style/templates` | `{ "trigger_id": string, "channel": "sms" \| "email" }` | `{ template_id, version, body, changes, state: "draft" }` or `{ "outcome": "unchanged" }`; `409 style_off`, `404 not_found` |
+
+Rules:
+
+1. **Approval is unchanged.** A styled message is a draft like any other: it waits in `/approvals` with its
+   exact words, and `payload_sha256` is of those words. `POST /style/messages/:id` is the owner's own change of
+   a waiting message's words (as `POST /messages/:id/change`, by the hash shown): after it, the old hash is
+   worth nothing and the app reads `/approvals` again. A restyle is not learned from (the words are the
+   style's, not his).
+2. What code adds: a greeting at the start, a sign-off at the end (before "Reply STOP to opt out."), and short
+   forms made (`casual`) or spelled out (`formal`). Nothing is taken away; a result whose digits, placeholders
+   or STOP wording differ from the original is not used. A `short` writer's text stays within one 160-character
+   text: the sign-off, then the greeting, are left off first. Words he avoids are listed in `avoided`, never
+   changed by code.
+3. `POST /inbox/:contact_id/draft` takes `"style"?: boolean` and answers `body` (the words that wait) and
+   `styled` (whether the style changed them). With the style on and `style` not `false`, his style is put on
+   the words he typed.
+4. `POST /style/templates` makes a **draft** version of a follow-up's wording (from the approved one, else
+   the starter wording) with his style on it. It is used only after he approves it on the computer's
+   follow-up pages, as every wording is.
+5. Messages the computer's office writes (estimates, invoices, change orders, supplier requests) and his
+   assistant's drafts take the style on the computer's side when it is on; the public receptionist's messages
+   never do (restyle them with `POST /style/messages/:id`).
+## recurring (2026-12-13, lane recurring, D-156)
+
+Routines: "Say it once. It's done every week." Served on the same base as v2 (`/healthz` still answers
+`versions: [1, 2]`); a computer from before this section answers `404 not_found` on every route below, and the
+app says so. Code: `src/owner/phone_api/routes_recurring.ts`.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /routines` | | `{ "routines": Routine[] }`, active ones by next run, then paused ones (deleted ones never) |
+| `POST /routines/propose` | `{ "words": string }` (1 to 600) | `{ "proposal": Proposal }`; `422 not_understood` with `reason` and `message` (one plain question to show the owner); `503 timezone_unknown` |
+| `POST /routines` | `{ "schedule": Schedule, "instruction": string, "read_back_sha256": hex64 }`, exactly as proposed | `201 { "routine": Routine }`; `409 changed` (not the read-back shown, or the business zone changed), `409 too_many` (50), `422 not_understood`, `503 timezone_unknown` |
+| `GET /routines/:id` | | `{ "routine": Routine, "runs": Run[] }` (newest first, at most 30) |
+| `POST /routines/:id/pause` | | `{ "routine": Routine }`; `409 already` |
+| `POST /routines/:id/resume` | | `{ "routine": Routine }` (the next run is the next one from now; what passed while paused does not run); `409 already` |
+| `POST /routines/:id/run` | | `202 { "run": Run, "note": string }`; `409 running` (a run of it waits or runs) |
+| `POST /routines/:id/delete` | | `{ "deleted": true }`; a run that had not started is cancelled |
+
+Every `:id` route answers `404 not_found` for an id that is not a routine's.
+
+```ts
+type Schedule =
+  | { kind: "daily"; time: "HH:MM" }
+  | { kind: "weekly"; days: number[]; time: "HH:MM" }            // 0 Sunday .. 6 Saturday, sorted, once each
+  | { kind: "monthly_day"; day: number; time: "HH:MM" }          // 1 .. 28
+  | { kind: "monthly_last_day"; time: "HH:MM" }
+  | { kind: "monthly_weekday"; nth: "first" | "second" | "third" | "fourth" | "last"; weekday: number; time: "HH:MM" };
+// time is the business's wall clock in `timezone`; every instant below is ISO 8601 UTC.
+type Proposal = { schedule: Schedule; timezone: string; instruction: string; read_back: string;
+  question: string /* read_back + " Save?" */; read_back_sha256: string; first_run_at: string };
+type Routine = { id: string; read_back: string; instruction: string; schedule: Schedule; timezone: string;
+  state: "active" | "paused"; next_run_at: string | null; last_run_at: string | null;
+  created_via: "owner_phone" | "assistant" | "inspection_ui"; created_at: string; last_run: Run | null;
+  attention: null | "clock_not_running" | "assistant_not_running"; attention_words: string | null };
+type Run = { id: string; trigger: "schedule" | "run_now";
+  state: "due" | "running" | "waiting_approval" | "done" | "failed" | "stopped" | "cancelled";
+  due_at: string; missed: number /* scheduled runs folded into this one */; result: string | null;
+  created_at: string; started_at: string | null; finished_at: string | null };
+## pushvoice (2026-12-13, lane pushvoice, D-158)
+
+Push alerts ("it texts you first") and hold-to-talk. Server: `src/owner/phone_api/routes_pushvoice.ts`,
+`src/owner/push/`, `src/services/owner/phone_push.ts`, `src/adapters/push/`, migration 0024. App:
+`mobile/src/lib/push.ts`, `mobile/src/lib/voice.ts`, `mobile/src/screens/parts/HoldToTalk.tsx`,
+`mobile/src/screens/parts/AlertsAndVoice.tsx`. `/healthz` versions are unchanged: an older computer
+answers these routes `404 not_found`, which the app shows as "can't tell right now".
+
+### Push
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /push` | | `PushStatus` |
+| `POST /push/token` | `{ "token": string, "platform": "ios" \| "android", "urgent_only"?: boolean }` | `PushStatus`; `400 bad_request` (not an Expo push token `ExponentPushToken[...]` or `ExpoPushToken[...]`) |
+| `POST /push/settings` | `{ "urgent_only": boolean }` | `PushStatus`; `409 not_registered` |
+| `POST /push/off` | | `PushStatus` (`registered: false`, `dropped: "turned_off"`) |
+| `POST /push/test` | | `{ "sent": true }`; `503 push_off` (the computer does not send), `409 not_registered`, `429 too_soon` (one a minute), `502 push_failed` |
+
+```ts
+type PushStatus = {
+  sending: "on" | "off";        // "on" only when pnpm phone:api runs with PHONE_PUSH=expo
+  registered: boolean;          // this phone has a live token
+  urgent_only: boolean;
+  platform: "ios" | "android" | null;
+  dropped: "device_not_registered" | "unpaired" | "turned_off" | null;
+};
+```
+
+Rules:
+
+- The phone never parses a schedule. It sends the owner's sentence, shows `question` in a confirm sheet, and on
+  "Save" sends back `schedule`, `instruction` and `read_back_sha256` unchanged. The computer writes the read-back
+  again from them and refuses (`409 changed`) unless it hashes to what was shown.
+- What is understood: every day; weekdays; weekends; chosen days of the week; the 1st to the 28th of every month;
+  the last day of every month; the first to fourth or last given weekday of every month. A bare hour from 7 to 11 is
+  the morning and 12 is noon (shown in the read-back for the owner to confirm); 1 to 6 without AM or PM, midnight,
+  "every other week", one-time words ("tomorrow"), two times, or a day of the month after the 28th are asked about.
+- A run is carried out by the owner's assistant on the computer as a normal task: anything that would message a
+  customer or move money waits in Approve (state `waiting_approval`); nothing is sent by a routine itself.
+- `missed > 0`: the computer was off at those times; the routine ran once on wake, not once for each.
+- `attention_words` is a plain sentence for the owner when a routine is not moving (the clock or the assistant
+  is not running on the computer).
+| `GET /connections` | | `{ connections: Connection[], how_to_connect: string, can_reach_providers: boolean }` (`can_reach_providers` is false when this computer's phone server has no vault; read and disconnect then answer 503) |
+| `GET /connections/quickbooks/invoices` | | `{ invoices: { id, number: string \| null, customer: string \| null, balance: Money, total: Money, due_on: string \| null, overdue: boolean }[], as_of: string \| null }` (empty unless the QuickBooks "read invoices" use is on; not added to Money's totals) |
+| `POST /connections/:name/switch` | `{ "on": boolean }` | `Connection`; `409 not_connected`, `409 needs_reconnect` (switching on), `409 no_uses` (switching on with every use off) |
+| `POST /connections/:name/uses` | `{ "uses": string[] }` (the keys to leave on) | `Connection`; `422 unknown_use`, `422 not_granted` (the sign-in did not allow it: connect again on the computer), `409 not_connected`. An empty list switches the connection off. Turning a use off deletes what it read (busy times, invoices) and withdraws its waiting drafts |
+| `POST /connections/:name/sync` | | `{ outcome: "ok" \| "failed" \| "skipped", note: string, connection: Connection }`; `503 connections_off`. Off is `skipped`, nothing read |
+| `POST /connections/:name/disconnect` | | `{ disconnected: true, revoked: "revoked" \| "shared_grant_kept" \| "already_gone" \| "failed" \| "no_grant" \| "not_set_up", note }`; `409 not_connected`, `503 connections_off`. The stored sign-in is deleted either way; when the provider could not be told, `note` says where to remove the access by hand. `shared_grant_kept` (2026-12-13, D-161): Gmail or Calendar while the other is still connected; Google's revocation would end both, so Google is not told and `note` says so. **Face ID** |
+
+### Approvals of kind `connection`
+
+Drafts a connection makes join `GET /approvals` with `kind: "connection"` and id `connection:<uuid>`,
+answered by `POST /approvals/:id` with the shown digest as for every kind:
+
+| Draft | Title | `needs_face_id` | What approve does |
+|---|---|---|---|
+| A reply to a Gmail inquiry | "Put this reply in your Gmail drafts?" | true | Creates a Gmail **draft** in the same thread. Nothing is sent; the owner sends it from Gmail |
+| An overdue QuickBooks invoice reminder | "Put this reminder in your Gmail drafts?" | true | Creates a Gmail draft to the invoice's customer (needs Gmail "Draft replies" on); carries `money` (the balance) |
+| A booked visit | "Add this visit to your calendar?" | false | Adds the event to the chosen calendar, only if the appointment is still booked at the same times |
+
+The payload's first line says where it goes and that it is not sent. Approval is decided by the exact
+shown bytes (`409 changed` otherwise), and only while the connection and its use are on (answered with outcome
+`refused` otherwise, nothing done). A draft stays open 14 days.
+1. The phone asks the system for notification permission and sends its token only after the owner
+   turns alerts on in Settings. One token per paired phone; a new one replaces the old; the same token
+   held by an older pairing of the phone moves to the new one. Unpairing (either way) drops it.
+2. Things already open when a phone turns alerts on are marked as told (the app shows them); only what
+   comes after is pushed. Each thing is pushed once per phone.
+3. What is pushed: an unacknowledged owner alert (urgent), an approval waiting, a question from the
+   assistant, a reminder, a brief or debrief, the answer to a task asked from the phone. Urgent-only
+   phones get only the first.
+4. The words are fixed and hold no customer data, no money and no text the model or a caller wrote:
+   title `Gandalf` or `Gandalf: urgent`; body one of "An urgent call needs you.", "Something is waiting
+   for your OK.", "Gandalf has a question for you.", "You have a reminder.", "Your answer is ready.",
+   "Your brief is ready.", "N things need you.", "Urgent: N things need you.", or the test's "Test from
+   Gandalf. Alerts reach this phone." The badge is the number of open things.
+5. The notification's `data` is `{ "v": 1, "urgent": boolean, "link"?: Link }` with the `Link` shape of
+   `/today` plus the tab `answer` (`id`: the task; the app opens Ask with that answer). No link (several
+   things): Today. The app follows only known tabs and ids of `[A-Za-z0-9:_-]{1,80}`.
+6. Urgent: iOS `interruptionLevel: "time-sensitive"`, priority high, Android channel `urgent`, kept 6
+   hours. Others: `active`, default priority, channel `default`, kept 24 hours, collapsed under one id.
+7. Limits per phone: an ordinary push at most every 2 minutes and 12 an hour (several new things go as
+   one); an urgent one at most every 15 seconds and 30 an hour. Held things go with the next push.
+8. Receipts are read 15 minutes after sending; `DeviceNotRegistered` (ticket or receipt) drops the
+   token, unless the phone registered a newer one since. A failed request backs off from 30 s to 10
+   minutes and marks nothing as told.
+
+### Voice
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /voice` | | `{ hear: boolean, speak: boolean, max_seconds: 60, max_bytes: 2500000, formats: ["audio/wav", "audio/mp4"] }` |
+| `POST /voice/hear` | `multipart/form-data`: one file field `audio` and nothing else: a WAV (linear PCM; an iPhone) or an M4A (AAC; Android), at most 2.5 MB and 60 seconds | `{ "text": string, "seconds": number }` (`text` may be `""`: nothing heard); `400 bad_request`, `413 too_big`, `415 not_audio`, `422 too_long`, `422 too_short`, `422 not_heard`, `429 busy` (one at a time, 20 in ten minutes), `502 voice_failed`, `503 voice_off` |
+| `GET /voice/reply/:task_id` | | the finished answer spoken (`audio/mpeg` or `audio/wav`), at most 1500 characters cut at a sentence; `404 not_found`, `409 not_ready`, `429 busy` (30 in ten minutes), `502 voice_failed`, `503 voice_off` |
+
+Rules:
+
+1. The length is read from the file (the WAV data chunk, the MPEG-4 movie header), never taken from
+   the phone; a file whose length cannot be read is refused.
+2. Hearing does nothing with the words. The phone puts them in the Ask box for the owner to check or
+   change, and they are sent only by his `POST /ask`. Nothing heard here answers an approval or a
+   question: spoken approvals are not possible from the phone (approvals stay a tap and Face ID). Words
+   that sound like a yes are shown with a note that saying it approves nothing.
+3. A card number heard is removed from the words before they leave the computer.
+4. The phone fetches a spoken answer with the bearer header (expo-audio `headers`), never with the
+   token in the address. It is read only for a request made by voice, when the owner turned "Read
+   answers aloud" on.
+5. `PHONE_VOICE=voicebox` reads WAV only: an Android recording gets `422 not_heard`.

@@ -4,7 +4,7 @@ import { createScratchPg, type ScratchPg, sqlState } from "./support.js";
 
 /**
  * Shared set-up for the amendment-2 bypass proofs (runtime_role_bypass*.pgtest.ts): one
- * scratch database per test file, the nine statements applied by the owner, and one audit
+ * scratch database per test file, the ten statements applied by the owner, and one audit
  * row written by the runtime role so DELETE and UPDATE reach the row trigger.
  *
  * Invariant 12: every role here is NOLOGIN and has no password; the admin URL is never

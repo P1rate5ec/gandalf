@@ -42,6 +42,10 @@ const OLD = [
 	"/invoices",
 	"/suppliers",
 	"/price-book",
+	// Routines (D-156), under Assistant.
+	"/routines",
+	// D-157 (2026-12-13): the owner's connections, under Settings.
+	"/connections",
 ];
 
 describe("places (UI-02)", () => {
@@ -61,7 +65,7 @@ describe("places (UI-02)", () => {
 
 	test("every old list address has exactly one tab", () => {
 		expect(PLACES.flatMap((p) => p.tabs.map((t) => t.href)).sort()).toEqual(
-			[...OLD, "/settings"].sort(),
+			[...OLD, "/settings", "/settings/style"].sort(),
 		);
 		for (const href of OLD)
 			expect(placeOf(href)?.tabs.length).toBeGreaterThan(0);

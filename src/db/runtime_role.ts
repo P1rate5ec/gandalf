@@ -5,7 +5,11 @@ import { openSession } from "./client.js";
 import {
 	checkRuntimeRole,
 	NO_ACCESS_PREFIX,
+	OFFICE_DELETE_TABLES,
+	PUBLIC_NO_ACCESS_NAMES,
+	PUBLIC_NO_ACCESS_PREFIXES,
 	type RoleProblem,
+	type RuntimeKind,
 	type RuntimeRoles,
 	validateRoles,
 } from "./runtime_role_check.js";
@@ -15,7 +19,7 @@ import * as schema from "./schema.js";
  * The non-owner runtime role (migration 0003, T-14, security M-4). The append-only
  * triggers bind ordinary DML only: whoever owns a table, or holds superuser, can disable
  * or drop them. The application therefore connects as a role that only reads, inserts
- * and updates; this module builds its grants and applies them as the owner, and the
+ * and updates (the office role also deletes from five tables of its own, D-162); this module builds its grants and applies them as the owner, and the
  * checker (runtime_role_check.ts) refuses a role that can weaken the audit trail. See
  * docs/database_roles.md.
  */
@@ -25,9 +29,13 @@ export {
 	isAllowedRoleName,
 	MIN_SERVER_VERSION_NUM,
 	NO_ACCESS_PREFIX,
+	OFFICE_DELETE_TABLES,
 	OwnerRoleNotFoundError,
+	PUBLIC_NO_ACCESS_NAMES,
+	PUBLIC_NO_ACCESS_PREFIXES,
 	ROLE_NAME,
 	type RoleProblem,
+	type RuntimeKind,
 	type RuntimeRoles,
 } from "./runtime_role_check.js";
 
@@ -36,10 +44,14 @@ export const FIXED_BY_GRANTS: readonly RoleProblem[] = Object.freeze([
 	"create_on_public",
 	// Statement 9 takes it away; a role granted before 2026-12-13 holds SELECT there.
 	"reads_phone_secrets",
+	// Statement 9 of the public kind takes it away (review F-2, D-161), likewise.
+	"reads_owner_records",
+	// Statement 10 of the public kind takes it away: a role that was the office's (D-162).
+	"deletes_office_records",
 ] as const);
 
 /** How many statements runtimeRoleStatements builds. */
-export const STATEMENT_COUNT = 9;
+export const STATEMENT_COUNT = 10;
 
 export type GrantOutcome =
 	| { ok: true; statements: typeof STATEMENT_COUNT }
@@ -132,11 +144,45 @@ export const NO_ACCESS_TABLES: readonly string[] = Object.freeze(
 );
 
 /**
- * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
- * UI, which writes the owner's records but never the owner agent's, and which must not own the
- * tables either (an owner can switch the append-only triggers off).
+ * What the public role may not touch at all on top of the phone tables (review F-2, D-161): the
+ * declared tables named in PUBLIC_NO_ACCESS_NAMES or starting with PUBLIC_NO_ACCESS_PREFIXES.
  */
-export type RuntimeKind = "public" | "office";
+export const PUBLIC_NO_ACCESS_TABLES: readonly string[] = Object.freeze(
+	ALL_TABLES.filter(
+		(name) =>
+			(PUBLIC_NO_ACCESS_NAMES as readonly string[]).includes(name) ||
+			PUBLIC_NO_ACCESS_PREFIXES.some((prefix) => name.startsWith(prefix)),
+	),
+);
+
+/** The ninth statement's list for a kind: the phone tables, and for public the owner records too. */
+export function noAccessTables(kind: RuntimeKind): readonly string[] {
+	return kind === "office"
+		? NO_ACCESS_TABLES
+		: ALL_TABLES.filter(
+				(name) =>
+					NO_ACCESS_TABLES.includes(name) ||
+					PUBLIC_NO_ACCESS_TABLES.includes(name),
+			);
+}
+
+/**
+ * The tenth statement's list (D-162), checked against the schema: each a declared table, none
+ * append-only, none a phone table, none the owner agent's. A list that breaks this throws, so no
+ * statement is built from it.
+ */
+export function officeDeleteTables(): readonly string[] {
+	for (const name of OFFICE_DELETE_TABLES) {
+		if (
+			!ALL_TABLES.includes(name) ||
+			(APPEND_ONLY_TABLES as readonly string[]).includes(name) ||
+			NO_ACCESS_TABLES.includes(name) ||
+			name.startsWith(OWNER_AGENT_PREFIX)
+		)
+			throw new Error(`runtimeRoleStatements: ${name} cannot be given DELETE`);
+	}
+	return OFFICE_DELETE_TABLES;
+}
 
 /** What the role of this kind reads and never writes: the eighth statement's list. */
 export function readOnlyTables(kind: RuntimeKind): readonly string[] {
@@ -146,9 +192,13 @@ export function readOnlyTables(kind: RuntimeKind): readonly string[] {
 }
 
 /**
- * The nine grant statements; the first seven are copy fixed by the plan. Re-run them after every
- * migration. The ninth comes last so that it wins over the third's SELECT and the default
- * privileges' SELECT on a table added since.
+ * The ten grant statements; the first seven are copy fixed by the plan. Re-run them after every
+ * migration. The ninth takes everything on noAccessTables(kind) (the phone tables, and for the
+ * public kind the owner records of D-161). It comes after the grants so that it wins over the third's SELECT and the default
+ * privileges' SELECT on a table added since. The tenth (FL-227, D-162) gives the office kind DELETE
+ * on OFFICE_DELETE_TABLES and nothing else, and takes it from the public kind (a role that was the
+ * office's); it is disjoint from the ninth's tables for the office kind. No default privilege ever
+ * carries DELETE.
  */
 export function runtimeRoleStatements(
 	roles: RuntimeRoles,
@@ -163,9 +213,14 @@ export function runtimeRoleStatements(
 	const readOnly = readOnlyTables(kind)
 		.map((t) => `public."${t}"`)
 		.join(", ");
-	const noAccess = NO_ACCESS_TABLES.map((t) => `public."${t}"`).join(", ");
+	const noAccess = noAccessTables(kind)
+		.map((t) => `public."${t}"`)
+		.join(", ");
 	if (noAccess === "")
 		throw new Error("runtimeRoleStatements: no phone tables are declared");
+	const officeDelete = officeDeleteTables()
+		.map((t) => `public."${t}"`)
+		.join(", ");
 	return [
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
@@ -176,6 +231,9 @@ export function runtimeRoleStatements(
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${sequences} ON SEQUENCES TO ${runtime};`,
 		`REVOKE INSERT, UPDATE ON TABLE ${readOnly} FROM ${runtime};`,
 		`REVOKE ALL ON TABLE ${noAccess} FROM ${runtime};`,
+		kind === "office"
+			? `GRANT DELETE ON TABLE ${officeDelete} TO ${runtime};`
+			: `REVOKE DELETE ON TABLE ${officeDelete} FROM ${runtime};`,
 	];
 }
 
@@ -192,14 +250,14 @@ export async function applyRuntimeGrants(
 	// Validates both names before anything is sent.
 	const statements = runtimeRoleStatements(roles, kind);
 	if (statements.length !== STATEMENT_COUNT) {
-		throw new Error("applyRuntimeGrants: expected exactly nine statements");
+		throw new Error("applyRuntimeGrants: expected exactly ten statements");
 	}
 	const query = async (sql: string, params: unknown[]) =>
 		(await client.query(sql, params)).rows;
 
 	await client.query("BEGIN");
 	try {
-		const before = (await checkRuntimeRole(query, roles)).filter(
+		const before = (await checkRuntimeRole(query, roles, kind)).filter(
 			(problem) => !FIXED_BY_GRANTS.includes(problem),
 		);
 		if (before.length > 0) {
@@ -207,7 +265,7 @@ export async function applyRuntimeGrants(
 			return { ok: false, stage: "before", problems: before };
 		}
 		for (const statement of statements) await client.query(statement);
-		const after = await checkRuntimeRole(query, roles);
+		const after = await checkRuntimeRole(query, roles, kind);
 		if (after.length > 0) {
 			await client.query("ROLLBACK");
 			return { ok: false, stage: "after", problems: after };

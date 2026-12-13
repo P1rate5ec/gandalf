@@ -9,6 +9,10 @@ import type {
 	Call,
 	CallSummary,
 	ChangeResult,
+	Connection,
+	ConnectionGone,
+	ConnectionsList,
+	ConnectionSync,
 	ContactDetail,
 	ContactSummary,
 	DocChannel,
@@ -33,6 +37,7 @@ import type {
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
+	QuickBooksInvoice,
 	RunResult,
 	SeenEstimate,
 	SeenInvoice,
@@ -52,8 +57,11 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type { Routine, RoutineProposal, RoutineRun } from "./routines";
+import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
-import { checkAddress } from "./address";
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
+import { checkAddress, originOf } from "./address";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
 export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
@@ -132,6 +140,8 @@ const enc = encodeURIComponent;
 export class GandalfClient implements GandalfApi {
 	/** Null when the stored address breaks the address rule: every call is then refused on the phone. */
 	private readonly baseUrl: string | null;
+	/** The base's origin: every answer must come from it (re-review R2). */
+	private readonly baseOrigin: string | null;
 	private readonly token: string | null;
 	private readonly onUnpaired: (() => void) | undefined;
 	private readonly doFetch: FetchLike;
@@ -145,14 +155,15 @@ export class GandalfClient implements GandalfApi {
 			base = null;
 		}
 		this.baseUrl = base;
+		this.baseOrigin = base === null ? null : originOf(base);
 		this.token = opts.token;
 		this.onUnpaired = opts.onUnpaired;
 		this.doFetch = opts.fetch ?? ((input, init) => fetch(input, init));
 		this.timeoutMs = opts.timeoutMs ?? 15_000;
 	}
 
-	private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-		const res = await this.send(method, path, body, "application/json");
+	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+		const res = await this.send(method, path, body, "application/json", timeoutMs);
 		const parsed = await readJson(res);
 		if (!res.ok) throw this.refusal(res, parsed);
 		if (parsed === null || typeof parsed !== "object") {
@@ -163,9 +174,11 @@ export class GandalfClient implements GandalfApi {
 
 	/**
 	 * One call. Redirects are refused (`redirect: "error"`, and a redirected answer is refused too),
-	 * so the token never follows a 30x to another host (review m2).
+	 * so the token never follows a 30x to another host (review m2). On a real phone the native layer
+	 * follows a 30x before this code sees it, so an answer whose final address is on another origin
+	 * is refused as well (re-review R2); whether the platform sent the token there is FL-169.
 	 */
-	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string): Promise<Response> {
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number): Promise<Response> {
 		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
 		const headers: Record<string, string> = { Accept: accept };
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
@@ -174,7 +187,7 @@ export class GandalfClient implements GandalfApi {
 		if (this.token) headers.Authorization = `Bearer ${this.token}`;
 
 		const controller = typeof AbortController === "undefined" ? null : new AbortController();
-		const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
+		const timer = controller ? setTimeout(() => controller.abort(), timeoutMs ?? this.timeoutMs) : null;
 		let res: Response;
 		try {
 			const init: RequestInit = { method, headers, redirect: "error" };
@@ -183,12 +196,19 @@ export class GandalfClient implements GandalfApi {
 			res = await this.doFetch(`${this.baseUrl}${path}`, init);
 		} catch {
 			// No detail from the network layer is shown or logged: it can carry the URL and headers.
+			// A change that timed out may have reached the computer and been done (D-159): say so.
+			if (method === "POST" && controller?.signal.aborted === true)
+				throw new ApiError("offline", "no_answer", "The computer didn't answer in time.", null);
 			throw new ApiError("offline", "offline", PLAIN.offline, null);
 		} finally {
 			if (timer) clearTimeout(timer);
 		}
 
-		if (res.redirected || (res.status >= 300 && res.status < 400)) {
+		// Re-review R2: on a phone the native layer follows a 30x itself, so the final address is
+		// the only sign. An answer from another origin is refused; an empty address tells nothing.
+		const from = typeof res.url === "string" ? res.url : "";
+		const elsewhere = from !== "" && (this.baseOrigin === null || originOf(from) !== this.baseOrigin);
+		if (elsewhere || res.redirected || (res.status >= 300 && res.status < 400)) {
 			throw new ApiError("bad_answer", "redirected", "That address sent the phone somewhere else. The phone did not follow. Check the computer's address.", res.status);
 		}
 		return res;
@@ -446,7 +466,112 @@ export class GandalfClient implements GandalfApi {
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
 	}
+	style() {
+		return this.request<StyleView>("GET", "/style");
+	}
+	saveStyle(overrides: StyleOverrides) {
+		return this.request<StyleView>("POST", "/style", { overrides });
+	}
+	switchStyle(on: boolean) {
+		return this.request<StyleView>("POST", "/style/switch", { on });
+	}
+	resetStyle() {
+		return this.request<StyleView>("POST", "/style/reset", { confirm: true });
+	}
+	addStyleSample(text: string) {
+		return this.request<StyleView>("POST", "/style/samples", { text });
+	}
+	previewStyle(text: string, channel: WrittenChannel) {
+		return this.request<StylePreview>("POST", "/style/preview", { text, channel });
+	}
+	// recurring (D-156)
+	routines() {
+		return this.request<{ routines: Routine[] }>("GET", "/routines");
+	}
+	routine(id: string) {
+		return this.request<{ routine: Routine; runs: RoutineRun[] }>("GET", `/routines/${enc(id)}`);
+	}
+	proposeRoutine(words: string) {
+		return this.request<{ proposal: RoutineProposal }>("POST", "/routines/propose", { words });
+	}
+	saveRoutine(p: RoutineProposal) {
+		return this.request<{ routine: Routine }>("POST", "/routines", {
+			schedule: p.schedule,
+			instruction: p.instruction,
+			read_back_sha256: p.read_back_sha256,
+		});
+	}
+	pauseRoutine(id: string) {
+		return this.request<{ routine: Routine }>("POST", `/routines/${enc(id)}/pause`);
+	}
+	resumeRoutine(id: string) {
+		return this.request<{ routine: Routine }>("POST", `/routines/${enc(id)}/resume`);
+	}
+	runRoutine(id: string) {
+		return this.request<{ run: RoutineRun; note: string }>("POST", `/routines/${enc(id)}/run`);
+	}
+	deleteRoutine(id: string) {
+		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
+	}
+
+	// connections (D-157)
+	connections() {
+		return this.request<ConnectionsList>("GET", "/connections");
+	}
+	switchConnection(name: string, on: boolean) {
+		return this.request<Connection>("POST", `/connections/${enc(name)}/switch`, { on });
+	}
+	setConnectionUses(name: string, uses: string[]) {
+		return this.request<Connection>("POST", `/connections/${enc(name)}/uses`, { uses });
+	}
+	syncConnection(name: string) {
+		return this.request<ConnectionSync>("POST", `/connections/${enc(name)}/sync`);
+	}
+	disconnectConnection(name: string) {
+		return this.request<ConnectionGone>("POST", `/connections/${enc(name)}/disconnect`);
+	}
+	quickBooksInvoices() {
+		return this.request<{ invoices: QuickBooksInvoice[]; as_of: string | null }>("GET", "/connections/quickbooks/invoices");
+	}
+
+	// --- pushvoice (D-158) ------------------------------------------------------------------
+	pushStatus() {
+		return this.request<PushStatus>("GET", "/push");
+	}
+	registerPush(token: string, platform: "ios" | "android", urgentOnly: boolean) {
+		return this.request<PushStatus>("POST", "/push/token", { token, platform, urgent_only: urgentOnly });
+	}
+	pushSettings(urgentOnly: boolean) {
+		return this.request<PushStatus>("POST", "/push/settings", { urgent_only: urgentOnly });
+	}
+	pushOff() {
+		return this.request<PushStatus>("POST", "/push/off");
+	}
+	pushTest() {
+		return this.request<{ sent: true }>("POST", "/push/test");
+	}
+	voiceStatus() {
+		return this.request<VoiceStatus>("GET", "/voice");
+	}
+	/** Hearing can take the computer up to 30 seconds: this call waits 40. */
+	hear(clip: AudioUpload) {
+		const form = new FormData();
+		if (clip.blob) form.append("audio", clip.blob, clip.name);
+		// React Native's FormData reads a file from this shape.
+		else form.append("audio", { uri: clip.uri, name: clip.name, type: clip.type } as unknown as Blob);
+		return this.request<Heard>("POST", "/voice/hear", form, HEAR_TIMEOUT_MS);
+	}
+	voiceReplySource(taskId: string): AudioSourceSpec | null {
+		if (this.baseUrl === null || !this.token) return null;
+		return {
+			uri: `${this.baseUrl}/voice/reply/${enc(taskId)}`,
+			headers: { Authorization: `Bearer ${this.token}`, Accept: "audio/mpeg, audio/wav" },
+		};
+	}
 }
+
+/** How long the phone waits for the computer to hear a recording. */
+export const HEAR_TIMEOUT_MS = 40_000;
 
 async function readJson(res: Response): Promise<unknown> {
 	const text = await res.text().catch(() => "");

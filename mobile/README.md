@@ -28,6 +28,12 @@ What is in the app:
   waiting, and approved holds you can let go), Gandalf (unanswered questions, alerts, automations
   with Try it and Run now, settings). A place shows only when the computer's `/healthz` lists its
   contract version in `versions`.
+- **Alerts and voice** (lane pushvoice, D-158): Settings > Alerts on this phone turns push alerts on
+  (the computer pushes "2 things need you", never a name or an amount; urgent calls are
+  time-sensitive; a tap opens the right screen). Hold the mic on Today or Ask to talk: the words come
+  back into the box to check or change, and nothing is sent until you press Send. Nothing is ever
+  approved by voice. Both stay off until Bobby does the steps in "Turning on real push" and "Turning on
+  voice" below; until then the app says so plainly.
 
 ## Layout
 
@@ -121,8 +127,17 @@ The phone must be able to reach the computer: same network, or Tailscale on both
 ```sh
 npm run typecheck   # tsc --noEmit
 npm test            # jest-expo + @testing-library/react-native
-npm run check       # both
+npm run config:check  # expo config --type public, offline, for each build variant (CI runs it)
+npm run check       # all three
 ```
+
+Production config (D-159): `app.json` is the shared base; `app.config.ts` adds the build numbers
+(`BUILD`), the variant from `APP_VARIANT` (`development` and `preview` get `.dev` / `.preview`
+identifiers and names), `android.allowBackup: false` and the blocked Android permissions. `eas.json` has
+the three profiles and no account details. `npm audit` is kept at zero by two `overrides` in
+`package.json` (glob, minimatch; FL-217). A screen that throws shows `src/ui/Recovery.tsx`.
+`src/__tests__/a11y.test.tsx` walks every screen for roles, names, labels and font scaling, and checks
+the palettes' contrast.
 
 Screenshots (needs Playwright and Chromium on the machine; iPhone 15 viewport at 2x, light and
 dark). Where Playwright is installed outside this folder, point `NODE_PATH` at it:
@@ -189,8 +204,9 @@ to ship test builds, the steps would be:
 1. Accounts (Bobby's): an Expo account, an Apple Developer Program membership, a Google Play
    Console account. Pick the final bundle id (now `app.gandalf.owner` in `app.json`). The template
    icons are already replaced by Gandalf's own (see `scripts/icons.mjs`); check them on a device.
-2. `npx eas-cli@latest login`, then `npx eas-cli@latest build:configure` to create `eas.json`
-   with `development`, `preview` and `production` profiles.
+2. `npx eas-cli@latest login`. `eas.json` already has the `development`, `preview` and
+   `production` profiles (D-159); `eas build` asks for the project and credentials. The whole order
+   of work is `docs/runbooks/phone_production.md`.
 3. iOS: `npx eas-cli@latest build --platform ios --profile production`, then
    `npx eas-cli@latest submit --platform ios` uploads to App Store Connect; add testers in
    TestFlight.
@@ -199,3 +215,57 @@ to ship test builds, the steps would be:
 5. Later JavaScript-only fixes can go out with `eas update` without a store review.
 
 Each of these steps spends money or publishes something and needs Bobby's word first.
+
+## Turning on real push (Bobby's steps; nothing here has been done)
+
+The app and the computer are built for push (contract section "pushvoice"), but a real alert needs
+accounts only Bobby can make. No account, key or token was created for him. Each step below creates an
+account, spends money or sends something off the computer, so each needs his word first.
+
+1. **Expo account and project.** Make an Expo account, then in `mobile/` run
+   `npx eas-cli@latest login` and `npx eas-cli@latest init`. That writes the project id into the app
+   config (`extra.eas.projectId`); without it the phone says "This build of the app has no Expo project
+   yet" and asks for no token.
+2. **iPhone: Apple Developer Program** (99 USD a year). With the membership, the first
+   `npx eas-cli@latest build --platform ios` (or `npx eas-cli@latest credentials`) offers to make the
+   **APNs key** and upload it to Expo; say yes, or make a key under Certificates, Identifiers & Profiles
+   > Keys with "Apple Push Notifications service" and upload it with `eas credentials`. The app asks
+   for the **Time Sensitive Notifications** capability (`ios.entitlements` in `app.json`); EAS Build
+   turns it on for the bundle id `app.gandalf.owner`. Push does not work in Expo Go or the iOS
+   simulator: install a development or TestFlight build.
+3. **Android: Firebase.** Make a Firebase project, add an Android app with the package
+   `app.gandalf.owner`, download `google-services.json` into `mobile/` and set
+   `"android": { "googleServicesFile": "./google-services.json" }` in `app.json` (keep the file out of
+   git if he prefers). In the Firebase console make an **FCM V1 service account key** and upload it with
+   `npx eas-cli@latest credentials` (Android > Push Notifications). Expo Go on Android cannot receive
+   push since SDK 53: use a development build.
+4. **Expo access token** (recommended). On expo.dev, turn on **enhanced push security** for the
+   project and make an access token for it. Put it only in the computer's environment, never in git:
+   `EXPO_ACCESS_TOKEN=...`.
+5. **Turn sending on, on the computer.** Start `pnpm phone:api` with `PHONE_PUSH=expo` (and the token
+   above). `PHONE_PUSH_EVERY_MS` (default 20000) is how often it looks for something new. The phone's
+   Settings then shows "Send a test alert"; press it to check the whole path.
+
+What is pushed: an emergency call (an owner alert, time-sensitive, high priority, the `urgent` Android
+channel), something waiting for his OK, a question from the assistant, a reminder or brief, and the
+answer to something he asked from the phone. Each is announced once per phone, several new things go
+as one ("3 things need you"), at most one ordinary alert every 2 minutes and 12 an hour per phone
+(urgent ones every 15 seconds, 30 an hour). Receipts are read about 15 minutes later; a phone Apple or
+Google calls unregistered is dropped until it turns alerts on again. Unpairing a phone drops its token.
+
+## Turning on voice (Bobby's step)
+
+Hold-to-talk records on the phone and the computer hears it. Pick one, in the computer's environment
+for `pnpm phone:api`:
+
+- `PHONE_VOICE=voicebox` with `VOICEBOX_PORT`: the voice box on the computer (`scripts/voicebox/`),
+  nothing leaves the machine. It reads WAV only, so it hears an iPhone (which records WAV) but refuses
+  an Android phone's M4A recordings with a plain message.
+- `PHONE_VOICE=elevenlabs` with `ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`: ElevenLabs hears both
+  kinds and reads answers aloud. The owner's recordings and the answers' words go to ElevenLabs, so it
+  needs his say-so and a key he makes on elevenlabs.io.
+
+The microphone runs only while the button is held (60 seconds at most), with the iPhone permission
+text "Gandalf uses the microphone only while you hold the mic button...". Settings > Voice > Read
+answers aloud reads the answer to something asked by voice. Spoken approvals are not possible from
+the phone: approvals stay a tap and Face ID.

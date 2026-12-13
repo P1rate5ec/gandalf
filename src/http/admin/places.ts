@@ -122,6 +122,7 @@ export const PLACES: readonly Place[] = [
 		icon: "assistant",
 		tabs: [
 			tab("/assistant", "Activity", "What your assistant did and asks"),
+			tab("/routines", "Routines", "What your assistant does on a schedule"),
 			tab("/desk", "Computer", "What it may do on your computer"),
 		],
 	},
@@ -143,6 +144,16 @@ export const PLACES: readonly Place[] = [
 				"Messages that wait for you, and those made",
 			),
 			tab("/price-book", "Price book", "What you charge"),
+			tab(
+				"/settings/style",
+				"Your writing style",
+				"How drafts to customers sound like you",
+			),
+			tab(
+				"/connections",
+				"Connections",
+				"Gmail, Calendar and QuickBooks: on, off, and what each may see",
+			),
 		],
 	},
 ];

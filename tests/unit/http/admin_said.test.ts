@@ -51,6 +51,11 @@ const SAID: readonly string[] = [
 	"title",
 	// an announcement's subject, as the owner typed it (announcements.subject)
 	"subject",
+	// a routine's instruction as the owner said it, and what the assistant answered on a run (D-156)
+	"instruction",
+	"result",
+	// a prepared draft's exact words as stored and hashed for the yes (connection_drafts.payload, D-157)
+	"payload",
 ];
 /** Names that are not a field: what they hold is said beside each. */
 const SAID_NAMES: Readonly<Record<string, string>> = {

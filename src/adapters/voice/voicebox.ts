@@ -1,4 +1,8 @@
-import { type VoiceAdapter, VoiceAdapterError } from "./port.js";
+import {
+	type SpeechMediaType,
+	type VoiceAdapter,
+	VoiceAdapterError,
+} from "./port.js";
 
 /**
  * The local voice box (scripts/voicebox/voicebox.py): Whisper hears and Kokoro speaks, on this
@@ -41,7 +45,11 @@ export class VoiceboxVoice implements VoiceAdapter {
 	async transcribe(request: {
 		audio: Uint8Array;
 		signal: AbortSignal;
+		media_type?: SpeechMediaType;
 	}): Promise<string> {
+		// The voice box reads WAV only (soundfile): anything else is refused here, not sent.
+		if (request.media_type !== undefined && request.media_type !== "audio/wav")
+			throw new VoiceAdapterError("bad_audio");
 		const copy = new Uint8Array(request.audio);
 		const response = await this.post("/stt", copy, "audio/wav", request.signal);
 		let body: { text?: unknown; no_speech?: unknown } | null;

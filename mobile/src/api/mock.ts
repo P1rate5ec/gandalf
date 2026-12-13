@@ -6,7 +6,13 @@
 import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
+import { MockConnections } from "./mockConnections";
 import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockStyle } from "./mockStyle";
+import type { StyleOverrides } from "./style";
+import { MockRoutines } from "./mockRoutines";
+import type { RoutineProposal } from "./routines";
+import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -134,11 +140,43 @@ export class MockGandalf implements GandalfApi {
 	private readonly now: () => Date;
 	private readonly delayMs: number;
 	private readonly state: MockState;
+	private readonly writing: MockStyle;
+	private readonly desk: MockRoutines;
+	private readonly links: MockConnections;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
+		this.links = new MockConnections(this.now);
+		this.writing = new MockStyle(this.now);
+		this.desk = new MockRoutines(this.now);
+	}
+
+	// recurring (D-156)
+	async routines() {
+		return this.wait(this.desk.all());
+	}
+	async routine(id: string) {
+		return this.wait(this.desk.one(id));
+	}
+	async proposeRoutine(words: string) {
+		return this.wait(await this.desk.propose(words));
+	}
+	async saveRoutine(p: RoutineProposal) {
+		return this.wait(await this.desk.save(p));
+	}
+	async pauseRoutine(id: string) {
+		return this.wait(this.desk.pause(id));
+	}
+	async resumeRoutine(id: string) {
+		return this.wait(this.desk.resume(id));
+	}
+	async runRoutine(id: string) {
+		return this.wait(this.desk.run(id));
+	}
+	async deleteRoutine(id: string) {
+		return this.wait(this.desk.remove(id));
 	}
 
 	private async wait<T>(value: T): Promise<T> {
@@ -148,6 +186,42 @@ export class MockGandalf implements GandalfApi {
 
 	private event() {
 		this.state.lastEvent += 1;
+	}
+
+	// --- pushvoice (D-158): the practice computer keeps the token and sends nothing. ---------
+	private push: PushStatus = { sending: "off", registered: false, urgent_only: false, platform: null, dropped: null };
+	/** What the practice computer "hears": a real computer hears the recording itself. */
+	heardWords = "What's on tomorrow?";
+
+	async pushStatus(): Promise<PushStatus> {
+		return this.wait(this.push);
+	}
+	async registerPush(token: string, platform: "ios" | "android", urgentOnly: boolean): Promise<PushStatus> {
+		if (!/^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,200}\]$/.test(token)) refuse(400, "bad_request", "Send the phone's Expo push token and its platform (ios or android).");
+		this.push = { sending: "off", registered: true, urgent_only: urgentOnly, platform, dropped: null };
+		return this.wait(this.push);
+	}
+	async pushSettings(urgentOnly: boolean): Promise<PushStatus> {
+		if (!this.push.registered) refuse(409, "not_registered", "Alerts are not on for this phone. Turn them on first.");
+		this.push = { ...this.push, urgent_only: urgentOnly };
+		return this.wait(this.push);
+	}
+	async pushOff(): Promise<PushStatus> {
+		this.push = { ...this.push, registered: false, dropped: this.push.registered ? "turned_off" : this.push.dropped };
+		return this.wait(this.push);
+	}
+	async pushTest(): Promise<{ sent: true }> {
+		return refuse(503, "push_off", "The computer is not sending alerts yet. See the app's guide to turn them on.");
+	}
+	async voiceStatus(): Promise<VoiceStatus> {
+		return this.wait({ hear: true, speak: false, max_seconds: 60, max_bytes: 2_500_000, formats: ["audio/wav", "audio/mp4"] });
+	}
+	async hear(clip: AudioUpload): Promise<Heard> {
+		if (clip.type !== "audio/wav" && clip.type !== "audio/mp4") refuse(415, "not_audio", "That recording could not be read. Try again.");
+		return this.wait({ text: this.heardWords, seconds: 2.4 });
+	}
+	voiceReplySource(): AudioSourceSpec | null {
+		return null;
 	}
 
 	async healthz(): Promise<Health> {
@@ -836,6 +910,45 @@ export class MockGandalf implements GandalfApi {
 
 	async runAutomations() {
 		return this.wait({ simulated: 3, awaiting_approval: 1, skipped: 2, failed: 0, note: "Into the simulated outbox: nothing was sent." });
+	}
+
+	// style (D-155)
+	async style() {
+		return this.wait(this.writing.view());
+	}
+	async saveStyle(overrides: StyleOverrides) {
+		return this.wait(this.writing.save(overrides));
+	}
+	async switchStyle(on: boolean) {
+		return this.wait(this.writing.switch(on));
+	}
+	async resetStyle() {
+		return this.wait(this.writing.reset());
+	}
+	async addStyleSample(text: string) {
+		return this.wait(this.writing.sample(text));
+	}
+	async previewStyle(text: string, _channel: WrittenChannel) {
+		return this.wait(this.writing.preview(text));
+	}
+	// connections (D-157): src/api/mockConnections.ts
+	async connections() {
+		return this.wait(this.links.all());
+	}
+	async switchConnection(name: string, on: boolean) {
+		return this.wait(this.links.switch(name, on));
+	}
+	async setConnectionUses(name: string, uses: string[]) {
+		return this.wait(this.links.setUses(name, uses));
+	}
+	async syncConnection(name: string) {
+		return this.wait(this.links.sync(name));
+	}
+	async disconnectConnection(name: string) {
+		return this.wait(this.links.disconnect(name));
+	}
+	async quickBooksInvoices() {
+		return this.wait(this.links.quickBooks());
 	}
 }
 

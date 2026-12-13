@@ -3,6 +3,7 @@ import type {
 	ApprovalView,
 	AssistantSurface,
 } from "../../domain/owner_agent/surface.js";
+import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	approveCampaignRun,
@@ -22,6 +23,10 @@ import type {
 	ApprovalItem,
 	MessagePort,
 } from "../../services/office/approvals_types.js";
+import {
+	connectionApprovals,
+	decideConnectionApproval,
+} from "./connection_approvals.js";
 import {
 	amountWords,
 	clean,
@@ -46,7 +51,12 @@ import {
 
 export interface PhoneApproval {
 	readonly id: string;
-	readonly kind: "assistant" | "message" | "follow_up" | "campaign";
+	readonly kind:
+		| "assistant"
+		| "message"
+		| "follow_up"
+		| "campaign"
+		| "connection";
 	readonly title: string;
 	readonly summary: string;
 	readonly payload: string;
@@ -60,6 +70,8 @@ export interface ApprovalSources {
 	readonly services: ServiceDeps;
 	readonly surface: AssistantSurface;
 	readonly messages: MessagePort | undefined;
+	/** The owner's connections (D-157); absent: their drafts are listed but a yes is refused. */
+	readonly connections?: ConnectionsKit | undefined;
 }
 
 const sha256 = (text: string): string =>
@@ -215,6 +227,11 @@ export async function phoneApprovals(
 	} catch {
 		failed.push("the assistant");
 	}
+	try {
+		out.push(...(await connectionApprovals(services)));
+	} catch {
+		failed.push("the connections");
+	}
 	return { approvals: out, failed };
 }
 
@@ -273,7 +290,8 @@ const ofMessage = (
 	}
 };
 
-const ID = /^(message|follow_up|campaign|assistant):([0-9a-f-]{36})$/;
+const ID =
+	/^(message|follow_up|campaign|assistant|connection):([0-9a-f-]{36})$/;
 
 /** One answer, by the hash of what the phone showed. */
 export async function decidePhoneApproval(
@@ -289,6 +307,12 @@ export async function decidePhoneApproval(
 	];
 	const { services, surface, messages } = sources;
 	const { answer, shown_sha256 } = input;
+	if (kind === "connection")
+		return decideConnectionApproval(services, sources.connections, {
+			id,
+			answer,
+			shown_sha256,
+		});
 	if (kind === "assistant") {
 		// The phone's hash is of the bytes it was shown: check it against those bytes as they are
 		// now, then decide the approval by its own stored hash. Not listed (answered, gone, or past

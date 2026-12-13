@@ -1,6 +1,13 @@
-import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
+import { randomUUID } from "node:crypto";
+import Fastify, {
+	type FastifyInstance,
+	type FastifyReply,
+	type FastifyRequest,
+} from "fastify";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
+import type { VoiceAdapter } from "../../adapters/voice/port.js";
 import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
+import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
 	deviceByToken,
@@ -11,6 +18,18 @@ import {
 	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import type { PushNotifier } from "../push/notifier.js";
+import {
+	allowedHostName,
+	DEFAULT_LIMITS,
+	hostAllowed,
+	LOOPBACK_HOSTS,
+	type PhoneApiLimits,
+	RateLimiter,
+} from "./guard.js";
+import { registerConnections } from "./routes_connections.js";
+import { registerPushVoice } from "./routes_pushvoice.js";
+import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
 import { pairBody } from "./schemas.js";
@@ -50,11 +69,35 @@ export interface PhoneApiDeps {
 	 * a header, a token, a body or a message.
 	 */
 	readonly logger?: PhoneApiLogger;
+	/**
+	 * The names this computer answers to in the Host header (FL-161; src/cli/phone_api_server.ts
+	 * builds them from PHONE_API_ALLOWED_HOSTS and the bind address). Absent: loopback names only.
+	 * A list in which no name is usable throws: fail closed.
+	 */
+	readonly allowed_hosts?: readonly string[];
+	/** The rate limits (FL-162). Absent: DEFAULT_LIMITS (src/owner/phone_api/guard.ts). */
+	readonly limits?: PhoneApiLimits;
+	/** Milliseconds for the rate limits' buckets. Absent: performance.now (never goes back). */
+	readonly now?: () => number;
+	/**
+	 * The owner's connections (D-157): the vault and the providers. Absent: they are listed and
+	 * switched, but nothing is read, revoked or drafted from here.
+	 */
+	readonly connections?: ConnectionsKit;
+	/** Push alerts (PHONE_PUSH=expo); absent: tokens are kept but nothing is sent (D-158). */
+	readonly push?: PushNotifier | undefined;
+	/** Speech for the phone's hold-to-talk (PHONE_VOICE); absent: voice is off (D-158). */
+	readonly voice?: VoiceAdapter | undefined;
 }
 
-/** The one call of the logger (pino's, from src/adapters/logging) the phone API makes. */
+/**
+ * The calls of the logger (pino's, from src/adapters/logging) the phone API makes. Every line
+ * carries the request id, the route's pattern and the method; never a header, token, body,
+ * query or error message.
+ */
 export interface PhoneApiLogger {
 	error(fields: Record<string, unknown>, message: string): void;
+	warn?(fields: Record<string, unknown>, message: string): void;
 }
 
 /** What each route handler gets. */
@@ -85,18 +128,77 @@ export const send = (
 	message: string,
 ) => reply.code(status).send(problem(error, message));
 
+/** The route's pattern (`/m/v1/jobs/:id`), never the address asked for, which can hold ids. */
+const routeOf = (req: FastifyRequest): string =>
+	req.routeOptions.url ?? "unmatched";
+
 export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
+	const allowed = new Set(
+		(deps.allowed_hosts ?? LOOPBACK_HOSTS)
+			.map(allowedHostName)
+			.filter((name): name is string => name !== undefined),
+	);
+	if (allowed.size === 0)
+		throw new Error("buildPhoneApi: no usable allowed host name");
+	const limits = deps.limits ?? DEFAULT_LIMITS;
+	const now = deps.now ?? (() => performance.now());
+	const perDevice = new RateLimiter(limits.device, now);
+	const perPair = new RateLimiter(limits.pair, now);
+	const perUnpaired = new RateLimiter(limits.unpaired, now);
 	const app = Fastify({
 		logger: false,
 		trustProxy: false,
 		exposeHeadRoutes: false,
 		bodyLimit: 64 * 1024,
+		// Our own id for every request; one the caller sends is never taken (it would reach the logs).
+		requestIdHeader: false,
+		genReqId: () => randomUUID(),
+		// Close waits for requests in flight; idle keep-alive connections are closed at once.
+		forceCloseConnections: "idle",
 	});
 	app.removeContentTypeParser("text/plain");
 	const OPEN = new Set([`${PREFIX}/healthz`, `${PREFIX}/pair`]);
+	const limited = (
+		req: FastifyRequest,
+		reply: FastifyReply,
+		bucket: keyof PhoneApiLimits,
+		retryAfter: number,
+	) => {
+		deps.logger?.warn?.(
+			{
+				event: "phone_api_rate_limited",
+				request_id: req.id,
+				bucket,
+				route: routeOf(req),
+				method: req.method,
+				retry_after_s: retryAfter,
+			},
+			"phone API request refused: too many",
+		);
+		reply.header("retry-after", String(retryAfter));
+		return send(
+			reply,
+			429,
+			"rate_limited",
+			bucket === "device"
+				? "Too many requests from this phone. Wait a moment and try again."
+				: bucket === "pair"
+					? "Too many pairing tries. Wait a moment and try again."
+					: "Too many tries without a paired phone's key. Wait a moment and try again.",
+		);
+	};
 	app.addHook("onRequest", async (req, reply) => {
+		reply.header("x-request-id", req.id);
 		for (const [name, value] of Object.entries(HEADERS))
 			reply.header(name, value);
+		// FL-161: only the names this computer goes by, before anything else is read.
+		if (!hostAllowed(req.headers.host, allowed))
+			return send(
+				reply,
+				421,
+				"wrong_host",
+				"This computer does not answer to that name. Use the address pnpm phone:pair shows.",
+			);
 		const site = req.headers["sec-fetch-site"];
 		if (
 			req.headers.origin !== undefined ||
@@ -117,13 +219,20 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			given === undefined
 				? undefined
 				: await deviceByToken(deps.services, given);
-		if (device === undefined)
+		if (device === undefined) {
+			// A caller whose tokens keep failing is told to wait. The lookup still runs first: behind
+			// Tailscale serve every caller has one address, and the paired phone must not wait for it.
+			const take = perUnpaired.take(req.ip);
+			if (!take.ok) return limited(req, reply, "unpaired", take.retry_after_s);
 			return send(
 				reply,
 				401,
 				"unpaired",
 				"This phone is not paired. Pair it again from the computer.",
 			);
+		}
+		const take = perDevice.take(device.id);
+		if (!take.ok) return limited(req, reply, "device", take.retry_after_s);
 		req.device = device;
 	});
 	app.setNotFoundHandler((_req, reply) =>
@@ -137,14 +246,14 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			deps.logger?.error(
 				{
 					event: "phone_api_request_failed",
-					// The route's pattern (`/m/v1/jobs/:id`), never the address asked for.
-					route: req.routeOptions.url ?? "unmatched",
+					route: routeOf(req),
 					method: req.method,
 					error_class:
 						error instanceof Error ? error.constructor.name : typeof error,
 					...(typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/.test(code)
 						? { error_code: code }
 						: {}),
+					request_id: req.id,
 				},
 				"phone API request failed",
 			);
@@ -183,6 +292,10 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 				"bad_request",
 				"Send the code and the phone's name (1 to 60 characters).",
 			);
+		// FL-162: each code compared costs a token, taken before the comparison, so a flood of
+		// tries is slowed before it can feed the lockout. A malformed body never reaches here.
+		const take = perPair.take(req.ip);
+		if (!take.ok) return limited(req, reply, "pair", take.retry_after_s);
 		const paired = await redeemPairingCode(
 			deps.services,
 			body.data,
@@ -232,6 +345,9 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 		async (scoped) => {
 			registerV1(scoped, ctx);
 			registerV2(scoped, ctx);
+			registerStyle(scoped, ctx);
+			registerConnections(scoped, ctx);
+			registerPushVoice(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

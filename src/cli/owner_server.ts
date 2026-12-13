@@ -16,6 +16,7 @@ import { seedReadyMade } from "../owner/ready_made.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { runCli } from "./run_cli.js";
 import { linkSecretProblem, serviceDeps } from "./service_deps.js";
@@ -88,7 +89,9 @@ async function main(): Promise<void> {
 		DATABASE_URL: settings.database_url,
 		DATABASE_MIGRATE: "off",
 	});
-	const deps = serviceDeps(handle.db, config, settings.link_secret);
+	const deps = withOwnerStyle(
+		serviceDeps(handle.db, config, settings.link_secret),
+	);
 	const { surface, runner } = composeOwner({
 		deps,
 		env: process.env,

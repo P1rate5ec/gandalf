@@ -2,7 +2,7 @@ import { is, type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import {
 	APPEND_ONLY_TABLES,
-	NO_ACCESS_TABLES,
+	noAccessTables,
 	OWNER_ONLY_TABLES,
 	RUNTIME_SEQUENCE_PRIVILEGES,
 	RUNTIME_TABLE_PRIVILEGES,
@@ -117,6 +117,7 @@ export async function readGrants(
 	const tables = declaredTables();
 	const declared = new Set(tables.map((t) => t.name));
 	const appendOnly: readonly string[] = APPEND_ONLY_TABLES;
+	const noAccess = noAccessTables("public");
 	let held = 0;
 	const missing: string[] = [];
 	for (const row of await tableGrants(tx, tables)) {
@@ -129,8 +130,9 @@ export async function readGrants(
 		)
 			throw new Error("preflight: a privilege row has an unexpected shape");
 		if (privilege === "UPDATE" && appendOnly.includes(table)) continue;
-		// Statement 9: the phone tables are the owner role's alone; holding one is the checker's business.
-		if (NO_ACCESS_TABLES.includes(table)) continue;
+		// Statement 9: the phone tables are the owner role's alone, and the owner records (D-161) are
+		// not the public role's; holding one is the checker's business.
+		if (noAccess.includes(table)) continue;
 		if (privilege !== "SELECT" && OWNER_ONLY_TABLES.includes(table)) continue;
 		if (has) held++;
 		else missing.push(`${table}.${privilege}`);

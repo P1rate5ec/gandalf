@@ -16,6 +16,7 @@ import {
 import type { ActorType } from "../domain/shared/enums.js";
 import { recordAudit } from "./audit.js";
 import type { Tx } from "./deps.js";
+import { eraseConnections } from "./retention_connections.js";
 import { eraseDeliveries } from "./retention_deliveries.js";
 import { eraseFollowUps } from "./retention_follow_ups.js";
 import {
@@ -46,6 +47,12 @@ export interface DeletionCounts {
 	pending_actions: number;
 	tool_invocations: number;
 	product_requests: number;
+	/** Re-review N-3 (D-163): what the connections read and drafted about them (retention_connections.ts). */
+	connection_drafts: number;
+	connection_invoices: number;
+	/** Found only by an address another contact also holds: left in place. */
+	connection_drafts_kept: number;
+	connection_invoices_kept: number;
 }
 
 export type ContactRow = typeof contacts.$inferSelect;
@@ -115,6 +122,8 @@ export async function eraseLocked(
 	await eraseResale(tx, contact, now, before);
 	await eraseOwnerDay(tx, contact, callIds, before);
 	await eraseOffice(tx, contact, now, before);
+	// Review F-7 (D-161): what the connections read and drafted about them, before the address goes.
+	const connected = await eraseConnections(tx, contact, before);
 	await tx
 		.update(contacts)
 		.set({
@@ -305,6 +314,10 @@ export async function eraseLocked(
 		pending_actions: actions.length,
 		tool_invocations: invocations.length,
 		product_requests: requestRows.length,
+		connection_drafts: connected.drafts,
+		connection_invoices: connected.invoices,
+		connection_drafts_kept: connected.drafts_kept,
+		connection_invoices_kept: connected.invoices_kept,
 	};
 	const agentTasks = await eraseOwnerAgentRecord(tx, contact_id, now, before);
 	if (agentTasks > 0)

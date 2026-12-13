@@ -82,3 +82,21 @@ export function checkAddress(raw: string): AddressCheck {
 	if (!path.endsWith(BASE_PATH)) path = `${path}${BASE_PATH}`;
 	return { ok: true, url: `${scheme}://${host}${port ? `:${port}` : ""}${path}` };
 }
+
+/**
+ * The origin of an absolute http(s) address as `scheme://host[:port]`: lower case, the scheme's
+ * default port dropped. Null for anything else, an address with a user name included. Parsed by
+ * hand like the rest of this file.
+ */
+export function originOf(url: string): string | null {
+	const m = /^(https?):\/\/([^/?#]*)(?:[/?#]|$)/i.exec(url);
+	if (!m) return null;
+	const scheme = m[1]!.toLowerCase();
+	const authority = m[2]!.toLowerCase();
+	if (authority === "" || authority.includes("@")) return null;
+	const hp = /^(\[[0-9a-f:.]+\]|[^:[\]]+)(?::(\d{1,5}))?$/.exec(authority);
+	if (!hp) return null;
+	const port = hp[2];
+	const fallback = scheme === "https" ? "443" : "80";
+	return port === undefined || String(Number(port)) === fallback ? `${scheme}://${hp[1]}` : `${scheme}://${hp[1]}:${Number(port)}`;
+}

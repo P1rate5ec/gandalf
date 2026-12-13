@@ -29,6 +29,7 @@ import { err, ok, type Result } from "../domain/shared/result.js";
 import { type CallDetail, getCallDetail } from "./calls.js";
 import { isUuid, type ServiceDeps } from "./deps.js";
 import type { DeletionCounts } from "./retention.js";
+import { previewConnectionErase } from "./retention_connections.js";
 
 /*
  * Read-only queries for the inspection UI (R-20). Nothing here writes; every
@@ -538,6 +539,8 @@ export async function previewContactDeletion(
 				),
 		),
 	]);
+	// Re-review N-3 (D-163): the same selection as the erase, counted.
+	const connected = await previewConnectionErase(deps.db, contact);
 	return ok({
 		calls: callIds.length,
 		turns,
@@ -549,6 +552,10 @@ export async function previewContactDeletion(
 		pending_actions: actions,
 		product_requests: requests,
 		tool_invocations: invocations,
+		connection_drafts: connected.drafts,
+		connection_invoices: connected.invoices,
+		connection_drafts_kept: connected.drafts_kept,
+		connection_invoices_kept: connected.invoices_kept,
 	});
 }
 

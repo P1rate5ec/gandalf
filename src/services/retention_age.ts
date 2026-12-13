@@ -10,6 +10,7 @@ import {
 	toolInvocations,
 } from "../db/schema.js";
 import { recordAudit } from "./audit.js";
+import { purgeOldConnectionRecords } from "./connections/records.js";
 import { type DbOrTx, inTransaction, type ServiceDeps } from "./deps.js";
 import { eraseInactiveContact } from "./retention.js";
 import {
@@ -169,6 +170,18 @@ export async function purgeExpiredPersonalData(
 			record_cutoff,
 		};
 		await expireDeliveries(tx, record_cutoff);
+		// Review F-7 (D-161): the connections' own 30 days, whether or not one is reading now.
+		const connectionRecords = await purgeOldConnectionRecords({
+			db: tx,
+			clock: deps.clock,
+		});
+		if (connectionRecords.drafts + connectionRecords.invoices > 0)
+			await recordAudit(tx, {
+				actor_type: "system",
+				action: "connection_records_expired",
+				data: connectionRecords,
+				at: deps.clock.now(),
+			});
 		await recordAudit(tx, {
 			actor_type: "system",
 			action: "personal_data_expired",

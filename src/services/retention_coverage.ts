@@ -63,6 +63,9 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"owner_agent_approvals.summary",
 	// The owner's day (retention_owner_day.ts).
 	"owner_agent_schedules.text",
+	"owner_routines.instruction",
+	"owner_routines.read_back",
+	"owner_routine_runs.result",
 	"fact_proposals.value_json",
 	"fact_proposals.words",
 	"unanswered_questions.dedupe_key",
@@ -104,9 +107,38 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"supplier_records.said",
 	"deliveries.items",
 	"job_photos.caption",
+	// The owner's connections (D-157): deleted on disconnect, on erasure (retention_connections.ts) and by
+	// age, after every read and by `pnpm retention:purge` (review F-7, D-161).
+	"connection_invoices.customer_name",
+	"connection_invoices.customer_email",
+	"connection_drafts.title",
+	"connection_drafts.payload",
+	"connection_drafts.target",
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	// The owner's connections (D-157): names, states, his own account, scopes, codes and ids.
+	"connections.name",
+	"connections.state",
+	"connections.account",
+	"connections.granted_scopes",
+	"connections.uses",
+	"connections.settings",
+	"connections.last_sync_outcome",
+	"connections.last_sync_note",
+	"connection_invoices.external_id",
+	"connection_invoices.number",
+	"connection_invoices.currency",
+	"connection_seen.connection",
+	"connection_seen.external_id",
+	"connection_drafts.connection",
+	"connection_drafts.kind",
+	"connection_drafts.state",
+	"connection_drafts.source_key",
+	"connection_drafts.payload_sha256",
+	"connection_drafts.currency",
+	"connection_drafts.result_ref",
+	"connection_drafts.result_note",
 	"web_inquiries.kind",
 	"lead_photos.media_type",
 	"calendar_feeds.token_hash",
@@ -184,6 +216,12 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_schedules.state",
 	"owner_agent_schedules.timezone",
 	"owner_agent_schedules.repeat",
+	"owner_routines.schedule",
+	"owner_routines.timezone",
+	"owner_routines.state",
+	"owner_routines.created_via",
+	"owner_routine_runs.state",
+	"owner_routine_runs.trigger",
 	"owner_agent_schedule_fires.schedule_key",
 	"owner_agent_schedule_fires.due_key",
 	"fact_proposals.path",
@@ -285,6 +323,14 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"owner_agent_phone_devices.name",
 	"owner_agent_phone_devices.token_sha256",
 	"owner_agent_phone_pairing_codes.code_sha256",
+	// Push alerts to those phones (D-158): the owner's own push token, codes, and keyed digests.
+	"owner_agent_phone_push_items.item_key",
+	"owner_agent_phone_push_messages.error",
+	"owner_agent_phone_push_messages.state",
+	"owner_agent_phone_push_messages.ticket_id",
+	"owner_agent_phone_push_tokens.dropped_reason",
+	"owner_agent_phone_push_tokens.platform",
+	"owner_agent_phone_push_tokens.token",
 	// The resale desk: what a thing is (the listing says it), states, codes and the owner's numbers.
 	"stock_items.state",
 	"stock_items.title",
@@ -382,4 +428,11 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"job_photos.media_type",
 	"job_photos.content_sha256",
 	"job_photos.stage",
+	// The owner's writing style (D-155): his own settings, and features code read from his
+	// messages after customer data was taken out; phrases and words only from a fixed vocabulary.
+	"writing_style_settings.overrides",
+	"writing_style_observations.source",
+	"writing_style_observations.features",
+	"writing_style_observations.removed",
+	"writing_style_observations.added",
 ];

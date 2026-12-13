@@ -119,12 +119,12 @@ describe("runGrantRuntime", () => {
 		expectNoUrl(io.out, io.err);
 	});
 
-	test("a safe runtime role gets the nine statements, and the client is ended", async () => {
+	test("a safe runtime role gets the ten statements, and the client is ended", async () => {
 		const io = capture();
 		const spy = fakeConnect();
 		expect(await runGrantRuntime(ARGV, ENV, io.io, spy.connect)).toBe(0);
 		expect(io.out.join("")).toBe(
-			`db:grant-runtime: 9 statements applied for ${RUNTIME}\n`,
+			`db:grant-runtime: 10 statements applied for ${RUNTIME}\n`,
 		);
 		expect(io.err.join("")).toBe("");
 		expect(spy.calls).toEqual([DATABASE_URL]);

@@ -10,6 +10,7 @@ import { SystemClock } from "../../../src/adapters/clock/system.js";
 import {
 	applyRuntimeGrants,
 	NO_ACCESS_TABLES,
+	noAccessTables,
 	OWNER_ONLY_TABLES,
 } from "../../../src/db/runtime_role.js";
 import { sqlState } from "../../../src/services/deps.js";
@@ -163,7 +164,7 @@ describe("readRoleFacts", () => {
 				},
 				roles,
 			);
-			expect(outcome).toEqual({ ok: true, statements: 9 });
+			expect(outcome).toEqual({ ok: true, statements: 10 });
 		});
 		afterEach(async () => {
 			await raw(t).query("reset role");
@@ -219,13 +220,19 @@ describe("readRoleFacts", () => {
 			await raw(t).query("set role doc_rt");
 			const facts = await readRoleFacts(t.db);
 			// SELECT, INSERT, UPDATE on each, less UPDATE on the two append-only tables, less
-			// INSERT and UPDATE on the owner-only ones, and less the SELECT the phone tables no
-			// longer give (statement 9, review M1; none of it is missing either).
+			// INSERT and UPDATE on the owner-only ones, and less the SELECT the phone tables (statement
+			// 9, review M1) and the owner records (statement 9 of the public kind, review F-2, D-161)
+			// no longer give; none of it is missing either.
 			const owners = OWNER_ONLY_TABLES;
 			expect(facts.grants_held).toBe(
-				declared.length * 3 - 2 - owners.length * 2 - NO_ACCESS_TABLES.length,
+				declared.length * 3 -
+					2 -
+					owners.length * 2 -
+					noAccessTables("public").length,
 			);
-			expect(NO_ACCESS_TABLES.length).toBe(2);
+			// Two phone tables (0019), three push tables (0024, D-158); seven owner records (D-161).
+			expect(NO_ACCESS_TABLES.length).toBe(5);
+			expect(noAccessTables("public").length).toBe(12);
 			expect(facts.grants_missing).toEqual([]);
 		});
 

@@ -38,10 +38,27 @@ and the command is run again.
 | Role | Example name | Owns | May do | Used by |
 |---|---|---|---|---|
 | Owner | `nick_owner` | the database, `public`, every table | everything, including migrations | `pnpm db:migrate`, `pnpm db:grant-runtime` |
-| Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table but the phone tables (`owner_agent_phone_...`, nothing at all there); `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`) and on the delivery worker's row of `process_heartbeats`; no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
-| Office | `nick_office` | nothing | as the runtime role, and `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones; nothing at all on the phone tables | `pnpm admin`, `pnpm clock`, `pnpm policy:*` |
+| Runtime (public) | `nick_runtime` | nothing | `SELECT` on every table but the phone tables (`owner_agent_phone_...`) and the owner's records (`connection_drafts`, `connection_invoices`, `connection_seen`, `owner_routines`, `owner_routine_runs`, `writing_style_...`; D-161), nothing at all there; `INSERT` and `UPDATE` only on the 25 tables the public processes write (`PUBLIC_WRITE_TABLES`, `src/db/runtime_role.ts`) and on the delivery worker's row of `process_heartbeats`; no `UPDATE` on `audit_events` and `negotiation_events`; `USAGE, SELECT` on sequences; no `DELETE`, `TRUNCATE`, `TRIGGER`, `CREATE` | `pnpm brain`, `pnpm site`, `pnpm carrier`, `pnpm deliver`, `pnpm spool:replay`, `pnpm calendar:link` |
+| Office | `nick_office` | nothing | as the runtime role, and `SELECT`, `INSERT` and `UPDATE` on every table but the `owner_agent_...` ones (the owner's records of D-161 included); `DELETE` on exactly five tables (`OFFICE_DELETE_TABLES`: `connection_busy`, `connection_drafts`, `connection_invoices`, `connection_seen`, `writing_style_observations`; FL-227, D-162) and nowhere else; nothing at all on the phone tables | `pnpm admin`, `pnpm clock`, `pnpm policy:*`, `pnpm deliver --approve` |
 
-No service deletes a row, so the runtime role has no `DELETE` anywhere.
+The public runtime role has no `DELETE` anywhere: no public process deletes a row. The office role
+deletes rows of five tables only, all of them the owner's copies of what a connection read or what was
+learned of his writing (FL-227, D-162):
+
+| What deletes | As the office role | Table |
+|---|---|---|
+| Read now (`syncConnection`, admin and phone) | busy times replaced; invoices no longer open at QuickBooks; decided drafts and unseen invoices after 30 days (`purgeOldConnectionRecords`) | `connection_busy`, `connection_invoices`, `connection_drafts` |
+| Turn off, narrowing the uses, Disconnect (`forget`, `recordDisconnected`) | what was read through a use now off; Gmail's read message ids | `connection_busy`, `connection_invoices`, `connection_seen` |
+| The style page's Reset (`resetStyle`) and every learned observation (`keep`, also after `pnpm deliver --approve`) | everything learned; the oldest beyond the cap | `writing_style_observations` |
+
+Traced 2026-12-13 with an import walk (type-only imports left out) from `admin_server`, `clock`,
+`deliver`, `seed` and `negotiation_policy`: these are every `DELETE` the office role's commands
+reach (`pnpm clock` reaches none). The list is by exact name, so a new table gets no `DELETE` without a
+decision; `pnpm connect`, `pnpm retention:purge` and `pnpm contact:delete` run as the owner. Statement
+10 grants it to the office kind and revokes it from the public kind (a role that was the office's); no
+default privilege ever carries `DELETE`. Proof: `tests/integration/db/runtime_role_check.test.ts`
+(PGlite) and `tests/postgres/office_delete_role.pgtest.ts`, which runs each of the actions above as the
+office role on a real PostgreSQL 16.
 
 ### What the check refuses
 
@@ -60,16 +77,19 @@ membership is still reachable with `SET ROLE`). It names each problem, in this o
 | `create_on_public` | a member role can `CREATE` in `public` |
 | `create_on_database` | a member role can `CREATE` in this database (for example a schema named after the owner, first on its `search_path`) |
 | `owns_database_or_schema` | the runtime role owns the database, or is a member of the owner of `public` |
-| `excess_table_privileges` | a member role holds `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table in `public`, or `UPDATE` (any column) on `audit_events` or `negotiation_events`, or (PostgreSQL 17+) `MAINTAIN` on those two |
+| `excess_table_privileges` | a member role holds `DELETE` (except on the five `OFFICE_DELETE_TABLES`: see `deletes_office_records`), `TRUNCATE`, `TRIGGER` or `REFERENCES` on a table in `public`, or `UPDATE` (any column) on `audit_events` or `negotiation_events`, or (PostgreSQL 17+) `MAINTAIN` on those two |
 | `can_set_replication_role` | a member role may `SET session_replication_role` (in `replica` mode a trigger that is not `ENABLE ALWAYS` does not fire; kept as a second layer behind the `ALWAYS` check below) |
 | `unsafe_default_privileges` | a default-privileges entry for tables, in `public` or for all schemas, grants `DELETE`, `TRUNCATE`, `TRIGGER` or `REFERENCES` to `PUBLIC` or to a member role |
 | `reads_phone_secrets` | a member role holds any privilege (table or column, directly, through `PUBLIC` or a predefined role such as `pg_read_all_data`) on a table of `public` named `owner_agent_phone_...` (2026-12-13; statement 9 fixes it, so the grant command ignores it before applying) |
+| `reads_owner_records` | checked for the public kind only (`checkRuntimeRole(query, roles, kind)`, default `public`): a member role holds any privilege (table or column, directly, through `PUBLIC` or a predefined role) on `connection_drafts`, `connection_invoices`, `connection_seen`, `owner_routines`, `owner_routine_runs` or a table named `writing_style_...` (review F-2, D-161; statement 9 of the public kind fixes it, so the grant command ignores it before applying) |
+| `deletes_office_records` | checked for the public kind only: a member role holds `DELETE` on one of `OFFICE_DELETE_TABLES` (`connection_busy`, `connection_drafts`, `connection_invoices`, `connection_seen`, `writing_style_observations`). For the office kind that `DELETE` is its own and is not a problem (FL-227, D-162); `DELETE` on any other table is `excess_table_privileges` for both kinds. Statement 10 of the public kind fixes it, so the grant command ignores it before applying |
 | `append_only_triggers_not_enabled` | one of the four triggers of migration 0001 (`audit_events_append_only`, `audit_events_no_truncate`, `negotiation_events_append_only`, `negotiation_events_no_truncate`) is missing from its table in `public`, is not `ENABLE ALWAYS` (`tgenabled` other than `A`: disabled, `REPLICA`, or plain `ENABLE`), runs a function other than `public.reject_append_only_change` (compared by oid, so a same-named function in another schema does not pass), has a `WHEN` condition, has other events or timing than migration 0001 gives it (`tgtype` 27 or 34), or has a column list (`UPDATE OF ...`). Most likely cause: the database is not yet migrated to 0005; cure: run `pnpm db:migrate` as the owner first, then `pnpm db:grant-runtime` again. The schema gate (`DATABASE_MIGRATE=off`) does not catch this case: 0005 adds no table, column or enum label |
 | `not_found` | the runtime role does not exist |
 
-A missing owner role is refused as `owner_role_not_found`. Only `create_on_public` is
-ignored before the statements run, because statement 1 fixes it; every other problem is
-refused before anything is applied. Role names must be lower case, at most 63 characters,
+A missing owner role is refused as `owner_role_not_found`. `create_on_public`,
+`reads_phone_secrets`, `reads_owner_records` and `deletes_office_records` are ignored before the
+statements run, because statements 1, 9 and 10 fix them (`FIXED_BY_GRANTS`); every other problem is refused before anything is
+applied. Role names must be lower case, at most 63 characters,
 and must not start with `pg_` (reserved for predefined roles).
 
 ### Not checked
@@ -165,7 +185,7 @@ With `DATABASE_URL` connecting as `nick_owner`:
    change: the runtime role's `SELECT, INSERT, UPDATE` are granted on whole tables (statements 2
    and 5), so they cover a column added to an existing table. The schema gate does catch a
    database that has missed it (a missing column).
-2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the nine grant
+2. `pnpm db:grant-runtime --runtime nick_runtime --owner nick_owner` applies the ten grant
    statements of `runtimeRoleStatements` in one transaction:
    - It first checks the runtime role, ignoring `create_on_public` (statement 1 fixes it).
      On any problem it rolls back and exits 1 with
@@ -173,7 +193,7 @@ With `DATABASE_URL` connecting as `nick_owner`:
    - It then applies the statements and checks again, in full, inside the same transaction.
      On any problem it rolls back and exits 1 with
      `db:grant-runtime: rolled back; still unsafe after the grants: <problems>`.
-   - On success it commits and prints `db:grant-runtime: 9 statements applied for nick_runtime`.
+   - On success it commits and prints `db:grant-runtime: 10 statements applied for nick_runtime`.
 
    It never prints `DATABASE_URL` or any part of it, and never creates a role or a password.
 3. `pnpm db:grant-runtime --runtime nick_office --owner nick_owner --office` does the same for the
@@ -243,8 +263,9 @@ web estimate and an inbound STOP through. The line "never run (BLOCKED)" below i
 `owner_agent_phone_pairing_codes` (and any later table named `owner_agent_phone_...`, `NO_ACCESS_TABLES` in
 `src/db/runtime_role.ts`) hold the digests of the owner's phone tokens and pairing codes. A public process
 that could read a code's digest could search the 8-character code offline inside its ten minutes and pair a
-phone with the owner's full power. Statement 9, `REVOKE ALL ON TABLE ... FROM <role>`, comes last for both
-kinds, so neither the runtime nor the office role can read, write or reference them; only the owner role
+phone with the owner's full power. Statement 9, `REVOKE ALL ON TABLE ... FROM <role>`, comes after every grant of
+the phone tables for both kinds (statement 10, D-162, names none of them for the office kind and only revokes
+for the public kind), so neither the runtime nor the office role can read, write or reference them; only the owner role
 (`pnpm phone:api`, `pnpm phone:pair`) can. The checker reports a role that holds any privilege there, table or
 column, directly or through PUBLIC, as `reads_phone_secrets`; the grant command fixes it (like
 `create_on_public`), so a role granted before this date is put right by re-running it. Codes are also stored as
@@ -253,6 +274,23 @@ Because `information_schema.columns` hides tables a role holds no privilege on, 
 tables' column names from `pg_catalog.pg_attribute` (readable by every role, and never a row), so the brain,
 the site and the admin still start on such a role. Proof: `tests/integration/db/runtime_role_check.test.ts`
 (PGlite) and `tests/postgres/runtime_role.pgtest.ts` (a real server).
+
+**The owner's records (statement 9 of the public kind, 2026-12-13; review F-2, D-161).** The connections
+lane's drafts and invoices (`connection_drafts`: reply and reminder bodies, recipient addresses, amounts;
+`connection_invoices`: customer names and addresses), `connection_seen` (ids read from his mailbox), his
+routines and their results (`owner_routines`, `owner_routine_runs`) and what was learned of his writing
+(`writing_style_...`, any later one too) are `PUBLIC_NO_ACCESS_TABLES` in `src/db/runtime_role.ts`. For the
+public kind, statement 9 revokes everything on them along with the phone tables; the office role keeps
+`SELECT`, `INSERT` and `UPDATE` (the admin pages and `pnpm clock` write them). Traced 2026-12-13 with an import
+walk from `brain_server`, `site_server`, `carrier_server`, `deliver`, `spool_replay` and `calendar_link`: only
+`pnpm deliver --approve` reaches one of them (the style learner after an approval); it already could not
+write there on the public role and now cannot read either, so it learns nothing from an approval given
+that way (the learner swallows the refusal; the approval itself is untouched). Booking reads `connections`
+and `connection_busy` (calendar busy times, D-157), so those two stay readable. The checker reports a public
+role holding any privilege on the seven as `reads_owner_records` (`checkRuntimeRole(query, roles, "office")`
+skips it); the schema gate reads their column names from `pg_attribute`, as for the phone tables. A role
+granted before this date is put right by re-running `pnpm db:grant-runtime`. Proof:
+`tests/integration/db/runtime_role_check.test.ts` (PGlite) and `tests/postgres/runtime_role.pgtest.ts`.
 
 **The heartbeats' row rule (migration 0018, 2026-11-25).** `process_heartbeats` has at most two rows:
 the follow-up clock's and the delivery worker's. The worker runs on the runtime role and the clock on the
@@ -278,7 +316,7 @@ Derived from the code (not run against a real server):
 | `pnpm clock` | office, with `DATABASE_MIGRATE=off` (it sets that itself) | it carries out the queue and writes the clock's row of `process_heartbeats`; the runtime role is refused before any pass |
 | `pnpm policy:*` | office, with `DATABASE_MIGRATE=off` | policies are the owner's |
 | `pnpm spool:replay` | runtime, with `DATABASE_MIGRATE=off` | imports spooled leads through the services: `SELECT`, `INSERT`, `UPDATE` only |
-| `pnpm contact:delete`, `pnpm retention:purge` | owner | erasure overwrites columns (`UPDATE`) of the owner's tables too and writes an audit row (`INSERT`); no service deletes a row |
+| `pnpm contact:delete`, `pnpm retention:purge` | owner | erasure overwrites columns (`UPDATE`) of the owner's tables too and writes an audit row (`INSERT`); it also deletes lead photos and the connection records of an erased or aged contact, as the owner |
 | `pnpm admin:set-login` | neither | it never opens the database; it writes the login file (`ADMIN_LOGIN_FILE`) |
 | `pnpm db:migrate`, `pnpm db:grant-runtime` | owner | migrations need `CREATE` and ownership; the grants are given by the owner |
 

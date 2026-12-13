@@ -1,6 +1,11 @@
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
+
+import type { RoutinesApi } from "./routines";
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
+
+import type { PushVoiceApi } from "./pushvoice";
 
 export type Money = { minor: number; currency: string };
 
@@ -102,7 +107,7 @@ export type Thread = {
 };
 
 /** As built: `assistant`, `message`, `follow_up`, `campaign`. Other words are shown as they come. */
-export type ApprovalKind = "assistant" | "message" | "follow_up" | "campaign";
+export type ApprovalKind = "assistant" | "message" | "follow_up" | "campaign" | "connection";
 
 export type Approval = {
 	/** `<kind>:<uuid>`, e.g. `message:4f0c…`. */
@@ -311,7 +316,8 @@ export type OwnerAlert = {
 export type WrittenChannel = "sms" | "email";
 export type DocChannel = "sms" | "email" | "paper" | "in_person";
 
-export type DraftResult = { approval_id: string; state: "awaiting_approval" };
+/** `body` and `styled` since the style section (D-155): the words that wait, after his style. */
+export type DraftResult = { approval_id: string; state: "awaiting_approval"; body?: string; styled?: boolean };
 export type ChangeResult = { outcome: "changed_words"; approval_id: string } | { outcome: "changed" };
 
 export type Line = { description: string; unit: string; quantity: string; unit_price: Money; amount: Money };
@@ -456,8 +462,35 @@ export type AssistantQuestion = { id: string; from: string; question: string };
 export type TryResult = { simulated: number; awaiting_approval: number; owner_tasks: number; note: string };
 export type RunResult = { simulated: number; awaiting_approval: number; skipped: number; failed: number; note: string };
 
+/** Section "connections" (D-157): Gmail, Google Calendar, QuickBooks Online. */
+export type ConnectionName = "gmail" | "calendar" | "quickbooks";
+export type ConnectionState = "not_connected" | "off" | "on" | "needs_reconnect";
+export type ConnectionUse = { key: string; title: string; plain: string; on: boolean; granted: boolean };
+export type Connection = {
+	name: ConnectionName | (string & {});
+	title: string;
+	about: string;
+	state: ConnectionState;
+	account: string | null;
+	uses: ConnectionUse[];
+	scopes: string[];
+	settings: { gmail_label: string | null; calendars: number; write_calendar: string | null; environment: "sandbox" | "production" | null };
+	connected_at: string | null;
+	last_sync_at: string | null;
+	last_sync: "ok" | "failed" | "never";
+	last_sync_note: string | null;
+	/** What to run on the computer to connect it; connecting never happens on the phone. */
+	connect_command: string;
+	/** Drafts from it waiting in Approve. */
+	waiting: number;
+};
+export type ConnectionsList = { connections: Connection[]; how_to_connect: string; can_reach_providers: boolean };
+export type ConnectionSync = { outcome: "ok" | "failed" | "skipped"; note: string; connection: Connection };
+export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_grant_kept" | "already_gone" | "failed" | "no_grant" | "not_set_up"; note: string };
+export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
+
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
@@ -520,4 +553,19 @@ export interface GandalfApi {
 	answerAskQuestion(id: string, answer: string): Promise<{ answered: true }>;
 	tryAutomation(num: number): Promise<TryResult>;
 	runAutomations(): Promise<RunResult>;
+
+	// style (D-155)
+	style(): Promise<StyleView>;
+	saveStyle(overrides: StyleOverrides): Promise<StyleView>;
+	switchStyle(on: boolean): Promise<StyleView>;
+	resetStyle(): Promise<StyleView>;
+	addStyleSample(text: string): Promise<StyleView>;
+	previewStyle(text: string, channel: WrittenChannel): Promise<StylePreview>;
+	// connections (D-157)
+	connections(): Promise<ConnectionsList>;
+	switchConnection(name: string, on: boolean): Promise<Connection>;
+	setConnectionUses(name: string, uses: string[]): Promise<Connection>;
+	syncConnection(name: string): Promise<ConnectionSync>;
+	disconnectConnection(name: string): Promise<ConnectionGone>;
+	quickBooksInvoices(): Promise<{ invoices: QuickBooksInvoice[]; as_of: string | null }>;
 }

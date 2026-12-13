@@ -1,7 +1,11 @@
 import { is, sql } from "drizzle-orm";
 import { getTableConfig, isPgEnum, PgTable } from "drizzle-orm/pg-core";
 import type { Database } from "./client.js";
-import { NO_ACCESS_PREFIX } from "./runtime_role_check.js";
+import {
+	NO_ACCESS_PREFIX,
+	PUBLIC_NO_ACCESS_NAMES,
+	PUBLIC_NO_ACCESS_PREFIXES,
+} from "./runtime_role_check.js";
 import * as schema from "./schema.js";
 
 /*
@@ -21,7 +25,8 @@ import * as schema from "./schema.js";
  * The phone tables (NO_ACCESS_PREFIX, review M1 of 2026-12-13) are the exception: the runtime
  * and office roles hold no privilege there at all, so information_schema hides them. Their
  * columns are read from pg_catalog.pg_attribute instead, which every role may read; it names
- * the columns and never gives a row.
+ * the columns and never gives a row. The owner records the public role may not touch (review F-2,
+ * D-161: PUBLIC_NO_ACCESS_NAMES and _PREFIXES) are read the same way, for the same reason.
  *
  * Then every enum label the code declares that the database lacks, as
  * `enum <type_name>.<label>`, after the columns (declaration order of schema.ts, then
@@ -29,6 +34,13 @@ import * as schema from "./schema.js";
  * mismatch.
  */
 export async function missingSchemaColumns(db: Database): Promise<string[]> {
+	const prefixes = [NO_ACCESS_PREFIX, ...PUBLIC_NO_ACCESS_PREFIXES].map(
+		(prefix) =>
+			sql`pg_catalog.starts_with(c.relname::pg_catalog.text, ${prefix})`,
+	);
+	const names = PUBLIC_NO_ACCESS_NAMES.map(
+		(name) => sql`${name}::pg_catalog.text`,
+	);
 	const result = await db.execute(
 		sql`select table_name, column_name from information_schema.columns where table_schema = 'public'`,
 	);
@@ -38,7 +50,8 @@ export async function missingSchemaColumns(db: Database): Promise<string[]> {
 			join pg_catalog.pg_class c on c.oid = a.attrelid
 			join pg_catalog.pg_namespace n on n.oid = c.relnamespace
 			where n.nspname = 'public' and c.relkind in ('r', 'p')
-				and pg_catalog.starts_with(c.relname::pg_catalog.text, ${NO_ACCESS_PREFIX})
+				and (${sql.join(prefixes, sql` or `)}
+					or c.relname::pg_catalog.text in (${sql.join(names, sql`, `)}))
 				and a.attnum > 0 and not a.attisdropped`,
 	);
 	const present = new Set(
