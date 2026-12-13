@@ -53,6 +53,7 @@ import type {
 	WrittenChannel,
 } from "./types";
 import { bytesToBase64 } from "../lib/base64";
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
 
 /** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
@@ -457,6 +458,24 @@ export class GandalfClient implements GandalfApi {
 	}
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
+	}
+	style() {
+		return this.request<StyleView>("GET", "/style");
+	}
+	saveStyle(overrides: StyleOverrides) {
+		return this.request<StyleView>("POST", "/style", { overrides });
+	}
+	switchStyle(on: boolean) {
+		return this.request<StyleView>("POST", "/style/switch", { on });
+	}
+	resetStyle() {
+		return this.request<StyleView>("POST", "/style/reset", { confirm: true });
+	}
+	addStyleSample(text: string) {
+		return this.request<StyleView>("POST", "/style/samples", { text });
+	}
+	previewStyle(text: string, channel: WrittenChannel) {
+		return this.request<StylePreview>("POST", "/style/preview", { text, channel });
 	}
 }
 

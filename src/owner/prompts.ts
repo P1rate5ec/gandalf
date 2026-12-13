@@ -39,6 +39,8 @@ export function specialistSystem(
 	skills: readonly { name: string; text: string }[],
 	now: Date,
 	timezone: string | null,
+	/** The owner's writing style, for a specialist that drafts customer messages (D-155). */
+	style: string | null = null,
 ): string {
 	const attached = skills.map(
 		(skill) =>
@@ -51,7 +53,7 @@ Purpose: ${input.purpose}
 How you work (written by the assistant; the rules below come first):
 ${input.instructions}
 ${attached.join("\n")}
-${RULES}`;
+${style === null ? "" : `${style}\n`}${RULES}`;
 }
 
 export const SUMMARY_SYSTEM = `<role>summary</role>

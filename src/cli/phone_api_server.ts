@@ -40,6 +40,7 @@ import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
 import { messagePort } from "./message_port.js";
 import { isDirectRun, openDatabase } from "./open_database.js";
+import { withOwnerStyle } from "./owner_deps.js";
 import { resolveOwnerModels } from "./owner_models.js";
 import { SHUTDOWN_TIMEOUT_MS, stopOnSignals } from "./phone_api_shutdown.js";
 import { DEFAULT_PHONE_API_PORT } from "./phone_devices.js";
@@ -139,7 +140,9 @@ async function main(): Promise<void> {
 		await handle.close();
 		throw new EnvError(behind);
 	}
-	const deps = serviceDeps(handle.db, config, settings.link_secret);
+	const deps = withOwnerStyle(
+		serviceDeps(handle.db, config, settings.link_secret),
+	);
 	const { surface, runner } = composeOwner({
 		deps,
 		env: process.env,

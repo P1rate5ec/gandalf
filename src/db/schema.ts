@@ -491,5 +491,7 @@ export * from "./schema_ownerside.js";
 export * from "./schema_phone.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
+/** The owner's writing style (migration 0021, D-155). */
+export * from "./schema_style.js";
 /** The public website (migration 0012). */
 export * from "./schema_website.js";

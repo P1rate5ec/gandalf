@@ -8,6 +8,7 @@ import type { ServiceDeps } from "../../services/deps.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import { checkDatabase } from "../../services/readiness.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
+import type { StylePort } from "../../services/style_port.js";
 import { readLeadPhoto } from "../../services/website/photos.js";
 import { AdminAuth } from "./auth.js";
 import { createFormatter } from "./format.js";
@@ -35,6 +36,7 @@ import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
 import { registerPhotoRoutes } from "./routes_photos.js";
 import { registerResaleRoutes } from "./routes_resale.js";
+import { registerStyleRoutes } from "./routes_style.js";
 import { messagePage } from "./view_call.js";
 import { type DeskView, deskPage } from "./view_desk.js";
 
@@ -53,6 +55,8 @@ export interface AdminAppDeps {
 	readonly job_photos?: JobPhotoStore;
 	/** The owner's own service of the messages that wait; without it none is listed or answered. */
 	readonly messages?: MessagePort;
+	/** The owner's writing style (D-155); without it the style page says it is not here. */
+	readonly style?: StylePort;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -267,6 +271,7 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	app.get("/settings", (_request, reply) => send(reply, renderSettings(ctx)));
 	registerApprovalRoutes(app as unknown as FastifyInstance, ctx, deps.messages);
 	registerFollowUpRoutes(app as unknown as FastifyInstance, ctx);
+	registerStyleRoutes(app as unknown as FastifyInstance, ctx, deps.style);
 	registerResaleRoutes(
 		app as unknown as FastifyInstance,
 		{ services: { ...services, ...(deps.resale ?? {}) }, fmt },

@@ -374,6 +374,9 @@ describe("messages the owner writes", () => {
 		expect(made.body).toEqual({
 			approval_id: expect.stringMatching(/^message:/),
 			state: "awaiting_approval",
+			// The style section (D-155): the words that wait; the style is off by default.
+			body: "On our way.",
+			styled: false,
 		});
 		const id = made.body.approval_id.slice("message:".length);
 		const [shown] = (await h.get("/approvals")).body.approvals;

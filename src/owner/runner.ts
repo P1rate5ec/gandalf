@@ -23,6 +23,7 @@ import {
 	requestStop,
 	setTaskState,
 } from "../services/owner/agent_tasks.js";
+import { styleGuidanceFor } from "../services/owner/style.js";
 import { CONTROL_ACTION } from "../tools/owner/computer_grants.js";
 import {
 	ASK_OWNER,
@@ -303,6 +304,10 @@ export class OwnerRunner {
 			await attachedSkills(deps, this.#o.devices?.skills, specialist.skills),
 			now,
 			timezone,
+			// Only a specialist that drafts customer messages is told how he writes (D-155).
+			specialist.tools.includes("draft_message")
+				? await styleGuidanceFor(deps)
+				: null,
 		);
 	}
 

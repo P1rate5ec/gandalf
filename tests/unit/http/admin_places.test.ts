@@ -61,7 +61,7 @@ describe("places (UI-02)", () => {
 
 	test("every old list address has exactly one tab", () => {
 		expect(PLACES.flatMap((p) => p.tabs.map((t) => t.href)).sort()).toEqual(
-			[...OLD, "/settings"].sort(),
+			[...OLD, "/settings", "/settings/style"].sort(),
 		);
 		for (const href of OLD)
 			expect(placeOf(href)?.tabs.length).toBeGreaterThan(0);

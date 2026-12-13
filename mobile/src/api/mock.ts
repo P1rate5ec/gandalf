@@ -7,6 +7,8 @@ import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockStyle } from "./mockStyle";
+import type { StyleOverrides } from "./style";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -134,11 +136,13 @@ export class MockGandalf implements GandalfApi {
 	private readonly now: () => Date;
 	private readonly delayMs: number;
 	private readonly state: MockState;
+	private readonly writing: MockStyle;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
+		this.writing = new MockStyle(this.now);
 	}
 
 	private async wait<T>(value: T): Promise<T> {
@@ -836,6 +840,26 @@ export class MockGandalf implements GandalfApi {
 
 	async runAutomations() {
 		return this.wait({ simulated: 3, awaiting_approval: 1, skipped: 2, failed: 0, note: "Into the simulated outbox: nothing was sent." });
+	}
+
+	// style (D-155)
+	async style() {
+		return this.wait(this.writing.view());
+	}
+	async saveStyle(overrides: StyleOverrides) {
+		return this.wait(this.writing.save(overrides));
+	}
+	async switchStyle(on: boolean) {
+		return this.wait(this.writing.switch(on));
+	}
+	async resetStyle() {
+		return this.wait(this.writing.reset());
+	}
+	async addStyleSample(text: string) {
+		return this.wait(this.writing.sample(text));
+	}
+	async previewStyle(text: string, _channel: WrittenChannel) {
+		return this.wait(this.writing.preview(text));
 	}
 }
 

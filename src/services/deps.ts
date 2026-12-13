@@ -4,6 +4,7 @@ import type { IdGenerator } from "../adapters/ids/port.js";
 import type { BusinessConfig } from "../config/business.js";
 import type { Database } from "../db/client.js";
 import { calls } from "../db/schema.js";
+import type { DraftStyler } from "./style_hook.js";
 import type { BookingLinks } from "./website/booking_links.js";
 
 /** A transaction handle; it has the same query surface as the database. */
@@ -18,6 +19,8 @@ export interface ServiceDeps {
 	readonly config: BusinessConfig;
 	/** Present where the website's address and link key are configured (website/booking_links.ts). */
 	readonly booking_links?: BookingLinks | undefined;
+	/** The owner's writing style for code-written drafts; only the owner's side sets it (D-155). */
+	readonly style_drafts?: DraftStyler | undefined;
 }
 
 /** Unexpected failure inside a service. The cause is preserved; the message carries no customer data. */

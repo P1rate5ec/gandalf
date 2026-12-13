@@ -21,6 +21,7 @@ import {
 import { inTransaction, isUuid, type ServiceDeps } from "../deps.js";
 import { upsertTaskForCall } from "../tasks.js";
 import { refreshVisitMessages } from "../visit_messages.js";
+import { styleOwnDraft } from "./style.js";
 
 /*
  * OWNER ONLY. What the owner agent may change in the CRM. The public booking services are
@@ -284,12 +285,27 @@ export async function draftMessage(
 		channel: "sms" | "email";
 		body: string;
 		idempotency_key: string;
+		/** false: his words exactly as typed. Otherwise his writing style is put on (D-155). */
+		style?: boolean;
 	},
-): Promise<Result<{ message_id: string }, NotFound | { code: "no_address" }>> {
+): Promise<
+	Result<
+		{ message_id: string; body: string },
+		NotFound | { code: "no_address" }
+	>
+> {
 	const contact = await liveContact(deps, input.contact_id);
 	if (contact === undefined) return err({ code: "not_found" });
 	const address = input.channel === "sms" ? contact.phone : contact.email;
 	if (address === null) return err({ code: "no_address" });
+	const words =
+		input.style === false
+			? input.body
+			: await styleOwnDraft(deps, {
+					body: input.body,
+					channel: input.channel,
+					contact_id: contact.id,
+				});
 	const key = `owner:${input.idempotency_key}`;
 	const id = deps.ids.uuid();
 	await deps.db
@@ -300,18 +316,21 @@ export async function draftMessage(
 			channel: input.channel,
 			toAddress: address,
 			template: "owner_draft",
-			body: input.body.slice(0, 4000),
+			body: words.slice(0, 4000),
 			status: "pending_approval",
 			idempotencyKey: key,
 			createdAt: deps.clock.now(),
 		})
 		.onConflictDoNothing({ target: outboundMessages.idempotencyKey });
 	const [row] = await deps.db
-		.select({ id: outboundMessages.id })
+		.select({ id: outboundMessages.id, body: outboundMessages.body })
 		.from(outboundMessages)
 		.where(eq(outboundMessages.idempotencyKey, key));
 	await audit(deps, "message_drafted", "outbound_message", row?.id ?? id, {
 		channel: input.channel,
 	});
-	return ok({ message_id: row?.id ?? id });
+	return ok({
+		message_id: row?.id ?? id,
+		body: row?.body ?? words.slice(0, 4000),
+	});
 }

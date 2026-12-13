@@ -382,4 +382,11 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"job_photos.media_type",
 	"job_photos.content_sha256",
 	"job_photos.stage",
+	// The owner's writing style (D-155): his own settings, and features code read from his
+	// messages after customer data was taken out; phrases and words only from a fixed vocabulary.
+	"writing_style_settings.overrides",
+	"writing_style_observations.source",
+	"writing_style_observations.features",
+	"writing_style_observations.removed",
+	"writing_style_observations.added",
 ];
