@@ -121,8 +121,17 @@ The phone must be able to reach the computer: same network, or Tailscale on both
 ```sh
 npm run typecheck   # tsc --noEmit
 npm test            # jest-expo + @testing-library/react-native
-npm run check       # both
+npm run config:check  # expo config --type public, offline, for each build variant (CI runs it)
+npm run check       # all three
 ```
+
+Production config (D-159): `app.json` is the shared base; `app.config.ts` adds the build numbers
+(`BUILD`), the variant from `APP_VARIANT` (`development` and `preview` get `.dev` / `.preview`
+identifiers and names), `android.allowBackup: false` and the blocked Android permissions. `eas.json` has
+the three profiles and no account details. `npm audit` is kept at zero by two `overrides` in
+`package.json` (glob, minimatch; FL-217). A screen that throws shows `src/ui/Recovery.tsx`.
+`src/__tests__/a11y.test.tsx` walks every screen for roles, names, labels and font scaling, and checks
+the palettes' contrast.
 
 Screenshots (needs Playwright and Chromium on the machine; iPhone 15 viewport at 2x, light and
 dark). Where Playwright is installed outside this folder, point `NODE_PATH` at it:
@@ -189,8 +198,9 @@ to ship test builds, the steps would be:
 1. Accounts (Bobby's): an Expo account, an Apple Developer Program membership, a Google Play
    Console account. Pick the final bundle id (now `app.gandalf.owner` in `app.json`). The template
    icons are already replaced by Gandalf's own (see `scripts/icons.mjs`); check them on a device.
-2. `npx eas-cli@latest login`, then `npx eas-cli@latest build:configure` to create `eas.json`
-   with `development`, `preview` and `production` profiles.
+2. `npx eas-cli@latest login`. `eas.json` already has the `development`, `preview` and
+   `production` profiles (D-159); `eas build` asks for the project and credentials. The whole order
+   of work is `docs/runbooks/phone_production.md`.
 3. iOS: `npx eas-cli@latest build --platform ios --profile production`, then
    `npx eas-cli@latest submit --platform ios` uploads to App Store Connect; add testers in
    TestFlight.

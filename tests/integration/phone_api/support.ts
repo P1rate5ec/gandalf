@@ -16,7 +16,10 @@ import {
 	tasks,
 } from "../../../src/db/schema.js";
 import type { AssistantSurface } from "../../../src/domain/owner_agent/surface.js";
-import { buildPhoneApi } from "../../../src/owner/phone_api/app.js";
+import {
+	buildPhoneApi,
+	type PhoneApiDeps,
+} from "../../../src/owner/phone_api/app.js";
 import type { OwnerRunner } from "../../../src/owner/runner.js";
 import { createSurface } from "../../../src/owner/surface.js";
 import {
@@ -63,6 +66,8 @@ export async function harness(
 		runner?: (deps: TestDeps) => OwnerRunner;
 		photos?: unknown;
 		job_photos?: unknown;
+		/** More of the server's options (the Host check, limits, logger, clock). */
+		extra?: Partial<PhoneApiDeps>;
 	} = {},
 ): Promise<Harness> {
 	const deps = await createTestDeps({
@@ -89,6 +94,7 @@ export async function harness(
 		...(options.job_photos === undefined
 			? {}
 			: { job_photos: options.job_photos as never }),
+		...options.extra,
 	});
 	const h: Harness = {
 		deps,
