@@ -4,6 +4,7 @@ import { loadDatabaseLimits } from "../config/env.js";
 import { openSession } from "./client.js";
 import {
 	checkRuntimeRole,
+	NO_ACCESS_PREFIX,
 	type RoleProblem,
 	type RuntimeRoles,
 	validateRoles,
@@ -23,6 +24,7 @@ export {
 	checkRuntimeRole,
 	isAllowedRoleName,
 	MIN_SERVER_VERSION_NUM,
+	NO_ACCESS_PREFIX,
 	OwnerRoleNotFoundError,
 	ROLE_NAME,
 	type RoleProblem,
@@ -32,10 +34,15 @@ export {
 /** Problems the statements themselves fix, so they are ignored before applying. */
 export const FIXED_BY_GRANTS: readonly RoleProblem[] = Object.freeze([
 	"create_on_public",
+	// Statement 9 takes it away; a role granted before 2026-12-13 holds SELECT there.
+	"reads_phone_secrets",
 ] as const);
 
+/** How many statements runtimeRoleStatements builds. */
+export const STATEMENT_COUNT = 9;
+
 export type GrantOutcome =
-	| { ok: true; statements: 8 }
+	| { ok: true; statements: typeof STATEMENT_COUNT }
 	| { ok: false; stage: "before" | "after"; problems: RoleProblem[] };
 
 export interface GrantQueryClient {
@@ -116,6 +123,15 @@ export const OWNER_ONLY_TABLES: readonly string[] = Object.freeze(
 export const OWNER_AGENT_PREFIX = "owner_agent_";
 
 /**
+ * What neither runtime kind may read or write (statement 9, review M1 of 2026-12-13): the owner's
+ * paired phones and pairing codes. Only the owner role (`pnpm phone:api`, `pnpm phone:pair`) reaches
+ * them. Every declared table with the prefix, so a new phone table is covered without a list.
+ */
+export const NO_ACCESS_TABLES: readonly string[] = Object.freeze(
+	ALL_TABLES.filter((name) => name.startsWith(NO_ACCESS_PREFIX)),
+);
+
+/**
  * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
  * UI, which writes the owner's records but never the owner agent's, and which must not own the
  * tables either (an owner can switch the append-only triggers off).
@@ -129,7 +145,11 @@ export function readOnlyTables(kind: RuntimeKind): readonly string[] {
 		: OWNER_ONLY_TABLES;
 }
 
-/** The eight grant statements; the first seven are copy fixed by the plan. Re-run them after every migration. */
+/**
+ * The nine grant statements; the first seven are copy fixed by the plan. Re-run them after every
+ * migration. The ninth comes last so that it wins over the third's SELECT and the default
+ * privileges' SELECT on a table added since.
+ */
 export function runtimeRoleStatements(
 	roles: RuntimeRoles,
 	kind: RuntimeKind = "public",
@@ -143,6 +163,9 @@ export function runtimeRoleStatements(
 	const readOnly = readOnlyTables(kind)
 		.map((t) => `public."${t}"`)
 		.join(", ");
+	const noAccess = NO_ACCESS_TABLES.map((t) => `public."${t}"`).join(", ");
+	if (noAccess === "")
+		throw new Error("runtimeRoleStatements: no phone tables are declared");
 	return [
 		"REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
 		`GRANT USAGE ON SCHEMA public TO ${runtime};`,
@@ -152,6 +175,7 @@ export function runtimeRoleStatements(
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${tables} ON TABLES TO ${runtime};`,
 		`ALTER DEFAULT PRIVILEGES FOR ROLE ${owner} IN SCHEMA public GRANT ${sequences} ON SEQUENCES TO ${runtime};`,
 		`REVOKE INSERT, UPDATE ON TABLE ${readOnly} FROM ${runtime};`,
+		`REVOKE ALL ON TABLE ${noAccess} FROM ${runtime};`,
 	];
 }
 
@@ -167,8 +191,8 @@ export async function applyRuntimeGrants(
 ): Promise<GrantOutcome> {
 	// Validates both names before anything is sent.
 	const statements = runtimeRoleStatements(roles, kind);
-	if (statements.length !== 8) {
-		throw new Error("applyRuntimeGrants: expected exactly eight statements");
+	if (statements.length !== STATEMENT_COUNT) {
+		throw new Error("applyRuntimeGrants: expected exactly nine statements");
 	}
 	const query = async (sql: string, params: unknown[]) =>
 		(await client.query(sql, params)).rows;
@@ -189,7 +213,7 @@ export async function applyRuntimeGrants(
 			return { ok: false, stage: "after", problems: after };
 		}
 		await client.query("COMMIT");
-		return { ok: true, statements: 8 };
+		return { ok: true, statements: STATEMENT_COUNT };
 	} catch (error) {
 		// Outside a transaction ROLLBACK is only a warning, so it is always safe to send.
 		await client.query("ROLLBACK").catch(() => undefined);

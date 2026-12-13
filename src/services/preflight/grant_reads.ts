@@ -2,6 +2,7 @@ import { is, type SQL, sql } from "drizzle-orm";
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import {
 	APPEND_ONLY_TABLES,
+	NO_ACCESS_TABLES,
 	OWNER_ONLY_TABLES,
 	RUNTIME_SEQUENCE_PRIVILEGES,
 	RUNTIME_TABLE_PRIVILEGES,
@@ -128,6 +129,8 @@ export async function readGrants(
 		)
 			throw new Error("preflight: a privilege row has an unexpected shape");
 		if (privilege === "UPDATE" && appendOnly.includes(table)) continue;
+		// Statement 9: the phone tables are the owner role's alone; holding one is the checker's business.
+		if (NO_ACCESS_TABLES.includes(table)) continue;
 		if (privilege !== "SELECT" && OWNER_ONLY_TABLES.includes(table)) continue;
 		if (has) held++;
 		else missing.push(`${table}.${privilege}`);

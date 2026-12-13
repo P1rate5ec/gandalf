@@ -116,7 +116,7 @@ beforeAll(async () => {
 			},
 			{ runtime_role: ROLE.runtime, owner_role: ROLE.owner },
 		);
-		expect(outcome).toEqual({ ok: true, statements: 8 });
+		expect(outcome).toEqual({ ok: true, statements: 9 });
 	} finally {
 		await pool.end();
 	}

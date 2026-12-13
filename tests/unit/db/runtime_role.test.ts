@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+	NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
 	WORKER_WRITE_TABLES,
@@ -25,9 +26,12 @@ const EXPECTED = [
 const OWNER_REVOKE =
 	/^REVOKE INSERT, UPDATE ON TABLE (public\."[a-z_]+"(, )?)+ FROM "nick_runtime";$/;
 const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
+/** The ninth: nothing at all on the owner's phones and pairing codes. */
+const NO_ACCESS_REVOKE =
+	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes" FROM "nick_runtime";';
 const revoked = (kind?: "public" | "office") =>
 	[
-		...(runtimeRoleStatements(ROLES, kind).at(-1) ?? "").matchAll(
+		...(runtimeRoleStatements(ROLES, kind)[7] ?? "").matchAll(
 			/public\."([a-z_]+)"/g,
 		),
 	].map((m) => String(m[1]));
@@ -39,14 +43,39 @@ const RELEASE = "src/services/owner/outbound_approval.ts";
 const BAD_NAMES = ["Nick", "a;drop", "", "a".repeat(64)];
 
 describe("runtimeRoleStatements", () => {
-	test("builds exactly the eight grant statements for nick_runtime and nick_owner", () => {
+	test("builds exactly the nine grant statements for nick_runtime and nick_owner", () => {
 		const built = runtimeRoleStatements({
 			runtime_role: "nick_runtime",
 			owner_role: "nick_owner",
 		});
 		expect(built.slice(0, 7)).toEqual(EXPECTED);
-		expect(built).toHaveLength(8);
+		expect(built).toHaveLength(9);
 		expect(built[7]).toMatch(OWNER_REVOKE);
+		expect(built[8]).toBe(NO_ACCESS_REVOKE);
+	});
+
+	// Review M1 (2026-12-13): a public process read pairing-code digests and broke them offline.
+	test("the ninth takes every privilege on the phone tables from both kinds, last", () => {
+		expect([...NO_ACCESS_TABLES].sort()).toEqual([
+			"owner_agent_phone_devices",
+			"owner_agent_phone_pairing_codes",
+		]);
+		// Every declared phone table, a new one too.
+		expect([...NO_ACCESS_TABLES].sort()).toEqual(
+			declared()
+				.filter((name) => name.startsWith("owner_agent_phone_"))
+				.sort(),
+		);
+		for (const kind of ["public", "office"] as const) {
+			const built = runtimeRoleStatements(ROLES, kind);
+			expect(built.at(-1), kind).toBe(NO_ACCESS_REVOKE);
+			// Nothing after it grants them back.
+			expect(built.indexOf(NO_ACCESS_REVOKE), kind).toBe(built.length - 1);
+		}
+		for (const table of NO_ACCESS_TABLES) {
+			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
+			expect(WORKER_WRITE_TABLES as readonly string[]).not.toContain(table);
+		}
 	});
 
 	// L7 (review of 2026-11-24)
