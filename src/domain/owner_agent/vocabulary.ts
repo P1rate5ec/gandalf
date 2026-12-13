@@ -29,6 +29,8 @@ export const OWNER_TASK_SOURCES = Object.freeze([
 	"schedule",
 	/** Asked from the owner's paired phone (`POST /ask`, migration 0020, review m6). */
 	"owner_phone",
+	/** A routine's run (migration 0022, D-156): the owner server starts it when it is due. */
+	"recurring",
 ] as const);
 export type OwnerTaskSource = (typeof OWNER_TASK_SOURCES)[number];
 
@@ -56,6 +58,8 @@ export const OWNER_EVENT_KINDS = Object.freeze([
 	"reminder",
 	"briefing",
 	"debrief",
+	/** What a routine's run found or did (migration 0022, D-156). */
+	"routine_result",
 ] as const);
 export type OwnerEventKind = (typeof OWNER_EVENT_KINDS)[number];
 

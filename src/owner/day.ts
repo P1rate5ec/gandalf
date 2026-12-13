@@ -6,6 +6,7 @@ import {
 	dueSchedules,
 	fireSchedule,
 } from "../services/owner/agent_schedules.js";
+import { routineTick } from "../services/owner/routine_runs.js";
 import {
 	type BriefingKind,
 	buildBriefing,
@@ -15,7 +16,7 @@ import type { OwnerRunner } from "./runner.js";
 
 /**
  * The owner's day, driven by the owner server's timer and the clock port: reminders, standing
- * tasks, and a briefing at a set business time while the owner's page is open. Nothing here
+ * tasks, routines' runs, and a briefing at a set business time while the owner's page is open. Nothing here
  * decides or approves; a standing task is a normal task and every gate in it still asks.
  *   OWNER_BRIEFING_AT  HH:MM, business time; unset is off
  *   OWNER_DEBRIEF_AT   HH:MM, business time; unset is off
@@ -74,6 +75,8 @@ export class OwnerDay {
 		this.#busy = true;
 		try {
 			await this.#schedules();
+			// Routines (D-156): the clock marks runs due; this starts them and follows them.
+			await routineTick(this.o.deps, this.o.runner).catch(() => undefined);
 			await this.#briefing("briefing", this.o.briefing_at);
 			await this.#briefing("debrief", this.o.debrief_at);
 		} finally {

@@ -491,5 +491,7 @@ export * from "./schema_ownerside.js";
 export * from "./schema_phone.js";
 /** The resale desk (lane resale). */
 export * from "./schema_resale.js";
+/** Routines: said once, run on a schedule (migration 0022, D-156). */
+export * from "./schema_routines.js";
 /** The public website (migration 0012). */
 export * from "./schema_website.js";
