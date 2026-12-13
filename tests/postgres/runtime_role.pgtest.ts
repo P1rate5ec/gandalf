@@ -47,7 +47,7 @@ let owner: Conn;
 const q = (statement: string, params: unknown[]) =>
 	scratch.admin(statement, params);
 
-/** The nine statements, run by the owner on one session. */
+/** The ten statements, run by the owner on one session. */
 async function applyStatementsAsOwner(): Promise<void> {
 	const c = await scratch.client("owner");
 	try {
@@ -339,7 +339,7 @@ test("refuses a privileged or owner-member runtime role", async () => {
 		// unsafe_default_privileges: the owner's public entry grants only SELECT, INSERT,
 		// UPDATE and USAGE, SELECT (statements 6 and 7). reads_phone_secrets: the owner owns
 		// the phone tables too (review M1, 2026-12-13), and reads_owner_records the owner's records
-		// (review F-2, D-161).
+		// (review F-2, D-161), and deletes_office_records its DELETE on the office's five tables (D-162).
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"member_of_owner",
 			"create_on_public",
@@ -348,6 +348,7 @@ test("refuses a privileged or owner-member runtime role", async () => {
 			"excess_table_privileges",
 			"reads_phone_secrets",
 			"reads_owner_records",
+			"deletes_office_records",
 		]);
 		await scratch.admin(
 			`REVOKE ${roles.owner_role} FROM ${roles.runtime_role}`,
@@ -478,7 +479,7 @@ test("the grant command fixes CREATE granted to PUBLIC on public", async () => {
 		try {
 			expect(await applyRuntimeGrants(c, roles)).toEqual({
 				ok: true,
-				statements: 9,
+				statements: 10,
 			});
 		} finally {
 			await c.end();

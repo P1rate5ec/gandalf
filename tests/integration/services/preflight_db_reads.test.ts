@@ -164,7 +164,7 @@ describe("readRoleFacts", () => {
 				},
 				roles,
 			);
-			expect(outcome).toEqual({ ok: true, statements: 9 });
+			expect(outcome).toEqual({ ok: true, statements: 10 });
 		});
 		afterEach(async () => {
 			await raw(t).query("reset role");

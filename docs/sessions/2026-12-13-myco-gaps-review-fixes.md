@@ -54,3 +54,35 @@ role grants are statements (`src/db/runtime_role.ts`), as for the phone tables (
 - FL-227 (office role and DELETE) needs a decision.
 - Re-run `pnpm db:grant-runtime` for the public role on every real database (FL-220).
 - Nothing here ran against Google, Intuit, Expo or a phone; nothing was pushed.
+
+## Addendum: FL-227 closed (D-162, FL-230 to FL-234)
+
+Orchestrator's decision: the office role gets `DELETE` on exactly the tables its code paths delete from, with a
+named exception in the checker; the public role gets nothing new.
+
+- Traced with an import walk (type-only imports left out) from `admin_server`, `clock`, `deliver`, `seed` and
+  `negotiation_policy`, searching for `.delete(` and `delete from`: the admin reaches DELETE on
+  `connection_busy`, `connection_drafts`, `connection_invoices`, `connection_seen` (records.ts, sync.ts) and
+  `writing_style_observations` (style.ts, style_learn.ts); `deliver --approve` the last one; the clock none.
+  `retention_photos` is reached by the admin only for its read (`removedPhotoFiles`); `pnpm connect`,
+  `retention:purge` and `contact:delete` run as the owner.
+- Test first: `tests/postgres/office_delete_role.pgtest.ts` failed on PostgreSQL 16 with 42501 on
+  `connection_drafts` (Read now's purge) and `writing_style_observations` (learning) before the change.
+- `OFFICE_DELETE_TABLES` (runtime_role_check.ts); statement 10 (`GRANT DELETE` for office, `REVOKE DELETE` for
+  public), `STATEMENT_COUNT` 10; `officeDeleteTables()` refuses an undeclared, append-only, phone or agent
+  table; checker: `excess_table_privileges` skips DELETE on the five, new `deletes_office_records` for the public
+  kind (in `FIXED_BY_GRANTS`). Found while testing: the preflight's query splitter turns every `$n`, comments
+  included, into a parameter, so the SQL comments name no `$n`.
+- Expected counts updated from 9 to 10 statements; three "every privilege" cases (pg_write_all_data, member of
+  the owner) now also list `deletes_office_records`. No test was loosened.
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm lint` | 0 | 1970 files, no fixes |
+| `pnpm typecheck` | 0 | |
+| `pnpm boundaries` | 0 | import boundaries: ok |
+| `npx vitest run --maxWorkers=3 tests/security tests/unit tests/integration/db tests/integration/connections` + admin/phone style and connections, `db_grant_runtime`, `preflight_db_reads` | 1 | 444 files; 9514 passed, 1 skipped, 2 failed: BR-9 and BC-9 only (root in this container) |
+| `vitest run --config vitest.pg.config.ts tests/postgres/office_delete_role.pgtest.ts` before the change | 1 | 5 failed: 42501 on DELETE as the office role |
+| `pnpm test:pg` (throwaway PostgreSQL 16, 127.0.0.1, trust auth, under /tmp, stopped and deleted after) | 0 | 34 files, 172 passed, 1 skipped |
+
+Left: re-run `pnpm db:grant-runtime --office` on every real database (FL-230). Nothing was pushed.

@@ -138,7 +138,7 @@ describe("checkRuntimeRole and objects owned by a predefined role (PGlite)", () 
 		for (const run of ["first", "re-run"]) {
 			expect(await applyRuntimeGrants(grantClient, roles), run).toEqual({
 				ok: true,
-				statements: 9,
+				statements: 10,
 			});
 			expect(await checkRuntimeRole(q, roles), run).toEqual([]);
 		}

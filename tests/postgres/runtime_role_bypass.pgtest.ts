@@ -163,12 +163,14 @@ test("E: member of pg_write_all_data", async () => {
 		// member_of_privileged: a listed predefined role. excess_table_privileges: it holds
 		// UPDATE and DELETE on every table, the append-only ones included. reads_phone_secrets:
 		// the phone tables among them (review M1, 2026-12-13). reads_owner_records: the owner's
-		// records too (review F-2, D-161).
+		// records too (review F-2, D-161). deletes_office_records: DELETE on the office's five tables,
+		// which a public role may not hold (D-162).
 		expect(await checkRuntimeRole(b.q, b.roles)).toEqual([
 			"member_of_privileged",
 			"excess_table_privileges",
 			"reads_phone_secrets",
 			"reads_owner_records",
+			"deletes_office_records",
 		]);
 		// The DELETE privilege is real: only the trigger stops it (23001, not 42501).
 		expect(await b.bypass("runtime", "DELETE FROM audit_events")).toBe("23001");

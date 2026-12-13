@@ -40,6 +40,25 @@ export const PUBLIC_NO_ACCESS_NAMES = [
 export const PUBLIC_NO_ACCESS_PREFIXES = ["writing_style_"] as const;
 
 /**
+ * The only tables a runtime role may DELETE from, and only the office kind (FL-227, D-162): what
+ * the admin and `pnpm deliver --approve` delete as the office role, traced 2026-12-13 by an import
+ * walk from admin_server, clock, deliver, seed and negotiation_policy. Read now replaces busy
+ * times and invoices and purges decided drafts and unseen invoices after 30 days; Turn off,
+ * narrowing and Disconnect forget what was read (`connection_seen` with Gmail); the style page's
+ * reset and every learned observation's trimming delete `writing_style_observations`. By exact
+ * name, never by prefix: a new table gets no DELETE without a decision. DELETE elsewhere, and
+ * TRUNCATE, TRIGGER and REFERENCES anywhere, stay `excess_table_privileges`; a public role holding
+ * DELETE on one of these is `deletes_office_records`.
+ */
+export const OFFICE_DELETE_TABLES = [
+	"connection_busy",
+	"connection_drafts",
+	"connection_invoices",
+	"connection_seen",
+	"writing_style_observations",
+] as const;
+
+/**
  * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
  * UI, which writes the owner's records but never the owner agent's, and which must not own the
  * tables either (an owner can switch the append-only triggers off).
@@ -73,6 +92,7 @@ export type RoleProblem =
 	| "unsafe_default_privileges"
 	| "reads_phone_secrets"
 	| "reads_owner_records"
+	| "deletes_office_records"
 	| "append_only_triggers_not_enabled"
 	| "not_found";
 
@@ -256,7 +276,10 @@ select
     select 1 from m cross join pg_catalog.pg_class c
     where c.relnamespace = (select pub.oid from pub)
       and c.relkind in ('r', 'p')
-      and (pg_catalog.has_table_privilege(m.oid, c.oid, 'DELETE, TRUNCATE, TRIGGER')
+      and (pg_catalog.has_table_privilege(m.oid, c.oid, 'TRUNCATE, TRIGGER')
+           -- DELETE on the office's own tables is judged below, by kind (D-162).
+           or (pg_catalog.has_table_privilege(m.oid, c.oid, 'DELETE')
+               and not (c.relname::pg_catalog.text = any ($5::pg_catalog.text[])))
            or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'REFERENCES')
            or (c.relname in ('audit_events', 'negotiation_events')
                and (pg_catalog.has_any_column_privilege(m.oid, c.oid, 'UPDATE')${maintain})))
@@ -289,6 +312,14 @@ select
       and (pg_catalog.has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
            or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
   ) as reads_owner_records,
+  exists (
+    -- The office's DELETE tables for a public role, none for an office one.
+    select 1 from m cross join pg_catalog.pg_class c
+    where c.relnamespace = (select pub.oid from pub)
+      and c.relkind in ('r', 'p')
+      and c.relname::pg_catalog.text = any ($6::pg_catalog.text[])
+      and pg_catalog.has_table_privilege(m.oid, c.oid, 'DELETE')
+  ) as deletes_office_records,
   (
     select pg_catalog.count(*) from pg_catalog.pg_trigger t
     join pg_catalog.pg_class c on c.oid = t.tgrelid
@@ -325,12 +356,14 @@ const RELATION_PROBLEMS = [
 	"unsafe_default_privileges",
 	"reads_phone_secrets",
 	"reads_owner_records",
+	"deletes_office_records",
 ] as const satisfies readonly RoleProblem[];
 
 /**
  * Problems in the order of RoleProblem; [] when the role is safe. `kind` says whose role it is:
  * a public one (the default, so a caller that does not say is held to the stricter rule) may not
- * touch PUBLIC_NO_ACCESS_NAMES and _PREFIXES (`reads_owner_records`); an office one may. A role that does not
+ * touch PUBLIC_NO_ACCESS_NAMES and _PREFIXES (`reads_owner_records`) nor DELETE from OFFICE_DELETE_TABLES
+ * (`deletes_office_records`); an office one may do both. A role that does not
  * exist is ["not_found"] (after a version problem, if any). A missing owner role throws
  * OwnerRoleNotFoundError. An unreadable version, a missing row, a NULL or an unexpected
  * value throws: it never returns [] by default.
@@ -384,6 +417,8 @@ export async function checkRuntimeRole(
 			roles.owner_role,
 			kind === "public" ? [...PUBLIC_NO_ACCESS_NAMES] : [],
 			kind === "public" ? [...PUBLIC_NO_ACCESS_PREFIXES] : [],
+			[...OFFICE_DELETE_TABLES],
+			kind === "public" ? [...OFFICE_DELETE_TABLES] : [],
 		],
 		"the role relations",
 	);

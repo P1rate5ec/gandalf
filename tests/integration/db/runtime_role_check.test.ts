@@ -6,6 +6,7 @@ import {
 	checkRuntimeRole,
 	NO_ACCESS_TABLES,
 	noAccessTables,
+	OFFICE_DELETE_TABLES,
 	PUBLIC_NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	WORKER_WRITE_TABLES,
@@ -177,6 +178,45 @@ describe("checkRuntimeRole on PGlite", () => {
 		expect(await checkRuntimeRole(q, roles)).toEqual([]);
 	});
 
+	// FL-227 (D-162): DELETE on the office's five tables is the office role's; anywhere else, and
+	// TRUNCATE anywhere, it is excess for both kinds.
+	test("DELETE on the office's tables is nothing for an office role, deletes_office_records for a public one", async () => {
+		await q(`GRANT DELETE ON connection_busy TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"deletes_office_records",
+		]);
+		await q(`REVOKE DELETE ON connection_busy FROM ${RUNTIME}`, []);
+		// Through PUBLIC too; on an owner record the public role also may not read.
+		await q("GRANT DELETE ON writing_style_observations TO PUBLIC", []);
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"reads_owner_records",
+			"deletes_office_records",
+		]);
+		await q("REVOKE DELETE ON writing_style_observations FROM PUBLIC", []);
+		for (const grant of [
+			"DELETE ON contacts",
+			"DELETE ON connections",
+			"DELETE ON writing_style_settings",
+			"DELETE ON audit_events",
+			"TRUNCATE ON connection_busy",
+			"TRIGGER ON connection_drafts",
+			"REFERENCES ON connection_seen",
+		]) {
+			await q(`GRANT ${grant} TO ${RUNTIME}`, []);
+			expect(await checkRuntimeRole(q, roles, "office"), grant).toEqual([
+				"excess_table_privileges",
+			]);
+			expect(await checkRuntimeRole(q, roles), grant).toContain(
+				"excess_table_privileges",
+			);
+			await q(`REVOKE ${grant} FROM ${RUNTIME}`, []);
+		}
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+	});
+
 	test("a role that does not exist is reported as not_found", async () => {
 		expect(
 			await checkRuntimeRole(q, {
@@ -198,12 +238,12 @@ describe("applyRuntimeGrants on PGlite", () => {
 		expect(await privilege("audit_events", "INSERT")).toBe(false);
 	});
 
-	test("a safe runtime role gets the nine statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
+	test("a safe runtime role gets the ten statements: INSERT and SELECT but no UPDATE on the append-only tables", async () => {
 		// ALTER DEFAULT PRIVILEGES FOR ROLE "w1_ow" succeeds here because the session user is
 		// a superuser (no membership in w1_ow is needed).
 		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
 			ok: true,
-			statements: 9,
+			statements: 10,
 		});
 		for (const table of ["audit_events", "negotiation_events"]) {
 			expect(await privilege(table, "INSERT"), `${table} INSERT`).toBe(true);
@@ -268,7 +308,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 	test("the office role writes the owner's records, not the owner agent's, and owns nothing", async () => {
 		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
 			ok: true,
-			statements: 9,
+			statements: 10,
 		});
 		for (const table of ["invoices", "stock_items", "outbound_approvals"])
 			expect(await privilege(table, "UPDATE"), table).toBe(true);
@@ -287,7 +327,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 			await q(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${RUNTIME}`, []);
 			expect(await applyRuntimeGrants(grantClient, roles, kind)).toEqual({
 				ok: true,
-				statements: 9,
+				statements: 10,
 			});
 			for (const table of NO_ACCESS_TABLES)
 				for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
@@ -320,7 +360,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 		expect(await checkRuntimeRole(q, roles)).toContain("reads_owner_records");
 		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
 			ok: true,
-			statements: 9,
+			statements: 10,
 		});
 		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
 		for (const table of PUBLIC_NO_ACCESS_TABLES)
@@ -342,11 +382,53 @@ describe("applyRuntimeGrants on PGlite", () => {
 		}
 		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
 			ok: true,
-			statements: 9,
+			statements: 10,
 		});
 		for (const table of PUBLIC_NO_ACCESS_TABLES)
 			for (const p of ["SELECT", "INSERT", "UPDATE"])
 				expect(await privilege(table, p), `office ${table} ${p}`).toBe(true);
 		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+	});
+
+	// FL-227 (D-162), as the database enforces it: the office deletes from its five tables and
+	// nowhere else; a role given the public grants afterwards deletes nowhere.
+	test("the office role deletes from exactly its five tables; given the public grants it deletes nowhere", async () => {
+		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
+			ok: true,
+			statements: 10,
+		});
+		const { rows } = await pg.query<{ relname: string }>(
+			"select relname from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r'",
+		);
+		const mine: readonly string[] = OFFICE_DELETE_TABLES;
+		for (const { relname } of rows) {
+			expect(await privilege(relname, "DELETE"), relname).toBe(
+				mine.includes(relname),
+			);
+			expect(await privilege(relname, "TRUNCATE"), relname).toBe(false);
+		}
+		await q(`SET ROLE ${RUNTIME}`, []);
+		try {
+			for (const table of OFFICE_DELETE_TABLES)
+				await q(`delete from ${table}`, []);
+			for (const table of ["contacts", "connections", "audit_events"])
+				await expect(q(`delete from ${table}`, []), table).rejects.toThrow(
+					/permission denied/,
+				);
+			await expect(q("truncate connection_busy", [])).rejects.toThrow(
+				/permission denied/,
+			);
+		} finally {
+			await q("RESET ROLE", []);
+		}
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+		// A role that was the office's: the public grants take DELETE back (fixed, not refused).
+		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
+			ok: true,
+			statements: 10,
+		});
+		for (const table of OFFICE_DELETE_TABLES)
+			expect(await privilege(table, "DELETE"), table).toBe(false);
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
 	});
 });

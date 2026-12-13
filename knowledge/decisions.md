@@ -1406,3 +1406,19 @@ still his to check.
   learning; the routine reader asks about days in two places and today/tomorrow beside a repeat, and reads
   "every 15th". Found on a real PostgreSQL 16 and left for a decision (FL-227): the office role cannot DELETE,
   but the admin's connection and style paths delete rows. Limits FL-220 to FL-229.
+
+- **D-162 The office role deletes from five tables of its own (FL-227, orchestrator, 2026-12-13).** On a real
+  PostgreSQL the office role (`pnpm admin`, `pnpm clock`, `pnpm deliver --approve`) could not run the admin's
+  Read now, Turn off, narrowing, Disconnect, or the style page's reset and learning: each deletes rows. Chosen
+  over moving these to the owner role: the office role gets `DELETE` on exactly `OFFICE_DELETE_TABLES`
+  (`connection_busy`, `connection_drafts`, `connection_invoices`, `connection_seen`,
+  `writing_style_observations`, by exact name, found by an import walk from the office role's commands) and
+  nowhere else. A tenth grant statement grants it for the office kind and revokes it for the public kind, so a
+  role that was the office's loses it when given the public grants; `STATEMENT_COUNT` is 10 for both kinds and
+  no default privilege carries `DELETE`. The checker keeps `excess_table_privileges` for `DELETE` on every other
+  table and for `TRUNCATE`, `TRIGGER` and `REFERENCES` on all of them; a public role holding `DELETE` on one of
+  the five is the new problem `deletes_office_records` (fixed by statement 10, so ignored before applying). The
+  public runtime role gets nothing new. `officeDeleteTables()` refuses a list naming an undeclared,
+  append-only, phone or owner-agent table. Proof: PGlite role tests and `tests/postgres/office_delete_role.pgtest.ts`
+  on a throwaway PostgreSQL 16. Existing databases need `pnpm db:grant-runtime --office` re-run (FL-230).
+  Limits FL-230 to FL-234.

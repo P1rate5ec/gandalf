@@ -50,7 +50,7 @@ test("a trigger with a WHEN condition is reported even when it is ALWAYS on the 
 		expect(
 			await b.bypass("owner", "UPDATE audit_events SET action = 'x'"),
 		).toBe("ok");
-		// Only the trigger changed; every other check is as after the nine statements.
+		// Only the trigger changed; every other check is as after the ten statements.
 		expect(await checkRuntimeRole(b.q, b.roles)).toEqual([
 			"append_only_triggers_not_enabled",
 		]);
