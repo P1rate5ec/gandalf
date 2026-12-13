@@ -12,6 +12,7 @@ import { OUTBOX_TOOLS } from "./outbox_tools.js";
 import { PRACTICE_TOOLS } from "./practice_tools.js";
 import { OwnerToolRegistry } from "./registry.js";
 import { RESALE_PHOTO_TOOLS, RESALE_TOOLS } from "./resale_tools.js";
+import { ROUTINE_TOOLS } from "./routine_tools.js";
 import { SKILL_TOOLS } from "./skill_tools.js";
 import type { OwnerToolContext } from "./types.js";
 import { SHELL_TOOLS, WORKSPACE_TOOLS } from "./workspace_tools.js";
@@ -38,6 +39,7 @@ export function createOwnerRegistry(): OwnerToolRegistry {
 		...DESK_TOOLS,
 		...FACT_TOOLS,
 		...DAY_TOOLS,
+		...ROUTINE_TOOLS,
 		...PRACTICE_TOOLS,
 		...OFFICE_TOOLS,
 		...OUTBOX_TOOLS,

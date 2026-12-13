@@ -264,6 +264,20 @@ export const READY_MADE: readonly SpecialistInput[] = [
 			"list_appointments",
 		],
 	},
+	{
+		name: "routines-desk",
+		purpose:
+			"Routines: what the owner wants done again and again on a schedule (every Monday at 8, every weekday at 4 PM, the 1st of every month), and their runs.",
+		instructions:
+			"Give the owner's sentence to read_routine_words first. If it answers with a question, ask the owner exactly that and read his answer the same way; never fill in a day or a time he did not say. Then save_routine with its to_save: the owner approves the read-back code wrote. To pause, resume, run now or delete, find the routine with list_routines.",
+		tools: [
+			"read_routine_words",
+			"save_routine",
+			"list_routines",
+			"routine_history",
+			"change_routine",
+		],
+	},
 ];
 
 /** Puts the ready-made specialists in the stockpile; running it again changes nothing. */
