@@ -4,21 +4,53 @@ import type {
 	ApprovalAnswer,
 	ApprovalOutcome,
 	AskTask,
+	AssistantQuestion,
 	Automation,
+	Call,
+	CallSummary,
+	ChangeResult,
+	ContactDetail,
+	ContactSummary,
+	DocChannel,
+	DraftResult,
+	Estimate,
+	EstimateStep,
+	EstimateSummary,
 	GandalfApi,
 	GandalfEvent,
+	Invoice,
+	InvoiceSummary,
 	Job,
 	JobSummary,
+	Lead,
 	Me,
+	Money,
 	MoneyView,
+	OwnerAlert,
+	PaymentMethod,
+	PhotoUpload,
+	RunResult,
+	SeenEstimate,
+	SeenInvoice,
+	SeenRequest,
+	StockDetail,
 	StockItem,
+	StockRequest,
+	Task,
 	Thread,
 	ThreadSummary,
 	Today,
+	TryResult,
+	UnansweredQuestion,
+	Visit,
+	WrittenChannel,
 } from "./types";
 
+/** The computer refuses a photo over 8 MB (contract v2); the phone refuses it first. */
+export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+
 /** Why a call failed, in a form the screens can act on. */
-export type ApiErrorKind = "unpaired" | "offline" | "server" | "bad_answer";
+export type ApiErrorKind = "unpaired" | "offline" | "server" | "bad_answer" | "local";
 
 export class ApiError extends Error {
 	readonly kind: ApiErrorKind;
@@ -64,9 +96,15 @@ const PLAIN: Record<ApiErrorKind, string> = {
 	offline: "Can't reach your computer right now.",
 	server: "Your computer had a problem answering.",
 	bad_answer: "Your computer sent an answer the app doesn't understand.",
+	local: "The phone didn't send this.",
 };
 
-/** The typed client for contract v1. One method per route. */
+const enc = encodeURIComponent;
+
+/**
+ * The typed client for contract v1 (as built) and v2. One method per route. A native app's fetch
+ * sends no `Origin` and no `Sec-Fetch-Site`, which the computer requires (it refuses browsers).
+ */
 export class GandalfClient implements GandalfApi {
 	private readonly baseUrl: string;
 	private readonly token: string | null;
@@ -84,7 +122,9 @@ export class GandalfClient implements GandalfApi {
 
 	private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
 		const headers: Record<string, string> = { Accept: "application/json" };
-		if (body !== undefined) headers["Content-Type"] = "application/json";
+		const form = typeof FormData !== "undefined" && body instanceof FormData;
+		// A form sets its own multipart boundary.
+		if (body !== undefined && !form) headers["Content-Type"] = "application/json";
 		if (this.token) headers.Authorization = `Bearer ${this.token}`;
 
 		const controller = typeof AbortController === "undefined" ? null : new AbortController();
@@ -92,7 +132,7 @@ export class GandalfClient implements GandalfApi {
 		let res: Response;
 		try {
 			const init: RequestInit = { method, headers };
-			if (body !== undefined) init.body = JSON.stringify(body);
+			if (body !== undefined) init.body = form ? (body as FormData) : JSON.stringify(body);
 			if (controller) init.signal = controller.signal;
 			res = await this.doFetch(`${this.baseUrl}${path}`, init);
 		} catch {
@@ -151,7 +191,7 @@ export class GandalfClient implements GandalfApi {
 		return this.request<Thread>("GET", `/inbox/${encodeURIComponent(contactId)}`);
 	}
 	approvals() {
-		return this.request<{ approvals: Approval[] }>("GET", "/approvals");
+		return this.request<{ approvals: Approval[]; unreadable?: string[] }>("GET", "/approvals");
 	}
 	answerApproval(id: string, answer: ApprovalAnswer, shownSha256: string) {
 		return this.request<{ outcome: ApprovalOutcome }>(
@@ -163,7 +203,7 @@ export class GandalfClient implements GandalfApi {
 	ask(text: string, conversationId?: string) {
 		const body: { text: string; conversation_id?: string } = { text };
 		if (conversationId) body.conversation_id = conversationId;
-		return this.request<{ task_id: string; conversation_id: string }>("POST", "/ask", body);
+		return this.request<{ task_id: string; conversation_id: string | null }>("POST", "/ask", body);
 	}
 	askTask(taskId: string) {
 		return this.request<AskTask>("GET", `/ask/${encodeURIComponent(taskId)}`);
@@ -189,13 +229,162 @@ export class GandalfClient implements GandalfApi {
 	switchAutomation(num: number, on: boolean) {
 		return this.request<Automation>("POST", `/automations/${num}/switch`, { on });
 	}
-	events(after: number) {
-		return this.request<{ events: GandalfEvent[]; last_id: number }>(
-			"GET",
-			`/events?after=${Math.max(0, Math.trunc(after))}`,
-		);
+	events(after?: number) {
+		const q = after === undefined ? "" : `?after=${Math.max(0, Math.trunc(after))}`;
+		return this.request<{ events: GandalfEvent[]; last_id: number }>("GET", `/events${q}`);
 	}
 	stopEverything() {
 		return this.request<{ stopped: true }>("POST", "/stop-everything");
 	}
+
+	// --- v2 ---------------------------------------------------------------------------------
+	calls(before?: string) {
+		const q = before ? `?before=${enc(before)}` : "";
+		return this.request<{ calls: CallSummary[]; next_before: string | null }>("GET", `/calls${q}`);
+	}
+	call(id: string) {
+		return this.request<Call>("GET", `/calls/${enc(id)}`);
+	}
+	contacts(q?: string) {
+		const query = q?.trim() ? `?q=${enc(q.trim().slice(0, 100))}` : "";
+		return this.request<{ contacts: ContactSummary[] }>("GET", `/contacts${query}`);
+	}
+	contact(id: string) {
+		return this.request<ContactDetail>("GET", `/contacts/${enc(id)}`);
+	}
+	editContact(id: string, change: { name?: string; notes?: string }) {
+		const body: { name?: string; notes?: string } = {};
+		if (change.name !== undefined) body.name = change.name;
+		if (change.notes !== undefined) body.notes = change.notes;
+		return this.request<ContactDetail>("POST", `/contacts/${enc(id)}`, body);
+	}
+	leads() {
+		return this.request<{ leads: Lead[] }>("GET", "/leads");
+	}
+	appointments() {
+		return this.request<{ appointments: Visit[] }>("GET", "/appointments");
+	}
+	tasks() {
+		return this.request<{ tasks: Task[] }>("GET", "/tasks");
+	}
+	closeTask(id: string) {
+		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`);
+	}
+	unanswered() {
+		return this.request<{ questions: UnansweredQuestion[] }>("GET", "/unanswered");
+	}
+	alerts() {
+		return this.request<{ alerts: OwnerAlert[] }>("GET", "/alerts");
+	}
+	ackAlert(id: string) {
+		return this.request<{ acknowledged: true; first: boolean }>("POST", `/alerts/${enc(id)}/ack`);
+	}
+	draftMessage(contactId: string, channel: WrittenChannel, body: string) {
+		return this.request<DraftResult>("POST", `/inbox/${enc(contactId)}/draft`, { channel, body });
+	}
+	changeMessage(messageId: string, shownSha256: string, body: string) {
+		return this.request<ChangeResult>("POST", `/messages/${enc(messageId)}/change`, { shown_sha256: shownSha256, body });
+	}
+	estimates() {
+		return this.request<{ estimates: EstimateSummary[] }>("GET", "/estimates");
+	}
+	estimate(id: string) {
+		return this.request<Estimate>("GET", `/estimates/${enc(id)}`);
+	}
+	sendEstimate(id: string, seen: SeenEstimate, channel: DocChannel, byOwner: boolean) {
+		return this.request<{ estimate_id: string; message_id: string | null; quote_event_id?: string | null }>("POST", `/estimates/${enc(id)}/send`, {
+			channel,
+			by_owner: byOwner,
+			version: seen.version,
+			total_minor: seen.total_minor,
+			number: seen.number,
+		});
+	}
+	stepEstimate(id: string, seen: SeenEstimate, to: EstimateStep) {
+		return this.request<{ estimate_id: string; state: string }>("POST", `/estimates/${enc(id)}/step`, {
+			to,
+			version: seen.version,
+			total_minor: seen.total_minor,
+			number: seen.number,
+		});
+	}
+	invoices() {
+		return this.request<{ invoices: InvoiceSummary[] }>("GET", "/invoices");
+	}
+	invoice(id: string) {
+		return this.request<Invoice>("GET", `/invoices/${enc(id)}`);
+	}
+	issueInvoice(id: string, seen: SeenInvoice, dueOn: string, channel: DocChannel, byOwner: boolean) {
+		return this.request<{ invoice_id: string; message_id?: string | null }>("POST", `/invoices/${enc(id)}/issue`, {
+			due_on: dueOn,
+			channel,
+			by_owner: byOwner,
+			total_minor: seen.total_minor,
+			number: seen.number,
+		});
+	}
+	recordPayment(id: string, seen: SeenInvoice, amount: Money, method: PaymentMethod, receivedOn: string) {
+		if (!Number.isSafeInteger(amount.minor) || amount.minor <= 0) {
+			return Promise.reject(new ApiError("local", "invalid_input", "The amount must be more than zero.", null));
+		}
+		return this.request<{ payment_id: string; state: string; due_minor: number; due: Money }>("POST", `/invoices/${enc(id)}/payment`, {
+			amount: { minor: amount.minor, currency: amount.currency },
+			method,
+			received_on: receivedOn,
+			total_minor: seen.total_minor,
+			number: seen.number,
+		});
+	}
+	voidInvoice(id: string, seen: SeenInvoice) {
+		return this.request<{ invoice_id: string }>("POST", `/invoices/${enc(id)}/void`, { total_minor: seen.total_minor, number: seen.number });
+	}
+	disputeInvoice(id: string, disputed: boolean) {
+		return this.request<{ invoice_id: string }>("POST", `/invoices/${enc(id)}/dispute`, { disputed });
+	}
+	stockItem(id: string) {
+		return this.request<StockDetail>("GET", `/stock/${enc(id)}`);
+	}
+	async stockIntake(photo: PhotoUpload, words: string) {
+		const form = photoForm(photo);
+		form.append("words", words);
+		return this.request<{ item_id: string; photo_id: string; state: "proposed"; note: string }>("POST", "/stock/intake", form);
+	}
+	async addStockPhoto(id: string, photo: PhotoUpload) {
+		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
+	}
+	stockRequests() {
+		return this.request<{ requests: StockRequest[] }>("GET", "/stock/requests");
+	}
+	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
+		const body: { answer: ApprovalAnswer; seen: SeenRequest; hold_until?: string } = { answer, seen };
+		if (holdUntil) body.hold_until = holdUntil;
+		return this.request<{ outcome: "approved" | "declined"; held: number }>("POST", `/stock/requests/${enc(id)}`, body);
+	}
+	cancelStockRequest(id: string, seen: SeenRequest) {
+		return this.request<{ outcome: "cancelled"; released: number }>("POST", `/stock/requests/${enc(id)}/cancel`, { seen });
+	}
+	askQuestions() {
+		return this.request<{ questions: AssistantQuestion[] }>("GET", "/ask/questions");
+	}
+	answerAskQuestion(id: string, answer: string) {
+		return this.request<{ answered: true }>("POST", `/ask/questions/${enc(id)}`, { answer });
+	}
+	tryAutomation(num: number) {
+		return this.request<TryResult>("POST", `/automations/${Math.trunc(num)}/try`);
+	}
+	runAutomations() {
+		return this.request<RunResult>("POST", "/automations/run");
+	}
+}
+
+/** One `photo` field: the bytes on web, the file by `uri` on a phone. Over 8 MB is refused here. */
+export function photoForm(photo: PhotoUpload): FormData {
+	if (photo.size !== null && photo.size > MAX_PHOTO_BYTES) {
+		throw new ApiError("local", "too_big", "That photo is over 8 MB even after making it smaller. Try another.", null);
+	}
+	const form = new FormData();
+	if (photo.blob) form.append("photo", photo.blob, photo.name);
+	// React Native's FormData reads a file from this shape.
+	else form.append("photo", { uri: photo.uri, name: photo.name, type: photo.type } as unknown as Blob);
+	return form;
 }

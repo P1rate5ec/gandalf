@@ -15,8 +15,8 @@ function fractionDigits(currency: string): number | null {
 }
 
 /** "$1,234.56". A malformed amount shows as "Amount unclear" rather than a guess. */
-export function formatMoney(m: Money | null | undefined, locale = LOCALE): string {
-	if (!m) return "Not set yet";
+export function formatMoney(m: Money | null | undefined, locale = LOCALE, missing = "Not set yet"): string {
+	if (!m) return missing;
 	if (!Number.isSafeInteger(m.minor) || typeof m.currency !== "string") return "Amount unclear";
 	const currency = m.currency.toUpperCase();
 	const digits = fractionDigits(currency);
@@ -87,8 +87,9 @@ export function formatShort(iso: string, timeZone: string, now: Date = new Date(
 	return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric" }).format(d);
 }
 
-/** "in 3 hours", "in 2 days" — for approvals that run out. */
-export function formatExpires(iso: string, now: Date = new Date()): string {
+/** "in 3 hours", "in 2 days" — for approvals that run out. Null: it waits until answered. */
+export function formatExpires(iso: string | null, now: Date = new Date()): string {
+	if (iso === null) return "Waits for you";
 	const d = parse(iso);
 	if (!d) return "Expiry unclear";
 	const mins = Math.round((d.getTime() - now.getTime()) / 60_000);
@@ -181,4 +182,79 @@ export function redactCards(text: string): string {
 
 export function containsCardNumber(text: string): boolean {
 	return redactCards(text) !== text;
+}
+
+/**
+ * A typed amount ("1,234.5", "$80") as integer minor units of `currency`, or null when it is not a
+ * plain positive amount. String work only: no float ever touches the amount. This reads what the
+ * owner typed; it never computes a price.
+ */
+export function parseAmount(text: string, currency: string): Money | null {
+	const digits = fractionDigits(currency.toUpperCase());
+	if (digits === null) return null;
+	const t = text.trim().replace(/^[$€£]/, "").replace(/,/g, "").trim();
+	const m = /^(\d{1,12})(?:\.(\d*))?$/.exec(t);
+	if (!m) return null;
+	const frac = m[2] ?? "";
+	if (frac.length > digits) return null;
+	const minor = Number(m[1]) * 10 ** digits + Number((frac + "0".repeat(digits)).slice(0, digits) || "0");
+	if (!Number.isSafeInteger(minor) || minor <= 0) return null;
+	return { minor, currency: currency.toUpperCase() };
+}
+
+/** Minor units as the plain decimal a person types ("1234.50"), for a prefilled field. */
+export function amountText(m: Money): string {
+	const digits = fractionDigits(m.currency.toUpperCase()) ?? 2;
+	if (digits === 0) return String(m.minor);
+	const scale = 10 ** digits;
+	return `${Math.floor(Math.abs(m.minor) / scale)}.${String(Math.abs(m.minor) % scale).padStart(digits, "0")}`;
+}
+
+/** Today's date (YYYY-MM-DD) on the business's calendar. */
+export function todayIn(timeZone: string, now: Date = new Date()): string {
+	return ymd(now, timeZone);
+}
+
+/** A YYYY-MM-DD plus whole days (calendar arithmetic only). */
+export function addDays(day: string, days: number): string {
+	const d = new Date(`${day}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+}
+
+/** "Fri, Dec 12" for a YYYY-MM-DD (a calendar day, no timezone). */
+export function formatYmd(day: string, locale = LOCALE): string {
+	const d = parse(`${day}T12:00:00Z`);
+	if (!d) return "Date unclear";
+	return new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(d);
+}
+
+/** A machine word ("part_paid", "awaiting_release") as plain words ("Part paid", "Waiting for your OK"). */
+const WORDS: Record<string, string> = {
+	awaiting_release: "Waiting for your OK",
+	pending_owner_approval: "Waiting for you",
+	part_paid: "Part paid",
+	in_progress: "In progress",
+	e_transfer: "e-Transfer",
+	bank_transfer: "Bank transfer",
+	in_person: "In person",
+	no_show: "No-show",
+};
+export function plainWord(word: string | null | undefined): string {
+	if (!word) return "";
+	const known = WORDS[word];
+	if (known) return known;
+	const w = word.replace(/_/g, " ").trim();
+	return w ? w[0]!.toUpperCase() + w.slice(1) : "";
+}
+
+/** "3 min" from two ISO times; null when either is missing or unclear. */
+export function formatDuration(startIso: string, endIso: string | null): string | null {
+	if (!endIso) return null;
+	const a = parse(startIso);
+	const b = parse(endIso);
+	if (!a || !b) return null;
+	const secs = Math.max(0, Math.round((b.getTime() - a.getTime()) / 1000));
+	if (secs < 60) return `${secs} s`;
+	return `${Math.round(secs / 60)} min`;
 }
