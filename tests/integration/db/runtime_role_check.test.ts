@@ -362,7 +362,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 			ok: true,
 			statements: 10,
 		});
-		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(8); // 7, and the owner's job notes (D-168)
 		for (const table of PUBLIC_NO_ACCESS_TABLES)
 			for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
 				expect(await privilege(table, p), `${table} ${p}`).toBe(false);

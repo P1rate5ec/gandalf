@@ -35,6 +35,7 @@ test("the personal list is the table in the plan", () => {
 	expect(PERSONAL_DATA_COLUMNS).toContain("pending_actions.payload_hash");
 	expect(PERSONAL_DATA_COLUMNS).toContain("calls.from_e164");
 	expect(PERSONAL_DATA_COLUMNS).toContain("lead_photos.file_name");
-	// 88, plus the routines' instruction, read-back and run answer (D-156), and the connections' five (D-157).
-	expect(PERSONAL_DATA_COLUMNS).toHaveLength(96);
+	// 88, plus the routines' instruction, read-back and run answer (D-156), the connections' five
+	// (D-157), and the owner's job notes (D-168).
+	expect(PERSONAL_DATA_COLUMNS).toHaveLength(97);
 });

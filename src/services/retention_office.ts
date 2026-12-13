@@ -20,6 +20,7 @@ import {
 	jobs,
 	officeLines,
 	outboundMessages,
+	ownerJobNotes,
 	purchaseRequests,
 	supplierRecords,
 	suppliers,
@@ -261,6 +262,16 @@ export async function eraseOffice(
 			removedAt: sql`coalesce(${jobPhotos.removedAt}, ${now.toISOString()}::timestamptz)`,
 		})
 		.where(and(inArray(jobPhotos.jobId, ownJobs), older(jobPhotos.createdAt)));
+	/* The owner's own notes on their jobs (lane field, D-168): the words go with the contact. */
+	await tx
+		.update(ownerJobNotes)
+		.set({ body: DELETED })
+		.where(
+			and(
+				inArray(ownerJobNotes.jobId, ownJobs),
+				older(ownerJobNotes.createdAt),
+			),
+		);
 }
 
 /** Rows that lead to no contact, by age alone; and suppliers no longer used. */

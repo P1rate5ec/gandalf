@@ -32,10 +32,10 @@ const OWNER_REVOKE =
 const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
 /** The ninth: nothing at all on the owner's phones and pairing codes. */
 const NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
 /** The public kind's ninth (review F-2, D-161): the phone tables and the owner's records. */
 const PUBLIC_NO_ACCESS_REVOKE =
-	'REVOKE ALL ON TABLE public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_routine_runs", public."owner_routines", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
+	'REVOKE ALL ON TABLE public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_idempotency", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_job_notes", public."owner_routine_runs", public."owner_routines", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
 /** The tenth (FL-227, D-162): DELETE on the office's five tables, given to the office and taken from public. */
 const OFFICE_DELETE_LIST =
 	'public."connection_busy", public."connection_drafts", public."connection_invoices", public."connection_seen", public."writing_style_observations"';
@@ -115,6 +115,8 @@ describe("runtimeRoleStatements", () => {
 			"connection_drafts",
 			"connection_invoices",
 			"connection_seen",
+			// Lane field (D-168).
+			"owner_job_notes",
 			"owner_routine_runs",
 			"owner_routines",
 			"writing_style_observations",
@@ -146,6 +148,8 @@ describe("runtimeRoleStatements", () => {
 	test("the ninth takes every privilege on the phone tables from both kinds, and nothing after grants them back", () => {
 		expect([...NO_ACCESS_TABLES].sort()).toEqual([
 			"owner_agent_phone_devices",
+			// Lane field (D-168): the safe actions' replay keys.
+			"owner_agent_phone_idempotency",
 			"owner_agent_phone_pairing_codes",
 			// Lane pushvoice (D-158): the push tokens, messages and told things.
 			"owner_agent_phone_push_items",
