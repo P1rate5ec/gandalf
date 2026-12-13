@@ -3,7 +3,15 @@ import type {
 	ConnectionView,
 	QuickBooksInvoiceView,
 } from "../../services/connections/views.js";
-import { block, col, pagehead, pill, stack, table } from "./components.js";
+import {
+	block,
+	col,
+	details,
+	pagehead,
+	pill,
+	stack,
+	table,
+} from "./components.js";
 import type { Formatter } from "./format.js";
 import { html, type SafeHtml } from "./html.js";
 import { page } from "./layout.js";
@@ -84,7 +92,10 @@ ${v.state === "needs_reconnect" ? "" : usesForm(v)}
 <p class="hint">Scopes granted: ${v.scopes.length === 0 ? "none" : v.scopes.join(", ")}</p>`
 		: ""
 }
-<p class="hint">${live ? "To connect again or add a use" : "To connect"}, run on this computer: <code>${v.connect_command}</code>. Everything starts off.</p>
+${details(
+	live ? "How to connect again or add a use" : "How to connect",
+	html`<p class="hint">In a terminal on this computer, run <code>${v.connect_command}</code> and sign in in your own browser. Everything starts off.</p>`,
+)}
 </section>`;
 }
 
@@ -106,7 +117,10 @@ export function connectionsPage(input: {
 		})}${
 			input.reachable
 				? ""
-				: html`<p class="note">This page cannot reach the providers (the connections are not set up for it), so it can switch and narrow, but not read or disconnect. Use <code>pnpm connect</code>.</p>`
+				: html`<p class="note">This page cannot reach Google or QuickBooks (the connections are not set up for it), so it can switch and narrow, but not read or disconnect. Read and disconnect in the terminal instead.</p>${details(
+						"How",
+						html`<p class="hint">Run <code>pnpm connect sync</code> or <code>pnpm connect disconnect</code> with the connection's name.</p>`,
+					)}`
 		}<div class="place-list">${input.views.map((v) => card(v, fmt, input.reachable))}</div>
 ${block(
 	"Waiting for your yes",

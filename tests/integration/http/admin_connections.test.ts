@@ -158,7 +158,7 @@ describe("the Connections page", () => {
 		await build(false);
 		await connectNow(deps, w, "calendar", ["busy_times"]);
 		const page = await get("/connections");
-		expect(page.body).toContain("cannot reach the providers");
+		expect(page.body).toContain("cannot reach Google or QuickBooks");
 		expect(
 			(await post("/connections/calendar/switch", { on: "on" })).statusCode,
 		).toBe(303);
