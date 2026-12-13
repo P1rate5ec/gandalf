@@ -1422,3 +1422,22 @@ still his to check.
   append-only, phone or owner-agent table. Proof: PGlite role tests and `tests/postgres/office_delete_role.pgtest.ts`
   on a throwaway PostgreSQL 16. Existing databases need `pnpm db:grant-runtime --office` re-run (FL-230).
   Limits FL-230 to FL-234.
+
+- **D-163 Re-review fixes N-1 to N-6, and the mobile config check allows the microphone (orchestrator lane,
+  2026-12-13).** From `stages/07_review/output/2026-12-13-myco-gaps-re-review.md`. N-1: both Google
+  disconnects take one Google-wide vault lock (`google`, always before the connection's own lock; nothing
+  takes them the other way round) around the sibling check, revoke, remove and record; only a sibling that is
+  `connected` and whose saved sign-in reads back keeps the shared grant, so the second of two simultaneous
+  disconnects, or one beside a `needs_reconnect` sibling, revokes. N-2: a stale vault lock is removed only by
+  the waiter holding an O_EXCL breaker file named for that lock's exact text (the scheme of the spool's
+  `lock_file.ts`, synchronous here), after reading that it is unchanged; nothing is renamed or put back, and a
+  holder releases through the same path. Locks record host and pid namespace; one written elsewhere is judged
+  by age only, and an empty lock or breaker file by age only. N-3: erasing a contact deletes a connection draft
+  tied to their appointment always, and a draft or invoice found by address only when no other contact that is
+  not erased holds that address; otherwise the rows stay and are counted as kept. The four counts are in
+  `DeletionCounts`, the `contact_deleted` tombstone and the dry run. N-4: an emailed STOP matches one contact's
+  stored address in full, letter case aside; forgery stays FL-224. N-5: `pnpm connect` help names the
+  "Gandalf" label default. N-6: `stripPersonal` returns "" for text over 8000 characters (nothing learned)
+  and bounds the spoken-email pattern's "dot" chains. Mobile (CI on PR 2): `config:check` requires
+  `RECORD_AUDIO` to stay unblocked for hold-to-talk (D-158) and still requires storage and overlay to be
+  blocked. N-7 not changed. Limits FL-235 to FL-239.

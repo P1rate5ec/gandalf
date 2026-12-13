@@ -86,3 +86,58 @@ named exception in the checker; the public role gets nothing new.
 | `pnpm test:pg` (throwaway PostgreSQL 16, 127.0.0.1, trust auth, under /tmp, stopped and deleted after) | 0 | 34 files, 172 passed, 1 skipped |
 
 Left: re-run `pnpm db:grant-runtime --office` on every real database (FL-230). Nothing was pushed.
+
+## Addendum: re-review fixes (D-163, FL-235 to FL-239)
+
+From `stages/07_review/output/2026-12-13-myco-gaps-re-review.md`. Each fix was written test first, and each new
+test failed before its change. No test was loosened. One existing test changed its expectation because the
+behaviour was asked to change: the F-6 STOP test expected a mixed-case stored address to be held. It now
+expects that address to opt out (N-4), and it adds a shared address that is held.
+
+- **N-1.** `disconnect.ts`: both Google disconnects take the vault lock `google` around the work, and the
+  connection's own lock inside it. The sibling is read inside the locks and counts only when it is `connected`
+  with a readable sign-in. The row is checked again under the lock. Tests: the two disconnects run concurrently
+  and revoke exactly once. A `needs_reconnect` sibling, and a connected sibling with no saved sign-in, both
+  revoke. Before the change, all three gave `shared_grant_kept`.
+- **N-2.** `vault_file.ts`: `breakStaleLock` and `breakerName`. A lock is removed only by the holder of
+  `<lock>.<sha256 of its text>.break`, made with O_EXCL, and only after reading that the lock is unchanged.
+  Nothing is renamed. Crashed breakers are passed over, three levels at most. A release goes through the same
+  function. Lock text gains a `host|pid-namespace` line. A lock or breaker file that is empty or written
+  elsewhere is judged by age only. Tests: a breaker at work blocks takeover, and a dead one is passed over. A
+  changed lock is never moved (same inode). A lock from another computer waits for the stale age. An empty lock
+  or breaker is not taken. Manual probe (not committed, deleted after): six `tsx` processes on one folder, 60
+  rounds each, with dead locks planted at random. Over 3 runs the counter reached 360 of 360, there was never
+  more than one holder, and no files were left.
+- **N-3.** `retention_connections.ts`: `select` builds the conditions and `previewConnectionErase` counts
+  them. `DeletionCounts` gains `connection_drafts`, `connection_invoices`, `connection_drafts_kept` and
+  `connection_invoices_kept`. These go in the `contact_deleted` tombstone and in `previewContactDeletion`. A
+  visit draft is matched by `coalesce(target->>'appointment_id','')`. Tests: dry run equals real for the
+  existing case. The shared-address case: the visit is deleted, and the reply, her reminder and her invoice
+  are kept and counted. The tombstone carries the counts and no address. Erasing the partner then deletes the
+  rest.
+- **N-4.** `inbound_messages.ts`: a STOP needs exactly one contact, whose stored address equals the sender's
+  in lower case.
+- **N-5.** `pnpm connect` usage text: `default: a label named "Gandalf"; none means nothing is read`.
+- **N-6.** `personal.ts`: `PERSONAL_TEXT_MAX` is 8000, and text over it returns "". The `SPOKEN_EMAIL` chains
+  are bounded (`{0,8}` and `{1,8}`, with words at most 64 characters). 200 KB took 6.6 s before. Now it returns
+  at once, and 8000 characters of the lookalike takes about 5 ms.
+- **N-7.** Not changed; it fails closed.
+- **CI on PR 2.** `mobile/scripts/check_config.mjs`: `MUST_BLOCK` is now READ_EXTERNAL_STORAGE and
+  SYSTEM_ALERT_WINDOW. The new `MUST_ALLOW` holds RECORD_AUDIO, and the check fails if it is blocked.
+  `tests/security/ci_workflow.test.ts` reads both lists. Neither it nor `src/cli/ci_local.ts` pinned the old
+  list. Before the change, `config:check` exited 1 for all three variants ("not blocked" and "asks for"
+  RECORD_AUDIO).
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm lint` | 0 | 1970 files, no fixes |
+| `pnpm typecheck` | 0 | |
+| `pnpm boundaries` | 0 | import boundaries: ok |
+| `npx vitest run tests/security tests/unit --maxWorkers=3` | 1 | 412 files; 9182 passed, 1 skipped, 2 failed: BR-9 and BC-9 only (root in this container) |
+| `npx vitest run tests/integration --maxWorkers=3` | 0 | 339 files passed, 1 skipped; 4077 passed, 23 skipped |
+| `npm run typecheck` in `mobile/` | 0 | |
+| `npx jest --maxWorkers=1` in `mobile/` | 0 | 16 suites, 302 passed |
+| `EXPO_OFFLINE=1 npm --prefix mobile run config:check` | 0 | development, preview, production ok (exit 1 before the change) |
+| `pnpm test:pg` (throwaway PostgreSQL 16, 127.0.0.1:55463, trust auth, under /tmp, run as postgres, stopped and deleted after) | 0 | 34 files, 172 passed, 1 skipped |
+
+Left: FL-235 to FL-239. A new independent review of these commits is needed (invariant 10). Nothing was pushed.
