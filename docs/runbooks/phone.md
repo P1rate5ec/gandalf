@@ -44,7 +44,8 @@ OWNER_DATABASE_URL=... pnpm phone:pair --url <base url>
   `PHONE_PAIRING_KEY_FILE`). The first `pnpm phone:pair` makes it (mode 0600, its folder 0700);
   `pnpm phone:api` reads it when a phone pairs. Never copy, commit or share it. If it is ever readable by
   others, `pnpm phone:pair` refuses until `chmod 600` is run on it. Deleting it only stops codes not yet
-  used; phones already paired keep working.
+  used; phones already paired keep working. If you delete or replace it, restart `pnpm phone:api`
+  before the next `pnpm phone:pair`, or the new code is refused as wrong (FL-168).
 - The public and office database roles cannot read the phone tables at all: re-run
   `pnpm db:grant-runtime` for both roles after this change (docs/database_roles.md, statement 9).
 - `--url` is the address the phone will use, ending in `/m/v1`. It must be `https://`, or `http://` to

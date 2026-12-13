@@ -16,8 +16,14 @@ paths = ['''^tests/contract/llm/anthropic_contract\.test\.ts$''']
 
 [[rules.allowlists]]
 description = "Fake test values: RFC 6455 sample nonce, a made-up lock token, a dummy key (D-154)"
+condition = "AND"
 paths = [
   '''^tests/unit/http/carrier/websocket\.test\.ts$''',
   '''^tests/integration/cli/preflight_spool\.test\.ts$''',
   '''^tests/integration/owner/m2_round4\.test\.ts$''',
+]
+regexes = [
+  '''dGhlIHNhbXBsZSBub25jZQ==''',
+  '''0b0e7a52-5d0c-4f0e-9b1a-3f6f8c2d1e4a''',
+  '''abcdefghijklmnop''',
 ]
