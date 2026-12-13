@@ -28,6 +28,11 @@ import {
 	requestsOfJob,
 	requestsOfSupplier,
 } from "../../services/office/purchases.js";
+import {
+	listAnswers,
+	settleAnswers,
+} from "../../services/office/quote_answers.js";
+import { estimateLinkFor } from "../../services/office/quote_links.js";
 import { invoiceReminders } from "../../services/office/reminders.js";
 import {
 	openSupplierCalls,
@@ -39,6 +44,7 @@ import {
 	listSuppliers,
 	type Supplier,
 } from "../../services/office/suppliers.js";
+import { customerEstimate } from "../../services/quotes/customer_view.js";
 import { docChoices } from "./doc_choices.js";
 import { html, type SafeHtml } from "./html.js";
 import type { PageContext } from "./pages.js";
@@ -82,8 +88,38 @@ import {
 export const renderPriceBook = async (ctx: PageContext): Promise<SafeHtml> =>
 	priceBookPage(await listPriceBook(ctx.services), ctx.fmt);
 
-export const renderEstimates = async (ctx: PageContext): Promise<SafeHtml> =>
-	estimatesPage(await listEstimates(ctx.services), ctx.fmt);
+export const renderEstimates = async (ctx: PageContext): Promise<SafeHtml> => {
+	// D-166: customers' answers on estimate links are applied before the list is read.
+	await settleAnswers(ctx.services);
+	return estimatesPage(await listEstimates(ctx.services), ctx.fmt);
+};
+
+/** The customer's side of one estimate (D-166): answers, and the link while it is out. */
+async function customerSide(
+	ctx: PageContext,
+	view: NonNullable<Awaited<ReturnType<typeof getEstimate>>>,
+) {
+	const answers = await listAnswers(ctx.services, { estimate_id: view.id });
+	const shown =
+		view.state === "sent"
+			? await customerEstimate(
+					ctx.services.db,
+					ctx.services.config.business.name,
+					view.id,
+					view.version,
+				)
+			: undefined;
+	const link =
+		shown === undefined
+			? undefined
+			: estimateLinkFor(ctx.services, {
+					id: view.id,
+					version: view.version,
+					validUntil: view.valid_until,
+					versionMadeAt: shown.version_made_at,
+				});
+	return { answers, link: link ?? null };
+}
 
 export const renderJobs = async (ctx: PageContext): Promise<SafeHtml> =>
 	jobsPage(await listJobs(ctx.services), ctx.fmt);
@@ -118,6 +154,7 @@ const ofEstimate =
 		) => SafeHtml,
 	): Detail =>
 	async (ctx, id) => {
+		await settleAnswers(ctx.services);
 		const view = await getEstimate(ctx.services, id);
 		return view === undefined ? undefined : render(ctx, view);
 	};
@@ -180,7 +217,13 @@ export const OFFICE_DETAIL_PAGES: readonly {
 }[] = [
 	{
 		path: "/estimates/:id",
-		render: ofEstimate((ctx, view) => estimatePage(view, ctx.fmt)),
+		render: async (ctx, id) => {
+			await settleAnswers(ctx.services);
+			const view = await getEstimate(ctx.services, id);
+			return view === undefined
+				? undefined
+				: estimatePage(view, ctx.fmt, await customerSide(ctx, view));
+		},
 	},
 	{
 		path: "/estimates/:id/revise",

@@ -22,6 +22,7 @@ import { registerBookingRoutes } from "./routes_booking.js";
 import { registerCalendarRoutes } from "./routes_calendar.js";
 import { type ChatDeps, registerChatRoutes } from "./routes_chat.js";
 import { registerEstimateRoutes } from "./routes_estimate.js";
+import { registerEstimateLinkRoutes } from "./routes_estimate_link.js";
 import { registerVisitRoutes } from "./routes_visit.js";
 import { type Door, guardSite, siteHeaders } from "./security.js";
 import { ICON_SVG, SITE_CSS } from "./styles.js";
@@ -150,7 +151,7 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 		"/robots.txt",
 		"text/plain; charset=utf-8",
 		https
-			? "User-agent: *\nDisallow: /b/\nDisallow: /calendar/\nDisallow: /visit\n"
+			? "User-agent: *\nDisallow: /b/\nDisallow: /e/\nDisallow: /calendar/\nDisallow: /visit\n"
 			: "User-agent: *\nDisallow: /\n",
 	);
 	app.get("/healthz", async () => ({ status: "ok" }));
@@ -195,6 +196,7 @@ export function buildSiteApp(deps: SiteAppDeps): FastifyInstance {
 	}
 	const routes = app as unknown as FastifyInstance;
 	registerEstimateRoutes(routes, ctx);
+	registerEstimateLinkRoutes(routes, ctx);
 	registerBookingRoutes(routes, ctx);
 	registerVisitRoutes(routes, ctx);
 	registerCalendarRoutes(routes, ctx);

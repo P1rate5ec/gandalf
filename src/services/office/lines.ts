@@ -11,6 +11,7 @@ import {
 import { textProblem } from "../../domain/office/price_book_csv.js";
 import type { PriceSource, TaxClass } from "../../domain/office/vocabulary.js";
 import {
+	checkMarkup,
 	type DocumentTotals,
 	parseDecimalMoney,
 	parseQuantity,
@@ -102,6 +103,9 @@ async function priceOne(
 	if (!quantity.ok) return bad(quantity.error.message);
 	const markup = markupBps(input.markup_percent);
 	if (markup === undefined) return bad("The markup is not a percentage.");
+	// D-166: the business's own ceiling, decided in pricing.
+	const allowed = checkMarkup(markup, deps.config.pricing.max_markup_percent);
+	if (!allowed.ok) return bad(allowed.error.message);
 	const code = input.item_code.trim();
 	const onPage = origin.kind === "owner_page";
 	const words =

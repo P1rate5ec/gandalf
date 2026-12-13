@@ -95,6 +95,13 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"estimates.notes",
 	"estimate_versions.title",
 	"estimate_versions.notes",
+	// Lane quotes (D-166): terms, and what a customer typed on an estimate's link.
+	"estimates.terms",
+	"estimate_versions.terms",
+	"estimate_answers.signer_name",
+	"estimate_answers.question",
+	// A keyed hash of the visitor's address: personal, though not reversible without the key.
+	"estimate_answers.address_hash",
 	"change_orders.title",
 	"invoices.title",
 	"office_lines.description",
@@ -398,6 +405,16 @@ export const NOT_PERSONAL_COLUMNS: readonly string[] = [
 	"price_book_items.tax_class",
 	"price_book_items.source",
 	"estimates.state",
+	// Lane quotes (D-166): the owner's own templates (no customer is named in one; notes are not
+	// copied), and the codes and hashes of answers.
+	"estimate_templates.name",
+	"estimate_templates.title",
+	"estimate_templates.terms",
+	"estimate_templates.lines",
+	"estimate_answers.version_hash",
+	"estimate_answers.kind",
+	"estimate_answer_outcomes.outcome",
+	"estimate_answer_outcomes.detail",
 	"estimates.currency",
 	"estimates.tax_status",
 	"estimates.approved_by",

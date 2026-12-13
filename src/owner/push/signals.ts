@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PushLink } from "../../adapters/push/port.js";
 import type { EventView } from "../../domain/owner_agent/surface.js";
+import { listAnswers } from "../../services/office/quote_answers.js";
 import { listOwnerAlerts } from "../../services/owner/owner_alerts.js";
 import { phoneAskedTasks } from "../../services/owner/phone_push.js";
 import {
@@ -22,7 +23,9 @@ export type SignalKind =
 	| "question"
 	| "reminder"
 	| "answer"
-	| "brief";
+	| "brief"
+	/** A customer accepted or asked about an estimate on its link (lane quotes, D-166). */
+	| "estimate";
 
 export interface Signal {
 	/** `<kind>:<digest>`: the same thing always has the same key; no id is kept in the clear. */
@@ -47,6 +50,7 @@ const ONE: Readonly<Record<SignalKind, string>> = {
 	reminder: "You have a reminder.",
 	answer: "Your answer is ready.",
 	brief: "Your brief is ready.",
+	estimate: "A customer answered an estimate.",
 };
 
 /** Every body a push may carry, but for the count (`N`), as patterns. Tests hold every push to it. */
@@ -100,12 +104,13 @@ function link(tab: string, id?: string): PushLink {
  */
 export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 	const { services, surface } = sources;
-	const [alerts, approvals, questions] = await Promise.all([
+	const [alerts, approvals, questions, answers] = await Promise.all([
 		listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
 		phoneApprovals(sources)
 			.then((r) => r.approvals)
 			.catch(() => []),
 		surface.questions().catch(() => []),
+		listAnswers(services, { unseen: true }).catch(() => []),
 	]);
 	return [
 		...alerts.map(
@@ -132,6 +137,15 @@ export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 				kind: "question",
 				urgent: false,
 				link: link("ask", q.id),
+				open: true,
+			}),
+		),
+		...answers.map(
+			(a): Signal => ({
+				key: keyOf("estimate", a.id),
+				kind: "estimate",
+				urgent: false,
+				link: link("quotes", a.estimate_id),
 				open: true,
 			}),
 		),

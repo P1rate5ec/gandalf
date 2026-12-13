@@ -17,6 +17,8 @@
  *                        owner's connections (D-157, src/cli/connections_kit.ts); made by pnpm connect
  *   PHONE_PUSH, EXPO_ACCESS_TOKEN, PHONE_PUSH_EVERY_MS, PHONE_VOICE  push alerts and voice, both off by
  *                        default (src/cli/phone_pushvoice.ts, D-158)
+ *   OWNER_ESTIMATE_DRAFTER, OWNER_ESTIMATE_DRAFTER_MODEL  "Draft it for me", off by default
+ *                        (src/owner/estimate_drafter.ts, D-166)
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
@@ -33,6 +35,7 @@ import {
 import { EnvError } from "../config/env.js";
 import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
+import { estimateDrafterOf } from "../owner/estimate_drafter.js";
 import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
 import { allowedHostName, LOOPBACK_HOSTS } from "../owner/phone_api/guard.js";
 import {
@@ -190,6 +193,7 @@ async function main(): Promise<void> {
 		logger,
 		push,
 		voice: voiceOf(settings.pushvoice),
+		drafter: estimateDrafterOf(process.env).drafter,
 		connections: connectionsKit(process.env),
 		allowed_hosts: settings.allowed_hosts,
 	});

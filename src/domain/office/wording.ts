@@ -34,10 +34,15 @@ export function estimateMessage(input: {
 	readonly amounts: Amounts;
 	readonly valid_until: string | null;
 	readonly lines: readonly string[];
+	/** D-166: where the customer reads and accepts it, when the site writes links. */
+	readonly link?: string | undefined;
 }): string {
 	return [
 		`${from(input.business)}your estimate no. ${input.number}, ${input.title}, comes to ${totalWords(input.amounts)}.`,
 		...input.lines,
+		...(input.link === undefined
+			? []
+			: [`To read it and accept it online: ${input.link}`]),
 		input.valid_until === null
 			? "Reply with any question."
 			: `It holds until ${input.valid_until}. Reply with any question.`,

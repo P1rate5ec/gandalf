@@ -11,6 +11,7 @@ export const PAGES_CSS = `
 .transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--spacing-3); }
 .turn { max-width: min(80%, 40rem); padding: var(--spacing-2) var(--spacing-4) var(--spacing-3); border-radius: var(--radius-container); }
 .turn p { white-space: pre-wrap; }
+.pre-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 .turn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--spacing-2); color: var(--color-text-secondary); font-size: var(--font-size-sm); }
 .turn-head .pill { margin: 0; }
 .turn-caller { align-self: flex-start; background: var(--color-background-gray); }
