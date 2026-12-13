@@ -60,6 +60,7 @@ import type {
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
+import { type JobNote, type JobNoteAdded, type NoteSource, REPLAY_KEY, type Replay } from "./field";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
 
@@ -162,8 +163,8 @@ export class GandalfClient implements GandalfApi {
 		this.timeoutMs = opts.timeoutMs ?? 15_000;
 	}
 
-	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<T> {
-		const res = await this.send(method, path, body, "application/json", timeoutMs);
+	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number, replay?: Replay): Promise<T> {
+		const res = await this.send(method, path, body, "application/json", timeoutMs, replay);
 		const parsed = await readJson(res);
 		if (!res.ok) throw this.refusal(res, parsed);
 		if (parsed === null || typeof parsed !== "object") {
@@ -178,9 +179,14 @@ export class GandalfClient implements GandalfApi {
 	 * follows a 30x before this code sees it, so an answer whose final address is on another origin
 	 * is refused as well (re-review R2); whether the platform sent the token there is FL-169.
 	 */
-	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number): Promise<Response> {
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number, replay?: Replay): Promise<Response> {
 		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
 		const headers: Record<string, string> = { Accept: accept };
+		// Lane field (D-168): a safe action's replay key, so sending it again never does it twice.
+		if (replay?.key !== undefined) {
+			if (!REPLAY_KEY.test(replay.key)) throw new ApiError("local", "bad_key", "The phone made a bad replay key. Nothing was sent.", null);
+			headers["Idempotency-Key"] = replay.key;
+		}
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
 		// A form sets its own multipart boundary.
 		if (body !== undefined && !form) headers["Content-Type"] = "application/json";
@@ -331,8 +337,8 @@ export class GandalfClient implements GandalfApi {
 	tasks() {
 		return this.request<{ tasks: Task[] }>("GET", "/tasks");
 	}
-	closeTask(id: string, seen: SeenTask) {
-		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } });
+	closeTask(id: string, seen: SeenTask, opts?: Replay) {
+		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } }, undefined, opts);
 	}
 	unanswered() {
 		return this.request<{ questions: UnansweredQuestion[] }>("GET", "/unanswered");
@@ -340,11 +346,11 @@ export class GandalfClient implements GandalfApi {
 	alerts() {
 		return this.request<{ alerts: OwnerAlert[] }>("GET", "/alerts");
 	}
-	ackAlert(id: string) {
-		return this.request<{ acknowledged: true; first: boolean }>("POST", `/alerts/${enc(id)}/ack`);
+	ackAlert(id: string, opts?: Replay) {
+		return this.request<{ acknowledged: true; first: boolean }>("POST", `/alerts/${enc(id)}/ack`, undefined, undefined, opts);
 	}
-	draftMessage(contactId: string, channel: WrittenChannel, body: string) {
-		return this.request<DraftResult>("POST", `/inbox/${enc(contactId)}/draft`, { channel, body });
+	draftMessage(contactId: string, channel: WrittenChannel, body: string, opts?: Replay) {
+		return this.request<DraftResult>("POST", `/inbox/${enc(contactId)}/draft`, { channel, body }, undefined, opts);
 	}
 	changeMessage(messageId: string, shownSha256: string, body: string) {
 		return this.request<ChangeResult>("POST", `/messages/${enc(messageId)}/change`, { shown_sha256: shownSha256, body });
@@ -408,10 +414,10 @@ export class GandalfClient implements GandalfApi {
 	stockItem(id: string) {
 		return this.request<StockDetail>("GET", `/stock/${enc(id)}`);
 	}
-	async stockIntake(photo: PhotoUpload, words: string) {
+	async stockIntake(photo: PhotoUpload, words: string, opts?: Replay) {
 		const form = photoForm(photo);
 		form.append("words", words);
-		return this.request<{ item_id: string; photo_id: string; state: "proposed"; note: string }>("POST", "/stock/intake", form);
+		return this.request<{ item_id: string; photo_id: string; state: "proposed"; note: string }>("POST", "/stock/intake", form, undefined, opts);
 	}
 	async addStockPhoto(id: string, photo: PhotoUpload) {
 		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
@@ -435,12 +441,19 @@ export class GandalfClient implements GandalfApi {
 		if (!type) throw new ApiError("bad_answer", "not_a_photo", "The computer sent something that isn't a photo.", res.status);
 		return { uri: `data:${type};base64,${bytesToBase64(bytes)}`, type, bytes: bytes.length };
 	}
-	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string) {
+	async addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string, opts?: Replay) {
 		const form = photoForm(photo);
 		form.append("stage", stage);
 		const words = caption.trim();
 		if (words) form.append("caption", words.slice(0, MAX_CAPTION));
-		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form);
+		return this.request<{ job_id: string; photo_id: string }>("POST", `/jobs/${enc(id)}/photos`, form, undefined, opts);
+	}
+	// --- field (D-168) ----------------------------------------------------------------------
+	jobNotes(jobId: string) {
+		return this.request<{ notes: JobNote[] }>("GET", `/jobs/${enc(jobId)}/notes`);
+	}
+	addJobNote(jobId: string, text: string, source: NoteSource, opts?: Replay) {
+		return this.request<JobNoteAdded>("POST", `/jobs/${enc(jobId)}/notes`, { text, source }, undefined, opts);
 	}
 	stockRequests(status?: StockRequestStatus) {
 		const q = status ? `?status=${enc(status)}` : "";

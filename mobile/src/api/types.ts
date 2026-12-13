@@ -1,3 +1,4 @@
+import type { FieldApi, Replay } from "./field";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 
 import type { RoutinesApi } from "./routines";
@@ -490,7 +491,7 @@ export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, FieldApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;
@@ -523,11 +524,12 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi {
 	leads(): Promise<{ leads: Lead[] }>;
 	appointments(): Promise<{ appointments: Visit[] }>;
 	tasks(): Promise<{ tasks: Task[] }>;
-	closeTask(id: string, seen: SeenTask): Promise<{ closed: true }>;
+	/** A safe action (lane field): `opts.key` is sent as the Idempotency-Key. */
+	closeTask(id: string, seen: SeenTask, opts?: Replay): Promise<{ closed: true }>;
 	unanswered(): Promise<{ questions: UnansweredQuestion[] }>;
 	alerts(): Promise<{ alerts: OwnerAlert[] }>;
-	ackAlert(id: string): Promise<{ acknowledged: true; first: boolean }>;
-	draftMessage(contactId: string, channel: WrittenChannel, body: string): Promise<DraftResult>;
+	ackAlert(id: string, opts?: Replay): Promise<{ acknowledged: true; first: boolean }>;
+	draftMessage(contactId: string, channel: WrittenChannel, body: string, opts?: Replay): Promise<DraftResult>;
 	changeMessage(messageId: string, shownSha256: string, body: string): Promise<ChangeResult>;
 	estimates(): Promise<{ estimates: EstimateSummary[] }>;
 	estimate(id: string): Promise<Estimate>;
@@ -543,8 +545,8 @@ export interface GandalfApi extends RoutinesApi, PushVoiceApi {
 	/** `GET /stock/:id/photos/:photo_id` or `GET /jobs/:id/photos/:photo_id`, with the token in the header, never in a URL. */
 	photo(owner: PhotoOwner, ownerId: string, photoId: string): Promise<LoadedPhoto>;
 	/** `POST /jobs/:id/photos` (multipart `photo`, `stage`, `caption`). */
-	addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string): Promise<{ job_id: string; photo_id: string }>;
-	stockIntake(photo: PhotoUpload, words: string): Promise<{ item_id: string; photo_id: string; state: "proposed"; note: string }>;
+	addJobPhoto(id: string, photo: PhotoUpload, stage: JobPhotoStage, caption: string, opts?: Replay): Promise<{ job_id: string; photo_id: string }>;
+	stockIntake(photo: PhotoUpload, words: string, opts?: Replay): Promise<{ item_id: string; photo_id: string; state: "proposed"; note: string }>;
 	addStockPhoto(id: string, photo: PhotoUpload): Promise<{ item_id: string; photo_id: string }>;
 	stockRequests(status?: StockRequestStatus): Promise<{ requests: StockRequest[] }>;
 	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string): Promise<{ outcome: "approved" | "declined"; held: number }>;
