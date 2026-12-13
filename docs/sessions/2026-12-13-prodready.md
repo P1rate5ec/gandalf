@@ -12,3 +12,6 @@ error boundary, offline, accessibility, npm audit); CI config check; `docs/runbo
   `pairingKeySource` (kept the first key for life), 3 R6 tests green before and after (they pin the
   outcome; the atomic write is by construction: temp file `wx` 0600, fsync, `link`, unlink). After the
   change: key_file + cli tests 12 passed, exit 0.
+- R5: `tests/integration/db/migration_check.test.ts` first (module absent: red), then
+  `src/db/migration_check.ts` (journal vs `drizzle.__drizzle_migrations` by `created_at`, unreadable
+  refuses) wired into `pnpm phone:api` start as plain EnvError lines. 4 passed.

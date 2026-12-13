@@ -24,6 +24,7 @@ import {
 	loadBusinessConfig,
 } from "../config/business.js";
 import { EnvError } from "../config/env.js";
+import { migrationProblems } from "../db/migration_check.js";
 import { composeOwner } from "../owner/compose.js";
 import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
 import {
@@ -98,6 +99,12 @@ async function main(): Promise<void> {
 		DATABASE_URL: settings.database_url,
 		DATABASE_MIGRATE: "off",
 	});
+	// Re-review R5: a migration that changes only a constraint is invisible to the column gate.
+	const behind = await migrationProblems(handle.db);
+	if (behind.length > 0) {
+		await handle.close();
+		throw new EnvError(behind);
+	}
 	const deps = serviceDeps(handle.db, config, settings.link_secret);
 	const { surface, runner } = composeOwner({
 		deps,
