@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { Linking, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { displayName, formatTime, redactCards, telUrl } from "../lib/format";
+import { displayName, formatTime, plainWord, redactCards, telUrl } from "../lib/format";
 import { Button, Card, Icon, Loaded, Pill, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { callDetail } from "./CallsScreen";
@@ -27,6 +27,7 @@ export default function CallScreen() {
 								{c.urgent ? <Pill label="Urgent" tone="danger" /> : null}
 								{c.simulated ? <Pill label="Practice call" tone="sim" /> : null}
 								{!c.note.ended ? <Pill label="Still on the line" tone="accent" /> : null}
+								{c.end_reason ? <Pill label={plainWord(c.end_reason)} /> : null}
 							</View>
 							<Card tone={c.urgent ? "accent" : "plain"} >
 								<View style={{ flexDirection: "row", gap: space.s, alignItems: "center" }}>

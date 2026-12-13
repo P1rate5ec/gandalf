@@ -131,8 +131,15 @@ export const CHANNEL_LABEL: Record<Channel, string> = {
 
 export function displayName(name: string | null | undefined, phone?: string | null): string {
 	if (name?.trim()) return name.trim();
-	if (phone?.trim()) return phone.trim();
+	if (phone?.trim()) return formatPhone(phone);
 	return "Unknown caller";
+}
+
+/** "+16475550133" → "+1 647 555 0133" for North American numbers; anything else is shown as given. */
+export function formatPhone(phone: string): string {
+	const p = phone.trim();
+	const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(p);
+	return m ? `+1 ${m[1]} ${m[2]} ${m[3]}` : p;
 }
 
 export function orNotSet(v: string | null | undefined): string {

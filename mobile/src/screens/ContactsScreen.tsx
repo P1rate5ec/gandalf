@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { FlatList, RefreshControl, TextInput, View } from "react-native";
 import { useResource } from "../hooks/useResource";
-import { displayName } from "../lib/format";
+import { displayName, formatPhone } from "../lib/format";
 import { EmptyView, Icon, Loaded, Row, Screen, ScreenHeader } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
 
@@ -47,7 +47,7 @@ export default function ContactsScreen() {
 								divider={index > 0}
 								icon="person-outline"
 								title={displayName(c.name, c.phone)}
-								detail={[c.phone, c.email].filter(Boolean).join(" · ") || "No number or email yet"}
+								detail={(c.name?.trim() ? [c.phone && formatPhone(c.phone), c.email] : ["No name yet", c.email]).filter(Boolean).join(" · ") || "No number or email yet"}
 								onPress={() => router.push(`/contacts/${encodeURIComponent(c.id)}` as never)}
 								testID={`contact-${c.id}`}
 							/>

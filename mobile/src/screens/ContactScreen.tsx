@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Linking, RefreshControl, ScrollView, View } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { displayName, formatMoney, formatWhen, plainWord, redactCards, telUrl } from "../lib/format";
+import { displayName, formatMoney, formatPhone, formatWhen, plainWord, redactCards, telUrl } from "../lib/format";
 import { refusalWords } from "../lib/refusals";
 import { useLive } from "../session/LiveContext";
 import { useSession } from "../session/SessionContext";
@@ -72,7 +72,7 @@ export default function ContactScreen() {
 						<SectionTitle right={<Button label="Edit" kind="ghost" icon="pencil" onPress={openEdit} style={{ minHeight: 36 }} testID="contact-edit" />}>Details</SectionTitle>
 						<RowCard>
 							<Row icon="person-outline" title={c.name ?? "No name yet"} detail="Name" />
-							<Row divider icon="call-outline" title={c.phone ?? "No number yet"} detail="Phone" />
+							<Row divider icon="call-outline" title={c.phone ? formatPhone(c.phone) : "No number yet"} detail="Phone" />
 							<Row divider icon="mail-outline" title={c.email ?? "No email yet"} detail="Email" />
 							<Row divider icon="location-outline" title={c.address ?? "Address not set yet"} detail="Address" />
 						</RowCard>

@@ -4,13 +4,14 @@ import { FlatList, RefreshControl, View } from "react-native";
 import type { CallSummary } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { displayName, formatDuration, formatWhen, plainWord } from "../lib/format";
+import { displayName, formatDuration, formatWhen } from "../lib/format";
 import { useSession } from "../session/SessionContext";
 import { Button, EmptyView, Loaded, Pill, Row, Screen, ScreenHeader } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 
+/** One line about a call. How it ended is long and gets cut, so the call page shows it as a pill instead. */
 export function callDetail(c: CallSummary, tz: string): string {
-	return [formatWhen(c.started_at, tz), c.direction === "out" ? "Outgoing" : "Incoming", formatDuration(c.started_at, c.ended_at), c.end_reason ? plainWord(c.end_reason) : null]
+	return [formatWhen(c.started_at, tz), c.direction === "out" ? "Outgoing" : "Incoming", formatDuration(c.started_at, c.ended_at)]
 		.filter(Boolean)
 		.join(" · ");
 }

@@ -158,3 +158,12 @@ describe("Today's needs-you list", () => {
 		expect(needHref({ kind: "question", link: { tab: "ask" } })).toBe("/ask");
 	});
 });
+
+describe("formatPhone", () => {
+	it("spaces North American numbers and leaves others alone", () => {
+		const { formatPhone } = require("../lib/format");
+		expect(formatPhone("+16475550133")).toBe("+1 647 555 0133");
+		expect(formatPhone(" +442071234567 ")).toBe("+442071234567");
+		expect(displayName(null, "+14165550187")).toBe("+1 416 555 0187");
+	});
+});
