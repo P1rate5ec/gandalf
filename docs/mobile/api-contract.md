@@ -669,3 +669,83 @@ Rules:
    token in the address. It is read only for a request made by voice, when the owner turned "Read
    answers aloud" on.
 5. `PHONE_VOICE=voicebox` reads WAV only: an Android recording gets `422 not_heard`.
+
+## onboard (2026-12-13, lane onboard, D-164)
+
+"Paste your website, live in minutes" and "test call from the app", without breaking invariant 2: the
+receptionist says only what is in the business file, and a fact gets there only by the owner's Accept of its
+exact value. Server: `src/owner/phone_api/routes_onboard.ts`, `src/services/onboarding/`,
+`src/adapters/website/`, `src/domain/onboarding/{site_address,robots,html,hours_text,extract,setup}.ts`,
+migration 0025. App: `mobile/src/screens/{SetupScreen,ImportWebsiteScreen,PracticeCallScreen}.tsx`,
+`mobile/src/api/onboard.ts`. Built and tested in simulation (`tests/integration/phone_api/onboard.test.ts`;
+the website is a table, nothing is fetched in tests). `/healthz` versions are unchanged (`[1, 2]`): an older
+computer answers these routes `404 not_found`, shown as an error with a retry.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /onboard/setup` | | `SetupView` |
+| `GET /onboard/import` | | `ImportView` with `on` (the newest reading and its facts; `import: null` before any) |
+| `POST /onboard/import` | `{ "address": string }` (3 to 300 characters) | `ImportView` with `skipped`; `422` with a plain `message` and `error` one of `bad_address`, `blocked_address`, `dns_failed`, `robots_refused`, `robots_unreachable`, `nothing_read`, `file_unreadable`; `503 import_off` (reading websites is off on the computer: `ONBOARD_WEBSITE=on` turns it on); `409 busy`. Up to a minute: the app waits 75 s |
+| `POST /onboard/facts/:id/accept` | `{ "path": string, "value_json": string }` exactly as shown | `{ fact: WebsiteFact, note: string }` (`note`: the receptionist uses it after its next restart); `409 changed` (not the bytes shown), `409 not_open`, `404 not_found`, `409 client_file` (the computer names the client's own file, which only `pnpm onboard --client-file` writes), `422 invalid` (the whole business file would not load with it), `409 busy`, `409 missing` |
+| `POST /onboard/facts/:id/reject` | | `{ fact: WebsiteFact }`; `409 not_open`, `404 not_found` |
+| `GET /onboard/practice` | | `{ on: boolean, questions: { name, question }[], note: string }` |
+| `POST /onboard/practice` | `{ "name": string }` (a name from the list) | `PracticeCall`; `404 not_found`, `503 practice_off`, `409 busy`, `502 practice_failed`. Several seconds: the app waits 150 s |
+
+```ts
+type SetupStep = {
+  key: "business" | "hours" | "service_area" | "phone_line" | "connections" | "pairing" | "alerts";
+  title: string;
+  state: "done" | "todo" | "unknown";   // "unknown": the source could not be read; never shown as done
+  detail: string;                        // plain words
+  optional: boolean;                     // connections only; complete ignores it
+  action: "import" | "practice" | "connections" | "pairing" | "alerts" | "none";
+};
+type SetupView = { steps: SetupStep[]; done: number; total: number; complete: boolean };
+type WebsiteFact = {
+  proposal_id: string; path: string; title: string;
+  value_json: string;        // canonical JSON: what Accept writes, byte for byte
+  shown: string;             // the value in plain words
+  now: string;               // what the business file says now; "Not known"
+  quote: string;             // the words on the page (or in its structured data) it was read from
+  source_url: string;        // the page
+  state: "proposed" | "confirmed" | "declined" | "superseded";
+  created_at: string;
+};
+type WebsiteImport = {
+  import_id: string; address: string; state: "done" | "failed";
+  outcome: string | null; failure_words: string | null;
+  pages: { url: string; result: string }[];   // result: read, read_start_only, robots_refused, or a fetch refusal
+  facts: number; used_model: boolean; finished_at: string | null;
+};
+type ImportView = {
+  import: WebsiteImport | null; facts: WebsiteFact[];
+  on?: boolean;                                                   // GET
+  skipped?: { path: string; why: "already_in_file" | "waiting_on_you" | "not_valid" | "not_storable" }[]; // POST
+};
+type PracticeCall = {
+  practice: true; name: string; question: string;
+  lines: { who: "caller" | "receptionist"; text: string }[];   // in order; the app shows them one by one
+  wrong: number; note: string;                                  // note: "Practice only: ... Nothing reached a phone line or a customer ..."
+};
+```
+
+Rules:
+
+- The paths an import may propose: `business.name`, `locale.default_country`, `website.contact.phone_e164`,
+  `website.contact.email`, `website.contact.address`, `hours.weekly`, and `topics.` `hours`, `services`,
+  `service_area`, `emergency_policy`, `estimate_process`, `payment_methods`, `delivery`, `returns`,
+  `warranty`. Never the transfer number, prices, limits or retention. A topic's value is
+  `{ answer, approved_by: "owner, from the website", approved_on }`.
+- What the pages do not state plainly is not proposed: it stays unknown. Hours that could be read two ways
+  ("9-5" with no am or pm, "by appointment", "24 hours", a day named but not read) are not proposed.
+- Reading: https on port 443 only, a public name (no IP literal, no local names), robots.txt first (a missing
+  file allows; one that cannot be reached allows nothing), same site only (`www.` aside), at most 8 pages,
+  1 MiB a page, 4 MiB and 60 s in all, 10 s and 3 redirects a page, no compressed answers. Every hop's name is
+  resolved once; every address it gives must be public or nothing is read; the connection goes to exactly that
+  address (DNS rebinding cannot swap it). The User-Agent names `GandalfSetup`.
+- A model reads nothing unless `ONBOARD_MODEL_READ=on` on the computer; then it may only point at words on a
+  page. A pointer is kept only when the words are on that page and the fixed rules read a value from them.
+- An import never replaces a fact the owner is answering elsewhere (an open proposal from `pnpm onboard`, the
+  assistant or the unanswered page); a newer import's fact replaces the older import's open fact at the same path.
+- A practice call is a scripted simulation in a child process with no database and no secrets, reading the
+  business file as it is on disk now (so a fact just accepted is heard at once); no real model, no carrier.

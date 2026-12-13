@@ -1441,3 +1441,29 @@ still his to check.
   and bounds the spoken-email pattern's "dot" chains. Mobile (CI on PR 2): `config:check` requires
   `RECORD_AUDIO` to stay unblocked for hold-to-talk (D-158) and still requires storage and overlay to be
   blocked. N-7 not changed. Limits FL-235 to FL-239.
+
+- **D-164 Setup: website import, the setup checklist and a practice call from the phone (lane onboard,
+  2026-12-13).** Competitor parity P0 ("paste your website URL", "test call from the app") under invariant 2.
+  (1) *Writer*: no overlay file. The existing `writeFacts` (src/config/business_file.ts) already validates the
+  whole file, keeps comments and format, keeps the version before and refuses the client's own file without
+  `--client-file`; website facts become ordinary fact proposals (new source `website`, with `source_url` and
+  `import_id`, migration 0025, a check that ties the three together) and are written only by
+  `confirmFact` on the owner's Accept of the exact `value_json` shown (phone, desktop Setup page through an
+  `OnboardPort`, `pnpm onboard --website`). (2) *Reading*: a new adapter `src/adapters/website/` is the only
+  code that connects; https on 443, public DNS names only (no IP literals, no local suffixes), every hop's
+  name resolved once and every address checked against private, loopback, link-local, CGNAT, multicast,
+  reserved, documentation and IPv4-in-IPv6 ranges (all must be public), the socket pinned to the checked
+  address (DNS rebinding), the peer checked again, redirects re-checked and same-site only, identity encoding
+  only, 1 MiB and 10 s a page, 8 pages, 4 MiB and 60 s in all, robots.txt per RFC 9309 (missing allows,
+  unreachable allows nothing), no proxy. Off until `ONBOARD_WEBSITE=on` (nothing is fetched by default).
+  (3) *Extraction* is deterministic (JSON-LD first, then headings, lists and sentences, a fail-closed hours
+  reader); what the pages do not state is not proposed. A model (`ONBOARD_MODEL_READ=on`, off by default) may
+  only point at `{path, url, quote}`; a pointer is kept only if the quote is on that page and the same rules
+  read a value from it. (4) An import never replaces an open proposal from another source. (5) *Checklist*:
+  done only on what was observed (file facts, a non-simulated call in 30 days, a paired phone, a live push
+  token); a source that cannot be read is "Not known". Connections are optional. (6) *Practice call*: the
+  existing `pnpm practice` child (scripted, no database, no secrets) now prints each call's transcript; the
+  phone shows it line by line, labelled practice. Practice questions moved to
+  `src/domain/onboarding/practice_questions.ts` unchanged. Phone contract section "onboard"; mobile More >
+  Setup, Import from website, Practice call; desktop Home > Setup and a Home line until complete.
+  Limits FL-250 to FL-259.
