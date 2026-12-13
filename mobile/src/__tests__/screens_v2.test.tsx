@@ -15,7 +15,7 @@ import MoreScreen from "../screens/MoreScreen";
 import StockIntakeScreen from "../screens/StockIntakeScreen";
 import StockItemScreen from "../screens/StockItemScreen";
 import StockRequestsScreen from "../screens/StockRequestsScreen";
-import TasksScreen from "../screens/TasksScreen";
+import TasksScreen, { TASK_CHANGED } from "../screens/TasksScreen";
 import ThreadScreen from "../screens/ThreadScreen";
 import { renderScreen, router, setParams } from "./helpers";
 
@@ -140,9 +140,22 @@ describe("Tasks and alerts", () => {
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent("Not approved.");
 		expect(close).not.toHaveBeenCalled();
 		await fireEvent.press(screen.getByTestId(`close-${U(602)}`));
-		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602)));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(602), { updated_at: expect.any(String) }));
 		expect(confirm).toHaveBeenCalledTimes(1);
 		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(/Closed/);
+	});
+
+	it("sends the task's updated_at as shown; on 409 changed says so plainly and reloads", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const { tasks } = await api.tasks();
+		const shown = tasks.find((x) => x.id === U(603))!.updated_at;
+		const list = jest.spyOn(api, "tasks");
+		const close = jest.spyOn(api, "closeTask").mockRejectedValueOnce(new ApiError("server", "changed", "This task changed since you saw it.", 409));
+		await renderScreen(<TasksScreen confirm={yes()} />, api);
+		await fireEvent.press(await screen.findByTestId(`close-${U(603)}`));
+		await waitFor(() => expect(close).toHaveBeenCalledWith(U(603), { updated_at: shown }));
+		expect(await screen.findByTestId("tasks-notice")).toHaveTextContent(TASK_CHANGED);
+		await waitFor(() => expect(list.mock.calls.length).toBeGreaterThanOrEqual(2));
 	});
 
 	it("marks an alert seen", async () => {

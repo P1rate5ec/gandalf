@@ -34,6 +34,7 @@ import type {
 	SeenEstimate,
 	SeenInvoice,
 	SeenRequest,
+	SeenTask,
 	StockDetail,
 	StockItem,
 	StockRequest,
@@ -294,8 +295,8 @@ export class GandalfClient implements GandalfApi {
 	tasks() {
 		return this.request<{ tasks: Task[] }>("GET", "/tasks");
 	}
-	closeTask(id: string) {
-		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`);
+	closeTask(id: string, seen: SeenTask) {
+		return this.request<{ closed: true }>("POST", `/tasks/${enc(id)}/close`, { seen: { updated_at: seen.updated_at } });
 	}
 	unanswered() {
 		return this.request<{ questions: UnansweredQuestion[] }>("GET", "/unanswered");

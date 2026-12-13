@@ -33,6 +33,7 @@ import type {
 	SeenEstimate,
 	SeenInvoice,
 	SeenRequest,
+	SeenTask,
 	StockDetail,
 	StockItem,
 	StockRequest,
@@ -462,11 +463,14 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ tasks: [...this.state.ownerTasks].sort((a, b) => order(a) - order(b)) });
 	}
 
-	async closeTask(id: string) {
+	async closeTask(id: string, seen: SeenTask) {
+		if (!seen || typeof seen.updated_at !== "string") refuse(400, "bad_request", "Say which version of the task you saw.");
 		const t = this.state.ownerTasks.find((x) => x.id === id);
 		if (!t) refuse(404, "not_found", "There is no such task.");
+		if (t.updated_at !== seen.updated_at) refuse(409, "changed", "This task changed since you saw it.");
 		if (t.status !== "open" && t.status !== "in_progress") refuse(409, "not_open", "This task is not open.");
 		t.status = "done";
+		t.updated_at = this.now().toISOString();
 		this.event();
 		return this.wait({ closed: true as const });
 	}
@@ -1004,10 +1008,10 @@ function seed(now: Date): MockState {
 		A(5, "Past customer reactivation", "A note to past customers. You approve who gets it.", "Campaigns", false),
 	];
 	const ownerTasks: Task[] = [
-		{ id: U(601), kind: "urgent", status: "open", priority: "high", title: "Call back Priya Raman", body: "Water stain spreading on the ceiling. She asked for a call before noon.", created_at: ago(95), call_id: U(501) },
-		{ id: U(602), kind: "callback", status: "open", priority: "normal", title: "Call back the 905 number", body: "Missed call, no message. The text-back didn't go through.", created_at: ago(2890), call_id: U(506) },
-		{ id: U(603), kind: "follow_up", status: "open", priority: "normal", title: "Send Marco Bellini the basement estimate", body: "After today's 4 pm visit.", created_at: ago(180), call_id: null },
-		{ id: U(604), kind: "follow_up", status: "done", priority: "normal", title: "Order soft-close hinges for Okafor", body: null, created_at: ago(1400), call_id: null },
+		{ id: U(601), kind: "urgent", status: "open", priority: "high", title: "Call back Priya Raman", body: "Water stain spreading on the ceiling. She asked for a call before noon.", created_at: ago(95), updated_at: ago(95), call_id: U(501) },
+		{ id: U(602), kind: "callback", status: "open", priority: "normal", title: "Call back the 905 number", body: "Missed call, no message. The text-back didn't go through.", created_at: ago(2890), updated_at: ago(2890), call_id: U(506) },
+		{ id: U(603), kind: "follow_up", status: "open", priority: "normal", title: "Send Marco Bellini the basement estimate", body: "After today's 4 pm visit.", created_at: ago(180), updated_at: ago(60), call_id: null },
+		{ id: U(604), kind: "follow_up", status: "done", priority: "normal", title: "Order soft-close hinges for Okafor", body: null, created_at: ago(1400), updated_at: ago(1300), call_id: null },
 	];
 	const alerts: OwnerAlert[] = [
 		{ id: U(651), kind: "urgent_call", status: "queued", call_id: U(501), task_id: U(601), at: ago(99), acknowledged_at: null },

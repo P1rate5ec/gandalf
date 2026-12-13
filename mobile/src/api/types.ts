@@ -280,8 +280,13 @@ export type Task = {
 	title: string;
 	body: string | null;
 	created_at: string;
+	/** Sent back as `seen.updated_at` when closing: the computer answers `409 changed` if it moved. */
+	updated_at: string;
 	call_id: string | null;
 };
+
+/** What the phone saw of a task when closing it (required since 2026-12-13). */
+export type SeenTask = { updated_at: string };
 
 export type UnansweredQuestion = {
 	id: string;
@@ -470,7 +475,7 @@ export interface GandalfApi {
 	leads(): Promise<{ leads: Lead[] }>;
 	appointments(): Promise<{ appointments: Visit[] }>;
 	tasks(): Promise<{ tasks: Task[] }>;
-	closeTask(id: string): Promise<{ closed: true }>;
+	closeTask(id: string, seen: SeenTask): Promise<{ closed: true }>;
 	unanswered(): Promise<{ questions: UnansweredQuestion[] }>;
 	alerts(): Promise<{ alerts: OwnerAlert[] }>;
 	ackAlert(id: string): Promise<{ acknowledged: true; first: boolean }>;

@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
+import { isApiError } from "../api/client";
 import type { Task } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
@@ -12,6 +13,8 @@ import { useSession } from "../session/SessionContext";
 import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
+
+export const TASK_CHANGED = "This task changed since you looked, so it wasn't closed. Here is the new version: check it, then close it again if it's done.";
 
 export const isOpen = (t: Task) => t.status === "open" || t.status === "in_progress";
 
@@ -32,13 +35,19 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 			const b = await face.check(`Close urgent task: ${task.title}`);
 			if (!b.ok) return setNotice({ text: b.message, tone: "danger" });
 		}
+		// The computer closes only the task as shown (`seen.updated_at`); a list without it is stale.
+		if (typeof task.updated_at !== "string" || !task.updated_at) {
+			setNotice({ text: "The phone can't tell which version of this task you saw. Pull down to refresh, then try again. Nothing was done.", tone: "danger" });
+			return;
+		}
 		setBusy(task.id);
 		try {
-			await api.closeTask(task.id);
+			await api.closeTask(task.id, { updated_at: task.updated_at });
 			r.setData((prev) => (prev ? { tasks: prev.tasks.map((x) => (x.id === task.id ? { ...x, status: "done" } : x)) } : prev));
 			setNotice({ text: `Closed: ${task.title}`, tone: "good" });
 		} catch (e) {
-			setNotice({ text: refusalWords(e), tone: "danger" });
+			const changed = isApiError(e) && e.code === "changed";
+			setNotice({ text: changed ? TASK_CHANGED : refusalWords(e), tone: "danger" });
 			void r.refresh();
 		} finally {
 			setBusy(null);
