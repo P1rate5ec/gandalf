@@ -26,7 +26,7 @@ const sha = (text: string) =>
 	createHash("sha256").update(text, "utf8").digest("hex");
 
 describe("GET /connections", () => {
-	test("three connections, none connected, each with the command to connect on the computer", async () => {
+	test("four connections (Google reviews since D-167), none connected, each with the command to connect on the computer", async () => {
 		const res = await h.get("/connections");
 		expect(res.status).toBe(200);
 		expect(res.body.can_reach_providers).toBe(true);
@@ -43,6 +43,7 @@ describe("GET /connections", () => {
 			["gmail", "not_connected", "pnpm connect gmail"],
 			["calendar", "not_connected", "pnpm connect calendar"],
 			["quickbooks", "not_connected", "pnpm connect quickbooks"],
+			["google_business", "not_connected", "pnpm connect google_business"],
 		]);
 		const gmail = res.body.connections[0];
 		expect(

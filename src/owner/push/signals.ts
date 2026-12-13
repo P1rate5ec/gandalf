@@ -3,6 +3,7 @@ import type { PushLink } from "../../adapters/push/port.js";
 import type { EventView } from "../../domain/owner_agent/surface.js";
 import { listOwnerAlerts } from "../../services/owner/owner_alerts.js";
 import { phoneAskedTasks } from "../../services/owner/phone_push.js";
+import { lowReviewsWaiting } from "../../services/reviews/views.js";
 import {
 	type ApprovalSources,
 	phoneApprovals,
@@ -22,7 +23,9 @@ export type SignalKind =
 	| "question"
 	| "reminder"
 	| "answer"
-	| "brief";
+	| "brief"
+	/** A Google review of one or two stars that the owner has not looked at (D-167). */
+	| "review";
 
 export interface Signal {
 	/** `<kind>:<digest>`: the same thing always has the same key; no id is kept in the clear. */
@@ -47,6 +50,7 @@ const ONE: Readonly<Record<SignalKind, string>> = {
 	reminder: "You have a reminder.",
 	answer: "Your answer is ready.",
 	brief: "Your brief is ready.",
+	review: "A low Google review needs you.",
 };
 
 /** Every body a push may carry, but for the count (`N`), as patterns. Tests hold every push to it. */
@@ -95,17 +99,18 @@ function link(tab: string, id?: string): PushLink {
 
 /**
  * What is open for the owner now: alerts not yet acknowledged (urgent), approvals waiting for his
- * yes, the assistant's open questions. A source that cannot be read adds nothing (it is tried again
+ * yes, the assistant's open questions, low Google reviews he has not looked at (D-167). A source that cannot be read adds nothing (it is tried again
  * on the next beat): one broken source never stops an urgent alert.
  */
 export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 	const { services, surface } = sources;
-	const [alerts, approvals, questions] = await Promise.all([
+	const [alerts, approvals, questions, lowReviews] = await Promise.all([
 		listOwnerAlerts(services, { unacknowledged: true }).catch(() => []),
 		phoneApprovals(sources)
 			.then((r) => r.approvals)
 			.catch(() => []),
 		surface.questions().catch(() => []),
+		lowReviewsWaiting(services).catch(() => []),
 	]);
 	return [
 		...alerts.map(
@@ -132,6 +137,15 @@ export async function openSignals(sources: ApprovalSources): Promise<Signal[]> {
 				kind: "question",
 				urgent: false,
 				link: link("ask", q.id),
+				open: true,
+			}),
+		),
+		...lowReviews.map(
+			(r): Signal => ({
+				key: keyOf("review", r.id),
+				kind: "review",
+				urgent: false,
+				link: link("reviews", r.id),
 				open: true,
 			}),
 		),

@@ -27,6 +27,7 @@ import {
 	connectionApprovals,
 	decideConnectionApproval,
 } from "./connection_approvals.js";
+import { decideReviewApproval, reviewApprovals } from "./review_approvals.js";
 import {
 	amountWords,
 	clean,
@@ -56,7 +57,8 @@ export interface PhoneApproval {
 		| "message"
 		| "follow_up"
 		| "campaign"
-		| "connection";
+		| "connection"
+		| "review";
 	readonly title: string;
 	readonly summary: string;
 	readonly payload: string;
@@ -232,6 +234,11 @@ export async function phoneApprovals(
 	} catch {
 		failed.push("the connections");
 	}
+	try {
+		out.push(...(await reviewApprovals(services)));
+	} catch {
+		failed.push("the review replies");
+	}
 	return { approvals: out, failed };
 }
 
@@ -291,7 +298,7 @@ const ofMessage = (
 };
 
 const ID =
-	/^(message|follow_up|campaign|assistant|connection):([0-9a-f-]{36})$/;
+	/^(message|follow_up|campaign|assistant|connection|review):([0-9a-f-]{36})$/;
 
 /** One answer, by the hash of what the phone showed. */
 export async function decidePhoneApproval(
@@ -307,6 +314,12 @@ export async function decidePhoneApproval(
 	];
 	const { services, surface, messages } = sources;
 	const { answer, shown_sha256 } = input;
+	if (kind === "review")
+		return decideReviewApproval(services, sources.connections, {
+			id,
+			answer,
+			shown_sha256,
+		});
 	if (kind === "connection")
 		return decideConnectionApproval(services, sources.connections, {
 			id,

@@ -29,6 +29,7 @@ import {
 } from "./guard.js";
 import { registerConnections } from "./routes_connections.js";
 import { registerPushVoice } from "./routes_pushvoice.js";
+import { registerReviews } from "./routes_reviews.js";
 import { registerStyle } from "./routes_style.js";
 import { registerV1 } from "./routes_v1.js";
 import { registerV2 } from "./routes_v2.js";
@@ -348,6 +349,7 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 			registerStyle(scoped, ctx);
 			registerConnections(scoped, ctx);
 			registerPushVoice(scoped, ctx);
+			registerReviews(scoped, ctx);
 		},
 		{ prefix: PREFIX },
 	);

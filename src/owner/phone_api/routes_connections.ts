@@ -55,6 +55,7 @@ function shape(v: ConnectionView) {
 			calendars: v.settings.calendars.length,
 			write_calendar: cleanOrNull(v.settings.write_calendar),
 			environment: v.settings.environment,
+			business: cleanOrNull(v.settings.business),
 		},
 		connected_at: isoOrNull(v.connected_at),
 		last_sync_at: isoOrNull(v.last_sync_at),
