@@ -9,6 +9,7 @@ import {
 	details,
 	pagehead,
 	pill,
+	said,
 	stack,
 	table,
 } from "./components.js";
@@ -134,7 +135,7 @@ ${block(
 		input.drafts.map((d) => ({
 			cells: [
 				stack(d.title, html`Until ${fmt.time(d.expires_at)}`),
-				html`<pre class="said">${d.payload}</pre>`,
+				html`<pre>${said(d.payload)}</pre>`,
 				html`${buttonForm(`/connections/drafts/${d.id}`, "Yes", { answer: "approve", shown_sha256: d.payload_sha256 }, "primary")}${buttonForm(`/connections/drafts/${d.id}`, "No", { answer: "decline", shown_sha256: d.payload_sha256 })}`,
 			],
 		})),
