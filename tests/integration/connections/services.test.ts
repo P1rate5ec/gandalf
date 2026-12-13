@@ -4,6 +4,7 @@ import type { GmailMessage } from "../../../src/adapters/google_gmail/port.js";
 import { makePkce, makeState } from "../../../src/adapters/oauth/pkce.js";
 import {
 	appointments,
+	auditEvents,
 	connectionBusy,
 	connectionDrafts,
 	connectionInvoices,
@@ -33,6 +34,7 @@ import {
 	connectionViews,
 	quickBooksInvoices,
 } from "../../../src/services/connections/views.js";
+import { previewContactDeletion } from "../../../src/services/inspection.js";
 import { deleteContactData } from "../../../src/services/retention.js";
 import { purgeExpiredPersonalData } from "../../../src/services/retention_age.js";
 import {
@@ -1074,8 +1076,17 @@ describe("retention of what the connections read", () => {
 			"invoice_reminder",
 		]);
 		expect(await deps.db.select().from(connectionInvoices)).toHaveLength(2);
+		// Re-review N-3 (D-163): the dry run counts what the erase does, and both are in the counts.
+		const dry = await previewContactDeletion(deps, jane.id);
 		const done = await deleteContactData(deps, jane.id, "owner");
 		expect(done.ok).toBe(true);
+		expect(done.ok && done.value).toMatchObject({
+			connection_drafts: 3,
+			connection_invoices: 1,
+			connection_drafts_kept: 0,
+			connection_invoices_kept: 0,
+		});
+		expect(dry.ok && done.ok && dry.value).toEqual(done.ok && done.value);
 		const left = await deps.db.select().from(connectionDrafts);
 		expect(left.map((d) => d.kind).sort()).toEqual([
 			"gmail_reply",
@@ -1085,6 +1096,98 @@ describe("retention of what the connections read", () => {
 		expect(JSON.stringify(left)).not.toContain("Jane");
 		const invoices = await deps.db.select().from(connectionInvoices);
 		expect(invoices.map((i) => i.customerEmail)).toEqual(["kim@example.test"]);
+	});
+
+	// Re-review N-3 (D-163): an address two contacts share (a household, a business mailbox) is not
+	// proof that a reply or invoice is the erased one's; those rows stay and are counted as kept.
+	test("an address another contact also holds: only rows tied to the erased contact go; the rest stay, counted as kept", async () => {
+		await connectNow(deps, w, "gmail", ["read_inquiries", "draft_replies"]);
+		await switchConnection(deps, "gmail", true);
+		await connectNow(deps, w, "quickbooks", [
+			"read_invoices",
+			"draft_reminders",
+		]);
+		await switchConnection(deps, "quickbooks", true);
+		w.gmail.add(GANDALF, inquiry("r1", "Jane Doe <jane@example.test>", "deck"));
+		await syncConnection(deps, w.kit, "gmail");
+		await syncConnection(deps, w.kit, "quickbooks");
+		const [jane] = await deps.db
+			.select({ id: contacts.id })
+			.from(contacts)
+			.where(eq(contacts.email, "jane@example.test"));
+		if (jane === undefined) throw new Error("no contact");
+		// Her partner, on the same household mailbox (stored as typed).
+		const partner = "00000000-0000-4000-8000-0000000000f1";
+		await deps.db.insert(contacts).values({
+			id: partner,
+			fullName: "Sam Doe",
+			email: " Jane@Example.test ",
+			createdAt: START,
+			updatedAt: START,
+		});
+		const starts = new Date(START.getTime() + 2 * 86_400_000);
+		await deps.db.insert(appointments).values({
+			id: "00000000-0000-4000-8000-0000000000e1",
+			contactId: jane.id,
+			resourceId: "estimator",
+			startsAt: starts,
+			endsAt: new Date(starts.getTime() + 3_600_000),
+			purpose: "Deck",
+		});
+		await connectNow(deps, w, "calendar", ["write_visits"]);
+		await switchConnection(deps, "calendar", true);
+		await syncConnection(deps, w.kit, "calendar");
+		const before = await deps.db.select().from(connectionDrafts);
+		expect(before.map((d) => d.kind).sort()).toEqual([
+			"calendar_visit",
+			"gmail_reply",
+			"invoice_reminder",
+			"invoice_reminder",
+		]);
+		const dry = await previewContactDeletion(deps, jane.id);
+		const done = await deleteContactData(deps, jane.id, "owner");
+		expect(done.ok && done.value).toMatchObject({
+			connection_drafts: 1,
+			connection_invoices: 0,
+			connection_drafts_kept: 2,
+			connection_invoices_kept: 1,
+		});
+		expect(dry.ok && done.ok && dry.value).toEqual(done.ok && done.value);
+		// Her visit is gone; the shared mailbox's reply, reminder and invoice stay for the owner.
+		const left = await deps.db.select().from(connectionDrafts);
+		expect(left.map((d) => d.kind).sort()).toEqual([
+			"gmail_reply",
+			"invoice_reminder",
+			"invoice_reminder",
+		]);
+		expect(
+			(await deps.db.select().from(connectionInvoices))
+				.map((i) => i.customerEmail)
+				.sort(),
+		).toEqual(["jane@example.test", "kim@example.test"]);
+		// The tombstone carries the counts, and no address.
+		const [tomb] = await deps.db
+			.select()
+			.from(auditEvents)
+			.where(eq(auditEvents.action, "contact_deleted"));
+		expect(tomb?.data).toMatchObject({
+			connection_drafts: 1,
+			connection_invoices: 0,
+			connection_drafts_kept: 2,
+			connection_invoices_kept: 1,
+		});
+		expect(JSON.stringify(tomb)).not.toContain("example.test");
+		// Once the partner is erased too, the address is nobody else's: the rest goes.
+		const second = await deleteContactData(deps, partner, "owner");
+		expect(second.ok && second.value).toMatchObject({
+			connection_drafts: 2,
+			connection_invoices: 1,
+			connection_drafts_kept: 0,
+			connection_invoices_kept: 0,
+		});
+		const after = await deps.db.select().from(connectionDrafts);
+		expect(after.map((d) => d.kind)).toEqual(["invoice_reminder"]);
+		expect(JSON.stringify(after)).not.toContain("jane@example.test");
 	});
 
 	test("the retention purge deletes decided drafts and unseen invoices after 30 days, with no connection reading", async () => {
