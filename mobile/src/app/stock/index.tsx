@@ -1,1 +1,1 @@
-export { default } from "../screens/StockScreen";
+export { default } from "../../screens/StockScreen";

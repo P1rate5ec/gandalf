@@ -75,7 +75,7 @@ export default function SettingsScreen() {
 							Unpairing forgets the computer on this phone. To cut the phone off from the computer side too, run pnpm phone:unpair on the computer.
 						</Txt>
 						<Txt variant="tiny" muted style={{ paddingTop: space.l, color: t.muted }}>
-							Gandalf app 1.0.0 · phone contract v1
+							Gandalf app 1.1.0 · phone contract v1 (as built) and v2
 						</Txt>
 					</View>
 				</ScrollView>

@@ -13,7 +13,8 @@ const DEFAULT_NAME = Platform.OS === "ios" ? "iPhone" : Platform.OS === "android
 function pairErrorWords(e: unknown): string {
 	if (isApiError(e)) {
 		if (e.kind === "offline") return "Can't reach that computer. Check the address, and that this phone can reach it (same Wi-Fi or Tailscale).";
-		if (e.kind === "server" && e.status && e.status < 500) return "That code isn't right or has run out. Run pnpm phone:pair on the computer for a new one.";
+		if (e.code === "refused") return "That computer only answers the Gandalf phone app. The web preview can't pair with a real computer.";
+		if (e.kind === "server" && e.status && e.status < 500) return "That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.";
 		return e.message;
 	}
 	return "Pairing didn't work. Try again.";
@@ -36,7 +37,7 @@ export default function PairScreen() {
 		setError(null);
 		const cleaned = cleanCode(c);
 		if (!u.trim()) return setError("Type the computer's address, as shown by pnpm phone:pair.");
-		if (!isValidCode(cleaned)) return setError("The code is 8 letters or numbers, as shown on the computer.");
+		if (!isValidCode(cleaned)) return setError("The code is 8 letters or numbers, like ABCD-EFGH, as shown on the computer. It never has I, O, 0 or 1.");
 		setBusy(true);
 		try {
 			await pair(u, cleaned, name.trim() || DEFAULT_NAME);
@@ -138,7 +139,7 @@ export default function PairScreen() {
 						<TextInput
 							value={code}
 							onChangeText={(v) => setCode(v.toUpperCase())}
-							placeholder="8 letters or numbers"
+							placeholder="ABCD-EFGH"
 							placeholderTextColor={t.muted}
 							autoCapitalize="characters"
 							autoCorrect={false}

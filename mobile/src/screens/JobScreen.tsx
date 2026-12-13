@@ -1,16 +1,25 @@
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
-import { formatDay, formatMoney, formatWhen, redactCards } from "../lib/format";
+import { formatDay, formatMoney, formatWhen, plainWord, redactCards } from "../lib/format";
 import { Card, ErrorView, Icon, LoadingView, Pill, Row, Screen, ScreenHeader, SectionTitle, Txt } from "../ui/components";
 import { radius, space, useTheme } from "../ui/theme";
 import { stageTone } from "./JobsScreen";
+
+/** As built, a job note is "<event kind> <ISO time>": shown as "Job started · Fri, Dec 12, 9:00 a.m.". */
+export function noteWords(note: string, tz: string): string {
+	const m = /^(.*) (\d{4}-\d{2}-\d{2}T[\d:.]+Z)$/.exec(note);
+	if (!m) return redactCards(note);
+	const kind = m[1]!.trim();
+	return `${kind ? kind[0]!.toUpperCase() + kind.slice(1) : "Event"} · ${formatWhen(m[2]!, tz)}`;
+}
 
 export default function JobScreen() {
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const jobId = String(id ?? "");
 	const t = useTheme();
+	const router = useRouter();
 	const tz = useBusinessTz();
 	const r = useResource((api) => api.job(jobId), jobId);
 	const j = r.data;
@@ -29,7 +38,7 @@ export default function JobScreen() {
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>
 							<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-								<Pill label={j.stage} tone={stageTone(j.stage)} />
+								<Pill label={plainWord(j.stage)} tone={stageTone(j.stage)} />
 								<Txt variant="title">{j.value ? formatMoney(j.value) : "Value not set yet"}</Txt>
 							</View>
 							<Txt muted>{j.address ?? "Address not set yet"}</Txt>
@@ -40,7 +49,7 @@ export default function JobScreen() {
 					<SectionTitle>Notes</SectionTitle>
 					<View style={{ paddingHorizontal: space.l }}>
 						<Card>
-							{j.notes.length === 0 ? <Txt muted>No notes yet.</Txt> : j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {redactCards(n)}</Txt>)}
+							{j.notes.length === 0 ? <Txt muted>No notes yet.</Txt> : j.notes.map((n, i) => <Txt key={`${i}_${n.slice(0, 8)}`}>• {noteWords(n, tz)}</Txt>)}
 						</Card>
 					</View>
 
@@ -52,7 +61,17 @@ export default function JobScreen() {
 									No estimates yet.
 								</Txt>
 							) : (
-								j.estimates.map((e, n) => <Row divider={n > 0} key={e.id} icon="document-text-outline" title={e.number} detail={formatMoney(e.total)} right={<Pill label={e.state} tone={stageTone(e.state)} />} />)
+								j.estimates.map((e, n) => (
+									<Row
+										divider={n > 0}
+										key={e.id}
+										icon="document-text-outline"
+										title={`Estimate ${e.number}`}
+										detail={formatMoney(e.total)}
+										right={<Pill label={plainWord(e.state)} tone={stageTone(e.state)} />}
+										onPress={() => router.push(`/estimates/${encodeURIComponent(e.id)}` as never)}
+									/>
+								))
 							)}
 						</Card>
 					</View>
@@ -70,9 +89,10 @@ export default function JobScreen() {
 										divider={n > 0}
 										key={i.id}
 										icon="receipt-outline"
-										title={`${i.number} · ${formatMoney(i.total)}`}
+										title={`Invoice ${i.number} · ${formatMoney(i.total)}`}
 										detail={i.balance.minor === 0 ? "Paid in full" : `Still owed ${formatMoney(i.balance)}${i.due_at ? ` · due ${formatDay(i.due_at, tz)}` : ""}`}
-										right={<Pill label={i.state} tone={stageTone(i.state)} />}
+										right={<Pill label={plainWord(i.state)} tone={stageTone(i.state)} />}
+										onPress={() => router.push(`/invoices/${encodeURIComponent(i.id)}` as never)}
 									/>
 								))
 							)}
