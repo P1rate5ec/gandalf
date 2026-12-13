@@ -1,6 +1,7 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { FieldProvider } from "../offline/FieldContext";
 import { LiveProvider } from "../session/LiveContext";
 import { PushRouter } from "../session/PushRouter";
 import { SessionProvider, useSession } from "../session/SessionContext";
@@ -46,6 +47,7 @@ function Navigator() {
 				<Stack.Screen name="alerts" />
 				<Stack.Screen name="automations" />
 				<Stack.Screen name="settings" />
+				<Stack.Screen name="queue" />
 			</Stack.Protected>
 			<Stack.Protected guard={!paired}>
 				<Stack.Screen name="pair" />
@@ -67,9 +69,11 @@ export default function RootLayout() {
 			<ThemeProvider value={{ ...navTheme, colors: { ...navTheme.colors, background: p.bg, card: p.card, text: p.text, primary: p.primary, border: p.border } }}>
 				<SessionProvider>
 					<LiveProvider>
-						<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
-						<Navigator />
-						<PushRouter />
+						<FieldProvider>
+							<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
+							<Navigator />
+							<PushRouter />
+						</FieldProvider>
 					</LiveProvider>
 				</SessionProvider>
 			</ThemeProvider>

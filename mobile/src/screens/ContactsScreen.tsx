@@ -5,6 +5,7 @@ import { useResource } from "../hooks/useResource";
 import { displayName, formatPhone } from "../lib/format";
 import { EmptyView, Icon, Loaded, Row, Screen, ScreenHeader } from "../ui/components";
 import { radius, space, TAP, useTheme } from "../ui/theme";
+import { OfflineNote } from "../offline/ui";
 
 export default function ContactsScreen() {
 	const router = useRouter();
@@ -19,6 +20,7 @@ export default function ContactsScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title="Contacts" back />
+			<OfflineNote data={r.data} />
 			<View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.s, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, borderRadius: radius.pill, paddingHorizontal: space.l, minHeight: TAP }}>
 					<Icon name="search" size={20} color={t.muted} />

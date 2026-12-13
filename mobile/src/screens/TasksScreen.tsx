@@ -13,8 +13,13 @@ import { useSession } from "../session/SessionContext";
 import { Button, Card, EmptyView, Loaded, Notice, Pill, Screen, ScreenHeader, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { statusTone } from "./LeadsScreen";
+import { OfflineNote, QueueBar } from "../offline/ui";
+import { QUEUED_WORDS, useField } from "../offline/FieldContext";
+import { unreachable } from "../offline/offlineApi";
 
 export const TASK_CHANGED = "This task changed since you looked, so it wasn't closed. Here is the new version: check it, then close it again if it's done.";
+
+export const URGENT_NEEDS_COMPUTER = "Closing an urgent task needs your computer and Face ID at that moment, so it isn't saved for later. Try again when you're connected.";
 
 export const isOpen = (t: Task) => t.status === "open" || t.status === "in_progress";
 
@@ -23,6 +28,7 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 	const tz = useBusinessTz();
 	const router = useRouter();
 	const { api } = useSession();
+	const field = useField();
 	const face = useFaceId(confirm);
 	const r = useResource((x) => x.tasks());
 	const [busy, setBusy] = useState<string | null>(null);
@@ -42,12 +48,18 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 		}
 		setBusy(task.id);
 		try {
-			await api.closeTask(task.id, { updated_at: task.updated_at });
+			// Lane field (D-168): an urgent task needs the computer and Face ID now, never later. Any
+			// other is closed now, or saved on the phone and closed when the computer answers.
+			const urgent = task.kind === "urgent";
+			const out = urgent
+				? { sent: true as const, result: await api.closeTask(task.id, { updated_at: task.updated_at }) }
+				: await field.run({ kind: "task_close", task_id: task.id, title: task.title, updated_at: task.updated_at, urgent: false });
 			r.setData((prev) => (prev ? { tasks: prev.tasks.map((x) => (x.id === task.id ? { ...x, status: "done" } : x)) } : prev));
-			setNotice({ text: `Closed: ${task.title}`, tone: "good" });
+			setNotice(out.sent ? { text: `Closed: ${task.title}`, tone: "good" } : { text: `${QUEUED_WORDS} Close: ${task.title}`, tone: "good" });
 		} catch (e) {
 			const changed = isApiError(e) && e.code === "changed";
-			setNotice({ text: changed ? TASK_CHANGED : refusalWords(e), tone: "danger" });
+			const offline = unreachable(e) && task.kind === "urgent";
+			setNotice({ text: changed ? TASK_CHANGED : offline ? URGENT_NEEDS_COMPUTER : refusalWords(e), tone: "danger" });
 			void r.refresh();
 		} finally {
 			setBusy(null);
@@ -57,6 +69,8 @@ export default function TasksScreen({ confirm }: { confirm?: (p: string) => Prom
 	return (
 		<Screen>
 			<ScreenHeader title="Tasks" back subtitle="Callbacks and things to do, open first" />
+			<OfflineNote data={r.data} />
+			<QueueBar />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="tasks-notice" /> : null}
 			<Loaded r={r}>
 				{(d) => (

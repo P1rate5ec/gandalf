@@ -5,6 +5,7 @@ import { useResource } from "../hooks/useResource";
 import { formatMoney, formatWhen, plainWord } from "../lib/format";
 import { EmptyView, ErrorView, LoadingView, Pill, Row, Screen, ScreenHeader } from "../ui/components";
 import { useTheme } from "../ui/theme";
+import { OfflineNote } from "../offline/ui";
 
 export function stageTone(stage: string): "good" | "accent" | "plain" | "primary" {
 	const s = stage.toLowerCase();
@@ -23,6 +24,7 @@ export default function JobsScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title="Jobs" back />
+			<OfflineNote data={r.data} />
 			{r.loading ? (
 				<LoadingView />
 			) : !r.data ? (

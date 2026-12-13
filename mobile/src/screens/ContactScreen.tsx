@@ -10,6 +10,7 @@ import { useSession } from "../session/SessionContext";
 import { Button, Card, Field, Loaded, Notice, Pill, Row, RowCard, Screen, ScreenHeader, SectionTitle, Sheet, Txt } from "../ui/components";
 import { space, useTheme } from "../ui/theme";
 import { ComposeSheet } from "./parts/ComposeSheet";
+import { OfflineNote } from "../offline/ui";
 
 export default function ContactScreen() {
 	const { id } = useLocalSearchParams<{ id: string }>();
@@ -61,6 +62,7 @@ export default function ContactScreen() {
 	return (
 		<Screen>
 			<ScreenHeader title={title} back />
+			<OfflineNote data={r.data} />
 			{notice ? <Notice text={notice.text} tone={notice.tone} testID="contact-notice" /> : null}
 			<Loaded r={r}>
 				{(c) => (
