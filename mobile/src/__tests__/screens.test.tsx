@@ -34,11 +34,23 @@ describe("Today", () => {
 		expect(router.push).toHaveBeenCalledWith("/approve");
 		await fireEvent.press(screen.getByTestId("needs-task:7c0f2a1e-5b3d-4e6f-8a9b-000000000601"));
 		expect(router.push).toHaveBeenCalledWith("/tasks");
-		await fireEvent.press(screen.getByTestId("needs-alerts"));
+		await fireEvent.press(screen.getByTestId("needs-alert:7c0f2a1e-5b3d-4e6f-8a9b-000000000651"));
 		expect(router.push).toHaveBeenCalledWith("/alerts");
 		expect(screen.getByTestId("needs-unanswered")).toHaveTextContent(/couldn't answer/);
+		expect(screen.getByLabelText("1 Alerts not seen")).toBeTruthy();
+		expect(screen.getByLabelText("3 Unanswered questions")).toBeTruthy();
 		await fireEvent.press(screen.getByTestId("ask-mic"));
 		expect(router.push).toHaveBeenCalledWith("/ask?voice=1");
+	});
+
+	it("asks only /today: alerts and unanswered questions come with it", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const alerts = jest.spyOn(api, "alerts");
+		const unanswered = jest.spyOn(api, "unanswered");
+		await renderScreen(<TodayScreen />, api);
+		expect(await screen.findByTestId("brief")).toBeTruthy();
+		expect(alerts).not.toHaveBeenCalled();
+		expect(unanswered).not.toHaveBeenCalled();
 	});
 
 	it("shows an offline state with retry when the computer can't be reached", async () => {

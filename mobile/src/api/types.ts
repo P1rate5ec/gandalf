@@ -20,14 +20,18 @@ export type Me = {
 	drivers: { name: string; state: DriverState }[];
 };
 
+/**
+ * Where a link points. Since 2026-12-13 every `/today` link carries an `id`, and `tasks`, `alerts`
+ * and `unanswered` are tabs too. A tab the app doesn't know falls back to Today.
+ */
 export type TabLink = {
-	tab: "approve" | "inbox" | "jobs" | "money" | "ask";
+	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | (string & {});
 	id?: string;
 };
 
 export type NeedsYou = {
 	id: string;
-	kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task";
+	kind: "approval" | "question" | "callback" | "lead" | "estimate" | "invoice" | "task" | "alert" | "unanswered";
 	title: string;
 	detail: string;
 	at: string;
@@ -52,6 +56,10 @@ export type Today = {
 		new_leads: number;
 		approvals: number;
 		unpaid_invoices: number;
+		/** Unacknowledged owner alerts (since 2026-12-13; absent from an older computer). */
+		alerts?: number;
+		/** Open unanswered caller questions (since 2026-12-13). */
+		unanswered?: number;
 	};
 };
 

@@ -194,17 +194,23 @@ export class MockGandalf implements GandalfApi {
 		const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Toronto", hour: "numeric", hourCycle: "h23" }).format(now));
 		const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 		const open = this.state.ownerTasks.filter((t) => t.status === "open" || t.status === "in_progress");
+		const alerts = this.state.alerts.filter((a) => a.acknowledged_at === null);
+		const unanswered = this.unansweredList();
+		// As built since 2026-12-13 (contract v1 as built 19): approvals, alerts, questions, tasks,
+		// unanswered caller questions, overdue invoices; every link with an id.
 		const needs: NeedsYou[] = [
 			...approvals.map((a) => ({ id: a.id, kind: "approval" as const, title: a.title, detail: a.summary, at: a.expires_at ?? now.toISOString(), link: { tab: "approve" as const, id: a.id } })),
-			...this.state.questions.map((q) => ({ id: `question:${q.id}`, kind: "question" as const, title: "Your assistant asks", detail: q.question, at: now.toISOString(), link: { tab: "ask" as const } })),
+			...alerts.map((a) => ({ id: `alert:${a.id}`, kind: "alert" as const, title: "Urgent call", detail: "A caller said it can't wait. Tap to see the call and mark it seen.", at: a.at, link: { tab: "alerts" as const, id: a.id } })),
+			...this.state.questions.map((q) => ({ id: `question:${q.id}`, kind: "question" as const, title: "Your assistant asks", detail: q.question, at: now.toISOString(), link: { tab: "ask" as const, id: q.id } })),
 			...open.map((t) => ({
 				id: `task:${t.id}`,
 				kind: t.kind === "callback" || t.kind === "urgent" ? ("callback" as const) : ("task" as const),
 				title: t.title,
 				detail: t.body ?? "",
 				at: t.created_at,
-				link: { tab: "inbox" as const },
+				link: { tab: "tasks" as const, id: t.id },
 			})),
+			...unanswered.map((q) => ({ id: `unanswered:${q.id}`, kind: "unanswered" as const, title: q.label, detail: `${q.label} (asked ${q.count} ${q.count === 1 ? "time" : "times"})`, at: q.last_at, link: { tab: "unanswered" as const, id: q.id } })),
 			...this.state.invoices
 				.filter((i) => i.overdue && i.balance.minor > 0)
 				.map((i) => ({ id: `invoice:${i.id}`, kind: "invoice" as const, title: `Invoice ${i.number} is overdue`, detail: i.contact ?? "", at: i.due_at ?? now.toISOString(), link: { tab: "money" as const, id: i.id } })),
@@ -220,7 +226,7 @@ export class MockGandalf implements GandalfApi {
 				{ id: U(302), contact: "Priya Raman", what: "Leak inspection", starts_at: torontoToday(now, 13, 30), address: "112 Ferncliff Road" },
 				{ id: U(303), contact: "Marco Bellini", what: "Basement estimate visit", starts_at: torontoToday(now, 16), address: null },
 			],
-			counts: { calls_today: 6, new_leads: 2, approvals: approvals.length, unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length },
+			counts: { calls_today: 6, new_leads: 2, approvals: approvals.length, unpaid_invoices: this.state.invoices.filter((i) => i.balance.minor > 0 && i.state !== "void" && i.state !== "draft").length, alerts: alerts.length, unanswered: unanswered.length },
 		};
 		return this.wait(t);
 	}
@@ -465,15 +471,17 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ closed: true as const });
 	}
 
-	async unanswered(): Promise<{ questions: UnansweredQuestion[] }> {
+	private unansweredList(): UnansweredQuestion[] {
 		const now = this.now();
-		return this.wait({
-			questions: [
-				{ id: U(701), kind: "fact", label: "Do you do heated floors?", count: 3, first_at: iso(now, -9 * 1440), last_at: iso(now, -200), example_call_id: U(502) },
-				{ id: U(702), kind: "fact", label: "Are you open on Saturdays?", count: 2, first_at: iso(now, -4 * 1440), last_at: iso(now, -1500), example_call_id: U(503) },
-				{ id: U(703), kind: "price", label: "How much is a deck per square foot?", count: 1, first_at: iso(now, -2 * 1440), last_at: iso(now, -2 * 1440), example_call_id: null },
-			],
-		});
+		return [
+			{ id: U(701), kind: "fact", label: "Do you do heated floors?", count: 3, first_at: iso(now, -9 * 1440), last_at: iso(now, -200), example_call_id: U(502) },
+			{ id: U(702), kind: "fact", label: "Are you open on Saturdays?", count: 2, first_at: iso(now, -4 * 1440), last_at: iso(now, -1500), example_call_id: U(503) },
+			{ id: U(703), kind: "price", label: "How much is a deck per square foot?", count: 1, first_at: iso(now, -2 * 1440), last_at: iso(now, -2 * 1440), example_call_id: null },
+		];
+	}
+
+	async unanswered(): Promise<{ questions: UnansweredQuestion[] }> {
+		return this.wait({ questions: this.unansweredList() });
 	}
 
 	async alerts() {

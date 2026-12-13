@@ -14,16 +14,24 @@ export function hrefFor(link: TabLink): string {
 			return id ? `/invoices/${id}` : "/money";
 		case "ask":
 			return "/ask";
+		// Lists without a page per item: the list, where the item can be acted on.
+		case "tasks":
+			return "/tasks";
+		case "alerts":
+			return "/alerts";
+		case "unanswered":
+			return "/unanswered";
 		default:
 			return "/";
 	}
 }
 
 /**
- * Where a "needs you" card goes. As built, tasks and callbacks link to the inbox with no id and
- * questions to Ask; the phone sends tasks to the Tasks list, where they can be closed.
+ * Where a "needs you" card goes. Since 2026-12-13 tasks and callbacks link to `tasks` with the
+ * task id; a computer from before that date linked them to `inbox` with no id, which still goes to
+ * the Tasks list.
  */
 export function needHref(n: Pick<NeedsYou, "kind" | "link">): string {
-	if ((n.kind === "task" || n.kind === "callback") && !n.link.id) return "/tasks";
+	if ((n.kind === "task" || n.kind === "callback") && n.link.tab === "inbox" && !n.link.id) return "/tasks";
 	return hrefFor(n.link);
 }
