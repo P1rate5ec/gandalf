@@ -7,6 +7,8 @@ import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MOCK_PHOTOS } from "./mockPhotos";
+import { MockRoutines } from "./mockRoutines";
+import type { RoutineProposal } from "./routines";
 import type {
 	Approval,
 	ApprovalAnswer,
@@ -134,11 +136,39 @@ export class MockGandalf implements GandalfApi {
 	private readonly now: () => Date;
 	private readonly delayMs: number;
 	private readonly state: MockState;
+	private readonly desk: MockRoutines;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
+		this.desk = new MockRoutines(this.now);
+	}
+
+	// recurring (D-156)
+	async routines() {
+		return this.wait(this.desk.all());
+	}
+	async routine(id: string) {
+		return this.wait(this.desk.one(id));
+	}
+	async proposeRoutine(words: string) {
+		return this.wait(await this.desk.propose(words));
+	}
+	async saveRoutine(p: RoutineProposal) {
+		return this.wait(await this.desk.save(p));
+	}
+	async pauseRoutine(id: string) {
+		return this.wait(this.desk.pause(id));
+	}
+	async resumeRoutine(id: string) {
+		return this.wait(this.desk.resume(id));
+	}
+	async runRoutine(id: string) {
+		return this.wait(this.desk.run(id));
+	}
+	async deleteRoutine(id: string) {
+		return this.wait(this.desk.remove(id));
 	}
 
 	private async wait<T>(value: T): Promise<T> {
