@@ -196,8 +196,44 @@ test("tasks: list and close; owner alerts: list and acknowledge", async () => {
 		acknowledged: true,
 		first: true,
 	});
-	expect((await h.post(`/tasks/${TASK}/close`)).body).toEqual({ closed: true });
-	expect((await h.post(`/tasks/${TASK}/close`)).status).toBe(409);
+	// A close names the version of the task that was shown (its updated_at).
+	const seen = { updated_at: list[0].updated_at };
+	expect(seen.updated_at).toMatch(/Z$/);
+	expect((await h.post(`/tasks/${TASK}/close`)).status).toBe(400);
+	await h.deps.db
+		.update(tasks)
+		.set({
+			title: "Water coming in, two rooms",
+			updatedAt: new Date(h.deps.clock.now().getTime() + 1000),
+		})
+		.where(eq(tasks.id, TASK));
+	expect(await h.post(`/tasks/${TASK}/close`, { seen })).toMatchObject({
+		status: 409,
+		body: { error: "changed" },
+	});
+	expect(
+		(await h.deps.db.select().from(tasks).where(eq(tasks.id, TASK)))[0]?.status,
+	).toBe("open");
+	const fresh = (await h.get("/tasks")).body.tasks.find(
+		(t: { id: string }) => t.id === TASK,
+	);
+	expect(
+		(
+			await h.post(`/tasks/${TASK}/close`, {
+				seen: { updated_at: fresh.updated_at },
+			})
+		).body,
+	).toEqual({ closed: true });
+	const done = (await h.get("/tasks")).body.tasks.find(
+		(t: { id: string }) => t.id === TASK,
+	);
+	expect(
+		(
+			await h.post(`/tasks/${TASK}/close`, {
+				seen: { updated_at: done.updated_at },
+			})
+		).status,
+	).toBe(409);
 });
 
 test("today: tasks, alerts and callers' unanswered questions, each linked by id, with counts", async () => {

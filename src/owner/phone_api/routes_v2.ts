@@ -54,6 +54,9 @@ const draftBody = z.strictObject({
 const answerBody = z.strictObject({
 	answer: z.string().trim().min(1).max(4000),
 });
+const closeBody = z.strictObject({
+	seen: z.strictObject({ updated_at: z.iso.datetime() }),
+});
 const changeBody = z.strictObject({
 	shown_sha256: sha,
 	body: z.string().min(1).max(4000),
@@ -232,18 +235,40 @@ export function registerV2(app: FastifyInstance, ctx: PhoneContext): void {
 			title: clean(t.title),
 			body: cleanOrNull(t.body),
 			created_at: iso(t.created_at),
+			updated_at: iso(t.updated_at),
 			call_id: t.call_id,
 		})),
 	}));
 	app.post<{ Params: { id: string } }>(
 		"/tasks/:id/close",
 		async (req, reply) => {
-			// The owner himself closes it, after the phone's own check (needs_face_id for urgent ones).
-			const done = await completeOwnerTask(services, req.params.id, true);
+			const body = closeBody.safeParse(req.body);
+			if (!body.success)
+				return send(
+					reply,
+					400,
+					"bad_request",
+					"Send the task's updated_at as it was shown.",
+				);
+			// The owner himself closes it, after the phone's own check (needs_face_id for urgent
+			// ones), and only the version he was shown.
+			const done = await completeOwnerTask(services, req.params.id, true, {
+				updated_at: new Date(body.data.seen.updated_at),
+			});
 			if (done.ok) return { closed: true };
-			return done.error.code === "not_found"
-				? send(reply, 404, "not_found", "There is no such task.")
-				: send(reply, 409, "not_open", "This task is not open.");
+			switch (done.error.code) {
+				case "not_found":
+					return send(reply, 404, "not_found", "There is no such task.");
+				case "changed":
+					return send(
+						reply,
+						409,
+						"changed",
+						"This task changed since it was shown. Look again.",
+					);
+				default:
+					return send(reply, 409, "not_open", "This task is not open.");
+			}
 		},
 	);
 

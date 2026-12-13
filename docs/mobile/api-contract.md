@@ -223,8 +223,8 @@ type Call = CallSummary & {
 | `POST /contacts/:id` | `{ "name"?: string, "notes"?: string }` (at least one) | `Contact`; `422 bad_words` (control characters, too long, a card number) |
 | `GET /leads` | | `{ "leads": { id, created_at, kind, status, contact, job_type, where, when, budget, details, verified, call_id }[] }` |
 | `GET /appointments` | | `{ "appointments": { id, starts_at, ends_at, status, what, contact }[] }` (upcoming soonest first, then past) |
-| `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, call_id }[] }` (open first) |
-| `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | | `{ "closed": true }`; `409 not_open` |
+| `GET /tasks` | | `{ "tasks": { id, kind, status, priority, title, body, created_at, updated_at, call_id }[] }` (open first) |
+| `POST /tasks/:id/close` (Face ID when `kind` is `urgent`) | `{ "seen": { "updated_at": ISO } }` (required since 2026-12-13: the task's `updated_at` as shown) | `{ "closed": true }`; `400 bad_request` (no `seen`), `409 changed` (the task changed since it was shown; nothing done), `409 not_open` |
 | `GET /unanswered` | | `{ "questions": { id, kind, label, count, first_at, last_at, example_call_id }[] }` |
 | `GET /alerts` | | `{ "alerts": { id, kind, status, call_id, task_id, at, acknowledged_at }[] }` |
 | `POST /alerts/:id/ack` | | `{ "acknowledged": true, "first": boolean }` |
