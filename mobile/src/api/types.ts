@@ -1,3 +1,5 @@
+import type { StyleOverrides, StylePreview, StyleView } from "./style";
+
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
@@ -311,7 +313,8 @@ export type OwnerAlert = {
 export type WrittenChannel = "sms" | "email";
 export type DocChannel = "sms" | "email" | "paper" | "in_person";
 
-export type DraftResult = { approval_id: string; state: "awaiting_approval" };
+/** `body` and `styled` since the style section (D-155): the words that wait, after his style. */
+export type DraftResult = { approval_id: string; state: "awaiting_approval"; body?: string; styled?: boolean };
 export type ChangeResult = { outcome: "changed_words"; approval_id: string } | { outcome: "changed" };
 
 export type Line = { description: string; unit: string; quantity: string; unit_price: Money; amount: Money };
@@ -520,4 +523,12 @@ export interface GandalfApi {
 	answerAskQuestion(id: string, answer: string): Promise<{ answered: true }>;
 	tryAutomation(num: number): Promise<TryResult>;
 	runAutomations(): Promise<RunResult>;
+
+	// style (D-155)
+	style(): Promise<StyleView>;
+	saveStyle(overrides: StyleOverrides): Promise<StyleView>;
+	switchStyle(on: boolean): Promise<StyleView>;
+	resetStyle(): Promise<StyleView>;
+	addStyleSample(text: string): Promise<StyleView>;
+	previewStyle(text: string, channel: WrittenChannel): Promise<StylePreview>;
 }
