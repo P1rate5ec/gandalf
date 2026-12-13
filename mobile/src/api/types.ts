@@ -6,6 +6,7 @@ import type { RoutinesApi } from "./routines";
 // minor units with a currency. The app formats both and never computes prices.
 
 import type { PushVoiceApi } from "./pushvoice";
+import type { ReviewsApi } from "./reviews";
 
 export type Money = { minor: number; currency: string };
 
@@ -30,7 +31,7 @@ export type Me = {
  * and `unanswered` are tabs too. A tab the app doesn't know falls back to Today.
  */
 export type TabLink = {
-	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | (string & {});
+	tab: "approve" | "inbox" | "jobs" | "money" | "ask" | "tasks" | "alerts" | "unanswered" | "reviews" | (string & {});
 	id?: string;
 };
 
@@ -107,7 +108,7 @@ export type Thread = {
 };
 
 /** As built: `assistant`, `message`, `follow_up`, `campaign`. Other words are shown as they come. */
-export type ApprovalKind = "assistant" | "message" | "follow_up" | "campaign" | "connection";
+export type ApprovalKind = "assistant" | "message" | "follow_up" | "campaign" | "connection" | "review";
 
 export type Approval = {
 	/** `<kind>:<uuid>`, e.g. `message:4f0c…`. */
@@ -463,7 +464,7 @@ export type TryResult = { simulated: number; awaiting_approval: number; owner_ta
 export type RunResult = { simulated: number; awaiting_approval: number; skipped: number; failed: number; note: string };
 
 /** Section "connections" (D-157): Gmail, Google Calendar, QuickBooks Online. */
-export type ConnectionName = "gmail" | "calendar" | "quickbooks";
+export type ConnectionName = "gmail" | "calendar" | "quickbooks" | "google_business";
 export type ConnectionState = "not_connected" | "off" | "on" | "needs_reconnect";
 export type ConnectionUse = { key: string; title: string; plain: string; on: boolean; granted: boolean };
 export type Connection = {
@@ -474,7 +475,14 @@ export type Connection = {
 	account: string | null;
 	uses: ConnectionUse[];
 	scopes: string[];
-	settings: { gmail_label: string | null; calendars: number; write_calendar: string | null; environment: "sandbox" | "production" | null };
+	settings: {
+		gmail_label: string | null;
+		calendars: number;
+		write_calendar: string | null;
+		environment: "sandbox" | "production" | null;
+		/** Google reviews: the business whose reviews are read (section "reviews"); absent on an older computer. */
+		business?: string | null;
+	};
 	connected_at: string | null;
 	last_sync_at: string | null;
 	last_sync: "ok" | "failed" | "never";
@@ -490,7 +498,7 @@ export type ConnectionGone = { disconnected: true; revoked: "revoked" | "shared_
 export type QuickBooksInvoice = { id: string; number: string | null; customer: string | null; balance: Money; total: Money; due_on: string | null; overdue: boolean };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi extends RoutinesApi, PushVoiceApi {
+export interface GandalfApi extends RoutinesApi, PushVoiceApi, ReviewsApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;

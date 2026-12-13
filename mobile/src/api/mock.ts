@@ -7,6 +7,8 @@ import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
 import { MockConnections } from "./mockConnections";
+import { MockReviews } from "./mockReviews";
+import type { ReportPeriod } from "./reviews";
 import { MOCK_PHOTOS } from "./mockPhotos";
 import { MockStyle } from "./mockStyle";
 import type { StyleOverrides } from "./style";
@@ -143,12 +145,14 @@ export class MockGandalf implements GandalfApi {
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
 	private readonly links: MockConnections;
+	private readonly reviewDesk: MockReviews;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
 		this.links = new MockConnections(this.now);
+		this.reviewDesk = new MockReviews(this.now, this.links);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
 	}
@@ -270,7 +274,7 @@ export class MockGandalf implements GandalfApi {
 			}),
 		);
 		for (const a of this.state.others) if (!a.payload_sha256) a.payload_sha256 = await sha256Hex(a.payload);
-		return [...fromMessages, ...this.state.others];
+		return [...fromMessages, ...this.state.others, ...(await this.reviewDesk.approvals())];
 	}
 
 	async today(): Promise<Today> {
@@ -353,6 +357,11 @@ export class MockGandalf implements GandalfApi {
 		if (!a) refuse(404, "not_found", "There is no such approval.");
 		if (a.payload_sha256 !== shownSha256) return this.wait({ outcome: "changed" as const });
 		if (a.expires_at !== null && a.expires_at <= this.now().toISOString()) return this.wait({ outcome: "expired" as const });
+		if (a.kind === "review") {
+			const outcome = this.reviewDesk.decide(id, answer);
+			this.event();
+			return this.wait({ outcome });
+		}
 		if (a.kind === "message") {
 			const mid = id.slice("message:".length);
 			this.state.messages = this.state.messages.filter((m) => m.id !== mid);
@@ -949,6 +958,28 @@ export class MockGandalf implements GandalfApi {
 	}
 	async quickBooksInvoices() {
 		return this.wait(this.links.quickBooks());
+	}
+	// reviews (D-167): src/api/mockReviews.ts
+	async reviews() {
+		return this.wait(await this.reviewDesk.view());
+	}
+	async reviewSeen(id: string) {
+		return this.wait(this.reviewDesk.seen(id));
+	}
+	async writeReview(id: string) {
+		return this.wait(await this.reviewDesk.write(id));
+	}
+	async replyReview(id: string, text: string, replacing: { approval_id: string; shown_sha256: string } | null) {
+		return this.wait(await this.reviewDesk.reply(id, text, replacing));
+	}
+	async reports(period: ReportPeriod, count?: number) {
+		return this.wait(this.reviewDesk.report(period, count));
+	}
+	async weeklyBrief() {
+		return this.wait(this.reviewDesk.weeklyBrief());
+	}
+	async setWeeklyBrief(s: { enabled: boolean; weekday: number; at: string }) {
+		return this.wait(this.reviewDesk.setWeeklyBrief(s));
 	}
 }
 

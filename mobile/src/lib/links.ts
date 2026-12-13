@@ -21,6 +21,8 @@ export function hrefFor(link: TabLink): string {
 			return "/alerts";
 		case "unanswered":
 			return "/unanswered";
+		case "reviews":
+			return "/reviews";
 		default:
 			return "/";
 	}
