@@ -1,7 +1,10 @@
 # Secret scanning (security T-09, I-1). Extends gitleaks' default rules.
-# The only allowlist entry: the fake test key ("sk-test-...") that once lived in the
-# Anthropic adapter contract test (historical commit 0b4b136). It is allowlisted for the
-# generic-api-key rule and for that one path only; every other rule and path is scanned.
+# Allowlist entries, each for the generic-api-key rule and one exact path only; every other
+# rule and path is scanned. (1) the fake test key ("sk-test-...") that once lived in the
+# Anthropic adapter contract test (historical commit 0b4b136). (2) D-154, 2026-12-13: three
+# fake test values gitleaks 8.x flags: the RFC 6455 sample nonce "dGhlIHNhbXBsZSBub25jZQ=="
+# ("the sample nonce") in the websocket test, a made-up lock token in the preflight spool
+# test, and "_API_KEY=abcdefghijklmnop" in a removed owner test (history only).
 [extend]
 useDefault = true
 
@@ -10,3 +13,11 @@ id = "generic-api-key"
 [[rules.allowlists]]
 description = "Fake key in the LLM adapter contract test (history)"
 paths = ['''^tests/contract/llm/anthropic_contract\.test\.ts$''']
+
+[[rules.allowlists]]
+description = "Fake test values: RFC 6455 sample nonce, a made-up lock token, a dummy key (D-154)"
+paths = [
+  '''^tests/unit/http/carrier/websocket\.test\.ts$''',
+  '''^tests/integration/cli/preflight_spool\.test\.ts$''',
+  '''^tests/integration/owner/m2_round4\.test\.ts$''',
+]

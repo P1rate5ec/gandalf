@@ -1248,3 +1248,10 @@ still his to check.
   `officeLedgerDecimal` in `src/domain/pricing/`; n4: `POST /unpair`; n6: `last_seen_at` at most once a minute.
   Contract: docs/mobile/api-contract.md, v1 as built 14 and 20 to 26. Re-run `pnpm db:grant-runtime` for both
   roles after this merges (Bobby).
+
+- **D-154 (2026-12-13, phone app lane, orchestrator):** `.gitleaks.toml` allowlists three test files for the
+  generic-api-key rule only: the RFC 6455 sample nonce in `tests/unit/http/carrier/websocket.test.ts`, a made-up
+  lock token in `tests/integration/cli/preflight_spool.test.ts`, and a dummy `_API_KEY` in the removed
+  `tests/integration/owner/m2_round4.test.ts` (history). gitleaks 8.30.1 flagged them on CI once the repository ran
+  Actions; a full-history scan with that version and this config finds no leaks. Bobby made the repository
+  public on 2026-12-13 after a full-history scan found no real secret.
