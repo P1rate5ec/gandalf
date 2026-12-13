@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { PhotoStore } from "../../adapters/lead_photos/port.js";
 import type { PhotoStore as JobPhotoStore } from "../../adapters/photos/port.js";
 import { ComputerDesk } from "../../services/computer_use/desk.js";
+import type { ConnectionsKit } from "../../services/connections/kit.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import { checkDatabase } from "../../services/readiness.js";
@@ -31,6 +32,7 @@ import {
 	renderTasks,
 } from "./pages.js";
 import { registerApprovalRoutes } from "./routes_approvals.js";
+import { registerConnectionRoutes } from "./routes_connections.js";
 import { registerFollowUpRoutes } from "./routes_follow_ups.js";
 import { registerOfficeRoutes } from "./routes_office.js";
 import { registerOwnerDayRoutes } from "./routes_owner_day.js";
@@ -58,6 +60,8 @@ export interface AdminAppDeps {
 	readonly messages?: MessagePort;
 	/** The owner's writing style (D-155); without it the style page says it is not here. */
 	readonly style?: StylePort;
+	/** The owner's connections (D-157); without it they are shown and switched, never read or revoked. */
+	readonly connections?: ConnectionsKit;
 }
 
 export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
@@ -273,6 +277,11 @@ export function buildAdminApp(deps: AdminAppDeps): FastifyInstance {
 	registerApprovalRoutes(app as unknown as FastifyInstance, ctx, deps.messages);
 	registerFollowUpRoutes(app as unknown as FastifyInstance, ctx);
 	registerStyleRoutes(app as unknown as FastifyInstance, ctx, deps.style);
+	registerConnectionRoutes(
+		app as unknown as FastifyInstance,
+		ctx,
+		deps.connections,
+	);
 	registerResaleRoutes(
 		app as unknown as FastifyInstance,
 		{ services: { ...services, ...(deps.resale ?? {}) }, fmt },

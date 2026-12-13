@@ -68,6 +68,8 @@ export async function harness(
 		job_photos?: unknown;
 		/** More of the server's options (the Host check, limits, logger, clock). */
 		extra?: Partial<PhoneApiDeps>;
+		/** The connections' kit (D-157), fakes in tests. */
+		connections?: unknown;
 	} = {},
 ): Promise<Harness> {
 	const deps = await createTestDeps({
@@ -95,6 +97,9 @@ export async function harness(
 			? {}
 			: { job_photos: options.job_photos as never }),
 		...options.extra,
+		...(options.connections === undefined
+			? {}
+			: { connections: options.connections as never }),
 	});
 	const h: Harness = {
 		deps,

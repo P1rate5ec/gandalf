@@ -44,6 +44,8 @@ const OLD = [
 	"/price-book",
 	// Routines (D-156), under Assistant.
 	"/routines",
+	// D-157 (2026-12-13): the owner's connections, under Settings.
+	"/connections",
 ];
 
 describe("places (UI-02)", () => {

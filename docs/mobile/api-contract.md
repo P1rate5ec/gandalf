@@ -459,6 +459,34 @@ type StyleView = {
   updated_at: string | null;
 };
 type StyleChange = { code: "greeting" | "sign_off" | "contractions" | "full_forms"; words: string };
+## connections (2026-12-13, D-157)
+
+Same base, token, error shape, time and money rules as v1. Built and tested in simulation only
+(`tests/integration/phone_api/connections.test.ts`, fakes for Google and Intuit). Gmail, Google
+Calendar and QuickBooks Online. **Connecting is never done from the phone**: the owner runs
+`pnpm connect <name>` on the computer and signs in in his own browser; the phone only shows that
+command. No token, client id, secret or scope grant crosses this API. Everything starts off. A server
+older than this section answers `404` for these routes; the app then hides More > Connections' data
+and shows its error view.
+
+`name` is `gmail`, `calendar` or `quickbooks`; anything else is `404 not_found`.
+
+```ts
+type ConnectionState = "not_connected" | "off" | "on" | "needs_reconnect";
+type ConnectionUse = { key: string; title: string; plain: string; on: boolean; granted: boolean };
+type Connection = {
+  name: "gmail" | "calendar" | "quickbooks"; title: string; about: string;
+  state: ConnectionState;
+  account: string | null;          // the Gmail address, the primary calendar's name, or the QuickBooks company
+  uses: ConnectionUse[];           // granted: the sign-in allowed it; only a granted use can be on
+  scopes: string[];                // what the provider granted, for display only
+  settings: { gmail_label: string | null; calendars: number; write_calendar: string | null;
+              environment: "sandbox" | "production" | null };
+  connected_at: string | null; last_sync_at: string | null;
+  last_sync: "never" | "ok" | "failed"; last_sync_note: string | null;
+  connect_command: string;         // e.g. "pnpm connect gmail"; shown, never run by the phone
+  waiting: number;                 // drafts of this connection waiting in Approve
+};
 ```
 
 | Method and path | Body | Answer |
@@ -546,3 +574,24 @@ Rules:
 - `missed > 0`: the computer was off at those times; the routine ran once on wake, not once for each.
 - `attention_words` is a plain sentence for the owner when a routine is not moving (the clock or the assistant
   is not running on the computer).
+| `GET /connections` | | `{ connections: Connection[], how_to_connect: string, can_reach_providers: boolean }` (`can_reach_providers` is false when this computer's phone server has no vault; read and disconnect then answer 503) |
+| `GET /connections/quickbooks/invoices` | | `{ invoices: { id, number: string \| null, customer: string \| null, balance: Money, total: Money, due_on: string \| null, overdue: boolean }[], as_of: string \| null }` (empty unless the QuickBooks "read invoices" use is on; not added to Money's totals) |
+| `POST /connections/:name/switch` | `{ "on": boolean }` | `Connection`; `409 not_connected`, `409 needs_reconnect` (switching on), `409 no_uses` (switching on with every use off) |
+| `POST /connections/:name/uses` | `{ "uses": string[] }` (the keys to leave on) | `Connection`; `422 unknown_use`, `422 not_granted` (the sign-in did not allow it: connect again on the computer), `409 not_connected`. An empty list switches the connection off. Turning a use off deletes what it read (busy times, invoices) and withdraws its waiting drafts |
+| `POST /connections/:name/sync` | | `{ outcome: "ok" \| "failed" \| "skipped", note: string, connection: Connection }`; `503 connections_off`. Off is `skipped`, nothing read |
+| `POST /connections/:name/disconnect` | | `{ disconnected: true, revoked: "revoked" \| "already_gone" \| "failed" \| "no_grant" \| "not_set_up", note }`; `409 not_connected`, `503 connections_off`. The stored sign-in is deleted either way; when the provider could not be told, `note` says where to remove the access by hand. **Face ID** |
+
+### Approvals of kind `connection`
+
+Drafts a connection makes join `GET /approvals` with `kind: "connection"` and id `connection:<uuid>`,
+answered by `POST /approvals/:id` with the shown digest as for every kind:
+
+| Draft | Title | `needs_face_id` | What approve does |
+|---|---|---|---|
+| A reply to a Gmail inquiry | "Put this reply in your Gmail drafts?" | true | Creates a Gmail **draft** in the same thread. Nothing is sent; the owner sends it from Gmail |
+| An overdue QuickBooks invoice reminder | "Put this reminder in your Gmail drafts?" | true | Creates a Gmail draft to the invoice's customer (needs Gmail "Draft replies" on); carries `money` (the balance) |
+| A booked visit | "Add this visit to your calendar?" | false | Adds the event to the chosen calendar, only if the appointment is still booked at the same times |
+
+The payload's first line says where it goes and that it is not sent. Approval is decided by the exact
+shown bytes (`409 changed` otherwise), and only while the connection and its use are on (answered with outcome
+`refused` otherwise, nothing done). A draft stays open 14 days.

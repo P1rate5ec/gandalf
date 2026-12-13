@@ -2044,3 +2044,23 @@ PostgreSQL, a real phone, or a running `pnpm clock` and `pnpm owner:server` pair
 | FL-187 | Two ways to repeat something remain: the older standing tasks (`set_standing_task`, `owner_agent_schedules`, fired by the owner server, days and a time only, no pause or history) and routines. The assistant's routines desk prefers routines; folding the old ones in is not done | open, named 2026-12-13 |
 | FL-188 | Erasing a contact blanks a routine that names them and stops it for good; the owner is not told which routine went (the audit counts only). A routine's own owner-agent tasks are erased by the owner agent's retention, not this one | open, named 2026-12-13 |
 
+## 2026-12-13: connections (lane `connections`, D-157), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/unit/connections tests/integration/connections tests/integration/phone_api/connections.test.ts tests/integration/http/admin_connections.test.ts tests/security/connections_owner_only.test.ts --maxWorkers=1`
+(PGlite, fake Google and Intuit, a fake browser on the loopback listener) and, in `mobile/`, `npx jest src/__tests__/connections.test.tsx`.
+What it is: `pnpm connect` (OAuth with PKCE, `src/cli/connect.ts`), adapters `src/adapters/{oauth,google_gmail,google_calendar,quickbooks}`,
+services `src/services/connections/`, migration 0023, the phone section "connections" of `docs/mobile/api-contract.md`,
+More > Connections in the app, and Settings > Connections on the desktop. Runbook: `docs/runbooks/connections.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-190 | Nothing has been run against a real Google or Intuit account, a real browser sign-in or a real PostgreSQL: the endpoints, scopes and answer shapes are from the documentation (docs/research/2026-12-13-connections.md) and proven only against fakes written from it | open, named 2026-12-13 |
+| FL-191 | Reading is not on a timer: a connection reads only when asked (`pnpm connect sync`, phone Read now, desktop Read now). Busy times and invoices are as fresh as the last read | open, named 2026-12-13 |
+| FL-192 | Intuit accepts a `localhost` redirect for development keys only; production keys need an https redirect this computer does not have. `--production` is built and tested against the fake only | open, named 2026-12-13 |
+| FL-193 | Intuit does not document PKCE; the code sends `code_challenge` (S256) with the client secret and checks `state` on its own either way. Whether Intuit enforces the challenge is unknown | open, named 2026-12-13 |
+| FL-194 | Google has no drafts-only scope: `gmail.compose` also allows sending. Gandalf's Gmail port has no send method and a test asserts no send call is ever made, but the grant itself would allow it. Gmail scopes are restricted: outside "Testing" the app needs Google's verification | open by design, named 2026-12-13 |
+| FL-195 | QuickBooks invoices are shown beside Money, not added to its totals or the office ledger (no double counting, no reconciliation). A reminder can be approved only while Gmail "Draft replies" is on; an invoice whose amounts are not exact in minor units is skipped and counted, not rounded | open by design, named 2026-12-13 |
+| FL-196 | A Google app in "Testing" loses its refresh token after 7 days; Intuit refresh tokens last 100 days and rotate. Either ends as "Connect again" (state `needs_reconnect`, uses off) and needs `pnpm connect` again; nothing renews it unattended | open, named 2026-12-13 |
+| FL-197 | An approved draft is claimed before the Gmail or Calendar call. If the program stops between the claim and the answer, the draft leaves the queue without a result and is not retried; a timeout after Google made the draft or event is recorded as failed although it exists (a duplicate draft is possible on a second approval of a new draft; nothing is ever sent) | open, named 2026-12-13 |
+| FL-198 | Connection records past 30 days (decided or expired drafts, whose words are personal data, and invoices not seen) are purged only when some connection reads, not by `pnpm retention:purge`. After every connection is disconnected, its decided drafts stay until a connection reads again (waiting drafts are withdrawn and read data deleted at once) | open, named 2026-12-13 |
+| FL-199 | The phone server and the desktop page can read and disconnect only when started with the same `CONNECTIONS_*` and client settings as `pnpm connect`; otherwise they switch and narrow only (`503 connections_off`). A phone API older than this section answers 404 and the app shows its error view on More > Connections | open, named 2026-12-13 |

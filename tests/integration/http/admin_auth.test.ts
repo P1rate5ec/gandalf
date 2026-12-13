@@ -272,11 +272,15 @@ describe("read-only", () => {
 		expect(Object.values(before).every((v) => !v.startsWith("0:"))).toBe(true);
 	});
 
-	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, and the routines' six", () => {
+	test("the only writes are the desk's two, the follow-up pages' three, the resale pages' two, the unanswered page's two, the office's one and the photos' two and the approvals' one, the routines' six and the connections' five (D-157)", () => {
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed).not.toMatch(/PUT|PATCH|DELETE/);
-		expect(printed.match(/POST/g)).toHaveLength(19);
+		expect(printed.match(/POST/g)).toHaveLength(24);
 		expect(printed).toContain("photo (POST)");
+		expect(printed).toContain("uses (POST)");
+		expect(printed).toContain("sync (POST)");
+		expect(printed).toContain("disconnect (POST)");
+		expect(printed).toContain("drafts/:id (POST)");
 		expect(printed).toContain("look (POST)");
 		expect(printed).toContain("propose (POST)");
 		expect(printed).toContain("kill (POST)");
@@ -313,6 +317,11 @@ describe("read-only", () => {
 			`/routines/${id}/resume`,
 			`/routines/${id}/run`,
 			`/routines/${id}/delete`,
+			"/connections/gmail/switch",
+			"/connections/gmail/uses",
+			"/connections/gmail/sync",
+			"/connections/gmail/disconnect",
+			`/connections/drafts/${id}`,
 		];
 		const printed = fx.app.printRoutes({ commonPrefix: false });
 		expect(printed.match(/POST/g)).toHaveLength(writes.length);

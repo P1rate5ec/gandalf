@@ -9,6 +9,10 @@ import type {
 	Call,
 	CallSummary,
 	ChangeResult,
+	Connection,
+	ConnectionGone,
+	ConnectionsList,
+	ConnectionSync,
 	ContactDetail,
 	ContactSummary,
 	DocChannel,
@@ -33,6 +37,7 @@ import type {
 	PaymentMethod,
 	PhotoOwner,
 	PhotoUpload,
+	QuickBooksInvoice,
 	RunResult,
 	SeenEstimate,
 	SeenInvoice,
@@ -505,6 +510,25 @@ export class GandalfClient implements GandalfApi {
 	}
 	deleteRoutine(id: string) {
 		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
+
+	// connections (D-157)
+	connections() {
+		return this.request<ConnectionsList>("GET", "/connections");
+	}
+	switchConnection(name: string, on: boolean) {
+		return this.request<Connection>("POST", `/connections/${enc(name)}/switch`, { on });
+	}
+	setConnectionUses(name: string, uses: string[]) {
+		return this.request<Connection>("POST", `/connections/${enc(name)}/uses`, { uses });
+	}
+	syncConnection(name: string) {
+		return this.request<ConnectionSync>("POST", `/connections/${enc(name)}/sync`);
+	}
+	disconnectConnection(name: string) {
+		return this.request<ConnectionGone>("POST", `/connections/${enc(name)}/disconnect`);
+	}
+	quickBooksInvoices() {
+		return this.request<{ invoices: QuickBooksInvoice[]; as_of: string | null }>("GET", "/connections/quickbooks/invoices");
 	}
 }
 

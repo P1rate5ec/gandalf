@@ -6,6 +6,7 @@
 import { amountText, minorDigits } from "../lib/format";
 import { sha256Hex } from "../lib/sha";
 import { ApiError, MAX_CAPTION, MAX_PHOTO_BYTES } from "./client";
+import { MockConnections } from "./mockConnections";
 import { MOCK_PHOTOS } from "./mockPhotos";
 import { MockStyle } from "./mockStyle";
 import type { StyleOverrides } from "./style";
@@ -140,11 +141,13 @@ export class MockGandalf implements GandalfApi {
 	private readonly state: MockState;
 	private readonly writing: MockStyle;
 	private readonly desk: MockRoutines;
+	private readonly links: MockConnections;
 
 	constructor(opts: MockOptions = {}) {
 		this.now = opts.now ?? (() => new Date());
 		this.delayMs = opts.delayMs ?? 250;
 		this.state = seed(this.now());
+		this.links = new MockConnections(this.now);
 		this.writing = new MockStyle(this.now);
 		this.desk = new MockRoutines(this.now);
 	}
@@ -890,6 +893,24 @@ export class MockGandalf implements GandalfApi {
 	}
 	async previewStyle(text: string, _channel: WrittenChannel) {
 		return this.wait(this.writing.preview(text));
+	// connections (D-157): src/api/mockConnections.ts
+	async connections() {
+		return this.wait(this.links.all());
+	}
+	async switchConnection(name: string, on: boolean) {
+		return this.wait(this.links.switch(name, on));
+	}
+	async setConnectionUses(name: string, uses: string[]) {
+		return this.wait(this.links.setUses(name, uses));
+	}
+	async syncConnection(name: string) {
+		return this.wait(this.links.sync(name));
+	}
+	async disconnectConnection(name: string) {
+		return this.wait(this.links.disconnect(name));
+	}
+	async quickBooksInvoices() {
+		return this.wait(this.links.quickBooks());
 	}
 }
 
