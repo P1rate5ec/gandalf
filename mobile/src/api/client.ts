@@ -60,6 +60,7 @@ import type {
 import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
+import type { ImportView, PracticeCall, PracticeList, SetupView, WebsiteFact } from "./onboard";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
 
@@ -466,6 +467,28 @@ export class GandalfClient implements GandalfApi {
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
 	}
+	// onboard (D-164): reading a website and a practice call can take a while on the computer.
+	setup() {
+		return this.request<SetupView>("GET", "/onboard/setup");
+	}
+	websiteImport() {
+		return this.request<ImportView>("GET", "/onboard/import");
+	}
+	importWebsite(address: string) {
+		return this.request<ImportView>("POST", "/onboard/import", { address }, ONBOARD_TIMEOUT_MS);
+	}
+	acceptFact(fact: WebsiteFact) {
+		return this.request<{ fact: WebsiteFact | null; note: string }>("POST", `/onboard/facts/${enc(fact.proposal_id)}/accept`, { path: fact.path, value_json: fact.value_json });
+	}
+	rejectFact(id: string) {
+		return this.request<{ fact: WebsiteFact | null }>("POST", `/onboard/facts/${enc(id)}/reject`);
+	}
+	practiceQuestions() {
+		return this.request<PracticeList>("GET", "/onboard/practice");
+	}
+	practiceCall(name: string) {
+		return this.request<PracticeCall>("POST", "/onboard/practice", { name }, ONBOARD_TIMEOUT_MS * 2);
+	}
 	style() {
 		return this.request<StyleView>("GET", "/style");
 	}
@@ -572,6 +595,8 @@ export class GandalfClient implements GandalfApi {
 
 /** How long the phone waits for the computer to hear a recording. */
 export const HEAR_TIMEOUT_MS = 40_000;
+/** Reading a website takes up to a minute on the computer (D-164). */
+export const ONBOARD_TIMEOUT_MS = 75_000;
 
 async function readJson(res: Response): Promise<unknown> {
 	const text = await res.text().catch(() => "");

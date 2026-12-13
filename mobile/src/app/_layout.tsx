@@ -46,6 +46,9 @@ function Navigator() {
 				<Stack.Screen name="alerts" />
 				<Stack.Screen name="automations" />
 				<Stack.Screen name="settings" />
+				<Stack.Screen name="setup/index" />
+				<Stack.Screen name="setup/import" />
+				<Stack.Screen name="setup/practice" />
 			</Stack.Protected>
 			<Stack.Protected guard={!paired}>
 				<Stack.Screen name="pair" />

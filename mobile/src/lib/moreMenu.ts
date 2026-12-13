@@ -45,6 +45,7 @@ export const MORE_GROUPS: MoreGroup[] = [
 	{
 		title: "Gandalf",
 		places: [
+			{ key: "setup", title: "Setup", detail: "Your website's facts, a practice call, what is left to do", icon: "checkbox-outline", href: "/setup", needs: 2 },
 			{ key: "unanswered", title: "Unanswered questions", detail: "What callers asked that Gandalf couldn't answer", icon: "help-circle-outline", href: "/unanswered", needs: 2 },
 			{ key: "alerts", title: "Alerts", detail: "Urgent calls flagged for you", icon: "notifications-outline", href: "/alerts", needs: 2 },
 			{ key: "style", title: "Your writing style", detail: "Drafts to customers that sound like you", icon: "create-outline", href: "/style", needs: 2 },
