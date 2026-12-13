@@ -189,10 +189,19 @@ const save = defineOwnerTool({
 		typeof record?.read_back === "string"
 			? `save this routine: ${record.read_back}`
 			: "save a routine",
-	refuse: (a) => (structured(a) === undefined ? "not_a_schedule" : undefined),
 	async record(ctx, a) {
+		// Refused before the owner is asked: a field that does not belong to the kind is set.
+		const schedule = structured(a);
+		if (schedule === undefined)
+			return {
+				ok: false,
+				result: refused(
+					"not_a_schedule",
+					"That schedule has a field that does not belong to its kind. Read the owner's words again with read_routine_words.",
+				),
+			};
 		const p = proposeFromParts(ctx.deps, {
-			schedule: structured(a),
+			schedule,
 			instruction: a.instruction,
 		});
 		if (!p.ok)

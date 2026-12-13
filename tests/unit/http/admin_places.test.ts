@@ -42,6 +42,8 @@ const OLD = [
 	"/invoices",
 	"/suppliers",
 	"/price-book",
+	// Routines (D-156), under Assistant.
+	"/routines",
 ];
 
 describe("places (UI-02)", () => {
