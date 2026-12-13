@@ -213,3 +213,28 @@ describe("pairing name (review m5)", () => {
 		expect(spy).toHaveBeenCalledWith("ABCD2345", "x".repeat(60));
 	});
 });
+
+describe("events (v1 as built 7)", () => {
+	it("starts without `after` (the newest id), then polls from each last_id, including a lower one", async () => {
+		const { AppState } = jest.requireActual("react-native");
+		Object.defineProperty(AppState, "currentState", { value: "active", configurable: true });
+		const { LiveProvider } = jest.requireActual("../session/LiveContext");
+		const api = new MockGandalf({ delayMs: 0 });
+		const answers = [
+			{ events: [], last_id: 40 },
+			{ events: [{ id: 41, kind: "changed", speak: "x" }], last_id: 41 },
+			{ events: [], last_id: 7 },
+			{ events: [], last_id: 7 },
+		];
+		const spy = jest.spyOn(api, "events").mockImplementation(async () => answers.shift() ?? { events: [], last_id: 7 });
+		await render(
+			<SessionProvider api={api} initialPairing={PAIRING} mock={false}>
+				<LiveProvider pollMs={15}>
+					<Text>x</Text>
+				</LiveProvider>
+			</SessionProvider>,
+		);
+		await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(4));
+		expect(spy.mock.calls.slice(0, 4).map((c) => c[0])).toEqual([undefined, 40, 41, 7]);
+	});
+});

@@ -370,7 +370,8 @@ export class MockGandalf implements GandalfApi {
 	async events(after?: number): Promise<{ events: GandalfEvent[]; last_id: number }> {
 		if (after === undefined) return this.wait({ events: [], last_id: this.state.lastEvent });
 		const fresh: GandalfEvent[] = after < this.state.lastEvent ? [{ id: this.state.lastEvent, kind: "changed", speak: "Something changed on the computer." }] : [];
-		return this.wait({ events: fresh, last_id: Math.max(after, this.state.lastEvent) });
+		// As built: an `after` past the newest id (a replaced database) answers the newest: continue from there.
+		return this.wait({ events: fresh, last_id: this.state.lastEvent });
 	}
 
 	async stopEverything() {
