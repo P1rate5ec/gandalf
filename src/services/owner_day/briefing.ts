@@ -18,6 +18,7 @@ import {
 	ownerAgentApprovals,
 	ownerAgentSchedules,
 	ownerAlerts,
+	ownerRoutineRuns,
 	tasks,
 	unansweredQuestions,
 } from "../../db/schema.js";
@@ -122,6 +123,23 @@ export async function buildBriefing(
 					),
 				),
 		);
+	const routineRuns = (states: string[], since: Date | undefined) =>
+		one(
+			db
+				.select({ n: count() })
+				.from(ownerRoutineRuns)
+				.where(
+					and(
+						inArray(ownerRoutineRuns.state, states),
+						since === undefined
+							? undefined
+							: and(
+									gte(ownerRoutineRuns.finishedAt, since),
+									lte(ownerRoutineRuns.finishedAt, now),
+								),
+					),
+				),
+		);
 	const figures = {
 		calls: await callCount(),
 		simulated_calls: await callCount(eq(calls.isSimulated, true)),
@@ -167,6 +185,10 @@ export async function buildBriefing(
 				.from(unansweredQuestions)
 				.where(eq(unansweredQuestions.state, "open")),
 		),
+		// Routines (D-156): what ran since `from`, and what waits for the owner now.
+		routines_ran: await routineRuns(["done"], from),
+		routines_failed: await routineRuns(["failed", "stopped"], from),
+		routines_waiting: await routineRuns(["waiting_approval"], undefined),
 		reminders_today: await one(
 			db
 				.select({ n: count() })
@@ -234,6 +256,17 @@ function wordsOf(
 	if (at("unanswered_questions") > 0)
 		out.push(
 			`${n(at("unanswered_questions"), "question")} the receptionist could not answer ${at("unanswered_questions") === 1 ? "waits" : "wait"} for you.`,
+		);
+	const routines = [
+		at("routines_ran") > 0 ? `${at("routines_ran")} ran` : "",
+		at("routines_failed") > 0 ? `${at("routines_failed")} did not finish` : "",
+		at("routines_waiting") > 0
+			? `${at("routines_waiting")} ${at("routines_waiting") === 1 ? "waits" : "wait"} for your approval`
+			: "",
+	].filter((part) => part !== "");
+	if (routines.length > 0)
+		out.push(
+			`Routines: ${routines.join(", ")}. Their answers are in Routines.`,
 		);
 	if (at("reminders_today") > 0)
 		out.push(

@@ -448,3 +448,32 @@ describe("the owner server carries runs out", () => {
 		expect(words).toContain("never send it yourself");
 	});
 });
+
+describe("the briefing", () => {
+	test("says what routines did and what waits, in code's words", async () => {
+		const { buildBriefing } = await import(
+			"../../../src/services/owner_day/briefing.js"
+		);
+		const quiet = await buildBriefing(deps, "briefing");
+		expect(quiet.words).not.toContain("Routines:");
+		const r = await save(
+			"every Monday at 8, check unpaid invoices and tell me",
+		);
+		await runRoutineNow(deps, r.id);
+		runner = createRunner(deps, new RoleLlm({ orchestrator: ["All paid."] }));
+		await startDueRuns(deps, runner);
+		const [task] = (await deps.db.select().from(ownerAgentTasks)).filter(
+			(t) => t.source === "recurring",
+		);
+		await finished(deps, String(task?.id));
+		await collectRuns(deps);
+		const made = await buildBriefing(deps, "briefing");
+		expect(made.figures).toMatchObject({
+			routines_ran: 1,
+			routines_waiting: 0,
+		});
+		expect(made.words).toContain(
+			"Routines: 1 ran. Their answers are in Routines.",
+		);
+	});
+});
