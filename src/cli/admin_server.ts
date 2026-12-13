@@ -14,6 +14,7 @@ import {
 	readLoginFile,
 } from "../http/admin/login_store.js";
 import { resaleDevices } from "../owner/resale_devices.js";
+import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
 import {
 	isDirectRun,
@@ -70,6 +71,7 @@ async function main(): Promise<void> {
 		const started = buildAdminApp({
 			services,
 			messages: messagePort(services),
+			connections: connectionsKit(process.env),
 			login: resolved.login,
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),

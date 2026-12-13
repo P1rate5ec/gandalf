@@ -1,10 +1,24 @@
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	mkdtempSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { googleClient, intuitClient } from "../../../src/cli/connections_kit.js";
 import { runConnect } from "../../../src/cli/connect.js";
-import { createTestDeps, SCHEDULING_CONFIG, START, type TestDeps } from "../services/support.js";
+import {
+	googleClient,
+	intuitClient,
+} from "../../../src/cli/connections_kit.js";
+import {
+	createTestDeps,
+	SCHEDULING_CONFIG,
+	START,
+	type TestDeps,
+} from "../services/support.js";
 import { browser, type FakeWorld, fakeWorld, random } from "./support.js";
 
 let deps: TestDeps;
@@ -14,7 +28,10 @@ let out = "";
 let err = "";
 
 beforeEach(async () => {
-	deps = await createTestDeps({ ...SCHEDULING_CONFIG, business: { name: "Birchline Builders" } });
+	deps = await createTestDeps({
+		...SCHEDULING_CONFIG,
+		business: { name: "Birchline Builders" },
+	});
 	deps.clock.set(START);
 	w = fakeWorld();
 	dir = mkdtempSync(join(tmpdir(), "connect-cli-"));
@@ -26,12 +43,20 @@ afterEach(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-function run(argv: string[], env: Record<string, string> = {}, vendor: "google" | "intuit" = "google") {
+function run(
+	argv: string[],
+	env: Record<string, string> = {},
+	vendor: "google" | "intuit" = "google",
+) {
 	const b = browser(w, vendor);
 	return runConnect(argv, {
 		deps,
 		kit: w.kit,
-		env: { CONNECTIONS_KEY_FILE: join(dir, "connections.key"), GOOGLE_OAUTH_CLIENT_ID: "test-client.apps.example.test", ...env },
+		env: {
+			CONNECTIONS_KEY_FILE: join(dir, "connections.key"),
+			GOOGLE_OAUTH_CLIENT_ID: "test-client.apps.example.test",
+			...env,
+		},
 		random,
 		start_loopback: b.start,
 		stdout: (t) => {
@@ -52,7 +77,9 @@ describe("pnpm connect", () => {
 		expect(out).toContain("Gmail is connected (owner@example.test) and OFF");
 		out = "";
 		expect(await run(["status"])).toBe(0);
-		expect(out).toContain("Gmail: off, owner@example.test, uses read_inquiries, draft_replies");
+		expect(out).toContain(
+			"Gmail: off, owner@example.test, uses read_inquiries, draft_replies",
+		);
 		expect(out).toContain("Google Calendar: not connected");
 		expect(await run(["on", "gmail"])).toBe(0);
 		expect(await run(["uses", "gmail", "read_inquiries"])).toBe(0);
@@ -83,10 +110,29 @@ describe("pnpm connect", () => {
 		out = "";
 		expect(await run(["calendars"])).toBe(0);
 		expect(out).toContain("primary-cal  Work (main) [busy times] [visits]");
-		w.calendar.calendarList.push({ id: "shared-cal", name: "Shared", primary: false, access: "reader" });
-		expect(await run(["calendars", "primary-cal,family-cal", "--visits", "shared-cal"])).toBe(1);
+		w.calendar.calendarList.push({
+			id: "shared-cal",
+			name: "Shared",
+			primary: false,
+			access: "reader",
+		});
+		expect(
+			await run([
+				"calendars",
+				"primary-cal,family-cal",
+				"--visits",
+				"shared-cal",
+			]),
+		).toBe(1);
 		expect(err).toContain("only be added to a calendar you own");
-		expect(await run(["calendars", "primary-cal,family-cal", "--visits", "family-cal"])).toBe(0);
+		expect(
+			await run([
+				"calendars",
+				"primary-cal,family-cal",
+				"--visits",
+				"family-cal",
+			]),
+		).toBe(0);
 		expect(await run(["calendars", "nope"])).toBe(1);
 	});
 
@@ -99,15 +145,44 @@ describe("pnpm connect", () => {
 describe("his OAuth client, from a file only he can read or the environment", () => {
 	test("a Google Desktop client JSON at 0600; refused when others may read it", () => {
 		const file = join(dir, "client.json");
-		writeFileSync(file, JSON.stringify({ installed: { client_id: "abc.apps.googleusercontent.com", client_secret: "made-up" } }), { mode: 0o600 });
-		expect(googleClient({ GOOGLE_OAUTH_CLIENT_FILE: file })).toEqual({ ok: true, client: { client_id: "abc.apps.googleusercontent.com", client_secret: "made-up" } });
+		writeFileSync(
+			file,
+			JSON.stringify({
+				installed: {
+					client_id: "abc.apps.googleusercontent.com",
+					client_secret: "made-up",
+				},
+			}),
+			{ mode: 0o600 },
+		);
+		expect(googleClient({ GOOGLE_OAUTH_CLIENT_FILE: file })).toEqual({
+			ok: true,
+			client: {
+				client_id: "abc.apps.googleusercontent.com",
+				client_secret: "made-up",
+			},
+		});
 		chmodSync(file, 0o644);
-		expect(googleClient({ GOOGLE_OAUTH_CLIENT_FILE: file })).toEqual({ ok: false, reason: "insecure_permissions" });
+		expect(googleClient({ GOOGLE_OAUTH_CLIENT_FILE: file })).toEqual({
+			ok: false,
+			reason: "insecure_permissions",
+		});
 		expect(googleClient({})).toEqual({ ok: false, reason: "missing" });
-		expect(googleClient({ GOOGLE_OAUTH_CLIENT_ID: "abcd.apps" })).toEqual({ ok: true, client: { client_id: "abcd.apps", client_secret: null } });
+		expect(googleClient({ GOOGLE_OAUTH_CLIENT_ID: "abcd.apps" })).toEqual({
+			ok: true,
+			client: { client_id: "abcd.apps", client_secret: null },
+		});
 	});
 	test("QuickBooks needs its secret", () => {
-		expect(intuitClient({ QUICKBOOKS_CLIENT_ID: "ABCDEF" })).toEqual({ ok: false, reason: "invalid" });
-		expect(intuitClient({ QUICKBOOKS_CLIENT_ID: "ABCDEF", QUICKBOOKS_CLIENT_SECRET: "made-up" }).ok).toBe(true);
+		expect(intuitClient({ QUICKBOOKS_CLIENT_ID: "ABCDEF" })).toEqual({
+			ok: false,
+			reason: "invalid",
+		});
+		expect(
+			intuitClient({
+				QUICKBOOKS_CLIENT_ID: "ABCDEF",
+				QUICKBOOKS_CLIENT_SECRET: "made-up",
+			}).ok,
+		).toBe(true);
 	});
 });

@@ -272,15 +272,13 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 	});
 
 	test("a known contact's mail joins their thread; a STOP is an opt-out and gets no reply", async () => {
-		await deps.db
-			.insert(contacts)
-			.values({
-				id: "00000000-0000-4000-8000-0000000000c9",
-				fullName: "Sam",
-				email: "sam@example.test",
-				createdAt: START,
-				updatedAt: START,
-			});
+		await deps.db.insert(contacts).values({
+			id: "00000000-0000-4000-8000-0000000000c9",
+			fullName: "Sam",
+			email: "sam@example.test",
+			createdAt: START,
+			updatedAt: START,
+		});
 		w.gmail.add("INBOX", inquiry("m2", "sam@example.test", "Any news?"));
 		w.gmail.add("INBOX", inquiry("m3", "stopper@example.test", "STOP"));
 		await syncConnection(deps, w.kit, "gmail");
@@ -509,26 +507,22 @@ describe("Calendar: busy times feed booking; visits added after a yes", () => {
 	});
 
 	test("a booked visit waits for a yes, then is written once to the picked calendar; a moved visit is not", async () => {
-		await deps.db
-			.insert(contacts)
-			.values({
-				id: CONTACT,
-				fullName: "Jane Doe",
-				createdAt: START,
-				updatedAt: START,
-			});
+		await deps.db.insert(contacts).values({
+			id: CONTACT,
+			fullName: "Jane Doe",
+			createdAt: START,
+			updatedAt: START,
+		});
 		const starts = new Date(START.getTime() + 2 * 86_400_000);
 		const ends = new Date(starts.getTime() + 3_600_000);
-		await deps.db
-			.insert(appointments)
-			.values({
-				id: "00000000-0000-4000-8000-0000000000f1",
-				contactId: CONTACT,
-				resourceId: "estimator",
-				startsAt: starts,
-				endsAt: ends,
-				purpose: "Measure kitchen",
-			});
+		await deps.db.insert(appointments).values({
+			id: "00000000-0000-4000-8000-0000000000f1",
+			contactId: CONTACT,
+			resourceId: "estimator",
+			startsAt: starts,
+			endsAt: ends,
+			purpose: "Measure kitchen",
+		});
 		await syncConnection(deps, w.kit, "calendar");
 		const [draft] = await waitingDrafts(deps);
 		if (draft === undefined) throw new Error("no draft");
@@ -555,15 +549,13 @@ describe("Calendar: busy times feed booking; visits added after a yes", () => {
 		await syncConnection(deps, w.kit, "calendar");
 		expect(await waitingDrafts(deps)).toEqual([]);
 		// A second visit, then moved before the yes.
-		await deps.db
-			.insert(appointments)
-			.values({
-				id: "00000000-0000-4000-8000-0000000000f2",
-				contactId: CONTACT,
-				resourceId: "estimator",
-				startsAt: new Date(starts.getTime() + 86_400_000),
-				endsAt: new Date(ends.getTime() + 86_400_000),
-			});
+		await deps.db.insert(appointments).values({
+			id: "00000000-0000-4000-8000-0000000000f2",
+			contactId: CONTACT,
+			resourceId: "estimator",
+			startsAt: new Date(starts.getTime() + 86_400_000),
+			endsAt: new Date(ends.getTime() + 86_400_000),
+		});
 		await syncConnection(deps, w.kit, "calendar");
 		const [next] = await waitingDrafts(deps);
 		if (next === undefined) throw new Error("no draft");

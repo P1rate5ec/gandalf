@@ -143,6 +143,11 @@ export const PLACES: readonly Place[] = [
 				"Messages that wait for you, and those made",
 			),
 			tab("/price-book", "Price book", "What you charge"),
+			tab(
+				"/connections",
+				"Connections",
+				"Gmail, Calendar and QuickBooks: on, off, and what each may see",
+			),
 		],
 	},
 ];
