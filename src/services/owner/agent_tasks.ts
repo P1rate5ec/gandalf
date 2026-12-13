@@ -257,6 +257,21 @@ export async function requestStop(
 	return rows.length > 0;
 }
 
+/**
+ * Asks every live task to stop (the phone's stop-everything, review m4). Each task's runner sees
+ * the request at its next heartbeat; the caller aborts its own at once. Returns which runner
+ * held each one.
+ */
+export async function requestStopAll(
+	deps: ServiceDeps,
+): Promise<{ id: string; runner_id: string }[]> {
+	return deps.db
+		.update(ownerAgentTasks)
+		.set({ stopRequestedAt: deps.clock.now() })
+		.where(isLive)
+		.returning({ id: ownerAgentTasks.id, runner_id: ownerAgentTasks.runnerId });
+}
+
 /** Live tasks this runner may take over: theirs is silent. Taken one by one, atomically. */
 export async function adoptSilentTasks(
 	deps: ServiceDeps,

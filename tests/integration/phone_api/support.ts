@@ -31,6 +31,8 @@ import {
 } from "../services/support.js";
 
 export const random = (n: number) => new Uint8Array(randomBytes(n));
+/** The owner's pairing key in these tests (src/owner/phone_api/pairing_key.ts makes the real one). */
+export const KEY = new Uint8Array(randomBytes(32));
 
 export const CONTACT = "00000000-0000-4000-8000-0000000000c1";
 export const OTHER = "00000000-0000-4000-8000-0000000000c2";
@@ -83,6 +85,7 @@ export async function harness(
 		surface,
 		messages: messagePort(deps),
 		random,
+		pairing_key: () => KEY,
 		...(options.job_photos === undefined
 			? {}
 			: { job_photos: options.job_photos as never }),
@@ -124,11 +127,12 @@ export async function harness(
 			await deps.close();
 		},
 	};
-	const { code } = await createPairingCode(deps, random);
+	const { code } = await createPairingCode(deps, random, KEY);
 	const paired = await redeemPairingCode(
 		deps,
 		{ code, device_name: "Test phone" },
 		random,
+		KEY,
 	);
 	if (!paired.ok) throw new Error("could not pair");
 	h.token = paired.value.token;

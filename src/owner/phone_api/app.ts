@@ -4,9 +4,11 @@ import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
 import type { MessagePort } from "../../services/office/approvals_types.js";
 import {
 	deviceByToken,
+	deviceName,
 	type PairedDevice,
 	type RandomBytes,
 	redeemPairingCode,
+	revokeDevice,
 } from "../../services/owner/phone_pairing.js";
 import type { ResaleDeps } from "../../services/resale/common.js";
 import { registerV1 } from "./routes_v1.js";
@@ -36,7 +38,23 @@ export interface PhoneApiDeps {
 	readonly random: RandomBytes;
 	/** Where job photos are kept (JOB_PHOTO_DIR); absent: the job photo routes answer photos_off. */
 	readonly job_photos?: JobPhotoStore;
+	/** False (or a throw): `/healthz` answers 503 (review n2). Absent: always ready. */
 	readonly ready?: () => Promise<boolean>;
+	/**
+	 * The owner's pairing key (src/owner/phone_api/pairing_key.ts), read when a phone pairs.
+	 * Undefined: no key yet, so no code can match and pairing is refused.
+	 */
+	readonly pairing_key: () => Uint8Array | undefined;
+	/**
+	 * Where a failed request is noted (review n1): the route, the error's class and code only, never
+	 * a header, a token, a body or a message.
+	 */
+	readonly logger?: PhoneApiLogger;
+}
+
+/** The one call of the logger (pino's, from src/adapters/logging) the phone API makes. */
+export interface PhoneApiLogger {
+	error(fields: Record<string, unknown>, message: string): void;
 }
 
 /** What each route handler gets. */
@@ -111,9 +129,26 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 	app.setNotFoundHandler((_req, reply) =>
 		send(reply, 404, "not_found", "There is nothing here."),
 	);
-	app.setErrorHandler((error, _req, reply) => {
+	app.setErrorHandler((error, req, reply) => {
 		const status = (error as { statusCode?: number }).statusCode ?? 500;
-		return status >= 400 && status < 500
+		const code = (error as { code?: unknown } | null)?.code;
+		const client = status >= 400 && status < 500;
+		if (!client)
+			deps.logger?.error(
+				{
+					event: "phone_api_request_failed",
+					// The route's pattern (`/m/v1/jobs/:id`), never the address asked for.
+					route: req.routeOptions.url ?? "unmatched",
+					method: req.method,
+					error_class:
+						error instanceof Error ? error.constructor.name : typeof error,
+					...(typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/.test(code)
+						? { error_code: code }
+						: {}),
+				},
+				"phone API request failed",
+			);
+		return client
 			? send(reply, status, "bad_request", "The request was not understood.")
 			: send(
 					reply,
@@ -123,25 +158,44 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 				);
 	});
 
-	app.get(`${PREFIX}/healthz`, async () => ({
-		ok: true,
-		version: API_VERSION,
-		versions: API_VERSIONS,
-	}));
+	app.get(`${PREFIX}/healthz`, async (_req, reply) => {
+		const ready =
+			deps.ready === undefined
+				? true
+				: await deps.ready().then(
+						(answer) => answer === true,
+						() => false,
+					);
+		return reply.code(ready ? 200 : 503).send({
+			ok: ready,
+			version: API_VERSION,
+			versions: API_VERSIONS,
+		});
+	});
 	app.post(`${PREFIX}/pair`, async (req, reply) => {
 		const body = pairBody.safeParse(req.body);
-		if (!body.success)
+		// A name that is not one is the phone's mistake, not a try at the code: it never counts
+		// toward the lockout (review m5).
+		if (!body.success || deviceName(body.data.device_name) === undefined)
 			return send(
 				reply,
 				400,
 				"bad_request",
-				"Send the code and the phone's name.",
+				"Send the code and the phone's name (1 to 60 characters).",
 			);
 		const paired = await redeemPairingCode(
 			deps.services,
 			body.data,
 			deps.random,
+			deps.pairing_key(),
 		);
+		if (!paired.ok && paired.error.code === "bad_name")
+			return send(
+				reply,
+				400,
+				"bad_request",
+				"Send the code and the phone's name (1 to 60 characters).",
+			);
 		if (!paired.ok)
 			return send(
 				reply,
@@ -150,6 +204,28 @@ export function buildPhoneApi(deps: PhoneApiDeps): FastifyInstance {
 				"That code is wrong, used, expired or locked. Run pnpm phone:pair on the computer for a new one.",
 			);
 		return paired.value;
+	});
+	// The phone unpairs itself (review n4): its own token stops working at once.
+	app.post(`${PREFIX}/unpair`, async (req, reply) => {
+		const device = req.device;
+		if (device === undefined)
+			return send(
+				reply,
+				401,
+				"unpaired",
+				"This phone is not paired. Pair it again from the computer.",
+			);
+		const done = await revokeDevice(deps.services, device.id, {
+			by_phone: true,
+		});
+		if (!done.ok)
+			return send(
+				reply,
+				401,
+				"unpaired",
+				"This phone is not paired. Pair it again from the computer.",
+			);
+		return { unpaired: true as const };
 	});
 	const ctx: PhoneContext = deps;
 	app.register(

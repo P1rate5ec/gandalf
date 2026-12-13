@@ -1,0 +1,2 @@
+ALTER TABLE "owner_agent_tasks" DROP CONSTRAINT "owner_agent_tasks_source_check";--> statement-breakpoint
+ALTER TABLE "owner_agent_tasks" ADD CONSTRAINT "owner_agent_tasks_source_check" CHECK ("owner_agent_tasks"."source" in ('assistant_page', 'terminal', 'voice', 'schedule', 'owner_phone'));

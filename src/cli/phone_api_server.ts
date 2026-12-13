@@ -8,10 +8,13 @@
  *   OWNER_DATABASE_URL   the owner's database connection (as pnpm owner:server)
  *   OWNER_BUSINESS_CONFIG, SITE_LINK_SECRET, RESALE_DIR and the OWNER_AGENT_* switches as there.
  *   JOB_PHOTO_DIR        default var/job_photos (as pnpm admin)
+ *   PHONE_PAIRING_KEY_FILE  default var/phone_pairing.key (made by the first pnpm phone:pair)
+ *   LOG_LEVEL            default info; a failed request is logged by route and error class only
  * Pairing codes are made only by `pnpm phone:pair`, which Bobby runs.
  */
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
+import { createLogger } from "../adapters/logging/logger.js";
 import {
 	DEFAULT_PHOTO_DIR,
 	FolderPhotoStore,
@@ -23,6 +26,10 @@ import {
 import { EnvError } from "../config/env.js";
 import { composeOwner } from "../owner/compose.js";
 import { buildPhoneApi, PREFIX } from "../owner/phone_api/app.js";
+import {
+	pairingKeyPath,
+	pairingKeySource,
+} from "../owner/phone_api/pairing_key.js";
 import { resaleDevices } from "../owner/resale_devices.js";
 import { ownerSwitchProblems } from "../owner/switches.js";
 import { checkDatabase } from "../services/readiness.js";
@@ -113,6 +120,8 @@ async function main(): Promise<void> {
 			process.env.JOB_PHOTO_DIR || DEFAULT_PHOTO_DIR,
 		),
 		ready: async () => (await checkDatabase(handle.db)).ok,
+		pairing_key: pairingKeySource(pairingKeyPath(process.env)),
+		logger: createLogger({ level: process.env.LOG_LEVEL || "info" }),
 	});
 	for (const signal of ["SIGINT", "SIGTERM"] as const)
 		process.once(signal, () => {

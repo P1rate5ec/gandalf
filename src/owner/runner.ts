@@ -126,6 +126,11 @@ export class OwnerRunner {
 		return stopping;
 	}
 
+	/** Whether this runner is running the task now (in this process). */
+	holds(task_id: string): boolean {
+		return this.#live.has(task_id);
+	}
+
 	endControl(): void {
 		for (const task_id of this.#live.keys())
 			this.#o.registry.stopControl(task_id);

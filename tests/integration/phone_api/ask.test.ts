@@ -2,8 +2,15 @@
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, expect, test } from "vitest";
-import { appointments, ownerAgentApprovals } from "../../../src/db/schema.js";
+import {
+	appointments,
+	auditEvents,
+	ownerAgentApprovals,
+	ownerAgentPhonePairingCodes,
+	ownerAgentTasks,
+} from "../../../src/db/schema.js";
 import { proposeApproval } from "../../../src/services/owner/agent_approvals.js";
+import { createTask } from "../../../src/services/owner/agent_tasks.js";
 import { createPairingCode } from "../../../src/services/owner/phone_pairing.js";
 import { createRunner, delegate, RoleLlm, until } from "../owner/support.js";
 import { TEST_CARD } from "../services/support.js";
@@ -12,6 +19,7 @@ import {
 	type Harness,
 	harness,
 	type Json,
+	KEY,
 	random,
 	seed,
 } from "./support.js";
@@ -137,7 +145,7 @@ test("stop a running request", async () => {
 
 test("pair over HTTP: the code once, a token that works", async () => {
 	h = await harness();
-	const { code } = await createPairingCode(h.deps, random);
+	const { code } = await createPairingCode(h.deps, random, KEY);
 	const res = await h.app.inject({
 		method: "POST",
 		url: "/m/v1/pair",
@@ -313,4 +321,150 @@ test("assistant approval holding a card number: shown redacted, hashed as shown,
 		).body,
 	).toEqual({ outcome: "declined" });
 	expect(await stateOf(p, id)).toBe("declined");
+});
+
+// Review m6: the phone's requests are told apart from the owner page's in the record.
+// Review m4: stop-everything says what stopped here and what waits on another process.
+test("a phone request is recorded as owner_phone; stop-everything counts here and elsewhere", async () => {
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	const llm = new RoleLlm({
+		orchestrator: [
+			async () => {
+				await held;
+				return "late";
+			},
+		],
+	});
+	h = await harness({ runner: (deps) => createRunner(deps, llm) });
+	const p = h;
+	// Nothing live: nothing stopped, nothing pending.
+	expect((await p.post("/stop-everything")).body).toEqual({
+		stopped: true,
+		stopped_here: 0,
+		pending_elsewhere: 0,
+	});
+	const asked = await p.post("/ask", { text: "think hard" });
+	await until(
+		"running",
+		async () =>
+			(await p.get(`/ask/${asked.body.task_id}`)).body.state === "running",
+	);
+	const [mine] = await p.deps.db
+		.select()
+		.from(ownerAgentTasks)
+		.where(eq(ownerAgentTasks.id, asked.body.task_id));
+	expect(mine?.source).toBe("owner_phone");
+	// A task the owner server's runner holds (another process).
+	const elsewhere = await createTask(p.deps, {
+		request: "on the computer",
+		source: "assistant_page",
+		runner_id: "the-owner-server",
+	});
+	expect((await p.post("/stop-everything")).body).toEqual({
+		stopped: true,
+		stopped_here: 1,
+		pending_elsewhere: 1,
+	});
+	const [other] = await p.deps.db
+		.select()
+		.from(ownerAgentTasks)
+		.where(eq(ownerAgentTasks.id, elsewhere));
+	// Asked to stop; its own runner ends it at its next heartbeat.
+	expect(other?.stopRequestedAt).not.toBeNull();
+	release();
+	await until(
+		"stopped",
+		async () =>
+			(await p.get(`/ask/${asked.body.task_id}`)).body.state === "stopped",
+	);
+});
+
+// Review M2: the yes is decided only if the approval on record is still the one shown.
+test("assistant approval changed on record after it was shown: changed, never approved", async () => {
+	const raw = JSON.stringify({ ...args, purpose: "visit" });
+	const { p, id, shown } = await awkwardApproval(raw);
+	await p.deps.db
+		.update(ownerAgentApprovals)
+		.set({ payloadText: JSON.stringify({ ...args, purpose: "demolish" }) })
+		.where(eq(ownerAgentApprovals.id, id));
+	expect(
+		(
+			await p.post(`/approvals/${shown.id}`, {
+				answer: "approve",
+				shown_sha256: shown.payload_sha256,
+			})
+		).body,
+	).toEqual({ outcome: "changed" });
+	expect(await stateOf(p, id)).toBe("open");
+});
+
+// Review m7: a refusal that is not about the words is not reported as "the words changed".
+test("assistant approval whose record fails its integrity check: refused, not changed", async () => {
+	const raw = JSON.stringify({ ...args, purpose: "visit" });
+	const { p, id, shown } = await awkwardApproval(raw);
+	await p.deps.db
+		.update(ownerAgentApprovals)
+		.set({ payloadHash: "0".repeat(64) })
+		.where(eq(ownerAgentApprovals.id, id));
+	expect(
+		await p.post(`/approvals/${shown.id}`, {
+			answer: "approve",
+			shown_sha256: shown.payload_sha256,
+		}),
+	).toEqual({ status: 200, body: { outcome: "refused" } });
+	expect(await stateOf(p, id)).toBe("open");
+});
+
+const pairOver = (p: Harness, body: unknown) =>
+	p.app.inject({
+		method: "POST",
+		url: "/m/v1/pair",
+		headers: { "content-type": "application/json" },
+		payload: JSON.stringify(body),
+	});
+
+// Review m5: a long name is the phone's mistake, a 400, and never one of the five tries.
+test("pair over HTTP with a bad name: 400, and the code is not locked by it", async () => {
+	h = await harness();
+	const p = h;
+	const { code } = await createPairingCode(p.deps, random, KEY);
+	for (const device_name of ["x".repeat(61), "x".repeat(120), "   ", ""])
+		for (let i = 0; i < 5; i++) {
+			const res = await pairOver(p, { code, device_name });
+			expect(res.statusCode, device_name).toBe(400);
+			expect(res.json().error).toBe("bad_request");
+		}
+	const codes = await p.deps.db.select().from(ownerAgentPhonePairingCodes);
+	for (const c of codes) expect(c.failedAttempts).toBe(0);
+	expect(
+		(await pairOver(p, { code, device_name: "n".repeat(60) })).statusCode,
+	).toBe(200);
+});
+
+// Review n4: the phone unpairs itself.
+test("POST /unpair revokes the caller's own token, and only it", async () => {
+	h = await harness();
+	const p = h;
+	const { code } = await createPairingCode(p.deps, random, KEY);
+	const second = (await pairOver(p, { code, device_name: "Second" })).json();
+	const first = p.token;
+	const res = await p.post("/unpair");
+	expect(res).toEqual({ status: 200, body: { unpaired: true } });
+	expect(await p.get("/me")).toMatchObject({
+		status: 401,
+		body: { error: "unpaired" },
+	});
+	expect(await p.post("/unpair")).toMatchObject({ status: 401 });
+	p.token = second.token;
+	expect((await p.get("/me")).body.device_name).toBe("Second");
+	expect(first).not.toBe(second.token);
+	const audit = await p.deps.db
+		.select()
+		.from(auditEvents)
+		.where(eq(auditEvents.action, "phone_unpaired"));
+	expect(audit).toHaveLength(1);
+	expect(audit[0]?.data).toEqual({ via: "owner_phone" });
 });

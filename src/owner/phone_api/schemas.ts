@@ -7,7 +7,8 @@ export const sha = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const pairBody = z.strictObject({
 	code: z.string().min(1).max(32),
-	device_name: z.string().min(1).max(120),
+	// The service's own bound (deviceName): 1 to 60 characters once trimmed (review m5).
+	device_name: z.string().min(1).max(60),
 });
 export const decideBody = z.strictObject({
 	answer: z.enum(["approve", "decline"]),

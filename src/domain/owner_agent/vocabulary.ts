@@ -27,6 +27,8 @@ export const OWNER_TASK_SOURCES = Object.freeze([
 	"voice",
 	/** A standing task the owner approved; the owner server starts it. */
 	"schedule",
+	/** Asked from the owner's paired phone (`POST /ask`, migration 0020, review m6). */
+	"owner_phone",
 ] as const);
 export type OwnerTaskSource = (typeof OWNER_TASK_SOURCES)[number];
 

@@ -218,8 +218,20 @@ export async function phoneApprovals(
 	return { approvals: out, failed };
 }
 
+/**
+ * `changed`: what was shown is not what is there now (a hash, version or content mismatch).
+ * `refused` (review m7): the computer said no for another reason (a tampered record, a channel or
+ * act not permitted, an unknown code); nothing was done, and the owner answers it on the computer.
+ */
 export type Decision =
-	| { readonly outcome: "approved" | "declined" | "changed" | "expired" }
+	| {
+			readonly outcome:
+				| "approved"
+				| "declined"
+				| "changed"
+				| "expired"
+				| "refused";
+	  }
 	| {
 			readonly refused:
 				| "not_found"
@@ -240,7 +252,7 @@ const ofOwner = (
 	if ((Object.values(SEEN_CHANGED) as string[]).includes(message))
 		return { outcome: "changed" };
 	if (/expired|lapsed|too late/i.test(message)) return { outcome: "expired" };
-	return { outcome: "changed" };
+	return { outcome: "refused" };
 };
 
 const ofMessage = (
@@ -254,8 +266,10 @@ const ofMessage = (
 			return { refused: "not_found" };
 		case "not_waiting":
 			return { refused: "already_answered" };
-		default:
+		case "changed":
 			return { outcome: "changed" };
+		default:
+			return { outcome: "refused" };
 	}
 };
 
@@ -325,8 +339,11 @@ export async function decidePhoneApproval(
 			case "already_answered":
 			case "run_not_live":
 				return { refused: "already_answered" };
-			default:
+			case "hash_mismatch":
 				return { outcome: "changed" };
+			default:
+				// tampered, not_permitted, invalid_expiry, and any code added later.
+				return { outcome: "refused" };
 		}
 	}
 	// What is there now, made into words the same way as the list did.
@@ -369,17 +386,15 @@ export async function decidePhoneApproval(
 		case "follow_up":
 			if (item.expires_at !== null && item.expires_at <= services.clock.now())
 				return { outcome: "expired" };
+			// No shown hash on record: nothing binds a yes to these words (review m7: refused, not changed).
+			if (answer === "approve" && item.shown_sha256 === null)
+				return { outcome: "refused" };
 			return ofOwner(
-				answer === "approve"
-					? item.shown_sha256 === null
-						? {
-								ok: false,
-								error: { code: "not_allowed", message: SEEN_CHANGED.message },
-							}
-						: await approveShownFollowUp(services, {
-								queue_id: item.id,
-								payload_sha256: item.shown_sha256,
-							})
+				answer === "approve" && item.shown_sha256 !== null
+					? await approveShownFollowUp(services, {
+							queue_id: item.id,
+							payload_sha256: item.shown_sha256,
+						})
 					: await declineShownFollowUp(services, {
 							queue_id: item.id,
 							shown_sha256: item.shown_sha256,

@@ -77,7 +77,6 @@ interface NeedsYou {
 	link: Link;
 }
 
-const LIVE = new Set(["running", "waiting_approval", "waiting_owner"]);
 const ASK_STATES = new Set([
 	"running",
 	"waiting_approval",
@@ -161,9 +160,10 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 	app.get("/me", async (req) => {
 		const now = services.clock.now();
 		const beats = await readBeats(services);
-		// Nothing real can be sent while the delivery worker has never run, or says it is off.
-		const simulation =
-			beats.worker === null || sendingOf(beats.worker, now) === "off";
+		// Real sending is claimed only when the delivery worker says, freshly, that it is on
+		// (invariant 9, review m3): never run, off, silent, unreadable or ahead are all "not on".
+		const sending = sendingOf(beats.worker, now);
+		const simulation = sending !== "on";
 		return {
 			device_id: req.device?.id ?? "",
 			device_name: req.device?.name ?? "",
@@ -176,6 +176,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 				phone: null,
 			},
 			simulation,
+			sending,
 			drivers: surface.drivers.map((d) => ({ name: d.name, state: d.state })),
 		};
 	});
@@ -397,7 +398,7 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 			);
 		const made = await surface.submit(
 			body.data.text,
-			"assistant_page",
+			"owner_phone",
 			body.data.conversation_id,
 		);
 		if (!made.ok)
@@ -569,10 +570,14 @@ export function registerV1(app: FastifyInstance, ctx: PhoneContext): void {
 		};
 	});
 
+	// Review m4: says what was stopped here and what waits on another process, never a bare yes.
 	app.post("/stop-everything", async () => {
-		surface.endControl();
-		for (const task of await surface.tasks())
-			if (LIVE.has(task.state)) await surface.stop(task.id);
-		return { stopped: true as const };
+		const { stopped_here, pending_elsewhere } = await surface.stopEverything();
+		return {
+			// Kept for apps from before 2026-12-13: control here ended and every stop was asked.
+			stopped: true as const,
+			stopped_here,
+			pending_elsewhere,
+		};
 	});
 }

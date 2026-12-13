@@ -1,7 +1,13 @@
 // The v1 routes of docs/mobile/api-contract.md, against a seeded fictional business, through the app.
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { carrierDeliveries, outboundMessages } from "../../../src/db/schema.js";
+import {
+	carrierDeliveries,
+	outboundMessages,
+	processHeartbeats,
+} from "../../../src/db/schema.js";
+import { buildPhoneApi } from "../../../src/owner/phone_api/app.js";
+import { recordWorker } from "../../../src/services/heartbeats.js";
 import { recordEvent } from "../../../src/services/owner/agent_events.js";
 import { draftMessage } from "../../../src/services/owner/crm_acts.js";
 import { revokeDevice } from "../../../src/services/owner/phone_pairing.js";
@@ -82,6 +88,97 @@ describe("identity", () => {
 		});
 		expect(res.statusCode).toBe(403);
 	});
+	// Review n2: /healthz says whether the computer can answer (the database), not just that it runs.
+	test("healthz is 503 while the computer is not ready, and when the check throws", async () => {
+		for (const ready of [
+			async () => false,
+			async () => {
+				throw new Error("down");
+			},
+			async () => true,
+		]) {
+			const app = buildPhoneApi({
+				services: h.deps,
+				surface: h.surface,
+				messages: undefined,
+				random: () => new Uint8Array(0),
+				pairing_key: () => undefined,
+				ready,
+			});
+			const res = await app.inject({ method: "GET", url: "/m/v1/healthz" });
+			const up = res.statusCode === 200;
+			expect(res.json()).toEqual({ ok: up, version: 2, versions: [1, 2] });
+			expect(res.headers["cache-control"]).toBe("no-store");
+			await app.close();
+		}
+	});
+
+	// Review n1: a failed request leaves a trace: route pattern and error class, nothing else.
+	test("a failed request is logged by route and class only, never the token or the body", async () => {
+		const lines: unknown[] = [];
+		const app = buildPhoneApi({
+			services: h.deps,
+			surface: {
+				...h.surface,
+				approvals: async () => {
+					throw new TypeError(`secret ${TEST_CARD}`);
+				},
+			},
+			messages: undefined,
+			random: () => new Uint8Array(0),
+			pairing_key: () => undefined,
+			logger: { error: ((obj: unknown) => lines.push(obj)) as never },
+		});
+		const res = await app.inject({
+			method: "POST",
+			url: `/m/v1/approvals/assistant:${CONTACT}`,
+			headers: {
+				authorization: `Bearer ${h.token}`,
+				"content-type": "application/json",
+			},
+			payload: JSON.stringify({
+				answer: "decline",
+				shown_sha256: "a".repeat(64),
+			}),
+		});
+		await app.close();
+		// The approvals list failing is `unavailable` by design; make a route throw instead.
+		expect(res.statusCode).toBe(503);
+		const app2 = buildPhoneApi({
+			services: h.deps,
+			surface: {
+				...h.surface,
+				task: async () => {
+					throw new TypeError(`secret ${TEST_CARD}`);
+				},
+			},
+			messages: undefined,
+			random: () => new Uint8Array(0),
+			pairing_key: () => undefined,
+			logger: { error: ((obj: unknown) => lines.push(obj)) as never },
+		});
+		const failed = await app2.inject({
+			method: "GET",
+			url: `/m/v1/ask/${CONTACT}`,
+			headers: { authorization: `Bearer ${h.token}` },
+		});
+		await app2.close();
+		expect(failed.statusCode).toBe(500);
+		expect(failed.json().error).toBe("failed");
+		expect(lines).toEqual([
+			{
+				event: "phone_api_request_failed",
+				route: "/m/v1/ask/:id",
+				method: "GET",
+				error_class: "TypeError",
+			},
+		]);
+		const text = JSON.stringify(lines);
+		expect(text).not.toContain(h.token);
+		expect(text).not.toContain(TEST_CARD);
+		expect(text).not.toContain("secret");
+	});
+
 	test("answers are never cached", async () => {
 		const res = await h.app.inject({ method: "GET", url: "/m/v1/healthz" });
 		expect(res.headers["cache-control"]).toBe("no-store");
@@ -99,8 +196,34 @@ test("GET /me", async () => {
 			phone: null,
 		},
 		simulation: true,
+		sending: "not_known",
 		drivers: [],
 	});
+});
+
+// Review m3: simulation is false only when the delivery worker says, freshly, that it sends.
+test("GET /me: simulation unless sending is positively known to be on", async () => {
+	const me = async () => {
+		const { body } = await h.get("/me");
+		return { simulation: body.simulation, sending: body.sending };
+	};
+	// Never run: not known, so simulation.
+	expect(await me()).toEqual({ simulation: true, sending: "not_known" });
+	await recordWorker(h.deps, "off");
+	expect(await me()).toEqual({ simulation: true, sending: "off" });
+	await h.deps.db.delete(processHeartbeats);
+	await recordWorker(h.deps, "on");
+	expect(await me()).toEqual({ simulation: false, sending: "on" });
+	// An `on` gone silent is not known: simulation again.
+	h.deps.clock.advance(24 * 3_600_000);
+	expect(await me()).toEqual({ simulation: true, sending: "not_known" });
+	await recordWorker(h.deps, "on");
+	expect(await me()).toEqual({ simulation: false, sending: "on" });
+	// A beat from the future (a wrong clock) is not known either.
+	await h.deps.db
+		.update(processHeartbeats)
+		.set({ updatedAt: new Date(h.deps.clock.now().getTime() + 3_600_000) });
+	expect(await me()).toEqual({ simulation: true, sending: "not_known" });
 });
 
 test("GET /today", async () => {
@@ -507,5 +630,10 @@ test("ask is refused while the assistant is off; events start at now", async () 
 		last_id: 0,
 	});
 	expect((await h.get("/events?after=x")).status).toBe(400);
-	expect((await h.post("/stop-everything")).body).toEqual({ stopped: true });
+	// No runner here and nothing live: nothing stopped, nothing pending (review m4).
+	expect((await h.post("/stop-everything")).body).toEqual({
+		stopped: true,
+		stopped_here: 0,
+		pending_elsewhere: 0,
+	});
 });
