@@ -169,6 +169,13 @@
 			"when": 1797133261034,
 			"tag": "0024_phone_push",
 			"breakpoints": true
+		},
+		{
+			"idx": 26,
+			"version": "7",
+			"when": 1797151985307,
+			"tag": "0026_live_calls",
+			"breakpoints": true
 		}
 	]
 }

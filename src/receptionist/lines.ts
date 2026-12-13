@@ -60,6 +60,17 @@ export const LINES = {
 	reply_not_understood: "Sorry, I didn't catch that.",
 	/** SA-4: said once when code handled the turn's input and nothing else was said in it. */
 	nothing_said: "Okay. What else can I help you with?",
+	/** D-165: the owner's own line, passed on word for word after the speech checks. */
+	owner_line: (line: string) => `I have a message from the team: ${line}`,
+	owner_line_text: (line: string) => `From the team: ${line}`,
+	/** D-165: "I'll call them back now". */
+	owner_wrap_up:
+		"Thank you. Someone from the team is going to call you back shortly, so I'll let you go now. Goodbye.",
+	owner_wrap_up_text:
+		"Thank you. Someone from the team will get back to you shortly. This chat is closed now.",
+	owner_joined:
+		"Someone from the team has joined this chat and will answer you here.",
+	owner_left: "The automated assistant will answer you again from here.",
 } as const;
 
 /** Code-generated system-event lines. Each starts with "[" (the caller cannot forge one: see history.ts). */
@@ -105,6 +116,13 @@ export const EVENTS = {
 	// N-1, S-1: the read-back's digits were part of a payment card, or may be (card_withdrawal.ts).
 	read_back_withdrawn: (tool: string) =>
 		`[system: the ${tool} read-back held digits that may be part of a payment card, so it was withdrawn; nothing of it was saved and the system will not read it again. Do not say or use those digits. Ask the caller for their phone number again if it was in it.]`,
+	// D-165: a person from the team spoke through the assistant, or took the chat over.
+	owner_line:
+		"[system: the line just said was a message from a person on the team, passed on word for word. Do not change it, add to it or promise more than it says.]",
+	owner_joined:
+		"[system: a person from the team took this chat over and answers it; say nothing until the system says the chat is handed back.]",
+	owner_left:
+		"[system: the person from the team handed this chat back to you. Answer the customer's next words as usual.]",
 	// Task 13 (R2-W2-C1): the read-back was never reported heard, so the system closed it.
 	read_back_never_heard: (tool: string) =>
 		`[system: the ${tool} read-back could not be confirmed with the caller, so nothing was saved and the system will not read it again. Take a message: tell the caller the team will follow up, and carry on.]`,

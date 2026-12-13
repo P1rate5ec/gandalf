@@ -26,6 +26,7 @@ async function missed(setting?: string, secret?: string, config = SITE) {
 	w = await createWorld(
 		{
 			missed_call_wait_minutes: 5,
+			missed_call_text_back_sending: "automatic",
 			...(setting === undefined ? {} : { booking_link: setting }),
 		},
 		config,

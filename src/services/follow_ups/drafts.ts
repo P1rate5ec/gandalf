@@ -52,6 +52,11 @@ export interface Draft {
 	readonly run: DraftRun | null;
 	/** What stands behind a stated amount: an offer policy, or the issued invoice itself. */
 	readonly offer: { kind: OfferKind | "invoice"; version_id: string } | null;
+	/**
+	 * D-165: the owner asked to approve each of these sends himself; the yes covers this version
+	 * (the approved template's id), so a changed template needs a new yes.
+	 */
+	readonly approval: { version_id: string } | null;
 }
 
 export interface Builder {
@@ -167,6 +172,7 @@ export function draft(parts: DraftParts): Draft {
 		excluded: null,
 		run: null,
 		offer: null,
+		approval: null,
 		...parts,
 	};
 }

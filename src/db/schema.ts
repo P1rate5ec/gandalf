@@ -483,6 +483,8 @@ export * from "./schema_follow_ups.js";
 /* When the clock last ran and the delivery worker's word (migration 0018). */
 export * from "./schema_heartbeats.js";
 export * from "./schema_jobs.js";
+/** The owner's word into a live call or chat (migration 0026, lane livecalls, D-165). */
+export * from "./schema_live.js";
 /* The back office: price book, estimates, invoices, suppliers, job photos. */
 export * from "./schema_office.js";
 /** The owner agent (migration 0010). */

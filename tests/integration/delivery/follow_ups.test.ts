@@ -115,7 +115,10 @@ test("quiet hours at the moment of delivery hold it", async () => {
 // H2 (review of 2026-11-24): the words hold the website's link, so the sender needs its key too.
 test("a message with a booking link goes from a process that has the key; without it, it waits", async () => {
 	const w = await createWorld(
-		{ missed_call_wait_minutes: 5 },
+		{
+			missed_call_wait_minutes: 5,
+			missed_call_text_back_sending: "automatic",
+		},
 		{ ...CONFIG, website: { address: "https://build.example" } },
 	);
 	d = await createDelivery({}, w);

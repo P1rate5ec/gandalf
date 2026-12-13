@@ -155,6 +155,9 @@ export class LiveCalls {
 				...(this.deps.owner_alerts === undefined
 					? {}
 					: { owner_alerts: this.deps.owner_alerts }),
+				...(this.deps.live_requests === undefined
+					? {}
+					: { live_requests: this.deps.live_requests }),
 			},
 			{ ...params, is_simulated: false },
 		);
@@ -343,6 +346,20 @@ export class LiveCalls {
 			(session, signal) => session.noteTransferResult(result, signal),
 			(live) => (live.late ? late(live) : undefined),
 		);
+	}
+
+	/**
+	 * D-165: a turn that carries out only the owner's open requests (web chat polls for them). A
+	 * call whose turn is running answers nothing now (the next turn takes the requests); an unknown
+	 * or ended call is a 404.
+	 */
+	ownerTurn(id: string): AsyncGenerator<OutputEvent> | undefined {
+		const live = this.liveOrNotFound(id);
+		if (live.lock.busy || live.session.ownerTurn === undefined)
+			return undefined;
+		return this.turn(id, async function* (session, signal) {
+			if (session.ownerTurn !== undefined) yield* session.ownerTurn(signal);
+		});
 	}
 
 	/** A /spoken report: it waits behind the running turn and earlier reports of the call. */

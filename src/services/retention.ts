@@ -20,6 +20,7 @@ import {
 	contacts,
 	jobSites,
 	leads,
+	liveCallRequests,
 	outboundMessages,
 	productRequests,
 	tasks,
@@ -247,6 +248,19 @@ export async function purgeExpiredTranscripts(
 							),
 						)
 						.returning({ id: callTurns.id });
+		// The owner's lines into those calls (D-165) expire with their transcript.
+		if (oldCalls.length > 0)
+			await tx
+				.update(liveCallRequests)
+				.set({ text: EXPIRED })
+				.where(
+					and(
+						inArray(liveCallRequests.callId, oldCalls),
+						eq(liveCallRequests.kind, "say"),
+						ne(liveCallRequests.text, EXPIRED),
+						ne(liveCallRequests.text, DELETED),
+					),
+				);
 		await recordAudit(tx, {
 			actor_type: "system",
 			action: "transcripts_purged",

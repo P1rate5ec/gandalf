@@ -51,6 +51,9 @@ const SETTINGS: Partial<Record<SettingKey, unknown>> = {
 	owner_alert_addresses: ["+14165550199"],
 	owner_alert_interval_minutes: 10,
 	missed_call_wait_minutes: 5,
+	// The test drive shows a text-back going (into the simulated outbox) without a yes each time;
+	// a real line starts with "owner_approves_each" (D-165).
+	missed_call_text_back_sending: "automatic",
 	booking_link: "https://book.example/visit",
 	reminder_offsets_minutes: { estimate_visit: [1440], pickup: [1440] },
 	no_show_wait_minutes: 60,

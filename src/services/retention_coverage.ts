@@ -78,6 +78,8 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 	"inbound_messages.from_address",
 	"inbound_messages.from_normal",
 	"inbound_messages.body",
+	// The owner's line into a live call (D-165): purged and erased with the call's turns.
+	"live_call_requests.text",
 	"contact_timezones.timezone",
 	// The resale desk (retention_resale.ts).
 	"stock_items.owner_words",
@@ -117,6 +119,11 @@ export const PERSONAL_DATA_COLUMNS: readonly string[] = [
 ];
 
 export const NOT_PERSONAL_COLUMNS: readonly string[] = [
+	// The owner's word into a live call (D-165): kinds, who asked, outcomes and fixed codes.
+	"live_call_requests.kind",
+	"live_call_requests.requested_via",
+	"live_call_request_outcomes.outcome",
+	"live_call_request_outcomes.reason",
 	// The owner's connections (D-157): names, states, his own account, scopes, codes and ids.
 	"connections.name",
 	"connections.state",
