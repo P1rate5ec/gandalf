@@ -352,10 +352,12 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 		expect(await deps.db.select().from(inboundMessages)).toHaveLength(2);
 	});
 
-	// Review F-6: a STOP by email opts out only an address that is exactly a contact's stored one;
-	// anything else is held for the owner (stop_uncertain). A forged From is still possible: Gmail's
-	// SPF/DKIM verdicts are not read (FL-224).
-	test("a STOP from an address that is not exactly the contact's stored one is held for the owner, not an opt-out", async () => {
+	// Review F-6, re-review N-4 (D-163): a STOP by email opts out at once only when the sender is
+	// exactly one contact's stored address, compared in full without regard to letter case (the
+	// stored one may be as typed). Any other sender, or an address two contacts share, is held for
+	// the owner (stop_uncertain). A forged From is still possible: Gmail's SPF/DKIM verdicts are not
+	// read (FL-224).
+	test("a STOP from one contact's stored address (any letter case) is an opt-out; an address two contacts share is held for the owner", async () => {
 		await deps.db.insert(contacts).values({
 			id: "00000000-0000-4000-8000-0000000000d1",
 			fullName: "Pat Mixed",
@@ -363,22 +365,42 @@ describe("Gmail: inquiries in, replies drafted for a yes, never sent", () => {
 			createdAt: START,
 			updatedAt: START,
 		});
-		w.gmail.add(GANDALF, inquiry("s1", "pat.mixed@example.test", "STOP"));
+		// An address two contacts hold (in different case): held for the owner.
+		await deps.db.insert(contacts).values([
+			{
+				id: "00000000-0000-4000-8000-0000000000d2",
+				fullName: "Duo One",
+				email: "duo@example.test",
+				createdAt: START,
+				updatedAt: START,
+			},
+			{
+				id: "00000000-0000-4000-8000-0000000000d3",
+				fullName: "Duo Two",
+				email: "Duo@Example.test",
+				createdAt: START,
+				updatedAt: START,
+			},
+		]);
+		w.gmail.add(GANDALF, inquiry("s2", "DUO@example.test", "STOP"));
 		await syncConnection(deps, w.kit, "gmail");
-		const [held] = await deps.db.select().from(inboundMessages);
-		expect(held?.classification).toBe("stop_uncertain");
+		const duo = (await deps.db.select().from(inboundMessages)).find(
+			(m) => m.providerMessageId === "s2",
+		);
+		expect(duo?.classification).toBe("stop_uncertain");
 		expect(await deps.db.select().from(messageOptOuts)).toEqual([]);
 		const asked = await deps.db.select().from(tasks);
 		expect(asked.map((t) => t.title)).toContain(
 			"A STOP came from an address that is not exactly one on file",
 		);
-		// The exact stored address: an opt-out at once.
-		await deps.db
-			.update(contacts)
-			.set({ email: "pat.mixed@example.test" })
-			.where(eq(contacts.id, "00000000-0000-4000-8000-0000000000d1"));
-		w.gmail.add(GANDALF, inquiry("s2", "pat.mixed@example.test", "STOP"));
+		// Pat's stored address, stored as typed in mixed case: an opt-out at once.
+		w.gmail.add(GANDALF, inquiry("s3", "PAT.MIXED@example.test", "STOP"));
 		await syncConnection(deps, w.kit, "gmail");
+		const pat = (await deps.db.select().from(inboundMessages)).find(
+			(m) => m.providerMessageId === "s3",
+		);
+		expect(pat?.classification).toBe("stop");
+		expect(pat?.contactId).toBe("00000000-0000-4000-8000-0000000000d1");
 		expect(await deps.db.select().from(messageOptOuts)).toHaveLength(1);
 	});
 

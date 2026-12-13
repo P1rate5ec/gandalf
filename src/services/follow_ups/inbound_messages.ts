@@ -38,9 +38,10 @@ export type InboundMessageInput = z.input<typeof inputSchema>;
 
 export interface InboundOptions {
 	/**
-	 * A STOP is an opt-out only when exactly one contact's stored address is, character for
-	 * character (after trimming), the sender's; otherwise it is held as uncertain for the owner
-	 * (review F-6, D-161). For mail read from Gmail, whose From line anyone can write.
+	 * A STOP is an opt-out only when exactly one contact's stored address is the sender's, in full
+	 * (after trimming, letter case aside: re-review N-4, D-163); otherwise it is held as uncertain
+	 * for the owner (review F-6, D-161). For mail read from Gmail, whose From line anyone can write
+	 * (FL-224: no sender authentication is read).
 	 */
 	readonly stop_needs_exact_contact?: boolean;
 }
@@ -137,11 +138,18 @@ export async function recordInboundMessage(
 			address === null ? [] : await contactsAt(tx, input.channel, address);
 		const matches = found.map((row) => row.id);
 		const contact_id = matches.length === 1 ? (matches[0] ?? null) : null;
-		// F-6: held, not honoured, unless the sender is exactly one contact's stored address.
+		// F-6, re-review N-4 (D-163): held, not honoured, unless the sender is exactly one contact's
+		// stored address: the full address, compared without regard to letter case (the sender is
+		// lower-cased, the stored one may be as typed), and nothing else loosened. This proves only
+		// that the From header names that address, not who sent it (FL-224).
 		const unproven =
 			first === "stop" &&
 			options.stop_needs_exact_contact === true &&
-			!(found.length === 1 && found[0]?.stored?.trim() === address);
+			!(
+				found.length === 1 &&
+				address !== null &&
+				found[0]?.stored?.trim().toLowerCase() === address.toLowerCase()
+			);
 		const classification = unproven ? "stop_uncertain" : first;
 		const inserted = await tx
 			.insert(inboundMessages)
