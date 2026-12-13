@@ -22,7 +22,7 @@ import { draftMessage } from "./crm_acts.js";
  * engine's function 1 (src/services/follow_ups/builders_calls.ts): its switch (off until he turns
  * it on), the words (an approved template; saving his words is his approval of them), and whether
  * each text waits for his yes (the default) or goes by itself. Either way the engine keeps quiet
- * hours, STOP, consent, one text per number per day, and sends only into the simulated outbox or
+ * hours, STOP, consent, at most one text per missed call, and sends only into the simulated outbox or
  * through the delivery worker when its own settings are on. And a reply by text from a thread.
  */
 

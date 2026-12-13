@@ -2149,3 +2149,25 @@ counts: `docs/sessions/2026-12-13-myco-gaps-review-fixes.md`, addendum "Re-revie
 | FL-243 | Erasing the two holders of one email address at the same moment keeps their connection rows until the 30-day purge (V-4) | open, 2026-12-13 |
 | FL-244 | Over the 8000-character cap, an empty style observation is still stored and edit signals count every word as added; no caller reaches the cap today (V-5; corrects FL-239's "learns nothing") | open, 2026-12-13 |
 | FL-245 | A spoken email with more than eight "dot" parts keeps its first parts before the stripped address (V-6); only style learning reads the result, through a fixed vocabulary | open, 2026-12-13 |
+
+## 2026-12-13: live calls, missed-call text-back, reply by text (lane livecalls, D-165)
+
+Proof (this machine, 2026-12-13): `tests/integration/livecalls/` (a simulated voice call through the brain's
+carrier transport and through the test phone, a web chat through the site, text-back through the follow-up
+engine, the phone routes), `tests/integration/http/admin_live.test.ts`, `tests/security/livecalls_boundary.test.ts`,
+`tests/unit/livecalls/owner_line.test.ts` on PGlite with a scripted model and fake carrier; mobile
+`src/__tests__/livecalls.test.tsx` against the mock computer. Implemented and tested in simulation only: no real
+call, text, carrier, phone or browser was used. Commands and counts: `docs/sessions/2026-12-13-livecalls.md`.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-260 | The owner's word reaches a voice call only at the call's next turn: when the caller next stops talking, or at the receptionist's silence prompt. While the caller talks, or while a reply is being spoken, it waits; nothing interrupts the receptionist mid-sentence. A line waits at most until the call ends, then shows `not_reached` | open, named 2026-12-13 |
+| FL-261 | Who holds a web chat (taken over or not) is kept in the brain's memory for that conversation, rebuilt from nothing after a brain restart: after a restart the receptionist answers again although the owner's view still says he holds it, until he hands it back and takes it over again | open, named 2026-12-13 |
+| FL-262 | The live feed is polled (phone every 2 to 4 seconds, the computer's page by its Refresh link, the visitor's chat every 5 seconds while it has a message). No push, no server-sent events; a busy computer sees one `GET /live/:id` per open phone screen every 2 seconds | open, named 2026-12-13 |
+| FL-263 | Face ID before the owner's first act into a live call is asked by the phone only; the computer accepts any paired phone's request, as for other phone acts that are not approvals | open, named 2026-12-13 |
+| FL-264 | "What they seem to want" is read by code from what the call has stored (leads, read-backs waiting, product requests, callback task, urgent flag); before the receptionist stores anything it says "Not clear yet." even when the caller has said a lot | open, named 2026-12-13 |
+| FL-265 | Missed-call text-back sends only within the follow-up engine's switches and delivery settings, all off by default; with `automatic` chosen a text is put in the outbox with no per-send yes. The consent basis for texting a number that called but never spoke (implied by the call itself) is a legal question for counsel before a real line is used (as `docs/decisions/open_questions.md` keeps for texting in general) | open, named 2026-12-13 |
+| FL-266 | Changing the default of `missed_call_text_back_sending` to `owner_approves_each` changes what a line that already had function 1 on does: its missed-call texts now wait in Approve. The test drive (`scenario_seed`) sets `automatic` to keep its walk-through | open, named 2026-12-13 |
+| FL-267 | A reply by text is drafted only in reply to the contact's last inbound text, to the number on the contact; a contact who texted from another number than the stored one gets the reply at the stored number | open, named 2026-12-13 |
+| FL-268 | Migration `0026_live_calls` was made on top of `0024`; lane 0025 is another lane's. Merging both needs the drizzle journal and the 0026 snapshot's `prevId` reconciled (re-run `pnpm db:generate` after both are in, check it makes nothing) | open, named 2026-12-13 |
+| FL-269 | The owner's line is checked by the spoken-claims guard with an empty ledger on the computer and again by the brain with the call's ledger. Money, said in digits or in words ("about four hundred dollars"), is refused; a time ("Tuesday at 10") or a phone number ("555-0100") is not a figure to the guard and is said as written. The guard covers what it covers for the receptionist's own lines, no more | open, named 2026-12-13 |

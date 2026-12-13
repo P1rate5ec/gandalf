@@ -145,7 +145,7 @@ export default function TextBackScreen({ confirm }: { confirm?: (p: string) => P
 					<Txt variant="small" muted>
 						{r.data.quiet_hours ? `Never between ${r.data.quiet_hours.start} and ${r.data.quiet_hours.end}. ` : ""}
 						{r.data.wait_minutes !== null ? `Sent ${r.data.wait_minutes} minutes after the missed call. ` : ""}
-						One text per number per day; never to anyone who replied STOP.
+						At most one text per missed call; never to anyone who replied STOP.
 					</Txt>
 				</ScrollView>
 			)}
