@@ -21,6 +21,31 @@ const MAINTAIN_SERVER_VERSION_NUM = 170000;
  */
 export const NO_ACCESS_PREFIX = "owner_agent_phone_";
 
+/**
+ * What the public role (the processes a stranger reaches) may not touch at all, not even read
+ * (review F-2 of 2026-12-13, D-161): the owner's connection drafts and invoices (reply bodies,
+ * customer names and addresses, amounts), the message ids read from his mailbox, his routines and
+ * their results, and what was learned of his writing style. No public process reads them (traced
+ * 2026-12-13, docs/database_roles.md); the office role reads and writes them. `connections` and
+ * `connection_busy` stay readable: booking reads the calendar's busy times (D-157).
+ */
+export const PUBLIC_NO_ACCESS_NAMES = [
+	"connection_drafts",
+	"connection_invoices",
+	"connection_seen",
+	"owner_routine_runs",
+	"owner_routines",
+] as const;
+/** As above, by prefix, so a new style table is covered without a list. */
+export const PUBLIC_NO_ACCESS_PREFIXES = ["writing_style_"] as const;
+
+/**
+ * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
+ * UI, which writes the owner's records but never the owner agent's, and which must not own the
+ * tables either (an owner can switch the append-only triggers off).
+ */
+export type RuntimeKind = "public" | "office";
+
 /** An unquoted-safe PostgreSQL role name: lower case, at most 63 bytes. */
 export const ROLE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
@@ -47,6 +72,7 @@ export type RoleProblem =
 	| "can_set_replication_role"
 	| "unsafe_default_privileges"
 	| "reads_phone_secrets"
+	| "reads_owner_records"
 	| "append_only_triggers_not_enabled"
 	| "not_found";
 
@@ -253,6 +279,16 @@ select
       and (pg_catalog.has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
            or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
   ) as reads_phone_secrets,
+  exists (
+    select 1 from m cross join pg_catalog.pg_class c
+    where c.relnamespace = (select pub.oid from pub)
+      and c.relkind in ('r', 'p')
+      and (c.relname::pg_catalog.text = any ($3::pg_catalog.text[])
+           or exists (select 1 from pg_catalog.unnest($4::pg_catalog.text[]) as p(prefix)
+                      where pg_catalog.starts_with(c.relname::pg_catalog.text, p.prefix)))
+      and (pg_catalog.has_table_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+           or pg_catalog.has_any_column_privilege(m.oid, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
+  ) as reads_owner_records,
   (
     select pg_catalog.count(*) from pg_catalog.pg_trigger t
     join pg_catalog.pg_class c on c.oid = t.tgrelid
@@ -288,10 +324,13 @@ const RELATION_PROBLEMS = [
 	"can_set_replication_role",
 	"unsafe_default_privileges",
 	"reads_phone_secrets",
+	"reads_owner_records",
 ] as const satisfies readonly RoleProblem[];
 
 /**
- * Problems in the order of RoleProblem; [] when the role is safe. A role that does not
+ * Problems in the order of RoleProblem; [] when the role is safe. `kind` says whose role it is:
+ * a public one (the default, so a caller that does not say is held to the stricter rule) may not
+ * touch PUBLIC_NO_ACCESS_NAMES and _PREFIXES (`reads_owner_records`); an office one may. A role that does not
  * exist is ["not_found"] (after a version problem, if any). A missing owner role throws
  * OwnerRoleNotFoundError. An unreadable version, a missing row, a NULL or an unexpected
  * value throws: it never returns [] by default.
@@ -299,8 +338,11 @@ const RELATION_PROBLEMS = [
 export async function checkRuntimeRole(
 	query: Query,
 	roles: RuntimeRoles,
+	kind: RuntimeKind = "public",
 ): Promise<RoleProblem[]> {
 	validateRoles(roles);
+	if (kind !== "public" && kind !== "office")
+		throw new Error("checkRuntimeRole: kind is public or office");
 	const problems: RoleProblem[] = [];
 
 	const raw = (await oneRow(query, VERSION_SQL, [], "the server version")).v;
@@ -337,7 +379,12 @@ export async function checkRuntimeRole(
 	const relations = await oneRow(
 		query,
 		relationsSql(version),
-		[roles.runtime_role, roles.owner_role],
+		[
+			roles.runtime_role,
+			roles.owner_role,
+			kind === "public" ? [...PUBLIC_NO_ACCESS_NAMES] : [],
+			kind === "public" ? [...PUBLIC_NO_ACCESS_PREFIXES] : [],
+		],
 		"the role relations",
 	);
 	for (const problem of RELATION_PROBLEMS) {

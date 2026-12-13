@@ -5,7 +5,10 @@ import { openSession } from "./client.js";
 import {
 	checkRuntimeRole,
 	NO_ACCESS_PREFIX,
+	PUBLIC_NO_ACCESS_NAMES,
+	PUBLIC_NO_ACCESS_PREFIXES,
 	type RoleProblem,
+	type RuntimeKind,
 	type RuntimeRoles,
 	validateRoles,
 } from "./runtime_role_check.js";
@@ -26,8 +29,11 @@ export {
 	MIN_SERVER_VERSION_NUM,
 	NO_ACCESS_PREFIX,
 	OwnerRoleNotFoundError,
+	PUBLIC_NO_ACCESS_NAMES,
+	PUBLIC_NO_ACCESS_PREFIXES,
 	ROLE_NAME,
 	type RoleProblem,
+	type RuntimeKind,
 	type RuntimeRoles,
 } from "./runtime_role_check.js";
 
@@ -36,6 +42,8 @@ export const FIXED_BY_GRANTS: readonly RoleProblem[] = Object.freeze([
 	"create_on_public",
 	// Statement 9 takes it away; a role granted before 2026-12-13 holds SELECT there.
 	"reads_phone_secrets",
+	// Statement 9 of the public kind takes it away (review F-2, D-161), likewise.
+	"reads_owner_records",
 ] as const);
 
 /** How many statements runtimeRoleStatements builds. */
@@ -132,11 +140,27 @@ export const NO_ACCESS_TABLES: readonly string[] = Object.freeze(
 );
 
 /**
- * "public" is the role of the processes a stranger reaches. "office" is that of the inspection
- * UI, which writes the owner's records but never the owner agent's, and which must not own the
- * tables either (an owner can switch the append-only triggers off).
+ * What the public role may not touch at all on top of the phone tables (review F-2, D-161): the
+ * declared tables named in PUBLIC_NO_ACCESS_NAMES or starting with PUBLIC_NO_ACCESS_PREFIXES.
  */
-export type RuntimeKind = "public" | "office";
+export const PUBLIC_NO_ACCESS_TABLES: readonly string[] = Object.freeze(
+	ALL_TABLES.filter(
+		(name) =>
+			(PUBLIC_NO_ACCESS_NAMES as readonly string[]).includes(name) ||
+			PUBLIC_NO_ACCESS_PREFIXES.some((prefix) => name.startsWith(prefix)),
+	),
+);
+
+/** The ninth statement's list for a kind: the phone tables, and for public the owner records too. */
+export function noAccessTables(kind: RuntimeKind): readonly string[] {
+	return kind === "office"
+		? NO_ACCESS_TABLES
+		: ALL_TABLES.filter(
+				(name) =>
+					NO_ACCESS_TABLES.includes(name) ||
+					PUBLIC_NO_ACCESS_TABLES.includes(name),
+			);
+}
 
 /** What the role of this kind reads and never writes: the eighth statement's list. */
 export function readOnlyTables(kind: RuntimeKind): readonly string[] {
@@ -147,7 +171,8 @@ export function readOnlyTables(kind: RuntimeKind): readonly string[] {
 
 /**
  * The nine grant statements; the first seven are copy fixed by the plan. Re-run them after every
- * migration. The ninth comes last so that it wins over the third's SELECT and the default
+ * migration. The ninth takes everything on noAccessTables(kind) (the phone tables, and for the
+ * public kind the owner records of D-161). It comes last so that it wins over the third's SELECT and the default
  * privileges' SELECT on a table added since.
  */
 export function runtimeRoleStatements(
@@ -163,7 +188,9 @@ export function runtimeRoleStatements(
 	const readOnly = readOnlyTables(kind)
 		.map((t) => `public."${t}"`)
 		.join(", ");
-	const noAccess = NO_ACCESS_TABLES.map((t) => `public."${t}"`).join(", ");
+	const noAccess = noAccessTables(kind)
+		.map((t) => `public."${t}"`)
+		.join(", ");
 	if (noAccess === "")
 		throw new Error("runtimeRoleStatements: no phone tables are declared");
 	return [
@@ -199,7 +226,7 @@ export async function applyRuntimeGrants(
 
 	await client.query("BEGIN");
 	try {
-		const before = (await checkRuntimeRole(query, roles)).filter(
+		const before = (await checkRuntimeRole(query, roles, kind)).filter(
 			(problem) => !FIXED_BY_GRANTS.includes(problem),
 		);
 		if (before.length > 0) {
@@ -207,7 +234,7 @@ export async function applyRuntimeGrants(
 			return { ok: false, stage: "before", problems: before };
 		}
 		for (const statement of statements) await client.query(statement);
-		const after = await checkRuntimeRole(query, roles);
+		const after = await checkRuntimeRole(query, roles, kind);
 		if (after.length > 0) {
 			await client.query("ROLLBACK");
 			return { ok: false, stage: "after", problems: after };

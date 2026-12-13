@@ -162,11 +162,13 @@ test("E: member of pg_write_all_data", async () => {
 		await b.admin(`GRANT pg_write_all_data TO ${b.runtime}`);
 		// member_of_privileged: a listed predefined role. excess_table_privileges: it holds
 		// UPDATE and DELETE on every table, the append-only ones included. reads_phone_secrets:
-		// the phone tables among them (review M1, 2026-12-13).
+		// the phone tables among them (review M1, 2026-12-13). reads_owner_records: the owner's
+		// records too (review F-2, D-161).
 		expect(await checkRuntimeRole(b.q, b.roles)).toEqual([
 			"member_of_privileged",
 			"excess_table_privileges",
 			"reads_phone_secrets",
+			"reads_owner_records",
 		]);
 		// The DELETE privilege is real: only the trigger stops it (23001, not 42501).
 		expect(await b.bypass("runtime", "DELETE FROM audit_events")).toBe("23001");

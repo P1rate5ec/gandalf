@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import {
 	NO_ACCESS_TABLES,
+	noAccessTables,
+	PUBLIC_NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
 	WORKER_WRITE_TABLES,
@@ -29,6 +31,9 @@ const ROLES = { runtime_role: "nick_runtime", owner_role: "nick_owner" };
 /** The ninth: nothing at all on the owner's phones and pairing codes. */
 const NO_ACCESS_REVOKE =
 	'REVOKE ALL ON TABLE public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens" FROM "nick_runtime";';
+/** The public kind's ninth (review F-2, D-161): the phone tables and the owner's records. */
+const PUBLIC_NO_ACCESS_REVOKE =
+	'REVOKE ALL ON TABLE public."connection_drafts", public."connection_invoices", public."connection_seen", public."owner_agent_phone_devices", public."owner_agent_phone_pairing_codes", public."owner_agent_phone_push_items", public."owner_agent_phone_push_messages", public."owner_agent_phone_push_tokens", public."owner_routine_runs", public."owner_routines", public."writing_style_observations", public."writing_style_settings" FROM "nick_runtime";';
 const revoked = (kind?: "public" | "office") =>
 	[
 		...(runtimeRoleStatements(ROLES, kind)[7] ?? "").matchAll(
@@ -51,7 +56,42 @@ describe("runtimeRoleStatements", () => {
 		expect(built.slice(0, 7)).toEqual(EXPECTED);
 		expect(built).toHaveLength(9);
 		expect(built[7]).toMatch(OWNER_REVOKE);
-		expect(built[8]).toBe(NO_ACCESS_REVOKE);
+		// The default kind is public.
+		expect(built[8]).toBe(PUBLIC_NO_ACCESS_REVOKE);
+		expect(runtimeRoleStatements(ROLES, "office")[8]).toBe(NO_ACCESS_REVOKE);
+	});
+
+	// Review F-2 (2026-12-13, D-161): drafts, customer invoices, mailbox ids, routines and the
+	// learned style are the owner's; the processes a stranger reaches read none of them.
+	test("the public kind's ninth also takes the owner's records; the office keeps them; booking keeps the calendar", () => {
+		expect([...PUBLIC_NO_ACCESS_TABLES].sort()).toEqual([
+			"connection_drafts",
+			"connection_invoices",
+			"connection_seen",
+			"owner_routine_runs",
+			"owner_routines",
+			"writing_style_observations",
+			"writing_style_settings",
+		]);
+		// Every declared style table, a new one too.
+		for (const name of declared().filter((n) => n.startsWith("writing_style_")))
+			expect(PUBLIC_NO_ACCESS_TABLES).toContain(name);
+		// Booking reads the calendar's busy times (src/services/booking.ts calendarBusy).
+		for (const name of ["connections", "connection_busy"]) {
+			expect(declared()).toContain(name);
+			expect(noAccessTables("public")).not.toContain(name);
+		}
+		expect([...noAccessTables("public")].sort()).toEqual(
+			[...NO_ACCESS_TABLES, ...PUBLIC_NO_ACCESS_TABLES].sort(),
+		);
+		expect(noAccessTables("office")).toEqual(NO_ACCESS_TABLES);
+		for (const table of PUBLIC_NO_ACCESS_TABLES) {
+			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
+			expect(WORKER_WRITE_TABLES as readonly string[]).not.toContain(table);
+		}
+		const built = runtimeRoleStatements(ROLES, "public");
+		expect(built.at(-1)).toBe(PUBLIC_NO_ACCESS_REVOKE);
+		expect(built.indexOf(PUBLIC_NO_ACCESS_REVOKE)).toBe(built.length - 1);
 	});
 
 	// Review M1 (2026-12-13): a public process read pairing-code digests and broke them offline.
@@ -72,10 +112,16 @@ describe("runtimeRoleStatements", () => {
 		);
 		for (const kind of ["public", "office"] as const) {
 			const built = runtimeRoleStatements(ROLES, kind);
-			expect(built.at(-1), kind).toBe(NO_ACCESS_REVOKE);
+			const last = built.at(-1) ?? "";
+			for (const table of NO_ACCESS_TABLES)
+				expect(last, `${kind} ${table}`).toContain(`public."${table}"`);
+			expect(last, kind).toMatch(/^REVOKE ALL ON TABLE /);
 			// Nothing after it grants them back.
-			expect(built.indexOf(NO_ACCESS_REVOKE), kind).toBe(built.length - 1);
+			expect(built.indexOf(last), kind).toBe(built.length - 1);
 		}
+		expect(runtimeRoleStatements(ROLES, "office").at(-1)).toBe(
+			NO_ACCESS_REVOKE,
+		);
 		for (const table of NO_ACCESS_TABLES) {
 			expect(PUBLIC_WRITE_TABLES as readonly string[]).not.toContain(table);
 			expect(WORKER_WRITE_TABLES as readonly string[]).not.toContain(table);

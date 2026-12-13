@@ -7,7 +7,9 @@ import {
 	applyRuntimeGrants,
 	checkRuntimeRole,
 	NO_ACCESS_TABLES,
+	noAccessTables,
 	OWNER_ONLY_TABLES,
+	PUBLIC_NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	runtimeRoleStatements,
 } from "../../src/db/runtime_role.js";
@@ -219,13 +221,14 @@ test("the server refuses the runtime role every write on every owner-only table"
 		expect(
 			await sqlState(runtime, `SELECT 1 FROM "${table}" LIMIT 1`),
 			table,
-		).toBe(NO_ACCESS_TABLES.includes(table) ? "42501" : "ok");
+		).toBe(noAccessTables("public").includes(table) ? "42501" : "ok");
 	}
 });
 
 // Review M1 (2026-12-13): no pairing-code or device-token digest is readable by the public role.
 test("the server refuses the runtime role any read of the phone tables", async () => {
-	expect(NO_ACCESS_TABLES.length).toBe(2);
+	// Two phone tables (0019) and three push tables (0024, D-158).
+	expect(NO_ACCESS_TABLES.length).toBe(5);
 	for (const read of [
 		"SELECT code_sha256 FROM owner_agent_phone_pairing_codes",
 		"SELECT token_sha256 FROM owner_agent_phone_devices",
@@ -238,10 +241,30 @@ test("the server refuses the runtime role any read of the phone tables", async (
 	// pg_read_all_data is not on the privileged list, but it reads every table: the checker says so.
 	try {
 		await scratch.admin(`GRANT pg_read_all_data TO ${roles.runtime_role}`);
-		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_phone_secrets"]);
+		expect(await checkRuntimeRole(q, roles)).toEqual([
+			"reads_phone_secrets",
+			"reads_owner_records",
+		]);
 	} finally {
 		await scratch.admin(`REVOKE pg_read_all_data FROM ${roles.runtime_role}`);
 	}
+	expect(await checkRuntimeRole(q, roles)).toEqual([]);
+});
+
+// Review F-2 (2026-12-13, D-161): the owner's drafts, invoices, routines and style are not the
+// public role's to read; booking's calendar tables are.
+test("the server refuses the runtime role any read of the owner's records, not of booking's calendar", async () => {
+	expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+	for (const table of PUBLIC_NO_ACCESS_TABLES)
+		expect(
+			await sqlState(runtime, `SELECT count(*) FROM "${table}"`),
+			table,
+		).toBe("42501");
+	for (const table of ["connections", "connection_busy"])
+		expect(
+			await sqlState(runtime, `SELECT count(*) FROM "${table}"`),
+			table,
+		).toBe("ok");
 	expect(await checkRuntimeRole(q, roles)).toEqual([]);
 });
 
@@ -315,7 +338,8 @@ test("refuses a privileged or owner-member runtime role", async () => {
 		// pg_shdepend rows), and the database's own owner row has dbid 0. Not
 		// unsafe_default_privileges: the owner's public entry grants only SELECT, INSERT,
 		// UPDATE and USAGE, SELECT (statements 6 and 7). reads_phone_secrets: the owner owns
-		// the phone tables too (review M1, 2026-12-13).
+		// the phone tables too (review M1, 2026-12-13), and reads_owner_records the owner's records
+		// (review F-2, D-161).
 		expect(await checkRuntimeRole(q, roles)).toEqual([
 			"member_of_owner",
 			"create_on_public",
@@ -323,6 +347,7 @@ test("refuses a privileged or owner-member runtime role", async () => {
 			"owns_database_or_schema",
 			"excess_table_privileges",
 			"reads_phone_secrets",
+			"reads_owner_records",
 		]);
 		await scratch.admin(
 			`REVOKE ${roles.owner_role} FROM ${roles.runtime_role}`,

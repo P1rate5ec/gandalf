@@ -5,6 +5,8 @@ import {
 	applyRuntimeGrants,
 	checkRuntimeRole,
 	NO_ACCESS_TABLES,
+	noAccessTables,
+	PUBLIC_NO_ACCESS_TABLES,
 	PUBLIC_WRITE_TABLES,
 	WORKER_WRITE_TABLES,
 } from "../../../src/db/runtime_role.js";
@@ -144,6 +146,37 @@ describe("checkRuntimeRole on PGlite", () => {
 		expect(await checkRuntimeRole(q, roles)).toEqual([]);
 	});
 
+	// Review F-2 (2026-12-13, D-161): the owner's drafts, invoices, routines and style are not the
+	// public role's to read; the office role's they are.
+	test("any privilege on an owner record is reads_owner_records for a public role, nothing for an office one", async () => {
+		await q(`GRANT SELECT ON connection_drafts TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_owner_records"]);
+		expect(await checkRuntimeRole(q, roles, "public")).toEqual([
+			"reads_owner_records",
+		]);
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+		await q(`REVOKE SELECT ON connection_drafts FROM ${RUNTIME}`, []);
+		await q(
+			`GRANT SELECT (customer_email) ON connection_invoices TO ${RUNTIME}`,
+			[],
+		);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_owner_records"]);
+		await q(
+			`REVOKE SELECT (customer_email) ON connection_invoices FROM ${RUNTIME}`,
+			[],
+		);
+		// By prefix: a style table, through PUBLIC.
+		await q("GRANT SELECT ON writing_style_observations TO PUBLIC", []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_owner_records"]);
+		await q("REVOKE SELECT ON writing_style_observations FROM PUBLIC", []);
+		await q(`GRANT INSERT ON owner_routine_runs TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual(["reads_owner_records"]);
+		await q(`REVOKE INSERT ON owner_routine_runs FROM ${RUNTIME}`, []);
+		// Booking's calendar tables are not owner records.
+		await q(`GRANT SELECT ON connections, connection_busy TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+	});
+
 	test("a role that does not exist is reported as not_found", async () => {
 		expect(
 			await checkRuntimeRole(q, {
@@ -195,7 +228,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 		for (const { relname } of rows) {
 			const may = open.includes(relname);
 			expect(await privilege(relname, "SELECT"), relname).toBe(
-				!NO_ACCESS_TABLES.includes(relname),
+				!noAccessTables("public").includes(relname),
 			);
 			expect(await privilege(relname, "INSERT"), relname).toBe(may);
 			expect(await privilege(relname, "UPDATE"), relname).toBe(
@@ -259,7 +292,7 @@ describe("applyRuntimeGrants on PGlite", () => {
 			for (const table of NO_ACCESS_TABLES)
 				for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
 					expect(await privilege(table, p), `${table} ${p}`).toBe(false);
-			expect(await checkRuntimeRole(q, roles)).toEqual([]);
+			expect(await checkRuntimeRole(q, roles, kind)).toEqual([]);
 			await q(`SET ROLE ${RUNTIME}`, []);
 			try {
 				for (const read of [
@@ -279,4 +312,41 @@ describe("applyRuntimeGrants on PGlite", () => {
 			}
 		},
 	);
+
+	// Review F-2 (2026-12-13, D-161), as the database enforces it.
+	test("the public role cannot read the owner's records but reads booking's calendar; the office reads and writes them", async () => {
+		// A role granted before D-161: SELECT on every table.
+		await q(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${RUNTIME}`, []);
+		expect(await checkRuntimeRole(q, roles)).toContain("reads_owner_records");
+		expect(await applyRuntimeGrants(grantClient, roles)).toEqual({
+			ok: true,
+			statements: 9,
+		});
+		expect(PUBLIC_NO_ACCESS_TABLES.length).toBe(7);
+		for (const table of PUBLIC_NO_ACCESS_TABLES)
+			for (const p of ["SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES"])
+				expect(await privilege(table, p), `${table} ${p}`).toBe(false);
+		expect(await checkRuntimeRole(q, roles)).toEqual([]);
+		await q(`SET ROLE ${RUNTIME}`, []);
+		try {
+			for (const table of PUBLIC_NO_ACCESS_TABLES)
+				await expect(
+					q(`select count(*) from ${table}`, []),
+					table,
+				).rejects.toThrow(/permission denied/);
+			await q("select count(*) from connections", []);
+			await q("select count(*) from connection_busy", []);
+			expect(await missingSchemaColumns(t.db)).toEqual([]);
+		} finally {
+			await q("RESET ROLE", []);
+		}
+		expect(await applyRuntimeGrants(grantClient, roles, "office")).toEqual({
+			ok: true,
+			statements: 9,
+		});
+		for (const table of PUBLIC_NO_ACCESS_TABLES)
+			for (const p of ["SELECT", "INSERT", "UPDATE"])
+				expect(await privilege(table, p), `office ${table} ${p}`).toBe(true);
+		expect(await checkRuntimeRole(q, roles, "office")).toEqual([]);
+	});
 });
