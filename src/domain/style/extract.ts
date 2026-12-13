@@ -130,9 +130,9 @@ export const FULL_FORMS = [
 
 /** Lower case words of the text, as written ("{name}" and other placeholders are left out). */
 export function tokens(text: string): string[] {
-	return (text.replace(/\{[a-z]+\}/g, " ").match(/[\p{L}][\p{L}'’]*/gu) ?? []).map((w) =>
-		w.replace(/’/g, "'"),
-	);
+	return (
+		text.replace(/\{[a-z]+\}/g, " ").match(/[\p{L}][\p{L}'’]*/gu) ?? []
+	).map((w) => w.replace(/’/g, "'"));
 }
 
 /** The common words of the text, in lower case; every other word is dropped. */
@@ -143,7 +143,9 @@ export function plainWords(text: string): string[] {
 }
 
 function countIn(text: string, words: ReadonlySet<string>): number {
-	const lower = ` ${tokens(text).map((w) => w.toLowerCase()).join(" ")} `;
+	const lower = ` ${tokens(text)
+		.map((w) => w.toLowerCase())
+		.join(" ")} `;
 	let n = 0;
 	for (const w of words) {
 		let at = lower.indexOf(` ${w} `);

@@ -60,7 +60,10 @@ const short = (max: number) =>
 		.trim()
 		.max(max)
 		.refine((s) => !/\p{Cc}/u.test(s), "no control characters")
-		.refine((s) => !holdsPersonal(s), "no numbers, addresses, links or card numbers");
+		.refine(
+			(s) => !holdsPersonal(s),
+			"no numbers, addresses, links or card numbers",
+		);
 
 /** A greeting may hold {name}, where the customer's first name goes. */
 const greeting = short(40).refine(
@@ -85,14 +88,18 @@ export const overridesSchema = z.strictObject({
 	formality: z.enum(FORMALITY).optional(),
 	length: z.enum(LENGTHS).optional(),
 	emoji: z.enum(EMOJI).optional(),
-	phrases: z.array(short(40).pipe(z.string().min(2))).max(12).optional(),
+	phrases: z
+		.array(short(40).pipe(z.string().min(2)))
+		.max(12)
+		.optional(),
 	avoid: z.array(word).max(20).optional(),
 });
 export type Overrides = z.infer<typeof overridesSchema>;
 
 function mode<T>(votes: Map<T, number>): [T, number] | undefined {
 	let best: [T, number] | undefined;
-	for (const entry of votes) if (best === undefined || entry[1] > best[1]) best = entry;
+	for (const entry of votes)
+		if (best === undefined || entry[1] > best[1]) best = entry;
 	return best;
 }
 
@@ -141,7 +148,11 @@ export function learn(observations: readonly Observation[]): Learned {
 		vote(signOffs, f.sign_off, w);
 		vote(
 			tone,
-			f.casual > f.formal ? "casual" : f.formal > f.casual ? "formal" : "neutral",
+			f.casual > f.formal
+				? "casual"
+				: f.formal > f.casual
+					? "formal"
+					: "neutral",
 			w,
 		);
 		emoji.total += w;
@@ -170,7 +181,12 @@ export function learn(observations: readonly Observation[]): Learned {
 	const share = emoji.total === 0 ? 0 : emoji.with / emoji.total;
 	const phrases = [...phraseVotes.entries()]
 		.filter(([, v]) => v.messages >= 2)
-		.sort((a, b) => b[1].weight - a[1].weight || b[0].split(" ").length - a[0].split(" ").length || a[0].localeCompare(b[0]))
+		.sort(
+			(a, b) =>
+				b[1].weight - a[1].weight ||
+				b[0].split(" ").length - a[0].split(" ").length ||
+				a[0].localeCompare(b[0]),
+		)
 		.map(([p]) => p);
 	// A longer phrase that holds a shorter one wins; the shorter is dropped.
 	const kept: string[] = [];
@@ -197,10 +213,17 @@ export function learn(observations: readonly Observation[]): Learned {
 
 /** What is used: what he set, else what was learned, else nothing (no greeting, neutral, ...). */
 export function effective(learned: Learned, overrides: Overrides): StyleParts {
-	const pick = <K extends keyof StyleParts>(key: K, fallback: StyleParts[K]): StyleParts[K] =>
-		(overrides[key] !== undefined ? overrides[key] : learned[key]) as StyleParts[K] ?? fallback;
+	const pick = <K extends keyof StyleParts>(
+		key: K,
+		fallback: StyleParts[K],
+	): StyleParts[K] =>
+		((overrides[key] !== undefined
+			? overrides[key]
+			: learned[key]) as StyleParts[K]) ?? fallback;
 	const text = (value: string | null | undefined) =>
-		value === undefined || value === null || value.trim() === "" ? null : value.trim();
+		value === undefined || value === null || value.trim() === ""
+			? null
+			: value.trim();
 	return {
 		greeting: text(pick("greeting", null)),
 		sign_off: text(pick("sign_off", null)),

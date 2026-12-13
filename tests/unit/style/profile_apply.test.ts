@@ -13,11 +13,7 @@ import {
 	styleGuidance,
 } from "../../../src/domain/style/index.js";
 
-const obs = (
-	source: Source,
-	text: string,
-	before?: string,
-): Observation => {
+const obs = (source: Source, text: string, before?: string): Observation => {
 	const clean = stripPersonal(text);
 	const edit =
 		before === undefined
@@ -27,7 +23,10 @@ const obs = (
 };
 
 const BOBBY: readonly Observation[] = [
-	obs("approved", "Hey Sam, we'll swing by Tuesday. No worries if not. Thanks!"),
+	obs(
+		"approved",
+		"Hey Sam, we'll swing by Tuesday. No worries if not. Thanks!",
+	),
 	obs("approved", "Hey Jo, all done today, no worries. Thanks!"),
 	obs(
 		"edited",
@@ -86,11 +85,21 @@ describe("learning a profile (D-155)", () => {
 	});
 
 	test("owner settings with numbers, links or stray braces are refused", () => {
-		expect(overridesSchema.safeParse({ greeting: "Hi {name}," }).success).toBe(true);
-		expect(overridesSchema.safeParse({ greeting: "Hi {first}," }).success).toBe(false);
-		expect(overridesSchema.safeParse({ sign_off: "Call 555 0100" }).success).toBe(false);
-		expect(overridesSchema.safeParse({ phrases: ["see www.x.com"] }).success).toBe(false);
-		expect(overridesSchema.safeParse({ avoid: ["k1ndly"] }).success).toBe(false);
+		expect(overridesSchema.safeParse({ greeting: "Hi {name}," }).success).toBe(
+			true,
+		);
+		expect(overridesSchema.safeParse({ greeting: "Hi {first}," }).success).toBe(
+			false,
+		);
+		expect(
+			overridesSchema.safeParse({ sign_off: "Call 555 0100" }).success,
+		).toBe(false);
+		expect(
+			overridesSchema.safeParse({ phrases: ["see www.x.com"] }).success,
+		).toBe(false);
+		expect(overridesSchema.safeParse({ avoid: ["k1ndly"] }).success).toBe(
+			false,
+		);
 		expect(overridesSchema.safeParse({ colour: "red" }).success).toBe(false);
 	});
 });
@@ -107,7 +116,10 @@ describe("putting the style on code-written words (D-155)", () => {
 	test("greeting, sign-off and short forms are added; facts and STOP stay as they were", () => {
 		const body =
 			"Acme Roofing: your visit is on Tue 14 Jan at 9:00. We will text if anything changes. Reply STOP to opt out.";
-		const out = applyStyle(body, style, { channel: "sms", first_name: "Dana Smith" });
+		const out = applyStyle(body, style, {
+			channel: "sms",
+			first_name: "Dana Smith",
+		});
 		expect(out.body).toBe(
 			"Hey Dana, Acme Roofing: your visit is on Tue 14 Jan at 9:00. We'll text if anything changes. Thanks! Reply STOP to opt out.",
 		);
@@ -116,7 +128,9 @@ describe("putting the style on code-written words (D-155)", () => {
 
 	test("a greeting and a sign-off already there are not added again", () => {
 		const body = "Hi Dana, all set for Tuesday. Thanks";
-		expect(applyStyle(body, style, { channel: "sms", first_name: "Dana" }).body).toBe(body);
+		expect(
+			applyStyle(body, style, { channel: "sms", first_name: "Dana" }).body,
+		).toBe(body);
 	});
 
 	test("an email gets its greeting and sign-off on their own lines", () => {
@@ -128,14 +142,24 @@ describe("putting the style on code-written words (D-155)", () => {
 	});
 
 	test("formal spells short forms out; numbers and amounts are never changed", () => {
-		const out = applyStyle("We'll be there at 8. Don't worry, it's CAD 1,250.00.", { ...OFF, formality: "formal" }, { channel: "sms" });
-		expect(out.body).toBe("We will be there at 8. Do not worry, it's CAD 1,250.00.");
+		const out = applyStyle(
+			"We'll be there at 8. Don't worry, it's CAD 1,250.00.",
+			{ ...OFF, formality: "formal" },
+			{ channel: "sms" },
+		);
+		expect(out.body).toBe(
+			"We will be there at 8. Do not worry, it's CAD 1,250.00.",
+		);
 	});
 
 	test("a template keeps {{business_name}} first, its placeholders and its STOP wording", () => {
 		const body =
 			"{{business_name}}: a reminder of our visit on {{visit_time}}. Reply if that no longer works. Reply STOP to opt out.";
-		const out = applyStyle(body, style, { channel: "sms", template: true, max_chars: 480 });
+		const out = applyStyle(body, style, {
+			channel: "sms",
+			template: true,
+			max_chars: 480,
+		});
 		expect(out.body).toBe(
 			"{{business_name}}: Hey, a reminder of our visit on {{visit_time}}. Reply if that no longer works. Thanks! Reply STOP to opt out.",
 		);
@@ -144,7 +168,11 @@ describe("putting the style on code-written words (D-155)", () => {
 	test("a short writer's text stays one text: additions are dropped, last first", () => {
 		const body = `${"Your visit is booked. ".repeat(6)}Reply STOP to opt out.`;
 		expect(body.length).toBeLessThanOrEqual(160);
-		const out = applyStyle(body, { ...style, length: "short" }, { channel: "sms", first_name: "Dana" });
+		const out = applyStyle(
+			body,
+			{ ...style, length: "short" },
+			{ channel: "sms", first_name: "Dana" },
+		);
 		expect(out.body.length).toBeLessThanOrEqual(160);
 	});
 

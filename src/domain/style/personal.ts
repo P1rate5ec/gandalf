@@ -49,10 +49,12 @@ const KEEP_CAPITALISED = new Set([
 const STREET =
 	/\{number\}(?:\s+[\p{L}'.-]+){1,4}?\s+(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|crescent|cres|boulevard|blvd|way|place|pl|terrace|circle|cir|highway|hwy|parkway|pkwy|trail|row)\b\.?/giu;
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The name parts worth looking for: letters only, two or more. */
-export function nameParts(names: readonly (string | null | undefined)[]): string[] {
+export function nameParts(
+	names: readonly (string | null | undefined)[],
+): string[] {
 	const parts = new Set<string>();
 	for (const name of names)
 		for (const part of (name ?? "").split(/[\s,.'-]+/u))
@@ -80,16 +82,22 @@ export function stripPersonal(
 	text = text
 		.replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/gu, "{email}")
 		.replace(/\b(?:https?:\/\/|www\.)\S+/giu, "{link}")
-		.replace(/\b[\p{L}\p{N}-]+\.(?:com|ca|net|org|io|co|us|uk|info|biz)\b\S*/giu, "{link}")
+		.replace(
+			/\b[\p{L}\p{N}-]+\.(?:com|ca|net|org|io|co|us|uk|info|biz)\b\S*/giu,
+			"{link}",
+		)
 		// Canadian and UK style postal codes, then every run of digits (prices, times, phones).
 		.replace(/\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b/giu, "{number}")
-		.replace(/[$€£¥]?\s?\p{N}[\p{N},.:/()\s-]*\p{N}(?:\s?(?:am|pm|%))?/giu, "{number}")
+		.replace(
+			/[$€£¥]?\s?\p{N}[\p{N},.:/()\s-]*\p{N}(?:\s?(?:am|pm|%))?/giu,
+			"{number}",
+		)
 		.replace(/[$€£¥]?\p{N}(?:\s?(?:am|pm|%))?/giu, "{number}")
 		.replace(/\+\{number\}/g, "{number}")
 		.replace(STREET, "{address}");
 	for (const part of nameParts(names))
 		text = text.replace(
-			new RegExp(`(?<![\\p{L}{])${escape(part)}(?![\\p{L}}])`, "giu"),
+			new RegExp(`(?<![\\p{L}{])${escapeRegExp(part)}(?![\\p{L}}])`, "giu"),
 			"{name}",
 		);
 	// A capitalised word that does not start a sentence or a line is taken for a name.

@@ -30,13 +30,22 @@ async function put(
 ): Promise<string> {
 	/* One row each time: the document, locked by the caller, keeps it to one that waits. */
 	const id = deps.ids.uuid();
+	// The owner's style, where his side gave one (D-155): the words he is shown are these.
+	const body =
+		deps.style_drafts === undefined
+			? row.body
+			: await deps.style_drafts(tx, {
+					body: row.body,
+					channel: row.channel,
+					contact_id: row.contact_id,
+				});
 	await tx.insert(outboundMessages).values({
 		id,
 		contactId: row.contact_id,
 		channel: row.channel,
 		toAddress: row.address,
 		template: row.template,
-		body: row.body.slice(0, 4000),
+		body: body.slice(0, 4000),
 		status: "pending_approval",
 		idempotencyKey: `${row.key}:${id}`,
 		createdAt: deps.clock.now(),

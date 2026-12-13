@@ -19,6 +19,7 @@ import {
 	sameDocument,
 	takeBackCarried,
 } from "../office/release.js";
+import { learnFromApproved, learnFromEdit } from "./style_learn.js";
 
 /**
  * OWNER ONLY. The owner's yes to one queued message, as it is: the words, the channel and the
@@ -168,12 +169,13 @@ const setStatus = (tx: Tx, row: Row, status: "approved" | "cancelled") =>
 			),
 		);
 
-export function approveOutboundMessage(
+export async function approveOutboundMessage(
 	deps: ServiceDeps,
 	input: Act,
 ): Promise<Result<{ message_id: string }, ApprovalError>> {
 	const now = deps.clock.now();
-	return act<never>(deps, input, async (tx, row, carried, by) => {
+	let approved: Row | undefined;
+	const answer = await act<never>(deps, input, async (tx, row, carried, by) => {
 		const released = await releaseCarried(carried, row);
 		if (!released.ok)
 			throw new Undo({
@@ -187,6 +189,7 @@ export function approveOutboundMessage(
 			contentSha256: contentHash(row),
 		});
 		await setStatus(tx, row, "approved");
+		approved = row;
 		await recordAudit(tx, {
 			actor_type: "owner",
 			action: "outbound_message_approved",
@@ -203,6 +206,14 @@ export function approveOutboundMessage(
 		});
 		return undefined;
 	});
+	// After the yes is kept: his own words, as he approved them, teach his style (D-155).
+	if (answer.ok && approved !== undefined)
+		await learnFromApproved(deps, {
+			body: approved.body,
+			template: approved.template,
+			contact_id: approved.contactId,
+		});
+	return answer;
 }
 
 /** The owner's no: it can never be released, and the document it carries is taken back. */
@@ -251,6 +262,8 @@ export async function changeWaitingWords(
 		readonly content_sha256: string;
 		readonly body: string;
 	},
+	/** learn false: the words are not his (his style put on by code, D-155). */
+	options: { readonly learn?: boolean } = {},
 ): Promise<
 	Result<
 		{ message_id: string },
@@ -261,12 +274,14 @@ export async function changeWaitingWords(
 	if (!usable(body)) return err({ code: "bad_words" });
 	const now = deps.clock.now();
 	const { message_id, by, content_sha256 } = input;
-	return act<{ code: "has_document" }>(
+	let edited: { before: string; contact_id: string | null } | undefined;
+	const answer = await act<{ code: "has_document" }>(
 		deps,
 		{ message_id, by, content_sha256 },
 		async (tx, row, carried) => {
 			if (carried !== undefined) return { code: "has_document" };
 			if (asKept(row.body) === body) return undefined;
+			edited = { before: row.body, contact_id: row.contactId };
 			await tx
 				.update(outboundMessages)
 				.set({ body })
@@ -293,4 +308,8 @@ export async function changeWaitingWords(
 			return undefined;
 		},
 	);
+	// After the change is kept: the strongest sign of how he writes (D-155).
+	if (answer.ok && edited !== undefined && options.learn !== false)
+		await learnFromEdit(deps, { ...edited, after: body });
+	return answer;
 }

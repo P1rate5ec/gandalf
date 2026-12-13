@@ -116,11 +116,17 @@ function startsWithGreeting(text: string): boolean {
 function endsWithClosing(text: string): boolean {
 	const lower = text.trim().toLowerCase();
 	const tail = lower.slice(-80);
-	return CLOSINGS.some((c) => new RegExp(`(?:^|[.!?\\n,]\\s*)${c}\\b[^.!?\\n]*[.!]?$`).test(tail));
+	return CLOSINGS.some((c) =>
+		new RegExp(`(?:^|[.!?\\n,]\\s*)${c}\\b[^.!?\\n]*[.!]?$`).test(tail),
+	);
 }
 
 /** The first word may be lowered after "Hi John," when it is a common word, not a name. */
-function joinAfterGreeting(greeting: string, rest: string, channel: "sms" | "email"): string {
+function joinAfterGreeting(
+	greeting: string,
+	rest: string,
+	channel: "sms" | "email",
+): string {
 	if (channel === "email") return `${greeting}\n\n${rest}`;
 	const first = tokens(rest)[0] ?? "";
 	const lowerable =
@@ -137,16 +143,23 @@ function withGreeting(body: string, words: string, o: ApplyOptions): string {
 	const prefix = o.template === true ? (PREFIX.exec(body)?.[1] ?? "") : "";
 	const rest = body.slice(prefix.length);
 	if (startsWithGreeting(rest)) return body;
-	return prefix + joinAfterGreeting(words, rest, prefix === "" ? o.channel : "sms");
+	return (
+		prefix + joinAfterGreeting(words, rest, prefix === "" ? o.channel : "sms")
+	);
 }
 
-function withSignOff(body: string, signOff: string, channel: "sms" | "email"): string {
+function withSignOff(
+	body: string,
+	signOff: string,
+	channel: "sms" | "email",
+): string {
 	const stop = STOP_LINE.exec(body);
 	const main = stop === null ? body : body.slice(0, stop.index);
 	if (endsWithClosing(main)) return body;
 	const trimmed = main.trimEnd();
 	const ended = /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
-	const joined = channel === "email" ? `${ended}\n\n${signOff}` : `${ended} ${signOff}`;
+	const joined =
+		channel === "email" ? `${ended}\n\n${signOff}` : `${ended} ${signOff}`;
 	if (stop === null) return joined;
 	return `${joined}${channel === "email" ? "\n\n" : " "}${stop[2]}`;
 }
@@ -154,26 +167,45 @@ function withSignOff(body: string, signOff: string, channel: "sms" | "email"): s
 /** Words of the text that the owner avoids. */
 export function avoidedIn(text: string, avoid: readonly string[]): string[] {
 	const words = new Set(tokens(text).map((w) => w.toLowerCase()));
-	return avoid.filter((a) => (a.includes(" ") ? text.toLowerCase().includes(a) : words.has(a)));
+	return avoid.filter((a) =>
+		a.includes(" ") ? text.toLowerCase().includes(a) : words.has(a),
+	);
 }
 
 /** The words with the style put on them, or the words as they were when nothing may change. */
-export function applyStyle(body: string, style: StyleParts, o: ApplyOptions): Styled {
+export function applyStyle(
+	body: string,
+	style: StyleParts,
+	o: ApplyOptions,
+): Styled {
 	const steps: { change: Change; run: (t: string) => string }[] = [];
 	if (style.formality === "casual")
 		steps.push({ change: "contractions", run: contract });
 	if (style.formality === "formal")
 		steps.push({ change: "full_forms", run: expand });
 	if (style.greeting !== null) {
-		const words = greetingWords(style.greeting, o.template === true ? null : o.first_name);
-		if (words !== "") steps.push({ change: "greeting", run: (t) => withGreeting(t, words, o) });
+		const words = greetingWords(
+			style.greeting,
+			o.template === true ? null : o.first_name,
+		);
+		if (words !== "")
+			steps.push({ change: "greeting", run: (t) => withGreeting(t, words, o) });
 	}
 	if (style.sign_off !== null) {
 		const signOff = style.sign_off.trim();
-		steps.push({ change: "sign_off", run: (t) => withSignOff(t, signOff, o.channel) });
+		steps.push({
+			change: "sign_off",
+			run: (t) => withSignOff(t, signOff, o.channel),
+		});
 	}
 	const fixed = fixedParts(body);
-	const limit = o.max_chars ?? (o.channel === "sms" && style.length === "short" && body.length <= SMS_SEGMENT ? SMS_SEGMENT : 4000);
+	const limit =
+		o.max_chars ??
+		(o.channel === "sms" &&
+		style.length === "short" &&
+		body.length <= SMS_SEGMENT
+			? SMS_SEGMENT
+			: 4000);
 	// Drop the additions, last first, until the words fit (a short writer's text stays one text).
 	for (let keep = steps.length; keep >= 0; keep--) {
 		let text = body;
