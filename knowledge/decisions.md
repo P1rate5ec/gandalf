@@ -1216,3 +1216,15 @@ still his to check.
   owner's first name in fixtures, the database role names `nick_runtime`, `nick_owner`, `nick_office` and the
   Dockerfile user `nick` (a role or account rename needs a migration or a deploy step; own decision), and
   temp-directory prefixes in tests. (D-132 to D-150 are used on other lanes; D-151 was the next free number seen.)
+- **D-152 Phone API server fixes from the app's side (lane `wt/server-fix`, 2026-12-13).** The phone's hash is
+  always SHA-256 of exactly the `payload` bytes returned; for the assistant's approvals the server checks it
+  against the shown bytes as they are now, then decides by the approval's stored hash (an approval not in the
+  open list is never approved from the phone). `/healthz` names the highest version and all versions. `/today`
+  links every item by id, with tabs `tasks`, `alerts`, `unanswered` added (old values kept) and alerts and
+  callers' unanswered questions in `needs_you`. Stock requests carry `status` and are listed by `?status=`.
+  Closing a task needs `seen.updated_at`. Photos the phone sends are cleaned (src/domain/images) before they are
+  kept, and photo bytes are cleaned when served. Money words use the currency's own minor unit
+  (`src/domain/pricing/currency_units.ts`); a phone payment in a currency whose minor unit is not a hundredth is
+  refused, never rescaled. `events?after=0` is the last 50 ids, not the backlog. CI gains a `mobile` job
+  (`npm ci --ignore-scripts`, typecheck, jest), allowlisted exactly in `tests/security/ci_workflow.test.ts`.
+  Contract: docs/mobile/api-contract.md (v1 as built 7, 17 to 19; v2 tasks, stock, photos, minor units).
