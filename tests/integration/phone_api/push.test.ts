@@ -208,6 +208,37 @@ describe("the computer's push alerts, with a fake push service", () => {
 		return report;
 	};
 
+	// Review F-8 (2026-12-13, D-161): shutdown closes the database after the listener step, so stop()
+	// waits for a beat under way, and no beat starts after it.
+	test("stop waits for a beat under way to finish, and no beat runs after it", async () => {
+		if (notifier === undefined) throw new Error("no notifier");
+		const n = notifier;
+		let release: () => void = () => undefined;
+		const held = new Promise<void>((r) => {
+			release = r;
+		});
+		const tick = n.tick.bind(n);
+		let ticks = 0;
+		n.tick = async () => {
+			ticks++;
+			await held;
+			return tick();
+		};
+		const running = n.beat();
+		let stopped = false;
+		const stopping = n.stop().then(() => {
+			stopped = true;
+		});
+		await new Promise((r) => setTimeout(r, 20));
+		expect(stopped).toBe(false);
+		release();
+		await stopping;
+		expect(stopped).toBe(true);
+		expect(await running).toBeDefined();
+		expect(await n.beat()).toBeUndefined();
+		expect(ticks).toBe(1);
+	});
+
 	test("what was open when alerts were turned on is not pushed; a new alert is, once, urgent", async () => {
 		await newAlert();
 		await h.post("/push/token", { token: TOKEN, platform: "ios" });

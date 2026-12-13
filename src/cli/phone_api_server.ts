@@ -204,7 +204,7 @@ async function main(): Promise<void> {
 				name: "the listener",
 				run: async () => {
 					if (resumer !== undefined) clearInterval(resumer);
-					push?.stop();
+					await push?.stop();
 					await app.close();
 				},
 			},

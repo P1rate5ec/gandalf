@@ -105,6 +105,8 @@ export class PushNotifier {
 	private backoffMs = 0;
 	private lastReceipts = 0;
 	private busy = false;
+	private stopped = false;
+	private running: Promise<void> = Promise.resolve();
 	private timer: ReturnType<typeof setInterval> | undefined;
 
 	constructor(private readonly options: NotifierOptions) {}
@@ -125,15 +127,30 @@ export class PushNotifier {
 		void this.beat();
 	}
 
-	stop(): void {
+	/**
+	 * No more beats; resolves once a beat under way has finished (review F-8, D-161), so the
+	 * shutdown steps after it never close the database under one.
+	 */
+	async stop(): Promise<void> {
+		this.stopped = true;
 		if (this.timer !== undefined) clearInterval(this.timer);
 		this.timer = undefined;
+		await this.running;
 	}
 
-	/** One beat, never two at once, never throwing. */
-	async beat(): Promise<TickReport | undefined> {
-		if (this.busy) return undefined;
+	/** One beat, never two at once, never after stop, never throwing. */
+	beat(): Promise<TickReport | undefined> {
+		if (this.busy || this.stopped) return Promise.resolve(undefined);
 		this.busy = true;
+		const run = this.beatOnce();
+		this.running = run.then(
+			() => undefined,
+			() => undefined,
+		);
+		return run;
+	}
+
+	private async beatOnce(): Promise<TickReport | undefined> {
 		try {
 			const report = await this.tick();
 			await this.checkReceipts();
