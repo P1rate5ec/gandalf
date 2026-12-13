@@ -6,7 +6,7 @@ import {
 	DEFAULT_BUSINESS_CONFIG_PATH,
 	loadBusinessConfig,
 } from "../config/business.js";
-import { loadEnv } from "../config/env.js";
+import { EnvError, loadEnv } from "../config/env.js";
 import { buildAdminApp } from "../http/admin/app.js";
 import {
 	type AdminLogin,
@@ -16,6 +16,8 @@ import {
 import { resaleDevices } from "../owner/resale_devices.js";
 import { connectionsKit } from "./connections_kit.js";
 import { messagePort } from "./message_port.js";
+import { websiteReader } from "./onboard_kit.js";
+import { onboardPort } from "./onboard_port.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -66,9 +68,12 @@ async function main(): Promise<void> {
 	// and the database before the error reaches runCli, so the process can exit.
 	let app: ReturnType<typeof buildAdminApp> | undefined;
 	try {
-		const config = loadBusinessConfig(
+		const businessPath = resolve(
 			process.env.ADMIN_BUSINESS_CONFIG || DEFAULT_BUSINESS_CONFIG_PATH,
 		);
+		const config = loadBusinessConfig(businessPath);
+		const reader = websiteReader(process.env);
+		if (reader.problems.length > 0) throw new EnvError(reader.problems);
 		const services = withOwnerStyle(
 			serviceDeps(handle.db, config, env.SITE_LINK_SECRET),
 		);
@@ -78,6 +83,11 @@ async function main(): Promise<void> {
 			style: stylePort(services),
 			connections: connectionsKit(process.env),
 			login: resolved.login,
+			onboard: onboardPort({
+				services,
+				file: businessPath,
+				website: reader.website,
+			}),
 			photos: new FilePhotoStore(env.PHOTO_DIR),
 			job_photos: new FolderPhotoStore(env.JOB_PHOTO_DIR),
 			logger,

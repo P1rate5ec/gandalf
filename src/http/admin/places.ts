@@ -49,6 +49,11 @@ export const PLACES: readonly Place[] = [
 				"Unanswered questions",
 				"What callers asked that has no answer yet",
 			),
+			tab(
+				"/setup",
+				"Setup",
+				"What Gandalf needs before it answers, and the facts read from your website",
+			),
 		],
 	},
 	{

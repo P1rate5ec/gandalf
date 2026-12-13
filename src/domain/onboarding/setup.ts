@@ -185,7 +185,7 @@ export function setupChecklist(i: SetupInputs): SetupView {
 				? "Paired phones cannot be read."
 				: i.paired_phones > 0
 					? `${plural(i.paired_phones, "phone is", "phones are")} paired.`
-					: "No phone is paired. Run pnpm phone:pair on the computer and scan the code.",
+					: "No phone is paired. Pair one from this computer: Bobby shows you how.",
 		optional: false,
 		action: "pairing",
 	});

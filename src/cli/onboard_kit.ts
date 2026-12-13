@@ -64,3 +64,12 @@ export function onboardKit(
 		problems,
 	};
 }
+
+/** The website reader alone, for the record pages (they use no model): on only with ONBOARD_WEBSITE=on. */
+export function websiteReader(
+	env: Readonly<Record<string, string | undefined>>,
+): { website: WebsiteFetcher | undefined; problems: string[] } {
+	const problems: string[] = [];
+	const on = onOff(env.ONBOARD_WEBSITE, "ONBOARD_WEBSITE", problems);
+	return { website: on ? new HttpsFetcher() : undefined, problems };
+}
