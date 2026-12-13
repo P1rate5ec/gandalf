@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { LiveProvider } from "../session/LiveContext";
+import { PushRouter } from "../session/PushRouter";
 import { SessionProvider, useSession } from "../session/SessionContext";
 import { LoadingView, Screen } from "../ui/components";
 import { DARK, LIGHT, useTheme } from "../ui/theme";
@@ -63,6 +64,7 @@ export default function RootLayout() {
 					<LiveProvider>
 						<StatusBar style={t.scheme === "dark" ? "light" : "dark"} />
 						<Navigator />
+						<PushRouter />
 					</LiveProvider>
 				</SessionProvider>
 			</ThemeProvider>

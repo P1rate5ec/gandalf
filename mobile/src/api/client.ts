@@ -52,6 +52,7 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type { AudioSourceSpec, AudioUpload, Heard, PushStatus, VoiceStatus } from "./pushvoice";
 import { bytesToBase64 } from "../lib/base64";
 import { checkAddress } from "./address";
 
@@ -151,8 +152,8 @@ export class GandalfClient implements GandalfApi {
 		this.timeoutMs = opts.timeoutMs ?? 15_000;
 	}
 
-	private async request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
-		const res = await this.send(method, path, body, "application/json");
+	private async request<T>(method: "GET" | "POST", path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+		const res = await this.send(method, path, body, "application/json", timeoutMs);
 		const parsed = await readJson(res);
 		if (!res.ok) throw this.refusal(res, parsed);
 		if (parsed === null || typeof parsed !== "object") {
@@ -165,7 +166,7 @@ export class GandalfClient implements GandalfApi {
 	 * One call. Redirects are refused (`redirect: "error"`, and a redirected answer is refused too),
 	 * so the token never follows a 30x to another host (review m2).
 	 */
-	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string): Promise<Response> {
+	private async send(method: "GET" | "POST", path: string, body: unknown, accept: string, timeoutMs?: number): Promise<Response> {
 		if (this.baseUrl === null) throw new ApiError("local", "bad_address", "The saved computer address can't be used. Unpair in Settings and pair again.", null);
 		const headers: Record<string, string> = { Accept: accept };
 		const form = typeof FormData !== "undefined" && body instanceof FormData;
@@ -174,7 +175,7 @@ export class GandalfClient implements GandalfApi {
 		if (this.token) headers.Authorization = `Bearer ${this.token}`;
 
 		const controller = typeof AbortController === "undefined" ? null : new AbortController();
-		const timer = controller ? setTimeout(() => controller.abort(), this.timeoutMs) : null;
+		const timer = controller ? setTimeout(() => controller.abort(), timeoutMs ?? this.timeoutMs) : null;
 		let res: Response;
 		try {
 			const init: RequestInit = { method, headers, redirect: "error" };
@@ -446,7 +447,45 @@ export class GandalfClient implements GandalfApi {
 	runAutomations() {
 		return this.request<RunResult>("POST", "/automations/run");
 	}
+
+	// --- pushvoice (D-158) ------------------------------------------------------------------
+	pushStatus() {
+		return this.request<PushStatus>("GET", "/push");
+	}
+	registerPush(token: string, platform: "ios" | "android", urgentOnly: boolean) {
+		return this.request<PushStatus>("POST", "/push/token", { token, platform, urgent_only: urgentOnly });
+	}
+	pushSettings(urgentOnly: boolean) {
+		return this.request<PushStatus>("POST", "/push/settings", { urgent_only: urgentOnly });
+	}
+	pushOff() {
+		return this.request<PushStatus>("POST", "/push/off");
+	}
+	pushTest() {
+		return this.request<{ sent: true }>("POST", "/push/test");
+	}
+	voiceStatus() {
+		return this.request<VoiceStatus>("GET", "/voice");
+	}
+	/** Hearing can take the computer up to 30 seconds: this call waits 40. */
+	hear(clip: AudioUpload) {
+		const form = new FormData();
+		if (clip.blob) form.append("audio", clip.blob, clip.name);
+		// React Native's FormData reads a file from this shape.
+		else form.append("audio", { uri: clip.uri, name: clip.name, type: clip.type } as unknown as Blob);
+		return this.request<Heard>("POST", "/voice/hear", form, HEAR_TIMEOUT_MS);
+	}
+	voiceReplySource(taskId: string): AudioSourceSpec | null {
+		if (this.baseUrl === null || !this.token) return null;
+		return {
+			uri: `${this.baseUrl}/voice/reply/${enc(taskId)}`,
+			headers: { Authorization: `Bearer ${this.token}`, Accept: "audio/mpeg, audio/wav" },
+		};
+	}
 }
+
+/** How long the phone waits for the computer to hear a recording. */
+export const HEAR_TIMEOUT_MS = 40_000;
 
 async function readJson(res: Response): Promise<unknown> {
 	const text = await res.text().catch(() => "");

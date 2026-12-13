@@ -139,7 +139,7 @@ describe("Approve", () => {
 });
 
 describe("Ask", () => {
-	it("says voice is coming instead of pretending", async () => {
+	it("a tap on the mic says to hold it while talking (hold-to-talk, D-158)", async () => {
 		await renderScreen(<AskScreen pollMs={10} />);
 		await fireEvent.press(screen.getByTestId("ask-voice"));
 		expect(screen.getByText(VOICE_NOTE)).toBeTruthy();

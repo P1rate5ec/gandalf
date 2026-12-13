@@ -9,7 +9,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "app.gandalf.owner"
+      "bundleIdentifier": "app.gandalf.owner",
+      "entitlements": {
+        "com.apple.developer.usernotifications.time-sensitive": true
+      }
     },
     "android": {
       "package": "app.gandalf.owner",
@@ -31,7 +34,7 @@
         "expo-camera",
         {
           "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
-          "microphonePermission": false,
+          "microphonePermission": "Gandalf uses the microphone only while you hold the mic button, to hear what you ask. You see the words before anything is sent.",
           "recordAudioAndroid": false
         }
       ],
@@ -46,7 +49,7 @@
         {
           "photosPermission": "Gandalf lets you pick a photo of an item to add it to your stock.",
           "cameraPermission": "Gandalf uses the camera to scan the pairing code on your computer and to photograph stock you add.",
-          "microphonePermission": false
+          "microphonePermission": "Gandalf uses the microphone only while you hold the mic button, to hear what you ask. You see the words before anything is sent."
         }
       ],
       [
@@ -56,6 +59,22 @@
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#F5F2EA"
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "default",
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Gandalf uses the microphone only while you hold the mic button, to hear what you ask. You see the words before anything is sent.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
         }
       ],
       "expo-asset",
