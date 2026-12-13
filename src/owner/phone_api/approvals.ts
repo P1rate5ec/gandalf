@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import type { AssistantSurface } from "../../domain/owner_agent/surface.js";
+import type {
+	ApprovalView,
+	AssistantSurface,
+} from "../../domain/owner_agent/surface.js";
 import type { ServiceDeps } from "../../services/deps.js";
 import {
 	approveCampaignRun,
@@ -61,6 +64,9 @@ export interface ApprovalSources {
 
 const sha256 = (text: string): string =>
 	createHash("sha256").update(text, "utf8").digest("hex");
+
+/** Matches no SHA-256 of any text: a probe that can never approve. */
+const NO_HASH = "0".repeat(64);
 
 const who = (name: string | null, to: string | null): string =>
 	name === null ? (to ?? "no address") : `${name} (${to ?? "no address"})`;
@@ -130,6 +136,25 @@ const TITLES = {
 	assistant: "Your assistant asks",
 } as const;
 
+/**
+ * What the phone is shown of an assistant's approval: the surface's words (invisible characters
+ * spelled out), any skill's files after them, card numbers removed. The phone's hash is of these
+ * bytes; the stored approval keeps its own hash of the raw words.
+ */
+function assistantPayload(row: ApprovalView): string {
+	return clean(
+		row.attachment === undefined
+			? row.payload
+			: `${row.payload}\n\n${row.attachment}`,
+	);
+}
+
+/** The words of an assistant's approval before card numbers are removed. */
+const assistantRaw = (row: ApprovalView): string =>
+	row.attachment === undefined
+		? row.payload
+		: `${row.payload}\n\n${row.attachment}`;
+
 /** The merged list; a source that cannot be read is left out and named in `failed`. */
 export async function phoneApprovals(
 	sources: ApprovalSources,
@@ -172,19 +197,21 @@ export async function phoneApprovals(
 	const all = read.failed.includes("the assistant");
 	try {
 		for (const row of await surface.approvals())
-			if (all || shown.has(row.id))
+			if (all || shown.has(row.id)) {
+				const payload = assistantPayload(row);
 				out.push({
 					id: `assistant:${row.id}`,
 					kind: "assistant",
 					title: TITLES.assistant,
 					summary: clean(row.summary),
-					// The bytes the owner page shows; the hash is the stored one, as on that page.
-					payload: clean(row.payload),
-					payload_sha256: row.payload_sha256,
+					// The bytes the phone shows, and the hash of exactly those bytes.
+					payload,
+					payload_sha256: sha256(payload),
 					expires_at: iso(row.expires_at),
 					// Money, deletes, sends and the computer: every act the assistant asks about.
 					needs_face_id: true,
 				});
+			}
 	} catch {
 		failed.push("the assistant");
 	}
@@ -249,9 +276,42 @@ export async function decidePhoneApproval(
 	const { services, surface, messages } = sources;
 	const { answer, shown_sha256 } = input;
 	if (kind === "assistant") {
+		// The phone's hash is of the bytes it was shown: check it against those bytes as they are
+		// now, then decide the approval by its own stored hash. Not listed (answered, gone, or past
+		// the list's end): nothing the phone showed can be checked, so a yes is never given; a probe
+		// with a hash that matches nothing tells "not found" from "changed".
+		let rows: readonly ApprovalView[];
+		try {
+			rows = await surface.approvals();
+		} catch {
+			return { refused: "unavailable" };
+		}
+		const row = rows.find((one) => one.id === id);
+		let stored: string;
+		if (row === undefined) {
+			if (answer === "approve") {
+				const probe = await surface.decide({
+					approval_id: id,
+					shown_sha256: NO_HASH,
+					answer,
+					via: "owner_phone",
+				});
+				return !probe.ok && probe.code === "not_found"
+					? { refused: "not_found" }
+					: { outcome: "changed" };
+			}
+			stored = NO_HASH;
+		} else {
+			if (sha256(assistantPayload(row)) !== shown_sha256)
+				return { outcome: "changed" };
+			// A yes never covers words the phone could not show whole.
+			if (answer === "approve" && holdsCard(assistantRaw(row)))
+				return { refused: "holds_card" };
+			stored = row.payload_sha256;
+		}
 		const done = await surface.decide({
 			approval_id: id,
-			shown_sha256,
+			shown_sha256: stored,
 			answer,
 			via: "owner_phone",
 		});

@@ -161,6 +161,15 @@ mobile app follows this list.
     is for the native app only. Every answer is `cache-control: no-store`.
 16. `Automation.name` comes from the plan's construction wording (not the registry's stale
     `owner_name`), `plain` from `BUILDS`, `group` is the build id, `runnable` means it can be tried.
+17. **The hash rule** (2026-12-13, every kind): `payload_sha256` is the SHA-256 (lowercase hex) of
+    exactly the UTF-8 bytes of `payload` as returned. The phone may check it with its own hash and
+    sends it back unchanged as `shown_sha256`. For `assistant` approvals `payload` is the surface's
+    words with invisible characters spelled out (`\u{200b}`), a skill's files after a blank line, and
+    card numbers removed; the server checks the phone's hash against those bytes as they are now and
+    only then decides the approval by its own stored hash. A hash of anything else is `changed`. A
+    `holds_card` refusal still comes after a matching hash (approve on the computer); decline works.
+    An approval no longer in the open list is never approved from the phone (`404 not_found` or
+    `changed`).
 
 ## v2 (2026-12-12)
 
