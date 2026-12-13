@@ -52,6 +52,7 @@ import type {
 	Visit,
 	WrittenChannel,
 } from "./types";
+import type { Routine, RoutineProposal, RoutineRun } from "./routines";
 import { bytesToBase64 } from "../lib/base64";
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 import { checkAddress, originOf } from "./address";
@@ -476,6 +477,34 @@ export class GandalfClient implements GandalfApi {
 	}
 	previewStyle(text: string, channel: WrittenChannel) {
 		return this.request<StylePreview>("POST", "/style/preview", { text, channel });
+	// recurring (D-156)
+	routines() {
+		return this.request<{ routines: Routine[] }>("GET", "/routines");
+	}
+	routine(id: string) {
+		return this.request<{ routine: Routine; runs: RoutineRun[] }>("GET", `/routines/${enc(id)}`);
+	}
+	proposeRoutine(words: string) {
+		return this.request<{ proposal: RoutineProposal }>("POST", "/routines/propose", { words });
+	}
+	saveRoutine(p: RoutineProposal) {
+		return this.request<{ routine: Routine }>("POST", "/routines", {
+			schedule: p.schedule,
+			instruction: p.instruction,
+			read_back_sha256: p.read_back_sha256,
+		});
+	}
+	pauseRoutine(id: string) {
+		return this.request<{ routine: Routine }>("POST", `/routines/${enc(id)}/pause`);
+	}
+	resumeRoutine(id: string) {
+		return this.request<{ routine: Routine }>("POST", `/routines/${enc(id)}/resume`);
+	}
+	runRoutine(id: string) {
+		return this.request<{ run: RoutineRun; note: string }>("POST", `/routines/${enc(id)}/run`);
+	}
+	deleteRoutine(id: string) {
+		return this.request<{ deleted: true }>("POST", `/routines/${enc(id)}/delete`);
 	}
 }
 

@@ -15,6 +15,8 @@ import {
 	factProposals,
 	ownerAgentEvents,
 	ownerAgentSchedules,
+	ownerRoutineRuns,
+	ownerRoutines,
 	unansweredHits,
 	unansweredQuestions,
 } from "../db/schema.js";
@@ -23,7 +25,8 @@ import { DELETED, EXPIRED } from "./retention_markers.js";
 import { numberPattern } from "./retention_numbers.js";
 
 /*
- * The owner's day holds his own words (reminders, proposed facts, spoken lines) and the short
+ * The owner's day holds his own words (reminders, routines and their answers, proposed facts,
+ * spoken lines) and the short
  * labels of unanswered questions. Erasing a contact blanks the labels that came from that
  * contact's calls alone, and every text that names the contact: the whole name, number or email,
  * never a part of a longer word. A name of one word ("Will", "Mark") names nobody by itself and
@@ -70,7 +73,13 @@ function identifiers(contact: Person): string[] {
 
 async function blank(
 	tx: Tx,
-	what: "schedules" | "proposals" | "events" | "questions",
+	what:
+		| "schedules"
+		| "proposals"
+		| "events"
+		| "questions"
+		| "routines"
+		| "routine_runs",
 	where: SQL | undefined,
 	marker: string,
 ): Promise<number> {
@@ -93,6 +102,53 @@ async function blank(
 					.where(
 						inArray(
 							ownerAgentSchedules.id,
+							rows.map((r) => r.id),
+						),
+					);
+			return rows.length;
+		}
+		case "routines": {
+			// A blanked routine can no longer be what the owner confirmed: it stops for good.
+			const rows = await tx
+				.select({ id: ownerRoutines.id })
+				.from(ownerRoutines)
+				.where(and(where, ne(ownerRoutines.instruction, marker)));
+			if (rows.length > 0) {
+				const ids = rows.map((r) => r.id);
+				await tx
+					.update(ownerRoutines)
+					.set({
+						instruction: marker,
+						readBack: marker,
+						state: "deleted",
+						nextRunAt: null,
+						deletedAt: sql`coalesce(${ownerRoutines.deletedAt}, ${ownerRoutines.updatedAt})`,
+					})
+					.where(inArray(ownerRoutines.id, ids));
+				await tx
+					.update(ownerRoutineRuns)
+					.set({ state: "cancelled" })
+					.where(
+						and(
+							inArray(ownerRoutineRuns.routineId, ids),
+							eq(ownerRoutineRuns.state, "due"),
+						),
+					);
+			}
+			return rows.length;
+		}
+		case "routine_runs": {
+			const rows = await tx
+				.select({ id: ownerRoutineRuns.id })
+				.from(ownerRoutineRuns)
+				.where(and(where, ne(ownerRoutineRuns.result, marker)));
+			if (rows.length > 0)
+				await tx
+					.update(ownerRoutineRuns)
+					.set({ result: marker })
+					.where(
+						inArray(
+							ownerRoutineRuns.id,
 							rows.map((r) => r.id),
 						),
 					);
@@ -210,6 +266,21 @@ export async function eraseOwnerDay(
 		DELETED,
 	);
 	n += await blank(tx, "questions", holds(unansweredQuestions.label), DELETED);
+	n += await blank(
+		tx,
+		"routines",
+		and(
+			or(holds(ownerRoutines.instruction), holds(ownerRoutines.readBack)),
+			older(ownerRoutines.createdAt),
+		),
+		DELETED,
+	);
+	n += await blank(
+		tx,
+		"routine_runs",
+		and(holds(ownerRoutineRuns.result), older(ownerRoutineRuns.createdAt)),
+		DELETED,
+	);
 	if (call_ids.length > 0) {
 		const calls = [...call_ids];
 		const only = sql`exists (select 1 from ${unansweredHits} where ${unansweredHits.questionId} = ${unansweredQuestions.id})
@@ -255,6 +326,18 @@ export async function expireOwnerDay(tx: Tx, cutoff: Date): Promise<number> {
 			isNull(ownerAgentEvents.taskId),
 			lt(ownerAgentEvents.createdAt, cutoff),
 		),
+		EXPIRED,
+	);
+	n += await blank(
+		tx,
+		"routines",
+		lt(ownerRoutines.deletedAt, cutoff),
+		EXPIRED,
+	);
+	n += await blank(
+		tx,
+		"routine_runs",
+		lt(ownerRoutineRuns.finishedAt, cutoff),
 		EXPIRED,
 	);
 	return n;

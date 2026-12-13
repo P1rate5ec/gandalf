@@ -2025,4 +2025,22 @@ and `cd mobile && npx jest src/__tests__/style.test.tsx` (PGlite, fakes, the mob
 | FL-174 | The guidance given to a drafting specialist is proven present in its system prompt (unit test) but its effect on a real model's drafts is not measured: no eval, no real model run | open, 2026-12-13 |
 | FL-175 | The phone screen is proven with the mock and jest only; no real phone has shown it. A computer from before this section answers `404`, shown as an error with a retry (`/healthz` versions are unchanged) | open, 2026-12-13 |
 | FL-176 | English only: closings, contractions, the vocabulary and the greeting shapes are English. A preview fills `{name}` with the fictional "Sam" | open, 2026-12-13 |
+## 2026-12-13: routines (lane `recurring`, D-156), implemented and tested in simulation only
+
+Proof: `pnpm vitest run tests/unit/recurring tests/integration/recurring tests/integration/phone_api/recurring.test.ts
+tests/integration/http/admin_routines.test.ts tests/integration/http/admin_auth.test.ts` (PGlite, a scripted model,
+a manual clock) and, in `mobile/`, `npm test` (jest with the mock). Nothing was run against a real model, a real
+PostgreSQL, a real phone, or a running `pnpm clock` and `pnpm owner:server` pair.
+
+| Id | What is open or unproven | State |
+|---|---|---|
+| FL-180 | Migration 0022 and the routines' transactions (the clock's `for update skip locked`, the one-live-run index under two clocks) are proven on PGlite only; `pnpm test:pg` was not run in this lane | open, named 2026-12-13 |
+| FL-181 | A routine runs only while both `pnpm clock` (marks it due) and `pnpm owner:server` with a model (carries it out) run. Without the clock nothing is marked; without the owner server the run waits. Either way it runs once when they are back, and the phone and the page say which one is missing (`attention`, after 10 minutes). The phone API's own assistant runner does not start routine runs | open by design, named 2026-12-13 |
+| FL-182 | The office role (inspection UI, the clock) may write `owner_routines`, so a compromised office process could store an instruction that becomes an owner-agent request. Every gated step of that task still waits for the owner's approval of the exact bytes; reading runs. Accepted so the clock and the computer's page can work without the owner role | open, accepted, named 2026-12-13 |
+| FL-183 | The reader is English only and knows the shapes listed in D-156; "every other week", several times a day, "except", hourly and yearly are refused with a question. A bare 7 to 11 is read as the morning (shown in the read-back for the owner to confirm) | open, named 2026-12-13 |
+| FL-184 | A routine's result reaches the owner as an event on the assistant's pages (`routine_result`, the task's own answer before it), as a count line in the morning briefing and debrief ("Routines: 1 ran, 1 waits for your approval."), and on the phone's Routines screen; there is no push notification to the phone | open, named 2026-12-13 |
+| FL-185 | A run waiting for an approval keeps the routine's one live run: later due times are folded into it (`missed`) until the approval is answered or expires, so a weekly report can be skipped while a draft waits | open by design, named 2026-12-13 |
+| FL-186 | The phone screens are proven with jest and the mock only (the mock's reader is a small stand-in for the computer's); no real phone ran them and no screenshot walk was made in this lane | open, named 2026-12-13 |
+| FL-187 | Two ways to repeat something remain: the older standing tasks (`set_standing_task`, `owner_agent_schedules`, fired by the owner server, days and a time only, no pause or history) and routines. The assistant's routines desk prefers routines; folding the old ones in is not done | open, named 2026-12-13 |
+| FL-188 | Erasing a contact blanks a routine that names them and stops it for good; the owner is not told which routine went (the audit counts only). A routine's own owner-agent tasks are erased by the owner agent's retention, not this one | open, named 2026-12-13 |
 

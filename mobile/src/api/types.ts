@@ -1,5 +1,6 @@
 import type { StyleOverrides, StylePreview, StyleView } from "./style";
 
+import type { RoutinesApi } from "./routines";
 // Shapes of the phone API: contract v1 "as built" and v2 (docs/mobile/api-contract.md). Keep in
 // step with that file: a change here is a change to the contract. Times are ISO 8601 UTC strings; money is integer
 // minor units with a currency. The app formats both and never computes prices.
@@ -460,7 +461,7 @@ export type TryResult = { simulated: number; awaiting_approval: number; owner_ta
 export type RunResult = { simulated: number; awaiting_approval: number; skipped: number; failed: number; note: string };
 
 /** Every call the app makes. The real client and the mock both implement it. */
-export interface GandalfApi {
+export interface GandalfApi extends RoutinesApi {
 	healthz(): Promise<Health>;
 	pair(code: string, deviceName: string): Promise<{ device_id: string; token: string }>;
 	me(): Promise<Me>;

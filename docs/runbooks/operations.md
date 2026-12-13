@@ -843,6 +843,8 @@ queued earlier. The engine's only sender is the local outbox. "Run the follow-up
 | `clock: running, one pass a minute; every function ships off` | runs | Nothing. An empty pass says nothing more |
 | `clock: <total> <n>, ...` | runs | What a pass did |
 | `clock: pass failed (<kind>...); next in <n> s` | runs | It waits 60, 120, 240, 480, then 600 s; one good pass resets it. `switches_unreadable`: grants or schema. `database`: section 7. `unexpected`: a fault in the code, or (`errors <n>`) every row it took failed |
+| `clock: routines due <n>, folded <n>, paused_unreadable <n>, errors <n>` | runs | Routines (D-156): runs marked due for the owner server; `folded`: due again while the last run still waits or runs; `paused_unreadable`: a routine whose zone cannot be read was paused, not guessed |
+| `clock: routines failed this pass; next pass tries again` | runs | The follow-ups' pass went on. Check the role's grants on `owner_routines` and `owner_routine_runs` (the `--office` grant line after migration 0022) |
 | `clock: heartbeat_failed` | runs | The follow-ups go on; the pages will not know. Check the role and the migration |
 | `clock: DATABASE_URL is required: ...` | 1 | Set it; the embedded database belongs to the brain's process |
 | `clock: another clock is already running on this database; this one stops` | 1 | Leave the other one, or stop it first. If nobody runs one, look for who holds the lock in `pg_locks` |
@@ -850,6 +852,11 @@ queued earlier. The engine's only sender is the local outbox. "Run the follow-up
 | `clock: the lock session was lost; stopping. Start it again with pnpm clock` | 1 | The database restarted or the session was ended. Start it again |
 | `usage: pnpm clock` | 2 | It takes no argument |
 | (a signal: Ctrl-C, SIGTERM) | 0 | The pass under way is finished and recorded first |
+
+**Routines (D-156).** The clock only marks a routine's run due. `pnpm owner:server` with a model carries it out (each
+minute) as an assistant task whose sends and payments wait in Approve. A routine missed while the computer was off runs
+once on wake. The phone and the `/routines` page say "the clock is not running" or "the assistant is not running" when
+a routine has not moved for 10 minutes.
 
 **After a database restart start it again.** Nothing restarts it on this computer; the pages say "The clock is not
 running" after 15 minutes of silence, and warn after 10 minutes without a good pass. Connect straight to the

@@ -493,5 +493,7 @@ export * from "./schema_phone.js";
 export * from "./schema_resale.js";
 /** The owner's writing style (migration 0021, D-155). */
 export * from "./schema_style.js";
+/** Routines: said once, run on a schedule (migration 0022, D-156). */
+export * from "./schema_routines.js";
 /** The public website (migration 0012). */
 export * from "./schema_website.js";

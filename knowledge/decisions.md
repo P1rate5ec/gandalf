@@ -1308,3 +1308,34 @@ still his to check.
   bytes. Learning runs after the yes or change is committed, in a savepoint, and never fails his answer.
   Desktop: Settings > Your writing style (`src/http/admin/view_style.ts`, through `StylePort`). Phone: contract
   section "style", More > Your writing style.
+- **D-156 Routines: "Say it once. It's done every week." (lane `recurring`, 2026-12-13).** The owner says or types
+  "every Monday at 8, check unpaid invoices and tell me" and it runs on schedule. (1) A schedule is a strict
+  structure, never free text (`src/domain/recurring/schedule.ts`): daily, weekly days (weekdays = Monday to
+  Friday), day 1 to 28 of every month, the last day of every month, or the first to fourth or last weekday of
+  every month, at one HH:MM in the business zone, stored with the zone; the next run is computed in UTC
+  (Temporal's "compatible" rule: a wall time skipped by spring-forward runs an hour later, one that happens twice
+  runs once, the first time). (2) Plain words are read by deterministic code (`parse.ts`), at the start or the
+  end of the sentence; anything not understood or that could mean two things (1 to 6 without AM/PM, midnight,
+  "every other", one-time words, two times, the 29th to 31st) gets one plain question, never a guess. A bare 7 to
+  11 is the morning and 12 is noon: it is shown in the read-back. A model may propose a structure, but it passes
+  the same gate (`checkSchedule`) and code writes the read-back. (3) Stored only when the owner confirms the exact
+  read-back: the phone and the computer's page send back the read-back's SHA-256, the assistant's `save_routine`
+  is a gated `owner_rule` step whose approval shows the read-back code wrote. (4) Runs: the clock's pass
+  (`pnpm clock`, office role) marks due runs and moves the next run to the first after now, so runs missed while
+  nothing ran are one run with a `missed` count, never N; a due time while the last run still waits or runs is
+  folded into it (a partial unique index allows one live run per routine). The owner server (`OwnerDay` tick,
+  owner role, the only process with a model) starts a due run as an owner-agent task of source `recurring` and,
+  when it ends, stores its words as the run's result and records an owner event `routine_result` (migration 0022
+  widens both checks). Every gate of the owner agent applies, so a routine that would message a customer or move
+  money leaves a draft or an approval that waits; it never sends. (5) The tables are `owner_routines` and
+  `owner_routine_runs`, deliberately not `owner_agent_*`: the clock and the inspection UI connect as the office
+  role, which writes them and never the owner agent's own record; the public role only reads them. Accepted
+  consequence: the office role can write a routine's instruction, which becomes an owner-agent request whose
+  gated steps still ask (FL-182). (6) Surfaces: assistant tools `read_routine_words`, `save_routine`,
+  `list_routines`, `routine_history`, `change_routine` and a ready-made `routines-desk`; phone contract section
+  "recurring" and More > Routines; the computer's page `/routines` under Assistant. The older standing tasks
+  (`set_standing_task`, `owner_agent_schedules`) stay as they were. (7) Retention: a routine's instruction and read-back and a
+  run's answer are personal data (`retention_coverage.ts`, 91 columns). Erasing a contact blanks the routines
+  that name them (whole name, number, email), deletes them and cancels their due runs, and blanks answers that
+  name them; the age purge blanks routines deleted, and answers finished, before the call-data cutoff
+  (`retention_owner_day.ts`).

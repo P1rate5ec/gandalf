@@ -13,6 +13,7 @@ import type { ServiceDeps } from "../services/deps.js";
 import { runClock } from "../services/follow_ups/clock_loop.js";
 import { type RunReport, runFollowUps } from "../services/follow_ups/run.js";
 import { recordClock, touchClock } from "../services/heartbeats.js";
+import { fireDueRoutines } from "../services/recurring/fire.js";
 import {
 	isDirectRun,
 	openDatabase,
@@ -54,7 +55,7 @@ async function underLock(
 	}
 	ctx.stdout("clock: running, one pass a minute; every function ships off\n");
 	const ended = await runClock({
-		pass: ctx.pass ?? (() => runFollowUps(deps, { now: deps.clock.now() })),
+		pass: ctx.pass ?? (() => clockPass(ctx)),
 		held: () => lock.held(),
 		beat: (result) => recordClock(deps, result),
 		wait: (ms) => ctx.wait(ms),
@@ -66,6 +67,30 @@ async function underLock(
 		`clock: the lock session was lost; stopping. ${ctx.again ?? "Start it again with pnpm clock"}\n`,
 	);
 	return 1;
+}
+
+/**
+ * One pass: the follow-up engine, then the routines that are due (D-156). The routines' part only
+ * marks runs due; the owner server carries them out. Its trouble is said on its own line and does
+ * not fail the follow-ups' pass; a database that is gone fails the follow-ups first.
+ */
+export async function clockPass(ctx: ClockContext): Promise<RunReport> {
+	const { deps } = ctx;
+	const report = await runFollowUps(deps, { now: deps.clock.now() });
+	try {
+		const r = await fireDueRoutines(deps);
+		const said = [
+			r.fired > 0 ? `due ${r.fired}` : "",
+			r.folded > 0 ? `folded ${r.folded}` : "",
+			r.paused > 0 ? `paused_unreadable ${r.paused}` : "",
+			r.errors > 0 ? `errors ${r.errors}` : "",
+		].filter((part) => part !== "");
+		if (said.length > 0) ctx.stdout(`clock: routines ${said.join(", ")}\n`);
+		return r.more ? { ...report, more: true } : report;
+	} catch {
+		ctx.stdout("clock: routines failed this pass; next pass tries again\n");
+		return report;
+	}
 }
 
 /** `pnpm clock`: the follow-up engine by itself, one clock at a time. The engine's one sender is the local outbox. */
