@@ -318,6 +318,27 @@ describe("Stock", () => {
 		expect(confirm).toHaveBeenCalled();
 		expect(await screen.findByTestId("requests-notice")).toHaveTextContent(/Approved/);
 	});
+
+	it("asks for what waits, then shows approved holds with their end and lets one go (Face ID)", async () => {
+		const api = new MockGandalf({ delayMs: 0 });
+		const list = jest.spyOn(api, "stockRequests");
+		const cancel = jest.spyOn(api, "cancelStockRequest");
+		const confirm = yes();
+		await renderScreen(<StockRequestsScreen confirm={confirm} />, api);
+		expect(await screen.findByTestId(`approve-${U(1302)}`)).toBeTruthy();
+		expect(list).toHaveBeenCalledWith("pending_owner_approval");
+		expect(screen.queryByTestId(`cancel-${U(1303)}`)).toBeNull();
+		await fireEvent.press(screen.getByTestId("requests-view-approved"));
+		expect(await screen.findByTestId(`cancel-${U(1303)}`)).toBeTruthy();
+		expect(list).toHaveBeenLastCalledWith("approved");
+		expect(screen.getByText(/^Held until /)).toBeTruthy();
+		await fireEvent.press(screen.getByTestId(`cancel-${U(1303)}`));
+		await fireEvent.press(await screen.findByTestId("confirm-sheet-yes"));
+		await tick();
+		await waitFor(() => expect(cancel).toHaveBeenCalledWith(U(1303), { quantity: 1, unit_price_minor: 32_500, currency: "CAD" }));
+		expect(confirm).toHaveBeenCalled();
+		expect(await screen.findByTestId("requests-notice")).toHaveTextContent("Cancelled. 1 back on sale.");
+	});
 });
 
 describe("Ask and automations", () => {

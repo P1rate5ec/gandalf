@@ -412,8 +412,15 @@ export type StockDetail = {
 	movements: { kind: string; at: string }[];
 };
 
+/** `GET /stock/requests?status=` (2026-12-13). Without `status` the computer lists `pending_owner_approval`. */
+export type StockRequestStatus = "pending_owner_approval" | "approved" | "rejected" | "cancelled" | "fulfilled" | "open" | "all";
+
 export type StockRequest = {
 	id: string;
+	/** Each row's own status (`pending_owner_approval`, `approved`, …); absent from an older computer. */
+	status?: string;
+	/** When an approved hold ends, else null. */
+	hold_ends?: string | null;
 	product: string;
 	quantity: number;
 	kind: string;
@@ -494,7 +501,7 @@ export interface GandalfApi {
 	stockItem(id: string): Promise<StockDetail>;
 	stockIntake(photo: PhotoUpload, words: string): Promise<{ item_id: string; photo_id: string; state: "proposed"; note: string }>;
 	addStockPhoto(id: string, photo: PhotoUpload): Promise<{ item_id: string; photo_id: string }>;
-	stockRequests(): Promise<{ requests: StockRequest[] }>;
+	stockRequests(status?: StockRequestStatus): Promise<{ requests: StockRequest[] }>;
 	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string): Promise<{ outcome: "approved" | "declined"; held: number }>;
 	cancelStockRequest(id: string, seen: SeenRequest): Promise<{ outcome: "cancelled"; released: number }>;
 	askQuestions(): Promise<{ questions: AssistantQuestion[] }>;

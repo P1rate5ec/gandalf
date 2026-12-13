@@ -37,6 +37,7 @@ import type {
 	StockDetail,
 	StockItem,
 	StockRequest,
+	StockRequestStatus,
 	Task,
 	Thread,
 	ThreadItem,
@@ -740,8 +741,10 @@ export class MockGandalf implements GandalfApi {
 		return this.wait({ item_id: id, photo_id });
 	}
 
-	async stockRequests() {
-		return this.wait({ requests: this.state.requests });
+	async stockRequests(status: StockRequestStatus = "pending_owner_approval") {
+		const ok = (r: StockRequest) =>
+			status === "all" || r.status === status || (status === "open" && (r.status === "pending_owner_approval" || r.status === "approved"));
+		return this.wait({ requests: this.state.requests.filter(ok) });
 	}
 
 	private seenRequest(id: string, seen: SeenRequest): StockRequest {
@@ -755,17 +758,22 @@ export class MockGandalf implements GandalfApi {
 
 	async decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
 		const r = this.seenRequest(id, seen);
+		if (r.status !== "pending_owner_approval") refuse(409, "invalid_transition", "This request is not waiting for a yes.");
 		if (answer === "approve" && (!holdUntil || holdUntil <= this.now().toISOString())) refuse(422, "no_hold_end", "Say until when it is held: a time that is still to come.");
-		this.state.requests = this.state.requests.filter((x) => x.id !== r.id);
+		r.status = answer === "approve" ? "approved" : "rejected";
+		r.hold_ends = answer === "approve" ? holdUntil! : null;
 		this.event();
 		return this.wait({ outcome: answer === "approve" ? ("approved" as const) : ("declined" as const), held: answer === "approve" ? r.quantity : 0 });
 	}
 
 	async cancelStockRequest(id: string, seen: SeenRequest) {
 		const r = this.seenRequest(id, seen);
-		this.state.requests = this.state.requests.filter((x) => x.id !== r.id);
+		if (r.status !== "approved" && r.status !== "pending_owner_approval") refuse(409, "invalid_transition", "This request is already closed.");
+		const released = r.status === "approved" ? r.quantity : 0;
+		r.status = "cancelled";
+		r.hold_ends = null;
 		this.event();
-		return this.wait({ outcome: "cancelled" as const, released: 0 });
+		return this.wait({ outcome: "cancelled" as const, released });
 	}
 
 	async askQuestions() {
@@ -1150,8 +1158,9 @@ function seed(now: Date): MockState {
 		S(1105, "Vanity with vessel sink, 900 mm", "sold", 55_000, { quantity: { on_hand: 0, held: 0, sold: 1, returned: 0 }, movements: [{ kind: "received", at: day(-40) }, { kind: "sale", at: day(-5) }] }),
 	];
 	const requests: StockRequest[] = [
-		{ id: U(1301), product: "Shaker cabinet set, white, 10 pieces", quantity: 1, kind: "hold", unit_price: CAD(225_000), at: ago(240), needs_face_id: true },
-		{ id: U(1302), product: "Cordless mitre saw, 254 mm", quantity: 1, kind: "purchase", unit_price: CAD(38_000), at: ago(30), needs_face_id: true },
+		{ id: U(1301), status: "pending_owner_approval", hold_ends: null, product: "Shaker cabinet set, white, 10 pieces", quantity: 1, kind: "hold", unit_price: CAD(225_000), at: ago(240), needs_face_id: true },
+		{ id: U(1302), status: "pending_owner_approval", hold_ends: null, product: "Cordless mitre saw, 254 mm", quantity: 1, kind: "purchase", unit_price: CAD(38_000), at: ago(30), needs_face_id: true },
+		{ id: U(1303), status: "approved", hold_ends: day(2), product: "Quartz offcut, 1.2 m, grey veined", quantity: 1, kind: "hold", unit_price: CAD(32_500), at: day(-2), needs_face_id: true },
 	];
 	return {
 		threads,

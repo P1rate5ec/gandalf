@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
-import type { SeenRequest, StockRequest } from "../api/types";
+import type { SeenRequest, StockRequest, StockRequestStatus } from "../api/types";
 import { useBusinessTz } from "../hooks/useBusinessTz";
 import { useResource } from "../hooks/useResource";
 import type { BiometricResult } from "../lib/biometric";
@@ -12,6 +12,12 @@ import { space, useTheme } from "../ui/theme";
 
 const seenOf = (r: StockRequest): SeenRequest => ({ quantity: r.quantity, unit_price_minor: r.unit_price?.minor ?? null, currency: r.unit_price?.currency ?? null });
 
+type RequestView = "pending_owner_approval" | "approved";
+const VIEWS: { value: RequestView; label: string }[] = [
+	{ value: "pending_owner_approval", label: "Waiting for you" },
+	{ value: "approved", label: "Holds" },
+];
+
 const HOLD: { value: string; label: string }[] = [
 	{ value: "1", label: "1 day" },
 	{ value: "3", label: "3 days" },
@@ -22,7 +28,8 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 	const t = useTheme();
 	const tz = useBusinessTz();
 	const { api } = useSession();
-	const r = useResource((x) => x.stockRequests());
+	const [view, setView] = useState<RequestView>("pending_owner_approval");
+	const r = useResource((x) => x.stockRequests(view as StockRequestStatus), view);
 	const act = useAct({ confirm, onDone: () => void r.refresh() });
 	const [holding, setHolding] = useState<StockRequest | null>(null);
 	const [days, setDays] = useState("3");
@@ -59,9 +66,9 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 		});
 	const cancel = (q: StockRequest) =>
 		act.ask({
-			title: "Cancel this request?",
-			detail: `${facts(q)}\nAnything held for it goes back on sale.`,
-			confirmLabel: "Cancel request",
+			title: "Let this hold go?",
+			detail: `${facts(q)}${q.hold_ends ? `\nHeld until ${formatWhen(q.hold_ends, tz)}.` : ""}\nWhat is held goes back on sale.`,
+			confirmLabel: "Let it go",
 			faceId: true,
 			danger: true,
 			run: async () => {
@@ -72,7 +79,10 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 
 	return (
 		<Screen>
-			<ScreenHeader title="Buyer requests" back subtitle="Holds and purchases waiting for your yes" />
+			<ScreenHeader title="Buyer requests" back subtitle="Holds and purchases waiting for your yes, and holds you approved" />
+			<View style={{ paddingHorizontal: space.l, paddingBottom: space.s }}>
+				<Chips value={view} onChange={setView} options={VIEWS} testID="requests-view" />
+			</View>
 			{act.notice ? <Notice text={act.notice.text} tone={act.notice.tone} testID="requests-notice" /> : null}
 			<Loaded r={r}>
 				{(d) => (
@@ -81,23 +91,36 @@ export default function StockRequestsScreen({ confirm }: { confirm?: (p: string)
 						keyExtractor={(q) => q.id}
 						contentContainerStyle={{ padding: space.l, gap: space.s }}
 						refreshControl={<RefreshControl refreshing={r.refreshing} onRefresh={r.refresh} tintColor={t.primary} />}
-						ListEmptyComponent={<EmptyView title="No buyer requests" detail="When a buyer asks to hold or buy an item, it waits here for you." />}
-						renderItem={({ item: q }) => (
-							<Card>
-								<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
-									<Pill label={plainWord(q.kind)} tone="primary" />
-									<Pill label="Face ID needed" tone="accent" />
-									<Pill label={formatShort(q.at, tz)} />
-								</View>
-								<Txt variant="heading">{q.product}</Txt>
-								<Txt>{`${q.quantity} × ${q.unit_price ? formatMoney(q.unit_price) : "no price set"}`}</Txt>
-								<View style={{ flexDirection: "row", gap: space.s }}>
-									<Button label="Decline" kind="secondary" icon="close" onPress={() => decline(q)} style={{ flex: 1 }} testID={`decline-${q.id}`} />
-									<Button label="Approve" kind="good" icon="scan" onPress={() => setHolding(q)} busy={act.busy} style={{ flex: 1.4 }} testID={`approve-${q.id}`} />
-								</View>
-								<Button label="Cancel request" kind="ghost" onPress={() => cancel(q)} />
-							</Card>
-						)}
+						ListEmptyComponent={
+							view === "approved" ? (
+								<EmptyView title="No holds" detail="Items you agreed to hold for a buyer show here until the hold ends." />
+							) : (
+								<EmptyView title="No buyer requests" detail="When a buyer asks to hold or buy an item, it waits here for you." />
+							)
+						}
+						renderItem={({ item: q }) => {
+							// An older computer sends no status: the list it sends is what waits for a yes.
+							const held = (q.status ?? "pending_owner_approval") === "approved";
+							return (
+								<Card>
+									<View style={{ flexDirection: "row", gap: space.s, flexWrap: "wrap" }}>
+										<Pill label={plainWord(q.kind)} tone="primary" />
+										{held ? <Pill label={q.hold_ends ? `Held until ${formatWhen(q.hold_ends, tz)}` : "Held"} tone="good" /> : <Pill label="Face ID needed" tone="accent" />}
+										<Pill label={formatShort(q.at, tz)} />
+									</View>
+									<Txt variant="heading">{q.product}</Txt>
+									<Txt>{`${q.quantity} × ${q.unit_price ? formatMoney(q.unit_price) : "no price set"}`}</Txt>
+									{held ? (
+										<Button label="Let it go" kind="danger" icon="scan" onPress={() => cancel(q)} busy={act.busy} testID={`cancel-${q.id}`} accessibilityLabel={`Let the hold go: ${q.product}`} />
+									) : (
+										<View style={{ flexDirection: "row", gap: space.s }}>
+											<Button label="Decline" kind="secondary" icon="close" onPress={() => decline(q)} style={{ flex: 1 }} testID={`decline-${q.id}`} />
+											<Button label="Approve" kind="good" icon="scan" onPress={() => setHolding(q)} busy={act.busy} style={{ flex: 1.4 }} testID={`approve-${q.id}`} />
+										</View>
+									)}
+								</Card>
+							);
+						}}
 					/>
 				)}
 			</Loaded>

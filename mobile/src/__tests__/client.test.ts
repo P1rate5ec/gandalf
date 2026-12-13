@@ -151,6 +151,7 @@ describe("GandalfClient v1 as built and v2", () => {
 		["disputeInvoice", (c: GandalfClient) => c.disputeInvoice("i1", true), "POST", "/invoices/i1/dispute", { disputed: true }],
 		["stockItem", (c: GandalfClient) => c.stockItem("s1"), "GET", "/stock/s1", undefined],
 		["stockRequests", (c: GandalfClient) => c.stockRequests(), "GET", "/stock/requests", undefined],
+		["stockRequests(approved)", (c: GandalfClient) => c.stockRequests("approved"), "GET", "/stock/requests?status=approved", undefined],
 		["decideStockRequest approve", (c: GandalfClient) => c.decideStockRequest("r1", "approve", { quantity: 1, unit_price_minor: 38000, currency: "CAD" }, "2026-12-16T12:00:00.000Z"), "POST", "/stock/requests/r1", { answer: "approve", seen: { quantity: 1, unit_price_minor: 38000, currency: "CAD" }, hold_until: "2026-12-16T12:00:00.000Z" }],
 		["decideStockRequest decline", (c: GandalfClient) => c.decideStockRequest("r1", "decline", { quantity: 1, unit_price_minor: null, currency: null }), "POST", "/stock/requests/r1", { answer: "decline", seen: { quantity: 1, unit_price_minor: null, currency: null } }],
 		["cancelStockRequest", (c: GandalfClient) => c.cancelStockRequest("r1", { quantity: 2, unit_price_minor: 100, currency: "CAD" }), "POST", "/stock/requests/r1/cancel", { seen: { quantity: 2, unit_price_minor: 100, currency: "CAD" } }],

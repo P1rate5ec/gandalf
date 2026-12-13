@@ -38,6 +38,7 @@ import type {
 	StockDetail,
 	StockItem,
 	StockRequest,
+	StockRequestStatus,
 	StopResult,
 	Task,
 	Thread,
@@ -380,8 +381,9 @@ export class GandalfClient implements GandalfApi {
 	async addStockPhoto(id: string, photo: PhotoUpload) {
 		return this.request<{ item_id: string; photo_id: string }>("POST", `/stock/${enc(id)}/photos`, photoForm(photo));
 	}
-	stockRequests() {
-		return this.request<{ requests: StockRequest[] }>("GET", "/stock/requests");
+	stockRequests(status?: StockRequestStatus) {
+		const q = status ? `?status=${enc(status)}` : "";
+		return this.request<{ requests: StockRequest[] }>("GET", `/stock/requests${q}`);
 	}
 	decideStockRequest(id: string, answer: ApprovalAnswer, seen: SeenRequest, holdUntil?: string) {
 		const body: { answer: ApprovalAnswer; seen: SeenRequest; hold_until?: string } = { answer, seen };
